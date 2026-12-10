@@ -27,7 +27,7 @@ export interface DraftOwner {
     id: string,
     startRef: string,
     runId: string,
-    docs: ReadonlyMap<string, string>,
+    docs: ReadonlyMap<string, string> | null,
     stillWanted?: () => boolean
   ): Promise<DraftCommit>;
   unpinDesign(pin: { readonly ref: string }, sweep?: boolean): void;
@@ -65,6 +65,8 @@ export class DraftSession implements RunSession {
   /** Its batches, each after the one before, so each is checked against the draft the last one left. */
   private queue: Promise<unknown> = Promise.resolve();
   private released = false;
+  /** The answers to the batches landed in this draft, by their tool call's key. */
+  private readonly answered = new Map<string, { fingerprint: string; result: ApplyResult }>();
   private readonly owner: DraftOwner;
   private readonly pin: { readonly ref: string };
   private readonly listeners = new Set<(state: ProjectState, revision: number) => void>();
@@ -128,12 +130,32 @@ export class DraftSession implements RunSession {
         error: { code: 'CANCELLED', message: DRAFT_ENDED, recoverable: false }
       };
       if (this.released || !this.runId || opts.runId !== this.runId) return ended;
+      // A tool call asked again (its key the same) gets its first answer, as the project gives one (ProjectSession.apply).
+      const key = opts.idempotencyKey;
+      let fingerprint = '';
+      if (key) {
+        try {
+          fingerprint = JSON.stringify(batch.operations);
+        } catch {
+          fingerprint = '';
+        }
+        const prior = this.answered.get(key);
+        if (prior && prior.fingerprint === fingerprint) return prior.result;
+        if (prior)
+          return {
+            ok: false,
+            revision: this.revision,
+            error: { code: 'INVALID_ARGUMENT', message: 'That tool call ID was already used for a different request.', recoverable: true }
+          };
+      }
       const draft: DraftBase = { state: this.state, revision: this.revision };
       const r = await this.owner.apply(batch, { ...opts, draft });
       // Let go of, or rolled back, while it was checked: it lands nowhere.
       if (this.released || opts.runId !== this.runId || this.state !== draft.state) return ended;
       if (r.ok && draft.landed) this.take(draft.landed.state);
-      return { ...r, revision: this.revision };
+      const result = { ...r, revision: this.revision };
+      if (key && r.ok) this.answered.set(key, { fingerprint, result });
+      return result;
     });
     this.queue = run.catch(() => undefined);
     return run;
@@ -165,7 +187,8 @@ export class DraftSession implements RunSession {
     if (this.released || !runId) return false;
     const docs = stateToDocs(this.state);
     const changed = this.state !== this.start && !sameDocs(docs, stateToDocs(this.start));
-    const kept = await this.owner.commitDraft(this.conversationId, this.startRef, runId, docs, stillWanted);
+    // One that changed nothing records its turn at the design it started from, and moves no head.
+    const kept = await this.owner.commitDraft(this.conversationId, this.startRef, runId, changed ? docs : null, stillWanted);
     if (!kept.ok) {
       if (!changed) {
         this.runId = null;

@@ -75,6 +75,13 @@ export abstract class ConversationStore {
   protected runs = new Map<string, ActiveRun>();
   /** Calls removing conversations in progress (Clear history, or a delete of the open one): no request may start. */
   protected clearing = 0;
+  /** Clear-history calls asked for so far: one since a step began means the conversations it read are gone. */
+  protected clears = 0;
+  /**
+   * Variations made by Try variations whose requests are still being sent (#5176): each is being tried, and stays off
+   * the site, from the moment it is made, not only once its request is admitted.
+   */
+  protected readonly variationsSending = new Set<string>();
   /** Clear-history calls in progress: nothing is renamed or deleted meanwhile, or it would come back after the clear. */
   private clearingAll = 0;
   /**
@@ -538,6 +545,7 @@ export abstract class ConversationStore {
    * off the site until it ends, so what it keeps is kept as that conversation's.
    */
   private draftingIn(id: string): boolean {
+    if (this.variationsSending.has(id)) return true;
     return this.openingRuns().some((r) => r.target === 'draft' && !r.message.result && r.transcript.conv.id === id);
   }
 
@@ -1003,6 +1011,7 @@ export abstract class ConversationStore {
     // No request may start while the files are going: it would add to a conversation that is being removed.
     this.clearing++;
     this.clearingAll++;
+    this.clears++;
     const { opening } = this;
     this.clearingIn.set(opening, (this.clearingIn.get(opening) ?? 0) + 1);
     try {

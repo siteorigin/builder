@@ -2056,8 +2056,9 @@ export class ProjectSession extends EventEmitter {
     const draft = opts.draft ?? null;
     const base = (): ProjectState => draft?.state ?? this.state;
     const rev = (): number => draft?.revision ?? this.revision;
-    // A form routing grant is good for one call at most, whichever way it goes, even one that never gets its turn.
-    const routingGrant = opts.formRouting ? this.routingGrants.take(opts.formRouting) : null;
+    // A form routing grant is good for one call at most, whichever way it goes, even one that never gets its turn. A
+    // draft's batch never takes one: it is refused, and the grant stays for the site's own batch.
+    const routingGrant = opts.formRouting && !draft ? this.routingGrants.take(opts.formRouting) : null;
     // A batch the engine can't read is refused at once (#4566): it never waits its turn, or takes the project's files
     // from another instance that holds them. Operations that cannot be written as JSON (a cycle, a BigInt) could never
     // be saved, and are refused before anything reads them.
@@ -2079,8 +2080,11 @@ export class ProjectSession extends EventEmitter {
     const ops = read.ops;
     // Reading it is the edit's own work too, though done before it waits (edits.queueWait).
     const checkMs = perf.on ? perfNow() - checking : 0;
+    // A draft's batch (#5176) reads nothing of the project as it is and lands in the draft alone: it never waits its turn
+    // behind the project's own edits, or holds them up (its draft takes one batch at a time itself).
+    const inTurn = (work: () => Promise<ApplyResult>, writes: boolean) => (draft ? work() : this.serialize(work, writes));
     // An edit's own work, once it is its turn (src/shared/perf.ts): the wait for that is the rest of controller.apply.
-    return this.serialize(
+    return inTurn(
       timed(
         'session.apply',
         async (): Promise<ApplyResult> => {
@@ -2144,11 +2148,14 @@ export class ProjectSession extends EventEmitter {
                 recoverable: true
               }
             };
-          const blocked = await this.writeBlocked();
+          // A draft writes nothing of the project's, so nothing the project's files are waiting on holds it up.
+          const blocked = draft ? null : await this.writeBlocked();
           if (blocked) return blocked;
           // Content mode (#2403) lets through only the site's content, from every way into the project. A sync writes its
           // collection's entries alone (sourceSyncRefusal), which is content.
-          const protectedDesign = opts.sourceSync ? null : contentModeRefusal(base(), ops);
+          // A draft's documents are its design's, but Content mode is this working copy's as it is now (#5176): turned on or
+          // off while a variation is tried, it holds from the next batch.
+          const protectedDesign = opts.sourceSync ? null : contentModeRefusal(draft ? withEditingMode(base(), this.state) : base(), ops);
           if (protectedDesign)
             return {
               ok: false,
@@ -3031,9 +3038,8 @@ export class ProjectSession extends EventEmitter {
         (r) => ({ ok: r?.ok ?? false, revision: rev(), checkMs })
       ),
       // A check writes nothing: it waits its turn, so it reads the project as the edits before it leave it, but takes no
-      // write fence. Its ownership read holds the lock's claim only for that read, as a preview or an export does. Nor does
-      // a draft's batch, which lands in the draft alone.
-      !opts.checkOnly && !draft
+      // write fence. Its ownership read holds the lock's claim only for that read, as a preview or an export does.
+      !opts.checkOnly
     );
   }
   grantFormRouting(reviewId: string): FormRoutingGrant | null {
@@ -3348,7 +3354,7 @@ export class ProjectSession extends EventEmitter {
     id: string,
     startRef: string,
     runId: string,
-    docs: ReadonlyMap<string, string>,
+    docs: ReadonlyMap<string, string> | null,
     stillWanted?: () => boolean
   ): Promise<conversationBranches.DraftCommit> {
     return conversationBranches.commitDraft(this.host, id, startRef, runId, docs, stillWanted);
@@ -4337,3 +4343,12 @@ function docsCopied(prev: ProjectState, next: ProjectState): number {
 }
 
 export { readJson };
+
+/** Project `state` with the editing mode `site` is in now (#5176): Content mode is a working copy's, never a design's. */
+function withEditingMode(state: ProjectState, site: ProjectState): ProjectState {
+  if (state.manifest.editingMode === site.manifest.editingMode) return state;
+  const manifest = { ...state.manifest };
+  delete manifest.editingMode;
+  if (site.manifest.editingMode) manifest.editingMode = site.manifest.editingMode;
+  return { ...state, manifest };
+}

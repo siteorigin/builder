@@ -1259,6 +1259,11 @@ export function draftSeed(session: BranchesHost, id: string): Promise<BranchSite
       return { ok: false, message: BRANCH_STATE_DAMAGED };
     }
     if (fatal) return { ok: false, message: `That design can’t be worked on: ${fatal.message}` };
+    // Content mode is this working copy's (#2403), never a design's: the draft is edited as the site is now.
+    const manifest = { ...state.manifest };
+    delete manifest.editingMode;
+    if (session.state.manifest.editingMode) manifest.editingMode = session.state.manifest.editingMode;
+    state = { ...state, manifest };
     const pin: DesignPin = { ref };
     session.designPins.add(pin);
     return { ok: true, ref, state, pin };
@@ -1281,7 +1286,7 @@ export function commitDraft(
   id: string,
   startRef: string,
   runId: string,
-  docs: ReadonlyMap<string, string>,
+  docs: ReadonlyMap<string, string> | null,
   stillWanted?: () => boolean
 ): Promise<DraftCommit> {
   return session.serialize(async (): Promise<DraftCommit> => {
@@ -1291,6 +1296,12 @@ export function commitDraft(
     if (why) return { ok: false, message: why };
     const branch = branchOf(session.history, id);
     if (!branch) return { ok: false, message: VARIATION_GONE };
+    // A turn that changed nothing records the design it started from as its own, and moves no head: stored again, the
+    // same documents could hash to another state (the theme's tokens read as they are now).
+    if (docs === null) {
+      await installOrUndo(session, withTurnState(session.history, runId, startRef));
+      return { ok: true, ref: startRef };
+    }
     if (branch.head !== startRef) return { ok: false, message: VARIATION_MOVED };
     if (session.branchOwner === id) return { ok: false, message: VARIATION_ON_SITE };
     const next = await session.runDesignState(session.history, runId, id, docs);

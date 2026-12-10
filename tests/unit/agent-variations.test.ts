@@ -4,7 +4,7 @@
  * its own. Hosted ones go at once, side by side, while the author goes on editing the site; each kept variation moves
  * only its own branch's head, and one stopped leaves nothing behind.
  */
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -112,6 +112,14 @@ async function setup() {
   const released: string[] = [];
   const measured: Array<{ conversationId: string; heading: unknown }> = [];
   let pages = 0;
+  /** Set to hold a variation's draft from being made (its request admitted) until it resolves. */
+  const ctl: {
+    hold: ((conversationId: string) => Promise<void>) | null;
+    /** Preparations to fail, as one asked for while the preview server is down. */
+    failing: number;
+    /** Pages whose files went with a preview server that restarted. */
+    gone: Set<string>;
+  } = { hold: null, failing: 0, gone: new Set() };
   const deps: OrchestratorDeps = {
     session: () => session,
     adapter: async () => ({ adapter: adapters.shift()!, model: 'fake', provider: 'openai' }),
@@ -121,21 +129,30 @@ async function setup() {
     onBusyChange: () => undefined,
     variation: async (rs, conversationId) => {
       expect(rs).toBe(session);
+      if (ctl.hold) await ctl.hold(conversationId);
       const seed = await session.draftSeed(conversationId);
       if (!seed.ok) return { error: seed.message };
       const draft = new DraftSession(session, conversationId, seed);
       const made = variationRunHost(draft, {
         compile: async () => [],
         prepare: async (state) => {
+          if (ctl.failing > 0) {
+            ctl.failing--;
+            return { ok: false, message: 'The preview is not running.' };
+          }
           const key = `page${++pages}`;
           prepared.push({ key, heading: hero(state).props.heading });
           return { ok: true, key, path: `/__component/${key}/` };
         },
-        release: (key) => released.push(key),
+        release: async (key) => void released.push(key),
+        prepared: (key) => !released.includes(key) && !ctl.gone.has(key),
         previewUrl: () => 'http://preview.test',
         inspect: async (req, _signal, target) => {
           // Measured against the draft's site, at its own page: never the canvas's.
           expect(target.pageUrl('/')).toMatch(/^http:\/\/preview\.test\/__component\/page\d+\/$/);
+          // A page whose files went with a restarted server is not there to measure.
+          const key = /\/__component\/(page\d+)\//.exec(target.pageUrl('/')!)?.[1];
+          if (key && ctl.gone.has(key)) return { error: 'That page is not on the preview server.' };
           measured.push({ conversationId, heading: hero(target.state()!).props.heading });
           return { pageId: req.pageId, issues: [], checks: {} };
         },
@@ -143,9 +160,10 @@ async function setup() {
       });
       return {
         host: made.host,
+        // Heard once it has let go of everything.
         dispose: async () => {
-          disposed.push(conversationId);
           await made.dispose();
+          disposed.push(conversationId);
         }
       };
     }
@@ -166,7 +184,7 @@ async function setup() {
     session.unpinDesign(seed.pin);
     return hero(seed.state).props.heading;
   };
-  return { dir, session, orch, adapters, events, disposed, prepared, released, measured, ctx, statuses, headingOf };
+  return { dir, session, orch, adapters, events, disposed, prepared, released, measured, ctx, statuses, headingOf, ctl };
 }
 
 describe('Try variations (#5176)', () => {
@@ -253,6 +271,34 @@ describe('Try variations (#5176)', () => {
     expect(env.released.sort()).toEqual(env.prepared.map((p) => p.key).sort());
   });
 
+  it('prepares a variation’s page again after a failed try, and after the preview server restarted', async () => {
+    const env = await setup();
+    const parent = (await env.orch.newConversation()).id;
+    const home = env.session.state.site.homePageId;
+    const measure = (id: string) => call(id, 'inspect_layout', { pageId: home, viewport: 'desktop' });
+    const restarted = new Gate();
+    env.adapters.push(
+      new ScriptAdapter([measure('m1'), measure('m2'), [restarted, ...measure('m3')], done('Measured it.')]),
+      takes(env.session.state, 'Second', null)
+    );
+    // The first try finds the preview down.
+    env.ctl.failing = 1;
+    const made = await env.orch.tryVariations('Check the hero', env.ctx(), 2, parent);
+    expect(made.ok).toBe(true);
+    const first = made.variations![0].conversationId;
+    await until(() => restarted.reached, 'the second measurement');
+    const once = env.prepared.length;
+    // Measured once it could be prepared: the failure was not kept.
+    expect(env.measured.filter((m) => m.conversationId === first)).toHaveLength(1);
+    // The preview server restarts, taking every prepared page with it.
+    for (const p of env.prepared) env.ctl.gone.add(p.key);
+    restarted.release();
+    await until(() => !env.orch.busy, 'both variations to end');
+    // Measured again, from a page prepared again.
+    expect(env.measured.filter((m) => m.conversationId === first)).toHaveLength(2);
+    expect(env.prepared.length).toBeGreaterThan(once);
+  });
+
   it('stops a variation cleanly: its draft goes, its branch and the site stay as they were', async () => {
     const env = await setup();
     const parent = (await env.orch.newConversation()).id;
@@ -283,6 +329,8 @@ describe('Try variations (#5176)', () => {
     await until(() => stuck.reached, 'the first variation to change its draft and wait');
     const before = { revision: env.session.revision, head: env.session.branchHead!(stopped.conversationId) };
     await env.orch.stopRun(stopped.runId!);
+    // Stopped means its draft and pages are gone already.
+    expect(env.disposed).toContain(stopped.conversationId);
     await until(() => !env.orch.busy, 'both variations to end');
     const ended = (await env.orch.readConversation(stopped.conversationId)).conversation.messages.at(-1)!;
     expect(ended.result?.status).toBe('cancelled');
@@ -359,6 +407,102 @@ describe('Try variations (#5176)', () => {
     await until(() => !env.orch.busy, 'the parent’s request to end');
   });
 
+  it('sends an edit in a conversation opened to be read on a draft of its design, with nothing else going', async () => {
+    const env = await setup();
+    const parent = (await env.orch.newConversation()).id;
+    const gate = new Gate();
+    env.adapters.push(takes(env.session.state, 'Tried', gate), takes(env.session.state, 'Other', null));
+    const made = await env.orch.tryVariations('Try a new hero', env.ctx(), 2, parent);
+    const fork = made.variations![0].conversationId;
+    await until(() => gate.reached, 'the variation to reach its model');
+    // Opened while it is tried: read, the parent's design left on the site.
+    expect((await env.orch.openConversation(fork)).checkout?.status).toBe('blocked');
+    gate.release();
+    await until(() => !env.orch.busy, 'the variations to end');
+    const site = { state: env.session.state, owner: env.session.branchNow() };
+    env.adapters.push(takes(env.session.state, 'Tried, refined', null));
+    const sent = await env.orch.send('Refine it', env.ctx(), fork);
+    expect(sent).toMatchObject({ ok: true });
+    await until(() => !env.orch.busy, 'the edit to end');
+    expect(env.statuses(sent.runId!).at(-1)?.status).toBe('completed');
+    // Kept as the conversation's own design; the site, and whose design it is, never changed.
+    expect(await env.headingOf(fork)).toBe('Tried, refined');
+    expect(env.session.state).toBe(site.state);
+    expect(env.session.branchNow()).toBe(site.owner);
+  });
+
+  it('keeps a variation off the site from the moment it is made, before its request is admitted', async () => {
+    const env = await setup();
+    const parent = (await env.orch.newConversation()).id;
+    env.adapters.push(takes(env.session.state, 'One', null), takes(env.session.state, 'Two', null));
+    let held: string | null = null;
+    let admit!: () => void;
+    const admitted = new Promise<void>((r) => (admit = r));
+    env.ctl.hold = async (id) => {
+      if (held) return;
+      held = id;
+      await admitted;
+    };
+    const trying = env.orch.tryVariations('Try a new hero', env.ctx(), 2, parent);
+    await until(() => held !== null, 'the first variation’s draft to be asked for');
+    // The second is made, its request not sent yet: opened now, it is read.
+    const list = (await env.orch.loadConversations()).list.map((c) => c.id);
+    const waiting = list.find((id) => id !== parent && id !== held)!;
+    expect(waiting).toBeDefined();
+    expect((await env.orch.openConversation(waiting)).checkout?.status).toBe('blocked');
+    expect((await env.orch.openConversation(held!)).checkout?.status).toBe('blocked');
+    expect(env.session.branchNow()).toBe(parent);
+    admit();
+    expect(await trying).toMatchObject({ ok: true });
+    await until(() => !env.orch.busy, 'the variations to end');
+  });
+
+  it('brings back no conversation the history was cleared of while the variations were being sent', async () => {
+    const env = await setup();
+    const parent = (await env.orch.newConversation()).id;
+    env.adapters.push(takes(env.session.state, 'One', null), takes(env.session.state, 'Two', null));
+    let admit!: () => void;
+    const admitted = new Promise<void>((r) => (admit = r));
+    let asked = false;
+    env.ctl.hold = async () => {
+      asked = true;
+      await admitted;
+    };
+    const trying = env.orch.tryVariations('Try a new hero', env.ctx(), 2, parent);
+    await until(() => asked, 'the first variation’s draft to be asked for');
+    await env.orch.clearHistory();
+    admit();
+    const r = await trying;
+    expect(r.ok).toBe(false);
+    expect(env.orch.busy).toBe(false);
+    expect(existsSync(join(env.dir, '.siteorigin', 'sessions', 'chat', `${parent}.json`))).toBe(false);
+    expect((await env.orch.loadConversations()).list.map((c) => c.id)).not.toContain(parent);
+  });
+
+  it('sends no variation once the AI is stopped while they are being sent', async () => {
+    const env = await setup();
+    const parent = (await env.orch.newConversation()).id;
+    env.adapters.push(takes(env.session.state, 'One', null), takes(env.session.state, 'Two', null));
+    let admit!: () => void;
+    const admitted = new Promise<void>((r) => (admit = r));
+    let asked = false;
+    env.ctl.hold = async () => {
+      asked = true;
+      await admitted;
+    };
+    const trying = env.orch.tryVariations('Try a new hero', env.ctx(), 2, parent);
+    await until(() => asked, 'the first variation’s draft to be asked for');
+    env.orch.stop();
+    admit();
+    const r = await trying;
+    expect(r).toMatchObject({ ok: false });
+    expect(r.variations?.every((v) => !v.runId)).toBe(true);
+    expect(env.orch.busy).toBe(false);
+    // Each draft made for a request turned away is let go of.
+    expect(env.session.branchNow()).toBe(parent);
+    expect(r.conversation?.messages.at(-1)?.result?.status).toBe('failed');
+  });
+
   it('refuses what a draft can’t hold, and a count it doesn’t offer', async () => {
     const env = await setup();
     const parent = (await env.orch.newConversation()).id;
@@ -367,6 +511,7 @@ describe('Try variations (#5176)', () => {
       await env.orch.tryVariations('Make it bolder', { ...env.ctx(), scope: 'site', component: { id: 'x', name: 'Hero' } }, 2, parent)
     ).toMatchObject({ ok: false, message: expect.stringContaining('page, an element of it or the whole site') });
     expect(await env.orch.tryVariations('Make it bolder', env.ctx(), 4, parent)).toMatchObject({ ok: false });
+    expect(await env.orch.tryVariations('Make it bolder', env.ctx(), 1, parent)).toMatchObject({ ok: false });
     expect(await env.orch.tryVariations('   ', env.ctx(), 2, parent)).toMatchObject({ ok: false });
     expect(env.orch.conversation?.messages ?? []).toHaveLength(0);
   });

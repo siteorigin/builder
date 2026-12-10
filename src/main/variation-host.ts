@@ -19,8 +19,10 @@ export interface VariationHostDeps {
   compile(state: ProjectState): Promise<Diagnostic[]>;
   /** A page of the draft's site prepared as an isolated page of the preview server running now. */
   prepare(state: ProjectState, pageId: string): Promise<{ ok: true; key: string; path: string } | { ok: false; message: string }>;
-  /** Its files removed again. */
-  release(key: string): void;
+  /** Its files removed again: resolves once they are gone. */
+  release(key: string): Promise<void>;
+  /** Whether a page prepared under `key` is still on the preview server (its files go when the server stops). */
+  prepared(key: string): boolean;
   /** The preview server's address while it runs, else null. */
   previewUrl(): string | null;
   /** Measure a page at `target` (the layout inspector, with no wait for the canvas's preview to publish). */
@@ -55,9 +57,15 @@ export function variationRunHost(draft: DraftSession, deps: VariationHostDeps): 
   let measuring = 0;
   let idle: (() => void) | null = null;
 
+  /** Removals of pages let go of, each until its files are gone: disposal waits for them all. */
+  const removing = new Set<Promise<void>>();
   const drop = (key: string, p: Prepared) => {
     if (pages.get(key) === p) pages.delete(key);
-    void p.made.then((m) => (m.ok ? deps.release(m.key) : undefined)).catch(() => undefined);
+    const gone: Promise<void> = p.made
+      .then((m) => (m.ok ? deps.release(m.key) : undefined))
+      .catch(() => undefined)
+      .finally(() => removing.delete(gone));
+    removing.add(gone);
   };
   // The draft moved on: each page of an earlier state goes once nothing measures it.
   const unhear = draft.onChange(() => {
@@ -73,9 +81,21 @@ export function variationRunHost(draft: DraftSession, deps: VariationHostDeps): 
     // A variation's pages are measured from its draft as it is now; its posts and archives are not prepared on their own.
     const state = draft.state;
     const revision = draft.revision;
-    if (!Object.hasOwn(state.pages, pageId)) return { error: 'There is no such page in this variation.' };
+    // A post or an archive is laid out by its page template, which a variation's page view leaves out: said, so the
+    // request measures one of its pages instead.
+    if (!Object.hasOwn(state.pages, pageId))
+      return {
+        error:
+          'Only a variation’s own pages can be measured while it is tried: its posts and archives are measured once it is opened. Measure one of its pages instead.'
+      };
     const key = `${revision}\u0000${pageId}`;
     let p = pages.get(key);
+    // One prepared before the preview server restarted went with it: it is prepared again.
+    if (p && !p.readers) {
+      const was = await p.made.catch(() => null);
+      if (pages.get(key) === p && was?.ok && !deps.prepared(was.key)) drop(key, p);
+    }
+    p = pages.get(key);
     if (!p) {
       p = { made: deps.prepare(state, pageId), readers: 0, stale: false };
       pages.set(key, p);
@@ -85,7 +105,11 @@ export function variationRunHost(draft: DraftSession, deps: VariationHostDeps): 
     measuring++;
     try {
       const made = await held.made;
-      if (!made.ok) return { error: made.message };
+      // One that could not be prepared is not kept: the next measurement prepares it again.
+      if (!made.ok) {
+        if (pages.get(key) === held) pages.delete(key);
+        return { error: made.message };
+      }
       if (stop.signal.aborted || draft.gone) return { error: DRAFT_GONE };
       const server = deps.previewUrl();
       if (!server) return { error: 'The preview is not running.' };
@@ -130,6 +154,7 @@ export function variationRunHost(draft: DraftSession, deps: VariationHostDeps): 
         // Each measurement under way ends at once (its signal); its page goes once it has.
         if (measuring) await new Promise<void>((r) => (idle = r));
         for (const [key, p] of [...pages]) drop(key, p);
+        while (removing.size) await Promise.allSettled([...removing]);
       })();
       return disposed;
     }

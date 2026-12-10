@@ -1161,6 +1161,11 @@ export class Controller {
     return this.lifecycle.prepareSavedVersionPage(id, pageId, key);
   }
 
+  /** Whether isolated preview `key` is still on the preview server (#5176). */
+  hasComponentPreview(key: string): boolean {
+    return this.lifecycle.hasComponentPreview(key);
+  }
+
   /** A page of a variation's draft prepared to be measured (#5176); released with releaseComponentPreview. */
   prepareDraftPage(
     state: ProjectState,

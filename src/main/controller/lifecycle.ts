@@ -4652,19 +4652,36 @@ export class ProjectLifecycle {
     const root = this.stage ?? session.dir;
     // The lock is read again before writing into the project: a takeover the heartbeat has not seen yet gets nothing.
     if (!this.stage && !(await session.stillOwner())) return notRunning;
-    let written: { key: string; path: string };
+    // Looked at again with nothing awaited before the write starts: from here, stopping the preview waits for the write,
+    // and for its files to go again if they are no longer wanted.
+    if (!stillShown() || (this.stage ?? session.dir) !== root) return notRunning;
+    let done!: () => void;
+    const busy = new Promise<void>((r) => (done = r));
+    this.branchWrites.add(busy);
     try {
-      written = await writeComponentPreview(root, inlined.files);
-    } catch (e) {
-      return { ok: false, message: `The variation’s page could not be prepared: ${(e as Error).message}` };
+      let written: { key: string; path: string };
+      try {
+        written = await writeComponentPreview(root, inlined.files);
+      } catch (e) {
+        return { ok: false, message: `The variation’s page could not be prepared: ${(e as Error).message}` };
+      }
+      // The preview server it was made for stopped (or started stopping), or the project closed, meanwhile: its files go
+      // with it.
+      if (!stillShown() || (this.stage ?? session.dir) !== root) {
+        await removeComponentPreview(root, written.key).catch(() => undefined);
+        return notRunning;
+      }
+      this.componentPreviews.set(written.key, root);
+      return { ok: true, ...written };
+    } finally {
+      this.branchWrites.delete(busy);
+      done();
     }
-    // The preview server it was made for stopped (or started stopping), or the project closed, meanwhile: its files go with it.
-    if (!stillShown() || (this.stage ?? session.dir) !== root) {
-      await removeComponentPreview(root, written.key).catch(() => undefined);
-      return notRunning;
-    }
-    this.componentPreviews.set(written.key, root);
-    return { ok: true, ...written };
+  }
+
+  /** Whether the isolated preview under `key` is still there to be shown (prepareDraftPage): gone once its server stopped. */
+  hasComponentPreview(key: string): boolean {
+    return this.componentPreviews.has(key);
   }
 
   /** Remove a prepared component preview's files. */

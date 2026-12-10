@@ -736,9 +736,10 @@ export interface State {
   conversationsEdited: number;
   /**
    * The composer's message is tried as variations (#5176) when sent, as a selection's Try variations… asks: each in a
-   * conversation of its own, tried on drafts of the open one's design.
+   * conversation of its own, tried on drafts of the open one's design. Asked in one conversation of one opening of the
+   * project (variationsKey), and only there (variationsArmed): another conversation, or project, sends as usual.
    */
-  chatVariations: boolean;
+  chatVariations: string | null;
   componentPreview: {
     opening: string;
     id: string;
@@ -1312,7 +1313,7 @@ const live = create<State>((set) => ({
   assetsExpanded: null,
   designVariations: null,
   conversationsEdited: 0,
-  chatVariations: false,
+  chatVariations: null,
   viewport: 1280,
   previewScheme: 'system',
   previewReducedMotion: false,
@@ -4712,6 +4713,14 @@ function trackedRuns(s: Omit<RunFields, 'aiRuns' | 'runSaveable' | 'runCapturing
 }
 
 /** Request `runId` as `s` tracks it, going or waiting its turn (#5169), or null when it tracks none by that ID. */
+/** Where the composer was asked to try its message as variations (#5176): this opening of the project, this conversation. */
+export const variationsKey = (s: Pick<State, 'snapshot' | 'conversation'>): string | null =>
+  s.snapshot?.workspaceKey && s.conversation ? `${s.snapshot.workspaceKey}\n${s.conversation.id}` : null;
+
+/** Whether the composer's message is tried as variations (#5176): asked in the conversation open now, in this opening. */
+export const variationsArmed = (s: Pick<State, 'snapshot' | 'conversation' | 'chatVariations'>): boolean =>
+  s.chatVariations !== null && s.chatVariations === variationsKey(s);
+
 export const trackedRun = (s: Parameters<typeof trackedRuns>[0], runId: string): RunState | null => {
   const runs = trackedRuns(s);
   return Object.hasOwn(runs, runId) ? runs[runId] : null;

@@ -3,7 +3,7 @@
  * by the project session as its own batches are, and kept by moving that branch's head. The open site, its documents,
  * its revision and its History never change for it, and stopping it puts the draft back.
  */
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -167,6 +167,97 @@ describe('a variation’s draft (#5176)', () => {
     await s.ownBranch('c_v1');
     await expect(d.completeRun('Rename')).rejects.toThrow(VARIATION_ON_SITE);
     d.release();
+  });
+
+  it('keeps nothing once its request is stopped while it waits to be kept', async () => {
+    const { s, seed } = await family(['c_v1']);
+    const d = await draftOf(s, 'c_v1');
+    await d.beginRun('run_v1');
+    await rename(d, 'Stopped', 'run_v1');
+    let wanted = true;
+    const kept = d.completeRun('Rename', undefined, () => wanted);
+    // Stop pressed while the commit waits for the project's turn.
+    wanted = false;
+    await expect(kept).rejects.toThrow('Canceled');
+    expect(s.branchHead('c_v1')).toBe(seed.ref);
+    d.release();
+  });
+
+  it('moves no head for a turn that changed nothing, and records it at the design it started from', async () => {
+    const { dir, s, seed } = await family(['c_v1']);
+    const d = await draftOf(s, 'c_v1');
+    await d.beginRun('run_v1');
+    expect(await d.completeRun('Nothing')).toBe(false);
+    expect(s.branchHead('c_v1')).toBe(seed.ref);
+    expect(history(dir).turnStates?.find((t) => t.runId === 'run_v1')?.ref).toBe(seed.ref);
+    d.release();
+  });
+
+  it('answers a tool call asked again with its first answer, and refuses its key for another change', async () => {
+    const { s } = await family(['c_v1']);
+    const d = await draftOf(s, 'c_v1');
+    await d.beginRun('run_v1');
+    const opts = { label: 'Rename site', source: 'ai' as const, runId: 'run_v1', history: true, idempotencyKey: 'call_1' };
+    const first = await d.apply({ operations: [{ type: 'site.update', name: 'Once' }], expectedRevision: d.revision }, opts);
+    expect(first.ok).toBe(true);
+    const again = await d.apply({ operations: [{ type: 'site.update', name: 'Once' }], expectedRevision: d.revision - 1 }, opts);
+    expect(again).toEqual(first);
+    const other = await d.apply({ operations: [{ type: 'site.update', name: 'Other' }] }, opts);
+    expect(other.ok).toBe(false);
+    expect(other.error?.code).toBe('INVALID_ARGUMENT');
+    expect(d.state.site.name).toBe('Once');
+    d.release();
+  });
+
+  it('holds the site’s Content mode as it is now, not the one its design was saved with', async () => {
+    const { s } = await family(['c_v1']);
+    const d = await draftOf(s, 'c_v1');
+    await d.beginRun('run_v1');
+    const brand = (value: string) =>
+      d.apply(
+        { operations: [{ type: 'token.set', tokenId: 'color.brand', value }] },
+        { label: 'Brand', source: 'ai', runId: 'run_v1', history: true }
+      );
+    expect((await brand('#123456')).ok).toBe(true);
+    // Turned on while the variation is tried: its next design change is refused, its draft left as it was.
+    expect((await s.setEditingMode('content')).ok).toBe(true);
+    const refused = await brand('#654321');
+    expect(refused.ok).toBe(false);
+    expect(refused.error?.code).toBe('SCOPE_MISMATCH');
+    // And off again: design changes are the draft's to make.
+    expect((await s.setEditingMode('full')).ok).toBe(true);
+    expect((await brand('#abcdef')).ok).toBe(true);
+    d.release();
+  });
+
+  it('is not put back over a variation kept since by Undo of a switch away from it', async () => {
+    const { dir, s } = await family(['c_v1']);
+    for (const id of ['c_parent', 'c_v1']) {
+      mkdirSync(join(dir, '.siteorigin', 'sessions', 'chat'), { recursive: true });
+      writeFileSync(
+        join(dir, '.siteorigin', 'sessions', 'chat', `${id}.json`),
+        JSON.stringify({ id, title: id, createdAt: '', messages: [] })
+      );
+    }
+    // The parent's design moves on, so the two differ.
+    expect((await s.apply({ operations: [{ type: 'site.update', name: 'Parent moved on' }] }, { label: 'Rename' })).ok).toBe(true);
+    // The variation on the site, then the parent's design back: a switch away from the variation, the latest step.
+    expect((await s.checkoutBranch('c_v1', { title: 'c_v1', running: null }))?.status).toBe('applied');
+    expect((await s.checkoutBranch('c_parent', { title: 'c_parent', running: null }))?.status).toBe('applied');
+    const d = await draftOf(s, 'c_v1');
+    await d.beginRun('run_v1');
+    await rename(d, 'Kept variation', 'run_v1');
+    expect(await d.completeRun('Rename')).toBe(true);
+    const kept = s.branchHead('c_v1')!;
+    d.release();
+    // Undo would put the variation's earlier design on the site as its own: refused, its head left where it was kept.
+    const undone = await s.undo();
+    expect(undone.ok).toBe(false);
+    expect(undone.error?.code).toBe('CONFLICT');
+    expect(s.branchHead('c_v1')).toBe(kept);
+    expect(siteName(dir, kept)).toBe('Kept variation');
+    expect(s.branchNow()).toBe('c_parent');
+    expect(s.state.site.name).toBe('Parent moved on');
   });
 
   it('refuses a batch that is not the AI’s own', async () => {

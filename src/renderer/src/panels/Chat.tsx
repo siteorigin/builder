@@ -81,7 +81,8 @@ import {
   stoppedRun,
   toastWithId,
   dismissToast,
-  errorText
+  errorText,
+  variationsArmed
 } from '../store';
 import {
   afterSendMessage,
@@ -384,7 +385,7 @@ export function Chat() {
   const setAside = useStore((s) => s.chatSetAside);
   const chatMode = useStore((s) => s.chatMode);
   /** The composer's message goes as Try variations (#5176), as asked from a selection's Try variations…. */
-  const chatVariations = useStore((s) => s.chatVariations);
+  const chatVariations = useStore(variationsArmed);
   const variationsMenu = useMenu();
   const runMode = useStore((s) => shownRun(s)?.mode ?? null);
   const askMode = chatMode === 'ask';
@@ -1687,10 +1688,11 @@ export function Chat() {
   const takesImage = (q: WaitingQuestion | null): q is WaitingQuestion => !!q && !q.question.widen && !q.question.formRouting;
   /**
    * Whether `q` can be answered with an image added now, from the computer: never a live-session guest's, whose request
-   * the host's own files never reach (Orchestrator.admitAnswerImage). A library image still answers it.
+   * the host's own files never reach, nor a variation's, whose draft never sees the site's Assets (#5176,
+   * Orchestrator.admitAnswerImage). A library image still answers it.
    */
   const takesNewImage = (q: WaitingQuestion | null): q is WaitingQuestion =>
-    takesImage(q) && !msgs.find((m) => m.id === q.messageId)?.guest;
+    takesImage(q) && !msgs.find((m) => m.id === q.messageId)?.guest && runTracked(getState(), q.runId)?.target !== 'draft';
   /** Whether `q` is still the question the AI waits on, unanswered, in the project it was asked in. */
   const stillAsked = (q: WaitingQuestion, opening: string | undefined) => () => {
     const s = getState();
@@ -3096,13 +3098,15 @@ export function Chat() {
       // The request and the reply saying where its variations are join this conversation; each variation is a new one,
       // compared with it side by side.
       const now = getState();
+      const here = !!r.conversation && now.conversation?.id === r.conversation.id && now.snapshot?.workspaceKey === opening;
       setState({
-        chatVariations: false,
+        chatVariations: null,
         conversationsEdited: now.conversationsEdited + 1,
-        ...(r.conversation && now.conversation?.id === r.conversation.id ? { conversation: r.conversation } : {})
+        ...(here ? { conversation: r.conversation } : {})
       });
       if (r.message) toast(r.message, 'info');
-      void openDesignVariations();
+      // Compared only where they were asked for: with that conversation still open, in the same opening of the project.
+      if (here) void openDesignVariations();
     }
     // A continuation was never typed, so whatever is in the composer is the user's own next message.
     if (context) return true;
@@ -5711,7 +5715,7 @@ export function Chat() {
                             ...(chatVariations
                               ? [
                                   { separator: true },
-                                  { label: 'Send as one request instead', onSelect: () => setState({ chatVariations: false }) }
+                                  { label: 'Send as one request instead', onSelect: () => setState({ chatVariations: null }) }
                                 ]
                               : [])
                           ],

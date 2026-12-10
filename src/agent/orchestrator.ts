@@ -701,9 +701,9 @@ export class Orchestrator extends ConversationStore {
     // Ended before anything is told of it, so a listener that throws never leaves it in the registry, or its end unsettled.
     if (this.runs.get(run.id) === run) this.runs.delete(run.id);
     // A variation's draft, and anything prepared of it, go with it (#5176).
-    void run.dispose?.().catch(() => undefined);
+    const disposed = run.dispose?.().catch(() => undefined);
     const saved = this.queueSave(run.transcript);
-    void saved.finally(() => run.finish?.());
+    void Promise.allSettled([saved, disposed]).then(() => run.finish?.());
     // Told after: one listener that throws keeps neither the rest from hearing nor the next waiting from going.
     const tell = (what: () => void) => {
       try {
@@ -741,7 +741,16 @@ export class Orchestrator extends ConversationStore {
   admitAnswerImage(runId: string, questionId: string): { edit: boolean; done: () => void } | null {
     const run = this.runs.get(runId);
     const pending = run ? run.pendingQuestion : null;
-    if (!run || !pending || pending.id !== questionId || run.delegation || run.status !== 'awaiting-input' || run.abort.signal.aborted)
+    // Nor a variation's (#5176): an image added now goes into the site's Assets, which its draft never sees.
+    if (
+      !run ||
+      !pending ||
+      pending.id !== questionId ||
+      run.delegation ||
+      run.target === 'draft' ||
+      run.status !== 'awaiting-input' ||
+      run.abort.signal.aborted
+    )
       return null;
     const q = run.message.questions?.find((x) => x.id === questionId);
     if (!q || q.widen || q.formRouting) return null;
@@ -1222,15 +1231,16 @@ export class Orchestrator extends ConversationStore {
     // A collaborator's question is about the preview they see, whichever conversation the host has open.
     const asIs = !!delegation && mode === 'ask';
     // An edit of a conversation whose design is not on the site works on a draft of that design (#5176), never the
-    // site: a variation's always, and the author's own in a conversation with a design of its own while another
-    // conversation's request holds the site. Anything a draft can't hold (a component's design, a post, a layout) waits
-    // for the site as it did.
+    // site: a variation's always, and the author's own in a conversation with a design of its own, opened to be read
+    // while the site holds another's, whether or not another request is going. Anything a draft can't hold (a
+    // component's design, a post, a layout) has its design put on the site as it did, and so does a request with a
+    // selection: what is selected on the canvas belongs to the design the site shows.
     const draft =
       !!this.deps.variation &&
       mode === 'edit' &&
       !delegation &&
       draftable(context) &&
-      (!!variation || (elsewhere && !!session.branchHead?.(conv.id)));
+      (!!variation || (!!session.branchNow && session.branchNow() !== conv.id && !!session.branchHead?.(conv.id) && !context.selection));
     if (variation && !draft) return { ok: false, message: 'That request can’t be tried as a variation.' };
     if (session.branchNow && session.branchNow() !== conv.id && !elsewhere && !asIs && !draft) {
       const unloaded = await this.designFor(conv, session, !!delegation, context?.mode === 'ask');
@@ -1263,7 +1273,9 @@ export class Orchestrator extends ConversationStore {
       }));
       if ('error' in made) return { ok: false, message: made.error };
       host = made.host;
-      dispose = () => made.dispose();
+      // Let go of once, however many ways the request ends (cancelled waiting, its end, a refusal now).
+      let disposing: Promise<void> | null = null;
+      dispose = () => (disposing ??= made.dispose());
       // Checked again once it is made: the project, the conversation or a stop may have moved on meanwhile.
       const moved = this.closing
         ? 'The project is closing.'
@@ -1278,9 +1290,14 @@ export class Orchestrator extends ConversationStore {
                 : this.runIn(conv.id) || conv.messages.length !== turns
                   ? working.message
                   : null;
-      if (moved) {
-        void made.dispose().catch(() => undefined);
-        return { ok: false, message: moved };
+      // A page asked about is one the draft has: its conversation's design may have none by that ID.
+      const missing =
+        !moved && context.scope === 'page' && !Object.hasOwn(host.session.state.pages, context.pageId)
+          ? `${context.pageTitle || 'That page'} isn’t in this conversation’s design. Choose a page it has, then send again.`
+          : null;
+      if (moved || missing) {
+        await dispose().catch(() => undefined);
+        return { ok: false, message: (moved ?? missing)! };
       }
     } else host = this.hostFor(session);
     if (!host)
@@ -1405,6 +1422,7 @@ export class Orchestrator extends ConversationStore {
   }> {
     const opening = this.opening;
     const generation = this.generation;
+    const clears = this.clears;
     if (this.switchingNow) await this.switched();
     const unreadable = { ok: false, message: 'Your message could not be read. Try sending it again.' };
     if (count !== 2 && count !== 3) return unreadable;
@@ -1462,6 +1480,14 @@ export class Orchestrator extends ConversationStore {
       const after = moved();
       if (after) return after;
     }
+    // What is selected on the canvas is part of the design the site shows: another conversation's, when this one's is
+    // its own branch. Its variations would change whatever has that ID in their design.
+    if (context.selection && session.branchNow() !== parent.id)
+      return {
+        ok: false,
+        message:
+          'What is selected belongs to the design on the site, not this conversation’s. Try variations of the page or the whole site.'
+      };
     const runId = newId('run');
     let seed: ForkStart;
     try {
@@ -1496,18 +1522,32 @@ export class Orchestrator extends ConversationStore {
       deleted: this.deleted,
       names: this.names
     };
+    /** Whether the fan-out still goes on: never into a history cleared, a project closed or a Stop asked for since. */
+    const going = () =>
+      this.clears === clears &&
+      !this.clearing &&
+      !this.closing &&
+      this.generation === generation &&
+      this.opening === opening &&
+      this.deps.session() === session;
+    // Saved with the reply each variation is forked from before any is: a fork made once another conversation is
+    // opened reads it from its file.
+    await this.queueSave(transcript);
     const children: Conversation[] = [];
     let failed: string | null = null;
     try {
       for (let k = 1; k <= count; k++) {
+        if (!going()) throw new Error('the project changed.');
         const made = await this.forkConversation(
           parent.id,
           { throughMessageId: reply.id, title: variationTitle(k, plainMentions(text)) },
           () => this.opening === opening,
           seed
         );
-        // Its design is its branch's, kept in the project's History: the conversation's file names none.
+        // Its design is its branch's, kept in the project's History: the conversation's file names none. Being tried
+        // from now, it opens to be read until its request is admitted, or turned away (draftingIn).
         const { designState: _designState, ...conv } = made;
+        this.variationsSending.add(conv.id);
         children.push(conv);
       }
     } catch (e) {
@@ -1516,25 +1556,38 @@ export class Orchestrator extends ConversationStore {
       if (children.length) session.unpinDesign?.(seed);
       else await session.forkAbandon?.(seed, parent.id, null).catch(() => undefined);
     }
-    if (!children.length) {
+    const variations: Array<{ conversationId: string; runId?: string }> = [];
+    const unsent: string[] = [];
+    try {
+      for (const [i, conv] of children.entries()) {
+        // A Stop asked for during the fan-out stops the variations not sent yet too.
+        const r = !going()
+          ? { ok: false, message: 'The AI was stopped, so it was not sent.', runId: undefined }
+          : await this.send(variationAsk(i + 1, children.length), structuredClone(context), undefined, recipient, undefined, {
+              conv
+            }).catch((e: unknown) => ({ ok: false, message: e instanceof Error ? e.message : String(e), runId: undefined }));
+        this.variationsSending.delete(conv.id);
+        variations.push({ conversationId: conv.id, ...(r.runId ? { runId: r.runId } : {}) });
+        if (!r.ok) unsent.push(`“${conv.title}” wasn’t started: ${r.message ?? 'it could not be sent.'}`);
+      }
+    } finally {
+      for (const conv of children) this.variationsSending.delete(conv.id);
+    }
+    // The reply says what was tried: each variation whose request started.
+    const started = variations.filter((v) => v.runId).length;
+    if (!started)
       reply.result = {
         status: 'failed',
-        summary: `The variations could not be made: ${failed ?? 'the project changed.'}`,
+        summary: children.length
+          ? `No variation could be started. ${unsent.join(' ')}`
+          : `The variations could not be made: ${failed ?? 'the project changed.'}`,
         changes: [],
         validation: [],
         canUndo: false
       };
-    } else if (children.length < count) reply.result = { ...reply.result!, summary: variationsReply(children.length) };
-    await this.queueSave(transcript);
-    const variations: Array<{ conversationId: string; runId?: string }> = [];
-    const unsent: string[] = [];
-    for (const [i, conv] of children.entries()) {
-      const r = await this.send(variationAsk(i + 1, children.length), structuredClone(context), undefined, recipient, undefined, {
-        conv
-      }).catch((e: unknown) => ({ ok: false, message: e instanceof Error ? e.message : String(e), runId: undefined }));
-      variations.push({ conversationId: conv.id, ...(r.runId ? { runId: r.runId } : {}) });
-      if (!r.ok) unsent.push(`“${conv.title}” wasn’t started: ${r.message ?? 'it could not be sent.'}`);
-    }
+    else if (started < count) reply.result = { ...reply.result!, summary: variationsReply(started) };
+    // A history cleared meanwhile took the conversation with it: saved now, it would come back.
+    if (reply.result!.summary !== said && this.clears === clears && !this.clearing) await this.queueSave(transcript);
     const message = [
       failed && children.length ? `Only ${children.length} of ${count} variations could be made: ${failed}` : null,
       ...unsent
@@ -1542,8 +1595,8 @@ export class Orchestrator extends ConversationStore {
       .filter(Boolean)
       .join(' ');
     return {
-      ok: children.length > 0,
-      ...(message || !children.length ? { message: message || reply.result!.summary } : {}),
+      ok: started > 0,
+      ...(message || !started ? { message: message || reply.result!.summary } : {}),
       conversation: structuredClone(parent),
       variations
     };
@@ -1603,7 +1656,8 @@ export class Orchestrator extends ConversationStore {
             active.transcript.opening === this.opening && active.target !== 'draft'
               ? active.transcript.session.noteTurnState?.(runId, active.transcript.conv.id).catch(() => undefined)
               : undefined;
-          // Its draft, and the pages prepared of it, go now it has kept its changes or rolled them back.
+          // Its draft, and the pages prepared of it, go now it has kept its changes or rolled them back: started at once,
+          // waited for before the request is said to have ended (finally, below).
           void active.dispose?.().catch(() => undefined);
           // Only this run's own entry goes: the registry never loses another request's.
           if (this.runs.get(runId) === active) this.runs.delete(runId);
@@ -1620,6 +1674,9 @@ export class Orchestrator extends ConversationStore {
           this.pump();
           await saved;
         } finally {
+          // However the end went (one of its steps threw), a variation's draft and isolated pages are gone before Stop,
+          // or anything else waiting on the request, hears it has ended.
+          await active.dispose?.().catch(() => undefined);
           active.finish?.();
         }
       });
@@ -2732,8 +2789,9 @@ export class Orchestrator extends ConversationStore {
       // Stop, its changes would take away the step's Redo. Stopped while the notes were read, or as the step is decided,
       // a request that changed notes keeps nothing of it: it is rolled back.
       // So is Make it my own (#3478): its design is kept only as the request it was checked for.
+      // So is a variation's (#5176): stopped while its draft waits to be kept, its branch keeps the design it had.
       const stillWanted =
-        reviewQueued || versionsQueued.size || stepped || noteStage.changes().length || rebuild
+        reviewQueued || versionsQueued.size || stepped || noteStage.changes().length || rebuild || run.target === 'draft'
           ? () => !run.abort.signal.aborted
           : undefined;
       if (!versions.length || !session.completeRunWithVersions)

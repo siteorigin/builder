@@ -1679,7 +1679,8 @@ async function variationHost(
     compile: (state) =>
       compileProject(state, undefined, { cache: compileCacheFor(session), offload: (files) => compileWorkers.compile(files) }),
     prepare: (state, pageId) => controller.prepareDraftPage(state, pageId, opening),
-    release: (key) => void controller.releaseComponentPreview(key).catch(() => undefined),
+    release: (key) => controller.releaseComponentPreview(key).catch(() => undefined),
+    prepared: (key) => controller.hasComponentPreview(key),
     previewUrl: () => controller.previewServerUrl(),
     inspect: (req, signal, target) => layoutInspector.inspect(req, signal, undefined, target),
     live

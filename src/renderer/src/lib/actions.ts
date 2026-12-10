@@ -36,7 +36,8 @@ import {
   type Modal,
   type PostTextAt,
   type RemoteAiPin,
-  type State
+  type State,
+  variationsKey
 } from '../store';
 import { findTheme } from '@catalogue/index';
 import { focusWritingShown } from './focus-writing';
@@ -2184,7 +2185,9 @@ export function askAiAbout(ref: ElementRef | null, together = false) {
           selection: ref,
           ...(keep ? { layerSet: s.layerSet } : {}),
           chatMode: 'edit',
-          chatContextEnabled: { page: true, scope: 'selection' }
+          chatContextEnabled: { page: true, scope: 'selection' },
+          // An ordinary Edit with AI sends one request (Try variations… asks again for variations, #5176).
+          chatVariations: null
         }
       : {})
   });
@@ -2214,7 +2217,8 @@ export const variationsOfferedOn = (s: State, ref: ElementRef): boolean =>
  */
 export function tryVariationsOn(ref: ElementRef, together = false) {
   askAiAbout(ref, together);
-  if (getState().aiOpen && variationsOfferedOn(getState(), ref)) setState({ chatVariations: true });
+  const s = getState();
+  if (s.aiOpen && variationsOfferedOn(s, ref)) setState({ chatVariations: variationsKey(s) });
 }
 
 /**
