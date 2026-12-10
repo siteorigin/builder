@@ -71,7 +71,8 @@ const BRIDGE = `
   window.__emit = (channel, payload) => (window.__listeners[channel] || []).forEach((cb) => cb(payload));
   let saves = 0;
   const answers = {
-    codeFiles: async () => ({ ok: true, files: Object.keys(window.__files).sort().map((path) => ({ path, size: window.__files[path].text.length })), truncated: false, readOnly: null }),
+    // Held while window.__holdList says so, until window.__releaseList.
+    codeFiles: async () => (window.__holdList && (await new Promise((done) => { window.__holdList = false; window.__releaseList = done; })), { ok: true, files: Object.keys(window.__files).sort().map((path) => ({ path, size: window.__files[path].text.length })), truncated: false, readOnly: null }),
     readCodeFile: async (opening, path) => {
       window.__calls.push(['read', path, opening]);
       const f = window.__files[path];
@@ -241,6 +242,8 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
       taken?: string;
       /** An AI provider set up, so code with errors can be fixed with the AI. */
       ai?: boolean;
+      /** The first listing of the project's files held until window.__releaseList. */
+      holdList?: boolean;
     } = {}
   ) => {
     const code = setup.source ?? source;
@@ -254,7 +257,7 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
       'src/lib/Card.svelte': { text: '<p>card</p>\n', hash: 'h-card' },
       'src/routes/api/hello/+server.js': { text: 'export function GET() {}\n', hash: 'h-server' }
     };
-    const globals = `window.__dev = ${json(setup.dev ?? true)}; window.__start = ${json(setup.start ?? null)}; window.__at = ${json(setup.at ?? null)}; window.__spots = ${json(setup.spots ?? null)}; window.__project = ${json(setup.project ?? state)}; window.__pageId = ${json(home.id)}; window.__preview = ${json(PREVIEW)}; window.__files = ${json(files)}; window.__source = ${json({ source: code, hash: sourceHash(code), path: def.sourcePath, editable: true })}; window.__ai = ${json(!!setup.ai)};${setup.taken ? ` window.__taken = ${setup.taken};` : ''}`;
+    const globals = `window.__dev = ${json(setup.dev ?? true)}; window.__start = ${json(setup.start ?? null)}; window.__at = ${json(setup.at ?? null)}; window.__spots = ${json(setup.spots ?? null)}; window.__project = ${json(setup.project ?? state)}; window.__pageId = ${json(home.id)}; window.__preview = ${json(PREVIEW)}; window.__files = ${json(files)}; window.__source = ${json({ source: code, hash: sourceHash(code), path: def.sourcePath, editable: true })}; window.__ai = ${json(!!setup.ai)}; window.__holdList = ${json(!!setup.holdList)};${setup.taken ? ` window.__taken = ${setup.taken};` : ''}`;
     await page.route(`${SITE}/**`, (route) => {
       if (new URL(route.request().url()).pathname === '/app.js')
         return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script });
@@ -301,6 +304,43 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
       ['save', 'src/lib/util.js', 'export const a = 1;\nexport const b = 2;', 'h-util']
     ]);
     expect((await calls()).some((c) => c[0] === 'validate')).toBe(false);
+  });
+
+  it('opens the first file in its list when opened with none named, a component before the project’s files (#5242)', async () => {
+    await open();
+    await page.locator('.code-title-name', { hasText: 'Greeting' }).waitFor();
+    expect(await page.locator('.cw-file[aria-current="true"]').innerText()).toBe('Greeting');
+    expect(await page.getByText('Nothing is open yet.').count()).toBe(0);
+    await page.context().close();
+    // No code components: the first of the project's own files, in the list's order.
+    await open({ project: createStarterState('blank', 'Test Studio', false) });
+    await page.locator('.code-title-name', { hasText: 'Card.svelte' }).waitFor();
+    expect(await page.locator('.cw-file[aria-current="true"]').innerText()).toBe('Card.svelte');
+    expect((await calls()).filter((c) => c[0] === 'read')).toEqual([['read', 'src/lib/Card.svelte', 'w1']]);
+  });
+
+  it('keeps a file chosen before the list was read, and opens nothing after a choice (#5242)', async () => {
+    await open({ holdList: true });
+    // The components are listed from the project at once, the files once they are read: one chosen before that stays.
+    await page.locator('.cw-file', { hasText: 'Greeting' }).click();
+    await page.locator('.code-title-name', { hasText: 'Greeting' }).waitFor();
+    await page.evaluate('window.__releaseList()');
+    await page.locator('.cw-file', { hasText: 'util.js' }).waitFor();
+    await openFile('util.js');
+    // Moved to the Trash, nothing takes its place, however often the list is read again.
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.getByRole('alertdialog').or(page.getByRole('dialog', { name: 'Delete this file?' })).getByRole('button', { name: 'Move to Trash' }).click();
+    await page.getByText('Nothing is open yet.').waitFor();
+    await page.getByRole('button', { name: 'Refresh the file list' }).click();
+    await page.locator('.cw-file', { hasText: 'Card.svelte' }).waitFor();
+    await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+    expect(await page.getByText('Nothing is open yet.').count()).toBe(1);
+  });
+
+  it('opens nothing on its own when the project has no code yet (#5242)', async () => {
+    await open({ files: {}, project: createStarterState('blank', 'Test Studio', false) });
+    await page.getByText('No code of the project’s own yet.', { exact: false }).waitFor();
+    expect(await page.getByText('Nothing is open yet.').count()).toBe(1);
   });
 
   /**
@@ -362,7 +402,9 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
         'src/lib/Card.svelte': { text: '<div class="card"></div>\n<script>\n</script>\n<style>\n.card {}\n</style>\n', hash: 'h-card' }
       }
     });
-    await page.evaluate(`window.__packages = ['zod', '@scope/pkg']`);
+    // Declared after the first file opened on its own read the project's index: coming back to the app reads it again.
+    await page.locator('.code-title-name', { hasText: 'Greeting' }).waitFor();
+    await page.evaluate(`window.__packages = ['zod', '@scope/pkg']; window.dispatchEvent(new Event('focus'))`);
     await openFile('Card.svelte');
     const list = page.locator('.cm-tooltip-autocomplete');
     const options = () => list.locator('li[role="option"]');
@@ -1156,7 +1198,7 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
   });
 
   it('previews in a frame that never speaks for the canvas, a page or a component on its own', async () => {
-    await open();
+    await open({ start: { kind: 'file', path: 'src/lib/util.js' } });
     const frame = page.locator('.cw-preview iframe');
     await frame.waitFor();
     expect(await frame.getAttribute('name')).toMatch(/^so-measure-/);
@@ -1693,8 +1735,8 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await open({ styles: true, viewport: { width: 1400, height: 900 }, start: { kind: 'component', definitionId: def.id } });
     await page.locator('.cw-preview').waitFor();
     expect([await shown('Files'), await shown('Preview')]).toEqual([true, true]);
-    // The preview goes first.
-    await resize(900, 800);
+    // The preview goes first: 1000 wide leaves the editor its room beside the files alone.
+    await resize(1000, 800);
     expect([await shown('Files'), await shown('Preview')]).toEqual([true, false]);
     expect((await box('.cw-editor')).width).toBeGreaterThanOrEqual(360);
     // The narrower files fitPanes counts are the ones drawn.
@@ -1709,9 +1751,35 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await resize(1400, 900);
     expect([await shown('Files'), await shown('Preview')]).toEqual([true, true]);
     await page.getByRole('button', { name: 'Preview', exact: true }).click();
-    await resize(900, 800);
+    await resize(1000, 800);
     await resize(1400, 900);
     expect([await shown('Files'), await shown('Preview')]).toEqual([true, false]);
+  });
+
+  it('gives an endpoint reading room on a 1200 by 780 window, its request on one line beside it (#5242)', async () => {
+    const long = `export async function GET({ url }) {\n  return new Response(JSON.stringify({ quote: url.searchParams.get('quote') ?? 'a quote that runs on well past the editor’s edge' }));\n}\n`;
+    await open({
+      styles: true,
+      viewport: { width: 1200, height: 780 },
+      files: { 'src/routes/api/quote/+server.ts': { text: long, hash: 'h-quote' } },
+      start: { kind: 'file', path: 'src/routes/api/quote/+server.ts' }
+    });
+    await page.locator('.cm-content').waitFor();
+    // The preview is put away for the editor's room, one click away in the header.
+    expect([await shown('Files'), await shown('Preview')]).toEqual([true, false]);
+    expect((await box('.cw-editor')).width).toBeGreaterThanOrEqual(640);
+    // The endpoint wraps, as it does in the Endpoints panel: nothing runs off the editor's edge.
+    expect(await page.locator('.cm-content').getAttribute('class')).toContain('cm-lineWrapping');
+    expect(await page.evaluate(`(() => { const s = document.querySelector('.cw-editor .cm-scroller'); return s.scrollWidth - s.clientWidth; })()`)).toBeLessThanOrEqual(1);
+    await page.getByRole('button', { name: 'Preview and endpoint tools', exact: true }).click();
+    const pane = page.locator('.cw-preview');
+    const middle = async (el: ReturnType<typeof pane.getByRole>) => {
+      const b = (await el.boundingBox())!;
+      return b.y + b.height / 2;
+    };
+    const method = await middle(pane.getByRole('combobox', { name: 'Method' }));
+    expect(Math.abs((await middle(pane.getByRole('textbox', { name: 'Address and query' }))) - method)).toBeLessThan(2);
+    expect(Math.abs((await middle(pane.getByRole('button', { name: 'Send' }))) - method)).toBeLessThan(2);
   });
 
   it('shows a pane asked for where it does not fit, narrowed so the editor keeps its floor (#1897)', async () => {
