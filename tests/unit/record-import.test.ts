@@ -1805,11 +1805,7 @@ describe('HTML cells and pictures by their web addresses (#5394)', () => {
     expect(made('soil').values?.summary).toEqual([
       {
         type: 'p',
-        spans: [
-          { text: 'Read ' },
-          { text: 'the clay course', link: { type: 'entry', target: `courses/${made('clay').id}` } },
-          { text: ' first.' }
-        ]
+        spans: [{ text: 'Read ' }, { text: 'the clay course', link: { type: 'entry', target: made('clay').id } }, { text: ' first.' }]
       }
     ]);
     // The engine makes the entries in the file's order: Soil is not there yet as Clay is made.
@@ -1826,8 +1822,9 @@ describe('HTML cells and pictures by their web addresses (#5394)', () => {
       const started = Date.now();
       const p = plan(s, [header, ['Slow', 'slow', cell, '']]);
       expect(Date.now() - started).toBeLessThan(2000);
-      return (p.records[0].op as { values: { summary: Array<{ type: string; items?: unknown[]; spans?: Array<{ link?: unknown }> }> } })
-        .values.summary;
+      return (
+        p.records[0].op as unknown as { values: { summary: Array<{ type: string; items?: unknown[]; spans?: Array<{ link?: unknown }> }> } }
+      ).values.summary;
     };
     expect(timed(`<p><a href="mailto:a@b${'.b'.repeat(50_000)}@">mail</a></p>`)).toEqual([{ type: 'p', spans: [{ text: 'mail' }] }]);
     expect(timed(`<pre>${' '.repeat(200_000)}x</pre>`).length).toBe(1);
