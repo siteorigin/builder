@@ -127,6 +127,17 @@ describe('a container’s own Add button and the site header (#5224)', () => {
     expect(placeAdd('inside', short, frame, false, [foot])).toEqual({ left: 313.5, top: 505 });
   });
 
+  it('hangs a short container’s button from its foot while the foot shows past the header, and hides it once the foot goes under', () => {
+    // Its foot shows 10px below the header: the button hangs from that outline, clear of the header, as the edge
+    // button on that foot stays drawn below it.
+    const at = placeAdd('inside', { left: 0, top: 20, width: 800, height: 50 }, frame, false, [header])!;
+    expect(at).toEqual({ left: 776, top: 83.5 });
+    expect(clear(at, header)).toBe(true);
+    expect(placeAdd('after', { left: 0, top: 20, width: 800, height: 50 }, frame, false, [header])).not.toBeNull();
+    // Its foot under the header: nowhere to hang from, and no room inside.
+    expect(placeAdd('inside', { left: 0, top: 5, width: 800, height: 50 }, frame, false, [header])).toBeNull();
+  });
+
   it('keeps one beside a header it does not reach', () => {
     expect(placeAdd('inside', section(-390, 400), frame, false, [{ ...header, width: 400 }])).toEqual({ left: 776, top: 14 });
     // Right to left, its corner is the leading one, clear of a header over the other half.
