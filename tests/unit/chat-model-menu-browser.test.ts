@@ -57,7 +57,7 @@ const ENTRY = [
   '  }));',
   "  flushSync(() => createRoot(document.getElementById('root')).render(h(Chat)));",
   '};',
-  'window.so = { running: (conversationId) => useStore.setState({ runStatus: "running", activeRunId: "run_1", runConversationId: conversationId }), sendOnEnter: (on) => useStore.setState((s) => ({ settings: { ...s.settings, ai: { ...s.settings.ai, sendOnEnter: on } } })), modal: () => useStore.getState().modal, provider: () => useStore.getState().settings.ai.provider, toasts: () => useStore.getState().toasts.map((t) => t.text), providers: (list) => { window.bridge.providers = list; useStore.setState({ providers: list }); } };'
+  'window.so = { mode: (chatMode) => useStore.setState({ chatMode }), running: (conversationId) => useStore.setState({ runStatus: "running", activeRunId: "run_1", runConversationId: conversationId }), sendOnEnter: (on) => useStore.setState((s) => ({ settings: { ...s.settings, ai: { ...s.settings.ai, sendOnEnter: on } } })), modal: () => useStore.getState().modal, provider: () => useStore.getState().settings.ai.provider, toasts: () => useStore.getState().toasts.map((t) => t.text), providers: (list) => { window.bridge.providers = list; useStore.setState({ providers: list }); } };'
 ].join('\n');
 
 /**
@@ -79,7 +79,8 @@ const BRIDGE = `
     'app.getSettings': () => b.settings,
     'ai.providers': () => b.providers,
     'ai.localModels': () => b.localModels,
-    'ai.send': () => ({ ok: true, runId: 'run_1' })
+    'ai.send': () => ({ ok: true, runId: 'run_1' }),
+    'ai.tryVariations': () => ({ ok: true })
   };
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
@@ -169,6 +170,26 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
   afterEach(async () => {
     await context?.close();
     expect(errors).toEqual([]);
+  });
+
+  it('opens the composer’s Try variations menu, and a choice there tries that many variations (#5295)', async () => {
+    await mount([hosted('openai', true)], 'openai');
+    await page.evaluate("so.mode('edit')");
+    const trigger = page.getByRole('button', { name: 'Try variations of this request', exact: true });
+    expect(await trigger.getAttribute('aria-haspopup')).toBe('menu');
+    await trigger.click();
+    const variations = page.getByRole('menu', { name: 'Try variations' });
+    await variations.waitFor();
+    // The open menu hides the rest of the panel from assistive tech, so the trigger is read by its label.
+    expect(await page.locator('[aria-label="Try variations of this request"]').getAttribute('aria-expanded')).toBe('true');
+    await variations.getByRole('menuitem', { name: 'Try 2 variations', exact: true }).waitFor();
+    await variations.getByRole('menuitem', { name: 'Try 3 variations', exact: true }).click();
+    expect(await variations.count()).toBe(0);
+    // The message goes as three variations, never as one request.
+    await expect.poll(async () => (await calls('ai.tryVariations')).length).toBe(1);
+    const [text, , count, conversationId] = (await calls('ai.tryVariations'))[0];
+    expect([text, count, conversationId]).toEqual(['Which pages need images?', 3, 'c_m']);
+    expect(await calls('ai.send')).toEqual([]);
   });
 
   it('switches this chat’s model from the menu in two clicks, leaving the default model alone (#3393)', async () => {

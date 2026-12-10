@@ -5833,6 +5833,7 @@ export function Chat() {
       {scopeMenu.node}
       {modeMenu.node}
       {modelMenu.node}
+      {variationsMenu.node}
       {createPortal(
         <div className="sr-only" role="status" aria-live="polite">
           {announce}
