@@ -9,11 +9,11 @@
     flex-direction: column;
     padding: 0 4px 8px;
   }
-  /* The head sticks flush with the top of the pane, over the pane's own 4px of padding (.code-props), so nothing
-     scrolls past above it. */
+  /* The head sticks flush with the top of the pane, which has no top padding (.code-props), so nothing scrolls past
+     above it. */
   .schema-head {
     position: sticky;
-    top: -4px;
+    top: 0;
     z-index: 5;
     display: flex;
     flex-direction: column;
@@ -374,7 +374,7 @@
     align-items: center;
     gap: 8px;
     min-height: 20px;
-    margin: 0 -6px 0 14px;
+    margin: 0 0 0 14px;
   }
   .schema-sum-part {
     display: inline-flex;
@@ -382,14 +382,14 @@
     min-width: 0;
     max-width: 100%;
   }
-  /* Told apart by a gap alone (docs/ui-copy.md), none beside the badge. */
+  /* Told apart by a gap alone (docs/ui-copy.md), a shorter one beside the badge. */
   .schema-sum-part::before {
     content: '';
     flex: none;
     width: 14px;
   }
   .schema-sum-lead + .schema-sum-part::before {
-    width: 0;
+    width: 8px;
   }
   .schema-sum-part.long {
     flex: 0 1 auto;
