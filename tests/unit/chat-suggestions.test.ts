@@ -1089,7 +1089,7 @@ describe('Content mode keeps the starters to what it lets through (#5244)', () =
   });
 
   it('keeps the page to its copy and images: no new page, placed image, built-out page or brand colour', () => {
-    const { state, home, second } = lighthouse();
+    const { state, second } = lighthouse();
     state.assets.assets.a_harbor = asset('a_harbor', 'Harbor light');
     // Outside Content mode, each refused kind is offered.
     expect(texts(starters(state, second))).toEqual([
