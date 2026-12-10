@@ -5333,7 +5333,8 @@ const MOVE_SAVE_MS = 10_000;
 const MOVE_HOLD_MS = 60_000;
 
 /** Said of a pick the chat following History overtook while it landed edits (openConversationAfterEdits). */
-export const FOLLOW_OVERTOOK = 'The conversation you picked was not opened: Undo or Redo changed the one shown meanwhile. Pick it again.';
+export const FOLLOW_OVERTOOK =
+  'The conversation you picked was not opened, because the site’s design changed meanwhile and the chat followed it. Pick it again.';
 
 /** A move to another conversation refused because something typed on the site could not be saved first (#5403). */
 export class EditsNotSaved extends Error {}
@@ -5427,9 +5428,10 @@ export async function openConversationAfterEdits(
     });
     finish();
     if (!current() || getState().leaving || isLeaving()) {
-      // Overtaken by the chat following an Undo or Redo of a switch (#5397), which the author did not ask for here: the
-      // pick is said to be dropped, never silently.
-      if (!getState().leaving && followClaim?.()) toast(FOLLOW_OVERTOOK, 'info');
+      // Overtaken by the chat following a design History put on the site (#5397), which the author did not ask for here:
+      // the pick is said to be dropped, never silently, in the project it was made in.
+      if (opening && opening === getState().snapshot?.workspaceKey && !getState().leaving && !isLeaving() && followClaim?.())
+        toast(FOLLOW_OVERTOOK, 'info');
       throw new Error('Another conversation was opened meanwhile.');
     }
     if (unsaved === 'refuse' && problems.length) {
