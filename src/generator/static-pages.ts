@@ -22,7 +22,7 @@ import { pageLanguage, siteLanguage } from '@shared/languages';
 import { shellFor } from '@engine/tree';
 import { isFormDefinition } from '@shared/form-contract';
 import { sha256Hex } from '@shared/sha256';
-import { attestsStaticHtml, type StaticHtmlCheck } from '@catalogue/pack';
+import { attestsStaticHtml, type StaticHtmlCheck, type ThemePack } from '@catalogue/pack';
 import { adoptedRelease, findTheme, listThemes, packsGeneration } from '@catalogue/index';
 import { shippedReleases } from '@engine/shipped-copy';
 import { siteEntries } from '@shared/collections';
@@ -64,8 +64,9 @@ export function staticPageModule(page: Pick<PageDoc, 'route'>): string {
  * Theme code checked to render the same without JavaScript: the components a release records as checked in its
  * `pack.json` (ThemePack.staticHtml), by the SHA-256 of their whole source, as the theme ships it and as both exports
  * ship it, with the editor's markers taken out (withoutCodeMarkers, src/main/codecheck.ts). Only a release whose word
- * the app takes counts (attestsStaticHtml). The ones the app ships, and the release of its own theme the project
- * adopted (#5350), vouch for their code wherever it is, under whatever ID and name. Any other release vouches only for
+ * the app takes counts (attestsStaticHtml). The ones the app ships, and the project's own theme's (the release loaded
+ * under its ID, and the one the project adopted when a newer one replaced it, #5350), vouch for their code wherever it
+ * is, under whatever ID and name. Any other release vouches only for
  * the project's sections exactly from it (sectionRecord): one the project mixes sections in from, or an earlier release
  * of its own theme kept for sections an update held back (#5352), so a newer release installed since takes nothing
  * away from the sections the project placed. What the standalone sync has too (its shipped themes, the project's
@@ -78,11 +79,12 @@ type Recorded = Record<StaticHtmlCheck, ReadonlySet<string>>;
 let recorded: { key: string; digests: Recorded } | null = null;
 function recordedDigests(state: ProjectState): Recorded {
   const themeId: unknown = state.site?.themeId;
-  const own = typeof themeId === 'string' ? (adoptedRelease(state) ?? findTheme(themeId)) : undefined;
-  const key = `${packsGeneration()}\n${own ? `${own.id}@${own.version}#${own.digest ?? ''}` : ''}`;
+  // Its own theme's: the release loaded under its ID and the one the project adopted, when a newer one replaced it.
+  const own = typeof themeId === 'string' ? [findTheme(themeId), adoptedRelease(state)].filter((t): t is ThemePack => !!t) : [];
+  const key = `${packsGeneration()}\n${own.map((t) => `${t.id}@${t.version}#${t.digest ?? ''}`).join('\n')}`;
   if (recorded?.key !== key) {
     const digests: Record<StaticHtmlCheck, Set<string>> = { static: new Set(), header: new Set(), ticker: new Set() };
-    for (const pack of new Set([...listThemes().filter((p) => p.source === 'bundled'), ...(own ? [own] : [])])) {
+    for (const pack of new Set([...listThemes().filter((p) => p.source === 'bundled'), ...own])) {
       if (!attestsStaticHtml(pack) || !pack.staticHtml || typeof pack.staticHtml !== 'object') continue;
       for (const row of Object.values(pack.staticHtml)) {
         // A row the loader would refuse passes nothing, rather than stopping every load.

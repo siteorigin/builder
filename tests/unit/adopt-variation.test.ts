@@ -859,6 +859,10 @@ describe('what only the whole design changes (#5407)', () => {
     named.themeLock.components[defId] = { ...named.themeLock.components[defId], theme: pack, digest: 'a'.repeat(64) };
     const pick = { sections: [{ pageId: current.site.homePageId, sectionId: 'n_cta' }] };
     expect(adoptPicked(current, named, pick, 'Bold').state.themeLock.components[defId]).toEqual(named.themeLock.components[defId]);
+    // One naming another theme's release than the section's own says nothing of it.
+    const other = structuredClone(named);
+    other.themeLock.components[defId] = { ...other.themeLock.components[defId], theme: `${pack}-other` };
+    expect(adoptPicked(current, other, pick, 'Bold').state.themeLock.components[defId]).toBeUndefined();
     // One that doesn't name its release is the other theme's own.
     const unnamed = structuredClone(named);
     const { theme: _theme, digest: _digest, ...rest } = unnamed.themeLock.components[defId];

@@ -325,7 +325,7 @@ describe('the project worker’s lifecycle', () => {
     // The state alone, with the themes: nothing else of the snapshot goes.
     expect(seed.kind).toBe('seed');
     if (seed.kind !== 'seed') return;
-    expect(Object.keys(seed).sort()).toEqual(['kind', 'kept', 'packs', 'stamp', 'state']);
+    expect(Object.keys(seed).sort()).toEqual(['kept', 'kind', 'packs', 'stamp', 'state']);
     expect(seed.state).toEqual(w.project!.state);
     expect(seed.stamp).toEqual({ opening: '/projects/riverside#1', seq: 1, revision: w.project!.revision, packs: 1 });
     expect(w.workers[0].installed).toEqual([['foundation@1.0.0']]);

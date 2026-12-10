@@ -88,6 +88,15 @@ export function bundledCode(def: ComponentDefinition): ComponentDefinition | und
   return shippedCandidates(def)[0]?.def;
 }
 
+/**
+ * Every first-party definition `def` could be, in the order bundledCode looks them up: what any of them declares is all
+ * `def` could have, whatever it holds now. A function of its IDs and the releases on this computer alone, never of its
+ * content.
+ */
+export function bundledCodes(def: ComponentDefinition): ComponentDefinition[] {
+  return shippedCandidates(def).map((c) => c.def);
+}
+
 const shippedJson = new WeakMap<ComponentDefinition, string>();
 
 /**
