@@ -40,6 +40,8 @@ const ENTRY = [
   'const installed = installedReleaseOffers({ themes: [{ id: theme.id, releases: [{ digest: theme.digest, offers: window.__installed }] }] }, theme);',
   // A theme the catalogue offers none of has no pictures.
   'const unlisted = defaultKitCovers(theme, installedReleaseOffers({ themes: [] }, theme));',
+  // The same theme as a release that carries its own covers (#5301): My themes and Site styles picture it by them.
+  'window.__ownDefault = defaultKitCovers(window.__release, null);',
   'function Styled() {',
   '  const [style, setStyle] = useState(undefined);',
   '  window.__style = (s) => flushSync(() => setStyle(s));',
@@ -363,7 +365,7 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
         : route.fulfill({
             contentType: 'text/html; charset=utf-8',
-            body: `<!doctype html><meta charset="utf-8"><style>${css} .frame { flex: 1; }</style><body><div id="root"></div><script>${BRIDGE}window.__answers = ${data({ ...installedAnswers(foundation), ...answers })};window.__packs = ${data([foundation])};window.__installed = ${data(installedOffers(foundation))};window.__offers = ${data(catalogue)};window.__cards = ${data(cards ?? null)};window.__staged = ${!!staged};</script><script src="/app.js"></script>`
+            body: `<!doctype html><meta charset="utf-8"><style>${css} .frame { flex: 1; }</style><body><div id="root"></div><script>${BRIDGE}window.__answers = ${data({ ...installedAnswers(foundation), ...answers })};window.__packs = ${data([foundation])};window.__release = ${data(release)};window.__installed = ${data(installedOffers(foundation))};window.__offers = ${data(catalogue)};window.__cards = ${data(cards ?? null)};window.__staged = ${!!staged};</script><script src="/app.js"></script>`
           })
     );
     await page.goto(`${SITE}/`);
@@ -415,6 +417,20 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
     await expect.poll(() => broken.getAttribute('data-state')).toBe('failed');
     expect(await broken.innerText()).toContain('The picture couldn’t be drawn.');
     expect(await page.locator('#broken button').count()).toBe(0);
+  });
+
+  it('pictures an installed theme’s default kit by the covers its release carries, with no catalogue to ask (#5301)', async () => {
+    await open({});
+    const kit = release.siteKits!.find((k) => k.id === release.defaults?.siteKit) ?? release.siteKits![0];
+    const home = kit.pages.find((p) => p.route === '/')!.key;
+    const shown = await page.evaluate<{ kit: { id: string }; pages: Array<{ desktop?: { source: unknown } }> } | null>(
+      'window.__ownDefault'
+    );
+    expect(shown?.kit.id).toBe(kit.id);
+    expect(shown?.pages[0].desktop?.source).toEqual({
+      pack: 'foundation',
+      file: kit.covers!.find((c) => c.page === home && c.viewport === 'desktop' && !c.variation)!.file
+    });
   });
 
   it('asks for the inspected kit’s and the chosen design’s pictures ahead of a gallery card’s (#5144)', async () => {
