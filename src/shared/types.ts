@@ -2719,7 +2719,7 @@ export interface SecretRef {
 
 /** The kinds of source the app reads, each with no package to install. */
 export type SourceAdapterId =
-  'rest' | 'graphql' | 'contentful' | 'sanity' | 'strapi' | 'wordpress' | 'storyblok' | 'csv' | 'feed' | 'notion';
+  'rest' | 'graphql' | 'contentful' | 'sanity' | 'strapi' | 'directus' | 'wordpress' | 'storyblok' | 'csv' | 'feed' | 'notion';
 
 /** Where a Storyblok space's Content Delivery API is (#5366): the region the space was made in. */
 export type StoryblokRegion = 'eu' | 'us' | 'ca' | 'ap' | 'cn';
@@ -2744,7 +2744,10 @@ export type SourcePagination =
  */
 export interface SourceConfig {
   credentials?: Record<string, SecretRef>;
-  /** REST, GraphQL, Strapi and WordPress: the address read (a site's own address for Strapi and WordPress). */
+  /**
+   * REST, GraphQL, Strapi, Directus and WordPress: the address read (a site's own address for Strapi and WordPress, and
+   * Directus's, with any path it is served under).
+   */
   url?: string;
   /** REST: how it is asked. Absent: GET. */
   method?: 'GET' | 'POST';
@@ -2783,8 +2786,16 @@ export interface SourceConfig {
    * them from Builder, signed in with the `writeToken` credential, which only those actions send. Absent: it is only read.
    */
   editing?: 'drafts';
-  /** Strapi: the collection's API ID, plural ("articles"). WordPress: the type of post ("posts", "pages"). */
+  /**
+   * Strapi: the collection's API ID, plural ("articles"). Directus: the collection's name, as its `/items/<name>`
+   * address has it. WordPress: the type of post ("posts", "pages").
+   */
   resource?: string;
+  /**
+   * Directus: the field its records are read in order of, page after page, so none is read twice or missed: its
+   * primary key. Absent: `id`.
+   */
+  sortField?: string;
   /** A feed (#4557): how many of its newest items are kept, 10 to 200. Absent: 50. */
   maxItems?: number;
   /** A feed (#4557): what an entry's address is made from. Absent: its post's link. */

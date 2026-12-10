@@ -1183,18 +1183,20 @@ const REQUIRED_WORDS: Record<string, (adapter: SourceForm['adapter']) => string>
   url: (a) =>
     a === 'strapi' || a === 'wordpress'
       ? 'the site address'
-      : a === 'csv'
-        ? 'the link'
-        : a === 'feed'
-          ? 'the feed or website address'
-          : 'the address',
+      : a === 'directus'
+        ? 'the Directus address'
+        : a === 'csv'
+          ? 'the link'
+          : a === 'feed'
+            ? 'the feed or website address'
+            : 'the address',
   graphql: () => 'the query',
   groq: () => 'the query',
   spaceId: () => 'the space ID',
   contentType: () => 'the content type ID',
   projectId: () => 'the project ID',
   dataset: () => 'the dataset',
-  resource: (a) => (a === 'strapi' ? 'the collection’s API name' : 'the type of post'),
+  resource: (a) => (a === 'strapi' ? 'the collection’s API name' : a === 'directus' ? 'the collection’s name' : 'the type of post'),
   dataSourceId: () => 'the data source ID'
 };
 /** Everything that decides which records a Test reads (not how they become entries), with the secrets kept, as one key. */
@@ -2689,6 +2691,27 @@ export function SourceDialog({
                 ? text('resource', 'Collection’s API name', 'articles', 'The plural name in its address: /api/articles is articles.')
                 : text('resource', 'Type of post', 'posts', 'posts, pages, or a custom post type’s REST name.')}
             </div>
+          )}
+          {form.adapter === 'directus' && (
+            <>
+              <div className="sd-row">
+                {text(
+                  'url',
+                  'Directus address',
+                  ADDRESS_EXAMPLES.directus,
+                  'Where Directus is served, with any path before /items, such as https://example.com/cms.'
+                )}
+                {text('resource', 'Collection’s name', 'articles', 'As its address has it: /items/articles is articles.')}
+              </div>
+              <div className="sd-row">
+                {text(
+                  'sortField',
+                  'Primary key field (optional)',
+                  'id',
+                  'Records are read in order of it, page after page. Leave it empty when the primary key is id; for another, map the ID detail to it as well.'
+                )}
+              </div>
+            </>
           )}
         </Part>
 

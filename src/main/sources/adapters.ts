@@ -1,6 +1,6 @@
 /**
  * The kinds of source the app reads itself (#678): a REST or GraphQL API of any make, Contentful's Delivery API,
- * Sanity's Query API, Strapi (4 and 5), WordPress's REST API, Storyblok's Content Delivery API (#5366), a Google Sheet or CSV link (#4556, csv.ts), and a blog
+ * Sanity's Query API, Strapi (4 and 5), WordPress's REST API, Storyblok's Content Delivery API (#5366), a Directus collection (#5362), a Google Sheet or CSV link (#4556, csv.ts), and a blog
  * or news feed (#4557, feed.ts), and a Notion data source (#5367, notion.ts). Each API
  * asks only its own server, through the transport, with the secrets its settings name filled in where they say, and
  * reads every record before the sync goes on.
@@ -608,6 +608,106 @@ const strapi: SourceAdapter = {
 };
 
 // ---------------------------------------------------------------------------
+// Directus
+// ---------------------------------------------------------------------------
+
+/** How many records a Directus read asks for at a time; a server may send fewer, which is never taken for the last page. */
+export const DIRECTUS_PAGE = 100;
+
+/**
+ * A Directus server's refusal, said as Directus means it; any other failure as it is. Nothing the server or the settings
+ * hold is quoted but the collection's and the field's names, each a checked name: a message is cut to its length before
+ * secrets are taken out of it, and a cut secret would not be found.
+ */
+function directusRefusal(e: unknown, collection: string, sort: string): unknown {
+  const status = e instanceof AdapterError ? (e as { status?: unknown }).status : undefined;
+  // Directus answers 403 for a collection it does not have, as it does for one the token (or its public role) may not
+  // read and for a token it does not accept, so that no one can tell which collections it has.
+  if (status === 403)
+    return new AdapterError(
+      'auth',
+      `Directus refused to read the collection “${collection}”: check its name, the field it is read in order of, and that its token is valid and may read them (with no token, its public role)`
+    );
+  if (status === 401) return new AdapterError('auth', 'Directus did not accept the token it was sent: check the saved secret');
+  if (status === 404)
+    return new AdapterError(
+      'failed',
+      `nothing was found at /items/${collection} under the Directus address: check it, with any path Directus is served under`
+    );
+  if (status === 400)
+    return new AdapterError(
+      'failed',
+      `Directus would not read the collection in order of ${sort}: check that it is the collection’s primary key`
+    );
+  return e;
+}
+
+const directus: SourceAdapter = {
+  origin: (config) => originOf(config.url),
+  headers: (config, secrets) => bearer(slotSecret(config, 'token', secrets)),
+  /**
+   * Its records page by page, in order of its primary key (`sortField`), each page asked from where the records read so
+   * far end: a server that sends fewer than it was asked for (its own most per page) is asked again from there, and
+   * only a page with none ends the read. A record read twice (a server that ignores where it is asked from) stops it.
+   * Each page says how many records the collection has, and the read is whole only when every page says the same and
+   * that many were read: a record removed while the pages were read moves the next ones back past where the read is,
+   * and they would otherwise look removed too.
+   */
+  async items({ config, secrets, transport }) {
+    const headers = bearer(slotSecret(config, 'token', secrets));
+    const collection = config.resource!;
+    const sort = config.sortField ?? 'id';
+    const out: unknown[] = [];
+    const keys = new Set<string>();
+    // A server whose most per page is set below what is asked refuses the request (400) rather than sending fewer: it is
+    // asked again with none, and sends its own number a page.
+    let limit: string | null = String(DIRECTUS_PAGE);
+    let expected: number | null = null;
+    for (let offset = 0; ;) {
+      const u = under(config.url!, `items/${encodeURIComponent(collection)}`);
+      for (const [k, v] of Object.entries({ fields: '*', sort, ...(limit ? { limit } : {}), offset: String(offset), meta: 'filter_count' }))
+        u.searchParams.set(k, v);
+      let r: JsonReply;
+      try {
+        r = await transport.json(u.href, { headers });
+      } catch (e) {
+        if (offset === 0 && limit && e instanceof AdapterError && (e as { status?: unknown }).status === 400) {
+          limit = null;
+          continue;
+        }
+        throw directusRefusal(e, collection, sort);
+      }
+      const items = listAt(r.body, 'data', 'data', offset === 0);
+      // A count is a number, which some databases' drivers give Directus as its digits.
+      const given = readPath(r.body, 'meta.filter_count');
+      const count = typeof given === 'string' && /^\d{1,9}$/.test(given) ? Number(given) : given;
+      if (!Number.isInteger(count) || (count as number) < 0)
+        throw new AdapterError('invalid', 'Directus did not say how many records the collection has');
+      if ((expected ??= count as number) !== count || (!items.length && out.length !== expected))
+        throw new AdapterError('failed', 'Directus’s records changed while they were read. Sync again');
+      if (!items.length) return out;
+      for (const item of items) {
+        const key = item && typeof item === 'object' && !Array.isArray(item) ? (item as Record<string, unknown>)[sort] : undefined;
+        if (typeof key !== 'string' && typeof key !== 'number')
+          throw new AdapterError(
+            'invalid',
+            `a record has no ${sort} to be read in order of: name its primary key as the field it is read in order of`
+          );
+        const id = `${typeof key}:${key}`;
+        if (keys.has(id))
+          throw new AdapterError(
+            'failed',
+            `Directus sent a record twice, so its pages cannot be told apart: check that ${sort} is the collection’s primary key`
+          );
+        keys.add(id);
+      }
+      gather(out, items);
+      offset += items.length;
+    }
+  }
+};
+
+// ---------------------------------------------------------------------------
 // WordPress
 // ---------------------------------------------------------------------------
 
@@ -841,6 +941,7 @@ export const ADAPTERS: Readonly<Record<string, SourceAdapter>> = Object.freeze({
   contentful,
   sanity,
   strapi,
+  directus,
   wordpress,
   storyblok,
   csv,

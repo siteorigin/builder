@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { droppedLinksText, sourceDocProblem } from '@shared/sources';
+import { droppedLinksText, sourceDocProblem, sourceEndpoint, sourceRequestChanges } from '@shared/sources';
 import type { EditOperation } from '@shared/ops';
 import {
   addressProblem,
@@ -169,6 +169,43 @@ describe('the Connect dialog’s settings', () => {
     expect(sourceDraft({ ...form, adapter: 'strapi', url: 'https://cms.example', resource: 'articles' }, 'team')).toMatchObject({
       config: { url: 'https://cms.example', resource: 'articles' }
     });
+    // Directus (#5362): its address with the path it is served under, its collection, the field it is read in order of
+    // and its token, each read back into the same form; none of them a setting of any other kind.
+    const directus = sourceDraft(
+      { ...form, adapter: 'directus', url: ' https://example.com/cms ', resource: 'articles', sortField: 'article_uuid', token: 'dx' },
+      'team'
+    );
+    expect(directus).toMatchObject({
+      adapter: 'directus',
+      config: { url: 'https://example.com/cms', resource: 'articles', sortField: 'article_uuid', credentials: { token: { $secret: 'dx' } } }
+    });
+    if (typeof directus === 'string') return;
+    const saved = applyOperations(state, [{ ...directus, type: 'source.upsert' } as EditOperation]).state;
+    expect(sourceDocProblem(saved.sources![directus.sourceId])).toBeNull();
+    expect(sourceForm(saved, saved.collections.team.settings, saved.sources![directus.sourceId])).toMatchObject({
+      adapter: 'directus',
+      url: 'https://example.com/cms',
+      resource: 'articles',
+      sortField: 'article_uuid',
+      token: 'dx'
+    });
+    // Where it is read, as the author is asked about it: the collection's own address under the path it is served at.
+    expect(sourceEndpoint(directus)).toEqual({ host: 'example.com', where: 'https://example.com/cms/items/articles' });
+    expect(sourceRequestChanges(directus, { ...directus, config: { ...directus.config, sortField: 'id' } })).toEqual([
+      'the field it is read in order of'
+    ]);
+    expect(
+      sourceDraft({ ...form, adapter: 'directus', url: 'https://example.com', resource: 'articles', sortField: ' article_uuid ' }, 'team')
+    ).toMatchObject({ config: { sortField: 'article_uuid' } });
+    expect(
+      sourceDraft({ ...form, adapter: 'directus', url: 'https://example.com', resource: 'articles', sortField: '   ' }, 'team')
+    ).not.toHaveProperty('config.sortField');
+    expect(sourceDraft({ ...form, adapter: 'directus', url: 'https://example.com', resource: 'articles' }, 'team')).not.toHaveProperty(
+      'config.sortField'
+    );
+    expect(
+      sourceDraft({ ...form, adapter: 'strapi', url: 'https://cms.example', resource: 'articles', sortField: 'x' }, 'team')
+    ).not.toHaveProperty('config.sortField');
     const wp = sourceDraft({ ...form, adapter: 'wordpress', url: 'https://blog.example', token: 'ignored' }, 'team');
     expect(wp).toMatchObject({ config: { url: 'https://blog.example' } });
     expect(wp).not.toHaveProperty('config.credentials');
