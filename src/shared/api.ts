@@ -544,6 +544,11 @@ export interface HistoryExpectation {
 export interface HistoryInfo {
   canUndo: boolean;
   canRedo: boolean;
+  /**
+   * Which chat turns' designs History keeps (#5168), as a stamp that changes as one is recorded or ages out (#5173):
+   * the replies a conversation offers to fork from are read again when it does. Absent while none is kept.
+   */
+  turnStates?: string;
   undoLabel?: string;
   redoLabel?: string;
   /**
@@ -2748,10 +2753,25 @@ export interface ConversationLineage {
   ancestorIds: string[];
 }
 
-/** The forking a conversation can be asked for (#5166): through which settled reply (the latest without one), and a name. */
+/**
+ * The forking a conversation can be asked for (#5166): through which settled reply (the latest without one), and a name.
+ * `requireDesign` (#5173): made only when the site's design at that reply can still be had, so the fork can start from
+ * it; otherwise refused, saying why, with nothing made.
+ */
 export interface ForkConversationOptions {
   throughMessageId?: string;
   title?: string;
+  requireDesign?: boolean;
+}
+
+/**
+ * Where a conversation can be forked from with its design (#5173): its latest settled reply (always, from the design
+ * it has now; null when it has none yet), and each earlier settled reply by message ID, `available` while the design
+ * that reply's turn left is still kept, else why not: aged out of History, or never kept (`history-pruned`).
+ */
+export interface ConversationForkPoints {
+  latestMessageId: string | null;
+  replies: Record<string, { available: true } | { available: false; reason: 'history-pruned' }>;
 }
 
 /** What compacting a conversation changed (#4543): its compactions and summary as they now stand. */
@@ -5424,6 +5444,11 @@ export interface BuilderApi {
      * `workspaceKey`, and never in a project open read-only. Resolves with the new conversation.
      */
     forkConversation(id: string, workspaceKey: string, options?: ForkConversationOptions): Promise<Conversation>;
+    /**
+     * Which settled replies of conversation `id` can be forked from with their design (#5173), read without opening it.
+     * Only in the opening `workspaceKey`.
+     */
+    forkPoints(id: string, workspaceKey: string): Promise<ConversationForkPoints>;
     /** `workspaceKey` is the opening of the project the user confirmed this in; main refuses any other. */
     clearHistory(workspaceKey?: string): Promise<Conversation>;
     /**

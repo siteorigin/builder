@@ -1077,6 +1077,15 @@ export function historyInfo(session: HistoryHost) {
       ...(e.guestName ? { guestName: e.guestName } : {}),
       ...(e.source === 'ai' && e.components?.length ? { components: e.components.length } : {})
     })),
-    ...(h.droppedRuns ? { droppedRuns: { ...h.droppedRuns } } : {})
+    ...(h.droppedRuns ? { droppedRuns: { ...h.droppedRuns } } : {}),
+    ...(h.turnStates?.length ? { turnStates: turnStatesStamp(h.turnStates) } : {})
   };
+}
+
+/**
+ * Which turns' designs History keeps (#5168), as a stamp the editor compares (#5173): it changes as a turn is recorded
+ * and as one ages out, so the replies a conversation offers to fork from are read again.
+ */
+function turnStatesStamp(turns: ReadonlyArray<{ runId: string }>): string {
+  return `${turns.length}:${turns[0]?.runId ?? ''}:${turns.at(-1)?.runId ?? ''}`;
 }

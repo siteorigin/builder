@@ -16,7 +16,7 @@ import {
   shownQuestions,
   waitingQuestion
 } from '../../src/renderer/src/lib/chatQuestions';
-import { slashCommand, slashMatches } from '../../src/renderer/src/lib/slashCommands';
+import { slashArgument, slashCommand, slashMatches } from '../../src/renderer/src/lib/slashCommands';
 
 const t = '2026-11-20T09:00:00.000Z';
 const audience = { id: 'q_1', text: 'Who is the page for?', choices: ['New clients', 'Both equally'], answered: 'Both equally' };
@@ -111,10 +111,27 @@ describe('the question the composer answers', () => {
       expect(composerAction({ text: `/${name}`, waiting: true, running: true })).toBe('command');
       expect(composerAction({ text: `/${name} these notes`, waiting: false, running: false })).toBe('send');
     }
-    expect(slashMatches('/').map((c) => c.name)).toEqual(['clear', 'find', 'export', 'compare']);
+    expect(slashMatches('/').map((c) => c.name)).toEqual(['clear', 'find', 'export', 'compare', 'fork']);
     expect(slashMatches('/ex').map((c) => c.name)).toEqual(['export']);
     expect(slashMatches('/c').map((c) => c.name)).toEqual(['clear', 'compare']);
-    for (const draft of ['', ' /', '/help', '/export ', '/find\n', 'a /', '/E']) expect(slashMatches(draft)).toEqual([]);
+    expect(slashMatches('/f').map((c) => c.name)).toEqual(['find', 'fork']);
+    for (const draft of ['', ' /', '/help', '/export ', '/find\n', 'a /', '/E', '/fork Coastal']) expect(slashMatches(draft)).toEqual([]);
+  });
+
+  it('takes `/fork` with an optional name, the one command that reads on past its word (#5173)', () => {
+    expect(slashCommand('/fork')).toBe('fork');
+    expect(slashArgument('/fork')).toBe('');
+    expect(slashCommand('  /fork  Coastal   palette \n')).toBe('fork');
+    expect(slashArgument('  /fork  Coastal   palette \n')).toBe('Coastal palette');
+    expect(slashArgument('/fork\nBold\nversion')).toBe('Bold version');
+    // Only past a space: a longer word is a message, and so is anything the other commands are followed by.
+    expect(slashCommand('/forked the header')).toBeNull();
+    expect(slashCommand('/FORK')).toBeNull();
+    expect(slashArgument('/export these notes')).toBe('');
+    expect(composerAction({ text: '/fork Coastal', waiting: false, running: false })).toBe('command');
+    expect(composerAction({ text: '/fork', waiting: false, running: true, queue: true })).toBe('command');
+    expect(composerAction({ text: '/fork Coastal', waiting: true, running: true })).toBe('command');
+    expect(composerAction({ text: '/forks', waiting: false, running: false })).toBe('send');
   });
 
   it('clears only when the New conversation button would, and with no request running (#1356)', () => {

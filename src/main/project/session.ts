@@ -3269,9 +3269,14 @@ export class ProjectSession extends EventEmitter {
     parentId: string,
     childId: string,
     turn: { runId?: string } | null,
-    parentRunId: string | null
+    parentRunId: string | null,
+    requireDesign = false
   ): Promise<ConversationDesignState> {
-    return conversationBranches.forkRecord(this.host, start, parentId, childId, turn, parentRunId);
+    return conversationBranches.forkRecord(this.host, start, parentId, childId, turn, parentRunId, requireDesign);
+  }
+  /** Which of chat turns `runIds` still have their design kept, for a fork to start from (#5173). */
+  keptTurnDesigns(runIds: readonly string[]): Promise<Set<string>> {
+    return conversationBranches.keptTurnDesigns(this.host, runIds);
   }
   /** A fork started as `start` that is not made after all: what it held, and the branches it made, are let go. */
   forkAbandon(start: ForkStart, parentId: string, childId: string | null): Promise<void> {
@@ -3389,6 +3394,7 @@ export class ProjectSession extends EventEmitter {
 
   historyInfo(): {
     droppedRuns?: { [x: string]: DroppedRun } | undefined;
+    turnStates?: string | undefined;
     canUndo: boolean;
     canRedo: boolean;
     undoLabel: string;

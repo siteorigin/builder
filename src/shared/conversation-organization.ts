@@ -118,6 +118,8 @@ export interface ArrangedRow {
   pinned: boolean;
   archived: boolean;
   unread: boolean;
+  /** How far under the conversation it was forked from it is listed (#5173): absent for one listed at the top. */
+  depth?: number;
 }
 
 export interface ArrangedGroup {
@@ -185,9 +187,43 @@ export function arrange(
         rows.push({ ...row, match });
       } else rows.push(row);
     }
-    return { id, name, collapsed: collapsed && !narrowed, rows, total };
+    return { id, name, collapsed: collapsed && !narrowed, rows: byFamily(rows), total };
   };
   return [...org.sections.map((s) => group(s.id, s.name, !!s.collapsed)), group(null, UNSECTIONED, false)];
+}
+
+/**
+ * The rows of one group with each fork listed under its nearest relative listed beside it (#5173: its parent, else an
+ * ancestor), at its depth, so a family reads together. Pinned ones stay first; otherwise the author's order holds,
+ * among the conversations at the top and among each one's branches alike. Rows of no family are as they were.
+ */
+export function byFamily(rows: ArrangedRow[]): ArrangedRow[] {
+  const out: ArrangedRow[] = [];
+  for (const part of [rows.filter((r) => r.pinned), rows.filter((r) => !r.pinned)]) {
+    const ids = new Set(part.map((r) => r.c.id));
+    const under = (r: ArrangedRow): string | null => {
+      const l = r.c.lineage;
+      if (!l) return null;
+      for (const id of [l.parentId, ...(Array.isArray(l.ancestorIds) ? l.ancestorIds : [])]) if (id !== r.c.id && ids.has(id)) return id;
+      return null;
+    };
+    const kids = new Map<string | null, ArrangedRow[]>();
+    for (const r of part) {
+      const p = under(r);
+      kids.set(p, [...(kids.get(p) ?? []), r]);
+    }
+    const seen = new Set<string>();
+    const walk = (r: ArrangedRow, depth: number) => {
+      if (seen.has(r.c.id)) return;
+      seen.add(r.c.id);
+      out.push(depth ? { ...r, depth } : r);
+      for (const k of kids.get(r.c.id) ?? []) walk(k, depth + 1);
+    };
+    for (const r of kids.get(null) ?? []) walk(r, 0);
+    // A lineage that loops leaves its rows unreached: each is listed where it was.
+    for (const r of part) walk(r, 0);
+  }
+  return out;
 }
 
 /** The conversations the list shows now, in its order: none from a folded section. */
@@ -215,37 +251,126 @@ function withGroup(org: ConversationOrganization, section: string | null, ids: s
   return { ...org, sections, inbox: section === null ? [...ids] : org.inbox.filter((id) => !moving.has(id)) };
 }
 
+/** A conversation of a group as the list shows it, families together (#5173): how deep, and whether pinned. */
+interface FamilyRow {
+  id: string;
+  depth: number;
+  pinned: boolean;
+}
+
+/** The rows `ids` (a group's, in some order) as the list would show them, each fork under its relative (#5173). */
+function familyRows(org: ConversationOrganization, list: ConversationSummary[], ids: string[]): FamilyRow[] {
+  const byId = new Map(list.map((c) => [c.id, c]));
+  const pinned = new Set(org.pinned);
+  const rows = ids.flatMap((id) => {
+    const c = byId.get(id);
+    return c ? [{ c, match: null, pinned: pinned.has(id), archived: false, unread: false }] : [];
+  });
+  return byFamily(rows).map((r) => ({ id: r.c.id, depth: r.depth ?? 0, pinned: r.pinned }));
+}
+
 /**
- * Conversation `id` moved into group `to` (null: no section), before conversation `before` there (null: at its end).
- * Pin order holds: a pinned conversation stays among the pinned at the top, an unpinned one below them, so a drop
- * across that line lands at its edge. Null when nothing would change.
+ * `shown`, a group's listed conversations in a new order, with the ones not listed (`hidden`, archived and not shown)
+ * put back where they were: each before the listed one it came before in `before`, the group's order now (at the end,
+ * the ones after every listed one).
+ */
+function withHidden(before: string[], shown: string[], hidden: ReadonlySet<string>): string[] {
+  const ahead = new Map<string | null, string[]>();
+  let waiting: string[] = [];
+  for (const id of before) {
+    if (hidden.has(id)) waiting.push(id);
+    else if (waiting.length) {
+      ahead.set(id, waiting);
+      waiting = [];
+    }
+  }
+  return [...shown.flatMap((id) => [...(ahead.get(id) ?? []), id]), ...waiting];
+}
+
+/**
+ * The branches of `family` (a moving conversation and its listed branches, in group `from`) that aren't listed
+ * (`hidden`): they go with it to another group, so its archived branches are still under it when shown again.
+ */
+function hiddenBranches(
+  org: ConversationOrganization,
+  list: ConversationSummary[],
+  from: string | null,
+  family: string[],
+  hidden: ReadonlySet<string>
+): string[] {
+  if (!hidden.size) return [];
+  const all = familyRows(org, list, groupOrder(org, list, from));
+  const at = all.findIndex((r) => r.id === family[0]);
+  return at < 0 ? [] : all.slice(at + 1, familyEnd(all, at)).flatMap((r) => (hidden.has(r.id) ? [r.id] : []));
+}
+
+/** `ids` with `extra` put in right after `after` (at the end when it isn't there). */
+function insertAfter(ids: string[], after: string, extra: string[]): string[] {
+  if (!extra.length) return ids;
+  const at = ids.indexOf(after);
+  return at < 0 ? [...ids, ...extra] : [...ids.slice(0, at + 1), ...extra, ...ids.slice(at + 1)];
+}
+
+/** Where the family of row `at` ends: the row after its last branch. */
+function familyEnd(rows: FamilyRow[], at: number): number {
+  let end = at + 1;
+  while (end < rows.length && rows[end].depth > rows[at].depth) end++;
+  return end;
+}
+
+/**
+ * Conversation `id` moved into group `to` (null: no section), before conversation `before` there (null: at its end),
+ * with its branches (#5173). Pin order holds: a pinned conversation stays among the pinned at the top, an unpinned one
+ * below them, so a drop across that line lands at its edge. Null when nothing would change, or when it would not show
+ * where it was dropped: inside its own family, or a branch taken from among its parent's other branches, since a fork
+ * is always listed under the conversation it was forked from.
  */
 export function placeConversation(
   org: ConversationOrganization,
   list: ConversationSummary[],
   id: string,
   to: string | null,
-  before: string | null
+  before: string | null,
+  hidden: ReadonlySet<string> = new Set()
 ): ConversationOrganization | null {
   if (!list.some((c) => c.id === id)) return null;
   if (to !== null && !org.sections.some((s) => s.id === to)) return null;
   const from = sectionOf(org, id);
-  const order = groupOrder(org, list, to).filter((x) => x !== id);
-  const at = before === null || before === id ? -1 : order.indexOf(before);
-  if (before !== null && before !== id && at < 0) return null;
-  // Dropped onto itself: it stays where it was.
-  if (before === id) return null;
-  order.splice(at < 0 ? order.length : at, 0, id);
+  // Worked out among the rows listed, families as they show (`hidden` ones put back after, where they were).
+  const listed = (group: string | null) => groupOrder(org, list, group).filter((x) => x === id || !hidden.has(x));
+  const source = familyRows(org, list, listed(from));
+  const at = source.findIndex((r) => r.id === id);
+  if (at < 0) return null;
+  const family = source.slice(at, familyEnd(source, at)).map((r) => r.id);
+  const moving = new Set(family);
+  // Dropped onto itself or among its own branches: it stays where it was.
+  if (before !== null && moving.has(before)) return null;
+  const now = familyRows(org, list, listed(to)).map((r) => r.id);
+  const order = now.filter((x) => !moving.has(x));
+  const index = before === null ? order.length : order.indexOf(before);
+  if (index < 0) return null;
+  order.splice(index, 0, ...family);
   const pinned = new Set(org.pinned);
   const next = [...order.filter((x) => pinned.has(x)), ...order.filter((x) => !pinned.has(x))];
-  if (from === to && next.join() === groupOrder(org, list, to).join()) return null;
-  return withGroup(org, to, next);
+  if (from === to && next.join() === now.join()) return null;
+  // Shown somewhere else than where it was dropped (a branch away from its parent's, or a conversation between a parent
+  // and its branches): no move at all rather than one that seems not to happen.
+  if (
+    familyRows(org, list, next)
+      .map((r) => r.id)
+      .join() !== next.join()
+  )
+    return null;
+  const placed = withHidden(groupOrder(org, list, to), next, hidden);
+  return withGroup(org, to, from === to ? placed : insertAfter(placed, family.at(-1)!, hiddenBranches(org, list, from, family, hidden)));
 }
 
 /**
  * Conversation `id` moved one place up (-1) or down (1) among those listed (`hidden` ones, archived and not shown, are
- * passed over), as Alt+Up and Alt+Down move it: past the next conversation pinned as it is, or, at its edge of its
- * group, into the group before or after, at that edge. Null when it can go no further. `to` is the group it ends in.
+ * passed over), as Alt+Up and Alt+Down move it, with its branches (#5173): past the next conversation at its level
+ * pinned as it is (a branch, past the next of its parent's branches), or, at the edge of its group, into the group
+ * before or after, at that edge. A branch stays under the conversation it was forked from: null when it is the first
+ * or last there, as when nothing can go further. `to` is the group it ends in.
  */
 export function stepConversation(
   org: ConversationOrganization,
@@ -258,29 +383,48 @@ export function stepConversation(
   const pinned = new Set(org.pinned);
   const isPinned = pinned.has(id);
   const from = sectionOf(org, id);
-  const order = groupOrder(org, list, from);
-  const shown = order.filter((x) => x === id || !hidden.has(x));
-  const at = shown.indexOf(id);
-  const neighbour = shown[at + delta];
-  if (neighbour !== undefined && pinned.has(neighbour) === isPinned) {
-    // Past the neighbour: before it going up, after it going down.
-    const rest = order.filter((x) => x !== id);
-    const n = rest.indexOf(neighbour);
-    rest.splice(delta < 0 ? n : n + 1, 0, id);
-    return { org: withGroup(org, from, rest), to: from };
+  // Worked out among the rows listed, families as they show (`hidden` ones put back after, where they were).
+  const listed = (group: string | null) => groupOrder(org, list, group).filter((x) => x === id || !hidden.has(x));
+  const rows = familyRows(org, list, listed(from));
+  const at = rows.findIndex((r) => r.id === id);
+  if (at < 0) return null;
+  const depth = rows[at].depth;
+  const end = familyEnd(rows, at);
+  const family = rows.slice(at, end).map((r) => r.id);
+  // The next conversation at its level, branches of others passed over; none past the end of its parent's family.
+  let n = -1;
+  for (let i = delta < 0 ? at - 1 : end; i >= 0 && i < rows.length; i += delta) {
+    if (rows[i].depth < depth) break;
+    if (rows[i].depth > depth) continue;
+    n = i;
+    break;
   }
+  if (n >= 0 && rows[n].pinned === isPinned) {
+    // Past the neighbour and its branches: before it going up, after them going down.
+    const ids = rows.map((r) => r.id);
+    const rest = ids.filter((x) => !family.includes(x));
+    const anchor = delta < 0 ? ids[n] : ids[familyEnd(rows, n) - 1];
+    const k = rest.indexOf(anchor);
+    rest.splice(delta < 0 ? k : k + 1, 0, ...family);
+    return { org: withGroup(org, from, withHidden(groupOrder(org, list, from), rest, hidden)), to: from };
+  }
+  if (depth > 0) return null;
   // Into the group before or after: the sections in their order, then the conversations in no section.
   const groups: Array<string | null> = [...org.sections.map((s) => s.id), null];
   const to = groups[groups.indexOf(from) + delta];
   if (to === undefined) return null;
-  const target = groupOrder(org, list, to).filter((x) => x !== id);
+  const target = familyRows(org, list, listed(to))
+    .map((r) => r.id)
+    .filter((x) => !family.includes(x));
   const pins = target.filter((x) => pinned.has(x));
   const rest = target.filter((x) => !pinned.has(x));
   // Going up it lands at the bottom of its kind there; going down, at the top.
   const mine = isPinned ? pins : rest;
-  if (delta < 0) mine.push(id);
-  else mine.unshift(id);
-  return { org: withGroup(org, to, [...pins, ...rest]), to };
+  if (delta < 0) mine.push(...family);
+  else mine.unshift(...family);
+  const placed = withHidden(groupOrder(org, list, to), [...pins, ...rest], hidden);
+  const carried = insertAfter(placed, family.at(-1)!, hiddenBranches(org, list, from, family, hidden));
+  return { org: withGroup(org, to, carried), to };
 }
 
 /** The organization with conversation `id` pinned or not. */

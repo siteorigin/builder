@@ -1,6 +1,17 @@
 import './Conversations.css';
 import { withAttachedCopy } from '../lib/chatCopiedComponent';
-import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type DragEvent,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode
+} from 'react';
 import {
   Archive,
   ArchiveRestore,
@@ -63,6 +74,7 @@ import { isImeComposing } from '../lib/ime';
 import { plural } from '../lib/storage';
 import { fullWhen } from '../lib/when';
 import { HistoryNote } from './SavedVersions';
+import { branchesOf, lineageNote } from '../lib/branch-tree';
 import { BlockedNote, BlockedStatus, aiRunning } from '../components/BlockedNote';
 
 /** The conversations as main lists them, how the author organized them, and the revision that organization was read at. */
@@ -465,9 +477,13 @@ export function ConversationsModal({
       screenshotsFor(s.chatScreenshots, c.id).length > 0 ||
       !!queueFor(s.chatQueue, c.id);
     const first = c.prompts[0];
+    // Its branches (#5173), every one forked from it or from one of them: each stays, whole, with its own design.
+    const kids = branchesOf(items, c.id);
     const yes = await confirmDialog({
       title: 'Delete this conversation?',
-      body: 'Only this conversation is deleted. Your other conversations stay.',
+      body: kids.length
+        ? `Only this conversation is deleted. Its ${plural(kids.length, 'branch', 'branches')} and your other conversations stay.`
+        : 'Only this conversation is deleted. Your other conversations stay.',
       subject: shownTitle(c),
       subjectNote: `${plural(c.prompts.length, 'request', 'requests')}, last active ${activityPhrase(c.updatedAt)}`,
       details: [
@@ -476,6 +492,17 @@ export function ConversationsModal({
           ? [{ kind: 'note' as const, text: `It starts “${quoted(first)}”` }]
           : []),
         ...(unsent ? [{ kind: 'lose' as const, text: 'The message you haven’t sent in it goes too.' }] : []),
+        ...(kids.length
+          ? [
+              {
+                kind: 'keep' as const,
+                text:
+                  kids.length === 1
+                    ? `Its branch “${kids[0].title}” keeps its messages and its design, and says it was forked from this one.`
+                    : `Its ${kids.length} branches keep their messages and their designs, and say they were forked from this one.`
+              }
+            ]
+          : []),
         { kind: 'keep' as const, text: 'Changes the AI made to your site stay, and you can still undo them.' },
         { kind: 'final' as const, text: 'A deleted conversation can’t be brought back.' }
       ],
@@ -556,6 +583,8 @@ export function ConversationsModal({
     if (narrowed) return setMoved('Clear the search and filters to move a conversation.');
     const hidden = new Set(showArchived ? [] : org.archived);
     const r = stepConversation(org, items, c.id, delta, hidden);
+    if (!r && rows.find((x) => x.c.id === c.id)?.depth)
+      return setMoved(`It’s already the ${delta < 0 ? 'first' : 'last'} branch listed under the conversation it was forked from.`);
     if (!r) return setMoved(delta < 0 ? 'It’s already at the top.' : 'It’s already at the bottom.');
     placed(r.org, c, r.to, col);
   };
@@ -615,11 +644,21 @@ export function ConversationsModal({
     const at = g.rows.findIndex((r) => r.c.id === c.id);
     return { group: g.id, before: g.rows[at + 1]?.c.id ?? null };
   };
+  /** Where the drop last checked would land, and whether it holds there (#5173: a branch stays under its parent). */
+  const dropChecked = useRef<{ at: Drop; ok: boolean } | null>(null);
   const dragOver = (e: DragEvent<HTMLElement>, g: ArrangedGroup, c: ConversationSummary | null) => {
     if (!dragging || !canMove) return;
+    const at = dropAt(e, g, c);
+    const last = dropChecked.current;
+    const ok =
+      last && last.at.group === at.group && last.at.before === at.before
+        ? last.ok
+        : !!placeConversation(org, items, dragging, at.group, at.before, new Set(showArchived ? [] : org.archived));
+    dropChecked.current = { at, ok };
+    // Nowhere it would hold shows a line, nor takes the drop.
+    if (!ok) return drop && setDrop(null);
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
-    const at = dropAt(e, g, c);
     if (at.group !== drop?.group || at.before !== drop?.before) setDrop(at);
   };
   const dropped = (e: DragEvent<HTMLElement>, g: ArrangedGroup, c: ConversationSummary | null) => {
@@ -627,6 +666,7 @@ export function ConversationsModal({
     const id = dragging;
     setDragging(null);
     setDrop(null);
+    dropChecked.current = null;
     // A search or filter that began during the drag stops it here.
     if (!id || !canMove) return;
     const at = dropAt(e, g, c);
@@ -636,7 +676,7 @@ export function ConversationsModal({
     const here = shown.indexOf(id);
     if (at.before === id || (here >= 0 && (shown[here + 1] ?? null) === at.before)) return;
     const what = items.find((x) => x.id === id);
-    const next = what && placeConversation(org, items, id, at.group, at.before);
+    const next = what && placeConversation(org, items, id, at.group, at.before, new Set(showArchived ? [] : org.archived));
     if (what && next) placed(next, what, at.group, 'open');
   };
 
@@ -747,7 +787,7 @@ export function ConversationsModal({
       </form>
     ) : null;
 
-  const renderRow = ({ c, match, index, pinned, archived }: ArrangedRow & { index: number }, g: ArrangedGroup) => {
+  const renderRow = ({ c, match, index, pinned, archived, depth }: ArrangedRow & { index: number }, g: ArrangedGroup) => {
     const editing = renaming?.id === c.id;
     const current = c.id === openId;
     const first = c.prompts[0] ?? '';
@@ -770,12 +810,17 @@ export function ConversationsModal({
     const thread = Object.values(runs).find((r) => r.conversationId === c.id);
     const run = thread ? runLabel(c.id, thread) : null;
     const dropHere = dragging && drop?.group === g.id && drop.before === c.id;
+    // Where it sits in its family of branches (#5173): forked from which conversation, and how many were forked from it.
+    const family = lineageNote(c, items);
     return (
       <li
         key={c.id}
         aria-current={current ? 'true' : undefined}
         data-conversation-id={c.id}
         data-row={c.id}
+        // Listed under the conversation it was forked from (#5173).
+        data-depth={depth || undefined}
+        style={depth ? ({ '--conversation-depth': Math.min(depth, 4) } as CSSProperties) : undefined}
         className={
           [editing && 'renaming', dragging === c.id && 'dragging', dropHere && 'drop-before'].filter(Boolean).join(' ') || undefined
         }
@@ -786,7 +831,7 @@ export function ConversationsModal({
           e.dataTransfer.setData('text/plain', name);
           setDragging(c.id);
         }}
-        onDragEnd={() => (setDragging(null), setDrop(null))}
+        onDragEnd={() => (setDragging(null), setDrop(null), (dropChecked.current = null))}
         onDragOver={(e) => dragOver(e, g, c)}
         onDrop={(e) => dropped(e, g, c)}
       >
@@ -864,6 +909,12 @@ export function ConversationsModal({
                   Archived
                 </span>
               )}
+              {family.branches > 0 && (
+                <span className="badge" data-testid="conversation-branches">
+                  {plural(family.branches, 'branch', 'branches')}
+                </span>
+              )}
+
               <span>
                 {plural(c.prompts.length, 'request', 'requests')}, last active{' '}
                 <Tooltip label={fullWhen(c.updatedAt)}>
@@ -871,6 +922,11 @@ export function ConversationsModal({
                 </Tooltip>
               </span>
             </span>
+            {family.from && (
+              <span className="conversation-lineage" data-testid="conversation-lineage">
+                {family.from}
+              </span>
+            )}
           </span>
         </span>
         <span className="conversation-actions">

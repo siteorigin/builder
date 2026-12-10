@@ -33,14 +33,29 @@ export function forkTitle(parentTitle: string): string {
 }
 
 /** What a fork asks for, read from what the editor sent: anything not a string is refused. */
-export function readForkOptions(raw: unknown): { throughMessageId?: string; title?: string } {
+export function readForkOptions(raw: unknown): ForkConversationOptions {
   if (raw === undefined || raw === null) return {};
   if (typeof raw !== 'object' || Array.isArray(raw)) throw new Error('The fork asked for could not be read.');
-  const { throughMessageId, title } = raw as ForkConversationOptions;
+  const { throughMessageId, title, requireDesign } = raw as ForkConversationOptions;
   if (throughMessageId !== undefined && (typeof throughMessageId !== 'string' || !throughMessageId))
     throw new Error('The fork asked for could not be read.');
   if (title !== undefined && typeof title !== 'string') throw new Error('The fork asked for could not be read.');
-  return { ...(throughMessageId !== undefined ? { throughMessageId } : {}), ...(title !== undefined ? { title } : {}) };
+  if (requireDesign !== undefined && typeof requireDesign !== 'boolean') throw new Error('The fork asked for could not be read.');
+  return {
+    ...(throughMessageId !== undefined ? { throughMessageId } : {}),
+    ...(title !== undefined ? { title } : {}),
+    ...(requireDesign ? { requireDesign } : {})
+  };
+}
+
+/**
+ * The settled replies of `messages` a fork can be taken through, oldest first, each with its run (the turn whose design
+ * it left): the last is the latest, which forks from the design the conversation has now.
+ */
+export function settledReplies(raw: unknown): Array<{ id: string; runId?: string }> {
+  return (Array.isArray(raw) ? raw : [])
+    .filter(settledReply)
+    .map((m) => ({ id: m.id, ...(typeof m.runId === 'string' ? { runId: m.runId } : {}) }));
 }
 
 /**

@@ -5605,6 +5605,69 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'assistant.branches',
+    area: 'assistant',
+    intent: 'Fork a conversation from its latest reply or an earlier one, and move between its branches',
+    start: 'A conversation with several settled replies, forked before, one of its early turns aged out of History',
+    routes: [
+      'chat:Conversations and branches',
+      'chat:Fork this conversation',
+      'chat:Fork from here',
+      'chat:Rename conversation',
+      'chat:Message',
+      'item:Chat:Find, rename or delete…'
+    ],
+    outcome:
+      'The chat’s title opens every conversation as a tree, each branch under the one it was forked from with its design at a glance and its live request, worked from the arrow keys; `/fork Name`, Fork this conversation and a reply’s Fork from here make a fork and open it, never asking the AI, and a reply whose design aged out says why instead; the fork says where it came from in one line under the head, and that its parent was deleted once it is; the title is renamed in place; the manager names each branch’s parent and says a parent’s branches stay before it is deleted',
+    scenario: 'Blank starter · none',
+    proof: [
+      {
+        test: 'tests/unit/chat-renders-browser.test.ts',
+        kind: 'unit',
+        step: 'forks from `/fork` with a name, from the latest reply, opens the fork and never asks the AI'
+      },
+      {
+        test: 'tests/unit/chat-renders-browser.test.ts',
+        kind: 'unit',
+        step: 'offers Fork from here on every settled reply, and says why on one whose design is no longer kept'
+      },
+      {
+        test: 'tests/unit/chat-renders-browser.test.ts',
+        kind: 'unit',
+        step: 'opens every conversation as a tree from the title, worked from the keys, without taking the transcript’s height'
+      },
+      { test: 'tests/unit/chat-renders-browser.test.ts', kind: 'unit', step: 'renames the conversation in place from the head' },
+      {
+        test: 'tests/unit/chat-renders-browser.test.ts',
+        kind: 'unit',
+        step: 'says a fork’s parent was deleted once the list no longer has it'
+      },
+      {
+        test: 'tests/unit/conversations-organize-browser.test.ts',
+        kind: 'unit',
+        step: 'names where each branch came from, and says a parent’s branches stay before it is deleted (#5173)'
+      },
+      { test: 'tests/unit/branch-tree.test.ts', kind: 'unit' },
+      {
+        test: 'tests/unit/conversations.test.ts',
+        kind: 'unit',
+        step: 'says which replies can be forked with their design, and refuses one that can’t when asked for it, making nothing (#5173)'
+      },
+      {
+        test: 'tests/unit/session-branches.test.ts',
+        kind: 'unit',
+        step: 'forks a conversation read beside another’s request from its own design, never the one on the site (#5173)'
+      }
+    ],
+    gaps: [
+      {
+        missing:
+          'No e2e script forks from the chat’s own controls, works the branch tree in the built app or deletes a parent with branches',
+        owner: 'assistant'
+      }
+    ]
+  },
+  {
     id: 'assistant.conversations',
     area: 'assistant',
     intent: 'Find, rename or delete a conversation, and come back to a message I had not sent',
@@ -5666,7 +5729,7 @@ export const INTERACTIONS: Interaction[] = [
     start: 'An AI conversation with several turns, some with folded steps or an undone report',
     routes: ['chat:Find in this conversation', 'chat:Conversations', 'item:Chat:Copy chat as Markdown'],
     outcome:
-      'Cmd/Ctrl+F in the AI column opens a find bar that counts the matches, steps between them with Enter and Shift+Enter, opens folded turns holding one, brings it into view, and closes on Escape; the copy is the requests and replies in order as Markdown, attachments by name, steps left out, cut short with a notice past its cap; typing `/` in an empty message lists `/clear`, `/find` and `/export`, which do the same in the editor without asking the AI',
+      'Cmd/Ctrl+F in the AI column opens a find bar that counts the matches, steps between them with Enter and Shift+Enter, opens folded turns holding one, brings it into view, and closes on Escape; the copy is the requests and replies in order as Markdown, attachments by name, steps left out, cut short with a notice past its cap; typing `/` in an empty message lists `/clear`, `/find`, `/export`, `/compare` and `/fork`, which do their work in the editor without asking the AI',
     scenario: 'Blank starter · none',
     proof: [
       {

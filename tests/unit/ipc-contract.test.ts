@@ -148,6 +148,13 @@ describe('the IPC contract', () => {
     const fork = { throughMessageId: 'm_2', title: 'Cooler' };
     expect(checkIpcArgs('ai:forkConversation', ['c_1', 'w1', fork])).toEqual(['c_1', 'w1', fork]);
     expect(checkIpcArgs('ai:forkConversation', ['c_1', 'w1', { title: 'Cooler' }])).toEqual(['c_1', 'w1', { title: 'Cooler' }]);
+    // Only with the design of the reply it is taken through (#5173), and where that can be had.
+    const strict = { throughMessageId: 'm_2', requireDesign: true };
+    expect(checkIpcArgs('ai:forkConversation', ['c_1', 'w1', strict])).toEqual(['c_1', 'w1', strict]);
+    expect(() => checkIpcArgs('ai:forkConversation', ['c_1', 'w1', { requireDesign: 'yes' }])).toThrow();
+    expect(checkIpcArgs('ai:forkConversation', ['c_1', 'w1', { requireDesign: false }])).toEqual(['c_1', 'w1', { requireDesign: false }]);
+    expect(checkIpcArgs('ai:forkPoints', ['c_1', 'w1'])).toEqual(['c_1', 'w1']);
+    expect(() => checkIpcArgs('ai:forkPoints', ['c_1'])).toThrow();
     expect(checkIpcArgs('ai:forkConversation', ['c_1', 'w1', { throughMessageId: 'm_2' }])).toEqual([
       'c_1',
       'w1',

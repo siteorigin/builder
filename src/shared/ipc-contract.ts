@@ -896,7 +896,13 @@ export const IPC = {
   'ai:clearHistory': ch('ai.clearHistory', opt(str)),
   'ai:compactConversation': ch('ai.compactConversation', str, str),
   // The options' own checks are the store's too: readForkOptions reads them in full.
-  'ai:forkConversation': ch('ai.forkConversation', str, str, opt(shape({ throughMessageId: opt(str), title: opt(str) }))),
+  'ai:forkConversation': ch(
+    'ai.forkConversation',
+    str,
+    str,
+    opt(shape({ throughMessageId: opt(str), title: opt(str), requireDesign: opt(bool) }))
+  ),
+  'ai:forkPoints': ch('ai.forkPoints', str, str),
   'ai:send': ch('ai.send', str, chatContext, opt(str), opt(recipient)),
   'ai:chooseTextFiles': ch('ai.chooseTextFiles'),
   // The request's own checks are the handler's: readCaptureRequest reads the rectangles in full.

@@ -79,7 +79,8 @@ import {
   stopAiRun,
   stoppedRun,
   toastWithId,
-  dismissToast
+  dismissToast,
+  errorText
 } from '../store';
 import {
   afterSendMessage,
@@ -177,8 +178,10 @@ import { compactionPoint, readCompactions } from '@shared/earlier-summary';
 import type { AutoCompactThreshold } from '@shared/context-usage';
 import { CompactionMarker, ContextMeter } from './chat/ContextMeter';
 import { closeDesignVariations, groupName, liveGroup, openDesignVariations } from '../lib/actions';
-import { useFamilyBranches } from './DesignVariations';
-import { designVariationsShown } from '../lib/design-variations';
+import { designVariationsShown, familyMembers, hasBranches } from '../lib/design-variations';
+import { ConversationSwitcher, LineageBar, useConversationList } from './chat/ConversationSwitcher';
+import { TurnForkContext, useForkPoints, type TurnForks } from './chat/TurnFork';
+import { settledReplies } from '@shared/conversation-fork';
 import { listedCollection, postShown } from '../lib/posts';
 import { entryNounLower, isReadOnlyCollection, nothingOpenStep } from '@shared/content';
 import { activeWorkspace } from '../lib/workspace';
@@ -257,7 +260,7 @@ import {
 import { sizeToFit, FOLLOW_PX, reducedMotion, markScrolled, measureQuestion, RevealContext, FindContext, type Reveal } from './chat/layout';
 import { TranscriptFindBar, isFindKey, useTranscriptFind } from './chat/TranscriptFind';
 import { SlashMenu } from './chat/SlashMenu';
-import { slashCommand, slashMatches, type SlashCommand, type SlashCommandName } from '../lib/slashCommands';
+import { slashArgument, slashCommand, slashMatches, type SlashCommand, type SlashCommandName } from '../lib/slashCommands';
 import { transcriptMarkdown, transcriptMatcher } from './chat/transcript';
 import { widenNote, scopeOf, openFrom, boundaryOf, selectsPart, reachesSite, readOnlyAbout } from './chat/scope';
 import { ATTACHING_COPY, attachingCopyEnded, attachingCopyStarted, isAttachingCopy, putBackRequest } from './chat/putBack';
@@ -614,7 +617,7 @@ export function Chat() {
       // After any pin, archive or move a closed manager is still saving: the order is the one it left.
       await afterOrganizing();
       const listed = await api.ai.conversations().catch((err: Error) => {
-        if (getState().snapshot?.workspaceKey === key) toast(err.message || 'Could not list the earlier conversations.', 'error');
+        if (getState().snapshot?.workspaceKey === key) toast(errorText(err) || 'Could not list the earlier conversations.', 'error');
         return null;
       });
       if (!listed || moved() || sendingNow.current || getState().snapshot?.workspaceKey !== key) return;
@@ -630,7 +633,7 @@ export function Chat() {
       await opening
         .then(
           (opened) => opened && focusComposer(),
-          (err: Error) => getState().snapshot?.workspaceKey === key && toast(err.message || 'Could not open that conversation.', 'error')
+          (err: Error) => getState().snapshot?.workspaceKey === key && toast(errorText(err) || 'Could not open that conversation.', 'error')
         )
         .finally(() => (cycleOpening.current = false));
     });
@@ -1299,8 +1302,29 @@ export function Chat() {
   // Project health reports.
   const seoReport = useSeoReport(aiOpen && fresh);
   const seoFindings = seoReport?.report.audit.ok ? seoReport.report.audit.findings : [];
-  // Whether the conversation's family has branches, for the Design Variations button (#5175).
-  const branched = useFamilyBranches(conversation, snap?.workspaceKey ?? null);
+  // The project's conversations as the head shows them (#5173): the family's branch count and the open fork's parent,
+  // and whether the family has branches for the Design Variations button (#5175).
+  const conversationList = useConversationList(conversation, snap?.workspaceKey ?? null);
+  const branched = !!conversation && !!conversationList && hasBranches(familyMembers(conversation, conversationList));
+  // Which replies can be forked with their design (#5173), read again as History's kept turn designs change (one
+  // recorded, or one aged out), never on every edit.
+  const forkPoints = useForkPoints(conversation ?? null, snap?.workspaceKey ?? null, snap?.history?.turnStates ?? '');
+  const chatHead = useRef<HTMLDivElement>(null);
+  /** Forking (#5173), from the switcher, `/fork` or a reply: one at a time, set once `forkFrom` is. */
+  const [forking, setForking] = useState(false);
+  const forkRef = useRef<(opts: { throughMessageId?: string; title?: string }) => Promise<boolean>>(async () => false);
+  const forkBusy = useRef(false);
+  const turnBlocked = snap?.readOnly
+    ? 'This project is open read-only here, so its conversations can’t be forked.'
+    : forking
+      ? 'A fork is being made. Try again in a moment.'
+      : clearingHistory
+        ? 'The conversation history is being cleared.'
+        : null;
+  const turnForks = useMemo<TurnForks>(
+    () => ({ points: forkPoints, blocked: turnBlocked, fork: (id) => void forkRef.current({ throughMessageId: id }) }),
+    [forkPoints, turnBlocked]
+  );
   const comparing = useStore(designVariationsShown);
   if (!snap) return null;
   const st = snap.state;
@@ -2914,8 +2938,7 @@ export function Chat() {
       setAnnounce('Conversation compacted. Its earlier messages now reach the AI as a summary.');
       return true;
     } catch (e) {
-      if (getState().snapshot?.workspaceKey === opening)
-        toast(e instanceof Error && e.message ? e.message : 'Could not compact the conversation.', 'error');
+      if (getState().snapshot?.workspaceKey === opening) toast(errorText(e) || 'Could not compact the conversation.', 'error');
       return false;
     } finally {
       compactingNow.current = false;
@@ -3501,7 +3524,7 @@ export function Chat() {
   ) =>
     void openThread(pending, opening, unsent).then(
       (shown) => shown && focusComposer(),
-      (e: Error) => stillOpen() && toast(e.message || 'Could not open that conversation.', 'error')
+      (e: Error) => stillOpen() && toast(errorText(e) || 'Could not open that conversation.', 'error')
     );
   // A conversation chip of a sent message opens the conversation it names (#5174); the open one's brings the author
   // back to the message box. One deleted since says so in words.
@@ -3509,7 +3532,9 @@ export function Chat() {
     if (id === conversation?.id) return void focusComposer();
     show(
       api.ai.openConversation(id).catch((e: Error) => {
-        throw /Unknown conversation|deleted/.test(e?.message ?? '') ? new Error('That conversation is no longer in this project.') : e;
+        throw /Unknown conversation|deleted/.test(errorText(e))
+          ? new Error('That conversation is no longer in this project.')
+          : new Error(errorText(e));
       })
     );
   };
@@ -3519,6 +3544,9 @@ export function Chat() {
   // Earlier conversations, managed: found, named and deleted one at a time (issue 235), in the opening of the project
   // the list was read from. Another project opening closes it.
   const [managing, setManaging] = useState<{ opening: string; listing: ConversationListing } | null>(null);
+  /** The manager open now, for a fork finishing after it opened: what it opens next is the author's choice (#5173). */
+  const managingNow = useRef(managing);
+  managingNow.current = managing;
   useEffect(() => {
     if (managing && managing.opening !== snap.workspaceKey) setManaging(null);
   }, [managing, snap.workspaceKey]);
@@ -3557,7 +3585,7 @@ export function Chat() {
     // After any save of the organization a manager closed with: the list says how it ended.
     await afterOrganizing();
     const listed = await api.ai.conversations().catch((e: Error) => {
-      if (stillOpen()) toast(e.message || 'Could not list the earlier conversations.', 'error');
+      if (stillOpen()) toast(errorText(e) || 'Could not list the earlier conversations.', 'error');
       return null;
     });
     if (!stillOpen()) return;
@@ -3717,6 +3745,11 @@ export function Chat() {
       if (msgs.length === 0) return void focusComposer();
       return show(api.ai.newConversation());
     }
+    manageConversations();
+  }); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Find, rename or delete (issue 235): the manager, over the list as main has it once any organizing has saved. */
+  const manageConversations = () =>
     void afterOrganizing()
       .then(() => api.ai.conversations())
       .then(
@@ -3726,9 +3759,52 @@ export function Chat() {
           noteUnread(listing.list);
           setManaging({ opening, listing });
         },
-        (e: Error) => stillOpen() && toast(e.message || 'Could not list the earlier conversations.', 'error')
+        (e: Error) => stillOpen() && toast(errorText(e) || 'Could not list the earlier conversations.', 'error')
       );
-  }); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /**
+   * Fork the open conversation (#5173): from its latest settled reply (the switcher and `/fork`), or from reply
+   * `throughMessageId` (that reply's Fork from here), named `title` or after its parent, with the site's design as that
+   * reply left it. The fork is opened once it is made, so the author goes on in it, unless they have moved to another
+   * conversation meanwhile; a request still going in the parent goes on there. True once it is made.
+   */
+  const forkFrom = async ({ throughMessageId, title: name }: { throughMessageId?: string; title?: string }): Promise<boolean> => {
+    const shown = getState().conversation;
+    if (!shown || forkBusy.current) return false;
+    if (getState().snapshot?.readOnly)
+      return (toast('This project is open read-only here, so its conversations can’t be forked.', 'info'), false);
+    if (clearingHistory) return (toast('The conversation history is being cleared.', 'info'), false);
+    if (!throughMessageId && !settledReplies(shown.messages).length)
+      return (toast('There’s no finished reply in this conversation to fork from yet.', 'info'), false);
+    forkBusy.current = true;
+    setForking(true);
+    const mark = navigationMark();
+    try {
+      const child = await api.ai.forkConversation(shown.id, opening, {
+        ...(throughMessageId ? { throughMessageId } : {}),
+        ...(name ? { title: name } : {}),
+        requireDesign: true
+      });
+      if (!stillOpen()) return false;
+      setState({ conversationsEdited: getState().conversationsEdited + 1 });
+      // Moved on meanwhile, or choosing in the manager, whose opening claims the chat only once it is read: the fork
+      // waits in the switcher, and the conversation the author chose stays.
+      if (navigationMark() !== mark || getState().conversation?.id !== shown.id || managingNow.current || sendingNow.current) {
+        toast(`Forked into “${child.title}”. It’s in the conversation switcher.`, 'success');
+        return true;
+      }
+      toast(`Forked into “${child.title}”.`, 'success');
+      show(api.ai.openConversation(child.id));
+      return true;
+    } catch (e) {
+      if (stillOpen()) toast(errorText(e) || 'Could not fork this conversation.', 'error');
+      return false;
+    } finally {
+      forkBusy.current = false;
+      setForking(false);
+    }
+  };
+  forkRef.current = forkFrom;
 
   /**
    * Every conversation goes, with the unsent drafts that belong to them; nothing is opened meanwhile, and what it leaves
@@ -3761,7 +3837,7 @@ export function Chat() {
           });
           focusComposer();
         },
-        (e: Error) => stillOpen() && toast(e.message || 'Could not clear the history.', 'error')
+        (e: Error) => stillOpen() && toast(errorText(e) || 'Could not clear the history.', 'error')
       )
       .finally(() => setClearingHistory(false));
   };
@@ -3842,7 +3918,7 @@ export function Chat() {
         return { chatDrafts: slashCommand(draftFor(drafts, from)) === 'clear' ? withDraft(drafts, from, '') : drafts };
       }).then(
         (shown) => shown && (toast('Started a new conversation.', 'success'), focusComposer()),
-        (e: Error) => stillOpen() && toast(e.message || 'Could not start a new conversation.', 'error')
+        (e: Error) => stillOpen() && toast(errorText(e) || 'Could not start a new conversation.', 'error')
       );
     } finally {
       clearing.current = false;
@@ -3972,6 +4048,9 @@ export function Chat() {
     };
     // Design Variations (#5175) opens on the conversation's branches, and says why when it has none to compare.
     if (name === 'compare') return void openDesignVariations().then((opened) => opened && spent());
+    // A fork of this conversation from its latest reply (#5173), named as typed after the command: the command leaves the
+    // box once the fork is made.
+    if (name === 'fork') return void forkFrom({ title: slashArgument(ran) || undefined }).then((made) => made && spent());
     if (!shown.messages.length)
       return void toast(`This conversation is empty: there is nothing to ${name === 'find' ? 'search' : 'copy'} yet.`, 'info');
     // From the Send button too, which an emptied box disables: Find gives focus back to the message when it closes.
@@ -4126,15 +4205,48 @@ export function Chat() {
           return { at, text: joinDictated(boxText.slice(0, at), dictationState.partial, boxText.slice(at)) };
         })()
       : null;
+  // Opening another conversation waits, as Earlier conversations does, for Clear history and a message being sent: it
+  // is sent from this one (#5173).
+  const switchBlocked = clearingHistory
+    ? 'The conversation history is being cleared.'
+    : sending
+      ? 'Your message is still being sent. Switch conversations once it is.'
+      : null;
   const body = (
     // Marked while a question waits (its card below), so the stylesheet need not ask with `:has()` at every change.
     <div className={`chat${asking ? ' asking' : ''}`} ref={chatRoot}>
       {/* Shown with or without a provider, so earlier conversations stay reachable after one is removed. */}
       {conversation && (
-        <div className="chat-head">
-          <Tooltip label={title}>
-            <span className="chat-title">{title}</span>
-          </Tooltip>
+        <div className="chat-head" ref={chatHead}>
+          {/* The conversation and branch tree switcher (#5173): the title opens every conversation as a tree. */}
+          <ConversationSwitcher
+            conversation={conversation}
+            title={title}
+            opening={opening}
+            list={conversationList}
+            head={chatHead}
+            switchBlocked={switchBlocked}
+            renameBlocked={snap.readOnly ? 'this project is read-only here.' : aiAdmitted() ? 'the AI is working.' : null}
+            forkBlocked={
+              turnBlocked ?? (settledReplies(msgs).length ? null : 'There’s no finished reply in this conversation to fork from yet.')
+            }
+            newBlocked={
+              clearingHistory
+                ? 'The conversation history is being cleared.'
+                : sending
+                  ? 'Your message is still being sent.'
+                  : !configured
+                    ? 'Set up an AI provider to start a conversation.'
+                    : msgs.length === 0
+                      ? 'This conversation is new already.'
+                      : null
+            }
+            onPick={(id) => show(api.ai.openConversation(id))}
+            onFork={() => void forkFrom({})}
+            onNew={() => show(api.ai.newConversation())}
+            manageBlocked={switchBlocked}
+            onManage={manageConversations}
+          />
           {/* Switching waits for the project's own conversation to load, for a message being sent, and for Clear
               history. A request goes on in its own thread meanwhile. */}
           <Tooltip label="Earlier conversations">
@@ -4177,6 +4289,15 @@ export function Chat() {
           </Tooltip>
         </div>
       )}
+      {/* Where a fork came from, in one line (#5173): its parent to go back to, or its name once deleted. */}
+      {conversation?.lineage && (
+        <LineageBar
+          conversation={conversation}
+          list={conversationList}
+          switchBlocked={switchBlocked}
+          onPick={(id) => show(api.ai.openConversation(id))}
+        />
+      )}
       {managing && managing.opening === snap.workspaceKey && (
         <ConversationsModal
           listing={managing.listing}
@@ -4189,7 +4310,7 @@ export function Chat() {
           // Shown behind the manager, which keeps focus: only the latest switch shows.
           onSwitched={(c) =>
             void openThread(Promise.resolve(c), opening).catch(
-              (e: Error) => stillOpen() && toast(e.message || 'Could not open that conversation.', 'error')
+              (e: Error) => stillOpen() && toast(errorText(e) || 'Could not open that conversation.', 'error')
             )
           }
         />
@@ -5612,5 +5733,9 @@ export function Chat() {
     </div>
   );
   // A conversation chip in the messages opens the conversation it names (#5174).
-  return <OpenConversationContext.Provider value={openNamed}>{body}</OpenConversationContext.Provider>;
+  return (
+    <OpenConversationContext.Provider value={openNamed}>
+      <TurnForkContext.Provider value={turnForks}>{body}</TurnForkContext.Provider>
+    </OpenConversationContext.Provider>
+  );
 }

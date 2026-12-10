@@ -91,6 +91,19 @@
     height: 18px;
     padding: 0 6px;
   }
+  /* A branch, listed under the conversation it was forked from (#5173), indented a step for each level. */
+  .conversation-list li[data-depth] .conversation-text {
+    padding-inline-start: calc(var(--conversation-depth) * 14px);
+  }
+  /* Where a branch came from (#5173), on a line of its own under the row's facts. */
+  .conversation-lineage {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    color: var(--text-3);
+  }
   /* The time takes its line's colour (the shared list rule makes it quieter, under 4.5:1 on the open row in dark). */
   .conversation-meta time {
     font-size: inherit;

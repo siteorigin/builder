@@ -19,7 +19,7 @@ import type { BranchPreviewPage, BranchPreviewSource, SavedVersionPageInfo } fro
 import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '@shared/bridge';
 import { MEASURING_SESSION_PREFIX } from '@shared/measuring-frame';
 import { presetForWidth } from '@shared/styles';
-import { api, getState, openThread, toast, useStore } from '../store';
+import { api, errorText, getState, openThread, toast, useStore } from '../store';
 import { Segmented, Spinner, useMenu } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { boardZoomStep, holdBoardZoom, type BoardZoom } from '../lib/board-zoom';
@@ -273,7 +273,7 @@ export function DesignVariations() {
         // The chat's message box, ready for a follow-up to this branch, once the panel shows.
         requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('#editor-ai .composer-field textarea')?.focus());
       },
-      (e: Error) => toast(e.message || 'Could not open that conversation.', 'error')
+      (e: Error) => toast(errorText(e) || 'Could not open that conversation.', 'error')
     );
   };
 

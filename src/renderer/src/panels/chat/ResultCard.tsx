@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useContext, useId, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowRightLeft,
   Check,
@@ -49,6 +49,7 @@ import { Locations, openChange } from './Locations';
 import { GeneratedFiles } from './GeneratedFiles';
 import { Steps, HandledBy, DeveloperModeOffer, SaveReviewSheet } from './TurnParts';
 import { TurnChanges } from './TurnChanges';
+import { ForkFromHere, TurnForkContext } from './TurnFork';
 
 export function ResultCard({
   m,
@@ -205,6 +206,8 @@ export function ResultCard({
   // undone turn's report until it is opened.
   const stockStop = r.status === 'cancelled' && /^stopped\.?$/i.test(r.summary.trim());
   const copyable = !!resultText.trim() && !stockStop && (!reverted || showReport);
+  // Every settled turn offers Fork from here at its foot (#5173), once the chat offers forking at all.
+  const forkable = !!useContext(TurnForkContext) && !m.guest;
   // An older card whose only way on is to try again keeps that on its last row, quietly, rather than a footer of its own.
   // Undo all is in the list of the turn's changes, while it is shown (#4549).
   const footUndo = r.canUndo && undoable && !rowsShown;
@@ -370,7 +373,7 @@ export function ResultCard({
         {files.length > 0 && <GeneratedFiles files={files} />}
         {children && <div className="result-answers">{children}</div>}
         {/* The same last row as an answer's: its steps to the left, Copy to the right. What it did opens under it. */}
-        {(steps.length > 0 || passes.length > 0 || copyable || inlineRetry) && (
+        {(steps.length > 0 || passes.length > 0 || copyable || inlineRetry || forkable) && (
           <div className="turn-foot">
             {(steps.length > 0 || passes.length > 0) && (
               <button
@@ -393,6 +396,7 @@ export function ResultCard({
             )}
             {r.usage && devMode && <TokenCount usage={r.usage} />}
             {copyable && <CopyText text={resultText} what="summary" className="reply-copy" compact />}
+            <ForkFromHere m={m} />
           </div>
         )}
         {open && (

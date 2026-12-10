@@ -266,8 +266,11 @@ export interface RunSession {
     parentId: string,
     childId: string,
     turn: { runId?: string } | null,
-    parentRunId: string | null
+    parentRunId: string | null,
+    requireDesign?: boolean
   ): Promise<ConversationDesignState>;
+  /** Which of chat turns `runIds` still have their design kept, for a fork to start from (#5173). */
+  keptTurnDesigns?(runIds: readonly string[]): Promise<Set<string>>;
   forkAbandon?(start: ForkStart, parentId: string, childId: string | null): Promise<void>;
   dropBranches?(ids: string[] | null): Promise<void>;
   /** What conversation `id`'s row shows of its branch's design at a glance (#5171), or null when it can't be compared. */
