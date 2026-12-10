@@ -5689,6 +5689,33 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'assistant.try-variations',
+    area: 'assistant',
+    intent: 'Try one design request as two or three variations side by side, while I go on editing the site',
+    start: 'A page, an element of it or the whole site chosen in the chat, with a request typed',
+    routes: [
+      'item:Chat:Try 2 variations',
+      'item:Chat:Try 3 variations',
+      'item:Chat:Send as one request instead',
+      'item:context-menu:Try variations…'
+    ],
+    outcome:
+      'The request and a reply saying where its variations are join the conversation; each variation is a conversation of its own, forked from that reply and tried on a draft of its design with its own preview; hosted ones go at once while the site stays editable, local ones one at a time; each kept one moves only its own branch, a stopped one leaves nothing behind, and Design Variations opens on them',
+    scenario: 'Business starter · scripted model',
+    proof: [
+      { test: 'tests/unit/agent-variations.test.ts', kind: 'unit' },
+      { test: 'tests/unit/isolated-draft.test.ts', kind: 'unit' },
+      { test: 'tests/unit/ai-run-scheduler.test.ts', kind: 'unit' }
+    ],
+    gaps: [
+      {
+        missing:
+          'No e2e script chooses Try variations from the composer, the canvas menu or the Inspector, or watches the variations run beside an edit made by hand on the canvas',
+        owner: 'assistant'
+      }
+    ]
+  },
+  {
     id: 'assistant.conversations',
     area: 'assistant',
     intent: 'Find, rename or delete a conversation, and come back to a message I had not sent',
