@@ -86,32 +86,42 @@ export function countWords(c: DesignCounts): string[] {
   return words.filter(([n]) => n > 0).map(([n, one, many]) => plural(n, one, many));
 }
 
-/** A branch's design at a glance (#5171): the colors its head has, its fonts, and how much of each kind it changed. */
-function DesignGlance({ design }: { design: DesignSwatches }) {
+/**
+ * A branch's design at a glance (#5171, #5431): the colors its head has and one short count of what it changed, on a
+ * single line so several branches fit the popover. The per-category breakdown and the fonts are in the tooltip and in
+ * the row's accessible description, not as a pill each.
+ */
+function DesignGlance({ design, id }: { design: DesignSwatches; id: string }) {
   // Said as what changed, since the chips beside the count show every colour, changed or not.
-  const counts = changeCount(design.counts) ? countWords(design.counts).map((w) => (/ colors?$/.test(w) ? `${w} changed` : w)) : [];
+  const total = changeCount(design.counts);
+  const counts = total ? countWords(design.counts).map((w) => (/ colors?$/.test(w) ? `${w} changed` : w)) : [];
   if (!design.colors.length && !design.fonts.length && !counts.length) return null;
+  const fonts = design.fonts.length ? `${plural(design.fonts.length, 'font', 'fonts')}: ${design.fonts.join(', ')}` : '';
+  const full = [counts.join(', '), fonts].filter(Boolean).join('. ');
+  const short = total ? plural(total, 'change', 'changes') : fonts ? plural(design.fonts.length, 'font', 'fonts') : '';
   return (
-    <span className="branch-design">
-      {design.colors.length > 0 && (
-        // The colours themselves, for the eye: their values say nothing read aloud, and what changed is in the words.
-        <span className="branch-swatches" aria-hidden="true">
-          {design.colors.map((c) => (
-            <span key={c.id} className={`branch-swatch${c.changed ? ' changed' : ''}`} style={{ background: c.value }} />
-          ))}
-        </span>
-      )}
-      {design.fonts.slice(0, 2).map((f) => (
-        <span key={f} className="badge branch-font" style={{ fontFamily: f }}>
-          {f}
-        </span>
-      ))}
-      {counts.map((w) => (
-        <span key={w} className="badge branch-count">
-          {w}
-        </span>
-      ))}
-    </span>
+    <Tooltip label={full || undefined} side="right">
+      <span className="branch-design">
+        {design.colors.length > 0 && (
+          // The colours themselves, for the eye: their values say nothing read aloud, and what changed is in the words.
+          <span className="branch-swatches" aria-hidden="true">
+            {design.colors.map((c) => (
+              <span key={c.id} className={`branch-swatch${c.changed ? ' changed' : ''}`} style={{ background: c.value }} />
+            ))}
+          </span>
+        )}
+        {short && (
+          <span className="branch-summary" aria-hidden="true">
+            {short}
+          </span>
+        )}
+        {full && (
+          <span className="sr-only" id={id}>
+            {full}
+          </span>
+        )}
+      </span>
+    </Tooltip>
   );
 }
 
@@ -375,7 +385,7 @@ function SwitcherPopover({
           {about && (
             <span className="branch-about" id={`${rowId}-a`}>
               {relation && <span className="branch-relation">{relation}</span>}
-              {listedC?.design && <DesignGlance design={listedC.design} />}
+              {listedC?.design && <DesignGlance design={listedC.design} id={`${rowId}-d`} />}
             </span>
           )}
         </span>

@@ -345,10 +345,18 @@
   .branch-design {
     display: flex;
     flex-basis: 100%;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
-    gap: 4px;
+    gap: 6px;
+    min-width: 0;
     margin-top: 2px;
+  }
+  /* One concise count beside the swatches; the breakdown is in the tooltip. */
+  .branch-summary {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   /* Separate squared chips with the app's swatch edge; one the branch changed takes the accent's ring, clear of the
      next chip's. */
@@ -382,12 +390,6 @@
   .run-badge > svg {
     width: 11px;
     height: 11px;
-  }
-  .branch-font {
-    max-width: 96px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .branch-actions {
     flex: none;

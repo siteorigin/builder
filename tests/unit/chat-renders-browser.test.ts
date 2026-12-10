@@ -1216,8 +1216,12 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await coastal.locator('.branch-relation').innerText()).toBe('Forked at reply 2');
       // Its design at a glance: its colour, its font, and what it changed, in words.
       expect(await coastal.locator('.branch-swatch').count()).toBe(1);
-      expect(await coastal.locator('.branch-font').innerText()).toBe('Georgia');
-      expect(await coastal.locator('.branch-count').allTextContents()).toEqual(['2 colors changed', '1 type change']);
+      // One compact line: no pill per category, the whole breakdown (and the fonts) in the accessible description.
+      expect(await coastal.locator('.branch-summary').innerText()).toBe('3 changes');
+      expect(await coastal.locator('.badge.branch-count, .badge.branch-font').count()).toBe(0);
+      // The row's description (its "about" line) holds that breakdown for the keyboard and screen readers.
+      expect(await coastal.locator('.branch-about .sr-only').textContent()).toBe('2 colors changed, 1 type change. 1 font: Georgia');
+      expect(await coastal.getAttribute('aria-describedby')).toContain('-row-c_a-a');
       expect(await tree.locator('[data-branch-row="c_r"]').getAttribute('aria-current')).toBe('true');
       // The keyboard starts on the open conversation.
       await page.waitForFunction(
