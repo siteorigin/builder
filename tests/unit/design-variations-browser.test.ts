@@ -60,12 +60,13 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { DesignVariations } from ${renderer('panels/DesignVariations')};`,
   `import { designVariationsShown } from ${renderer('lib/design-variations')};`,
-  `import { setState, useStore } from ${renderer('store')};`,
-  "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', pageId: 'p_home', viewport: 1280, leftTab: 'pages', aiOpen: true, runtime: { state: 'ready', url: window.__preview }, snapshot: { state: {}, revision: 1, workspaceKey: 'w1', readOnly: null }, conversation: window.__open('c_bold'), designVariations: { opening: 'w1', family: 'c_root' } }));",
+  `import { getConfirm, setState, useStore } from ${renderer('store')};`,
+  "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', pageId: 'p_home', viewport: 1280, leftTab: 'pages', aiOpen: true, runtime: { state: 'ready', url: window.__preview }, snapshot: { state: { manifest: {} }, revision: 1, workspaceKey: 'w1', readOnly: null }, conversation: window.__open('c_bold'), designVariations: { opening: 'w1', family: 'c_root' } }));",
   'const App = () => { const shown = useStore(designVariationsShown); return shown ? h(DesignVariations) : null; };',
   "flushSync(() => createRoot(document.getElementById('root')).render(h('div', { className: 'variations-holder', style: { left: 0, right: 0, height: '700px' } }, h(App))));",
   'window.store = useStore;',
-  'window.setState = setState;'
+  'window.setState = setState;',
+  'window.getConfirm = getConfirm;'
 ].join('\n');
 
 /**
@@ -93,9 +94,19 @@ const BRIDGE = `
         : { ok: true, handle, key, path: '/__siteorigin/isolated/' + key + '/', stateRef: 's' + i, pageId, pages }
     );
   };
+  window.__reviews = [];
+  window.__adopts = [];
+  window.__checks = [];
+  window.__checkStamps = [];
   const project = new Proxy({}, {
     get: (_, key) =>
-      key === 'prepareBranchPagePreview'
+      key === 'reviewVariation'
+        ? async (...args) => (window.__reviews.push(args), window.__review)
+        : key === 'checkVariation'
+          ? async (stamp, selection) => (window.__checks.push(selection), window.__checkStamps.push(stamp), typeof window.__checked === 'function' ? window.__checked(selection) : window.__checked)
+        : key === 'adoptVariation'
+          ? async (stamp, selection, title, opening) => (window.__adopts.push({ stamp, selection, title, opening }), window.__adopted)
+          : key === 'prepareBranchPagePreview'
         ? (request, opening) => new Promise((resolve) => window.__asked.push({ request, opening, resolve }))
         : key === 'releaseBranchPagePreview'
           ? async (handle, opening) => void window.__released.push(handle + '@' + opening)
@@ -445,5 +456,217 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await page.getByRole('menu', { name: 'Branches' }).getByRole('menuitemcheckbox', { name: 'Brand refresh' }).click();
     await expect.poll(() => select.inputValue()).toBe('p_home');
     expect(await select.locator('option').allTextContents()).toEqual(['Home (/)']);
+  });
+  it('applies what is ticked of a branch from its artboard, and its whole design once confirmed (#5177)', async () => {
+    await shown();
+    const review = {
+      ok: true,
+      stamp: { conversationId: 'c_coastal', into: 'c_bold', head: 'a'.repeat(64), revision: 1 },
+      diff: {
+        tokens: {
+          color: [
+            { id: 'color.brand', label: 'Brand', group: 'color', before: '#123456', after: '#0b3d2e' },
+            { id: 'color.accent', label: 'Accent', group: 'color', before: '#aaaaaa', after: '#e07a1f' }
+          ],
+          typography: [],
+          spacing: [],
+          shape: []
+        },
+        pages: [
+          {
+            id: 'p_home',
+            title: 'Home',
+            route: '/',
+            change: 'modified',
+            sections: [{ id: 'n_pricing', label: 'Pricing table', change: 'modified', index: 2, components: [], edits: 1 }]
+          }
+        ],
+        definitions: [],
+        counts: { color: 2, typography: 0, spacing: 0, shape: 0, pages: 1, sections: 1, components: 0 }
+      }
+    };
+    const adopted = { ok: true, revision: 2, entryId: 'e1', carried: { components: [], media: ['shore'], styles: [] } };
+    await page.evaluate(`window.__review = ${JSON.stringify(review)}; window.__adopted = ${JSON.stringify(adopted)};`);
+    // What main says the ticks bring: the section's image.
+    await page.evaluate(
+      `window.__checked = (sel) => sel.sections ? { ok: true, revision: 1, carried: { components: [], media: ['shore'], styles: [] } } : { ok: true, revision: 1 }`
+    );
+
+    // The branch on the canvas has nothing to take onto it.
+    const use = (title: string) => page.getByRole('button', { name: `Use “${title}” on the canvas` });
+    expect(await use('Bold').getAttribute('aria-disabled')).toBe('true');
+    await use('Coastal').click();
+    await page
+      .getByRole('menu', { name: 'Use “Coastal”' })
+      .getByRole('menuitem', { name: /Choose changes/ })
+      .click();
+    const dialog = page.getByRole('dialog', { name: 'Choose changes from “Coastal”' });
+    await dialog.getByText('Pricing table').waitFor();
+    expect(await page.evaluate('window.__reviews')).toEqual([['c_coastal', 'c_bold', 'w1']]);
+    const apply = dialog.locator('[data-adopt-apply]');
+    expect(await apply.isDisabled()).toBe(true);
+    await dialog.getByRole('checkbox', { name: 'All colors' }).check();
+    expect(await dialog.locator('[data-adopt-style] input:checked').count()).toBe(2);
+    await dialog.getByRole('checkbox', { name: 'Pricing table' }).check();
+    await expect.poll(() => apply.textContent()).toBe('Apply 3 changes');
+    // Before applying, the list says what the ticks bring that wasn't ticked.
+    const said = dialog.locator('[data-adopt-check]');
+    await expect.poll(() => said.textContent()).toContain('They also bring what they need: “shore” from the media library.');
+    // A pick main can't apply says why, and can't be applied.
+    await page.evaluate(`window.__checked = { ok: false, message: 'The “Promo” component is different here.' }`);
+    await dialog.getByRole('checkbox', { name: 'All colors' }).uncheck();
+    await expect.poll(() => said.textContent()).toContain('The “Promo” component is different here.');
+    expect(await apply.isDisabled()).toBe(true);
+    // Put right outside the app, the same ticks are asked about again.
+    await page.evaluate(
+      `window.__checked = (sel) => sel.sections ? { ok: true, revision: 1, carried: { components: [], media: ['shore'], styles: [] } } : { ok: true, revision: 1 }`
+    );
+    const asked = (await page.evaluate('window.__checks.length')) as number;
+    await dialog.getByRole('button', { name: 'Check again' }).click();
+    await expect.poll(() => said.textContent()).toContain('“shore” from the media library');
+    expect(await page.evaluate('window.__checks.length')).toBe(asked + 1);
+    expect(await apply.isDisabled()).toBe(false);
+    // While the answer for new ticks is still to come, Apply waits for it.
+    await page.evaluate(
+      `window.__hold = new Promise((r) => (window.__release = r)); const answer = window.__checked; window.__checked = (sel) => window.__hold.then(() => answer(sel));`
+    );
+    await dialog.getByRole('checkbox', { name: 'All colors' }).check();
+    await expect.poll(() => page.evaluate('window.__checks.length')).toBe(asked + 2);
+    expect(await apply.isDisabled()).toBe(true);
+    await page.evaluate('window.__release()');
+    await expect.poll(() => apply.isDisabled()).toBe(false);
+    // Changed and changed back before the answer for the change: the old answer doesn't count.
+    await page.evaluate('void (window.__hold = new Promise((r) => (window.__release = r)))');
+    await dialog.getByRole('checkbox', { name: 'All colors' }).uncheck();
+    await expect.poll(() => page.evaluate('window.__checks.length')).toBe(asked + 3);
+    await dialog.getByRole('checkbox', { name: 'All colors' }).check();
+    await expect.poll(() => page.evaluate('window.__checks.length')).toBe(asked + 4);
+    expect(await apply.isDisabled()).toBe(true);
+    await page.evaluate('window.__release()');
+    await expect.poll(() => apply.isDisabled()).toBe(false);
+    // Apply refused as the site moved on, and the same ticks then refused by the check that follows: said once, by the
+    // check, and gone once Check again finds them fine.
+    // The design it is compared with is asked for again, and the ticks checked against what it says now.
+    const moved = { ...review.stamp, revision: 2 };
+    await page.evaluate(
+      `window.__adopted = { ok: false, stale: true, message: 'Something here changed.' }; window.__checked = { ok: false, message: 'Something here changed.' }; window.__review = ${JSON.stringify({ ...review, stamp: moved })}`
+    );
+    await apply.click();
+    await expect.poll(() => said.textContent()).toContain('Something here changed.');
+    expect(await page.evaluate('window.__checkStamps.at(-1)')).toEqual(moved);
+    expect(await dialog.getByRole('alert').count()).toBe(0);
+    await page.evaluate(
+      `window.__checked = (sel) => sel.sections ? { ok: true, revision: 1, carried: { components: [], media: ['shore'], styles: [] } } : { ok: true, revision: 1 }`
+    );
+    await dialog.getByRole('button', { name: 'Check again' }).click();
+    await expect.poll(() => said.textContent()).toContain('“shore” from the media library');
+    expect(await dialog.getByText('Something here changed.').count()).toBe(0);
+    // Apply refused: said until the ticks change.
+    await page.evaluate(`window.__adopted = { ok: false, message: 'Something here changed.' }`);
+    await apply.click();
+    await dialog.getByText('Something here changed.').waitFor();
+    await page.evaluate(`window.__adopted = ${JSON.stringify(adopted)}`);
+    await dialog.getByRole('checkbox', { name: 'Pricing table' }).uncheck();
+    await dialog.getByText('Something here changed.').waitFor({ state: 'detached' });
+    await dialog.getByRole('checkbox', { name: 'Pricing table' }).check();
+    await expect.poll(() => said.textContent()).toContain('“shore” from the media library');
+    const refusedAt = (await page.evaluate('window.__checks.length')) as number;
+    // A check that couldn't be made leaves it to applying, which checks again.
+    await page.evaluate(`window.__checked = () => Promise.reject(new Error('Gone'))`);
+    await dialog.getByRole('checkbox', { name: 'Brand' }).uncheck();
+    await expect.poll(() => page.evaluate('window.__checks.length')).toBe(refusedAt + 1);
+    await dialog.getByRole('checkbox', { name: 'Brand' }).check();
+    await expect.poll(() => page.evaluate('window.__checks.length')).toBe(refusedAt + 2);
+    await expect.poll(() => apply.isDisabled()).toBe(false);
+    await apply.click();
+    await dialog.waitFor({ state: 'detached' });
+    // The refused tries first, then this one.
+    expect(await page.evaluate('window.__adopts.length')).toBe(3);
+    expect(await page.evaluate('window.__adopts.at(-1)')).toEqual({
+      stamp: { ...review.stamp, revision: 2 },
+      // Brand ticked again last.
+      selection: { tokens: ['color.accent', 'color.brand'], sections: [{ pageId: 'p_home', sectionId: 'n_pricing' }] },
+      title: 'Coastal',
+      opening: 'w1'
+    });
+    expect(await page.evaluate('window.store.getState().toasts.map((t) => [t.text, t.action?.label])')).toContainEqual([
+      'Applied changes from “Coastal”, with what they need: “shore” from the media library.',
+      'Undo'
+    ]);
+
+    // The whole design, once the author confirms it.
+    await use('Coastal').click();
+    await page
+      .getByRole('menu', { name: 'Use “Coastal”' })
+      .getByRole('menuitem', { name: /Apply whole design/ })
+      .click();
+    await expect.poll(() => page.evaluate('window.getConfirm()?.title ?? null')).toBe('Apply the design of “Coastal”?');
+    await page.evaluate('window.getConfirm().resolve(true)');
+    await expect.poll(() => page.evaluate('window.__adopts.length')).toBe(4);
+    expect(await page.evaluate('window.__adopts[3].selection')).toEqual({ whole: true });
+    // The stage stays open, every artboard with it.
+    expect(await cards().count()).toBe(3);
+
+    // Another conversation opened in the chat while the author was asked: nothing is applied to it.
+    await use('Coastal').click();
+    await page
+      .getByRole('menu', { name: 'Use “Coastal”' })
+      .getByRole('menuitem', { name: /Apply whole design/ })
+      .click();
+    await expect.poll(() => page.evaluate('window.getConfirm()?.title ?? null')).toBe('Apply the design of “Coastal”?');
+    await page.evaluate("window.store.setState((s) => ({ conversation: { ...s.conversation, id: 'c_other' } }))");
+    await page.evaluate('window.getConfirm().resolve(true)');
+    await expect
+      .poll(() => page.evaluate('window.store.getState().toasts.map((t) => t.text)'))
+      .toContain('Another conversation is open in the chat now, so nothing was applied.');
+    expect(await page.evaluate('window.__adopts.length')).toBe(4);
+  });
+
+  it('holds back every style, the group’s own tick included, of a branch on another theme (#5177)', async () => {
+    await shown();
+    const review = {
+      ok: true,
+      otherTheme: true,
+      stamp: { conversationId: 'c_coastal', into: 'c_bold', head: 'b'.repeat(64), revision: 1 },
+      diff: {
+        tokens: {
+          color: [{ id: 'color.brand', label: 'Brand', group: 'color', before: '#123456', after: '#0b3d2e' }],
+          typography: [],
+          spacing: [],
+          shape: []
+        },
+        pages: [{ id: 'p_faq', title: 'FAQ', route: '/faq/', change: 'added', sections: [] }],
+        definitions: [],
+        counts: { color: 1, typography: 0, spacing: 0, shape: 0, pages: 1, sections: 0, components: 0 }
+      }
+    };
+    // Compared first on the same theme, Brand and the page ticked; then the branch moves to another theme.
+    await page.evaluate(
+      `window.__review = ${JSON.stringify({ ...review, otherTheme: undefined })}; window.__checked = { ok: true, revision: 1 }; window.__adopted = { ok: true, revision: 2, entryId: 'e2' };`
+    );
+    await page.getByRole('button', { name: 'Use “Coastal” on the canvas' }).click();
+    await page
+      .getByRole('menu', { name: 'Use “Coastal”' })
+      .getByRole('menuitem', { name: /Choose changes/ })
+      .click();
+    const dialog = page.getByRole('dialog', { name: 'Choose changes from “Coastal”' });
+    await dialog.getByRole('checkbox', { name: 'Brand' }).check();
+    await dialog.getByRole('checkbox', { name: 'FAQ' }).check();
+    await page.evaluate(`window.__review = ${JSON.stringify(review)}`);
+    await page.evaluate('window.store.setState((s) => ({ snapshot: { ...s.snapshot, revision: s.snapshot.revision + 1 } }))');
+    await dialog.getByText('is on another theme').waitFor();
+    expect(await dialog.getByRole('checkbox', { name: 'Brand' }).isChecked()).toBe(false);
+    // A legend's controls escape its fieldset's disabling: this one is disabled itself.
+    expect(await dialog.getByRole('checkbox', { name: 'All colors' }).isDisabled()).toBe(true);
+    expect(await dialog.locator('[data-adopt-style] input').isDisabled()).toBe(true);
+    // Its pages can still be picked and applied.
+    const faq = dialog.getByRole('checkbox', { name: 'FAQ' });
+    expect(await faq.isDisabled()).toBe(false);
+    expect(await faq.isChecked()).toBe(true);
+    const apply = dialog.locator('[data-adopt-apply]');
+    await expect.poll(() => apply.isDisabled()).toBe(false);
+    await apply.click();
+    await dialog.waitFor({ state: 'detached' });
+    expect(await page.evaluate('window.__adopts.at(-1).selection')).toEqual({ pages: ['p_faq'] });
   });
 });

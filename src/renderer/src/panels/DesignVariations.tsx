@@ -14,13 +14,13 @@
  * Escape (Editor's handleShortcut) or the close button leave it, back to the single canvas.
  */
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, CircleAlert, GitBranch, MessageSquare, Minus, Plus, X } from 'lucide-react';
+import { ChevronDown, CircleAlert, GitBranch, GitMerge, MessageSquare, Minus, Plus, X } from 'lucide-react';
 import type { BranchPreviewPage, BranchPreviewSource, SavedVersionPageInfo } from '@shared/api';
 import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '@shared/bridge';
 import { MEASURING_SESSION_PREFIX } from '@shared/measuring-frame';
 import { presetForWidth } from '@shared/styles';
-import { api, errorText, getState, openThread, toast, useStore } from '../store';
-import { Segmented, Spinner, useMenu } from '../components/ui';
+import { api, confirmDialog, errorText, getState, openThread, toast, undoAction, useStore } from '../store';
+import { Segmented, Spinner, useMenu, type MenuTriggerProps } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { boardZoomStep, holdBoardZoom, type BoardZoom } from '../lib/board-zoom';
 import { BranchPreviewLoader, type BranchPreviewState } from '../lib/branch-preview-loader';
@@ -43,6 +43,8 @@ import {
   type VariationWidth
 } from '../lib/design-variations';
 import { closeDesignVariations } from '../lib/actions';
+import { appliedMessage } from '../lib/variation-adopt';
+import { AdoptVariation, adoptHeld } from './AdoptVariation';
 import { useEditorDirection } from '../lib/i18n';
 import './DesignVariations.css';
 
@@ -277,6 +279,57 @@ export function DesignVariations() {
     );
   };
 
+  // Taking a branch's design onto the canvas (#5177): all of it, or what the author picks of it.
+  const [adopting, setAdopting] = useState<{ conversationId: string; title: string; opener: HTMLElement } | null>(null);
+  const applyWhole = async (b: Board) => {
+    const into = onCanvas;
+    if (!opening || !into || !b.conversationId) return;
+    const held = adoptHeld(getState());
+    if (held) return toast(held, 'error');
+    const sure = await confirmDialog({
+      title: `Apply the design of “${b.title}”?`,
+      body: 'The design on the canvas becomes this branch’s whole design: its styles, pages, collections, components and media library.',
+      confirmLabel: 'Apply design',
+      tone: 'caution',
+      icon: 'replace',
+      details: [
+        { kind: 'keep', text: `“${b.title}” stays as it is, to compare and pick from again.` },
+        { kind: 'keep', text: 'Who can see the site, its password, the brief, the to-do list and the handover note stay as they are.' },
+        { kind: 'undo', text: 'Undo takes it back in one step.' }
+      ]
+    });
+    if (!sure || getState().snapshot?.workspaceKey !== opening) return;
+    // Asked again now it is answered: the chat may have opened another conversation, or the AI started, meanwhile.
+    if (getState().conversation?.id !== into)
+      return toast('Another conversation is open in the chat now, so nothing was applied.', 'error');
+    const heldNow = adoptHeld(getState());
+    if (heldNow) return toast(heldNow, 'error');
+    try {
+      const review = await api.project.reviewVariation(b.conversationId, into, opening);
+      if (!review.ok) return toast(review.message, 'error');
+      const r = await api.project.adoptVariation(review.stamp, { whole: true }, b.title, opening);
+      if (!r.ok) return toast(r.message ?? 'That design could not be applied.', 'error');
+      if (r.unchanged) return toast('The design on the canvas is already this branch’s.');
+      toast(appliedMessage(b.title, true), 'info', undoAction({ entryId: r.entryId, revision: r.revision ?? 0, workspaceKey: opening }));
+    } catch (e) {
+      toast((e as Error).message || 'That design could not be applied.', 'error');
+    }
+  };
+  const adoptItems = (b: Board, opener: HTMLElement) => () => [
+    {
+      id: 'whole',
+      label: 'Apply whole design…',
+      description: 'Its styles, pages and components replace the canvas’s',
+      onSelect: () => void applyWhole(b)
+    },
+    {
+      id: 'choose',
+      label: 'Choose changes…',
+      description: 'Pick styles, pages or sections to apply',
+      onSelect: () => b.conversationId && setAdopting({ conversationId: b.conversationId, title: b.title, opener })
+    }
+  ];
+
   const branchItems = () =>
     family.map((c) => ({
       id: c.id,
@@ -391,6 +444,8 @@ export function DesignVariations() {
               onCanvas={!!b.conversationId && b.conversationId === onCanvas}
               onPages={(list) => setPagesOf((was) => (was[b.key] === list ? was : { ...was, [b.key]: list }))}
               onOpenChat={b.conversationId ? () => openChat(b.conversationId!) : undefined}
+              onAdopt={b.conversationId && onCanvas ? (el) => menu.openAt(el, adoptItems(b, el), `Use “${b.title}”`) : undefined}
+              adoptTrigger={menu.triggerProps(`adopt:${b.key}`)}
               onLead={() => (leader.current = b.key)}
               onScrolled={(y, followed) => scrolled(b.key, y, followed)}
               follow={(fn) => {
@@ -443,6 +498,16 @@ export function DesignVariations() {
         </button>
       </div>
       {menu.node}
+      {adopting && opening && onCanvas && (
+        <AdoptVariation
+          conversationId={adopting.conversationId}
+          title={adopting.title}
+          into={onCanvas}
+          opening={opening}
+          opener={adopting.opener}
+          onClose={() => setAdopting(null)}
+        />
+      )}
     </div>
   );
 }
@@ -499,6 +564,8 @@ function Artboard({
   onCanvas,
   onPages,
   onOpenChat,
+  onAdopt,
+  adoptTrigger,
   onLead,
   onScrolled,
   follow,
@@ -515,6 +582,9 @@ function Artboard({
   onCanvas: boolean;
   onPages: (pages: SavedVersionPageInfo[]) => void;
   onOpenChat?: () => void;
+  /** Its design onto the canvas, from the control `el` (#5177): none for the baseline. */
+  onAdopt?: (el: HTMLElement) => void;
+  adoptTrigger?: MenuTriggerProps;
   onLead: () => void;
   /** Where its page says it is scrolled, and whether a follow put it there. */
   onScrolled: (y: number, followed: boolean) => void;
@@ -632,6 +702,21 @@ function Artboard({
           {board.title}
           {board.note && <span className="variations-card-note">{board.note}</span>}
         </span>
+        {onAdopt && (
+          <Tooltip label={onCanvas ? 'Its design is the one on the canvas' : 'Use this design'}>
+            <button
+              type="button"
+              className="icon-btn sm"
+              aria-label={`Use “${board.title}” on the canvas`}
+              {...adoptTrigger}
+              aria-disabled={onCanvas || undefined}
+              data-variations-adopt
+              onClick={(e) => !onCanvas && onAdopt(e.currentTarget)}
+            >
+              <GitMerge aria-hidden="true" />
+            </button>
+          </Tooltip>
+        )}
         {onOpenChat && (
           <Tooltip label={onCanvas ? 'Its chat is open' : 'Open in chat'}>
             <button

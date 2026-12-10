@@ -20,6 +20,7 @@ import type {
   ThemeOrigin
 } from '@shared/api';
 import type { ApplyResult, EditBatch, EditOperation, ToolError } from '@shared/ops';
+import type { AdoptVariationResult, VariationReview, VariationSelection, VariationStamp } from '@shared/variation-adopt';
 import type { ProjectState } from '@shared/types';
 import { componentCopy, type ComponentCapture } from '../app-clipboard';
 import { findTheme } from '@catalogue/index';
@@ -729,6 +730,29 @@ export class EditingCoordinator {
     if (!s) return { ok: false, message: 'That project is no longer open.' };
     if (this.context.aiBusy()) return { ok: false, message: 'Wait for the AI to finish, then try again.' };
     return s.restoreVersionItem(id, revision, target);
+  }
+
+  /** What applying conversation `conversationId`'s design would change (#5177), in the opening `key` only. */
+  async reviewVariation(conversationId: string, into: string, key: string): Promise<VariationReview> {
+    const s = this.peers.lifecycle.openedAs(key);
+    if (!s) return { ok: false, message: 'That project is no longer open.' };
+    return s.reviewVariation(conversationId, into);
+  }
+
+  /** Whether a reviewed variation's pick can be applied now, and what it would bring (#5177), in the opening `key` only. */
+  async checkVariation(stamp: VariationStamp, selection: VariationSelection, title: string, key: string): Promise<AdoptVariationResult> {
+    const s = this.peers.lifecycle.openedAs(key);
+    if (!s) return { ok: false, message: 'That project is no longer open.' };
+    if (this.context.aiBusy()) return { ok: false, message: 'Wait for the AI to finish, then try again.' };
+    return s.checkVariation(stamp, selection, title);
+  }
+
+  /** Apply a reviewed variation's design, or what was picked of it (#5177), in the opening `key` only. */
+  async adoptVariation(stamp: VariationStamp, selection: VariationSelection, title: string, key: string): Promise<AdoptVariationResult> {
+    const s = this.peers.lifecycle.openedAs(key);
+    if (!s) return { ok: false, message: 'That project is no longer open.' };
+    if (this.context.aiBusy()) return { ok: false, message: 'Wait for the AI to finish, then try again.' };
+    return s.adoptVariation(stamp, selection, title);
   }
 
   /** Rename saved version `id` in the opening `key` only. */

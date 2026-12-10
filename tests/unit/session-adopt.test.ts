@@ -1,0 +1,553 @@
+/**
+ * Adopting a design variation in a project (#5177, src/main/project/session-adopt.ts): a branch's design reviewed
+ * against the site on the canvas, then its whole design or what was picked of it applied as one History step of the
+ * open conversation's branch, with the media a picked section shows, while every branch adopted from keeps its head.
+ */
+import { afterEach, describe, expect, it } from 'vitest';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { AssetRecord, ProjectState } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
+import { VARIATION_STALE, type VariationReview } from '@shared/variation-adopt';
+import { createStarterState } from '@catalogue/starters';
+import { ProjectSession } from '../../src/main/project/session';
+import { readProject } from '../../src/main/project/documents';
+import {
+  CANVAS_ELSEWHERE,
+  CHAT_MOVED,
+  caseOnlyFile,
+  caseOnlyOnDisk,
+  sectionLinkBroken,
+  variationStamp
+} from '../../src/main/project/session-adopt';
+
+const dirs: string[] = [];
+const open: ProjectSession[] = [];
+afterEach(async () => {
+  for (const s of open.splice(0)) await s.close().catch(() => undefined);
+  dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
+});
+
+const heads = (dir: string) =>
+  (
+    JSON.parse(readFileSync(join(dir, '.siteorigin', 'history', 'history.json'), 'utf8')) as {
+      branches?: Record<string, { base: string | null; head: string | null }>;
+    }
+  ).branches ?? {};
+const chatFile = (dir: string, id: string) => {
+  mkdirSync(join(dir, '.siteorigin', 'sessions', 'chat'), { recursive: true });
+  writeFileSync(join(dir, '.siteorigin', 'sessions', 'chat', `${id}.json`), JSON.stringify({ id, title: id, createdAt: '', messages: [] }));
+};
+async function ok(p: Promise<{ ok: boolean; error?: { message: string } }>) {
+  const r = await p;
+  expect(r.error?.message).toBeUndefined();
+  expect(r.ok).toBe(true);
+}
+const FILES = ['shore-1a2b3c4d.png', 'shore-1a2b3c4d-480w.png'];
+const shore: AssetRecord = {
+  id: 'a_shore',
+  name: 'shore',
+  file: `static/assets/${FILES[0]}`,
+  mime: 'image/png',
+  bytes: 1000,
+  hash: '1a2b3c4d',
+  kind: 'image',
+  createdAt: '2026-01-01T00:00:00.000Z',
+  variants: [{ width: 480, file: `static/assets/${FILES[1]}` }]
+};
+
+/** Open conversation `id` as the conversation store does, with no request going: its design goes on the site. */
+async function checkout(s: ProjectSession, id: string) {
+  if (!(await s.checkoutBranch(id, { title: id, running: null }))) throw new Error('The open was overtaken.');
+}
+
+/**
+ * A project open on conversation c_a, with two branches forked from it: c_b, whose design has a new brand and accent
+ * colour, and c_c, whose Home has a new first section showing an imported image. The canvas is c_a's design again.
+ */
+async function variations() {
+  const dir = mkdtempSync(join(tmpdir(), 'so-adopt-'));
+  dirs.push(dir);
+  const s = await ProjectSession.create(dir, createStarterState('business', 'Coast', false));
+  open.push(s);
+  for (const id of ['c_a', 'c_b', 'c_c']) chatFile(dir, id);
+  mkdirSync(join(dir, 'static/assets'), { recursive: true });
+  for (const f of FILES) writeFileSync(join(dir, 'static/assets', f), Buffer.alloc(1000, 1));
+  const home = s.state.site.homePageId;
+  await s.ownBranch('c_a');
+  await ok(s.apply({ operations: [{ type: 'site.update', name: 'Coast' }] }, { label: 'Rename site' }));
+  for (const child of ['c_b', 'c_c']) {
+    const start = await s.forkStart('c_a');
+    await s.forkRecord(start, 'c_a', child, null, null);
+  }
+  // Each branch is changed with its own design on the site, as opening its conversation puts it there (#5170).
+  await checkout(s, 'c_b');
+  await ok(
+    s.apply(
+      {
+        operations: [
+          { type: 'token.set', tokenId: 'color.brand', value: '#0b3d2e' },
+          { type: 'token.set', tokenId: 'color.accent', value: '#e07a1f' }
+        ]
+      },
+      { label: 'Bold colours' }
+    )
+  );
+  await checkout(s, 'c_c');
+  const owner = { kind: 'page' as const, id: home };
+  const section: EditOperation[] = [
+    { type: 'asset.add', asset: shore },
+    { type: 'node.insert', owner, parentId: null, index: 0, newNodeId: 'n_shore', componentId: 'layout.section' },
+    { type: 'node.insert', owner, parentId: 'n_shore', slot: 'content', newNodeId: 'n_shorepic', primitive: 'image' },
+    { type: 'node.setContent', owner, nodeId: 'n_shorepic', field: 'image', value: { assetId: 'a_shore', alt: 'The shore' } }
+  ];
+  await ok(s.apply({ operations: section }, { label: 'Shore section' }));
+  await checkout(s, 'c_a');
+  expect(s.state.tokens.overrides['color.brand']).not.toBe('#0b3d2e');
+  expect(s.state.assets.assets.a_shore).toBeUndefined();
+  return { dir, s, home };
+}
+
+/** The review of `from`'s design into c_a, which must be one. */
+async function review(s: ProjectSession, from: string) {
+  const r: VariationReview = await s.reviewVariation(from, 'c_a');
+  if (!r.ok) throw new Error(r.message);
+  return r;
+}
+
+describe('adopting a design variation (#5177)', () => {
+  it('reviews what applying a branch would change on the canvas, and changes nothing', async () => {
+    const { dir, s } = await variations();
+    const before = { revision: s.revision, heads: heads(dir) };
+    const r = await review(s, 'c_b');
+    expect(r.stamp).toEqual({ conversationId: 'c_b', into: 'c_a', head: heads(dir).c_b.head, revision: s.revision });
+    expect(r.diff.tokens.color.map((t) => t.id).sort()).toEqual(expect.arrayContaining(['color.accent', 'color.brand']));
+    expect(r.diff.pages).toEqual([]);
+    expect(r.otherTheme).toBeUndefined();
+    expect({ revision: s.revision, heads: heads(dir) }).toEqual(before);
+    expect(await s.reviewVariation('c_a', 'c_a')).toEqual({ ok: false, message: 'That design is the one on the canvas.' });
+    expect(await s.reviewVariation('c_nope', 'c_a')).toEqual({ ok: false, message: 'That design is no longer in this project.' });
+  });
+
+  it('picks a colour from one branch, then a section from another with its image, each one step that leaves both branches as they were', async () => {
+    const { dir, s, home } = await variations();
+    const { c_b, c_c } = heads(dir);
+    const accent = s.state.tokens.overrides['color.accent'];
+
+    const colours = await s.adoptVariation((await review(s, 'c_b')).stamp, { tokens: ['color.brand'] }, 'Bold');
+    expect(colours).toMatchObject({ ok: true, revision: s.revision, carried: { components: [], media: [], styles: [] } });
+    expect(s.state.tokens.overrides['color.brand']).toBe('#0b3d2e');
+    expect(s.state.tokens.overrides['color.accent']).toEqual(accent);
+    // The open conversation's branch moved to the canvas, and no other.
+    const afterColours = heads(dir);
+    expect(afterColours.c_b).toEqual(c_b);
+    expect(afterColours.c_c).toEqual(c_c);
+
+    const shoreSection = await s.adoptVariation(
+      (await review(s, 'c_c')).stamp,
+      { sections: [{ pageId: home, sectionId: 'n_shore' }] },
+      'Shore'
+    );
+    // The section's component wasn't in this design yet (the starter places none), so it came too.
+    expect(shoreSection).toMatchObject({ ok: true, carried: { media: ['shore'], components: ['Section'], styles: [] } });
+    expect(s.state.pages[home].rootIds[0]).toBe('n_shore');
+    expect(s.state.assets.assets.a_shore).toEqual(shore);
+    // The colour picked from the other branch is still there.
+    expect(s.state.tokens.overrides['color.brand']).toBe('#0b3d2e');
+    const now = heads(dir);
+    expect(now.c_b).toEqual(c_b);
+    expect(now.c_c).toEqual(c_c);
+    expect(now.c_a.head).not.toBe(afterColours.c_a.head);
+
+    // Each was one step, and one Undo takes back the section and its image, leaving the colour.
+    const labels = s.historyInfo().entries.map((e) => e.label);
+    expect(labels.slice(-2)).toEqual(['Apply changes from “Bold”', 'Apply changes from “Shore”']);
+    await ok(s.undo());
+    expect(s.state.pages[home].rootIds).not.toContain('n_shore');
+    expect(s.state.assets.assets.a_shore).toBeUndefined();
+    expect(s.state.tokens.overrides['color.brand']).toBe('#0b3d2e');
+    expect(heads(dir).c_a.head).toBe(afterColours.c_a.head);
+  });
+
+  it('applies a branch’s whole design as one step that Undo takes back', async () => {
+    const { dir, s, home } = await variations();
+    const before = structuredClone(s.state);
+    const { c_c } = heads(dir);
+    const r = await s.adoptVariation((await review(s, 'c_c')).stamp, { whole: true }, 'Shore');
+    expect(r).toMatchObject({ ok: true });
+    expect(r.carried).toBeUndefined();
+    expect(s.state.pages[home].rootIds[0]).toBe('n_shore');
+    expect(s.state.assets.assets.a_shore).toEqual(shore);
+    expect(s.state.manifest).toEqual(before.manifest);
+    expect(s.historyInfo().entries.at(-1)?.label).toBe('Apply “Shore” design');
+    expect(heads(dir).c_c).toEqual(c_c);
+    await ok(s.undo());
+    expect(s.state.pages).toEqual(before.pages);
+    expect(s.state.assets).toEqual(before.assets);
+  });
+
+  it('says nothing changed when the site already has what was picked', async () => {
+    const { s } = await variations();
+    const r = await review(s, 'c_b');
+    const entries = s.historyInfo().entries.length;
+    expect(await s.adoptVariation(r.stamp, { tokens: ['color.text'] }, 'Bold')).toEqual({
+      ok: true,
+      unchanged: true,
+      revision: s.revision
+    });
+    expect(s.historyInfo().entries.length).toBe(entries);
+  });
+
+  it('refuses, changing nothing, a review the site, the branch or the open conversation has moved on from', async () => {
+    const { dir, s } = await variations();
+    const stale = { ok: false, stale: true, message: VARIATION_STALE };
+    const r = await review(s, 'c_b');
+    const before = { revision: s.revision, heads: heads(dir) };
+    expect(await s.adoptVariation({ ...r.stamp, revision: r.stamp.revision - 1 }, { whole: true }, 'Bold')).toEqual(stale);
+    expect(await s.adoptVariation({ ...r.stamp, head: '0'.repeat(64) }, { whole: true }, 'Bold')).toEqual(stale);
+    // The chat has another conversation open now: nothing lands on c_a's design, and nothing is compared with it.
+    await s.ownBranch('c_c');
+    expect(await s.adoptVariation(r.stamp, { whole: true }, 'Bold')).toEqual(stale);
+    expect(await s.reviewVariation('c_b', 'c_a')).toEqual({ ok: false, message: CHAT_MOVED });
+    // c_a open in the chat while the site holds another's design (a request at work in it keeps it there, #5170).
+    await s.ownBranch('c_a');
+    const owner = s as unknown as { branchOwner: string | null };
+    owner.branchOwner = 'c_c';
+    expect(await s.adoptVariation(r.stamp, { whole: true }, 'Bold')).toEqual(stale);
+    expect(await s.reviewVariation('c_b', 'c_a')).toEqual({ ok: false, message: CANVAS_ELSEWHERE });
+    owner.branchOwner = 'c_a';
+    expect(await s.reviewVariation('c_a', 'c_a')).toEqual({ ok: false, message: 'That design is the one on the canvas.' });
+    // A stamp naming the open conversation as the one adopted from, which no review issues.
+    expect(
+      await s.adoptVariation({ ...r.stamp, conversationId: 'c_a', head: heads(dir).c_a.head! }, { tokens: ['color.brand'] }, 'A')
+    ).toEqual({
+      ok: false,
+      message: 'That design is the one on the canvas.'
+    });
+    expect({ revision: s.revision, heads: heads(dir) }).toEqual(before);
+  });
+
+  it('takes from a request only a stamp a review could have issued', () => {
+    const stamp = { conversationId: 'c_b', into: 'c_a', head: 'a'.repeat(64), revision: 3 };
+    expect(variationStamp(stamp)).toEqual(stamp);
+    expect(variationStamp({ ...stamp, into: 'c_b' })).toBeNull();
+    expect(variationStamp({ ...stamp, head: 'not-a-state' })).toBeNull();
+    expect(variationStamp({ ...stamp, conversationId: '../c_b' })).toBeNull();
+    expect(variationStamp({ ...stamp, revision: -1 })).toBeNull();
+    expect(variationStamp({ ...stamp, revision: 1.5 })).toBeNull();
+    expect(variationStamp({ ...stamp, revision: 2 ** 53 })).toBeNull();
+    expect(variationStamp({ ...stamp, into: '../c_a' })).toBeNull();
+    expect(variationStamp(null)).toBeNull();
+  });
+
+  it('says what a pick would bring, or why it can’t be applied, writing nothing', async () => {
+    const { dir, s, home } = await variations();
+    const r = await review(s, 'c_c');
+    const before = { revision: s.revision, heads: heads(dir), entries: s.historyInfo().entries.length };
+    expect(await s.checkVariation(r.stamp, { sections: [{ pageId: home, sectionId: 'n_shore' }] }, 'Shore')).toEqual({
+      ok: true,
+      revision: s.revision,
+      carried: { components: ['Section'], media: ['shore'], styles: [] }
+    });
+    expect(await s.checkVariation(r.stamp, { sections: [{ pageId: home, sectionId: 'n_gone' }] }, 'Shore')).toEqual({
+      ok: false,
+      message: 'That section isn’t on “Home” in “Shore” now.'
+    });
+    expect(await s.checkVariation({ ...r.stamp, revision: r.stamp.revision - 1 }, { pages: [home] }, 'Shore')).toMatchObject({
+      stale: true
+    });
+    // Its image's file gone from the project folder since: the same ticks can't be applied now.
+    rmSync(join(dir, 'static/assets', FILES[1]));
+    expect(await s.checkVariation(r.stamp, { sections: [{ pageId: home, sectionId: 'n_shore' }] }, 'Shore')).toEqual({
+      ok: false,
+      message: 'What was picked from “Shore” can’t be applied: “shore” is no longer in the project folder.'
+    });
+    // Put back: asked again, the same ticks can be applied.
+    writeFileSync(join(dir, 'static/assets', FILES[1]), Buffer.alloc(1000, 1));
+    expect(await s.checkVariation(r.stamp, { sections: [{ pageId: home, sectionId: 'n_shore' }] }, 'Shore')).toMatchObject({ ok: true });
+    expect({ revision: s.revision, heads: heads(dir), entries: s.historyInfo().entries.length }).toEqual(before);
+    expect(s.state.assets.assets.a_shore).toBeUndefined();
+  });
+
+  it('refuses a section whose image is no longer in the project folder, changing nothing', async () => {
+    const { dir, s, home } = await variations();
+    rmSync(join(dir, 'static/assets', FILES[1]));
+    const before = { revision: s.revision, heads: heads(dir) };
+    const r = await s.adoptVariation((await review(s, 'c_c')).stamp, { sections: [{ pageId: home, sectionId: 'n_shore' }] }, 'Shore');
+    expect(r).toEqual({ ok: false, message: 'What was picked from “Shore” can’t be applied: “shore” is no longer in the project folder.' });
+    expect({ revision: s.revision, heads: heads(dir) }).toEqual(before);
+    expect(s.state.assets.assets.a_shore).toBeUndefined();
+  });
+
+  it('refuses a section whose image the site has the same record of, but not the file', async () => {
+    const { dir, s, home } = await variations();
+    await ok(s.apply({ operations: [{ type: 'asset.add', asset: shore }] }, { label: 'Import shore' }));
+    rmSync(join(dir, 'static/assets', FILES[1]));
+    const r = await s.adoptVariation((await review(s, 'c_c')).stamp, { sections: [{ pageId: home, sectionId: 'n_shore' }] }, 'Shore');
+    expect(r).toEqual({ ok: false, message: 'What was picked from “Shore” can’t be applied: “shore” is no longer in the project folder.' });
+    expect(s.state.pages[home].rootIds).not.toContain('n_shore');
+  });
+
+  it('refuses a section whose image is reached through a link, which is never exported', async () => {
+    const { dir, s, home } = await variations();
+    const gone = { ok: false, message: 'What was picked from “Shore” can’t be applied: “shore” is no longer in the project folder.' };
+    const pick = { sections: [{ pageId: home, sectionId: 'n_shore' }] };
+    // The file a link to another.
+    rmSync(join(dir, 'static/assets', FILES[1]));
+    symlinkSync(join(dir, 'static/assets', FILES[0]), join(dir, 'static/assets', FILES[1]));
+    expect(await s.adoptVariation((await review(s, 'c_c')).stamp, pick, 'Shore')).toEqual(gone);
+    // The folder it is in a link to another folder of the project.
+    rmSync(join(dir, 'static/assets'), { recursive: true });
+    mkdirSync(join(dir, 'kept'));
+    for (const f of FILES) writeFileSync(join(dir, 'kept', f), Buffer.alloc(1000, 1));
+    symlinkSync(join(dir, 'kept'), join(dir, 'static/assets'));
+    expect(await s.adoptVariation((await review(s, 'c_c')).stamp, pick, 'Shore')).toEqual(gone);
+  });
+
+  it('refuses a component whose folder would land in one the project folder has under other capitals', async () => {
+    const { dir, s, home } = await variations();
+    // In c_c, the shore section places a component of the project's own.
+    await checkout(s, 'c_c');
+    const owner = { kind: 'page' as const, id: home };
+    await ok(
+      s.apply(
+        {
+          operations: [
+            { type: 'component.create', definitionId: 'proj.card-ab12c', name: 'Card' },
+            { type: 'node.insert', owner, parentId: 'n_shore', slot: 'content', newNodeId: 'n_cardhere', definitionId: 'proj.card-ab12c' }
+          ]
+        },
+        { label: 'Card' }
+      )
+    );
+    await checkout(s, 'c_a');
+    // A folder left in the project folder, named as the component's but for its capitals, with no component in it.
+    const components = join(dir, 'siteorigin/components');
+    rmSync(join(components, 'proj.card-ab12c'), { recursive: true, force: true });
+    mkdirSync(join(components, 'PROJ.CARD-AB12C'), { recursive: true });
+    writeFileSync(join(components, 'PROJ.CARD-AB12C/notes.txt'), 'Old notes');
+    const pick = { sections: [{ pageId: home, sectionId: 'n_shore' }] };
+    const before = { revision: s.revision, heads: heads(dir) };
+    const refusal = {
+      ok: false,
+      message:
+        'What was picked from “Shore” can’t be applied: the site would save “siteorigin/components/proj.card-ab12c/component.json”, and the project folder has “siteorigin/components/PROJ.CARD-AB12C”, which a disk that doesn’t tell capitals apart takes for the same name, so it would be saved there instead. Rename or remove “siteorigin/components/PROJ.CARD-AB12C” first.'
+    };
+    const r = await review(s, 'c_c');
+    expect(await s.checkVariation(r.stamp, pick, 'Shore')).toEqual(refusal);
+    expect(await s.adoptVariation(r.stamp, pick, 'Shore')).toEqual(refusal);
+    expect({ revision: s.revision, heads: heads(dir) }).toEqual(before);
+    expect(readdirSync(join(components, 'PROJ.CARD-AB12C'))).toEqual(['notes.txt']);
+    // Once it is gone, the component comes with the section.
+    rmSync(join(components, 'PROJ.CARD-AB12C'), { recursive: true });
+    expect(await s.adoptVariation((await review(s, 'c_c')).stamp, pick, 'Shore')).toMatchObject({ ok: true });
+    expect(s.state.components['proj.card-ab12c']?.name).toBe('Card');
+    // And the project reads back as it was saved.
+    expect((await readProject(dir)).state.components['proj.card-ab12c']?.name).toBe('Card');
+  });
+
+  it('refuses a pick that leaves a link going to a section the page no longer has, as the pages render', async () => {
+    const { dir, s, home } = await variations();
+    const about = s.state.site.pageOrder.find((id) => id !== home)!;
+    const on = (id: string) => ({ kind: 'page' as const, id });
+    // In c_c, another page has a Team section, and the shore section's button goes to it.
+    await checkout(s, 'c_c');
+    await ok(
+      s.apply(
+        {
+          operations: [
+            { type: 'node.insert', owner: on(about), parentId: null, newNodeId: 'n_team', componentId: 'layout.section' },
+            { type: 'node.setContent', owner: on(about), nodeId: 'n_team', field: 'anchor', value: 'team' },
+            { type: 'node.insert', owner: on(home), parentId: 'n_shore', slot: 'content', newNodeId: 'n_golink', primitive: 'button' },
+            {
+              type: 'node.setContent',
+              owner: on(home),
+              nodeId: 'n_golink',
+              field: 'link',
+              value: { type: 'page', target: about, anchor: 'team' }
+            }
+          ]
+        },
+        { label: 'Team link' }
+      )
+    );
+    await checkout(s, 'c_a');
+    const r = await review(s, 'c_c');
+    const before = { revision: s.revision, heads: heads(dir) };
+    const shore = { pageId: home, sectionId: 'n_shore' };
+    expect(await s.checkVariation(r.stamp, { sections: [shore] }, 'Shore')).toMatchObject({ ok: false });
+    const refused = await s.adoptVariation(r.stamp, { sections: [shore] }, 'Shore');
+    expect(refused.ok).toBe(false);
+    expect(refused.message).toMatch(
+      new RegExp(
+        `link in the “${s.state.pages[home].title}” page would go to “#team” on the “${s.state.pages[about].title}” page, which would have no section with that ID\\. Pick the section with that ID as well, or leave out the change that takes it away\\.$`
+      )
+    );
+    expect({ revision: s.revision, heads: heads(dir) }).toEqual(before);
+    // With the section it goes to, the link has somewhere to go.
+    const both = await s.adoptVariation(r.stamp, { sections: [shore, { pageId: about, sectionId: 'n_team' }] }, 'Shore');
+    expect(both).toMatchObject({ ok: true });
+    expect(s.state.pages[about].rootIds).toContain('n_team');
+  });
+});
+
+describe('what a variation applied must not leave broken (#5177)', () => {
+  it('finds a link of the header that would go nowhere on one more page than it does now', () => {
+    const s = structuredClone(createStarterState('business', 'Coast', false));
+    const home = s.site.homePageId;
+    const first = s.pages[home].rootIds[0];
+    (s.pages[home].nodes[first] as { anchor?: string }).anchor = 'team';
+    const header = s.site.shell.header;
+    const nav = header.nodes[header.rootIds[0]] as unknown as { props: { links: Array<{ link: unknown }> } };
+    nav.props.links[0].link = { type: 'anchor', target: 'team' };
+    // It goes nowhere on every page but Home already: nothing new.
+    expect(sectionLinkBroken(s, structuredClone(s))).toBeNull();
+    const next = structuredClone(s);
+    delete (next.pages[home].nodes[first] as { anchor?: string }).anchor;
+    expect(sectionLinkBroken(s, next)).toMatch(
+      new RegExp(`link in the header would go to “#team” on the “${s.pages[home].title}” page, which would have no section with that ID\\.`)
+    );
+  });
+
+  it('tells two links of one placement apart by where they are, whatever their words, one put right as the other breaks', () => {
+    const s = structuredClone(createStarterState('business', 'Coast', false));
+    const home = s.site.homePageId;
+    (s.pages[home].nodes[s.pages[home].rootIds[0]] as { anchor?: string }).anchor = 'team';
+    const navOf = (state: ProjectState) => {
+      const header = state.site.shell.header;
+      return (header.nodes[header.rootIds[0]] as unknown as { props: { links: Array<{ label?: unknown; link: unknown }> } }).props.links;
+    };
+    const links = navOf(s);
+    expect(links.length).toBeGreaterThan(1);
+    for (const item of links.slice(0, 2)) item.label = 'Team';
+    links[0].link = { type: 'anchor', target: 'team' };
+    links[1].link = { type: 'url', target: 'https://example.com/' };
+    expect(sectionLinkBroken(s, structuredClone(s))).toBeNull();
+    // The broken one put right, and the other, with the same words, broken the same way.
+    const next = structuredClone(s);
+    navOf(next)[0].link = { type: 'url', target: 'https://example.com/' };
+    navOf(next)[1].link = { type: 'anchor', target: 'team' };
+    expect(sectionLinkBroken(s, next)).toMatch(
+      /link in the header would go to “#team” on the “.+” page, which would have no section with that ID\./
+    );
+  });
+
+  it('finds a file a save would write anew where the project folder has one on its way under other capitals', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'so-case-'));
+    dirs.push(dir);
+    mkdirSync(join(dir, 'siteorigin/components/C_CARD'), { recursive: true });
+    writeFileSync(join(dir, 'siteorigin/components/C_CARD/notes.txt'), 'Old notes');
+    mkdirSync(join(dir, 'siteorigin/pages'), { recursive: true });
+    writeFileSync(join(dir, 'siteorigin/pages/PG_HOME.json'), '{}');
+    // Behind a path that is fine.
+    expect(caseOnlyOnDisk(dir, ['siteorigin/pages/pg_new.json', 'siteorigin/components/c_card/component.json'])).toMatch(
+      /^the site would save “siteorigin\/components\/c_card\/component\.json”, and the project folder has “siteorigin\/components\/C_CARD”/
+    );
+    // A file at the end of the path counts as a folder on its way does.
+    expect(caseOnlyOnDisk(dir, ['siteorigin/pages/pg_home.json'])).toMatch(/has “siteorigin\/pages\/PG_HOME\.json”/);
+    // As the disk folds names: a long s is an s.
+    mkdirSync(join(dir, 'siteorigin/components/proj.ſtory-ab12c'));
+    expect(caseOnlyOnDisk(dir, ['siteorigin/components/proj.story-ab12c/component.json'])).toMatch(
+      /has “siteorigin\/components\/proj\.ſtory-ab12c”/
+    );
+    // A link on the way takes it to another folder.
+    symlinkSync(join(dir, 'siteorigin/pages'), join(dir, 'siteorigin/components/proj.link-ab12c'), 'junction');
+    expect(caseOnlyOnDisk(dir, ['siteorigin/components/proj.link-ab12c/component.json'])).toBe(
+      'the site would save “siteorigin/components/proj.link-ab12c/component.json”, and “siteorigin/components/proj.link-ab12c” in the project folder is a link to somewhere else, where it would land instead. Remove the link first.'
+    );
+    // So does a link at the file itself (which Windows makes only for an administrator).
+    if (process.platform !== 'win32') {
+      symlinkSync(join(dir, 'siteorigin/pages/PG_HOME.json'), join(dir, 'siteorigin/pages/pg_linked.json'));
+      expect(caseOnlyOnDisk(dir, ['siteorigin/pages/pg_linked.json'])).toMatch(
+        /“siteorigin\/pages\/pg_linked\.json” in the project folder is a link/
+      );
+    }
+    // Folders and files spelled as they are, or not there yet, are fine.
+    expect(
+      caseOnlyOnDisk(dir, [
+        'siteorigin/components/C_CARD/component.json',
+        'siteorigin/components/c_new/component.json',
+        'siteorigin/pages/pg_new.json'
+      ])
+    ).toBeNull();
+  });
+
+  // Windows makes a link that goes round in a circle only for an administrator.
+  it.skipIf(process.platform === 'win32')('takes a folder it can’t read as one that may hold any name', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'so-case-'));
+    dirs.push(dir);
+    // A folder that can't be listed (a link to itself, which no one can read, whoever they are).
+    const loop = join(dir, 'loop');
+    symlinkSync(loop, loop);
+    expect(caseOnlyOnDisk(loop, ['siteorigin/pages/pg_new.json'])).toBe(
+      'the site would save “siteorigin/pages/pg_new.json”, and the project folder’s “.” can’t be read to make sure no file or folder there has its name in other capitals.'
+    );
+  });
+
+  // Windows and whoever runs as root list a folder without the permission to.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'takes a folder on the way it may not list as one that may hold any name',
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), 'so-case-'));
+      dirs.push(dir);
+      mkdirSync(join(dir, 'siteorigin/components'), { recursive: true });
+      chmodSync(join(dir, 'siteorigin/components'), 0o311);
+      try {
+        expect(caseOnlyOnDisk(dir, ['siteorigin/components/proj.card-ab12c/component.json'])).toBe(
+          'the site would save “siteorigin/components/proj.card-ab12c/component.json”, and the project folder’s “siteorigin/components” can’t be read to make sure no file or folder there has its name in other capitals.'
+        );
+        // Listed, but not to be gone into: the entry on the way can't be looked at, so it may be a link.
+        mkdirSync(join(dir, 'siteorigin/pages/pg_inner'), { recursive: true });
+        chmodSync(join(dir, 'siteorigin/pages'), 0o644);
+        expect(caseOnlyOnDisk(dir, ['siteorigin/pages/pg_inner/x.json'])).toBe(
+          'the site would save “siteorigin/pages/pg_inner/x.json”, and the project folder’s “siteorigin/pages/pg_inner” can’t be read to make sure it isn’t a link to somewhere else.'
+        );
+      } finally {
+        chmodSync(join(dir, 'siteorigin/components'), 0o755);
+        chmodSync(join(dir, 'siteorigin/pages'), 0o755);
+      }
+    }
+  );
+
+  it('finds a file a save would write or remove that differs from another only in capital letters', () => {
+    const s = structuredClone(createStarterState('blank', 'Coast', false));
+    const code = (id: string, name: string, sourcePath: string) =>
+      ({ id, name, kind: 'code', owner: 'project', sourcePath, source: '<p>Hi</p>' }) as unknown as ProjectState['components'][string];
+    s.components.c_badge = code('c_badge', 'Badge', 'src/lib/siteorigin/custom/Badge-c1.svelte');
+    const next = structuredClone(s);
+    expect(caseOnlyFile(s, next)).toBeNull();
+    // Renamed but for its capitals.
+    next.components.c_badge = { ...next.components.c_badge, sourcePath: 'src/lib/siteorigin/custom/badge-C1.svelte' };
+    expect(caseOnlyFile(s, next)).toBe(
+      'the “Badge” component keeps its code in “src/lib/siteorigin/custom/badge-C1.svelte”, which differs from “src/lib/siteorigin/custom/Badge-c1.svelte” only in capital letters. Rename one of them first.'
+    );
+    // Two new files of one name but for its capitals.
+    const two = structuredClone(s);
+    two.components.c_one = code('c_one', 'One', 'src/lib/siteorigin/custom/Pair.svelte');
+    two.components.c_two = code('c_two', 'Two', 'src/lib/siteorigin/custom/PAIR.svelte');
+    expect(caseOnlyFile(s, two)).toMatch(
+      /^the “One” component keeps its code in “src\/lib\/siteorigin\/custom\/Pair\.svelte”, which differs from “src\/lib\/siteorigin\/custom\/PAIR\.svelte”/
+    );
+    // Two the site has already, as they are, written by nothing: not this change's to refuse, nor a change elsewhere.
+    expect(caseOnlyFile(two, structuredClone(two))).toBeNull();
+    const elsewhere = structuredClone(two);
+    elsewhere.site.name = 'Elsewhere';
+    expect(caseOnlyFile(two, elsewhere)).toBeNull();
+    // But writing one of them again writes the other, and removing one removes the other's file with it.
+    const rewritten = structuredClone(two);
+    rewritten.components.c_one.source = '<p>Changed</p>';
+    expect(caseOnlyFile(two, rewritten)).toMatch(/^the “One” component keeps its code in “src\/lib\/siteorigin\/custom\/Pair\.svelte”/);
+    const removed = structuredClone(two);
+    delete removed.components.c_two;
+    expect(caseOnlyFile(two, removed)).toMatch(/^the “Two” component keeps its code in “src\/lib\/siteorigin\/custom\/PAIR\.svelte”/);
+    // A page's document counts as much as a component's code.
+    const home = Object.keys(s.pages)[0];
+    const pages = structuredClone(s);
+    pages.pages.pg_Upper = { ...structuredClone(s.pages[home]), id: 'pg_Upper', route: '/upper' };
+    pages.pages.pg_upper = { ...structuredClone(s.pages[home]), id: 'pg_upper', route: '/lower' };
+    expect(caseOnlyFile(s, pages)).toMatch(
+      /^the site would save “siteorigin\/pages\/pg_Upper\.json”, which differs from “siteorigin\/pages\/pg_upper\.json” only in capital letters/
+    );
+  });
+});

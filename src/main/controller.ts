@@ -65,6 +65,7 @@ import type {
   WebsiteStart,
   WordPressStart
 } from '@shared/api';
+import type { AdoptVariationResult, VariationReview, VariationSelection, VariationStamp } from '@shared/variation-adopt';
 import type { ApplyResult, EditOperation } from '@shared/ops';
 import type { AltReview, AssetRecord, ElementRef } from '@shared/types';
 import type { ComponentCapture } from './app-clipboard';
@@ -1397,6 +1398,18 @@ export class Controller {
 
   restoreVersionItem(id: string, revision: number, target: VersionItemTarget, key: string): Promise<RestoreVersionItemResult> {
     return this.editing.restoreVersionItem(id, revision, target, key);
+  }
+
+  reviewVariation(conversationId: string, into: string, key: string): Promise<VariationReview> {
+    return this.editing.reviewVariation(conversationId, into, key);
+  }
+
+  checkVariation(stamp: VariationStamp, selection: VariationSelection, title: string, key: string): Promise<AdoptVariationResult> {
+    return this.editing.checkVariation(stamp, selection, title, key);
+  }
+
+  adoptVariation(stamp: VariationStamp, selection: VariationSelection, title: string, key: string): Promise<AdoptVariationResult> {
+    return this.editing.adoptVariation(stamp, selection, title, key);
   }
 
   renameVersion(id: string, name: string, key: string): Promise<{ ok: boolean; message?: string }> {

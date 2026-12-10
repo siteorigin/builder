@@ -5579,11 +5579,19 @@ export const INTERACTIONS: Interaction[] = [
   {
     id: 'assistant.design-variations',
     area: 'assistant',
-    intent: 'Compare the designs of a conversation’s branches side by side, and carry on with one of them',
+    intent:
+      'Compare the designs of a conversation’s branches side by side, carry on with one of them, and take a branch’s whole design or the styles, sections and pages I pick of it onto the canvas',
     start: 'A conversation with branches forked from it, each with a design of its own',
-    routes: ['chat:Design Variations', 'chat:Message', 'item:DesignVariations:<data>'],
+    routes: [
+      'chat:Design Variations',
+      'chat:Message',
+      'item:DesignVariations:<data>',
+      'item:DesignVariations:Apply whole design…',
+      'item:DesignVariations:Choose changes…',
+      'dialog:Choose changes › Apply changes'
+    ],
     outcome:
-      'Design Variations opens between the sidebars with the chat beside it, one live artboard per branch (the one on the canvas ringed), at the width chosen and scrolled together; a follow-up sent from a branch’s artboard updates that artboard alone; Escape goes back to the single canvas',
+      'Design Variations opens between the sidebars with the chat beside it, one live artboard per branch (the one on the canvas ringed), at the width chosen and scrolled together; a follow-up sent from a branch’s artboard updates that artboard alone; a branch’s whole design, or the style groups, sections and pages ticked of it, apply to the canvas as one Undo step with the components and media they need (named before they are applied), leaving the branches they came from as they were; Escape goes back to the single canvas',
     scenario: 'Business starter · scripted model server',
     proof: [
       {
@@ -5598,8 +5606,21 @@ export const INTERACTIONS: Interaction[] = [
         step: 'a follow-up sent from a branch’s artboard updates that artboard live'
       },
       { test: 'tests/e2e/design-variations.mjs', kind: 'e2e', step: 'Escape goes back to the single canvas' },
+      {
+        test: 'tests/e2e/design-variations.mjs',
+        kind: 'e2e',
+        step: 'a branch’s whole design applies to the canvas, and one Undo takes it back'
+      },
+      {
+        test: 'tests/e2e/design-variations.mjs',
+        kind: 'e2e',
+        step: 'colors picked from one branch and a section with its image from another apply as one step each, both branches kept'
+      },
       { test: 'tests/unit/design-variations-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/design-variations.test.ts', kind: 'unit' },
+      { test: 'tests/unit/variation-adopt.test.ts', kind: 'unit' },
+      { test: 'tests/unit/adopt-variation.test.ts', kind: 'unit' },
+      { test: 'tests/unit/session-adopt.test.ts', kind: 'unit' },
       { test: 'tests/unit/branch-preview-loader.test.ts', kind: 'unit' },
       { test: 'tests/unit/sync-scroll-bridge.test.ts', kind: 'unit' }
     ]

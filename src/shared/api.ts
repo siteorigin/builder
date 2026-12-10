@@ -6,6 +6,7 @@ import type { ChatScreenshot, FrameKeepRequest, ScreenshotCaptureRequest, Screen
 import type { CommentPinsState, SentCommentPin } from './comment-pins';
 import type { ConversationOrganization } from './conversation-organization';
 import type { DesignSwatches } from './design-diff';
+import type { AdoptVariationResult, VariationReview, VariationSelection, VariationStamp } from './variation-adopt';
 import type { DeepLinkAnswer, DeepLinkOutcome, DeepLinkPrompt } from './deep-link';
 import type { AiRouting, FrontierProvider } from './ai-routing';
 import type { PaletteScheme } from './color-scheme';
@@ -4901,6 +4902,33 @@ export interface BuilderApi {
     prepareBranchPagePreview(request: BranchPagePreviewRequest, workspaceKey: string): Promise<BranchPagePreview>;
     /** Remove a branch preview's files (#5172): its handle is no use after. */
     releaseBranchPagePreview(handle: string, workspaceKey: string): Promise<void>;
+    /**
+     * What applying conversation `conversationId`'s design to the site on the canvas would change (#5177), while
+     * conversation `into` is open in the chat, in the opening `workspaceKey` only: the site now compared with the
+     * branch's head, stamped for adoptVariation. Nothing is changed.
+     */
+    reviewVariation(conversationId: string, into: string, workspaceKey: string): Promise<VariationReview>;
+    /**
+     * Whether what was picked of the variation a review stamped (#5177) can be applied now, and what would come with it:
+     * the answer adoptVariation would give, with nothing changed. Asked as the author ticks.
+     */
+    checkVariation(
+      stamp: VariationStamp,
+      selection: VariationSelection,
+      title: string,
+      workspaceKey: string
+    ): Promise<AdoptVariationResult>;
+    /**
+     * Apply the whole design of the variation a review stamped (#5177), or what was picked of it (`title` names it in
+     * History), to the site on the canvas as one Undo step of the open conversation's branch, with whatever the picked
+     * items need. The branch it came from keeps its head. Anything moved on since the review is `stale`.
+     */
+    adoptVariation(
+      stamp: VariationStamp,
+      selection: VariationSelection,
+      title: string,
+      workspaceKey: string
+    ): Promise<AdoptVariationResult>;
     /**
      * Restore saved version `id` as reviewed at `revision`, putting back the files the review listed: one Undo step for
      * the documents, after saving the work it replaces as a version. Anything else changed since is `stale`.
