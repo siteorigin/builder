@@ -178,7 +178,11 @@ const NOTION_ERRORS: Readonly<Record<string, readonly ['invalid' | 'too-large', 
     'Notion did not accept the version of its API the request names',
     'Notion did not accept the version of its API the request names'
   ],
-  query_result_limit_reached: ['too-large', 'it has more pages than Notion reads in one query', 'it has more pages than Notion reads in one query']
+  query_result_limit_reached: [
+    'too-large',
+    'it has more pages than Notion reads in one query',
+    'it has more pages than Notion reads in one query'
+  ]
 };
 
 /** A reply that is Notion's own error, as a reason; or null. Only its code is read, never its message, which may echo what was sent. */
@@ -258,7 +262,7 @@ export const notion: SourceAdapter = {
     /** Every page of a list Notion gives by cursor: `first` asks for the one at a cursor (none for the first). */
     const each = async (first: (cursor: string | null) => Promise<Record<string, unknown>>, take: (results: unknown[]) => void) => {
       const seen = new Set<string>();
-      for (let cursor: string | null = null; ; ) {
+      for (let cursor: string | null = null; ;) {
         const body = await first(cursor);
         take(body.results as unknown[]);
         const more = body.has_more;

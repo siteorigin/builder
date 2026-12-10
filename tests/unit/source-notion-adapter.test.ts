@@ -108,7 +108,13 @@ function notionApi(pages: unknown[], per = 2, fail?: (at: number, res: ServerRes
     const at = body.start_cursor ? atCursor(body.start_cursor) : 0;
     if (fail?.(at, res)) return;
     const next = at + per < pages.length ? cursorAt(at + per) : null;
-    send(res, { object: 'list', results: pages.slice(at, at + per), next_cursor: next, has_more: next !== null, type: 'page_or_data_source' });
+    send(res, {
+      object: 'list',
+      results: pages.slice(at, at + per),
+      next_cursor: next,
+      has_more: next !== null,
+      type: 'page_or_data_source'
+    });
   });
 }
 
@@ -205,9 +211,24 @@ describe('a Notion data source', () => {
         Score: { type: 'formula', formula: { type: 'number', number: 7 } },
         Due: { type: 'formula', formula: { type: 'date', date: { start: '2026-05-01', end: null, time_zone: null } } },
         Ref: { type: 'unique_id', unique_id: { prefix: 'POST', number: 12 } },
-        Owners: { type: 'people', people: [{ object: 'user', id: 'u1', name: 'Ana' }, { object: 'user', id: 'u2' }] },
+        Owners: {
+          type: 'people',
+          people: [
+            { object: 'user', id: 'u1', name: 'Ana' },
+            { object: 'user', id: 'u2' }
+          ]
+        },
         Related: { type: 'relation', relation: [{ id: 'r1' }, { id: 'r2' }], has_more: false },
-        Totals: { type: 'rollup', rollup: { type: 'array', array: [{ type: 'number', number: 3 }, { type: 'title', title: rich('x') }] } },
+        Totals: {
+          type: 'rollup',
+          rollup: {
+            type: 'array',
+            array: [
+              { type: 'number', number: 3 },
+              { type: 'title', title: rich('x') }
+            ]
+          }
+        },
         Sum: { type: 'rollup', rollup: { type: 'number', number: 9 } },
         Nobody: { type: 'select', select: null },
         Mystery: { type: 'button', button: {} }
@@ -357,7 +378,9 @@ describe('a Notion data source', () => {
     expect(await run(odd.origin)).toMatchObject({ ok: false, code: 'failed', detail: 'Notion answered 400 (conflict_error)' });
     // A later page: the data source was found, so its ID is not what is wrong.
     const later = (status: number, code: string) =>
-      notionApi([page(1), page(2)], 1, (at, res) => (at ? (send(res, { object: 'error', status, code, message: '' }, status), true) : false));
+      notionApi([page(1), page(2)], 1, (at, res) =>
+        at ? (send(res, { object: 'error', status, code, message: '' }, status), true) : false
+      );
     const refusedLater = await later(400, 'validation_error');
     expect(await run(refusedLater.origin)).toMatchObject({
       ok: false,
@@ -409,7 +432,11 @@ describe('a Notion data source', () => {
     const complete = await replies([{ type: 'complete' }, { type: 'complete' }]);
     expect(await run(complete.origin, { mode: 'sample' })).toMatchObject({ ok: true, records: [{}, {}, {}] });
     const cut = await replies([{ type: 'complete' }, { type: 'incomplete' }]);
-    expect(await run(cut.origin)).toMatchObject({ ok: false, code: 'failed', detail: 'Notion could not read the whole data source. Sync again' });
+    expect(await run(cut.origin)).toMatchObject({
+      ok: false,
+      code: 'failed',
+      detail: 'Notion could not read the whole data source. Sync again'
+    });
     expect(cut.seen).toHaveLength(2);
     const last = await replies([undefined, undefined, { type: 'incomplete' }]);
     expect(await run(last.origin)).toMatchObject({ ok: false, code: 'failed' });

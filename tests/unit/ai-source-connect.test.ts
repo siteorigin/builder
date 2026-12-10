@@ -500,7 +500,11 @@ describe('connecting a collection from chat', () => {
     expect(out.adapter.requests[0].tools.map((t) => t.name)).toContain('connect_external_source');
     expect(out.questions).toHaveLength(1);
     expect(out.questions[0].text).toContain(`api.notion.com, data source ${id}`);
-    expect(results[0], JSON.stringify(results[0]).slice(0, 300)).toMatchObject({ ok: true, connected: false, missingSecrets: ['notion-token'] });
+    expect(results[0], JSON.stringify(results[0]).slice(0, 300)).toMatchObject({
+      ok: true,
+      connected: false,
+      missingSecrets: ['notion-token']
+    });
     expect(p.s.state.sources).toBeUndefined();
     expect(out.opened[0]).toMatchObject({
       kind: 'sourceSettings',

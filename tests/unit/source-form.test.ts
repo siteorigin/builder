@@ -274,9 +274,9 @@ describe('the Connect dialog’s settings', () => {
       dataSourceId: id,
       token: 'notion-token'
     });
-    expect(
-      sourceDraft({ ...form, adapter: 'notion', dataSourceId: '9A8B7C6D5E4F43219ABCDEF012345678', token: 'n' }, 'team')
-    ).toMatchObject({ config: { dataSourceId: '9a8b7c6d-5e4f-4321-9abc-def012345678' } });
+    expect(sourceDraft({ ...form, adapter: 'notion', dataSourceId: '9A8B7C6D5E4F43219ABCDEF012345678', token: 'n' }, 'team')).toMatchObject(
+      { config: { dataSourceId: '9a8b7c6d-5e4f-4321-9abc-def012345678' } }
+    );
     expect(sourceDraft({ ...form, adapter: 'notion', dataSourceId: 'https://www.notion.so/Team-abc', token: 'n' }, 'team')).toMatch(
       /^The data source ID is not one Notion gives/
     );

@@ -960,8 +960,7 @@ describe('syncing a Notion data source into a project (#5367)', () => {
     };
 
     expect(await syncSource(deps, 'people')).toMatchObject({ ok: true, created: 3 });
-    const titles = () =>
-      orderedEntries(s.state.collections.team).map((e) => [e.source?.externalId, e.title, e.draft, e.values?.role]);
+    const titles = () => orderedEntries(s.state.collections.team).map((e) => [e.source?.externalId, e.title, e.draft, e.values?.role]);
     const pid = (n: number) => `0000000${n}-aaaa-4bbb-8ccc-dddddddddddd`;
     expect(titles()).toEqual([
       [pid(1), 'Ana', false, 'Architect'],
