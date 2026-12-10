@@ -6,15 +6,18 @@
      the left, the name (with its reset when changed) and a plain-words line, the value on the right. Anything a row
      needs to say beyond that (a link, a contrast flag, details) sits below it under the name, never squeezed beside
      the value. Changed values follow the inspector's rule: the reset beside the name is the mark. */
-  /* The column's head names the panel, so this row carries only the tabs: one 36px strip above the panels (SiteStyles.tsx,
-     the shared Tabs with a bar), its divider across the whole column like the head's. Each tab shows its kind of style
-     alone, as every tab strip in the app does (dialogs, the dock, Assets). The tabs share the strip edge to edge, so every
-     point of it is a target and there is no dead gap to miss. The selected tab is marked by one thing: its label in --text
-     at 600 over a 2px accent bar resting on the divider, the bar as wide as the word (the dock tab's own underline is
-     not drawn). A pointer or keyboard face (a quiet fill, or the focus ring) is a 24px --r-sm tile inside the target, so
-     the mark and the face never stack. Each label reserves its bold width (as .segmented's do), so the mark moving shifts
-     nothing. Narrow docks spread the tabs across the strip, the first word on the panel's 14px inset; wider ones keep
-     them together on that inset. One row down to the narrowest dock (300px); it wraps when zoomed. */
+  /* The column's head names the panel, so this band carries only the tabs (SiteStyles.tsx, the shared Tabs with a bar),
+     above the panels, its divider across the whole column like the head's. Each tab shows its kind of style alone, as
+     every tab strip in the app does (dialogs, the dock, Assets). The labels are 12px at every width, each tab a target
+     as tall as its row. The selected tab is marked by one thing: its label in --text at 600 over a 2px accent bar, the
+     bar as wide as the word (the dock tab's own underline is not drawn). A pointer or keyboard face (a quiet fill, or
+     the focus ring drawn inside it) is a --r-sm tile inside the target, 24px tall (a line and 4px for larger text), so
+     the mark and the face never stack. Each label reserves its bold width (as .segmented's do), so the mark moving
+     shifts nothing. The first word sits on the panel's 14px inset in every layout.
+     The layout is chosen from the labels as drawn (useTabFit, data-fit): one row, packed left, while the words keep at
+     least 11px between them (16px once there is room); six tabs (no Buttons) always can. Seven in a narrower dock (the
+     320px default and the 300px least) take two rows in columns, four over three, rather than shrinking the type or
+     the gaps. Rows of whole tabs only when even the columns don't fit (much larger text). */
   .insp-head.ss-head {
     position: relative;
     flex: none;
@@ -23,42 +26,45 @@
     font-size: 12px;
     container-type: inline-size;
   }
+  /* One row: the room the labels leave (--ss-labels, measured) shared between the gaps, 5.5px to 8px each side of a
+     word, less the start padding that keeps the first word on the 14px inset. --ss-face is the face's height, which
+     each layout's rows are built around. */
   .ss-head .ss-tabs {
+    --ss-face: max(24px, 1lh + 4px);
+    --ss-tab-pad: clamp(5.5px, (100cqi - 10px - var(--ss-labels, 21.8em)) / var(--ss-gaps, 13), 8px);
     display: flex;
     flex-wrap: wrap;
     gap: 0;
     margin: 0;
-    padding: 0 3px;
+    padding: 0;
+    padding-inline-start: calc(8px - var(--ss-tab-pad));
   }
   .ss-head .ss-tabs .dock-tab {
     position: relative;
-    flex: 1 1 auto;
+    flex: none;
     display: inline-flex;
-    /* The label spans the strip's height, so its bar rests on the divider (the dock tab centres its contents). */
+    /* The label spans the row's height, so its bar rests on the row's foot (the dock tab centres its contents). */
     align-items: stretch;
     justify-content: center;
-    height: 36px;
-    /* The 11px step up to the default dock and a little past it, so the space between the seven words stays a clear
-       gap rather than a word space; eased to 12px by a 374px strip, so a dragged dock never jumps a size. The side
-       padding (the least gap between words) gives way first in the narrowest dock, so a wider system font still keeps
-       one row there. */
-    padding: 0 clamp(0px, calc((100cqi - 287px) / 10), 3px);
+    height: calc(var(--ss-face) + 12px);
+    padding: 0 var(--ss-tab-pad);
     border: 0;
     border-radius: 0;
     background: transparent;
     color: var(--text-2);
-    font-size: clamp(11px, calc(11px + (100cqi - 330px) / 44), 12px);
+    font-size: 1em;
     font-weight: 500;
     white-space: nowrap;
   }
   .ss-head .ss-tabs .dock-tab::after {
     content: none;
   }
-  /* The face: drawn inside the target, under the label, for the pointer and the keyboard. */
+  /* The face: drawn inside the target, under the label, for the pointer and the keyboard, 6px clear of the word each
+     side where the padding allows. */
   .ss-head .ss-tabs .dock-tab::before {
     content: '';
     position: absolute;
-    inset: 6px 1px;
+    inset: 6px max(0px, calc(var(--ss-tab-pad) - 6px));
     border-radius: var(--r-sm);
   }
   .ss-head .ss-tabs .dock-tab:hover {
@@ -71,9 +77,10 @@
   .ss-head .ss-tabs .dock-tab:focus-visible {
     outline: none;
   }
+  /* The ring inside the face, so it never reaches toward a neighbour or down onto the bar. */
   .ss-head .ss-tabs .dock-tab:focus-visible::before {
     outline: 2px solid var(--focus);
-    outline-offset: 0;
+    outline-offset: -2px;
   }
   .ss-tab-label {
     position: relative;
@@ -93,7 +100,7 @@
     color: var(--text);
     font-weight: 600;
   }
-  /* The bar: straight, on the strip's divider, under the word. */
+  /* The bar: straight, under the word; on the divider in one row. */
   .ss-head .ss-tabs .dock-tab[aria-selected='true'] .ss-tab-label::before {
     content: '';
     position: absolute;
@@ -103,32 +110,68 @@
     height: 2px;
     background: var(--accent);
   }
-  /* Wide: the links stop spreading at the width they take with 8px each side, and sit left on the 14px inset. Handed
-     over where the spread links already sit there, so dragging the dock wider never makes them jump. */
-  @container (min-width: 374px) {
-    .ss-head .ss-tabs {
-      max-width: 374px;
-      padding: 0;
-    }
-    .ss-head .ss-tabs .dock-tab {
-      padding: 0 6px;
-    }
+  /* Two rows in columns from the 14px inset (--ss-tracks, measured from the top row's words, 16px apart). Each bar sits
+     much nearer its own word than the row below: the top row's face rides high and its bar rests on the row's foot,
+     the lower row's face sits low, 12px under that bar, and its bar is on the divider. The rows keep their order
+     whichever tab is chosen, and the arrow keys run along them in reading order. */
+  .ss-head .ss-tabs[data-fit='columns'] {
+    display: grid;
+    grid-template-columns: var(--ss-tracks);
+    /* Each tab at its own width from its column's start, so the words line up and the face fits the word. */
+    justify-items: start;
+    padding-inline-start: 0;
   }
-  /* Too narrow for one row, as larger text makes it (set in em, so it moves with the text): whole rows of links packed
-     left from the 14px inset, each at its own width, and the bar inside its own row rather than on the divider, 2px
-     clear of a focus ring. */
-  @container (max-width: 23.4em) {
-    .ss-head .ss-tabs .dock-tab {
-      flex: none;
-      height: 35px;
-      padding: 0 5px;
-    }
-    .ss-head .ss-tabs .dock-tab::before {
-      inset: 5px 1px 6px;
-    }
-    .ss-head .ss-tabs .dock-tab[aria-selected='true'] .ss-tab-label::before {
-      bottom: 0;
-    }
+  .ss-head .ss-tabs[data-fit='columns'] .dock-tab {
+    --ss-tab-pad: 8px;
+    justify-content: flex-start;
+    height: calc(var(--ss-face) + 16px);
+    padding-top: 8px;
+  }
+  /* A longer word in the lower row runs into the next column's padding (useTabFit keeps it 10px from the next word), but
+     its target stops at its own column, so no two targets overlap. */
+  .ss-head .ss-tabs[data-fit='columns'] .dock-tab:not(:last-child) {
+    max-width: 100%;
+  }
+  .ss-head .ss-tabs[data-fit='columns'] .dock-tab::before {
+    inset-block: 12px 4px;
+  }
+  /* The top row. */
+  .ss-head .ss-tabs[data-fit='columns'] .dock-tab:is([data-cols='4'] > :nth-child(-n + 4), [data-cols='3'] > :nth-child(-n + 3)) {
+    height: calc(var(--ss-face) + 8px);
+    padding-top: 0;
+  }
+  .ss-head
+    .ss-tabs[data-fit='columns']
+    .dock-tab:is([data-cols='4'] > :nth-child(-n + 4), [data-cols='3'] > :nth-child(-n + 3))
+    .ss-tab-label {
+    padding-bottom: 2px;
+  }
+  .ss-head .ss-tabs[data-fit='columns'] .dock-tab:is([data-cols='4'] > :nth-child(-n + 4), [data-cols='3'] > :nth-child(-n + 3))::before {
+    inset-block: 3px 5px;
+  }
+  .ss-head
+    .ss-tabs[data-fit='columns']
+    .dock-tab:is([data-cols='4'] > :nth-child(-n + 4), [data-cols='3'] > :nth-child(-n + 3))[aria-selected='true']
+    .ss-tab-label::before {
+    bottom: 0;
+  }
+  /* Not even columns fit (much larger text): whole tabs wrap into rows packed left from the 14px inset, each face high
+     in its row and its bar just under it, clear of the row below. */
+  .ss-head .ss-tabs[data-fit='wrap'] {
+    --ss-tab-pad: 6px;
+    padding-inline-start: 2px;
+  }
+  .ss-head .ss-tabs[data-fit='wrap'] .dock-tab {
+    height: calc(var(--ss-face) + 16px);
+  }
+  .ss-head .ss-tabs[data-fit='wrap'] .dock-tab::before {
+    inset-block: 3px 13px;
+  }
+  .ss-head .ss-tabs[data-fit='wrap'] .ss-tab-label {
+    padding-bottom: 10px;
+  }
+  .ss-head .ss-tabs[data-fit='wrap'] .dock-tab[aria-selected='true'] .ss-tab-label::before {
+    bottom: 8px;
   }
   /* Forced colours: the bar in the panel's own text colour, the pair that holds against Canvas, lifted a pixel clear of
      the divider so it never merges into it. */

@@ -1,15 +1,17 @@
 /**
  * Site styles' tabs in a real browser (#2896): with the site's own settings in Site settings, Site styles holds the theme
- * and the design tokens alone. Its tabs (Basics, Colors, Text, Buttons, Layout, Motion, Yours) fit on one row in the
- * right panel's default and narrowest widths, and each shows its own kind of style alone, from the pointer and the keys.
+ * and the design tokens alone. Its tabs (Basics, Colors, Text, Buttons, Layout, Motion, Yours) keep 12px labels at every
+ * panel width (#5227): two rows of four over three in the default and narrowest widths, one row once the panel is wide,
+ * and each shows its own kind of style alone, from the pointer and the keys.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { listThemes } from '@catalogue/index';
+import { getTheme, listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
+import { buttonStyleIds } from '@shared/button-styles';
 import { PANEL_DEFAULTS, PANEL_LIMITS } from '../../src/renderer/src/lib/layout';
 // The panel reaches the page through the bundle alone: imported here too, so a change to it runs this file.
 import '../../src/renderer/src/panels/SiteStyles.tsx?raw';
@@ -28,6 +30,8 @@ const ENTRY = [
   `import { registerPacks } from ${src('catalogue/index')};`,
   'registerPacks(window.__packs);',
   // The panel as the dock holds it, at the width the test names.
+  // The project changing under the mounted panel, as an undo or a change of theme does.
+  "window.update = (state) => flushSync(() => useStore.setState({ snapshot: { state, revision: 2, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
   "window.mount = (state, width) => { flushSync(() => useStore.setState({ screen: 'editor', snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } })); flushSync(() => createRoot(document.getElementById('root')).render(h('aside', { className: 'dock', style: { width: width + 'px', height: '860px', display: 'flex', flexDirection: 'column' } }, h('div', { className: 'dock-panel', style: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } }, h(SiteStyles))))); };"
 ].join('\n');
 
@@ -82,7 +86,17 @@ describe.skipIf(!browserInstalled)('Site styles’ tabs (#2896)', { timeout: 60_
   let context: BrowserContext;
   let page: Page;
   let errors: string[];
-  const packs = JSON.stringify(listThemes()).replace(/</g, '\\u003c');
+  // A copy of the starter's theme with its button styles taken out: Site styles shows six tabs for it (no Buttons).
+  const starter = createStarterState('business', 'Test Studio', false);
+  const starterTheme = getTheme(starter.site.themeId);
+  const buttonIds = new Set(Object.values(buttonStyleIds(starterTheme.tokens)).filter(Boolean));
+  const plainTheme = {
+    ...starterTheme,
+    id: `${starterTheme.id}-no-buttons`,
+    tokens: starterTheme.tokens.filter((t) => !buttonIds.has(t.id))
+  };
+  const plainState = { ...starter, site: { ...starter.site, themeId: plainTheme.id } };
+  const packs = JSON.stringify([...listThemes(), plainTheme]).replace(/</g, '\\u003c');
 
   beforeAll(async () => {
     [built, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
@@ -113,17 +127,43 @@ describe.skipIf(!browserInstalled)('Site styles’ tabs (#2896)', { timeout: 60_
     expect(errors).toEqual([]);
   });
 
-  it('are the design sections alone, on one row at the default panel width', async () => {
-    await page.evaluate(`window.mount(${JSON.stringify(createStarterState('business', 'Test Studio', false))}, ${PANEL_DEFAULTS.right})`);
+  type Tab = { name: string; top: number; left: number; right: number; start: number; end: number; room: number; size: string };
+  /**
+   * Each tab's box and its label's ends (the word with its bold width kept, what the layout is measured by), from the
+   * panel's inner edge (the dock has a border), and its type size, in order.
+   */
+  const strip = () =>
+    page.evaluate<Tab[]>(
+      "[...document.querySelectorAll('.ss-head [role=tab]')].map((t) => { const f = t.closest('.ss-frame').getBoundingClientRect(); const r = t.getBoundingClientRect(); const w = t.querySelector('.ss-tab-label').getBoundingClientRect(); return { name: t.textContent, top: Math.round(r.top), left: r.left - f.left, right: r.right - f.left, start: w.left - f.left, end: w.right - f.left, room: f.width, size: getComputedStyle(t).fontSize }; })"
+    );
+  /** The tabs' names, row by row. */
+  const rows = (tabs: Tab[]) =>
+    [...new Set(tabs.map((t) => t.top))].sort((a, b) => a - b).map((top) => tabs.filter((t) => t.top === top).map((t) => t.name));
+  /** Whether every tab is whole inside the panel, its target clear of its neighbour's and its label at least `gap` from the next. */
+  const clear = (tabs: Tab[], gap: number) =>
+    tabs.every((t, i) => {
+      const next = tabs[i + 1];
+      const inside = t.left >= 0 && t.end <= t.room;
+      return inside && (!next || next.top !== t.top || (t.right <= next.left + 0.5 && next.start - t.end >= gap));
+    });
+  const dock = (width: number) => page.evaluate(`void (document.querySelector('.dock').style.width = '${width}px')`);
+
+  it('are the design sections alone, at 12px in two rows of four over three at the default panel width (#5227)', async () => {
+    await page.evaluate(`window.mount(${JSON.stringify(starter)}, ${PANEL_DEFAULTS.right})`);
     const links = page.locator('.ss-head [role="tab"]');
     await expect.poll(() => links.count()).toBeGreaterThanOrEqual(5);
-    const names = await links.allTextContents();
     expect(await links.first().isVisible()).toBe(true);
-    expect(names).toEqual(['Basics', 'Colors', 'Text', 'Buttons', 'Layout', 'Motion', 'Yours']);
-    const tops = await links.evaluateAll((els) =>
-      (els as unknown as Array<{ getBoundingClientRect(): { top: number } }>).map((e) => Math.round(e.getBoundingClientRect().top))
-    );
-    expect(new Set(tops).size, `the links sit on ${new Set(tops).size} rows: ${tops.join(', ')}`).toBe(1);
+    const tabs = await strip();
+    expect(tabs.map((t) => t.name)).toEqual(['Basics', 'Colors', 'Text', 'Buttons', 'Layout', 'Motion', 'Yours']);
+    expect(rows(tabs)).toEqual([
+      ['Basics', 'Colors', 'Text', 'Buttons'],
+      ['Layout', 'Motion', 'Yours']
+    ]);
+    expect(tabs.map((t) => t.size)).toEqual(Array(7).fill('12px'));
+    // The rows' labels line up in columns, from the panel's 14px inset.
+    for (let i = 0; i < 3; i++) expect(Math.abs(tabs[i + 4].start - tabs[i].start), tabs[i + 4].name).toBeLessThan(1);
+    expect(Math.round(tabs[0].start)).toBe(14);
+    expect(clear(tabs, 10), JSON.stringify(tabs)).toBe(true);
     // Only the design sections are in the panel: none of the site's own settings.
     const sections = await page.locator('.dock .section > .row .section-head').allTextContents();
     for (const gone of [
@@ -147,14 +187,65 @@ describe.skipIf(!browserInstalled)('Site styles’ tabs (#2896)', { timeout: 60_
     }
   });
 
-  it('stay on one row in the narrowest panel', async () => {
-    await page.evaluate(`window.mount(${JSON.stringify(createStarterState('business', 'Test Studio', false))}, ${PANEL_LIMITS.right.min})`);
+  it('keep 12px labels from the narrowest panel to the widest, one row once it fits, and whole at 200% text (#5227)', async () => {
+    const { min, max } = PANEL_LIMITS.right;
+    await page.evaluate(`window.mount(${JSON.stringify(starter)}, ${min})`);
     const links = page.locator('.ss-head [role="tab"]');
-    await expect.poll(() => links.count()).toBeGreaterThanOrEqual(5);
-    const tops = await links.evaluateAll((els) =>
-      (els as unknown as Array<{ getBoundingClientRect(): { top: number } }>).map((e) => Math.round(e.getBoundingClientRect().top))
-    );
-    expect(new Set(tops).size, `the links sit on rows at ${tops.join(', ')}`).toBe(1);
+    await expect.poll(() => links.count()).toBe(7);
+    let tabs = await strip();
+    expect(rows(tabs).map((r) => r.length)).toEqual([4, 3]);
+    expect(tabs.map((t) => t.size)).toEqual(Array(7).fill('12px'));
+    // No two targets overlap, though a lower word may be longer than the one above it.
+    expect(clear(tabs, 10), JSON.stringify(tabs)).toBe(true);
+    // Dragged wide, the same strip takes one row, packed left from the inset, at least 11px between words.
+    await dock(max);
+    await expect.poll(async () => rows(await strip()).length).toBe(1);
+    tabs = await strip();
+    expect(Math.round(tabs[0].start)).toBe(14);
+    expect(clear(tabs, 11), JSON.stringify(tabs)).toBe(true);
+    // And back.
+    await dock(min);
+    await expect.poll(async () => rows(await strip()).map((r) => r.length)).toEqual([4, 3]);
+    // At 200% text the layout is measured again: every word whole in the panel, in order, none overlapping.
+    await page.evaluate("void (document.querySelector('.ss-head').style.fontSize = '24px')");
+    await expect.poll(async () => (await strip())[0].size).toBe('24px');
+    await expect.poll(async () => clear(await strip(), 10)).toBe(true);
+    expect(rows(await strip()).flat()).toEqual(['Basics', 'Colors', 'Text', 'Buttons', 'Layout', 'Motion', 'Yours']);
+  });
+
+  it('lay six tabs out whole without Buttons, one row once they fit, and keep keyboard focus in the strip when Buttons goes (#5227)', async () => {
+    const { min, max } = PANEL_LIMITS.right;
+    await page.evaluate(`window.mount(${JSON.stringify(starter)}, ${min})`);
+    const links = page.locator('.ss-head [role="tab"]');
+    await expect.poll(() => links.count()).toBe(7);
+    // Buttons chosen from the keys, and still focused when the theme's button styles go.
+    await links.first().focus();
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight');
+    expect(await page.evaluate<string | undefined>('document.activeElement?.textContent')).toBe('Buttons');
+    await page.evaluate(`window.update(${JSON.stringify(plainState)})`);
+    await expect.poll(() => links.count()).toBe(6);
+    // Basics is shown in its place, and has the focus.
+    expect(await page.locator('.ss-head [role="tab"][aria-selected="true"]').textContent()).toBe('Basics');
+    expect(await page.evaluate<string | undefined>('document.activeElement?.textContent')).toBe('Basics');
+    // One row where six keep 11px between words (macOS's system font does at the narrowest panel), else three over
+    // three, as a wider font takes them.
+    const tabs = await strip();
+    expect([[6], [3, 3]]).toContainEqual(rows(tabs).map((r) => r.length));
+    expect(rows(tabs).flat()).toEqual(['Basics', 'Colors', 'Text', 'Layout', 'Motion', 'Yours']);
+    expect(clear(tabs, 10), JSON.stringify(tabs)).toBe(true);
+    await dock(max);
+    await expect.poll(async () => rows(await strip()).length).toBe(1);
+    expect(clear(await strip(), 11)).toBe(true);
+    await dock(min);
+    // Focus elsewhere stays there when Buttons comes back and goes again.
+    await page.evaluate(`window.update(${JSON.stringify(starter)})`);
+    await expect.poll(() => links.count()).toBe(7);
+    await page.locator('.ss-head [role="tab"]', { hasText: /^Buttons$/ }).click();
+    await page.evaluate("document.querySelector('.ss-head [role=tab][aria-selected=true]').blur()");
+    await page.evaluate('new Promise((r) => setTimeout(r, 20))');
+    await page.evaluate(`window.update(${JSON.stringify(plainState)})`);
+    await expect.poll(() => links.count()).toBe(6);
+    expect(await page.evaluate<string>('document.activeElement?.tagName')).toBe('BODY');
   });
 
   it('show one kind of style at a time, chosen by pointer or by the arrow keys', async () => {
