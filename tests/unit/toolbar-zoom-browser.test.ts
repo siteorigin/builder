@@ -683,6 +683,32 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     expect(problems).toEqual([]);
   });
 
+  it.each([
+    ['a project', {}],
+    ['a working copy', { snapshot: snapshot([], { ...state, manifest: { ...state.manifest, workingCopyName: 'Spring refresh' } }) }]
+  ])('keeps the page’s chevron off Saved and Saved in its column at every start column width, in %s (#5223)', async (_, patch) => {
+    const page = await open('darwin', 1440);
+    await page.evaluate((p) => (globalThis as unknown as { set: (p: unknown) => void }).set(p), patch);
+    // The column pinned to each width in turn, from the tightest (a guest's session controls beside it) up, so every
+    // step and both sides of it are drawn.
+    const problems = await page.evaluate<string[]>(`(() => {
+      const group = document.querySelector('.toolbar-group');
+      const problems = [];
+      for (let w = 150; w <= 400; w++) {
+        group.style.flex = '0 0 ' + w + 'px';
+        const g = group.getBoundingClientRect();
+        const chev = document.querySelector('.toolbar-page .chev').getBoundingClientRect();
+        const status = document.querySelector('.save-state').getBoundingClientRect();
+        if (Math.round(g.width) !== w) problems.push(w + 'px: the column is ' + g.width + 'px');
+        if (chev.right > status.left + 0.5) problems.push(w + 'px: the page chevron runs ' + Math.round(chev.right - status.left) + 'px into the status');
+        if (status.right > g.right + 0.5) problems.push(w + 'px: the status runs ' + Math.round(status.right - g.right) + 'px past its column');
+      }
+      return problems;
+    })()`);
+    await page.context().close();
+    expect(problems).toEqual([]);
+  });
+
   it('draws the Project menu’s version reminder clear of its chevron (#5223)', async () => {
     const page = await open('darwin', 1440);
     const problems: string[] = [];

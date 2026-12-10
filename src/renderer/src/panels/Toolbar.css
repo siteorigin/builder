@@ -217,8 +217,9 @@
     .toolbar-group .toolbar-crumbs:has(.split):has(.brand) {
       min-width: calc(60px + var(--page-glyph, 0px));
     }
-    .toolbar-page .page {
-      min-width: 32px;
+    /* Naming the group outranks the page's own floor further down, so the page and chevron fit the crumbs' floor. */
+    .toolbar-group .toolbar-page .page {
+      min-width: calc(32px + var(--page-glyph, 0px));
     }
     .save-state:is(.saved, .pending) .save-text {
       display: none;
@@ -600,7 +601,8 @@
     }
   }
   @container chrome-start (max-width: 272px) or ((max-width: 289px) and style(--page-glyph: 17px)) {
-    .toolbar-group .toolbar-crumbs:has(.split):has(.brand) {
+    /* Without the group's name, so the tightest column's floor still outranks it. */
+    .toolbar-crumbs:has(.split):has(.brand) {
       min-width: calc(76px + var(--page-glyph, 0px));
     }
     .toolbar-crumbs:has(.split):has(.brand) > :is(.toolbar-project, .sep) {
