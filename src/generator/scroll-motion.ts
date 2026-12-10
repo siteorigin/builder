@@ -1,8 +1,11 @@
 /**
- * Scroll motion (#5051, #5203, shared/scroll-motion.ts): a page's container moving into place as it scrolls into view,
+ * Scroll motion (#5051, #5203, #5379, shared/scroll-motion.ts): a container moving into place as it scrolls into view,
  * and back again as it scrolls out, in plain CSS on a view timeline, so a page served as plain HTML stays plain and the
- * markup is the page's own: each container is reached by the class every page node carries (pageNodeClass), and a
- * site where nothing moves gets not one rule more, nor a keyframe for a preset no container uses.
+ * markup is the page's own: each of a page's containers is reached by the class every page node carries
+ * (pageNodeClass), in site.css, and each of a design's by its design's class (nodeClass), in components.css. Every
+ * element drawn is the subject of a view timeline of its own, so one rule moves each placement of a design and each item
+ * of a list as it alone scrolls into view. A site where nothing moves gets not one rule more, nor a keyframe for a
+ * preset no container uses.
  *
  * A rise and a slide move only `translate`, and a scale only `scale`, each added to the container's own
  * (`animation-composition: add`), so a shift or size the author set holds and nothing around it moves: the page keeps
@@ -20,32 +23,36 @@
  * clip that holds it in, and `:dir()`, so it never runs the wrong way on a right-to-left page. Anywhere else (an older browser, print, reduced motion) the container sits still where the
  * author put it. It holds still too while it holds the keyboard's focus, or the card link wrapped around it does, so
  * what a visitor is tabbing through never moves under them, and, in the editor's preview only, in Edit
- * (`html[data-so-editing]`), so what the author is selecting stays put.
+ * (`html[data-so-editing]`), so what the author is selecting stays put. A design converted to code keeps the website's
+ * rules (`global`), with no Edit hold: the editor never rewrites authored code.
  */
-import type { ProjectState } from '@shared/types';
+import type { ComponentDefinition, ProjectState } from '@shared/types';
 import { isAppearPreset } from '@shared/types';
 import {
   activeScrollMotion,
-  pageContainers,
+  scrollMotionPlaces,
   slideStaysInPage,
   SCROLL_FADE_FROM,
   SCROLL_SCALE_FROM,
   type ScrollMotion,
   type ScrollMotionPreset
 } from '@shared/scroll-motion';
-import { pageNodeClass } from '@shared/component-names';
-import { EDITOR_FRAME_NAME } from '@shared/preview-frame';
+import { nodeClass, pageNodeClass } from '@shared/component-names';
+import { EDIT_HOLD_JS } from '@shared/preview-frame';
 
-/** A page's container that moves with the scroll, and how. */
+/** A container that moves with the scroll, and how. */
 export interface Rise {
   nodeId: string;
   motion: ScrollMotion;
+  /** The class it is reached by: a design's node's own (nodeClass); a page's node's when none (pageNodeClass). */
+  cls?: string;
 }
 
 /**
- * Every container of the site's pages that moves with the scroll, in a fixed order (by page, then node). One with an
- * explicit entrance enters instead, as a project edited by hand to have both says; one that holds a malformed value, or sits where scroll
- * motion can't reach (see pageContainers), stays still.
+ * Every container of the site's pages that moves with the scroll, in a fixed order (by page, then node): its ordinary
+ * containers, and those drawn in a list's items or a placement's slots (#5379), each of which moves as it alone scrolls
+ * into view. One with an explicit entrance enters instead, as a project edited by hand to have both says; one that
+ * holds a malformed value, or a preset that can't play where it sits (see scrollMotionPlaces), stays still.
  */
 export function siteRises(state: ProjectState): Rise[] {
   return Object.keys(state.pages)
@@ -58,15 +65,44 @@ export function pageRises(state: ProjectState, pageId: string): Rise[] {
   const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
   if (!page) return [];
   const out: Rise[] = [];
-  const reached = pageContainers(page);
-  for (const nodeId of [...reached].sort()) {
+  const places = scrollMotionPlaces('page', page);
+  for (const nodeId of [...places.keys()].sort()) {
     const n = page.nodes[nodeId];
-    const motion = activeScrollMotion('page', page, n, n?.kind === 'element' && isAppearPreset(n.appear), reached);
+    const motion = activeScrollMotion('page', page, n, n?.kind === 'element' && isAppearPreset(n.appear), places);
     // A slide that could escape the page's clip holds still (slideStaysInPage).
     if (motion && (!isSlide(motion) || slideStaysInPage(page, nodeId))) out.push({ nodeId, motion });
   }
   return out;
 }
+
+/**
+ * Every container of the site's managed designs that moves with the scroll (#5379), by design and then node, each
+ * reached by its design's class: one rule for all its placements, each of which moves as it alone scrolls into view.
+ * Whether the design is placed anywhere or not: Component Studio draws it alone, and a placement may come any time.
+ * `only` takes one design's alone, under its own ID (a design converted to code, whose copy is no design of the site's).
+ */
+export function designRises(state: ProjectState, only?: ComponentDefinition): Rise[] {
+  // A copy being converted to code is already `code`, and still holds the design's tree.
+  if (only) return risesOf(only, true);
+  return Object.keys(state.components)
+    .sort()
+    .flatMap((id) => risesOf(state.components[id]));
+}
+
+/** The containers of one managed design that move with the scroll, by node (see designRises); of any design with `anyKind`. */
+function risesOf(def: ComponentDefinition | undefined, anyKind = false): Rise[] {
+  if (!def?.tree || (def.kind !== 'managed' && !anyKind)) return [];
+  const tree = def.tree;
+  const places = scrollMotionPlaces('component', tree);
+  return [...places.keys()].sort().flatMap((nodeId) => {
+    const n = tree.nodes[nodeId];
+    const motion = activeScrollMotion('component', tree, n, n?.kind === 'element' && isAppearPreset(n.appear), places);
+    return motion ? [{ nodeId, motion, cls: nodeClass(def, nodeId) }] : [];
+  });
+}
+
+/** Whether anything of the site moves with the scroll: a page's container or a design's. */
+export const anyRises = (state: ProjectState): boolean => siteRises(state).length > 0 || designRises(state).length > 0;
 
 const SUPPORTS = '@supports (animation-timeline: view()) and (animation-range: entry 0% entry 100%) and (animation-composition: add)';
 /** What a slide also needs: the clip on `main` that keeps it from giving the page a sideways scroll, and its mirroring. */
@@ -99,13 +135,18 @@ const isSlide = (m: ScrollMotion) => m.preset === 'slide-left' || m.preset === '
  * one rule for each container with its own distance and range. `instrument` is the editor's preview, where a container
  * holds still in Edit.
  */
-export function scrollMotionCss(rises: readonly Rise[], instrument: boolean): string {
+export function scrollMotionCss(rises: readonly Rise[], instrument: boolean, global = false): string {
   if (!rises.length) return '';
   const editing = instrument ? 'html:not([data-so-editing]) ' : '';
-  const own = (r: Rise) => `.${pageNodeClass(r.nodeId)}`;
+  // A component's own <style> block (`global`, a design converted to code) reaches its elements by their classes, as
+  // every rule it holds does, and keeps the keyframes' names as written.
+  const g = (sel: string) => (global ? `:global(${sel})` : sel);
+  const frames = (name: string) => (global ? `-global-${name}` : name);
+  const own = (r: Rise) => `.${r.cls ?? pageNodeClass(r.nodeId)}`;
   const rules = (list: readonly Rise[]) =>
-    list.flatMap(({ nodeId, motion }) => {
-      const c = `.${pageNodeClass(nodeId)}`;
+    list.flatMap((r) => {
+      const { motion } = r;
+      const c = own(r);
       const name = SCROLL_MOTION_KEYFRAMES[motion.preset];
       const vars: string[] = [];
       const before: string[] = [];
@@ -115,12 +156,12 @@ export function scrollMotionCss(rises: readonly Rise[], instrument: boolean): st
         // right-to-left one (a browser without :dir() plays no slide). Rules of their own, so the right-to-left one
         // outweighs the other whatever the rule that plays it.
         const ltr = motion.preset === 'slide-left' ? (motion.distance ?? 0) : -(motion.distance ?? 0);
-        before.push(`${c} {\n\t${SHIFT_VAR}: ${ltr}px;\n}`, `${c}:dir(rtl) {\n\t${SHIFT_VAR}: ${-ltr}px;\n}`);
+        before.push(`${g(c)} {\n\t${SHIFT_VAR}: ${ltr}px;\n}`, `${g(`${c}:dir(rtl)`)} {\n\t${SHIFT_VAR}: ${-ltr}px;\n}`);
       }
       return [
         ...before,
         [
-          `${editing}${c}:not(:focus-within, a:focus-within ${c}) {`,
+          `${g(`${editing}${c}:not(:focus-within, a:focus-within ${c})`)} {`,
           ...vars,
           `\tanimation-name: ${name};`,
           '\tanimation-duration: auto;',
@@ -134,7 +175,9 @@ export function scrollMotionCss(rises: readonly Rise[], instrument: boolean): st
       ];
     });
   const keyframes = (list: readonly Rise[]) =>
-    [...new Set(list.map((r) => SCROLL_MOTION_KEYFRAMES[r.motion.preset]))].map((name) => `@keyframes ${name} {\n\t${KEYFRAMES[name]}\n}`);
+    [...new Set(list.map((r) => SCROLL_MOTION_KEYFRAMES[r.motion.preset]))].map(
+      (name) => `@keyframes ${frames(name)} {\n\t${KEYFRAMES[name]}\n}`
+    );
   const indent = (lines: string[], tabs: string) => lines.join('\n').replace(/^/gm, tabs);
   const plain = rises.filter((r) => !isSlide(r.motion));
   const slides = rises.filter((r) => isSlide(r.motion));
@@ -145,7 +188,7 @@ export function scrollMotionCss(rises: readonly Rise[], instrument: boolean): st
       `\t\t${SLIDE_SUPPORTS} {\n${indent(
         [
           // Whatever a slide pushes past the side of the page is clipped there, never scrolled to.
-          `main:has(${slides.map(own).join(', ')}) {\n\toverflow-x: clip;\n}`,
+          `${g(`main:has(${slides.map(own).join(', ')})`)} {\n\toverflow-x: clip;\n}`,
           ...keyframes(slides),
           ...rules(slides)
         ],
@@ -161,10 +204,5 @@ ${parts.join('\n')}
 `;
 }
 
-/**
- * A classic script for the head of the editor's preview while something moves with the scroll: in the editor's own frames the page
- * starts in Edit (`data-so-editing`) before any of it is drawn, as the preview bridge starts it once it loads, after
- * the page has mounted. So a container never paints risen in Edit for the frames before the bridge arrives. A page
- * opened on its own, or in a live guest's viewer, has no bridge and no editor name, and rises as on the website.
- */
-export const EDIT_HOLD_JS = `if (${EDITOR_FRAME_NAME}.test(window.name)) document.documentElement.setAttribute("data-so-editing", "");`;
+/** The editor's frames start in Edit before the page is drawn, while something moves with the scroll (see preview-frame). */
+export { EDIT_HOLD_JS };

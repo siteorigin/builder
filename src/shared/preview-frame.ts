@@ -19,6 +19,15 @@ export const EDITOR_FRAME_NAME = /^so-/;
  */
 export const HIDE_FRAME_SCROLLBAR_JS = `if (${EDITOR_FRAME_NAME}.test(window.name)) document.documentElement.style.setProperty("scrollbar-width", "none", "important");`;
 
+/**
+ * A classic script for the head of the editor's preview while something moves with the scroll (#5051, #5379): in the
+ * editor's own frames the page starts in Edit (`data-so-editing`) before any of it is drawn, as the preview bridge
+ * starts it once it loads, after the page has mounted. So a container never paints moved in Edit for the frames before
+ * the bridge arrives. A page opened on its own, or in a live guest's viewer, has no bridge and no editor name, and
+ * moves as on the website. Component Studio's preview always has it, since its design may move.
+ */
+export const EDIT_HOLD_JS = `if (${EDITOR_FRAME_NAME}.test(window.name)) document.documentElement.setAttribute("data-so-editing", "");`;
+
 /** The navigation the head script's reports name: the page's own is not known before its bridge starts (#4509). */
 export const EARLY_NAVIGATION = 'early.0';
 

@@ -5,13 +5,17 @@ import { treeFor } from '@shared/model';
 import {
   DEFAULT_SCROLL_MOTION,
   SCROLL_MOTION_DISTANCE,
-  SCROLL_MOTION_PRESETS,
   SCROLL_SCALE_FROM,
   isScrollMotion,
   travels,
   withScrollPreset,
-  pageContainerReached,
+  activeScrollMotion,
+  presetPlaysAt,
+  scrollMotionOwner,
+  scrollMotionPlace,
+  scrollMotionPresetsAt,
   scrollMotionProblem,
+  type ScrollMotionPlace,
   type ScrollMotion,
   type ScrollMotionPreset
 } from '@shared/scroll-motion';
@@ -36,21 +40,27 @@ export const SCROLL_MOTION_LABELS: Record<ScrollMotionPreset, string> = {
   'slide-right': 'Slide right'
 };
 
-/** A page's container's scroll motion in words ("Rise on scroll"), for a section's summary line, or nothing. */
+/** A container's scroll motion in words ("Rise on scroll"), for a section's summary line, or nothing while none plays. */
 export function scrollMotionSummary(state: ProjectState, owner: OwnerRef, node: ElementNode): string | undefined {
-  if (!scrollMotionPlace(state, owner, node) || isAppearPreset(node.appear) || !isScrollMotion(node.scrollMotion)) return undefined;
-  return `${SCROLL_MOTION_LABELS[node.scrollMotion.preset]} on scroll`;
+  const tree = treeFor(state, owner);
+  const motion = tree ? activeScrollMotion(owner.kind, tree, node, isAppearPreset(node.appear)) : undefined;
+  return motion ? `${SCROLL_MOTION_LABELS[motion.preset]} on scroll` : undefined;
 }
 
-/** Whether `node` is one of a page's ordinary containers, the only place scroll motion plays (shared/scroll-motion.ts). */
-export function scrollMotionPlace(state: ProjectState, owner: OwnerRef, node: ElementNode): boolean {
-  if (owner.kind !== 'page') return false;
-  const tree = treeFor(state, owner);
-  return !!tree && pageContainerReached(tree, node.id);
+/**
+ * Where `node` sits for scroll motion (shared/scroll-motion.ts): an ordinary container of a page, which takes every
+ * preset; one drawn as part of something else (a list's item, a slot's content, a container of a design), which takes
+ * rise, fade or scale; or nowhere it can play (a design's outer root, a collection's layout, the header or footer).
+ */
+export function scrollMotionPlaceOf(state: ProjectState, owner: OwnerRef, node: ElementNode): ScrollMotionPlace | undefined {
+  const tree = scrollMotionOwner(owner.kind) ? treeFor(state, owner) : undefined;
+  return tree ? scrollMotionPlace(owner.kind, tree, node.id) : undefined;
 }
 
 const STILL_WHERE = 'In older browsers, in print and for visitors who ask for reduced motion, it holds still. Shows in Preview.';
 const HINT = `Moves it into place as it scrolls into view, following the scroll both ways: it rises, slides, fades or grows in. ${STILL_WHERE}`;
+/** The same, for a container drawn as part of something else, which takes no slide. */
+const NESTED_HINT = `Moves it into place as it scrolls into view, following the scroll both ways: it rises, fades or grows in. Each copy of it, in every placement or item, moves as it scrolls into view itself. Inside something that scrolls on its own it follows that up-and-down scroll instead, so in a carousel, which scrolls sideways, it holds still. Only a container reached from the page’s top level through other containers can slide. ${STILL_WHERE}`;
 /** What each preset does, said under the choice once it is made. */
 const PRESET_HINTS: Record<ScrollMotionPreset, string> = {
   rise: `Sits a little below its place as it starts to come into view, and rises into it as the visitor scrolls, sinking back as they scroll up. Only its position moves. ${STILL_WHERE}`,
@@ -91,15 +101,17 @@ function riseIn(state: ProjectState, owner: OwnerRef, nodeId: string): ScrollMot
 }
 
 /**
- * How one of a page's containers moves with the page's scroll (#5054, #5203): a preset (Rise, Fade, Scale, Slide left,
- * Slide right) or none, the distance of one that travels, and the part of its entry it moves over. Each change is one
+ * How a container moves with the page's scroll (#5054, #5203, #5379): a preset (Rise, Fade, Scale, and Slide left or
+ * Slide right on an ordinary container of a page; scrollMotionPlaceOf) or none, the distance of one that travels, and the part of its entry it moves over. Each change is one
  * edit of the whole motion: a number builds on the motion as the author saw it when they began typing, the same one
  * the store's guard checks, so a motion changed elsewhere meanwhile is held for them rather than written over. Another
  * preset keeps the range, and the distance between presets that travel. While a save is on its way the control waits until this window shows the
  * project with it, and while an edit is held for the author it waits for that to be saved or put aside. A container
  * takes an entrance or scroll motion, never both, so while it has an entrance of its own every preset is off and says why, with
- * the entrance a click away from clearing. Anywhere scroll motion can't play (a container in a list, a slot or a design)
- * shows nothing, unless a value was left there, which can only be removed.
+ * the entrance a click away from clearing. Anywhere scroll motion can't play (a design's outer root, a collection's
+ * layout, the header or footer) shows nothing, unless a value was left there, which can only be removed, as can a
+ * slide left inside a list, a slot or a design. Start, Midpoint and End show only for an ordinary container of a page,
+ * the one place a container is drawn once.
  */
 export function ScrollMotionField({ state, owner, node }: { state: ProjectState; owner: OwnerRef; node: ElementNode }) {
   const [flight, setFlight] = useState<Flight | null>(null);
@@ -107,15 +119,15 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
   // the store: a save from one is a change the others must not write over, which the guard holds for the author.
   const held = useRiseHeld(owner, node.id);
   const shown = useStore((s) => s.snapshot?.revision ?? 0);
-  if (owner.kind !== 'page') return null;
-  const page = { kind: 'page' as const, id: owner.id };
+  if (!scrollMotionOwner(owner.kind)) return null;
+  const target = { kind: owner.kind, id: owner.id };
   const waiting = !!flight && flight.nodeId === node.id && (flight.revision === undefined || shown < flight.revision);
 
   // Declared before anything returns: the Remove of a motion left where it can't play sends through it too.
   function send(motion: ScrollMotion | null, edit?: PendingEdit, expectedRevision?: number) {
     const mine: Flight = { nodeId: node.id };
     setFlight(mine);
-    const ops = [...(edit?.operations ?? []), { type: 'node.setScrollMotion' as const, owner: page, nodeId: node.id, motion }];
+    const ops = [...(edit?.operations ?? []), { type: 'node.setScrollMotion' as const, owner: target, nodeId: node.id, motion }];
     void commitOps(
       ops,
       named(motion ? 'Set scroll motion' : 'Remove scroll motion', owner, node.id),
@@ -126,14 +138,23 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
       () => setFlight((f) => (f === mine ? null : f))
     );
   }
-  const place = scrollMotionPlace(state, owner, node);
-  const saved = isScrollMotion(node.scrollMotion) ? node.scrollMotion : undefined;
-  if (!place) {
+  const place = scrollMotionPlaceOf(state, owner, node);
+  const read = isScrollMotion(node.scrollMotion) ? node.scrollMotion : undefined;
+  // A value of a preset that can't play where the container sits (a slide moved into a list) is kept, and only removed.
+  const misplaced = !!read && !presetPlaysAt(place, read.preset);
+  const saved = misplaced ? undefined : read;
+  if (!place || misplaced) {
     if (node.scrollMotion === undefined) return null;
     return (
       <Field
         label="Scroll motion"
-        hint="Kept, but it doesn’t play here: only a container reached from the page’s top level through other containers moves with the scroll, never one inside a list, a slot or a section’s content."
+        hint={
+          place
+            ? 'Kept, but it doesn’t play here: inside a list, a slot or a component’s design a container rises, fades or scales with the scroll, and only one reached from the page’s top level through other containers slides.'
+            : owner.kind === 'component'
+              ? 'Kept, but it doesn’t play here: a design’s outer container is where its placement’s entrance plays. Give scroll motion to a container inside it.'
+              : 'Kept, but it doesn’t play here: only a container of a page or a component’s design moves with the scroll.'
+        }
         action={
           <button
             type="button"
@@ -187,8 +208,10 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
             </>
           ) : saved ? (
             PRESET_HINTS[saved.preset]
-          ) : (
+          ) : place === 'page' ? (
             HINT
+          ) : (
+            NESTED_HINT
           )
         }
         action={
@@ -214,7 +237,7 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
           }}
         >
           <option value="">None</option>
-          {SCROLL_MOTION_PRESETS.map((p) => (
+          {scrollMotionPresetsAt(place).map((p) => (
             <option key={p} value={p} disabled={!!entrance}>
               {SCROLL_MOTION_LABELS[p]}
             </option>
@@ -259,7 +282,9 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
             }
             onCommit={(end, edit) => change({ end }, edit)}
           />
-          <MotionJumps owner={page} nodeId={node.id} motion={saved} still={still} />
+          {/* The jumps scroll the page to the one container selected: one drawn many times (a list's items, a design's
+              placements) has no one place to scroll to. */}
+          {place === 'page' && owner.kind === 'page' && <MotionJumps owner={owner} nodeId={node.id} motion={saved} still={still} />}
         </>
       )}
     </div>

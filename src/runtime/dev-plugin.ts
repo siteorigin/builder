@@ -20,7 +20,7 @@ import {
 } from 'node:fs';
 import { extname, join, posix, relative, sep } from 'node:path';
 import { stampOf, statTrusted } from '@shared/file-stamp';
-import { HIDE_FRAME_SCROLLBAR_JS, VITE_OVERLAY_WATCH_JS } from '@shared/preview-frame';
+import { EDIT_HOLD_JS, HIDE_FRAME_SCROLLBAR_JS, VITE_OVERLAY_WATCH_JS } from '@shared/preview-frame';
 import {
   ISOLATED_DIR,
   PREVIEW_COMPONENT_STYLES,
@@ -241,7 +241,9 @@ const PREVIEW_ENTRY = 'virtual:siteorigin-component-preview/';
 /** The page a component preview is shown on: nothing but the module that mounts it. */
 export function previewDocument(key: string, lang: string, dir: 'ltr' | 'rtl' = 'ltr'): string {
   // Marked as running scripts, as the site's layout marks a page that runs them, so a state's hidden content stays hidden.
-  // Laid out at its frame's whole width from the start, as the site's pages are in the editor (#4138).
+  // Laid out at its frame's whole width from the start, as the site's pages are in the editor (#4138). In the editor's
+  // own frames it starts in Edit before the component is drawn (EDIT_HOLD_JS), so a container of its design that moves
+  // with the scroll (#5379) never paints moved before the bridge arrives.
   return `<!doctype html>
 <html lang="${lang}" dir="${dir}" class="so-js">
 	<head>
@@ -250,6 +252,7 @@ export function previewDocument(key: string, lang: string, dir: 'ltr' | 'rtl' = 
 		<meta name="robots" content="noindex" />
 		<title>Component preview</title>
 		<script>${HIDE_FRAME_SCROLLBAR_JS}</script>
+		<script>${EDIT_HOLD_JS}</script>
 	</head>
 	<body>
 		<script type="module" src="/@id/${PREVIEW_ENTRY}${key}.js"></script>

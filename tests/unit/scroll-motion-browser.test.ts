@@ -118,6 +118,58 @@ function presetSite(): ProjectState {
   return s;
 }
 
+/**
+ * A design of the project's own (#5379) whose inner container fades in over its whole entry, with a list of its
+ * placement's items, each a container that fades in too, placed twice on the home page with tall spacers around each.
+ */
+function designSite(): ProjectState {
+  const s = createStarterState('business', 'Rise Studio', false);
+  const fade = { preset: 'fade', start: 0, end: 100 };
+  const box = (id: string, children: string[] = [], scrollMotion?: unknown): ElementNode =>
+    ({
+      id,
+      kind: 'element',
+      tag: 'div',
+      children,
+      styles: { base: { height: `${HEIGHT}px` } },
+      ...(scrollMotion ? { scrollMotion } : {})
+    }) as ElementNode;
+  const nodes = [
+    { id: 'c_root', kind: 'element', tag: 'section', children: ['c_body', 'c_list'] } as ElementNode,
+    box('c_body', [], fade),
+    { id: 'c_list', kind: 'repeat', list: { $prop: 'items' }, children: ['c_item'] },
+    box('c_item', [], fade)
+  ];
+  s.components.cmp_card = {
+    schemaVersion: 1,
+    id: 'cmp_card',
+    componentId: 'cmp_card',
+    contractVersion: 1,
+    kind: 'managed',
+    owner: 'project',
+    name: 'Card',
+    description: '',
+    category: 'content',
+    tags: [],
+    properties: { items: { type: 'list', label: 'Items', itemLabel: 'Item', fields: {}, default: [] } },
+    parts: { root: { nodeId: 'c_root', label: 'Card' } },
+    tree: { rootIds: ['c_root'], nodes: Object.fromEntries(nodes.map((n) => [n.id, n])) }
+  } as unknown as ProjectState['components'][string];
+  const home = s.pages[s.site.homePageId];
+  for (const id of home.rootIds) delete home.nodes[id];
+  const gap = (id: string): ElementNode =>
+    ({ id, kind: 'element', tag: 'div', children: [], styles: { base: { minHeight: '1200px' } } }) as ElementNode;
+  const place = (id: string) => ({
+    id,
+    kind: 'instance',
+    definitionId: 'cmp_card',
+    props: { items: [{ id: `${id}_1` }, { id: `${id}_2` }] }
+  });
+  for (const n of [gap('n_g1'), place('n_one'), gap('n_g2'), place('n_two'), gap('n_g3')]) home.nodes[n.id] = n as never;
+  home.rootIds = ['n_g1', 'n_one', 'n_g2', 'n_two', 'n_g3'];
+  return s;
+}
+
 /** The page's body HTML as the exported site prerenders it, without hydration comments. */
 async function renderRoute(files: Map<string, string>, route: string): Promise<string> {
   const entry = `export { render } from 'svelte/server';\nexport { default as Page } from ${JSON.stringify(GEN + route)};`;
@@ -180,6 +232,8 @@ let css = '';
 let editorCss = '';
 let presetBody = '';
 let presetCss = '';
+let designBody = '';
+let designCss = '';
 
 /** The site's stylesheets, then each component's own styles, as the built site (or the editor's preview) ships them. */
 function sheets(files: Map<string, string>): string {
@@ -204,6 +258,10 @@ beforeAll(async () => {
   const presetFiles = generateProject(p);
   presetCss = sheets(presetFiles);
   presetBody = await renderRoute(presetFiles, pageFile(p.pages[p.site.homePageId]));
+  const d = designSite();
+  const designFiles = generateProject(d);
+  designCss = sheets(designFiles);
+  designBody = await renderRoute(designFiles, pageFile(d.pages[d.site.homePageId]));
 }, 60_000);
 
 const ready = existsSync(chromium.executablePath());
@@ -482,6 +540,69 @@ describe.runIf(ready)('scroll motion in Chromium', { timeout: 30_000 }, () => {
       expect(Number((await at(page, 0.5, reader('n_fade'))).opacity)).toBeCloseTo(0.8, 2);
     } finally {
       await close();
+    }
+  });
+  it('moves each placement of a design, and each item of its list, as it alone scrolls into view (#5379)', async () => {
+    const { page, close } = await open({ sheet: designCss, markup: designBody });
+    try {
+      // Every copy shares one class and one rule, and each has a view timeline of its own.
+      const read = (cls: string) => `(() => [...document.querySelectorAll('[class*="${cls}"]')].map((el) => {
+        let y = 0;
+        for (let n = el; n; n = n.offsetParent) y += n.offsetTop;
+        return { top: y, opacity: Number(getComputedStyle(el).opacity) };
+      }))()`;
+      const bodies = await page.evaluate<Array<{ top: number }>>(read('__c_body'));
+      const items = await page.evaluate<Array<{ top: number }>>(read('__c_item'));
+      expect(bodies).toHaveLength(2);
+      expect(items).toHaveLength(4);
+      // Halfway through the first placement's entry: its body half faded in, the second placement's still transparent.
+      await page.evaluate(`window.scrollTo(0, ${bodies[0].top - VIEW.height + HEIGHT / 2})`);
+      await frames(page);
+      let b = await page.evaluate<Array<{ opacity: number }>>(read('__c_body'));
+      let i = await page.evaluate<Array<{ opacity: number }>>(read('__c_item'));
+      expect(b[0].opacity).toBeCloseTo(0.5, 1);
+      expect(b[1].opacity).toBeCloseTo(0, 2);
+      // The first placement's items, below its body, have not started; neither has the second's.
+      expect(i.map((x) => x.opacity)).toEqual([0, 0, 0, 0]);
+      // Halfway through its first item's entry: the body has finished, the first item is halfway, the second not yet.
+      await page.evaluate(`window.scrollTo(0, ${items[0].top - VIEW.height + HEIGHT / 2})`);
+      await frames(page);
+      b = await page.evaluate<Array<{ opacity: number }>>(read('__c_body'));
+      i = await page.evaluate<Array<{ opacity: number }>>(read('__c_item'));
+      expect(b[0].opacity).toBeCloseTo(1, 2);
+      expect(i[0].opacity).toBeCloseTo(0.5, 1);
+      expect(i[1].opacity).toBeCloseTo(0, 2);
+      // Halfway through the second placement's entry: it moves on its own, the first sits in place.
+      await page.evaluate(`window.scrollTo(0, ${bodies[1].top - VIEW.height + HEIGHT / 2})`);
+      await frames(page);
+      b = await page.evaluate<Array<{ opacity: number }>>(read('__c_body'));
+      expect(b[0].opacity).toBeCloseTo(1, 2);
+      expect(b[1].opacity).toBeCloseTo(0.5, 1);
+    } finally {
+      await close();
+    }
+  });
+
+  it('holds a design’s containers still in Edit and for reduced motion (#5379)', async () => {
+    for (const options of [
+      { editing: true, sheet: sheets(generateProject(designSite(), { instrument: true })) },
+      { reducedMotion: 'reduce' as const }
+    ]) {
+      const { page, close } = await open({ sheet: designCss, markup: designBody, ...options });
+      try {
+        const first = await page.evaluate<number>(`document.querySelector('[class*="__c_body"]').getBoundingClientRect().top + scrollY`);
+        await page.evaluate(`window.scrollTo(0, ${first - VIEW.height + HEIGHT / 2})`);
+        await frames(page);
+        const opacities = await page.evaluate<number[]>(
+          `[...document.querySelectorAll('[class*="__c_body"], [class*="__c_item"]')].map((el) => Number(getComputedStyle(el).opacity))`
+        );
+        expect(
+          opacities.every((o) => o === 1),
+          JSON.stringify(options)
+        ).toBe(true);
+      } finally {
+        await close();
+      }
     }
   });
 });

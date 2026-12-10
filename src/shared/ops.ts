@@ -1672,9 +1672,9 @@ export const OPERATION_SCHEMAS = {
     .object({
       type: z.literal('node.setScrollMotion'),
       owner: z
-        .object({ kind: z.literal('page'), id: z.string().describe('Page ID.') })
+        .object({ kind: z.enum(['page', 'component']), id: z.string().describe('Page ID, or component definition ID.') })
         .strict()
-        .describe('The page the container is on.'),
+        .describe('The page, or the component design, the container is in.'),
       nodeId: z.string(),
       motion: z
         .union([
@@ -1714,7 +1714,7 @@ export const OPERATION_SCHEMAS = {
     })
     .strict()
     .describe(
-      "Make a page's container move into place as it scrolls into view, following the scroll both ways: rise (up from below), slide-left or slide-right (sideways), fade (in from transparent) or scale (grows gently), or clear it with null. Only a container reached from the page's top level through containers; never one with an entrance (appear)."
+      "Make a container move into place as it scrolls into view, following the scroll both ways: rise (up from below), slide-left or slide-right (sideways), fade (in from transparent) or scale (grows gently), or clear it with null. Any preset on a container reached from a page's top level through containers; only rise, fade or scale on one inside a list, a slot's content or a component's design (never the design's outer root). Never on one with an entrance (appear)."
     ),
   'node.setContent': z.object({
     type: z.literal('node.setContent'),

@@ -15,11 +15,19 @@
  * explicit entrance refuses scroll motion and scroll motion refuses an explicit entrance, and a project edited by hand
  * to have both plays the entrance. A container with scroll motion takes no entrance from the site's motion style.
  *
- * Only ordinary containers of a page take it: an element reached from the page's top level through containers alone,
- * never one inside a list (a repeat), a slot or a placement's slot content, nor a component's design, a collection's
- * layout, or the shared header or footer.
+ * Where it plays (#5379, scrollMotionPlaces): every preset on an ordinary container of a page, an element reached from
+ * the page's top level through containers alone; and the presets that stay inside the container's own box (rise, fade
+ * and scale: NESTED_SCROLL_MOTIONS) on a container drawn as part of something else: one repeated for each item of a
+ * list, content a placement shows in a slot, and a container of a component's design (its own lists, a slot's fallback
+ * and content it gives a placement inside it included). A slide needs the page's clip around it, so only an ordinary
+ * container takes one. A design's outer root never takes scroll motion: it is the element a placement's entrance plays
+ * on, so the two would both move it. Each element drawn has a view timeline of its own, so every placement of a design
+ * and every item of a list moves as it alone scrolls into view; one inside something that scrolls on its own follows
+ * that up-and-down scroll instead, as CSS has it, so in a carousel's track, which scrolls sideways, it holds still. A
+ * collection's layout and the shared header or footer take none.
  */
 import type { GraphNode, NodeTree } from './types';
+import { slotFallback } from './types';
 
 export const SCROLL_MOTION_PRESETS = ['rise', 'fade', 'scale', 'slide-left', 'slide-right'] as const;
 export type ScrollMotionPreset = (typeof SCROLL_MOTION_PRESETS)[number];
@@ -33,6 +41,8 @@ export const travels = (preset: ScrollMotionPreset): preset is TravellingScrollM
 
 /** The presets with a fixed, curated amount, which take no distance. */
 export type StillScrollMotion = (typeof STILL_SCROLL_MOTIONS)[number];
+/** The presets that stay inside the container's own box, and so play on a container drawn as part of something else. */
+export const NESTED_SCROLL_MOTIONS = ['rise', 'fade', 'scale'] as const satisfies readonly ScrollMotionPreset[];
 
 interface ScrollRange {
   /** Where in the container's entry into view the motion starts, as a whole percentage of that entry. */
@@ -94,15 +104,9 @@ export function scrollMotionProblem(v: unknown): string | null {
 export const isScrollMotion = (v: unknown): v is ScrollMotion => scrollMotionProblem(v) === null;
 
 /**
- * Whether `nodeId` is an ordinary container of a page's tree: an element reached from its top level through elements
- * alone. Anything under a list, a slot or a placement is drawn as part of something else, and anything not reached is
- * not drawn at all.
+ * Every ordinary container of a page's tree: an element reached from its top level through elements alone, the only
+ * place a slide plays. Anything under a list, a slot or a placement is drawn as part of something else.
  */
-export function pageContainerReached(tree: NodeTree, nodeId: string): boolean {
-  return pageContainers(tree).has(nodeId);
-}
-
-/** Every ordinary container of a page's tree (see pageContainerReached). */
 export function pageContainers(tree: NodeTree): ReadonlySet<string> {
   const ids = new Set<string>();
   const nodes = tree.nodes && typeof tree.nodes === 'object' ? tree.nodes : {};
@@ -153,18 +157,75 @@ export function slideStaysInPage(tree: NodeTree, nodeId: string): boolean {
 }
 
 /**
- * The scroll motion `node` of `owner`'s `tree` plays, or none: a readable value on an ordinary container of a page with no
- * explicit entrance (`hasEntrance`, which comes first). A value anywhere else (moved into a list, copied into a design)
- * is kept and does nothing, and refuses nothing.
+ * Where a container sits for scroll motion: `page` for an ordinary container of a page, which takes every preset, and
+ * `nested` for one drawn as part of something else (a list's item, a placement's slot content, a component's design),
+ * which takes NESTED_SCROLL_MOTIONS.
+ */
+export type ScrollMotionPlace = 'page' | 'nested';
+
+/** The owners whose containers can move with the scroll: a page, and a component's design. */
+export const scrollMotionOwner = (ownerKind: string): ownerKind is 'page' | 'component' =>
+  ownerKind === 'page' || ownerKind === 'component';
+
+/**
+ * Every container of `ownerKind`'s `tree` that can move with the scroll, and where it sits (ScrollMotionPlace): each
+ * element drawn from the tree's top level, through containers, lists, a slot's fallback and the content a placement
+ * shows in its slots. A design's outer root is the placement's own element, where its entrance plays, and takes none.
+ * Nothing of another owner (a collection's layout, the header or footer) takes any.
+ */
+export function scrollMotionPlaces(ownerKind: string, tree: NodeTree): ReadonlyMap<string, ScrollMotionPlace> {
+  const out = new Map<string, ScrollMotionPlace>();
+  if (!scrollMotionOwner(ownerKind)) return out;
+  const nodes = tree.nodes && typeof tree.nodes === 'object' ? tree.nodes : {};
+  const roots = Array.isArray(tree.rootIds) ? tree.rootIds : [];
+  // Each node once: a tree edited by hand into a cycle, or a node listed twice, ends the walk.
+  const seen = new Set<string>();
+  const walk = (id: unknown, ordinary: boolean) => {
+    if (typeof id !== 'string' || seen.has(id) || !Object.hasOwn(nodes, id)) return;
+    seen.add(id);
+    const n: GraphNode = nodes[id];
+    if (!n) return;
+    if (n.kind === 'element') {
+      if (ownerKind === 'page' || !roots.includes(id)) out.set(id, ordinary ? 'page' : 'nested');
+      if (Array.isArray(n.children)) for (const c of n.children) walk(c, ordinary);
+    } else if (n.kind === 'repeat') {
+      if (Array.isArray(n.children)) for (const c of n.children) walk(c, false);
+    } else if (n.kind === 'slot') for (const c of slotFallback(n)) walk(c, false);
+    else if (n.kind === 'instance' && n.slots && typeof n.slots === 'object')
+      for (const ids of Object.values(n.slots)) if (Array.isArray(ids)) for (const c of ids) walk(c, false);
+  };
+  // Only a page's own containers are ordinary: everything in a design is drawn as part of its placement.
+  for (const id of roots) walk(id, ownerKind === 'page');
+  return out;
+}
+
+/** Where `nodeId` of `ownerKind`'s `tree` sits for scroll motion, or undefined when it can take none (scrollMotionPlaces). */
+export function scrollMotionPlace(ownerKind: string, tree: NodeTree, nodeId: string): ScrollMotionPlace | undefined {
+  return scrollMotionPlaces(ownerKind, tree).get(nodeId);
+}
+
+/** The presets a container at `place` takes. */
+export const scrollMotionPresetsAt = (place: ScrollMotionPlace): readonly ScrollMotionPreset[] =>
+  place === 'page' ? SCROLL_MOTION_PRESETS : NESTED_SCROLL_MOTIONS;
+
+/** Whether a container at `place` takes `preset`. */
+export const presetPlaysAt = (place: ScrollMotionPlace | undefined, preset: ScrollMotionPreset): boolean =>
+  !!place && scrollMotionPresetsAt(place).includes(preset);
+
+/**
+ * The scroll motion `node` of `owner`'s `tree` plays, or none: a readable value, on a container that takes its preset
+ * where it sits (scrollMotionPlaces), with no explicit entrance (`hasEntrance`, which comes first). A value anywhere
+ * else (a slide moved into a list, a motion left on a design's root) is kept and does nothing, and refuses nothing.
  */
 export function activeScrollMotion(
   ownerKind: string,
   tree: NodeTree,
   node: GraphNode | undefined,
   hasEntrance: boolean,
-  /** The tree's ordinary containers, when the caller has them already (pageContainers). */
-  reached?: ReadonlySet<string>
+  /** The tree's places, when the caller has them already (scrollMotionPlaces). */
+  places?: ReadonlyMap<string, ScrollMotionPlace>
 ): ScrollMotion | undefined {
-  if (ownerKind !== 'page' || node?.kind !== 'element' || hasEntrance || !isScrollMotion(node.scrollMotion)) return undefined;
-  return (reached ? reached.has(node.id) : pageContainerReached(tree, node.id)) ? node.scrollMotion : undefined;
+  if (!scrollMotionOwner(ownerKind) || node?.kind !== 'element' || hasEntrance || !isScrollMotion(node.scrollMotion)) return undefined;
+  const place = places ? places.get(node.id) : scrollMotionPlace(ownerKind, tree, node.id);
+  return presetPlaysAt(place, node.scrollMotion.preset) ? node.scrollMotion : undefined;
 }

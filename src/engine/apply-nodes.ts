@@ -55,7 +55,14 @@ import {
 } from '@shared/types';
 import { clickActionConflict, clickActionProblem } from '@shared/button-actions';
 import type { Op } from '@shared/ops';
-import { activeScrollMotion, pageContainerReached, scrollMotionProblem } from '@shared/scroll-motion';
+import {
+  activeScrollMotion,
+  NESTED_SCROLL_MOTIONS,
+  presetPlaysAt,
+  scrollMotionOwner,
+  scrollMotionPlace,
+  scrollMotionProblem
+} from '@shared/scroll-motion';
 import { normalizeColorText } from '@shared/color-names';
 import {
   STYLE_PROP_MAP,
@@ -1692,12 +1699,14 @@ export function nodeSetHoverPreset(state: ProjectState, op: Op<'node.setHoverPre
 }
 
 /**
- * Scroll motion on or off for one of a page's containers (#5051, shared/scroll-motion.ts). Only an ordinary container
- * of a page takes it, and never one with an entrance of its own: the two would both move it. Clearing always works, so
- * a project edited by hand into a state the editor never makes can be put right.
+ * Scroll motion on or off for a container of a page or a component's design (#5051, #5379, shared/scroll-motion.ts):
+ * every preset on an ordinary container of a page, and rise, fade or scale on one drawn as part of something else (a
+ * list's item, a placement's slot content, a container of a design other than its root). Never on one with an entrance
+ * of its own: the two would both move it. Clearing always works, so a project edited by hand into a state the editor
+ * never makes can be put right.
  */
 export function nodeSetScrollMotion(state: ProjectState, op: Op<'node.setScrollMotion'>): OpResult {
-  if (op.owner.kind !== 'page') fail('Only containers on a page move with its scroll.');
+  if (!scrollMotionOwner(op.owner.kind)) fail('Only containers on a page or in a component’s design move with the scroll.');
   const tree = editableTree(state, op.owner);
   const node = getNode(tree, op.nodeId);
   if (op.motion === null) {
@@ -1707,9 +1716,16 @@ export function nodeSetScrollMotion(state: ProjectState, op: Op<'node.setScrollM
   const problem = scrollMotionProblem(op.motion);
   if (problem) fail(problem);
   if (node.kind !== 'element') fail('Only containers move with the page’s scroll.');
-  if (!pageContainerReached(tree, node.id))
+  const place = scrollMotionPlace(op.owner.kind, tree, node.id);
+  if (!place)
     fail(
-      'Only a container reached from the page’s top level through other containers can move with the scroll: not one inside a list, a slot or a section’s content.'
+      op.owner.kind === 'component' && tree.rootIds.includes(node.id)
+        ? 'A design’s outer container is where its placement’s entrance plays: give scroll motion to a container inside it.'
+        : 'This container isn’t drawn anywhere, so it can’t move with the scroll.'
+    );
+  if (!presetPlaysAt(place, op.motion.preset))
+    fail(
+      `Only a container reached from the page’s top level through other containers can slide: inside a list, a slot or a component’s design, use ${NESTED_SCROLL_MOTIONS.join(', ')}.`
     );
   if (isAppearPreset(node.appear))
     fail(
