@@ -1,0 +1,581 @@
+import {
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type Ref,
+  type RefObject
+} from 'react';
+import { ArrowDown, ArrowUp, ChevronRight } from 'lucide-react';
+import type { Collection, ProjectState } from '@shared/types';
+import { todayDate } from '@shared/dates';
+import { commitOps, confirmDialog, getState, toast } from '../store';
+import { WindowedRows, type RowBlock, type WindowedRowsApi } from '../components/WindowedRows';
+import { Marked } from '../components/ListText';
+import { isImeComposing } from '../lib/ime';
+import { futurePublishQuestion, type PostRow } from '../lib/posts';
+import { boundSite } from '../lib/publish-changes';
+import {
+  cellEditable,
+  cellPlan,
+  cellText,
+  cellValue,
+  nextSort,
+  type EntryColumn,
+  type EntrySort,
+  type TableAccess
+} from '../lib/entry-table';
+
+/** What the list asks of the table: the cell keyboard focus goes to for an entry's row, put in the page first. */
+export interface EntryTableApi {
+  cell(entryId: string): HTMLElement | null;
+}
+
+/** The header row's key among the grid's rows. */
+const HEAD = '';
+/** The first column: each row's way into its entry. */
+const OPEN = 0;
+
+/** An entry's row as the windowed table lays it out. */
+interface RowShape {
+  key: string;
+  kind: string;
+  r: PostRow;
+  i: number;
+}
+
+/** A cell being changed: what its editor holds, and why the last try was refused, said beside it. */
+interface Editing {
+  entryId: string;
+  column: string;
+  value: string;
+  error?: string;
+  busy?: boolean;
+  /** Each edit's own, so an answer to an earlier one never closes a later. */
+  token: number;
+}
+
+/** How wide each kind of column starts, in pixels: a fixed layout, so drawing rows as they scroll in never moves it. */
+function widthOf(c: EntryColumn): number {
+  if (c.kind === 'title') return 260;
+  if (c.kind === 'status') return 120;
+  if (c.kind === 'date') return 150;
+  switch (c.editor) {
+    case 'number':
+      return 110;
+    case 'boolean':
+      return 96;
+    case 'date':
+      return 150;
+    case 'datetime':
+      return 190;
+    case 'select':
+      return 160;
+    case 'multiline':
+      return 260;
+    default:
+      return 200;
+  }
+}
+
+/**
+ * A collection's entries as a table (#5202), in Content's main area in the list's place: the title, status, date and
+ * every field, a row each, under the list's find and status filter. A heading sorts by its column. Arrow keys move
+ * between cells (one tab stop, the WAI-ARIA grid), Enter or F2 changes a scalar cell in place (typing starts it too),
+ * Enter again saves it and moves down, Escape puts it back; each save is one `entry.update`, so Undo, the project's
+ * checks and a live session's grants hold as in the entry's editor. A cell only read here, or Enter on the first column,
+ * opens the entry.
+ */
+export function EntryTable({
+  state,
+  collection,
+  columns,
+  rows,
+  access,
+  sort,
+  onSort,
+  words,
+  scroller,
+  opening,
+  noun,
+  onOpen,
+  onFocusRow,
+  onUp,
+  onEscape,
+  initial,
+  api
+}: {
+  state: ProjectState;
+  collection: Collection;
+  columns: readonly EntryColumn[];
+  /** The rows the find and filter leave, in the sort's order. */
+  rows: readonly PostRow[];
+  access: TableAccess;
+  sort: EntrySort | null;
+  onSort: (sort: EntrySort | null) => void;
+  words: string[];
+  scroller: RefObject<HTMLDivElement | null>;
+  opening: string;
+  noun: string;
+  onOpen: (entryId: string) => void;
+  /** A cell of an entry's row took keyboard focus: its row and place. */
+  onFocusRow: (entryId: string, i: number) => void;
+  /** Up from the headings: back to the find. */
+  onUp: () => void;
+  /** Escape in a cell (not one being changed): true when it did something (cleared the find). */
+  onEscape: () => boolean;
+  /** The row to start on (back from its entry): its way in. */
+  initial: string | null;
+  api: Ref<EntryTableApi | null>;
+}) {
+  const collectionId = collection.settings.id;
+  const language = state.site.language;
+  const rowsApi = useRef<WindowedRowsApi | null>(null);
+  const tableRef = useRef<HTMLDivElement>(null);
+  /** The cell keyboard focus last sat on: its row (HEAD for the headings) and column (0 the way in). */
+  const [active, setActive] = useState<{ row: string; col: number }>(() => ({ row: initial ?? rows[0]?.id ?? HEAD, col: OPEN }));
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const editingRef = useRef(editing);
+  editingRef.current = editing;
+  const tokens = useRef(0);
+  const live = useRef(true);
+  useEffect(() => () => void (live.current = false), []);
+  const grid = useMemo(() => [null, ...columns] as const, [columns]);
+  const ids = useMemo(() => rows.map((r) => r.id), [rows]);
+  // The row it was on gone (a find, a filter, a delete): the one now in its place, or the headings.
+  const activeRow = active.row === HEAD || ids.includes(active.row) ? active.row : (ids[0] ?? HEAD);
+  const activeCol = Math.min(active.col, grid.length - 1);
+  // A cell being changed whose row has gone (deleted, filtered out, synced) is let go of: nothing is written to another.
+  useEffect(() => {
+    if (editing && !ids.includes(editing.entryId)) setEditing(null);
+  }, [ids, editing]);
+
+  const entryOf = (id: string) => (Object.hasOwn(collection.entries, id) ? collection.entries[id] : undefined);
+  const canEdit = (id: string, col: EntryColumn | null) => {
+    const e = entryOf(id);
+    return !!col && !!e && cellEditable(access, col, e);
+  };
+
+  /** The element keyboard focus goes to for a cell: its control when it holds one, else the cell. */
+  const cellAt = (row: string, col: number): HTMLElement | null => {
+    const table = tableRef.current;
+    if (!table) return null;
+    const tr =
+      row === HEAD ? table.querySelector<HTMLElement>('thead tr') : (rowsApi.current?.reveal(row) ?? null);
+    const cell = tr?.querySelector<HTMLElement>(`:scope > [data-col="${col}"]`);
+    return cell?.querySelector<HTMLElement>('[data-cell-control]') ?? cell ?? null;
+  };
+  const focusCell = (row: string, col: number) => {
+    setActive({ row, col });
+    const el = cellAt(row, col);
+    el?.focus();
+    el?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  };
+  useImperativeHandle(api, () => ({ cell: (entryId) => (setActive({ row: entryId, col: activeCol }), cellAt(entryId, activeCol)) }));
+
+  /**
+   * Save a cell: planned against the project as it is now, asked about first when it publishes a draft dated after
+   * today (as Publish does), and sent as one change; planned again once if the project moved on meanwhile. A value the
+   * operation would refuse comes back as `reason`, to be said beside the cell; `done` when it was saved or needed no change.
+   */
+  const save = async (entryId: string, column: string, input: string | boolean): Promise<{ done: boolean; reason?: string }> => {
+    let asked: string | null = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const s = getState().snapshot;
+      if (!s || s.workspaceKey !== opening) return { done: false };
+      const plan = cellPlan(s.state, collectionId, entryId, column, input);
+      if (!plan.ok) {
+        if (plan.gone) toast(plan.reason, 'error');
+        return { done: false, reason: plan.gone ? undefined : plan.reason };
+      }
+      if (!plan.ops.length) return { done: true };
+      if (column === 'status' && input === 'published') {
+        const e = s.state.collections[collectionId]?.entries[entryId];
+        const q = futurePublishQuestion(e?.publishedAt, noun, language, todayDate(), boundSite(getState()));
+        if (q && asked === null) {
+          asked = q.subject ?? '';
+          if ((await confirmDialog(q)) !== true) return { done: false };
+          continue;
+        }
+        // Dated otherwise since it was asked about: asked again rather than published on an old answer.
+        if ((q?.subject ?? null) !== asked && asked !== null)
+          return toast(`The ${noun}’s date changed meanwhile, so it was not published. Publish it again to check it.`, 'error'), { done: false };
+      }
+      const r = await commitOps(plan.ops, plan.label, undefined, s.revision, { replanStale: true });
+      if (!r) return { done: false };
+      if (r.ok) return { done: true };
+      // The renderer's copy of the project may trail the one that refused: planned again once it has moved on.
+      for (let wait = 0; wait < 20 && getState().snapshot?.revision === s.revision; wait++) await new Promise((res) => setTimeout(res, 100));
+    }
+    return { done: false };
+  };
+
+  const startEdit = (entryId: string, col: number, seed?: string) => {
+    const c = grid[col];
+    if (!c || !canEdit(entryId, c)) return;
+    const e = entryOf(entryId)!;
+    const v = cellValue(collection, e, c);
+    const value = seed ?? (v === undefined || v === null ? '' : typeof v === 'object' ? '' : String(v));
+    setActive({ row: entryId, col });
+    setEditing({ entryId, column: c.key, value, token: ++tokens.current });
+  };
+
+  /** Where focus goes after a cell is saved, worked out before it is: the row after it now, whatever the save moves. */
+  const after = (entryId: string, col: number, move: 'down' | 'right' | 'left' | 'stay') => {
+    if (move === 'stay') return { row: entryId, col };
+    if (move === 'right') return { row: entryId, col: Math.min(grid.length - 1, col + 1) };
+    if (move === 'left') return { row: entryId, col: Math.max(OPEN, col - 1) };
+    const i = ids.indexOf(entryId);
+    return { row: ids[Math.min(ids.length - 1, i + 1)] ?? entryId, col };
+  };
+
+  /** Save the cell being changed, then move on: on Enter down, on Tab across; a blur stays where focus went. */
+  const commit = async (move: 'down' | 'right' | 'left' | 'stay' | 'none') => {
+    const ed = editingRef.current;
+    if (!ed || ed.busy) return;
+    const col = grid.findIndex((c) => c?.key === ed.column);
+    const to = move === 'none' ? null : after(ed.entryId, col, move);
+    const c = grid[col];
+    const input = c?.editor === 'boolean' ? ed.value === 'true' : ed.value;
+    setEditing({ ...ed, busy: true, error: undefined });
+    const r = await save(ed.entryId, ed.column, input);
+    if (!live.current || editingRef.current?.token !== ed.token) return;
+    if (r.reason) return void setEditing({ ...ed, busy: false, error: r.reason });
+    setEditing(null);
+    // Focus moved on by the author meanwhile (a click elsewhere) stays there.
+    requestAnimationFrame(() => {
+      const now = document.activeElement;
+      const inTable = !!now && !!tableRef.current?.contains(now);
+      if (now && now !== document.body && !inTable) return;
+      const target = to ?? { row: ed.entryId, col };
+      if (!r.done && !ids.includes(target.row)) return;
+      focusCell(target.row, target.col);
+    });
+  };
+  const cancel = () => {
+    const ed = editingRef.current;
+    if (!ed) return;
+    setEditing(null);
+    const col = grid.findIndex((c) => c?.key === ed.column);
+    requestAnimationFrame(() => focusCell(ed.entryId, col));
+  };
+
+  /** A yes/no is changed at once: Space, Enter or a click on its box. */
+  const toggle = (entryId: string, col: number) => {
+    const c = grid[col];
+    const e = entryOf(entryId);
+    if (!c || !e || !canEdit(entryId, c)) return;
+    void save(entryId, c.key, cellValue(collection, e, c) !== true);
+  };
+
+  /** Keys over the grid's cells (not a cell being changed, whose editor has them). */
+  const onKey = (e: ReactKeyboardEvent<HTMLElement>) => {
+    if ((e.target as HTMLElement).closest('[data-editor]') || isImeComposing(e)) return;
+    const cell = (e.target as HTMLElement).closest<HTMLElement>('[data-col]');
+    if (!cell) return;
+    const col = Number(cell.dataset.col);
+    const row = cell.closest<HTMLElement>('tr')?.dataset.entry ?? HEAD;
+    const i = row === HEAD ? -1 : ids.indexOf(row);
+    const mod = e.metaKey || e.ctrlKey;
+    const plain = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
+    const go = (r: string, c: number) => (e.preventDefault(), focusCell(r, c));
+    switch (e.key) {
+      case 'ArrowDown':
+        if (!plain) return;
+        if (i < ids.length - 1) go(ids[i + 1], col);
+        else e.preventDefault();
+        return;
+      case 'ArrowUp':
+        if (!plain) return;
+        if (row === HEAD) return e.preventDefault(), onUp();
+        return go(i === 0 ? HEAD : ids[i - 1], col);
+      case 'ArrowRight':
+        if (!plain) return;
+        if (col < grid.length - 1) go(row, col + 1);
+        else e.preventDefault();
+        return;
+      case 'ArrowLeft':
+        if (!plain) return;
+        if (col > OPEN) go(row, col - 1);
+        else e.preventDefault();
+        return;
+      case 'Home':
+        if (e.altKey || e.shiftKey) return;
+        return mod ? go(ids[0] ?? HEAD, col) : go(row, OPEN);
+      case 'End':
+        if (e.altKey || e.shiftKey) return;
+        return mod ? go(ids[ids.length - 1] ?? HEAD, col) : go(row, grid.length - 1);
+      case 'Escape':
+        if (onEscape()) e.preventDefault(), e.stopPropagation();
+        return;
+    }
+    if (row === HEAD || col === OPEN) return;
+    const c = grid[col]!;
+    const editable = canEdit(row, c);
+    if (e.key === 'Enter' || e.key === 'F2') {
+      if (!plain) return;
+      e.preventDefault();
+      if (!editable) return void (e.key === 'Enter' && onOpen(row));
+      if (c.editor === 'boolean') return toggle(row, col);
+      return startEdit(row, col);
+    }
+    if (!editable) return;
+    if (e.key === ' ' && c.editor === 'boolean') return e.preventDefault(), toggle(row, col);
+    // Typing over a cell starts changing it with what is typed, as a spreadsheet does.
+    if (
+      e.key.length === 1 &&
+      e.key !== ' ' &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !e.altKey &&
+      (c.editor === 'text' || c.editor === 'multiline' || c.editor === 'number' || c.editor === 'date' || c.editor === 'datetime')
+    ) {
+      e.preventDefault();
+      startEdit(row, col, e.key);
+    }
+  };
+
+  /** The editor of the cell being changed: its control, keys and what it says when a value is refused. */
+  const editor = (r: PostRow, c: EntryColumn, ed: Editing) => {
+    const errorId = `entry-cell-error-${r.id}-${c.key}`;
+    const common = {
+      'data-editor': '',
+      'aria-label': `${c.label} of ${r.title}`,
+      'aria-invalid': ed.error ? true : undefined,
+      'aria-describedby': ed.error ? errorId : undefined,
+      disabled: ed.busy,
+      autoFocus: true,
+      onBlur: (e: React.FocusEvent) => {
+        if (e.relatedTarget && (e.currentTarget.closest('td')?.contains(e.relatedTarget as Node) ?? false)) return;
+        if (editingRef.current?.token === ed.token && !editingRef.current.busy) void commit('none');
+      }
+    };
+    const set = (value: string) => setEditing((now) => (now && now.token === ed.token ? { ...now, value, error: undefined } : now));
+    const keys = (e: ReactKeyboardEvent<HTMLElement>) => {
+      if (isImeComposing(e)) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        return cancel();
+      }
+      if (e.key === 'Enter' && !(c.editor === 'multiline' && e.shiftKey) && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        return void commit(e.shiftKey ? 'stay' : 'down');
+      }
+      if (e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        return void commit(e.shiftKey ? 'left' : 'right');
+      }
+    };
+    const control =
+      c.editor === 'select' || c.editor === 'status' ? (
+        <select
+          {...common}
+          className="select entry-cell-input"
+          value={ed.value}
+          onChange={(e) => {
+            set(e.target.value);
+            editingRef.current = { ...ed, value: e.target.value };
+            void commit('stay');
+          }}
+          onKeyDown={keys}
+        >
+          {(c.editor === 'status'
+            ? [
+                { value: 'draft', label: 'Draft' },
+                { value: 'published', label: 'Published' }
+              ]
+            : (c.options ?? [])
+          ).map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      ) : c.editor === 'multiline' ? (
+        <textarea {...common} className="input entry-cell-input" rows={3} value={ed.value} onChange={(e) => set(e.target.value)} onKeyDown={keys} />
+      ) : (
+        <input
+          {...common}
+          className="input entry-cell-input"
+          type="text"
+          inputMode={c.editor === 'number' ? 'decimal' : undefined}
+          placeholder={c.editor === 'date' ? 'YYYY-MM-DD' : c.editor === 'datetime' ? 'YYYY-MM-DD HH:MM' : undefined}
+          spellCheck={c.editor === 'text' || c.editor === 'multiline'}
+          value={ed.value}
+          onChange={(e) => set(e.target.value)}
+          onKeyDown={keys}
+          onFocus={(e) => {
+            // A value typed over starts after what was typed; one opened with Enter is all chosen, to replace or keep.
+            const el = e.currentTarget;
+            if (el.value.length === 1) el.setSelectionRange(1, 1);
+            else el.select();
+          }}
+        />
+      );
+    return (
+      <>
+        {control}
+        {ed.error && (
+          <span id={errorId} className="entry-cell-error" role="alert">
+            {ed.error}
+          </span>
+        )}
+      </>
+    );
+  };
+
+  const shown = (r: PostRow, c: EntryColumn) => {
+    const e = entryOf(r.id);
+    if (!e) return null;
+    if (c.kind === 'title') return <Marked text={r.title} words={words} />;
+    if (c.kind === 'status')
+      return e.draft !== false ? <span className="badge amber">Draft</span> : <span className="entry-cell-quiet">Published</span>;
+    if (c.editor === 'boolean')
+      return (
+        <input
+          type="checkbox"
+          tabIndex={-1}
+          className="entry-cell-check"
+          aria-hidden="true"
+          checked={cellValue(collection, e, c) === true}
+          disabled={!canEdit(r.id, c)}
+          onChange={() => toggle(r.id, grid.indexOf(c))}
+        />
+      );
+    return cellText(state, collection, e, c);
+  };
+
+  const drawRow = ({ r, i }: RowShape) => {
+    const ed = editing && editing.entryId === r.id ? editing : null;
+    const focusAt = (col: number) => (r.id === activeRow && col === activeCol ? 0 : -1);
+    return (
+      <tr
+        key={r.id}
+        data-row={r.id}
+        data-entry={r.id}
+        aria-rowindex={i + 2}
+        className={`entry-table-row${r.draft ? ' draft' : ''}`}
+        onFocus={(e) => {
+          const col = Number((e.target as HTMLElement).closest<HTMLElement>('[data-col]')?.dataset.col ?? OPEN);
+          setActive({ row: r.id, col });
+          onFocusRow(r.id, i);
+        }}
+      >
+        <td data-col={OPEN} className="entry-table-open">
+          <button
+            type="button"
+            className="icon-btn sm"
+            data-cell-control=""
+            tabIndex={focusAt(OPEN)}
+            aria-label={`Open ${r.title}`}
+            onClick={() => onOpen(r.id)}
+          >
+            <ChevronRight aria-hidden="true" />
+          </button>
+        </td>
+        {columns.map((c, k) => {
+          const col = k + 1;
+          const editingHere = ed?.column === c.key ? ed : null;
+          const editable = canEdit(r.id, c);
+          return (
+            <td
+              key={c.key}
+              data-col={col}
+              tabIndex={editingHere ? undefined : focusAt(col)}
+              aria-readonly={editable ? undefined : true}
+              className={`entry-table-cell${c.numeric ? ' numeric' : ''}${editingHere ? ' editing' : ''}${editable ? ' editable' : ''}`}
+              onDoubleClick={(e) => {
+                if ((e.target as HTMLElement).closest('[data-editor]')) return;
+                if (!editable) return onOpen(r.id);
+                if (c.editor !== 'boolean') startEdit(r.id, col);
+              }}
+            >
+              {editingHere ? editor(r, c, editingHere) : <span className="entry-cell-text">{shown(r, c)}</span>}
+            </td>
+          );
+        })}
+      </tr>
+    );
+  };
+
+  const total = 44 + columns.reduce((n, c) => n + widthOf(c), 0);
+  const blocks: Array<RowBlock<RowShape>> = [
+    {
+      key: 'cols',
+      node: (
+        <colgroup>
+          <col style={{ width: 44 }} />
+          {columns.map((c) => (
+            <col key={c.key} style={{ width: widthOf(c) }} />
+          ))}
+        </colgroup>
+      )
+    },
+    {
+      key: 'head',
+      node: (
+        <thead>
+          <tr aria-rowindex={1}>
+            <th data-col={OPEN} scope="col" tabIndex={activeRow === HEAD && activeCol === OPEN ? 0 : -1} onFocus={() => setActive({ row: HEAD, col: OPEN })}>
+              <span className="sr-only">Open</span>
+            </th>
+            {columns.map((c, k) => {
+              const on = sort?.column === c.key ? sort.dir : null;
+              return (
+                <th
+                  key={c.key}
+                  data-col={k + 1}
+                  scope="col"
+                  aria-sort={on === 'asc' ? 'ascending' : on === 'desc' ? 'descending' : undefined}
+                  className={c.numeric ? 'numeric' : undefined}
+                >
+                  <button
+                    type="button"
+                    className="entry-table-sort"
+                    data-cell-control=""
+                    tabIndex={activeRow === HEAD && activeCol === k + 1 ? 0 : -1}
+                    onFocus={() => setActive({ row: HEAD, col: k + 1 })}
+                    onClick={() => onSort(nextSort(sort, c.key))}
+                  >
+                    <span className="entry-table-sort-label">{c.label}</span>
+                    {on === 'asc' ? <ArrowUp aria-hidden="true" /> : on === 'desc' ? <ArrowDown aria-hidden="true" /> : null}
+                  </button>
+                </th>
+              );
+            })}
+          </tr>
+        </thead>
+      )
+    },
+    { key: 'rows', rows: rows.map((r, i) => ({ key: r.id, kind: 'row', r, i })), props: {} }
+  ];
+
+  // Back from an entry: its row's way in, in view.
+  useLayoutEffect(() => {
+    if (initial) rowsApi.current?.reveal(initial)?.scrollIntoView({ block: 'nearest' });
+  }, []);
+
+  return (
+    <div ref={tableRef} className="entry-table-frame" onKeyDown={onKey}>
+      <WindowedRows
+        table
+        scroller={scroller}
+        role="grid"
+        className="entry-table"
+        style={{ width: total, minWidth: '100%' }}
+        aria-label={`${collection.settings.name}, a row for each ${noun}`}
+        aria-rowcount={rows.length + 1}
+        aria-colcount={grid.length}
+        aria-readonly={access === 'none' ? true : undefined}
+        keep={[activeRow === HEAD ? null : activeRow, editing?.entryId]}
+        api={rowsApi}
+        row={drawRow}
+        blocks={blocks}
+      />
+    </div>
+  );
+}

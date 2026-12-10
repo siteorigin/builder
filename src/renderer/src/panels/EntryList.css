@@ -471,6 +471,142 @@
     overflow-wrap: anywhere;
   }
 
+
+  /* The Table view (#5202, EntryTable.tsx): the list's toolbar over a sheet that scrolls both ways under its headings,
+     filling the pane, so a wide collection's columns run on to the side while the headings and the toolbar stay. Its
+     columns have fixed widths (a fixed layout), so rows drawn as they scroll in never move them. */
+  .entry-list-scroll.table-view .entry-list {
+    max-width: none;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .entry-table-wrap {
+    flex: 1 1 auto;
+    min-height: 240px;
+    overflow: auto;
+    border-radius: var(--r-md);
+    background: var(--panel);
+    box-shadow: var(--card-ring);
+    overscroll-behavior: contain;
+  }
+  .entry-table {
+    border-collapse: separate;
+    border-spacing: 0;
+    table-layout: fixed;
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--text);
+  }
+  .entry-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    padding: 0;
+    background: var(--panel-2);
+    border-bottom: 1px solid var(--border);
+    text-align: start;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .entry-table thead th:focus-visible {
+    outline-offset: -2px;
+  }
+  .entry-table-sort {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+    min-height: 34px;
+    padding: 6px 10px;
+    border: 0;
+    background: none;
+    color: var(--text-2);
+    font: inherit;
+    font-size: 12px;
+    text-align: start;
+    cursor: pointer;
+    outline-offset: -2px;
+  }
+  .entry-table-sort:hover {
+    color: var(--text);
+  }
+  .entry-table th[aria-sort] .entry-table-sort {
+    color: var(--text);
+  }
+  .entry-table-sort-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .entry-table-sort > svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+  }
+  .entry-table th.numeric .entry-table-sort {
+    justify-content: flex-end;
+  }
+  .entry-table-row > td {
+    height: 36px;
+    padding: 0 10px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    outline-offset: -2px;
+  }
+  .entry-table-row:hover > td {
+    background: var(--hover);
+  }
+  .entry-table-row > td.numeric {
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+  }
+  .entry-table-row > td.entry-table-open {
+    padding: 0 4px;
+    text-align: center;
+  }
+  .entry-table-row > td.editable {
+    cursor: text;
+  }
+  .entry-table-row > td.editing {
+    padding: 2px 4px;
+    overflow: visible;
+    white-space: normal;
+  }
+  .entry-cell-text {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .entry-cell-quiet {
+    color: var(--text-2);
+  }
+  .entry-cell-check {
+    margin: 0;
+    vertical-align: middle;
+  }
+  .entry-cell-input {
+    width: 100%;
+    height: 30px;
+    min-width: 0;
+  }
+  textarea.entry-cell-input {
+    height: auto;
+    resize: vertical;
+    position: relative;
+    z-index: 1;
+  }
+  .entry-cell-error {
+    display: block;
+    margin-top: 2px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--danger);
+    white-space: normal;
+  }
+
   /* A narrow writer (a small window, a wide sidebar or dock): Draft and the date stack at the row's end. */
   @container writer (max-width: 620px) {
     .entry-list-scroll {
