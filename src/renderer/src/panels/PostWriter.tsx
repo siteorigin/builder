@@ -209,7 +209,17 @@ import { boundSite, carriedByRun, liveUpdateTarget, sayWebsiteChange } from '../
 import { PostTermFields, TermsManager, postTaxonomies, termsManagerTitle } from './PostTerms';
 import { cardPicture, entryTermLabels } from '@shared/entry-fields';
 import type { EditOperation } from '@shared/ops';
-import { closeOpenEntry, importIntoSite, noteContentChoice, openLayout, openSeoView, setMode, showContentIndex } from '../lib/actions';
+import {
+  closeOpenEntry,
+  contentChoiceCount,
+  importIntoSite,
+  noteContentChoice,
+  openCollectionList,
+  openLayout,
+  openSeoView,
+  setMode,
+  showContentIndex
+} from '../lib/actions';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { visitAddress } from './Canvas';
 import { SeoInlineActions, subjectKey, useDocumentPreview, useTypedSeo } from './SeoPreview';
@@ -472,6 +482,13 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
   /** A collection's categories and tags (its groupings), from the bar over its entries. */
   const [terms, setTerms] = useState<string | null>(null);
   const canChange = !guest && !readOnly;
+  /** Add a collection, opened from the Content level's head (#5231): here, in the wide pane, over whatever it shows. */
+  const adding = useStore((s) => s.contentAdding) && atIndex && !!listed && canChange;
+  const addRef = useRef<HTMLDivElement>(null);
+  // Opened: focus goes to its first starter.
+  useEffect(() => {
+    if (adding) addRef.current?.querySelector<HTMLElement>('button:not(:disabled), input')?.focus();
+  }, [adding]);
   // Its groupings' terms are managed from its list as from the sidebar's options (#4078): the host's, over a project
   // open to change, never one synced from a source, whose terms come with its entries.
   const canTerms = canChange && !!listed && !isReadOnlyCollection(listed) && postTaxonomies(listed).length > 0;
@@ -542,6 +559,52 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
       setState({ contentCollection: id });
     }
   };
+  /** Cancel or Escape: the level's own Add collection, which opened it, takes focus back. */
+  const leaveAdding = () => {
+    setState({ contentAdding: false });
+    requestAnimationFrame(() => {
+      const now = document.activeElement;
+      if (now && now !== document.body) return;
+      document.querySelector<HTMLElement>('.posts-index .posts-head-add')?.focus();
+    });
+  };
+  /**
+   * A collection made from the Content level: its entries are listed, as choosing it there does (the open entry saved and
+   * let go first, staying when it could not be), and focus goes on to its first-entry action once it renders.
+   */
+  const onIndexCollectionMade = (id: string, ctx: { workspaceKey: string | undefined; staleChoice: boolean }) => {
+    setState({ contentAdding: false });
+    if (ctx.staleChoice || getState().snapshot?.workspaceKey !== ctx.workspaceKey) return;
+    noteContentChoice();
+    const choice = contentChoiceCount();
+    const still = () => choice === contentChoiceCount() && getState().snapshot?.workspaceKey === ctx.workspaceKey;
+    void openCollectionList(id, still).then((shown) => {
+      if (!shown) return;
+      requestAnimationFrame(() => {
+        if (document.activeElement && document.activeElement !== document.body) return;
+        (
+          document.querySelector<HTMLElement>('.posts-panel .posts-empty .btn-primary') ??
+          document.querySelector<HTMLElement>(`${EMPTY_LIST_ACTIONS}.btn-primary`) ??
+          document.querySelector<HTMLElement>('.posts-panel .posts-head-add')
+        )?.focus();
+      });
+    });
+  };
+  const addChooser =
+    adding && state ? (
+      <>
+        <ContentBar />
+        <div className="post-scroll content-start-scroll" ref={addRef}>
+          <div className="content-start">
+            <div className="content-start-head">
+              <h2>Add a collection</h2>
+              <p>Choose a starter to create and open a collection, with the fields it needs.</p>
+            </div>
+            <AddCollection state={state} onMade={onIndexCollectionMade} onCancel={leaveAdding} />
+          </div>
+        </div>
+      </>
+    ) : null;
   return (
     <div
       className="post-writer"
@@ -562,16 +625,24 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
       )}
       <div className="post-hold" inert={!!opening} aria-busy={opening ? true : undefined}>
         {post && keep ? (
-          <PostEditor key={`${post.collectionId}/${post.entryId}`} post={post} hidden={hidden} />
+          <>
+            {/* Kept while Add a collection shows over it, with what is typed in it (put away, it is saved). */}
+            <div className="post-kept" hidden={adding}>
+              <PostEditor key={`${post.collectionId}/${post.entryId}`} post={post} hidden={hidden || adding} />
+            </div>
+            {addChooser}
+          </>
         ) : listed && atIndex ? (
           // Content itself.
-          <>
-            <ContentBar />
-            <div className="post-none">
-              <Library aria-hidden="true" />
-              <p>Choose a collection to see its entries.</p>
-            </div>
-          </>
+          (addChooser ?? (
+            <>
+              <ContentBar />
+              <div className="post-none">
+                <Library aria-hidden="true" />
+                <p>Choose a collection to see its entries.</p>
+              </div>
+            </>
+          ))
         ) : listed ? (
           <>
             {/* The collection's own place: where it is in Content, and its settings and layout. */}

@@ -92,7 +92,6 @@ import {
   startNewEntry,
   takesNewEntry
 } from '../lib/new-entry';
-import { AddCollection } from './AddCollection';
 import { SourceStaleBadge, SourceSyncNote } from './SourceSyncNote';
 import { exportCollectionCsv } from './RecordImportDialog';
 import { importHint, offersEmptyImport } from '../lib/entry-list';
@@ -881,7 +880,11 @@ export function PostsPanel() {
   const [schema, setSchema] = useState<string | null>(null);
   /** Where Collection settings opens: at its Fields from an empty list that has none. */
   const [schemaAt, setSchemaAt] = useState<'fields' | undefined>(undefined);
-  const [addingCollection, setAddingCollection] = useState(false);
+  // Add a collection, from the Content level's head: it shows in the writer's wide pane (#5231), never this narrow one.
+  const addingCollection = useStore((s) => s.contentAdding);
+  const setAddingCollection = (on: boolean) => {
+    if (getState().contentAdding !== on) setState(on ? { contentAdding: true, postView: 'write' } : { contentAdding: false });
+  };
   /** The site's authors (#4331), open in their dialog. */
   // The site's authors, open at one of them when Find (or another finding) asked for that author (#4332).
   const [authorsOpen, setAuthorsOpen] = useState<boolean | ShowAuthor>(() => takeShownAuthor() ?? false);
@@ -942,10 +945,7 @@ export function PostsPanel() {
   const bodyRef = useRef<HTMLDivElement>(null);
   const rowsApi = useRef<WindowedRowsApi | null>(null);
   const formRef = useRef<HTMLDivElement>(null);
-  const collectionFormRef = useRef<HTMLDivElement>(null);
   const headOptions = useRef<HTMLButtonElement>(null);
-  // The head control that opened Add a collection (the Content level's Add collection): Cancel and Escape go back to it.
-  const collectionOpener = useRef<HTMLElement | null>(null);
   /**
    * The row keyboard focus is on, whose whole title and address show beside the list while it cuts them short (as in
    * Pages). Escape puts the card away until focus moves to another row.
@@ -1194,20 +1194,10 @@ export function PostsPanel() {
     });
   });
   useEffect(() => () => cancelAnimationFrame(revealFrame.current), []);
-  // Clear the inline add-collection chooser if the last collection disappears so it does not reopen on creation.
-  useEffect(() => {
-    if (!collection && addingCollection) setAddingCollection(false);
-  }, [collection, addingCollection]);
-  // A form opened from the head or its menu comes into view at the top of the list, wherever the list was scrolled;
-  // Add a collection takes focus to its first choice.
+  // A form opened from the head or its menu comes into view at the top of the list, wherever the list was scrolled.
   useEffect(() => {
     if (adding) formRef.current?.scrollIntoView({ block: 'nearest' });
   }, [adding]);
-  useEffect(() => {
-    if (!addingCollection) return;
-    collectionFormRef.current?.scrollIntoView({ block: 'nearest' });
-    collectionFormRef.current?.querySelector<HTMLElement>('button:not(:disabled), input')?.focus();
-  }, [addingCollection]);
   /** Said once when the last filter goes, whichever control cleared it; the polite region is otherwise quiet then. */
   const [restored, setRestored] = useState(false);
   const isFiltered = !!query.trim() || status !== 'all' || !!groupKey;
@@ -1240,6 +1230,13 @@ export function PostsPanel() {
   // A live session's guest (#2187) writes entries and adds drafts (never while its editing is paused, nor as a viewer),
   // and sorts and finds them; the collections themselves, imports, groupings, publishing and deleting are the host's.
   const role = useStore(shellRole);
+  // Add a collection belongs to the Content level, for whoever can change the project: it goes when the level does (a
+  // collection or entry chosen, from here or elsewhere), when the last collection does, and when the project can no
+  // longer be changed here; another project starts without it (App).
+  const addingAllowed = atIndex && !!collection && role === null && !snap?.readOnly;
+  useEffect(() => {
+    if (addingCollection && !addingAllowed) setAddingCollection(false);
+  }, [addingCollection, addingAllowed]); // eslint-disable-line react-hooks/exhaustive-deps
   const held = useStore(guestHeld);
   /** The seconds before its source may be synced from here again (#4558): asked before anything can return early. */
   const cooldown = useSyncCooldown(state && collection ? sourceOfCollection(state, collection.settings.id)?.id : undefined);
@@ -1349,25 +1346,6 @@ export function PostsPanel() {
         panel?.querySelector<HTMLElement>('.posts-head-add, .posts-back')
       )?.focus();
     });
-  const made = (id: string, ctx: { workspaceKey: string | undefined; staleChoice: boolean }) => {
-    setAddingCollection(false);
-    if (ctx.staleChoice || getState().snapshot?.workspaceKey !== ctx.workspaceKey) return;
-    // The chooser that had focus is gone: focus goes on to the new collection's first-entry action once it renders,
-    // as it does from the centre chooser, unless the author has already put it somewhere.
-    void choose(id).then(() =>
-      requestAnimationFrame(() => {
-        if (document.activeElement && document.activeElement !== document.body) return;
-        (
-          document.querySelector<HTMLElement>('.posts-panel .posts-empty .btn-primary') ??
-          document.querySelector<HTMLElement>(`${EMPTY_LIST_ACTIONS}.btn-primary`) ??
-          headAdd.current ??
-          headOptions.current ??
-          document.querySelector<HTMLElement>(`.posts-panel [data-collection="${CSS.escape(id)}"]`)
-        )?.focus();
-      })
-    );
-  };
-
   /** Open a post, once the one being written is saved; never over text that could not be (the writer says why). */
   const open = async (entryId: string) => {
     if (!collection) return;
@@ -2303,25 +2281,6 @@ export function PostsPanel() {
     </button>
   );
 
-  /** Add a collection, from the collections' head: its starters, in the sidebar. */
-  const addCollectionForm = addingCollection && (
-    <div className="posts-add-form posts-add-collection" ref={collectionFormRef}>
-      <div className="posts-add-heading">Add a collection</div>
-      <p className="posts-add-note">Choosing a starter creates it right away.</p>
-      <AddCollection
-        state={state}
-        onMade={made}
-        onCancel={() => {
-          setAddingCollection(false);
-          const back = collectionOpener.current;
-          requestAnimationFrame(() =>
-            (back?.isConnected ? back : document.querySelector<HTMLElement>('.posts-panel [data-collection]'))?.focus()
-          );
-        }}
-      />
-    </div>
-  );
-
   // Content's top level: the project's collections, each opening its entries. The one the entries were last shown for
   // (or the open entry's) is the current one, where Back from its entries comes to.
   if (atIndex)
@@ -2336,7 +2295,7 @@ export function PostsPanel() {
                 className="btn btn-sm btn-ghost posts-head-add"
                 aria-label="Add a collection"
                 aria-expanded={addingCollection}
-                onClick={(e) => ((collectionOpener.current = e.currentTarget), setAddingCollection(!addingCollection))}
+                onClick={() => setAddingCollection(!addingCollection)}
               >
                 <Plus aria-hidden="true" /> <span className="posts-head-label">Add collection</span>
               </button>
@@ -2345,7 +2304,6 @@ export function PostsPanel() {
           {menu.node}
         </div>
         <div className="panel-body">
-          {addCollectionForm}
           {previewing && post && (
             <div className="posts-previewing" role="status">
               <span>{previewBanner(state, post, previewAt)}</span>

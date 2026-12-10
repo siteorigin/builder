@@ -594,6 +594,67 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
     expect(await so<string | null>('contentCollection')).toBe('workshops');
   });
 
+  it('opens Add a collection in the centre from Content, and Cancel and Escape go back to its button (#5231)', async () => {
+    await mount(start, null, 'posts');
+    await so('set', { contentIndex: true });
+    const add = page.locator('#panel .posts-head-add');
+    const chooser = page.locator('#writer [role="group"][aria-label="Add a collection"]');
+    const placeholder = page.locator('#writer').getByText('Choose a collection to see its entries.');
+    const focusedStarter = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.starter ?? null);
+    const addFocused = () => page.evaluate(() => document.activeElement?.classList.contains('posts-head-add') ?? false);
+    await placeholder.waitFor();
+    for (const leave of ['Escape', 'Cancel', 'toggle'] as const) {
+      await add.click();
+      await chooser.waitFor();
+      // The starters take the wide centre, in place of its placeholder; the sidebar keeps its collections.
+      expect(await page.locator('#writer [data-starter="team"]').count()).toBe(1);
+      expect(await page.locator('#panel [data-starter]').count()).toBe(0);
+      expect(await page.locator('#panel [data-collection="posts"]').count()).toBe(1);
+      expect(await placeholder.count()).toBe(0);
+      expect(await add.getAttribute('aria-expanded')).toBe('true');
+      await expect.poll(focusedStarter).toBe('team');
+      if (leave === 'Escape') await page.keyboard.press('Escape');
+      else if (leave === 'Cancel') await page.locator('#writer').getByRole('button', { name: 'Cancel' }).click();
+      else await add.click();
+      await chooser.waitFor({ state: 'detached' });
+      await placeholder.waitFor();
+      expect(await add.getAttribute('aria-expanded'), leave).toBe('false');
+      await expect.poll(addFocused, leave).toBe(true);
+    }
+    // A starter chosen there makes the collection and shows it.
+    await add.click();
+    await page.locator('#writer [data-starter="team"]').click();
+    await expect.poll(() => so<string | null>('contentCollection')).toBe('team');
+    await chooser.waitFor({ state: 'detached' });
+  });
+
+  it('shows Add a collection over an entry left open at Content, and gives the entry back as it was (#5231)', async () => {
+    await mountBlog();
+    const text = page.locator('#writer .post-body p').first();
+    await text.click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' More words.');
+    await so('set', { contentIndex: true });
+    const add = page.locator('#panel .posts-head-add');
+    const chooser = page.locator('#writer [role="group"][aria-label="Add a collection"]');
+    await add.click();
+    await chooser.waitFor();
+    // The entry is put away (and saved), not closed: its writer is hidden under the chooser.
+    expect(await text.isVisible()).toBe(false);
+    await expect.poll(() => bodies().then((b) => b['Post 1'])).toBe('The first post. More words.');
+    await page.keyboard.press('Escape');
+    await chooser.waitFor({ state: 'detached' });
+    await text.waitFor();
+    expect(await text.innerText()).toBe('The first post. More words.');
+    expect(await open()).toBe('Post 1');
+    // A collection made from there lists its entries, the open entry let go once saved.
+    await add.click();
+    await page.locator('#writer [data-starter="team"]').click();
+    await expect.poll(() => so<string | null>('contentCollection')).toBe('team');
+    await expect.poll(open).toBeNull();
+    expect((await bodies())['Post 1']).toBe('The first post. More words.');
+  });
+
   /** The centre's Custom collection form, over a site with no collections, with `name` typed in it. */
   async function customForm(name: string, state = createStarterState('business', 'Riverside Studio', false)) {
     await mount(state, null, null);

@@ -662,6 +662,7 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     post: null,
     contentCollection: null,
     contentIndex: false,
+    contentAdding: false,
     postView: 'write',
     postPreviewAt: null,
     sitePreviewAt: null,

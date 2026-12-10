@@ -24,7 +24,7 @@ export interface CollectionMadeContext {
   staleChoice: boolean;
 }
 
-/** Starters and a collection of the author's own, offered with no collection yet (centre) and from Add a collection (sidebar). */
+/** Starters and a collection of the author's own, offered in the writer's wide pane: with no collection yet, and from Content's Add collection. */
 export function AddCollection({
   state,
   onMade,
@@ -115,8 +115,6 @@ export function AddCollection({
   const withPages = kind === 'editorial' || pages;
   // Without pages there is no index to link to.
   const offersLink = withPages && (menus.header || menus.footer);
-  // The centre's form has the room for full-size buttons; the sidebar's (which can be cancelled) keeps them small.
-  const btnSize = onCancel ? ' btn-sm' : '';
   if (custom)
     return (
       <form
@@ -202,10 +200,10 @@ export function AddCollection({
           </label>
         )}
         <div className="posts-add-actions">
-          <button type="submit" className={`btn${btnSize} btn-primary`} disabled={!name.trim() || busy}>
+          <button type="submit" className="btn btn-primary" disabled={!name.trim() || busy}>
             Create collection
           </button>
-          <button type="button" className={`btn${btnSize}`} onClick={() => setCustom(false)}>
+          <button type="button" className="btn" onClick={() => setCustom(false)}>
             Back
           </button>
         </div>
@@ -218,7 +216,7 @@ export function AddCollection({
       role="group"
       aria-label="Add a collection"
       onKeyDown={(e) => {
-        // Escape leaves the sidebar's chooser, as it leaves the custom form.
+        // Escape leaves a chooser that can be cancelled (Content's Add collection), as it leaves the custom form.
         if (onCancel && !busy && e.key === 'Escape' && !isImeComposing(e)) (e.stopPropagation(), onCancel());
       }}
     >
@@ -272,7 +270,7 @@ export function AddCollection({
         </span>
       </button>
       {onCancel && (
-        <button className="btn btn-sm btn-ghost content-add-cancel" onClick={onCancel}>
+        <button className="btn btn-ghost content-add-cancel" onClick={onCancel}>
           Cancel
         </button>
       )}

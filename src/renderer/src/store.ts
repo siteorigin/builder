@@ -649,6 +649,11 @@ export interface State {
    * (lib/actions showContentIndex). An entry may stay open in the writer beside it.
    */
   contentIndex: boolean;
+  /**
+   * Whether Add a collection, opened from the Content level's head (#5231), shows in the writer's wide pane. It belongs
+   * to that level: the sidebar lets go of it when the level does, and the writer shows it only there.
+   */
+  contentAdding: boolean;
   /** Whether the Posts workspace shows its writer, or the post on the canvas as visitors see it. */
   postView: 'write' | 'preview';
   /**
@@ -1298,6 +1303,7 @@ const live = create<State>((set) => ({
   post: null,
   contentCollection: null,
   contentIndex: false,
+  contentAdding: false,
   postView: 'write',
   postPreviewAt: null,
   sitePreviewAt: null,
