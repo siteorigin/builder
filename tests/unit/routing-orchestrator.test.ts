@@ -396,6 +396,8 @@ describe('automatic routing through the orchestrator (#3866)', () => {
     expect(env.opened).toEqual([]);
     expect(env.hosted.requests).toHaveLength(0);
     expect(env.orch.busy).toBe(false);
+    // Nothing of it was kept in the conversation: it is sent again whole.
+    expect(env.orch.conversation?.messages ?? []).toEqual([]);
   });
 
   it('hands on a lower tier whose replies the app cannot use, however it is corrected', async () => {

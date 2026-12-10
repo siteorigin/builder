@@ -175,6 +175,10 @@ describe('offeredTiers', () => {
     const offline = offeredTiers({ on: true, offline: true, local, frontier }, FINE_TUNED);
     expect(tiers({ reach: 'page', branches: 2 }, offline)).toMatchObject({ start: 'local', reason: 'synthesis' });
     expect(offeredTiers({ on: true, offline: false, local, frontier }, FINE_TUNED).frontier).not.toBeNull();
+    // With no model on this computer, nothing: never the free tier, which can't be reached either.
+    const none = offeredTiers({ on: true, offline: true, local: { model: null, server: null }, frontier }, FINE_TUNED);
+    expect(none).toEqual({ local: null, hosted: null, frontier: null, offline: true });
+    expect(chooseRoute(facts({ reach: 'page' }), none)).toBeNull();
   });
 
   it('offers the frontier only when Settings choose one for routing and its provider has a key', () => {

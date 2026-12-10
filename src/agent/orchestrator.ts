@@ -7200,7 +7200,7 @@ async function withCodePartTexts(session: RunSession, authority: Authority): Pro
 /** What the card says of a change a request tried after its History step and never made (#2012). */
 /** A routed request sent offline with no model on this computer to take it (#5178). */
 const OFFLINE_UNROUTED =
-  'This computer is offline and has no AI model of its own to take this request, so it was not sent. It is still in the message box: send it again once you are back online.';
+  'This computer is offline and has no AI model of its own to take this request, so it was not sent. Send it again once you are back online.';
 const FOLLOW_UP_REFUSED = 'A change this request tried after that step was not made. Ask for it again in a new message.';
 /** The limits a routed lower tier hands the request on at (#3866), and why. */
 const STALLS: Partial<Record<string, EscalationReason>> = {
