@@ -1035,10 +1035,14 @@ describe('the startup chat’s IPC contract', () => {
     expect(main).toContain("startupChat.stop(undefined, 'project-open')");
     expect(main).toContain("startupChat.stop(undefined, 'ai-off')");
     // Nobody is left to stop a run once the editor crashes, navigates or closes, nor at a test's deadline.
-    for (const hook of ["on('render-process-gone'", "on('did-navigate'", "self.on('closed'", 'aiJournal?.onSpent(']) {
+    for (const event of ['render-process-gone', 'did-navigate']) {
+      const handlers = main.split(`self.webContents.on('${event}'`).slice(1);
+      expect(handlers.some((h) => h.slice(0, h.indexOf('\n  });')).includes('startupChat.stop()'))).toBe(true);
+    }
+    for (const hook of ["self.on('closed'", 'aiJournal?.onSpent(']) {
       const at = main.indexOf(hook);
       expect(at).toBeGreaterThan(-1);
-      expect(main.slice(at, main.indexOf('});', at))).toContain('startupChat.stop()');
+      expect(main.slice(at, main.indexOf('\n  });', at))).toContain('startupChat.stop()');
     }
   });
 });
