@@ -344,6 +344,7 @@ export function HealthModal() {
   // The project's own styles nothing uses (#5307), from the worker's walk Site styles reads too. Remove asks the engine,
   // which refuses one something has come to use since the walk.
   const usage = useProjectAnswer(tokenUsageQuery, projectState ?? null, tokenUsage, 'tokenUses');
+  // Until the project as it is now has been walked, the list is the last walk's: none is removed meanwhile (UnusedStyles).
   const unusedTokens = useMemo(
     () => (projectState && usage.value ? unusedStyles(projectState, usage.value) : []),
     [projectState, usage.value]
@@ -1499,7 +1500,15 @@ export function HealthModal() {
             {diagnosticRows(notes, 'n')}
           </HealthGroup>
         )}
-        <UnusedStyles styles={unusedTokens} onRemoved={(text, undo) => setStatus(text, { undo })} />
+        <UnusedStyles
+          styles={unusedTokens}
+          checking={!usage.current}
+          onRemoved={(text, undo, at) => {
+            // Focus carries on from the style that took the removed one's place, as a settled file's does.
+            if (at >= 0) settledAt.current = { rows: 'style:', at };
+            setStatus(text, { undo });
+          }}
+        />
         {performance !== undefined && perfDue === 0 && <PerformanceReadiness status={performance} />}
         {updatesListed > 0 && (
           <HealthGroup title="Updates" count={updatesListed} tone="quiet" anchor="updates" focusOnOpen={atUpdates}>

@@ -20,6 +20,7 @@ import {
 } from '@shared/seoHandoff';
 import { validateState } from '@pipeline/validate';
 import { getTheme } from '@catalogue/index';
+import { refLabel } from '@shared/model';
 import { paletteContrastDiagnostics } from '@pipeline/accessibility';
 
 const newConversation = vi.fn();
@@ -1066,33 +1067,87 @@ describe('the request for a Project health warning', () => {
     });
   });
 
-  it('asks for readable colors and a sound layout on the page a design warning is about (#5307)', () => {
+  it('asks for readable colors and a sound layout on the page a design warning is about, in its own words (#5307)', () => {
     const nodeId = base.pages[about].rootIds[0];
-    const at = { severity: 'warning' as const, message: 'm', owner: { kind: 'page', id: about }, nodeId };
-    for (const [code, words] of [
-      ['TEXT_CONTRAST_LOW', /^Make the text in the .+ on the “About” page readable against its background/],
-      ['TEXT_CONTRAST_UNVERIFIED', /^Make sure the text in the .+ on the “About” page stays readable/],
-      ['LAYOUT_STICKY_CLIPPED', /^Let the sticky element in the .+ on the “About” page stick .+Overflow to Clip/],
-      ['LAYOUT_ABSOLUTE_UNANCHORED', /^Place the absolutely positioned element in the .+ on the “About” page .+Relative$/],
-      ['LAYOUT_SPAN_OVERFLOW', /^Make the grid item in the .+ on the “About” page fit the columns of its grid/]
+    const name = refLabel(base, { owner: { kind: 'page', id: about }, instancePath: [], nodeId });
+    const at = { severity: 'warning' as const, owner: { kind: 'page', id: about }, nodeId };
+    for (const [code, lead] of [
+      ['TEXT_CONTRAST_LOW', `Make the text in the ${name} on the “About” page readable against what is behind it`],
+      ['TEXT_CONTRAST_UNVERIFIED', `Make sure the text in the ${name} on the “About” page reads well over its background picture`],
+      ['LAYOUT_STICKY_CLIPPED', `Let the sticky element in the ${name} on the “About” page stick while the page scrolls`],
+      ['LAYOUT_ABSOLUTE_UNANCHORED', `Place the absolutely positioned element in the ${name} on the “About” page against a container`],
+      ['LAYOUT_SPAN_OVERFLOW', `Make the grid item in the ${name} on the “About” page fit the columns of its grid`]
     ] as const) {
+      const message = `About: the heading “Opening hours” ${code}. Set its Position to Relative.`;
       // What settles it may be around the element (the section behind the text, the clipping container, the grid), so
-      // the page is the request's reach, one element or several.
-      expect(diagnosticHandoff(base, { ...at, code }), code).toMatchObject({
-        mode: 'edit',
-        scope: 'page',
-        pageId: about,
-        text: expect.stringMatching(words)
-      });
-      expect(diagnosticHandoff(base, { ...at, code }, 2)?.text, code).toContain('2 places on the “About” page');
+      // the page is the request's reach; the warning's own words say which element, and how its check would fix it.
+      const h = diagnosticHandoff(base, { ...at, code, message });
+      expect(h, code).toMatchObject({ mode: 'edit', scope: 'page', pageId: about });
+      expect(h?.text, code).toMatch(new RegExp(`^${lead.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+      expect(h?.text, code).toContain(`. The check found: the heading “Opening hours” ${code}. Set its Position to Relative.`);
+      // Several places are asked of the page once, with no one place's words.
+      const several = diagnosticHandoff(base, { ...at, code, message }, 2)?.text;
+      expect(several, code).toContain('2 places on the “About” page');
+      expect(several, code).not.toContain('The check found');
     }
     // In the shared header, a change to the whole site; an element gone since, or a component's design, gets none.
     const header = base.site.shell.header.rootIds[0];
     expect(
-      diagnosticHandoff(base, { ...at, code: 'LAYOUT_SPAN_OVERFLOW', owner: { kind: 'shell', id: 'header' }, nodeId: header })
+      diagnosticHandoff(base, { ...at, code: 'LAYOUT_SPAN_OVERFLOW', message: 'm', owner: { kind: 'shell', id: 'header' }, nodeId: header })
     ).toMatchObject({ mode: 'edit', scope: 'site', text: expect.stringContaining('in the site header') });
-    expect(diagnosticHandoff(base, { ...at, code: 'TEXT_CONTRAST_LOW', nodeId: 'n_gone' })).toBeNull();
-    expect(diagnosticHandoff(base, { ...at, code: 'LAYOUT_STICKY_CLIPPED', owner: { kind: 'component', id: 'c' } })).toBeNull();
+    expect(diagnosticHandoff(base, { ...at, code: 'TEXT_CONTRAST_LOW', message: 'm', nodeId: 'n_gone' })).toBeNull();
+    expect(
+      diagnosticHandoff(base, { ...at, code: 'LAYOUT_STICKY_CLIPPED', message: 'm', owner: { kind: 'component', id: 'c' } })
+    ).toBeNull();
+  });
+
+  it('asks the whole site for a design warning in a project component’s design or a collection’s layout (#5307)', () => {
+    const home = { kind: 'page' as const, id: base.site.homePageId };
+    const made = applyOperations(base, [
+      { type: 'component.createFromNode', owner: home, nodeId: base.pages[home.id].rootIds[0], name: 'Band' }
+    ]);
+    const defId = made.results[0].definitionId as string;
+    const def = made.state.components[defId];
+    const nodeId = def.tree!.rootIds[0];
+    const warning = {
+      severity: 'warning' as const,
+      code: 'LAYOUT_SPAN_OVERFLOW',
+      message: 'Band: it spans 4 columns.',
+      owner: { kind: 'component', id: defId },
+      nodeId
+    };
+    const h = diagnosticHandoff(made.state, warning);
+    expect(h).toMatchObject({ mode: 'edit', scope: 'site' });
+    expect(h?.text).toMatch(/^Make the grid item in the .+ in the design of the “Band” component fit the columns of its grid/);
+    expect(h?.text).toContain('The check found: it spans 4 columns.');
+    // A theme's own component is not the project's to change.
+    const theme = structuredClone(made.state);
+    theme.components[defId].owner = 'theme';
+    expect(diagnosticHandoff(theme, warning)).toBeNull();
+    // A collection's post layout.
+    const notes = applyOperations(base, [
+      {
+        type: 'collection.create',
+        collectionId: 'notes',
+        name: 'Notes',
+        kind: 'editorial',
+        route: '/notes/',
+        pages: { detail: true, archive: true }
+      }
+    ]).state;
+    const layout = notes.collections.notes.settings.template!;
+    expect(
+      diagnosticHandoff(notes, {
+        ...warning,
+        code: 'TEXT_CONTRAST_LOW',
+        owner: { kind: 'template', id: 'notes' },
+        nodeId: layout.rootIds[0]
+      })
+    ).toMatchObject({
+      mode: 'edit',
+      scope: 'site',
+      text: expect.stringMatching(/^Make the text in the .+ in the “Notes” post layout readable/)
+    });
   });
 
   it('asks for the site’s colors where a theme pair is too faint to read (#5307)', () => {

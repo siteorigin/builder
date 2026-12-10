@@ -44,6 +44,8 @@ export interface ResponsiveFinding {
   ref?: InspectionRef;
   /** How many repeated elements (list items) it stands for, when more than one. */
   count?: number;
+  /** For an overlap: the element it overlaps, when the inspection could name it. */
+  withRef?: InspectionRef;
 }
 
 /** One width's measurement: its findings, or why it could not be measured. */
@@ -78,7 +80,8 @@ export function responsiveWidthResult(viewport: ResponsiveViewport, report: unkn
       message: typeof i.message === 'string' ? i.message : '',
       ...(typeof i.text === 'string' && i.text.trim() ? { text: i.text } : {}),
       ...(i.ref && typeof i.ref === 'object' ? { ref: i.ref } : {}),
-      ...(typeof i.count === 'number' && i.count > 1 ? { count: i.count } : {})
+      ...(typeof i.count === 'number' && i.count > 1 ? { count: i.count } : {}),
+      ...(i.with?.ref && typeof i.with.ref === 'object' ? { withRef: i.with.ref } : {})
     });
   }
   return {
@@ -90,27 +93,41 @@ export function responsiveWidthResult(viewport: ResponsiveViewport, report: unkn
   };
 }
 
-/** A finding as it is listed: found once, at each width it appeared at, in the order of the widths. */
+/** A finding as it is listed: found once, at each width it appeared at, with what each width measured. */
 export interface ResponsiveRow extends ResponsiveFinding {
   key: string;
   viewports: ResponsiveViewport[];
+  /** What each width measured, in the order of the widths: the same finding can measure differently at each. */
+  measures: Array<{ viewport: ResponsiveViewport; message: string; count?: number }>;
+}
+
+/** What makes one finding another, beyond its kind and element: a picture's own file, the element an overlap meets. */
+function identity(f: ResponsiveFinding): string {
+  if (f.kind === 'horizontal-overflow') return '';
+  const about = f.ref ? JSON.stringify(f.ref) : `${f.text ?? ''}`;
+  if (f.kind === 'broken-image') return `${about}\u0000${f.message}`;
+  if (f.kind === 'overlap') return `${about}\u0000${f.withRef ? JSON.stringify(f.withRef) : ''}`;
+  // With no element named, its words tell it apart.
+  return f.ref ? about : `${about}\u0000${f.message}`;
 }
 
 /**
  * The findings of every width, each listed once: the same kind on the same element (or, with no element named, the
- * same words) at several widths is one row that names them all. The first width's measurement is the one said.
+ * same words) at several widths is one row that names them all, with each width's measurement kept. The page scrolling
+ * sideways is one row whatever it measured; two pictures of one element that failed are two.
  */
 export function responsiveRows(widths: readonly ResponsiveWidthResult[]): ResponsiveRow[] {
   const rows = new Map<string, ResponsiveRow>();
   for (const w of widths)
     for (const f of w.findings) {
-      // The page's own width is one finding whatever it measured; an element is itself at every width.
-      const about = f.kind === 'horizontal-overflow' ? '' : f.ref ? JSON.stringify(f.ref) : `${f.text ?? ''}\u0000${f.message}`;
-      const key = `${f.kind}\u0000${about}`;
+      const key = `${f.kind}\u0000${identity(f)}`;
+      const measure = { viewport: w.viewport, message: f.message, ...(f.count ? { count: f.count } : {}) };
       const row = rows.get(key);
-      if (row) {
-        if (!row.viewports.includes(w.viewport)) row.viewports.push(w.viewport);
-      } else rows.set(key, { ...f, key, viewports: [w.viewport] });
+      if (!row) rows.set(key, { ...f, key, viewports: [w.viewport], measures: [measure] });
+      else if (!row.viewports.includes(w.viewport)) {
+        row.viewports.push(w.viewport);
+        row.measures.push(measure);
+      }
     }
   return [...rows.values()];
 }

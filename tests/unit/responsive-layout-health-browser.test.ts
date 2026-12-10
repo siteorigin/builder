@@ -156,19 +156,25 @@ describe.skipIf(!browserInstalled)('Project health’s on-demand checks (#5307)'
           { kind: 'element-overflow', message: 'Extends beyond the viewport (0–420px of 390px).', text: 'Book a visit', ref }
         ]),
         width('tablet', 834, [
-          { kind: 'element-overflow', message: 'Extends beyond the viewport (0–900px of 834px).', text: 'Book a visit', ref }
+          { kind: 'element-overflow', message: 'Extends beyond the viewport (0–900px of 834px).', text: 'Book a visit', ref },
+          { kind: 'clipped-text', message: 'Text is cut off at its bottom.', text: 'Opening hours', ref }
         ]),
         { ...width('desktop', 1280, []), error: 'The preview did not respond in time.' }
       ] as never
     };
     await page.evaluate(`window.__answer(${json(answer)})`);
-    await expect.poll(() => rows().count()).toBe(3);
+    await expect.poll(() => rows().count()).toBe(4);
+    // Each width's own measurement, where they differ.
     expect(await rows().locator('.health-text').allTextContents()).toEqual([
       'The page scrolls sidewaysAt phone width: The page is 420px wide in a 390px viewport.',
-      'Goes past the edge of the screen “Book a visit”At phone and tablet widths: Extends beyond the viewport (0–420px of 390px).',
+      'Goes past the edge of the screen “Book a visit”At phone width: Extends beyond the viewport (0–420px of 390px). At tablet width: Extends beyond the viewport (0–900px of 834px).',
+      'Text is cut off “Opening hours”At tablet width: Text is cut off at its bottom.',
       'Couldn’t measure at desktop width. The preview did not respond in time.'
     ]);
-    expect(await section().locator('h3').textContent()).toBe('Responsive layout 2');
+    expect(await section().locator('h3').textContent()).toBe('Responsive layout 3');
+    // The page measured is named, and the live region says what was found and what couldn't be measured.
+    expect(await section().locator('.health-note').last().textContent()).toMatch(/^ ?Checked the “?Home”? page\.$/);
+    expect(await section().getByRole('status').textContent()).toBe('3 layout problems found, and one width couldn’t be measured.');
     expect(await rows().nth(0).getByRole('button').allTextContents()).toEqual(['Open page', ' Fix with AI']);
 
     // An edit since: said, with the way to check again.
@@ -176,10 +182,11 @@ describe.skipIf(!browserInstalled)('Project health’s on-demand checks (#5307)'
     await expect.poll(() => section().locator('.health-note.stale').count()).toBe(1);
     expect(await section().getByRole('button', { name: 'Check again' }).count()).toBe(1);
 
-    await rows().nth(1).getByRole('button', { name: 'Show on page' }).click();
+    // Found at tablet width alone: shown at tablet width.
+    await rows().nth(2).getByRole('button', { name: 'Show on page' }).click();
     expect(await page.evaluate('window.__store()')).toMatchObject({
       modal: null,
-      viewport: 390,
+      viewport: 834,
       selection: { owner: { kind: 'page', id: home }, instancePath: [], nodeId: hero }
     });
   });

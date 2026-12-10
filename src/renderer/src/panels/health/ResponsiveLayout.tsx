@@ -24,6 +24,8 @@ import {
 import type { SeoHandoff } from '@shared/seoHandoff';
 import { api, getState, setViewport, useStore } from '../../store';
 import { selectPage } from '../../lib/actions';
+import { requestItemReach } from '../../lib/open-destination';
+import { itemReachKey } from '../../lib/item-reach';
 import { isRemoteShell, aiHandoffOffered, viewRole } from '../../lib/remote-session';
 import { isRemoteOpening } from '@shared/remote-snapshot';
 import { AiHandoffButton } from '../../components/AiHandoff';
@@ -66,18 +68,37 @@ export function widthsWords(viewports: readonly ResponsiveViewport[]): string {
   return names.length === 1 ? `At ${names[0]} width` : `At ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} widths`;
 }
 
-/** Fix with AI for one finding: asked of its page, at the widths it was found at. */
+/** What a row measured, in words: one sentence when every width measured the same, else each width's own. */
+export function measuredWords(row: ResponsiveRow): string {
+  const same = row.measures.every((m) => m.message === row.measures[0].message);
+  if (same) return `${widthsWords(row.viewports)}: ${row.measures[0].message}`;
+  return row.measures.map((m) => `${widthsWords([m.viewport])}: ${m.message}`).join(' ');
+}
+
+/**
+ * Fix with AI for one finding, at the widths it was found at: asked of its page, or of the whole site for an element of
+ * the shared header or footer, which a page's request can't change.
+ */
 export function responsiveHandoff(state: ProjectState, pageId: string, row: ResponsiveRow): SeoHandoff | null {
   const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
   if (!page) return null;
   const what = RESPONSIVE_KINDS[row.kind].toLowerCase();
   const quote = row.text ? ` (“${row.text.length > 80 ? `${row.text.slice(0, 79).trimEnd()}…` : row.text}”)` : '';
-  const at = widthsWords(row.viewports).replace(/^At/, 'at');
+  const widths = row.viewports.length === 1 ? 'that width' : 'those widths';
+  const found = `${what}${quote}. ${measuredWords(row)}`;
+  const shell =
+    row.ref?.owner.kind === 'shell' && (row.ref.owner.id === 'header' || row.ref.owner.id === 'footer') ? row.ref.owner.id : null;
+  if (shell)
+    return {
+      mode: 'edit',
+      scope: 'site',
+      text: `In the site ${shell}, as the ${pageName(state, page)} page shows it: ${found} Fix it so the ${shell} works at ${widths}`
+    };
   return {
     mode: 'edit',
     scope: 'page',
     pageId,
-    text: `On the ${pageName(state, page)} page, ${at}: ${what}${quote}. ${row.message} Fix it so the page works at ${row.viewports.length === 1 ? 'that width' : 'those widths'}`.trim()
+    text: `On the ${pageName(state, page)} page: ${found} Fix it so the page works at ${widths}`
   };
 }
 
@@ -158,21 +179,36 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
   const rows = measured ? responsiveRows(measured.widths) : [];
   const failed = measured ? measured.widths.filter((w) => w.error) : [];
   const incomplete = !!measured?.widths.some((w) => w.checks && Object.values(w.checks).some((c) => c?.incomplete));
-  // Measured before the project's latest change: it says so, and Check again measures it as it is.
-  const stale = !!done && done.revision !== revision;
-  const doneName = done && Object.hasOwn(state.pages, done.pageId) ? pageName(state, state.pages[done.pageId]) : null;
+  // Measured before the project's latest change: it says so, and Check again measures it as it is. Each width says
+  // which revision the preview served it at; with none said, the one the check was asked at.
+  const served = measured ? measured.widths.flatMap((w) => (typeof w.previewRevision === 'number' ? [w.previewRevision] : [])) : [];
+  const stale = !!done && (served.length ? served.some((r) => r !== revision) : done.revision !== revision);
+  // The page checked, gone since: its findings are kept for reference, with nowhere to go.
+  const gone = !!done && !Object.hasOwn(state.pages, done.pageId);
+  const doneName = done && !gone ? pageName(state, state.pages[done.pageId]) : null;
 
   /** Show a finding's element at the width it was found at, on the page measured. */
   const show = (row: ResponsiveRow) => {
-    if (!done) return;
+    const now = getState().snapshot;
+    if (!done || now?.workspaceKey !== done.opening || !Object.hasOwn(now.state.pages, done.pageId)) return;
     setViewport(responsiveWidth(row.viewports[0]));
-    const now = getState().snapshot?.state ?? state;
-    const el = row.ref ? measuredElement(now, row.ref) : null;
+    const el = row.ref ? measuredElement(now.state, row.ref) : null;
     if (!el) return showPage(done.pageId);
     // A shared header's or footer's element is shown on the page it was measured on.
     if (el.owner.kind === 'shell' && getState().pageId !== done.pageId) selectPage(done.pageId, null);
+    // One card's part opens on that card alone ("This card"), as a jump to its own styles does.
+    if (el.itemPath?.length && el.instancePath.length)
+      requestItemReach(itemReachKey(el.owner, el.instancePath[el.instancePath.length - 1], el.itemPath[0]));
     showElement(el);
   };
+  // What the live region says once a check ends: found, clean, or not all measured.
+  const said = !done
+    ? ''
+    : !done.result.ok
+      ? `Couldn’t check the page. ${done.result.message}`
+      : failed.length === measured!.widths.length
+        ? 'Couldn’t measure the page at any width.'
+        : `${rows.length ? `${rows.length} layout ${rows.length === 1 ? 'problem' : 'problems'} found` : 'No layout problems found'}${failed.length ? `, and ${failed.length === 1 ? 'one width' : `${failed.length} widths`} couldn’t be measured` : ''}.`;
 
   return (
     <section
@@ -221,23 +257,18 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
         )}
       </div>
       <p className="sr-only" role="status">
-        {running
-          ? 'Checking the page at phone, tablet and desktop widths.'
-          : done
-            ? rows.length
-              ? `${rows.length} layout ${rows.length === 1 ? 'problem' : 'problems'} found.`
-              : done.result.ok
-                ? 'No layout problems found.'
-                : ''
-            : ''}
+        {running ? 'Checking the page at phone, tablet and desktop widths.' : said}
       </p>
       {done && (
         <>
-          {stale && (
-            <p className="health-note stale">
-              <Info aria-hidden="true" /> <span>The project has changed since this check. Check again to measure it as it is now.</span>
-            </p>
-          )}
+          <p className={`health-note${stale || gone ? ' stale' : ''}`}>
+            <Info aria-hidden="true" />{' '}
+            <span>
+              {gone
+                ? 'The page this check measured has since been deleted.'
+                : `Checked the ${doneName} page.${stale ? ' The project has changed since, so check again to measure it as it is now.' : ''}`}
+            </span>
+          </p>
           <ul className="health-list">
             {!done.result.ok ? (
               <HealthRow tone="warn" icon={<TriangleAlert />}>
@@ -253,25 +284,25 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
                       tone="warn"
                       icon={<TriangleAlert />}
                       actions={
-                        <>
-                          <button className="btn btn-sm" onClick={() => show(row)}>
-                            {row.ref ? 'Show on page' : 'Open page'}
-                          </button>
-                          {fix && (
-                            <AiHandoffButton
-                              label="Fix with AI"
-                              request={() => responsiveHandoff(getState().snapshot?.state ?? state, done.pageId, row)}
-                            />
-                          )}
-                        </>
+                        gone ? undefined : (
+                          <>
+                            <button className="btn btn-sm" onClick={() => show(row)}>
+                              {row.ref ? 'Show on page' : 'Open page'}
+                            </button>
+                            {fix && (
+                              <AiHandoffButton
+                                label="Fix with AI"
+                                request={() => responsiveHandoff(getState().snapshot?.state ?? state, done.pageId, row)}
+                              />
+                            )}
+                          </>
+                        )
                       }
                     >
                       <strong>{RESPONSIVE_KINDS[row.kind]}</strong>
                       {row.text && <> “{row.text}”</>}
                       {row.count && row.count > 1 ? ` (${row.count} places)` : ''}
-                      <span className="health-hint">
-                        {widthsWords(row.viewports)}: {row.message}
-                      </span>
+                      <span className="health-hint">{measuredWords(row)}</span>
                     </HealthRow>
                   );
                 })}
@@ -282,7 +313,7 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
                 ))}
                 {rows.length === 0 && failed.length === 0 && (
                   <HealthRow tone="quiet" icon={<CircleCheck />}>
-                    No layout problems found on the {doneName ?? 'page'} page at phone, tablet or desktop width.
+                    No layout problems found at phone, tablet or desktop width.
                   </HealthRow>
                 )}
               </>

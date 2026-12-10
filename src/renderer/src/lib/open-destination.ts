@@ -498,7 +498,7 @@ function showStyle(state: ProjectState, dest: Extract<EditorDestination, { kind:
  * Style one card alone from now on, as a jump to its own styles asks: remembered for the Inspector that opens on it,
  * and said to the one showing it already, which keeps the reach it was opened with otherwise.
  */
-function requestItemReach(key: string) {
+export function requestItemReach(key: string) {
   reachByItem.set(key, 'item');
   window.dispatchEvent(new CustomEvent(ITEM_REACH_EVENT, { detail: { key } }));
 }

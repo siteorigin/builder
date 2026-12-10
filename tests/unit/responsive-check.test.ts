@@ -77,6 +77,7 @@ describe('the responsive layout check (#5307)', () => {
     expect(await checks.check('w2', 'p_home')).toEqual({ ok: false, message: NOT_OPEN });
     expect(await checks.check('w1', 'p_gone')).toEqual({ ok: false, message: NO_PAGE });
     expect(await checks.check(7, 'p_home')).toEqual({ ok: false, message: NOT_OPEN });
+    expect(await checks.check('w1', 7)).toEqual({ ok: false, message: NOT_OPEN });
     expect(asked).toEqual([]);
   });
 
@@ -143,10 +144,37 @@ describe('a width’s report as the check lists it', () => {
     expect(responsiveWidthResult('tablet', null).error).toBe('The page could not be measured.');
   });
 
-  it('lists the page scrolling sideways once, whatever width it measured', () => {
+  it('lists the page scrolling sideways once, with what each width measured', () => {
     const at = (viewport: 'phone' | 'tablet', px: number): ResponsiveWidthResult =>
       responsiveWidthResult(viewport, { issues: [{ kind: 'horizontal-overflow', message: `The page is ${px}px wide.` }] });
     const rows = responsiveRows([at('phone', 420), at('tablet', 900)]);
-    expect(rows.map((r) => [r.viewports, r.message])).toEqual([[['phone', 'tablet'], 'The page is 420px wide.']]);
+    expect(rows.map((r) => [r.viewports, r.measures])).toEqual([
+      [
+        ['phone', 'tablet'],
+        [
+          { viewport: 'phone', message: 'The page is 420px wide.' },
+          { viewport: 'tablet', message: 'The page is 900px wide.' }
+        ]
+      ]
+    ]);
+  });
+
+  it('keeps apart two elements of one kind, two pictures of one element, and two overlaps of one box', () => {
+    const other = { owner: ref.owner, nodeId: 'n_card' };
+    const w = responsiveWidthResult('phone', {
+      checks: { tapTargets: { checked: 4, failed: 2, unverified: 0 } },
+      issues: [
+        { kind: 'small-tap-target', message: 'This link is 20×20px.', ref, count: 3 },
+        { kind: 'small-tap-target', message: 'This link is 20×20px.', ref: other },
+        { kind: 'broken-image', message: 'Image /a.jpg failed to load.', ref },
+        { kind: 'broken-image', message: 'Image /b.jpg failed to load.', ref },
+        { kind: 'overlap', message: 'Overlaps by 4×4px.', ref, with: { ref: other } },
+        { kind: 'overlap', message: 'Overlaps by 4×4px.', ref, with: { ref: { owner: ref.owner, nodeId: 'n_logo' } } }
+      ]
+    });
+    expect(w.checks?.tapTargets.failed).toBe(2);
+    expect(w.findings[0].count).toBe(3);
+    expect(w.findings[4].withRef).toEqual(other);
+    expect(responsiveRows([w])).toHaveLength(6);
   });
 });

@@ -380,6 +380,27 @@ describe('the styles nothing uses, as Project health lists them (#5307)', () => 
     expect(kept.startStyles?.base?.color).toBe('#008080');
   });
 
+  it('never lists a text style an element names by its bare ID, which the site renders as that style', () => {
+    const s = structuredClone(
+      run(createStarterState('business', 'Test Studio', false), {
+        type: 'token.create',
+        group: 'text',
+        label: 'Display',
+        value: { family: 'serif', size: '3rem', lineHeight: '1.1', weight: 700, tracking: '-0.01em' } as never
+      })
+    );
+    const id = s.tokens.custom[0].id;
+    expect(unused(s)).toEqual([id]);
+    const t = tree(s, homeOwner(s));
+    const node = t.tree.nodes[t.tree.rootIds[0]];
+    node.styles = { ...node.styles, base: { ...node.styles?.base, textStyle: id as never } };
+    expect(unused(s)).toEqual([]);
+    // Remove asks for another text style in its place, which takes the element's.
+    expect(() => applyOperations(s, [{ type: 'token.remove', tokenId: id }])).toThrow(/is used/);
+    const moved = run(s, { type: 'token.remove', tokenId: id, replacementTokenId: 'text.h2' });
+    expect(tree(moved, homeOwner(moved)).tree.nodes[t.tree.rootIds[0]].styles?.base?.textStyle).toEqual({ token: 'text.h2' });
+  });
+
   it('never lists the theme’s own styles, changed or not', () => {
     const s = structuredClone(withTeal());
     const theme = themeColour(s);

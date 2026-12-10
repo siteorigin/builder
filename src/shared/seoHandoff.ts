@@ -23,7 +23,7 @@ import { headingQuote } from '@pipeline/validate';
 import { pageName, quoted } from '@shared/chatSuggestions';
 import { entryNounLower, isReadOnlyCollection } from '@shared/content';
 import { pageOutline, type OutlineRow } from '@shared/outline';
-import { refLabel } from '@shared/model';
+import { refLabel, treeFor } from '@shared/model';
 import { hasDarkPalette } from '@shared/color-scheme';
 
 export type SeoHandoff =
@@ -208,22 +208,23 @@ const ELEMENT_REQUESTS: Record<string, (where: string) => string> = {
 };
 
 /**
- * The design warnings about an element (#5307): text too close to its background, and the layout guardrails. What
+ * The design warnings about an element (#5307): text too close to what is behind it, and the layout guardrails. What
  * settles one may be the element or something around it (the colour of the section behind the text, the container that
  * clips a sticky element, the grid a column span overflows), so the request is about the element, made of its page.
+ * Its own words follow, which name the element by what it shows and say how to fix it as its check found it (a wrapper
+ * for a page's own section, a text colour where a stronger overlay would not help).
  */
 const DESIGN_REQUESTS: Record<string, (where: string) => string> = {
-  TEXT_CONTRAST_LOW: (where) =>
-    `Make the text in ${where} readable against its background, reaching the contrast WCAG 2.2 AA asks for, with the site’s own colors`,
-  TEXT_CONTRAST_UNVERIFIED: (where) =>
-    `Make sure the text in ${where} stays readable over what is behind it, with a solid backdrop or a stronger overlay in the site’s own colors`,
-  LAYOUT_STICKY_CLIPPED: (where) =>
-    `Let the sticky element in ${where} stick while the page scrolls: a container around it hides its overflow. Set that container’s Overflow to Clip, so it still trims what spills over its edges`,
+  TEXT_CONTRAST_LOW: (where) => `Make the text in ${where} readable against what is behind it, with the site’s own colors`,
+  TEXT_CONTRAST_UNVERIFIED: (where) => `Make sure the text in ${where} reads well over its background picture`,
+  LAYOUT_STICKY_CLIPPED: (where) => `Let the sticky element in ${where} stick while the page scrolls`,
   LAYOUT_ABSOLUTE_UNANCHORED: (where) =>
-    `Place the absolutely positioned element in ${where} against its container rather than the whole page, by making the container around it Relative`,
-  LAYOUT_SPAN_OVERFLOW: (where) =>
-    `Make the grid item in ${where} fit the columns of its grid, by lowering its column span or start or by giving the grid more columns, without squeezing the other items`
+    `Place the absolutely positioned element in ${where} against a container rather than the whole page`,
+  LAYOUT_SPAN_OVERFLOW: (where) => `Make the grid item in ${where} fit the columns of its grid without squeezing the other items`
 };
+
+/** A design warning's own words without the name of its page or part it opens with (“About: …”). */
+const designDetail = (d: Diagnostic): string => d.message.replace(/^[^:]+: /, '').trim();
 
 /**
  * A theme colour pair too faint to read (pipeline/accessibility's COLOR_CONTRAST_LOW): the site's colours are changed,
@@ -232,7 +233,10 @@ const DESIGN_REQUESTS: Record<string, (where: string) => string> = {
 function forPalette(state: ProjectState, d: Diagnostic): SeoHandoff | null {
   if (d.owner) return null;
   const scheme = d.site ? /^contrast:(light|dark):./.exec(d.site)?.[1] : undefined;
-  const said = /^[^:]+: ([\s\S]+?) has a contrast of [\d.]+:1, below the ([\d.]+):1 /.exec(d.message);
+  // Read from the message's fixed ending: a pair's own name may hold any words, a colon or a contrast included.
+  const said = /^[^:]+: ([\s\S]+) has a contrast of [\d.]+:1, below the ([\d.]+):1 that keeps it readable \(WCAG 2\.2 AA\)\./.exec(
+    d.message
+  );
   if (!scheme || !said) return null;
   const palette = hasDarkPalette(state.tokens) ? ` in the ${scheme} palette` : '';
   return site(
@@ -284,6 +288,9 @@ function forDiagnostic(state: ProjectState, d: Diagnostic, places: number): SeoH
   // A card showing its page's own sharing image: what describes it is the library's, which the AI can't change.
   if (d.code === 'ALT_MISSING' && d.message.includes('card shows its page’s sharing image')) return null;
   const { kind, id } = d.owner;
+  // A design warning in a project component's design or a collection's layout: a change to every place that shows it.
+  if (design && (kind === 'component' || kind === 'template' || kind === 'archive'))
+    return forDesignOwner(state, d, d.owner as ElementRef['owner'], d.nodeId, design, places);
   // Pages and the shared header and footer: a component's design and a collection's layouts are opened to be changed.
   const page = kind === 'page' ? own(state.pages, id) : undefined;
   const shell = kind === 'shell' && (id === 'header' || id === 'footer') ? state.site.shell[id] : undefined;
@@ -293,12 +300,46 @@ function forDiagnostic(state: ProjectState, d: Diagnostic, places: number): SeoH
   const place = page ? `on the ${pageName(state, page)} page` : `in the site ${id}`;
   const where = places > 1 ? `${places} places ${place}` : `the ${refLabel(state, ref)} ${place}`;
   const words = d.sample?.words ? ` ${quoted(d.sample.words)}` : '';
-  const text = request ? request(where) : `Replace the sample text${words} in ${where} with wording that fits this site, ${NO_FACTS}`;
+  const asked = request ? request(where) : `Replace the sample text${words} in ${where} with wording that fits this site, ${NO_FACTS}`;
+  // One element's warning says which it is and how its check would fix it; several are said once, for the page.
+  const detail = design && places === 1 ? designDetail(d) : '';
+  const text = detail ? `${asked}. The check found: ${detail}` : asked;
   if (!page) return site(text);
   // A design warning may be settled around the element, so it is asked of the page, which the element is named on.
   return places > 1 || design
     ? { mode: 'edit', scope: 'page', pageId: page.id, text }
     : { mode: 'edit', scope: 'selection', pageId: page.id, ref, text };
+}
+
+/**
+ * A design warning about an element of a project component's design, or of a collection's post or index layout
+ * (#5307): changing it changes every placement, or every post or index page, so it is asked of the whole site, naming
+ * the design. None for a theme's own component, which the project doesn't change, nor a collection synced from outside.
+ */
+function forDesignOwner(
+  state: ProjectState,
+  d: Diagnostic,
+  owner: ElementRef['owner'],
+  nodeId: string,
+  request: (where: string) => string,
+  places: number
+): SeoHandoff | null {
+  const tree = treeFor(state, owner);
+  if (!tree || !own(tree.nodes, nodeId)) return null;
+  let design: string;
+  if (owner.kind === 'component') {
+    const def = own(state.components, owner.id);
+    if (!def || def.owner !== 'project') return null;
+    design = `the design of the ${quoted(def.name)} component`;
+  } else {
+    const collection = writable(state, owner.id);
+    if (!collection) return null;
+    const name = quoted(seoText(collection.settings.name) || collection.settings.id);
+    design = owner.kind === 'template' ? `the ${name} post layout` : `the ${name} index layout`;
+  }
+  const where = places > 1 ? `${places} places in ${design}` : `the ${refLabel(state, { owner, instancePath: [], nodeId })} in ${design}`;
+  const asked = request(where);
+  return site(places === 1 ? `${asked}. The check found: ${designDetail(d)}` : asked);
 }
 
 /**

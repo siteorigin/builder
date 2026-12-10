@@ -4,6 +4,7 @@ import { isBinding } from '@shared/types';
 import { getTheme } from '@catalogue/index';
 import { effectiveTokens, scrimColorVars } from './effective-tokens';
 import { colorAtStrength, linkOf, scrimVars, TEXT_VAR_SUFFIXES, tokenVar } from '@shared/styles';
+import { ruleToken } from '@shared/start-styles';
 import { allTrees, instancesOf } from './tree';
 import { itemStyleRecords } from '@shared/item-styles';
 import { darkValue } from '@shared/color-scheme';
@@ -62,7 +63,8 @@ export function forEachTokenRef(state: ProjectState, fn: (tokenId: string, site:
     for (const scope of Object.values(rs ?? {})) {
       if (!scope) continue;
       for (const [k, v] of Object.entries(scope)) {
-        const ref = refOf(v);
+        // A text style is also written as its bare ID ("text.h2"), which the generator reads as that style (#5307).
+        const ref = refOf(v) ?? ruleToken(k, v);
         if (ref)
           fn(ref, {
             label,
