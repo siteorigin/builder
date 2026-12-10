@@ -490,7 +490,7 @@ describe('connecting a collection from chat', () => {
             adapter: 'notion',
             settings: { dataSourceId: `collection://${id.replace(/-/g, '').toUpperCase()}` },
             token: 'notion-token',
-            mapping: { title: 'title', values: { role: 'properties.Role' } }
+            mapping: { values: [{ field: 'role', path: 'properties.Role' }] }
           })
         ],
         (req) => (results.push(lastResult(req)), finish('Enter your Notion token in Connect external source.'))
@@ -509,7 +509,11 @@ describe('connecting a collection from chat', () => {
     expect(out.opened[0]).toMatchObject({
       kind: 'sourceSettings',
       collectionId: 'team',
-      draft: { adapter: 'notion', config: { dataSourceId: id, credentials: { token: { $secret: 'notion-token' } } } }
+      draft: {
+        adapter: 'notion',
+        config: { dataSourceId: id, credentials: { token: { $secret: 'notion-token' } } },
+        mapping: { values: { role: 'properties.Role' } }
+      }
     });
   });
 
