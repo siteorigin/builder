@@ -23,6 +23,7 @@ import {
   pageUnion,
   promoteOthers,
   promoteTarget,
+  rememberedSelection,
   sameCanvasView,
   toggledSelection,
   variationWidth,
@@ -141,6 +142,29 @@ describe('the branches the stage shows', () => {
     // Down to one, the first choice makes up the two it compares at least.
     expect(keptSelection(['bold', 'bold-dark'], fewer, 'root')).toEqual(['root', 'bold-dark']);
     expect(keptSelection(['bold'], fewer, 'root')).toEqual(firstSelection(fewer, 'root'));
+  });
+
+  it('puts back the branches the stage showed when closed, with the canvas branch on it (#5434)', () => {
+    const five = [...family, member('fifth', '2026-12-09', '2026-12-09', 'root')];
+    const ids = five.map((c) => c.id);
+    // All four remembered stay, not cut to the first three.
+    const four = ids.slice(0, MAX_ARTBOARDS);
+    expect(rememberedSelection(four, five, four[0])).toEqual(four);
+    // A deleted one leaves it.
+    const fewer = five.filter((c) => c.id !== four[1]);
+    expect(rememberedSelection(four, fewer, four[0])).toEqual(four.filter((id) => id !== four[1]));
+    // The canvas branch not among them takes the last place of a full stage.
+    const shown = rememberedSelection(four, five, 'fifth');
+    expect(shown).toHaveLength(MAX_ARTBOARDS);
+    expect(shown).toContain('fifth');
+    expect(shown).not.toContain(four[3]);
+    // Two saved, one deleted, another on the canvas: the survivor and the canvas branch are enough.
+    const two = rememberedSelection(
+      [ids[0]!, ids[1]!],
+      five.filter((c) => c.id !== ids[1]),
+      ids[2]!
+    );
+    expect(two).toEqual([ids[0], ids[2]]);
   });
 
   it('takes a branch on or off, never past the most it shows nor below the fewest it compares', () => {

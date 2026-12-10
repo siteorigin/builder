@@ -66,6 +66,7 @@ import {
   baselineOf,
   baselineTip,
   familyMembers,
+  familyOf,
   firstSelection,
   fitLayout,
   zoomLayout,
@@ -74,13 +75,14 @@ import {
   pageUnion,
   promoteOthers,
   promoteTarget,
+  rememberedSelection,
   toggledSelection,
   variationWidth,
   type FamilyMember,
   type VariationBackdrop,
   type VariationWidth
 } from '../lib/design-variations';
-import { closeDesignVariations, combineVariations, handOffToParent } from '../lib/actions';
+import { closeDesignVariations, combineVariations, handOffToParent, keepDesignVariationsSelection } from '../lib/actions';
 import { appliedMessage } from '../lib/variation-adopt';
 import { promoteVariation, promotionUnderWay } from '../lib/variation-promote';
 import { AdoptVariation, adoptHeld } from './AdoptVariation';
@@ -207,6 +209,7 @@ export function DesignVariations() {
   /** The branches the stage was asked to show (Compare all directions, #5179), and the last such ask it showed. */
   const askedBranches = useStore((s) => s.designVariations?.select ?? null);
   const shownAsk = useRef<string[] | null>(null);
+  const listedOnce = useRef(false);
   const [baseline, setBaseline] = useState(false);
   const [width, setWidth] = useState<VariationWidth>(() => {
     const p = presetForWidth(canvasWidth);
@@ -251,8 +254,20 @@ export function DesignVariations() {
         if (fresh) shownAsk.current = fresh;
         // Whose design the canvas holds as the list answers: it may have changed hands while it was read.
         const held = shownOnCanvas(getState().snapshot);
+        // Closed and opened again for this family in this project: the branches it showed (#5434), unless asked anew.
+        const kept = getState().designVariationsKept;
+        const remembered = kept && kept.opening === opening ? (kept.families[familyOf(conversation)] ?? null) : null;
+        // The first list read puts the remembered branches back; the menu waits for it, so nothing ticked can replace them.
+        const first = !listedOnce.current;
+        listedOnce.current = true;
         setSelected((was) =>
-          fresh ? askedSelection(fresh, family, held) : was.length ? keptSelection(was, family, held) : firstSelection(family, held)
+          fresh
+            ? askedSelection(fresh, family, held)
+            : remembered && first
+              ? rememberedSelection(remembered, family, held)
+              : was.length
+                ? keptSelection(was, family, held)
+                : firstSelection(family, held)
         );
       },
       () => live && setMembers((was) => was ?? [conversation])
@@ -593,6 +608,12 @@ export function DesignVariations() {
 
   // A card's own actions (#5408): take it off the stage, or rename or delete its branch, without leaving the stage.
   const branchesButton = useRef<HTMLButtonElement>(null);
+  // What the stage shows is kept as it changes, for the next time it opens (#5434).
+  const familyId = conversation ? familyOf(conversation) : null;
+  useEffect(() => {
+    if (opening && familyId && members && selected.length) keepDesignVariationsSelection(opening, familyId, selected);
+  }, [opening, familyId, members, selected]);
+
   const shownNow = useRef(selected);
   shownNow.current = selected;
   const [renaming, setRenaming] = useState<{ id: string; title: string; opener: HTMLElement } | null>(null);
@@ -788,6 +809,8 @@ export function DesignVariations() {
           ? `The stage shows ${MAX_ARTBOARDS} branches at most: take one off first.`
           : undefined,
       onSelect: () => {
+        // Before the family is listed the menu knows only this conversation: nothing is ticked from it.
+        if (!listedOnce.current) return;
         const next = toggledSelection(selected, c.id, family);
         if (next) setSelected(next);
       }
@@ -817,6 +840,8 @@ export function DesignVariations() {
             className="btn btn-sm btn-ghost variations-branches"
             {...menu.triggerProps('branches')}
             data-variations-branches
+            // Its list of branches is read first: until then the menu would know only this conversation.
+            disabled={!members}
             onClick={(e) => menu.openAt(e.currentTarget, branchItems, 'Branches')}
           >
             <GitBranch aria-hidden="true" /> {selected.length} of {family.length} branches <ChevronDown aria-hidden="true" />

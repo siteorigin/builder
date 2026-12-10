@@ -192,6 +192,18 @@ export function keptSelection(selected: readonly string[], members: readonly Fam
 }
 
 /**
+ * The selection the stage had when it was closed, put back as it reopens: what the family still has, in its order, with
+ * the branch on the canvas on the stage (it takes the place of the last other one when the stage is full). Too few left,
+ * or none, and it is the keptSelection's.
+ */
+export function rememberedSelection(remembered: readonly string[], members: readonly FamilyMember[], onCanvas: string | null): string[] {
+  const have = remembered.filter((id) => members.some((c) => c.id === id));
+  if (!have.length) return firstSelection(members, onCanvas);
+  if (!onCanvas || have.includes(onCanvas) || !members.some((c) => c.id === onCanvas)) return keptSelection(have, members, onCanvas);
+  return keptSelection([...have.slice(0, MAX_ARTBOARDS - 1), onCanvas], members, onCanvas);
+}
+
+/**
  * A branch put on or taken off the stage: never past MAX_ARTBOARDS, and never below MIN_ARTBOARDS. Null when the change
  * isn't allowed, so the control says why.
  */

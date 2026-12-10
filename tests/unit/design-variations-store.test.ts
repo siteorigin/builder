@@ -37,6 +37,7 @@ const actions = (await load('../../src/renderer/src/lib/actions')) as {
   openComponentStudio: (id: string) => boolean;
   openLayout: (collectionId: string, entryId?: string) => void;
   openDesignVariations: (opts?: { select?: string[] }) => Promise<boolean>;
+  keepDesignVariationsSelection: (opening: string, family: string, ids: string[]) => void;
 };
 
 // A site with a second page, a component of the project's own and a collection of two entries.
@@ -228,5 +229,18 @@ describe('Design Variations as the canvas under it changes (#5404)', () => {
     expect(await said({ snapshot: { ...snapshot(), readOnly: { reason: 'Open elsewhere.' } } })).toEqual([
       'This conversation has no variations to compare yet.'
     ]);
+  });
+});
+
+describe('The branches Design Variations remembers (#5434)', () => {
+  it('keeps each family’s own, and only for the opening they were shown in', () => {
+    actions.keepDesignVariationsSelection('w1', 'c_root', ['a', 'b', 'c', 'd']);
+    actions.keepDesignVariationsSelection('w1', 'c_other', ['x', 'y']);
+    expect(store.getState().designVariationsKept).toEqual({
+      opening: 'w1',
+      families: { c_root: ['a', 'b', 'c', 'd'], c_other: ['x', 'y'] }
+    });
+    actions.keepDesignVariationsSelection('w2', 'c_root', ['a', 'b']);
+    expect(store.getState().designVariationsKept).toEqual({ opening: 'w2', families: { c_root: ['a', 'b'] } });
   });
 });
