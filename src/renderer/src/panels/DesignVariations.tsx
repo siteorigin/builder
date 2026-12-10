@@ -9,7 +9,9 @@
  * is laid out at one width (Desktop, Tablet or Phone) and drawn at one scale (Fit, or a step of the zoom bar), shows one
  * page (badged where a branch's design lacks it), and, with Sync scroll, follows the one the author scrolls. The branch
  * the chat has open is the one on the canvas, ringed and badged. An optional Baseline shows the design the first forked
- * branch on the stage started from, named after every branch shown that was forked there with it (#5408).
+ * branch on the stage started from, named after every branch shown that was forked there with it (#5408). A fork's
+ * More menu promotes it (#5435): its whole design applied to the conversation the family started from, which opens in
+ * the chat, with the other variations archived if the author asks, ending the comparison (lib/variation-promote).
  *
  * Escape (Editor's handleShortcut) or the close button leave it, back to the single canvas.
  */
@@ -70,6 +72,8 @@ import {
   hasBranches,
   keptSelection,
   pageUnion,
+  promoteOthers,
+  promoteTarget,
   toggledSelection,
   variationWidth,
   type FamilyMember,
@@ -78,6 +82,7 @@ import {
 } from '../lib/design-variations';
 import { closeDesignVariations, combineVariations, handOffToParent } from '../lib/actions';
 import { appliedMessage } from '../lib/variation-adopt';
+import { promoteVariation, promotionUnderWay } from '../lib/variation-promote';
 import { AdoptVariation, adoptHeld } from './AdoptVariation';
 import { handoffTarget } from '../lib/branch-handoff';
 import { runLabel } from '../lib/conversations';
@@ -196,6 +201,8 @@ export function DesignVariations() {
   const [members, setMembers] = useState<FamilyMember[] | null>(null);
   /** Every conversation as main last listed them: what Delete's question says of a branch and of the branches forked from it. */
   const [listing, setListing] = useState<ConversationSummary[]>([]);
+  /** The conversations archived as main last listed them (#5435): none to offer for archiving again. Null until read. */
+  const [archived, setArchived] = useState<ReadonlySet<string> | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   /** The branches the stage was asked to show (Compare all directions, #5179), and the last such ask it showed. */
   const askedBranches = useStore((s) => s.designVariations?.select ?? null);
@@ -237,6 +244,7 @@ export function DesignVariations() {
         if (!hasBranches(family)) return closeDesignVariations();
         setMembers(family);
         setListing(listOf(r) as ConversationSummary[]);
+        setArchived(new Set(Array.isArray(r?.organization?.archived) ? r.organization.archived : []));
         // Asked for anew (the stage opened or compared again), those branches show; otherwise what was shown is kept.
         const ask = getState().designVariations?.select ?? null;
         const fresh = ask && ask !== shownAsk.current ? ask : null;
@@ -590,16 +598,18 @@ export function DesignVariations() {
   const [renaming, setRenaming] = useState<{ id: string; title: string; opener: HTMLElement } | null>(null);
   const deleting = useRef(new Set<string>());
   const deleteKey = `variations-delete:${uid}`;
-  // A question still unanswered as the stage closes is taken back: it was about a card no longer there. One main is still
-  // reading what it would lose (#5429) is never asked.
+  const promoteKey = `variations-promote:${uid}`;
+  // A question still unanswered as the stage closes is taken back: it was about a card no longer there. A delete main is
+  // still reading what it would lose for (#5429) is never asked.
   const stageOpen = useRef(false);
   useEffect(() => {
     stageOpen.current = true;
     return () => {
       stageOpen.current = false;
       withdrawConfirm(deleteKey);
+      withdrawConfirm(promoteKey);
     };
-  }, [deleteKey]);
+  }, [deleteKey, promoteKey]);
   /** Off the stage, as unticking it in Branches does, while more than MIN_ARTBOARDS show: Branches puts it back. */
   const hide = (id: string) => setSelected((was) => (was.includes(id) ? (toggledSelection(was, id, family) ?? was) : was));
   /** What Delete's question reads of a branch: as main listed it, or as the stage knows it before main lists it. */
@@ -662,6 +672,48 @@ export function DesignVariations() {
     const card = at?.closest<HTMLElement>('.variations-card');
     if (!at || at === document.body || card?.dataset.variation === m.id) branchesButton.current?.focus();
   };
+  /**
+   * Promote a branch (#5435): its whole design applied to the conversation its family started from, opened in the chat,
+   * with the other variations archived if the author ticks it; or, that one deleted, the branch carried on in its place.
+   * One at a time (promotionUnderWay).
+   */
+  const promote = (m: FamilyMember) => {
+    const target = archived && promoteTarget(m, listing);
+    if (!opening || !archived || !target) return;
+    const others = promoteOthers(m, family, archived, (id) => !!runWords(id));
+    void promoteVariation({ branch: { id: m.id, title: m.title }, target, others, opening, key: promoteKey });
+  };
+  /** The card's Promote item, for a fork whose family's first conversation is known listed or deleted: none otherwise. */
+  const promoteItem = (m: FamilyMember): MenuItem[] => {
+    const target = archived && promoteTarget(m, listing);
+    if (!target) return [];
+    // Held (the AI at work, read-only, Content mode), or this branch still being made: said on the item.
+    const why = runWords(m.id)
+      ? 'This branch is still being made'
+      : promotionUnderWay(opening)
+        ? 'A promotion is under way'
+        : target.kind === 'root'
+          ? adoptHeld(getState())
+          : null;
+    return [
+      target.kind === 'root'
+        ? {
+            id: 'promote',
+            label: `Promote to “${target.title}”…`,
+            description: why ?? 'Apply its whole design to the original conversation, and finish comparing',
+            disabled: !!why,
+            onSelect: () => promote(m)
+          }
+        : {
+            id: 'promote',
+            label: 'Carry on in this branch…',
+            description: why ?? 'The original conversation was deleted, so continue here and finish comparing',
+            disabled: !!why,
+            onSelect: () => promote(m)
+          },
+      { separator: true }
+    ];
+  };
   const moreItems = (m: FamilyMember, opener: HTMLElement, foldedNow: () => Folded) => (): MenuItem[] => {
     // Read as the menu draws: a request that starts while it is open says so on the items it holds, and a card that
     // finishes updating meanwhile offers its hand off.
@@ -685,6 +737,7 @@ export function DesignVariations() {
     ];
     return [
       ...(fold.length ? [...fold, { separator: true }] : []),
+      ...promoteItem(m),
       {
         id: 'hide',
         label: 'Hide from the stage',
@@ -944,6 +997,11 @@ export function DesignVariations() {
                   : undefined;
               })()}
               moreTrigger={menu.triggerProps(`more:${b.key}`)}
+              promotes={(() => {
+                const m = b.conversationId ? family.find((c) => c.id === b.conversationId) : undefined;
+                const target = m && archived ? promoteTarget(m, listing) : null;
+                return target ? (target.kind === 'root' ? 'Promote' : 'Carry on') : undefined;
+              })()}
               onZoomWheel={zoomByWheel}
               onLead={() => (leader.current = b.key)}
               onScrolled={(y, followed) => scrolled(b.key, y, followed)}
@@ -1070,6 +1128,7 @@ function Artboard({
   handOffNew,
   onMore,
   moreTrigger,
+  promotes,
   onZoomWheel,
   onLead,
   onScrolled,
@@ -1105,6 +1164,9 @@ function Artboard({
    *  card folds in (`folded`, asked as the menu draws). None for the baseline. */
   onMore?: (el: HTMLElement, folded: () => Folded) => void;
   moreTrigger?: MenuTriggerProps;
+  /** What its More menu offers to end the comparison with (#5435): Promote to its family's first conversation, or Carry on
+   *  in it once that is deleted. None for a branch never forked. */
+  promotes?: 'Promote' | 'Carry on';
   /** A pinch or Ctrl/Cmd+wheel over its page, as its bridge said it (#5408): the stage zooms. */
   onZoomWheel: (deltaY: number, deltaMode: number) => void;
   onLead: () => void;
@@ -1412,7 +1474,10 @@ function Artboard({
             </Tooltip>
           )}
           {onMore && (
-            <Tooltip label="More actions" state="Hide from the stage, rename or delete">
+            <Tooltip
+              label="More actions"
+              state={promotes ? `${promotes}, hide from the stage, rename or delete` : 'Hide from the stage, rename or delete'}
+            >
               <button
                 type="button"
                 className="icon-btn sm"

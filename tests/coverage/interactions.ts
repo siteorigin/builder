@@ -5716,10 +5716,12 @@ export const INTERACTIONS: Interaction[] = [
       'item:DesignVariations:Hide from the stage',
       'item:DesignVariations:Rename…',
       'item:DesignVariations:Delete…',
+      'item:DesignVariations:Promote to “*”…',
+      'item:DesignVariations:Carry on in this branch…',
       'dialog:Choose changes › Apply changes'
     ],
     outcome:
-      'Design Variations opens between the sidebars with the chat beside it, one live artboard per branch (the one on the canvas ringed), at the width chosen and scrolled together; a follow-up sent from a branch’s artboard updates that artboard alone; a branch’s whole design, or the style groups, sections and pages ticked of it, apply to the canvas as one Undo step with the components and media they need (named before they are applied), leaving the branches they came from as they were; Combine variations names the branches on the stage in the open conversation’s message box, each once after what was written, and a forked artboard’s Hand off to parent opens the conversation it came from (a new one when that was deleted) with the branch named there (#5178); each branch’s card hides it from the stage while more than two show, and renames or deletes its branch (asked first, as the conversation manager asks) without leaving the stage (#5408); a trackpad’s pinch or Ctrl/Cmd+wheel, over the stage or over a page, zooms the stage smoothly, and the Baseline names every branch shown that was forked at its point (#5408); a request naming branches can read their exact saved design and opens the edit tools their changes need; Escape goes back to the single canvas',
+      'Design Variations opens between the sidebars with the chat beside it, one live artboard per branch (the one on the canvas ringed), at the width chosen and scrolled together; a follow-up sent from a branch’s artboard updates that artboard alone; a branch’s whole design, or the style groups, sections and pages ticked of it, apply to the canvas as one Undo step with the components and media they need (named before they are applied), leaving the branches they came from as they were; Combine variations names the branches on the stage in the open conversation’s message box, each once after what was written, and a forked artboard’s Hand off to parent opens the conversation it came from (a new one when that was deleted) with the branch named there (#5178); each branch’s card hides it from the stage while more than two show, and renames or deletes its branch (asked first, as the conversation manager asks) without leaving the stage (#5408); a forked branch’s card promotes it to the conversation its family started from, asked first naming that conversation: it opens in the chat with the branch’s whole design applied as one Undo step, the other variations archived when ticked, and the stage closes; with that conversation deleted, the card carries on in the branch instead (#5435); a trackpad’s pinch or Ctrl/Cmd+wheel, over the stage or over a page, zooms the stage smoothly, and the Baseline names every branch shown that was forked at its point (#5408); a request naming branches can read their exact saved design and opens the edit tools their changes need; Escape goes back to the single canvas',
     scenario: 'Business starter · scripted model server',
     proof: [
       {
@@ -5749,11 +5751,26 @@ export const INTERACTIONS: Interaction[] = [
         kind: 'e2e',
         step: 'a pinch over an artboard’s page zooms the stage, and a card renames its branch and hides it from the stage'
       },
+      {
+        test: 'tests/e2e/design-variations.mjs',
+        kind: 'e2e',
+        step: 'a branch promoted to the conversation its family started from, the other archived, and Undo taking it back'
+      },
       { test: 'tests/unit/design-variations-browser.test.ts', kind: 'unit' },
       {
         test: 'tests/unit/design-variations-browser.test.ts',
         kind: 'unit',
         step: 'names the branches on the stage in the open conversation’s message box, each once, after what was written (#5178)'
+      },
+      {
+        test: 'tests/unit/design-variations-browser.test.ts',
+        kind: 'unit',
+        step: 'promotes the branch on the canvas to the conversation its family started from, archiving the others once asked (#5435)'
+      },
+      {
+        test: 'tests/unit/design-variations-browser.test.ts',
+        kind: 'unit',
+        step: 'carries on in a branch once the first conversation is deleted, naming it rather than a conversation that is gone (#5435)'
       },
       {
         test: 'tests/unit/design-variations-browser.test.ts',

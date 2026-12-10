@@ -5827,8 +5827,9 @@ export interface ConfirmRequest {
   /** Names a question its asker may take back unanswered (withdrawConfirm), once it no longer needs an answer. */
   key?: string;
   /**
-   * A choice to keep the answer, as a checkbox under the details, unticked each time (#4623): its label. Asked with
-   * confirmRemembering, which says whether it was ticked when the question was confirmed.
+   * A choice to make with the answer, as a checkbox under the details, unticked each time: its label. Keeping the answer
+   * (#4623), or archiving the other variations with a promoted one (#5435). Asked with confirmRemembering, which says
+   * whether it was ticked when the question was confirmed.
    */
   remember?: string;
   /** true = confirm, false = the cancel button, null = dismissed (Escape, ×, backdrop): stay where you were. With
