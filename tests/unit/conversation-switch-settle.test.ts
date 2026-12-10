@@ -70,6 +70,8 @@ const store = (await load('../../src/renderer/src/store')) as {
   projectHistory: (action: 'undo' | 'redo') => void;
   openConversationAfterEdits: (id: string, current?: () => boolean, unsaved?: 'refuse' | 'keepSite') => Promise<Conversation>;
   replaceThread: (c: Conversation) => void;
+  followSite: (e: { workspaceKey: string }) => void;
+  FOLLOW_OVERTOOK: string;
   EditsNotSaved: new (message: string) => Error;
 };
 type Outcome = { ok: boolean; message?: string };
@@ -473,6 +475,31 @@ describe('opening another conversation with an edit on its way (#5403)', () => {
     expect(await toB).toBe(false);
     await vi.waitFor(() => expect(store.getState().conversation?.title).toBe('c_b now'));
     expect(events).toEqual(['open c_b', 'open c_c', 'shown c_b']);
+  });
+
+  it('says a pick was not opened when the chat following History overtook it while it landed edits', async () => {
+    const save = saving();
+    pending.trackApply(save.promise);
+    const toC = store.openThread(store.afterEditsOpen('c_c'), KEY);
+    await wait(20);
+    // Undo of a switch: main followed it, and the chat follows main.
+    mainShows = 'c_h';
+    store.followSite({ workspaceKey: KEY });
+    await vi.waitFor(() => expect(store.getState().conversation?.title).toBe('c_h now'));
+    save.land();
+    expect(await toC).toBe(false);
+    expect(ai.openConversation).not.toHaveBeenCalled();
+    expect(store.getState().toasts.filter((t) => t.text === store.FOLLOW_OVERTOOK)).toHaveLength(1);
+    // A pick overtaken by another pick says nothing of the kind.
+    const save2 = saving();
+    pending.trackApply(save2.promise);
+    const toD = store.openThread(store.afterEditsOpen('c_d'), KEY);
+    await wait(20);
+    const toE = store.openThread(store.afterEditsOpen('c_e'), KEY);
+    save2.land();
+    expect(await toD).toBe(false);
+    expect(await toE).toBe(true);
+    expect(store.getState().toasts.filter((t) => t.text === store.FOLLOW_OVERTOOK)).toHaveLength(1);
   });
 
   it('takes edits again only once the editor shows the design main put on the site, however long that takes', async () => {

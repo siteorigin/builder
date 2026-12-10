@@ -5332,6 +5332,9 @@ const MOVE_SAVE_MS = 10_000;
  */
 const MOVE_HOLD_MS = 60_000;
 
+/** Said of a pick the chat following History overtook while it landed edits (openConversationAfterEdits). */
+export const FOLLOW_OVERTOOK = 'The conversation you picked was not opened: Undo or Redo changed the one shown meanwhile. Pick it again.';
+
 /** A move to another conversation refused because something typed on the site could not be saved first (#5403). */
 export class EditsNotSaved extends Error {}
 
@@ -5423,7 +5426,12 @@ export async function openConversationAfterEdits(
       writing: () => !!opening && assetWritesUnderWay(opening)
     });
     finish();
-    if (!current() || getState().leaving || isLeaving()) throw new Error('Another conversation was opened meanwhile.');
+    if (!current() || getState().leaving || isLeaving()) {
+      // Overtaken by the chat following an Undo or Redo of a switch (#5397), which the author did not ask for here: the
+      // pick is said to be dropped, never silently.
+      if (!getState().leaving && followClaim?.()) toast(FOLLOW_OVERTOOK, 'info');
+      throw new Error('Another conversation was opened meanwhile.');
+    }
     if (unsaved === 'refuse' && problems.length) {
       throw new EditsNotSaved(`${problems.join(' ')} Open the conversation again once that is saved or discarded.`);
     }
