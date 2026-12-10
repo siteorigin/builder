@@ -188,6 +188,7 @@ import {
   type CreateResult,
   type LibraryImport,
   type LibraryFontResult,
+  type StockImport,
   type OpenResult,
   type LandingRun,
   type LandingFailure
@@ -1473,9 +1474,10 @@ export class Controller {
     paths?: string[],
     only?: AssetRecord['kind'],
     choices?: ImportChoices,
-    library?: LibraryImport
+    library?: LibraryImport,
+    stock?: StockImport
   ): Promise<{ ok: boolean; assetIds: string[]; restoredAssetIds?: string[]; message?: string; note?: string; ops?: EditOperation[] }> {
-    return this.assets.importAssets(paths, only, choices, library);
+    return this.assets.importAssets(paths, only, choices, library, stock);
   }
 
   // -------------------------------------------------------------------------

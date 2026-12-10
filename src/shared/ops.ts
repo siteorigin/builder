@@ -251,6 +251,26 @@ const FONT_SOURCE = z.object({
   notice: z.string().min(1).max(64_000),
   unicodeRange: z.string().max(4000).refine(isUnicodeRange, 'Not a CSS unicode-range.').optional()
 });
+/** An https address a stock photo's credit links to (#5205). */
+const STOCK_LINK = z
+  .string()
+  .max(2048)
+  .refine((v) => URL.canParse(v) && new URL(v).protocol === 'https:', 'Not an https address.');
+/** Where a stock photo came from (#5205, AssetRecord.stockSource). */
+const STOCK_SOURCE = z
+  .object({
+    provider: z.literal('openverse'),
+    id: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
+    title: z.string().max(300).optional(),
+    creator: z.string().max(200).optional(),
+    creatorUrl: STOCK_LINK.optional(),
+    license: z.enum(['cc0', 'pdm']),
+    licenseVersion: z.string().max(10).optional(),
+    licenseUrl: STOCK_LINK,
+    landingUrl: STOCK_LINK,
+    source: z.string().min(1).max(60)
+  })
+  .strict();
 /** A style's token link: `{ token }`, or a colour token at part strength, `{ token, alpha }` (checked by validateStyleValue). */
 export const STYLE_TOKEN_REF = z.object({ token: z.string(), alpha: z.number().optional() }).strict();
 const layerBox = z.enum(['border-box', 'padding-box', 'content-box']).optional();
@@ -3197,6 +3217,8 @@ export const OPERATION_SCHEMAS = {
       fontSource: FONT_SOURCE.optional(),
       // Editor only (#5061): a first-party theme's sample picture, under the licence its theme gave it.
       sampleLicense: z.literal('CC0-1.0').optional(),
+      // Editor only (#5205): a stock photo's credit, as the stock photo search recorded it.
+      stockSource: STOCK_SOURCE.optional(),
       originalName: z.string().max(255).optional(),
       duration: AUDIO_DURATION.optional(),
       animated: z.literal(true).optional()

@@ -16,6 +16,7 @@ import { missingKey } from '../ImagesPicker';
 import { chosen, labels } from './asset-labels';
 import { MOVE_PENDING_MS, type FieldAction } from './shared';
 import { ImageBrowser } from './image-browser';
+import { StockPhotoDialog } from '../StockPhotoDialog';
 import { ImagePlaceContext, ImagePlaceItem, useAltWriter } from '../../components/AltWriter';
 
 /**
@@ -186,6 +187,8 @@ export function ImageEditor({
   }, [choosable]);
   const [over, setOver] = useState(false);
   const [importing, setImporting] = useState(false);
+  // Stock photos (#5205), opened from the image browser, for the project it was opened in.
+  const [stock, setStock] = useState<string | null>(null);
   const browseId = useId();
   const card = useRef<HTMLDivElement>(null);
   const chooseBtn = useRef<HTMLButtonElement>(null);
@@ -499,11 +502,34 @@ export function ImageEditor({
           value={v.assetId}
           importing={importing}
           onImport={copyOnly ? undefined : () => void importAndPick()}
+          onStock={
+            copyOnly
+              ? undefined
+              : () => {
+                  const opening = snapshot?.workspaceKey;
+                  closeBrowser(false);
+                  if (opening) setStock(opening);
+                }
+          }
           onPick={(a) => {
             pick(a.id, a.altSuggestion);
             closeBrowser();
           }}
           onClose={closeBrowser}
+        />
+      )}
+      {stock && stock === snapshot?.workspaceKey && (
+        <StockPhotoDialog
+          addLabel="Use photo"
+          onClose={() => {
+            setStock(null);
+            requestAnimationFrame(() => chooseBtn.current?.focus());
+          }}
+          onDownloaded={(path, release) => {
+            setStock(null);
+            // Into this field as it is now, as an image imported from the browser goes (importAndPick).
+            void importAndPick([path]).finally(release);
+          }}
         />
       )}
       {why && (

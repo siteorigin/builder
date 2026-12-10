@@ -2261,6 +2261,12 @@ export interface AssetRecord {
    * is updated or removed. A new file for the picture (asset.relink) takes it away; only the app ever sets it.
    */
   sampleLicense?: 'CC0-1.0';
+  /**
+   * For a photo added from the stock photo search (#5205): where it came from, who made it and the licence it is under,
+   * recorded by the app as it adds the photo. Assets shows the credit, and a source export lists it. A new file for the
+   * picture (asset.relink) takes it away; only the app ever sets it.
+   */
+  stockSource?: StockSource;
   /** For a font: the family it provides and the weight (or variable range, "100 900") and style of this file. */
   font?: FontFace;
   /**
@@ -2326,6 +2332,27 @@ export interface FontSource {
   notice: string;
   /** The characters this file draws, as a CSS unicode-range, when it is one subset of its family. */
   unicodeRange?: string;
+}
+
+/**
+ * Where a stock photo came from (#5205): the Openverse result the author chose, with its credit and licence. Only
+ * licences that ask nothing of a site are offered (CC0 1.0 and the Public Domain Mark), so the credit is kept as a
+ * courtesy and a record, never as a condition of use.
+ */
+export interface StockSource {
+  provider: 'openverse';
+  /** The photo's ID at Openverse. */
+  id: string;
+  title?: string;
+  creator?: string;
+  creatorUrl?: string;
+  license: 'cc0' | 'pdm';
+  licenseVersion?: string;
+  licenseUrl: string;
+  /** The photo's own page, at the collection it is in. */
+  landingUrl: string;
+  /** The collection it is in, as Openverse names it (`flickr`, `stocksnap`, `wikimedia`). */
+  source: string;
 }
 
 export interface AssetsDoc {

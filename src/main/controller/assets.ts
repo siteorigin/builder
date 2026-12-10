@@ -60,7 +60,7 @@ import { LibraryImageReader } from '../project/library-image';
 import { perf, timed } from '../perf';
 import type { ControllerContext, Coordinators } from './context';
 import type { AutoAlt } from '../auto-alt';
-import type { LibraryImport } from './support';
+import type { LibraryImport, StockImport } from './support';
 
 /** The image a recovery was made for changed (relinked, removed) before its files could be written. */
 class AssetChanged extends Error {}
@@ -451,7 +451,8 @@ export class AssetCoordinator {
     paths?: string[],
     only?: AssetRecord['kind'],
     choices?: ImportChoices,
-    library?: LibraryImport
+    library?: LibraryImport,
+    stock?: StockImport
   ): Promise<{ ok: boolean; assetIds: string[]; restoredAssetIds?: string[]; message?: string; note?: string; ops?: EditOperation[] }> {
     const s = this.context.session;
     if (!s) return { ok: false, assetIds: [] };
@@ -485,13 +486,14 @@ export class AssetCoordinator {
           reviewed,
           only,
           admitted.edit && s.activeRun?.id === answering.runId ? answering.runId : null,
-          library
+          library,
+          stock
         );
       } finally {
         admitted.done();
       }
     }
-    return this.importAssetsNow(s, picked, refused, reviewed, only, null, library);
+    return this.importAssetsNow(s, picked, refused, reviewed, only, null, library, stock);
   }
 
   private importAssetsNow(
@@ -501,7 +503,8 @@ export class AssetCoordinator {
     reviewed: Map<string, ImportChoices['files'][number]>,
     only: AssetRecord['kind'] | undefined,
     askingRun: string | null,
-    library?: LibraryImport
+    library?: LibraryImport,
+    stock?: StockImport
   ): Promise<{ ok: boolean; assetIds: string[]; restoredAssetIds?: string[]; message?: string; note?: string; ops?: EditOperation[] }> {
     // A switch for automatic alt text that can't take pictures now asks again, for the imports after this one (#4269).
     if (this.autoAlt && !this.autoAlt.accepting()) void this.autoAlt.refresh().catch(() => undefined);
@@ -621,6 +624,12 @@ export class AssetCoordinator {
                   ...(font ? { font } : {}),
                   ...(fontSource && existing ? { fontSource } : {})
                 });
+              // A stock photo (#5205) keeps its credit, and starts with its title as its alt text when that says what it shows.
+              const stocked = stock?.get(picked[i]);
+              if (stocked && !existing && record.kind === 'image') {
+                record.stockSource = stocked.source;
+                if (stocked.alt && !record.altSuggestion?.trim()) record.altSuggestion = stocked.alt;
+              }
               if (!existing) ops.push({ type: 'asset.add' as const, asset: this.awaitingAlt(record, altRoute) });
             }
             for (const { record, names } of matched.values()) {

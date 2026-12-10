@@ -2532,6 +2532,17 @@ export class ProjectSession extends EventEmitter {
                 recoverable: true
               }
             };
+          // A stock photo's credit (#5205) is the stock photo search's record of the photo it downloaded, never the assistant's word.
+          if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'asset.add' && o.asset.stockSource !== undefined))
+            return {
+              ok: false,
+              revision: this.revision,
+              error: {
+                code: 'SCOPE_MISMATCH',
+                message: 'Only the stock photo search can record where a stock photo came from. Add the picture without it.',
+                recoverable: true
+              }
+            };
           let next: ProjectState;
           let results;
           const applying = perf.span('session.applyOperations');

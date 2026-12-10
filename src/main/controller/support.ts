@@ -6,7 +6,7 @@ import { app } from 'electron';
 import { join } from 'node:path';
 import type { DamagedProject, NearbyProject, SiteDiscovery, StarterRefusal, TrustRequest, WebsiteStart, WordPressStart } from '@shared/api';
 import type { EditOperation } from '@shared/ops';
-import type { FontCategory, FontSource } from '@shared/types';
+import type { FontCategory, FontSource, StockSource } from '@shared/types';
 import { ProjectSession } from '../project/session';
 
 export const STALE_PASTE = 'The page changed while the component was being pasted. Paste it again.';
@@ -20,6 +20,12 @@ export function defaultProjectsFolder(): string {
 }
 
 /** A family from the font library being imported (#1916): into this session only, each file with where it came from. */
+/**
+ * Photos from the stock photo search (#5205) being imported, by the path each was downloaded to: the credit the main
+ * process kept for it (src/main/stock-photos.ts), and the alt text its title suggests. Never the editor's word.
+ */
+export type StockImport = ReadonlyMap<string, { source: StockSource; alt: string }>;
+
 export interface LibraryImport {
   session: ProjectSession;
   sources: ReadonlyMap<string, FontSource>;
