@@ -138,7 +138,10 @@ describe.skipIf(!browserInstalled)('the stock photo search (#5205)', { timeout: 
     await page.getByRole('searchbox', { name: 'Search stock photos' }).fill(q);
     await page.getByRole('searchbox', { name: 'Search stock photos' }).press('Enter');
   };
-  const tiles = () => page.locator('.stock-tile').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
+  const tiles = () =>
+    page
+      .locator('.stock-tile')
+      .evaluateAll((els) => els.map((el) => (el as unknown as { getAttribute(n: string): string | null }).getAttribute('aria-label')));
 
   it('shows each photo’s credit and licence before it is added, and hands the chosen photo’s file on', async () => {
     await open();
