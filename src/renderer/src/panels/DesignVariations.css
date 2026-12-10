@@ -290,9 +290,12 @@
     background: white;
     transform-origin: 0 0;
   }
+  /* Over a branch's reason note (the same layer, later), so a Try again it shares a short card with is never under it;
+     under the zoom bar. */
   .variations-state {
     position: absolute;
     inset: 0;
+    z-index: 2;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -312,6 +315,10 @@
   .variations-state.problem {
     flex-direction: column;
     gap: 10px;
+    pointer-events: none;
+  }
+  .variations-state.problem button {
+    pointer-events: auto;
   }
   .variations-state.problem p {
     display: flex;

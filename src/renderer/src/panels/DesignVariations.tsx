@@ -59,11 +59,23 @@ const NO_RUNS: Record<string, RunState> = {};
 const NO_ENDS: Record<string, RunEnd> = {};
 
 /**
- * A branch's request that ended without finishing (#5402), as its artboard says it: the chat's word for its turn
- * (`label`, never color alone), what a screen reader hears as it ends (`said`), and why, until its turn's result says
- * (`why`).
+ * A branch's request that ended without doing all it was asked (#5402), as its artboard says it: the chat's word for
+ * its turn (`label`, never color alone), what a screen reader hears as it ends (`said`), and why, until its turn's
+ * result says (`why`).
  */
-const UNFINISHED: Partial<Record<RunStatus, { label: string; tone: string; said: string; why: string }>> = {
+interface Unfinished {
+  label: string;
+  tone: string;
+  said: string;
+  why: string;
+}
+const UNFINISHED: Partial<Record<RunStatus, Unfinished>> = {
+  partial: {
+    label: 'Partly done',
+    tone: '',
+    said: 'the AI did part of the request in this branch',
+    why: 'The AI did part of the request. Its chat says what is left.'
+  },
   failed: {
     label: 'Failed',
     tone: ' red',
@@ -83,6 +95,16 @@ const UNFINISHED: Partial<Record<RunStatus, { label: string; tone: string; said:
     why: 'A file changed outside SiteOrigin Builder, so the AI’s changes were kept for review in its chat.'
   }
 };
+/** A request that changed nothing and left what was asked unfinished: the chat's Not finished. */
+const NOT_FINISHED: Unfinished = {
+  label: 'Not finished',
+  tone: '',
+  said: 'the AI’s request in this branch is not finished',
+  why: 'The AI’s request is not finished. Its chat says what is left.'
+};
+/** How `end` is said on its artboard while it did not do all it was asked; null for one that did (or a plain answer). */
+const unfinishedOf = (end: RunEnd): Unfinished | null =>
+  end.status === 'no-changes' ? (end.incomplete ? NOT_FINISHED : null) : (UNFINISHED[end.status] ?? null);
 
 /** How long a page gets to load once prepared, before its artboard says it did not. */
 const LOAD_MS = 15_000;
@@ -881,11 +903,12 @@ function Artboard({
     return () => clearTimeout(done);
   }, [updating]);
   /**
-   * Its branch's last request failed, was stopped or left its changes for review (#5402): said until another is sent,
-   * however the card came to show it, rather than leave the design it started from looking made. Its chat says more,
-   * and is where it is sent again.
+   * Its branch's last request failed, was stopped, did only part of what was asked or left its changes for review
+   * (#5402): said until another is sent, however the card came to show it, rather than leave its design looking made.
+   * Its chat says more, and is where it is sent again.
    */
-  const unfinished = !working && ended && UNFINISHED[ended.status] ? { ...ended, ...UNFINISHED[ended.status]! } : null;
+  const words = !working && ended ? unfinishedOf(ended) : null;
+  const unfinished = ended && words ? { ...ended, ...words } : null;
   /** The request it watched finished, and its page is shown again (or can't be): said once, never for one that didn't. */
   const finished = !working && !unfinished && made && ended && ended.runId === watched ? ended : null;
   /** Still being made, or made and its page not yet shown again: nothing to take from it or hand on yet. */

@@ -1318,9 +1318,9 @@ describe('how each conversationâ€™s last request ended is kept, for its branchâ€
   const thread = (id: string): Conversation => ({ id, title: id, createdAt: at, messages: [] });
   type End = { runId: string; status: RunStatus; summary?: string };
   const ends = () => (store.getState() as ChatState & { aiRunEnds: Record<string, End> }).aiRunEnds;
-  const status = (runId: string, conversationId: string, s: RunStatus, target?: 'draft') =>
-    store.applyAiEvent({ runId, conversationId, kind: 'status', status: s, mode: 'edit', ...(target ? { target } : {}) });
-  const result = (runId: string, conversationId: string, s: RunStatus, summary: string) =>
+  const status = (runId: string, conversationId: string, s: RunStatus, target?: 'draft', mode: ChatMode = 'edit') =>
+    store.applyAiEvent({ runId, conversationId, kind: 'status', status: s, mode, ...(target ? { target } : {}) });
+  const result = (runId: string, conversationId: string, s: RunStatus, summary: string, incomplete = false) =>
     store.applyAiEvent({
       runId,
       conversationId,
@@ -1331,7 +1331,7 @@ describe('how each conversationâ€™s last request ended is kept, for its branchâ€
         text: '',
         time: at,
         runId,
-        result: { status: s, summary, changes: [], validation: [], canUndo: false }
+        result: { status: s, summary, changes: [], validation: [], canUndo: false, ...(incomplete ? { incomplete: true } : {}) }
       }
     });
   const reset = () =>
@@ -1343,6 +1343,7 @@ describe('how each conversationâ€™s last request ended is kept, for its branchâ€
       runMode: null,
       runConversationId: null,
       aiRunEnds: {},
+      chatUnread: {},
       snapshot: { workspaceKey: 'w1' }
     } as Partial<ChatState>);
 
@@ -1374,6 +1375,36 @@ describe('how each conversationâ€™s last request ended is kept, for its branchâ€
     expect(ends()).toEqual({ c_b: { runId: 'r_end2', status: 'cancelled' }, c_a: { runId: 'r_end3', status: 'completed' } });
     // Nor is any of it the next opening's.
     store.setState({ snapshot: { workspaceKey: 'w2' } } as Partial<ChatState>);
+    expect(ends()).toEqual({});
+  });
+
+  it('keeps whether a request left what was asked unfinished, and nothing of a questionâ€™s or a detached requestâ€™s', () => {
+    reset();
+    status('r_end7', 'c_a', 'running', 'draft');
+    status('r_end7', 'c_a', 'no-changes', 'draft');
+    result('r_end7', 'c_a', 'no-changes', 'This request is not finished: nothing was changed.', true);
+    expect(ends()).toEqual({
+      c_a: { runId: 'r_end7', status: 'no-changes', summary: 'This request is not finished: nothing was changed.', incomplete: true }
+    });
+    // A question asked there after it changes no design: its end neither replaces that one nor is kept.
+    status('r_end8', 'c_a', 'running', undefined, 'ask');
+    status('r_end8', 'c_a', 'failed', undefined, 'ask');
+    expect(Object.keys(ends())).toEqual(['c_a']);
+    expect(ends().c_a!.runId).toBe('r_end7');
+    // A request this window filed in no conversation as its project closed ends in none, whatever its end says.
+    status('r_end9', 'c_b', 'running', 'draft');
+    store.setState(store.detachedRun());
+    status('r_end9', 'c_b', 'failed', 'draft');
+    expect(Object.keys(ends())).toEqual(['c_a']);
+  });
+
+  it('keeps an end heard before any project shows, as a window reloaded on one hears it, and clears it for the next', () => {
+    reset();
+    store.setState({ snapshot: null } as unknown as Partial<ChatState>);
+    status('r_end10', 'c_a', 'cancelled', 'draft');
+    store.setState({ snapshot: { workspaceKey: 'w1' } } as Partial<ChatState>);
+    expect(ends()).toEqual({ c_a: { runId: 'r_end10', status: 'cancelled' } });
+    store.setState({ snapshot: null } as unknown as Partial<ChatState>);
     expect(ends()).toEqual({});
   });
 

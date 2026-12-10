@@ -4961,23 +4961,24 @@ export const detachedRun = (): Partial<State> => {
 };
 
 /**
- * How a request ended (State.aiRunEnds, #5402): its run, its status, and the summary its turn's result gave, once that
- * is told (just after the status).
+ * How a request ended (State.aiRunEnds, #5402): its run and its status, and, once its turn's result is told (just after
+ * the status), the summary it gave and whether it left what was asked unfinished (`incomplete`).
  */
 export interface RunEnd {
   runId: string;
   status: RunStatus;
   summary?: string;
+  incomplete?: true;
 }
 
 /**
  * `ends` after status event `e` of a request (`was`: how it was tracked): its end recorded against its conversation
  * (`terminal`), or, as another request is filed in that conversation, the end before it let go of. A request filed in no
- * conversation (its project closed) changes nothing.
+ * conversation (its project closed) changes nothing, nor does a question, which changes no design.
  */
 function runEndsAfter(ends: Record<string, RunEnd>, e: AiEvent, terminal: boolean, was: RunState | null): Record<string, RunEnd> {
   const id = e.conversationId;
-  if (!id || was?.conversationId === '') return ends;
+  if (!id || was?.conversationId === '' || (e.mode ?? was?.mode) === 'ask') return ends;
   if (terminal) return { ...ends, [id]: { runId: e.runId, status: e.status! } };
   if (!Object.hasOwn(ends, id)) return ends;
   const { [id]: _replaced, ...rest } = ends;
@@ -5083,13 +5084,15 @@ export function applyAiEvent(e: AiEvent) {
     return;
   }
   const conv = s.conversation;
-  // Why a request ended, as its turn's result says (#5402), whichever conversation shows: kept with that end while it is
-  // still its conversation's last.
-  if (e.kind === 'message' && e.message?.role === 'assistant' && e.message.result) {
-    const end = s.aiRunEnds?.[e.conversationId];
-    const summary = typeof e.message.result.summary === 'string' ? e.message.result.summary.trim() : '';
-    if (end && end.runId === e.runId && summary && end.summary !== summary)
-      setState({ aiRunEnds: { ...s.aiRunEnds, [e.conversationId]: { ...end, summary } } });
+  // Why a request ended, and whether it left what was asked unfinished, as its turn's result says (#5402), whichever
+  // conversation shows: kept with that end while it is still its conversation's last.
+  const end = e.kind === 'message' && e.message?.role === 'assistant' && e.message.result ? s.aiRunEnds?.[e.conversationId] : undefined;
+  if (end && end.runId === e.runId) {
+    const result = e.message!.result!;
+    const summary = typeof result.summary === 'string' ? result.summary.trim() : '';
+    const told: RunEnd = { ...end, ...(summary ? { summary } : {}), ...(result.incomplete ? { incomplete: true as const } : {}) };
+    if (told.summary !== end.summary || told.incomplete !== end.incomplete)
+      setState({ aiRunEnds: { ...s.aiRunEnds, [e.conversationId]: told } });
   }
   // The conversation is still being read for (showConversation): what it says now is read again once it shows.
   if (showing && e.conversationId === showing.id) showing.missed = true;
@@ -5385,13 +5388,14 @@ function catchUpConversation(id: string, opening: string | undefined) {
 }
 
 // A conversation is read once it shows (#4546), and what was unread in one project is nothing to the next; nor is how its
-// requests ended (#5402).
+// requests ended (#5402), though an end heard before any project shows (a window reloaded on one) is that project's.
 useStore.subscribe((s, prev) => {
   const key = s.snapshot?.workspaceKey;
-  if (key !== prev.snapshot?.workspaceKey) {
+  const was = prev.snapshot?.workspaceKey;
+  if (key !== was) {
     const cleared = {
       ...(Object.keys(s.chatUnread).length ? { chatUnread: {} } : {}),
-      ...(Object.keys(s.aiRunEnds ?? {}).length ? { aiRunEnds: {} } : {})
+      ...(was != null && Object.keys(s.aiRunEnds ?? {}).length ? { aiRunEnds: {} } : {})
     };
     if (Object.keys(cleared).length) return void setState(cleared);
   }
