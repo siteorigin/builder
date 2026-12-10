@@ -1106,6 +1106,10 @@ describe('Content mode keeps the starters to what it lets through (#5244)', () =
     // An image on the page without alt text is described; one with it is left as it is.
     const hero = addHero(state, second, { assetId: 'a_harbor', alt: '' });
     expect(starters(state, second)[0].text).toBe('Write alt text for the “Harbor light” image on the “お問い合わせ” page');
+    // Not while the picture comes from somewhere else, which Content mode keeps.
+    hero.listSources = { image: { sourceId: 'src' } } as unknown as InstanceNode['listSources'];
+    expect(texts(starters(state, second)).join('\n')).not.toMatch(/alt text/);
+    delete hero.listSources;
     (hero.props.image as { alt: string }).alt = 'The harbor at dusk';
     noneRefused(starters(state, second));
     // An empty image the page holds is filled.

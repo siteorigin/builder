@@ -4,6 +4,7 @@ import type {
   ElementRef,
   GraphNode,
   ImageValue,
+  InstanceNode,
   NodeTree,
   PageDoc,
   ProjectState,
@@ -82,6 +83,8 @@ interface ImageSlot {
   decorative: boolean;
   /** The component describes the image itself (its name, say) when it has no text of its own. */
   fallback: boolean;
+  /** Content mode lets a change set its picture and alt text where it is (writableProp). */
+  writable: boolean;
 }
 
 interface Content {
@@ -109,7 +112,7 @@ function plainOf(v: unknown): string {
   return '';
 }
 
-function slotOf(state: ProjectState, v: unknown, fallback = false): ImageSlot | null {
+function slotOf(state: ProjectState, v: unknown, fallback = false, writable = true): ImageSlot | null {
   if (!v || typeof v !== 'object' || isBinding(v)) return null;
   const image = v as Partial<ImageValue>;
   const asset = typeof image.assetId === 'string' ? own(state.assets.assets, image.assetId) : undefined;
@@ -117,7 +120,8 @@ function slotOf(state: ProjectState, v: unknown, fallback = false): ImageSlot | 
     asset: asset?.kind === 'image' ? asset : null,
     alt: typeof image.alt === 'string' ? image.alt : '',
     decorative: image.decorative === true,
-    fallback
+    fallback,
+    writable
   };
 }
 
@@ -166,7 +170,7 @@ function contentOf(state: ProjectState, tree: NodeTree, rootIds: string[], top =
       // A table is changed as a whole, which Content mode keeps for the design.
       copy(texts.filter((x) => typeof x === 'string' && x.trim()).join(' '), false);
     } else if (schema.type === 'image') {
-      const slot = slotOf(state, v, described.has(key));
+      const slot = slotOf(state, v, described.has(key), writable);
       if (slot) out.images.push(slot);
     } else if (schema.type === 'list' && Array.isArray(v)) {
       for (const item of v) {
@@ -193,16 +197,8 @@ function contentOf(state: ProjectState, tree: NodeTree, rootIds: string[], top =
       const def = own(state.components, n.definitionId);
       const described = describedImages(def);
       const props = n.props ?? {};
-      const feed = Object.values(def?.properties ?? {}).some((p) => p.type === 'list' && p.feed === 'entries');
       for (const [key, schema] of Object.entries(def?.properties ?? {})) {
-        // What Content mode keeps for the site's setup: which entries a feed shows, a list filled from elsewhere (its
-        // rows kept here are not what shows), and where a contact form sends.
-        const writable =
-          top &&
-          !(feed && (ENTRY_QUERY_PROPS as readonly string[]).includes(key)) &&
-          !(schema.type === 'list' && schema.feed === 'entries') &&
-          !Object.hasOwn(n.listSources ?? {}, key) &&
-          !formDestination(state)(n.definitionId, key);
+        const writable = top && !!def && writableProp(state, n, def, key);
         field(schema, Object.hasOwn(props, key) ? props[key] : schema.default, key, described, writable);
       }
       // Copy written into the component itself (a component made from a filled section) is on the page too.
@@ -220,6 +216,22 @@ function contentOf(state: ProjectState, tree: NodeTree, rootIds: string[], top =
 }
 
 const pageContent = (state: ProjectState, page: PageDoc): Content => contentOf(state, page, page.rootIds);
+
+/**
+ * Whether Content mode lets a change set this property of a placement (pipeline/content-mode.ts), as far as its kind of
+ * value allows: not which entries a feed shows, a list filled from elsewhere (its rows kept here are not what shows),
+ * or a property that also says where a contact form sends.
+ */
+function writableProp(state: ProjectState, n: InstanceNode, def: ComponentDefinition, key: string): boolean {
+  const schema = own(def.properties, key);
+  const feed = Object.values(def.properties).some((p) => p.type === 'list' && p.feed === 'entries');
+  return (
+    !(feed && (ENTRY_QUERY_PROPS as readonly string[]).includes(key)) &&
+    !(schema?.type === 'list' && schema.feed === 'entries') &&
+    !Object.hasOwn(n.listSources ?? {}, key) &&
+    !formDestination(state)(n.definitionId, key)
+  );
+}
 
 /** Whether a property says where a contact form sends, read once per project state. */
 const destinations = new WeakMap<ProjectState, FormDestinationLookup>();
@@ -268,18 +280,14 @@ function emptyStepPicture(state: ProjectState, tree: NodeTree): boolean {
 function fillable(state: ProjectState, page: PageDoc, u: ReturnType<typeof unfilledImages>[number]): boolean {
   const n = own(page.nodes, u.nodeId);
   if (n?.kind === 'image') return true;
-  return (
-    !!u.field &&
-    n?.kind === 'instance' &&
-    !Object.hasOwn(n.listSources ?? {}, u.field.prop) &&
-    !formDestination(state)(n.definitionId, u.field.prop)
-  );
+  const def = n?.kind === 'instance' ? own(state.components, n.definitionId) : undefined;
+  return !!u.field && n?.kind === 'instance' && !!def && writableProp(state, n, def, u.field.prop);
 }
 
 /** The one starter about the page's pictures: the first of an image to describe, an empty image to fill, a new image to place. */
 function imageStarter(state: ProjectState, usage: Record<string, number>, page: PageDoc, content: Content, locked: boolean): string | null {
   const on = pageName(state, page);
-  const undescribed = content.images.find((s) => s.asset && !s.decorative && !s.fallback && !s.alt.trim());
+  const undescribed = content.images.find((s) => s.asset && !s.decorative && !s.fallback && !s.alt.trim() && (!locked || s.writable));
   if (undescribed?.asset) return `Write alt text for the ${quoted(undescribed.asset.name)} image on the ${on} page`;
   const library = imageAssets(state).sort(newestFirst);
   const unused = library.filter((a) => !(usage[a.id] > 0));
@@ -314,7 +322,8 @@ function contentStarter(state: ProjectState, page: PageDoc, content: Content, lo
   const on = pageName(state, page);
   if (locked) {
     if (!content.editable) return null;
-    return isSparse(content) ? `Tighten the wording on the ${on} page` : `Make the opening of the ${on} page warmer and more confident`;
+    // The words it may change, wherever they are: its opening may be the design's.
+    return isSparse(content) ? `Tighten the wording on the ${on} page` : `Make the words on the ${on} page warmer and more confident`;
   }
   // An empty page is where an author arrives with its copy already written: the starter is the first line of a message
   // the copy is pasted under.
@@ -331,7 +340,7 @@ function otherPageStarter(state: ProjectState, page: PageDoc, locked: boolean): 
     if (!content.editable) return null;
     return isSparse(content)
       ? `On another page, ${on}: tighten its wording`
-      : `On another page, ${on}: make the opening shorter and easier to scan`;
+      : `On another page, ${on}: make its words shorter and easier to scan`;
   }
   if (!page.rootIds.length) return `On another page, ${on}: add an introduction and the sections it needs`;
   if (isSparse(pageContent(state, page))) return `On another page, ${on}: build out its content, it is mostly empty`;
