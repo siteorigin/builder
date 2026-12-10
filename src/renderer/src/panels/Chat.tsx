@@ -3110,7 +3110,8 @@ export function Chat() {
     }
     // Sent for the model the composer names now: if Settings or the local server would send it elsewhere by the time it
     // runs, nothing is sent and the turn says so.
-    let r: Awaited<ReturnType<typeof api.ai.send>> & Partial<Pick<Awaited<ReturnType<typeof api.ai.tryVariations>>, 'conversation'>>;
+    let r: Awaited<ReturnType<typeof api.ai.send>> &
+      Partial<Pick<Awaited<ReturnType<typeof api.ai.tryVariations>>, 'conversation' | 'variations'>>;
     // The message is shown once it arrives, wherever the log was; it can arrive before main's answer. A queued one sent by
     // itself leaves the reader where they are.
     if (!opts?.keepFocus) {
@@ -3123,6 +3124,8 @@ export function Chat() {
     }
     // A colour still being picked is saved before the AI takes the project, which would refuse it.
     sendPicksAhead();
+    // The editor as it was when the variations were asked for: the stage never covers a view opened while they were made.
+    const asked = getState();
     try {
       const recipient = composerRecipient();
       r = opts?.variations
@@ -3158,7 +3161,11 @@ export function Chat() {
       });
       if (r.message) toast(r.message, 'info');
       // Compared only where they were asked for: with that conversation still open, in the same opening of the project.
-      if (here) void openDesignVariations();
+      // The starting branch and every variation made are shown, not the stage's own first three.
+      if (here) {
+        const made = (r.variations ?? []).map((v) => v.conversationId);
+        void openDesignVariations({ select: [r.conversation!.id, ...made], asked });
+      }
     }
     // A continuation was never typed, so whatever is in the composer is the user's own next message.
     if (context) return true;
