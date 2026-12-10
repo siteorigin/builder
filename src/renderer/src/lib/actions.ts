@@ -2965,6 +2965,15 @@ export function combineVariations(branches: readonly { id: string; title: string
   return true;
 }
 
+/** The branches the stage shows, kept for its next opening in this project and family (#5434). */
+export function keepDesignVariationsSelection(opening: string, family: string, ids: string[]) {
+  const was = getState().designVariationsKept;
+  const families = was && was.opening === opening ? was.families : {};
+  const had = families[family];
+  if (had && had.length === ids.length && had.every((id, i) => id === ids[i])) return;
+  setState({ designVariationsKept: { opening, families: { ...families, [family]: [...ids] } } });
+}
+
 /** Leave Design Variations, back to the single canvas (#5175). */
 export function closeDesignVariations() {
   if (getState().designVariations) setState({ designVariations: null });

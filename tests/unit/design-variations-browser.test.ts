@@ -794,6 +794,28 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await expect.poll(() => cards().count()).toBe(3);
   });
 
+  it('shows the same branches when closed and opened again, and not another family’s (#5434)', async () => {
+    await shown();
+    await page.getByRole('button', { name: /3 of 3 branches/ }).click();
+    await page.getByRole('menu', { name: 'Branches' }).getByRole('menuitemcheckbox', { name: 'Brand refresh' }).click();
+    await expect.poll(() => cards().count()).toBe(2);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Close Design Variations' }).click();
+    await page.getByTestId('design-variations').waitFor({ state: 'detached' });
+    await page.evaluate("window.setState({ designVariations: { opening: 'w1', family: 'c_root' } })");
+    await page.getByTestId('design-variations').waitFor();
+    await expect.poll(() => page.getByRole('button', { name: /branches/ }).textContent()).toContain('2 of 3 branches');
+    expect(await cards().count()).toBe(2);
+    // Another project opening's stage starts afresh, with its own first choice.
+    await page.getByRole('button', { name: 'Close Design Variations' }).click();
+    await page.getByTestId('design-variations').waitFor({ state: 'detached' });
+    await page.evaluate(
+      "window.setState({ designVariationsKept: { ...window.store.getState().designVariationsKept, opening: 'w2' }, designVariations: { opening: 'w1', family: 'c_root' } })"
+    );
+    await page.getByTestId('design-variations').waitFor();
+    await expect.poll(() => page.getByRole('button', { name: /branches/ }).textContent()).toContain('3 of 3 branches');
+  });
+
   /** Opens a card's More actions, by its branch's title. */
   const more = async (title: string) => {
     await page.getByRole('button', { name: `More actions for “${title}”` }).click();

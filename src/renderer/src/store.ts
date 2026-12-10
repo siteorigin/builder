@@ -765,6 +765,11 @@ export interface State {
    */
   designVariations: { opening: string; family: string; select?: string[] } | null;
   /**
+   * The branches Design Variations showed when it was last closed (#5434), by the opening and each family they belong to:
+   * put back as the stage opens again for that family, so a branch compared isn't dropped off the stage by closing it.
+   */
+  designVariationsKept: { opening: string; families: Record<string, string[]> } | null;
+  /**
    * Counts the changes made in the editor to the project's list of conversations (a rename, a delete): what keeps its
    * own copy of the list (Design Variations, its toggle in the chat) reads it again as it moves.
    */
@@ -1372,6 +1377,7 @@ const live = create<State>((set) => ({
   componentPreview: null,
   assetsExpanded: null,
   designVariations: null,
+  designVariationsKept: null,
   conversationsEdited: 0,
   chatVariations: null,
   viewport: 1280,
