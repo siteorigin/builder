@@ -163,7 +163,8 @@ export function slideStaysInPage(tree: NodeTree, nodeId: string): boolean {
 export type ScrollMotionPlace = 'page' | 'nested';
 
 /** The owners whose containers can move with the scroll: a page, and a component's design. */
-export const scrollMotionOwner = (ownerKind: string): ownerKind is 'page' | 'component' => ownerKind === 'page' || ownerKind === 'component';
+export const scrollMotionOwner = (ownerKind: string): ownerKind is 'page' | 'component' =>
+  ownerKind === 'page' || ownerKind === 'component';
 
 /**
  * Every container of `ownerKind`'s `tree` that can move with the scroll, and where it sits (ScrollMotionPlace): each

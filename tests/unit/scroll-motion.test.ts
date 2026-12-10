@@ -29,6 +29,7 @@ import { ProjectSession } from '../../src/main/project/session';
 const LANDING = 'pg_landing';
 const page = (id: string): OwnerRef => ({ kind: 'page', id });
 const RISE: ScrollMotion = { preset: 'rise', distance: 32, start: 10, end: 70 };
+const SLIDE: ScrollMotion = { preset: 'slide-left', distance: 24, start: 0, end: 80 };
 const setMotion = (owner: OwnerRef, nodeId: string, motion: unknown): EditOperation =>
   ({ type: 'node.setScrollMotion', owner, nodeId, motion }) as EditOperation;
 const setAppear = (owner: OwnerRef, nodeId: string, value: unknown): EditOperation => ({
@@ -123,11 +124,12 @@ describe('the scroll motion contract', () => {
       'rise'
     ])
       expect(ok(bad), JSON.stringify(bad)).toBe(false);
-    // Only a page: the shared header and footer, designs and layouts are refused before they reach the engine.
+    // A page or a design (#5379): the shared header and footer and the layouts are refused before they reach the engine.
+    expect(validateOperation(setMotion({ kind: 'component', id: 'c' }, 'n', RISE)).ok).toBe(true);
     for (const owner of [
       { kind: 'shell', id: 'header' },
-      { kind: 'component', id: 'c' },
-      { kind: 'template', id: 'posts' }
+      { kind: 'template', id: 'posts' },
+      { kind: 'archive', id: 'posts' }
     ])
       expect(validateOperation(setMotion(owner as OwnerRef, 'n', RISE)).ok).toBe(false);
     // Nothing the operation does not name: no part, item, size or state.
@@ -185,13 +187,16 @@ describe('setting scroll motion', () => {
     expect(refused(after, setAppear(page(LANDING), section, 'lift'))).toMatch(/moves with the scroll/);
   });
 
-  it('refuses anything but an ordinary container of a page', () => {
+  it('refuses anything but a container drawn on a page, and a slide anywhere but an ordinary one', () => {
     const { s, section } = landing();
     const heading = insert(s, page(LANDING), 'heading', section);
     expect(refused(heading.s, setMotion(page(LANDING), heading.id, RISE))).toMatch(/Only containers/);
-    // A container repeated for each item of a list is drawn as part of the list.
+    // A container repeated for each item of a list is drawn as part of the list: it rises, fades or scales, never slides
+    // (#5379), since only an ordinary container sits inside the page's clip.
     const repeated = underRepeat(heading.s, section);
-    expect(refused(repeated.s, setMotion(page(LANDING), repeated.child, RISE))).toMatch(/not one inside a list/);
+    expect(refused(repeated.s, setMotion(page(LANDING), repeated.child, SLIDE))).toMatch(
+      /can slide: inside a list, a slot .* use rise, fade, scale/
+    );
     // A placement is no container, and content it shows in a slot is drawn as part of it.
     const tree = repeated.s.pages[LANDING];
     const hero = tree.rootIds.find((id) => tree.nodes[id].kind === 'instance')!;
@@ -200,7 +205,11 @@ describe('setting scroll motion', () => {
     const placed = slotted.pages[LANDING].nodes[hero] as unknown as { slots?: Record<string, string[]> };
     slotted.pages[LANDING].nodes.n_slotted = { id: 'n_slotted', kind: 'element', tag: 'div', children: [] } as never;
     placed.slots = { ...placed.slots, content: [...(placed.slots?.content ?? []), 'n_slotted'] };
-    expect(refused(slotted, setMotion(page(LANDING), 'n_slotted', RISE))).toMatch(/not one inside a list, a slot/);
+    expect(refused(slotted, setMotion(page(LANDING), 'n_slotted', SLIDE))).toMatch(/can slide/);
+    // A container the page doesn't draw (left out of every list by a hand edit) takes none.
+    const orphan = structuredClone(s);
+    orphan.pages[LANDING].nodes.n_orphan = { id: 'n_orphan', kind: 'element', tag: 'div', children: [] } as never;
+    expect(refused(orphan, setMotion(page(LANDING), 'n_orphan', RISE))).toMatch(/isn’t drawn anywhere/);
     expect(refused(s, setMotion(page(LANDING), 'n_missing', RISE))).toMatch(/does not exist/);
     expect(refused(s, setMotion(page('pg_missing'), section, RISE))).toMatch(/does not exist/);
     // A value a direct caller passes past the operation's schema is still checked.
@@ -228,9 +237,9 @@ describe('setting scroll motion', () => {
       nodeOf(applyOperations(entering, [setAppear(page(LANDING), section, null), setMotion(page(LANDING), section, RISE)]).state, section)
         .scrollMotion
     ).toEqual(RISE);
-    // A rise moved where it can't play (into a list) does nothing, and refuses nothing.
+    // A slide moved where it can't play (into a list) does nothing, and refuses nothing.
     const listed = underRepeat(rising, section, inner);
-    nodeOf(listed.s, inner).scrollMotion = RISE;
+    nodeOf(listed.s, inner).scrollMotion = SLIDE;
     expect(nodeOf(applyOperations(listed.s, [setAppear(page(LANDING), inner, 'fade')]).state, inner).appear).toBe('fade');
     // A value edited by hand that does nothing is no rise to refuse an entrance for.
     const broken = structuredClone(s);
@@ -392,12 +401,15 @@ describe('the site’s stylesheet', () => {
     expect(resolveEntrance(hand, page(LANDING), section)).toEqual({ preset: 'lift', source: 'node' });
     const markup = generateProject(hand).get(pageFile(hand.pages[LANDING]))!;
     expect(markup.match(new RegExp(`<[a-z]+ [^>]*so-n-${section}[^>]*>`))?.[0]).toContain('data-appear="lift"');
-    // A container moved where scroll motion can't reach keeps the value, which does nothing there.
-    const rising = applyOperations(s, [setMotion(page(LANDING), inner, RISE)]).state;
-    expect(siteRises(rising)).toEqual([{ nodeId: inner, motion: RISE }]);
-    const moved = underRepeat(rising, section, inner).s;
-    expect(nodeOf(moved, inner).scrollMotion).toEqual(RISE);
+    // A slide moved where it can't play (into a list) keeps the value, which does nothing there; a rise moved there
+    // plays on (#5379).
+    const sliding = applyOperations(s, [setMotion(page(LANDING), inner, SLIDE)]).state;
+    expect(siteRises(sliding)).toEqual([{ nodeId: inner, motion: SLIDE }]);
+    const moved = underRepeat(sliding, section, inner).s;
+    expect(nodeOf(moved, inner).scrollMotion).toEqual(SLIDE);
     expect(siteRises(moved)).toEqual([]);
+    nodeOf(moved, inner).scrollMotion = RISE;
+    expect(siteRises(moved)).toEqual([{ nodeId: inner, motion: RISE }]);
   });
 
   it('starts the editor’s own frames in Edit before the page is drawn, while something rises, and never the website', () => {

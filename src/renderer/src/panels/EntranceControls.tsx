@@ -342,7 +342,14 @@ export function EntranceField({
               disabled={riseHeld}
               onClick={() =>
                 void applyOps(
-                  [{ type: 'node.setScrollMotion', owner: owner as { kind: 'page' | 'component'; id: string }, nodeId: node.id, motion: null }],
+                  [
+                    {
+                      type: 'node.setScrollMotion',
+                      owner: owner as { kind: 'page' | 'component'; id: string },
+                      nodeId: node.id,
+                      motion: null
+                    }
+                  ],
                   named('Remove scroll motion', owner, node.id),
                   undefined,
                   // Planned on the project as shown: a rise changed elsewhere meanwhile refuses it rather than being removed.

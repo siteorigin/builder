@@ -173,7 +173,9 @@ export function scrollMotionCss(rises: readonly Rise[], instrument: boolean, glo
       ];
     });
   const keyframes = (list: readonly Rise[]) =>
-    [...new Set(list.map((r) => SCROLL_MOTION_KEYFRAMES[r.motion.preset]))].map((name) => `@keyframes ${frames(name)} {\n\t${KEYFRAMES[name]}\n}`);
+    [...new Set(list.map((r) => SCROLL_MOTION_KEYFRAMES[r.motion.preset]))].map(
+      (name) => `@keyframes ${frames(name)} {\n\t${KEYFRAMES[name]}\n}`
+    );
   const indent = (lines: string[], tabs: string) => lines.join('\n').replace(/^/gm, tabs);
   const plain = rises.filter((r) => !isSlide(r.motion));
   const slides = rises.filter((r) => isSlide(r.motion));

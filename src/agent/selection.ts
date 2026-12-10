@@ -544,7 +544,8 @@ export function selectionTakesScrollMotion(state: ProjectState, target: Selectio
 
 /** Where the selected container of a page sits for scroll motion, when it can take any (see selectionTakesScrollMotion). */
 export function selectionScrollMotionPlace(state: ProjectState, target: SelectionTarget | null | undefined): ScrollMotionPlace | undefined {
-  if (!target || target.nested || target.partId !== undefined || target.itemId !== undefined || target.owner.kind !== 'page') return undefined;
+  if (!target || target.nested || target.partId !== undefined || target.itemId !== undefined || target.owner.kind !== 'page')
+    return undefined;
   const r = resolve(state, target);
   if (!r || r.node.kind !== 'element' || lockedAt(r.tree, r.node.id)) return undefined;
   return scrollMotionPlace('page', r.tree, r.node.id);

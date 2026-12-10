@@ -1,8 +1,8 @@
 /**
  * The Inspector's Scroll motion control (#5054): a page's ordinary container can rise with the scroll, chosen, tuned
  * and removed there, each change one `node.setScrollMotion` edit. A container with an entrance of its own is offered no
- * rise until that entrance is cleared, and one that rises is offered no entrance; a container in a list, a slot or a
- * design is offered nothing. The real Inspector and store run in a real browser, over a project the engine made.
+ * rise until that entrance is cleared, and one that rises is offered no entrance; a container in a list is offered
+ * rise, fade and scale (#5379), with no jumps. The real Inspector and store run in a real browser, over a project the engine made.
  */
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -452,24 +452,46 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     await expect.poll(sent).toEqual([[{ type: 'node.setScrollMotion', owner, nodeId: box, motion: null }]]);
   });
 
-  it('offers nothing in a list, and only removal of a rise left there', async () => {
+  it('offers rise, fade and scale in a list, and sets one in one edit (#5379)', async () => {
     await show(s, item);
-    await entrance().waitFor();
-    expect(await motion().count()).toBe(0);
+    await reset();
+    expect(await optionsOf(motion())).toEqual([
+      { label: 'None', disabled: false },
+      { label: 'Rise', disabled: false },
+      { label: 'Fade', disabled: false },
+      { label: 'Scale', disabled: false }
+    ]);
+    await page.getByText(/Each copy of it, in every placement or item, moves as it scrolls into view itself/).waitFor();
+    await motion().selectOption('fade');
+    await expect
+      .poll(sent)
+      .toEqual([[{ type: 'node.setScrollMotion', owner, nodeId: item, motion: { preset: 'fade', start: 0, end: 80 } }]]);
+  });
+  it('shows a list’s rise with no jumps, and offers only removal of a slide left there (#5379)', async () => {
+    const listed = structuredClone(s);
+    (listed.pages[home].nodes[item] as ElementNode).scrollMotion = RISE as never;
+    await show(listed, item);
+    expect(await motion().inputValue()).toBe('rise');
+    // An item is drawn once for each entry: there is no one place to scroll to.
+    expect(await page.getByRole('group', { name: 'Preview at', exact: true }).count()).toBe(0);
     const left = structuredClone(s);
-    (left.pages[home].nodes[item] as ElementNode).scrollMotion = RISE as never;
+    (left.pages[home].nodes[item] as ElementNode).scrollMotion = { ...RISE, preset: 'slide-left' } as never;
     await show(left, item);
     await reset();
-    await page.getByText(/Kept, but it doesn’t play here/).waitFor();
+    await page.getByText(/Kept, but it doesn’t play here: inside a list/).waitFor();
     expect(await motion().isDisabled()).toBe(true);
     await page.getByRole('button', { name: 'Remove', exact: true }).click();
     await expect.poll(sent).toEqual([[{ type: 'node.setScrollMotion', owner, nodeId: item, motion: null }]]);
   });
-  it('names no rise in the summary where none plays', async () => {
+  it('names a rise in a list in the summary, and none where none plays', async () => {
     await show(s, box);
     expect(await summary()).not.toContain('on scroll');
+    const listed = structuredClone(s);
+    (listed.pages[home].nodes[item] as ElementNode).scrollMotion = RISE as never;
+    await show(listed, item);
+    expect(await summary()).toContain('Rise on scroll');
     const left = structuredClone(s);
-    (left.pages[home].nodes[item] as ElementNode).scrollMotion = RISE as never;
+    (left.pages[home].nodes[item] as ElementNode).scrollMotion = { ...RISE, preset: 'slide-left' } as never;
     await show(left, item);
     expect(await summary()).not.toContain('on scroll');
   });
