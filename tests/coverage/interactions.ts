@@ -5592,7 +5592,11 @@ export const INTERACTIONS: Interaction[] = [
         step: '/compare opens the branches side by side, between the sidebars, the chat beside them'
       },
       { test: 'tests/e2e/design-variations.mjs', kind: 'e2e', step: 'every artboard laid out at the width chosen, and scrolled together' },
-      { test: 'tests/e2e/design-variations.mjs', kind: 'e2e', step: 'a follow-up sent from a branch’s artboard updates that artboard live' },
+      {
+        test: 'tests/e2e/design-variations.mjs',
+        kind: 'e2e',
+        step: 'a follow-up sent from a branch’s artboard updates that artboard live'
+      },
       { test: 'tests/e2e/design-variations.mjs', kind: 'e2e', step: 'Escape goes back to the single canvas' },
       { test: 'tests/unit/design-variations-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/design-variations.test.ts', kind: 'unit' },

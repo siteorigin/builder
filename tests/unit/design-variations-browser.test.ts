@@ -31,7 +31,16 @@ const conversation = (id: string, title: string, createdAt: string, updatedAt: s
   replies: [],
   changes: [],
   ...(parent
-    ? { lineage: { rootId: 'c_root', parentId: parent, parentTitle: 'Brand refresh', throughMessageId: 'm1', turnNumber: 1, ancestorIds: ['c_root'] } }
+    ? {
+        lineage: {
+          rootId: 'c_root',
+          parentId: parent,
+          parentTitle: 'Brand refresh',
+          throughMessageId: 'm1',
+          turnNumber: 1,
+          ancestorIds: ['c_root']
+        }
+      }
     : {})
 });
 const LIST = [
@@ -321,7 +330,9 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
 
   it('prepares the branches again as a reply ends or the project saves, and shows the baseline when asked', async () => {
     await shown();
-    await page.evaluate("window.__emit('ai:event', { kind: 'message', runId: 'r1', conversationId: 'c_coastal', message: { id: 'm9', role: 'assistant', content: 'Done', result: { summary: 'Done' } } })");
+    await page.evaluate(
+      "window.__emit('ai:event', { kind: 'message', runId: 'r1', conversationId: 'c_coastal', message: { id: 'm9', role: 'assistant', content: 'Done', result: { summary: 'Done' } } })"
+    );
     await expect.poll(async () => (await asked()).length).toBe(6);
     expect((await asked()).slice(3).every((a) => !!a.request.handle)).toBe(true);
     for (const i of [3, 4, 5]) await answer(i);

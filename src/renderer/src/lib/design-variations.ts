@@ -72,7 +72,9 @@ export function familyMembers(active: FamilyMember, list: readonly FamilyMember[
   const family = familyOf(active);
   const members = list.filter((c) => familyOf(c) === family);
   if (!members.some((c) => c.id === active.id)) members.push(active);
-  return members.sort((a, b) => (a.id === family ? -1 : b.id === family ? 1 : a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0));
+  return members.sort((a, b) =>
+    a.id === family ? -1 : b.id === family ? 1 : a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0
+  );
 }
 
 /** Whether the family has branches to compare: two of its conversations or more, one of them forked. */

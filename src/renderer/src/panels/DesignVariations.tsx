@@ -19,7 +19,7 @@ import type { BranchPreviewPage, BranchPreviewSource, SavedVersionPageInfo } fro
 import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '@shared/bridge';
 import { MEASURING_SESSION_PREFIX } from '@shared/measuring-frame';
 import { presetForWidth } from '@shared/styles';
-import { api, getState, openThread, setState, toast, useStore } from '../store';
+import { api, getState, openThread, toast, useStore } from '../store';
 import { Segmented, Spinner, useMenu } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { boardZoomStep, holdBoardZoom, type BoardZoom } from '../lib/board-zoom';
@@ -573,7 +573,9 @@ function Artboard({
       // Shown as visitors see it, with nothing of the editor's on it.
       postToFrame(frame.current, origin, session, 'mode', { mode: 'preview' }, view);
       if (p.preview.mounted === false)
-        setProblem(typeof p.preview.error === 'string' ? `The page could not be shown: ${p.preview.error}` : 'The page could not be shown.');
+        setProblem(
+          typeof p.preview.error === 'string' ? `The page could not be shown: ${p.preview.error}` : 'The page could not be shown.'
+        );
       clearTimeout(deadline);
       live = true;
       // Where the others are, with Sync scroll on.
@@ -594,10 +596,7 @@ function Artboard({
   }, [session, origin, shownKey]);
 
   const missing = state.kind === 'missing';
-  const alert =
-    state.kind === 'failed'
-      ? state.message
-      : problem ?? (!url ? 'Waiting for the preview to run…' : null);
+  const alert = state.kind === 'failed' ? state.message : (problem ?? (!url ? 'Waiting for the preview to run…' : null));
   const showing = !!framed && ready && !problem && state.kind === 'shown';
   const cardWidth = Math.round(pageWidth * scale);
   return (
@@ -629,13 +628,7 @@ function Artboard({
           </Tooltip>
         )}
       </div>
-      <div
-        className="variations-frame"
-        style={{ width: cardWidth, height }}
-        onPointerEnter={onLead}
-        onFocus={onLead}
-        onWheel={onLead}
-      >
+      <div className="variations-frame" style={{ width: cardWidth, height }} onPointerEnter={onLead} onFocus={onLead} onWheel={onLead}>
         {framed && !missing && (
           <iframe
             key={framed.session}
@@ -671,4 +664,3 @@ function Artboard({
     </li>
   );
 }
-

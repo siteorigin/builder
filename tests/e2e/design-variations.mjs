@@ -73,7 +73,9 @@ const card = (id) => stage().locator(`.variations-card[data-variation="${id}"]`)
 /** The artboard frames on the preview server, by the conversation each shows. */
 async function artboard(id) {
   const name = await card(id).locator('iframe').getAttribute('name');
-  const frame = page().frames().find((f) => f.name() === name);
+  const frame = page()
+    .frames()
+    .find((f) => f.name() === name);
   assert.ok(frame, `the frame of ${id}`);
   return frame;
 }
@@ -151,8 +153,7 @@ try {
   assert.equal(new Set(urls).size, 3, 'three previews');
   assert.equal(new Set(urls.map((u) => new URL(u).origin)).size, 1, 'on one preview server');
   // Hydrated: the page's own script runs in each.
-  for (const id of [rootId, coastalId, boldId])
-    assert.equal(await (await artboard(id)).evaluate(() => document.readyState), 'complete');
+  for (const id of [rootId, coastalId, boldId]) assert.equal(await (await artboard(id)).evaluate(() => document.readyState), 'complete');
   // The branch the chat has open is the one on the canvas.
   assert.equal(await stage().locator('.variations-card.on-canvas').getAttribute('data-variation'), coastalId);
   // Between the sidebars, the chat open beside it and still taking a message.
@@ -167,9 +168,10 @@ try {
   step('every artboard laid out at the width chosen, and scrolled together');
   await stage().getByRole('radio', { name: 'Phone' }).click();
   await eventually(async () =>
-    assert.deepEqual(await Promise.all([rootId, coastalId, boldId].map(async (id) => (await artboard(id)).evaluate(() => innerWidth))), [
-      390, 390, 390
-    ])
+    assert.deepEqual(
+      await Promise.all([rootId, coastalId, boldId].map(async (id) => (await artboard(id)).evaluate(() => innerWidth))),
+      [390, 390, 390]
+    )
   );
   await stage().getByRole('radio', { name: 'Desktop' }).click();
   await eventually(async () => assert.equal(await (await artboard(rootId)).evaluate(() => innerWidth), 1280));
