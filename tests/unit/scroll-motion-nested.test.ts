@@ -123,13 +123,13 @@ describe('where scroll motion plays (#5379)', () => {
       n_row: 'nested'
     });
     // The design's outer root is where its placement's entrance plays: never a place of its own.
-    // Nor does a slide inside a carousel's track: the track scrolls sideways, so the slide's view timeline would be the
-    // track's, which the page's scroll never moves. The track itself moves as any container.
+    // A carousel's track and its slides take it too: a slide follows the track's own scroll, as CSS has it.
     expect(Object.fromEntries(scrollMotionPlaces('component', s.components[DEF].tree!))).toEqual({
       c_body: 'nested',
       c_item: 'nested',
       c_fallback: 'nested',
-      c_track: 'nested'
+      c_track: 'nested',
+      c_slide: 'nested'
     });
     // Content a design gives a placement inside it, through that placement's slot, is the design's own and moves.
     const outer = structuredClone(s.components[DEF].tree!);
@@ -161,12 +161,12 @@ describe('where scroll motion plays (#5379)', () => {
       [page, 'n_row'],
       [page, 'n_slotted']
     ] as const)
-      expect(refused(s, setMotion(owner, id, SLIDE))).toMatch(
-        /can slide: inside a list, a slot or a component’s design, use rise, fade, scale/
-      );
+      for (const preset of ['slide-left', 'slide-right'] as const)
+        expect(refused(s, setMotion(owner, id, { ...SLIDE, preset }))).toMatch(
+          /can slide: inside a list, a slot or a component’s design, use rise, fade, scale/
+        );
     expect(refused(s, setMotion(design, 'c_root', FADE))).toMatch(/outer container is where its placement’s entrance plays/);
     expect(refused(s, setMotion(design, 'c_list', FADE))).toMatch(/Only containers/);
-    expect(refused(s, setMotion(design, 'c_slide', FADE))).toMatch(/sits inside a carousel, which scrolls sideways/);
     // A malformed value is refused on a design as on a page.
     expect(refused(s, setMotion(design, 'c_body', { ...FADE, end: 0 }))).toMatch(/start must be less than end/);
     // The header and footer and the layouts take none, cleared or set.
@@ -196,6 +196,10 @@ describe('where scroll motion plays (#5379)', () => {
       const none = applyOperations(moving, [setAppear(owner, id, 'none')]).state;
       const n = (owner.kind === 'page' ? none.pages[HOME] : none.components[DEF].tree!).nodes[id] as ElementNode;
       expect(n).toMatchObject({ appear: 'none', scrollMotion: FADE });
+      const cleared = applyOperations(none, [setAppear(owner, id, null)]).state;
+      const c = (owner.kind === 'page' ? cleared.pages[HOME] : cleared.components[DEF].tree!).nodes[id] as ElementNode;
+      expect(c.appear).toBeUndefined();
+      expect(c.scrollMotion).toEqual(FADE);
     }
   });
 });
@@ -342,7 +346,7 @@ describe('a design converted to code (#5379)', () => {
     expect(generateStandaloneComponent(site(), site().components[DEF])).not.toContain('so-scroll');
   });
 
-  it('carries the motion through the conversion itself, held still in Edit only in the editor’s copy', () => {
+  it('carries the motion through the conversion itself, under the copy’s own classes', () => {
     const s = applyOperations(site(), [setMotion(design, 'c_body', FADE)]).state;
     const converted = applyOperations(s, [
       { type: 'component.convertToCode', owner: page, nodeId: 'n_a', name: 'Card copy' } as EditOperation
@@ -352,12 +356,9 @@ describe('a design converted to code (#5379)', () => {
       `:global(.${nodeClass(copy, 'c_body')}:not(:focus-within, a:focus-within .${nodeClass(copy, 'c_body')})) {`
     );
     expect(copy.source).toContain('@keyframes -global-so-scroll-fade');
-    const path = [...generateProject(converted).keys()].find((p) => generateProject(converted).get(p) === copy.source)!;
-    expect(path).toBeTruthy();
-    // The website's copy is the source as it is; the editor's holds the rule still in Edit.
-    const editor = generateProject(converted, { instrument: true }).get(path)!;
-    expect(editor).toContain(`:global(html:not([data-so-editing]) .${nodeClass(copy, 'c_body')}:not(`);
-    expect(editor.replace('html:not([data-so-editing]) ', '')).toBe(copy.source);
+    // The copy's markup carries the class its rule reaches, and the source stays free of the editor's selectors.
+    expect(copy.source).toMatch(new RegExp(`class=[^>]*${nodeClass(copy, 'c_body')}`));
+    expect(copy.source).not.toContain('data-so-editing');
   });
 });
 

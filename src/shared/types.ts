@@ -928,8 +928,7 @@ export interface ElementNode extends NodeBase {
   appearDelay?: AppearDelay;
   /**
    * How it moves with the page's scroll, both ways (shared/scroll-motion.ts): every preset on an ordinary container of a
-   * page, rise, fade or scale inside a list, a slot or a component's design (never its outer root, nor inside a
-   * carousel), and never together with an explicit entrance (`appear`), which comes first in a project edited by hand
+   * page, rise, fade or scale inside a list, a slot or a component's design (never its outer root), and never together with an explicit entrance (`appear`), which comes first in a project edited by hand
    * to have both.
    */
   scrollMotion?: ScrollMotion;

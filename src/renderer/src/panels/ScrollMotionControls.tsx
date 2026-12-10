@@ -60,7 +60,7 @@ export function scrollMotionPlaceOf(state: ProjectState, owner: OwnerRef, node: 
 const STILL_WHERE = 'In older browsers, in print and for visitors who ask for reduced motion, it holds still. Shows in Preview.';
 const HINT = `Moves it into place as it scrolls into view, following the scroll both ways: it rises, slides, fades or grows in. ${STILL_WHERE}`;
 /** The same, for a container drawn as part of something else, which takes no slide. */
-const NESTED_HINT = `Moves it into place as it scrolls into view, following the scroll both ways: it rises, fades or grows in. Each copy of it, in every placement or item, moves as it scrolls into view itself. Only a container reached from the page’s top level through other containers can slide. ${STILL_WHERE}`;
+const NESTED_HINT = `Moves it into place as it scrolls into view, following the scroll both ways: it rises, fades or grows in. Each copy of it, in every placement or item, moves as it scrolls into view itself; inside something that scrolls on its own, such as a carousel, it follows that scroll instead. Only a container reached from the page’s top level through other containers can slide. ${STILL_WHERE}`;
 /** What each preset does, said under the choice once it is made. */
 const PRESET_HINTS: Record<ScrollMotionPreset, string> = {
   rise: `Sits a little below its place as it starts to come into view, and rises into it as the visitor scrolls, sinking back as they scroll up. Only its position moves. ${STILL_WHERE}`,

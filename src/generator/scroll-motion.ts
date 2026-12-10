@@ -205,18 +205,3 @@ ${parts.join('\n')}
 
 /** The editor's frames start in Edit before the page is drawn, while something moves with the scroll (see preview-frame). */
 export { EDIT_HOLD_JS };
-
-/** A scroll motion rule a design converted to code keeps in its own <style> block, as scrollMotionCss wrote it. */
-const CONVERTED_RULE = /:global\(\.([A-Za-z0-9_-]+):not\(:focus-within, a:focus-within \.\1\)\)/g;
-
-/**
- * Code converted from a design, as the editor's preview draws it: each scroll motion rule its <style> block kept as
- * written (scrollMotionCss, `global`) holds still in Edit, as the design's own did. The website's copy is the source as
- * it is, with nothing of the editor's; a rule the author has since rewritten is left as they wrote it.
- */
-export function withScrollMotionHold(source: string): string {
-  return source.replace(
-    CONVERTED_RULE,
-    (_, c: string) => `:global(html:not([data-so-editing]) .${c}:not(:focus-within, a:focus-within .${c}))`
-  );
-}

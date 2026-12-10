@@ -209,7 +209,7 @@ describe('setting scroll motion', () => {
     // A container the page doesn't draw (left out of every list by a hand edit) takes none.
     const orphan = structuredClone(s);
     orphan.pages[LANDING].nodes.n_orphan = { id: 'n_orphan', kind: 'element', tag: 'div', children: [] } as never;
-    expect(refused(orphan, setMotion(page(LANDING), 'n_orphan', RISE))).toMatch(/nothing draws it/);
+    expect(refused(orphan, setMotion(page(LANDING), 'n_orphan', RISE))).toMatch(/isn’t drawn anywhere/);
     expect(refused(s, setMotion(page(LANDING), 'n_missing', RISE))).toMatch(/does not exist/);
     expect(refused(s, setMotion(page('pg_missing'), section, RISE))).toMatch(/does not exist/);
     // A value a direct caller passes past the operation's schema is still checked.
