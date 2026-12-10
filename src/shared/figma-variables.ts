@@ -213,7 +213,8 @@ export function figmaVariablesOf(json: unknown): FigmaVariables | { error: strin
     const ids = (x: unknown) => (Array.isArray(x) ? x.filter((y): y is string => typeof y === 'string') : null);
     const inherited = extension ? ids(c.inheritedVariableIds) : null;
     const own = extension ? ids(c.localVariableIds) : null;
-    const listed = ids(c.variableIds) ?? (inherited || own ? [...(inherited ?? []), ...(own ?? [])] : null);
+    // An extended collection's variables are those it inherits and its own, however the file lists them.
+    const listed = inherited || own ? [...(ids(c.variableIds) ?? []), ...(inherited ?? []), ...(own ?? [])] : ids(c.variableIds);
     collectionsById.set(id, {
       id,
       name: (typeof c.name === 'string' && c.name.trim().slice(0, 100)) || 'Untitled collection',

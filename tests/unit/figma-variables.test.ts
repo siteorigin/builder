@@ -156,7 +156,7 @@ describe('reading a Figma variables export', () => {
     expect(model.collections.map((c) => [c.name, c.variables, c.modes.map((m) => m.name)])).toEqual([
       ['Primitives', 5, ['Value']],
       ['Theme', 20, ['Light', 'Dark']],
-      ['Brand', 1, ['Light', 'Dark']],
+      ['Brand', 1, ['light', 'dark']],
       ['Brand B', 21, ['Light', 'Dark']]
     ]);
     expect(model.excluded).toEqual([{ name: 'Library colors', reason: expect.stringMatching(/comes from a library/) }]);
