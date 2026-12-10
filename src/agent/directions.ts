@@ -5,7 +5,8 @@
  * meets its schema. A word that only might mean it offers it too: the tool changes nothing, and its description says
  * when to use it. "Ideas" or "options" alone are not enough ("ideas for blog posts", "the menu's options").
  */
-const KINDS = '(?:directions?|ideas?|options?|concepts?|routes?|approaches|alternatives|treatments?|explorations?|takes|looks|styles|moods?|vibes?)';
+const KINDS =
+  '(?:directions?|ideas?|options?|concepts?|routes?|approaches|alternatives|treatments?|explorations?|takes|looks|styles|moods?|vibes?)';
 const ASKS: readonly RegExp[] = [
   // "three visual directions", "design ideas", "style options", "a few creative concepts", "look and feel options"
   new RegExp(

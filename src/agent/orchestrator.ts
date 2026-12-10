@@ -1784,7 +1784,9 @@ export class Orchestrator extends ConversationStore {
       for (const { conv } of children) this.variationsSending.delete(conv.id);
     }
     const message = [
-      failed ? `${children.length ? `Only ${children.length} of ${missing.length} directions` : 'No direction'} could be branched: ${failed}` : null,
+      failed
+        ? `${children.length ? `Only ${children.length} of ${missing.length} directions` : 'No direction'} could be branched: ${failed}`
+        : null,
       ...unsent
     ]
       .filter(Boolean)

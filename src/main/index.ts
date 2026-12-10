@@ -272,6 +272,7 @@ import { saveGeneratedFile } from './chat-downloads';
 import { forkInOpening } from './conversation-fork';
 import { atomicWrite } from './project/fsutil';
 import { latestEndpointDiagnostics, setEndpointCheckRunner } from './project/endpoint-checks';
+import { MAX_DIRECTIONS } from '@shared/design-directions';
 import { MAX_ENDPOINT_BYTES } from '@shared/endpoints';
 import { MAX_ENV_NAMES } from '@shared/endpoint-env';
 import { installHostingTestHook } from './hosting/test-hook';
@@ -3831,6 +3832,30 @@ function registerIpc() {
     giveBack(Math.max(0, admitted - started.length));
     // Admitted just before the deadline, but started after it stopped everything: stopped now.
     if (aiJournal?.turns().spent) for (const v of started) void orchestrator.stopRun(v.runId!);
+    return made;
+  });
+  // Design directions (#5179): each branch made now is a request of its own, counted as one; one made before is not.
+  handle('ai:branchDirections', async (conversationId: string, key: string, messageId: string, ids: string[], recipient?: unknown) => {
+    const changed = { ok: false, message: 'The project changed, so no direction was branched.' };
+    if (key !== controller.openingKey) return changed;
+    perf.mark('ai.send', { mode: 'edit' });
+    if (await aiFeaturesOff()) return { ok: false, message: AI_OFF };
+    const count = Math.min(ids.length, MAX_DIRECTIONS);
+    let admitted = 0;
+    for (; aiJournal && admitted < count; admitted++) if (!aiJournal.admit()) break;
+    const giveBack = (n: number) => {
+      for (let i = 0; i < n; i++) aiJournal?.giveBack();
+    };
+    if (aiJournal && admitted < count) {
+      giveBack(admitted);
+      return { ok: false, message: AI_TURNS_SPENT };
+    }
+    const made = await orchestrator.branchDirections(conversationId, messageId, ids, recipient);
+    const started = made.branches?.filter((b) => b.runId) ?? [];
+    giveBack(Math.max(0, admitted - started.length));
+    // Admitted just before the deadline, but started after it stopped everything: stopped now.
+    if (aiJournal?.turns().spent) for (const b of started) void orchestrator.stopRun(b.runId!);
+    if (key !== controller.openingKey) return changed;
     return made;
   });
   // With a request ID, stop exactly that request and answer once it has ended and its changes are rolled back.

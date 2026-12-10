@@ -1083,6 +1083,95 @@
   .location-link:hover .change-go {
     color: var(--text);
   }
+  /* Design directions a reply proposed (#5179): stacked cards that fit the chat's narrowest column, each its name, why it
+     fits, its colours as swatches, its fonts and layout as labelled pairs, and its way to a branch; Compare all
+     directions under them. Every line wraps inside the card, so nothing reaches past the panel. */
+  :is(.result-body, .reply) .directions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+  :is(.result-body, .reply) .direction-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  :is(.result-body, .reply) .direction {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    padding: 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+  }
+  .direction-title {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .direction-rationale {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  :is(.result-body, .reply) .direction-palette {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .direction-swatch {
+    flex: none;
+    width: 28px;
+    height: 20px;
+    border-radius: var(--r-sm);
+    /* A pale colour on a pale card, or a dark one on a dark card, still shows its edge. */
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 18%, transparent);
+  }
+  .direction-facts {
+    margin: 0;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 2px 10px;
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .direction-facts > div {
+    display: contents;
+  }
+  .direction-facts dt {
+    color: var(--text-3);
+  }
+  .direction-facts dd {
+    margin: 0;
+    color: var(--text);
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  :is(.direction-branch, .direction-compare) {
+    align-self: flex-start;
+    max-width: 100%;
+    gap: 6px;
+  }
+  :is(.direction-branch, .direction-compare) svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+  }
   /* Files a turn made to save (#1926): name over format and size, Save… beside them, wrapping under them when narrow. */
   :is(.result-body, .reply) .generated-files {
     list-style: none;

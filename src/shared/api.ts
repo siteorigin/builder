@@ -5589,6 +5589,19 @@ export interface BuilderApi {
       recipient?: Recipient
     ): Promise<TryVariationsResult>;
     /**
+     * Branch design directions (#5179): for each card `directionIds` of reply `messageId` in the open conversation
+     * `conversationId`, its branch: one made before and still there, or one made now as a fork of that reply, named
+     * after the direction and sent its brief as a variation, on a draft of its own design while the site stays as it
+     * is. Only in the opening `workspaceKey`. `message` says what could not be made or started.
+     */
+    branchDirections(
+      conversationId: string,
+      workspaceKey: string,
+      messageId: string,
+      directionIds: string[],
+      recipient?: Recipient
+    ): Promise<BranchDirectionsResult>;
+    /**
      * Choose text files to attach to a message (#1925): Markdown, text, CSV, TSV or JSON, each read and checked once.
      * `files` are those that can be attached (without IDs: the message gives them theirs); `refused` says why each
      * other one can't be. Null when nothing was chosen.

@@ -2792,9 +2792,10 @@ function panelShowingCanvas(s: State): State['leftTab'] {
  * Open Design Variations (#5175) on the open conversation's family of branches, over the centre between the sidebars,
  * with the chat open beside it: from `/compare` and the chat's Design Variations button. A workspace over the canvas
  * (the SEO view, Site settings, the post writer) or Assets widened gives way to it. Says why when the family has no
- * branches to compare. Resolves with whether it opened.
+ * branches to compare. `select`: the branches to show, Compare all directions' (#5179), in place of the stage's own
+ * first choice. Resolves with whether it opened.
  */
-export async function openDesignVariations(): Promise<boolean> {
+export async function openDesignVariations(opts: { select?: string[] } = {}): Promise<boolean> {
   const asked = getState();
   const c = asked.conversation;
   const opening = asked.snapshot?.workspaceKey;
@@ -2821,7 +2822,13 @@ export async function openDesignVariations(): Promise<boolean> {
   }
   const uncover = canvasCovered(activeWorkspace(s)) ? { leftTab: panelShowingCanvas(s) } : {};
   // A theme component shown over the canvas makes way for it, as it would for the canvas.
-  setState({ ...uncover, assetsExpanded: null, componentPreview: null, aiOpen: true, designVariations: { opening, family: familyOf(c) } });
+  setState({
+    ...uncover,
+    assetsExpanded: null,
+    componentPreview: null,
+    aiOpen: true,
+    designVariations: { opening, family: familyOf(c), ...(opts.select?.length ? { select: [...opts.select] } : {}) }
+  });
   return true;
 }
 

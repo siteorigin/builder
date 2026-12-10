@@ -739,9 +739,10 @@ export interface State {
   /**
    * Design Variations open over the centre (#5175), by the opening it was opened in and the family of conversations it
    * compares (lib/design-variations familyOf): let go of as the project changes, the chat moves to another family, or
-   * another workspace or Assets widened covers the canvas.
+   * another workspace or Assets widened covers the canvas. `select`: the branches it was asked to show (Compare all
+   * directions, #5179), shown in place of its own first choice each time it is asked.
    */
-  designVariations: { opening: string; family: string } | null;
+  designVariations: { opening: string; family: string; select?: string[] } | null;
   /**
    * Counts the changes made in the editor to the project's list of conversations (a rename, a delete): what keeps its
    * own copy of the list (Design Variations, its toggle in the chat) reads it again as it moves.

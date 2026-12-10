@@ -931,7 +931,11 @@ export const TOOL_ARGS = {
                   .string()
                   .regex(/^#[0-9a-fA-F]{6}$/)
                   .describe('Six-digit hex, like #1f3a5c.'),
-                name: z.string().max(DIRECTION_LIMITS.swatchName).optional().describe('What it is called or used for, like "Ink" or "Accent".')
+                name: z
+                  .string()
+                  .max(DIRECTION_LIMITS.swatchName)
+                  .optional()
+                  .describe('What it is called or used for, like "Ink" or "Accent".')
               })
             )
             .min(MIN_SWATCHES)

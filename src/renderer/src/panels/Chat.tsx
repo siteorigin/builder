@@ -39,6 +39,7 @@ import {
   codeModeOff,
   turnQuestions,
   grantsWider,
+  type BranchDirectionsResult,
   type ChatContext,
   type ChatEditScope,
   type ChatImageRef,
@@ -183,6 +184,8 @@ import { closeDesignVariations, groupName, handOffToParent, liveGroup, openDesig
 import { designVariationsShown, familyMembers, hasBranches } from '../lib/design-variations';
 import { ConversationSwitcher, LineageBar, useConversationList, type HandOffSubject } from './chat/ConversationSwitcher';
 import { TurnForkContext, useForkPoints, type TurnForks } from './chat/TurnFork';
+import { directionBranches, directionKey, TurnDirectionsContext, type TurnDirections } from './chat/DesignDirections';
+import { storedDirections } from '@shared/design-directions';
 import { settledReplies } from '@shared/conversation-fork';
 import { listedCollection, postShown } from '../lib/posts';
 import { entryNounLower, isReadOnlyCollection, nothingOpenStep } from '@shared/content';
@@ -931,6 +934,17 @@ export function Chat() {
     autoLocal !== null && serverModel?.baseURL === autoLocal ? serverModel.id : null,
     settings ? localServerKey(settings.ai.local.baseURL) : null
   );
+  /** The model the composer names for the next request, as main is told it. A chat that routes automatically names no one model (#3866). */
+  const composerRecipient = () =>
+    next
+      ? routed
+        ? { provider: next.provider, model: next.id, routed: true as const }
+        : {
+            provider: next.provider,
+            model: next.id,
+            ...(next.provider === 'local' ? { localServer: next.localServer ?? null, ...(next.auto ? { auto: true as const } : {}) } : {})
+          }
+      : undefined;
   // The context that model's server reports, for the length warning. Asked apart from the model, so a server slow to
   // say never holds up the recipient.
   const contextModel = (configured && provider?.id === 'local' && next?.id) || '';
@@ -1341,6 +1355,26 @@ export function Chat() {
     () => ({ points: forkPoints, blocked: turnBlocked, fork: (id) => void forkRef.current({ throughMessageId: id }) }),
     [forkPoints, turnBlocked]
   );
+  // Design directions (#5179): the branch each card of the open conversation has, from the list the head reads, and
+  // the cards being branched now, by conversation (a fork's cards have the same IDs as its parent's).
+  const directionsBusyRef = useRef(new Set<string>());
+  const [directionsBusy, setDirectionsBusy] = useState<ReadonlySet<string>>(() => new Set());
+  const branchDirectionsRef = useRef<(messageId: string, ids: string[], compare: boolean) => Promise<void>>(async () => undefined);
+  const directionsBlocked = snap?.readOnly
+    ? 'This project is open read-only here, so its directions can’t be branched.'
+    : clearingHistory
+      ? 'The conversation history is being cleared.'
+      : null;
+  const turnDirections = useMemo<TurnDirections>(() => {
+    const here = `${conversation?.id ?? ''}\n`;
+    return {
+      branches: directionBranches(conversation?.id ?? null, conversationList),
+      busy: new Set([...directionsBusy].filter((k) => k.startsWith(here)).map((k) => k.slice(here.length))),
+      blocked: directionsBlocked,
+      branch: (messageId, ids, compare) => void branchDirectionsRef.current(messageId, ids, compare),
+      open: openNamed
+    };
+  }, [conversation?.id, conversationList, directionsBusy, directionsBlocked, openNamed]);
   const comparing = useStore(designVariationsShown);
   if (!snap) return null;
   const st = snap.state;
@@ -3084,16 +3118,7 @@ export function Chat() {
     // A colour still being picked is saved before the AI takes the project, which would refuse it.
     sendPicksAhead();
     try {
-      // A chat that routes automatically names no one model (#3866): routing chooses where each request goes.
-      const recipient = next
-        ? routed
-          ? { provider: next.provider, model: next.id, routed: true as const }
-          : {
-              provider: next.provider,
-              model: next.id,
-              ...(next.provider === 'local' ? { localServer: next.localServer ?? null, ...(next.auto ? { auto: true as const } : {}) } : {})
-            }
-        : undefined;
+      const recipient = composerRecipient();
       r = opts?.variations
         ? await api.ai.tryVariations(text.trim(), ctx, opts.variations, conversationId, recipient)
         : await api.ai.send(text.trim(), ctx, conversationId, recipient);
@@ -3595,6 +3620,53 @@ export function Chat() {
       conversationList
     );
   };
+  /**
+   * Branch design directions (#5179): cards `ids` of reply `messageId` in the open conversation. A card with a branch
+   * already opens it, and Compare all directions with every card branched shows them; otherwise main makes the branches
+   * that are missing, each tried as a variation, and then Compare all directions shows the conversation beside every
+   * branch in Design Variations, while they are tried, and Branch variation says where its branch is.
+   */
+  const branchDirections = async (messageId: string, ids: string[], compare: boolean) => {
+    const shown = getState().conversation;
+    if (!shown || !ids.length) return;
+    const known = directionBranches(shown.id, conversationList);
+    const made = ids.map((id) => known.get(directionKey(messageId, id)) ?? null);
+    const side = (branches: string[]) => openDesignVariations({ select: [shown.id, ...branches] });
+    if (!compare && made[0]) return openNamed(made[0]);
+    if (compare && made.every((b): b is string => !!b)) return void side(made as string[]);
+    if (!configured) return toast('Set up an AI provider to branch a direction.', 'info');
+    const keys = ids.map((id) => `${shown.id}\n${directionKey(messageId, id)}`);
+    if (keys.some((k) => directionsBusyRef.current.has(k))) return;
+    const mark = (on: boolean) => {
+      for (const k of keys) directionsBusyRef.current[on ? 'add' : 'delete'](k);
+      setDirectionsBusy(new Set(directionsBusyRef.current));
+    };
+    mark(true);
+    let r: BranchDirectionsResult;
+    try {
+      r = await api.ai.branchDirections(shown.id, opening, messageId, ids, composerRecipient());
+    } catch (e) {
+      r = { ok: false, message: errorText(e) || 'Could not branch those directions.' };
+    } finally {
+      mark(false);
+    }
+    if (!stillOpen()) return;
+    if (r.branches?.length) setState({ conversationsEdited: getState().conversationsEdited + 1 });
+    if (!r.ok) return void toast(r.message ?? 'Could not branch those directions.', 'error');
+    if (r.message) toast(r.message, 'info');
+    const branches = r.branches ?? [];
+    // Shown only where they were asked for: with that conversation still open, in the same opening of the project.
+    if (compare) return void (getState().conversation?.id === shown.id && side(branches.map((b) => b.conversationId)));
+    const b = branches[0];
+    if (!b) return;
+    if (b.existing) return openNamed(b.conversationId);
+    const title = storedDirections(shown.messages.find((m) => m.id === messageId)?.result?.directions).find((d) => d.id === ids[0])?.title;
+    toast(`Branched “${title ?? 'that direction'}”. It’s being tried as a variation in a conversation of its own.`, 'success', {
+      label: 'Open',
+      run: () => openNamed(b.conversationId)
+    });
+  };
+  branchDirectionsRef.current = branchDirections;
   /** Back to the thread the request runs in, taken now, before the request can end: its question waits there. */
   const toRunThread = (id = runThreadId) => void openRunThread(id).then((shown) => shown && focusComposer());
 
@@ -5850,7 +5922,9 @@ export function Chat() {
   // A conversation chip in the messages opens the conversation it names (#5174).
   return (
     <OpenConversationContext.Provider value={openNamed}>
-      <TurnForkContext.Provider value={turnForks}>{body}</TurnForkContext.Provider>
+      <TurnForkContext.Provider value={turnForks}>
+        <TurnDirectionsContext.Provider value={turnDirections}>{body}</TurnDirectionsContext.Provider>
+      </TurnForkContext.Provider>
     </OpenConversationContext.Provider>
   );
 }

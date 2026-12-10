@@ -1266,7 +1266,10 @@ export function directionSeed(session: BranchesHost, parentId: string, reply: { 
     }
     const enrolled = site && !branch ? site : null;
     if (enrolled)
-      await installOrUndo(session, withBranches(session.history, { ...session.history.branches, [parentId]: { base: null, head: enrolled } }));
+      await installOrUndo(
+        session,
+        withBranches(session.history, { ...session.history.branches, [parentId]: { base: null, head: enrolled } })
+      );
     const start: ForkStart = { ref, enrolled, checkouts: session.checkouts, fixed: true };
     session.designPins.add(start);
     return start;

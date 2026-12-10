@@ -99,6 +99,16 @@ export function firstSelection(members: readonly FamilyMember[], onCanvas: strin
 }
 
 /**
+ * The branches the stage was asked to show (Compare all directions, #5179): those of `asked` the family has, in the
+ * family's order, the first MAX_ARTBOARDS asked for. With fewer than MIN_ARTBOARDS of them there, its own first choice.
+ */
+export function askedSelection(asked: readonly string[], members: readonly FamilyMember[], onCanvas: string | null): string[] {
+  const kept = [...new Set(asked)].filter((id) => members.some((c) => c.id === id)).slice(0, MAX_ARTBOARDS);
+  if (kept.length < MIN_ARTBOARDS) return firstSelection(members, onCanvas);
+  return members.filter((c) => kept.includes(c.id)).map((c) => c.id);
+}
+
+/**
  * The selection kept as the family changes (a branch deleted, one forked): what is gone leaves it, in the family's
  * order. Emptied, it starts again (firstSelection).
  */

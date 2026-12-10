@@ -50,6 +50,7 @@ import { GeneratedFiles } from './GeneratedFiles';
 import { Steps, HandledBy, DeveloperModeOffer, SaveReviewSheet } from './TurnParts';
 import { TurnChanges } from './TurnChanges';
 import { ForkFromHere, TurnForkContext } from './TurnFork';
+import { DesignDirections } from './DesignDirections';
 
 export function ResultCard({
   m,
@@ -280,6 +281,7 @@ export function ResultCard({
               </p>
             )}
             {locations.length > 0 && <Locations list={locations} />}
+            <DesignDirections m={m} />
             {issues.length + unverified.length > 0 && (
               <ul className="checks" aria-label="Checks that need attention">
                 {/* Anything that needs attention comes before the list of changes. */}

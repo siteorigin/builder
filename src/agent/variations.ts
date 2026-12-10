@@ -138,8 +138,7 @@ export function directionAsk(d: DesignDirection): string {
  * site still has), with nothing selected or attached: the reply's own request may have been a question.
  */
 export function directionContext(asked: ChatContext | undefined, state: ProjectState): ChatContext {
-  const pageId =
-    typeof asked?.pageId === 'string' && Object.hasOwn(state.pages, asked.pageId) ? asked.pageId : state.site.homePageId;
+  const pageId = typeof asked?.pageId === 'string' && Object.hasOwn(state.pages, asked.pageId) ? asked.pageId : state.site.homePageId;
   const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
   return {
     pageId,
