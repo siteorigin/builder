@@ -426,8 +426,33 @@
     cursor: default;
   }
   .adopt-group legend {
+    display: flex;
+    align-items: center;
+    gap: 4px 8px;
     width: 100%;
     padding: 0;
+  }
+  .adopt-group legend .adopt-row-head {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .adopt-count {
+    flex: none;
+    color: var(--text-2);
+    font-size: 12px;
+  }
+  .adopt-toggle {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .adopt-toggle svg {
+    width: 14px;
+    height: 14px;
+  }
+  .adopt-group ul[hidden] {
+    display: none;
   }
   .adopt ul {
     list-style: none;
@@ -489,6 +514,21 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
+    min-width: 0;
+  }
+  /* A long value (a color-mix() expression) stays on one line, cut short; the whole of it is its tooltip and shows
+     on keyboard focus too. */
+  .adopt-clip {
+    max-width: 22ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    border-radius: 2px;
+  }
+  .adopt-clip:focus-visible {
+    max-width: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   /* A squared chip like every other colour chip, over the checker so a see-through colour shows as one. */
   .adopt-swatch {
