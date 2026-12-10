@@ -2983,7 +2983,13 @@ export class ProjectLifecycle {
     // Another conversation's design taking the site is told at once (#5406), though a switch that wrote nothing moves no
     // revision.
     session.on('design-owner', () => {
-      if (this.context.session === session) this.peers.snapshots.broadcast();
+      if (this.context.session !== session || this.closing) return;
+      try {
+        this.peers.snapshots.sendSnapshot();
+      } catch (e) {
+        // The editor asks for the whole project again (resyncEditor) when the next change does not fit its copy.
+        console.warn(`Whose design the site holds could not be sent: ${e instanceof Error ? e.message : String(e)}`);
+      }
     });
     // A save that failed shows in the editor's save indicator at once, though the project's revision did not move.
     session.on('save-failed', () => {
