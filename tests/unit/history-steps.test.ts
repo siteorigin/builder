@@ -398,10 +398,11 @@ describe('Undo and Redo presses sent together (#5305)', () => {
 
   it('stops before a live-session guest’s step on Undo, which is asked about first', async () => {
     const { s, ids } = await fourChanges();
-    const site = { operations: [{ type: 'site.update' as const, name: 'By a guest' }] };
-    expect((await s.apply(site, { label: 'Rename site', guestName: 'Sam' })).ok).toBe(true);
-    expect((await s.apply(site, { label: 'Rename site' })).ok).toBe(true);
+    const site = (name: string) => ({ operations: [{ type: 'site.update' as const, name }] });
+    expect((await s.apply(site('By a guest'), { label: 'Rename site', guestName: 'Sam' })).ok).toBe(true);
+    expect((await s.apply(site('By the author'), { label: 'Rename site' })).ok).toBe(true);
     const all = s.historyInfo().entries.map((e) => e.id);
+    expect(all).toHaveLength(6);
     expect(await s.undo(undefined, undefined, { revision: s.revision, entryId: all[5], count: 3 })).toMatchObject({
       ok: true,
       historySteps: 1
