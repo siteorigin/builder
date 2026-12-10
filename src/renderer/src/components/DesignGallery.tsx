@@ -751,6 +751,34 @@ function StyleSpecimen({
   );
 }
 
+/**
+ * What a style's specimen on the stage stands for (#5216): there are no pictures of the design's pages in that style,
+ * and the site's pages are made in what the specimen shows.
+ */
+function specimenNote(colors: boolean, fonts: boolean): string {
+  const what = colors && fonts ? 'these colors and fonts' : colors ? 'these colors' : 'these fonts';
+  return `No page previews in this style. Your site’s pages are made in ${what}.`;
+}
+
+/**
+ * Scrolls what scrolls `el` just far enough to show all of it (#5216), and never so far that its start goes under the
+ * bar that stays at the top of that view (`bar`, when it is sticky): a section taller than the room shows its start.
+ */
+function revealBelow(el: HTMLElement, bar: HTMLElement | null) {
+  const box = scrollingAncestor(el);
+  if (!box) return;
+  const doc = el.ownerDocument;
+  const page = box === doc.scrollingElement;
+  const frame = page ? { top: 0 } : box.getBoundingClientRect();
+  const top = frame.top + (page ? 0 : box.clientTop);
+  const bottom = top + (page ? (doc.defaultView?.innerHeight ?? box.clientHeight) : box.clientHeight);
+  const held = bar && getComputedStyle(bar).position === 'sticky' ? bar.getBoundingClientRect().height : 0;
+  const shown = el.getBoundingClientRect();
+  const under = shown.bottom - bottom;
+  if (under <= 0) return;
+  box.scrollTop += Math.min(under, shown.top - (top + held));
+}
+
 /** The devices the stage shows a page on, as its toggle offers them. */
 const DEVICES: Array<SegmentedOption<StageDevice>> = [
   { value: 'desktop', label: 'Desktop', icon: <Monitor aria-hidden="true" /> },
@@ -789,7 +817,8 @@ export function DesignPreview({
   installable,
   actions,
   barClassName,
-  oneRow
+  oneRow,
+  revealDetails
 }: {
   theme: DesignTheme;
   starter: StarterId;
@@ -814,6 +843,11 @@ export function DesignPreview({
    * each named in its tooltip, rather than wrapping the actions under the rest.
    */
   oneRow?: boolean;
+  /**
+   * Opened, the details are scrolled into the host's view (New project's, whose stage keeps its height and leaves them
+   * under the dialog's foot, #5216). The Themes view gives up the stage's room to them instead.
+   */
+  revealDetails?: boolean;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [compact, setCompact] = useState(false);
@@ -877,6 +911,8 @@ export function DesignPreview({
   // installed or not: the page sketched from the theme's small thumbnails is a card's picture and would be stretched
   // far past the pixels they were drawn with. A blank site has no pictures to come in, so it keeps its drawn page.
   const stageSpecimen = specimenShown && specimenStyle && (theme.download || kit) ? specimenStyle : undefined;
+  // Why the stage shows no pages, and that the site's pages still come in what it does show (#5216).
+  const stageSpecimenNote = stageSpecimen && specimenNote(stageSpecimen.swatches.length > 0, !!specimenType?.length || theme.fonts.length > 0);
   const contents = themeContentFacts(theme);
   // A design's styles are chosen in sight of its pages, with the details folded: the one shown is checked.
   const stylePicker = styles.length > 1 && (
@@ -931,9 +967,18 @@ export function DesignPreview({
     <p className="np-details-note">The {theme.name} theme downloads when you create your site.</p>
   );
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const detailsRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  // Set as the fold is opened by hand, so only that brings it into view, once, before it is painted.
+  const revealing = useRef(false);
+  useLayoutEffect(() => {
+    if (!detailsOpen || !revealing.current) return;
+    revealing.current = false;
+    if (detailsRef.current) revealBelow(detailsRef.current, barRef.current);
+  }, [detailsOpen]);
   return (
     <div className="np-preview" ref={rootRef}>
-      <div className={`np-stage-bar${barClassName ? ` ${barClassName}` : ''}`} data-compact={compact ? '' : undefined}>
+      <div ref={barRef} className={`np-stage-bar${barClassName ? ` ${barClassName}` : ''}`} data-compact={compact ? '' : undefined}>
         <div className="np-stage-start">
           {actions?.leading && <span className="np-stage-actions no-drag">{actions.leading}</span>}
           <div className="np-stage-name">
@@ -983,6 +1028,7 @@ export function DesignPreview({
           // nothing sharp at this size.
           <div className="np-stage-specimen">
             <StyleSpecimen name={stageSpecimen.name} swatches={stageSpecimen.swatches} type={specimenType} fonts={theme.fonts} large />
+            <p className="np-stage-specimen-note">{stageSpecimenNote}</p>
           </div>
         ) : (
           <DesignPicture theme={theme} starter={starter} variation={drawnIn} open />
@@ -990,14 +1036,17 @@ export function DesignPreview({
       </div>
       {/* A fold (WAI-ARIA APG disclosure) whose bar also holds the style choice and when the theme downloads, so those
           stay in reach and in reading order while what the design includes is folded away. */}
-      <div className="np-details" data-open={detailsOpen ? '' : undefined}>
+      <div ref={detailsRef} className="np-details" data-open={detailsOpen ? '' : undefined}>
         <div className="np-details-bar">
           <button
             type="button"
             className="disclosure-trigger"
             aria-expanded={detailsOpen}
             aria-controls={`${uid}-details`}
-            onClick={() => setDetailsOpen((open) => !open)}
+            onClick={() => {
+              revealing.current = !!revealDetails && !detailsOpen;
+              setDetailsOpen(!detailsOpen);
+            }}
           >
             <DisclosureMark />
             Design details
@@ -1027,7 +1076,8 @@ export function DesignPreview({
               )}
               {kit && <p className="np-preview-facts">{kit.samples ? 'Sample pictures included' : 'No sample pictures'}</p>}
             </section>
-            {specimen && (
+            {/* Not when the stage already shows it, at its size (#5216). */}
+            {specimen && !stageSpecimen && (
               <section className="np-preview-section" aria-labelledby={`${uid}-style`}>
                 <h4 id={`${uid}-style`} className="field-label">
                   Style

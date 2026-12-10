@@ -1827,6 +1827,7 @@ function NewProjectForm({
             }}
             headingRef={headingRef}
             blocked={blockedNote}
+            revealDetails
           />
         </div>
       </Modal>
