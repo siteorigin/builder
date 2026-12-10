@@ -961,7 +961,9 @@ export function DesignPreview({
   const name = kit?.name ?? (blank ? (blankAs?.name ?? 'Blank site') : 'Component showcase');
   const about =
     kit?.description ??
-    (blank ? (blankAs?.about ?? 'One empty Home page with your header and footer.') : 'Every component the theme ships, on a page for each kind.');
+    (blank
+      ? (blankAs?.about ?? 'One empty Home page with your header and footer.')
+      : 'Every component the theme ships, on a page for each kind.');
   const shown = showcase ? undefined : shownVariation(theme, kit, variation);
   const drawnIn = variation || kit?.variation || undefined;
   // The kit's pages in the style chosen, as its release drew them in it (#5133), with the catalogue's full-length

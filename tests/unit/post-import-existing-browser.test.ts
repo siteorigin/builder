@@ -722,7 +722,9 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
           { title: 'About', from: 'about.html', route: '/about/', draft: false, notes: [] }
         ],
         frontPage: { title: 'Welcome', into: false, sections: 3, replaceable: true, ...front },
-        starterPages: [{ key: 'pg_wp000000000000000000000001>pg_about', title: 'About', route: '/about/', starter: 'About', into: starterInto }]
+        starterPages: [
+          { key: 'pg_wp000000000000000000000001>pg_about', title: 'About', route: '/about/', starter: 'About', into: starterInto }
+        ]
       });
     await open(welcome('r1'), 'post-import-front-page');
     const choice = page.getByTestId('post-import-front-page');
@@ -746,7 +748,9 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     await page.getByTestId('post-import-starter-pages').getByRole('radio', { name: 'Replace the starter’s “About” (/about/)' }).click();
     await expect.poll(() => choice.getByRole('radio', { name: 'Replace Home (/)' }).isChecked()).toBe(true);
     // Without sections to replace, there are only the two.
-    await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: true, preview: preview([], { id: 'r4', frontPage: { title: 'Welcome', into: false, sections: 0 } }) })}`);
+    await page.evaluate(
+      `window.__refresh = ${JSON.stringify({ ok: true, preview: preview([], { id: 'r4', frontPage: { title: 'Welcome', into: false, sections: 0 } }) })}`
+    );
     await choice.getByRole('radio', { name: 'A page of its own' }).click();
     await expect.poll(() => choice.getByRole('radio').count()).toBe(2);
     expect(await page.evaluate('window.__calls')).toEqual([

@@ -394,7 +394,10 @@ describe('planning a plain static website into a project (#4562)', () => {
     expect(offered.frontPage).toMatchObject({ into: false, sections: before.length, replaceable: true });
     expect(offered.frontPage?.replace).toBeUndefined();
     // Added to Home, its sections all stay above the import.
-    const added = commit(state, selectPlan(planPostImport(state, await readStaticSite(root, {}), '2026-12-07', { frontPage: 'home' }), 'skip'));
+    const added = commit(
+      state,
+      selectPlan(planPostImport(state, await readStaticSite(root, {}), '2026-12-07', { frontPage: 'home' }), 'skip')
+    );
     expect(added.pages[home.id].rootIds.slice(0, before.length)).toEqual(before);
     // In their place, they go: Home keeps its ID and address, and only the import's sections are on it.
     const plan = selectPlan(planPostImport(state, await readStaticSite(root, {}), '2026-12-07', { frontPage: 'replace' }), 'skip');

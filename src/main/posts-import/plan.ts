@@ -1256,10 +1256,7 @@ export function planPostImport(
   // Its text can take the place of Home's sections rather than go below them (#5311): while Home has sections, none of
   // them locked, and no link leads to one of them (it would lose its place once they go).
   const homeReplaceable =
-    !!front &&
-    homePage!.rootIds.length > 0 &&
-    !hasLocks(homePage) &&
-    !pageLinkUses(state, homePage!.id).some((u) => !!u.link.anchor);
+    !!front && homePage!.rootIds.length > 0 && !hasLocks(homePage) && !pageLinkUses(state, homePage!.id).some((u) => !!u.link.anchor);
   const homeReplaced = intoHome && opts.frontPage === 'replace' && homeReplaceable ? [...homePage!.rootIds] : undefined;
   // The sections Home keeps under the import.
   const homeKept = homeReplaced ? 0 : (homePage?.rootIds.length ?? 0);
