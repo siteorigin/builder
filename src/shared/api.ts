@@ -3623,6 +3623,36 @@ export type PostImportReviewResult = { ok: true; preview: PostImportPreview } | 
 export type RecordFileResult = { ok: true; table: RecordTable } | { ok: false; message?: string };
 
 /**
+ * A collection's import whose records give pictures by their web addresses (#5394), as the review planned it: planned
+ * again in the main process against revision `expectedRevision`, its pictures downloaded, then landed with them as one
+ * change, or not at all.
+ */
+export interface RecordImportRequest {
+  opening: string;
+  /** The editor's name for it, which cancelRecordImport calls it off by. */
+  requestId: string;
+  collectionId: string;
+  table: RecordTable;
+  /** Each column's target (RecordTarget), by its place in the file; null leaves it out. */
+  mapping: Array<string | null>;
+  existing: 'skip' | 'update';
+  newStatus: 'draft' | 'published';
+  expectedRevision: number;
+  label: string;
+}
+
+/** What stops an import with pictures (#5394): said as the review says a record's problem, with the column it marks. */
+export interface RecordImportProblem {
+  message: string;
+  column?: number;
+}
+
+/** An import with pictures landed, with what it made and updated; or what stopped it (`message` alone: said in a notice). */
+export type RecordImportResult =
+  | (ApplyResult & { ok: true; workspaceKey: string; creates: number; published: number; updates: number; pictures: number })
+  | { ok: false; message?: string; problems?: RecordImportProblem[] };
+
+/**
  * Where Import was opened (#3695), which only suggests where what it reads goes: collection `collectionId` (null: the
  * project's blog, importBlogId #4200: Posts, made by the import when the project has no collection of articles to take
  * them), from Content, or the site's pages from Pages' options, whose WordPress export's posts go into the blog too.
@@ -4887,6 +4917,14 @@ export interface BuilderApi {
     stopPostRead(requestId: string): Promise<void>;
     /** Save collection `collectionId` as a spreadsheet (.csv) outside the project, chosen in a save dialog. */
     exportCollectionCsv(opening: string, collectionId: string): Promise<CollectionCsvResult>;
+    /**
+     * Import records whose pictures are given by their web addresses into a collection (#5394), as the review planned
+     * them: the pictures downloaded into the library, then everything landed as one change the author undoes in one step.
+     * Nothing changes when a picture can't be downloaded, which `problems` names by record and column.
+     */
+    importRecords(request: RecordImportRequest): Promise<RecordImportResult>;
+    /** Call off import `requestId` (importRecords) while its pictures download: nothing of it lands. */
+    cancelRecordImport(requestId: string): Promise<void>;
     /**
      * An imported font file's bytes and the alphabets it covers, for samples drawn in the file itself. Null once the
      * project (`opening`, its workspace key) has closed, or when the file can't be read.

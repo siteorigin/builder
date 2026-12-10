@@ -7,7 +7,8 @@
  * slug), to one of the collection's groupings (its terms named between commas, each
  * matched by name or ID and made when the grouping has none of that name), or to one of the collection's custom fields
  * that holds text a spreadsheet can carry (text, a number, a yes or no, a choice, a date, a link, formatted text
- * written in Markdown, or the entries a reference field names, by slug or ID); pictures and galleries are chosen in the editor. A record whose slug cell names
+ * written in Markdown or HTML, the entries a reference field names, by slug or ID, or a picture by its public web
+ * address, downloaded into the library as the import lands: #5394); galleries are chosen in the editor. A record whose slug cell names
  * an entry the collection has is that entry, left as it is or updated with the cells mapped (a blank cell clears what
  * it maps to, a cell the record leaves out leaves it); any other record is a new entry, a draft unless its status says
  * otherwise or the author imports such records published, at its slug when it gives one and otherwise at one made from
@@ -27,7 +28,8 @@ import type {
   EntryDoc,
   LinkValue,
   ProjectState,
-  ReferenceFieldSchema
+  ReferenceFieldSchema,
+  RichText
 } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
@@ -42,7 +44,18 @@ import {
   termIdFor
 } from '@shared/collections';
 import { addressSlug, isDeviceName, normalizeRoute, numberedSlug, validateSegment } from '@shared/routes';
-import { DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, entryTarget, linkToTarget, richTextToMarkdown } from '@shared/richtext';
+import {
+  DOCUMENT_LINK_PREFIX,
+  ENTRY_LINK_PREFIX,
+  entryTarget,
+  linkFromTarget,
+  linkToTarget,
+  richTextToMarkdown,
+  withoutArticleForms
+} from '@shared/richtext';
+import { htmlToRichText } from '@shared/html-reader';
+import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
+import { hostRefusal } from '@shared/remote-url';
 import { linkCount } from '@shared/link-count';
 import { isCalendarDate } from '@shared/dates';
 import { CURRENCY_CODES } from '@shared/page-structured-data';
@@ -60,8 +73,14 @@ export const RECORD_FIELD_TYPES: ReadonlySet<string> = new Set([
   'date',
   'link',
   'richtext',
-  'reference'
+  'reference',
+  'image'
 ]);
+
+/** The most pictures one import downloads (#5394), each address once: a file naming more is imported in parts. */
+export const MAX_RECORD_PICTURES = 500;
+/** The longest address a picture's cell may give: far past any a site uses for one. */
+const MAX_PICTURE_ADDRESS = 8192;
 
 /** The details of an entry a column can hold, other than its groupings and custom fields, in the order a file of a collection writes them. */
 const BUILT_IN = ['slug', 'title', 'excerpt', 'status', 'publishedAt', 'updatedAt', 'author'] as const;
@@ -137,7 +156,7 @@ export function recordTaxonomies(collection: Pick<Collection, 'settings'>): Arra
   );
 }
 
-/** The labels of the fields a file can't fill (pictures, galleries), which the review names. */
+/** The labels of the fields a file can't fill (galleries, lists), which the review names. */
 export function fieldsLeftOut(collection: Pick<Collection, 'settings'>): string[] {
   return Object.values(collection.settings.fields ?? {})
     .filter((f) => !RECORD_FIELD_TYPES.has(f.type))
@@ -412,7 +431,7 @@ const sameCredits = (a: readonly unknown[], b: readonly unknown[]): boolean =>
 
 /**
  * Collection `collectionId`'s entries as a spreadsheet's rows: a header row (`slug`, `title`, `excerpt`, `status`,
- * `publishedAt`, `updatedAt`, `author`, then each grouping, then each field a file can fill), then one row per entry,
+ * `publishedAt`, `updatedAt`, `author`, then each grouping, then each field a file can fill but a picture), then one row per entry,
  * drafts too, in the collection's order. A field an entry has no value of its own for is blank, so it keeps showing the
  * field's default once imported back.
  */
@@ -420,7 +439,9 @@ export function collectionSheet(state: ProjectState, collectionId: string): stri
   const c = own(state.collections, collectionId);
   if (!c) return [];
   const taxonomies = recordTaxonomies(c);
-  const fields = recordFields(c);
+  // A picture is a file in the project's library, which no cell holds: a column of addresses fills one (#5394), and the
+  // collection's own file leaves its pictures out, so importing it back keeps them.
+  const fields = recordFields(c).filter(([, f]) => f.type !== 'image');
   const header = [
     ...BUILT_IN,
     ...taxonomies.map(([id]) => exportHeader(c, `terms:${id}`)),
@@ -575,6 +596,70 @@ function referenceCell(state: ProjectState, schema: ReferenceFieldSchema, cell: 
   return parts.length ? idOf(parts[0]) : '';
 }
 
+/** The elements a cell of HTML starts with, as another tool's CMS writes formatted text (Webflow's, Framer's). */
+const HTML_START =
+  /^<(?:p|div|h[1-6]|ul|ol|blockquote|figure|table|pre|section|article|header|footer|aside|main|hr|br|img|span|strong|b|em|i|u|a|code|small|sup|sub|s|del|ins|mark)(?=[\s/>])/i;
+
+/**
+ * Whether a formatted text cell is HTML rather than Markdown (#5394): it starts with an element of formatted text,
+ * after any comments. Markdown with a tag further in stays Markdown, which keeps the tag as its words.
+ */
+function isHtmlCell(t: string): boolean {
+  let i = 0;
+  // Comments skipped one after another, each read once.
+  for (;;) {
+    while (i < t.length && /\s/.test(t[i])) i++;
+    if (!t.startsWith('<!--', i)) break;
+    const end = t.indexOf('-->', i + 4);
+    if (end < 0) return false;
+    i = end + 3;
+  }
+  return HTML_START.test(t.slice(i, i + 16));
+}
+
+/**
+ * A cell of HTML as a field's formatted text (#5394), read as an imported post's HTML is (shared/html-reader.ts): its
+ * paragraphs, headings, lists, quotes, bold, italic and links kept, anything active never carried, and what a field's
+ * text has no form for (pictures, rules, tables, section headings) as withoutArticleForms leaves it. A link goes to a
+ * web address, an email or a telephone number, or to a page, index or entry of this site by its address; any other
+ * keeps its words.
+ */
+function htmlCellText(state: ProjectState, html: string): RichText {
+  let indexes: Record<string, string> | undefined;
+  let routes: ReturnType<typeof linkRoutes> | undefined;
+  const link = (href: string, newTab: boolean, rel: string[]): LinkValue | null => {
+    const t = href.trim();
+    if (/^(?:https?|mailto|tel):/i.test(t)) return linkFromTarget(t, state.pages, newTab, rel);
+    if (!t.startsWith('/') || t.startsWith('//')) return null;
+    return linkFromTarget(t, state.pages, newTab, rel, (indexes ??= collectionIndexRoutes(state)), (routes ??= linkRoutes(state)));
+  };
+  return withoutArticleForms(htmlToRichText(html, { image: () => null, link }));
+}
+
+/**
+ * A picture's web address as a cell gives it (#5394): one whole http(s) address, with no user name or password in it,
+ * on a host that is public by its spelling. What its name resolves to, and every redirect, is checked as it downloads.
+ */
+function pictureAddress(cell: unknown): string {
+  if (typeof cell !== 'string') return refuse('a picture is given by its web address, written as text');
+  const s = cell.trim();
+  const shown = `“${s.length > 60 ? `${s.slice(0, 59)}…` : s}”`;
+  if (s.length > MAX_PICTURE_ADDRESS)
+    return refuse(`the address is longer than ${MAX_PICTURE_ADDRESS.toLocaleString('en')} characters, the most a picture’s can be`);
+  if ((s.match(/https?:\/\//gi) ?? []).length > 1) return refuse('it gives more than one address, and the field holds one picture');
+  if (/[\s\u0000-\u001f\u007f]/.test(s)) return refuse(`${shown} is not a web address: it has spaces in it`);
+  let u: URL;
+  try {
+    u = new URL(s);
+  } catch {
+    return refuse(`${shown} is not a picture’s whole web address, starting with https://`);
+  }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return refuse(`${shown} is not a web address starting with https:// or http://`);
+  if (u.username || u.password) return refuse(`${shown} holds a user name or password: give the picture’s public address`);
+  if (hostRefusal(u.hostname)) return refuse(`${shown} is on this computer or a private network, which pictures are never downloaded from`);
+  return s;
+}
+
 /** A cell as the value its field is given, before the engine checks it; throws CellProblem saying why it can't be. */
 function cellValue(state: ProjectState, schema: CollectionFieldSchema, cell: unknown): unknown {
   if (schema.type === 'reference') return referenceCell(state, schema, cell);
@@ -634,8 +719,8 @@ function cellValue(state: ProjectState, schema: CollectionFieldSchema, cell: unk
       // A link to an entry is written as the editor's link fields write it: `entry:` and its ID.
       return s.startsWith(ENTRY_LINK_PREFIX) ? { type: 'entry', ...entryTarget(s.slice(ENTRY_LINK_PREFIX.length)) } : s;
     case 'richtext':
-      // Read as Markdown, as the inspector's text form writes it.
-      return t;
+      // HTML, as another tool's CMS exports formatted text (#5394); anything else Markdown, as the inspector's text form writes it.
+      return isHtmlCell(t) ? htmlCellText(state, t) : t;
     default:
       // Text keeps its own spacing, but not the spaces a spreadsheet may leave around it, unless it holds lines.
       return schema.type === 'string' && schema.multiline ? t : s;
@@ -706,10 +791,23 @@ function termNames(cell: unknown, grouping: string): string[] {
   return splitTerms(textCell(cell, `${grouping} takes the names of its terms, between commas`)).filter(Boolean);
 }
 
-/** One way the import changes the project, with the record it is for. */
+/** A picture a record gives by its web address (#5394): downloaded into the library as the import lands, then its field's value. */
+export interface RecordPicture {
+  /** The image field it fills, by name. */
+  field: string;
+  /** The column it is in, by its place in the file. */
+  column: number;
+  url: string;
+}
+
+/**
+ * One way the import changes the project, with the record it is for, and the pictures it gives by their addresses: those
+ * fields are left out of the operation until the pictures are in the library.
+ */
 export interface PlannedRecord {
   row: number;
   op: EditOperation;
+  pictures?: RecordPicture[];
 }
 
 /** What importing a table into a collection would do, and what stops it. */
@@ -732,6 +830,8 @@ export interface RecordImportPlan {
   existing: number;
   /** Of those, the ones updating would change nothing in. */
   unchanged: number;
+  /** The pictures the import downloads into the library as it lands (#5394), each address once. */
+  pictures: number;
   /** What stops the import, each naming its record and column where it has one. */
   problems: string[];
   /** How many of those problems each column of the file has, by its place: what the review marks beside the column. */
@@ -785,6 +885,7 @@ export function planRecordImport(
     updates: 0,
     existing: 0,
     unchanged: 0,
+    pictures: 0,
     problems: [],
     columnProblems: table.columns.map(() => 0),
     problemColumn: {},
@@ -1052,6 +1153,7 @@ export function planRecordImport(
     });
     if (Object.keys(terms).length) op.terms = terms;
     const values: Record<string, unknown> = {};
+    const pictures: RecordPicture[] = [];
     mapping.forEach((t, column) => {
       if (!t?.startsWith('field:')) return;
       const name = t.slice(6);
@@ -1059,6 +1161,18 @@ export function planRecordImport(
       const v = cells[column];
       if (v === undefined) return;
       const stored = entry ? own(entry.values ?? {}, name) : undefined;
+      // A picture by its address, held beside the operation until it is downloaded (#5394). A blank cell clears the
+      // entry's own picture; a CSV file's blank is also how it writes an own one that shows none, so that one stays.
+      if (schema.type === 'image') {
+        if (isBlank(v)) {
+          const shows = !!stored && typeof stored === 'object' && !!(stored as { assetId?: unknown }).assetId;
+          if (stored !== undefined && (!csv || shows)) values[name] = null;
+          return;
+        }
+        const url = reading(column, () => pictureAddress(v));
+        if (url !== undefined) pictures.push({ field: name, column, url });
+        return;
+      }
       // A value as the collection's spreadsheet wrote it is the one the entry has: unchanged, never read again.
       if (stored !== undefined && typeof v === 'string' && v === cellText(state, schema, stored)) return;
       // A blank cell clears the entry's own value, so it shows the field's default. A CSV file's blank is also how it
@@ -1111,7 +1225,8 @@ export function planRecordImport(
     if (Object.keys(values).length) op.values = values;
     if (bad) return;
     if (entry) {
-      if (Object.keys(op).length === 3) return void plan.unchanged++;
+      // A picture is only known to be the entry's own once it is downloaded: the record is an update until then.
+      if (Object.keys(op).length === 3 && !pictures.length) return void plan.unchanged++;
       plan.updates++;
       if (op.draft === false) plan.publishing++;
       if (op.draft === true) plan.unpublishing++;
@@ -1131,8 +1246,13 @@ export function planRecordImport(
       if (op.draft === false) plan.published++;
       if (draft === undefined) plan.defaulted++;
     }
-    plan.records.push({ row, op: op as EditOperation });
+    plan.records.push({ row, op: op as EditOperation, ...(pictures.length ? { pictures } : {}) });
   });
+  plan.pictures = new Set(plan.records.flatMap((r) => r.pictures ?? []).map((p) => p.url)).size;
+  if (plan.pictures > MAX_RECORD_PICTURES)
+    problems.push(
+      `The file gives ${plan.pictures.toLocaleString('en')} pictures to download, and one import downloads at most ${MAX_RECORD_PICTURES}: split it into smaller files.`
+    );
   // The terms first, so the entries filed under them find them.
   plan.records = [...termOps, ...plan.records];
   plan.newTerms = termOps.length;

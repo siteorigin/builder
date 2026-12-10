@@ -1,6 +1,7 @@
-import { Fragment, useEffect, useId, useMemo, useState, type KeyboardEvent } from 'react';
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { FileDown, TriangleAlert } from 'lucide-react';
 import type { RecordTable } from '@shared/record-table';
+import type { RecordImportProblem } from '@shared/api';
 import { columnName } from '@shared/record-table';
 import {
   fieldsLeftOut,
@@ -12,6 +13,7 @@ import {
   targetLabel,
   type ExistingRecords,
   type NewRecordStatus,
+  type RecordImportPlan,
   type RecordMapping,
   type RecordTarget
 } from '@pipeline/record-import';
@@ -29,6 +31,18 @@ const TERMS_SHOWN = 6;
 const SAMPLE_CHARS = 60;
 
 const counted = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+
+/** A plan with the problems its pictures met as it was imported (#5394), each marked at its column as the plan's own are. */
+function withPictureProblems(plan: RecordImportPlan, problems: RecordImportProblem[]): RecordImportPlan {
+  const columnProblems = plan.columnProblems.map(() => 0);
+  const problemColumn: Record<string, number> = {};
+  for (const p of problems)
+    if (p.column !== undefined && p.column >= 0 && p.column < columnProblems.length) {
+      columnProblems[p.column]++;
+      problemColumn[p.message] = p.column;
+    }
+  return { ...plan, problems: problems.map((p) => p.message), columnProblems, problemColumn, deferred: false };
+}
 
 /** Save collection `collectionId` of the project open as `opening` as a spreadsheet, and say where it went. */
 export async function exportCollectionCsv(collectionId: string, opening: string): Promise<void> {
@@ -97,6 +111,14 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
   const [existing, setExisting] = useState<ExistingRecords>('skip');
   const [newStatus, setNewStatus] = useState<NewRecordStatus>('draft');
   const [busy, setBusy] = useState(false);
+  // An import downloading its pictures (#5394), by the name Cancel calls it off by.
+  const [downloading, setDownloading] = useState<string | null>(null);
+  const calledOff = useRef<string | null>(null);
+  calledOff.current = downloading;
+  // Closed while its pictures download (the project closing, the collection gone): called off with it.
+  useEffect(() => () => void (calledOff.current && api.project.cancelRecordImport(calledOff.current).catch(() => undefined)), []);
+  // The pictures the last Import couldn't download, for the plan it was made from: said as that plan's problems.
+  const [pictureProblems, setPictureProblems] = useState<{ plan: RecordImportPlan; problems: RecordImportProblem[] } | null>(null);
   // The column that just took another's place, and the one left out by it: said beside it until the next choice.
   const [moved, setMoved] = useState<{ from: number; to: number } | null>(null);
   // What the last choice of a column did, said with the counts it changed.
@@ -108,7 +130,7 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
     if (!busy && !collection) onClose();
   });
   // Planned again only when the project or a choice changes, never for anything else the snapshot carries.
-  const plan = useMemo(
+  const planned = useMemo(
     () => (state && collection ? planRecordImport(state, collectionId, table, mapping, existing, { newStatus }) : null),
     [state, collection, collectionId, table, mapping, existing, newStatus]
   );
@@ -116,21 +138,26 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
   const updating = useMemo(
     () =>
       existing === 'update'
-        ? plan
-        : state && collection && plan?.existing && !plan.problems.length
+        ? planned
+        : state && collection && planned?.existing && !planned.problems.length
           ? planRecordImport(state, collectionId, table, mapping, 'update', { newStatus })
           : null,
-    [existing, plan, state, collection, collectionId, table, mapping, newStatus]
+    [existing, planned, state, collection, collectionId, table, mapping, newStatus]
   );
   // While updating is chosen and something stops it, what skipping would do: a way past problems only updating meets.
   const skipping = useMemo(
     () =>
-      existing === 'update' && state && collection && plan?.problems.length
+      existing === 'update' && state && collection && planned?.problems.length
         ? planRecordImport(state, collectionId, table, mapping, 'skip', { newStatus })
         : null,
-    [existing, plan, state, collection, collectionId, table, mapping, newStatus]
+    [existing, planned, state, collection, collectionId, table, mapping, newStatus]
   );
-  if (!snap || !collection || !plan) return null;
+  if (!snap || !collection || !planned) return null;
+  // Pictures that couldn't be downloaded stop the import as a cell's problem does, until a choice or the project
+  // changes; nothing else stops it then, so it can be tried again.
+  const failed = pictureProblems?.plan === planned ? pictureProblems.problems : [];
+  const plan = failed.length ? withPictureProblems(planned, failed) : planned;
+  const retry = failed.length > 0;
   const name = collection.settings.name;
   const noun = entryNounLower(collection);
   const nouns = pluralNoun(noun);
@@ -158,7 +185,7 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
   const verb = updatesOnly ? 'update' : 'import';
   const action = (() => {
     // While something stops it, the counts would be only the rows that could be read: the action is named alone.
-    if (blocked) return 'Import';
+    if (planned.problems.length) return 'Import';
     const make = plan.creates ? `Import ${counted(plan.creates, noun, nouns)}` : '';
     if (!plan.updates) return make || 'Import';
     return make ? `${make} and update ${plan.updates.toLocaleString()}` : `Update ${counted(plan.updates, noun, nouns)}`;
@@ -187,31 +214,50 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
   const run = async () => {
     setBusy(true);
     try {
-      // The plan as the dialog shows it, made against this revision: one made since is the project changing meanwhile.
-      const r = await commitOps(
-        plan.records.map((p) => p.op),
-        action,
-        undefined,
-        snap.revision
-      );
-      // Refused (the project changed meanwhile, which commitOps says): the review stays, planned again as it is now.
-      if (!r?.ok) return;
+      let made = { creates: planned.creates, published: planned.published, updates: planned.updates };
+      let r: { ok: boolean; entryId?: string; revision: number; workspaceKey: string } | null;
+      if (planned.pictures) {
+        // Its pictures are downloaded into Assets first (#5394), in the main process, then everything lands as one change.
+        const requestId = `records-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+        setDownloading(requestId);
+        const got = await api.project
+          .importRecords({ opening, requestId, collectionId, table, mapping, existing, newStatus, expectedRevision: snap.revision, label: action })
+          .catch((e: Error) => ({ ok: false as const, message: `The records couldn’t be imported: ${e.message}`, problems: undefined }));
+        setDownloading(null);
+        if (!got.ok) {
+          if (got.problems?.length) setPictureProblems({ plan: planned, problems: got.problems });
+          else if (got.message) toast(got.message, 'error');
+          return;
+        }
+        made = got;
+        r = got;
+      } else {
+        // The plan as the dialog shows it, made against this revision: one made since is the project changing meanwhile.
+        r = await commitOps(
+          planned.records.map((p) => p.op),
+          action,
+          undefined,
+          snap.revision
+        );
+        // Refused (the project changed meanwhile, which commitOps says): the review stays, planned again as it is now.
+        if (!r?.ok) return;
+      }
       onClose();
       // In a sentence that goes on, one status reads " as drafts" and a mix sits in brackets: "(1 draft, 2 published)".
-      const drafts = plan.creates - plan.published;
-      const status = !plan.published
+      const drafts = made.creates - made.published;
+      const status = !made.published
         ? ` as ${drafts === 1 ? 'a draft' : 'drafts'}`
         : !drafts
           ? ' as published'
-          : ` (${counted(drafts, 'draft', 'drafts')}, ${plan.published.toLocaleString()} published)`;
+          : ` (${counted(drafts, 'draft', 'drafts')}, ${made.published.toLocaleString()} published)`;
       const done = [
-        plan.creates ? `Imported ${counted(plan.creates, noun, nouns)}${status}` : '',
-        plan.updates ? `${plan.creates ? 'updated' : 'Updated'} ${counted(plan.updates, noun, nouns)}` : ''
+        made.creates ? `Imported ${counted(made.creates, noun, nouns)}${status}` : '',
+        made.updates ? `${made.creates ? 'updated' : 'Updated'} ${counted(made.updates, noun, nouns)}` : ''
       ]
         .filter(Boolean)
         .join(' and ');
       toast(
-        `${done} in ${name}.`,
+        done ? `${done} in ${name}.` : `Nothing changed in ${name}: its ${nouns} already show those pictures.`,
         'info',
         r.entryId ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: r.workspaceKey }) : undefined
       );
@@ -504,16 +550,32 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
           </button>
         ) : (
           <>
-            <button className="btn" onClick={onClose} disabled={busy}>
+            <button
+              className="btn"
+              // While its pictures download, Cancel calls the import off: nothing of it lands.
+              onClick={() => {
+                if (downloading) void api.project.cancelRecordImport(downloading).catch(() => undefined);
+                onClose();
+              }}
+              disabled={busy && !downloading}
+            >
               Cancel
             </button>
             <button
               className="btn btn-primary"
               data-testid="record-import-confirm"
               onClick={() => void run()}
-              disabled={busy || blocked || nothing}
+              disabled={busy || (blocked && !retry) || nothing}
             >
-              {busy ? (updatesOnly ? 'Updating…' : 'Importing…') : action}
+              {busy
+                ? downloading
+                  ? `Downloading ${counted(planned.pictures, 'picture', 'pictures')}…`
+                  : updatesOnly
+                    ? 'Updating…'
+                    : 'Importing…'
+                : retry
+                  ? 'Try again'
+                  : action}
             </button>
           </>
         )
@@ -596,7 +658,13 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
                   )}
                 </span>
               ],
-            !blocked && plan.newTerms > 0 && ['New terms', <span data-testid="record-import-terms">{newTermsText}</span>]
+            !blocked && plan.newTerms > 0 && ['New terms', <span data-testid="record-import-terms">{newTermsText}</span>],
+            // Downloaded into Assets as the import lands (#5394), each address once.
+            !blocked &&
+              plan.pictures > 0 && [
+                'Pictures',
+                <span data-testid="record-import-pictures">{`${counted(plan.pictures, 'picture', 'pictures')} to download into Assets`}</span>
+              ]
           ],
           [
             // What is lost on the way in.

@@ -309,7 +309,17 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
     file: 'src/main/controller/sources.ts',
     cls: 'SourceCoordinator',
     field: 'sources',
-    delegated: ['readRecordFile', 'exportCollectionCsv', 'syncSource', 'sanityDraft', 'testSource', 'saveSource', 'agentSources']
+    delegated: [
+      'readRecordFile',
+      'exportCollectionCsv',
+      'importRecords',
+      'cancelRecordImport',
+      'syncSource',
+      'sanityDraft',
+      'testSource',
+      'saveSource',
+      'agentSources'
+    ]
   },
   {
     file: 'src/main/controller/media-hosts.ts',

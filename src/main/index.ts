@@ -37,6 +37,7 @@ import type {
   PostImportChoices,
   ProviderConnectResult,
   ProviderId,
+  RecordImportRequest,
   SourceManifest,
   SourceSettingsDraft
 } from '@shared/api';
@@ -3029,6 +3030,9 @@ function registerIpc() {
       ? controller.exportCollectionCsv(opening, collectionId)
       : { ok: false, message: 'That collection is no longer in the project.' }
   );
+  // Records whose pictures are downloaded as they land (#5394), checked against the contract's shape before they arrive.
+  handle('project:importRecords', (request: unknown) => controller.importRecords(request as RecordImportRequest));
+  handle('project:cancelRecordImport', (requestId: unknown) => controller.cancelRecordImport(String(requestId ?? '')));
   handle('project:themeFontFace', (family: unknown, opening: unknown) =>
     typeof family === 'string' && typeof opening === 'string' ? controller.themeFontFace(family.slice(0, 200), opening) : null
   );

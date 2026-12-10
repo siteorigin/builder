@@ -291,6 +291,7 @@ const PROJECT_OPEN: ReadonlySet<string> = new Set([
   'previewLog',
   'codeIntel',
   'cancelPostImport',
+  'cancelRecordImport',
   'stopPostRead',
   'reviewContentImport',
   'hostingProductionUrl',

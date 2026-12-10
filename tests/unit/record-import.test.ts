@@ -165,9 +165,11 @@ describe('mapping a file’s columns', () => {
       'field:starts',
       'field:site',
       'field:summary',
-      'field:room'
+      'field:room',
+      'field:photo'
     ]);
-    expect(fieldsLeftOut(c)).toEqual(['Photo']);
+    // A picture is filled from its web address (#5394); a gallery is still chosen in the editor.
+    expect(fieldsLeftOut(c)).toEqual([]);
     const more = applyOperations(courses(), [
       {
         type: 'collection.update',
@@ -179,7 +181,7 @@ describe('mapping a file’s columns', () => {
         }
       }
     ] as EditOperation[]).state.collections.courses;
-    expect(fieldsLeftOut(more)).toEqual(['Photo', 'Shots']);
+    expect(fieldsLeftOut(more)).toEqual(['Shots']);
     expect(recordTargets(more)).toContain('field:lead');
     expect(recordTargets(more)).not.toContain('field:shots');
   });
@@ -1681,4 +1683,159 @@ describe('a Webflow CMS export (#5393)', () => {
   function parseRows(): string[][] {
     return table().rows.map((r) => r.map((c) => String(c ?? '')));
   }
+});
+
+describe('HTML cells and pictures by their web addresses (#5394)', () => {
+  const header = ['title', 'slug', 'summary', 'photo'];
+  const summaryOf = (s: ProjectState, p: ReturnType<typeof plan>, slug: string) =>
+    Object.values(apply(s, p).collections.courses.entries).find((e) => e.slug === slug)!.values?.summary;
+
+  it('reads a Webflow rich text cell as formatted text, its headings, lists, links and emphasis kept and anything active left out', () => {
+    const s = courses();
+    const html =
+      '<h2>Before the frost</h2><p>Cold frames, <strong>cloches</strong> and a <em>little</em> patience. ' +
+      'Read <a href="https://example.com/guide" target="_blank">the guide</a>.</p>' +
+      '<ul><li>Garlic</li><li>Broad <strong>beans</strong></li></ul>' +
+      '<script>alert("x")</script><figure class="w-richtext-figure-type-image"><div><img src="https://cdn.prod.website-files.com/a/b.jpg" alt=""></div></figure>' +
+      '<h4>Further reading</h4><blockquote>Sow little and often.</blockquote>';
+    const p = plan(s, [header, ['Winter sowing', 'winter', html, '']]);
+    expect(p.problems).toEqual([]);
+    expect(summaryOf(s, p, 'winter')).toEqual([
+      // A field's text has no section headings: the first heading is the next level down.
+      { type: 'h3', spans: [{ text: 'Before the frost' }] },
+      {
+        type: 'p',
+        spans: [
+          { text: 'Cold frames, ' },
+          { text: 'cloches', strong: true },
+          { text: ' and a ' },
+          { text: 'little', em: true },
+          { text: ' patience. Read ' },
+          { text: 'the guide', link: { type: 'url', target: 'https://example.com/guide', newTab: true } },
+          { text: '.' }
+        ]
+      },
+      { type: 'ul', items: [[{ text: 'Garlic' }], [{ text: 'Broad ' }, { text: 'beans', strong: true }]] },
+      { type: 'h4', spans: [{ text: 'Further reading' }] },
+      { type: 'blockquote', spans: [{ text: 'Sow little and often.' }] }
+    ]);
+    // The same file again changes nothing: the text read from the HTML is the entry's.
+    const again = plan(apply(s, p), [header, ['Winter sowing', 'winter', html, '']], 'update');
+    expect([again.problems, again.unchanged, again.updates]).toEqual([[], 1, 0]);
+  });
+
+  it('reads a Framer cell after a comment, keeps a link to a page of the site, and keeps the words of a link it can’t', () => {
+    const s = courses();
+    const about = Object.values(s.pages).find((p) => p.route === '/about/')!.id;
+    const html =
+      '<!-- framer-rich-text --><h1>Our story</h1><ol><li><p>Founded in 1902</p></li><li><p>Moved in 1950</p></li></ol>' +
+      '<p><a href="javascript:alert(1)">Click</a>, <a href="/about/">about us</a>, <a href="/old-site/nowhere">gone</a> and ' +
+      '<a href="mailto:hello@example.com">email</a>.</p>';
+    const p = plan(s, [header, ['History', 'history', html, '']]);
+    expect(p.problems).toEqual([]);
+    expect(summaryOf(s, p, 'history')).toEqual([
+      { type: 'h3', spans: [{ text: 'Our story' }] },
+      { type: 'ol', items: [[{ text: 'Founded in 1902' }], [{ text: 'Moved in 1950' }]] },
+      {
+        type: 'p',
+        spans: [
+          { text: 'Click, ' },
+          { text: 'about us', link: { type: 'page', target: about } },
+          { text: ', gone and ' },
+          { text: 'email', link: { type: 'email', target: 'hello@example.com' } },
+          { text: '.' }
+        ]
+      }
+    ]);
+  });
+
+  it('reads Markdown with a tag further in as Markdown, and a cell starting with an inline element as HTML', () => {
+    const s = courses();
+    const p = plan(s, [header, ['Markdown', 'markdown', '**Bold** and <em>tagged</em>', ''], ['Inline', 'inline', '<strong>Only</strong> this', '']]);
+    expect(p.problems).toEqual([]);
+    // The text form keeps a tag as its words, as it always has.
+    expect(summaryOf(s, p, 'markdown')).toEqual([{ type: 'p', spans: [{ text: 'Bold', strong: true }, { text: ' and <em>tagged</em>' }] }]);
+    expect(summaryOf(s, p, 'inline')).toEqual([{ type: 'p', spans: [{ text: 'Only', strong: true }, { text: ' this' }] }]);
+  });
+
+  it('holds a picture’s address beside its record, out of the entry’s values, and counts each address once', () => {
+    const s = courses();
+    const url = 'https://cdn.prod.website-files.com/6571d2a0/65f0-soil.jpg';
+    const p = plan(s, [header, ['Soil', 'soil', '', url], ['Clay', 'clay', '', ` ${url} `], ['Sand', 'sand', '', 'http://framerusercontent.com/images/sand.png']]);
+    expect(p.problems).toEqual([]);
+    expect(p.pictures).toBe(2);
+    expect(p.records.map((r) => r.pictures)).toEqual([
+      [{ field: 'photo', column: 3, url }],
+      [{ field: 'photo', column: 3, url }],
+      [{ field: 'photo', column: 3, url: 'http://framerusercontent.com/images/sand.png' }]
+    ]);
+    expect(p.records.every((r) => !('photo' in ((r.op as { values?: object }).values ?? {})))).toBe(true);
+    // The rest of the import is checked as the engine applies it, the pictures waiting for their files.
+    expect(Object.keys(apply(s, p).collections.courses.entries)).toHaveLength(4);
+  });
+
+  it('names a picture address it can’t download from, by row and column, before anything is downloaded', () => {
+    const s = courses();
+    const p = plan(s, [
+      header,
+      ['A', 'a', '', 'not an address'],
+      ['B', 'b', '', 'ftp://example.com/b.png'],
+      ['C', 'c', '', 'https://ana:secret@example.com/c.png'],
+      ['D', 'd', '', 'http://localhost:8080/d.png'],
+      ['E', 'e', '', 'http://192.168.1.20/e.png'],
+      ['F', 'f', '', 'https://example.com/f.jpg; https://example.com/g.jpg'],
+      ['G', 'g', '', 'https://nas/g.png']
+    ]);
+    expect(p.problems).toEqual([
+      'Row 2, photo: “not an address” is not a web address: it has spaces in it.',
+      'Row 3, photo: “ftp://example.com/b.png” is not a web address starting with https:// or http://.',
+      'Row 4, photo: “https://ana:secret@example.com/c.png” holds a user name or password: give the picture’s public address.',
+      'Row 5, photo: “http://localhost:8080/d.png” is on this computer or a private network, which pictures are never downloaded from.',
+      'Row 6, photo: “http://192.168.1.20/e.png” is on this computer or a private network, which pictures are never downloaded from.',
+      'Row 7, photo: it gives more than one address, and the field holds one picture.',
+      'Row 8, photo: “https://nas/g.png” is on this computer or a private network, which pictures are never downloaded from.'
+    ]);
+    expect(p.columnProblems[3]).toBe(7);
+    const json = planRecordImport(
+      s,
+      'courses',
+      readJsonTable('c.json', JSON.stringify([{ title: 'J', photo: 12 }])),
+      ['title', 'field:photo'],
+      'skip'
+    );
+    expect(json.problems).toEqual(['Record 1, photo: a picture is given by its web address, written as text.']);
+  });
+
+  it('clears an entry’s own picture for a blank cell, keeps one a CSV file leaves blank that shows none, and leaves out the collection’s file', () => {
+    let s = courses();
+    s = applyOperations(s, [
+      { type: 'asset.add', asset: { id: 'a_soil', name: 'Soil', file: 'static/assets/soil.jpg', mime: 'image/jpeg', bytes: 10, hash: 'h1', kind: 'image', createdAt: '2026-01-01T00:00:00.000Z' } },
+      {
+        type: 'entry.create',
+        collectionId: 'courses',
+        entryId: 'en_soil0001',
+        title: 'Soil',
+        slug: 'soil',
+        values: { photo: { assetId: 'a_soil', alt: 'Dark soil' } }
+      },
+      { type: 'entry.create', collectionId: 'courses', entryId: 'en_clay0001', title: 'Clay', slug: 'clay', values: { photo: { assetId: null, alt: '' } } }
+    ] as EditOperation[]).state;
+    const p = plan(s, [['slug', 'photo'], ['soil', ''], ['clay', ''], ['summer', '']], 'update');
+    expect(p.problems).toEqual([]);
+    expect(p.records.map((r) => r.op)).toEqual([{ type: 'entry.update', collectionId: 'courses', entryId: 'en_soil0001', values: { photo: null } }]);
+    expect(p.unchanged).toBe(2);
+    // A picture is a file of the library, which no cell holds: the collection's own file leaves it out, and imports back changing nothing.
+    const sheet = collectionSheet(s, 'courses');
+    expect(sheet[0]).not.toContain('photo');
+    const back = planRecordImport(s, 'courses', readCsvTable('c.csv', csvText(sheet)), suggestMapping(s.collections.courses, sheet[0]), 'update');
+    expect([back.problems, back.updates]).toEqual([[], 0]);
+  });
+
+  it('refuses a file giving more pictures than one import downloads', () => {
+    const s = courses();
+    const rows = Array.from({ length: 501 }, (_, i) => [`Course ${i}`, `course-${i}`, '', `https://example.com/${i}.jpg`]);
+    const p = plan(s, [header, ...rows]);
+    expect(p.pictures).toBe(501);
+    expect(p.problems).toEqual(['The file gives 501 pictures to download, and one import downloads at most 500: split it into smaller files.']);
+  });
 });

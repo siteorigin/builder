@@ -15,6 +15,8 @@ import type {
   ContentImportSource,
   ContentImportTarget,
   RecordFileResult,
+  RecordImportRequest,
+  RecordImportResult,
   ComponentExportResult,
   ConflictChoice,
   ComponentImportResult,
@@ -1732,6 +1734,14 @@ export class Controller {
 
   exportCollectionCsv(opening: string, collectionId: string, dest?: string): Promise<CollectionCsvResult> {
     return this.sources.exportCollectionCsv(opening, collectionId, dest);
+  }
+
+  importRecords(request: RecordImportRequest): Promise<RecordImportResult> {
+    return this.sources.importRecords(request);
+  }
+
+  cancelRecordImport(requestId: string): void {
+    this.sources.cancelRecordImport(requestId);
   }
 
   syncSource(sourceId: string, opening: string, run?: LandingRun): Promise<SourceSyncResult> {
