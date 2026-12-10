@@ -111,7 +111,7 @@ Builder includes an optional flat-file CMS. A site that doesn't need it stays si
 - **Posts.** Categories, tags, archives and an RSS feed, with drafts and a writing view of their own.
 - **Collections.** Structured content like classes, team members or projects, each with its own fields and an optional page per entry. Visitors can search, filter and sort them, with no server.
 - **Loops and queries.** Any section can repeat over a collection, with filters, sorting and limits, all resolved to plain Svelte when the site builds.
-- **Outside data.** Pull content from WordPress, Contentful, Sanity, Strapi, Directus, a GraphQL endpoint, your own REST API, a shared Google Sheet, a CSV file on the web, or a blog or news feed (RSS or Atom, found from the website's address). Tokens stay in your user folder, never in the project.
+- **Outside data.** Pull content from WordPress, Ghost, Contentful, Sanity, Strapi, Directus, a GraphQL endpoint, your own REST API, a shared Google Sheet, a CSV file on the web, or a blog or news feed (RSS or Atom, found from the website's address). Tokens stay in your user folder, never in the project.
 - **Shopify.** Connect a store for product and collection pages, shop sections and a cart, with checkout through Shopify.
 
 <p align="center">

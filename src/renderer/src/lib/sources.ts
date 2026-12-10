@@ -350,8 +350,9 @@ export function sourceForm(state: ProjectState, collection: CollectionDoc, sourc
     projectId: c.projectId ?? '',
     dataset: c.dataset ?? '',
     groq: c.groq ?? '',
-    resource: c.resource ?? '',
     sortField: c.sortField ?? '',
+    // A Ghost source's posts are no setting at all, however they were saved, so each way of choosing them is one.
+    resource: source?.adapter === 'ghost' && c.resource !== 'pages' ? '' : (c.resource ?? ''),
     maxItems: c.maxItems !== undefined ? String(c.maxItems) : '',
     slugFrom: c.slugFrom ?? 'link',
     dataSourceId: c.dataSourceId ?? '',
@@ -373,6 +374,7 @@ export const ADDRESS_EXAMPLES: Readonly<Partial<Record<SourceAdapterId, string>>
   strapi: 'https://cms.example.com',
   directus: 'https://directus.example.com',
   wordpress: 'https://blog.example.com',
+  ghost: 'https://blog.example.com',
   feed: 'https://blog.example.com/feed/',
   csv: 'https://docs.google.com/spreadsheets/d/…/edit'
 };
@@ -465,6 +467,10 @@ export function kindChange(f: SourceForm, adapter: SourceAdapterId): Partial<Sou
         pageStart: '',
         cursorPath: '',
         nextPath: '',
+        // What a Ghost source reads (its posts or its pages) is no type of post or Strapi collection, and its Content API
+        // key, sent in the address it asks, is no other kind's token: neither is taken over either way, so a kind never
+        // reads what another was set to, nor sends a secret named for another to its server.
+        ...(adapter === 'ghost' || f.adapter === 'ghost' ? { resource: '', token: '' } : {}),
         // Only a Sanity source's drafts are edited here.
         ...(f.editing || f.writeToken ? { editing: false, writeToken: '' } : {}),
         // Contentful's content type and token are not Storyblok's (#5366): neither is sent to the other's server.
@@ -581,6 +587,11 @@ export function sourceDraft(f: SourceForm, collectionId: string): SourceSettings
       if (f.region !== 'eu') config.region = f.region;
       set('contentType', f.contentType);
       set('startsWith', f.startsWith);
+      break;
+    case 'ghost':
+      set('url', f.url);
+      // Its posts unless its pages are chosen: posts is what an absent setting reads.
+      if (f.resource.trim() === 'pages') config.resource = 'pages';
       break;
     case 'csv': {
       // Saved as the address it is read at: a Google Sheet's link as its CSV export, keeping its tab.

@@ -2719,7 +2719,7 @@ export interface SecretRef {
 
 /** The kinds of source the app reads, each with no package to install. */
 export type SourceAdapterId =
-  'rest' | 'graphql' | 'contentful' | 'sanity' | 'strapi' | 'directus' | 'wordpress' | 'storyblok' | 'csv' | 'feed' | 'notion';
+  'rest' | 'graphql' | 'contentful' | 'sanity' | 'strapi' | 'directus' | 'wordpress' | 'ghost' | 'storyblok' | 'csv' | 'feed' | 'notion';
 
 /** Where a Storyblok space's Content Delivery API is (#5366): the region the space was made in. */
 export type StoryblokRegion = 'eu' | 'us' | 'ca' | 'ap' | 'cn';
@@ -2745,7 +2745,7 @@ export type SourcePagination =
 export interface SourceConfig {
   credentials?: Record<string, SecretRef>;
   /**
-   * REST, GraphQL, Strapi, Directus and WordPress: the address read (a site's own address for Strapi and WordPress, and
+   * REST, GraphQL, Strapi, Directus, WordPress and Ghost: the address read (a site's own address for Strapi, WordPress and Ghost, and
    * Directus's, with any path it is served under).
    */
   url?: string;
@@ -2788,7 +2788,7 @@ export interface SourceConfig {
   editing?: 'drafts';
   /**
    * Strapi: the collection's API ID, plural ("articles"). Directus: the collection's name, as its `/items/<name>`
-   * address has it. WordPress: the type of post ("posts", "pages").
+   * address has it. WordPress: the type of post ("posts", "pages"). Ghost: its posts or its pages ("posts", "pages"); absent, its posts.
    */
   resource?: string;
   /**

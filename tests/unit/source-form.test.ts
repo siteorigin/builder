@@ -356,6 +356,55 @@ describe('the Connect dialog’s settings', () => {
     );
   });
 
+  it('make a Ghost source of its posts or its pages, signed in with its Content API key, and read it back (#5361)', () => {
+    const state = project();
+    const form = sourceForm(state, state.collections.team.settings, undefined);
+    const posts = sourceDraft({ ...form, adapter: 'ghost', url: 'https://blog.example', token: 'ghost-key' }, 'team');
+    expect(posts).toMatchObject({
+      adapter: 'ghost',
+      config: { url: 'https://blog.example', credentials: { token: { $secret: 'ghost-key' } } }
+    });
+    expect(posts).not.toHaveProperty('config.resource');
+    const pages = sourceDraft({ ...form, adapter: 'ghost', url: 'https://blog.example', resource: 'pages', token: 'ghost-key' }, 'team');
+    expect(pages).toMatchObject({ config: { resource: 'pages' } });
+    // What one kind reads is never taken over by another: a WordPress source's pages are no Ghost setting, nor a Ghost
+    // source's pages a Strapi collection.
+    const wp = { ...form, adapter: 'wordpress' as const, url: 'https://blog.example', resource: 'pages', token: 'ghost-key' };
+    const ghost = { ...wp, ...kindChange(wp, 'ghost') };
+    expect(ghost.resource).toBe('');
+    // Nor a token named for another kind sent to Ghost as its key, or the other way.
+    expect(ghost.token).toBe('');
+    const notion = { ...form, adapter: 'notion' as const, token: 'notion-token' };
+    expect({ ...notion, ...kindChange(notion, 'ghost') }.token).toBe('');
+    const fromWp = sourceDraft({ ...ghost, token: 'ghost-key' }, 'team');
+    expect(typeof fromWp === 'object' && fromWp.config).toEqual({
+      url: 'https://blog.example',
+      credentials: { token: { $secret: 'ghost-key' } }
+    });
+    const pagesGhost = { ...ghost, resource: 'pages', token: 'ghost-key' };
+    expect({ ...pagesGhost, ...kindChange(pagesGhost, 'strapi') }).toMatchObject({ resource: '', token: '' });
+    for (const draft of [posts, pages]) {
+      if (typeof draft === 'string') throw new Error(draft);
+      const saved = applyOperations(state, [{ ...draft, type: 'source.upsert' } as EditOperation]).state;
+      const doc = saved.sources![draft.sourceId];
+      expect(sourceDocProblem(doc)).toBeNull();
+      expect(sourceDraft(sourceForm(saved, saved.collections.team.settings, doc), 'team')).toEqual(draft);
+    }
+    // Its posts saved by name (as the AI tool may) read back as the same choice the dialog makes for them.
+    const named = applyOperations(state, [
+      {
+        type: 'source.upsert',
+        sourceId: 'g',
+        name: 'G',
+        adapter: 'ghost',
+        collectionId: 'team',
+        config: { url: 'https://blog.example', resource: 'posts', credentials: { token: { $secret: 'k' } } }
+      } as EditOperation
+    ]).state;
+    expect(sourceForm(named, named.collections.team.settings, named.sources!.g).resource).toBe('');
+    expect(addressProblem({ ...form, adapter: 'ghost', url: 'blog.example' })).toMatch(/such as https:\/\/blog\.example\.com/);
+  });
+
   it('give a new source an ID no other source has', () => {
     const state = project();
     expect(freeSourceId(state, 'team')).toBe('team');

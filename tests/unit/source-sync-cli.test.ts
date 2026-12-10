@@ -369,6 +369,82 @@ describe('syncing a project without the app', () => {
     expect(lines).toEqual(['Crew API: 0 added, 1 updated, 0 made drafts, 0 removed, 1 unchanged, 0 new pictures.']);
   });
 
+  it('syncs a Ghost site’s posts page by page with its key from the environment, and writes nothing when a later page fails (#5361)', async () => {
+    let failing = false;
+    const seen: string[] = [];
+    const s0 = createServer((req, res) => {
+      const url = new URL(req.url ?? '/', 'http://x');
+      seen.push(url.pathname);
+      const page = Number(url.searchParams.get('page'));
+      const ok = url.searchParams.get('key') === SECRET && !(failing && page === 2);
+      const first = failing ? 'Lisbon again' : 'Lisbon';
+      res.writeHead(ok ? 200 : url.searchParams.get('key') === SECRET ? 500 : 401, { 'content-type': 'application/json' });
+      res.end(
+        JSON.stringify(
+          ok
+            ? {
+                posts: [
+                  {
+                    id: `g${page}`,
+                    title: page === 1 ? first : 'Soup',
+                    slug: page === 1 ? 'lisbon' : 'soup',
+                    url: `https://ghost.example/news/${page}/`,
+                    html: '<p>Hello <a href="/about/">us</a>.</p>',
+                    published_at: '2026-05-01T09:00:00.000Z',
+                    primary_author: { name: 'Ana Ruiz' },
+                    tags: [{ name: 'Travel', visibility: 'public' }]
+                  }
+                ],
+                meta: { pagination: { page, limit: 100, pages: 2, total: 2 } }
+              }
+            : {}
+        )
+      );
+    });
+    servers.push(s0);
+    await new Promise<void>((r) => s0.listen(0, '127.0.0.1', r));
+    const origin = `http://127.0.0.1:${(s0.address() as { port: number }).port}`;
+    const dir = temp('so-sync-cli-ghost-');
+    const s = await ProjectSession.create(dir, createStarterState('business', 'Ghost', false));
+    const r = await s.apply(
+      {
+        operations: [
+          { type: 'collection.create', collectionId: 'news', name: 'News', route: '/news/' },
+          { type: 'collection.createTerm', collectionId: 'news', taxonomyId: 'tags', label: 'Travel', termId: 'travel' },
+          {
+            type: 'source.upsert',
+            sourceId: 'ghost',
+            name: 'Ghost blog',
+            adapter: 'ghost',
+            collectionId: 'news',
+            config: { url: origin, credentials: { token: { $secret: 'ghost-key' } } },
+            mapping: { terms: { tags: 'tags' } }
+          }
+        ] as EditOperation[]
+      },
+      { label: 'Connect' }
+    );
+    expect(r.error?.message).toBeUndefined();
+    await s.close();
+    const { runner } = await inline();
+    expect(await syncProject(dir, { env: { GHOST_KEY: SECRET }, runner, now })).toEqual([
+      { sourceId: 'ghost', created: 2, updated: 0, removed: 0, unpublished: 0, images: 0 }
+    ]);
+    expect(seen).toEqual(['/ghost/api/content/posts/', '/ghost/api/content/posts/']);
+    const state = await readState(dir);
+    const lisbon = Object.values(state.collections.news.entries).find((e) => e.title === 'Lisbon')!;
+    expect(lisbon).toMatchObject({ authors: [{ credit: 'Ana Ruiz' }], terms: { tags: ['travel'] }, source: { externalId: 'g1' } });
+    expect(JSON.stringify(lisbon.body)).toContain('https://ghost.example/about/');
+    for (const f of readdirSync(dir, { recursive: true, withFileTypes: true }).filter((d) => d.isFile()))
+      expect(readFileSync(join(f.parentPath, f.name)).includes(SECRET), f.name).toBe(false);
+    // Its first page changes and its second will not load: no file is written, its entries kept as the last whole read left them.
+    failing = true;
+    const before = fileTimes(dir);
+    await expect(syncProject(dir, { env: { GHOST_KEY: SECRET }, runner, now })).rejects.toThrow(/“Ghost blog” was not synced/);
+    expect(fileTimes(dir)).toEqual(before);
+    expect(existsSync(join(dir, PENDING_DIR))).toBe(false);
+  });
+
   it('writes nothing when a source cannot be read, or its secret is not set', async () => {
     const server = await api(() => [person('1', 'Ana Ruiz', 'Architect')]);
     const dir = await project(server.origin);

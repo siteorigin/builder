@@ -1776,6 +1776,205 @@ describe('Sanity, Strapi and WordPress sources', () => {
   });
 });
 
+describe('a Ghost source (#5361)', () => {
+  /** A Ghost post or page as its Content API sends it with its tags and authors included. */
+  const ghostPost = (n: number, extra: Record<string, unknown> = {}) => ({
+    id: `6a${n}`,
+    uuid: `u-${n}`,
+    title: `Post ${n}`,
+    slug: `post-${n}`,
+    url: `https://blog.example/news/post-${n}/`,
+    html: `<h2>Part ${n}</h2><p>See <a href="../post-${n + 1}/">the next</a> and <a href="/about/">us</a>.</p>`,
+    feature_image: `https://blog.example/content/images/p${n}.jpg`,
+    feature_image_alt: `Picture ${n}`,
+    custom_excerpt: null,
+    excerpt: `Part ${n} in short`,
+    published_at: `2026-04-0${n}T09:00:00.000+00:00`,
+    updated_at: `2026-04-1${n}T09:00:00.000+00:00`,
+    visibility: 'public',
+    primary_author: { name: 'Ana Ruiz' },
+    authors: [{ name: 'Ben Okafor' }, { name: 'Ana Ruiz' }],
+    tags: [
+      { name: 'Travel', slug: 'travel', visibility: 'public' },
+      { name: '#hidden', slug: 'hash-hidden', visibility: 'internal' },
+      { name: 'Food', slug: 'food', visibility: 'public' }
+    ],
+    primary_tag: { name: 'Travel', visibility: 'public' },
+    ...extra
+  });
+  const meta = (page: number, pages: number, total: number) => ({ pagination: { page, limit: 100, pages, total } });
+  const ghostConfig = (url: string, resource?: string) => ({
+    url,
+    ...(resource ? { resource } : {}),
+    credentials: { token: { $secret: resource === 'pages' ? 'cms-key' : 'ghost-key' } }
+  });
+
+  it('reads every page meta.pagination counts, with its HTML, featured image, primary author and public tags', async () => {
+    const api = await server((req, res) => {
+      const page = Number(req.url.searchParams.get('page'));
+      send(res, { posts: [ghostPost(page)], meta: meta(page, 2, 2) });
+    });
+    const reply = await run({
+      adapter: 'ghost',
+      config: ghostConfig(`${api.origin}/blog`),
+      secrets: { 'ghost-key': SECRET }
+    });
+    expect(reply.ok).toBe(true);
+    if (!reply.ok) return;
+    expect(api.seen.map((r) => r.url.pathname)).toEqual(['/blog/ghost/api/content/posts/', '/blog/ghost/api/content/posts/']);
+    for (const [i, r] of api.seen.entries()) {
+      expect(Object.fromEntries(r.url.searchParams)).toEqual({
+        include: 'tags,authors',
+        formats: 'html',
+        filter: 'visibility:public',
+        limit: '100',
+        page: String(i + 1),
+        key: SECRET
+      });
+      expect(r.headers['accept-version']).toBe('v5.0');
+    }
+    expect(reply.records).toHaveLength(2);
+    expect(reply.records[0]).toMatchObject({
+      externalId: '6a1',
+      title: 'Post 1',
+      slug: 'post-1',
+      publishedAt: '2026-04-01',
+      author: 'Ana Ruiz',
+      excerpt: 'Part 1 in short',
+      featuredImage: { $image: { url: 'https://blog.example/content/images/p1.jpg', alt: 'Picture 1' } }
+    });
+    // Its relative links read from the post's own page on the site.
+    expect(reply.records[0].body).toEqual([
+      { type: 'h2', spans: [{ text: 'Part 1' }] },
+      {
+        type: 'p',
+        spans: [
+          { text: 'See ' },
+          { text: 'the next', link: { type: 'url', target: 'https://blog.example/news/post-2/' } },
+          { text: ' and ' },
+          { text: 'us', link: { type: 'url', target: 'https://blog.example/about/' } },
+          { text: '.' }
+        ]
+      }
+    ]);
+    expect(reply.records[1]).toMatchObject({ externalId: '6a2', title: 'Post 2' });
+    expect(reply).not.toHaveProperty('droppedLinks');
+  });
+
+  it('reads a Ghost record as a mapping does: its own excerpt first, the first author without a primary one, never an internal tag', async () => {
+    const { ghostView } = await import('../../src/main/sources/adapters');
+    const view = ghostView(
+      ghostPost(1, {
+        custom_excerpt: 'Written by hand',
+        primary_author: null,
+        authors: [{ name: 'Ben Okafor' }],
+        feature_image: null,
+        primary_tag: { name: '#hidden', visibility: 'internal' }
+      })
+    );
+    expect(view).toMatchObject({ excerpt: 'Written by hand', author: 'Ben Okafor', authors: ['Ben Okafor'], tags: ['Travel', 'Food'] });
+    expect(view).not.toHaveProperty('featuredImage');
+    expect(view).not.toHaveProperty('primaryTag');
+    expect(ghostView(ghostPost(1))).toMatchObject({ author: 'Ana Ruiz', primaryTag: 'Travel' });
+    expect(ghostView({ id: 'x' })).toMatchObject({ id: 'x', title: '', content: '', tags: [], authors: [] });
+  });
+
+  it('reads its pages instead of its posts when the settings choose them', async () => {
+    const api = await server((req, res) => {
+      const page = Number(req.url.searchParams.get('page'));
+      send(res, { pages: [ghostPost(page, { title: page === 1 ? 'About' : 'Contact' })], meta: meta(page, 2, 2) });
+    });
+    const reply = await run({ adapter: 'ghost', config: ghostConfig(api.origin, 'pages'), secrets: { 'cms-key': SECRET } });
+    expect(reply.ok && reply.records.map((r) => r.title)).toEqual(['About', 'Contact']);
+    expect(api.seen.map((r) => r.url.pathname)).toEqual(['/ghost/api/content/pages/', '/ghost/api/content/pages/']);
+    expect(api.seen.every((r) => r.url.searchParams.get('key') === SECRET)).toBe(true);
+    // A site with none has one empty page.
+    const none = await server((_req, res) => send(res, { posts: [], meta: meta(1, 1, 0) }));
+    expect(await run({ adapter: 'ghost', config: ghostConfig(none.origin), secrets: { 'ghost-key': SECRET } })).toMatchObject({
+      ok: true,
+      records: []
+    });
+  });
+
+  it('never takes part of a read for all of it: a later page that fails, or pages and counts that disagree', async () => {
+    const read = async (answer: (page: number, res: ServerResponse) => void) => {
+      const api = await server((req, res) => answer(Number(req.url.searchParams.get('page')), res));
+      const reply = await run({ adapter: 'ghost', config: ghostConfig(api.origin), secrets: { 'ghost-key': SECRET } });
+      expect(JSON.stringify(reply)).not.toContain(SECRET);
+      return reply;
+    };
+    // The second page would not load.
+    expect(
+      await read((page, res) => (page === 1 ? send(res, { posts: [ghostPost(1)], meta: meta(1, 2, 2) }) : send(res, {}, {}, 500)))
+    ).toMatchObject({ ok: false, code: 'network' });
+    expect(
+      await read((page, res) => (page === 1 ? send(res, { posts: [ghostPost(1)], meta: meta(1, 2, 2) }) : send(res, {}, {}, 404)))
+    ).toMatchObject({ ok: false, code: 'failed' });
+    // No count of pages, or the page asked for not the one sent.
+    expect(await read((_p, res) => send(res, { posts: [ghostPost(1)] }))).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await read((_p, res) => send(res, { posts: [ghostPost(1)], meta: meta(1, 2, 2) }))).toMatchObject({
+      ok: false,
+      code: 'invalid'
+    });
+    // The count changed between pages, a page came back empty before the last, or fewer came than it counted.
+    expect(
+      await read((page, res) => send(res, { posts: [ghostPost(page)], meta: meta(page, page === 1 ? 2 : 3, page === 1 ? 2 : 3) }))
+    ).toMatchObject({ ok: false, code: 'failed' });
+    expect(await read((page, res) => send(res, { posts: page === 1 ? [ghostPost(1)] : [], meta: meta(page, 2, 2) }))).toMatchObject({
+      ok: false,
+      code: 'failed'
+    });
+    expect(await read((_p, res) => send(res, { posts: [ghostPost(1)], meta: meta(1, 1, 2) }))).toMatchObject({
+      ok: false,
+      code: 'failed'
+    });
+    // The same record on two pages, or only the count of records changed while its pages did not.
+    expect(await read((page, res) => send(res, { posts: [ghostPost(1)], meta: meta(page, 2, 2) }))).toMatchObject({
+      ok: false,
+      code: 'failed'
+    });
+    expect(await read((page, res) => send(res, { posts: [ghostPost(page)], meta: meta(page, 2, page === 1 ? 2 : 3) }))).toMatchObject({
+      ok: false,
+      code: 'failed'
+    });
+    // A list that isn't where the settings' kind of record is.
+    expect(await read((_p, res) => send(res, { pages: [ghostPost(1)], meta: meta(1, 1, 1) }))).toMatchObject({
+      ok: false,
+      code: 'invalid'
+    });
+  });
+
+  it('says where nothing was found without its key, and that a refused key is the credentials', async () => {
+    const none = await server((_req, res) => send(res, { errors: [{ message: 'Resource not found' }] }, {}, 404));
+    const reply = await run({ adapter: 'ghost', config: ghostConfig(`${none.origin}/blog`), secrets: { 'ghost-key': SECRET } });
+    expect(reply).toMatchObject({ ok: false, code: 'failed' });
+    const detail = reply.ok ? '' : String(reply.detail);
+    expect(detail).toContain(`nothing was found at ${none.origin}/blog/ghost/api/content/posts/, so the site may not be a Ghost site`);
+    expect(detail).not.toContain(SECRET);
+    const locked = await server((_req, res) => send(res, { errors: [{ message: 'Unknown Content API Key' }] }, {}, 401));
+    expect(await run({ adapter: 'ghost', config: ghostConfig(locked.origin), secrets: { 'ghost-key': SECRET } })).toMatchObject({
+      ok: false,
+      code: 'auth'
+    });
+    // A key not saved on this computer stops the read before anything is asked.
+    const unasked = await server((_req, res) => send(res, { posts: [], meta: meta(1, 1, 0) }));
+    expect(await run({ adapter: 'ghost', config: ghostConfig(unasked.origin) })).toMatchObject({ ok: false, code: 'auth' });
+    expect(unasked.seen).toEqual([]);
+  });
+
+  it('checks a Ghost source’s settings: its key named, and its posts or its pages', () => {
+    const doc = (config: Record<string, unknown>) =>
+      ({ schemaVersion: 1, id: 'g', name: 'Ghost', adapter: 'ghost', collectionId: 'news', config }) as never;
+    expect(sourceDocProblem(doc(ghostConfig('https://blog.example')))).toBeNull();
+    expect(sourceDocProblem(doc(ghostConfig('https://blog.example', 'pages')))).toBeNull();
+    expect(sourceDocProblem(doc(ghostConfig('https://blog.example', 'posts')))).toBeNull();
+    expect(sourceDocProblem(doc(ghostConfig('https://blog.example/?fields=id,title')))).toMatch(/has a query/);
+    expect(sourceDocProblem(doc(ghostConfig('https://blog.example', 'tags')))).toMatch(/posts or its pages/);
+    expect(sourceDocProblem(doc({ url: 'https://blog.example' }))).toMatch(/needs a secret/);
+    expect(sourceSecretNames(doc(ghostConfig('https://blog.example')))).toEqual(['ghost-key']);
+  });
+});
+
 describe('what a source sends, checked as hard as what it is sent', () => {
   it('never takes part of a read for all of it, however a server pages', async () => {
     const one = (id: string) => ({ sys: { id }, fields: { title: id } });
