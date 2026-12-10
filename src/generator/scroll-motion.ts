@@ -9,10 +9,11 @@
  * its layout. A fade takes its opacity from transparent to the author's own. Each starts away from its place (below
  * it, to one side, transparent, a little smaller) and ends in it; once its entry is over the container simply sits
  * as the author made it. A slide is mirrored on a right-to-left page (`:dir(rtl)`), and while any container slides the
- * page clips what sticks out past its sides at the root (`html { overflow-x: clip }`, which the browser takes to the
- * viewport and which makes no scroll container of its own, so the view timeline and sticky positioning still see the
- * page's scroller), so a slide, one positioned outside the page's flow included, never gives the page a sideways
- * scroll, and nothing the viewport already shows is cut.
+ * page's `main` clips what sticks out sideways (`overflow-x: clip`, which makes no scroll container, so the view
+ * timeline and sticky positioning still see the page's own scroller), so a slide never gives the page a sideways
+ * scroll. The clip is `main`'s and not the root's: the root's would reach the viewport as `hidden`, which on a
+ * right-to-left page still moves the page sideways as a slide's overflow grows. A container placed absolutely or fixed,
+ * or inside one, may be laid out against something outside `main`, so it never slides (slideStaysInPage).
  *
  * Everything that moves is inside `@supports` for the view timeline, its entry range and additive composition, and a
  * screen whose visitor has not asked for reduced motion; a slide also needs `overflow-x: clip` and `:has()`, for the
@@ -26,6 +27,7 @@ import { isAppearPreset } from '@shared/types';
 import {
   activeScrollMotion,
   pageContainers,
+  slideStaysInPage,
   SCROLL_FADE_FROM,
   SCROLL_SCALE_FROM,
   type ScrollMotion,
@@ -54,15 +56,16 @@ export function siteRises(state: ProjectState): Rise[] {
     for (const nodeId of [...reached].sort()) {
       const n = page.nodes[nodeId];
       const motion = activeScrollMotion('page', page, n, n?.kind === 'element' && isAppearPreset(n.appear), reached);
-      if (motion) out.push({ nodeId, motion });
+      // A slide that could escape the page's clip holds still (slideStaysInPage).
+      if (motion && (!isSlide(motion) || slideStaysInPage(page, nodeId))) out.push({ nodeId, motion });
     }
   }
   return out;
 }
 
 const SUPPORTS = '@supports (animation-timeline: view()) and (animation-range: entry 0% entry 100%) and (animation-composition: add)';
-/** What a slide also needs: the root's clip that keeps it from giving the page a sideways scroll, and its mirroring. */
-const SLIDE_SUPPORTS = '@supports (overflow-x: clip) and selector(html:has(*)) and selector(:dir(rtl))';
+/** What a slide also needs: the clip on `main` that keeps it from giving the page a sideways scroll, and its mirroring. */
+const SLIDE_SUPPORTS = '@supports (overflow-x: clip) and selector(main:has(*)) and selector(:dir(rtl))';
 const MOTION = '@media screen and (prefers-reduced-motion: no-preference)';
 const DISTANCE_VAR = '--so-rise-distance';
 const SHIFT_VAR = '--so-slide-shift';
@@ -137,7 +140,7 @@ export function scrollMotionCss(rises: readonly Rise[], instrument: boolean): st
       `\t\t${SLIDE_SUPPORTS} {\n${indent(
         [
           // Whatever a slide pushes past the side of the page is clipped there, never scrolled to.
-          `html:has(${slides.map(own).join(', ')}) {\n\toverflow-x: clip;\n}`,
+          `main:has(${slides.map(own).join(', ')}) {\n\toverflow-x: clip;\n}`,
           ...keyframes(slides),
           ...rules(slides)
         ],

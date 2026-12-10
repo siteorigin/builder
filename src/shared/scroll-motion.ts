@@ -117,6 +117,35 @@ export function pageContainers(tree: NodeTree): ReadonlySet<string> {
   return ids;
 }
 
+/** Whether any size or state of `styles` places its element absolutely or fixed, out of the page's flow. */
+function placedOutOfFlow(styles: unknown): boolean {
+  if (!styles || typeof styles !== 'object') return false;
+  return Object.values(styles).some((props) => {
+    const position = props && typeof props === 'object' ? (props as Record<string, unknown>).position : undefined;
+    return position === 'absolute' || position === 'fixed';
+  });
+}
+
+/**
+ * Whether a slide of `nodeId`, one of the tree's ordinary containers, stays inside the page's `main`, whose clip keeps
+ * it from giving the page a sideways scroll (generator/scroll-motion.ts): not when it, or a container it sits in, is
+ * placed absolutely or fixed at any size or in any state, since such a box can be laid out against something outside
+ * `main` and escape its clip. Such a slide holds still.
+ */
+export function slideStaysInPage(tree: NodeTree, nodeId: string): boolean {
+  const nodes = tree.nodes && typeof tree.nodes === 'object' ? tree.nodes : {};
+  const parents = new Map<string, string>();
+  for (const id of pageContainers(tree)) {
+    const n = nodes[id];
+    if (n?.kind === 'element' && Array.isArray(n.children)) for (const c of n.children) if (!parents.has(c)) parents.set(c, id);
+  }
+  for (let id: string | undefined = nodeId; id !== undefined; id = parents.get(id)) {
+    const n = Object.hasOwn(nodes, id) ? nodes[id] : undefined;
+    if (n?.kind === 'element' && (placedOutOfFlow(n.styles) || placedOutOfFlow((n as { startStyles?: unknown }).startStyles))) return false;
+  }
+  return true;
+}
+
 /**
  * The scroll motion `node` of `owner`'s `tree` plays, or none: a readable value on an ordinary container of a page with no
  * explicit entrance (`hasEntrance`, which comes first). A value anywhere else (moved into a list, copied into a design)

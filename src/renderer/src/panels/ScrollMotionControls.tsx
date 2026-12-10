@@ -54,8 +54,8 @@ const HINT = `Moves it into place as it scrolls into view, following the scroll 
 /** What each preset does, said under the choice once it is made. */
 const PRESET_HINTS: Record<ScrollMotionPreset, string> = {
   rise: `Sits a little below its place as it starts to come into view, and rises into it as the visitor scrolls, sinking back as they scroll up. Only its position moves. ${STILL_WHERE}`,
-  'slide-left': `Sits a little to the right of its place as it starts to come into view, and slides left into it as the visitor scrolls, sliding back as they scroll up. On a right-to-left page it comes from the left. Only its position moves, and nothing sticks out past the side of the page. ${STILL_WHERE}`,
-  'slide-right': `Sits a little to the left of its place as it starts to come into view, and slides right into it as the visitor scrolls, sliding back as they scroll up. On a right-to-left page it comes from the right. Only its position moves, and nothing sticks out past the side of the page. ${STILL_WHERE}`,
+  'slide-left': `Sits a little to the right of its place as it starts to come into view, and slides left into it as the visitor scrolls, sliding back as they scroll up. On a right-to-left page it comes from the left. Only its position moves, and nothing sticks out past the side of the page. On a container placed absolutely or fixed, or inside one, it holds still. ${STILL_WHERE}`,
+  'slide-right': `Sits a little to the left of its place as it starts to come into view, and slides right into it as the visitor scrolls, sliding back as they scroll up. On a right-to-left page it comes from the right. Only its position moves, and nothing sticks out past the side of the page. On a container placed absolutely or fixed, or inside one, it holds still. ${STILL_WHERE}`,
   fade: `Fades in from transparent as it comes into view, and out again as the visitor scrolls back up. Only its opacity changes. ${STILL_WHERE}`,
   scale: `Starts a little smaller and grows to its full size as it comes into view, shrinking back as the visitor scrolls up. Only its size changes, and nothing around it moves. ${STILL_WHERE}`
 };

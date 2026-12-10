@@ -330,9 +330,9 @@ describe('the site’s stylesheet', () => {
       setMotion(page(LANDING), inner, { preset: 'slide-right', distance: 16, start: 0, end: 50 })
     ]).state;
     const slid = generateSiteCss(sliding);
-    expect(slid).toContain('@supports (overflow-x: clip) and selector(html:has(*)) and selector(:dir(rtl))');
+    expect(slid).toContain('@supports (overflow-x: clip) and selector(main:has(*)) and selector(:dir(rtl))');
     const held = [section, inner].sort().map((id) => `.so-n-${id}`);
-    expect(slid).toContain(`html:has(${held.join(', ')}) {\n\t\t\t\toverflow-x: clip;`);
+    expect(slid).toContain(`main:has(${held.join(', ')}) {\n\t\t\t\toverflow-x: clip;`);
     expect(slid.match(/@keyframes so-scroll-slide/g)).toHaveLength(1);
     expect(slid).toContain('from { translate: var(--so-slide-shift, 0px) 0; }');
     expect(slid).toContain(`.so-n-${section} {\n\t\t\t\t--so-slide-shift: 40px;`);
@@ -345,6 +345,33 @@ describe('the site’s stylesheet', () => {
     expect(rule(slid, inner)).toContain('animation-composition: add;');
     // Still nothing more than the one block.
     expect(slid.replace(/\n\/\* Scroll motion:[\s\S]*?\n}\n/, '')).toBe(generateSiteCss(s));
+  });
+
+  it('holds still a slide that could escape the page’s clip: on a container placed absolutely or fixed, or inside one', () => {
+    const { s, section, inner } = landing();
+    const slide = { preset: 'slide-left', distance: 24, start: 0, end: 80 };
+    const sliding = applyOperations(s, [setMotion(page(LANDING), inner, slide)]).state;
+    expect(siteRises(sliding).map((r) => r.nodeId)).toEqual([inner]);
+    for (const [where, styles] of [
+      ['the container, at one size', { tablet: { position: 'absolute' } }],
+      ['the container, in a state', { 'base:hover': { position: 'fixed' } }]
+    ] as const) {
+      const placed = structuredClone(sliding);
+      nodeOf(placed, inner).styles = styles as never;
+      expect(siteRises(placed), where).toEqual([]);
+      expect(generateSiteCss(placed), where).not.toContain('so-scroll-slide');
+    }
+    // A container it sits in, placed out of flow, carries it outside the clip too.
+    const around = structuredClone(sliding);
+    nodeOf(around, section).styles = { base: { position: 'absolute' } } as never;
+    expect(siteRises(around)).toEqual([]);
+    // Sticky and relative stay in the page's flow; and a fade or a rise of a placed container still plays.
+    const sticky = structuredClone(sliding);
+    nodeOf(sticky, section).styles = { base: { position: 'sticky' } } as never;
+    expect(siteRises(sticky).map((r) => r.nodeId)).toEqual([inner]);
+    const fading = structuredClone(around);
+    nodeOf(fading, inner).scrollMotion = { preset: 'fade', start: 0, end: 80 };
+    expect(siteRises(fading).map((r) => r.nodeId)).toEqual([inner]);
   });
 
   it('plays the entrance of a container edited by hand to have both, and nothing of a value it cannot read or reach', () => {

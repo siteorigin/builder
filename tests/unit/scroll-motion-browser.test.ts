@@ -105,7 +105,8 @@ function presetSite(): ProjectState {
   add('n_right', { preset: 'slide-right', distance: DISTANCE, start: 0, end: 100 });
   add('n_fade', { preset: 'fade', start: 0, end: 100 }, { opacity: '0.8' });
   add('n_scale', { preset: 'scale', start: 0, end: 100 });
-  // Placed outside the page's flow, against the page itself rather than its main: still never a sideways scroll.
+  // Placed outside the page's flow, against the page itself rather than its main: it holds still, never sliding past
+  // the clip.
   add(
     'n_abs',
     { preset: 'slide-left', distance: DISTANCE, start: 0, end: 100 },
@@ -399,7 +400,7 @@ describe.runIf(ready)('scroll motion in Chromium', { timeout: 30_000 }, () => {
         for (const [id, from] of [
           ['n_left', DISTANCE * flip],
           ['n_right', -DISTANCE * flip],
-          ['n_abs', DISTANCE * flip]
+          ['n_abs', 0]
         ] as const) {
           for (const progress of [-0.5, 0, 0.5, 1.5]) {
             const r = await at(page, progress, reader(id));
@@ -415,10 +416,10 @@ describe.runIf(ready)('scroll motion in Chromium', { timeout: 30_000 }, () => {
     });
   }
 
-  it('would scroll sideways without the root’s clip, so the check above can fail', async () => {
+  it('would scroll sideways without the page’s clip, so the check above can fail', async () => {
     const { page, close } = await open({ sheet: presetCss.replace(/overflow-x: clip;/, ''), markup: presetBody });
     try {
-      await at(page, -0.5, reader('n_abs'));
+      await at(page, -0.5, reader('n_left'));
       expect(await sideways(page)).toBeGreaterThan(0);
     } finally {
       await close();
