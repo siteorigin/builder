@@ -58,9 +58,9 @@ const BRIDGE = `
       case 'app.packPreview': return picture(args[1]);
       case 'app.catalogueImage': {
         if ((window.__holdImages || []).includes(args[0])) return new Promise(() => {});
-        // A whole page is tall; a cover is a first screen.
+        // A whole page is tall, drawn at twice its CSS size (#5211); a cover is a first screen.
         const tall = args[0] === window.__tall;
-        return { state: 'ready', type: 'image/svg+xml', bytes: new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="' + (tall ? 6000 : 800) + '"><desc>' + args[0] + '</desc></svg>') };
+        return { state: 'ready', type: 'image/svg+xml', bytes: new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="' + (tall ? 2560 : 1280) + '" height="' + (tall ? 12000 : 800) + '"><desc>' + args[0] + '</desc></svg>') };
       }
       case 'app.installCatalogueTheme': {
         const r = args[0];
@@ -154,8 +154,9 @@ function entry(id: string, name: string, kits: Array<{ id: string; name: string 
                   kit: kits[0].id,
                   page: 'home',
                   viewport: 'desktop',
-                  width: 1280,
-                  height: 6000,
+                  // Twice the desktop's CSS width, as a capture is drawn (#5211).
+                  width: 2560,
+                  height: 12000,
                   alt: `All of ${kits[0].name} home on a desktop`,
                   url: `https://example.test/${id}/home-desktop-full.webp`,
                   sha256: HASH(n * 10 + 9),

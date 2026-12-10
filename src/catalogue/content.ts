@@ -240,17 +240,32 @@ export interface KitCover {
 
 /**
  * The full-length captures of a site kit's pages (#5140): each page from top to bottom at the width of one of
- * COVER_VIEWPORTS, laid out on that screen (a section as tall as the screen is as tall here as in its cover). A page
- * taller than `maxHeight` is cut, at the end of a section where one ends close enough above the cap, and a capture is
- * never heavier than `maxBytes`. Both stay within what the theme catalogue's index takes for a picture's size (10,000
- * px) and what the picture fetcher reads (catalogue-images.ts, 4 MB).
+ * COVER_VIEWPORTS, laid out on that screen (a section as tall as the screen is as tall here as in its cover), and drawn
+ * at `deviceScaleFactor` pixels to a CSS pixel (#5211), so a stage showing the page at its own CSS width on a 2× screen
+ * has a pixel of the picture for every pixel of the screen. `width`, `height` and `maxHeight` are CSS pixels; the
+ * picture is `deviceScaleFactor` times that each way. A page taller than `maxHeight` is cut, at the end of a section
+ * where one ends close enough above the cap, and a capture is never heavier than `maxBytes`. Both stay within what a
+ * WebP picture can be (16,383 pixels on a side, CATALOGUE_PICTURE_LIMITS `renderHeight`), which caps a phone's page
+ * at 8,191 CSS pixels, and what the picture fetcher reads (catalogue-images.ts, 4 MB).
  *
  * Captures travel beside a release's signed archive, never inside it: only a person browsing themes before installing
  * one needs them, and they would weigh several times the release they show.
  */
 export const CAPTURE_VIEWPORTS = {
-  desktop: { width: COVER_VIEWPORTS.desktop.width, height: COVER_VIEWPORTS.desktop.height, maxHeight: 8000, maxBytes: 1536 * 1024 },
-  phone: { width: COVER_VIEWPORTS.phone.width, height: COVER_VIEWPORTS.phone.height, maxHeight: 10000, maxBytes: 768 * 1024 }
+  desktop: {
+    width: COVER_VIEWPORTS.desktop.width,
+    height: COVER_VIEWPORTS.desktop.height,
+    deviceScaleFactor: 2,
+    maxHeight: 8000,
+    maxBytes: 1536 * 1024
+  },
+  phone: {
+    width: COVER_VIEWPORTS.phone.width,
+    height: COVER_VIEWPORTS.phone.height,
+    deviceScaleFactor: 2,
+    maxHeight: 8191,
+    maxBytes: 768 * 1024
+  }
 } as const;
 
 /** One of a site kit's full-length captures: a page of the kit on one of CAPTURE_VIEWPORTS, as a WebP file. */
@@ -262,6 +277,7 @@ export interface KitCapture {
   viewport: CoverViewport;
   /** Its file (captureFile), in the folder the captures are written to beside the release (writeCaptures). */
   file: string;
+  /** The picture's size in pixels: its screen's `deviceScaleFactor` times the CSS pixels it shows (CAPTURE_VIEWPORTS). */
   width: number;
   height: number;
   /** Whether the page goes on below what it shows: it was taller than its screen's capture may be. */

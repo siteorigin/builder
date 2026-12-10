@@ -191,6 +191,8 @@ describe('a catalogue kit’s covers', () => {
   it('gives each page its full-length renders beside its covers, and lists a page rendered whole that has no cover (#5147)', () => {
     const render = (kitId: string, page: string, viewport: 'desktop' | 'phone'): CatalogueRender => ({
       ...listed(kitId, page, viewport),
+      // A render's own pixels, twice its screen's CSS width (#5211): passed through as they are, never its cover's.
+      width: viewport === 'phone' ? 780 : 2560,
       height: 4200,
       alt: `All of ${page} on ${viewport}`,
       sha256: `${kitId}-${page}-${viewport}-full`.padEnd(64, '0')
@@ -212,13 +214,13 @@ describe('a catalogue kit’s covers', () => {
     expect(pages[0].full).toEqual({
       desktop: {
         source: { from: 'catalog', sha256: render('shop', 'start', 'desktop').sha256 },
-        width: 1280,
+        width: 2560,
         height: 4200,
         alt: 'All of start on desktop'
       },
       phone: {
         source: { from: 'catalog', sha256: render('shop', 'start', 'phone').sha256 },
-        width: 390,
+        width: 780,
         height: 4200,
         alt: 'All of start on phone'
       }
@@ -231,7 +233,7 @@ describe('a catalogue kit’s covers', () => {
       full: {
         phone: {
           source: { from: 'catalog', sha256: render('shop', 'faq', 'phone').sha256 },
-          width: 390,
+          width: 780,
           height: 4200,
           alt: 'All of faq on phone'
         }

@@ -564,7 +564,7 @@ function writeWhole(file: string, bytes: Buffer): void {
   }
 }
 
-/** What was measured of a capture: how tall it is, and how tall the page it shows is. */
+/** What was measured of a capture: how tall it is, and how tall the page it shows is, in CSS pixels. */
 interface CaptureMeasure {
   height: number;
   pageHeight: number;
@@ -607,7 +607,7 @@ function cachedCapture(file: string, screen: { maxHeight: number; maxBytes: numb
 }
 
 /** Part of every capture's cache key, so a change to how captures are drawn draws them all again. */
-const CAPTURE_RENDERER = 'capture-v1';
+const CAPTURE_RENDERER = 'capture-v2';
 /** The WebP qualities a capture is encoded at, in turn, until one is within its screen's weight. */
 const CAPTURE_QUALITIES = [80, 72, 64, 56] as const;
 /**
@@ -645,7 +645,10 @@ export function cutAt(height: number, ends: readonly number[], max: number): num
   return fits.length ? Math.max(...fits) : max;
 }
 
-/** A capture of a page: its WebP, how tall it is, and how tall the page it shows is. */
+/**
+ * A capture of a page: its WebP, how tall it is, and how tall the page it shows is, both in CSS pixels; the picture is
+ * its screen's `deviceScaleFactor` times as many pixels each way.
+ */
 export interface PageCapture {
   webp: Buffer;
   height: number;
@@ -654,26 +657,34 @@ export interface PageCapture {
 
 /**
  * Capture the page shown in `page` from top to bottom at `screen`'s width, laid out on that screen (a section as tall
- * as the screen stays that tall), cut (cutAt) to at most `screen.maxHeight` and to `screen.maxBytes` of WebP: each
- * height is encoded at every one of CAPTURE_QUALITIES before a shorter one is tried, a quarter shorter each time, down
- * to the first screen. A page whose first screen is heavier still is refused.
+ * as the screen stays that tall) and drawn at the page's own pixel density, which must be `screen.deviceScaleFactor`
+ * (#5211). It is cut (cutAt) to at most `screen.maxHeight` CSS pixels and to `screen.maxBytes` of WebP: each height is
+ * encoded at every one of CAPTURE_QUALITIES before a shorter one is tried, a quarter shorter each time, down to the
+ * first screen. A page whose first screen is heavier still is refused.
  */
 export async function capturePage(
   page: Page,
-  screen: { width: number; height: number; maxHeight: number; maxBytes: number }
+  screen: { width: number; height: number; deviceScaleFactor: number; maxHeight: number; maxBytes: number }
 ): Promise<PageCapture> {
+  const scale = screen.deviceScaleFactor;
+  const density = (await page.evaluate('window.devicePixelRatio')) as number;
+  if (density !== scale) throw new Error(`the page is drawn at a pixel density of ${density}, not the ${scale} a capture is drawn at.`);
   await page.evaluate('window.scrollTo(0, 0)');
   const { height: pageHeight, ends } = (await page.evaluate(MEASURE_PAGE)) as { height: number; ends: number[] };
   let height = cutAt(pageHeight, ends, screen.maxHeight);
   const shot = height;
-  const png = await page.screenshot({ type: 'png', fullPage: true, clip: { x: 0, y: 0, width: screen.width, height }, scale: 'css' });
+  const png = await page.screenshot({ type: 'png', fullPage: true, clip: { x: 0, y: 0, width: screen.width, height }, scale: 'device' });
   // Playwright trims a clip to the page as it is when photographed: a page that grew shorter after it was measured
   // would be captured shorter than measured, differently from one build to the next.
-  const taken = (await sharp(png).metadata()).height;
-  if (taken !== height) throw new Error(`the page changed height while it was captured (${height} pixels measured, ${taken} drawn).`);
+  const taken = await sharp(png).metadata();
+  if (taken.width !== screen.width * scale || taken.height !== height * scale)
+    throw new Error(
+      `the page changed size while it was captured (${screen.width * scale} by ${height * scale} pixels measured, ${taken.width} by ${taken.height} drawn).`
+    );
   for (;;) {
     for (const quality of CAPTURE_QUALITIES) {
-      const cropped = height === shot ? sharp(png) : sharp(png).extract({ left: 0, top: 0, width: screen.width, height });
+      const cropped =
+        height === shot ? sharp(png) : sharp(png).extract({ left: 0, top: 0, width: screen.width * scale, height: height * scale });
       const webp = await cropped.webp({ quality, effort: COVER_WEBP.effort }).toBuffer();
       if (webp.length <= screen.maxBytes) return { webp, height, pageHeight };
     }
@@ -684,10 +695,11 @@ export async function capturePage(
 }
 
 /**
- * Photograph `docs` in `browser`, each page loaded once for every picture of it: its cover, the first screen at its
- * screen's size (a phone's as a phone shows it), and its capture, the whole page at that screen's width (capturePage).
- * The pack's fonts and sample pictures are served from memory, and nothing else is loaded. Returns why each picture
- * that could not be drawn whole was not, by its file; the rest are written to their cache files.
+ * Photograph `docs` in `browser`: each page's cover, the first screen at its screen's size (a phone's as a phone shows
+ * it), and its capture, the whole page at that screen's width (capturePage), drawn at its screen's own pixel density
+ * (CAPTURE_VIEWPORTS `deviceScaleFactor`, #5211) on a page loaded for it apart from the cover's. The pack's fonts and
+ * sample pictures are served from memory, and nothing else is loaded. Returns why each picture that could not be drawn
+ * whole was not, by its file; the rest are written to their cache files.
  */
 async function drawKitPages(
   browser: Browser,
@@ -701,92 +713,107 @@ async function drawKitPages(
     if (!own.length) continue;
     const { width, height } = COVER_VIEWPORTS[viewport];
     const phone = viewport === 'phone';
-    const context = await browser.newContext({
-      viewport: { width, height },
-      deviceScaleFactor: 1,
-      isMobile: phone,
-      hasTouch: phone,
-      locale: 'en-US',
-      timezoneId: 'UTC',
-      colorScheme: 'light',
-      reducedMotion: 'reduce'
-    });
-    try {
-      for (const d of own) {
-        const fail = (reason: string) => {
-          for (const shot of [d.cover, d.capture]) if (shot) failed.set(shot.file, reason);
-        };
-        // A page of its own for each kit page, so one that crashes or never finishes loading leaves the next as it was.
-        let page: Page | undefined;
-        const unserved = new Set<string>();
-        try {
-          page = await context.newPage();
-          // A socket never leaves this computer, and draws nothing.
-          await page.routeWebSocket(/.*/, (ws) => ws.close());
-          // The page, its fonts and its sample pictures come from memory; nothing else may load.
-          await page.route('**/*', async (route) => {
-            const url = new URL(route.request().url());
-            if (url.origin !== ORIGIN) {
-              // A picture, video, font or frame from the web never shows in a picture drawn offline: the page needs one
-              // the release has. A script or beacon draws nothing.
-              if (DRAWN.has(route.request().resourceType())) unserved.add(url.href);
-              return route.abort();
-            }
-            if (url.pathname === '/styles/cover.html') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: d.html });
-            const font = url.pathname.startsWith('/fonts/') ? fonts.get(url.pathname.slice('/fonts/'.length)) : undefined;
-            if (font) return route.fulfill({ contentType: 'font/woff2', body: font });
-            const picture = url.pathname.startsWith('/assets/') ? pictures.get(url.pathname.slice('/assets/'.length)) : undefined;
-            if (picture) return route.fulfill({ contentType: 'image/webp', body: picture });
-            if (!SITE_HEAD_FILES.test(url.pathname)) unserved.add(url.pathname);
-            return route.abort();
-          });
-          await page.goto(`${ORIGIN}/styles/cover.html`, { waitUntil: 'load' });
-          await page.evaluate('document.fonts.ready.then(() => undefined)');
-          // Every picture loads now (a lazy one below the first screen would never start), and is decoded before the photograph.
-          await page.evaluate(
-            `Promise.all([...document.images].map((i) => { i.loading = 'eager'; return i.decode().catch(() => null); }))`
-          );
-          const broken: string[] = await page.evaluate(
-            `[...document.images].filter((i) => (i.currentSrc || i.src) && !i.naturalWidth).map((i) => new URL(i.currentSrc || i.src, location.href).pathname)`
-          );
-          const fontsFailed: string[] = await page.evaluate(`[...document.fonts].filter((f) => f.status === 'error').map((f) => f.family)`);
-          const problems = [
-            ...(unserved.size ? [`the release does not have ${[...unserved].join(', ')}`] : []),
-            ...(broken.length ? [`${broken.join(', ')} did not load`] : []),
-            ...(fontsFailed.length ? [`the font${fontsFailed.length === 1 ? '' : 's'} ${fontsFailed.join(', ')} did not load`] : [])
-          ];
-          // A page missing a picture or a font is never kept, so a later build draws it again rather than reusing it.
-          if (problems.length) {
-            fail(`${coverName(d)}: ${problems.join('; ')}.`);
-            continue;
-          }
-          // Each picture fails on its own: a cover that cannot be drawn leaves its page's capture to be drawn, and the reverse.
-          if (d.cover) {
-            try {
-              await page.evaluate('window.scrollTo(0, 0)');
-              const png = await page.screenshot({ type: 'png' });
-              writeWhole(d.cover.cached, await sharp(png).webp(COVER_WEBP).toBuffer());
-            } catch (error) {
-              failed.set(d.cover.file, `${coverName(d)}: ${error instanceof Error ? error.message : String(error)}`);
-            }
-          }
-          if (d.capture) {
-            try {
-              const { webp, height: drawn, pageHeight } = await capturePage(page, CAPTURE_VIEWPORTS[viewport]);
-              writeWhole(d.capture.cached, captureCacheFile(webp, { height: drawn, pageHeight }));
-            } catch (error) {
-              failed.set(d.capture.file, `${coverName(d)}: ${error instanceof Error ? error.message : String(error)}`);
-            }
-          }
-        } catch (error) {
-          // A page that cannot be drawn fails its own pictures.
-          fail(`${coverName(d)}: ${error instanceof Error ? error.message : String(error)}`);
-        } finally {
-          await page?.close().catch(() => undefined);
-        }
+    // A cover is drawn one pixel to a CSS pixel and a capture at its screen's density (#5211), each on a page loaded
+    // in a browser context of that density: how a page lays out and which pictures it picks follow the density.
+    const passes = [
+      { deviceScaleFactor: 1, docs: own.filter((d) => d.cover), shots: (d: KitPageDoc) => ({ cover: d.cover }) },
+      {
+        deviceScaleFactor: CAPTURE_VIEWPORTS[viewport].deviceScaleFactor,
+        docs: own.filter((d) => d.capture),
+        shots: (d: KitPageDoc) => ({ capture: d.capture })
       }
-    } finally {
-      await context.close();
+    ];
+    for (const pass of passes) {
+      if (!pass.docs.length) continue;
+      const context = await browser.newContext({
+        viewport: { width, height },
+        deviceScaleFactor: pass.deviceScaleFactor,
+        isMobile: phone,
+        hasTouch: phone,
+        locale: 'en-US',
+        timezoneId: 'UTC',
+        colorScheme: 'light',
+        reducedMotion: 'reduce'
+      });
+      try {
+        for (const d of pass.docs) {
+          const shots: { cover?: KitPageDoc['cover']; capture?: KitPageDoc['capture'] } = pass.shots(d);
+          const fail = (reason: string) => {
+            for (const shot of [shots.cover, shots.capture]) if (shot) failed.set(shot.file, reason);
+          };
+          // A page of its own for each kit page, so one that crashes or never finishes loading leaves the next as it was.
+          let page: Page | undefined;
+          const unserved = new Set<string>();
+          try {
+            page = await context.newPage();
+            // A socket never leaves this computer, and draws nothing.
+            await page.routeWebSocket(/.*/, (ws) => ws.close());
+            // The page, its fonts and its sample pictures come from memory; nothing else may load.
+            await page.route('**/*', async (route) => {
+              const url = new URL(route.request().url());
+              if (url.origin !== ORIGIN) {
+                // A picture, video, font or frame from the web never shows in a picture drawn offline: the page needs one
+                // the release has. A script or beacon draws nothing.
+                if (DRAWN.has(route.request().resourceType())) unserved.add(url.href);
+                return route.abort();
+              }
+              if (url.pathname === '/styles/cover.html') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: d.html });
+              const font = url.pathname.startsWith('/fonts/') ? fonts.get(url.pathname.slice('/fonts/'.length)) : undefined;
+              if (font) return route.fulfill({ contentType: 'font/woff2', body: font });
+              const picture = url.pathname.startsWith('/assets/') ? pictures.get(url.pathname.slice('/assets/'.length)) : undefined;
+              if (picture) return route.fulfill({ contentType: 'image/webp', body: picture });
+              if (!SITE_HEAD_FILES.test(url.pathname)) unserved.add(url.pathname);
+              return route.abort();
+            });
+            await page.goto(`${ORIGIN}/styles/cover.html`, { waitUntil: 'load' });
+            await page.evaluate('document.fonts.ready.then(() => undefined)');
+            // Every picture loads now (a lazy one below the first screen would never start), and is decoded before the photograph.
+            await page.evaluate(
+              `Promise.all([...document.images].map((i) => { i.loading = 'eager'; return i.decode().catch(() => null); }))`
+            );
+            const broken: string[] = await page.evaluate(
+              `[...document.images].filter((i) => (i.currentSrc || i.src) && !i.naturalWidth).map((i) => new URL(i.currentSrc || i.src, location.href).pathname)`
+            );
+            const fontsFailed: string[] = await page.evaluate(
+              `[...document.fonts].filter((f) => f.status === 'error').map((f) => f.family)`
+            );
+            const problems = [
+              ...(unserved.size ? [`the release does not have ${[...unserved].join(', ')}`] : []),
+              ...(broken.length ? [`${broken.join(', ')} did not load`] : []),
+              ...(fontsFailed.length ? [`the font${fontsFailed.length === 1 ? '' : 's'} ${fontsFailed.join(', ')} did not load`] : [])
+            ];
+            // A page missing a picture or a font is never kept, so a later build draws it again rather than reusing it.
+            if (problems.length) {
+              fail(`${coverName(d)}: ${problems.join('; ')}.`);
+              continue;
+            }
+            if (shots.cover) {
+              try {
+                await page.evaluate('window.scrollTo(0, 0)');
+                const png = await page.screenshot({ type: 'png' });
+                writeWhole(shots.cover.cached, await sharp(png).webp(COVER_WEBP).toBuffer());
+              } catch (error) {
+                failed.set(shots.cover.file, `${coverName(d)}: ${error instanceof Error ? error.message : String(error)}`);
+              }
+            }
+            if (shots.capture) {
+              try {
+                const { webp, height: drawn, pageHeight } = await capturePage(page, CAPTURE_VIEWPORTS[viewport]);
+                writeWhole(shots.capture.cached, captureCacheFile(webp, { height: drawn, pageHeight }));
+              } catch (error) {
+                failed.set(shots.capture.file, `${coverName(d)}: ${error instanceof Error ? error.message : String(error)}`);
+              }
+            }
+          } catch (error) {
+            // A page that cannot be drawn fails the pictures it was loaded for.
+            fail(`${coverName(d)}: ${error instanceof Error ? error.message : String(error)}`);
+          } finally {
+            await page?.close().catch(() => undefined);
+          }
+        }
+      } finally {
+        await context.close();
+      }
     }
   }
   return failed;
@@ -874,9 +901,9 @@ export function captureAlt(
 }
 
 /**
- * Draw every page of each of the pack's site kits on every one of COVER_VIEWPORTS (kitPagesHtml, drawKitPages), each
- * page loaded once for its pictures: with `opts.covers`, its cover in each of the kit's cover styles (#5133), and with
- * `opts.captures`, its full-length capture in the kit's own style. Each picture is found in `cacheDir` when the same page
+ * Draw every page of each of the pack's site kits on every one of COVER_VIEWPORTS (kitPagesHtml, drawKitPages): with
+ * `opts.covers`, its cover in each of the kit's cover styles (#5133), and with `opts.captures`, its full-length capture
+ * in the kit's own style, at its screen's density on a page loaded for it (#5211). Each picture is found in `cacheDir` when the same page
  * was drawn with the same fonts and pictures before. `files` and `opts.media` are as renderPreviews takes them. A kit
  * gets all its covers, in every style, or none, and all its captures or none: with `opts.require`, a picture that cannot
  * be drawn whole, or one heavier than its screen allows, fails the build; without it, its kit goes without that kind of
@@ -1042,10 +1069,10 @@ export async function renderKitPictures(
           continue;
         }
         const { webp, measured } = found;
-        const { width, maxHeight, maxBytes } = CAPTURE_VIEWPORTS[d.viewport];
+        const { width, deviceScaleFactor, maxHeight, maxBytes } = CAPTURE_VIEWPORTS[d.viewport];
         if (webp.length > maxBytes || measured.height > maxHeight) {
           problems.push(
-            `${coverName(d)} is captured ${measured.height} pixels tall, weighing ${Math.ceil(webp.length / 1024)} KB: more than the ${maxHeight} pixels and ${maxBytes / 1024} KB a ${d.viewport} capture may.`
+            `${coverName(d)} is captured ${measured.height} CSS pixels tall, weighing ${Math.ceil(webp.length / 1024)} KB: more than the ${maxHeight} CSS pixels and ${maxBytes / 1024} KB a ${d.viewport} capture may.`
           );
           continue;
         }
@@ -1055,8 +1082,9 @@ export async function renderKitPictures(
           page: d.page.key,
           viewport: d.viewport,
           file: shot.file,
-          width,
-          height: measured.height,
+          // The picture's own size, in pixels: its screen's density times the CSS pixels it shows (#5211).
+          width: width * deviceScaleFactor,
+          height: measured.height * deviceScaleFactor,
           cut,
           alt: captureAlt(pack, kit, d.page, d.viewport, cut)
         });

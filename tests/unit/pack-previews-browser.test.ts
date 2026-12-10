@@ -31,6 +31,7 @@ import {
 } from '../../scripts/packs/previews';
 import { CAPTURE_VIEWPORTS, COVER_VIEWPORTS, captureFile, coverFile, type KitCapture } from '@catalogue/content';
 import { CATALOGUE_IMAGE_MAX_BYTES } from '../../src/main/packs/catalogue-images';
+import { CATALOGUE_PICTURE_LIMITS } from '@catalogue/catalogue-index';
 import type { ThemePack } from '@catalogue/pack';
 import { restorePacks } from './fixtures/packs';
 
@@ -395,8 +396,14 @@ describe('full-length capture limits (#5140)', () => {
       const cover = COVER_VIEWPORTS[viewport as keyof typeof COVER_VIEWPORTS];
       // Laid out on the cover's screen, so a capture shows the page a cover begins.
       expect([screen.width, screen.height], viewport).toEqual([cover.width, cover.height]);
-      // The index takes pictures up to 10,000 pixels each way, and a WebP holds at most 16,383.
-      expect(screen.maxHeight, viewport).toBeLessThanOrEqual(10_000);
+      // Drawn with a pixel for every pixel of a 2× screen (#5211), as wide as the index takes a render, and never
+      // taller than a WebP can be (16,383 pixels) once its CSS pixels are multiplied out.
+      expect(screen.deviceScaleFactor, viewport).toBeGreaterThanOrEqual(2);
+      expect(screen.width * screen.deviceScaleFactor, viewport).toBe(
+        CATALOGUE_PICTURE_LIMITS.renderWidth[viewport as keyof typeof COVER_VIEWPORTS]
+      );
+      expect(screen.maxHeight * screen.deviceScaleFactor, viewport).toBeLessThanOrEqual(CATALOGUE_PICTURE_LIMITS.renderHeight);
+      expect(CATALOGUE_PICTURE_LIMITS.renderHeight).toBe(16_383);
       expect(screen.maxHeight, viewport).toBeGreaterThan(screen.height);
       expect(screen.maxBytes, viewport).toBeLessThanOrEqual(CATALOGUE_IMAGE_MAX_BYTES);
     }
@@ -446,9 +453,11 @@ describe.skipIf(!browserInstalled)('full-length captures of site kit pages (#514
       const screen = CAPTURE_VIEWPORTS[c.viewport];
       const webp = captures!.bytes.get(c.file)!;
       const picture = await sharp(webp).metadata();
-      expect([picture.format, picture.width, picture.height], c.file).toEqual(['webp', screen.width, c.height]);
-      expect(c.width, c.file).toBe(screen.width);
-      expect(c.height, c.file).toBeLessThanOrEqual(screen.maxHeight);
+      // Its record is the picture's own size: its screen's density times the CSS pixels it shows (#5211).
+      expect([picture.format, picture.width, picture.height], c.file).toEqual(['webp', c.width, c.height]);
+      expect(c.width, c.file).toBe(screen.width * screen.deviceScaleFactor);
+      expect(c.height % screen.deviceScaleFactor, c.file).toBe(0);
+      expect(c.height, c.file).toBeLessThanOrEqual(screen.maxHeight * screen.deviceScaleFactor);
       expect(webp.length, c.file).toBeLessThanOrEqual(screen.maxBytes);
       expect(c.alt, c.file).toMatch(
         c.cut ? /^Foundation: the top part of the .+ page of its Business site kit/ : /^Foundation: the whole /
@@ -456,9 +465,14 @@ describe.skipIf(!browserInstalled)('full-length captures of site kit pages (#514
     }
     // A whole page, not its first screen: Home goes on below it at both widths.
     const home = list.filter((c) => c.page === kit.pages[0].key);
-    for (const c of home) expect(c.height, c.file).toBeGreaterThan(CAPTURE_VIEWPORTS[c.viewport].height * 2);
-    // Its top is its cover: the same first screen, as a visitor first sees it.
-    const top = await sharp(captures!.bytes.get(home[0].file)!).extract({ left: 0, top: 0, width: 1280, height: 800 }).raw().toBuffer();
+    for (const c of home)
+      expect(c.height, c.file).toBeGreaterThan(CAPTURE_VIEWPORTS[c.viewport].height * CAPTURE_VIEWPORTS[c.viewport].deviceScaleFactor * 2);
+    // Its top is its cover: the same first screen, as a visitor first sees it, at twice the pixels each way.
+    const top = await sharp(captures!.bytes.get(home[0].file)!)
+      .extract({ left: 0, top: 0, width: 2560, height: 1600 })
+      .resize(1280, 800)
+      .raw()
+      .toBuffer();
     const cover = await sharp(covers!.bytes.get(covers!.siteKits![0].covers![0].file)!).raw().toBuffer();
     expect(top.length).toBe(cover.length);
     let off = 0;
@@ -542,12 +556,14 @@ describe.skipIf(!browserInstalled)('full-length captures of site kit pages (#514
   it('cut a page taller than its screen allows, and say so, drawing it again when the limits change', async () => {
     const { pack, kit, files, media } = business();
     const cache = emptyCache();
-    const desktop = CAPTURE_VIEWPORTS.desktop as { maxHeight: number };
+    const desktop = CAPTURE_VIEWPORTS.desktop as { maxHeight: number; deviceScaleFactor: number };
     const allowed = desktop.maxHeight;
+    // The cap is in CSS pixels; the picture holds twice as many each way (#5211).
+    const density = desktop.deviceScaleFactor;
     const whole = await renderKitPictures(pack, files, cache, { require: true, media, covers: false, captures: true });
     const home = whole.captures!.list.find((c) => c.page === kit.pages[0].key && c.viewport === 'desktop')!;
     expect(home.cut).toBe(false);
-    expect(home.height).toBeGreaterThan(2000);
+    expect(home.height).toBeGreaterThan(2000 * density);
     desktop.maxHeight = 2000;
     try {
       const cut = await renderKitPictures(pack, files, cache, { require: true, media, covers: false, captures: true });
@@ -555,12 +571,16 @@ describe.skipIf(!browserInstalled)('full-length captures of site kit pages (#514
       expect(cut.captures!.drawn).toBe(kit.pages.length);
       const shorter = cut.captures!.list.find((c) => c.file === home.file)!;
       expect(shorter.cut).toBe(true);
-      expect(shorter.height).toBeLessThanOrEqual(2000);
-      expect(shorter.height).toBeGreaterThanOrEqual(1500);
+      expect(shorter.height).toBeLessThanOrEqual(2000 * density);
+      expect(shorter.height).toBeGreaterThanOrEqual(1500 * density);
       expect(shorter.alt).toBe(`Foundation: the top part of the ${kit.pages[0].title} page of its Business site kit, at desktop width.`);
-      expect((await sharp(cut.captures!.bytes.get(home.file)!).metadata()).height).toBe(shorter.height);
-      // A page that fits is drawn whole, and says so.
-      for (const c of cut.captures!.list.filter((x) => x.height < 1500)) expect(c.cut, c.file).toBe(false);
+      const picture = await sharp(cut.captures!.bytes.get(home.file)!).metadata();
+      expect([picture.width, picture.height]).toEqual([shorter.width, shorter.height]);
+      // A page that fits is drawn whole, and says so: the phone's, whose limits did not change, as they were.
+      const phones = cut.captures!.list.filter((x) => x.viewport === 'phone');
+      expect(phones.length).toBe(kit.pages.length);
+      expect(phones).toEqual(whole.captures!.list.filter((x) => x.viewport === 'phone'));
+      for (const c of phones) expect(c.cut, c.file).toBe(false);
     } finally {
       desktop.maxHeight = allowed;
     }
@@ -604,7 +624,8 @@ describe.skipIf(!browserInstalled)('full-length captures of site kit pages (#514
 });
 
 describe.skipIf(!browserInstalled)('capturing a page (#5140)', () => {
-  const screen = { width: 1280, height: 800, maxHeight: 2000, maxBytes: 4 * 1024 * 1024 };
+  // Drawn at twice its CSS pixels, as a kit page's capture is (#5211): a measure is in CSS pixels, a picture in its own.
+  const screen = { width: 1280, height: 800, deviceScaleFactor: 2, maxHeight: 2000, maxBytes: 4 * 1024 * 1024 };
   /** A page of a site: a header, then `main` holding the sections, each a solid colour `heights` tall, then a footer. */
   const site = (sections: string) =>
     `<!doctype html><html><head><style>body{margin:0}header{position:sticky;top:0;height:60px;background:#00f}section{margin:0}footer{height:100px;background:#0f0}</style></head><body><header></header><main id="main">${sections}</main><footer></footer></body></html>`;
@@ -619,7 +640,7 @@ describe.skipIf(!browserInstalled)('capturing a page (#5140)', () => {
   it('lays the page out on its screen, keeping a section as tall as the screen that tall, and cuts it at the end of a section', async () => {
     const browser = await chromium.launch();
     try {
-      const page = await browser.newPage({ viewport: { width: screen.width, height: screen.height }, deviceScaleFactor: 1 });
+      const page = await browser.newPage({ viewport: { width: screen.width, height: screen.height }, deviceScaleFactor: 2 });
       // A hero as tall as the screen, then sections ending at 1360, 1860 and 2360 (the header's 60 pixels first).
       await page.setContent(
         site(
@@ -631,13 +652,14 @@ describe.skipIf(!browserInstalled)('capturing a page (#5140)', () => {
       const shot = await capturePage(page, screen);
       expect([shot.pageHeight, shot.height]).toEqual([60 + 800 + 1500 + 100, 1860]);
       const meta = await sharp(shot.webp).metadata();
-      expect([meta.width, meta.height]).toEqual([1280, 1860]);
-      // The header once at the top, the hero ending where the screen does, and the next section after it.
-      expect(near(await colour(shot.webp, 640, 30), [0, 0, 255])).toBe(true);
-      expect(near(await colour(shot.webp, 640, 850), [255, 0, 0])).toBe(true);
-      expect(near(await colour(shot.webp, 640, 880), [255, 255, 0])).toBe(true);
-      expect(near(await colour(shot.webp, 640, 1100), [255, 255, 0])).toBe(true);
-      expect(near(await colour(shot.webp, 640, 1850), [0, 255, 255])).toBe(true);
+      expect([meta.width, meta.height]).toEqual([2560, 3720]);
+      // The header once at the top, the hero ending where the screen does, and the next section after it, each where
+      // its CSS pixels put it, twice over.
+      expect(near(await colour(shot.webp, 1280, 60), [0, 0, 255])).toBe(true);
+      expect(near(await colour(shot.webp, 1280, 1700), [255, 0, 0])).toBe(true);
+      expect(near(await colour(shot.webp, 1280, 1760), [255, 255, 0])).toBe(true);
+      expect(near(await colour(shot.webp, 1280, 2200), [255, 255, 0])).toBe(true);
+      expect(near(await colour(shot.webp, 1280, 3700), [0, 255, 255])).toBe(true);
 
       // One section taller than the cap: cut at the cap. A short page: drawn whole.
       await page.setContent(site('<section style="height:5000px;background:#f00"></section>'));
@@ -645,6 +667,12 @@ describe.skipIf(!browserInstalled)('capturing a page (#5140)', () => {
       await page.setContent(site('<section style="height:300px;background:#f00"></section>'));
       const short = await capturePage(page, screen);
       expect([short.height, short.pageHeight]).toEqual([800, 800]);
+      // A page drawn at another density than its capture's is refused, rather than captured soft or twice the size.
+      const flat = await browser.newPage({ viewport: { width: screen.width, height: screen.height }, deviceScaleFactor: 1 });
+      await flat.setContent(site('<section style="height:300px;background:#f00"></section>'));
+      await expect(capturePage(flat, screen)).rejects.toThrow(
+        'the page is drawn at a pixel density of 1, not the 2 a capture is drawn at.'
+      );
     } finally {
       await browser.close();
     }
@@ -658,32 +686,43 @@ describe.skipIf(!browserInstalled)('capturing a page (#5140)', () => {
       .png()
       .toBuffer();
     const url = `data:image/png;base64,${noise.toString('base64')}`;
+    // Half the usual width, so at twice its CSS pixels the picture is as many pixels as a 1× capture of the usual
+    // width, and its many encodes stay quick.
+    const narrow = { ...screen, width: 640, maxHeight: 4000 };
     const browser = await chromium.launch();
     try {
-      const page = await browser.newPage({ viewport: { width: screen.width, height: screen.height }, deviceScaleFactor: 1 });
+      const page = await browser.newPage({ viewport: { width: narrow.width, height: narrow.height }, deviceScaleFactor: 2 });
       await page.setContent(
         site(Array.from({ length: 6 }, () => `<section style="height:400px;background:url(${url})"></section>`).join(''))
       );
-      const whole = await capturePage(page, { ...screen, maxHeight: 4000 });
+      // Allowed all it weighs, it is kept whole at the first quality.
+      const whole = await capturePage(page, { ...narrow, maxBytes: 64 * 1024 * 1024 });
       expect(whole.height).toBe(whole.pageHeight);
       // The whole page at each quality, as the capture encodes it.
-      const png = await page.screenshot({ fullPage: true, type: 'png' });
+      const png = await page.screenshot({
+        fullPage: true,
+        type: 'png',
+        clip: { x: 0, y: 0, width: narrow.width, height: whole.pageHeight },
+        scale: 'device'
+      });
       const at = await Promise.all([80, 72, 64, 56].map((quality) => sharp(png).webp({ quality, effort: 6 }).toBuffer()));
       expect(at[0].length).toBeGreaterThan(at[1].length);
       expect(whole.webp.equals(at[0])).toBe(true);
       // Allowed what it weighs at 72, it is kept whole at 72: the first quality, in turn, within its weight.
-      const lower = await capturePage(page, { ...screen, maxHeight: 4000, maxBytes: at[1].length });
+      const lower = await capturePage(page, { ...narrow, maxBytes: at[1].length });
       expect(lower.height).toBe(whole.pageHeight);
       expect(lower.webp.equals(at[1])).toBe(true);
       // Allowed less than it weighs at any quality, it is cut a quarter shorter, at the end of a section: sections end
       // at 460, 860, 1260, 1660, 2060 and 2460, and 1660 is the last in the quarter above 1920.
       expect(whole.pageHeight).toBe(60 + 6 * 400 + 100);
       const least = Math.min(...at.map((b) => b.length)) - 1;
-      const shorter = await capturePage(page, { ...screen, maxHeight: 4000, maxBytes: least });
+      const shorter = await capturePage(page, { ...narrow, maxBytes: least });
       expect(shorter.height).toBe(1660);
       expect(shorter.webp.length).toBeLessThanOrEqual(least);
-      expect((await sharp(shorter.webp).metadata()).height).toBe(1660);
-      await expect(capturePage(page, { ...screen, maxHeight: 4000, maxBytes: 1024 })).rejects.toThrow(
+      // Cut from the whole picture in its own pixels: all of its width, and twice the CSS pixels it keeps.
+      const kept = await sharp(shorter.webp).metadata();
+      expect([kept.width, kept.height]).toEqual([1280, 3320]);
+      await expect(capturePage(page, { ...narrow, maxBytes: 1024 })).rejects.toThrow(
         /its first screen weighs more than the 1 KB a capture may, at every quality\./
       );
     } finally {

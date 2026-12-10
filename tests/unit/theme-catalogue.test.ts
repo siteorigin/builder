@@ -628,6 +628,8 @@ describe('checking the catalogue', () => {
         url: 'https://themes.example.com/aurora/1.1.0/home-full.webp',
         sha256: digestOf('9'),
         size: 900_000,
+        // Twice its desktop's CSS width, as a capture is drawn (#5211).
+        width: 2560,
         height: 6400
       }
     ];
@@ -681,6 +683,7 @@ describe('checking the catalogue', () => {
           url: 'https://themes.example.com/aurora/1.1.0/home-full.webp',
           sha256: digestOf('9'),
           size: 900_000,
+          width: 2560,
           height: 6400,
           ...over
         }

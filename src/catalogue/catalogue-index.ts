@@ -7,7 +7,7 @@
  * main process, so the editor can read an index the main process has handed it. Reading, verifying and signing the
  * file are main/packs/catalogue-index.ts.
  */
-import { COVER_VIEWPORTS, type SiteType } from './content';
+import { CAPTURE_VIEWPORTS, type SiteType } from './content';
 import { comparePackVersions, type ThemePack } from './pack';
 
 /** The index format this version of the app reads. */
@@ -18,12 +18,16 @@ export const CATALOGUE_INDEX_FORMAT = 1;
  * no more than:
  * - `bytes`: any picture, a cover or a render. The fetcher refuses a heavier cover when it is asked for; the index
  *   refuses a heavier render, so builder-themes can never publish one too heavy for the app to fetch;
- * - a render is a whole page at its viewport's cover width (`renderWidth`, COVER_VIEWPORTS) and at most
- *   `renderHeight` pixels tall, the most a WebP picture can be: a page taller than that is cut there.
+ * - a render is a whole page at its viewport's capture width in pixels (`renderWidth`: its CSS width times its
+ *   density, CAPTURE_VIEWPORTS, #5211) and at most `renderHeight` pixels tall, the most a WebP picture can be: a page
+ *   taller than that is cut there.
  */
 export const CATALOGUE_PICTURE_LIMITS = {
   bytes: 4 * 1024 * 1024,
-  renderWidth: { desktop: COVER_VIEWPORTS.desktop.width, phone: COVER_VIEWPORTS.phone.width },
+  renderWidth: {
+    desktop: CAPTURE_VIEWPORTS.desktop.width * CAPTURE_VIEWPORTS.desktop.deviceScaleFactor,
+    phone: CAPTURE_VIEWPORTS.phone.width * CAPTURE_VIEWPORTS.phone.deviceScaleFactor
+  },
   renderHeight: 16383
 } as const;
 
@@ -204,8 +208,9 @@ export interface CataloguePicture extends CatalogueFile {
 export type CatalogueCover = CataloguePicture;
 
 /**
- * One of a kit's pages from top to bottom (#5139): as wide as its viewport's cover, as tall as the page up to
- * CATALOGUE_PICTURE_LIMITS.renderHeight, and no heavier than CATALOGUE_PICTURE_LIMITS.bytes.
+ * One of a kit's pages from top to bottom (#5139): CATALOGUE_PICTURE_LIMITS.renderWidth pixels wide (its viewport's
+ * CSS width at its capture's density, #5211), as tall as the page up to CATALOGUE_PICTURE_LIMITS.renderHeight, and no
+ * heavier than CATALOGUE_PICTURE_LIMITS.bytes. `width` and `height` are the picture's pixels, not the page's CSS ones.
  */
 export type CatalogueRender = CataloguePicture;
 

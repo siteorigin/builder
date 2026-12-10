@@ -90,10 +90,12 @@ const BRIDGE = `
     return !!waiting;
   };
   window.__catalogueAsked = [];
-  // A whole page (#5147) is tall; a cover is a first screen.
+  // A whole page (#5147) is tall, and drawn at twice its screen's CSS width (#5211); a cover is a first screen.
   const picture = (text) => {
-    const h = text.includes('-full') ? 4000 : 800;
-    return '<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="' + h + '"><desc>' + text + '</desc><rect width="1280" height="' + h + '" fill="#dddddd"/></svg>';
+    const full = text.includes('-full');
+    const w = full ? (text.includes('phone') ? 780 : 2560) : 1280;
+    const h = full ? 8000 : 800;
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '"><desc>' + text + '</desc><rect width="' + w + '" height="' + h + '" fill="#dddddd"/></svg>';
   };
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
@@ -200,17 +202,18 @@ const offers = {
       styledCover('products', 'desktop', v)
     ])
   ],
-  // Shop's Home from top to bottom on a desktop, and its About, which has no cover, on a phone (#5139).
+  // Shop's Home from top to bottom on a desktop, and its About, which has no cover, on a phone (#5139), each drawn
+  // at twice its screen's CSS width (#5211).
   renders: [
     {
       page: 'home',
       viewport: 'desktop',
-      width: 1280,
-      height: 4000,
+      width: 2560,
+      height: 8000,
       alt: 'All of Shop’s Home page on a desktop.',
       sha: 'home-desktop-full'
     },
-    { page: 'about', viewport: 'phone', width: 390, height: 4000, alt: 'All of Shop’s About page on a phone.', sha: 'about-phone-full' }
+    { page: 'about', viewport: 'phone', width: 780, height: 8000, alt: 'All of Shop’s About page on a phone.', sha: 'about-phone-full' }
   ].map(({ sha: name, ...r }) => ({ ...r, kit: 'shop', url: `https://themes.example/${name}.webp`, size: 100, sha256: sha(name) }))
 };
 
@@ -450,6 +453,17 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
     })()`);
     // The stage's whole width, the page filling it beside the scrollbar that is always drawn for it (#5152).
     expect(pane).toEqual({ frame: 900, width: 888, room: 888, scrolls: true });
+    // With room to spare, the page stands at its desktop's CSS width beside its scrollbar, not the picture's 2,560
+    // pixels: a 2× picture drawn with a pixel for each of a 2× screen's (#5211).
+    await page.evaluate(`document.getElementById('stage').style.width = '1800px'`);
+    const wide = () =>
+      page.evaluate<{ frame: number; width: number }>(`(() => {
+        const el = document.querySelector('#stage .kit-stage-pane');
+        return { frame: el.getBoundingClientRect().width, width: el.querySelector('.kit-stage-full').getBoundingClientRect().width };
+      })()`);
+    await expect.poll(wide).toEqual({ frame: 1292, width: 1280 });
+    await page.evaluate(`document.getElementById('stage').style.width = '900px'`);
+    await expect.poll(wide).toEqual({ frame: 900, width: 888 });
     // Side by side and back: the page stays where it was scrolled to on the desktop, with no page readied anew.
     await page.evaluate(`document.querySelector('#stage .kit-stage-pane').scrollTo(0, 600)`);
     await page.evaluate(`window.__stage({ device: 'both' })`);
@@ -496,6 +510,17 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
     expect(await page.locator(`${shown} .kit-stage-pane[data-viewport="phone"] .spinner`).count()).toBe(1);
     await page.evaluate(`window.__answer(${JSON.stringify(sha('about-phone-full'))}, { state: 'ready' })`);
     await expect.poll(() => named('#stage .kit-stage-full')).toBe(sha('about-phone-full'));
+    // On a phone alone, with room to spare: the page at the phone's own CSS width beside its scrollbar, its picture
+    // holding twice the pixels it is drawn across, not drawn 780 pixels wide (#5211).
+    await page.evaluate(`window.__stage({ device: 'phone' })`);
+    await expect.poll(() => named('#stage .kit-stage-full')).toBe(sha('about-phone-full'));
+    const phone = await page.evaluate<{ frame: number; width: number; height: number; natural: number }>(`(() => {
+      const el = document.querySelector('#stage .kit-stage-layer:not([data-hidden]) .kit-stage-pane[data-viewport="phone"]');
+      const img = el.querySelector('.kit-stage-full');
+      const r = img.getBoundingClientRect();
+      return { frame: el.getBoundingClientRect().width, width: r.width, height: r.height, natural: img.naturalWidth };
+    })()`);
+    expect(phone).toEqual({ frame: 402, width: 390, height: 4000, natural: 780 });
   });
 
   it('follows the style chosen, keeping the page chosen, and never shows another style’s picture under its name (#5133)', async () => {
