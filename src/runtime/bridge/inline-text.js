@@ -173,11 +173,7 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
   let node = hit && hit.at && hit.at.node.deref();
   // The words under the pointer changed before the editor answered: the word clicked is no longer there.
   if (node && el.contains(node) && node.nodeValue !== hit.at.text) return send('textCancel', { desc, editId });
-  // Found anywhere in it (the page can have wrapped them, a date in its <time>), where the same words show only once.
-  if (node && !el.contains(node)) {
-    const same = textNodes(el).filter((n) => n.nodeValue === hit.at.text);
-    node = same.length === 1 ? same[0] : null;
-  }
+  if (node && !el.contains(node)) node = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.nodeValue === hit.at.text);
   const rich = el.classList.contains('so-rich');
   // before: the plain text shown as the edit began, so the editor can tell what the author typed over.
   bridge.editing = {
@@ -189,12 +185,12 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
     copyOnly: !!copyOnly,
     before: rich ? null : plainText(el).replace(/\s+/g, ' ').trim(),
     base: editedForm(el, rich),
-    // Its words exactly as the page shows them, which the caret is measured in when an update renders them again.
+    // Its words exactly as the page shows them, which a carried edit's caret is measured in (carryEdit).
     raw: el.textContent,
     keep: !!keep,
     composing: false,
     // The page shows this text once, as the only copy of it: an edit carries on through an update that renders it again
-    // only then (carryEdit), where which copy is which cannot be mistaken.
+    // only then (carriable), where which copy is which cannot be mistaken.
     single: findAll(desc).length === 1 && findAll(desc)[0] === el,
     caret: null
   };
@@ -288,25 +284,19 @@ function textNodes(el) {
   for (let n = walker.nextNode(); n; n = walker.nextNode()) out.push(n);
   return out;
 }
+/** Whether `el` holds words alone: text, and the comments a framework marks its place with. */
+const wordsOnly = (el) => [...el.childNodes].every((n) => n.nodeType === Node.TEXT_NODE || n.nodeType === Node.COMMENT_NODE);
 /**
- * Where `node` and `offset` fall in the words of `el`: the characters before it, and whether it is at the start of a
- * node, so a place between two lines or blocks (the end of one, the start of the next) is put back on the same side.
+ * Whether an edit can carry on through an update that renders its text again (carryEdit): a line of plain text, words
+ * alone, that the page shows once. Anything else ends as the update takes it away.
  */
+const carriable = (e) => !e.rich && e.single && wordsOnly(e.el);
+/** How many characters into the words of `el` `node` and `offset` are. */
 function charsTo(el, node, offset) {
   const r = document.createRange();
   r.setStart(el, 0);
   r.setEnd(node, offset);
-  return [r.toString().length, offset === 0];
-}
-/** The place in the words of `el` that charsTo measured, or their end. */
-function placeAt(el, [chars, start]) {
-  const nodes = textNodes(el);
-  for (const n of nodes) {
-    if (start ? chars < n.length : chars <= n.length) return [n, chars];
-    chars -= n.length;
-  }
-  const last = nodes.at(-1);
-  return last ? [last, last.length] : [el, el.childNodes.length];
+  return r.toString().length;
 }
 /**
  * Where the caret and the selection in the text being edited are, kept for carryEdit: the page forgets them with the
@@ -317,80 +307,27 @@ function noteCaret() {
   const s = getSelection();
   if (!e || !s || !s.anchorNode || !e.el.contains(s.anchorNode) || !e.el.contains(s.focusNode)) return;
   e.caret = [charsTo(e.el, s.anchorNode, s.anchorOffset), charsTo(e.el, s.focusNode, s.focusOffset)];
-  // The places themselves too: typed text carried over as its own nodes takes them along (a new, empty line included).
-  e.caretAt = [s.anchorNode, s.anchorOffset, s.focusNode, s.focusOffset];
-  // And the way to them through the text's markup, for the same markup rendered again (an empty line already there).
-  e.caretPath = [
-    pathTo(e.el, s.anchorNode),
-    kidsOffset(s.anchorNode, s.anchorOffset),
-    pathTo(e.el, s.focusNode),
-    kidsOffset(s.focusNode, s.focusOffset)
-  ];
-}
-/** The children of `n` that are its text and markup: not the comments a framework marks its place with. */
-const kids = (n) => [...n.childNodes].filter((c) => c.nodeType !== Node.COMMENT_NODE);
-/** The markup of `el` as kids sees it. */
-const markup = (el) => el.innerHTML.replace(/<!--[\s\S]*?-->/g, '');
-/** An offset into `node` counted as kids counts: in its text, or among its children that are not comments. */
-const kidsOffset = (node, offset) =>
-  node.nodeType === Node.TEXT_NODE ? offset : [...node.childNodes].slice(0, offset).filter((c) => c.nodeType !== Node.COMMENT_NODE).length;
-/** The child indexes (kids) from `el` down to `node`, inside it. */
-function pathTo(el, node) {
-  const path = [];
-  for (let n = node; n !== el; n = n.parentNode) path.unshift(kids(n.parentNode).indexOf(n));
-  return path;
-}
-/** The place a path (pathTo) and an offset name inside `el`, when `el` has it. */
-function atPath(el, path, offset) {
-  let n = el;
-  for (const i of path) n = n && kids(n)[i];
-  if (!n) return null;
-  if (n.nodeType === Node.TEXT_NODE) return offset <= n.length ? [n, offset] : null;
-  // Among its children: before the same one of them (kidsOffset), whatever comments are beside it now.
-  const k = kids(n);
-  return offset <= k.length ? [n, offset < k.length ? [...n.childNodes].indexOf(k[offset]) : n.childNodes.length] : null;
-}
-/**
- * The caret and the selection put back where noteCaret last saw them, in the element the edit is in now. `was`: the
- * markup of the element they were noted in.
- */
-function restoreCaret(e, was) {
-  if (!e.caret) return;
-  const r = document.createRange();
-  const at = e.caretAt;
-  const moved = at && e.el.contains(at[0]) && e.el.contains(at[2]);
-  // The same markup rendered again: the same places in it (an empty line). Otherwise as far into the words as they were.
-  const p = e.caretPath;
-  const same = !moved && p && markup(e.el) === was ? [atPath(e.el, p[0], p[1]), atPath(e.el, p[2], p[3])] : null;
-  const [anchor, focus] = moved ? [at.slice(0, 2), at.slice(2)] : same && same[0] && same[1] ? same : e.caret.map((c) => placeAt(e.el, c));
-  const s = getSelection();
-  s.removeAllRanges();
-  r.setStart(...anchor);
-  s.addRange(r);
-  s.extend(...focus);
 }
 /**
  * The page re-rendered the element being edited for an update that left its text as the edit began on it: the save of
  * the text edited just before it, reaching the page as the author types on in the next (#5297). The edit carries on in
- * the element the page shows in its place, the same copy of the same text, with what was typed in it and the caret and
- * the keyboard where they were. False when it cannot carry on, and the edit ends as it did: the
- * keyboard was elsewhere (the toolbar, a field, another window), the update changed this text too (what was typed is
- * checked against it), the page shows the text more than once, or not as one copy that takes the keyboard, a composition or the link field
- * is open.
+ * the element the page shows in its place, with what was typed in it and the caret and the keyboard where they were.
+ * Only a line of plain text the page shows once carries on (carriable), into the same words exactly, one text node of
+ * the page's. False when it cannot carry on, and the edit ends as it did: the keyboard was elsewhere (a field, another
+ * window), the update changed this text too (what was typed is checked against it), the page shows it otherwise now, or
+ * a composition or the link field is open.
  */
 export function carryEdit() {
   const e = bridge.editing;
-  if (!e || e.el.isConnected || markMoved(e) || e.composing || bridge.linkEditor || !e.single) return false;
+  if (!e || e.el.isConnected || !carriable(e) || markMoved(e) || e.composing || bridge.linkEditor || bridge.toolbar) return false;
   const at = document.activeElement;
   if (!document.hasFocus() || (at && at !== document.body && at !== document.documentElement)) return false;
   const all = findAll(e.desc);
   const next = all.length === 1 ? all[0] : null;
-  if (!next || next.tagName !== e.el.tagName || next.classList.contains('so-rich') !== e.rich || next.hasAttribute('contenteditable'))
-    return false;
+  if (!next || next.tagName !== e.el.tagName || next.classList.contains('so-rich') || next.hasAttribute('contenteditable')) return false;
   if (!(e.desc.bind ? typeableText : shownText)(next)) return false;
-  if (e.base == null ? next.innerHTML !== e.original : editedForm(next, e.rich) !== e.base) return false;
-  // Its words exactly as they were, spaces and all: the caret goes back as far into them as it was.
-  if (next.textContent !== e.raw) return false;
+  const words = textNodes(next);
+  if (!wordsOnly(next) || words.length !== 1 || next.textContent !== e.raw || editedForm(next, false) !== e.base) return false;
   // The page's own markup, which Escape and an unchanged edit leave it showing.
   const own = next.innerHTML;
   const outline = e.outline;
@@ -419,27 +356,16 @@ export function carryEdit() {
     return false;
   }
   const old = e.el;
-  const was = markup(old);
-  const toolbar = !!bridge.toolbar;
-  if (toolbar) closeToolbar();
   listen(old, false);
-  if (old.innerHTML !== e.original) {
-    // What was typed goes with it. A line of text is typed into the page's own text node, which Svelte still owns and
-    // writes the next update into.
-    const words = textNodes(next);
-    if (
-      !e.rich &&
-      words.length === 1 &&
-      [...old.childNodes].every((n) => n.nodeType === Node.TEXT_NODE || n.nodeType === Node.COMMENT_NODE)
-    )
-      words[0].nodeValue = old.textContent;
-    else next.replaceChildren(...old.childNodes);
-  }
+  // What was typed goes with it, into the page's own text node, which Svelte still owns and writes the next update into.
+  if (old.textContent !== e.raw) words[0].nodeValue = old.textContent;
   e.el = next;
   e.original = own;
   listen(next, true);
-  restoreCaret(e, was);
-  if (toolbar) openToolbar();
+  if (e.caret) {
+    const [anchor, focus] = e.caret.map((c) => Math.min(c, words[0].length));
+    getSelection().setBaseAndExtent(words[0], anchor, words[0], focus);
+  }
   scheduleRects();
   return true;
 }
@@ -705,14 +631,16 @@ export function endEditByKey(end) {
   if (!bridge.editing) send('editLeftByKey', { editId });
 }
 function onEditBlur(e) {
-  // Where the caret was, while the text still holds it: an element being re-rendered away is blurred before it goes.
-  noteCaret();
   // Moving into the link editor or the toolbar is still the same edit.
   const edit = bridge.editing;
   if (!edit || bridge.linkEditor || (bridge.toolbar && e.relatedTarget === bridge.toolbar.host)) return;
-  // Nor is it over when the page re-renders the element away, which Chromium blurs as it starts to remove it: once the
-  // removal is done, the page's watch carries the edit on in the element shown in its place, or ends it (carryEdit,
-  // #5297). Either may have happened first.
+  // Text that cannot carry on through an update ends here, read as the page still lays it out.
+  if (!carriable(edit)) return commitEdit();
+  // Where the caret was, while the text still holds it: an element being re-rendered away is blurred before it goes.
+  noteCaret();
+  // Nor is a line of plain text over when the page re-renders it away, which Chromium blurs as it starts to remove it:
+  // once the removal is done, the page's watch carries the edit on in the element shown in its place, or ends it
+  // (carryEdit, #5297). Either may have happened first.
   const { el } = edit;
   queueMicrotask(() => {
     if (bridge.editing === edit && edit.el === el && el.isConnected) commitEdit();

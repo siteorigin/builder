@@ -288,28 +288,6 @@ describe.skipIf(!browserInstalled)('where the keyboard is, as the bridge reports
     await expect.poll(() => frame.getAttribute('[data-so-node="copy"]', 'contenteditable')).toBeNull();
   });
 
-  it('puts the caret where the text was pressed when the page has wrapped the words since (#5297)', async () => {
-    const plain = await frame.evaluate<string>(`document.querySelector('[data-so-node="copy"] p').innerHTML`);
-    const words = (await frame.locator('[data-so-node="copy"] p').boundingBox())!;
-    await reset();
-    await page.mouse.click(words.x + 4, words.y + words.height / 2);
-    const [press] = (await flushed()).filter((m) => m.type === 'select') as Array<Sent & { payload: { hit?: string } }>;
-    // Before the editor answers, the page puts the same words in an element of their own (a date in its <time>).
-    await frame.evaluate(`(() => {
-      const p = document.querySelector('[data-so-node="copy"] p');
-      const span = document.createElement('span');
-      span.textContent = p.firstChild.nodeValue;
-      p.firstChild.replaceWith(span);
-    })()`);
-    await post('beginTextEdit', { desc: { ctx: 'page:p', node: 'copy', items: '' }, editId: 'e-wrapped', hit: press.payload.hit });
-    await expect.poll(() => frame.getAttribute('[data-so-node="copy"]', 'contenteditable')).not.toBeNull();
-    await page.keyboard.type('X ');
-    expect(await frame.locator('[data-so-node="copy"]').innerText()).toMatch(/^X Some words/);
-    await post('commitTextEdit', {});
-    await expect.poll(() => frame.getAttribute('[data-so-node="copy"]', 'contenteditable')).toBeNull();
-    await frame.evaluate(`document.querySelector('[data-so-node="copy"] p').innerHTML = ${JSON.stringify(plain)}`);
-  });
-
   it('carries an edit on through an update that renders its text again as it was, and ends it when the text changed (#5297)', async () => {
     const title = frame.locator('[data-so-node="title"]');
     await editText('e-carry');
@@ -387,12 +365,12 @@ describe.skipIf(!browserInstalled)('where the keyboard is, as the bridge reports
       .toEqual([['e-gone', `${words}d`]]);
   });
 
-  it('keeps the caret on a new, empty line of rich text through an update that renders it again (#5297)', async () => {
+  it('ends an edit of rich text through an update that renders it again, handing back what was typed, as before (#5297)', async () => {
     const copy = frame.locator('[data-so-node="copy"]');
     const html = await frame.evaluate<string>(`document.querySelector('[data-so-node="copy"]').innerHTML`);
-    await editText('e-line', 'copy');
+    await editText('e-rich', 'copy');
     await page.keyboard.press('ControlOrMeta+End');
-    await page.keyboard.press('Enter');
+    await page.keyboard.type('Z');
     await frame.evaluate(`(() => {
       const fresh = document.createElement('div');
       fresh.className = 'so-rich';
@@ -401,59 +379,11 @@ describe.skipIf(!browserInstalled)('where the keyboard is, as the bridge reports
       fresh.innerHTML = ${JSON.stringify(html)};
       document.querySelector('[data-so-node="copy"]').replaceWith(fresh);
     })()`);
-    await expect.poll(() => copy.getAttribute('contenteditable')).not.toBeNull();
-    await page.keyboard.type('Z');
-    const lines = await frame.evaluate<string[]>(`[...document.querySelectorAll('[data-so-node="copy"] p')].map((p) => p.textContent)`);
-    expect(lines.at(-1)).toBe('Z');
-    expect(lines.at(-2)).not.toMatch(/Z$/);
-    expect(await ends()).toEqual([]);
-    await post('commitTextEdit', {});
-    await expect.poll(() => copy.getAttribute('contenteditable')).toBeNull();
-  });
-
-  it('keeps the caret on an empty line already there through an update that renders the same rich text again, with its anchors (#5297)', async () => {
-    const copy = frame.locator('[data-so-node="copy"]');
-    const html = '<p>First line</p><p><br></p>';
-    const render = (anchors = false) =>
-      frame.evaluate(`(() => {
-        const fresh = document.createElement('div');
-        fresh.className = 'so-rich';
-        fresh.setAttribute('data-so-node', 'copy');
-        fresh.setAttribute('data-so-ctx', 'page:p');
-        fresh.innerHTML = ${JSON.stringify(anchors ? `<!---->${html.replace('</p><p>', '</p><!----><p>')}` : html)};
-        document.querySelector('[data-so-node="copy"]').replaceWith(fresh);
-      })()`);
-    await render();
-    await editText('e-empty', 'copy');
-    await page.keyboard.press('ControlOrMeta+End');
-    await render(true);
-    await expect.poll(() => copy.getAttribute('contenteditable')).not.toBeNull();
-    await page.keyboard.type('Y');
-    expect(await frame.evaluate<string[]>(`[...document.querySelectorAll('[data-so-node="copy"] p')].map((p) => p.textContent)`)).toEqual([
-      'First line',
-      'Y'
-    ]);
-    expect(await ends()).toEqual([]);
-    await post('commitTextEdit', {});
-    await expect.poll(() => copy.getAttribute('contenteditable')).toBeNull();
-    // A caret between the text's blocks (the end of it, as Edit text leaves it) stays after the same block.
-    await render();
-    await editText('e-end', 'copy');
-    await frame.evaluate(`(() => {
-      const el = document.querySelector('[data-so-node="copy"]');
-      getSelection().collapse(el, el.childNodes.length);
-    })()`);
-    await page.waitForTimeout(50);
-    await render(true);
-    await expect.poll(() => copy.getAttribute('contenteditable')).not.toBeNull();
-    expect(
-      await frame.evaluate<[boolean, number, number]>(`(() => {
-        const el = document.querySelector('[data-so-node="copy"]');
-        const s = getSelection();
-        return [s.anchorNode === el, s.anchorOffset, el.childNodes.length];
-      })()`)
-    ).toEqual([true, 4, 4]);
-    await post('commitTextEdit', {});
-    await expect.poll(() => copy.getAttribute('contenteditable')).toBeNull();
+    await expect
+      .poll(async () =>
+        (await flushed()).filter((m) => m.type === 'textCommit').map((m) => [m.payload.editId, JSON.stringify(m.payload).includes('Z')])
+      )
+      .toEqual([['e-rich', true]]);
+    expect(await copy.getAttribute('contenteditable')).toBeNull();
   });
 });
