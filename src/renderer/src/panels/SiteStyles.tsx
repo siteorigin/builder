@@ -88,6 +88,7 @@ import { useDeviceDark } from '../lib/appearance';
 import { usePanelHidden, useShownValue } from '../lib/hideable';
 import { OwnStyleList } from './OwnStyleList';
 import { CustomTokens } from './CustomTokens';
+import { PersonalStyles } from './PersonalStyles';
 import { FontSelect, familyName } from './FontSelect';
 import { FontFallbacks } from './FontFallbacks';
 import { FontLoading } from './FontLoading';
@@ -3869,6 +3870,7 @@ function ThemedSiteStyles() {
             }
           />
           <StyleVariations theme={theme} inUse={lookInUse} startsFrom={start?.id ?? ''} say={say} disabled={!!snap.readOnly} />
+          <PersonalStyles state={st} say={say} disabled={!!snap.readOnly} />
           {/* Site-wide is this panel's ordinary scope, so it is a quiet line (as the Inspector's ordinary scope is), not a tinted box. */}
           <p className="ss-scope">
             <Globe aria-hidden="true" />

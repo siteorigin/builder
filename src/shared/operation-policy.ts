@@ -152,6 +152,7 @@ export const OPERATION_POLICY: Record<EditOperation['type'], OperationPolicy> = 
   'token.rename': { domain: 'design', kind: 'content', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
   'token.remove': { domain: 'design', kind: 'structural', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
   'token.replace': { domain: 'design', kind: 'content', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
+  'token.applyPreset': { domain: 'design', kind: 'content', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
   'site.update': { domain: 'site', kind: 'structural', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
   'redirect.add': { domain: 'navigation', kind: 'structural', pageOrder: 'never', locks: 'guarded', pageRun: 'none', layoutRun: 'none' },
   'redirect.update': { domain: 'navigation', kind: 'structural', pageOrder: 'never', locks: 'guarded', pageRun: 'none', layoutRun: 'none' },

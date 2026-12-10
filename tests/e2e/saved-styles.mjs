@@ -1,0 +1,120 @@
+// The personal style library across projects, against the real app (#5312): Site styles saved in one project are
+// listed in another's Site styles, reviewed against it before anything changes (a style whose name that project
+// already uses comes in beside it), applied as one change, and taken back whole by one Undo.
+import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { createProject, eventually, launch, scratch, showRightPanel, step } from './harness.mjs';
+
+const { WORK, SHOTS, cleanup } = scratch('saved-styles');
+const { app, win, errors } = await launch(WORK);
+const library = join(WORK, 'userdata', 'saved-styles');
+
+const snapshot = () => win.evaluate(async () => await window.builder.project.snapshot());
+const tokens = async () => (await snapshot()).state.tokens;
+const apply = (operations, label) =>
+  win.evaluate(
+    async ([operations, label]) => {
+      const r = await window.builder.project.apply({ operations, label });
+      if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
+      return r.results;
+    },
+    [operations, label]
+  );
+const applied = async () => (await snapshot()).history.entries.filter((e) => e.applied).length;
+const dialog = win.locator('[data-testid="saved-styles"]');
+const openLibrary = async () => {
+  await showRightPanel(win, 'styles');
+  const tab = win.locator('#site-styles-tab-tok-basics');
+  await tab.click();
+  await eventually(async () => assert.equal(await tab.getAttribute('aria-selected'), 'true'));
+  await win.locator('[data-saved-styles-open]').click();
+  await dialog.waitFor();
+};
+
+step('Project A: brand, spacing, its own colours and a dark palette, saved to the library from Site styles');
+await createProject(win, { name: 'Coast Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
+await apply(
+  [
+    { type: 'token.create', group: 'color', label: 'Sea', value: '#0a7a8f' },
+    { type: 'token.create', group: 'color', label: 'Badge', value: { token: 'color.custom-sea' } },
+    { type: 'token.set', tokenId: 'color.brand', value: { token: 'color.custom-sea' } },
+    { type: 'token.set', tokenId: 'space.md', value: '20px' },
+    { type: 'token.setColorScheme', mode: 'system' },
+    { type: 'token.set', tokenId: 'color.custom-sea', value: '#4fd1e4', scheme: 'dark' }
+  ],
+  'Coast styles'
+);
+await openLibrary();
+await dialog.getByText('No saved styles yet').waitFor();
+await dialog.locator('[data-saved-style-name]').fill('Coast');
+await dialog.locator('[data-saved-style-save]').click();
+await win.locator('.toast', { hasText: 'Saved Coast in your library' }).waitFor();
+await dialog.locator('[data-saved-style="Coast"]').waitFor();
+assert.equal(readdirSync(library).filter((f) => f.endsWith('.json')).length, 1, 'one saved style in the library');
+await win.keyboard.press('Escape');
+await dialog.waitFor({ state: 'detached' });
+
+step('Project B: the saved style is listed, and its review names what changes before anything does');
+await win.evaluate(() => window.builder.projects.close());
+await win.waitForSelector('.welcome');
+await createProject(win, { name: 'Harbour Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
+// B's own Sea is red, and its accent follows it: applying must leave both as they are.
+await apply(
+  [
+    { type: 'token.create', group: 'color', label: 'Sea', value: '#ff0000' },
+    { type: 'token.set', tokenId: 'color.accent', value: { token: 'color.custom-sea' } }
+  ],
+  'Harbour styles'
+);
+const before = await tokens();
+const entries = await applied();
+await openLibrary();
+await dialog
+  .locator('[data-saved-style="Coast"]')
+  .getByRole('button', { name: /^Coast/ })
+  .click();
+const review = dialog.locator('[data-testid="saved-style-review"]');
+await review.waitFor();
+await review.locator('[data-preset-change="light:color.brand"]').waitFor();
+await review.locator('[data-preset-added="color.custom-sea-2"]', { hasText: 'Sea 2' }).waitFor();
+await review.locator('[data-preset-setting="scheme"]').waitFor();
+assert.deepEqual(await tokens(), before, 'the review changes nothing');
+await win
+  .locator('.modal')
+  .first()
+  .screenshot({ path: join(SHOTS, 'saved-styles-review.png') });
+
+step('Apply is one change: the styles land beside B’s own, and one Undo takes them all back');
+await win.locator('[data-saved-style-apply]').click();
+await dialog.waitFor({ state: 'detached' });
+await win.locator('.toast', { hasText: 'Coast applied.' }).waitFor();
+await eventually(async () => assert.equal(await applied(), entries + 1, 'as one change'));
+const after = await tokens();
+assert.deepEqual(after.overrides['color.brand'], { token: 'color.custom-sea-2' });
+assert.equal(after.overrides['space.md'], '20px');
+assert.deepEqual(after.overrides['color.accent'], { token: 'color.custom-sea' }, 'B’s accent still follows its own Sea');
+assert.equal(after.custom.find((t) => t.id === 'color.custom-sea')?.value, '#ff0000');
+assert.deepEqual(after.custom.find((t) => t.id === 'color.custom-badge')?.value, { token: 'color.custom-sea-2' });
+assert.equal(after.colorSchemeMode, 'system');
+assert.equal(after.darkOverrides?.['color.custom-sea-2'], '#4fd1e4');
+await win.locator('.toast', { hasText: 'Coast applied.' }).getByRole('button', { name: /Undo/ }).click();
+await eventually(async () => assert.deepEqual(await tokens(), before, 'one Undo puts every style back'));
+
+step('Rename and remove in the library');
+await openLibrary();
+const row = dialog.locator('[data-saved-style="Coast"]');
+await row.getByRole('button', { name: 'Rename' }).click();
+await dialog.getByRole('textbox', { name: 'New name for Coast' }).fill('Coastline');
+await dialog.getByRole('button', { name: 'Rename', exact: true }).click();
+const renamed = dialog.locator('[data-saved-style="Coastline"]');
+await renamed.waitFor();
+await renamed.getByRole('button', { name: 'Remove', exact: true }).click();
+await renamed.getByRole('button', { name: 'Remove from library' }).click();
+await dialog.getByText('No saved styles yet').waitFor();
+assert.equal(readdirSync(library).filter((f) => f.endsWith('.json')).length, 0, 'the library is empty');
+
+assert.deepEqual(errors, [], 'no page errors');
+await app.close();
+cleanup();
+console.log('\nsaved-styles e2e passed');

@@ -1238,6 +1238,8 @@ const NEVER_OFFERED = new Set<OperationType>([
   'node.setScrollMotion',
   // How a font loads for visitors is the author's to choose in Site styles (#4528).
   'token.setFontDisplay',
+  // Saved styles come from the author's own library on this computer (#5312), applied from Site styles.
+  'token.applyPreset',
   'collection.create',
   'collection.update',
   'collection.remove',
@@ -5005,6 +5007,11 @@ async function runTool(
         return toolError(
           'INVALID_ARGUMENT',
           "token.setFontDisplay is not available here. How a font loads for visitors is the author's to choose in Site styles."
+        );
+      if (ops.some((o) => o.type === 'token.applyPreset'))
+        return toolError(
+          'INVALID_ARGUMENT',
+          "token.applyPreset is not available here. Saved styles are the author's to apply from Site styles. Change the site's styles with token.set."
         );
       // A theme update is one component the request needs, through its own tool: never every outdated one at once.
       if (ops.some((o) => o.type === 'theme.refresh'))

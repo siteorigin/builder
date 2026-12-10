@@ -608,6 +608,7 @@ export const OP_REACH: Record<OperationType, OpReach> = {
   'token.rename': 'wider',
   'token.remove': 'wider',
   'token.replace': 'wider',
+  'token.applyPreset': 'wider',
   'site.update': 'wider',
   'brief.update': 'wider',
   'handover.update': 'wider',

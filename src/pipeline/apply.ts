@@ -155,6 +155,8 @@ import { assetAdd, assetRelink, assetRemove, assetReplace, assetUpdate } from '@
 import { editAsset } from './edit-asset';
 import { convertAsset } from './convert-asset';
 import { assetFillAlt } from '@engine/alt-fill';
+import { applyStylePreset } from '@engine/style-preset';
+import { readPresetStyles } from '@shared/style-preset';
 
 export type { OpResult, Clipboard, ApplyContext } from '@engine/apply-types';
 export type { CollectionAssetValue } from '@engine/apply-helpers';
@@ -413,6 +415,11 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return tokenRemove(state, op);
     case 'token.replace':
       return tokenReplace(state, op.tokenId, op.withTokenId);
+    case 'token.applyPreset': {
+      const styles = readPresetStyles(op.styles) ?? fail('Those saved styles are damaged, so nothing was applied.');
+      const plan = applyStylePreset(state, styles);
+      return { added: plan.added.map((a) => a.id), skipped: plan.skipped.length };
+    }
     case 'site.update':
       return siteUpdate(state, op);
     case 'redirect.add':

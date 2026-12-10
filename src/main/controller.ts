@@ -20,6 +20,8 @@ import type {
   SavedInsertPlace,
   SavedInsertResult,
   SavedRenameResult,
+  SaveStyleResult,
+  SavedStyleRenameResult,
   SaveToLibraryResult,
   PostImportChoices,
   PostImportExisting,
@@ -66,6 +68,7 @@ import type {
   WebsiteStart,
   WordPressStart
 } from '@shared/api';
+import type { SavedStyle } from '@shared/style-preset';
 import type { AdoptVariationResult, VariationReview, VariationSelection, VariationStamp } from '@shared/variation-adopt';
 import type { ApplyResult, EditOperation } from '@shared/ops';
 import type { AltReview, AssetRecord, ElementRef, ProjectState } from '@shared/types';
@@ -1555,6 +1558,22 @@ export class Controller {
 
   savedComponents(opening: string): Promise<SavedComponent[]> {
     return this.library.savedComponents(opening);
+  }
+
+  savedStyles(): Promise<SavedStyle[]> {
+    return this.library.savedStyles();
+  }
+
+  saveStyleToLibrary(name: string, opening: string): Promise<SaveStyleResult> {
+    return this.library.saveStyleToLibrary(name, opening);
+  }
+
+  renameSavedStyle(id: string, name: string): Promise<SavedStyleRenameResult> {
+    return this.library.renameSavedStyle(id, name);
+  }
+
+  removeSavedStyle(id: string): Promise<'removed' | 'gone'> {
+    return this.library.removeSavedStyle(id);
   }
 
   saveComponentToLibrary(

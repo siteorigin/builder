@@ -200,7 +200,7 @@ export function tokenSetDark(state: ProjectState, op: Op<'token.set'>): OpResult
 }
 
 /** A dark palette made from the light one as it stands. */
-function madeDarkPalette(state: ProjectState) {
+export function madeDarkPalette(state: ProjectState) {
   const theme = getTheme(state.site.themeId);
   return deriveDarkPalette(effectiveTokens(state), theme.tokens, theme.contrastPairs ?? []);
 }

@@ -2676,6 +2676,19 @@ function registerIpc() {
   handle('project:importComponent', () => controller.importComponent());
   // The personal component library (#372): files the main process names, in its own folder.
   handle('project:savedComponents', (opening: unknown) => (typeof opening === 'string' ? controller.savedComponents(opening) : []));
+  // The personal style library (#5312): Site styles saved for every project, in a folder of its own beside it.
+  handle('project:savedStyles', () => controller.savedStyles());
+  handle('project:saveStyleToLibrary', (name: unknown, opening: unknown) =>
+    typeof name === 'string' && typeof opening === 'string'
+      ? controller.saveStyleToLibrary(name, opening)
+      : { ok: false, message: 'That project is no longer open.' }
+  );
+  handle('project:renameSavedStyle', (id: unknown, name: unknown) =>
+    typeof id === 'string' && typeof name === 'string'
+      ? controller.renameSavedStyle(id, name)
+      : { ok: false, message: 'Those styles are no longer in your library.' }
+  );
+  handle('project:removeSavedStyle', (id: unknown) => controller.removeSavedStyle(String(id ?? '')));
   handle('project:saveComponentToLibrary', (id: unknown, opening: unknown, replaces?: unknown) =>
     typeof id === 'string' && typeof opening === 'string' && (replaces === undefined || typeof replaces === 'string')
       ? controller.saveComponentToLibrary(id, opening, undefined, replaces)

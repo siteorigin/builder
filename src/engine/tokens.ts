@@ -384,6 +384,11 @@ export function findTokenCycle(state: ProjectState): string | null {
 
 /** The first token that refers back to itself in one palette. */
 export function findTokenCycleIn(state: ProjectState, scheme: 'light' | 'dark'): string | null {
+  return tokenLoopIn(state, scheme)?.from ?? null;
+}
+
+/** The first loop of links in one palette: the token it was found from, and the tokens on the loop itself. */
+export function tokenLoopIn(state: ProjectState, scheme: 'light' | 'dark'): { from: string; loop: string[] } | null {
   const declared = declaredTokens(state);
   const byId = new Map(declared.map((t) => [t.id, t]));
   const dark = scheme === 'dark' ? state.tokens.darkOverrides : undefined;
@@ -393,12 +398,19 @@ export function findTokenCycleIn(state: ProjectState, scheme: 'light' | 'dark'):
     const own = dark && byId.get(id)?.group === 'color' && Object.hasOwn(dark, id) ? darkValue(dark[id]) : null;
     return own ?? light(id);
   };
+  // Tokens a walk has already shown lead to no loop: a later walk that reaches one stops there, so the whole check is
+  // linear. The first token found to loop is the same as walking every chain in full would find.
+  const clear = new Set<string>();
   for (const t of declared) {
-    const seen = new Set<string>();
-    for (let cur: string | null = t.id; cur; cur = linkOf(value(cur), byId.get(cur)?.group)) {
-      if (seen.has(cur)) return t.id;
-      seen.add(cur);
+    const path: string[] = [];
+    const at = new Map<string, number>();
+    for (let cur: string | null = t.id; cur && !clear.has(cur); cur = linkOf(value(cur), byId.get(cur)?.group)) {
+      const seen = at.get(cur);
+      if (seen !== undefined) return { from: t.id, loop: path.slice(seen) };
+      at.set(cur, path.length);
+      path.push(cur);
     }
+    for (const id of path) clear.add(id);
   }
   return null;
 }

@@ -14,8 +14,14 @@ import type {
   SavedInsertPlace,
   SavedInsertResult,
   SavedRenameResult,
+  SaveStyleResult,
+  SavedStyleRenameResult,
   SaveToLibraryResult
 } from '@shared/api';
+import { presetIsEmpty, type SavedStyle } from '@shared/style-preset';
+import { captureStylePreset } from '@engine/style-preset';
+import { getTheme } from '@catalogue/index';
+import { listSavedStyles, removeSavedStyle, renameSavedStyle, saveStyle, savedStyleName } from '../saved-styles';
 import type { ApplyResult, EditBatch, EditOperation } from '@shared/ops';
 import { formRoutingReview } from '@engine/form-routing';
 import type { AssetRecord, FontSource, ProjectState } from '@shared/types';
@@ -836,6 +842,70 @@ export class LibraryCoordinator {
   /** The personal component library's folder (#372): on this computer, for every project. */
   private libraryRoot(): string {
     return join(app.getPath('userData'), 'saved-components');
+  }
+
+  /** The personal style library's folder (#5312), beside the saved components. */
+  private styleRoot(): string {
+    return join(app.getPath('userData'), 'saved-styles');
+  }
+
+  /** The personal style library (#5312), by name. */
+  savedStyles(): Promise<SavedStyle[]> {
+    return listSavedStyles(this.styleRoot());
+  }
+
+  /**
+   * Save the Site styles of the project open as `opening` to the personal style library as `name`: what its author
+   * changed of its theme's styles, their own styles, its dark palette, motion style and font loading. A saved style of
+   * the same name is replaced.
+   */
+  async saveStyleToLibrary(name: string, opening: string): Promise<SaveStyleResult> {
+    const s = this.peers.lifecycle.openedAs(opening);
+    if (!s) return { ok: false, message: 'That project is no longer open.' };
+    const state = s.state;
+    const styles = captureStylePreset(state);
+    if (presetIsEmpty(styles))
+      return { ok: false, message: 'This site uses its theme’s styles as they are, so there is nothing of its own to save yet.' };
+    if (!savedStyleName(name)) return { ok: false, message: 'Give the saved styles a name.' };
+    try {
+      const theme = getTheme(state.site.themeId);
+      const { style, replaced } = await saveStyle(this.styleRoot(), {
+        name,
+        styles,
+        from: projectDisplayName(state),
+        theme: { id: theme.id, name: theme.name }
+      });
+      this.context.send('library:changed');
+      return { ok: true, id: style.id, name: style.name, replaced };
+    } catch (e) {
+      return { ok: false, message: `The styles were not saved to your library: ${(e as Error).message}` };
+    }
+  }
+
+  /** Rename a saved style in the personal style library. */
+  async renameSavedStyle(id: string, name: string): Promise<SavedStyleRenameResult> {
+    const n = savedStyleName(name);
+    if (!n) return { ok: false, message: 'Give the saved styles a name.' };
+    try {
+      const r = await renameSavedStyle(this.styleRoot(), id, n);
+      if (r === 'renamed') {
+        this.context.send('library:changed');
+        return { ok: true, name: n };
+      }
+      return {
+        ok: false,
+        message: r === 'taken' ? `Your library already has saved styles called “${n}”.` : 'Those styles are no longer in your library.'
+      };
+    } catch (e) {
+      return { ok: false, message: `They couldn’t be renamed: ${(e as Error).message}` };
+    }
+  }
+
+  /** Take a saved style out of the personal style library. */
+  async removeSavedStyle(id: string): Promise<'removed' | 'gone'> {
+    const r = await removeSavedStyle(this.styleRoot(), id);
+    if (r === 'removed') this.context.send('library:changed');
+    return r;
   }
 
   /**
