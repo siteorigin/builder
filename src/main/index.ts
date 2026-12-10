@@ -3735,7 +3735,7 @@ function registerIpc() {
   });
   handle('ai:conversations', (opts?: { design?: boolean }) => orchestrator.loadConversations({ design: opts?.design === true }));
   handle('ai:newConversation', () => orchestrator.newConversation());
-  handle('ai:openConversation', (id: string, opts?: { adopt?: boolean }) => orchestrator.openConversation(id, opts));
+  handle('ai:openConversation', (id: string, opts?: { adopt?: boolean; keepSite?: boolean }) => orchestrator.openConversation(id, opts));
   // Read only for the opening of the project it was asked about, and answered only while that opening lasts.
   // What main shows once its moves between conversations are done (#5397), for the opening the editor asks about.
   handle('ai:shownConversation', async (key: unknown) => {

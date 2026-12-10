@@ -34,6 +34,7 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { Chat } from ${src('renderer/src/panels/Chat')};`,
   `import { applyAiEvent, getConfirm, pendingConfirms, stopAiRun, useStore } from ${src('renderer/src/store')};`,
+  `import { trackApply } from ${src('renderer/src/lib/pending')};`,
   "const time = '2026-11-24T00:00:00.000Z';",
   'window.mount = (state) => {',
   'window.state = state;',
@@ -60,6 +61,9 @@ const ENTRY = [
   "  renders: () => { window.__siteoriginPerf.mark('probe'); return window.perfRecords.at(-1).c['chat.messageRenders'] ?? 0; },",
   "  counted: (name) => { window.__siteoriginPerf.mark('probe'); return window.perfRecords.at(-1).c[name] ?? 0; },",
   "  draft: (id = 'c_r') => useStore.getState().chatDrafts[id] ?? '',",
+  // A change made on the site, still on its way into the project until `land` (#5403).
+  '  saving: () => trackApply(new Promise((r) => (window.landSave = () => r({ ok: true })))),',
+  '  land: () => window.landSave(),',
   '  setDraft: (id, text) => flushSync(() => useStore.setState({ chatDrafts: { ...useStore.getState().chatDrafts, [id]: text } })),',
   "  stream: (text, at) => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'text', text, ...(at === undefined ? {} : { at }) })),",
   "  done: () => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status: 'no-changes', mode: 'ask' })),",
@@ -746,7 +750,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     // Answer goes back to the thread that asked, to its question and the answer box; the message written in the other
     // thread stays there.
     await strip.getByRole('button', { name: 'Answer' }).click();
-    expect(await page.evaluate("so.calls('ai.openConversation')")).toEqual([['c_r']]);
+    await expect.poll(() => page.evaluate("so.calls('ai.openConversation')")).toEqual([['c_r']]);
     const answer = page.getByRole('textbox', { name: 'Your answer', exact: true });
     await answer.waitFor();
     expect(await page.locator('.question-card').innerText()).toContain('Which page should it go on?');
@@ -757,7 +761,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     await page.evaluate('so.elsewhere()');
     await page.locator('.run-strip.elsewhere').getByRole('button', { name: /Stop/ }).click();
     expect(await page.evaluate("so.calls('ai.stop')")).toEqual([['run_live'], ['run_live']]);
-    expect(await page.evaluate("so.calls('ai.openConversation')")).toEqual([['c_r'], ['c_r']]);
+    await expect.poll(() => page.evaluate("so.calls('ai.openConversation')")).toEqual([['c_r'], ['c_r']]);
     await page.locator('.run-strip[data-run-id="run_live"]').waitFor();
   });
 
@@ -795,7 +799,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await note.textContent()).toBe('The AI needs your answer in another conversation.');
     expect([await note.getAttribute('role'), await note.getAttribute('aria-live')]).toEqual(['status', 'polite']);
     await strip.getByRole('button', { name: 'Answer' }).click();
-    expect(await page.evaluate("so.calls('ai.openConversation')")).toEqual([['c_r']]);
+    await expect.poll(() => page.evaluate("so.calls('ai.openConversation')")).toEqual([['c_r']]);
     // A second question while the first still waits is said too, in other words, though the strip keeps the first.
     await page.evaluate('so.anotherAsks()');
     expect(await note.textContent()).toBe('Another conversation needs your answer.');
@@ -1364,6 +1368,24 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await page.evaluate("so.calls('ai.newConversation')")).toEqual([[]]);
       expect(await page.evaluate("so.calls('ai.openConversation')")).not.toContainEqual(['c_r']);
       expect(await page.evaluate("so.draft('c_new')")).toBe('@[Coastal palette](conversation:c_fork) ');
+    });
+
+    it('opens a branch picked while a change to the site is still being saved only once it has landed (#5403)', async () => {
+      await page.evaluate('so.done()');
+      await listed(LIST);
+      await page.evaluate((c) => ((globalThis as unknown as { liveConv: unknown }).liveConv = c), { ...FORK, id: 'c_a', title: 'Coastal' });
+      await page.evaluate('so.saving()');
+      await trigger().click();
+      const tree = page.getByRole('tree', { name: 'Conversations and branches' });
+      await tree.waitFor();
+      await tree.locator('[data-branch-row="c_a"]').click();
+      // The branch left keeps the change: the site is not given to the one picked while it is on its way.
+      await page.waitForTimeout(150);
+      expect(await page.evaluate("so.calls('ai.openConversation')")).toEqual([]);
+      expect(await page.evaluate('so.shown()')).toBe('c_r');
+      await page.evaluate('so.land()');
+      await page.waitForFunction("so.shown() === 'c_a'");
+      expect(await page.evaluate("so.calls('ai.openConversation')")).toEqual([['c_a']]);
     });
   });
 

@@ -304,6 +304,11 @@ export interface CheckoutAsk {
    */
   keepSite?: boolean;
   /**
+   * Why the site's saves stay with the branch they go to (#5403), said when the open would put another design there: an
+   * edit made on the site is not saved yet. Any other conversation is opened to be read, the site kept as it is.
+   */
+  keepSaves?: string;
+  /**
    * The open is for a request that only reads the site (Ask mode): beside another conversation's request, one with no
    * design of its own is asked about with the site as it is, which stays the other request's.
    */
@@ -433,6 +438,12 @@ async function checkoutPlan(session: BranchesHost, id: string, ask: CheckoutAsk)
   if (!head && ask.sentWith !== undefined && ask.sentWith !== session.checkouts) return { blocked: MOVED_WHILE_WAITING };
   // The site is its design already, with whatever was loaded since that moved no branch: nothing to put there.
   if (session.activeRun || (outgoing === id && session.branchOwner === id)) return { load: false, behind };
+  // An edit not saved yet belongs to the branch the site's saves go to (#5403): any other conversation is opened to be
+  // read, its design (when it differs) left off the site, which is said.
+  if (ask.keepSaves !== undefined)
+    return head && !(await sameDesign(session, head, docs, here))
+      ? { blocked: ask.keepSaves }
+      : { load: false, behind: false, reads: true, note: ask.keepSaves };
   // It holds a site whose design is not known to be its own (restored as the project opened, or kept when its own
   // couldn't be read): kept as it is, edits made outside the app included, unless that is exactly another branch's
   // design, which its own, readable now, replaces.
@@ -535,10 +546,13 @@ export async function checkoutBranch(session: BranchesHost, id: string, ask: Che
     if (plan.load || plan.behind) return 'write';
     // Asked again after what deciding awaited: one overtaken meanwhile leaves the site's saves where they are.
     if (ask.current && !ask.current()) return null;
-    return plan.reads ? { status: 'unchanged' } : take(session, id, plan.note, plan.design);
+    return plan.reads ? toRead(plan.note) : take(session, id, plan.note, plan.design);
   }, false);
   return first === 'write' ? session.serialize(() => checkoutNow(session, id, ask)) : first;
 }
+
+/** Opened to be read, the site and its saves another's: said, when there is why. */
+const toRead = (note?: string): ConversationCheckout => (note ? { status: 'unchanged', message: note } : { status: 'unchanged' });
 
 async function checkoutNow(session: BranchesHost, id: string, ask: CheckoutAsk): Promise<ConversationCheckout | null> {
   if (ask.current && !ask.current()) return null;
@@ -548,7 +562,7 @@ async function checkoutNow(session: BranchesHost, id: string, ask: CheckoutAsk):
     if (plan.behind) await checkpoint(session, id, ask, false);
     return ask.current && !ask.current() ? null : take(session, id, note, design);
   };
-  if (!plan.load) return plan.reads ? { status: 'unchanged' } : keep(plan.note, plan.design);
+  if (!plan.load) return plan.reads ? toRead(plan.note) : keep(plan.note, plan.design);
   const blocked = (message: string): ConversationCheckout => ({ status: 'blocked', message });
   const docs = await headDocs(session, plan.head);
   if (!docs) return keep(DESIGN_UNREADABLE, 'unknown');

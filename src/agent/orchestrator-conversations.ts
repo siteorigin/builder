@@ -65,6 +65,9 @@ async function readGeneratedCopy(path: string, size: number): Promise<Buffer | n
 const ORGANIZATION_FILE = 'organization.json';
 /** Why an organization written from an older list is refused: the list is read again. */
 const ORGANIZATION_STALE = 'The conversations changed meanwhile, so the list was read again. Try again.';
+/** Why a conversation opened with an edit not yet saved (#5403) leaves the site, and its saves, as they are. */
+const UNSAVED_KEPT =
+  'The site’s changes still go to the conversation you came from, where a change of yours is not saved yet. Save or discard it, then open this conversation again.';
 
 export abstract class ConversationStore {
   /**
@@ -152,11 +155,15 @@ export abstract class ConversationStore {
         ?.ownBranch?.(c?.id ?? null)
         .catch(() => undefined);
   }
-  /** Show `c` in the editor, leaving whose design the site holds, and whose branch saves go to, as they are. */
-  private show(c: Conversation | null) {
+  /** Show `c` in the editor, leaving whose design the site holds, and whose branch saves go to, as they are; `pick`, the
+   *  change of the open conversation it was asked as (picks). */
+  private show(c: Conversation | null, pick = this.picks) {
     this.opened = c;
     this.provisional = false;
+    this.shownPick = pick;
   }
+  /** The change of the open conversation (picks) the one shown was asked as. */
+  private shownPick = 0;
   /**
    * Changes of the open conversation asked for, counted: an open that read its file while a later one was asked for
    * gives way to it, so the thread main sends to is the one the editor shows last.
@@ -461,7 +468,7 @@ export abstract class ConversationStore {
    * with (Conversation.checkout says what happened). `adopt`: the conversation restored as the project opens takes the
    * site as it is instead, while the open one is still the one picked without being asked for.
    */
-  openConversation(id: string, opts: { adopt?: boolean } = {}): Promise<Conversation> {
+  openConversation(id: string, opts: { adopt?: boolean; keepSite?: boolean } = {}): Promise<Conversation> {
     return this.moved(this.openNow(id, opts));
   }
 
@@ -484,7 +491,7 @@ export abstract class ConversationStore {
     return this.conversation && this.read(this.conversation);
   }
 
-  private async openNow(id: string, opts: { adopt?: boolean }): Promise<Conversation> {
+  private async openNow(id: string, opts: { adopt?: boolean; keepSite?: boolean }): Promise<Conversation> {
     const session = this.deps.session();
     const dir = this.chatDir();
     if (!dir) throw new Error('No project open');
@@ -520,16 +527,22 @@ export abstract class ConversationStore {
           running: this.runningFor(id),
           drafting: () => this.draftingIn(id),
           adopt: adopting,
+          // Asked with an edit the author has not saved (#5403): the site, and its saves, stay that edit's.
+          ...(opts.keepSite ? { keepSaves: UNSAVED_KEPT } : {}),
           current
         })
       );
       this.sameSession(session);
       if (this.gone(id)) throw new Error('That conversation was deleted.');
-      if (!checkout || pick !== this.picks) throw new Error('Another conversation was opened meanwhile.');
+      if (!checkout) throw new Error('Another conversation was opened meanwhile.');
+      // Overtaken once the site took its design, or its saves (#5403): shown all the same, unless one asked for later
+      // shows already, so what main shows is whose the site is should the later one fail before it changes the site.
+      if (pick !== this.picks && !(session.branchNow?.() === id && this.shownPick < pick))
+        throw new Error('Another conversation was opened meanwhile.');
     } else if (shown) return this.read(shown);
     // Without a checkout (a session that keeps no branches), the author's saves go to it as they did.
     const opened = this.read(this.runThread(id) ?? c);
-    if (checkout) this.show(opened);
+    if (checkout) this.show(opened, pick);
     else this.conversation = opened;
     return checkout && (checkout.status !== 'unchanged' || checkout.message) ? { ...opened, checkout } : opened;
   }

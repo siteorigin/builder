@@ -53,7 +53,18 @@ import {
   UNSECTIONED
 } from '@shared/conversation-organization';
 import { newId } from '@shared/ids';
-import { api, errorText, getState, noteUnread, toast, useStore } from '../store';
+import {
+  api,
+  claimNavigation,
+  EditsNotSaved,
+  errorText,
+  getState,
+  noteUnread,
+  openConversationAfterEdits,
+  recoverOpened,
+  toast,
+  useStore
+} from '../store';
 import { Modal, Spinner } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import {
@@ -359,15 +370,23 @@ export function ConversationsModal({
     if (busy) return;
     setBusy({ id: c.id, what: 'open' });
     setError(null);
-    // The manager stays until the conversation is ready, so nothing is typed into, or sent from, the one before it.
-    const r = await api.ai.openConversation(c.id).then(
+    // The manager stays until the conversation is ready, so nothing is typed into, or sent from, the one before it. A move
+    // of its own from the press: Ctrl+Tab pressed before it gives way, and a move asked for after it goes instead.
+    const claim = claimNavigation(opening);
+    const mine = ++cycles.current;
+    const r = await openConversationAfterEdits(c.id, () => claim() && mine === cycles.current).then(
       (conv) => ({ ok: true as const, conv }),
-      (err: unknown) => ({ ok: false as const, message: errorText(err) })
+      (err: unknown) => ({ ok: false as const, message: errorText(err), refused: err instanceof EditsNotSaved })
     );
     setBusy(null);
-    if (!stillOpen()) return;
+    const latest = () => claim() && mine === cycles.current;
+    if (!latest()) return;
     if (!r.ok) {
-      if (missingFile(r.message)) return gone(c, 'opened');
+      // The screen goes back to what main last opened, should a move this one overtook have opened it unseen.
+      recoverOpened(opening, latest);
+      // Refused for an edit that can't be saved, main never heard of it: whatever that edit's problem says, the
+      // conversation is still there.
+      if (!r.refused && missingFile(r.message)) return gone(c, 'opened');
       const index = rows.findIndex((row) => row.c.id === c.id);
       setError(`“${shownTitle(c)}” couldn’t be opened. ${r.message || 'Try again.'}`);
       // Its Open button was disabled while loading: focus goes back to it, or to the search field.
@@ -392,17 +411,21 @@ export function ConversationsModal({
     if (!to || to === from) return;
     const c = items.find((x) => x.id === to)!;
     const mine = ++cycles.current;
+    // A move of its own from the press: one asked for after it, here or in the chat once this has closed, goes instead.
+    const claim = claimNavigation(opening);
+    const latest = () => mine === cycles.current && claim();
     cursor.current = to;
     setStop({ id: to, col: 'open' });
     focusAction(to, 'open', true);
-    void api.ai.openConversation(to).then(
-      (conv) => mine === cycles.current && stillOpen() && onSwitched(conv),
+    void openConversationAfterEdits(to, latest).then(
+      (conv) => latest() && onSwitched(conv),
       (err: unknown) => {
         // Overtaken by a later press: that one shows.
-        if (mine !== cycles.current || !stillOpen()) return;
+        if (!latest()) return;
+        recoverOpened(opening, latest);
         cursor.current = null;
         const message = errorText(err);
-        if (missingFile(message)) return gone(c, 'opened');
+        if (!(err instanceof EditsNotSaved) && missingFile(message)) return gone(c, 'opened');
         setError(`“${shownTitle(c)}” couldn’t be opened. ${message || 'Try again.'}`);
       }
     );
@@ -1072,7 +1095,7 @@ export function ConversationsModal({
         </span>
       }
     >
-      <div className="conversation-body" onKeyDown={bodyKeys}>
+      <div className="conversation-body" data-conversations-manager onKeyDown={bodyKeys}>
         <label className="conversation-search">
           <Search aria-hidden="true" />
           <input

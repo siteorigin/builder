@@ -243,6 +243,7 @@ export interface RunSession {
       adopt?: boolean;
       current?: () => boolean;
       keepSite?: boolean;
+      keepSaves?: string;
       reading?: boolean;
       sentWith?: number;
     }

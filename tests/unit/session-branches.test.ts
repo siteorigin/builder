@@ -1404,6 +1404,21 @@ describe('checking out a conversation’s design (#5170)', () => {
     expect(s.branchNow()).toBe('c_plain');
   });
 
+  it('keeps the site, and where its saves go, for an open asked with an edit not saved yet (#5403)', async () => {
+    const { dir, s } = await diverged();
+    chatFile(dir, 'c_plain');
+    const why = 'A change of yours is not saved yet.';
+    // Another design is left off the site, and said.
+    expect(await open(s, 'c_b', { keepSaves: why })).toEqual({ status: 'blocked', message: why });
+    // One with none of its own is opened to be read: the site's saves stay the branch the edit was made on.
+    expect(await open(s, 'c_plain', { keepSaves: why })).toEqual({ status: 'unchanged', message: why });
+    expect(s.state.site.name).toBe('Edited in A');
+    expect(s.branchNow()).toBe('c_a');
+    // The conversation they go to already opens as it would.
+    expect(await open(s, 'c_a', { keepSaves: why })).toEqual({ status: 'unchanged' });
+    expect(s.branchNow()).toBe('c_a');
+  });
+
   it('settles, as the project opens, the site with the branch whose design it holds', async () => {
     const { dir, s } = await diverged();
     chatFile(dir, 'c_plain');

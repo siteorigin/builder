@@ -60,6 +60,7 @@ import {
   setState,
   setViewport,
   setZoom,
+  siteHeldHere,
   toast,
   useStore
 } from '../store';
@@ -155,6 +156,7 @@ const APP_MENU_RECENTS = 5;
 
 export function Toolbar() {
   const snap = useStore((s) => s.snapshot);
+  const siteHeld = useStore(siteHeldHere);
   // The form-routing review open over the editor (#1322): the waiting state stays, but says where the answer goes.
   const reviewing = useRoutingReviewShown();
   const reviewSubject = useRoutingReviewSubject();
@@ -1046,6 +1048,8 @@ export function Toolbar() {
   return (
     <header
       ref={header}
+      // Undo, Redo and the rest take nothing while main opens another conversation (store holdSite).
+      inert={siteHeld || undefined}
       className={`toolbar drag${isMac ? ' mac' : ''}`}
       data-tier={tier}
       onFocus={(e) => e.currentTarget.contains(e.target) && (focused.current = e.target)}

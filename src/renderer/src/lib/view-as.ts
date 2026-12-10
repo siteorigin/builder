@@ -3,7 +3,8 @@ import type { HistoryExpectation, ImportChoices } from '@shared/api';
 import { VIEW_AS_LABELS, type ViewAsRole } from '@shared/view-as';
 import { isRemoteOpening } from '@shared/remote-snapshot';
 import { HOST_PUBLISHED_ENTRY, publishedEntryEdit } from '@engine/guest-edits';
-import { getState, setState, toast, transport, type State } from '../store';
+import { getState, setState, switchingIn, SWITCHING, toast, transport, type State } from '../store';
+import { trackAssetWrite } from './pending';
 import { copyBatchProblem, copyEditing } from './copy-only';
 import { settleEdits } from './leave';
 import { liveFor } from './live-session';
@@ -339,6 +340,20 @@ const PROJECTS_CHANGES: ReadonlySet<string> = new Set(['repair', 'discardWordPre
 const LIVE_CHANGES: ReadonlySet<string> = new Set(['start']);
 /** The project's notes a copy editor leaves as they are (lib/notes.ts noteRights): a client in Content mode has them. */
 const NOTE_CHANGES: ReadonlySet<string> = new Set(['add', 'resolve', 'edit', 'delete']);
+/** The author's AI calls that start work on the site's design, or change it (#5403): a request, a turn undone, a repair. */
+const AI_CHANGES: ReadonlySet<string> = new Set(['send', 'tryVariations', 'undoTurn', 'fixCode']);
+/** The author's calls that put pictures and files into the site's library, or change one there (#5403). */
+const ASSET_WRITES: ReadonlySet<string> = new Set(['importAssets', 'editImage']);
+
+/** `target`, followed until it ends as a picture or file on its way into opening `opening`'s library (lib/pending
+ *  trackAssetWrite). */
+function tracked(opening: string, target: Call): Call {
+  return (...args: unknown[]) => {
+    const result = target(...args);
+    if (result instanceof Promise) trackAssetWrite(opening, result);
+    return result;
+  };
+}
 
 /** Whether a preview would hold this call back (`viewAsCall`): one that changes the project, publishes it or asks the AI. */
 function heldInPreview(ns: string, name: string): boolean {
@@ -498,7 +513,15 @@ export function viewAsCall(ns: string, name: string, target: Call): Call | null 
   if (!view || !role) {
     // The author's own editor's: counted while under way, so no preview begins meanwhile (viewAsUnavailable).
     const opening = authorSnapshot(s.snapshot)?.workspaceKey;
-    return opening && !isRemoteOpening(opening) && heldInPreview(ns, name) ? counted(opening, target) : null;
+    if (!opening || isRemoteOpening(opening) || !heldInPreview(ns, name)) return null;
+    // Asked for while main opens another conversation (#5403): made on the design shown, it would land on whichever
+    // design the site has by then. Refused, as an edit is (store sendEdit).
+    if ((ns === 'project' || (ns === 'ai' && AI_CHANGES.has(name))) && switchingIn(opening))
+      return () => Promise.reject(new Error(SWITCHING));
+    // Pictures and files on their way into the library land on the site's design as it is when they are saved: a move
+    // to another conversation waits for them, as for an edit.
+    if (ns === 'project' && ASSET_WRITES.has(name)) return counted(opening, tracked(opening, target));
+    return counted(opening, target);
   }
   const refuse: Call = () => Promise.reject(new ViewAsRefused(role));
   switch (ns) {

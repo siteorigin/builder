@@ -5677,9 +5677,11 @@ export interface BuilderApi {
     /**
      * Open conversation `id`, its design with it (#5170): the site takes the design the conversation's own changes left
      * it with (Conversation.checkout says what happened). `adopt`: the conversation open when the project was last used,
-     * restored as it opens, takes the site as it is instead.
+     * restored as it opens, takes the site as it is instead. `keepSite` (#5403): an edit made on the site is not saved
+     * yet, so the site keeps its design and its saves keep going to the branch they go to; any other conversation is
+     * opened to be read, one with a design of its own to put there with it left off (checkout 'blocked', saying why).
      */
-    openConversation(id: string, opts?: { adopt?: boolean }): Promise<Conversation>;
+    openConversation(id: string, opts?: { adopt?: boolean; keepSite?: boolean }): Promise<Conversation>;
     /**
      * Read a conversation of the opening `workspaceKey` without opening it (see ConversationState): main's open thread
      * stays as it is. Refused once that opening has closed.

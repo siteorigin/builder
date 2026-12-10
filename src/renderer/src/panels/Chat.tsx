@@ -74,6 +74,9 @@ import {
   selectChatImages,
   setChatDraft,
   openThread,
+  afterEditsOpen,
+  EditsNotSaved,
+  openConversationAfterEdits,
   navigationMark,
   openRunThread,
   QUEUE_STOPPED,
@@ -83,6 +86,9 @@ import {
   toastWithId,
   dismissToast,
   errorText,
+  siteHeldHere,
+  switchingHere,
+  switchingIn,
   variationsArmed
 } from '../store';
 import {
@@ -648,7 +654,7 @@ export function Chat() {
       const to = cycleFrom(order, from, delta);
       if (!to || to === from) return;
       cycleOpening.current = true;
-      const opening = openThread(api.ai.openConversation(to), key);
+      const opening = openThread(afterEditsOpen(to), key);
       ownMove.current = navigationMark();
       await opening
         .then(
@@ -1132,7 +1138,7 @@ export function Chat() {
 
   /** Undo a turn, then say so: the card shows it as undone once project history reports it. */
   const undoTurn = async (runId: string) => {
-    const res = await api.ai.undoTurn(runId);
+    const res = await api.ai.undoTurn(runId).catch((e: unknown) => ({ ok: false, message: errorText(e) || undefined }));
     if (!res.ok) return toast(res.message ?? 'This turn cannot be undone.', 'error');
     // Undone, but for an endpoint changed outside the app just then (#1974): said, not announced as whole.
     if (res.message) {
@@ -3029,6 +3035,9 @@ export function Chat() {
   const sendOnce = async (text: string, context?: ChatContext, opts?: SendOpts): Promise<boolean> => {
     if (!text.trim() || running || sending || !conversation || cycleOpening.current) return false;
     if (!configured) return (openSettings(), false);
+    // Another conversation is being opened (#5403): the message would be built on the design shown, and land on its.
+    if (switchingIn(getState().snapshot?.workspaceKey))
+      return (toast('Another conversation is being opened. Send your message once it shows.', 'info'), false);
     if (getState().settingsSaving) return false;
     // Image and document files dropped on the composer are still being added: an edit started now would miss them, and would hold the
     // project while their records are saved (#679). Continue and Try again wait for them too.
@@ -3458,11 +3467,15 @@ export function Chat() {
   }, [conversation?.id]);
   // The turn of the request the queue waits for, as this conversation shows it: its questions and its result decide.
   const queuedTurn = queue ? msgs.find((m) => m.role === 'assistant' && m.runId === queue.afterRunId) : undefined;
+  /** Another conversation is being opened (#5403), from its edits landing until it shows: a queued message waits until
+   *  it does, or the move fails. */
+  const opensAnother = useStore((s) => siteHeldHere(s) || switchingHere(s));
   /**
-   * Nothing runs in this thread, is being sent or saved, or is still being added: a queued message can go now. A request
-   * elsewhere, the one holding the project too, never holds it back: main queues it in turn (#5169).
+   * Nothing runs in this thread, is being sent or saved, or is still being added, and no other conversation is being
+   * opened: a queued message can go now. A request elsewhere, the one holding the project too, never holds it back: main
+   * queues it in turn (#5169).
    */
-  const queueIdle = !running && !sending && !switching && !dropping;
+  const queueIdle = !running && !sending && !switching && !dropping && !opensAnother;
   useEffect(() => {
     if (!queue) return;
     const step = queuedStep(queue, queuedTurn, queueIdle);
@@ -3602,7 +3615,7 @@ export function Chat() {
   const stillOpen = () => getState().snapshot?.workspaceKey === opening;
   // Only the latest switch shows, and a thread whose request is still going is shown as main has it (openThread).
   const show = (
-    pending: Promise<NonNullable<typeof conversation>>,
+    pending: Parameters<typeof openThread>[0],
     unsent?: (
       c: NonNullable<typeof conversation>
     ) => Pick<ReturnType<typeof getState>, 'chatDrafts' | 'chatImages' | 'chatTextFiles' | 'chatModels'>
@@ -3615,9 +3628,9 @@ export function Chat() {
   // back to the message box. One deleted since says so in words.
   openNamedRef.current = (id) => {
     if (id === conversation?.id) return void focusComposer();
-    show(
-      api.ai.openConversation(id).catch((e: Error) => {
-        throw /Unknown conversation|deleted/.test(errorText(e))
+    show((current) =>
+      openConversationAfterEdits(id, current).catch((e: Error) => {
+        throw !(e instanceof EditsNotSaved) && /Unknown conversation|deleted/.test(errorText(e))
           ? new Error('That conversation is no longer in this project.')
           : new Error(errorText(e));
       })
@@ -3823,7 +3836,7 @@ export function Chat() {
               label: c.title,
               hint: notes.length ? `${notes.join(', ')}, last active ${activityPhrase(c.updatedAt, now)}` : activityHint(c.updatedAt, now),
               checked: c.id === conversation?.id,
-              onSelect: () => show(api.ai.openConversation(c.id))
+              onSelect: () => show(afterEditsOpen(c.id))
             };
           })
         ]),
@@ -3957,7 +3970,7 @@ export function Chat() {
         return true;
       }
       toast(`Forked into “${child.title}”.`, 'success');
-      show(api.ai.openConversation(child.id));
+      show(afterEditsOpen(child.id));
       return true;
     } catch (e) {
       if (stillOpen()) toast(errorText(e) || 'Could not fork this conversation.', 'error');
@@ -4406,7 +4419,7 @@ export function Chat() {
                       ? 'This conversation is new already.'
                       : null
             }
-            onPick={(id) => show(api.ai.openConversation(id))}
+            onPick={(id) => show(afterEditsOpen(id))}
             onFork={() => void forkFrom({})}
             onNew={() => show(api.ai.newConversation())}
             manageBlocked={switchBlocked}
@@ -4461,7 +4474,7 @@ export function Chat() {
           conversation={conversation}
           list={conversationList}
           switchBlocked={switchBlocked}
-          onPick={(id) => show(api.ai.openConversation(id))}
+          onPick={(id) => show(afterEditsOpen(id))}
           onHandOff={() => handOff()}
         />
       )}
