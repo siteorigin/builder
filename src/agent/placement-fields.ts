@@ -13,6 +13,7 @@ import {
   APPEAR_DELAYS,
   APPEAR_FROMS,
   APPEAR_PRESETS,
+  STATE_ENTERS,
   TEXT_APPEAR_PRESETS,
   type ComponentDefinition,
   type GraphNode,
@@ -24,6 +25,7 @@ import { isWebMcpForm, WEBMCP_DESCRIPTION_MAX, WEBMCP_TYPED_NAME_MAX } from '@sh
 import type { EditOperation } from '@shared/ops';
 import { anchorCapable, entranceCapable, entranceModifiers } from '@engine/tree';
 import { wordsCapable } from '@engine/schema';
+import { stateEnterOffered } from '@shared/ui-state';
 import type { JsonSchema } from './propschema';
 import type { FieldIssue } from './macros';
 
@@ -160,7 +162,7 @@ export function placementFields(
   return out;
 }
 
-const ENTRANCE_FIELDS = ['appear', 'appearFrom', 'appearDelay'] as const;
+const ENTRANCE_FIELDS = ['appear', 'appearFrom', 'appearDelay', 'stateEnter'] as const;
 type EntranceField = (typeof ENTRANCE_FIELDS)[number];
 const choice = (label: string, values: readonly string[]): PropSchema => ({
   type: 'enum',
@@ -188,6 +190,12 @@ export function entranceFields(
         : choice(`Entrance on scroll: ${DESCRIPTIONS.appear} "" for none`, APPEAR_CHOICES);
   if (fields.get('appearFrom') === null) out.appearFrom = choice(`${DESCRIPTIONS.appearFrom} "" for below`, FROM_CHOICES);
   if (fields.get('appearDelay') === null) out.appearDelay = choice(`${DESCRIPTIONS.appearDelay} "" for none`, DELAY_CHOICES);
+  // Content a UI state shows, as a visitor's click shows it (or one set already, which can always be cleared).
+  if (def?.kind === 'managed' && stateEnterOffered(def, node))
+    out.stateEnter = choice(
+      'Entrance when its UI state shows it: "fade", or "lift" (fades in while it lifts into place); "" to show it at once',
+      ['', ...STATE_ENTERS]
+    );
   return out;
 }
 

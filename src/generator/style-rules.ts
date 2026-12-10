@@ -5,6 +5,7 @@ import type {
   GraphNode,
   InstanceNode,
   ListProp,
+  MotionSpeed,
   NodeTree,
   OwnerRef,
   ProjectState,
@@ -90,12 +91,12 @@ import { axesOf, selectedVariantStyles } from '@shared/variants';
 import { itemOverrideClass, liveItemStyles } from '@shared/item-styles';
 import { listEmptyMessage } from '@shared/collection-rows';
 import { brokenCardKeys, isCarouselTrack } from '@engine/card-links';
-import { declaredState, overlayProblem, repeatFilterProblem } from '@engine/schema';
+import { declaredState, overlayProblem, repeatFilterProblem, stateEnterOf } from '@engine/schema';
 import { derived, isTracked } from './cache';
 import { keepsDrafts } from './kept-history';
 import { SHOPIFY_CART_CSS, sellsOnline } from './shopify-cart';
 import { SHOPIFY_MARKET_CSS } from './shopify-market';
-import { siteAppearCss, usesAppear } from './appear';
+import { siteAppearCss, siteMotionSpeed, usesAppear } from './appear';
 import { PARALLAX_CSS, setsParallax, whereMoving } from './parallax';
 import { designRises, pageRises, scrollMotionCss, siteRises, type Rise } from './scroll-motion';
 import { motionHelpers, siteMotionCss } from './motion';
@@ -1337,6 +1338,55 @@ export const SCRIPTS_CLASS = 'so-js';
  * again, so print keeps it; a theme leaves out of print the groups of its own designs that repeat nothing.
  */
 export const CHOICE_GROUP_CLASS = 'so-choice-group';
+/**
+ * Content a component's UI state shows (`stateEnter`, see engine/schema stateEnterProblem) carries STATE_ENTER_CLASS
+ * (and `--lift` for a lift), and STATE_ENTER_ON_CLASS once a visitor has changed some state of its placement.
+ */
+export const STATE_ENTER_CLASS = 'so-enter';
+export const STATE_ENTER_ON_CLASS = 'so-enter-on';
+/** How long content takes to come into view as its state shows it, at each of the site's motion speeds. */
+export const STATE_ENTER_MS: Readonly<Record<MotionSpeed, number>> = { brisk: 150, standard: 200, leisurely: 260 };
+/** How long a placement stays armed after each change to its state: longer than any entrance plays. */
+export const STATE_ENTER_ARMED_MS = 1000;
+/**
+ * How long after a placement mounts it waits before a change to its state can arm it: longer than any entrance plays,
+ * so the still entrances of what it first drew have played out and a duration given to them now changes nothing.
+ */
+export const STATE_ENTER_SETTLE_MS = 400;
+
+/**
+ * The rules that bring content a UI state shows into view, at the site's speed: only on a screen, while scripts run,
+ * for a visitor who has not asked for reduced motion, so print, a page without scripts and reduced motion simply show
+ * it. Each such element plays its entrance whenever it is drawn (as `{#if}` puts it in the page or its hiding class
+ * comes off), but in no time at all unless its placement is armed (STATE_ENTER_ON_CLASS, set for a moment by each
+ * change to its state, never by the first draw): a change to an animation's duration never starts it again, so content
+ * already showing as a placement arms or disarms stays still, while what the visitor's click shows fades in, and what
+ * shows later for another reason (back from print) simply shows. Focus reaching the content finishes its entrance at
+ * once (the placement's script), so a keyboard user never reaches a faded control. Hiding is at once, as
+ * the existing hiding rules have it. Lift
+ * adds its travel to the element's own transform, ending on nothing added, as the scroll entrances do (appear.ts).
+ * Nothing changes visibility, focus or the accessibility tree: the content is there and focusable throughout. In the
+ * editor's preview (`instrument`), Edit draws it at once, so content the selection reveals there never plays.
+ */
+export function stateEnterCss(speed: MotionSpeed, instrument: boolean): string {
+  const on = instrument
+    ? `html.${SCRIPTS_CLASS}:not([data-so-editing]) .${STATE_ENTER_CLASS}.${STATE_ENTER_ON_CLASS}`
+    : `.${SCRIPTS_CLASS} .${STATE_ENTER_CLASS}.${STATE_ENTER_ON_CLASS}`;
+  return `/* Content a component's UI state shows, coming into view as a visitor's click shows it: on screens, without reduced motion. */
+@keyframes so-enter-fade { from { opacity: 0; } }
+@keyframes so-enter-lift { from { transform: translateY(0.5rem); } to { transform: translateY(0); } }
+@media screen and (prefers-reduced-motion: no-preference) {
+	.${SCRIPTS_CLASS} .${STATE_ENTER_CLASS} { animation: so-enter-fade 0s cubic-bezier(0.22, 1, 0.36, 1); }
+	.${SCRIPTS_CLASS} .${STATE_ENTER_CLASS}--lift { animation-name: so-enter-fade, so-enter-lift; animation-composition: replace, add; }
+	${on} { animation-duration: ${STATE_ENTER_MS[speed] ?? STATE_ENTER_MS.standard}ms; }
+}`;
+}
+
+/** Whether a design has content that comes into view as its UI state shows it. */
+export function entersByState(def: ComponentDefinition): boolean {
+  return def.kind === 'managed' && !!def.tree && Object.values(def.tree.nodes).some((n) => !!n && stateEnterOf(def, n) !== null);
+}
+
 /** The class an item of a list takes while its category filter hides it (see FilterGen). */
 export const FILTER_OFF_CLASS = 'so-filter-off';
 /**
@@ -1491,6 +1541,7 @@ export function generateComponentsCss(state: ProjectState, instrument = false): 
       `/* Content a component's state hides on screen, while scripts run (without them, its buttons do nothing). */\n@media not print {\n\t.${SCRIPTS_CLASS} .${STATE_OFF_CLASS}:not(#so-print)${shown} { display: none !important; }\n}\n.${SCRIPTS_CLASS} .${CHOICE_OFF_CLASS}:not(#so-print)${shown} { display: none !important; }`
     );
   if (sortedDefs(state).some(hasOverlays)) parts.push(OVERLAY_CSS);
+  if (sortedDefs(state).some(entersByState)) parts.push(stateEnterCss(siteMotionSpeed(state), instrument));
   // The canvas's code wrappers passing a matched grid's hold on to what they wrap (#4902): here, which the page canvas
   // and a component previewed alone both load.
   if (instrument) parts.push(GRID_CAP_THROUGH_CODE_CSS);

@@ -37,6 +37,7 @@ import type {
   StyleProps,
   TextTag,
   TokenGroup,
+  StateEnter,
   UiStateSchema,
   VariantAxis
 } from '@shared/types';
@@ -54,7 +55,15 @@ export const eq = (ref: BindingRef, value: ConditionValue): Comparison => ({ ref
 /** A condition that holds when the bound value differs from `value`. */
 export const ne = (ref: BindingRef, value: ConditionValue): Comparison => ({ ref, ne: value });
 
-type NodeOpts = { styles?: ResponsiveStyles | StyleProps; when?: Condition; unless?: Condition; name?: string; anchor?: string };
+type NodeOpts = {
+  styles?: ResponsiveStyles | StyleProps;
+  when?: Condition;
+  unless?: Condition;
+  name?: string;
+  anchor?: string;
+  /** Containers and text a UI state shows: how they come into view as a visitor's click shows them. */
+  stateEnter?: StateEnter;
+};
 /** Options of nodes that take an accessible name. */
 type NamedOpts = NodeOpts & { ariaLabel?: Bindable<string> };
 
@@ -77,6 +86,7 @@ export class TreeBuilder {
     if (opts?.unless) n.unless = opts.unless;
     if (opts?.name) n.name = opts.name;
     if (opts?.anchor) n.anchor = opts.anchor;
+    if (opts?.stateEnter && (n.kind === 'element' || n.kind === 'text')) n.stateEnter = opts.stateEnter;
     this.nodes[node.id] = n;
     return node.id;
   }

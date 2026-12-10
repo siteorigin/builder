@@ -30,7 +30,10 @@ import {
   drawsBand,
   bandCss,
   saysWhenEmpty,
-  listEmptyCss
+  listEmptyCss,
+  STATE_ENTER_ARMED_MS,
+  STATE_ENTER_CLASS,
+  STATE_ENTER_SETTLE_MS
 } from './style-rules';
 import { variantProp } from '@shared/component-names';
 import {
@@ -149,12 +152,48 @@ function managedComponent(
       return `\tlet ${s.local} = $state(${js(s.schema.initial)});\n${shown}`;
     })
     .join('');
+  // Content that comes into view as its state shows it plays only just after a visitor changes some state of this
+  // placement (see stateEnterCss), reading only its states (never `so_enter`, which it only sets). The first run, as
+  // the placement mounts, notes when it did, and so does a change
+  // that comes before what showed then has settled (whose still entrance a duration would play again): such a change
+  // shows its content at once. Each change after that arms the placement for a moment longer than any entrance plays,
+  // so what shows later for another reason (back from print, an element drawn afresh) simply shows. Focus reaching
+  // content that is entering finishes its entrance (and only that), for good (see stateEnterCss). The page's own globals, through `globalThis`,
+  // which no property's local can hide.
+  const enter = ctx.usesEnter
+    ? [
+        `\tlet so_enter = $state(false);`,
+        `\tlet so_enter_from;`,
+        `\tlet so_enter_until = 0;`,
+        `\t$effect.pre(() => {`,
+        `\t\tvoid [${[...ctx.states!.values()].map((s) => s.local).join(', ')}];`,
+        `\t\tconst now = globalThis.performance.now();`,
+        `\t\tif (so_enter_from === undefined || (now >= so_enter_until && now - so_enter_from < ${STATE_ENTER_SETTLE_MS})) {`,
+        `\t\t\tso_enter_from = now;`,
+        `\t\t\treturn void (so_enter = false);`,
+        `\t\t}`,
+        `\t\tso_enter = true;`,
+        `\t\tso_enter_until = now + ${STATE_ENTER_ARMED_MS};`,
+        `\t\tconst so_enter_end = globalThis.setTimeout(() => (so_enter = false), ${STATE_ENTER_ARMED_MS});`,
+        `\t\treturn () => globalThis.clearTimeout(so_enter_end);`,
+        `\t});`,
+        `\t$effect(() => {`,
+        `\t\tconst done = (event) => {`,
+        `\t\t\tfor (let el = event.target.closest?.('.${STATE_ENTER_CLASS}'); el; el = el.parentElement?.closest('.${STATE_ENTER_CLASS}'))`,
+        `\t\t\t\tfor (const a of el.getAnimations()) if (a.animationName?.startsWith('so-enter-') && a.playState === 'running') a.finish();`,
+        `\t\t};`,
+        `\t\tglobalThis.document.addEventListener('focusin', done);`,
+        `\t\treturn () => globalThis.document.removeEventListener('focusin', done);`,
+        `\t});`,
+        ''
+      ].join('\n')
+    : '';
   // A design's own pictures: a converted copy's <style> block holds every rule already.
   const pictures = standalone ? '' : designFileCss(state, def);
   const imports = renderImports(ctx.imports);
   return (
     HEADER_NOTE(`siteorigin/components/${def.id}/component.json`) +
-    `<script>\n${imports ? imports + '\n\n' : ''}\tlet {\n${propDecls.join('\n')}\n\t} = $props();\n${uid}${states}${filters}${editingState(ctx)}${overlays}</script>\n\n${opts.instrument ? hotBoundary(markup, tree.rootIds.length) : markup}\n` +
+    `<script>\n${imports ? imports + '\n\n' : ''}\tlet {\n${propDecls.join('\n')}\n\t} = $props();\n${uid}${states}${enter}${filters}${editingState(ctx)}${overlays}</script>\n\n${opts.instrument ? hotBoundary(markup, tree.rootIds.length) : markup}\n` +
     (pictures ? `\n<style>\n${indentBlock(pictures)}\n</style>\n` : '')
   );
 }

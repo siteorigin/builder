@@ -48,6 +48,7 @@ const CONTENT_FIELDS: Record<string, string> = {
   interactionGroup: 'interaction group',
   carousel: 'carousel',
   appear: 'entrance',
+  stateEnter: 'entrance when shown',
   appearStagger: 'staggered entrances',
   webmcpToolName: 'agent tool name',
   webmcpToolDescription: 'agent tool description'

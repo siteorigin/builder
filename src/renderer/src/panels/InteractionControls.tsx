@@ -9,8 +9,8 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { ProjectSnapshot } from '@shared/api';
-import type { ButtonClickAction, ComponentDefinition, ElementNode, GraphNode, OverlayMode, OwnerRef, UiStateSchema } from '@shared/types';
-import { OVERLAY_MODES, isBinding } from '@shared/types';
+import type { ButtonClickAction, ComponentDefinition, ElementNode, GraphNode, OverlayMode, OwnerRef, StateEnter, TextNode, UiStateSchema } from '@shared/types';
+import { OVERLAY_MODES, STATE_ENTERS, isBinding } from '@shared/types';
 import { apiActionRoutes, clickActionWords, MAX_COPY_TEXT } from '@shared/button-actions';
 import { runsOnNode } from '@shared/deploy-target';
 import { getTree } from '@engine/tree';
@@ -23,6 +23,7 @@ import { isImeComposing } from '../lib/ime';
 import {
   MAX_STATE_OPTIONS,
   OVERLAY_LABEL,
+  STATE_ENTER_LABEL,
   actionWords,
   addOptionOp,
   addStateOp,
@@ -41,6 +42,9 @@ import {
   removeStateOp,
   renameOptionOp,
   renameStateOp,
+  stateEnterOffered,
+  stateEnterOp,
+  stateEnterRefusal,
   stateUseWords
 } from '@shared/ui-state';
 import { listOf } from '../lib/list-of';
@@ -775,3 +779,57 @@ export function OverlaySection({ def, node, level }: { def: ComponentDefinition;
     </Section>
   );
 }
+
+/** Bring content into view with a short fade or lift each time a visitor's click shows it, or show it at once. */
+export function StateEnterSection({ def, node, level }: { def: ComponentDefinition; node: ElementNode | TextNode; level: number }) {
+  const id = useId();
+  const preset = node.stateEnter;
+  const refusal = stateEnterRefusal(def, node);
+  // A value a hand edit left that is no entrance: listed as it is, so choosing At once clears it.
+  const known = !preset || (STATE_ENTERS as readonly string[]).includes(preset);
+  const what = node.kind === 'text' ? 'text' : 'container';
+  return (
+    <Section
+      title="Entrance when shown"
+      id="def-state-enter"
+      level={level}
+      defaultOpen={!!preset}
+      scope={preset ? (known ? STATE_ENTER_LABEL[preset] : String(preset)) : undefined}
+    >
+      <Field
+        label="When its state shows it"
+        controlId={id}
+        error={preset && refusal ? `It shows at once for now: this ${what} ${refusal}` : undefined}
+        hint={
+          !preset && refusal
+            ? `This ${what} ${refusal}`
+            : 'Plays each time a visitor’s click shows it, never as the page first draws. Visitors who ask for reduced motion see it at once, and hiding it is always at once.'
+        }
+      >
+        <select
+          id={id}
+          className="select"
+          value={preset ?? ''}
+          onChange={(e) => {
+            const next = (e.target.value || null) as StateEnter | null;
+            void run(
+              def.id,
+              (d) => stateEnterOp(d, node, next),
+              next ? `${STATE_ENTER_LABEL[next]} ${node.name?.trim() || what}` : `Show ${node.name?.trim() || what} at once`
+            );
+          }}
+        >
+          <option value="">At once</option>
+          {!known && <option value={String(preset)}>{String(preset)} (not an entrance)</option>}
+          {STATE_ENTERS.map((m) => (
+            <option key={m} value={m} disabled={!!refusal && m !== preset}>
+              {STATE_ENTER_LABEL[m]}
+            </option>
+          ))}
+        </select>
+      </Field>
+    </Section>
+  );
+}
+
+export { stateEnterOffered };

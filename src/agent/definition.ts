@@ -11,6 +11,7 @@ import {
   STYLE_SCOPES,
   STYLE_STATES,
   isBinding,
+  type BindingRef,
   type ComponentDefinition,
   type GraphNode,
   type NodeTree,
@@ -18,6 +19,7 @@ import {
   type PropSchema,
   type StateAction
 } from '@shared/types';
+import { stateEnterClearOps } from '@shared/ui-state';
 import {
   BACKGROUND_IMAGE,
   FILTER_VALUE,
@@ -912,7 +914,10 @@ export async function runDefinitionTool(name: DefinitionToolName, args: unknown,
       ...(a.eq !== undefined ? { eq: a.eq } : {}),
       ...(a.ne !== undefined ? { ne: a.ne } : {})
     } as EditOperation;
-    return applySelected([op], host, a.binding === null ? `Unbind ${a.field}` : `Bind ${a.field}`, callId);
+    // A condition that would leave its entrance with no UI state to show it takes the entrance with it.
+    const cleared =
+      a.field === 'when' || a.field === 'unless' ? stateEnterClearOps(def, node, a.field, a.binding as BindingRef | null) : [];
+    return applySelected([op, ...cleared], host, a.binding === null ? `Unbind ${a.field}` : `Bind ${a.field}`, callId);
   }
 
   if (name === 'manage_component_prop') {

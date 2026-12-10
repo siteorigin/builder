@@ -106,6 +106,7 @@ import {
   boundSchema,
   dividerProblem,
   overlayProblem,
+  stateEnterProblem,
   repeatFilterProblem,
   stateActionProblem,
   stateRefProblem,
@@ -1069,6 +1070,17 @@ function definitionDiagnostics(state: ProjectState): Diagnostic[] {
           owner,
           nodeId: id,
           site: `${id}|overlay`
+        });
+      // Content that cannot come into view as its state shows it would simply show, so the choice is refused.
+      const enter = stateEnterProblem(def, n);
+      if (enter)
+        out.push({
+          severity: 'error',
+          code: 'STATE_ENTER_INVALID',
+          message: `${def.name}: ${nodeLabel(n)} ${enter}`,
+          owner,
+          nodeId: id,
+          site: `${id}|stateEnter`
         });
       // A filter that does not work leaves the items as a plain list, every one showing. Reported, never blocking: a
       // design keeps its filter while it is off, and an edit to it (a card made a component of its own) still saves.
@@ -3462,6 +3474,16 @@ function nodeStructure(
         owner,
         nodeId: n.id,
         site: `${n.id}|overlay`
+      });
+    // A page or the shared header and footer has no UI state for content to come into view by.
+    if (!def && (n as { stateEnter?: unknown }).stateEnter !== undefined)
+      out.push({
+        severity: 'error',
+        code: 'STATE_ENTER_INVALID',
+        message: `${label}: ${nodeLabel(n)} ${stateEnterProblem(undefined, n)}`,
+        owner,
+        nodeId: n.id,
+        site: `${n.id}|stateEnter`
       });
     // A list or a slot renders what it holds and no element of its own, so styles on one would show nowhere (#3091).
     if ((n.kind === 'repeat' || n.kind === 'slot') && n.styles != null)

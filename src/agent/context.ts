@@ -1054,6 +1054,7 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
       if (n.carousel) base.carousel = true;
       if (n.interactionGroup) base.interactionGroup = true;
       if (n.overlay) base.overlay = n.overlay;
+      if (n.stateEnter) base.stateEnter = n.stateEnter;
       if (n.styles) base.styles = n.styles;
       if (n.appear) base.appear = n.appear;
       // Rises into place with the page's scroll (node.setScrollMotion, #5051).
@@ -1070,6 +1071,7 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
       if (n.link !== undefined) base.link = n.link;
       if (n.appear) base.appear = n.appear;
       if (n.appearDelay !== undefined) base.appearDelay = n.appearDelay;
+      if (n.stateEnter) base.stateEnter = n.stateEnter;
       if (n.styles) base.styles = n.styles;
       break;
     case 'image':
