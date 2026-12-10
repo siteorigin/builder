@@ -62,6 +62,8 @@ const ENTRY = [
   '  change: (op) => { const s = useStore.getState().snapshot; const state = applyOperations(s.state, [op]).state; flushSync(() => useStore.setState({ snapshot: { ...s, state, revision: s.revision + 1 } })); },',
   '  value: ({ entryId, field }) => useStore.getState().snapshot.state.collections.team.entries[entryId].values[field] ?? null,',
   '  post: () => useStore.getState().post?.entryId ?? null,',
+  // The opening whose table has the sidebar put away (#5308).
+  '  tableShown: () => useStore.getState().entryTableShown,',
   '  draft: (entryId) => useStore.getState().snapshot.state.collections.team.entries[entryId].draft,',
   // Edits typed and not saved, as Save and Close Project count them.
   '  drafts: () => useStore.getState().drafting,',
@@ -557,5 +559,54 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     expect(await batches()).toEqual([]);
     await page.keyboard.press('Enter');
     await expect.poll(() => so('post')).toBe(ORDER[0]);
+  });
+
+  it('comes back to the table from an entry by the collection’s crumb, even when the choice could not be kept (#5308)', async () => {
+    // Storage that refuses every write: the table is chosen for this showing only.
+    await page.evaluate(() => {
+      (globalThis as unknown as { Storage: { prototype: { setItem(): void } } }).Storage.prototype.setItem = () => {
+        throw new Error('QuotaExceededError');
+      };
+    });
+    await mount();
+    await toTable();
+    // The sidebar gives the table its width while it shows, and gets it back with List.
+    expect(await so('tableShown')).toBe('w');
+    await page.locator(`tr[data-entry="${ORDER[2]}"] .entry-table-open button`).click();
+    await expect.poll(() => so('post')).toBe(ORDER[2]);
+    expect(await so('tableShown')).toBeNull();
+    await page.locator('.post-crumbs button', { hasText: 'Team' }).click();
+    await grid().waitFor();
+    await expect.poll(() => so('post')).toBeNull();
+    expect(await page.locator('[role="option"]').count()).toBe(0);
+    expect(await so('tableShown')).toBe('w');
+    // Its row's way in has focus, so the keyboard carries on from there.
+    await expect.poll(focused).toEqual({ entry: ORDER[2], col: 0, editor: false });
+    await page.getByRole('radio', { name: 'List' }).click();
+    await page.locator('[role="option"]').first().waitFor();
+    expect(await so('tableShown')).toBeNull();
+  });
+
+  it('says a cell is changed in place under the pointer and on focus, and a cell only read says nothing (#5308)', async () => {
+    await mount();
+    await toTable();
+    const role = await colOf('Role');
+    const cue = (entry: string, col: number) =>
+      cell(entry, col)
+        .locator('.entry-cell-cue')
+        .evaluateAll((els) => els.map((e) => (globalThis as unknown as { getComputedStyle(e: unknown): { opacity: string } }).getComputedStyle(e).opacity));
+    expect(await cue(ORDER[1], role)).toEqual(['0']);
+    await cell(ORDER[1], role).hover();
+    await expect.poll(() => cue(ORDER[1], role)).toEqual(['1']);
+    // By keyboard: the cell moved to says so too.
+    await cell(ORDER[3], role).focus();
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(focused).toEqual({ entry: ORDER[4], col: role, editor: false });
+    await expect.poll(() => cue(ORDER[4], role)).toEqual(['1']);
+    await page.evaluate(() => (globalThis as unknown as { unmount(): void }).unmount());
+    // Synced: nothing is changed here, so no cell says it is.
+    await mount(team(true));
+    await toTable();
+    expect(await cell(ORDER[0], role).locator('.entry-cell-cue').count()).toBe(0);
   });
 });

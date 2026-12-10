@@ -8,12 +8,15 @@ import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { entryListView } from '../../src/renderer/src/lib/entry-list';
+import { newEntryShownAt } from '../../src/renderer/src/lib/new-entry';
+import type { State } from '../../src/renderer/src/store';
 import {
   cellEditable,
   cellPlan,
   cellStored,
   cellText,
   entryColumns,
+  entryTableTakesSidebar,
   nextSort,
   rememberEntryView,
   rememberedEntryView,
@@ -161,6 +164,42 @@ describe('the collection table view', () => {
     expect(entryColumns(s.collections.menu).some((c) => c.kind === 'author' || c.kind === 'terms')).toBe(false);
     const credited = run(s, [{ type: 'entry.update', collectionId: 'menu', entryId: 'en_soup', authors: [{ credit: 'Chef' }] } as EditOperation]);
     expect(entryColumns(credited.collections.menu).map((c) => c.key)).toContain('author');
+  });
+
+  it('shows Foundation’s Journal with its author, categories and tags beside the title, status and date (#5308)', () => {
+    const s = createStarterState('journal', 'Test Journal', false, 'foundation');
+    const journal = s.collections.journal;
+    const cols = entryColumns(journal);
+    expect(cols.map((c) => c.label)).toEqual(['Title', 'Status', 'Published', 'Author', 'Categories', 'Tags']);
+    const kitchen = Object.values(journal.entries).find((e) => e.title === 'Three questions to ask before you plan a kitchen')!;
+    expect(cols.slice(3).map((c) => cellText(s, journal, kitchen, c))).toEqual(['Hannah Wells', 'Planning', 'Kitchens, Lighting']);
+  });
+
+  it('gives the sidebar’s width to the table only while it shows in Content, with nothing open over it (#5308)', () => {
+    const base = {
+      snapshot: { workspaceKey: 'w' },
+      entryTableShown: 'w',
+      leftTab: 'posts',
+      post: null,
+      contentIndex: false,
+      workspace: 'posts',
+      postView: 'write',
+      mode: 'edit'
+    } as unknown as State;
+    expect(entryTableTakesSidebar(base)).toBe(true);
+    // List, another opening's table, another sidebar view, an entry open, the collections, the page: the sidebar shows.
+    expect(entryTableTakesSidebar({ ...base, entryTableShown: null })).toBe(false);
+    expect(entryTableTakesSidebar({ ...base, entryTableShown: 'other' })).toBe(false);
+    expect(entryTableTakesSidebar({ ...base, leftTab: 'pages' })).toBe(false);
+    expect(entryTableTakesSidebar({ ...base, post: { collectionId: 'menu', entryId: 'en_soup' } })).toBe(false);
+    expect(entryTableTakesSidebar({ ...base, contentIndex: true })).toBe(false);
+    expect(entryTableTakesSidebar({ ...base, workspace: null } as unknown as State)).toBe(false);
+    expect(entryTableTakesSidebar({ ...base, workspace: 'seo' } as unknown as State)).toBe(false);
+    // A new entry begun in the sidebar shows in the main list while the table has put the sidebar away.
+    const draft = { opening: 'w', collectionId: 'menu', title: 'Soup', at: 'sidebar', busy: false, id: 1, seq: 1 };
+    const listing = { snapshot: { workspaceKey: 'w' }, newEntry: draft, entryListShown: 'w' } as unknown as State;
+    expect(newEntryShownAt({ ...listing, entryTableShown: null })).toBe('sidebar');
+    expect(newEntryShownAt({ ...listing, entryTableShown: 'w' })).toBe('list');
   });
 
   it('says each cell as the entry shows it, a field left out by its default', () => {
