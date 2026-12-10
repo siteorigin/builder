@@ -343,8 +343,8 @@ describe('a startup chat run', () => {
     expect(() => h.chat.register(tool)).toThrow(/already/);
     expect(() => h.chat.register({ ...tool, definition: { ...tool.definition, name: 'search_designs' } })).toThrow(/already/);
     unregister();
-    const again = h.chat.register(tool);
-    // The first registration's way out no longer reaches the second.
+    // Another tool by the same name: the first registration's way out no longer reaches it.
+    const again = h.chat.register({ ...tool });
     unregister();
     expect(() => h.chat.register(tool)).toThrow(/already/);
     again();
