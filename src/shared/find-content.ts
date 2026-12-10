@@ -2537,7 +2537,12 @@ export const storedFieldValue = (f: ContentField, value: unknown = f.value): unk
 // ---------------------------------------------------------------------------
 
 export interface PlacedSection {
+  /** Its name and where it is, in words: "Hero on About", "Footer in the footer". */
   label: string;
+  /** Its name alone. */
+  name: string;
+  /** The page's title, or Header or Footer. */
+  where: string;
   /** Words a search for it can use: its own name and its component's. */
   terms: string;
   pageId: string | null;
@@ -2562,6 +2567,8 @@ export function placedSections(state: ProjectState): PlacedSection[] {
         const name = displayName(state, n);
         out.push({
           label: `${name} ${at}`,
+          name,
+          where,
           terms: [name, def?.name ?? '', where].join(' '),
           pageId,
           ref: { owner, instancePath: [], nodeId: id }
