@@ -192,6 +192,7 @@ function emptyColumn(state: ProjectState, owner: OwnerRef, n: GraphNode | undefi
     n.action !== undefined ||
     n.anchor !== undefined ||
     n.ariaLabel !== undefined ||
+    n.dataAttributes !== undefined ||
     n.when !== undefined ||
     n.unless !== undefined ||
     n.locked

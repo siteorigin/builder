@@ -73,6 +73,7 @@ import { nodeAlive } from './edits';
 import { ButtonActionFields } from '../InteractionControls';
 import { clickActionWords } from '@shared/button-actions';
 import { ElementPresets, presetLayers } from '../StylePresets';
+import { DataAttributesField, dataAttributesSummary, takesDataAttributes } from './data-attributes';
 
 export function PrimitiveInspector({
   state,
@@ -458,6 +459,7 @@ export function PrimitiveInspector({
             node.kind === 'element' && !isBinding(node.tag) && !tagNeedsFixing(node) && node.tag !== 'div' && tagName(node.tag),
             node.kind === 'element' && node.interactionGroup === true && 'Interaction group',
             node.anchor && `#${node.anchor}`,
+            dataAttributesSummary(node),
             (node.kind === 'element' && scrollMotionSummary(state, owner, node)) ||
               ((node.kind === 'element' || node.kind === 'image' || headingEntrance) &&
                 appearSummary(state, owner, node as ElementNode | ImageNode | TextNode))
@@ -471,6 +473,7 @@ export function PrimitiveInspector({
         <Field label="Anchor ID" hint="Lets links jump straight to this element, as #services.">
           <DraftInput value={node.anchor ?? ''} placeholder="e.g. services" onCommit={(v) => content('anchor', v)} />
         </Field>
+        {takesDataAttributes(node) && <DataAttributesField owner={owner} node={node} readOnly={readOnly} />}
         {(node.kind === 'element' || headingEntrance) && (
           <EntranceField state={state} owner={owner} node={node as ElementNode | TextNode} />
         )}

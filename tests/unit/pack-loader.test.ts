@@ -1127,6 +1127,15 @@ describe('loading a theme pack release', () => {
       /node "caption" links style presets, which only a project has/
     ],
     [
+      'a data attribute a design names by one of the site’s own names (#5390)',
+      (d) =>
+        edit(d, (m) => {
+          const def = m.components.find((c) => c.componentId === 'media.carousel')!;
+          (def.tree!.nodes.caption as { dataAttributes?: unknown }).dataAttributes = { 'data-so-node': 'x' };
+        }),
+      /node "caption" has data attributes that can’t be written\. data-so-node is used by the site itself/
+    ],
+    [
       'a carousel mark on text (issue #381)',
       (d) =>
         edit(d, (m) => {

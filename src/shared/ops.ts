@@ -514,6 +514,11 @@ const STATE_ENTER_FIELD = z
   .enum(STATE_ENTERS as unknown as [string, ...string[]])
   .optional()
   .describe(STATE_ENTER_DESCRIPTION);
+/** A native design node's own data-* attributes (#5390): only elements, text, images, buttons, icons and dividers. */
+const DESIGN_DATA_ATTRIBUTES = z
+  .record(z.string(), z.string())
+  .optional()
+  .describe('Literal data-* attributes, name to value ("" renders bare); see node.setContent dataAttributes.');
 const DESIGN_NODE_BASE = {
   id: DESIGN_NODE_ID.describe(
     'The node\'s ID in the design, such as "title" or "card". Kept as it is, so a rebuild that names a node again keeps it.'
@@ -532,6 +537,7 @@ const DESIGN_NODE = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('element'),
       ...DESIGN_NODE_BASE,
+      dataAttributes: DESIGN_DATA_ATTRIBUTES,
       tag: bindable(z.string())
         .optional()
         .describe('Element tag such as "section", "article", "ul" or "li", or a choice of them. Defaults to "div".'),
@@ -568,6 +574,7 @@ const DESIGN_NODE = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('text'),
       ...DESIGN_NODE_BASE,
+      dataAttributes: DESIGN_DATA_ATTRIBUTES,
       tag: bindable(z.string())
         .optional()
         .describe('Text tag such as "h2" or "p", or a choice of them. Defaults to "p"; rich text is always "div".'),
@@ -598,6 +605,7 @@ const DESIGN_NODE = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('image'),
       ...DESIGN_NODE_BASE,
+      dataAttributes: DESIGN_DATA_ATTRIBUTES,
       image: bindable(z.record(z.string(), z.unknown())),
       fallbackAlt: bindable(z.string()).optional(),
       appear: z.string().optional(),
@@ -613,6 +621,7 @@ const DESIGN_NODE = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('link'),
       ...DESIGN_NODE_BASE,
+      dataAttributes: DESIGN_DATA_ATTRIBUTES,
       link: bindable(link),
       label: bindable(z.string()),
       appearance: bindable(z.string()).optional().describe('primary, secondary, text, light, link or plain. Defaults to primary.'),
@@ -626,12 +635,19 @@ const DESIGN_NODE = z.discriminatedUnion('kind', [
     })
     .strict(),
   z
-    .object({ kind: z.literal('icon'), ...DESIGN_NODE_BASE, icon: bindable(z.string()), ariaLabel: bindable(z.string()).optional() })
+    .object({
+      kind: z.literal('icon'),
+      ...DESIGN_NODE_BASE,
+      icon: bindable(z.string()),
+      ariaLabel: bindable(z.string()).optional(),
+      dataAttributes: DESIGN_DATA_ATTRIBUTES
+    })
     .strict(),
   z
     .object({
       kind: z.literal('divider'),
       ...DESIGN_NODE_BASE,
+      dataAttributes: DESIGN_DATA_ATTRIBUTES,
       shape: z.enum(DIVIDER_SHAPES).optional().describe(DIVIDER_SHAPE_TEXT),
       icon: z.string().optional().describe('Shape "icon" only: the icon between the hairlines.')
     })
@@ -1575,7 +1591,7 @@ export const OPERATION_SCHEMAS = {
       nodeIds: z.array(z.string()).min(1).max(200).describe('Plain containers (a Stack, Row, Grid or Container) side by side in one list.')
     })
     .describe(
-      'Ungroup containers: what each one holds takes its place, in order, and the container goes with its own layout and styles. Not for a container that links, shows under a condition, carries an anchor or accessible name, or has a tag other than div.'
+      'Ungroup containers: what each one holds takes its place, in order, and the container goes with its own layout and styles. Not for a container that links, shows under a condition, carries an anchor, an accessible name or data attributes, or has a tag other than div.'
     ),
   'node.duplicate': z.object({
     type: z.literal('node.duplicate'),
@@ -1772,10 +1788,11 @@ export const OPERATION_SCHEMAS = {
         'shape',
         'interactionGroup',
         'carousel',
-        'clickAction'
+        'clickAction',
+        'dataAttributes'
       ])
       .describe(
-        '"shape" (dividers): "line", "angle", "wave" or "icon"; "icon" on a divider of shape "icon" picks its icon. "webmcpToolName" / "webmcpToolDescription" (contact and signup form placements): the name and description AI agents in visitors\' browsers know the form by while the site has WebMCP on; "" or null goes back to the default. "interactionGroup" (containers): true makes it an interaction group (a card), whose hover or inner focus shows the groupHover and groupFocus styles of the elements inside it; false turns it off. "carousel" (a container whose tag is "ul" and that is not itself a link): true makes the list a carousel, which scrolls sideways a slide at a time with Previous and Next buttons; false turns it off. "clickAction" (buttons, on a page or in a component\'s design): what clicking it does in place of going somewhere: {"kind":"copy","text":"..."} copies the text, as written (at most 2000 characters), to the visitor\'s clipboard; {"kind":"api","route":"/api/..."} calls one of the site\'s own API endpoints (a path under /api/ with no parameters, whose file exports GET) with a GET and says whether it answered. The button must go nowhere (its link set to type "none", not bound) and change no UI state; null clears it. An API action works only on a site published with its server. "collapseEmpty" (containers of a component\'s design, or of a collection\'s entry layout (owner "template") outside a collection loop): true hides it when all children are hidden. "overlay" (a plain div in a definition whose one condition reads a yes/no UI state): "dialog", "drawer-start", "drawer-end" or "drawer-bottom" shows it over the page while that condition holds, opened and closed by the state\'s buttons; null shows it in its place again. "stateEnter" (a container or text in a definition whose own condition reads a UI state, such as a tab\'s panel or a disclosure\'s content): "fade" or "lift", how it comes into view each time a visitor\'s click shows it (never on the first draw or for reduced motion); null shows it at once again. "tag" must fit where the node sits: li in ul/ol, dt/dd in dl, figcaption in figure, summary in details, only inline content in a p or span. "appear": a section or container enters as "fade", "lift" or "scale-subtle", and a plain-text heading (h1 to h6) as "words" (its words rise in one after another) or "lines" (its lines rise one after another, each out of its own line); null clears, "none" turns a design\'s off. An image enters as "settle" (fades in, easing to its size in its frame) or "reveal" (uncovers from its bottom edge; "reveal-top", "reveal-left", "reveal-right" from that edge; append "-settle" to any reveal to also ease), or null. "appearFrom" (sections and containers): "below" or "above", which way a lift travels; null follows the design\'s (else below). "appearDelay" (anything with an entrance): 0 to 3 short steps its entrance waits, added to a staggered item\'s own step, so a design brings its parts in one after another; null follows the design\'s (else none). "appearStagger" (repeats): true staggers item entrances.'
+        '"dataAttributes" (any element but lists, slots and placements): its data-* attributes as {name: value}, replacing all; "" renders bare, null clears. Lower-case names, one line each; data-so-*, data-appear* and other names the site uses are refused. "shape" (dividers): "line", "angle", "wave" or "icon"; "icon" on a divider of shape "icon" picks its icon. "webmcpToolName" / "webmcpToolDescription" (contact and signup form placements): the name and description AI agents in visitors\' browsers know the form by while the site has WebMCP on; "" or null goes back to the default. "interactionGroup" (containers): true makes it an interaction group (a card), whose hover or inner focus shows the groupHover and groupFocus styles of the elements inside it; false turns it off. "carousel" (a container whose tag is "ul" and that is not itself a link): true makes the list a carousel, which scrolls sideways a slide at a time with Previous and Next buttons; false turns it off. "clickAction" (buttons, on a page or in a component\'s design): what clicking it does in place of going somewhere: {"kind":"copy","text":"..."} copies the text, as written (at most 2000 characters), to the visitor\'s clipboard; {"kind":"api","route":"/api/..."} calls one of the site\'s own API endpoints (a path under /api/ with no parameters, whose file exports GET) with a GET and says whether it answered. The button must go nowhere (its link set to type "none", not bound) and change no UI state; null clears it. An API action works only on a site published with its server. "collapseEmpty" (containers of a component\'s design, or of a collection\'s entry layout (owner "template") outside a collection loop): true hides it when all children are hidden. "overlay" (a plain div in a definition whose one condition reads a yes/no UI state): "dialog", "drawer-start", "drawer-end" or "drawer-bottom" shows it over the page while that condition holds, opened and closed by the state\'s buttons; null shows it in its place again. "stateEnter" (a container or text in a definition whose own condition reads a UI state, such as a tab\'s panel or a disclosure\'s content): "fade" or "lift", how it comes into view each time a visitor\'s click shows it (never on the first draw or for reduced motion); null shows it at once again. "tag" must fit where the node sits: li in ul/ol, dt/dd in dl, figcaption in figure, summary in details, only inline content in a p or span. "appear": a section or container enters as "fade", "lift" or "scale-subtle", and a plain-text heading (h1 to h6) as "words" (its words rise in one after another) or "lines" (its lines rise one after another, each out of its own line); null clears, "none" turns a design\'s off. An image enters as "settle" (fades in, easing to its size in its frame) or "reveal" (uncovers from its bottom edge; "reveal-top", "reveal-left", "reveal-right" from that edge; append "-settle" to any reveal to also ease), or null. "appearFrom" (sections and containers): "below" or "above", which way a lift travels; null follows the design\'s (else below). "appearDelay" (anything with an entrance): 0 to 3 short steps its entrance waits, added to a staggered item\'s own step, so a design brings its parts in one after another; null follows the design\'s (else none). "appearStagger" (repeats): true staggers item entrances.'
       ),
     value: z.unknown().describe(RICH_TEXT_VALUE)
   }),

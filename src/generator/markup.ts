@@ -6,6 +6,7 @@
 import { workingClickAction } from '@shared/button-actions';
 import { BUTTON_ACTION_FILE } from './button-action';
 import { parseRatioPair } from '@shared/ratio';
+import { DATA_ATTRIBUTE_KINDS, renderedDataAttributes } from '@shared/data-attributes';
 import type {
   AppearDelay,
   AppearFrom,
@@ -1292,6 +1293,17 @@ function isDefRoot(ctx: EmitCtx, node: GraphNode): boolean {
   return !!ctx.def && node.id === ctx.def.tree?.rootIds[0];
 }
 
+/**
+ * The author's own data attributes (#5390), as literals in name order, the same in the preview and the export. Only a
+ * node that renders an element of its own carries them.
+ */
+function dataAttrs(node: GraphNode): string {
+  if (!DATA_ATTRIBUTE_KINDS.has(node.kind)) return '';
+  return renderedDataAttributes(node.dataAttributes)
+    .map(([name, value]) => ` ${name}=${attrJs(value)}`)
+    .join('');
+}
+
 /** The anchor as an id. A definition's root takes the anchor its placement gives it (`so_id`) first. */
 function anchorAttr(ctx: EmitCtx, node: GraphNode): string {
   if (isDefRoot(ctx, node)) return node.anchor ? ` id={so_id ?? ${js(node.anchor)}}` : ' id={so_id}';
@@ -2285,7 +2297,7 @@ function emitNodeInner(ctx: EmitCtx, node: GraphNode): string {
   // that index the built site leave it out, as the site's own index does (see generator/search.ts). A design's own
   // layer is never marked: a placement or a variant can show it again, and its markup is every placement's.
   const unseen = !ctx.def && 'styles' in node && hiddenEverywhere(node.styles) ? ' data-search-ignore' : '';
-  const ids = appearAttrs(ctx, node) + idAttrs(ctx, node.id) + unseen + propVarAttr(ctx, node);
+  const ids = appearAttrs(ctx, node) + idAttrs(ctx, node.id) + unseen + propVarAttr(ctx, node) + dataAttrs(node);
   switch (node.kind) {
     case 'element': {
       const overlay = ctx.widgets?.overlays.get(node.id);
@@ -2508,7 +2520,7 @@ function emitOverlay(ctx: EmitCtx, node: GraphNode & { kind: 'element' }, o: Ove
   const id = widgetId(ctx, node.id, 'dialog');
   const cls = classExpr(ctx, node, [js('so-overlay'), js(`so-overlay--${o.mode}`)]);
   // On the dialog and on the editor's stand-in for it alike: whichever shows carries the design's classes.
-  const ids = idAttrs(ctx, node.id) + propVarAttr(ctx, node);
+  const ids = idAttrs(ctx, node.id) + propVarAttr(ctx, node) + dataAttrs(node);
   const closed = `${ctx.states!.get(o.state)!.local} = ${js(!o.shows)}`;
   const dialog = (q: string, inner: string) =>
     [

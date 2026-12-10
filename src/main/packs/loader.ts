@@ -61,6 +61,7 @@ import packManifest from '../thread-tasks/pack-manifest';
 import packFiles from '../thread-tasks/pack-files';
 import type { PackRefusal } from '@shared/api';
 import { perf } from '../perf';
+import { dataAttributesTreeProblem, opaqueDataAttributes } from '@shared/data-attributes';
 import { GRID_COLUMNS, GRID_GUTTER, gridColumnsError, gridColumnsValue } from '@shared/site-grid';
 
 /**
@@ -230,6 +231,8 @@ function checkTree(def: ComponentDefinition) {
       refuse(`${where}: node "${id}" has an unusable slot name.`);
     const divider = dividerProblem(n as GraphNode);
     if (divider) refuse(`${where}: node "${id}" ${divider}`);
+    const attrs = dataAttributesTreeProblem(n as GraphNode);
+    if (attrs) refuse(`${where}: node "${id}" has data attributes that can’t be written. ${attrs}`);
     // A list or a slot renders no element of its own, so styles on one would show nowhere, as project validation reports.
     const structural = (n as GraphNode).kind === 'repeat' || (n as GraphNode).kind === 'slot';
     if (structural && Object.hasOwn(n, 'styles'))
@@ -678,7 +681,8 @@ function checkContent(m: PackManifest, firstParty: boolean) {
       return;
     }
     if (Array.isArray(v)) return v.forEach((x) => refs(where, x, pages, collections));
-    if (v && typeof v === 'object') for (const x of Object.values(v)) refs(where, x, pages, collections);
+    if (v && typeof v === 'object')
+      for (const [k, x] of Object.entries(v)) if (!opaqueDataAttributes(v, k)) refs(where, x, pages, collections);
   };
   const tree = (where: string, t: PackTree, pages?: ReadonlySet<string>, collections?: ReadonlySet<string>) => {
     const seen = new Set<string>();
@@ -699,6 +703,8 @@ function checkContent(m: PackManifest, firstParty: boolean) {
       }
       const divider = dividerProblem(n as unknown as GraphNode);
       if (divider) refuse(`${where}: node "${id}" ${divider}`);
+      const attrs = dataAttributesTreeProblem(n as unknown as GraphNode);
+      if (attrs) refuse(`${where}: node "${id}" has data attributes that can’t be written. ${attrs}`);
       const kids: unknown[] =
         n.kind === 'instance'
           ? Object.values((n as { slots?: Record<string, unknown> }).slots ?? {}).flatMap((l) => (Array.isArray(l) ? l : [l]))

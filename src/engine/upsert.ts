@@ -8,6 +8,7 @@
  */
 import { clickActionConflict, clickActionProblem } from '@shared/button-actions';
 import { framed, settleZoomFrame } from './hover-presets';
+import { DATA_ATTRIBUTE_KINDS, dataAttributesProblem } from '@shared/data-attributes';
 import { isBackgroundImageValue } from '@shared/background-image';
 import { isFilterValue } from '@shared/filters';
 import { isTransformValue } from '@shared/transforms';
@@ -630,6 +631,14 @@ function designNode(state: ProjectState, s: DesignNode, ctx: DesignContext): Gra
     if (a && !ANCHOR_RE.test(a)) refuse('anchors start with a letter and use letters, numbers, - and _.');
     if (RESERVED_ANCHORS.has(a)) refuse(`"${a}" is used by the site itself. Choose another anchor.`);
     if (a) base.anchor = a;
+  }
+  // Only a native node's schema offers them; one sent anyway (a hand-built call) is refused, not dropped.
+  const attrs = (s as { dataAttributes?: unknown }).dataAttributes;
+  if (attrs !== undefined && !(attrs && typeof attrs === 'object' && !Array.isArray(attrs) && !Object.keys(attrs).length)) {
+    if (!DATA_ATTRIBUTE_KINDS.has(s.kind)) refuse('data attributes can be set on elements, text, images, buttons, icons and dividers.');
+    const problem = dataAttributesProblem(attrs);
+    if (problem) refuse(problem);
+    base.dataAttributes = { ...(attrs as Record<string, string>) };
   }
   // A value that names a property or item field ("$prop", "$item") is a binding, and only a well-formed one is kept.
   const bound = (v: unknown): v is Binding => {

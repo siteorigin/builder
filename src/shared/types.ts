@@ -872,6 +872,12 @@ interface NodeBase {
   /** Optional anchor ID for in-page links. */
   anchor?: string;
   /**
+   * Only on a node that renders an element of its own (element, text, image, link, icon, divider): literal `data-*`
+   * attributes written onto it, name to value, for a script or a test to find it by (shared/data-attributes.ts). An
+   * empty value renders the attribute bare. Absent: none.
+   */
+  dataAttributes?: Record<string, string>;
+  /**
    * Only on a top-level node of the shared header or footer: the language whose pages show it (a lower-case code such
    * as "es"), with that part's other nodes marked the same, in place of its nodes marked with none, which every other
    * page shows (src/shared/shell-languages.ts). Absent: shown on the pages of every language without nodes of its own.

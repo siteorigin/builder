@@ -81,6 +81,7 @@ import { DesignContentSection, DesignTagField, folded } from './design-content';
 import { workingClickAction } from '@shared/button-actions';
 import { NestedDesign, NestedInputs } from './nested-placement';
 import { GroupSwitch, tagName, UnstyledStructure } from './element-controls';
+import { DataAttributesField, dataAttributesSummary, takesDataAttributes } from './data-attributes';
 
 export function DefinitionNodeInspector({
   state,
@@ -427,20 +428,25 @@ export function DefinitionNodeInspector({
       {isRoot && <VariantsSection def={def} level={LEVEL} onStyle={(t) => styleLook(def, t)} />}
       {isRoot && <UiStateSection def={def} level={LEVEL} />}
       <ConditionControls def={def} node={node} level={LEVEL} />
-      {node.kind === 'element' && (
+      {takesDataAttributes(node) && (
         <Section
           title="Advanced"
           id="def-advanced"
           defaultOpen={false}
           level={LEVEL}
           scope={
-            [folded(node) && node.tag !== 'div' && tagName(String(node.tag)), node.interactionGroup === true && 'Interaction group']
+            [
+              node.kind === 'element' && folded(node) && node.tag !== 'div' && tagName(String(node.tag)),
+              node.kind === 'element' && node.interactionGroup === true && 'Interaction group',
+              dataAttributesSummary(node)
+            ]
               .filter(Boolean)
               .join(', ') || undefined
           }
         >
-          {folded(node) && <DesignTagField state={state} def={def} node={node} />}
-          <GroupSwitch owner={owner} node={node} />
+          {node.kind === 'element' && folded(node) && <DesignTagField state={state} def={def} node={node} />}
+          {node.kind === 'element' && <GroupSwitch owner={owner} node={node} />}
+          <DataAttributesField owner={owner} node={node} readOnly={readOnly} />
         </Section>
       )}
       {node.kind === 'link' && <ClickActionSection def={def} node={node} level={LEVEL} />}

@@ -74,6 +74,7 @@ type SelectionTableAction = Exclude<TableAction, 'importRows' | 'pasteCells'>;
 const SELECTION_TABLE_ACTIONS = TABLE_ACTIONS.filter((a): a is SelectionTableAction => a !== 'importRows' && a !== 'pasteCells');
 import { checkProps, chooseVariants, fieldError, variantsJsonSchema, type FieldIssue } from './macros';
 import { propJsonSchema, propsJsonSchema, type JsonSchema } from './propschema';
+import { DATA_ATTRIBUTE_KINDS, DATA_ATTRIBUTE_MAX, dataAttributesFromList, type DataAttributePair } from '@shared/data-attributes';
 import type { ToolDefinition } from './types';
 import type { ToolHost, ToolOutcome } from './tools';
 import { answered, applyFailure, toolError } from './result';
@@ -85,12 +86,47 @@ import { PLACEMENT_ARGS, placementBrief, placementFields, placementFieldsSchema,
 
 type ContentField = Extract<EditOperation, { type: 'node.setContent' }>['field'];
 
+/**
+ * An element's own data-* attributes as the AI's tools take them (#5390): the whole list, as name and value pairs, since a
+ * strict tool schema holds no open map. Reads show them as an object of name to value.
+ */
+export const DATA_ATTRIBUTES_SCHEMA: JsonSchema = {
+  type: 'array',
+  maxItems: DATA_ATTRIBUTE_MAX,
+  items: {
+    type: 'object',
+    properties: { name: { type: 'string' }, value: { type: 'string' } },
+    required: ['name', 'value'],
+    additionalProperties: false
+  },
+  description:
+    'Its data-* attributes, the whole list; "" renders one bare, [] removes them all. Lower-case names; data-so-*, data-appear* and other names the site uses are refused.'
+};
+/** The same, as the tools parse it. */
+export const DATA_ATTRIBUTE_LIST = z.array(z.object({ name: z.string(), value: z.string() })).max(DATA_ATTRIBUTE_MAX);
+
+/** The node.setContent value a list sent to a tool stands for, or an issue at `field`. */
+export function dataAttributesArg(
+  list: DataAttributePair[] | null,
+  field: string,
+  issues: FieldIssue[]
+): Record<string, string> | null | undefined {
+  if (list === null) return null;
+  const r = dataAttributesFromList(list);
+  if ('problem' in r) {
+    issues.push({ field, message: r.problem });
+    return undefined;
+  }
+  return r.map;
+}
+
 export const SELECTION_ARGS = {
   update_selected_props: z.object({
     props: z.record(z.string(), z.unknown()).optional(),
     variant: z.string().optional(),
     variants: z.record(z.string(), z.string()).optional(),
-    ...PLACEMENT_ARGS
+    ...PLACEMENT_ARGS,
+    dataAttributes: DATA_ATTRIBUTE_LIST.nullable().optional()
   }),
   edit_selected_list: z.object({
     prop: z.string(),
@@ -713,7 +749,9 @@ export function selectionTools(
   const variants = r.def && !reach ? [...new Set(variantOptions(r.def).map((o) => o.id))] : [];
   const byAxis = r.def && !reach ? variantsJsonSchema(r.def, true) : null;
   // The anchor, entrance and form tool are the whole placement's (or element's), so a selected part never offers them.
-  const own = reach ? {} : placementFieldsSchema(placementFields(state, r.def, r.node), r.node);
+  const own: Record<string, JsonSchema> = reach ? {} : placementFieldsSchema(placementFields(state, r.def, r.node), r.node);
+  // An element's own data-* attributes (#5390), the whole list at once.
+  if (!reach && DATA_ATTRIBUTE_KINDS.has(r.node.kind)) own.dataAttributes = DATA_ATTRIBUTES_SCHEMA;
   if (Object.keys(shown).length || variants.length || Object.keys(own).length)
     tools.push({
       name: 'update_selected_props',
@@ -1008,6 +1046,17 @@ export async function runSelectionTool(
     if (selectedPartReach(r, target))
       for (const f of fields.keys()) fields.set(f, `belongs to the whole ${r.def?.name ?? 'section'}, not the selected part`);
     const own = placementOps(owner, nodeId, a, fields, '', issues, r.node);
+    if (a.dataAttributes !== undefined) {
+      if (selectedPartReach(r, target) || !DATA_ATTRIBUTE_KINDS.has(r.node.kind))
+        issues.push({
+          field: 'dataAttributes',
+          message: 'only a selected container, text, image, button, icon or divider has data attributes'
+        });
+      else {
+        const value = dataAttributesArg(a.dataAttributes, 'dataAttributes', issues);
+        if (value !== undefined) own.push({ type: 'node.setContent', owner, nodeId, field: 'dataAttributes', value });
+      }
+    }
     if (issues.length) return fieldError(issues, note);
     const ops: EditOperation[] = Object.entries(props).map(([prop, value]) =>
       r.node.kind === 'instance'

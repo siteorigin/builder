@@ -45,13 +45,14 @@ import { subtreeIds } from '@engine/tree';
 import { selectionAbridged } from './context';
 import { checkProps, fieldError, type FieldIssue } from './macros';
 import { propsJsonSchema, writableProp, type JsonSchema } from './propschema';
-import { applySelected, nodeFields, STYLE_VALUE } from './selection';
+import { applySelected, DATA_ATTRIBUTE_LIST, DATA_ATTRIBUTES_SCHEMA, dataAttributesArg, nodeFields, STYLE_VALUE } from './selection';
 import { entranceFields, entranceValue } from './placement-fields';
 import type { Authority, PartAuthority } from './scope';
 import type { ToolDefinition } from './types';
 import type { ToolHost, ToolOutcome } from './tools';
 import { isEmptyPropValue, requiredHint } from '@shared/required';
 import { toolError } from './result';
+import { DATA_ATTRIBUTE_KINDS } from '@shared/data-attributes';
 
 /** The design a run is about: a component edited everywhere, or one of its nodes selected there. */
 export interface DefinitionTarget {
@@ -105,6 +106,7 @@ export const DEFINITION_ARGS = {
     .object({
       nodeId: z.string(),
       content: z.record(z.string(), z.unknown()).optional(),
+      dataAttributes: DATA_ATTRIBUTE_LIST.nullable().optional(),
       exposeAsPart: z
         .object({ partId: z.string(), label: z.string().min(1).max(60) })
         .strict()
@@ -389,7 +391,11 @@ export function definitionTools(state: ProjectState, target: DefinitionTarget): 
     }
   const partNodes = new Set(Object.values(def.parts).map((p) => p.nodeId));
   const exposable = nodes.filter((id) => rendered(tree.nodes[id]) && !partNodes.has(id));
-  const editable = nodes.filter((id) => Object.keys(fieldsOf(id)).length || exposable.includes(id));
+  // A native node's own data-* attributes (#5390).
+  const tagged = nodes.some((id) => DATA_ATTRIBUTE_KINDS.has(tree.nodes[id].kind));
+  const editable = nodes.filter(
+    (id) => Object.keys(fieldsOf(id)).length || exposable.includes(id) || DATA_ATTRIBUTE_KINDS.has(tree.nodes[id].kind)
+  );
   const contentSchema = propsJsonSchema({ properties: content }) as { properties: Record<string, JsonSchema> };
   // New alt text alone keeps the picture (see runDefinitionTool), so an image needs only its alt.
   if (contentSchema.properties.image)
@@ -414,6 +420,7 @@ export function definitionTools(state: ProjectState, target: DefinitionTarget): 
                 }
               }
             : {}),
+          ...(tagged ? { dataAttributes: DATA_ATTRIBUTES_SCHEMA } : {}),
           ...(exposable.length
             ? {
                 exposeAsPart: closed(
@@ -806,9 +813,17 @@ export async function runDefinitionTool(name: DefinitionToolName, args: unknown,
     const a = args as z.infer<(typeof DEFINITION_ARGS)['edit_definition_node']>;
     const node = namedNode(s, a.nodeId, s.nodes, issues);
     if (!node) return fieldError(issues, NOTHING_APPLIED);
-    if (a.content === undefined && a.exposeAsPart === undefined)
-      return fieldError([{ field: 'content', message: 'send the content to change, or exposeAsPart' }], NOTHING_APPLIED);
+    if (a.content === undefined && a.exposeAsPart === undefined && a.dataAttributes === undefined)
+      return fieldError([{ field: 'content', message: 'send the content to change, dataAttributes or exposeAsPart' }], NOTHING_APPLIED);
     const ops: EditOperation[] = [];
+    if (a.dataAttributes !== undefined) {
+      if (!DATA_ATTRIBUTE_KINDS.has(node.kind))
+        issues.push({ field: 'dataAttributes', message: 'only a container, text, image, button, icon or divider has data attributes' });
+      else {
+        const value = dataAttributesArg(a.dataAttributes, 'dataAttributes', issues);
+        if (value !== undefined) ops.push({ type: 'node.setContent', owner, nodeId: node.id, field: 'dataAttributes', value });
+      }
+    }
     if (a.content !== undefined) {
       const fields = { ...nodeFields(node), ...entranceFields(state, def, node) };
       const sent = Object.keys(a.content);

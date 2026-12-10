@@ -5,6 +5,7 @@
  * ships it, and every placeholder (`@page:…`, `@media:…`, `@collection:…`, `{siteName}`, `{pageTitle}`) is resolved.
  * What is placed is the project's own from then on: nothing keeps it tied to the theme.
  */
+import { opaqueDataAttributes } from '@shared/data-attributes';
 import type {
   ComponentDefinition,
   GraphNode,
@@ -124,6 +125,11 @@ export function resolveRefs(state: ProjectState, pack: ThemePack, value: unknown
     for (const [k, x] of Object.entries(o)) {
       // Pack data is JSON: an own "__proto__" key would set the copy's prototype rather than a value.
       if (k === '__proto__') continue;
+      // A node's own data attributes are literal text for a script, never a placeholder (#5390).
+      if (opaqueDataAttributes(o, k)) {
+        out[k] = structuredClone(x);
+        continue;
+      }
       const link = x as Partial<LinkValue> | null;
       if (link && typeof link === 'object' && !Array.isArray(link) && typeof link.target === 'string' && ref(link.target)) {
         const r = ref(link.target)!;
@@ -355,7 +361,7 @@ export function contentMedia(value: unknown): string[] {
       return;
     }
     if (Array.isArray(v)) return v.forEach(walk);
-    if (v && typeof v === 'object') Object.values(v).forEach(walk);
+    if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!opaqueDataAttributes(v, k)) walk(x);
   };
   walk(value);
   return [...out];

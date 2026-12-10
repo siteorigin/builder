@@ -1,6 +1,7 @@
 import type { ExportNote } from '@shared/api';
 import { clickActionConflict, clickActionProblem, workingClickAction } from '@shared/button-actions';
 import { runsOnNode } from '@shared/deploy-target';
+import { DATA_ATTRIBUTE_KINDS, dataAttributesProblem } from '@shared/data-attributes';
 import { filterColors } from '@shared/filters';
 import { textShadowColors } from '@shared/text-shadows';
 import { isTransitionValue } from '@shared/transitions';
@@ -3472,6 +3473,21 @@ function nodeStructure(
         nodeId: n.id,
         site: `${n.id}|stylePresets`
       });
+    // The author's own data attributes (#5390): only on an element of its own, by names the site leaves free.
+    if (Object.hasOwn(n, 'dataAttributes')) {
+      const problem = DATA_ATTRIBUTE_KINDS.has(n.kind)
+        ? dataAttributesProblem(n.dataAttributes)
+        : 'Only containers, text, images, buttons, icons and dividers render data attributes.';
+      if (problem)
+        out.push({
+          severity: 'error',
+          code: 'DATA_ATTRIBUTES_INVALID',
+          message: `${label}: ${nodeLabel(n)} has data attributes that can’t be written. ${problem}`,
+          owner,
+          nodeId: n.id,
+          site: `${n.id}|dataAttributes`
+        });
+    }
     if (n.kind === 'element' && !isBinding(n.tag) && !ELEMENT_TAG_SET.has(n.tag))
       out.push({
         severity: 'error',

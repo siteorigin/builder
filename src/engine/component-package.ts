@@ -9,6 +9,7 @@
  * Nothing here reads or writes files: the main process reads the images for an export, and checks and stores them
  * for an import before the edit that lands the definitions runs.
  */
+import { opaqueDataAttributes } from '@shared/data-attributes';
 import { assetIconValue, isSvgIconAsset } from '@shared/asset-icons';
 import { handlesProblems, partVariablesProblems } from '@shared/part-variables';
 import { iconTokenPlaces, iconTokens } from './image-uses';
@@ -126,6 +127,8 @@ function mapTokenRefs(def: ComponentDefinition, byVar: VarIndex, visit: (id: str
     }
     for (const k of keys) {
       const x = v[k];
+      // A node's own data attributes are literal text a script reads, never a style's name (#5390).
+      if (opaqueDataAttributes(v, k)) continue;
       if (k === 'textStyle' && typeof x === 'string' && TEXT_TOKEN.test(x.trim())) {
         const to = visit(x.trim());
         if (to !== undefined) v[k] = to;
