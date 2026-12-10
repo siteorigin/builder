@@ -349,12 +349,13 @@ export function carryEdit() {
   const cursor = [next.style.getPropertyValue('cursor'), next.style.getPropertyPriority('cursor')];
   takeTyping(next);
   next.focus({ preventScroll: true });
-  // Shown where it cannot take the keyboard (inside something the page made inert), or changed by the page as it took
-  // it (its markup or its marker, not how focus styles it): the edit ends, and the element is as the page made it.
+  // Shown where it cannot take the keyboard (inside something the page made inert), or made into other text by the page
+  // as it took it (its markup and its words both changed, or its marker): the edit ends, and the element is as the page
+  // made it. A focus style that hides words, or a mark the page adds as it takes focus, leaves one of them as it was.
   if (
     document.activeElement !== next ||
     !next.isConnected ||
-    next.innerHTML !== own ||
+    (next.innerHTML !== own && (e.base == null || editedForm(next, e.rich) !== e.base)) ||
     (!!e.desc.bind && next.getAttribute(TEXT_ATTR) !== e.desc.bind)
   ) {
     next.removeAttribute('contenteditable');
@@ -693,7 +694,7 @@ export const committed = new Map();
 /** `detached`: an update re-rendered the element away while it was edited, so the page may now show other text. */
 export function commitEdit(detached = false) {
   if (!bridge.editing) return;
-  // Its element already gone (waiting for the page to show it again, carryEdit): handed back as an update took it away.
+  // Its element already gone (an update took it away, and nothing carried the edit on): handed back as such.
   if (!bridge.editing.el.isConnected) detached = true;
   const { el, desc, editId, rich, original, before } = bridge.editing;
   // Marked text whose element now shows another item is handed over as text the update took away, typed as the last
