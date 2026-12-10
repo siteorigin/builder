@@ -10,6 +10,7 @@ import {
   routeFacts,
   SMALL_ATTACHED_CHARS,
   SMALL_SELECTIONS,
+  SYNTHESIS_BRANCHES,
   type RouteFacts,
   type RouteOptions
 } from '@agent/routing';
@@ -30,6 +31,7 @@ const facts = (f: Partial<RouteFacts> = {}): RouteFacts => ({
   continuesLowerTier: false,
   attachedChars: 0,
   pictures: false,
+  branches: 0,
   ...f
 });
 const tiers = (f: Partial<RouteFacts>, options: RouteOptions = ALL) => {
@@ -89,6 +91,57 @@ describe('chooseRoute', () => {
   });
 });
 
+describe('a request that names design branches (#5178)', () => {
+  it('never starts on the smallest model once it names a branch, even for a small selection edit or a question', () => {
+    expect(tiers({ reach: 'selection', selections: 1, branches: 1 })).toEqual({
+      start: 'hosted',
+      escalate: 'frontier',
+      reason: 'selection'
+    });
+    expect(tiers({ mode: 'ask', reach: 'selection', selections: 1, branches: 1 })).toEqual({
+      start: 'hosted',
+      escalate: null,
+      reason: 'question'
+    });
+  });
+
+  it('goes to the frontier model before the local one when the free tier is not offered', () => {
+    expect(tiers({ reach: 'selection', selections: 1, branches: 1 }, { ...ALL, hosted: null })).toEqual({
+      start: 'frontier',
+      escalate: null,
+      reason: 'selection'
+    });
+    expect(tiers({ reach: 'page', branches: 1 }, { ...ALL, hosted: null, frontier: null })).toEqual({
+      start: 'local',
+      escalate: null,
+      reason: 'page'
+    });
+  });
+
+  it('sends combining several branches to the frontier model first, as synthesis', () => {
+    expect(tiers({ reach: 'selection', selections: 1, branches: SYNTHESIS_BRANCHES })).toEqual({
+      start: 'frontier',
+      escalate: null,
+      reason: 'synthesis'
+    });
+    expect(tiers({ reach: 'page', branches: 3 })).toEqual({ start: 'frontier', escalate: null, reason: 'synthesis' });
+  });
+
+  it('falls back to the free tier without a frontier model, and to the local model alone when it is all there is', () => {
+    expect(tiers({ reach: 'page', branches: 2 }, { ...ALL, frontier: null })).toEqual({
+      start: 'hosted',
+      escalate: null,
+      reason: 'synthesis'
+    });
+    expect(tiers({ reach: 'selection', selections: 1, branches: 2 }, { local: LOCAL, hosted: null, frontier: null })).toEqual({
+      start: 'local',
+      escalate: null,
+      reason: 'synthesis'
+    });
+    expect(tiers({ reach: 'page', branches: 2 }, { local: null, hosted: null, frontier: null })).toBeNull();
+  });
+});
+
 describe('offeredTiers', () => {
   const FINE_TUNED = [{ match: /builder-2b/, profile: { prompt: 'minimal' as const } }];
   const on = (
@@ -107,6 +160,20 @@ describe('offeredTiers', () => {
     expect(on({ model: null, server: here }, none).local).toBeNull();
     // The shipped profiles name no fine-tuned model yet.
     expect(offeredTiers({ on: true, local: { model: 'builder-2b', server: here }, frontier: none }).local).toBeNull();
+  });
+
+  it('offers only the model on this computer while the computer is offline (#5178)', () => {
+    const local = { model: 'builder-2b', server: here };
+    const frontier = { provider: 'anthropic' as const, model: 'claude-sonnet-5-5', key: true };
+    expect(offeredTiers({ on: true, offline: true, local, frontier }, FINE_TUNED)).toEqual({
+      local: { provider: 'local', model: 'builder-2b', localServer: here },
+      hosted: null,
+      frontier: null
+    });
+    // So a request combining two branches starts on it, rather than on a tier that can't be reached.
+    const offline = offeredTiers({ on: true, offline: true, local, frontier }, FINE_TUNED);
+    expect(tiers({ reach: 'page', branches: 2 }, offline)).toMatchObject({ start: 'local', reason: 'synthesis' });
+    expect(offeredTiers({ on: true, offline: false, local, frontier }, FINE_TUNED).frontier).not.toBeNull();
   });
 
   it('offers the frontier only when Settings choose one for routing and its provider has a key', () => {
@@ -222,5 +289,21 @@ describe('routeFacts', () => {
       ).attachedChars
     ).toBe(5);
     expect(routeFacts(ctx({}), { codeComponent: false, continuesLowerTier: true }).continuesLowerTier).toBe(true);
+  });
+
+  it('counts the designs the request names, each once, the one it is sent in only beside another (#5178)', () => {
+    const branch = (id: string) => ({ kind: 'conversation' as const, conversationId: id, label: id });
+    const opts = { codeComponent: false, continuesLowerTier: false, conversationId: 'c_here' };
+    expect(routeFacts(ctx({}), opts).branches).toBe(0);
+    expect(
+      routeFacts(ctx({ mentions: [branch('c_a'), { kind: 'page', pageId: 'p1', label: 'Home' }, branch('c_a')] }), opts).branches
+    ).toBe(1);
+    // Naming only the conversation it is sent in names no other design.
+    expect(routeFacts(ctx({ mentions: [branch('c_here'), branch('c_here')] }), opts).branches).toBe(0);
+    // Combine variations with the open conversation chosen too: two designs, so synthesis.
+    const combined = routeFacts(ctx({ scope: 'page', mentions: [branch('c_here'), branch('c_a')] }), opts);
+    expect(combined.branches).toBe(2);
+    expect(tiers(combined)).toMatchObject({ start: 'frontier', reason: 'synthesis' });
+    expect(routeFacts(ctx({ mentions: [branch('c_a'), branch('c_b'), branch('c_here')] }), opts).branches).toBe(3);
   });
 });

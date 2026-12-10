@@ -3,7 +3,7 @@
  * tokens, pages, sections and components, worked out from the documents themselves (engine/design-diff.ts) without
  * asking a model. Compact enough for a branch list's row and a model's prompt alike.
  */
-import type { ColorSchemeMode, TokenGroup } from './types';
+import type { ColorSchemeMode, ComponentDefinition, PageDoc, SiteDoc, ThemeLock, TokenDef, TokenGroup, TokensDoc } from './types';
 
 /** The kinds of design token a diff groups its changes by. */
 export type DesignDomain = 'color' | 'typography' | 'spacing' | 'shape';
@@ -116,6 +116,8 @@ export interface DesignCounts {
 export interface DesignDiff {
   /** The theme, by ID and version, when it differs (`foundation 1.4.0`). */
   theme?: { before: string; after: string };
+  /** The site's own stylesheet (Site settings > Code) differs (#5178): inspect_variation reads it whole. */
+  globalCss?: true;
   /** Which colour palettes visitors get, when that differs (a dark palette turned on or off): counted as a colour change. */
   colorScheme?: { before: ColorSchemeMode; after: ColorSchemeMode };
   tokens: Record<DesignDomain, TokenChange[]>;
@@ -149,7 +151,23 @@ export interface DesignSwatches {
 
 /** A comparison of two design states, or why it can't be made: a state gone from History, or one that can't be read. */
 export type DesignDiffResult =
-  { ok: true; diff: DesignDiff; swatches: DesignSwatches } | { ok: false; unavailable: 'state-missing' | 'state-unreadable' };
+  // `head`: for a branch's comparison, the state it compared as the head (#5178), which inspect_variation reads.
+  | { ok: true; diff: DesignDiff; swatches: DesignSwatches; head?: string }
+  | { ok: false; unavailable: 'state-missing' | 'state-unreadable' };
+
+/**
+ * A design state's documents as saved (#5178): what inspect_variation reads a mentioned branch's exact values from.
+ * `code`: each project code component's source, by definition ID, read from its file in the state.
+ */
+export interface DesignStateDocs {
+  site: SiteDoc | null;
+  tokens: TokensDoc | null;
+  themeLock?: ThemeLock | null;
+  themeTokens?: readonly TokenDef[];
+  pages: Readonly<Record<string, PageDoc>>;
+  components: Readonly<Record<string, ComponentDefinition>>;
+  code: Readonly<Record<string, string>>;
+}
 
 /** At most this many colours in a branch's swatches, and font families. */
 export const SWATCH_COLORS = 4;

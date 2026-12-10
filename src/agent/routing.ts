@@ -31,6 +31,8 @@ export interface RouteOptions {
 export interface TierFacts {
   /** AI features are on. */
   on: boolean;
+  /** The computer is offline, as the system says (#5178): only a model on this computer can take a request. */
+  offline?: boolean;
   /** The local model Settings choose, or the server offers first, and its server (`localServerKey`). */
   local: { model: string | null | undefined; server: string | null };
   /** The frontier provider Settings name for routing, the model Settings choose for it, and whether it has a key. */
@@ -53,6 +55,7 @@ export function offeredTiers(f: TierFacts, profiles = LOCAL_MODEL_PROFILES): Rou
   const { provider, key } = f.frontier;
   const chosen = typeof f.frontier.model === 'string' ? f.frontier.model.trim() : '';
   const frontier: Recipient | null = provider && key ? { provider, model: chosen || PROVIDER_MODELS[provider][0].id } : null;
+  if (f.offline) return { local, hosted: null, frontier: null };
   return { local, hosted: { provider: 'siteorigin', model: SITEORIGIN_AI_MODEL.id }, frontier };
 }
 
@@ -73,10 +76,15 @@ export interface RouteFacts {
   attachedChars: number;
   /** The message shows canvas screenshots (#4538), which only a model that sees pictures can read. */
   pictures: boolean;
+  /**
+   * Other conversations, design branches, the request names with `@` (#5174): working from one is more than the
+   * smallest model is given, and combining several is synthesis (#5178).
+   */
+  branches: number;
 }
 
 /** Why the request starts where it does, for tests and learning mode. */
-export type RouteReason = 'whole-site' | 'build' | 'code' | 'continue' | 'selection' | 'page' | 'question';
+export type RouteReason = 'whole-site' | 'build' | 'code' | 'continue' | 'synthesis' | 'selection' | 'page' | 'question';
 
 export interface Route {
   start: RouteTarget;
@@ -89,12 +97,14 @@ export interface Route {
 export const SMALL_SELECTIONS = 3;
 /** Attached text past this is more than the smallest model is given to read. */
 export const SMALL_ATTACHED_CHARS = 4000;
+/** Design branches named together that make a request synthesis (#5178): combining them goes to the frontier model first. */
+export const SYNTHESIS_BRANCHES = 2;
 
 /**
  * The tier a request starts on, and where it may escalate. Whole-site work, building or rebuilding a component, code,
- * carrying on what a lower tier left undone, and a request that shows canvas screenshots (#4538) go to the frontier
- * model when there is one; a bounded edit of a
- * selection goes to the fine-tuned local model first; anything else to the free hosted tier. A tier that is not
+ * carrying on what a lower tier left undone, combining design branches the request names (#5178) and a request that
+ * shows canvas screenshots (#4538) go to the frontier model when there is one; a bounded edit of a selection that names
+ * no branch goes to the fine-tuned local model first; anything else to the free hosted tier. A tier that is not
  * available gives way to the next in that order. An edit that starts below the frontier may escalate to it (or, from
  * the local model with no frontier, to the free tier); a question never escalates, since it changes nothing to retry.
  * Null when no tier is available.
@@ -111,17 +121,28 @@ export function chooseRoute(facts: RouteFacts, options: RouteOptions): Route | n
           ? 'code'
           : facts.continuesLowerTier
             ? 'continue'
-            : facts.reach === 'selection'
-              ? 'selection'
-              : 'page';
+            : facts.branches >= SYNTHESIS_BRANCHES
+              ? 'synthesis'
+              : facts.reach === 'selection'
+                ? 'selection'
+                : 'page';
   // Screenshots go to the frontier model first (#4538): the fine-tuned tiers read text only.
-  const complex = reason === 'whole-site' || reason === 'build' || reason === 'code' || reason === 'continue' || facts.pictures;
-  const small = facts.reach === 'selection' && facts.selections <= SMALL_SELECTIONS && facts.attachedChars <= SMALL_ATTACHED_CHARS;
+  const complex =
+    reason === 'whole-site' || reason === 'build' || reason === 'code' || reason === 'continue' || reason === 'synthesis' || facts.pictures;
+  // A branch's digest and what it changed are more than the smallest model is given to read, for a question too.
+  const small =
+    facts.reach === 'selection' &&
+    facts.selections <= SMALL_SELECTIONS &&
+    facts.attachedChars <= SMALL_ATTACHED_CHARS &&
+    facts.branches === 0;
+  // One that names a branch is more than the smallest model is given: the frontier before it, when the free tier is not offered.
   const order: AiTier[] = complex
     ? ['frontier', 'hosted', 'local']
     : small
       ? ['local', 'hosted', 'frontier']
-      : ['hosted', 'local', 'frontier'];
+      : facts.branches > 0
+        ? ['hosted', 'frontier', 'local']
+        : ['hosted', 'local', 'frontier'];
   const target = (tier: AiTier): RouteTarget | null => {
     const recipient = options[tier];
     return recipient ? { tier, recipient } : null;
@@ -135,8 +156,12 @@ export function chooseRoute(facts: RouteFacts, options: RouteOptions): Route | n
 /**
  * A request's facts from what the editor sent. `codeComponent`: the component it is about is a code component of the
  * project's own and Developer mode is on. `continuesLowerTier`: it carries on a lower tier's failed or unfinished turn.
+ * `conversationId`: the conversation it is sent in, which naming alone never counts as a branch.
  */
-export function routeFacts(context: ChatContext | undefined, opts: { codeComponent: boolean; continuesLowerTier: boolean }): RouteFacts {
+export function routeFacts(
+  context: ChatContext | undefined,
+  opts: { codeComponent: boolean; continuesLowerTier: boolean; conversationId?: string | null }
+): RouteFacts {
   const mode = context?.mode === 'ask' ? 'ask' : 'edit';
   const selections = context?.selection ? 1 + (context.additionalSelections?.length ?? 0) : 0;
   // A request sent before its scope could be chosen was limited to its selection when it had one, and could change the
@@ -153,6 +178,12 @@ export function routeFacts(context: ChatContext | undefined, opts: { codeCompone
             ? 'page'
             : 'site';
   const attachedChars = (context?.textFiles ?? []).reduce((n, f) => n + (typeof f.text === 'string' ? f.text.length : 0), 0);
+  const named = new Set(
+    (Array.isArray(context?.mentions) ? context.mentions : []).flatMap((m) => (m?.kind === 'conversation' ? [m.conversationId] : []))
+  );
+  // The conversation it is sent in is a design too once another is named with it ("Combine @Here and @There").
+  const others = [...named].filter((id) => id !== opts.conversationId).length;
+  const branches = others && opts.conversationId && named.has(opts.conversationId) ? others + 1 : others;
   return {
     mode,
     reach,
@@ -161,6 +192,7 @@ export function routeFacts(context: ChatContext | undefined, opts: { codeCompone
     code: opts.codeComponent,
     continuesLowerTier: opts.continuesLowerTier,
     attachedChars,
-    pictures: Array.isArray(context?.screenshots) && context.screenshots.length > 0
+    pictures: Array.isArray(context?.screenshots) && context.screenshots.length > 0,
+    branches
   };
 }

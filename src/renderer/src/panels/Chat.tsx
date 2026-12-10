@@ -179,9 +179,9 @@ import { estimatedContext, headroomWarning, meterWindow, replayedWords, smallToo
 import { compactionPoint, readCompactions } from '@shared/earlier-summary';
 import type { AutoCompactThreshold } from '@shared/context-usage';
 import { CompactionMarker, ContextMeter } from './chat/ContextMeter';
-import { closeDesignVariations, groupName, liveGroup, openDesignVariations } from '../lib/actions';
+import { closeDesignVariations, groupName, handOffToParent, liveGroup, openDesignVariations } from '../lib/actions';
 import { designVariationsShown, familyMembers, hasBranches } from '../lib/design-variations';
-import { ConversationSwitcher, LineageBar, useConversationList } from './chat/ConversationSwitcher';
+import { ConversationSwitcher, LineageBar, useConversationList, type HandOffSubject } from './chat/ConversationSwitcher';
 import { TurnForkContext, useForkPoints, type TurnForks } from './chat/TurnFork';
 import { settledReplies } from '@shared/conversation-fork';
 import { listedCollection, postShown } from '../lib/posts';
@@ -3567,6 +3567,21 @@ export function Chat() {
       })
     );
   };
+  /**
+   * Hand the open fork's work to the conversation it was forked from (#5178): that one opens with this branch named in
+   * its message box, or a new conversation does once it is deleted.
+   */
+  /** Hand fork `c` (the open one unless the switcher's tree names another) off to its parent (#5178). */
+  const handOff = (c?: HandOffSubject, list: ConversationSummary[] | null = conversationList) => {
+    if (c) return void handOffToParent(c, opening, list);
+    if (!conversation) return;
+    const listed = conversationList?.find((x) => x.id === conversation.id);
+    void handOffToParent(
+      { id: conversation.id, title: conversation.title, lineage: listed?.lineage ?? conversation.lineage },
+      opening,
+      conversationList
+    );
+  };
   /** Back to the thread the request runs in, taken now, before the request can end: its question waits there. */
   const toRunThread = (id = runThreadId) => void openRunThread(id).then((shown) => shown && focusComposer());
 
@@ -4275,6 +4290,7 @@ export function Chat() {
             onNew={() => show(api.ai.newConversation())}
             manageBlocked={switchBlocked}
             onManage={manageConversations}
+            onHandOff={(c, list) => handOff(c, list)}
           />
           {/* Switching waits for the project's own conversation to load, for a message being sent, and for Clear
               history. A request goes on in its own thread meanwhile. */}
@@ -4325,6 +4341,7 @@ export function Chat() {
           list={conversationList}
           switchBlocked={switchBlocked}
           onPick={(id) => show(api.ai.openConversation(id))}
+          onHandOff={() => handOff()}
         />
       )}
       {managing && managing.opening === snap.workspaceKey && (

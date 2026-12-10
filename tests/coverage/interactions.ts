@@ -5580,7 +5580,7 @@ export const INTERACTIONS: Interaction[] = [
     id: 'assistant.design-variations',
     area: 'assistant',
     intent:
-      'Compare the designs of a conversation’s branches side by side, carry on with one of them, and take a branch’s whole design or the styles, sections and pages I pick of it onto the canvas',
+      'Compare the designs of a conversation’s branches side by side, carry on with one of them, take a branch’s whole design or the styles, sections and pages I pick of it onto the canvas, or combine them',
     start: 'A conversation with branches forked from it, each with a design of its own',
     routes: [
       'chat:Design Variations',
@@ -5591,7 +5591,7 @@ export const INTERACTIONS: Interaction[] = [
       'dialog:Choose changes › Apply changes'
     ],
     outcome:
-      'Design Variations opens between the sidebars with the chat beside it, one live artboard per branch (the one on the canvas ringed), at the width chosen and scrolled together; a follow-up sent from a branch’s artboard updates that artboard alone; a branch’s whole design, or the style groups, sections and pages ticked of it, apply to the canvas as one Undo step with the components and media they need (named before they are applied), leaving the branches they came from as they were; Escape goes back to the single canvas',
+      'Design Variations opens between the sidebars with the chat beside it, one live artboard per branch (the one on the canvas ringed), at the width chosen and scrolled together; a follow-up sent from a branch’s artboard updates that artboard alone; a branch’s whole design, or the style groups, sections and pages ticked of it, apply to the canvas as one Undo step with the components and media they need (named before they are applied), leaving the branches they came from as they were; Combine variations names the branches on the stage in the open conversation’s message box, each once after what was written, and a forked artboard’s Hand off to parent opens the conversation it came from (a new one when that was deleted) with the branch named there (#5178); a request naming branches can read their exact saved design and opens the edit tools their changes need; Escape goes back to the single canvas',
     scenario: 'Business starter · scripted model server',
     proof: [
       {
@@ -5617,6 +5617,33 @@ export const INTERACTIONS: Interaction[] = [
         step: 'colors picked from one branch and a section with its image from another apply as one step each, both branches kept'
       },
       { test: 'tests/unit/design-variations-browser.test.ts', kind: 'unit' },
+      {
+        test: 'tests/unit/design-variations-browser.test.ts',
+        kind: 'unit',
+        step: 'names the branches on the stage in the open conversation’s message box, each once, after what was written (#5178)'
+      },
+      {
+        test: 'tests/unit/design-variations-browser.test.ts',
+        kind: 'unit',
+        step: 'starts a new conversation for the handoff when the parent was deleted meanwhile (#5178)'
+      },
+      { test: 'tests/unit/branch-handoff.test.ts', kind: 'unit' },
+      {
+        test: 'tests/unit/chat-mentions-agent.test.ts',
+        kind: 'unit',
+        step: 'reads the branch’s own saved values, not the open site’s, and pages a long read'
+      },
+      {
+        test: 'tests/unit/chat-mentions-agent.test.ts',
+        kind: 'unit',
+        step: 'is never offered, nor its schema sent, to a request that names no other conversation'
+      },
+      {
+        test: 'tests/unit/chat-mentions-agent.test.ts',
+        kind: 'unit',
+        step: 'opens the section tools for a branch that changed a section, whatever the words, a small model’s run too'
+      },
+      { test: 'tests/unit/agent-routing.test.ts', kind: 'unit' },
       { test: 'tests/unit/design-variations.test.ts', kind: 'unit' },
       { test: 'tests/unit/variation-adopt.test.ts', kind: 'unit' },
       { test: 'tests/unit/adopt-variation.test.ts', kind: 'unit' },
@@ -5635,11 +5662,12 @@ export const INTERACTIONS: Interaction[] = [
       'chat:Fork this conversation',
       'chat:Fork from here',
       'chat:Rename conversation',
+      'chat:Hand off to parent',
       'chat:Message',
       'item:Chat:Find, rename or delete…'
     ],
     outcome:
-      'The chat’s title opens every conversation as a tree, each branch under the one it was forked from with its design at a glance and its live request, worked from the arrow keys; `/fork Name`, Fork this conversation and a reply’s Fork from here make a fork and open it, never asking the AI, and a reply whose design aged out says why instead; the fork says where it came from in one line under the head, and that its parent was deleted once it is; the title is renamed in place; the manager names each branch’s parent and says a parent’s branches stay before it is deleted',
+      'The chat’s title opens every conversation as a tree, each branch under the one it was forked from with its design at a glance and its live request, worked from the arrow keys; `/fork Name`, Fork this conversation and a reply’s Fork from here make a fork and open it, never asking the AI, and a reply whose design aged out says why instead; the fork says where it came from in one line under the head, and that its parent was deleted once it is; its Hand off to parent opens the parent with the fork named in its message box, or a new conversation once the parent is deleted (#5178); the title is renamed in place; the manager names each branch’s parent and says a parent’s branches stay before it is deleted',
     scenario: 'Blank starter · none',
     proof: [
       {

@@ -193,6 +193,17 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
     const name = asset?.kind === 'image' ? text(asset.name, 60) : '';
     return name ? `Describing “${name}”` : 'Describing a picture';
   },
+  // Another conversation's design read exactly (#5178): what of it, never its ID.
+  inspect_variation: (a) =>
+    a.read === 'tokens'
+      ? 'Reading a design variation’s styles'
+      : a.read === 'component'
+        ? 'Reading a component in a design variation'
+        : a.read === 'section'
+          ? 'Reading a section in a design variation'
+          : a.read === 'css'
+            ? 'Reading a design variation’s CSS'
+            : 'Reading a design variation’s pages',
   // The frontier model writing a component's code for a hosted run (#4923): the component by its name.
   write_component_code: (a, { state }) => {
     const name = typeof a.definitionId === 'string' ? componentName(state, a.definitionId) : text(a.name, 60);

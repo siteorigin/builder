@@ -134,6 +134,7 @@ function SwitcherPopover({
   onFork,
   onNew,
   onManage,
+  onHandOff,
   onClose
 }: {
   anchor: RefObject<HTMLElement | null>;
@@ -147,6 +148,10 @@ function SwitcherPopover({
   onFork: () => void;
   onNew: () => void;
   onManage: () => void;
+  /**
+   * Hand fork `c` (a row of the tree, or the open conversation) off to its parent (#5178), with the tree's list as read.
+   */
+  onHandOff?: (c: HandOffSubject, list: ConversationSummary[] | null) => void;
   onClose: (back: boolean) => void;
 }) {
   const id = useId();
@@ -344,9 +349,36 @@ function SwitcherPopover({
             </span>
           )}
         </span>
+        {onHandOff && l && (
+          // A fork's work, handed to the conversation it came from in one click (#5178); from the keyboard, the
+          // actions below hand off the row in focus.
+          <Tooltip label={switchBlocked ?? `Hand “${c.title}” off to the conversation it was forked from`}>
+            <button
+              type="button"
+              className="branch-handoff"
+              tabIndex={-1}
+              aria-label={`Hand “${c.title}” off to the conversation it was forked from`}
+              aria-disabled={switchBlocked ? true : undefined}
+              data-branch-handoff={c.id}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (!switchBlocked) onHandOff({ id: c.id, title: c.title, lineage: listedC?.lineage ?? l }, list);
+              }}
+            >
+              <CornerLeftUp aria-hidden="true" />
+            </button>
+          </Tooltip>
+        )}
       </div>
     );
   };
+  // The footer's Hand off acts on the fork in focus in the tree, or the open one.
+  const focusedFork = focused ? byId.get(focused) : undefined;
+  const handOffSubject: HandOffSubject | null = focusedFork?.lineage
+    ? { id: focusedFork.id, title: focusedFork.title, lineage: focusedFork.lineage }
+    : open.lineage
+      ? { id: open.id, title: open.title, lineage: byId.get(open.id)?.lineage ?? open.lineage }
+      : null;
 
   const action = (label: string, icon: ReactNode, why: string | null, run: () => void, testid: string) => (
     <>
@@ -435,6 +467,15 @@ function SwitcherPopover({
       )}
       <div className="branch-actions" role="group" aria-label="Conversation actions">
         {action('Fork this conversation', <GitBranch aria-hidden="true" />, forkBlocked, onFork, 'fork')}
+        {onHandOff &&
+          handOffSubject &&
+          action(
+            'Hand off to parent',
+            <CornerLeftUp aria-hidden="true" />,
+            switchBlocked,
+            () => onHandOff(handOffSubject, list),
+            'handoff'
+          )}
         {action('New conversation', <Plus aria-hidden="true" />, newBlocked, onNew, 'new')}
         {action('Find, rename or delete…', <Search aria-hidden="true" />, manageBlocked, onManage, 'manage')}
       </div>
@@ -442,6 +483,9 @@ function SwitcherPopover({
     document.body
   );
 }
+
+/** A fork to hand off to its parent (#5178): its lineage as listed, with whether that parent is deleted. */
+export type HandOffSubject = Pick<ConversationSummary, 'id' | 'title' | 'lineage'>;
 
 /**
  * The chat's head title: the switcher's trigger, its family's branch count and what is going on in other
@@ -461,7 +505,8 @@ export function ConversationSwitcher({
   onPick,
   onFork,
   onNew,
-  onManage
+  onManage,
+  onHandOff
 }: {
   conversation: Conversation;
   title: string;
@@ -481,6 +526,8 @@ export function ConversationSwitcher({
   onFork: () => void;
   onNew: () => void;
   onManage: () => void;
+  /** Hand a fork's work to its parent, or a new conversation once that is deleted (#5178). */
+  onHandOff?: (c: HandOffSubject, list: ConversationSummary[] | null) => void;
 }) {
   const [shown, setShown] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -656,6 +703,14 @@ export function ConversationSwitcher({
             setShown(false);
             onManage();
           }}
+          {...(onHandOff
+            ? {
+                onHandOff: (c, all) => {
+                  setShown(false);
+                  onHandOff(c, all);
+                }
+              }
+            : {})}
           onClose={(back) => {
             setShown(false);
             if (back) trigger.current?.focus();
@@ -674,16 +729,37 @@ export function LineageBar({
   conversation,
   list,
   switchBlocked,
-  onPick
+  onPick,
+  onHandOff
 }: {
   conversation: Pick<Conversation, 'id' | 'lineage'>;
   list: ConversationSummary[] | null;
   /** Why another conversation can't be opened now (a message being sent), or null. */
   switchBlocked: string | null;
   onPick: (id: string) => void;
+  /** Hand this fork's work to its parent, or a new conversation once that is deleted (#5178). */
+  onHandOff?: () => void;
 }) {
   const from = lineageOf(conversation, list);
   if (!from) return null;
+  const handOff = onHandOff && (
+    <Tooltip
+      label={
+        from.deleted
+          ? 'Start a new conversation with this branch named in its message box'
+          : `Open “${from.title}” with this branch named in its message box`
+      }
+    >
+      <button
+        type="button"
+        className="link-btn chat-lineage-handoff"
+        data-lineage-handoff
+        onClick={() => (switchBlocked ? toast(switchBlocked, 'info') : onHandOff())}
+      >
+        Hand off to parent
+      </button>
+    </Tooltip>
+  );
   return (
     <div className="chat-lineage" data-lineage-parent={from.parentId}>
       <CornerLeftUp aria-hidden="true" />
@@ -705,6 +781,7 @@ export function LineageBar({
           </Tooltip>
         </span>
       )}
+      {handOff}
     </div>
   );
 }

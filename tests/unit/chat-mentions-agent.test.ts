@@ -21,6 +21,8 @@ import { CODE_MENTION_GUIDANCE, CODE_MENTION_SHORT, CONVERSATION_MENTION_NOTE, M
 import { singlePageChoice } from '@agent/scope';
 import { estimateRequestTokens, estimateTokens, MIN_OUTPUT_TOKENS } from '@agent/budget';
 import { conversationDigests, type BranchSource, type ConversationMention } from '@agent/conversation-digest';
+import { offeredGroups } from '@agent/tool-groups';
+import type { CanonicalItem } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
 
 function project(): ProjectState {
@@ -741,5 +743,180 @@ describe('a conversation named with @ (#5174)', () => {
     const reply = env.orch.conversation!.messages.at(-1)!;
     expect(reply.result?.status).not.toMatch(/limit|failed/);
     expect(reply.text).toContain('Done.');
+  });
+});
+
+describe('a design branch read exactly (#5178)', () => {
+  const named = (conversationId: string, label: string): ChatMention => ({ kind: 'conversation', conversationId, label });
+  const call = (id: string, name: string, args: unknown) => (): ModelEvent[] => [
+    { type: 'done', stopReason: 'tool_use', text: '', toolCalls: [{ id, name, arguments: JSON.stringify(args) }] }
+  ];
+  const resultOf = (env: Awaited<ReturnType<typeof setup>>, callId: string) => {
+    for (const req of env.adapter.requests) {
+      const r = req.items.find(
+        (i): i is Extract<CanonicalItem, { kind: 'tool_result' }> => i.kind === 'tool_result' && i.callId === callId
+      );
+      if (r) return JSON.parse(r.content) as Record<string, any>;
+    }
+    throw new Error(`no result for ${callId}`);
+  };
+  const toolNames = (req: CanonicalModelRequest) => req.tools.map((t) => t.name);
+
+  /**
+   * A conversation forked from the open one whose design moved on in its own branch: a darker brand, another heading
+   * for the second section of Home and a stylesheet of its own. The site is given back to the parent afterwards, so
+   * what the branch holds is in its saved design alone.
+   */
+  async function variation(env: Awaited<ReturnType<typeof setup>>, title: string, from: string) {
+    const fork = await env.orch.forkConversation(from, { title });
+    await env.orch.openConversation(fork.id);
+    expect(await env.send('Go darker', env.base)).toMatchObject({ ok: true });
+    const section = env.session.state.pages[env.home].rootIds[1];
+    const set = await env.session.apply(
+      {
+        operations: [
+          { type: 'token.set', tokenId: 'color.brand', value: '#1f1a17' },
+          { type: 'instance.setProp', owner: { kind: 'page', id: env.home }, nodeId: section, prop: 'heading', value: 'Darker by design' },
+          { type: 'site.update', globalCss: '.so-button:hover { filter: brightness(0.9); }' }
+        ] as EditOperation[]
+      },
+      { label: title }
+    );
+    expect(set, JSON.stringify(set).slice(0, 600)).toMatchObject({ ok: true });
+    await env.orch.openConversation(from);
+    return { id: fork.id, section };
+  }
+
+  it('is never offered, nor its schema sent, to a request that names no other conversation', async () => {
+    const env = await setup();
+    expect(await env.send('Start the site refresh', env.base)).toMatchObject({ ok: true });
+    const root = env.orch.conversation!.id;
+    expect(toolNames(env.adapter.requests.at(-1)!)).not.toContain('inspect_variation');
+    expect(JSON.stringify(env.adapter.requests.at(-1)!.tools)).not.toContain('inspect_variation');
+    // Naming the conversation the request is in names no other design.
+    const self = [named(root, 'Site refresh')];
+    expect(await env.send(`Tidy ${mentionToken(self[0])}`, { ...env.base, mentions: self })).toMatchObject({ ok: true });
+    expect(toolNames(env.adapter.requests.at(-1)!)).not.toContain('inspect_variation');
+  });
+
+  it('reads the branch’s own saved values, not the open site’s, and pages a long read', async () => {
+    const env = await setup();
+    expect(await env.send('Start the site refresh', env.base)).toMatchObject({ ok: true });
+    const root = env.orch.conversation!.id;
+    const { id: dark, section } = await variation(env, 'Editorial Dark', root);
+    const brandHere = env.session.state.tokens.overrides['color.brand'];
+    expect(brandHere).not.toBe('#1f1a17');
+    const mentions = [named(dark, 'Editorial Dark')];
+    env.adapter.script = [
+      call('t1', 'inspect_variation', { conversationId: dark, read: 'tokens', tokenIds: ['color.brand', 'color.nope'] }),
+      call('t2', 'inspect_variation', { conversationId: dark, read: 'pages', pageId: env.home }),
+      call('t3', 'inspect_variation', { conversationId: dark, read: 'section', pageId: env.home, nodeId: section }),
+      call('t4', 'inspect_variation', { conversationId: dark, read: 'css' })
+    ];
+    const text = `Adapt the hero and button hover styles of ${mentionToken(mentions[0])}`;
+    expect(await env.send(text, { ...env.base, mentions })).toMatchObject({ ok: true });
+    expect(toolNames(env.adapter.requests[env.adapter.requests.length - 5])).toContain('inspect_variation');
+
+    const tokens = resultOf(env, 't1');
+    expect(tokens).toMatchObject({ ok: true, conversationId: dark, headStateRef: expect.any(String), read: 'tokens' });
+    expect(tokens.tokens).toEqual([expect.objectContaining({ id: 'color.brand', value: '#1f1a17' })]);
+    expect(tokens.missingIds).toEqual(['color.nope']);
+    const outline = resultOf(env, 't2');
+    expect(outline.sections.map((s: { id: string }) => s.id)).toEqual(env.session.state.pages[env.home].rootIds);
+    // The section whole, as the branch saved it: read in parts when it is long.
+    const first = resultOf(env, 't3');
+    const sectionText = first.json === undefined ? JSON.stringify({ nodes: first.nodes }) : first.json;
+    expect(sectionText).toContain('Darker by design');
+    expect(resultOf(env, 't4').globalCss).toContain(':hover');
+    // The open site is left as it was.
+    expect(env.session.state.tokens.overrides['color.brand']).toBe(brandHere);
+    expect(env.session.state.site.globalCss ?? '').not.toContain(':hover');
+  });
+
+  it('reads on from where a long read stopped, every part from the same saved design', async () => {
+    const env = await setup();
+    expect(await env.send('Start the site refresh', env.base)).toMatchObject({ ok: true });
+    const root = env.orch.conversation!.id;
+    const { id: dark } = await variation(env, 'Editorial Dark', root);
+    const mentions = [named(dark, 'Editorial Dark')];
+    const def = env.session.state.pages[env.home].nodes[env.session.state.pages[env.home].rootIds[1]] as InstanceNode;
+    env.adapter.script = [call('c1', 'inspect_variation', { conversationId: dark, read: 'component', definitionId: def.definitionId })];
+    expect(await env.send(`Use ${mentionToken(mentions[0])}`, { ...env.base, mentions })).toMatchObject({ ok: true });
+    let part = resultOf(env, 'c1');
+    expect(part.offset).toBe(0);
+    let json = part.json as string;
+    let n = 1;
+    while (part.nextOffset !== null) {
+      env.adapter.script = [
+        call(`c${++n}`, 'inspect_variation', {
+          conversationId: dark,
+          read: 'component',
+          definitionId: def.definitionId,
+          offset: part.nextOffset
+        })
+      ];
+      expect(await env.send(`Use ${mentionToken(mentions[0])}`, { ...env.base, mentions })).toMatchObject({ ok: true });
+      const next = resultOf(env, `c${n}`);
+      expect(next.headStateRef).toBe(part.headStateRef);
+      expect(JSON.stringify(next).length).toBeLessThan(4400);
+      json += next.json;
+      part = next;
+    }
+    expect(JSON.parse(json).definition).toMatchObject({ id: def.definitionId });
+  });
+
+  it('refuses a conversation the request did not name, and the one it is in', async () => {
+    const env = await setup();
+    expect(await env.send('Start the site refresh', env.base)).toMatchObject({ ok: true });
+    const root = env.orch.conversation!.id;
+    const { id: dark } = await variation(env, 'Editorial Dark', root);
+    const { id: warm } = await variation(env, 'Warm Grid', root);
+    const mentions = [named(dark, 'Editorial Dark')];
+    env.adapter.script = [
+      call('x1', 'inspect_variation', { conversationId: warm, read: 'css' }),
+      call('x2', 'inspect_variation', { conversationId: root, read: 'css' }),
+      call('x3', 'inspect_variation', { conversationId: 'c_nothere', read: 'css' })
+    ];
+    expect(await env.send(`Use ${mentionToken(mentions[0])}`, { ...env.base, mentions })).toMatchObject({ ok: true });
+    for (const id of ['x1', 'x2', 'x3']) expect(resultOf(env, id)).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
+  });
+
+  it('is offered from the step that hears a message sent into the run naming a branch', async () => {
+    const env = await setup();
+    expect(await env.send('Start the site refresh', env.base)).toMatchObject({ ok: true });
+    const root = env.orch.conversation!.id;
+    const { id: dark } = await variation(env, 'Editorial Dark', root);
+    const said = `Use the brand of ${mentionToken(named(dark, 'Editorial Dark'))} too`;
+    let steered = false;
+    env.adapter.onTurn = () => {
+      if (steered) return;
+      steered = true;
+      expect(env.orch.steer(env.orch.runId!, said)).toMatchObject({ ok: true });
+    };
+    env.adapter.script = [call('s1', 'read_page', { pageId: env.home })];
+    const before = env.adapter.requests.length;
+    expect(await env.send('Refresh the hero', env.base)).toMatchObject({ ok: true });
+    const run = env.adapter.requests.slice(before);
+    expect(toolNames(run[0])).not.toContain('inspect_variation');
+    expect(toolNames(run.at(-1)!)).toContain('inspect_variation');
+  });
+
+  it('opens the section tools for a branch that changed a section, whatever the words, a small model’s run too', async () => {
+    const env = await setup();
+    expect(await env.send('Start the site refresh', env.base)).toMatchObject({ ok: true });
+    const root = env.orch.conversation!.id;
+    const { id: dark } = await variation(env, 'Editorial Dark', root);
+    env.adapter.window = 16000;
+    const mentions = [named(dark, 'Editorial Dark')];
+    expect(await env.send('Merge it', env.base)).toMatchObject({ ok: true });
+    const plain = env.adapter.requests.at(-1)!;
+    expect(await env.send(`Merge ${mentionToken(mentions[0])}`, { ...env.base, mentions })).toMatchObject({ ok: true });
+    const merged = env.adapter.requests.at(-1)!;
+    const menu = (req: CanonicalModelRequest) => offeredGroups(req.tools.find((t) => t.name === 'request_tools'));
+    expect(menu(plain)).toContain('section_blocks');
+    expect(menu(merged)).not.toContain('section_blocks');
+    const pageTool = (req: CanonicalModelRequest) =>
+      JSON.stringify(req.tools.find((t) => t.name === 'upsert_page_with_sections')?.parameters);
+    expect(pageTool(merged)).not.toBe(pageTool(plain));
   });
 });

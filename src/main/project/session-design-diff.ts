@@ -5,7 +5,7 @@
  * blob's hash, so lookups from the branch list and from a prompt read nothing they read before.
  */
 import type { ComponentDefinition, PageDoc, SiteDoc, ThemeLock, TokenDef, TokensDoc } from '@shared/types';
-import type { DesignDiffResult, DesignSwatches } from '@shared/design-diff';
+import type { DesignDiffResult, DesignStateDocs, DesignSwatches } from '@shared/design-diff';
 import { getTheme } from '@catalogue/index';
 import { designSwatches, diffDesign, type DesignSide } from '@engine/design-diff';
 import { branchOf, type CachedDiff, DIFF_CACHE, DOC_CACHE, type Manifest, STATE_REF } from './design-state';
@@ -166,7 +166,8 @@ export async function branchDesignDiff(session: DesignDiffHost, id: string): Pro
     const b = await branch();
     if (!b?.base || !b.head) return null;
     r = await compareDesignStates(session, b.base, b.head);
-    if (r.ok || r.unavailable !== 'state-missing') return r;
+    if (r.ok) return { ...r, head: b.head };
+    if (r.unavailable !== 'state-missing') return r;
   }
   return r;
 }
@@ -179,4 +180,53 @@ export async function branchDesignDiff(session: DesignDiffHost, id: string): Pro
 export async function branchDesignSwatches(session: DesignDiffHost, id: string): Promise<DesignSwatches | null> {
   const r = await branchDesignDiff(session, id);
   return r?.ok ? r.swatches : null;
+}
+
+/**
+ * The design state `ref` holds, document by document (#5178): its site, tokens, theme tokens, pages and components as
+ * saved, with each project code component's source, for inspect_variation to read exact values from a branch's head
+ * without asking a model. Read in turn with the saves and sweeps queued before it, so no document it reads goes while
+ * it reads it. A state gone from History, or whose documents can't be read, says so.
+ */
+export function designStateDocs(
+  session: DesignDiffHost,
+  ref: string
+): Promise<{ ok: true; docs: DesignStateDocs } | { ok: false; unavailable: 'state-missing' | 'state-unreadable' }> {
+  if (!STATE_REF.test(ref)) return Promise.resolve({ ok: false, unavailable: 'state-missing' });
+  return session.serialize(async () => {
+    let manifest: Manifest | null;
+    try {
+      manifest = await session.designManifest(ref);
+    } catch {
+      return { ok: false as const, unavailable: 'state-unreadable' as const };
+    }
+    if (!manifest) return { ok: false as const, unavailable: 'state-missing' as const };
+    try {
+      const side = (await sideOf(session, manifest)) as DesignSide & {
+        pages: Record<string, PageDoc>;
+        components: Record<string, ComponentDefinition>;
+      };
+      // Each code component's source, from its file or kept in its definition: one that can't be read is left out, so it
+      // never stops a read of anything else.
+      const code: Record<string, string> = {};
+      for (const def of Object.values(side.components)) {
+        const hash = typeof def.sourcePath === 'string' ? manifest.get(def.sourcePath) : undefined;
+        const text = hash ? await session.getBlob(hash).catch(() => null) : typeof def.source === 'string' ? def.source : null;
+        if (text !== null) code[def.id] = text;
+      }
+      const { sources: _sources, ...docs } = side;
+      return { ok: true as const, docs: { ...docs, code } };
+    } catch (e) {
+      if (e instanceof Unreadable) return { ok: false as const, unavailable: 'state-unreadable' as const };
+      throw e;
+    }
+  }, false);
+}
+
+/**
+ * The design state conversation `id`'s branch is at now, its head (#5178), or null for a conversation that is not a
+ * branch with a design state of its own.
+ */
+export function branchDesignHead(session: DesignDiffHost, id: string): Promise<string | null> {
+  return session.serialize(async () => branchOf(session.history, id)?.head ?? null, false);
 }

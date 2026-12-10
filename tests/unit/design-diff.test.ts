@@ -26,6 +26,15 @@ const home = (s: ProjectState) => s.pages[s.site.pageOrder[0]];
 const sectionAt = (s: ProjectState, i: number) => home(s).nodes[home(s).rootIds[i]] as InstanceNode;
 
 describe('structural design diffs (#5171)', () => {
+  it('says when only the site’s own stylesheet differs, so the branch is never shown unchanged (#5178)', () => {
+    const s = starter();
+    const styled = edited(s, (n) => void (n.site.globalCss = '.so-button:hover { filter: brightness(0.9); }'));
+    const diff = diffDesign(sideOf(s), sideOf(styled));
+    expect(diff.globalCss).toBe(true);
+    expect(changeCount(diff.counts)).toBe(0);
+    expect(diffDesign(sideOf(s), sideOf(structuredClone(s))).globalCss).toBeUndefined();
+  });
+
   it('finds nothing between two states that look the same, documents shared or copied', () => {
     const s = starter();
     for (const diff of [diffDesign(sideOf(s), sideOf(s)), diffDesign(sideOf(s), sideOf(structuredClone(s)))]) {
