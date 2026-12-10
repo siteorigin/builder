@@ -112,7 +112,7 @@ const BRIDGE = `
 
 /** A page of the stand-in preview server: tall, says it is ready for its key, reports its scroll, follows the editor's. */
 const PREVIEW_PAGE = (key: string) => `<!doctype html><meta charset="utf-8"><title>${key}</title>
-<style>body { margin: 0; } main { height: 5000px; background: linear-gradient(white, #ccd); }</style>
+<style>body { margin: 0; } main { height: ${key === 'k2' ? 3000 : 5000}px; background: linear-gradient(white, #ccd); }</style>
 <body><main>${key}</main><script>
   const say = (type, payload) => parent.postMessage({ protocolVersion: ${PROTOCOL}, sessionId: window.name, navigationId: 'n1', revision: 0, type, payload }, '*');
   window.__got = [];
@@ -279,6 +279,21 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await page.getByRole('checkbox', { name: 'Sync scroll' }).uncheck();
     await frameOf('k0').evaluate('window.scrollTo({ top: 1200, behavior: "instant" })');
     await expect.poll(scrollYs).toEqual([1200, 300, 300]);
+  });
+
+  it('follows an artboard scrolled without the pointer, and never one that stops short of where it was asked to go', async () => {
+    await shown();
+    const scrollYs = () => Promise.all(['k0', 'k1', 'k2'].map((k) => frameOf(k).evaluate('Math.round(scrollY)')));
+    // Scrolled from the page itself (its keyboard, its own link): it leads.
+    const end = await frameOf('k2').evaluate<number>('document.documentElement.scrollHeight - innerHeight');
+    await frameOf('k0').evaluate(`window.scrollTo({ top: ${end + 400}, behavior: "instant" })`);
+    // The shorter page goes as far as it can, and its report of that never leads the others back.
+    await expect.poll(scrollYs).toEqual([end + 400, end + 400, end]);
+    await page.waitForTimeout(600);
+    expect(await scrollYs()).toEqual([end + 400, end + 400, end]);
+    // Once it is scrolled itself, it leads.
+    await frameOf('k2').evaluate('window.scrollTo({ top: 100, behavior: "instant" })');
+    await expect.poll(scrollYs).toEqual([100, 100, 100]);
   });
 
   it('shows the page chosen on every artboard, badging one whose design lacks it', async () => {

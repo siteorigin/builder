@@ -53,6 +53,8 @@ const LABEL = 34;
 const BAR_ROOM = 52;
 /** How long a run of saves and replies settles before the branches' heads are prepared again. */
 const SETTLE_MS = 300;
+/** How long an artboard's report of where it is scrolled may be the echo of a scroll it was asked to follow. */
+const ECHO_MS = 400;
 
 /** The calls an artboard's loader makes, in the opening it was made for. */
 const calls = {
@@ -217,9 +219,13 @@ export function DesignVariations() {
   const zoomOut = boardZoomStep(scale, -1);
   const percent = Math.round(scale * 100);
 
-  // Sync scroll: the artboard the author last pointed at or focused leads, and every other follows where it scrolls.
+  // Sync scroll: the artboard the author scrolls leads, and every other follows it. One the pointer or focus is in leads,
+  // and so does one that scrolls when it wasn't just asked to follow (scrolled from the keyboard, or by the page's own
+  // link). What a follower reports of being moved is no lead of its own, even where its page is shorter and stops short.
   const leader = useRef<string | null>(null);
   const followers = useRef(new Map<string, (y: number) => void>());
+  /** Until when each artboard's reports are the echo of a scroll it was asked to follow. */
+  const echoes = useRef(new Map<string, number>());
   /** Where the leader was last scrolled to: a page loaded later (a head prepared again) starts there. */
   const sharedY = useRef(0);
   useEffect(() => {
@@ -228,9 +234,24 @@ export function DesignVariations() {
   const syncRef = useRef(sync);
   syncRef.current = sync;
   const scrolled = (key: string, y: number) => {
-    if (!syncRef.current || leader.current !== key) return;
+    if (!syncRef.current) return;
+    const now = performance.now();
+    if (leader.current !== key) {
+      if ((echoes.current.get(key) ?? 0) > now) return;
+      leader.current = key;
+    }
     sharedY.current = y;
-    for (const [k, follow] of followers.current) if (k !== key) follow(y);
+    for (const [k, follow] of followers.current) {
+      if (k === key) continue;
+      echoes.current.set(k, now + ECHO_MS);
+      follow(y);
+    }
+  };
+  /** Where a page that has just loaded starts: where the others are, with Sync scroll on. */
+  const startAt = (key: string) => {
+    if (!syncRef.current || !sharedY.current) return 0;
+    echoes.current.set(key, performance.now() + ECHO_MS);
+    return sharedY.current;
   };
 
   const close = () => closeDesignVariations();
@@ -363,7 +384,7 @@ export function DesignVariations() {
                 if (fn) followers.current.set(b.key, fn);
                 else followers.current.delete(b.key);
               }}
-              startY={() => (syncRef.current ? sharedY.current : 0)}
+              startY={() => startAt(b.key)}
             />
           ))}
       </ul>
