@@ -1,13 +1,21 @@
 /**
- * The `transitionEasing` style value (#4524): one of the named easings, or a curve of the author's own written as CSS's
- * `cubic-bezier(x1, y1, x2, y2)`. The two control points' times (x1 and x2) are kept inside 0 to 1, as CSS requires; their
- * progress (y1 and y2) may run past either end, for a curve that overshoots or pulls back first.
+ * The `transitionEasing` style value (#4524): one of the named easings, a curve of the author's own written as CSS's
+ * `cubic-bezier(x1, y1, x2, y2)`, or a spring of the author's own written `spring(damping, frequency)` (#5374). The two
+ * control points' times (x1 and x2) are kept inside 0 to 1, as CSS requires; their progress (y1 and y2) may run past
+ * either end, for a curve that overshoots or pulls back first. A spring is written as CSS `linear()` samples after a
+ * `cubic-bezier()` that stands in for it, so the exported site needs no script to move it.
  */
 
 /** A curve's two control points, x1, y1, x2 and y2: the curve itself runs from (0, 0) to (1, 1). */
 export type Bezier = [number, number, number, number];
 
-export type Easing = { kind: 'keyword'; name: string } | { kind: 'curve'; points: Bezier };
+/** A damped spring: ζ, its damping ratio (under 1 overshoots, 1 is critical, over 1 creeps in), and ω, rad per run. */
+export interface Spring {
+  zeta: number;
+  omega: number;
+}
+
+export type Easing = { kind: 'keyword'; name: string } | { kind: 'curve'; points: Bezier } | { kind: 'spring'; spring: Spring };
 
 /** The named easings and the curve each draws: CSS's own keywords, and two of the Builder's. */
 export const EASING_KEYWORDS: Record<string, Bezier> = {
@@ -23,34 +31,127 @@ export const EASING_KEYWORDS: Record<string, Bezier> = {
   'spring-bouncy': [0.3, 1.8, 0.5, 1]
 };
 
-/** A damped spring settled by the end of its run: ζ (damping ratio, under 1 overshoots) and ω (rad per run). */
-const SPRINGS: Record<string, { zeta: number; omega: number }> = {
+/** The named springs, each settled by the end of its run. */
+const SPRINGS: Record<string, Spring> = {
   'spring-snappy': { zeta: 0.75, omega: 14 },
   'spring-bouncy': { zeta: 0.3, omega: 17 }
 };
 /** How many steps a spring's `linear()` is sampled at: enough to look smooth, few enough to stay small. */
 const SPRING_STEPS = 40;
 
-/** A spring's progress at time t (0 to 1): 0 at the start, exactly 1 at the end, deterministic. */
-function springAt(name: string, t: number): number {
+/**
+ * The range a spring of the author's own may take. Damping from lightly bouncing to well past critical; frequency up to
+ * where one swing still spans several of the 40 samples, so the `linear()` drawn never misses a bounce.
+ */
+export const SPRING_LIMITS = { zeta: { min: 0.1, max: 2 }, omega: { min: 1, max: 40 } } as const;
+/**
+ * How far from rest a spring may still be at the end of its run, or swing past it afterwards: a spring further out would
+ * jump to rest as the run ends, a visible snap. Both named springs settle inside it.
+ */
+export const SPRING_SETTLE = 0.01;
+/** Below this, ω·√|1 − ζ²| over a run is taken as critical damping, where the general solution divides by zero. */
+const NEAR_CRITICAL = 1e-6;
+
+/** A spring's damped frequency, ω·√|1 − ζ²|, and whether it swings (under critical damping). */
+function damped({ zeta, omega }: Spring): { w: number; swings: boolean } {
+  const k = zeta * zeta - 1;
+  const w = omega * Math.sqrt(Math.abs(k));
+  return { w, swings: k < 0 && w >= NEAR_CRITICAL };
+}
+
+/**
+ * A spring's progress at time t, in runs, released from rest at 0 toward 1: the closed-form step response, under, at
+ * and over critical damping. Not clamped: past the end of the run it carries on.
+ */
+function springPosition(spring: Spring, t: number): number {
   if (t <= 0) return 0;
-  if (t >= 1) return 1;
-  const { zeta, omega } = SPRINGS[name];
-  const wd = omega * Math.sqrt(1 - zeta * zeta);
-  return 1 - Math.exp(-zeta * omega * t) * (Math.cos(wd * t) + ((zeta * omega) / wd) * Math.sin(wd * t));
+  const a = spring.zeta * spring.omega;
+  const { w, swings } = damped(spring);
+  const decay = Math.exp(-a * t);
+  // Near critical damping cos and sin(wt)/w tend to 1 and t; the error there is far below the samples' rounding.
+  if (w < NEAR_CRITICAL) return 1 - decay * (1 + a * t);
+  if (swings) return 1 - decay * (Math.cos(w * t) + (a / w) * Math.sin(w * t));
+  return 1 - decay * (Math.cosh(w * t) + (a / w) * Math.sinh(w * t));
+}
+
+/**
+ * How far a spring is from rest at any time from the end of its run on, exactly. Under critical damping it swings, and
+ * its turning points are at nπ/w, each |1 − x| = e^(−ζω·nπ/w), shrinking; between them it moves one way, so past the end
+ * the furthest out is the end itself or the first turning point after it. At or over critical damping it only creeps
+ * toward rest, so the end is furthest.
+ */
+export function springResidual(spring: Spring): number {
+  const atEnd = Math.abs(1 - springPosition(spring, 1));
+  const { w, swings } = damped(spring);
+  if (!swings) return atEnd;
+  const turn = (Math.max(1, Math.ceil(w / Math.PI)) * Math.PI) / w;
+  return Math.max(atEnd, Math.exp(-spring.zeta * spring.omega * turn));
+}
+
+/** A spring's progress sampled evenly from 0 to 1, both ends included: exactly 0 and 1 at the ends, deterministic. */
+function springSampled(spring: Spring): number[] {
+  return Array.from({ length: SPRING_STEPS + 1 }, (_, i) =>
+    i === 0 ? 0 : i === SPRING_STEPS ? 1 : easingNumber(springPosition(spring, i / SPRING_STEPS))
+  );
 }
 
 /** A named spring's progress sampled evenly from 0 to 1 (both ends included); null for any other easing. */
 export function springSamples(name: string): number[] | null {
-  if (!Object.hasOwn(SPRINGS, name)) return null;
-  return Array.from({ length: SPRING_STEPS + 1 }, (_, i) => easingNumber(springAt(name, i / SPRING_STEPS)));
+  return Object.hasOwn(SPRINGS, name) ? springSampled(SPRINGS[name]) : null;
+}
+
+/** A spring as the canonical text writes it, its numbers rounded as the editor writes them. */
+export function springText(spring: Spring): string {
+  return `spring(${easingNumber(spring.zeta)}, ${easingNumber(spring.omega)})`;
+}
+
+/** Why a spring cannot be used (out of range, or still moving as its run ends), or null when it can. */
+export function springError(spring: Spring): string | null {
+  const { zeta, omega } = spring;
+  const { zeta: z, omega: o } = SPRING_LIMITS;
+  if (!(zeta >= z.min && zeta <= z.max && omega >= o.min && omega <= o.max))
+    return `A spring() easing's damping must be from ${z.min} to ${z.max}, and its frequency from ${o.min} to ${o.max}.`;
+  if (springResidual(spring) > SPRING_SETTLE)
+    return `${springText(spring)} is still moving when its run ends, so it would jump to rest. Raise its damping or its frequency.`;
+  return null;
+}
+
+/**
+ * The `cubic-bezier()` that stands in for a spring where `linear()` is not supported: it overshoots as far as the
+ * spring's own samples do (none for a spring at or over critical damping), found by halving, so it is deterministic.
+ */
+function springFallback(spring: Spring): Bezier {
+  const overshoot = Math.max(0, ...springSampled(spring)) - 1;
+  // With x1 0.3, x2 0.5 and y2 1, a y1 above 1 peaks at s = y1 / (3·y1 − 2), and higher the higher y1 is.
+  const peak = (y1: number) => {
+    if (y1 <= 1) return 1;
+    const s = y1 / (3 * y1 - 2);
+    return 3 * s * (1 - s) ** 2 * y1 + 3 * s * s * (1 - s) + s ** 3;
+  };
+  if (overshoot <= 0) return [0.3, 1, 0.5, 1];
+  let low = 1;
+  let high = EASING_Y_LIMIT;
+  for (let i = 0; i < 40; i++) {
+    const mid = (low + high) / 2;
+    if (peak(mid) < 1 + overshoot) low = mid;
+    else high = mid;
+  }
+  return [0.3, easingNumber((low + high) / 2), 0.5, 1];
+}
+
+/** The spring an easing moves with: a spring of the author's own, or a named one's own; null for any other easing. */
+export function easingSpring(value: unknown): Spring | null {
+  const e = parseEasing(value);
+  if (typeof e === 'string') return null;
+  if (e.kind === 'spring') return e.spring;
+  return e.kind === 'keyword' && Object.hasOwn(SPRINGS, e.name) ? { ...SPRINGS[e.name] } : null;
 }
 
 /** How far a control point's progress may run past either end: well beyond any curve worth drawing. */
 export const EASING_Y_LIMIT = 5;
 const MAX_TEXT = 120;
 const EXAMPLE =
-  'ease, ease-in, ease-out, ease-in-out, linear, smooth, overshoot, spring-snappy, spring-bouncy, or a curve such as cubic-bezier(0.25, 0.1, 0.25, 1)';
+  'ease, ease-in, ease-out, ease-in-out, linear, smooth, overshoot, spring-snappy, spring-bouncy, a curve such as cubic-bezier(0.25, 0.1, 0.25, 1), or a spring such as spring(0.5, 12)';
 const NUMBER = /^[+-]?(\d+(\.\d+)?|\.\d+)$/;
 
 /** A number as the canonical text writes it: at most three decimals, no trailing zeros, no negative zero. */
@@ -73,13 +174,22 @@ export function bezierCss(points: Bezier): string {
 
 /**
  * An easing read from a style value, or why it cannot be. A curve's times must be 0 to 1, as CSS requires; with `clamp`,
- * as an edit is made, times outside are brought inside instead.
+ * as an edit is made, times outside are brought inside instead. A spring's numbers are rounded as they are stored before
+ * they are checked, so what is stored is what passed; one out of range or still moving at the end is refused either way.
  */
 export function parseEasing(value: unknown, clamp = false): Easing | string {
   if (typeof value !== 'string') return `Easing must be text: ${EXAMPLE}.`;
   const s = value.trim().toLowerCase();
   if (Object.hasOwn(EASING_KEYWORDS, s)) return { kind: 'keyword', name: s };
   if (s.length > MAX_TEXT) return `Easing is too long. Use ${EXAMPLE}.`;
+  const sp = /^spring\s*\(([\s\S]*)\)$/.exec(s);
+  if (sp) {
+    const parts = sp[1].split(',').map((p) => p.trim());
+    if (parts.length !== 2 || parts.some((p) => !NUMBER.test(p)))
+      return 'A spring() easing takes two numbers separated by a comma, its damping and its frequency, such as spring(0.5, 12).';
+    const spring = { zeta: easingNumber(Number(parts[0])), omega: easingNumber(Number(parts[1])) };
+    return springError(spring) ?? { kind: 'spring', spring };
+  }
   const m = /^cubic-bezier\s*\(([\s\S]*)\)$/.exec(s);
   if (!m) return `"${value.trim()}" is not an easing. Use ${EXAMPLE}.`;
   const parts = m[1].split(',').map((p) => p.trim());
@@ -100,25 +210,29 @@ export function easingError(value: unknown): string | null {
 
 /**
  * An easing as it is stored: a named easing by its name, a curve as rounded `cubic-bezier()` with its times brought
- * inside 0 to 1; null when it is not one.
+ * inside 0 to 1, a spring as rounded `spring()`; null when it is not one.
  */
 export function canonicalEasing(value: unknown): string | null {
   const e = parseEasing(value, true);
   if (typeof e === 'string') return null;
-  return e.kind === 'keyword' ? e.name : bezierCss(e.points);
+  return e.kind === 'keyword' ? e.name : e.kind === 'spring' ? springText(e.spring) : bezierCss(e.points);
 }
 
-/** The curve an easing draws, a named one's included, or null for a value that is not an easing. */
+/**
+ * The curve an easing draws, a named one's included, or null for a value that is not an easing. For a spring it is the
+ * `cubic-bezier()` standing in for it.
+ */
 export function easingCurve(value: unknown): Bezier | null {
   const e = parseEasing(value);
   if (typeof e === 'string') return null;
-  return e.kind === 'keyword' ? EASING_KEYWORDS[e.name] : e.points;
+  return e.kind === 'keyword' ? EASING_KEYWORDS[e.name] : e.kind === 'spring' ? springFallback(e.spring) : e.points;
 }
 
-/** The samples a spring easing draws, or null for any other easing. */
+/** The samples a spring easing draws, named or the author's own, or null for any other easing. */
 export function easingSamples(value: unknown): number[] | null {
   const e = parseEasing(value);
-  return typeof e === 'string' || e.kind !== 'keyword' ? null : springSamples(e.name);
+  if (typeof e === 'string' || e.kind === 'curve') return null;
+  return e.kind === 'spring' ? springSampled(e.spring) : springSamples(e.name);
 }
 
 /**
@@ -129,7 +243,7 @@ export function easingCss(value: unknown): string | null {
   const e = parseEasing(value);
   if (typeof e === 'string') return null;
   if (e.kind === 'curve') return bezierCss(e.points);
-  const samples = springSamples(e.name);
+  const samples = e.kind === 'spring' ? springSampled(e.spring) : springSamples(e.name);
   if (samples) return `linear(${samples.join(', ')})`;
   return e.name === 'smooth' || e.name === 'overshoot' ? bezierCss(EASING_KEYWORDS[e.name]) : e.name;
 }
@@ -137,7 +251,9 @@ export function easingCss(value: unknown): string | null {
 /** The `cubic-bezier()` a spring is written as first, for a browser without `linear()`; null for any other easing. */
 export function easingFallbackCss(value: unknown): string | null {
   const e = parseEasing(value);
-  return typeof e === 'string' || e.kind !== 'keyword' || !springSamples(e.name) ? null : bezierCss(EASING_KEYWORDS[e.name]);
+  if (typeof e === 'string' || e.kind === 'curve') return null;
+  if (e.kind === 'spring') return bezierCss(springFallback(e.spring));
+  return Object.hasOwn(SPRINGS, e.name) ? bezierCss(EASING_KEYWORDS[e.name]) : null;
 }
 
 export interface EasingPreset {

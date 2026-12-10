@@ -1,5 +1,5 @@
 /**
- * The Easing style (#4524): a named easing or a curve of the author's own as `cubic-bezier(x1, y1, x2, y2)`, its times
+ * The Easing style (#4524): a named easing or a curve of the author’s own as `cubic-bezier(x1, y1, x2, y2)`, its times
  * kept inside 0 to 1, stored rounded, and written as standard `transition-timing-function`.
  */
 import { describe, expect, it } from 'vitest';
@@ -11,6 +11,7 @@ import {
   EASING_PRESETS,
   bezierCss,
   canonicalEasing,
+  easingError,
   easingRange,
   describeEasing,
   easingCss,
@@ -18,8 +19,14 @@ import {
   easingFallbackCss,
   easingPreset,
   easingSamples,
-  parseEasing
+  easingSpring,
+  parseEasing,
+  springError,
+  springResidual,
+  SPRING_LIMITS,
+  SPRING_SETTLE
 } from '@shared/easing';
+import { transitionCss, transitionError } from '@shared/transitions';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
@@ -44,6 +51,16 @@ function set(s: ProjectState, value: unknown, property = 'transitionEasing'): Pr
   return applyOperations(s, [v.op as EditOperation]).state;
 }
 const styles = (s: ProjectState) => home(s).nodes.n_box.styles;
+/** A spring's progress at time t, unclamped, from the closed form, for checking the module's own against. */
+function easingSamplesRaw(zeta: number, omega: number, t: number): number {
+  const a = zeta * omega;
+  const k = zeta * zeta - 1;
+  const w = omega * Math.sqrt(Math.abs(k));
+  if (w * t < 1e-9) return 1 - Math.exp(-a * t) * (1 + a * t);
+  return k < 0
+    ? 1 - Math.exp(-a * t) * (Math.cos(w * t) + (a / w) * Math.sin(w * t))
+    : 1 - Math.exp(-a * t) * (Math.cosh(w * t) + (a / w) * Math.sinh(w * t));
+}
 
 describe('easing grammar', () => {
   it('takes every named easing, and a curve of four numbers', () => {
@@ -140,6 +157,126 @@ describe('easing grammar', () => {
     expect(styleToCss('transitionEasing', 'smooth')).toHaveLength(1);
   });
 
+  it('takes a spring of the author’s own as spring(damping, frequency), stored rounded', () => {
+    expect(parseEasing('spring(0.5, 12)')).toEqual({ kind: 'spring', spring: { zeta: 0.5, omega: 12 } });
+    expect(canonicalEasing(' SPRING( .3 ,17.0001 ) ')).toBe('spring(0.3, 17)');
+    expect(canonicalEasing('spring(0.56789, 20)')).toBe('spring(0.568, 20)');
+    expect(validateStyleValue('transitionEasing', 'spring(1, 12)')).toBeNull();
+    expect(describeEasing('spring(0.5,12)')).toBe('spring(0.5, 12)');
+    // The named springs are still named, and read as the spring each one is.
+    expect(easingSpring('spring-bouncy')).toEqual({ zeta: 0.3, omega: 17 });
+    expect(easingSpring('spring(0.6, 15)')).toEqual({ zeta: 0.6, omega: 15 });
+    expect(easingSpring('ease')).toBeNull();
+    for (const bad of ['spring(0.5)', 'spring(0.5, 12, 1)', 'spring(0.5px, 12)', 'spring(, 12)', 'spring(1e0, 12)', 'spring 0.5 12'])
+      expect(validateStyleValue('transitionEasing', bad), bad).not.toBeNull();
+    expect(easingError('spring(0.5)')).toMatch(/two numbers/);
+  });
+
+  it('refuses a spring out of range, at both ends of each number', () => {
+    const { zeta, omega } = SPRING_LIMITS;
+    for (const bad of [`spring(${zeta.min - 0.01}, 20)`, `spring(${zeta.max + 0.01}, 40)`, `spring(0.5, ${omega.min - 0.01})`, `spring(0.5, ${omega.max + 1})`, 'spring(-0.5, 12)'])
+      expect(easingError(bad), bad).toMatch(/damping must be from 0.1 to 2, and its frequency from 1 to 40/);
+    // The ends themselves are taken where the spring settles there.
+    expect(easingError(`spring(${zeta.max}, ${omega.max})`)).toBeNull();
+    expect(easingError(`spring(0.5, ${omega.max})`)).toBeNull();
+    // Rounded first, so what passes is what is stored: 2.0004 rounds to 2.
+    expect(canonicalEasing('spring(2.0004, 40)')).toBe('spring(2, 40)');
+  });
+
+  it('refuses a spring still moving as its run ends, which would snap to rest', () => {
+    // Too little damping: still bouncing at the end.
+    expect(easingError('spring(0.1, 10)')).toMatch(/still moving when its run ends/);
+    expect(springResidual({ zeta: 0.1, omega: 10 })).toBeGreaterThan(SPRING_SETTLE);
+    // Heavily damped and slow: still creeping in at the end, short of rest.
+    expect(easingError('spring(2, 10)')).toMatch(/still moving/);
+    expect(springResidual({ zeta: 2, omega: 10 })).toBeGreaterThan(0.05);
+    // Lightly damped and fast, but at rest by the end and never swinging far after it.
+    expect(springError({ zeta: 0.15, omega: 40 })).toBeNull();
+    // A spring that happens to pass through 1 as the run ends, mid-swing, is still refused: it swings on past it.
+    const crossing = { zeta: 0.1, omega: Math.PI / 2 / Math.sqrt(1 - 0.01) / 1 };
+    expect(springResidual(crossing)).toBeGreaterThan(0.5);
+    // Both named springs settle.
+    for (const name of ['spring-snappy', 'spring-bouncy']) expect(springError(easingSpring(name)!), name).toBeNull();
+  });
+
+  it('measures how far a spring swings past the end exactly, at its first turning point after it', () => {
+    // ζ 0.3, ω 17: swings at w = 17·√0.91 rad per run, its turning points nπ/w; the first after the end is n = 6.
+    const w = 17 * Math.sqrt(1 - 0.09);
+    const turn = (6 * Math.PI) / w;
+    expect(turn).toBeGreaterThan(1);
+    expect((5 * Math.PI) / w).toBeLessThan(1);
+    const atEnd = Math.abs(1 - easingSamplesRaw(0.3, 17, 1));
+    expect(springResidual({ zeta: 0.3, omega: 17 })).toBeCloseTo(Math.max(atEnd, Math.exp(-0.3 * 17 * turn)), 12);
+    // And never less than any later point sampled densely.
+    for (const [zeta, omega] of [[0.3, 17], [0.15, 40], [0.5, 12], [0.9, 8]]) {
+      let far = 0;
+      for (let t = 1; t <= 4; t += 0.0005) far = Math.max(far, Math.abs(1 - easingSamplesRaw(zeta, omega, t)));
+      expect(springResidual({ zeta, omega }), `${zeta}, ${omega}`).toBeGreaterThanOrEqual(far - 1e-12);
+    }
+  });
+
+  it('moves smoothly through critical damping, with no division by zero beside it', () => {
+    const near = ['spring(0.999, 12)', 'spring(1, 12)', 'spring(1.001, 12)'].map((v) => easingSamples(v)!);
+    for (const samples of near) {
+      expect(samples.every(Number.isFinite)).toBe(true);
+      // At or near critical damping a spring never passes rest.
+      expect(Math.max(...samples)).toBeLessThanOrEqual(1);
+    }
+    for (let i = 0; i < near[0].length; i++) {
+      expect(Math.abs(near[0][i] - near[1][i])).toBeLessThanOrEqual(0.002);
+      expect(Math.abs(near[2][i] - near[1][i])).toBeLessThanOrEqual(0.002);
+    }
+    // The values themselves either side of exactly 1, far closer than the samples are rounded.
+    for (const zeta of [1 - 1e-9, 1 + 1e-9, 1 - 1e-13])
+      for (const t of [0.1, 0.5, 1]) expect(easingSamplesRaw(zeta, 12, t)).toBeCloseTo(easingSamplesRaw(1, 12, t), 6);
+    expect(easingFallbackCss('spring(1, 12)')).toBe('cubic-bezier(0.3, 1, 0.5, 1)');
+  });
+
+  it('samples a spring of the author’s own deterministically and writes it as linear() after a fallback that overshoots as far', () => {
+    const value = 'spring(0.4, 14)';
+    const samples = easingSamples(value)!;
+    expect(samples).toHaveLength(41);
+    expect(samples[0]).toBe(0);
+    expect(samples.at(-1)).toBe(1);
+    expect(easingSamples('spring(0.40, 14.000)')).toEqual(samples);
+    expect(samples.slice(0, 6)).toEqual([0, 0.055, 0.197, 0.389, 0.599, 0.8]);
+    expect(easingCss(value)).toBe(`linear(${samples.join(', ')})`);
+    const fallback = easingFallbackCss(value)!;
+    expect(fallback).toMatch(/^cubic-bezier\(0\.3, [\d.]+, 0\.5, 1\)$/);
+    expect(easingFallbackCss(value)).toBe(fallback);
+    // Its curve peaks where the spring's samples do.
+    const [, y1] = easingCurve(value)!;
+    const s = y1 / (3 * y1 - 2);
+    const peak = 3 * s * (1 - s) ** 2 * y1 + 3 * s * s * (1 - s) + s ** 3;
+    expect(peak).toBeCloseTo(Math.max(...samples), 2);
+    // A spring that never overshoots stands in as a curve that never does.
+    expect(easingCurve('spring(1.5, 30)')).toEqual([0.3, 1, 0.5, 1]);
+    expect(styleToCss('transitionEasing', value)).toEqual([
+      `transition-timing-function: ${fallback}`,
+      `transition-timing-function: ${easingCss(value)}`
+    ]);
+    expect(parseCustomCss(`transition-timing-function: ${easingCss(value)}`).error).toBeFalsy();
+    // One the stylesheet cannot write writes nothing.
+    expect(styleToCss('transitionEasing', 'spring(0.1, 10)')).toEqual([]);
+  });
+
+  it('writes a spring of the author’s own in a transition list, after a fallback list', () => {
+    const value = {
+      transitions: [
+        { property: 'opacity', duration: '200ms', easing: 'spring(0.4, 14)' },
+        { property: 'transform', duration: '300ms', easing: 'ease-out' }
+      ]
+    };
+    expect(transitionError(value)).toBeNull();
+    const css = transitionCss(value).join('\n');
+    expect(css).toContain(`transition-timing-function: ${easingFallbackCss('spring(0.4, 14)')}, ease-out`);
+    expect(css).toContain(`transition-timing-function: ${easingCss('spring(0.4, 14)')}, ease-out`);
+    expect(transitionError({ transitions: [{ property: 'opacity', duration: '200ms', easing: 'spring(0.1, 10)' }] })).toMatch(
+      /"easing": spring\(0\.1, 10\) is still moving/
+    );
+    expect(transitionError({ transitions: [{ property: 'opacity', duration: '200ms', easing: 'bounce' }] })).toMatch(/spring\(damping, frequency\)/);
+  });
+
   it('draws a curve in a range that takes in points past 0 and 1', () => {
     expect(easingRange([0.25, 0.1, 0.25, 1], 0)).toEqual({ low: 0, high: 1 });
     expect(easingRange([0.68, -0.6, 0.32, 1.6], 0)).toEqual({ low: -0.6, high: 1.6 });
@@ -164,7 +301,17 @@ describe('the easing style', () => {
     expect(generateSiteCss(s)).not.toContain('transition-timing-function: ease-in');
   });
 
+  it('stores a spring rounded and exports it as linear() after its fallback', () => {
+    let s = set(withBoxes(), 'common', 'transition');
+    s = set(s, ' Spring(0.40, 14.0004) ');
+    expect(styles(s)?.base?.transitionEasing).toBe('spring(0.4, 14)');
+    const css = generateSiteCss(s);
+    expect(css).toContain(`transition-timing-function: ${easingFallbackCss('spring(0.4, 14)')}`);
+    expect(css).toContain(`transition-timing-function: ${easingCss('spring(0.4, 14)')}`);
+  });
+
   it('refuses what is not an easing', () => {
+    expect(() => set(withBoxes(), 'spring(0.1, 10)')).toThrow(/still moving/);
     expect(() => set(withBoxes(), 'steps(4)')).toThrow(/not an easing/);
     expect(() => set(withBoxes(), 'cubic-bezier(0, 9, 1, 1)')).toThrow(/between -5 and 5/);
   });
