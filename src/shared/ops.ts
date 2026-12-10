@@ -3079,7 +3079,13 @@ export const OPERATION_SCHEMAS = {
   'theme.refresh': z
     .object({
       type: z.literal('theme.refresh'),
-      definitionIds: z.array(z.string()).optional().describe('Only these definitions. Defaults to every one that can be updated.')
+      definitionIds: z.array(z.string()).optional().describe('Only these definitions. Defaults to every one that can be updated.'),
+      expected: z
+        .record(z.string(), z.string())
+        .optional()
+        .describe(
+          'By definition ID, the hash of the theme version each was shown with: one the theme no longer ships as its update is refused.'
+        )
     })
     .describe(
       'Update installed theme components to the current theme version. Forked, project and hand-edited components are never changed.'

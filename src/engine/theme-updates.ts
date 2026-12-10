@@ -28,6 +28,7 @@ import { normalizeConnection } from '@shared/collection-rows';
 import { slotIdent } from '@shared/component-names';
 import { liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { inheritedValues } from './inherited-values';
+import { themeUpdatePreview, type ThemeUpdatePreview } from './theme-update-changes';
 
 function own<T>(rec: Record<string, T>, key: string): T | undefined {
   return Object.hasOwn(rec, key) ? rec[key] : undefined;
@@ -144,8 +145,17 @@ function itemStyleConflicts(
 }
 
 export interface ThemeUpdates {
-  /** Installed definitions that can safely take the theme's current version. */
-  available: Array<{ id: string; name: string }>;
+  /**
+   * Installed definitions that can safely take the theme's current version, each with what taking it changes (#5358),
+   * from the same version the checks passed, so Project health describes exactly the update it applies.
+   */
+  available: Array<{
+    id: string;
+    name: string;
+    /** The version it would take, as definitionHash has it: theme.refresh's `expected` names it, so no other is taken. */
+    hash: string;
+    changes: ThemeUpdatePreview;
+  }>;
   /**
    * Definitions whose installed theme version differs that stay as they are, and why. `newer` marks one placed from a
    * later release than the theme installed now: the theme's copy is older, never an update.
@@ -373,6 +383,12 @@ function catalogueText(def: ComponentDefinition): string {
   if (t === undefined) catalogueTexts.set(def, (t = JSON.stringify(def)));
   return t;
 }
+const catalogueHashes = new WeakMap<ComponentDefinition, string>();
+function catalogueHash(def: ComponentDefinition): string {
+  let h = catalogueHashes.get(def);
+  if (h === undefined) catalogueHashes.set(def, (h = definitionHash(def)));
+  return h;
+}
 
 /**
  * The current version of an installed theme definition, from the release it came from (its provenance's pack), and
@@ -452,7 +468,7 @@ export function themeUpdates(state: ProjectState): ThemeUpdates {
       keep(conflicts.join(' '));
       continue;
     }
-    out.available.push({ id: def.id, name: def.name });
+    out.available.push({ id: def.id, name: def.name, hash: catalogueHash(next), changes: themeUpdatePreview(def, next) });
   }
   return out;
 }
@@ -468,6 +484,14 @@ export function themeRefresh(state: ProjectState, op: Op<'theme.refresh'>): { up
     fail(held ? `"${held.name}" cannot be updated: ${held.reason}` : `"${id}" has no theme update.`);
   }
   const targets = op.definitionIds ? [...new Set(op.definitionIds)] : [...ready];
+  // Each as it was described before it was chosen (Project health's list): a theme installed or reloaded since may ship
+  // another version, which is shown again rather than taken unseen.
+  for (const id of targets) {
+    const expected = op.expected && Object.hasOwn(op.expected, id) ? op.expected[id] : undefined;
+    const now = updates.available.find((u) => u.id === id)!;
+    if (expected !== undefined && now.hash !== expected)
+      fail(`"${now.name}" has changed in its theme since its update was listed. Look at what the update changes again before taking it.`);
+  }
   for (const id of targets) {
     const { pack, next } = themeVersionOf(state.components[id])!;
     // Placements keep what they show from the installed version where the new one's defaults differ.

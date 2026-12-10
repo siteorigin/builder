@@ -20,7 +20,8 @@ import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agen
 import { executeTool, toolsForRun, type ToolHost } from '@agent/tools';
 import { checkAuthority, type Authority } from '@agent/scope';
 import { describeSelection, projectSummary } from '@agent/context';
-import { themeUpdateChanges, themeUpdateNote, themeUpdatesSummary, updateThemeComponentTool } from '@agent/theme-update';
+import { themeUpdateNote, themeUpdatesSummary, updateThemeComponentTool } from '@agent/theme-update';
+import { themeUpdateChanges } from '@engine/theme-update-changes';
 import { releasedSource, themeDesignReference } from '@agent/theme-design-reference';
 import { describeOps } from '@agent/report';
 import { ProjectSession } from '../../src/main/project/session';

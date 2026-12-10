@@ -9,12 +9,11 @@
  * its undo, and limited by the run's scope (see scope.ts).
  */
 import { z } from 'zod';
-import type { ComponentDefinition, OwnerRef, ProjectState, PropSchema } from '@shared/types';
+import type { ComponentDefinition, OwnerRef, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { partStyleControls } from '@shared/styles';
-import { axesOf } from '@shared/variants';
 import { listThemes, packsGeneration } from '@catalogue/index';
 import { themeUpdates, themeVersionOf, type ThemeUpdates } from '@engine/theme-updates';
+import { themeUpdateChanges, type ThemeUpdateChanges } from '@engine/theme-update-changes';
 import { getTree, instancesOf, subtreeIds } from '@engine/tree';
 import { componentDetail } from './context';
 import type { ToolDefinition } from './types';
@@ -43,105 +42,6 @@ function newerVersion(state: ProjectState, def: ComponentDefinition): ComponentD
   // A definition placed from a later release than the theme installed now has no newer version here, only an older one.
   if (!u.available.some((a) => a.id === def.id) && !u.kept.some((k) => k.id === def.id && !k.newer)) return undefined;
   return themeVersionOf(def)?.next;
-}
-
-const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && Object.hasOwn(rec, key) ? rec[key] : undefined);
-const optionLabels = (options: Array<{ value: string; label: string }>) => Object.fromEntries(options.map((o) => [o.value, o.label]));
-
-/** A property as the newer version offers it: its label and type, and for a choice its options by stored value and label. */
-function propShape(s: PropSchema) {
-  if (s.type === 'enum') return { label: s.label, type: 'enum', options: optionLabels(s.options) };
-  if (s.type === 'list' || s.type === 'object')
-    return {
-      label: s.label,
-      type: s.type,
-      fields: Object.fromEntries(
-        Object.entries(s.fields).map(([f, fs]) => [
-          f,
-          fs.type === 'enum' ? { type: 'enum', label: fs.label, options: optionLabels(fs.options) } : { type: fs.type, label: fs.label }
-        ])
-      )
-    };
-  return { label: s.label, type: s.type };
-}
-
-/** New choices of an enum: by stored value and label. */
-function newOptions(was: Array<{ value: string }>, now: Array<{ value: string; label: string }>) {
-  const had = new Set(was.map((o) => o.value));
-  return now.filter((o) => !had.has(o.value));
-}
-
-export interface ThemeUpdateChanges {
-  /** New properties, each with its label and type, and a choice's options as { storedValue: label }. */
-  properties?: Record<string, unknown>;
-  /** New choices on properties the installed version has: { property: { storedValue: label } }, or a list or object field's as "property.field". */
-  options?: Record<string, Record<string, string>>;
-  /** New fields of a list's items or an object property: "property.field" with its label and type. */
-  fields?: Record<string, unknown>;
-  /** New public parts to style, by part ID and label. */
-  parts?: Record<string, string>;
-  /** New style controls on parts the installed version has. */
-  styleControls?: Record<string, string[]>;
-  /** New variant axes, or new options on an axis, by option ID and label. */
-  variants?: Record<string, Record<string, string>>;
-  /** New slots for placed content, by slot ID and label. */
-  slots?: Record<string, string>;
-}
-
-/** What the theme's newer version of a definition adds that a placement or its styles can use; empty when it changes only its design or code. */
-export function themeUpdateChanges(def: ComponentDefinition, next: ComponentDefinition): ThemeUpdateChanges {
-  const out: Required<ThemeUpdateChanges> = {
-    properties: {},
-    options: {},
-    fields: {},
-    parts: {},
-    styleControls: {},
-    variants: {},
-    slots: {}
-  };
-  for (const [p, now] of Object.entries(next.properties)) {
-    const was = own(def.properties, p);
-    if (!was || was.type !== now.type) {
-      out.properties[p] = propShape(now);
-      continue;
-    }
-    if (was.type === 'enum' && now.type === 'enum') {
-      const added = newOptions(was.options, now.options);
-      if (added.length) out.options[p] = optionLabels(added);
-    }
-    if ((was.type === 'list' && now.type === 'list') || (was.type === 'object' && now.type === 'object')) {
-      for (const [f, nf] of Object.entries(now.fields)) {
-        const wf = own(was.fields, f);
-        if (!wf || wf.type !== nf.type)
-          out.fields[`${p}.${f}`] =
-            nf.type === 'enum' ? { type: 'enum', label: nf.label, options: optionLabels(nf.options) } : { type: nf.type, label: nf.label };
-        else if (wf.type === 'enum' && nf.type === 'enum') {
-          const added = newOptions(wf.options, nf.options);
-          if (added.length) out.options[`${p}.${f}`] = optionLabels(added);
-        }
-      }
-    }
-  }
-  for (const [k, part] of Object.entries(next.parts)) {
-    if (!own(def.parts, k)) {
-      out.parts[k] = part.label;
-      continue;
-    }
-    // A part without a list of its own (or with an empty one) already offers every control: a list adds none.
-    const was = partStyleControls(def, k);
-    if (!was?.length) continue;
-    const had = new Set(was);
-    const added = (partStyleControls(next, k) ?? []).filter((c) => !had.has(c));
-    if (added.length) out.styleControls[k] = added;
-  }
-  const axesWas = new Map(axesOf(def));
-  for (const [axis, a] of axesOf(next)) {
-    const was = axesWas.get(axis);
-    const added = Object.entries(a.options).filter(([id]) => !own(was?.options, id));
-    if (added.length) out.variants[axis] = Object.fromEntries(added.map(([id, v]) => [id, v.label]));
-  }
-  for (const [slot, d] of Object.entries(next.slots ?? {})) if (!own(def.slots, slot)) out.slots[slot] = d.label;
-  return Object.fromEntries(Object.entries(out).filter(([, v]) => Object.keys(v).length)) as ThemeUpdateChanges;
 }
 
 /** The changes as short lines, for a list of every update: "ctaStyle (Action style): Filled button | Outlined button". */
