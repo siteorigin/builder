@@ -372,13 +372,19 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
 
   /** The editor going to `pageId`, as Pages and the AI's preview control do: the page, and Pages told to show it. */
   const goTo = (pageId: string) =>
-    page.evaluate(`window.setState({ pageId: ${JSON.stringify(pageId)}, pageReveal: { opening: 'w1', pageId: ${JSON.stringify(pageId)} } })`);
+    page.evaluate(
+      `window.setState({ pageId: ${JSON.stringify(pageId)}, pageReveal: { opening: 'w1', pageId: ${JSON.stringify(pageId)} } })`
+    );
 
   it('follows the editor to another page on every artboard, badging one whose design lacks it (#5404)', async () => {
     await shown();
     await goTo('p_about');
     await expect.poll(async () => (await asked()).length).toBe(6);
-    expect((await asked()).slice(3).map((a) => a.request.page)).toEqual([{ pageId: 'p_about' }, { pageId: 'p_about' }, { pageId: 'p_about' }]);
+    expect((await asked()).slice(3).map((a) => a.request.page)).toEqual([
+      { pageId: 'p_about' },
+      { pageId: 'p_about' },
+      { pageId: 'p_about' }
+    ]);
     expect(await page.getByLabel('Page').inputValue()).toBe('p_about');
     await answer(3);
     await answer(4, 'missing');
