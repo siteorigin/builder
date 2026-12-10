@@ -459,7 +459,16 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
         return Math.abs(b.x + b.width - (splitBox.x + splitBox.width));
       })
       .toBeLessThan(1);
-    const opened = (await popover.boundingBox())!;
+    // Where it settles once its opening animation ends: two reads apart that agree.
+    let opened = (await popover.boundingBox())!;
+    await expect
+      .poll(async () => {
+        const was = opened;
+        await page.waitForTimeout(50);
+        opened = (await popover.boundingBox())!;
+        return [opened.x - was.x, opened.y - was.y, opened.width - was.width];
+      })
+      .toEqual([0, 0, 0]);
     // A preset sets the count at once, shows the grid and is kept.
     const counts = popover.getByRole('radiogroup', { name: 'Columns' });
     expect(await counts.getByRole('radio', { name: 'Site', exact: true }).getAttribute('aria-checked')).toBe('true');
