@@ -13,7 +13,7 @@ import {
 import { ArrowDown, ArrowUp, ChevronRight } from 'lucide-react';
 import type { Collection, ProjectState } from '@shared/types';
 import { todayDate } from '@shared/dates';
-import { commitOps, confirmDialog, getState, markDraft, toast } from '../store';
+import { commitOps, confirmDialog, copyTextAction, getState, markDraft, toast } from '../store';
 import { WindowedRows, type RowBlock, type WindowedRowsApi } from '../components/WindowedRows';
 import { Marked } from '../components/ListText';
 import { isImeComposing } from '../lib/ime';
@@ -175,12 +175,15 @@ export function EntryTable({
   const live = useRef(true);
   /** A change the author made that the table let go of unsaved, said with why: nothing typed goes without a word. */
   const lost = (ed: Editing, reason?: string) => {
-    const label = columns.find((c) => c.key === ed.column)?.label ?? 'A cell';
+    const col = columns.find((c) => c.key === ed.column);
+    const label = col?.label ?? 'A cell';
     const title = entryOf(ed.entryId)?.title;
     const what = `Your change to ${label}${title ? ` for “${title}”` : ''} wasn’t saved`;
     const why = reason && reason !== NOT_SAVED ? reason.split(/(?<=\.)\s/)[0] : '';
     const said = why ? `${what}: ${why}` : `${what}.`;
-    toast(said, 'error');
+    // Words typed are offered back to copy, as any field's going away offers them (a live session ending keeps them too).
+    const typed = col && col.editor !== 'select' && col.editor !== 'status' && col.editor !== 'boolean' && ed.value.trim();
+    toast(said, 'error', typed ? copyTextAction(ed.value, labelOf(ed.entryId, ed.column)) : undefined);
     // Saving the project or leaving it meanwhile: it hears so, rather than saying all is saved or leaving without asking.
     if (isSettling()) reportRefused(said);
   };
@@ -699,18 +702,24 @@ export function EntryTable({
     if (c.kind === 'title') return <Marked text={r.title} words={words} />;
     if (c.kind === 'status')
       return e.draft !== false ? <span className="badge amber">Draft</span> : <span className="entry-cell-quiet">Published</span>;
-    if (c.editor === 'boolean')
+    if (c.editor === 'boolean') {
+      const on = cellValue(collection, e, c) === true;
+      // The box is drawn for the eye; the cell says Yes or No to a screen reader, as it changes with Space.
       return (
-        <input
-          type="checkbox"
-          tabIndex={-1}
-          className="entry-cell-check"
-          aria-hidden="true"
-          checked={cellValue(collection, e, c) === true}
-          disabled={!canEdit(r.id, c)}
-          onChange={() => toggle(r.id, grid.indexOf(c))}
-        />
+        <>
+          <input
+            type="checkbox"
+            tabIndex={-1}
+            className="entry-cell-check"
+            aria-hidden="true"
+            checked={on}
+            disabled={!canEdit(r.id, c)}
+            onChange={() => toggle(r.id, grid.indexOf(c))}
+          />
+          <span className="sr-only">{on ? 'Yes' : 'No'}</span>
+        </>
       );
+    }
     return cellText(state, collection, e, c);
   };
 

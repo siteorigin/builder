@@ -65,6 +65,7 @@ const ENTRY = [
   // Edits typed and not saved, as Save and Close Project count them.
   '  drafts: () => useStore.getState().drafting,',
   "  errors: () => useStore.getState().toasts.filter((t) => t.kind === 'error').map((t) => t.text),",
+  '  copies: () => useStore.getState().toasts.flatMap((t) => (t.action?.copies ? [t.action.copies.text] : [])),',
   // What saving the project (Cmd+S) says could not be saved, the field typed in left as a save leaves it.
   '  settle: async () => { const r = await settleEdits(); r.finish(); window.refused = r.refused; return r.problems; },',
   // Keep editing: back to the field the settle found refusing.
@@ -375,6 +376,8 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     expect((await so<string[]>('errors')).some((t) => /^Your change to Years for “Member \d+” wasn’t saved/.test(t))).toBe(true);
     expect(await so('drafts')).toBe(0);
     expect(await so('value', { entryId: second, field: 'years' })).toBe(was);
+    // The notice offers the words back to copy.
+    expect(await so('copies')).toContain('many');
   });
 
   it('moves over the cells with the arrows from the find, and changes one in place with Enter, saved as one entry.update', async () => {
@@ -422,6 +425,8 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press(' ');
     await expect.poll(() => so('value', { entryId: ORDER[1], field: 'lead' })).toBe(true);
+    // Said as Yes to a screen reader, the box itself hidden from it.
+    await expect.poll(() => page.locator('td:focus .sr-only').textContent()).toBe('Yes');
     // Enter on the first column opens the entry.
     await page.keyboard.press('Home');
     await expect.poll(focused).toEqual({ entry: ORDER[1], col: 0, editor: false });
