@@ -1115,8 +1115,22 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     expect(await page.evaluate('window.__reviews')).toEqual([['c_coastal', 'c_bold', 'w1']]);
     const apply = dialog.locator('[data-adopt-apply]');
     expect(await apply.isDisabled()).toBe(true);
+    // Each kind of style starts collapsed (#5436): its whole-kind box, its count and a disclosure show, its tokens don't.
+    const colors = dialog.locator('[data-adopt-group="color"]');
+    const showColors = colors.getByRole('button', { name: 'Show colors changes' });
+    expect(await showColors.getAttribute('aria-expanded')).toBe('false');
+    expect(await dialog.getByRole('checkbox', { name: 'Brand' }).count()).toBe(0);
+    expect(await colors.locator('.adopt-count').textContent()).toBe('0 of 2 changes ticked');
     await dialog.getByRole('checkbox', { name: 'All colors' }).check();
+    expect(await colors.locator('.adopt-count').textContent()).toBe('2 of 2 changes ticked');
     expect(await dialog.locator('[data-adopt-style] input:checked').count()).toBe(2);
+    // Opened and closed, what is ticked stays ticked, and a long value is clipped with its whole in the tooltip.
+    await showColors.click();
+    expect(await dialog.getByRole('checkbox', { name: 'Brand' }).isChecked()).toBe(true);
+    expect(await colors.locator('[data-adopt-style="color.brand"] .adopt-clip').first().getAttribute('title')).toBe('#123456');
+    await colors.getByRole('button', { name: 'Hide colors changes' }).click();
+    expect(await dialog.locator('[data-adopt-style] input:checked').count()).toBe(2);
+    await showColors.click();
     await dialog.getByRole('checkbox', { name: 'Pricing table' }).check();
     await expect.poll(() => apply.textContent()).toBe('Apply 3 changes');
     // Before applying, the list says what the ticks bring that wasn't ticked.
@@ -1322,6 +1336,7 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
       .getByRole('menuitem', { name: /Choose changes/ })
       .click();
     const dialog = page.getByRole('dialog', { name: 'Choose changes from “Coastal”' });
+    await dialog.getByRole('button', { name: 'Show colors changes' }).click();
     await dialog.getByRole('checkbox', { name: 'Brand' }).check();
     await dialog.getByRole('checkbox', { name: 'FAQ' }).check();
     await page.evaluate(`window.__review = ${JSON.stringify(review)}`);

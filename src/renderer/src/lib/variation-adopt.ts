@@ -223,6 +223,12 @@ export function groupState(group: StyleGroup, picks: Picks): 'all' | 'some' | 'n
   return on === 0 ? 'none' : on === parts.length ? 'all' : 'some';
 }
 
+/** How many of a kind of style's changes are ticked, of how many it has: what its collapsed row says. */
+export function groupCount(group: StyleGroup, picks: Picks): { on: number; total: number } {
+  const parts = [...group.styles.map((s) => picks.tokens.has(s.id)), ...(group.colorScheme ? [picks.colorScheme] : [])];
+  return { on: parts.filter(Boolean).length, total: parts.length };
+}
+
 /** A kind of style ticked whole, or cleared when it was all ticked already. */
 export function toggleGroup(group: StyleGroup, picks: Picks): Picks {
   const on = groupState(group, picks) !== 'all';

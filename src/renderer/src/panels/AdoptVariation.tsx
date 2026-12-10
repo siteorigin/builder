@@ -8,7 +8,7 @@
  * open, keeping what is still ticked. A review that moved on before Apply is compared again and says so.
  */
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { CircleAlert } from 'lucide-react';
+import { ChevronDown, ChevronRight, CircleAlert } from 'lucide-react';
 import type { TokenChange } from '@shared/design-diff';
 import { otherThemeRefusal, type AdoptVariationResult, type VariationReview } from '@shared/variation-adopt';
 import { api, toast, undoAction, useStore } from '../store';
@@ -19,6 +19,7 @@ import {
   adoptRows,
   appliedMessage,
   bringsMessage,
+  groupCount,
   groupState,
   keptPicks,
   pickOf,
@@ -71,6 +72,8 @@ export function AdoptVariation({
   const held = useStore(adoptHeld);
   const [review, setReview] = useState<VariationReview | null>(null);
   const [picks, setPicks] = useState<Picks>(NO_PICKS);
+  // The kinds of style whose individual changes are shown: each starts collapsed, so whole kinds can be picked at a glance.
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [asked, setAsked] = useState(0);
@@ -249,6 +252,9 @@ export function AdoptVariation({
                   {stylesHeld && <p className="adopt-note">{stylesHeld}</p>}
                   {rows.styles.map((group) => {
                     const state = groupState(group, picks);
+                    const { on, total } = groupCount(group, picks);
+                    const open = expanded.has(group.domain);
+                    const listId = `${uid}-${group.domain}`;
                     return (
                       <fieldset key={group.domain} className="adopt-group" disabled={!!stylesHeld} data-adopt-group={group.domain}>
                         <legend>
@@ -262,8 +268,29 @@ export function AdoptVariation({
                             />
                             <span className="adopt-name">All {group.label.toLowerCase()}</span>
                           </label>
+                          <span className="adopt-count">
+                            {on} of {total} {total === 1 ? 'change' : 'changes'} ticked
+                          </span>
+                          <button
+                            type="button"
+                            className="btn btn-sm adopt-toggle"
+                            aria-expanded={open}
+                            aria-controls={listId}
+                            aria-label={`${open ? 'Hide' : 'Show'} ${group.label.toLowerCase()} changes`}
+                            onClick={() =>
+                              setExpanded((was) => {
+                                const next = new Set(was);
+                                if (!next.delete(group.domain)) next.add(group.domain);
+                                return next;
+                              })
+                            }
+                          >
+                            {open ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
+                            {open ? 'Hide' : 'Show'}
+                          </button>
                         </legend>
-                        <ul>
+                        {/* Kept mounted when collapsed, so what is ticked stays ticked. */}
+                        <ul id={listId} hidden={!open}>
                           {group.styles.map((s) => (
                             <li key={s.id}>
                               <label className="adopt-row" data-adopt-style={s.id}>
@@ -446,7 +473,9 @@ function Values({ change }: { change: TokenChange }) {
     ) : (
       <>
         {change.group === 'color' && <span className="adopt-swatch" style={{ '--chip': v } as CSSProperties} aria-hidden="true" />}
-        <span className={family ? undefined : 'mono'}>{family ?? v}</span>
+        <span className={family ? 'adopt-clip' : 'adopt-clip mono'} title={family ?? v} tabIndex={0}>
+          {family ?? v}
+        </span>
       </>
     );
   return (
