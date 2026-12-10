@@ -605,6 +605,37 @@ describe('theme component updates', () => {
       expect(sha256Hex(text)).toBe(createHash('sha256').update(text).digest('hex'));
   });
 
+  /** A release after the installed Foundation's: what a project made where a newer Foundation was installed records. */
+  const later = () => {
+    const [major, minor, patch] = getTheme('foundation').version.split(/[.-]/).map(Number);
+    return `${major}.${minor}.${patch + 1}`;
+  };
+
+  it('never offers or applies an older release over a component placed from a newer one (#5354)', async () => {
+    const state = outdated((s) => {
+      s.themeLock.components['foundation.hero.centered'].version = later();
+    });
+    const hero = state.components['foundation.hero.centered'];
+    const before = JSON.stringify(hero);
+    const u = themeUpdates(state);
+    expect(u.available.map((x) => x.id)).not.toContain(hero.id);
+    const kept = u.kept.find((k) => k.id === hero.id);
+    expect(kept?.reason).toContain(later());
+    expect(kept?.reason).toContain(getTheme('foundation').version);
+    expect(() => applyOperations(state, [{ type: 'theme.refresh', definitionIds: [hero.id] }])).toThrow(/cannot be updated/);
+    const { state: next, results } = applyOperations(state, [{ type: 'theme.refresh' }]);
+    expect(results[0].updated).not.toContain(hero.id);
+    expect(JSON.stringify(next.components[hero.id])).toBe(before);
+    expect(next.themeLock.components[hero.id].version).toBe(later());
+  });
+
+  it('still offers a changed definition from the same release (#5354)', async () => {
+    const state = outdated((s) => {
+      s.themeLock.components['foundation.hero.centered'].version = getTheme('foundation').version;
+    });
+    expect(themeUpdates(state).available.map((x) => x.id)).toContain('foundation.hero.centered');
+  });
+
   it('moves the locked pack version only when the whole set is current', async () => {
     const state = outdated((s) => {
       s.themeLock.theme.version = '0.0.1';

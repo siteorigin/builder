@@ -20,7 +20,7 @@ import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agen
 import { executeTool, toolsForRun, type ToolHost } from '@agent/tools';
 import { checkAuthority, type Authority } from '@agent/scope';
 import { describeSelection, projectSummary } from '@agent/context';
-import { themeUpdateChanges, themeUpdateNote, themeUpdatesSummary } from '@agent/theme-update';
+import { themeUpdateChanges, themeUpdateNote, themeUpdatesSummary, updateThemeComponentTool } from '@agent/theme-update';
 import { describeOps } from '@agent/report';
 import { ProjectSession } from '../../src/main/project/session';
 import { managedDesign } from './fixtures/agent-designs';
@@ -307,6 +307,19 @@ describe('update_theme_component', () => {
         message: expect.stringMatching(/changed outside the theme.*tell the user/s),
         details: { newVersionAdds: { properties: { ctaStyle: expect.anything() } } }
       }
+    });
+    expect(applied).toEqual([]);
+  });
+
+  it('never offers or presents an older release as an update to a header placed from a newer one (#5354)', async () => {
+    const s = beforeActionStyle();
+    const [major, minor, patch] = getTheme('foundation').version.split(/[.-]/).map(Number);
+    s.themeLock.components[HEADER].version = `${major}.${minor}.${patch + 1}`;
+    const { h, applied } = host(s);
+    expect(updateThemeComponentTool(s, { description: '' }, { kind: 'site' })).toBeNull();
+    expect(themeUpdateNote(s, s.components[HEADER])).toBeUndefined();
+    expect((await tool(h, 'update_theme_component', { definitionId: HEADER })).content).toMatchObject({
+      error: { message: expect.stringMatching(/no newer theme version: It comes from .* newer than the/) }
     });
     expect(applied).toEqual([]);
   });
