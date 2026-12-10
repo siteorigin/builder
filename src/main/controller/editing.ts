@@ -346,7 +346,7 @@ export class EditingCoordinator {
         error: { code: 'CONFLICT', message: 'That change was made in a project that is no longer open.', recoverable: false }
       });
     if (expected && this.peers.lifecycle.workspaceKey !== expected.workspaceKey) return Promise.resolve(historyElsewhere(session));
-    const guard = expected && { revision: expected.revision, entryId: expected.entryId };
+    const guard = expected && { revision: expected.revision, entryId: expected.entryId, count: expected.count };
     return session.undo(
       confirmed && { entryId: confirmed.entryId, revision: confirmed.revision },
       (entry) => {
@@ -364,7 +364,7 @@ export class EditingCoordinator {
     const session = this.context.session;
     if (!session) return expected ? Promise.resolve(historyElsewhere(null)) : undefined;
     if (expected && this.peers.lifecycle.workspaceKey !== expected.workspaceKey) return Promise.resolve(historyElsewhere(session));
-    return session.redo(expected && { revision: expected.revision, entryId: expected.entryId });
+    return session.redo(expected && { revision: expected.revision, entryId: expected.entryId, count: expected.count });
   }
 
   undoEntry(entryId: string, key: string): Promise<ApplyResult> {

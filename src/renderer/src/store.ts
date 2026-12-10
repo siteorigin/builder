@@ -65,7 +65,7 @@ import { VIEWPORT_PRESETS, scopeForWidth, type ViewportPreset } from '@shared/st
 import type { SampleContactKind } from '@shared/sample-contact';
 import { openingInSite } from '@shared/editor-opening';
 import { keepSeoSubject, seoSubjectKey, type SeoFilter, type SeoViewSubject } from './lib/seo-view';
-import { viewedSnapshot, type ViewAs } from './lib/view-as-snapshot';
+import { authorSnapshot, viewedSnapshot, type ViewAs } from './lib/view-as-snapshot';
 import { keepViewValid, refExists, treeFor } from '@shared/model';
 import {
   activeWorkspace,
@@ -158,7 +158,7 @@ import type { DefinitionMode } from '@shared/studio';
 import type { ChatFocusRequest } from './lib/page-start';
 import type { ChatCodeAdd, ChatCodeFocus } from './lib/chatCodeHandoff';
 import { hasRoom, liveFor, type RelayClock } from './lib/live-session';
-import { guestUndo } from './lib/history-steps';
+import { appliedCount, guestUndo } from './lib/history-steps';
 import { createTransport } from './lib/transport';
 import { createMemoryRelease } from './lib/release-memory';
 
@@ -2337,17 +2337,30 @@ const HISTORY_SHOWN_MS = 3000;
 /** An Undo or Redo is on its way (projectHistory): sent, and not shown yet, or a guest's change is being asked about. */
 let historyBusy = false;
 /**
- * Separate presses of Undo and Redo made while a step is on its way (#4058), in the order they were made, each sent in
- * turn once the editor shows the step before it. Null while presses are dropped instead: no step is on its way, or a
- * guest's change is being asked about.
+ * Separate presses of Undo and Redo made while a step is on its way (#4058), in the order they were made, sent in turn
+ * once the editor shows the step before them: those made the same way in a row together, as one step (#5305). Null
+ * while presses are dropped instead: no step is on its way, or a guest's change is being asked about.
  */
 let historyQueue: Array<'undo' | 'redo'> | null = null;
+/**
+ * Presses sent together (#5305) that may come back: the project takes as many steps as it can in one go and says how
+ * many (ApplyResult.historySteps), and the presses it did not take wait again, first in line. Let go of with the presses
+ * waiting, so a reply never brings back presses dropped meanwhile.
+ */
+let pressesSent: { count: number } | null = null;
 /** Lands the presses waiting, followed as a change on its way (lib/pending) so Save and leaving wait for them too. */
 let pressesLanded: (() => void) | null = null;
 
-/** The presses waiting are let go of, unsent: Save and leaving no longer wait for them. */
+/** The presses waiting are let go of, unsent, with those sent together that could come back: Save and leaving no longer wait for them. */
 function dropPresses() {
   if (historyQueue) historyQueue.length = 0;
+  pressesSent = null;
+  landPresses();
+}
+
+/** Save and leaving stop waiting for presses once none waits and none sent together can come back. */
+function landPresses() {
+  if (historyQueue?.length || pressesSent) return;
   pressesLanded?.();
   pressesLanded = null;
 }
@@ -2390,10 +2403,12 @@ function releaseHistory() {
  * saved and shown: a repeat made meanwhile (`repeat`: a held key's, or a press that may be one), in either direction,
  * is dropped, never kept for later, so letting go stops within a step of what the editor shows instead of undoing on
  * for seconds. A separate press made meanwhile (a key pressed again, a click, a menu choice) is not dropped (#4058):
- * the presses wait their turn and each takes one step, in the order made. Each goes only once the step before it is
- * saved and shown, and only while History is just as that step left it: a change the author starts meanwhile drops
- * the presses still waiting, so nothing pressed before an edit is taken after it, and the project refuses one sent
- * after a change it has not shown yet (a guest's, say), changing nothing.
+ * the presses wait their turn and each takes one step, in the order made. They go once the step before them is saved
+ * and shown, and only while History is just as that step left it: a change the author starts meanwhile drops the
+ * presses still waiting, so nothing pressed before an edit is taken after it, and the project refuses one sent after
+ * a change it has not shown yet (a guest's, say), changing nothing. Presses waiting that go the same way in a row go
+ * together, as one step through as many of History's steps (#5305): a quick run of presses is one save and one
+ * update of the editor, not one for each, and lands where the presses one at a time would.
  *
  * An Undo that would take back a live-session guest's change (#2192) asks first, naming it, and sends nothing unless
  * the author confirms; it then takes back only that step as it was shown, and the project refuses it once History has
@@ -2403,7 +2418,8 @@ function releaseHistory() {
 export function projectHistory(action: 'undo' | 'redo', repeat = false) {
   if (historyBusy) {
     if (repeat || !historyQueue) return;
-    if (!historyQueue.length) trackApply(new Promise<ApplyOutcome>((r) => (pressesLanded = () => r({ ok: true }))), false);
+    // Followed until they land, once however many wait: presses sent together may come back while none waits.
+    if (!pressesLanded) trackApply(new Promise<ApplyOutcome>((r) => (pressesLanded = () => r({ ok: true }))), false);
     historyQueue.push(action);
     return;
   }
@@ -2453,7 +2469,8 @@ const GUEST_UNDO_KEY = 'guest-undo';
  * Send an Undo or Redo (projectHistory), followed until the editor shows it. A guest's change taken back as confirmed
  * is said even when nothing on the page shown changes (an SEO title, say), as long as no notice says so already.
  * `expected`: a press that waited behind another (#4058), which the project takes only while History is as the editor
- * showed it; refused once it has moved on, it is dropped unsaid, as a press made too late.
+ * showed it; refused once it has moved on, it is dropped unsaid, as a press made too late. With a `count`, presses made
+ * the same way in a row, sent together (#5305).
  */
 function sendHistory(
   action: 'undo' | 'redo',
@@ -2475,13 +2492,26 @@ function sendHistory(
     { guarded: !!expected }
   );
   // An Undo of a deletion made here selects what it brings back (#4199); a Redo of one lets it go, as any change does.
+  // Several sent together select what each brings back in turn, so the last of them stays selected.
   if (action === 'undo')
-    followRestore(before, confirmed?.entryId ?? expected?.entryId ?? (before ? historyEntryFor('undo', before) : undefined), run);
+    followRestore(
+      before,
+      confirmed ? [confirmed.entryId] : before ? historyEntries('undo', authorSnapshot(before), expected?.count ?? 1) : [],
+      run
+    );
   const sentFrom = placeSent();
   historyBusy = true;
   historyQueue ??= [];
+  const together = (expected?.count ?? 1) > 1 ? (pressesSent = { count: expected!.count! }) : null;
+  /** Presses sent together that all went, or none: none of them comes back to wait again. */
+  const settled = (r: ApplyResult | null | undefined) => {
+    if (!together || pressesSent !== together || (r?.ok && (r.historySteps ?? 0) < together.count)) return;
+    pressesSent = null;
+    landPresses();
+  };
   void run.then(
     (r) => {
+      settled(r);
       if (expected && r?.error?.code === 'STALE_REVISION') return;
       if (r && !r.ok && r.error) toast(r.error.message, 'error');
       else if (r?.ok && before) {
@@ -2492,53 +2522,102 @@ function sendHistory(
         void showHistoryChange(r, before, sentFrom);
       }
     },
-    (e: unknown) => toast(errorText(e), 'error')
+    (e: unknown) => (settled(null), toast(errorText(e), 'error'))
   );
+  const viewing = getState().viewAs?.id;
   // It settles once, and only then can the next go.
   stepShown(
     action,
     before,
     run,
     HISTORY_SHOWN_MS,
-    () => !!historyQueue?.length,
-    (r) => takeNext(action, before, r)
+    () => !!historyQueue?.length || (!!together && pressesSent === together),
+    (r) => takeNext(action, before, r, together, viewing)
   );
 }
 
 /**
  * The step `action` took from History as `before` showed it is shown, or let go of (stepShown, with its reply `r` when
- * that came first). The next press waiting goes now, while the editor shows just what the step left: the same opening at
- * the step's own revision, the next after the one it was sent at, with the entry it was sent for taken. Anything else
- * (another change saved or shown since, a refusal, the project left or being left) drops the presses waiting.
+ * that came first). The next presses waiting go now, while the editor shows just what the step left: the same opening
+ * (and View as preview) at the step's own revision, the next after the one it was sent at, with History's steps as they
+ * were and the steps it took taken. Those made the same way in a row go together (#5305); of presses sent `together`,
+ * those the project did not take go first. Anything else (another change saved or shown since, a refusal, the project
+ * left or being left) drops the presses waiting. History is read as the author's own (a View as preview's shows none
+ * of its steps to a copy editor), and the step is sent from what the editor shows.
  */
-function takeNext(action: 'undo' | 'redo', before: ProjectSnapshot | null, r: ApplyResult | null) {
+function takeNext(
+  action: 'undo' | 'redo',
+  before: ProjectSnapshot | null,
+  r: ApplyResult | null,
+  together: { count: number } | null,
+  viewing: string | undefined
+) {
   const s = getState();
   const now = s.snapshot;
   // A live-session guest's Undo and Redo take only its own edits (#4648), which its History does not list: what the
-  // host offers it next says whether there is another to take.
+  // host offers it next says whether there is another to take. Its presses go one at a time.
   const guest = !!before && isRemoteOpening(before.workspaceKey);
-  const entry = before && !guest ? historyEntryFor(action, before) : undefined;
+  // How many steps it took: one, unless it was presses sent together, which the reply says.
+  const took = !r?.ok ? 0 : together ? (r.historySteps ?? 0) : 1;
   const exact =
     !!r?.ok &&
     !!now &&
     !s.leaving &&
+    s.viewAs?.id === viewing &&
     now.workspaceKey === before?.workspaceKey &&
     // Nothing saved between what the editor showed when the step was sent and the step itself (a setting, say).
     r.revision === before.revision + 1 &&
     now.revision === r.revision &&
-    (guest || (entry !== undefined && now.history?.entries.find((e) => e.id === entry)?.applied === (action === 'redo')));
-  while (exact && historyQueue?.length) {
-    const next = historyQueue.shift()!;
-    const entryId = guest ? guestStepFor(next, now) : historyEntryFor(next, now);
-    // Nothing left to take that way: pressed on its own just then, it would change nothing either.
+    took >= 1 &&
+    took <= (together?.count ?? 1) &&
+    (guest || historyMoved(authorSnapshot(before), authorSnapshot(now), action, took));
+  const mine = !!together && pressesSent === together;
+  if (mine) pressesSent = null;
+  // Those it did not take wait again, first in line, as pressed.
+  if (exact && mine && historyQueue) historyQueue.unshift(...Array.from({ length: together.count - took }, () => action));
+  const shown = now && authorSnapshot(now);
+  while (exact && shown && historyQueue?.length) {
+    const next = historyQueue[0];
+    let run = 1;
+    while (!guest && historyQueue[run] === next) run++;
+    historyQueue.splice(0, run);
+    const entryId = guest ? guestStepFor(next, shown) : historyEntryFor(next, shown);
+    // Nothing left to take that way: pressed on their own just then, they would change nothing either. Presses beyond
+    // what is left would change nothing after it.
     if (entryId === undefined) continue;
-    const last = !historyQueue.length;
-    startHistory(next, now, { workspaceKey: now.workspaceKey, revision: now.revision, entryId });
+    const count = guest ? 1 : Math.min(run, stepsLeft(next, shown));
+    startHistory(next, now, { workspaceKey: now.workspaceKey, revision: now.revision, entryId, ...(count > 1 ? { count } : {}) });
     // Followed by the step itself from here on.
-    if (last && historyQueue?.length === 0) dropPresses();
+    landPresses();
     return;
   }
   releaseHistory();
+}
+
+/**
+ * Whether History as `now` shows it is History as `before` showed it moved `took` steps `action`'s way, and nothing
+ * else: the same steps, in the same order.
+ */
+function historyMoved(before: ProjectSnapshot, now: ProjectSnapshot, action: 'undo' | 'redo', took: number): boolean {
+  const was = before.history?.entries ?? [];
+  const is = now.history?.entries ?? [];
+  if (was.length !== is.length || was.some((e, i) => e.id !== is[i].id)) return false;
+  return appliedCount(is) === appliedCount(was) + (action === 'redo' ? took : -took);
+}
+
+/** How many of History's steps, as `snap` shows it, are left to take `action`'s way. */
+function stepsLeft(action: 'undo' | 'redo', snap: ProjectSnapshot): number {
+  const entries = snap.history?.entries ?? [];
+  const cursor = appliedCount(entries);
+  return action === 'undo' ? cursor : entries.length - cursor;
+}
+
+/** The `count` History entries Undo takes back, or Redo brings back, next, in that order, by History as `snap` shows it. */
+function historyEntries(action: 'undo' | 'redo', snap: ProjectSnapshot, count: number): string[] {
+  const entries = snap.history?.entries ?? [];
+  const cursor = appliedCount(entries);
+  const ahead = action === 'undo' ? entries.slice(Math.max(0, cursor - count), cursor).reverse() : entries.slice(cursor, cursor + count);
+  return ahead.map((e) => e.id);
 }
 
 /**
@@ -2551,10 +2630,7 @@ function guestStepFor(action: 'undo' | 'redo', snap: ProjectSnapshot): string | 
 
 /** The History entry an Undo takes back, or a Redo brings back, by History as `snap` shows it. */
 function historyEntryFor(action: 'undo' | 'redo', snap: ProjectSnapshot): string | undefined {
-  const entries = snap.history?.entries ?? [];
-  const next = entries.findIndex((e) => !e.applied);
-  const cursor = next < 0 ? entries.length : next;
-  return (action === 'undo' ? entries[cursor - 1] : entries[cursor])?.id;
+  return historyEntries(action, snap, 1)[0];
 }
 
 /**
@@ -2635,7 +2711,7 @@ async function noticeElsewhere(action: 'undo' | 'redo', r: ApplyResult, before: 
   if (!(await shownAt(r.revision, opening))) return false;
   const s = getState();
   if (s.snapshot?.workspaceKey !== opening) return false;
-  const notice = historyNotice(action, r.label ?? label, r.changed, s, before.state, s.snapshot.state);
+  const notice = historyNotice(action, r.label ?? label, r.changed, s, before.state, s.snapshot.state, r.historySteps);
   if (!notice) return false;
   const show = notice.show;
   historyToast(
@@ -4349,19 +4425,22 @@ const deletedAll = (d: Deletion, state: ProjectState) => {
 };
 
 /**
- * Follow an Undo of History entry `entryId`, sent with `before` shown, when it takes back a deletion made here: noted
- * with that entry, or else any still on its way with what it took gone from `before` (an Undo pressed as soon as one
- * showed, the newest change). It shows as what was deleted coming back, which can come before its reply: an Undo of an
- * older deletion from its notice puts it back as a new change, which History knows only by its revision. One that
- * brings nothing back is let go once its reply's revision shows.
+ * Follow an Undo of History entries `entryIds` (newest first: one, or several sent together, #5305), sent with `before`
+ * shown, when it takes back deletions made here: noted with those entries, or else any still on its way with what it
+ * took gone from `before` (an Undo pressed as soon as one showed, the newest change). It shows as what was deleted
+ * coming back, which can come before its reply: an Undo of an older deletion from its notice puts it back as a new
+ * change, which History knows only by its revision. One that brings nothing back (an entry the project did not take
+ * after all) is let go once its reply's revision shows.
  */
-function followRestore(before: ProjectSnapshot | null, entryId: string | undefined, run: Promise<ApplyResult | null | undefined>) {
+function followRestore(before: ProjectSnapshot | null, entryIds: readonly string[], run: Promise<ApplyResult | null | undefined>) {
   if (!before) return;
   const here = deletions.filter((d) => d.workspaceKey === before.workspaceKey && deletedAll(d, before.state));
-  const noted = here.find((d) => entryId !== undefined && d.entryId === entryId);
+  // Taken back in turn, the newest first, each selecting what it brings back: the oldest stays selected, as when they
+  // are pressed one at a time.
+  const noted = entryIds.flatMap((id) => here.filter((d) => d.entryId === id));
   // Several on their way are each followed, the newest first: those an Undo brings back together are selected in turn,
   // so the one sent first, which took all of it (a later one asked for what it was already taking), is what stays.
-  const followed = noted ? [noted] : here.filter((d) => d.entryId === null).reverse();
+  const followed = noted.length ? noted : here.filter((d) => d.entryId === null).reverse();
   const s = getState();
   for (const deletion of followed) {
     const mine: Restoring = {
@@ -4475,7 +4554,7 @@ export function undoAction(r: { entryId?: string; revision: number; workspaceKey
       const sentFrom = placeSent();
       const run = trackHistory(() => api.project.undoEntry(entryId, workspaceKey));
       // A deletion's notice brings back what it took selected (#4199), as Undo does.
-      if (before?.workspaceKey === workspaceKey) followRestore(before, entryId, run);
+      if (before?.workspaceKey === workspaceKey) followRestore(before, [entryId], run);
       void run.then(
         (res) => {
           if (!res.ok)

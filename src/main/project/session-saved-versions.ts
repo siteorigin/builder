@@ -357,7 +357,7 @@ export interface SavedVersionsHost {
     why: string | null,
     stopped?: () => boolean
   ) => Promise<{ ok: boolean; message?: string; id?: string; name?: string; missing?: string[] }>;
-  travel: (to: number, checkpointRun?: string) => Promise<ApplyResult>;
+  travel: (to: number, checkpointRun?: string, reach?: TravelReach) => Promise<ApplyResult>;
   unloadedEdit: (skip: Set<string>) => Promise<string | null>;
   readonly unsettled: boolean;
   readonly versionHashes: HashMemo;
@@ -2551,8 +2551,16 @@ export function inHistoryNow(session: SavedVersionsHost, path: string, text: str
  * nearer the present are taken back, or the ones before it redone), or nothing changes. Only where it arrives is
  * checked as a whole project, since nothing in between is ever saved.
  */
-/** `checkpointRun`: the active run taking this step for the author (stepHistoryForRun), which goes on from where it leaves. */
-export async function travel(session: SavedVersionsHost, to: number, checkpointRun?: string): Promise<ApplyResult> {
+/** Whether a move through History (travel) got as far as writing: one refused before it changed nothing at all. */
+export interface TravelReach {
+  write: boolean;
+}
+
+/**
+ * `checkpointRun`: the active run taking this step for the author (stepHistoryForRun), which goes on from where it leaves.
+ * `reach` hears whether it got as far as writing.
+ */
+export async function travel(session: SavedVersionsHost, to: number, checkpointRun?: string, reach?: TravelReach): Promise<ApplyResult> {
   const h = session.history;
   const direction = to < h.cursor ? 'undo' : 'redo';
   // In the order they are taken back or put back.
@@ -2830,6 +2838,7 @@ export async function travel(session: SavedVersionsHost, to: number, checkpointR
   const back =
     crossed && direction === 'undo' ? { entry: steps[0].id, id: holder !== null && !session.ownerUnknown ? holder : undefined } : undefined;
   const before = session.docs;
+  if (reach) reach.write = true;
   try {
     // The cursor moves in the same journaled change as the documents and files, so a crash never separates them.
     changed = (
@@ -2879,13 +2888,23 @@ export async function travel(session: SavedVersionsHost, to: number, checkpointR
 }
 
 /**
+ * What History showed for a press that waited behind another (#4058): the revision and the entry next to take, and how
+ * many presses made the same way in a row were sent together (#5305), one when absent.
+ */
+export interface StepExpectation {
+  revision: number;
+  entryId: string;
+  count?: number;
+}
+
+/**
  * A step sent with what History showed (`expected`, #4058) goes only while the project stands at that revision with
  * that entry next to take: otherwise it is refused, changing nothing.
  */
 function historyMoved(
   session: SavedVersionsHost,
   entry: HistoryEntry | undefined,
-  expected: { revision: number; entryId: string } | undefined
+  expected: StepExpectation | undefined
 ): ApplyResult | null {
   if (!expected || (session.revision === expected.revision && entry?.id === expected.entryId)) return null;
   return {
@@ -2907,7 +2926,7 @@ export function undo(
   session: SavedVersionsHost,
   confirmedGuest?: { entryId: string; revision: number },
   undone?: (entry: { label: string; guestName: string; guestGrant?: string }) => void,
-  expected?: { revision: number; entryId: string }
+  expected?: StepExpectation
 ): Promise<ApplyResult> {
   return session.serialize(async () => {
     if (session.activeRun)
@@ -2941,6 +2960,8 @@ export function undo(
           recoverable: true
         }
       };
+    // Presses sent together never start at a guest's step, which is asked about first, nor take one after it.
+    if (expected?.count !== undefined) return stepsTogether(session, 'undo', expected.count);
     const r = await session.travel(session.history.cursor - 1);
     if (r.ok && guestName) undone?.({ label: entry.label, guestName, ...(entry.guestGrant ? { guestGrant: entry.guestGrant } : {}) });
     return r;
@@ -2948,7 +2969,7 @@ export function undo(
 }
 
 /** Redo the next History step. `expected`: see historyMoved. */
-export function redo(session: SavedVersionsHost, expected?: { revision: number; entryId: string }): Promise<ApplyResult> {
+export function redo(session: SavedVersionsHost, expected?: StepExpectation): Promise<ApplyResult> {
   return session.serialize(async () => {
     if (session.activeRun)
       return { ok: false, revision: session.revision, error: { code: 'BUSY', message: 'Stop the AI before redoing.', recoverable: true } };
@@ -2959,8 +2980,45 @@ export function redo(session: SavedVersionsHost, expected?: { revision: number; 
     if (moved) return moved;
     if (!entry)
       return { ok: false, revision: session.revision, error: { code: 'INVALID_ARGUMENT', message: 'Nothing to redo.', recoverable: true } };
+    if (expected?.count !== undefined) return stepsTogether(session, 'redo', expected.count);
     return session.travel(session.history.cursor + 1);
   });
+}
+
+/**
+ * Presses of Undo or Redo made the same way in a row, sent together (#5305): up to `count` steps from where History
+ * stands, taken in one change, as far as separate presses would each take one and land just where they would. A run
+ * stops before a step that goes alone or asks first: a live-session guest's step on Undo (#2192), one Content mode
+ * keeps (#2403), and a switch between conversations' designs (#5170). It moves through one conversation's steps, or
+ * the steps of none, at a time, that conversation's branch moving with them as one step at a time moves it: a branch
+ * follows the site only from the design its head holds (followBranch), so while its head holds another design one
+ * step goes, and the next press asks again from there. A run refused before anything was written (a page
+ * changed outside the app since, say) takes one step instead, so a press still lands as far as it would on its own and
+ * the press that can't go is refused as it would be. The reply says how many steps were taken (`historySteps`); the
+ * editor sends the presses not taken again. Called inside the session's queue, with the next step checked already.
+ */
+async function stepsTogether(session: SavedVersionsHost, direction: 'undo' | 'redo', count: number): Promise<ApplyResult> {
+  const h = session.history;
+  // In the order they are taken back or put back.
+  const ahead = direction === 'undo' ? h.entries.slice(0, h.cursor).reverse() : h.entries.slice(h.cursor);
+  const first = ahead[0];
+  const content = contentModeOn(session.state);
+  let n = 1;
+  if (!first.switched && !(content && !first.contentMode))
+    while (n < Math.min(count, ahead.length)) {
+      const e = ahead[n];
+      if (e.switched || e.branch !== first.branch || (direction === 'undo' && e.guestName) || (content && !e.contentMode)) break;
+      n++;
+    }
+  if (n > 1 && first.branch !== undefined && !(await session.headIsDesign(first.branch, session.docs))) n = 1;
+  const delta = direction === 'undo' ? -1 : 1;
+  const reach: TravelReach = { write: false };
+  let r = await session.travel(h.cursor + delta * n, undefined, reach);
+  if (!r.ok && n > 1 && !reach.write) {
+    n = 1;
+    r = await session.travel(session.history.cursor + delta);
+  }
+  return r.ok ? { ...r, historySteps: n } : r;
 }
 
 /**

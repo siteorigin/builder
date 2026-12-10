@@ -10,8 +10,19 @@ import type { HistoryExpectation } from '@shared/api';
 export function historyExpectation(v: unknown): HistoryExpectation | null | undefined {
   if (v === undefined || v === null) return undefined;
   const o = v as Record<string, unknown>;
-  return typeof o === 'object' && typeof o.workspaceKey === 'string' && typeof o.entryId === 'string' && Number.isInteger(o.revision)
-    ? { workspaceKey: o.workspaceKey, entryId: o.entryId, revision: o.revision as number }
+  // Presses sent together (#5305): one or more. A count that can't be read refuses the step, as the rest does.
+  const count = o.count === undefined || (Number.isSafeInteger(o.count) && (o.count as number) >= 1);
+  return typeof o === 'object' &&
+    typeof o.workspaceKey === 'string' &&
+    typeof o.entryId === 'string' &&
+    Number.isInteger(o.revision) &&
+    count
+    ? {
+        workspaceKey: o.workspaceKey,
+        entryId: o.entryId,
+        revision: o.revision as number,
+        ...(o.count !== undefined ? { count: o.count as number } : {})
+      }
     : null;
 }
 

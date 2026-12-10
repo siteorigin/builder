@@ -49,7 +49,8 @@ const titleOf = (state: ProjectState | undefined, id: string) => state?.pages[id
  * The notice for an Undo or Redo of `label` that wrote `changed`, or null when there is nothing to say: it changed no
  * page but the one on screen, where the author sees it happen. `before` is the project as it stood when
  * the step was asked for and `after` as it stands once the step is shown, so a page the step removed is still named
- * (an undone page addition) but never offered, and one it brought back is offered.
+ * (an undone page addition) but never offered, and one it brought back is offered. `steps`: how many of History's
+ * steps it took, when presses were sent together (#5305); several are said by how many.
  */
 export function historyNotice(
   direction: 'undo' | 'redo',
@@ -57,15 +58,16 @@ export function historyNotice(
   changed: readonly string[] | undefined,
   place: ShownPlace,
   before: ProjectState | undefined,
-  after: ProjectState | undefined
+  after: ProjectState | undefined,
+  steps = 1
 ): HistoryNotice | null {
   // Only the pages out of sight: one changed on the page shown too may look no different there (a link's destination).
   const pages = changedPages(changed).filter((id) => !pageInSight(place, id));
   if (!pages.length) return null;
   const titles = pages.map((id) => titleOf(after, id) ?? titleOf(before, id)).filter((t): t is string => !!t);
   const verb = direction === 'undo' ? 'Undid' : 'Redid';
-  const said = label?.trim() ?? '';
-  const what = said ? `“${said}”` : 'a change';
+  const said = steps > 1 ? '' : (label?.trim() ?? '');
+  const what = steps > 1 ? `${steps} changes` : said ? `“${said}”` : 'a change';
   // An editor label already ends with where it was made ("Duplicate Split hero on Contact"), by the page's title then;
   // an AI turn's does not, nor one that only names a page as a link's destination ("Change link to Contact").
   const named = pages.length === 1 && [titleOf(before, pages[0]), titleOf(after, pages[0])].some((t) => !!t && said.endsWith(` on ${t}`));
