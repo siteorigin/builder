@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs';
 import { basename } from 'node:path';
 import type { ChosenTableFile } from '@shared/api';
 import { MAX_TABLE_FILE_BYTES } from '@shared/table-paste';
+import { MAX_FIGMA_FILE_BYTES } from '@shared/figma-import';
 
 export type TextFile =
   { ok: true; text: string } | { ok: false; problem: 'unreadable'; why: string } | { ok: false; problem: 'large' | 'encoding' };
@@ -50,4 +51,15 @@ export async function readTableFile(path: string): Promise<ChosenTableFile> {
       message: `${name} is larger than ${MAX_TABLE_FILE_BYTES / 1024 / 1024} MB, far more than a table holds. Keep only the rows to import.`
     };
   return { ok: false, message: `${name} isn’t saved as UTF-8 text. In the spreadsheet, save it as “CSV UTF-8”, then choose it again.` };
+}
+
+/** A Figma frame's saved JSON, for Insert to place (#5377): its name and text, or why it can't be read. */
+export async function readFigmaFile(path: string): Promise<ChosenTableFile> {
+  const name = basename(path);
+  const read = await readTextFile(path, MAX_FIGMA_FILE_BYTES);
+  if (read.ok) return { ok: true, name, text: read.text };
+  if (read.problem === 'unreadable') return { ok: false, message: `${name} can’t be read: ${read.why}.` };
+  if (read.problem === 'large')
+    return { ok: false, message: `${name} is larger than ${MAX_FIGMA_FILE_BYTES / 1024 / 1024} MB. Export a single frame and choose it.` };
+  return { ok: false, message: `${name} isn’t saved as UTF-8 text, as Figma saves its JSON.` };
 }
