@@ -191,9 +191,10 @@ export function linkedStyles(html: string, url: string): string[] {
   const seen = new Set<string>();
   const out = new Set<string>();
   for (const style of pageStyles(html)) {
+    if (!('href' in style)) continue;
     // Each link once, as a screen reads it: the same sheet for print and for a screen is two.
     const key = `${style.media ?? ''}\n${style.href}`;
-    if (!('href' in style) || seen.has(key)) continue;
+    if (seen.has(key)) continue;
     seen.add(key);
     const media = mediaAt(style.media?.trim() || 'all');
     if (media.known && !media.holds) continue;
