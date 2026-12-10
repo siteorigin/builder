@@ -779,9 +779,11 @@ function revealBelow(el: HTMLElement, bar: HTMLElement | null) {
       ? (parseFloat(getComputedStyle(box).paddingTop) || 0) + (parseFloat(sticky.top) || 0) + bar.getBoundingClientRect().height
       : 0;
   const shown = el.getBoundingClientRect();
+  const start = top + held;
   const under = shown.bottom - bottom;
-  if (under <= 0) return;
-  box.scrollTop += Math.min(under, shown.top - (top + held));
+  const hidden = start - shown.top;
+  if (hidden > 0) box.scrollTop -= hidden;
+  else if (under > 0) box.scrollTop += Math.min(under, -hidden);
 }
 
 /** The devices the stage shows a page on, as its toggle offers them. */
