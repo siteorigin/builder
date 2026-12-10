@@ -62,7 +62,8 @@ const ENTRY = [
   '  value: ({ entryId, field }) => useStore.getState().snapshot.state.collections.team.entries[entryId].values[field] ?? null,',
   '  post: () => useStore.getState().post?.entryId ?? null,',
   // Edits typed and not saved, as Save and Close Project count them.
-  '  drafts: () => useStore.getState().drafting',
+  '  drafts: () => useStore.getState().drafting,',
+  "  errors: () => useStore.getState().toasts.filter((t) => t.kind === 'error').map((t) => t.text)",
   '};'
 ].join('\n');
 
@@ -289,18 +290,25 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     expect(await so('value', { entryId: ORDER[2], field: 'role' })).toBe('Head of kilns');
     expect(await batches()).toHaveLength(2);
     expect(await focused()).toEqual({ entry: ORDER[2], col: role, editor: true });
-    // Left for the find, it keeps the other change, its editor still open with the value typed.
-    await page.locator('input[aria-label^="Find "]').focus();
-    await frames();
-    expect(await so('value', { entryId: ORDER[2], field: 'role' })).toBe('Head of kilns');
-    expect(await batches()).toHaveLength(2);
-    expect(await cell(ORDER[2], role).locator('input').inputValue()).toBe('Thrower');
     // Save and Close Project count it as not saved.
     expect(await so('drafts')).toBe(1);
     // Saved again, knowingly, it replaces it.
-    await cell(ORDER[2], role).locator('input').focus();
     await page.keyboard.press('Enter');
     await expect.poll(() => so('value', { entryId: ORDER[2], field: 'role' })).toBe('Thrower');
+    expect(await so('drafts')).toBe(0);
+    // Changed meanwhile again and then left, the other change is kept, the value typed put back and said so.
+    await cell(ORDER[2], role).focus();
+    await page.keyboard.press('Enter');
+    await so('change', { type: 'entry.update', collectionId: 'team', entryId: ORDER[2], values: { role: 'Head of kilns' } });
+    await page.keyboard.press('ControlOrMeta+A');
+    await page.keyboard.type('Wedger');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => cell(ORDER[2], role).locator('[role="alert"]').count()).toBe(1);
+    await page.locator('input[aria-label^="Find "]').focus();
+    await expect.poll(() => cell(ORDER[2], role).locator('[data-editor]').count()).toBe(0);
+    expect(await so('value', { entryId: ORDER[2], field: 'role' })).toBe('Head of kilns');
+    const title = state.collections.team.entries[ORDER[2]].title;
+    expect(await so('errors')).toContain(`Your change to Role for “${title}” wasn’t saved: Role changed meanwhile to “Head of kilns”.`);
     expect(await so('drafts')).toBe(0);
     // Opened and left as it was, nothing is sent, whether by Enter or by leaving it.
     await cell(ORDER[4], role).focus();
@@ -309,7 +317,7 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     await cell(ORDER[5], role).dblclick();
     await page.locator('input[aria-label^="Find "]').focus();
     await expect.poll(() => cell(ORDER[5], role).locator('[data-editor]').count()).toBe(0);
-    expect(await batches()).toHaveLength(3);
+    expect(await batches()).toHaveLength(4);
   });
 
   it('keeps a row being changed while the find would drop it, and a cell it refused when List is chosen', async () => {
@@ -333,7 +341,8 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     await page.keyboard.press('Enter');
     await expect.poll(() => so('value', { entryId: first, field: 'years' })).toBe(21);
     await expect.poll(drawnRows).not.toContain(first);
-    // A value refused is kept: choosing List says so and goes back to it.
+    // A value refused stays to correct; left (List chosen), it is put back and said so.
+    const was = await so('value', { entryId: second, field: 'years' });
     await cell(second, years).focus();
     await page.keyboard.press('Enter');
     await page.keyboard.press('ControlOrMeta+A');
@@ -342,14 +351,10 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     await expect.poll(() => cell(second, years).locator('[role="alert"]').count()).toBe(1);
     expect(await so('drafts')).toBe(1);
     await page.getByRole('radio', { name: 'List' }).click();
-    await expect.poll(focused).toEqual({ entry: second, col: years, editor: true });
-    expect(await grid().count()).toBe(1);
-    expect(await cell(second, years).locator('input').inputValue()).toBe('many');
-    // Put back, the table can be left.
-    await page.keyboard.press('Escape');
-    expect(await so('drafts')).toBe(0);
-    await page.getByRole('radio', { name: 'List' }).click();
     await expect.poll(() => grid().count()).toBe(0);
+    expect((await so('errors')).some((t: string) => /^Your change to Years for “Member \d+” wasn’t saved/.test(t))).toBe(true);
+    expect(await so('drafts')).toBe(0);
+    expect(await so('value', { entryId: second, field: 'years' })).toBe(was);
   });
 
   it('moves over the cells with the arrows from the find, and changes one in place with Enter, saved as one entry.update', async () => {

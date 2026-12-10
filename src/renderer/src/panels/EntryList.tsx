@@ -2,7 +2,7 @@ import './EntryList.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { AlertTriangle, ChevronRight, FileDown, FileText, Newspaper, Plug, Plus, RefreshCw, Search, Settings2, X } from 'lucide-react';
 import type { Collection } from '@shared/types';
-import { getState, setState, toast, useStore } from '../store';
+import { getState, setState, useStore } from '../store';
 import { guestHeld, shellRole } from '../lib/remote-session';
 import { isCalendarDate } from '@shared/dates';
 import { SOURCE_SYNC_FAILURES, sourceOfCollection, sourceSyncFailureCode } from '@shared/sources';
@@ -145,11 +145,6 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   const projectId = useStore((s) => s.snapshot?.state.manifest.projectId);
   const [shownAs, setShownAs] = useState<EntryView>(() => rememberedEntryView(projectId, collection.settings.id));
   const showAs = (to: EntryView) => {
-    // A table cell keeping a change it couldn't save stays until it is saved or put back: the table is not left with it.
-    if (to !== 'table' && tableApi.current?.held()) {
-      toast('A cell you changed wasn’t saved. Save it with Enter, or press Escape to put it back.', 'error');
-      return;
-    }
     setShownAs(to);
     rememberEntryView(projectId, collection.settings.id, to);
   };

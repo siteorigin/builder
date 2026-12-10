@@ -19,7 +19,7 @@ import { Marked } from '../components/ListText';
 import { isImeComposing } from '../lib/ime';
 import { futurePublishQuestion, type PostRow } from '../lib/posts';
 import { boundSite } from '../lib/publish-changes';
-import { trackApply } from '../lib/pending';
+import { isSettling, reportRefused, trackApply } from '../lib/pending';
 import {
   cellEditable,
   cellPlan,
@@ -37,9 +37,6 @@ export interface EntryTableApi {
   cell(entryId: string): HTMLElement | null;
   /** An entry's row, put in the page first, for where the table is scrolled to; focus stays where it is. */
   row(entryId: string): HTMLElement | null;
-  /** A cell keeps a value it refused or that changed meanwhile: focused, with true, so the table is not left until the
-   *  author saves or puts it back. */
-  held(): boolean;
 }
 
 /** What a save that did not go through says beside its cell, its value kept there to try again. */
@@ -158,8 +155,8 @@ export function EntryTable({
   const editingRef = useRef(editing);
   /**
    * The table's open draft (lib/pending), while a cell holds a value it has not saved: changed from what it opened
-   * with, or refused. Saving the project (Cmd+S) and leaving it settle it as they do any field: the blur saves it, and
-   * one still open (refused, or changed meanwhile by someone else) is said as not saved, Close Project asking first.
+   * with, or refused (its reason the draft's note). Saving the project (Cmd+S) and leaving it settle it as they do any
+   * field: the blur saves it, and one refused then stays open, said as not saved, Close Project asking first.
    */
   const draftKey = `entry-table:${useId()}`;
   /** Change the cell being edited, marking the draft with it, at once: a settle checks drafts right after a save lands. */
@@ -167,24 +164,33 @@ export function EntryTable({
     editingRef.current = next;
     setEditingState(next);
     const open = !!next && (next.value !== next.initial || !!next.error);
-    markDraft(draftKey, open, open ? (next.error ?? 'A table cell you changed has not been saved.') : undefined);
+    markDraft(draftKey, open, open ? (next.error ?? null) : undefined);
   };
   const entryOf = (id: string) => (Object.hasOwn(collection.entries, id) ? collection.entries[id] : undefined);
   const tokens = useRef(0);
+  /** The edit Escape last put back: a save of it still trying again stops. */
+  const putBack = useRef(0);
   const live = useRef(true);
-  /** What the author typed into a cell and the table let go of unsaved (its view changed, its list closed): said so. */
-  const lost = (ed: Editing) => {
+  /** A change the author made that the table let go of unsaved, said with why: nothing typed goes without a word. */
+  const lost = (ed: Editing, reason?: string) => {
     const label = columns.find((c) => c.key === ed.column)?.label ?? 'A cell';
     const title = entryOf(ed.entryId)?.title;
-    toast(title ? `Your change to ${label} for “${title}” wasn’t saved.` : `Your change to ${label} wasn’t saved.`, 'error');
+    const what = `Your change to ${label}${title ? ` for “${title}”` : ''} wasn’t saved`;
+    const why = reason && reason !== NOT_SAVED ? reason.split(/(?<=\.)\s/)[0] : '';
+    toast(why ? `${what}: ${why}` : `${what}.`, 'error');
   };
+  const inputOf = (ed: Editing) => (grid.find((c) => c?.key === ed.column)?.editor === 'boolean' ? ed.value === 'true' : ed.value);
+  // Gone with a change open (the view changed, the find left no rows, the list closed): saved as leaving it would, and
+  // said if it could not be. One changed meanwhile by someone else is never saved over it.
   useEffect(
     () => () => {
       live.current = false;
-      const ed = editingRef.current;
-      // One still saving says so itself if it fails; one refused or changed meanwhile is gone with the table.
-      if (ed && !ed.busy && (ed.error || ed.value !== ed.initial)) lost(ed);
       markDraft(draftKey, false);
+      const ed = editingRef.current;
+      if (!ed || ed.busy || (ed.value === ed.initial && !ed.error)) return;
+      const { save, lost } = latest.current;
+      if (ed.conflicted) return lost(ed, ed.error);
+      void save(ed.entryId, ed.column, inputOf(ed), { value: ed.from }).then((r) => r.reason && lost(ed, r.reason));
     },
     [draftKey]
   );
@@ -204,6 +210,8 @@ export function EntryTable({
     return [...rows.slice(0, at), { ...shownRef.current[was], title: e.title, draft: e.draft !== false }, ...rows.slice(at)];
   }, [rows, editing?.entryId, collection]);
   shownRef.current = shownRows;
+  /** Each row's place in the find's and filter's rows, the list's own (a row kept while changed has the next one's). */
+  const listAt = useMemo(() => new Map(rows.map((r, i) => [r.id, i])), [rows]);
   const ids = useMemo(() => shownRows.map((r) => r.id), [shownRows]);
   /** The rows as shown now, for what runs after a save has landed and the table has drawn again. */
   const idsRef = useRef(ids);
@@ -215,7 +223,7 @@ export function EntryTable({
   // this author's to change (a live session paused, the collection synced, the entry published), said when it held a change.
   useEffect(() => {
     if (!editing || canEdit(editing.entryId, columns.find((c) => c.key === editing.column) ?? null)) return;
-    if (entryOf(editing.entryId) && !editing.busy && (editing.error || editing.value !== editing.initial)) lost(editing);
+    if (!editing.busy && (editing.error || editing.value !== editing.initial)) lost(editing);
     setEditing(null);
   });
 
@@ -240,15 +248,7 @@ export function EntryTable({
   };
   useImperativeHandle(api, () => ({
     cell: (entryId) => (setActive({ row: entryId, col: activeCol }), cellAt(entryId, activeCol)),
-    row: (entryId) => rowsApi.current?.reveal(entryId) ?? null,
-    held: () => {
-      const ed = editingRef.current;
-      if (!ed?.error) return false;
-      const col = grid.findIndex((c) => c?.key === ed.column);
-      setActive({ row: ed.entryId, col });
-      focusCell(ed.entryId, col);
-      return true;
-    }
+    row: (entryId) => rowsApi.current?.reveal(entryId) ?? null
   }));
 
   /**
@@ -265,25 +265,42 @@ export function EntryTable({
     expected?: { value: unknown },
     wanted: () => boolean = () => true
   ) => {
-    // Followed as one change, its waits and second try too, so saving the project and leaving it wait for all of it.
-    const p = trySave(entryId, column, input, expected, wanted);
-    trackApply(
-      p.then(() => ({ ok: true })),
-      false
-    );
+    // Followed as one change, its waits and second try too, so saving the project and leaving it wait for all of it:
+    // all but a question being asked, which the author answers (leaving does not wait on it).
+    let release = () => {};
+    const follow = () => {
+      const d = new Promise<void>((r) => (release = r));
+      trackApply(
+        d.then(() => ({ ok: true })),
+        false
+      );
+    };
+    follow();
+    const ask = async (q: Parameters<typeof confirmDialog>[0]) => {
+      release();
+      try {
+        return await confirmDialog(q);
+      } finally {
+        follow();
+      }
+    };
+    const p = trySave(entryId, column, input, expected, wanted, ask);
+    void p.finally(() => release()).catch(() => {});
     return p;
   };
   const trySave = async (
     entryId: string,
     column: string,
     input: string | boolean,
-    expected?: { value: unknown },
-    wanted: () => boolean = () => true
+    expected: { value: unknown } | undefined,
+    wanted: () => boolean,
+    ask: typeof confirmDialog
   ): Promise<{ done: boolean; reason?: string; conflict?: { now: unknown } }> => {
     // A draft dated after today is asked about, as Publish asks, whichever try finds it so; asking is no try.
     let asked: string | null = null;
     for (let tries = 0; tries < 2;) {
-      if (!live.current || !wanted()) return { done: false };
+      // Gone with the table, a save still goes on (the author left the cell to save it); put back, it stops.
+      if (!wanted()) return { done: false };
       const s = getState().snapshot;
       if (!s || s.workspaceKey !== opening) return { done: false };
       const plan = cellPlan(s.state, collectionId, entryId, column, input, expected);
@@ -297,7 +314,7 @@ export function EntryTable({
         const q = futurePublishQuestion(e?.publishedAt, noun, language, todayDate(), boundSite(getState()));
         if (q && asked === null) {
           asked = q.subject ?? '';
-          if ((await confirmDialog(q)) !== true) return { done: false };
+          if ((await ask(q)) !== true) return { done: false };
           continue;
         }
         // Dated otherwise since it was asked about: asked again rather than published on an old answer.
@@ -358,38 +375,35 @@ export function EntryTable({
    * Save the cell being changed, then move on: on Enter down, on Tab across. A blur saves it where it is and leaves focus
    * wherever it went. Left as it opened, nothing is sent.
    */
+  /** This drawing's save and words, for the table's last moment (its unmount), which only the first drawing's effect sees. */
+  const latest = useRef({ save, lost });
+  latest.current = { save, lost };
+
   const commit = async (move: 'down' | 'right' | 'left' | 'stay' | 'none') => {
     const ed = editingRef.current;
     if (!ed || ed.busy) return;
-    // Left after being told it changed meanwhile: what the other change holds is kept, the editor open with its value.
-    if (move === 'none' && ed.conflicted) return;
+    const away = move === 'none';
+    // Left after being told it changed meanwhile: the other change is kept, never saved over by a blur.
+    if (away && ed.conflicted) return putAside(ed, ed.error);
     const col = grid.findIndex((c) => c?.key === ed.column);
-    const to = move === 'none' ? null : after(ed.entryId, col, move);
-    const c = grid[col];
+    const to = away ? null : after(ed.entryId, col, move);
     const unchanged = ed.value === ed.initial && !ed.error;
-    let r: Awaited<ReturnType<typeof save>> = { done: true };
     if (!unchanged) {
       setEditing({ ...ed, busy: true, error: undefined });
-      r = await save(
-        ed.entryId,
-        ed.column,
-        c?.editor === 'boolean' ? ed.value === 'true' : ed.value,
-        { value: ed.from },
-        () => editingRef.current?.token === ed.token
-      );
-      // The table gone meanwhile (its view changed, its list closed): a refusal has nowhere to keep the value, so it is said.
-      if (!live.current) return void (r.reason && lost(ed));
-      if (editingRef.current?.token !== ed.token) return;
-      // Refused, its value kept to correct; changed meanwhile, saving again replaces what it holds now.
-      // Once told of a change meanwhile, a blur never replaces it, whatever is refused after: only Enter or Tab does.
-      if (r.reason)
-        return void setEditing({
+      const r = await save(ed.entryId, ed.column, inputOf(ed), { value: ed.from }, () => putBack.current !== ed.token);
+      // Its editor gone meanwhile (another cell taken up, the table closed): a refusal is said, as nowhere keeps it.
+      if (!live.current || editingRef.current?.token !== ed.token) return void (r.reason && lost(ed, r.reason));
+      if (r.reason) {
+        // Refused, its value kept to correct; changed meanwhile, saving again (Enter, Tab) replaces what it holds now.
+        const kept = {
           ...ed,
           busy: false,
           error: r.reason,
           from: r.conflict ? r.conflict.now : ed.from,
           conflicted: !!r.conflict || ed.conflicted
-        });
+        };
+        return away ? putAside(kept, r.reason) : setEditing(kept);
+      }
     }
     setEditing(null);
     // Focus moves on only from a key pressed in the editor: never after a blur, which put it where the author wanted.
@@ -400,9 +414,29 @@ export function EntryTable({
       land(to.row, to.col, ed.entryId);
     });
   };
+  /**
+   * A cell left with a value it could not save, as any field: put back and said, or while the project is being saved or
+   * left, kept open with its reason, for the author to keep editing or leave without.
+   */
+  const putAside = (ed: Editing, reason = NOT_SAVED) => {
+    if (isSettling()) {
+      setEditing({ ...ed, busy: false, error: reason });
+      const col = grid.findIndex((c) => c?.key === ed.column);
+      reportRefused(reason, draftKey, {
+        focus: () => focusCell(ed.entryId, col),
+        get isConnected() {
+          return live.current && editingRef.current?.token === ed.token;
+        }
+      });
+      return;
+    }
+    setEditing(null);
+    lost(ed, reason);
+  };
   const cancel = () => {
     const ed = editingRef.current;
     if (!ed) return;
+    putBack.current = ed.token;
     setEditing(null);
     const col = grid.findIndex((c) => c?.key === ed.column);
     requestAnimationFrame(() => land(ed.entryId, col, ed.entryId));
@@ -630,7 +664,7 @@ export function EntryTable({
         onFocus={(e) => {
           const col = Number((e.target as HTMLElement).closest<HTMLElement>('[data-col]')?.dataset.col ?? OPEN);
           setActive({ row: r.id, col });
-          onFocusRow(r.id, i);
+          onFocusRow(r.id, listAt.get(r.id) ?? Math.min(i, rows.length - 1));
         }}
       >
         <td data-col={OPEN} className="entry-table-open">
