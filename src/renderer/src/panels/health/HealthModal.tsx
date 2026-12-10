@@ -82,6 +82,7 @@ import { SavedCopies } from './SavedCopies';
 import { MissingTheme } from './MissingTheme';
 import { TurnedOffRules } from './HealthRules';
 import { UnusedStyles } from './UnusedStyles';
+import { contentModeOn } from '@shared/content-mode';
 import { ResponsiveLayout } from './ResponsiveLayout';
 import { useProjectAnswer } from '../../lib/project-worker/use-project-answer';
 import { tokenUsage, tokenUsageQuery, unusedStyles } from '../../lib/project-worker/queries/token-uses';
@@ -345,8 +346,9 @@ export function HealthModal() {
   // which refuses one something has come to use since the walk.
   const usage = useProjectAnswer(tokenUsageQuery, projectState ?? null, tokenUsage, 'tokenUses');
   // Until the project as it is now has been walked, the list is the last walk's: none is removed meanwhile (UnusedStyles).
+  // With the design locked (Content mode) there is nothing to do with them: none is listed, nor jumped to.
   const unusedTokens = useMemo(
-    () => (projectState && usage.value ? unusedStyles(projectState, usage.value) : []),
+    () => (projectState && usage.value && !contentModeOn(projectState) ? unusedStyles(projectState, usage.value) : []),
     [projectState, usage.value]
   );
   const [busy, setBusy] = useState<string | null>(null);

@@ -23,7 +23,7 @@ import { headingQuote } from '@pipeline/validate';
 import { pageName, quoted } from '@shared/chatSuggestions';
 import { entryNounLower, isReadOnlyCollection } from '@shared/content';
 import { pageOutline, type OutlineRow } from '@shared/outline';
-import { refLabel, treeFor } from '@shared/model';
+import { ownerLabel, refLabel, treeFor } from '@shared/model';
 import { hasDarkPalette } from '@shared/color-scheme';
 
 export type SeoHandoff =
@@ -224,7 +224,11 @@ const DESIGN_REQUESTS: Record<string, (where: string) => string> = {
 };
 
 /** A design warning's own words without the name of its page or part it opens with (“About: …”). */
-const designDetail = (d: Diagnostic): string => d.message.replace(/^[^:]+: /, '').trim();
+const designDetail = (state: ProjectState, d: Diagnostic): string => {
+  // The label is the owner's own name when it is one (a page title can hold a colon), else up to the first colon.
+  const label = d.owner ? `${ownerLabel(state, d.owner as ElementRef['owner'])}: ` : '';
+  return (label && d.message.startsWith(label) ? d.message.slice(label.length) : d.message.replace(/^[^:]+: /, '')).trim();
+};
 
 /**
  * A theme colour pair too faint to read (pipeline/accessibility's COLOR_CONTRAST_LOW): the site's colours are changed,
@@ -302,7 +306,7 @@ function forDiagnostic(state: ProjectState, d: Diagnostic, places: number): SeoH
   const words = d.sample?.words ? ` ${quoted(d.sample.words)}` : '';
   const asked = request ? request(where) : `Replace the sample text${words} in ${where} with wording that fits this site, ${NO_FACTS}`;
   // One element's warning says which it is and how its check would fix it; several are said once, for the page.
-  const detail = design && places === 1 ? designDetail(d) : '';
+  const detail = design && places === 1 ? designDetail(state, d) : '';
   const text = detail ? `${asked}. The check found: ${detail}` : asked;
   if (!page) return site(text);
   // A design warning may be settled around the element, so it is asked of the page, which the element is named on.
@@ -339,7 +343,13 @@ function forDesignOwner(
   }
   const where = places > 1 ? `${places} places in ${design}` : `the ${refLabel(state, { owner, instancePath: [], nodeId })} in ${design}`;
   const asked = request(where);
-  return site(places === 1 ? `${asked}. The check found: ${designDetail(d)}` : asked);
+  // A guest's grant changes pages, never a component's design or a collection's layout.
+  return {
+    mode: 'edit',
+    scope: 'site',
+    text: places === 1 ? `${asked}. The check found: ${designDetail(state, d)}` : asked,
+    hostOnly: true
+  };
 }
 
 /**

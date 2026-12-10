@@ -48,7 +48,9 @@ const BRIDGE = `
   window.__checks = [];
   window.__cancels = [];
   window.__applied = [];
+  window.__undone = [];
   const own = {
+    undoEntry: async (entryId, opening) => (window.__undone.push([entryId, opening]), { ok: true, revision: 3 }),
     checkResponsiveLayout: (opening, pageId) => new Promise((resolve) => { window.__checks.push([opening, pageId]); window.__answer = resolve; }),
     cancelResponsiveLayout: async (opening) => void window.__cancels.push(opening),
     apply: async (batch, opts) => (window.__applied.push([batch, opts?.label]), { ok: true, revision: 2, entryId: 'e' + window.__applied.length })
@@ -215,6 +217,24 @@ describe.skipIf(!browserInstalled)('Project health’s on-demand checks (#5307)'
     await expect
       .poll(() => page.evaluate('window.__applied'))
       .toEqual([[{ operations: [{ type: 'token.remove', tokenId: 'color.custom-teal' }] }, 'Remove Teal']]);
+    // Said in the footer, with its Undo: pressed once, it takes back that step and the receipt goes with it.
+    const receipt = page.locator('.health-receipt-line').first();
+    await expect.poll(() => receipt.locator('[id$="-did"]').textContent()).toBe('Removed “Teal”.');
+    await receipt.getByRole('button', { name: 'Undo' }).click();
+    await expect.poll(() => page.evaluate('window.__undone')).toEqual([['e1', 'w1']]);
+    expect(await receipt.locator('[id$="-did"]').textContent()).toBe('');
+    expect(await receipt.getByRole('button', { name: 'Undo' }).count()).toBe(0);
+  });
+
+  it('lists no unused style with the design locked, nor a jump to one', async () => {
+    await open();
+    const jump = () => page.locator('.health-jumps').getByText('Unused styles');
+    await expect.poll(() => jump().count()).toBe(1);
+    await page.evaluate(
+      'window.__project = { ...window.__project, manifest: { ...window.__project.manifest, editingMode: "content" } }; window.__edit(2)'
+    );
+    await expect.poll(() => page.locator('[data-group="unused-styles"]').count()).toBe(0);
+    expect(await jump().count()).toBe(0);
   });
 
   it('offers Fix with AI for text too close to its background and a layout guardrail', async () => {

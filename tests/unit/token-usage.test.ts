@@ -380,6 +380,15 @@ describe('the styles nothing uses, as Project health lists them (#5307)', () => 
     expect(kept.startStyles?.base?.color).toBe('#008080');
   });
 
+  it('never lists a style a <style> of the site’s head code reads, nor removes it', () => {
+    const s = structuredClone(withTeal());
+    s.site.headCode = '<style>.promo { color: var(--so-color-custom-teal); }</style>';
+    expect(unused(s)).toEqual([]);
+    expect(() => applyOperations(s, [{ type: 'token.remove', tokenId: 'color.custom-teal', replacementTokenId: 'color.brand' }])).toThrow(
+      /head code/
+    );
+  });
+
   it('never lists a text style an element names by its bare ID, which the site renders as that style', () => {
     const s = structuredClone(
       run(createStarterState('business', 'Test Studio', false), {
@@ -395,6 +404,8 @@ describe('the styles nothing uses, as Project health lists them (#5307)', () => 
     const node = t.tree.nodes[t.tree.rootIds[0]];
     node.styles = { ...node.styles, base: { ...node.styles?.base, textStyle: id as never } };
     expect(unused(s)).toEqual([]);
+    // Site styles names where, as it does for a linked use.
+    expect([...(tokenUsePlaces(s).get(id)?.pages.keys() ?? [])]).toEqual([s.site.homePageId]);
     // Remove asks for another text style in its place, which takes the element's.
     expect(() => applyOperations(s, [{ type: 'token.remove', tokenId: id }])).toThrow(/is used/);
     const moved = run(s, { type: 'token.remove', tokenId: id, replacementTokenId: 'text.h2' });

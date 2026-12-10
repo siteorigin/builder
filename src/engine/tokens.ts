@@ -245,6 +245,8 @@ export function cssVarTexts(state: ProjectState): CssVarText[] {
   // The dark palette's colours too, kept while it is turned off, so turning it back on finds nothing missing.
   for (const [id, v] of Object.entries(state.tokens.darkOverrides ?? {})) add(`the dark palette's "${labels.get(id) ?? id}"`, v, id);
   add("the site's custom CSS", state.site.globalCss);
+  // A <style> of the author's own in every page's <head> reads the published site's variables too (#5307).
+  add("the site's head code", state.site.headCode);
   return out;
 }
 
@@ -291,8 +293,9 @@ export function tokenUsePlaces(state: ProjectState): Map<string, TokenUsePlaces>
   };
   const scan = (styles: unknown, mark: (id: string) => void) => {
     for (const scope of Object.values((styles ?? {}) as Record<string, Record<string, unknown>>))
-      for (const v of Object.values(scope ?? {})) {
-        const ref = refOf(v);
+      for (const [k, v] of Object.entries(scope ?? {})) {
+        // A text style written as its bare ID is a link too, as tokenUsageCounts counts it.
+        const ref = refOf(v) ?? ruleToken(k, v);
         if (ref) mark(ref);
       }
   };

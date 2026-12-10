@@ -1117,7 +1117,8 @@ describe('the request for a Project health warning', () => {
       nodeId
     };
     const h = diagnosticHandoff(made.state, warning);
-    expect(h).toMatchObject({ mode: 'edit', scope: 'site' });
+    // A guest's grant changes pages, never a component's design: offered to the host alone.
+    expect(h).toMatchObject({ mode: 'edit', scope: 'site', hostOnly: true });
     expect(h?.text).toMatch(/^Make the grid item in the .+ in the design of the “Band” component fit the columns of its grid/);
     expect(h?.text).toContain('The check found: it spans 4 columns.');
     // A theme's own component is not the project's to change.
