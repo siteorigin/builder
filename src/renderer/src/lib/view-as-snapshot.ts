@@ -19,14 +19,16 @@ import { packsGeneration } from '@catalogue/index';
 export interface ViewAs {
   opening: string;
   role: ViewAsRole;
-  /** Names this preview, so none of its edits ever joins a History step made outside it (lib/view-as.ts). */
-  id: string;
   /**
-   * The History steps this preview's own edits made (ApplyResult.entryId): the only ones it undoes or redoes. Any other,
+   * Names this preview. Its edits' History steps carry it (HistoryInfo entries' `preview`, recorded by the main process
+   * as each is saved): the only steps it undoes or redoes, none of which ever joins a step made outside it. Any other,
    * made before it began or since in another way (a change on disk, an import), waits for the author's own editor.
    */
-  owned: ReadonlySet<string>;
+  id: string;
 }
+
+/** Whether History step `entry` was made in the preview `view` (HistoryInfo entries' `preview`). */
+export const previewOwns = (view: ViewAs, entry: { preview?: string } | undefined): boolean => !!entry && entry.preview === view.id;
 
 const authors = new WeakMap<ProjectSnapshot, ProjectSnapshot>();
 /** The author's own snapshot the one shown was made from: itself when it is the author's. */
@@ -83,7 +85,7 @@ export const notInPreview = (role: ViewAsRole, action: 'undo' | 'redo') =>
   `That change wasn’t made while viewing as ${VIEW_AS_LABELS[role]}. Go back to Author view to ${action} it.`;
 
 /**
- * Undo and Redo as the previewed role has them: only the steps the preview made (ViewAs.owned), as Content mode moves
+ * Undo and Redo as the previewed role has them: only the steps the preview made (ViewAs.id), as Content mode moves
  * only through steps made in it and a copy editor undoes only its own edits. A copy editor is shown none of History's
  * steps, as a guest is not (remoteHistory).
  */
@@ -91,8 +93,8 @@ function viewHistory(history: HistoryInfo, view: ViewAs): HistoryInfo {
   const cursor = history.entries.filter((e) => e.applied).length;
   const undo = history.canUndo ? history.entries[cursor - 1] : undefined;
   const redo = history.canRedo ? history.entries[cursor] : undefined;
-  const undoOwn = !!undo && view.owned.has(undo.id);
-  const redoOwn = !!redo && view.owned.has(redo.id);
+  const undoOwn = previewOwns(view, undo);
+  const redoOwn = previewOwns(view, redo);
   return {
     ...history,
     canUndo: undoOwn,

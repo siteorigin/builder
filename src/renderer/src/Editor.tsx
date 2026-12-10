@@ -215,7 +215,7 @@ import {
   showsRemote,
   viewRole
 } from './lib/remote-session';
-import { backToAuthor, viewAsRole } from './lib/view-as';
+import { backToAuthor, viewAsRefusal, viewAsRole } from './lib/view-as';
 import { RemoteChat } from './panels/RemoteChat';
 import { timedPanel } from './lib/perf-panels';
 import { perfMark } from './lib/perf';
@@ -236,6 +236,16 @@ import { registerLinkOpener } from './lib/deep-links';
 import { openProjectSettings } from './lib/site-settings';
 import { useWordPressStart } from './lib/wordpress-start';
 import { useEditorDirection } from './lib/i18n';
+
+/** The app menu's commands a View as preview (#5206) holds for Author view: publishing, importing and saved versions. */
+const PREVIEW_HELD_MENU: ReadonlySet<string> = new Set([
+  'publish',
+  'publish-changes',
+  'export',
+  'import',
+  'version-history',
+  'save-version'
+]);
 
 /** The Inspector brought forward, as its rail button does: a field in it gone back to while another view has its place
  *  (lib/hideable usePanelReveal). Site styles is shown by name (openSiteStyles), so its own rules apply. */
@@ -1334,6 +1344,9 @@ export function Editor() {
         else if (cmd === 'keyboard-shortcuts') setState({ modal: KEYBOARD_SHORTCUTS });
         return;
       }
+      // Viewing the editor as another role (#5206): publishing, importing and saved versions wait for Author view.
+      const previewing = viewAsRole(getState());
+      if (previewing && PREVIEW_HELD_MENU.has(cmd)) return toast(viewAsRefusal(previewing), 'info');
       // Joining another computer's session closes this project first; the dialog says so.
       if (cmd === 'join-live') setState({ joinOpen: true });
       if (cmd === 'publish') setState({ modal: { kind: 'export' } });

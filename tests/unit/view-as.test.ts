@@ -37,7 +37,8 @@ const project: Record<string, Call> = {
 };
 const ai = {
   send: vi.fn(async () => undefined),
-  openConversation: vi.fn(async () => undefined),
+  openConversation: vi.fn(async (): Promise<unknown> => undefined),
+  newConversation: vi.fn(async (): Promise<unknown> => undefined),
   deleteConversation: vi.fn(async () => undefined),
   providers: vi.fn(async () => []),
   conversations: vi.fn(async () => [])
@@ -73,7 +74,16 @@ const { api, getState, setState } = store;
 const refusedAs = (promise: Promise<unknown>) => expect(promise).rejects.toBeInstanceOf(viewAs.ViewAsRefused);
 
 const KEY = '/Users/ana/Sites/handoff#1';
-const entry = (id: string, applied: boolean) => ({ id, label: id, source: 'user', time: '', revision: 1, applied });
+/** A History step, made in the preview named `preview` when it is given (HistoryInfo entries' `preview`). */
+const entry = (id: string, applied: boolean, preview?: string) => ({
+  id,
+  label: id,
+  source: 'user',
+  time: '',
+  revision: 1,
+  applied,
+  ...(preview ? { preview } : {})
+});
 function history(entries: HistoryInfo['entries']): HistoryInfo {
   const cursor = entries.filter((e) => e.applied).length;
   return { canUndo: cursor > 0, canRedo: cursor < entries.length, entries };
@@ -106,7 +116,7 @@ function snapshot(
     ...over
   } as unknown as ProjectSnapshot;
 }
-const view = (role: ViewAs['role'], owned: string[] = []): ViewAs => ({ opening: KEY, role, id: 'preview-1', owned: new Set(owned) });
+const view = (role: ViewAs['role']): ViewAs => ({ opening: KEY, role, id: 'preview-1' });
 const inContentMode = (s: ProjectState): ProjectState => ({ ...s, manifest: { ...s.manifest, editingMode: 'content' } });
 
 /** The author's own History changed to `entries` while the preview shown stays on, as a snapshot from main lands. */
@@ -164,13 +174,24 @@ describe('the project a preview shows', () => {
   });
 
   it('undoes and redoes only the steps the preview made', () => {
-    const raw = snapshot(undefined, { history: history([entry('before', true), entry('mine', true), entry('later', false)]) });
-    expect(viewedSnapshot(raw, view('content', ['mine'])).history).toMatchObject({ canUndo: true, canRedo: false });
-    expect(viewedSnapshot(raw, view('content', ['mine'])).history.redoBlocked).toMatch(/wasn’t made while viewing as Content mode/);
-    expect(viewedSnapshot(raw, view('content', ['mine', 'later'])).history).toMatchObject({ canUndo: true, canRedo: true });
-    const none = viewedSnapshot(raw, view('content')).history;
-    expect(none.canUndo).toBe(false);
+    const steps = (later?: string, mine = 'preview-1') =>
+      snapshot(undefined, {
+        history: {
+          ...history([entry('before', true), entry('mine', true, mine), entry('later', false, later)]),
+          undoLabel: 'mine',
+          redoLabel: 'later'
+        }
+      });
+    expect(viewedSnapshot(steps(), view('content')).history).toMatchObject({ canUndo: true, canRedo: false });
+    expect(viewedSnapshot(steps(), view('content')).history.redoBlocked).toMatch(/wasn’t made while viewing as Content mode/);
+    expect(viewedSnapshot(steps('preview-1'), view('content')).history).toMatchObject({ canUndo: true, canRedo: true });
+    // Another preview's steps, an earlier one of the same role's included, are not this one's.
+    const none = viewedSnapshot(steps('preview-0', 'preview-0'), view('content')).history;
+    expect(none).toMatchObject({ canUndo: false, canRedo: false });
     expect(none.undoBlocked).toMatch(/wasn’t made while viewing as Content mode/);
+    // A copy editor sees no History but its own steps' names.
+    expect(viewedSnapshot(steps(), view('copy-editor')).history).toMatchObject({ canUndo: true, undoLabel: 'mine', entries: [] });
+    expect(viewedSnapshot(steps(), view('copy-editor')).history.redoLabel).toBeUndefined();
   });
 });
 
@@ -240,20 +261,24 @@ describe('a preview’s calls to the project', () => {
   it('sends an edit to be checked as the role’s, its History steps apart from the author’s and its own', async () => {
     await viewAs.setViewAs('content');
     const firstId = getState().viewAs!.id;
-    project.apply.mockResolvedValue(ok('mine'));
     const batch = { operations: [{ type: 'node.setContent' }] } as unknown as EditBatch;
     await api.project.apply(batch, { coalesceKey: 'text', steps: ['a'] });
     const opts = project.apply.mock.calls[0][1] as Record<string, unknown>;
-    expect(opts).toMatchObject({ viewAs: 'content', coalesceKey: `view-as:${firstId}:text`, steps: [`view-as:${firstId}:a`] });
-    // The step it made is the preview's own from now on, and Undo in the editor offers it.
-    expect(getState().viewAs!.owned.has('mine')).toBe(true);
-    historyNow([entry('before', true), entry('mine', true)]);
+    expect(opts).toMatchObject({
+      viewAs: 'content',
+      preview: firstId,
+      coalesceKey: `view-as:${firstId}:text`,
+      steps: [`view-as:${firstId}:a`]
+    });
+    // The step main recorded for it is the preview's own as soon as History shows it, before the save's reply.
+    historyNow([entry('before', true), entry('mine', true, firstId)]);
     expect(getState().snapshot?.history.canUndo).toBe(true);
     // Another preview names its edits apart, and owns none of the first one's steps.
     await viewAs.setViewAs(null);
     await viewAs.setViewAs('content');
     expect(getState().viewAs!.id).not.toBe(firstId);
-    expect(getState().viewAs!.owned.size).toBe(0);
+    historyNow([entry('before', true), entry('mine', true, firstId)]);
+    expect(getState().snapshot?.history.canUndo).toBe(false);
   });
 
   it('sends a copy editor’s edit within its grant as one step, and refuses one outside it before it is sent', async () => {
@@ -278,8 +303,10 @@ describe('a preview’s calls to the project', () => {
     historyNow([entry('before', true), entry('external', true), entry('undone', false)]);
     expect(((await api.project.undo()) as ApplyResult).ok).toBe(false);
     expect(((await api.project.redo()) as ApplyResult).ok).toBe(false);
-    // Nor one a waiting press or a toast names.
+    // Nor one a waiting press or a toast names, nor one of an earlier preview's.
     expect(((await api.project.undo(undefined, { workspaceKey: KEY, revision: 3, entryId: 'external' })) as ApplyResult).ok).toBe(false);
+    historyNow([entry('before', true), entry('external', true), entry('earlier', false, 'preview-0')]);
+    expect(((await api.project.redo({ workspaceKey: KEY, revision: 3, entryId: 'earlier' })) as ApplyResult).ok).toBe(false);
     expect(((await api.project.undoEntry('before', KEY)) as ApplyResult).ok).toBe(false);
     expect(project.undo).not.toHaveBeenCalled();
     expect(project.redo).not.toHaveBeenCalled();
@@ -292,20 +319,23 @@ describe('a preview’s calls to the project', () => {
 
   it('undoes and redoes a step of its own, pinned to it', async () => {
     await viewAs.setViewAs('content');
-    project.apply.mockResolvedValue(ok('mine'));
-    await api.project.apply({ operations: [] });
-    historyNow([entry('before', true), entry('mine', true)]);
+    const id = getState().viewAs!.id;
+    // Two steps one save made (a writer's), each the preview's own, and the press reaching the earlier one too.
+    historyNow([entry('before', true), entry('typed', true, id), entry('mine', true, id)]);
     await api.project.undo();
     expect(project.undo).toHaveBeenCalledWith(undefined, { workspaceKey: KEY, revision: 3, entryId: 'mine' });
-    historyNow([entry('before', true), entry('mine', false)], 4);
+    historyNow([entry('before', true), entry('typed', true, id), entry('mine', false, id)], 4);
+    await api.project.undo();
+    expect(project.undo).toHaveBeenLastCalledWith(undefined, { workspaceKey: KEY, revision: 4, entryId: 'typed' });
+    historyNow([entry('before', true), entry('typed', true, id), entry('mine', false, id)], 4);
     await api.project.redo();
     expect(project.redo).toHaveBeenCalledWith({ workspaceKey: KEY, revision: 4, entryId: 'mine' });
     // A press that waited behind another stays pinned as it was asked.
     const waited = { workspaceKey: KEY, revision: 2, entryId: 'mine' };
     await api.project.redo(waited);
     expect(project.redo).toHaveBeenLastCalledWith(waited);
-    await api.project.undoEntry('mine', KEY);
-    expect(project.undoEntry).toHaveBeenCalledWith('mine', KEY);
+    await api.project.undoEntry('typed', KEY);
+    expect(project.undoEntry).toHaveBeenCalledWith('typed', KEY);
   });
 
   it('keeps where the author left the editor, and holds what would change the project’s setup, publish it or ask the AI', async () => {
@@ -355,11 +385,20 @@ describe('a preview’s calls to the project', () => {
     expect(notes.delete).not.toHaveBeenCalled();
   });
 
-  it('imports pictures and documents in Content mode’s preview, never fonts, and none in a copy editor’s', async () => {
+  it('imports pictures and documents in Content mode’s preview, as its own steps, never fonts, and none in a copy editor’s', async () => {
     await viewAs.setViewAs('content');
+    const id = getState().viewAs!.id;
     await api.project.importAssets(['/tmp/photo.jpg', '/tmp/menu.pdf']);
+    expect(project.importAssets).toHaveBeenLastCalledWith(['/tmp/photo.jpg', '/tmp/menu.pdf'], undefined, {
+      opening: KEY,
+      files: [],
+      preview: id
+    });
+    const reviewed = { opening: KEY, files: [{ path: '/tmp/big.png', fingerprint: 'f', webCopy: true }] };
+    await api.project.importAssets(['/tmp/big.png'], 'image', reviewed);
+    expect(project.importAssets).toHaveBeenLastCalledWith(['/tmp/big.png'], 'image', { ...reviewed, preview: id });
     await api.project.importAssets(undefined, 'image');
-    expect(project.importAssets).toHaveBeenCalledTimes(2);
+    expect(project.importAssets).toHaveBeenCalledTimes(3);
     await refusedAs(api.project.importAssets(['/tmp/brand.woff2']));
     await refusedAs(api.project.importAssets(['/tmp/photo.jpg', '/tmp/Brand.OTF']));
     await refusedAs(api.project.importAssets(undefined, 'font'));
@@ -367,7 +406,27 @@ describe('a preview’s calls to the project', () => {
     await refusedAs(api.project.importAssets());
     await viewAs.setViewAs('copy-editor');
     await refusedAs(api.project.importAssets(['/tmp/photo.jpg']));
-    expect(project.importAssets).toHaveBeenCalledTimes(2);
+    expect(project.importAssets).toHaveBeenCalledTimes(3);
+    // The author's own imports are theirs.
+    await viewAs.setViewAs(null);
+    await api.project.importAssets(['/tmp/photo.jpg']);
+    expect(project.importAssets).toHaveBeenLastCalledWith(['/tmp/photo.jpg']);
+  });
+
+  it('waits for a conversation being opened, which can put its design on the site, before a preview begins', async () => {
+    let opened!: (v: unknown) => void;
+    ai.openConversation.mockImplementationOnce(() => new Promise((r) => (opened = r)));
+    const opening = api.ai.openConversation('c1');
+    expect(viewAs.viewAsUnavailable(getState())).toMatch(/conversation is opening/);
+    expect(await viewAs.setViewAs('content')).toBe(false);
+    expect(viewAs.viewAsRole(getState())).toBeNull();
+    opened({ id: 'c1' });
+    await opening;
+    expect(viewAs.viewAsUnavailable(getState())).toBeNull();
+    // One that fails lets go of it too.
+    ai.newConversation.mockRejectedValueOnce(new Error('no'));
+    await expect(api.ai.newConversation()).rejects.toThrow('no');
+    expect(await viewAs.setViewAs('content')).toBe(true);
   });
 
   it('ends with the opening: another project’s snapshot is the author’s own', async () => {

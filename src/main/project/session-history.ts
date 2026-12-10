@@ -336,6 +336,7 @@ export function recordStep(
     Date.now() - Date.parse(last.time) < 4000 &&
     joins &&
     !!last.contentMode === contentMode &&
+    last.preview === opts.preview &&
     (!last.branch || last.branch === opts.savedAs)
   ) {
     id = last.id;
@@ -373,6 +374,7 @@ export function recordStep(
       ...(opts.notes?.length ? { notes: opts.notes } : {}),
       ...(opts.notes?.length && opts.notesBack ? { notesBack: true as const } : {}),
       ...(contentMode ? { contentMode: true as const } : {}),
+      ...(opts.preview ? { preview: opts.preview } : {}),
       ...(opts.components?.length ? { components: opts.components } : {})
     });
   }
@@ -1075,6 +1077,7 @@ export function historyInfo(session: HistoryHost) {
       ...(e.revertsItems ? { revertsItems: { runId: e.revertsItems.runId, keys: [...e.revertsItems.keys] } } : {}),
       ...(e.source === 'ai' && e.kept?.length ? { kept: [...e.kept] } : {}),
       ...(e.guestName ? { guestName: e.guestName } : {}),
+      ...(e.preview ? { preview: e.preview } : {}),
       ...(e.source === 'ai' && e.components?.length ? { components: e.components.length } : {})
     })),
     ...(h.droppedRuns ? { droppedRuns: { ...h.droppedRuns } } : {}),

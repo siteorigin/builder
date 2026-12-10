@@ -11,6 +11,7 @@ import { hostingRunBusy } from './hosting-run';
 import { publishChanges, publishesInOneClick } from './publish-changes';
 import { isRemoteOpening } from '@shared/remote-snapshot';
 import { isRemoteShell } from './remote-session';
+import { viewAsRole } from './view-as';
 
 type Snap = Pick<ProjectSnapshot, 'state' | 'workspaceKey'> | null | undefined;
 
@@ -31,10 +32,11 @@ export const PUBLISH_POSTS_LIVE_CUE =
 
 /**
  * The bound site the writer's Publish and Move to drafts go on to update, by its binding: the setting on, for this
- * computer's own project opened to edit, bound to a host it publishes to in one click. Null otherwise.
+ * computer's own project opened to edit, bound to a host it publishes to in one click. Null otherwise, and in a View as
+ * preview (#5206), whose publishing waits for Author view.
  */
-export const liveBinding = (s: Pick<State, 'snapshot' | 'remote'>): string | null =>
-  s.snapshot && publishPostsLive(s.snapshot) && publishesInOneClick(s) && !s.snapshot.readOnly && !isRemoteShell(s)
+export const liveBinding = (s: Pick<State, 'snapshot' | 'remote'> & Partial<Pick<State, 'viewAs'>>): string | null =>
+  s.snapshot && publishPostsLive(s.snapshot) && publishesInOneClick(s) && !s.snapshot.readOnly && !isRemoteShell(s) && !viewAsRole(s)
     ? (s.snapshot.publishStatus?.hostTarget?.bindingId ?? null)
     : null;
 

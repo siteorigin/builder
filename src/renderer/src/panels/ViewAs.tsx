@@ -6,7 +6,7 @@ import { useStore } from '../store';
 import { Tooltip } from '../components/Tooltip';
 import { backToAuthor, viewAsLabel, viewAsRole } from '../lib/view-as';
 
-/** What each role's preview shows, said under the pill's name. */
+/** What each role's preview shows, said as it starts (ViewAsStatus). */
 const VIEW_AS_DETAIL: Readonly<Record<ViewAsRole, string>> = {
   content: 'The editor a client gets with Content mode on: the site’s design is protected.',
   'copy-editor': 'The editor a live session’s copy editor gets: only the words and pictures on the site’s pages change.'
@@ -22,7 +22,7 @@ export function ViewAsPill({ compact = false }: { compact?: boolean }) {
   const label = viewAsLabel(role);
   return (
     <div className="view-as" data-role={role}>
-      <span className="btn btn-sm view-as-pill" title={VIEW_AS_DETAIL[role]}>
+      <span className="btn btn-sm view-as-pill">
         <Eye aria-hidden="true" className="view-as-glyph" />
         <span className="ellipsis">{compact ? label : `Viewing as ${label}`}</span>
       </span>

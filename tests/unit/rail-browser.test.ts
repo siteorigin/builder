@@ -161,7 +161,7 @@ describe.skipIf(!browserInstalled)('the left rail', () => {
 
   it('is the editor’s rail, handed the views the opening offers', () => {
     const editor = readFileSync('src/renderer/src/Editor.tsx', 'utf8');
-    expect(editor).toContain('const leftTabs = offeredTabs(remoteShell ? remoteLeft : null, contentOn);');
+    expect(editor).toContain('const leftTabs = offeredTabs(guestRules ? remoteLeft : null, contentOn);');
     expect(editor).toContain('<Rail tabs={leftTabs} />');
     expect(editor).not.toContain('data-rail="styles"');
   });

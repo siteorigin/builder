@@ -77,8 +77,10 @@ const historyElsewhere = (session: ProjectSession | null): ApplyResult => ({
 function editOptions(opts: unknown): EditOptions | null {
   const o = (opts && typeof opts === 'object' ? opts : {}) as Record<string, unknown>;
   if (o.opening !== undefined && typeof o.opening !== 'string') return null;
-  // A role the edit is held to that is not one: refused, never taken as an edit held to none.
+  // A role the edit is held to that is not one: refused, never taken as an edit held to none. A preview is named only
+  // with its role.
   if (o.viewAs !== undefined && !isViewAsRole(o.viewAs)) return null;
+  if (o.preview !== undefined && (typeof o.preview !== 'string' || o.viewAs === undefined)) return null;
   const text = (v: unknown) => (typeof v === 'string' ? v : undefined);
   // Keys that are not all text are no steps: the session refuses a batch whose steps do not match its operations.
   const steps =
@@ -92,11 +94,12 @@ function editOptions(opts: unknown): EditOptions | null {
     coalesceKey: text(o.coalesceKey),
     ...(steps ? { steps } : {}),
     opening: o.opening,
-    ...(o.viewAs !== undefined ? { viewAs: o.viewAs } : {})
+    ...(o.viewAs !== undefined ? { viewAs: o.viewAs } : {}),
+    ...(typeof o.preview === 'string' ? { preview: o.preview } : {})
   };
 }
 
-type EditOptions = { label?: string; coalesceKey?: string; steps?: string[]; opening?: string; viewAs?: ViewAsRole };
+type EditOptions = { label?: string; coalesceKey?: string; steps?: string[]; opening?: string; viewAs?: ViewAsRole; preview?: string };
 
 /** The label a batch carries, when it is text. */
 const batchLabel = (batch: EditBatch): string | undefined => (typeof batch.label === 'string' ? batch.label : undefined);
@@ -198,8 +201,10 @@ export class EditingCoordinator {
           ...(opts.steps ? { steps: opts.steps } : {}),
           source: 'user',
           codeAllowed,
-          // A copy editor's edit credits no author it was not given, as a live session guest's does (#4327).
-          ...(opts.viewAs === 'copy-editor' ? { guest: true } : {}),
+          // A copy editor's edit credits no author it was not given, as a live session guest's does (#4327), and is one
+          // History step, as a guest's is. Its steps say which preview made them (HistoryEntry.preview).
+          ...(opts.viewAs === 'copy-editor' ? { guest: true, steps: undefined } : {}),
+          ...(opts.preview ? { preview: opts.preview } : {}),
           ...(held ? { guard: held } : {})
         })
       );

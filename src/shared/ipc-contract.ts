@@ -507,7 +507,8 @@ export const IPC = {
         coalesceKey: opt(str),
         steps: opt(strings),
         opening: opt(str),
-        viewAs: opt(oneOf(...VIEW_AS_ROLES))
+        viewAs: opt(oneOf(...VIEW_AS_ROLES)),
+        preview: opt(str)
       })
     )
   ),
@@ -587,7 +588,8 @@ export const IPC = {
       shape({
         opening: str,
         files: arrayOf(shape({ path: str, fingerprint: str, webCopy: bool })),
-        answering: opt(shape({ runId: str, questionId: str }))
+        answering: opt(shape({ runId: str, questionId: str })),
+        preview: opt(str)
       })
     )
   ),

@@ -580,6 +580,8 @@ export interface HistoryInfo {
     kept?: string[];
     /** The live-session guest who made this step, by the name the host let them in under (#765). */
     guestName?: string;
+    /** The View as preview this step was made in (#5206): while it is on, only its own steps are undone or redone. */
+    preview?: string;
     /** On an AI run's step, how many components it changed in place: each pictured before and after it (#3477). */
     components?: number;
   }>;
@@ -3618,6 +3620,8 @@ export interface ImportChoices {
    * request waits on that question, beside it as an edit saved while it asks is (#1281), and refused once it no longer does.
    */
   answering?: { runId: string; questionId: string };
+  /** The View as preview the files are added in (#5206): their History step says so, as the preview's edits' do. */
+  preview?: string;
 }
 
 /** A theme pack that was found but not loaded, and why. */
@@ -4346,10 +4350,11 @@ export interface BuilderApi {
      * one before as `coalesceKey` does (#2222). `viewAs` (#5206): made while the author views the editor as that role,
      * so it is held to the role's rules as well as the project's own (refused with SCOPE_MISMATCH): Content mode's, or a
      * live session copy editor's, checked as a guest's edit is. It only ever refuses more, and changes no setting.
+     * `preview` names that preview: its History steps carry it (HistoryInfo entries' `preview`), and join no others.
      */
     apply(
       batch: EditBatch,
-      opts?: { label?: string; coalesceKey?: string; steps?: string[]; opening?: string; viewAs?: ViewAsRole }
+      opts?: { label?: string; coalesceKey?: string; steps?: string[]; opening?: string; viewAs?: ViewAsRole; preview?: string }
     ): Promise<ApplyResult>;
     /**
      * Whether the project open as `opening`, still at `revision`, would switch to installed theme `themeId` in place

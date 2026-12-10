@@ -189,6 +189,15 @@ const SELECTION_COMMANDS: ReadonlyArray<{ command: SelectionCommand; label: stri
 ];
 /** The AI's own commands, which AI features off take away (#3385). The working notes stay saved in Site settings. */
 const AI_COMMANDS: ReadonlySet<string> = new Set(['ai', 'ai:new', 'ai:manage', 'ai:ask', 'ai:site', 'brief-notes']);
+/** What a View as preview (#5206) leaves out besides the AI's: publishing, sharing and saved versions. */
+const PREVIEW_HELD_COMMANDS: ReadonlySet<string> = new Set([
+  'export',
+  'publish-changes',
+  'client-review',
+  'share',
+  'history',
+  'save-version'
+]);
 
 interface Cmd {
   id: string;
@@ -1318,8 +1327,9 @@ export function CommandMenu() {
             run: () => void closeProject()
           }
     ];
-    // AI features off (#3385) take every AI command with them.
-    const offered = aiOn ? all : all.filter((c) => !AI_COMMANDS.has(c.id));
+    // AI features off (#3385) take every AI command with them, as a View as preview (#5206) does, with what publishes,
+    // shares or restores the project: each waits for Author view.
+    const offered = aiOn && !viewing ? all : all.filter((c) => !AI_COMMANDS.has(c.id) && !(viewing && PREVIEW_HELD_COMMANDS.has(c.id)));
     if (role) return offered.filter((c) => guestCommand(c.id, role, !snap.readOnly));
     // Content mode (#2403) runs nothing that only changes the design or how the site is arranged. Those are locked:
     // left out at rest, and listed unavailable when searched for, so a search for one says why rather than finding nothing.
@@ -1754,8 +1764,9 @@ export function CommandMenu() {
   const onSite = found.filter((c) => c.id !== 'find:all' || found.length > 1 || !matched.length || q.trim().length >= 2);
   // Whatever is typed can be handed to the AI as a request or a question, put in its message box to read and send (#2057).
   const typedText = q.trim();
+  // Never in a View as preview (#5206), whose AI requests wait for Author view.
   const handoff: Cmd[] =
-    typedText && aiOn
+    typedText && aiOn && !viewing
       ? [
           ...(readOnly
             ? []
