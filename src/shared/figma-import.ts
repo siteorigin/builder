@@ -198,7 +198,16 @@ function trackOf(v: unknown): string | null {
 function tracksOf(count: number, sizes: unknown, sizing: unknown, axis: 'columns' | 'rows', equal: boolean): string | null {
   const out = tracksIn(count, sizes, sizing, axis, equal);
   // A fixed row height is a least one: a row never clips or overlaps what a narrower screen needs it to hold.
-  return axis === 'rows' && out && !out.includes('(') ? out.replace(/(^|\s)(\d+(?:\.\d+)?px)(?=\s|$)/g, '$1minmax($2, auto)') : out;
+  if (axis !== 'rows' || !out) return out;
+  // Each top-level fixed length (never one inside minmax() or repeat()), kept as written when that would make the value too long.
+  let depth = 0;
+  let wrapped = '';
+  for (const part of out.split(/(\(|\)|\s+)/)) {
+    if (part === '(') depth++;
+    else if (part === ')') depth--;
+    wrapped += depth === 0 && /^\d+(?:\.\d+)?px$/.test(part) ? `minmax(${part}, auto)` : part;
+  }
+  return wrapped.length <= 250 ? wrapped : out;
 }
 
 function tracksIn(count: number, sizes: unknown, sizing: unknown, axis: 'columns' | 'rows', equal: boolean): string | null {
