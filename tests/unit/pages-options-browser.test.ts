@@ -279,7 +279,9 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609, #2719)', { ti
       expect(await inicio.locator('.page-language').innerText()).toBe('ES');
       expect(await home.getAttribute('aria-label')).toBe('Home, home page, in the header menu, English, also in Spanish');
       expect(await inicio.getAttribute('aria-label')).toBe('Inicio, in the header menu, Spanish, also in English');
-      expect(await row(page, other.id).getAttribute('aria-label')).toBe(`${other.title}, in the header menu, English, no linked translations`);
+      expect(await row(page, other.id).getAttribute('aria-label')).toBe(
+        `${other.title}, in the header menu, English, no linked translations`
+      );
       // The linked pair carries a link; a page with no versions in other languages carries none.
       expect(await inicio.locator('.page-language svg').count()).toBe(1);
       expect(await row(page, other.id).locator('.page-language svg').count()).toBe(0);

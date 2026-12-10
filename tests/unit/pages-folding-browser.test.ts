@@ -855,7 +855,9 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       expect(language.y + language.height / 2).toBeCloseTo(head.y + head.height / 2, 0);
       expect(language.x + language.width).toBeLessThanOrEqual(actions.x + 0.5);
       // Home says so to a screen reader, with no note to see.
-      expect(await row(page, 'Home').getAttribute('aria-label')).toBe('Home, home page, in the header menu, English, no linked translations');
+      expect(await row(page, 'Home').getAttribute('aria-label')).toBe(
+        'Home, home page, in the header menu, English, no linked translations'
+      );
       expect(await row(page, 'Home').innerText()).not.toMatch(/home page/i);
       expect(await row(page, 'Home').locator('.page-glyph svg.lucide-house').count()).toBe(1);
       // At the narrowest width, a long code on the deepest row leaves the title some room and keeps clear of the ….
