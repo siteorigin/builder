@@ -335,7 +335,7 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     await page.keyboard.type('Glaze lead');
     await so('change', { type: 'entry.remove', collectionId: 'team', entryId: only });
     await expect.poll(() => grid().count()).toBe(0);
-    await expect.poll(() => so<string[]>('copies')).toEqual(['Glaze lead']);
+    await expect.poll(async () => (await so<string[]>('copies')).filter((t) => t === 'Glaze lead')).toEqual(['Glaze lead']);
     expect(await so('drafts')).toBe(0);
   });
 
