@@ -51,7 +51,7 @@ const destination = (snap: ProjectSnapshot, at: InsertAt) =>
     at.owner,
     at.parentId,
     at.slot ?? null,
-    at.index === undefined ? 'end' : nodeBefore(snap.state, at.owner, at.parentId, at.slot, at.index)
+    at.index === undefined ? { end: true } : nodeBefore(snap.state, at.owner, at.parentId, at.slot, at.index)
   ]);
 
 /** What became of the pictures a paste names: the asset each address became, and why the first that didn't, didn't. */
