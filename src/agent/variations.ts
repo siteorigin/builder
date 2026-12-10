@@ -121,11 +121,11 @@ export function variationTitle(k: number, request: string): string {
  * it, as one variation among the reply's others.
  */
 export function directionAsk(d: DesignDirection): string {
-  const colours = d.palette.map((s) => (s.name ? `${s.name} (${s.color})` : s.color)).join(', ');
+  const colors = d.palette.map((s) => (s.name ? `${s.name} (${s.color})` : s.color)).join(', ');
   return [
     `Design direction “${d.title}”: give this variation’s design this direction.`,
     d.rationale,
-    `Colours: ${colours}.`,
+    `Colors: ${colors}.`,
     `Fonts: ${d.headingFont} for headings and ${d.bodyFont} for body text, or the closest the site can use.`,
     `Layout and sections: ${d.emphasis}`,
     'Change only this variation’s design; the other directions are tried in conversations of their own.'

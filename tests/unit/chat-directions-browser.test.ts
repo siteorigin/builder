@@ -193,18 +193,18 @@ describe.skipIf(!browserInstalled)('design direction cards in a 320px chat colum
     const first = page.locator('.direction').first();
     await expect.poll(() => first.locator('.direction-title').textContent()).toBe(CARDS[0].title);
     expect(await first.locator('.direction-rationale').textContent()).toBe(CARDS[0].rationale);
-    // Each swatch shows its colour, and says it to a reader who can't see it.
+    // Each swatch shows its color, and says it to a reader who can't see it, with no native tooltip.
     const swatches = await page.evaluate<
-      Array<[string, string, string, number]>
+      Array<[string, string, string | null, number]>
     >(`[...document.querySelector('.direction').querySelectorAll('.direction-swatch')].map((el) => {
       const label = el.querySelector('.sr-only');
       return [getComputedStyle(el).backgroundColor, label.textContent, el.getAttribute('title'), label.getBoundingClientRect().width];
     })`);
     expect(swatches).toHaveLength(6);
     // Its words are for a reader who can't see the colour: nothing of them on screen.
-    expect(swatches[0]).toEqual(['rgb(244, 241, 236)', 'Paper, #f4f1ec', 'Paper, #f4f1ec', 1]);
-    expect(swatches[3]).toEqual(['rgb(125, 140, 128)', '#7d8c80', '#7d8c80', 1]);
-    expect(await first.getByRole('list', { name: `Colours of ${CARDS[0].title}` }).count()).toBe(1);
+    expect(swatches[0]).toEqual(['rgb(244, 241, 236)', 'Paper, #f4f1ec', null, 1]);
+    expect(swatches[3]).toEqual(['rgb(125, 140, 128)', '#7d8c80', null, 1]);
+    expect(await first.getByRole('list', { name: `Colors of ${CARDS[0].title}` }).count()).toBe(1);
     // Labelled pairs, never facts joined by a mark.
     const pairs = await page.evaluate<string[][]>(
       `[...document.querySelector('.direction').querySelectorAll('.direction-facts > div')].map((el) => [el.querySelector('dt').textContent, el.querySelector('dd').textContent])`

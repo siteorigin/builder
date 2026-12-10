@@ -323,7 +323,7 @@ describe('a design direction’s branch', () => {
       [
         'Design direction “Quiet Modernism”: give this variation’s design this direction.',
         'Calm space lets the studio’s photography lead.',
-        'Colours: Paper (#f4f1ec), Ink (#1f2a33), #c8a96a.',
+        'Colors: Paper (#f4f1ec), Ink (#1f2a33), #c8a96a.',
         'Fonts: Inter for headings and Source Serif 4 for body text, or the closest the site can use.',
         'Layout and sections: A full-width project gallery straight after the hero.',
         'Change only this variation’s design; the other directions are tried in conversations of their own.'

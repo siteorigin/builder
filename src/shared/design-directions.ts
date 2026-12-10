@@ -11,7 +11,7 @@ import { newId } from './ids';
 /** How many directions a reply proposes: two or three, as Try variations tries. */
 export const MIN_DIRECTIONS = 2;
 export const MAX_DIRECTIONS = 3;
-/** How many colours a direction's palette shows. */
+/** How many colors a direction's palette shows. */
 export const MIN_SWATCHES = 2;
 export const MAX_SWATCHES = 6;
 /** The longest each part of a card is, in characters: short enough to read in the chat's narrowest column. */
@@ -25,7 +25,7 @@ export const DIRECTION_LIMITS = {
 
 /** A card's ID: made by the assistant's tool, kept in its reply and in the lineage of each branch made from it. */
 export const DIRECTION_ID = /^dd_[A-Za-z0-9_-]{4,32}$/;
-/** A palette colour as cards keep it: six hex digits, lowercase. */
+/** A palette color as cards keep it: six hex digits, lowercase. */
 const HEX = /^#[0-9a-f]{6}$/;
 
 const oneLine = (raw: unknown, max: number): string | null => {
@@ -34,7 +34,7 @@ const oneLine = (raw: unknown, max: number): string | null => {
   return t && Array.from(t).length <= max ? t : null;
 };
 
-/** A palette colour as cards keep it (`#3a5f7d`), or null when `raw` is not six hex digits after a `#`. */
+/** A palette color as cards keep it (`#3a5f7d`), or null when `raw` is not six hex digits after a `#`. */
 export function swatchColor(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   const c = raw.trim().toLowerCase();
@@ -87,7 +87,7 @@ export function storedDirections(list: unknown): DesignDirection[] {
   return out;
 }
 
-/** A palette colour's name for a reader who can't see it: the name the AI gave it, then its hex value. */
+/** A palette color's name for a reader who can't see it: the name the AI gave it, then its hex value. */
 export const swatchLabel = (s: DesignSwatch): string => (s.name ? `${s.name}, ${s.color}` : s.color);
 
 /** A direction as the AI proposes it (propose_design_directions), before it is a card. */
@@ -102,7 +102,7 @@ export interface ProposedDirection {
 
 /**
  * The cards the AI's proposed directions make (#5179), each given its own ID, or what is wrong with them for the AI to
- * correct: two or three, each named differently, every part within its length and every colour six hex digits.
+ * correct: two or three, each named differently, every part within its length and every color six hex digits.
  */
 export function makeDirections(raw: readonly ProposedDirection[]): { list: DesignDirection[] } | { error: string } {
   if (raw.length < MIN_DIRECTIONS || raw.length > MAX_DIRECTIONS)
@@ -114,7 +114,7 @@ export function makeDirections(raw: readonly ProposedDirection[]): { list: Desig
     const which = `Direction ${i + 1}`;
     if (!d || d.palette.length !== p.palette.length)
       return {
-        error: `${which} could not be read: give it a title (up to ${DIRECTION_LIMITS.title} characters), a rationale, ${MIN_SWATCHES} to ${MAX_SWATCHES} colours as six-digit hex values like #1f3a5c, a heading font, a body font and its layout emphasis, each on one line.`
+        error: `${which} could not be read: give it a title (up to ${DIRECTION_LIMITS.title} characters), a rationale, ${MIN_SWATCHES} to ${MAX_SWATCHES} colors as six-digit hex values like #1f3a5c, a heading font, a body font and its layout emphasis, each on one line.`
       };
     if (titles.has(d.title.toLowerCase())) return { error: `${which} has the same title as another. Give each direction its own name.` };
     titles.add(d.title.toLowerCase());

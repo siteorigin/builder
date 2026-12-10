@@ -1084,7 +1084,7 @@
     color: var(--text);
   }
   /* Design directions a reply proposed (#5179): stacked cards that fit the chat's narrowest column, each its name, why it
-     fits, its colours as swatches, its fonts and layout as labelled pairs, and its way to a branch; Compare all
+     fits, its colors as swatches, its fonts and layout as labeled pairs, and its way to a branch; Compare all
      directions under them. Every line wraps inside the card, so nothing reaches past the panel. */
   :is(.result-body, .reply) .directions {
     display: flex;
@@ -1139,7 +1139,7 @@
     width: 28px;
     height: 20px;
     border-radius: var(--r-sm);
-    /* A pale colour on a pale card, or a dark one on a dark card, still shows its edge. */
+    /* A pale color on a pale card, or a dark one on a dark card, still shows its edge. */
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 18%, transparent);
   }
   .direction-facts {

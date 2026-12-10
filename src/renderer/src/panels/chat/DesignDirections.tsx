@@ -1,6 +1,6 @@
 /**
  * Design directions (#5179): the cards a reply proposed, each a distinct look for the site (its name, why it fits, its
- * colours, its heading and body fonts and the layout it puts weight on), stacked to fit the chat's narrowest column.
+ * colors, its heading and body fonts and the layout it puts weight on), stacked to fit the chat's narrowest column.
  * Each offers Branch variation, which tries it as a variation in a conversation of its own and, once there is one,
  * Open branch; a reply with two or three offers Compare all directions, which tries every one and shows them side by
  * side in Design Variations. The chat says which cards have branches and does the branching; each reply reaches it
@@ -101,9 +101,9 @@ function DirectionCard({ m, d, actions }: { m: ChatMessage; d: DesignDirection; 
         {d.title}
       </h4>
       <p className="direction-rationale">{d.rationale}</p>
-      <ul className="direction-palette" aria-label={`Colours of ${d.title}`}>
+      <ul className="direction-palette" aria-label={`Colors of ${d.title}`}>
         {d.palette.map((s, i) => (
-          <li key={i} className="direction-swatch" style={{ background: s.color }} title={swatchLabel(s)}>
+          <li key={i} className="direction-swatch" style={{ background: s.color }}>
             <span className="sr-only">{swatchLabel(s)}</span>
           </li>
         ))}

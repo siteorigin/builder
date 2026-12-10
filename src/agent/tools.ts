@@ -940,7 +940,7 @@ export const TOOL_ARGS = {
             )
             .min(MIN_SWATCHES)
             .max(MAX_SWATCHES)
-            .describe(`Its colours, ${MIN_SWATCHES} to ${MAX_SWATCHES}, the main ones first.`),
+            .describe(`Its colors, ${MIN_SWATCHES} to ${MAX_SWATCHES}, the main ones first.`),
           headingFont: z.string().min(1).max(DIRECTION_LIMITS.font).describe('The font for headings, by name.'),
           bodyFont: z.string().min(1).max(DIRECTION_LIMITS.font).describe('The font for body text, by name.'),
           emphasis: z

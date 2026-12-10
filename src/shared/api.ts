@@ -2530,7 +2530,7 @@ export interface ChatMessage {
 }
 
 /**
- * A design direction a reply proposed (#5179): a distinct look for the site, by its name, why it fits, its colours, its
+ * A design direction a reply proposed (#5179): a distinct look for the site, by its name, why it fits, its colors, its
  * heading and body fonts and the layout or sections it puts weight on. `id` is the card's own, unique in its reply: a
  * conversation branched from the card names it in its lineage (`directionId`).
  */
@@ -2544,7 +2544,7 @@ export interface DesignDirection {
   emphasis: string;
 }
 
-/** One colour of a design direction's palette: a six-digit hex colour, with the name the AI gave it when it gave one. */
+/** One color of a design direction's palette: a six-digit hex color, with the name the AI gave it when it gave one. */
 export interface DesignSwatch {
   color: string;
   name?: string;
