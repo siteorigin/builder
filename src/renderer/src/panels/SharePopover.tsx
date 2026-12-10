@@ -264,9 +264,15 @@ function SharePopover({
     if (!hadFocus.current || (active && active !== document.body)) return;
     const el = box.current;
     if (!el) return;
-    // The next guest waiting, else the roster, else the popover's first control: in that order, brought into view.
+    // The next guest waiting, else the roster, else the way to share chosen or the popover's first control: in that
+    // order, brought into view.
     const next =
-      ['.live-waiting .live-answers button:not(:disabled)', '.live-roster select:not(:disabled)', '[data-autofocus]']
+      [
+        '.live-waiting .live-answers button:not(:disabled)',
+        '.live-roster select:not(:disabled)',
+        '[role="tab"][aria-selected="true"]',
+        '[data-autofocus]'
+      ]
         .map((q) => el.querySelector<HTMLElement>(q))
         .find(Boolean) ?? el;
     next.focus({ preventScroll: true });

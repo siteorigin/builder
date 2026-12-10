@@ -29,7 +29,7 @@ const ENTRY = [
   'window.__store = useStore;',
   'const state = window.__project;',
   'setOverlay({ marks: window.__marks });',
-  "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', rightTab: 'inspect', pageId: state.site.homePageId, viewport: 1280, snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] }, notes: { notes: [], guestNotes: false, opening: 'w1' }, providers: window.__providers, commentMode: { workspaceKey: 'w1' }, commentPins: window.__pins, openPin: window.__pins.pins[0].id }));",
+  "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', rightTab: 'inspect', pageId: state.site.homePageId, viewport: 834, snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] }, notes: { notes: [], guestNotes: false, opening: 'w1' }, providers: window.__providers, commentMode: { workspaceKey: 'w1' }, commentPins: window.__pins, openPin: window.__pins.pins[0].id }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h('header', { className: 'toolbar', style: { display: 'flex', alignItems: 'center', justifyContent: 'center', height: 52 } }, h(NotesControl)), h('div', { style: { position: 'relative', width: 1000, height: 600 } }, h(CommentPinLayer, { z: 1, width: 1000, height: 600 })), h(CommentPinBar))));"
 ].join('\n');
 
@@ -188,7 +188,11 @@ describe.skipIf(!browserInstalled)('a comment pin saved to Notes & tasks (#5313)
   it('keeps the pin when it can’t be a note yet, or when main refuses it, to change and save again', async () => {
     const p = await open(false, 'x'.repeat(281));
     expect(await save(p).getAttribute('aria-disabled')).toBe('true');
-    await save(p).click();
+    // Why, beside it, and said again when it is pressed.
+    expect(await save(p).getAttribute('aria-description')).toBe(
+      'A note says up to 280 characters, and this comment has 281. Shorten it first.'
+    );
+    await save(p).dispatchEvent('click');
     expect(await store(p, 's.toasts.map((t) => t.text)')).toEqual([
       'A note says up to 280 characters, and this comment has 281. Shorten it first.'
     ]);
