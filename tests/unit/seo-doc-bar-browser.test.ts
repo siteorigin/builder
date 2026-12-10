@@ -113,7 +113,7 @@ function journalPost(title = TITLE): ProjectState {
   );
 }
 
-const POST = { kind: 'entry', collectionId: 'journal', entryId: 'en_kitchen' };
+const POST: Record<string, string> = { kind: 'entry', collectionId: 'journal', entryId: 'en_kitchen' };
 
 describe.skipIf(!browserInstalled)('a post in the SEO view at a 1200px window (#5234)', { timeout: 30_000 }, () => {
   let browser: Browser | undefined;
@@ -153,7 +153,10 @@ describe.skipIf(!browserInstalled)('a post in the SEO view at a 1200px window (#
     expect(errors).toEqual([]);
   });
 
-  async function mount(width = 844, { subject = POST, title = TITLE, readOnly = false } = {}) {
+  async function mount(
+    width = 844,
+    { subject = POST, title = TITLE, readOnly = false }: { subject?: Record<string, string>; title?: string; readOnly?: boolean } = {}
+  ) {
     const state = journalPost(title);
     await page.evaluate(
       ([s, u, w, d, r]) =>
@@ -186,7 +189,10 @@ describe.skipIf(!browserInstalled)('a post in the SEO view at a 1200px window (#
     }, text);
 
   /** Whether an element's words are drawn (a clipped label is a pixel wide, and still the control's name). */
-  const drawn = async (selector: string) => (await page.locator(selector).evaluate((el) => el.getBoundingClientRect().width)) > 1;
+  const drawn = async (selector: string) =>
+    (await page
+      .locator(selector)
+      .evaluate((el) => (el as unknown as { getBoundingClientRect(): { width: number } }).getBoundingClientRect().width)) > 1;
 
   it('keeps the slug and most of the title readable at an 844px view, with a short Close and the bar inside the view', async () => {
     await mount();
