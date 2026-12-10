@@ -1180,6 +1180,12 @@ describe('Content mode keeps the starters to what it lets through (#5244)', () =
         heading: P.str('Heading', 'Hello there'),
         echo: P.str('Echo', 'Twice'),
         count: P.num('Count', 3),
+        tone: P.choice('Tone', 'calm', [
+          ['calm', 'Calm'],
+          ['bold', 'Bold']
+        ]),
+        intro: P.object('Intro', { title: P.str('Title', 'Welcome'), size: P.num('Size', 2) }),
+        shown: P.str('Shown', 'Only sometimes'),
         photo: P.image('Photo')
       },
       parts: {},
@@ -1189,6 +1195,10 @@ describe('Content mode keeps the starters to what it lets through (#5244)', () =
           b.text('e1', 'p', prop('echo'), { name: 'Echo' }),
           b.text('e2', 'p', prop('echo'), { name: 'Echo again' }),
           b.text('n', 'p', prop('count'), { name: 'Count' }),
+          b.text('t', 'p', prop('tone'), { name: 'Tone' }),
+          b.text('it', 'p', { $prop: 'intro', field: 'title' }, { name: 'Intro title' }),
+          b.text('sz', 'p', { $prop: 'intro', field: 'size' }, { name: 'Intro size' }),
+          b.text('s', 'p', prop('shown'), { name: 'Shown', when: { $prop: 'shown' } }),
           b.image('img', { $prop: 'photo' }, { name: 'Photo' }),
           b.image('art', { assetId: null, alt: '' }, { name: 'Art' })
         ])
@@ -1202,6 +1212,12 @@ describe('Content mode keeps the starters to what it lets through (#5244)', () =
     // Shown twice, a change to one is a change to both; a number is not words.
     expect(starters(state, home, { selection: inside('e1') })).toEqual([]);
     expect(starters(state, home, { selection: inside('n') })).toEqual([]);
+    expect(starters(state, home, { selection: inside('t') })).toEqual([]);
+    // One text field of an object property is its own; a number field of it is not words.
+    expect(texts(starters(state, home, { selection: inside('it') }))[0]).toBe('Make the Intro title warmer and more confident');
+    expect(starters(state, home, { selection: inside('sz') })).toEqual([]);
+    // Words that also decide whether they show: changing them can change more than the selection.
+    expect(starters(state, home, { selection: inside('s') })).toEqual([]);
     // The placement's own picture can be chosen; the one drawn by the design is the design's.
     expect(texts(starters(state, home, { selection: inside('img') }))).toEqual(['Suggest what kind of photo suits the Photo']);
     expect(starters(state, home, { selection: inside('art') })).toEqual([]);

@@ -261,6 +261,21 @@ function emptyStepPicture(state: ProjectState, tree: NodeTree): boolean {
   return found;
 }
 
+/**
+ * Whether Content mode lets a change fill this empty image: an image the page holds, or a placement's own picture
+ * field, not one a design draws, a list filled from elsewhere, or a property that also says where a form sends.
+ */
+function fillable(state: ProjectState, page: PageDoc, u: ReturnType<typeof unfilledImages>[number]): boolean {
+  const n = own(page.nodes, u.nodeId);
+  if (n?.kind === 'image') return true;
+  return (
+    !!u.field &&
+    n?.kind === 'instance' &&
+    !Object.hasOwn(n.listSources ?? {}, u.field.prop) &&
+    !formDestination(state)(n.definitionId, u.field.prop)
+  );
+}
+
 /** The one starter about the page's pictures: the first of an image to describe, an empty image to fill, a new image to place. */
 function imageStarter(state: ProjectState, usage: Record<string, number>, page: PageDoc, content: Content, locked: boolean): string | null {
   const on = pageName(state, page);
@@ -275,7 +290,7 @@ function imageStarter(state: ProjectState, usage: Record<string, number>, page: 
   if (
     locked
       ? // One the page holds, or a placement's field fills: not a picture drawn by a design, which is the design's.
-        unfilled.some((u) => u.field || own(page.nodes, u.nodeId)?.kind === 'image') || emptyStepPicture(state, page)
+        unfilled.some((u) => fillable(state, page, u)) || emptyStepPicture(state, page)
       : unfilled.length || emptyStepPicture(state, page)
   ) {
     // Only an image nothing uses yet is named; one already in use (a logo, say) is for the AI to judge.
@@ -616,8 +631,17 @@ function boundAlone(def: ComponentDefinition | undefined, ref: ElementRef, v: un
   let key: (b: unknown, nodeId: string) => boolean;
   if ('$prop' in v && typeof v.$prop === 'string') {
     const prop = v.$prop;
-    schema = own(def.properties, prop);
-    key = (b) => isBinding(b) && '$prop' in b && b.$prop === prop;
+    // One field of an object property, as its own value.
+    const sub = 'field' in v && typeof v.field === 'string' ? v.field : undefined;
+    const whole = own(def.properties, prop);
+    schema = sub === undefined ? whole : whole?.type === 'object' ? own(whole.fields, sub) : undefined;
+    // The whole property, or the same field of it; a condition on it counts as a use too.
+    key = (b) =>
+      !!b &&
+      typeof b === 'object' &&
+      '$prop' in b &&
+      b.$prop === prop &&
+      (sub === undefined || !('field' in b) || b.field === undefined || b.field === sub);
   } else if ('$item' in v && typeof v.$item === 'string') {
     const list = listPropFor(def, ref.nodeId);
     const items = list ? own(def.properties, list) : undefined;
@@ -628,7 +652,8 @@ function boundAlone(def: ComponentDefinition | undefined, ref: ElementRef, v: un
   if (!schema || !CONTENT_TYPES.has(schema.type)) return false;
   let uses = 0;
   for (const n of Object.values(def.tree.nodes)) {
-    const values = n.kind === 'text' ? [n.text] : n.kind === 'link' ? [n.label, n.link] : n.kind === 'image' ? [n.image] : [];
+    const values: unknown[] = n.kind === 'text' ? [n.text] : n.kind === 'link' ? [n.label, n.link] : n.kind === 'image' ? [n.image] : [];
+    values.push(n.when, n.unless);
     for (const b of values) if (key(b, n.id)) uses++;
   }
   return uses === 1;

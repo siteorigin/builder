@@ -321,7 +321,7 @@ describe('workspace starters in Content mode (#5244)', () => {
     // A code component, which Developer mode would let a change reach.
     const code = Object.values(state.components).find((d) => d.kind === 'code')!;
     const codeScope = { component: { id: code.id, name: code.name } };
-    state.manifest = { ...state.manifest, editingMode: 'full' };
+    state.manifest = { ...state.manifest, editingMode: undefined };
     expect(texts(run(state, codeScope, { developerMode: true })).length).toBeGreaterThan(0);
     state.manifest = { ...state.manifest, editingMode: 'content' };
     expect(run(state, codeScope, { developerMode: true })).toEqual([]);
