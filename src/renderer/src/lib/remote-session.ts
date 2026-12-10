@@ -231,7 +231,7 @@ export const shellRole = (s: Pick<State, 'remote' | 'snapshot'>): GuestRole | nu
  * the author's own editor and in Content mode's, whose rules are the project's (lib/content-mode.ts). What the editor
  * is connected to is still shellRole's and isRemoteShell's to say.
  */
-export const viewRole = (s: Pick<State, 'remote' | 'snapshot' | 'viewAs'>): GuestRole | null =>
+export const viewRole = (s: Pick<State, 'remote' | 'snapshot'> & Partial<Pick<State, 'viewAs'>>): GuestRole | null =>
   shellRole(s) ?? (viewAsRole(s) === 'copy-editor' ? 'copy-editor' : null);
 /**
  * Whether a live session's writing guest (a collaborator or a copy editor) only reads this post (#4323): it is

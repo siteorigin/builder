@@ -13,7 +13,7 @@ const VIEW_AS_DETAIL: Readonly<Record<ViewAsRole, string>> = {
 
 /**
  * The preview's place in the toolbar (#5206), where a live session's guest has its session: which role the author is
- * viewing the editor as, and the way back to their own editor in one click (or ⇧⌘A). Nothing while there is no preview.
+ * viewing the editor as, and the way back to their own editor in one click (or ⇧⌘B). Nothing while there is no preview.
  */
 export function ViewAsPill({ compact = false }: { compact?: boolean }) {
   const role = useStore(viewAsRole);

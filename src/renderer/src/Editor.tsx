@@ -256,7 +256,7 @@ const showSeoView = () => void openSeoView();
  */
 export function editorWideKey(k: { key: string; meta: boolean; ctrl: boolean; shift: boolean }): boolean {
   const key = k.key.toLowerCase();
-  return (k.meta || k.ctrl) && (['k', 'e', 's', '\\', '|', '/'].includes(key) || (k.shift && (key === 'f' || key === 't' || key === 'a')));
+  return (k.meta || k.ctrl) && (['k', 'e', 's', '\\', '|', '/'].includes(key) || (k.shift && (key === 'f' || key === 't' || key === 'b')));
 }
 
 function isTyping(e: KeyboardEvent) {
@@ -333,7 +333,7 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
   }
   // Back to Author view from a View as preview (#5206), from anywhere in the editor. Never over another dialog or an open
   // menu, which keeps the keyboard; with no preview the key is not the editor's.
-  if (mod && shift && key.toLowerCase() === 'a' && viewAsRole(s)) {
+  if (mod && shift && key.toLowerCase() === 'b' && viewAsRole(s)) {
     if (!repeat && !s.modal && !openDialogs.length && !openMenus.count) void backToAuthor();
     return true;
   }
@@ -938,17 +938,7 @@ export function Editor() {
     // went to, and stays.
     if (s.definitionMode) setState({ definitionMode: null });
     if (s.templateMode && s.mode === 'edit') setState({ templateMode: null });
-  }, [
-    guestRole,
-    leftTab,
-    heldWorkspace,
-    rightTab,
-    aiOpen,
-    storedModal,
-    definitionModeOn,
-    templateModeOn,
-    editMode
-  ]);
+  }, [guestRole, leftTab, heldWorkspace, rightTab, aiOpen, storedModal, definitionModeOn, templateModeOn, editMode]);
   // So do the views that only change the design in Content mode, however they were asked for: a design edited
   // everywhere and a collection's layout are left too.
   useEffect(() => {

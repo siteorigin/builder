@@ -110,8 +110,8 @@ export function menuHistoryOwner(c: HistoryContext, fromKey: boolean): HistoryOw
  * Shortcuts that still work from a visitor's page or a field on the page: they open editor panels or save, and never
  * change the site or its text. Edit with AI is one too, on whatever key the author gave it (`askAi`).
  */
-// `a` is Back to Author view from a View as preview (#5206): the main process hands it on only with Shift held.
-const PREVIEW_KEYS = new Set(['k', 's', 'e', 'f', 't', 'a', ',', '/', '\\', '|']);
+// `b` is Back to Author view from a View as preview (#5206): the main process hands it on only with Shift held.
+const PREVIEW_KEYS = new Set(['k', 's', 'e', 'f', 't', 'b', ',', '/', '\\', '|']);
 
 /**
  * Back or Forward through the visitor's journey, for a key press forwarded while the preview frame has focus: only

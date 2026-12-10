@@ -1,6 +1,6 @@
 import { RIGHT_TABS, type RightTab, type State } from '../store';
 import { contentMode } from './content-mode';
-import { aiChatOffered, isRemoteShell, remoteRightTabs, shellRole } from './remote-session';
+import { aiChatOffered, isRemoteShell, remoteRightTabs, viewRole } from './remote-session';
 
 /** A button on the right rail (#2965): the AI column, or one of the right panel's views. */
 export type RightRailId = 'ai' | RightTab;
@@ -12,7 +12,7 @@ type RailState = Pick<State, 'remote' | 'snapshot' | 'aiOpen' | 'dockOpen' | 'ri
  * (a viewer the Inspector and Site styles, a copy editor the Inspector), and Content mode (#2403) leaves Site styles out.
  */
 export function offeredRightTabs(s: Pick<State, 'remote' | 'snapshot'>): RightTab[] {
-  const role = shellRole(s);
+  const role = viewRole(s);
   if (role) {
     const open = remoteRightTabs(role);
     return RIGHT_TABS.filter((t) => open.has(t));

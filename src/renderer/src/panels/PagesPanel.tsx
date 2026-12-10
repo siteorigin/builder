@@ -105,7 +105,7 @@ import { ancestorsOf, blockOf, dropOn, movesWithHint, moved, outline, stepped, v
 import { routeWithin } from '@shared/page-tree';
 import { openImport } from './ImportDialog';
 import { StorefrontTemplates } from './Storefront';
-import { aiHandoffOffered, guestReaches, isRemoteShell, shellRole } from '../lib/remote-session';
+import { aiHandoffOffered, guestReaches, isRemoteShell, viewRole } from '../lib/remote-session';
 import { contentMode } from '../lib/content-mode';
 import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 import { BlockedNote, readOnlyBlock } from '../components/BlockedNote';
@@ -302,7 +302,7 @@ export function PagesPanel() {
   const locked = contentMode(snap);
   const arrange = canEdit && !locked;
   const aiOffered = useStore(aiHandoffOffered);
-  const role = useStore(shellRole);
+  const role = useStore(viewRole);
   /** The WordPress export is being read: one at a time, held from before the post being written is saved. */
   const importHeld = useRef(false);
   const optionsShown = useRef<MenuItem[]>([]);

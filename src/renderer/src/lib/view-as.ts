@@ -23,7 +23,7 @@ import { authorSnapshot, beforePreview, viewedSnapshot, type ViewAs } from './vi
  */
 
 /** The role the author views the editor as now, or null in their own editor (and in a live session guest's). */
-export const viewAsRole = (s: Pick<State, 'viewAs' | 'snapshot'>): ViewAsRole | null =>
+export const viewAsRole = (s: Pick<State, 'snapshot'> & Partial<Pick<State, 'viewAs'>>): ViewAsRole | null =>
   s.viewAs && s.snapshot && s.viewAs.opening === s.snapshot.workspaceKey ? s.viewAs.role : null;
 
 /**
@@ -82,7 +82,11 @@ export async function setViewAs(role: ViewAsRole | null): Promise<boolean> {
   const was = viewAsRole(s);
   if (was === role) return true;
   const update: Partial<State> = {};
-  if (!was) authorLayout = { opening, layout: { leftTab: s.leftTab, rightTab: s.rightTab, workspace: s.workspace, aiOpen: s.aiOpen, dockOpen: s.dockOpen } };
+  if (!was)
+    authorLayout = {
+      opening,
+      layout: { leftTab: s.leftTab, rightTab: s.rightTab, workspace: s.workspace, aiOpen: s.aiOpen, dockOpen: s.dockOpen }
+    };
   // Each role's preview begins afresh: the steps there are now are none of its own.
   const view: ViewAs | null = role ? { opening, role, before: new Set(author.history.entries.map((e) => e.id)), seq: ++previews } : null;
   if (!role && authorLayout?.opening === opening) {

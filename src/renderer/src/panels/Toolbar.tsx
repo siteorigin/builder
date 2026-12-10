@@ -908,7 +908,7 @@ export function Toolbar() {
       checked: (viewing ?? 'author') === id,
       description: held ?? description,
       disabled: !!held,
-      ...(id === 'author' ? { shortcut: viewing ? keys('⇧⌘A') : undefined } : {}),
+      ...(id === 'author' ? { shortcut: viewing ? keys('⇧⌘B') : undefined } : {}),
       onSelect: () => void (id === 'author' ? backToAuthor() : setViewAs(id))
     };
   };

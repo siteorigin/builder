@@ -96,7 +96,7 @@ function copyEditorSnapshot(raw: ProjectSnapshot, view: ViewAs): ProjectSnapshot
     readOnly: raw.readOnly ?? {
       reason: raw.aiBusy ? HOST_AI_BUSY_REASON : COPY_ONLY_REASON,
       canUnlock: false,
-      copyOnly: { props: copyGrantProps(raw.state), paused: raw.aiBusy }
+      copyOnly: { props: copyGrantProps(raw.state), paused: !!raw.aiBusy }
     },
     // The host's alone: what it published and exported, and the versions it saved.
     recentExports: [],

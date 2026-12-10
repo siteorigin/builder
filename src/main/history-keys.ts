@@ -70,8 +70,8 @@ export function forwardsKey(k: ShortcutChord, askAi: string, mac: boolean): bool
     (mod && !k.alt && key === '/') ||
     // Add a project task (#2890), from anywhere in the editor (#4154). Cmd/Ctrl+T alone stays the page's.
     (mod && k.shift && !k.alt && key === 't') ||
-    // Back to Author view from a View as preview (#5206), from the page too. Cmd/Ctrl+A alone stays the page's.
-    (mod && k.shift && !k.alt && key === 'a') ||
+    // Back to Author view from a View as preview (#5206), from the page too. Cmd/Ctrl+B alone stays the page's.
+    (mod && k.shift && !k.alt && key === 'b') ||
     (!mod && ['delete', 'backspace', 'escape'].includes(key)) ||
     // F6 and Shift+F6 move between the editor's panes, out of the page too (#2267).
     (!mod && !k.alt && key === 'f6') ||

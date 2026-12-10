@@ -28,7 +28,7 @@ import { api, commitOps, getState, setState, toast, trackHistory, undoAction, un
 import { pageOutOfSight, selectPage } from '../lib/actions';
 import { openEditorDestination, openEntryField } from '../lib/open-destination';
 import { copyEditableTablesOf, copyEditing, copyGrant } from '../lib/copy-only';
-import { guestReaches, guestReachesOwner, remoteLeftTabs, shellRole } from '../lib/remote-session';
+import { guestReaches, guestReachesOwner, remoteLeftTabs, viewRole } from '../lib/remote-session';
 import type { GuestRole } from '@shared/live/limits';
 import type { ProjectState } from '@shared/types';
 import {
@@ -98,7 +98,7 @@ export function openContentMatch(field: ContentField, text?: PostTextAt): Promis
   const state = s.snapshot?.state;
   if (!state) return;
   // A live session's guest is never taken where its editor can't go: the dialog stays, and says so.
-  const role = shellRole(s);
+  const role = viewRole(s);
   if (role && !guestOpens(state, field, role)) return toast(GUEST_CANT_OPEN, 'info');
   if (field.entry) {
     const at = entryTarget(state, field);
@@ -541,7 +541,7 @@ export function FindReplaceModal({
 }) {
   const snap = useStore((s) => s.snapshot);
   // A live session's guest (#2189): the matches outside its role are held, and the places it can't go aren't offered.
-  const role = useStore(shellRole);
+  const role = useStore(viewRole);
   const grant = copyGrant(snap);
   // Back from looking at a match in the same project: the search, replacement and choices are as they were.
   const [resumed] = useState(() => (initial === undefined && kept?.workspaceKey === getState().snapshot?.workspaceKey ? kept : null));

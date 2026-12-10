@@ -5,7 +5,7 @@ import { keptSampleKey } from '@pipeline/sample-content';
 import { Tooltip } from '../../components/Tooltip';
 import { getState, keepSampleContent, setState, useStore } from '../../store';
 import type { ProjectState } from '@shared/types';
-import { aiHandoffOffered, shellRole } from '../../lib/remote-session';
+import { aiHandoffOffered, viewRole } from '../../lib/remote-session';
 import { destinationForDiagnostic, destinationLabel, diagnosticTarget } from '../../lib/destinations';
 import { openEditorDestination } from '../../lib/open-destination';
 import { sampleInventory, type SampleArea, type SampleItem } from '../../lib/sample-review';
@@ -71,7 +71,7 @@ export function SampleContent({
   const headId = useId();
   const baseId = useId();
   // A guest (#1853) replaces what its role reaches; keeping any as it is stays the host's to decide.
-  const role = useStore(shellRole);
+  const role = useStore(viewRole);
   const offersAi = useStore(aiHandoffOffered);
   const keeps = !readOnly && !role;
   // A copy editor (#1318) replaces words and pictures while the host has not paused it.

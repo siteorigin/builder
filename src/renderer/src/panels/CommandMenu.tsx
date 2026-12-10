@@ -1333,18 +1333,18 @@ export function CommandMenu() {
             ? // Viewing the editor as Content mode (#5206): the lock is the project's own, and the way out is Author view.
               { ...c, locked: true }
             : c.id === 'content-mode'
-            ? // Asked here, as the toolbar's Project menu asks it, rather than in Site settings.
-              {
-                ...c,
-                id: 'content-mode',
-                label: 'Unlock design editing…',
-                keywords: `${c.keywords ?? ''} unlock`,
-                action: 'Unlock design editing',
-                kind: 'Content mode is on',
-                icon: <LockOpen />,
-                run: () => void setContentMode(false)
-              }
-            : c
+              ? // Asked here, as the toolbar's Project menu asks it, rather than in Site settings.
+                {
+                  ...c,
+                  id: 'content-mode',
+                  label: 'Unlock design editing…',
+                  keywords: `${c.keywords ?? ''} unlock`,
+                  action: 'Unlock design editing',
+                  kind: 'Content mode is on',
+                  icon: <LockOpen />,
+                  run: () => void setContentMode(false)
+                }
+              : c
       );
     }
     return offered;
