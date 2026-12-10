@@ -3,14 +3,16 @@
  * response, a whole file holding one frame, or the bare node) read into one batch of operations that inserts it where
  * Insert puts a section, so the import is one change and one Undo.
  *
- * Auto Layout frames become Stacks (vertical) and Rows (horizontal) with their gap, padding and solid fill; text layers
- * become headings and paragraphs. What Builder can't edit yet (vectors and shapes, freely positioned layers) is left out
+ * Auto Layout frames become Stacks (vertical) and Rows (horizontal) with their gap, padding and solid fill, and explicit
+ * grid frames (a column count) become Grids with their column and row sizes and gaps (#5381); strokes become borders and
+ * corner radii become radii; text layers become headings and paragraphs. What Builder can't edit yet (vectors and shapes, freely positioned layers) is left out
  * and named in what the import says, never failing the frame around it. Reading the envelope is apart from the walk, so a
  * frame fetched from Figma's API takes the same path.
  */
 import type { EditOperation } from '@shared/ops';
 import type { OwnerRef } from '@shared/types';
 import { newId } from '@shared/ids';
+import { MAX_GRID_TRACKS, MAX_ROW_SPAN, parseGridTemplate } from '@shared/styles';
 
 /** Where the frame goes: a page's top level (parentId null), or inside an element or one of a placement's slots. */
 export type FigmaPlace = { owner: OwnerRef; parentId: string | null; slot?: string; index?: number };
@@ -34,6 +36,24 @@ export type FigmaNode = {
   layoutMode?: unknown;
   layoutPositioning?: unknown;
   itemSpacing?: unknown;
+  gridColumnCount?: unknown;
+  gridRowCount?: unknown;
+  gridColumnGap?: unknown;
+  gridRowGap?: unknown;
+  gridColumnSizes?: unknown;
+  gridRowSizes?: unknown;
+  gridColumnsSizing?: unknown;
+  gridRowsSizing?: unknown;
+  gridColumnSpan?: unknown;
+  gridRowSpan?: unknown;
+  gridColumnAnchorIndex?: unknown;
+  gridRowAnchorIndex?: unknown;
+  strokes?: unknown;
+  strokeWeight?: unknown;
+  individualStrokeWeights?: unknown;
+  strokeDashes?: unknown;
+  cornerRadius?: unknown;
+  rectangleCornerRadii?: unknown;
   paddingTop?: unknown;
   paddingRight?: unknown;
   paddingBottom?: unknown;
@@ -120,12 +140,14 @@ export type FigmaNotes = {
   skipped: Array<{ name: string; why: string }>;
   /** Frames without Auto Layout, whose layers are stacked in their order instead. */
   stacked: string[];
-  /** Grid Auto Layout frames, whose layers are stacked in their order until grids are mapped. */
+  /** Grid frames without an explicit column count, whose layers are stacked in their order. */
   grids: string[];
   /** Frames whose negative spacing (overlapping layers) became no gap. */
   overlap: string[];
   /** Layers whose fill Builder doesn't take yet (an image or a gradient), or whose fills beyond the first were left. */
   fills: string[];
+  /** Layers whose stroke Builder doesn't take (an image or a gradient), or whose strokes beyond the first were left. */
+  strokes: string[];
   /** Text layers whose mixed styling was left for their own style. */
   mixed: string[];
 };
@@ -162,6 +184,41 @@ function solidFill(fills: unknown): { color?: string; left: boolean } {
   };
 }
 
+/** A track size Figma saves ({ type: 'FIXED' | 'FLEX' | 'HUG', value }) as a CSS track. */
+function trackOf(v: unknown): string | null {
+  if (!isObject(v)) return null;
+  const n = num(v.value);
+  if (v.type === 'HUG') return 'auto';
+  if (v.type === 'FIXED' && n !== undefined && n > 0) return px(n);
+  if (v.type === 'FLEX') return `${n !== undefined && n > 0 ? Math.max(0.01, Math.round(Math.min(n, 100) * 100) / 100) : 1}fr`;
+  return null;
+}
+
+/** `count` tracks from a frame's saved sizes, or equal ones when it saved none that fit; null for rows left to the grid. */
+function tracksOf(count: number, sizes: unknown, sizing: unknown, axis: 'columns' | 'rows', equal: boolean): string | null {
+  const out = tracksIn(count, sizes, sizing, axis, equal);
+  // A fixed row height is a least one: a row never clips or overlaps what a narrower screen needs it to hold.
+  return axis === 'rows' && out && !out.includes('(') ? out.replace(/(^|\s)(\d+(?:\.\d+)?px)(?=\s|$)/g, '$1minmax($2, auto)') : out;
+}
+
+function tracksIn(count: number, sizes: unknown, sizing: unknown, axis: 'columns' | 'rows', equal: boolean): string | null {
+  // The REST API's own form: CSS track sizes in one string, used when Builder reads them as that many tracks.
+  if (typeof sizing === 'string' && sizing.trim()) {
+    const parsed = parseGridTemplate(sizing, axis);
+    if (typeof parsed !== 'string' && parsed.css !== 'none' && parsed.fr.length === count && !/auto-(fit|fill)/i.test(parsed.css))
+      return sizing.trim();
+  }
+  const list = Array.isArray(sizes) && sizes.length === count ? sizes.map(trackOf) : [];
+  if (list.length && list.every((t): t is string => t !== null)) return list.join(' ');
+  return equal ? `repeat(${count}, 1fr)` : null;
+}
+
+/** Whether a frame is a grid with a column count Builder can write (an explicit simple grid). */
+const gridColumns = (n: FigmaNode): number | null => {
+  const c = num(n.gridColumnCount);
+  return n.layoutMode === 'GRID' && c !== undefined && Number.isInteger(c) && c >= 1 && c <= MAX_GRID_TRACKS ? c : null;
+};
+
 /**
  * How a text layer is read: `H1` to `H6` at the start of its layer name names that heading; a name starting with
  * "Heading" or "Title" is a second-level heading; otherwise text of 32px and over is a second-level heading, 24px to
@@ -184,13 +241,61 @@ export function figmaTextTag(node: FigmaNode): 'h1' | 'h2' | 'h3' | 'h4' | 'h5' 
 export function figmaImportOps(json: unknown, at: FigmaPlace): FigmaImport {
   const frame = figmaFrameOf(json);
   if (!frame.ok) return frame;
-  const notes: FigmaNotes = { skipped: [], stacked: [], grids: [], overlap: [], fills: [], mixed: [] };
+  const notes: FigmaNotes = { skipped: [], stacked: [], grids: [], overlap: [], fills: [], strokes: [], mixed: [] };
   const ops: EditOperation[] = [];
   const { owner } = at;
   let layers = 0;
   let refusal: string | null = null;
   const style = (nodeId: string, property: string, value: string) =>
     ops.push({ type: 'node.setStyle', owner, nodeId, scope: 'base', property, value });
+
+  /** A uniform stroke as one border, an uneven one as the sides it has, in the topmost solid stroke's color. */
+  const strokeStyles = (node: FigmaNode, id: string, label: string) => {
+    const stroke = solidFill(node.strokes);
+    if (stroke.left) notes.strokes.push(label);
+    if (!stroke.color) return;
+    const dashed = Array.isArray(node.strokeDashes) && node.strokeDashes.some((d) => (num(d) ?? 0) > 0);
+    const line = `${dashed ? 'dashed' : 'solid'} ${stroke.color}`;
+    if (isObject(node.individualStrokeWeights)) {
+      const w = node.individualStrokeWeights;
+      const edges = [
+        ['borderBlockStart', w.top],
+        ['borderInlineEnd', w.right],
+        ['borderBlockEnd', w.bottom],
+        ['borderInlineStart', w.left]
+      ] as const;
+      for (const [property, v] of edges) if ((num(v) ?? 0) > 0) style(id, property, `${px(num(v)!)} ${line}`);
+      return;
+    }
+    const weight = num(node.strokeWeight);
+    if (weight !== undefined && weight > 0) style(id, 'border', `${px(weight)} ${line}`);
+  };
+
+  /** One radius for equal corners, each corner's own otherwise (Figma lists them top left, top right, bottom right, bottom left). */
+  const cornerStyles = (node: FigmaNode, id: string) => {
+    const each = Array.isArray(node.rectangleCornerRadii) ? node.rectangleCornerRadii.map((v) => num(v) ?? 0) : null;
+    if (each && each.length === 4 && !each.every((r) => r === each[0])) {
+      const corners = ['radiusStartStart', 'radiusStartEnd', 'radiusEndEnd', 'radiusEndStart'];
+      each.forEach((r, i) => r > 0 && style(id, corners[i], px(r)));
+      return;
+    }
+    const r = each?.length === 4 ? each[0] : num(node.cornerRadius);
+    if (r !== undefined && r > 0) style(id, 'radius', px(r));
+  };
+
+  /** Where a layer sits in its grid: its column and how many columns and rows it spans. */
+  const gridPlacement = (child: FigmaNode, id: string, columns: number) => {
+    const whole = (v: unknown, max: number) => {
+      const n = num(v);
+      return n !== undefined && Number.isInteger(n) && n >= 1 && n <= max ? n : undefined;
+    };
+    const start = whole((num(child.gridColumnAnchorIndex) ?? -1) + 1, columns);
+    const colSpan = whole(child.gridColumnSpan, columns - (start ?? 1) + 1);
+    const rowSpan = whole(child.gridRowSpan, MAX_ROW_SPAN);
+    if (start) style(id, 'columnStart', String(start));
+    if (colSpan && colSpan > 1) style(id, 'columnSpan', String(colSpan));
+    if (rowSpan && rowSpan > 1) style(id, 'rowSpan', String(rowSpan));
+  };
 
   const walk = (node: FigmaNode, parent: FigmaPlace, depth: number): string | null => {
     if (refusal) return null;
@@ -226,16 +331,43 @@ export function figmaImportOps(json: unknown, at: FigmaPlace): FigmaImport {
       return null;
     }
     const mode = node.layoutMode;
-    const auto = mode === 'VERTICAL' || mode === 'HORIZONTAL';
-    ops.push({ type: 'node.insert', newNodeId: id, ...where, primitive: mode === 'HORIZONTAL' ? 'row' : 'stack' });
+    const columns = gridColumns(node);
+    const auto = mode === 'VERTICAL' || mode === 'HORIZONTAL' || columns !== null;
+    ops.push({
+      type: 'node.insert',
+      newNodeId: id,
+      ...where,
+      primitive: columns !== null ? 'grid' : mode === 'HORIZONTAL' ? 'row' : 'stack'
+    });
     if (name) ops.push({ type: 'node.rename', owner, nodeId: id, name: clipName(name) });
     if (parent === at && at.parentId === null && (owner.kind === 'page' || owner.kind === 'template' || owner.kind === 'archive'))
       ops.push({ type: 'node.setContent', owner, nodeId: id, field: 'tag', value: 'section' });
     const kids = childrenOf(node).filter(shown);
+    // A grid's layers are read row by row, so each lands in its row when its column is set (rows can't be set).
+    if (columns !== null && kids.every((k) => num(k.gridRowAnchorIndex) !== undefined))
+      kids.sort(
+        (a, b) =>
+          num(a.gridRowAnchorIndex)! - num(b.gridRowAnchorIndex)! ||
+          (num(a.gridColumnAnchorIndex) ?? 0) - (num(b.gridColumnAnchorIndex) ?? 0)
+      );
     if (auto) {
-      const gap = num(node.itemSpacing) ?? 0;
-      if (gap < 0) notes.overlap.push(name || 'Unnamed frame');
-      style(id, 'gap', px(gap));
+      if (columns !== null) {
+        const rows = num(node.gridRowCount);
+        style(id, 'gridTemplate', tracksOf(columns, node.gridColumnSizes, node.gridColumnsSizing, 'columns', true)!);
+        const rowTracks =
+          rows !== undefined && Number.isInteger(rows) && rows >= 1 && rows <= MAX_GRID_TRACKS
+            ? tracksOf(rows, node.gridRowSizes, node.gridRowsSizing, 'rows', false)
+            : null;
+        if (rowTracks && rowTracks !== Array(rows).fill('auto').join(' ')) style(id, 'gridTemplateRows', rowTracks);
+        const [cg, rg] = [num(node.gridColumnGap) ?? 0, num(node.gridRowGap) ?? 0];
+        if (cg < 0 || rg < 0) notes.overlap.push(name || 'Unnamed frame');
+        style(id, 'columnGap', px(cg));
+        style(id, 'rowGap', px(rg));
+      } else {
+        const gap = num(node.itemSpacing) ?? 0;
+        if (gap < 0) notes.overlap.push(name || 'Unnamed frame');
+        style(id, 'gap', px(gap));
+      }
       const sides = [
         ['paddingBlockStart', node.paddingTop],
         ['paddingInlineEnd', node.paddingRight],
@@ -251,6 +383,8 @@ export function figmaImportOps(json: unknown, at: FigmaPlace): FigmaImport {
     const fill = solidFill(node.fills);
     if (fill.color) style(id, 'background', fill.color);
     if (fill.left) notes.fills.push(name || 'Unnamed frame');
+    strokeStyles(node, id, name || 'Unnamed frame');
+    cornerStyles(node, id);
     for (const child of kids) {
       // A freely positioned layer in an Auto Layout frame sits over the others, which no Stack or Row lays out.
       if (auto && child.layoutPositioning === 'ABSOLUTE') {
@@ -262,7 +396,8 @@ export function figmaImportOps(json: unknown, at: FigmaPlace): FigmaImport {
         notes.skipped.push({ name: nameOf(child) || 'Unnamed layer', why: 'positioned freely over the others' });
         continue;
       }
-      walk(child, { owner, parentId: id }, depth + 1);
+      const childId = walk(child, { owner, parentId: id }, depth + 1);
+      if (childId && columns !== null) gridPlacement(child, childId, columns);
     }
     return id;
   };
@@ -313,11 +448,12 @@ export function figmaFeedback(imp: Extract<FigmaImport, { ok: true }>): string {
     );
   if (notes.grids.length)
     lines.push(
-      `${namesIn(notes.grids)} ${notes.grids.length === 1 ? 'is a grid' : 'are grids'}, so ${notes.grids.length === 1 ? 'its' : 'their'} layers are stacked in order.`
+      `${namesIn(notes.grids)} ${notes.grids.length === 1 ? 'is a grid' : 'are grids'} without a column count, so ${notes.grids.length === 1 ? 'its' : 'their'} layers are stacked in order.`
     );
   if (notes.overlap.length)
     lines.push(`${namesIn(notes.overlap)} overlapped ${notes.overlap.length === 1 ? 'its' : 'their'} layers, which now have no gap.`);
   if (notes.fills.length) lines.push(`Image, gradient and extra fills on ${namesIn(notes.fills)} were left out.`);
+  if (notes.strokes.length) lines.push(`Gradient, image and extra strokes on ${namesIn(notes.strokes)} were left out.`);
   if (notes.mixed.length) lines.push(`Mixed text styling in ${namesIn(notes.mixed)} was left out.`);
   return lines.join(' ');
 }

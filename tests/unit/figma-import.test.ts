@@ -238,7 +238,114 @@ describe('inserting a Figma frame', () => {
     expect(home(state).nodes[plan.rootId]).toMatchObject({ styles: { base: { layout: 'stack' } } });
     expect(kids(state, home(state).nodes[plan.rootId]).map(textOf)).toEqual(['One', 'Two']);
     expect(plan.notes).toMatchObject({ grids: ['Gallery'], stacked: [] });
-    expect(figmaFeedback(plan)).toBe('Imported “Gallery” from Figma. “Gallery” is a grid, so its layers are stacked in order.');
+    expect(figmaFeedback(plan)).toBe(
+      'Imported “Gallery” from Figma. “Gallery” is a grid without a column count, so its layers are stacked in order.'
+    );
+  });
+
+  it('turns an explicit grid into a Grid with its tracks and gaps, editable as ordinary styles', () => {
+    const grid: FigmaNode = {
+      type: 'FRAME',
+      name: 'Gallery',
+      layoutMode: 'GRID',
+      gridColumnCount: 3,
+      gridRowCount: 2,
+      gridColumnGap: 16,
+      gridRowGap: 8,
+      gridColumnSizes: [
+        { type: 'FIXED', value: 200 },
+        { type: 'FLEX', value: 1 },
+        { type: 'FLEX', value: 2 }
+      ],
+      paddingTop: 10,
+      children: [
+        { type: 'TEXT', name: 'A', characters: 'One' },
+        { type: 'TEXT', name: 'B', characters: 'Two' }
+      ]
+    };
+    const { plan, state } = imported(grid);
+    const root = home(state).nodes[plan.rootId] as ElementNode;
+    expect(root.styles?.base).toMatchObject({
+      layout: 'grid',
+      gridTemplate: '200px 1fr 2fr',
+      columnGap: '16px',
+      rowGap: '8px',
+      paddingBlockStart: '10px'
+    });
+    expect(root.styles?.base?.gridTemplateRows).toBeUndefined();
+    expect(kids(state, root).map(textOf)).toEqual(['One', 'Two']);
+    expect(plan.notes.grids).toEqual([]);
+    const equal = imported({ ...grid, gridColumnSizes: undefined, gridRowSizes: [{ type: 'FIXED', value: 50 }, { type: 'HUG' }] });
+    expect((home(equal.state).nodes[equal.plan.rootId] as ElementNode).styles?.base).toMatchObject({
+      gridTemplate: 'repeat(3, 1fr)',
+      gridTemplateRows: 'minmax(50px, auto) auto'
+    });
+    // The REST API's form: CSS track strings; a tiny flex share never becomes 0fr.
+    const rest = imported({ ...grid, gridColumnSizes: undefined, gridColumnsSizing: '200px 1fr 2fr', gridRowsSizing: '50px auto' });
+    expect((home(rest.state).nodes[rest.plan.rootId] as ElementNode).styles?.base).toMatchObject({
+      gridTemplate: '200px 1fr 2fr',
+      gridTemplateRows: 'minmax(50px, auto) auto'
+    });
+    const tiny = imported({ ...grid, gridColumnSizes: [{ type: 'FLEX', value: 0.001 }, { type: 'FLEX' }, { type: 'HUG' }] });
+    expect((home(tiny.state).nodes[tiny.plan.rootId] as ElementNode).styles?.base?.gridTemplate).toBe('0.01fr 1fr auto');
+    // Fixed row heights are least heights; a size list of another length than the count is not used.
+    const rows = imported({ ...grid, gridRowCount: 2, gridRowsSizing: '40px 40px' });
+    expect((home(rows.state).nodes[rows.plan.rootId] as ElementNode).styles?.base?.gridTemplateRows).toBe(
+      'minmax(40px, auto) minmax(40px, auto)'
+    );
+    const wrong = imported({ ...grid, gridColumnSizes: undefined, gridColumnsSizing: '1fr 1fr' });
+    expect((home(wrong.state).nodes[wrong.plan.rootId] as ElementNode).styles?.base?.gridTemplate).toBe('repeat(3, 1fr)');
+    // Layers go in row order, each in its own column (the first column is anchor 0).
+    const ordered = imported({
+      ...grid,
+      children: [
+        { type: 'TEXT', name: 'B', characters: 'Two', gridRowAnchorIndex: 0, gridColumnAnchorIndex: 2 },
+        { type: 'TEXT', name: 'A', characters: 'One', gridRowAnchorIndex: 0, gridColumnAnchorIndex: 0 }
+      ]
+    });
+    const inOrder = kids(ordered.state, home(ordered.state).nodes[ordered.plan.rootId]);
+    expect(inOrder.map(textOf)).toEqual(['One', 'Two']);
+    expect((inOrder[0] as ElementNode).styles?.base?.columnStart).toBe('1');
+    // A span past the last column is cut to fit.
+    const past = imported({
+      ...grid,
+      children: [{ type: 'TEXT', name: 'A', characters: 'One', gridColumnAnchorIndex: 2, gridColumnSpan: 3 }]
+    });
+    expect((kids(past.state, home(past.state).nodes[past.plan.rootId])[0] as ElementNode).styles?.base).toMatchObject({ columnStart: '3' });
+    // Where a layer sits: its column and spans.
+    const placed = imported({
+      ...grid,
+      children: [{ type: 'TEXT', name: 'A', characters: 'One', gridColumnAnchorIndex: 1, gridColumnSpan: 2, gridRowSpan: 2 }]
+    });
+    const [only] = kids(placed.state, home(placed.state).nodes[placed.plan.rootId]);
+    expect((only as ElementNode).styles?.base).toMatchObject({ columnStart: '2', columnSpan: '2', rowSpan: '2' });
+    const tooWide = imported({ ...grid, gridColumnCount: 40 });
+    expect(tooWide.plan.notes.grids).toEqual(['Gallery']);
+  });
+
+  it('maps uniform and uneven strokes and corner radii to border and radius styles', () => {
+    const framed = (extra: FigmaNode): FigmaNode => ({ type: 'FRAME', name: 'Card', layoutMode: 'VERTICAL', ...extra });
+    const base = (n: FigmaNode) => {
+      const { plan, state } = imported(n);
+      return { plan, styles: (home(state).nodes[plan.rootId] as ElementNode).styles?.base ?? {} };
+    };
+    expect(base(framed({ strokes: [solid(1, 0, 0)], strokeWeight: 2, cornerRadius: 8 })).styles).toMatchObject({
+      border: '2px solid #ff0000',
+      radius: '8px'
+    });
+    expect(base(framed({ strokes: [solid(0, 0, 0)], strokeWeight: 1, strokeDashes: [4, 2] })).styles.border).toBe('1px dashed #000000');
+    const uneven = base(framed({ strokes: [solid(0, 0, 0)], individualStrokeWeights: { top: 0, right: 0, bottom: 3, left: 0 } })).styles;
+    expect(uneven).toMatchObject({ borderBlockEnd: '3px solid #000000' });
+    expect(uneven.border).toBeUndefined();
+    expect(uneven.borderBlockStart).toBeUndefined();
+    const corners = base(framed({ rectangleCornerRadii: [4, 8, 0, 12] })).styles;
+    expect(corners).toMatchObject({ radiusStartStart: '4px', radiusStartEnd: '8px', radiusEndStart: '12px' });
+    expect(corners.radiusEndEnd).toBeUndefined();
+    expect(base(framed({ rectangleCornerRadii: [6, 6, 6, 6] })).styles.radius).toBe('6px');
+    const none = base(framed({ strokes: [{ type: 'GRADIENT_LINEAR' }], strokeWeight: 2 }));
+    expect(none.styles.border).toBeUndefined();
+    expect(none.plan.notes.strokes).toEqual(['Card']);
+    expect(figmaFeedback(none.plan)).toContain('Gradient, image and extra strokes on “Card” were left out.');
   });
 
   it('goes after the selected section, and into a component’s design without a section tag', () => {
