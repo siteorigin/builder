@@ -271,6 +271,15 @@ function SampleActions({
 /** Up to this many theme components with an update are named in the row; more are listed on request. */
 const UPDATES_NAMED = 4;
 
+/**
+ * Rows a list of findings shows at first, and adds each time Show more is pressed (#5315): a large site's hundreds of
+ * findings are not all drawn as the dialog opens. Counts and the summary still say every one.
+ */
+export const HEALTH_ROWS_AT_ONCE = 20;
+
+/** What a list's Show more names its findings, by the list's key. */
+const MORE_NAMES: Record<string, string> = { e: 'problems', w: 'warnings', r: 'items to review', n: 'notes' };
+
 /** "Hero", "Hero and Text", "Hero, Text and Contact form". */
 const namesText = (names: string[]) =>
   names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : (names[0] ?? '');
@@ -338,6 +347,18 @@ export function HealthModal() {
     [seoAudit]
   );
   const [busy, setBusy] = useState<string | null>(null);
+  // How many rows each list of findings shows (#5315), by its key; HEALTH_ROWS_AT_ONCE until Show more adds to it.
+  const [rowsShown, setRowsShown] = useState<Record<string, number>>({});
+  // The first row Show more added, to take focus once it is drawn: the button may be gone with the last of them.
+  const [moreFocus, setMoreFocus] = useState<string | null>(null);
+  useEffect(() => {
+    if (!moreFocus) return;
+    setMoreFocus(null);
+    const row = bodyRef.current?.querySelector<HTMLElement>(`[data-item="${CSS.escape(moreFocus)}"]`);
+    if (!row) return;
+    row.tabIndex = -1;
+    row.focus();
+  }, [moreFocus]);
   const summaryRef = useRef<HTMLDivElement>(null);
   // A rule change's Undo, said done only once History has taken the step back; a refusal is said in its place.
   const [undoingRule, setUndoingRule] = useState(false);
@@ -857,7 +878,7 @@ export function HealthModal() {
    * One item's row. `review`: listed under Review before publishing (#3763), in neutral ink with the review mark rather
    * than as a warning, and a starter contact detail said by its value and where it is: the group says once why.
    */
-  const diagnosticRow = (d: Diagnostic, i: number, rest?: string, review = false) => {
+  const diagnosticRow = (d: Diagnostic, i: number, rest?: string, review = false, unit?: string) => {
     // An image whose files are missing keeps its uses: say how many, and open it where it can be fixed. A file too
     // large for fast pages is opened there too, to be replaced, and an image with AI's alt text to be checked (#4263).
     const missing = d.code === 'ASSET_FILE_MISSING';
@@ -946,7 +967,7 @@ export function HealthModal() {
     const row = (ai?: RowAltWriter) => (
       <HealthRow
         key={key}
-        item={sample ? `contact:${sample}` : undefined}
+        item={sample ? `contact:${sample}` : unit}
         rule={d}
         tone={review ? 'quiet' : d.severity === 'error' ? 'danger' : d.severity === 'warning' ? 'warn' : 'quiet'}
         icon={review ? <SquarePen /> : d.severity === 'error' ? <CircleAlert /> : d.severity === 'warning' ? <TriangleAlert /> : <Info />}
@@ -1008,7 +1029,7 @@ export function HealthModal() {
    * with the sections it is in, each leading to its own element. Read as one thing to fix in several places, not as
    * several things.
    */
-  const repeatedRow = (items: { d: Diagnostic; i: number }[], rest?: string, review = false) => {
+  const repeatedRow = (items: { d: Diagnostic; i: number }[], rest?: string, review = false, unit?: string) => {
     const first = items[0].d;
     const targets = items.map(({ d }) => elementOf(d)!);
     const rowId = `${recoveryNote}-r${items[0].i}`;
@@ -1023,6 +1044,7 @@ export function HealthModal() {
     return (
       <HealthRow
         key={`${first.code}:${first.owner?.id ?? ''}:${items[0].i}:x${items.length}`}
+        item={unit}
         rule={first}
         tone={review ? 'quiet' : first.severity === 'error' ? 'danger' : first.severity === 'warning' ? 'warn' : 'quiet'}
         icon={
@@ -1054,9 +1076,13 @@ export function HealthModal() {
       </HealthRow>
     );
   };
-  /** Items in their order, those saying exactly the same thing collected into one row. */
-  const collected = (entries: { d: Diagnostic; i: number; rest?: string }[], review = false) => {
-    const groups = new Map<string, { d: Diagnostic; i: number; rest?: string }[]>();
+  type Entry = { d: Diagnostic; i: number; rest?: string };
+  /**
+   * Items in their order, those saying exactly the same thing collected into one row: each returned list of items is
+   * one row.
+   */
+  const collected = (entries: Entry[]): Entry[][] => {
+    const groups = new Map<string, Entry[]>();
     for (const e of entries) {
       const key = `${e.d.code}\n${e.d.owner?.kind ?? ''}:${e.d.owner?.id ?? ''}\n${e.rest ?? e.d.message}`;
       groups.set(key, [...(groups.get(key) ?? []), e]);
@@ -1064,19 +1090,26 @@ export function HealthModal() {
     // Collected only when every one leads to an element; anything else is listed as it is, one row each. Several said
     // about the same element are one place, so the row offers one way to each element.
     return [...groups.values()].flatMap((g) => {
-      if (g.length < 2 || !g.every((e) => elementOf(e.d))) return g.map((e) => diagnosticRow(e.d, e.i, e.rest, review));
+      if (g.length < 2 || !g.every((e) => elementOf(e.d))) return g.map((e) => [e]);
       const seen = new Set<string>();
       const places = g.filter((e) => {
         const key = refKey(elementOf(e.d)!);
         return !seen.has(key) && !!seen.add(key);
       });
-      return [places.length > 1 ? repeatedRow(places, g[0].rest, review) : diagnosticRow(g[0].d, g[0].i, g[0].rest, review)];
+      return [places.length > 1 ? places : [g[0]]];
     });
   };
-  /** A severity's items, with those about one page, component or entry listed together under its name. */
+  /** One collected row; `unit` names it for finding it again (the first row Show more adds takes focus). */
+  const collectedRow = (items: Entry[], review: boolean, unit: string) =>
+    items.length > 1 ? repeatedRow(items, items[0].rest, review, unit) : diagnosticRow(items[0].d, items[0].i, items[0].rest, review, unit);
+  /**
+   * A severity's items, with those about one page, component or entry listed together under its name. A long list
+   * shows its first rows and a way to the rest (#5315), so a large site's findings don't all go into the dialog at
+   * once; a starter's contact detail to decide on is always shown, since keeping it lands on its row.
+   */
   const diagnosticRows = (list: Diagnostic[], keyPrefix: string, review = false) => {
-    const places = new Map<string, { kind: PlaceKind; name: string; entries: { d: Diagnostic; i: number; rest?: string }[] }>();
-    const out: Array<{ d: Diagnostic; i: number } | string> = [];
+    const places = new Map<string, { kind: PlaceKind; name: string; entries: Entry[] }>();
+    const out: Array<Entry | string> = [];
     list.forEach((d, i) => {
       const place = diagnosticPlace(st, d);
       if (!place) return out.push({ d, i });
@@ -1087,24 +1120,61 @@ export function HealthModal() {
       }
       places.get(key)!.entries.push({ d, i, rest: place.rest });
     });
-    // Standalone items are collected too, each run of them between the places in its own order.
-    const rendered: ReactNode[] = [];
-    let loose: { d: Diagnostic; i: number }[] = [];
-    const flush = () => (rendered.push(...collected(loose, review)), (loose = []));
+    // Each row in the order the list shows them, with the place it is listed under. Standalone items are collected
+    // too, each run of them between the places in its own order.
+    const units: { place: string | null; items: Entry[] }[] = [];
+    let loose: Entry[] = [];
+    const flush = () => (units.push(...collected(loose).map((items) => ({ place: null, items }))), (loose = []));
     for (const item of out) {
       if (typeof item !== 'string') {
         loose.push(item);
         continue;
       }
       flush();
-      rendered.push(placeGroup(item));
+      units.push(...collected(places.get(item)!.entries).map((items) => ({ place: item, items })));
     }
     flush();
+    const limit = rowsShown[keyPrefix] ?? HEALTH_ROWS_AT_ONCE;
+    const shown = units.flatMap((u, k) => (k < limit || u.items.some((e) => sampleKindOf(e.d)) ? [{ ...u, k }] : []));
+    const rendered: ReactNode[] = [];
+    for (let k = 0; k < shown.length; ) {
+      const { place } = shown[k];
+      let j = k;
+      while (j < shown.length && shown[j].place === place) j++;
+      const rows = shown.slice(k, j).map((u) => collectedRow(u.items, review, `finding:${keyPrefix}:${u.k}`));
+      // A place whose rows are split by Show more continues under its name again: the key keeps them apart.
+      if (place) rendered.push(placeGroup(place, rows, shown[k].k));
+      else rendered.push(...rows);
+      k = j;
+    }
+    const left = units.length - shown.length;
+    if (left > 0) {
+      const findings = (us: { items: Entry[] }[]) => us.reduce((n, u) => n + u.items.length, 0);
+      const name = MORE_NAMES[keyPrefix] ?? 'findings';
+      rendered.push(
+        <li key={`${keyPrefix}:more`} className="health-more">
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => {
+              const next = units.findIndex((u, k) => k >= limit && !u.items.some((e) => sampleKindOf(e.d)));
+              setRowsShown((was) => ({ ...was, [keyPrefix]: limit + HEALTH_ROWS_AT_ONCE }));
+              if (next >= 0) setMoreFocus(`finding:${keyPrefix}:${next}`);
+            }}
+          >
+            Show more {name}
+          </button>
+          <span className="health-more-count">
+            {findings(shown)} of {findings(units)} shown
+          </span>
+        </li>
+      );
+    }
     return rendered;
-    function placeGroup(item: string) {
+    function placeGroup(item: string, rows: ReactNode[], from: number) {
       const p = places.get(item)!;
       return (
-        <li key={`${keyPrefix}:${item}`} className="health-place">
+        <li key={`${keyPrefix}:${item}:${from}`} className="health-place">
           <h4>
             {p.kind === 'page' ? (
               <FileText aria-hidden="true" />
@@ -1115,7 +1185,7 @@ export function HealthModal() {
             )}
             {p.kind === 'page' ? `${p.name} page` : p.kind === 'entry' ? p.name : `${p.name} component`}
           </h4>
-          <ul>{collected(p.entries, review)}</ul>
+          <ul>{rows}</ul>
         </li>
       );
     }
