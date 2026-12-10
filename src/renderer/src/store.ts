@@ -1996,7 +1996,9 @@ export const previewLetGo = (preview: { opening: string }, leftTab: LeftTab | nu
 
 /**
  * Assets widened over the canvas goes back to the sidebar as its tab closes or the project changes (#4637), and as the
- * page shown or the editing mode changes, so the canvas the author asked for is not left out of sight under it.
+ * page shown or the editing mode changes, so the canvas the author asked for is not left out of sight under it. So it
+ * does as a component or a collection's layout opens on the canvas, or the canvas leaves one (#5228): Component Studio,
+ * a new component opened on its placement.
  */
 function assetsLetGo(before: State, p: Partial<State>): Partial<State> {
   if (
@@ -2005,7 +2007,9 @@ function assetsLetGo(before: State, p: Partial<State>): Partial<State> {
     (('leftTab' in p ? p.leftTab : before.leftTab) !== 'assets' ||
       ('snapshot' in p ? p.snapshot?.workspaceKey : before.snapshot?.workspaceKey) !== before.assetsExpanded ||
       ('pageId' in p && p.pageId !== before.pageId) ||
-      ('mode' in p && p.mode !== before.mode))
+      ('mode' in p && p.mode !== before.mode) ||
+      ('definitionMode' in p && (p.definitionMode?.definitionId ?? null) !== (before.definitionMode?.definitionId ?? null)) ||
+      ('templateMode' in p && (p.templateMode?.collectionId ?? null) !== (before.templateMode?.collectionId ?? null)))
   )
     return { ...p, assetsExpanded: null };
   return p;

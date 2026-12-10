@@ -17,6 +17,7 @@ import { studioContent, studioStates, studioVariants, type StudioView } from '@s
 import { STUDIO_SAMPLES, sampleChanges } from '@shared/studio-samples';
 import { itemStatePositions } from '@shared/ui-state';
 import { activeWorkspace, canvasCovered } from './workspace';
+import { assetsExpandedShown } from './asset-view';
 
 /** The component open in Component Studio and how its bar is set, while there is one. */
 function openStudio(s: State) {
@@ -134,14 +135,21 @@ export function applyPreviewControl(req: Omit<PreviewControlRequest, 'requestId'
   if (s.leaving) return { error: 'The project is closing.' };
   const refused: PreviewControlRefusal[] = [];
   const changed: PreviewControlRefusal['setting'][] = [];
-  // The page first, as Pages opens it: it puts away the post writer or the SEO view covering the canvas, so the width,
-  // colors and mode asked with it apply to that page.
+  // The page first, as Pages opens it: it puts away the post writer, the SEO view or Assets widened covering the canvas
+  // (#5228), so the width, colors and mode asked with it apply to that page.
   if (req.pageId !== undefined) {
     const page = Object.hasOwn(s.snapshot.state.pages, req.pageId) ? s.snapshot.state.pages[req.pageId] : undefined;
     // Gone since the request found it: nothing asked with it applies to the page left on screen instead.
     if (!page)
       return { error: 'That page is no longer in the site, so the editor stays on the page it shows and nothing in the preview changed.' };
-    if (req.pageId !== s.pageId || s.definitionMode || s.templateMode || canvasCovered(activeWorkspace(s)) || s.postView === 'preview') {
+    if (
+      req.pageId !== s.pageId ||
+      s.definitionMode ||
+      s.templateMode ||
+      canvasCovered(activeWorkspace(s)) ||
+      assetsExpandedShown(s) ||
+      s.postView === 'preview'
+    ) {
       selectPage(req.pageId);
       changed.push('page');
     } else {
