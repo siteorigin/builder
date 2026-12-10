@@ -62,7 +62,7 @@ const ends = async () =>
  * The page renders the heading afresh, as a hot update does, showing `words`: in place, or (`later`) taken away first and
  * shown again a moment later. `before` runs in the page first, in the same task.
  */
-const rerender = (words: string, { later = false, before = '' } = {}) =>
+const rerender = (words: string, { later = false, never = false, before = '' } = {}) =>
   frame.evaluate(`(() => {
     ${before};
     const fresh = document.createElement('h1');
@@ -70,10 +70,10 @@ const rerender = (words: string, { later = false, before = '' } = {}) =>
     fresh.setAttribute('data-so-ctx', 'page:p');
     fresh.textContent = ${JSON.stringify(words)};
     const old = document.querySelector('[data-so-node="title"]');
-    if (!${later}) return old.replaceWith(fresh);
+    if (!${later || never}) return old.replaceWith(fresh);
     const at = old.parentElement;
     old.remove();
-    setTimeout(() => at.prepend(fresh), 30);
+    if (!${never}) setTimeout(() => at.prepend(fresh), 30);
   })()`);
 
 describe.skipIf(!browserInstalled)('where the keyboard is, as the bridge reports it', () => {
@@ -262,7 +262,13 @@ describe.skipIf(!browserInstalled)('where the keyboard is, as the bridge reports
     await rerender('Another hero');
     await expect.poll(() => title.getAttribute('contenteditable')).toBeNull();
     const commits = (await flushed()).filter((m) => m.type === 'textCommit');
-    expect(commits.map((m) => [m.payload.editId, (m.payload as { detached?: unknown }).detached])).toEqual([['e-carry', true]]);
+    expect(
+      commits.map((m) => [
+        m.payload.editId,
+        (m.payload as { detached?: unknown; text?: unknown }).detached,
+        (m.payload as { text?: unknown }).text
+      ])
+    ).toEqual([['e-carry', true, `${words}aXb`]]);
   });
 
   it('waits a moment for text an update shows again later, and leaves the keyboard where it went (#5297)', async () => {
@@ -283,5 +289,19 @@ describe.skipIf(!browserInstalled)('where the keyboard is, as the bridge reports
     const commits = (await flushed()).filter((m) => m.type === 'textCommit');
     expect(commits.map((m) => [m.payload.editId, (m.payload as { detached?: unknown }).detached])).toEqual([['e-late', true]]);
     expect(await focused()).toBe('about');
+  });
+
+  it('ends an edit whose text the page takes away and never shows again, handing back what was typed (#5297)', async () => {
+    const title = frame.locator('[data-so-node="title"]');
+    await editText('e-gone');
+    const words = await title.innerText();
+    await page.keyboard.press('End');
+    await page.keyboard.type('d');
+    await rerender(words, { never: true });
+    await expect
+      .poll(async () =>
+        (await flushed()).filter((m) => m.type === 'textCommit').map((m) => [m.payload.editId, (m.payload as { text?: unknown }).text])
+      )
+      .toEqual([['e-gone', `${words}d`]]);
   });
 });

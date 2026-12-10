@@ -1000,9 +1000,11 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // A press on other text that ended an edit of the page's text (#5297): the editing carries on there, with the
           // caret where the press landed and the text selected as a double-click selects it, so typing goes on with no
           // second click. Not a press that adds to the selection, nor one held for the page to catch up once the keyboard
-          // has left the page meanwhile (the author has moved on). Should the editor or the page refuse it (a preview
-          // catching up, a later press, the text pressed gone), the keyboard goes where it goes for any press.
-          if (text && hit && p.fromEdit === true && !p.alt && !p.meta && (!held || keyboardAt(s).frameFocused)) {
+          // has left the page or gone to a field on it meanwhile (the author has moved on). Should the editor or the page
+          // refuse it (a preview catching up, a later press, the text pressed gone), the keyboard goes where it goes for
+          // any press.
+          const moved = !!held && (!keyboardAt(s).frameFocused || frameTextFocus.active);
+          if (text && hit && p.fromEdit === true && !p.alt && !p.meta && !moved) {
             selectOnPage(text.ref);
             const panel = !held || held.right === rightSideKey(getState()) ? canvasPickPanel(getState()) : null;
             if (panel) setState(panel);

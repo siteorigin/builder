@@ -128,9 +128,8 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
     // The text pressed has been re-rendered since (the save of the text edited before it reached the page, #5297): it is
     // the same text where the page shows it only once, with the words pressed in it, and the caret finds them below.
     if (!clicked && hit.click && hit.at && target && !target.isConnected) {
-      const shows = desc && desc.bind ? typeableText : shownText;
-      const copies = findAll(desc).filter((c) => shows(c) && textNodes(c).some((n) => n.nodeValue === hit.at.text));
-      if (copies.length === 1) clicked = copies[0];
+      const copies = findAll(desc).filter(desc && desc.bind ? typeableText : shownText);
+      if (copies.length === 1 && textNodes(copies[0]).some((n) => n.nodeValue === hit.at.text)) clicked = copies[0];
     }
     // The text double-clicked has been replaced since (the page updated): what the author meant to edit is gone.
     if (!clicked) return send('textCancel', { desc, editId });
@@ -312,6 +311,17 @@ function noteCaret() {
   if (!e || !s || !s.anchorNode || !e.el.contains(s.anchorNode) || !e.el.contains(s.focusNode)) return;
   e.caret = [charsTo(e.el, s.anchorNode, s.anchorOffset), charsTo(e.el, s.focusNode, s.focusOffset)];
 }
+/** The caret and the selection put back where noteCaret last saw them, in the element the edit is in now. */
+function restoreCaret(e) {
+  if (!e.caret) return;
+  const r = document.createRange();
+  const [anchor, focus] = e.caret.map((c) => placeAt(e.el, c));
+  const s = getSelection();
+  s.removeAllRanges();
+  r.setStart(...anchor);
+  s.addRange(r);
+  s.extend(...focus);
+}
 /** How long an edit whose element the page took away waits for the page to show it again (carryEdit). */
 const CARRY_WAIT_MS = 100;
 /**
@@ -333,7 +343,14 @@ export function carryEdit() {
   if (all.length < e.copies && Date.now() < (e.waitUntil ??= Date.now() + CARRY_WAIT_MS)) {
     if (!e.waitTimer)
       e.waitTimer = setTimeout(() => {
-        if (bridge.editing === e && !e.el.isConnected && !carryEdit()) commitEdit(true);
+        e.waitTimer = 0;
+        if (bridge.editing !== e) return;
+        // The page put the element itself back: it takes the keyboard again, where it had it.
+        if (e.el.isConnected && !markMoved(e)) {
+          e.el.focus({ preventScroll: true });
+          if (document.activeElement === e.el) return void restoreCaret(e);
+        }
+        if (e.el.isConnected || !carryEdit()) commitEdit(true);
       }, CARRY_WAIT_MS);
     return 'wait';
   }
@@ -341,20 +358,28 @@ export function carryEdit() {
   if (!next || next.tagName !== e.el.tagName || next.classList.contains('so-rich') !== e.rich || next.hasAttribute('contenteditable'))
     return false;
   if (!(e.desc.bind ? typeableText : shownText)(next)) return false;
-  if (e.base == null ? next.innerHTML !== e.original : editedForm(next, e.rich) !== e.base) return false;
+  const same = () =>
+    next.isConnected &&
+    (!e.desc.bind || next.getAttribute(TEXT_ATTR) === e.desc.bind) &&
+    (e.base == null ? next.innerHTML === e.original : editedForm(next, e.rich) === e.base);
+  if (!same()) return false;
   // The page's own markup, which Escape and an unchanged edit leave it showing.
   const own = next.innerHTML;
   const outline = e.outline;
+  const spellcheck = next.getAttribute('spellcheck');
+  const cursor = next.style.cursor;
   takeTyping(next);
   next.focus({ preventScroll: true });
-  if (document.activeElement !== next) {
-    // Shown where it cannot take the keyboard (inside something the page made inert): the edit ends.
+  // Shown where it cannot take the keyboard (inside something the page made inert), or changed by the page as it took
+  // it: the edit ends, and the element is as the page made it.
+  if (document.activeElement !== next || !same()) {
     next.removeAttribute('contenteditable');
-    next.removeAttribute('spellcheck');
+    if (spellcheck === null) next.removeAttribute('spellcheck');
+    else next.setAttribute('spellcheck', spellcheck);
     for (const [p, value, priority] of e.outline)
       if (value) next.style.setProperty(p, value, priority);
       else next.style.removeProperty(p);
-    next.style.cursor = '';
+    next.style.cursor = cursor;
     e.outline = outline;
     return false;
   }
@@ -380,15 +405,7 @@ export function carryEdit() {
   e.el = next;
   e.original = own;
   listen(next, true);
-  if (e.caret) {
-    const r = document.createRange();
-    const [anchor, focus] = e.caret.map((c) => placeAt(next, c));
-    const s = getSelection();
-    s.removeAllRanges();
-    r.setStart(...anchor);
-    s.addRange(r);
-    s.extend(...focus);
-  }
+  restoreCaret(e);
   if (toolbar) openToolbar();
   scheduleRects();
   return true;
@@ -696,6 +713,8 @@ export const committed = new Map();
 /** `detached`: an update re-rendered the element away while it was edited, so the page may now show other text. */
 export function commitEdit(detached = false) {
   if (!bridge.editing) return;
+  // Its element already gone (waiting for the page to show it again, carryEdit): handed back as an update took it away.
+  if (!bridge.editing.el.isConnected) detached = true;
   const { el, desc, editId, rich, original, before } = bridge.editing;
   // Marked text whose element now shows another item is handed over as text the update took away, typed as the last
   // input left it: the editor checks it against the item it was typed over. The element is that other item's now, so
