@@ -11,7 +11,8 @@ import { ChevronDown, ChevronRight, CornerLeftUp, GitBranch, Pencil, Plus, Searc
 import type { Conversation, ConversationSummary, RunState } from '@shared/api';
 import { cleanTitle, TITLE_MAX } from '@shared/conversations';
 import { changeCount, type DesignCounts, type DesignSwatches } from '@shared/design-diff';
-import { api, errorText, getState, setState, toast, useStore } from '../../store';
+import { api, errorText, getState, toast, useStore } from '../../store';
+import { renamedConversation } from '../../lib/conversation-edits';
 import { Tooltip } from '../../components/Tooltip';
 import { openMenus, Spinner } from '../../components/ui';
 import { isImeComposing } from '../../lib/ime';
@@ -626,11 +627,7 @@ export function ConversationSwitcher({
       toast(`“${title}” couldn’t be renamed. ${r.message || 'Try again.'}`, 'error');
       return field.current?.focus();
     }
-    const now = getState();
-    setState({
-      conversationsEdited: now.conversationsEdited + 1,
-      ...(now.conversation?.id === id ? { conversation: { ...now.conversation, title: r.title, named: true } } : {})
-    });
+    renamedConversation(id, r.title);
     stopRename();
   };
 

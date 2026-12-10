@@ -14,15 +14,32 @@
  * Escape (Editor's handleShortcut) or the close button leave it, back to the single canvas.
  */
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, CircleAlert, CornerLeftUp, GitBranch, Merge, MessageSquare, Minus, Plus, X } from 'lucide-react';
-import type { BranchPreviewPage, BranchPreviewSource, CanvasBranch, RunState, RunStatus, SavedVersionPageInfo } from '@shared/api';
+import { ChevronDown, CircleAlert, CornerLeftUp, Ellipsis, GitBranch, Merge, MessageSquare, Minus, Plus, X } from 'lucide-react';
+import type {
+  BranchPreviewPage,
+  BranchPreviewSource,
+  CanvasBranch,
+  ConversationSummary,
+  RunState,
+  RunStatus,
+  SavedVersionPageInfo
+} from '@shared/api';
 import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '@shared/bridge';
-import { MEASURING_SESSION_PREFIX } from '@shared/measuring-frame';
+import { cleanTitle, TITLE_MAX } from '@shared/conversations';
+import { BOARD_SESSION_PREFIX } from '@shared/measuring-frame';
 import { presetForWidth } from '@shared/styles';
-import { api, confirmDialog, errorText, getState, openThread, toast, undoAction, useStore, type RunEnd } from '../store';
-import { Segmented, Spinner, useMenu, type MenuTriggerProps } from '../components/ui';
+import { api, confirmDialog, errorText, getState, openThread, setState, toast, undoAction, useStore, withdrawConfirm, type RunEnd } from '../store';
+import { Field, Modal, Segmented, Spinner, useMenu, type MenuItem, type MenuTriggerProps } from '../components/ui';
 import { Tooltip, untruncated } from '../components/Tooltip';
-import { boardZoomStep, holdBoardZoom, type BoardZoom } from '../lib/board-zoom';
+import { boardZoomStep, holdBoardZoom, wheelZoom, type BoardZoom } from '../lib/board-zoom';
+import {
+  askDeleteConversation,
+  conversationEditHeldNow,
+  forgetConversation,
+  missingFile,
+  renamedConversation
+} from '../lib/conversation-edits';
+import { isImeComposing } from '../lib/ime';
 import { BranchPreviewLoader, type BranchPreviewState } from '../lib/branch-preview-loader';
 import {
   ARTBOARD_GAP,
@@ -164,6 +181,8 @@ export function DesignVariations() {
   const menu = useMenu();
 
   const [members, setMembers] = useState<FamilyMember[] | null>(null);
+  /** Every conversation as main last listed them: what Delete's question says of a branch and of the branches forked from it. */
+  const [listing, setListing] = useState<ConversationSummary[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   /** The branches the stage was asked to show (Compare all directions, #5179), and the last such ask it showed. */
   const askedBranches = useStore((s) => s.designVariations?.select ?? null);
@@ -204,6 +223,7 @@ export function DesignVariations() {
         // Its branches deleted but one: nothing is left to compare.
         if (!hasBranches(family)) return closeDesignVariations();
         setMembers(family);
+        setListing(listOf(r) as ConversationSummary[]);
         // Asked for anew (the stage opened or compared again), those branches show; otherwise what was shown is kept.
         const ask = getState().designVariations?.select ?? null;
         const fresh = ask && ask !== shownAsk.current ? ask : null;
@@ -337,16 +357,62 @@ export function DesignVariations() {
   // Its frames' height on screen and how many share a row: Fit's, or as many as the stage holds at the author's scale.
   const frameHeight = layout.height;
   const perRow = layout.perRow;
+  // A trackpad's pinch and a Ctrl/Cmd+wheel (#5408), over the stage's own surface or over a page (whose bridge says so,
+  // see Artboard): a burst of them is gathered into one change a frame, each taken in turn from the scale drawn (Fit's,
+  // while it is Fit) or the one the last set.
+  const wheeled = useRef<Array<readonly [deltaY: number, deltaMode: number]>>([]);
+  const wheelFrame = useRef(0);
+  const [zoomByWheel] = useState(() => (deltaY: number, deltaMode: number) => {
+    wheeled.current.push([deltaY, deltaMode]);
+    if (wheelFrame.current) return;
+    wheelFrame.current = requestAnimationFrame(() => {
+      wheelFrame.current = 0;
+      const steps = wheeled.current;
+      wheeled.current = [];
+      setZoom((was) => {
+        const from = was === 'fit' ? drawn.current : was;
+        const to = steps.reduce((at, [d, m]) => wheelZoom(at, d, m), from);
+        // Nothing moved (out past the least, in Fit): it stays Fit.
+        return to === from ? was : to;
+      });
+    });
+  });
+  /** A zoom the author set by the bar or the keys: what a pinch had gathered but not yet drawn gives way to it. */
+  const [zoomTo] = useState(() => (next: BoardZoom) => {
+    cancelAnimationFrame(wheelFrame.current);
+    wheelFrame.current = 0;
+    wheeled.current = [];
+    setZoom(next);
+  });
   useEffect(
     () =>
       holdBoardZoom('variations', (command) => {
-        if (command === 'zoom-fit') return setZoom('fit');
-        if (command === 'zoom-100') return setZoom(1);
+        if (command === 'zoom-fit') return zoomTo('fit');
+        if (command === 'zoom-100') return zoomTo(1);
         const next = boardZoomStep(drawn.current, command === 'zoom-in' ? 1 : -1);
-        if (next !== null) setZoom(next);
+        if (next !== null) zoomTo(next);
       }),
-    []
+    [zoomTo]
   );
+  const stage = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = stage.current;
+    if (!el) return;
+    // Its own listener, as React's are passive: the wheel neither scrolls the stage nor zooms the editor (Cmd+wheel
+    // would scroll it).
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      zoomByWheel(e.deltaY, e.deltaMode);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+      cancelAnimationFrame(wheelFrame.current);
+      wheelFrame.current = 0;
+      wheeled.current = [];
+    };
+  }, [zoomByWheel]);
   const zoomIn = boardZoomStep(scale, 1);
   const zoomOut = boardZoomStep(scale, -1);
   const percent = Math.round(scale * 100);
@@ -481,6 +547,93 @@ export function DesignVariations() {
     if (opening) void handOffToParent(m, opening, family);
   };
 
+  // A card's own actions (#5408): take it off the stage, or rename or delete its branch, without leaving the stage.
+  const branchesButton = useRef<HTMLButtonElement>(null);
+  const shownNow = useRef(selected);
+  shownNow.current = selected;
+  const [renaming, setRenaming] = useState<{ id: string; title: string; opener: HTMLElement } | null>(null);
+  const deleting = useRef(new Set<string>());
+  const deleteKey = `variations-delete:${uid}`;
+  // A question still unanswered as the stage closes is taken back: it was about a card no longer there.
+  useEffect(() => () => withdrawConfirm(deleteKey), [deleteKey]);
+  /** Off the stage, as unticking it in Branches does, while more than MIN_ARTBOARDS show: Branches puts it back. */
+  const hide = (id: string) => setSelected((was) => (was.includes(id) ? (toggledSelection(was, id, family) ?? was) : was));
+  /** What Delete's question reads of a branch: as main listed it, or as the stage knows it before main lists it. */
+  const summaryOf = (m: FamilyMember): ConversationSummary =>
+    listing.find((c) => c.id === m.id) ?? {
+      id: m.id,
+      title: m.title,
+      createdAt: m.createdAt,
+      updatedAt: m.updatedAt ?? m.createdAt,
+      prompts: [],
+      replies: [],
+      changes: []
+    };
+  const remove = async (m: FamilyMember) => {
+    if (!opening || deleting.current.has(m.id)) return;
+    const held = conversationEditHeldNow();
+    if (held) return toast(`Can’t delete “${m.title}” now: ${held}`, 'info');
+    const open = getState().conversation?.id === m.id;
+    const sure = await askDeleteConversation(summaryOf(m), listing, {
+      key: deleteKey,
+      more: open
+        ? [{ kind: 'note', text: 'It’s the branch on the canvas: the chat starts a new conversation in its place, and Design Variations closes.' }]
+        : []
+    });
+    if (!sure || getState().snapshot?.workspaceKey !== opening || deleting.current.has(m.id)) return;
+    // A request that started while the question was open holds it: each saves its thread when it ends.
+    const heldNow = conversationEditHeldNow();
+    if (heldNow) return toast(`“${m.title}” wasn’t deleted: ${heldNow}`, 'info');
+    deleting.current.add(m.id);
+    const r = await api.ai.deleteConversation(m.id, opening).then(
+      (active) => ({ ok: true as const, active }),
+      (e: unknown) => ({ ok: false as const, message: errorText(e) })
+    );
+    deleting.current.delete(m.id);
+    // Finished whatever the stage did meanwhile, so long as the project is the one it was deleted in.
+    if (getState().snapshot?.workspaceKey !== opening) return;
+    if (!r.ok) {
+      if (!missingFile(r.message)) return toast(`“${m.title}” couldn’t be deleted. ${r.message || 'Try again.'}`, 'error');
+      // Gone already: the stage reads the list again, and lets its card go.
+      setState({ conversationsEdited: getState().conversationsEdited + 1 });
+      return toast(`“${m.title}” couldn’t be deleted: its saved file is missing, so it’s been taken off the stage.`, 'error');
+    }
+    forgetConversation(m.id, r.active);
+    toast(`Deleted “${m.title}”.`, 'info');
+    // Its card goes as the list is read again: focus waits on Branches, where the stage's branches are chosen.
+    branchesButton.current?.focus();
+  };
+  const moreItems = (m: FamilyMember, opener: HTMLElement) => (): MenuItem[] => {
+    // Read as the menu draws: a request that starts while it is open says so on the items it holds.
+    const held = conversationEditHeldNow();
+    const few = shownNow.current.length <= MIN_ARTBOARDS;
+    return [
+      {
+        id: 'hide',
+        label: 'Hide from the stage',
+        description: few ? `The stage compares ${MIN_ARTBOARDS} branches at least: put another on first.` : 'Branches puts it back',
+        disabled: few,
+        onSelect: () => hide(m.id)
+      },
+      {
+        id: 'rename',
+        label: 'Rename…',
+        description: held ? `Can’t rename now: ${held}` : undefined,
+        disabled: !!held,
+        onSelect: () => setRenaming({ id: m.id, title: m.title, opener })
+      },
+      { separator: true },
+      {
+        id: 'delete',
+        label: 'Delete…',
+        description: held ? `Can’t delete now: ${held}` : undefined,
+        disabled: !!held,
+        danger: true,
+        onSelect: () => void remove(m)
+      }
+    ];
+  };
+
   const runWords = (id: string) => {
     const r = Object.values(runs).find((x) => x.conversationId === id);
     return r ? runLabel(id, r) : null;
@@ -513,7 +666,14 @@ export function DesignVariations() {
 
   const headingId = `${uid}-heading`;
   return (
-    <div className="variations" role="region" aria-labelledby={headingId} data-testid="design-variations" data-backdrop={backdrop}>
+    <div
+      ref={stage}
+      className="variations"
+      role="region"
+      aria-labelledby={headingId}
+      data-testid="design-variations"
+      data-backdrop={backdrop}
+    >
       {/* Two settled rows (#5180): what is compared, and how it is shown. Each keeps its controls on one line at the
           narrowest stage beside the chat and the drawer, and the close button stays at the end of the first. */}
       <div className="variations-head" dir={editorDir}>
@@ -522,6 +682,7 @@ export function DesignVariations() {
             Design Variations
           </h2>
           <button
+            ref={branchesButton}
             type="button"
             className="btn btn-sm btn-ghost variations-branches"
             {...menu.triggerProps('branches')}
@@ -621,13 +782,13 @@ export function DesignVariations() {
             className="icon-btn sm"
             aria-label="Zoom out"
             aria-disabled={zoomOut === null || undefined}
-            onClick={() => zoomOut !== null && setZoom(zoomOut)}
+            onClick={() => zoomOut !== null && zoomTo(zoomOut)}
           >
             <Minus aria-hidden="true" />
           </button>
         </Tooltip>
         <Tooltip label="Reset to 100%">
-          <button type="button" className="variations-zoom-level" aria-label={`${percent}%, reset to 100%`} onClick={() => setZoom(1)}>
+          <button type="button" className="variations-zoom-level" aria-label={`${percent}%, reset to 100%`} onClick={() => zoomTo(1)}>
             {percent}%
           </button>
         </Tooltip>
@@ -637,7 +798,7 @@ export function DesignVariations() {
             className="icon-btn sm"
             aria-label="Zoom in"
             aria-disabled={zoomIn === null || undefined}
-            onClick={() => zoomIn !== null && setZoom(zoomIn)}
+            onClick={() => zoomIn !== null && zoomTo(zoomIn)}
           >
             <Plus aria-hidden="true" />
           </button>
@@ -648,7 +809,7 @@ export function DesignVariations() {
             className="btn btn-sm btn-ghost"
             aria-pressed={zoom === 'fit'}
             data-variations-fit
-            onClick={() => setZoom('fit')}
+            onClick={() => zoomTo('fit')}
           >
             Fit
           </button>
@@ -698,6 +859,18 @@ export function DesignVariations() {
                 const m = b.conversationId ? family.find((c) => c.id === b.conversationId) : undefined;
                 return m && handoffTarget(m, family) ? () => handOff(m) : undefined;
               })()}
+              onMore={(() => {
+                const m = b.conversationId ? family.find((c) => c.id === b.conversationId) : undefined;
+                // Focus goes back to the card's button, or to Branches once the card has gone (hidden, deleted).
+                return m
+                  ? (el: HTMLElement) =>
+                      menu.openAt(el, moreItems(m, el), `Actions for “${m.title}”`, {
+                        returnTo: () => (el.isConnected ? el : branchesButton.current)
+                      })
+                  : undefined;
+              })()}
+              moreTrigger={menu.triggerProps(`more:${b.key}`)}
+              onZoomWheel={zoomByWheel}
               onLead={() => (leader.current = b.key)}
               onScrolled={(y, followed) => scrolled(b.key, y, followed)}
               follow={(fn) => {
@@ -710,6 +883,16 @@ export function DesignVariations() {
           ))}
       </ul>
       {menu.node}
+      {renaming && opening && (
+        <RenameBranch
+          key={renaming.id}
+          id={renaming.id}
+          title={renaming.title}
+          opening={opening}
+          opener={renaming.opener}
+          onClose={() => setRenaming(null)}
+        />
+      )}
       {adopting && opening && adopting.into === adoptInto && (
         <AdoptVariation
           conversationId={adopting.conversationId}
@@ -790,6 +973,9 @@ function Artboard({
   adoptTrigger,
   onHandOff,
   handOffNew,
+  onMore,
+  moreTrigger,
+  onZoomWheel,
   onLead,
   onScrolled,
   follow,
@@ -820,6 +1006,11 @@ function Artboard({
   onHandOff?: () => void;
   /** The parent was deleted, so Hand off starts a new conversation instead of opening it. */
   handOffNew?: boolean;
+  /** Its branch's own actions, from the control `el` (#5408): hide it, rename it, delete it. None for the baseline. */
+  onMore?: (el: HTMLElement) => void;
+  moreTrigger?: MenuTriggerProps;
+  /** A pinch or Ctrl/Cmd+wheel over its page, as its bridge said it (#5408): the stage zooms. */
+  onZoomWheel: (deltaY: number, deltaMode: number) => void;
   onLead: () => void;
   /** Where its page says it is scrolled, and whether a follow put it there. */
   onScrolled: (y: number, followed: boolean) => void;
@@ -862,7 +1053,7 @@ function Artboard({
     if (framedKey === state.key) return;
     setReady(false);
     setProblem(null);
-    setFramed({ key: state.key, src: url + state.path, session: MEASURING_SESSION_PREFIX + newSessionId() });
+    setFramed({ key: state.key, src: url + state.path, session: BOARD_SESSION_PREFIX + newSessionId() });
   }, [state, url, framedKey]);
 
   const frame = useRef<HTMLIFrameElement>(null);
@@ -873,6 +1064,8 @@ function Artboard({
   scrolledTo.current = onScrolled;
   const start = useRef(startY);
   start.current = startY;
+  const zoomed = useRef(onZoomWheel);
+  zoomed.current = onZoomWheel;
   useEffect(() => {
     if (!session) return;
     let view: FrameView | null = null;
@@ -881,6 +1074,13 @@ function Artboard({
     const onMsg = (e: MessageEvent) => {
       const m = acceptMessage(e, frame.current, origin, session, view);
       if (!m) return;
+      if (m.type === 'zoomWheel') {
+        // Only from the page this frame shows, once it has said it is ready, with a wheel's numbers.
+        const w = m.payload as { deltaY?: unknown; deltaMode?: unknown };
+        if (live && typeof w.deltaY === 'number' && Number.isFinite(w.deltaY) && (w.deltaMode === 0 || w.deltaMode === 1 || w.deltaMode === 2))
+          zoomed.current(w.deltaY, w.deltaMode);
+        return;
+      }
       if (m.type === 'rects' && live) {
         view = viewAfter(m, view);
         const at = (m.payload as { viewport?: { scrollY?: unknown; followed?: unknown } }).viewport;
@@ -1054,7 +1254,8 @@ function Artboard({
         </Tooltip>
         {/* Its actions. The branch on the canvas has nothing to take onto it, and needs no way to its chat while that is
             open; one the chat has open without the site's saves is opened again to try putting its design there once
-            more. One still being made has nothing to take or hand on yet, only its chat to watch. */}
+            more. One still being made has nothing to take or hand on yet, only its chat to watch. Every branch's own
+            (hide, rename, delete) are last, under one button, so a narrow card still holds them. */}
         <span className="variations-card-actions">
           {onAdopt && !onCanvas && !busy && (
             <Tooltip label="Use this design" state="Apply all of it to the canvas, or choose its styles and sections">
@@ -1102,6 +1303,20 @@ function Artboard({
               </button>
             </Tooltip>
           )}
+          {onMore && (
+            <Tooltip label="More actions" state="Hide from the stage, rename or delete">
+              <button
+                type="button"
+                className="icon-btn sm"
+                aria-label={`More actions for “${board.title}”`}
+                {...moreTrigger}
+                data-variations-more
+                onClick={(e) => onMore(e.currentTarget)}
+              >
+                <Ellipsis aria-hidden="true" />
+              </button>
+            </Tooltip>
+          )}
         </span>
       </div>
       <div
@@ -1111,7 +1326,8 @@ function Artboard({
         tabIndex={-1}
         onPointerEnter={onLead}
         onFocus={onLead}
-        onWheel={onLead}
+        // A pinch zooms the stage: it scrolls no page, so it leads none.
+        onWheel={(e) => !(e.ctrlKey || e.metaKey) && onLead()}
       >
         {framed && !missing && (
           <iframe
@@ -1169,5 +1385,89 @@ function Artboard({
         )}
       </div>
     </li>
+  );
+}
+
+/**
+ * Rename a branch from its card (#5408): the name its card, the chat and the conversation lists show it by. Held while
+ * the project is read-only here or the AI is at work, as the conversation manager's Rename is; a name that can't be
+ * saved keeps what was typed, to try again.
+ */
+function RenameBranch({
+  id,
+  title,
+  opening,
+  opener,
+  onClose
+}: {
+  id: string;
+  title: string;
+  opening: string;
+  opener: HTMLElement;
+  onClose: () => void;
+}) {
+  const [text, setText] = useState(title);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const save = async () => {
+    if (busy) return;
+    const name = cleanTitle(text);
+    if (!name) return setError(`A conversation’s name needs some text, up to ${TITLE_MAX} characters.`);
+    if (name === title) return onClose();
+    const held = conversationEditHeldNow();
+    if (held) return setError(`It can’t be renamed now: ${held}`);
+    setBusy(true);
+    setError(null);
+    const r = await api.ai.renameConversation(id, name, opening).then(
+      (v) => ({ ok: true as const, title: v.title }),
+      (e: unknown) => ({ ok: false as const, message: errorText(e) })
+    );
+    setBusy(false);
+    if (getState().snapshot?.workspaceKey !== opening) return onClose();
+    if (!r.ok)
+      return setError(
+        missingFile(r.message) ? 'Its saved file is missing, so it can’t be renamed.' : `It couldn’t be renamed. ${r.message || 'Try again.'}`
+      );
+    renamedConversation(id, r.title);
+    onClose();
+  };
+  return (
+    <Modal
+      title="Rename branch"
+      onClose={onClose}
+      busy={busy}
+      opener={opener}
+      footer={
+        <>
+          <button type="button" className="btn" onClick={onClose} disabled={busy}>
+            Cancel
+          </button>
+          <button type="button" className="btn btn-primary" disabled={busy || !cleanTitle(text)} onClick={() => void save()}>
+            {busy ? 'Renaming…' : 'Rename'}
+          </button>
+        </>
+      }
+    >
+      <Field label="Branch name" hint="Its card, the chat and the conversation lists show it by this name." error={error ?? undefined}>
+        <input
+          className="input"
+          autoFocus
+          readOnly={busy}
+          aria-required="true"
+          maxLength={TITLE_MAX * 2}
+          value={text}
+          onFocus={(e) => e.currentTarget.select()}
+          onChange={(e) => {
+            setText(e.target.value);
+            setError(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter' || isImeComposing(e)) return;
+            e.preventDefault();
+            void save();
+          }}
+        />
+      </Field>
+    </Modal>
   );
 }

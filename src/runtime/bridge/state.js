@@ -14,6 +14,11 @@ export const parentWin = window.parent;
  * acknowledges no update the preview server waits on before the next save replaces files.
  */
 export const measuring = sessionId.startsWith('so-measure-');
+/**
+ * An artboard on Design Variations' stage (#5408), one of those measuring frames (BOARD_SESSION_PREFIX in the editor):
+ * a pinch or Ctrl/Cmd+wheel over its page zooms the stage (board-zoom.js).
+ */
+export const onBoard = sessionId.startsWith('so-measure-board-');
 /** Larger commits than this would be dropped by the editor's message size check, or refused by the editor. */
 export const MAX_COMMIT_CHARS = 150000;
 export const MAX_TEXT_CHARS = 20000;

@@ -202,12 +202,16 @@ export function baselineNote(base: Baseline): string {
   return names.length > 1 ? `Where ${listOf(names)} were forked` : `Where ${names[0]} was forked`;
 }
 
-/** What the Baseline toggle shows, said on its tooltip. */
+/**
+ * What the Baseline toggle shows, said on its tooltip: the design of the first of them, `from`, which the others share
+ * the reply of. (Two forks through a conversation's latest reply, with the canvas saved between them, start from two
+ * designs, so the one shown is named.)
+ */
 export function baselineTip(base: Baseline): string {
-  const names = base.shared.map((c) => `“${c.title}”`);
-  return names.length > 1
-    ? `Show the design ${listOf(names)} were forked from, first on the stage`
-    : `Show ${names[0]} as it was before it was forked, first on the stage`;
+  const [first, ...rest] = base.shared.map((c) => `“${c.title}”`);
+  return rest.length
+    ? `Show ${first} as it was before it was forked, at the same reply as ${listOf(rest)}, first on the stage`
+    : `Show ${first} as it was before it was forked, first on the stage`;
 }
 
 /** Every page any artboard's design has, each once (by ID, the first title it was given), in the order first met. */
