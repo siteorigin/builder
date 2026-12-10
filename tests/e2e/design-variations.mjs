@@ -173,12 +173,12 @@ try {
   );
   await stage().getByRole('radio', { name: 'Desktop' }).click();
   await eventually(async () => assert.equal(await (await artboard(rootId)).evaluate(() => innerWidth), 1280));
-  await card(rootId).locator('.variations-frame').hover();
   const tallest = await (await artboard(rootId)).evaluate(() => document.documentElement.scrollHeight - innerHeight);
   const to = Math.min(400, tallest);
   assert.ok(to > 0, 'the page scrolls');
   await (await artboard(rootId)).evaluate((y) => window.scrollTo({ top: y, behavior: 'instant' }), to);
   await eventually(async () => assert.equal(Math.round(await (await artboard(boldId)).evaluate(() => scrollY)), to));
+  await eventually(async () => assert.equal(Math.round(await (await artboard(coastalId)).evaluate(() => scrollY)), to));
 
   step('a follow-up sent from a branch’s artboard updates that artboard live');
   await card(boldId).getByRole('button', { name: 'Open “Bold” in chat' }).click();

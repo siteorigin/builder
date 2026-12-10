@@ -219,9 +219,10 @@ export function DesignVariations() {
   const zoomOut = boardZoomStep(scale, -1);
   const percent = Math.round(scale * 100);
 
-  // Sync scroll: the artboard the author scrolls leads, and every other follows it. One the pointer or focus is in leads,
-  // and so does one that scrolls when it wasn't just asked to follow (scrolled from the keyboard, or by the page's own
-  // link). What a follower reports of being moved is no lead of its own, even where its page is shorter and stops short.
+  // Sync scroll: the artboard the author scrolls leads, and every other follows it. One the pointer or focus is in leads
+  // (where the editor hears it: a preview on another site keeps its pointer to itself), and so does one that scrolls
+  // when it wasn't just asked to follow (by the wheel, the keyboard or the page's own link). What a follower reports of
+  // being moved is no lead of its own, even where its page is shorter and stops short.
   const leader = useRef<string | null>(null);
   const followers = useRef(new Map<string, (y: number) => void>());
   /** Until when each artboard's reports are the echo of a scroll it was asked to follow. */
@@ -233,8 +234,13 @@ export function DesignVariations() {
   }, [page, width]);
   const syncRef = useRef(sync);
   syncRef.current = sync;
+  /** Where each artboard last said it was scrolled: a report that moved nothing (a new width, a hover) is no scroll. */
+  const lastY = useRef(new Map<string, number>());
   const scrolled = (key: string, y: number) => {
-    if (!syncRef.current) return;
+    // A page starts at its top.
+    const was = lastY.current.get(key) ?? 0;
+    lastY.current.set(key, y);
+    if (!syncRef.current || Math.abs(was - y) < 1) return;
     const now = performance.now();
     if (leader.current !== key) {
       if ((echoes.current.get(key) ?? 0) > now) return;
@@ -381,6 +387,7 @@ export function DesignVariations() {
               onLead={() => (leader.current = b.key)}
               onScrolled={(y) => scrolled(b.key, y)}
               follow={(fn) => {
+                lastY.current.delete(b.key);
                 if (fn) followers.current.set(b.key, fn);
                 else followers.current.delete(b.key);
               }}
