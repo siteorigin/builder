@@ -3,7 +3,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Keyb
 import { AlertTriangle, ChevronRight, FileDown, FileText, Newspaper, Plug, Plus, RefreshCw, Search, Settings2, X } from 'lucide-react';
 import type { Collection } from '@shared/types';
 import { getState, setState, useStore } from '../store';
-import { shellRole } from '../lib/remote-session';
+import { guestHeld, shellRole } from '../lib/remote-session';
 import { isCalendarDate } from '@shared/dates';
 import { SOURCE_SYNC_FAILURES, sourceOfCollection, sourceSyncFailureCode } from '@shared/sources';
 import { Segmented, Spinner, dialogOpener, useDialogOpen } from '../components/ui';
@@ -34,6 +34,17 @@ import { openImport } from './ImportDialog';
 import { entryPicture } from './PostsPanel';
 import { NewEntryForm } from './NewEntryForm';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
+import { EntryTable, type EntryTableApi } from './EntryTable';
+import {
+  ENTRY_VIEWS,
+  entryColumns,
+  rememberEntryView,
+  rememberedEntryView,
+  sortEntryRows,
+  tableAccess,
+  type EntrySort,
+  type EntryView
+} from '../lib/entry-table';
 
 /** What a find matched besides the title, in the words of the field it matched ("Role: Director", "By Ana Lima"). */
 function matchLine(r: PostRow, words: string[]): { node: React.ReactNode; text: string } | null {
@@ -98,6 +109,8 @@ let left: {
   status: PostStatus;
   entryId: string | null;
   view?: { entryId: string | null; top: number; scroll: number };
+  /** The Table view's sort (#5202). */
+  sort?: EntrySort | null;
 } | null = null;
 // A covered list's place is for showing it again as it was: an entry opened meanwhile (the command menu, the sidebar, a
 // new entry made) is shown by the list starting afresh, never under a find or filter that may leave it out.
@@ -128,6 +141,17 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   const [query, setQuery] = useState(back?.query ?? '');
   const [schema, setSchema] = useState(false);
   const [status, setStatus] = useState<PostStatus>(back?.status ?? 'all');
+  /** List or Table (#5202), as this collection was last shown here. */
+  const projectId = useStore((s) => s.snapshot?.state.manifest.projectId);
+  const [shownAs, setShownAs] = useState<EntryView>(() => rememberedEntryView(projectId, collection.settings.id));
+  const showAs = (to: EntryView) => {
+    setShownAs(to);
+    rememberEntryView(projectId, collection.settings.id, to);
+  };
+  const tabled = shownAs === 'table';
+  /** The Table view's sort: by a column, or the list's own order. */
+  const [sort, setSort] = useState<EntrySort | null>(back?.sort ?? null);
+  const tableApi = useRef<EntryTableApi | null>(null);
   const uid = useId();
   const findInput = useRef<HTMLInputElement>(null);
   const newRef = useRef<HTMLButtonElement>(null);
@@ -156,19 +180,21 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   const rowsApi = useRef<WindowedRowsApi | null>(null);
   /** A row, put in the page first if the list has left it out (not while React renders or runs effects). */
   const rowAt = (entryId: string) =>
-    rowsApi.current?.reveal(entryId) ?? listRef.current?.querySelector<HTMLElement>(`[data-entry="${CSS.escape(entryId)}"]`) ?? null;
+    tabled
+      ? (tableApi.current?.cell(entryId) ?? null)
+      : (rowsApi.current?.reveal(entryId) ?? listRef.current?.querySelector<HTMLElement>(`[data-entry="${CSS.escape(entryId)}"]`) ?? null);
   /** The row keyboard focus last sat on, which keeps the list's one tab stop. */
   const [focused, setFocused] = useState<string | null>(back?.entryId ?? null);
   /** The row the list showed first when it went, drawn until it is back in its place. */
   const [hold, setHold] = useState(back?.view?.entryId ?? null);
   /** What the list shows now, for where it is when it goes. */
-  const shows = useRef({ opening, id, query, status, focused });
-  shows.current = { opening, id, query, status, focused };
+  const shows = useRef({ opening, id, query, status, focused, sort, tabled });
+  shows.current = { opening, id, query, status, focused, sort, tabled };
   // Covered without an entry opened from it (another workspace, the canvas): where it was is kept for when it shows
   // again. Measured while it is still laid out: the views around it hide after it is gone.
   useLayoutEffect(
     () => () => {
-      const { opening, id, query, status, focused } = shows.current;
+      const { opening, id, query, status, focused, sort, tabled } = shows.current;
       if (!opening || (left && left.opening === opening && left.collectionId === id)) return;
       const s = getState();
       if (
@@ -179,12 +205,13 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
         listedCollection(s.snapshot.state, s.contentCollection, s.post)?.settings.id !== id
       )
         return;
-      const box = scrollRef.current;
+      // The Table view scrolls in its own sheet, under its headings.
+      const box = tabled ? listRef.current : scrollRef.current;
       const list = listRef.current;
       const view = { entryId: null as string | null, top: 0, scroll: box?.scrollTop ?? 0 };
       if (box && list && box.clientHeight && box.scrollTop > 0) {
         const top = box.getBoundingClientRect().top + box.clientTop;
-        const under = toolsRef.current?.getBoundingClientRect().bottom ?? top;
+        const under = (tabled ? list?.querySelector('thead') : toolsRef.current)?.getBoundingClientRect().bottom ?? top;
         for (const row of list.querySelectorAll<HTMLElement>('[data-entry]')) {
           const r = row.getBoundingClientRect();
           if (!r.height || r.bottom <= under) continue;
@@ -194,7 +221,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
         }
       }
       const inList = !!list && list.contains(document.activeElement);
-      left = { opening, collectionId: id, query, status, entryId: inList ? focused : null, view };
+      left = { opening, collectionId: id, query, status, entryId: inList ? focused : null, view, sort };
     },
     []
   );
@@ -203,6 +230,12 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   const view = useMemo(
     () => entryListView(collection, query, status, collections, { authors }),
     [collection, query, status, collections, authors]
+  );
+  const columns = useMemo(() => entryColumns(collection), [collection]);
+  /** The rows as shown: the list's, or in the Table view, in its sort's order. */
+  const shownRows = useMemo(
+    () => (tabled && state && sort ? sortEntryRows(state, collection, view.rows, columns, sort) : view.rows),
+    [tabled, state, collection, view.rows, columns, sort]
   );
   // A record's facts under its title (#2869), read for the rows the list draws, each once while the project is the
   // same, so a find or a scroll only looks them up.
@@ -249,6 +282,9 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   const focusAt = useRef<number | null>(null);
   const role = useStore(shellRole);
   const readOnlyProject = useStore((s) => !!s.snapshot?.readOnly);
+  /** The project is open read-only, not for a copy editor's grant, which still writes its words. */
+  const lockedProject = useStore((s) => !!s.snapshot?.readOnly && !s.snapshot.readOnly.copyOnly);
+  const paused = useStore(guestHeld);
   const syncing = useStore((s) => s.sourceSyncing);
   const syncStatus = useStore((s) => s.snapshot?.sourceSyncStatus);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -306,7 +342,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   useLayoutEffect(() => {
     if (!back) return;
     const put = (row: HTMLElement | null) => {
-      const box = scrollRef.current;
+      const box = tabled ? listRef.current : scrollRef.current;
       if (!back.view) return row?.scrollIntoView({ block: 'nearest' });
       if (!box) return;
       // Its first row gone meanwhile (a sync, a collaborator), or none under the toolbar: scrolled as far as it was.
@@ -317,7 +353,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
     put(first ? (listRef.current?.querySelector<HTMLElement>(`[data-entry="${CSS.escape(first)}"]`) ?? null) : null);
     const raf = requestAnimationFrame(() => {
       // Once the list has measured the rows it drew, where it was put first by guessed heights is made exact.
-      put(first ? rowAt(first) : null);
+      put(first ? (tabled && back.view ? (tableApi.current?.row(first) ?? null) : rowAt(first)) : null);
       setHold(null);
       if (!back.entryId || (document.activeElement && document.activeElement !== document.body)) return;
       (rowAt(back.entryId) ?? findInput.current ?? emptyFocus())?.focus({ preventScroll: true });
@@ -326,12 +362,12 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   }, [back]);
   useEffect(() => {
     const at = focusAt.current;
-    if (at === null || !focused || view.rows.some((r) => r.id === focused)) return;
+    if (at === null || !focused || shownRows.some((r) => r.id === focused)) return;
     // Only while focus fell with the row: never taken from wherever the author has since put it.
     if (document.activeElement && document.activeElement !== document.body) return;
     // The row now in its place, drawn or not, once the list has committed (it is put in the page outside React's
     // effects). The last row gone with it: the find, or once the collection is empty, its first action or its heading.
-    const rows = view.rows;
+    const rows = shownRows;
     const raf = requestAnimationFrame(() => {
       focusAt.current = null;
       if (document.activeElement && document.activeElement !== document.body) return;
@@ -339,7 +375,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
       next?.focus();
     });
     return () => cancelAnimationFrame(raf);
-  }, [view.rows, focused]);
+  }, [shownRows, focused]);
   if (!state) return null;
 
   const language = state.site.language;
@@ -357,6 +393,8 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   const lastSynced = source && syncStatus && Object.hasOwn(syncStatus, source.id) ? syncStatus[source.id].lastSuccessAt : undefined;
   // Why there is no New: the entries come from a source, or this person can only look (a viewer, a project open read-only).
   const lock = synced ? 'Read-only' : !canAdd ? (role !== null ? 'View only' : 'Read-only') : null;
+  /** Who may change the Table view's cells in place (lib/entry-table). */
+  const access = tableAccess({ role, readOnly: lockedProject, paused, fromSource });
   const hasStatus = view.totals.drafts > 0;
   const total = view.totals.all;
   const needle = fold(query.trim());
@@ -371,7 +409,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
     const from = document.activeElement;
     void openInContent(id, entryId).then((opened) => {
       if (!opened) return;
-      if (opening) left = { opening, collectionId: id, query, status, entryId };
+      if (opening) left = { opening, collectionId: id, query, status, entryId, sort };
       requestAnimationFrame(() => {
         const now = document.activeElement;
         if (now && now !== document.body && now !== from && now.isConnected) return;
@@ -402,7 +440,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
     // Unmodified only: Shift, Option or Cmd with an arrow still selects and moves within the find's words.
     if (
       (e.key === 'ArrowDown' || (e.key === 'Enter' && needle)) &&
-      view.rows.length &&
+      shownRows.length &&
       !e.shiftKey &&
       !e.metaKey &&
       !e.ctrlKey &&
@@ -410,8 +448,8 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
     ) {
       // Into the list: the first entry found (Enter opens it straight away, as a find's first answer).
       e.preventDefault();
-      if (e.key === 'Enter') return open(view.rows[0].id);
-      rowAt(view.rows[0].id)?.focus();
+      if (e.key === 'Enter') return open(shownRows[0].id);
+      rowAt(shownRows[0].id)?.focus();
     } else if (e.key === 'Escape' && query) {
       e.preventDefault();
       e.stopPropagation();
@@ -629,7 +667,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   return (
     <div
       ref={scrollRef}
-      className={`post-scroll entry-list-scroll${scrolled ? ' scrolled' : ''}`}
+      className={`post-scroll entry-list-scroll${scrolled ? ' scrolled' : ''}${tabled && total > 0 ? ' table-view' : ''}`}
       onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}
     >
       <section className="entry-list" aria-labelledby={`${uid}-title`}>
@@ -777,6 +815,13 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
                   }))}
                 />
               )}
+              <Segmented
+                radio
+                label={`Show ${plural} as`}
+                value={shownAs}
+                onChange={showAs}
+                options={ENTRY_VIEWS.map((v) => ({ value: v.value, label: v.label }))}
+              />
               {newButton(`New ${noun}`)}
               {fromSource && sourceName && <span className="entry-list-found entry-list-where">Edited in {sourceName}</span>}
               {fromSource && syncButton(false)}
@@ -789,6 +834,32 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
                 <button type="button" className="btn btn-sm" onClick={recover}>
                   {noMatch.action.label}
                 </button>
+              </div>
+            ) : tabled ? (
+              <div ref={listRef} className="entry-table-wrap">
+                <EntryTable
+                  state={state}
+                  collection={collection}
+                  columns={columns}
+                  rows={shownRows}
+                  access={access}
+                  sort={sort}
+                  onSort={setSort}
+                  words={words}
+                  scroller={listRef}
+                  opening={opening ?? ''}
+                  noun={noun}
+                  onOpen={open}
+                  onFocusRow={(entryId, i) => (setFocused(entryId), (focusAt.current = i))}
+                  onUp={() => findInput.current?.focus()}
+                  onEscape={() => {
+                    if (!query) return false;
+                    clearFind();
+                    return true;
+                  }}
+                  initial={back?.entryId ?? null}
+                  api={tableApi}
+                />
               </div>
             ) : (
               <div ref={listRef} className="entry-list-window">
