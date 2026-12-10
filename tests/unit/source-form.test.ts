@@ -263,8 +263,10 @@ describe('the Connect dialog’s settings', () => {
     const draft = sourceDraft({ ...form, adapter: 'notion', dataSourceId: ` collection://${id.replace(/-/g, '').toUpperCase()} `, token: 'notion-token' }, 'team');
     expect(draft).toMatchObject({ adapter: 'notion', config: { dataSourceId: id, credentials: { token: { $secret: 'notion-token' } } } });
     if (typeof draft === 'string') return;
-    expect(sourceDocProblem({ schemaVersion: 1, id: 'team-source', ...draft } as never)).toBeNull();
-    expect(sourceForm(state, state.collections.team.settings, { id: 'team-source', ...draft } as never)).toMatchObject({
+    const { sourceId, ...rest } = draft;
+    const doc = { schemaVersion: 1, id: sourceId, ...rest };
+    expect(sourceDocProblem(doc)).toBeNull();
+    expect(sourceForm(state, state.collections.team.settings, doc as never)).toMatchObject({
       adapter: 'notion',
       dataSourceId: id,
       token: 'notion-token'
