@@ -306,7 +306,55 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
     // The row's name is on its left and the column's over it: the cell's button shows neither again, and still says both.
     const cell = page.getByRole('button', { name: /^Show Soft, Large on the canvas/ });
     expect((await cell.textContent())?.trim()).toBe('');
-    expect(await page.getByRole('button', { name: /^Soft, Medium, on the canvas now/ }).textContent()).toBe('On canvas');
+    // The look styled on Tone is the one the canvas shows.
+    expect(await page.getByRole('button', { name: /^Bold, Medium, on the canvas now/ }).textContent()).toBe('On canvas');
+  });
+
+  it('pans a grid wider than the board under its names, which stay in view, and keeps the heading on one line (#5237)', async () => {
+    await open();
+    await page.addStyleTag({ path: resolve('src/renderer/src/panels/StudioBoard.css') });
+    await page.evaluate(`document.querySelector('#root > div').style.width = '600px'`);
+    await page.getByRole('radio', { name: 'Grid' }).click();
+    await expect.poll(async () => (await asked()).length).toBe(9);
+    for (const i of [3, 4, 5, 6, 7, 8]) await answer(i);
+    await expect.poll(() => frames().count()).toBe(6);
+    /** Where each of the board's parts is, against the list's own box. */
+    const at = () =>
+      page.evaluate<Record<string, { x: number; y: number }>>(`(() => {
+        const list = document.querySelector('.studio-board-grid').getBoundingClientRect();
+        const of = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { x: Math.round(r.left - list.left), y: Math.round(r.top - list.top) }; };
+        return { corner: of('.studio-board-corner'), col: of('.studio-board-colhead'), row: of('.studio-board-rowhead'), card: of('.studio-board-card') };
+      })()`);
+    expect(
+      await page.evaluate(`(() => { const l = document.querySelector('.studio-board-grid'); return l.scrollWidth > l.clientWidth; })()`)
+    ).toBe(true);
+    const before = await at();
+    await page.evaluate(`document.querySelector('.studio-board-grid').scrollTo(200, 120)`);
+    await expect.poll(async () => (await at()).card.x).toBe(before.card.x - 200);
+    const panned = await at();
+    // The corner stays where it was; the column's name keeps the top and follows its column; the row's keeps the start
+    // and follows its row.
+    expect(panned.corner).toEqual(before.corner);
+    expect(panned.col).toEqual({ x: before.col.x - 200, y: before.col.y });
+    expect(panned.row).toEqual({ x: before.row.x, y: before.row.y - 120 });
+    expect([before.corner.x, before.corner.y, before.row.x, before.col.y]).toEqual([0, 0, 0, 0]);
+    // Frames pass under the names and the gaps between them: what shows at the list's top and start is a name.
+    const under = (x: number, y: number) =>
+      page.evaluate<string>(`(() => {
+        const list = document.querySelector('.studio-board-grid').getBoundingClientRect();
+        return document.elementFromPoint(list.left + ${x}, list.top + ${y})?.className ?? '';
+      })()`);
+    expect(await under(4, 4)).toContain('studio-board-corner');
+    expect(await under(250, 4)).toContain('studio-board-colhead');
+    expect(await under(4, 200)).toContain('studio-board-rowhead');
+    // The heading's title and pickers share its first line, with the close button at its end.
+    const tops = await page.evaluate<number[]>(`[
+      document.querySelector('.studio-board-title'),
+      document.querySelector('label[for$="-axis"]'),
+      document.querySelector('label[for$="-across"]'),
+      document.querySelector('[aria-label="Close the board"]')
+    ].map((el) => Math.round(el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2))`);
+    for (const top of tops) expect(Math.abs(top - tops[0])).toBeLessThanOrEqual(6);
   });
 
   it('keeps focus on the board when the frame it was on goes (#4534)', async () => {

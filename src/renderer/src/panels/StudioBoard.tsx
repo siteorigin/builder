@@ -223,7 +223,7 @@ export function StudioBoard({
   // (#5237): a grid wider than the board scrolls sideways under its sticky names instead. Never wider than the editor's
   // width drawn at full size. At a zoom the author set (100% to read the small print), every frame is drawn at that zoom, and the
   // frames scroll as one, both ways, so the same part of each option stays side by side.
-  const least = Math.max(MIN_CARD, Math.round(viewport * MIN_SCALE));
+  const least = Math.max(MIN_CARD, Math.ceil(viewport * MIN_SCALE));
   const fitColumns = grid ? grid.columns.length : Math.max(1, Math.min(n, Math.floor((inner + GAP) / (least + GAP))));
   const across = grid ? inner - ROW_HEAD - GAP : inner;
   const fitCard = Math.min(viewport, Math.max(grid ? least : MIN_CARD, Math.floor((across - GAP * (fitColumns - 1)) / fitColumns)));
@@ -296,138 +296,142 @@ export function StudioBoard({
     >
       {/* The board's own bar is the editor's and reads its way; the frames below are the canvas's, left to right (#4564). */}
       <div className="studio-board-head" dir={editorDir}>
-        <div className="studio-board-heading">
-          {/* With several variants the picker beside the heading names the one compared; with one, the heading does. */}
-          <h2 id={headingId} className="studio-board-title">
-            {axes.length > 1 ? (
-              <>
-                Compare options
-                <span className="sr-only">
-                  {' '}
-                  of {board.label}, on {def.name}
-                </span>
-              </>
-            ) : (
-              <>
-                Compare {board.label} options<span className="sr-only"> of {def.name}</span>
-              </>
-            )}
-          </h2>
-          {axes.length > 1 && (
-            <div className="studio-pick studio-board-axis">
-              <label htmlFor={`${uid}-axis`} onMouseDown={(e) => openPickerFromLabel(e, `${uid}-axis`)}>
-                {grid ? 'Down' : 'Variant'}
-              </label>
-              <select
-                id={`${uid}-axis`}
-                className="select sm"
-                data-studio-board-axis
-                value={board.axis}
-                onChange={(e) => setBoardRows(board.axis, e.target.value, grid?.axis)}
-              >
-                {axes.map(([axis, a]) => (
-                  <option key={axis} value={axis}>
-                    {a.label || axis}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-          {grid && (
-            <div className="studio-pick studio-board-axis">
-              <label htmlFor={`${uid}-across`} onMouseDown={(e) => openPickerFromLabel(e, `${uid}-across`)}>
-                Across
-              </label>
-              <select
-                id={`${uid}-across`}
-                className="select sm"
-                data-studio-board-across-axis
-                value={grid.axis}
-                onChange={(e) => setStudioView({ boardAcross: e.target.value })}
-              >
-                {axes
-                  .filter(([axis]) => axis !== board.axis)
-                  .map(([axis, a]) => (
+        {/* The heading and the board's settings, wrapping as one: the heading keeps its title and pickers on one line
+            while the room allows, the layout and backdrop moving under them before it breaks (#5237). */}
+        <div className="studio-board-controls">
+          <div className="studio-board-heading">
+            {/* With several variants the picker beside the heading names the one compared; with one, the heading does. */}
+            <h2 id={headingId} className="studio-board-title">
+              {axes.length > 1 ? (
+                <>
+                  Compare options
+                  <span className="sr-only">
+                    {' '}
+                    of {board.label}, on {def.name}
+                  </span>
+                </>
+              ) : (
+                <>
+                  Compare {board.label} options<span className="sr-only"> of {def.name}</span>
+                </>
+              )}
+            </h2>
+            {axes.length > 1 && (
+              <div className="studio-pick studio-board-axis">
+                <label htmlFor={`${uid}-axis`} onMouseDown={(e) => openPickerFromLabel(e, `${uid}-axis`)}>
+                  {grid ? 'Down' : 'Variant'}
+                </label>
+                <select
+                  id={`${uid}-axis`}
+                  className="select sm"
+                  data-studio-board-axis
+                  value={board.axis}
+                  onChange={(e) => setBoardRows(board.axis, e.target.value, grid?.axis)}
+                >
+                  {axes.map(([axis, a]) => (
                     <option key={axis} value={axis}>
                       {a.label || axis}
                     </option>
                   ))}
-              </select>
-            </div>
-          )}
-          {/* A grid holds a bounded number of each variant's options, those the canvas shows always among them. */}
-          {grid && board.hidden > 0 && (
-            <span className="studio-board-count" data-testid="studio-board-grid-hidden" aria-live="polite">
-              {n} of {board.total} combinations, {board.hidden} not shown
-            </span>
-          )}
-          {/* More options than the board holds at once: a run at a time, the option on the canvas kept beside any run. */}
-          {board.pages > 1 && (
-            <div className="studio-board-pager" data-testid="studio-board-hidden">
-              <span aria-live="polite">
-                Options {board.from}–{board.to} of {board.total}
-                {board.pinned && ', with the one on the canvas'}
+                </select>
+              </div>
+            )}
+            {grid && (
+              <div className="studio-pick studio-board-axis">
+                <label htmlFor={`${uid}-across`} onMouseDown={(e) => openPickerFromLabel(e, `${uid}-across`)}>
+                  Across
+                </label>
+                <select
+                  id={`${uid}-across`}
+                  className="select sm"
+                  data-studio-board-across-axis
+                  value={grid.axis}
+                  onChange={(e) => setStudioView({ boardAcross: e.target.value })}
+                >
+                  {axes
+                    .filter(([axis]) => axis !== board.axis)
+                    .map(([axis, a]) => (
+                      <option key={axis} value={axis}>
+                        {a.label || axis}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            )}
+            {/* A grid holds a bounded number of each variant's options, those the canvas shows always among them. */}
+            {grid && board.hidden > 0 && (
+              <span className="studio-board-count" data-testid="studio-board-grid-hidden" aria-live="polite">
+                {n} of {board.total} combinations, {board.hidden} not shown
               </span>
-              <Tooltip label="Previous options">
-                <button
-                  type="button"
-                  className="icon-btn sm"
-                  aria-label="Previous options"
-                  data-board-page="-1"
-                  disabled={board.page === 0}
-                  onClick={() => turnPage(board.page - 1)}
-                >
-                  <ChevronLeft aria-hidden="true" />
-                </button>
-              </Tooltip>
-              <Tooltip label="Next options">
-                <button
-                  type="button"
-                  className="icon-btn sm"
-                  aria-label="Next options"
-                  data-board-page="1"
-                  disabled={board.page >= board.pages - 1}
-                  onClick={() => turnPage(board.page + 1)}
-                >
-                  <ChevronRight aria-hidden="true" />
-                </button>
-              </Tooltip>
-            </div>
+            )}
+            {/* More options than the board holds at once: a run at a time, the option on the canvas kept beside any run. */}
+            {board.pages > 1 && (
+              <div className="studio-board-pager" data-testid="studio-board-hidden">
+                <span aria-live="polite">
+                  Options {board.from}–{board.to} of {board.total}
+                  {board.pinned && ', with the one on the canvas'}
+                </span>
+                <Tooltip label="Previous options">
+                  <button
+                    type="button"
+                    className="icon-btn sm"
+                    aria-label="Previous options"
+                    data-board-page="-1"
+                    disabled={board.page === 0}
+                    onClick={() => turnPage(board.page - 1)}
+                  >
+                    <ChevronLeft aria-hidden="true" />
+                  </button>
+                </Tooltip>
+                <Tooltip label="Next options">
+                  <button
+                    type="button"
+                    className="icon-btn sm"
+                    aria-label="Next options"
+                    data-board-page="1"
+                    disabled={board.page >= board.pages - 1}
+                    onClick={() => turnPage(board.page + 1)}
+                  >
+                    <ChevronRight aria-hidden="true" />
+                  </button>
+                </Tooltip>
+              </div>
+            )}
+          </div>
+          {/* One variant in rows, or two in a grid, with two or more to compare. */}
+          {axes.length > 1 && (
+            <Segmented
+              label="Layout"
+              value={grid ? 'grid' : 'rows'}
+              options={[
+                { value: 'rows', label: 'Rows', tip: 'One variant’s options side by side' },
+                { value: 'grid', label: 'Grid', tip: 'Two variants, a frame for each pair of their options' }
+              ]}
+              onChange={(v) => setStudioView({ boardAcross: v === 'grid' ? axes.find(([axis]) => axis !== board.axis)?.[0] : undefined })}
+            />
           )}
-        </div>
-        {/* One variant in rows, or two in a grid, with two or more to compare. */}
-        {axes.length > 1 && (
-          <Segmented
-            label="Layout"
-            value={grid ? 'grid' : 'rows'}
-            options={[
-              { value: 'rows', label: 'Rows', tip: 'One variant’s options side by side' },
-              { value: 'grid', label: 'Grid', tip: 'Two variants, a frame for each pair of their options' }
-            ]}
-            onChange={(v) => setStudioView({ boardAcross: v === 'grid' ? axes.find(([axis]) => axis !== board.axis)?.[0] : undefined })}
-          />
-        )}
-        {/* What every frame is shown on: what the studio shows, or a backdrop of the board's own. */}
-        <div className="studio-pick studio-board-surface">
-          <label htmlFor={`${uid}-surface`} onMouseDown={(e) => openPickerFromLabel(e, `${uid}-surface`)}>
-            Backdrop
-          </label>
-          <select
-            id={`${uid}-surface`}
-            className="select sm"
-            data-studio-board-surface
-            value={surface}
-            onChange={(e) =>
-              setStudioView({ boardSurface: e.target.value === 'studio' ? undefined : (e.target.value as StudioBoardSurface) })
-            }
-          >
-            <option value="studio">{pageSurround && studioShowsPage ? `As on ${pageSurround.label}` : 'Same as the canvas'}</option>
-            {SURFACES.map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
+          {/* What every frame is shown on: what the studio shows, or a backdrop of the board's own. */}
+          <div className="studio-pick studio-board-surface">
+            <label htmlFor={`${uid}-surface`} onMouseDown={(e) => openPickerFromLabel(e, `${uid}-surface`)}>
+              Backdrop
+            </label>
+            <select
+              id={`${uid}-surface`}
+              className="select sm"
+              data-studio-board-surface
+              value={surface}
+              onChange={(e) =>
+                setStudioView({ boardSurface: e.target.value === 'studio' ? undefined : (e.target.value as StudioBoardSurface) })
+              }
+            >
+              <option value="studio">{pageSurround && studioShowsPage ? `As on ${pageSurround.label}` : 'Same as the canvas'}</option>
+              {SURFACES.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
         <Tooltip label="Back to one option" state="Esc also closes the board">
           <button type="button" className="icon-btn" aria-label="Close the board" aria-keyshortcuts="Escape" onClick={close}>
@@ -439,7 +443,7 @@ export function StudioBoard({
           {viewport} px wide at {Math.round(scale * 100)}%, with the same content. Choose one to show it on the canvas.
         </p>
       </div>
-      <BoardDrawn columns={columns} scale={scale} row={rowRef} drawn={drawn} />
+      <BoardDrawn columns={columns} grid={!!grid} scale={scale} row={rowRef} drawn={drawn} />
       <ul
         className={`studio-board-row${grid ? ' studio-board-grid' : ''}`}
         ref={rowRef}
@@ -447,14 +451,17 @@ export function StudioBoard({
         style={{
           gap: GAP,
           scrollPaddingBottom: BAR_ROOM,
+          // A grid's sticky names cover the top and the start of the list: a frame focused under them scrolls clear.
+          ...(grid ? { scrollPaddingTop: LABEL + GAP, scrollPaddingLeft: ROW_HEAD + GAP * 2 } : {}),
           padding: `${GAP}px ${GAP}px ${GAP + BAR_ROOM}px`,
           gridTemplateColumns: grid ? `${ROW_HEAD}px repeat(${columns}, ${card}px)` : `repeat(${columns}, ${card}px)`
         }}
       >
         {grid ? (
           <>
-            {/* The variant across names its options over the columns, the one down the side each row's: for the eye,
-                each frame's own button names both. */}
+            {/* The variant across names its options over the columns, the one down the side each row's, both staying in
+                view as the grid scrolls (#5237): for the eye, so a frame's own button shows only whether the canvas
+                shows it, and names both for the keyboard and screen readers. */}
             <li className="studio-board-corner" aria-hidden="true">
               {board.label} by {grid.label}
             </li>
@@ -532,24 +539,28 @@ export function StudioBoard({
  */
 function BoardDrawn({
   columns,
+  grid,
   scale,
   row,
   drawn
 }: {
   columns: number;
+  /** A grid adds its rows' names before the columns: switching to or from one lays the frames out again too. */
+  grid: boolean;
   scale: number;
   row: React.RefObject<HTMLUListElement | null>;
   drawn: React.RefObject<number>;
 }) {
-  const was = useRef(0);
+  const was = useRef('');
   useLayoutEffect(() => {
     drawn.current = scale;
   }, [drawn, scale]);
   useLayoutEffect(() => {
     const el = row.current;
     const before = was.current;
-    was.current = columns;
-    if (!el || !before || before === columns) return;
+    const now = `${grid ? 'grid' : 'rows'}:${columns}`;
+    was.current = now;
+    if (!el || !before || before === now) return;
     el.setAttribute('data-reflow', '');
     let next = 0;
     const first = requestAnimationFrame(() => (next = requestAnimationFrame(() => el.removeAttribute('data-reflow'))));
@@ -558,7 +569,7 @@ function BoardDrawn({
       cancelAnimationFrame(next);
       el.removeAttribute('data-reflow');
     };
-  }, [row, columns]);
+  }, [row, columns, grid]);
   return null;
 }
 
@@ -584,8 +595,10 @@ function BoardFrame({
   scheme?: PaletteScheme;
   onChoose: () => void;
 }) {
-  // In a grid, both options: the row's and the column's.
+  // In a grid, both options: the row's and the column's. Its names beside and over it show them, so its button shows
+  // neither again (#5237), only whether the canvas shows it; the button's name says both.
   const named = frame.acrossLabel ? `${frame.label}, ${frame.acrossLabel}` : frame.label;
+  const inGrid = frame.across !== undefined;
   return (
     <>
       <button
@@ -594,7 +607,7 @@ function BoardFrame({
         onClick={onChoose}
         aria-label={frame.current ? `${named}, on the canvas now` : `Show ${named} on the canvas`}
       >
-        <span className="studio-board-label">{named}</span>
+        {!inGrid && <span className="studio-board-label">{named}</span>}
         {frame.current && <span className="badge studio-board-badge">On canvas</span>}
       </button>
       {/* The frame chooses too, for the pointer; the button above is the way for the keyboard and screen readers. */}
