@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { FileText, Image as ImageIcon, PanelBottom, PanelTop, Settings, SquarePen, Type } from 'lucide-react';
 import type { Diagnostic } from '@shared/api';
 import { keptSampleKey } from '@pipeline/sample-content';
@@ -17,6 +17,12 @@ import { reachable, reachableTarget, showElement, HealthRow, offeredFix } from '
 
 /** Up to this many sample items, every place is listed open; past it, each is folded to its name and count. */
 const SAMPLES_OPEN_UP_TO = 12;
+
+/**
+ * Places listed, and items an open place lists, at first and with each Show more (#5315): a large site's sample content
+ * is not all drawn as the dialog opens. A folded place draws none of its items.
+ */
+export const SAMPLES_AT_ONCE = 20;
 
 const AREA_ICONS: Record<SampleArea['kind'], ReactNode> = {
   page: <FileText aria-hidden="true" />,
@@ -92,6 +98,29 @@ export function SampleContent({
     setState({ sampleReview: { ...now, ...next } });
   };
   const listRef = useRef<HTMLUListElement>(null);
+  // How many places are listed, and how many items each open place lists (#5315), for this opening of the dialog.
+  const [placesShown, setPlacesShown] = useState(SAMPLES_AT_ONCE);
+  const [itemsShown, setItemsShown] = useState<Record<string, number>>({});
+  /** The first item Show more added in a place, to take focus once it is drawn, or the first place it added. */
+  const [moreFocus, setMoreFocus] = useState<{ area: string; index: number } | { place: number } | null>(null);
+  useEffect(() => {
+    if (!moreFocus) return;
+    setMoreFocus(null);
+    const list = listRef.current;
+    if ('place' in moreFocus) return void list?.querySelectorAll<HTMLElement>('.sample-area-toggle')[moreFocus.place]?.focus();
+    const area = list?.querySelector<HTMLElement>(`[data-area="${CSS.escape(moreFocus.area)}"]`);
+    const row = area?.querySelectorAll<HTMLElement>('.health-row')[moreFocus.index];
+    if (!row) return;
+    row.tabIndex = -1;
+    row.focus();
+  }, [moreFocus]);
+  /** Make sure the place `area` is listed and its item at `index` drawn, for landing on it. */
+  const reach = (area: string, index: number) => {
+    const at = areas.findIndex((a) => a.key === area);
+    if (at >= placesShown) setPlacesShown(Math.ceil((at + 1) / SAMPLES_AT_ONCE) * SAMPLES_AT_ONCE);
+    if (index >= (itemsShown[area] ?? SAMPLES_AT_ONCE))
+      setItemsShown((was) => ({ ...was, [area]: Math.ceil((index + 1) / SAMPLES_AT_ONCE) * SAMPLES_AT_ONCE }));
+  };
   // Where focus goes once a kept item's row is gone: the item that takes its place, the one before it, or its place.
   const refocus = useRef<{ area: string; index: number } | null>(null);
   const keys = samples.map(keptSampleKey).join('\n');
@@ -117,6 +146,10 @@ export function SampleContent({
     const area = at && areas.find((a) => a.key === at.area);
     if (!at || !area) return false;
     landing.current = at;
+    // The item may be past what the place lists at first: as far as it, or where it was, is drawn.
+    const items = area.sections.flatMap((sec) => sec.items);
+    const now = items.findIndex((it) => keptSampleKey(it.d) === at.key);
+    reach(at.area, Math.min(now >= 0 ? now : at.index, items.length - 1));
     if (!open.has(at.area)) remember({ open: [...open, at.area] });
     else land();
     return true;
@@ -241,9 +274,10 @@ export function SampleContent({
         </span>
       </p>
       <ul className="health-list" ref={listRef}>
-        {areas.map((a, ai) => {
+        {areas.slice(0, placesShown).map((a, ai) => {
           const listId = `${baseId}-a${ai}`;
           const shown = open.has(a.key);
+          const limit = itemsShown[a.key] ?? SAMPLES_AT_ONCE;
           let index = 0;
           return (
             <li key={a.key} className="health-place sample-area" data-area={a.key}>
@@ -277,17 +311,57 @@ export function SampleContent({
                   </button>
                 )}
               </div>
+              {/* A folded place draws none of its items; an open one its first, and the rest on request. */}
               <div id={listId} className="sample-area-body" hidden={!shown}>
-                {a.sections.map((sec) => (
-                  <div key={sec.key} className="sample-section">
-                    {sec.name && <h5>{sec.name}</h5>}
-                    <ul>{sec.items.map((item) => row(item, a.key, index++))}</ul>
-                  </div>
-                ))}
+                {shown &&
+                  a.sections.map((sec) => {
+                    if (index >= limit) return null;
+                    const items = sec.items.slice(0, limit - index);
+                    return (
+                      <div key={sec.key} className="sample-section">
+                        {sec.name && <h5>{sec.name}</h5>}
+                        <ul>{items.map((item) => row(item, a.key, index++))}</ul>
+                      </div>
+                    );
+                  })}
+                {shown && a.count > limit && (
+                  <p className="health-more">
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        setItemsShown((was) => ({ ...was, [a.key]: limit + SAMPLES_AT_ONCE }));
+                        setMoreFocus({ area: a.key, index: limit });
+                      }}
+                    >
+                      Show more {AREA_PHRASE[a.kind](a.name)}
+                    </button>
+                    <span className="health-more-count">
+                      {limit} of {a.count} shown
+                    </span>
+                  </p>
+                )}
               </div>
             </li>
           );
         })}
+        {areas.length > placesShown && (
+          <li className="health-more">
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                setPlacesShown(placesShown + SAMPLES_AT_ONCE);
+                setMoreFocus({ place: placesShown });
+              }}
+            >
+              Show more places
+            </button>
+            <span className="health-more-count">
+              {placesShown} of {areas.length} places shown
+            </span>
+          </li>
+        )}
       </ul>
     </section>
   );

@@ -72,7 +72,9 @@ import {
   HealthRow,
   Disclosure,
   ErrorDetails,
-  offeredFix
+  offeredFix,
+  ShowMore,
+  useRowBatches
 } from './parts';
 import { SeoReadiness } from './SeoReadiness';
 import { PerformanceReadiness, performanceWarnings } from './Performance';
@@ -271,12 +273,6 @@ function SampleActions({
 /** Up to this many theme components with an update are named in the row; more are listed on request. */
 const UPDATES_NAMED = 4;
 
-/**
- * Rows a list of findings shows at first, and adds each time Show more is pressed (#5315): a large site's hundreds of
- * findings are not all drawn as the dialog opens. Counts and the summary still say every one.
- */
-export const HEALTH_ROWS_AT_ONCE = 20;
-
 /** What a list's Show more names its findings, by the list's key. */
 const MORE_NAMES: Record<string, string> = { e: 'problems', w: 'warnings', r: 'items to review', n: 'notes' };
 
@@ -347,18 +343,9 @@ export function HealthModal() {
     [seoAudit]
   );
   const [busy, setBusy] = useState<string | null>(null);
-  // How many rows each list of findings shows (#5315), by its key; HEALTH_ROWS_AT_ONCE until Show more adds to it.
-  const [rowsShown, setRowsShown] = useState<Record<string, number>>({});
-  // The first row Show more added, to take focus once it is drawn: the button may be gone with the last of them.
-  const [moreFocus, setMoreFocus] = useState<string | null>(null);
-  useEffect(() => {
-    if (!moreFocus) return;
-    setMoreFocus(null);
-    const row = bodyRef.current?.querySelector<HTMLElement>(`[data-item="${CSS.escape(moreFocus)}"]`);
-    if (!row) return;
-    row.tabIndex = -1;
-    row.focus();
-  }, [moreFocus]);
+  // How many rows each list of findings shows (#5315): a large site's findings are not all drawn as the dialog opens.
+  // Counts and the summary still say every one.
+  const batches = useRowBatches();
   const summaryRef = useRef<HTMLDivElement>(null);
   // A rule change's Undo, said done only once History has taken the step back; a refusal is said in its place.
   const [undoingRule, setUndoingRule] = useState(false);
@@ -1134,7 +1121,7 @@ export function HealthModal() {
       units.push(...collected(places.get(item)!.entries).map((items) => ({ place: item, items })));
     }
     flush();
-    const limit = rowsShown[keyPrefix] ?? HEALTH_ROWS_AT_ONCE;
+    const limit = batches.limit(keyPrefix);
     const shown = units.flatMap((u, k) => (k < limit || u.items.some((e) => sampleKindOf(e.d)) ? [{ ...u, k }] : []));
     const rendered: ReactNode[] = [];
     for (let k = 0; k < shown.length;) {
@@ -1147,27 +1134,19 @@ export function HealthModal() {
       else rendered.push(...rows);
       k = j;
     }
-    const left = units.length - shown.length;
-    if (left > 0) {
+    if (units.length > shown.length) {
       const findings = (us: { items: Entry[] }[]) => us.reduce((n, u) => n + u.items.length, 0);
-      const name = MORE_NAMES[keyPrefix] ?? 'findings';
+      const next = units.findIndex((u, k) => k >= limit && !u.items.some((e) => sampleKindOf(e.d)));
       rendered.push(
-        <li key={`${keyPrefix}:more`} className="health-more">
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => {
-              const next = units.findIndex((u, k) => k >= limit && !u.items.some((e) => sampleKindOf(e.d)));
-              setRowsShown((was) => ({ ...was, [keyPrefix]: limit + HEALTH_ROWS_AT_ONCE }));
-              if (next >= 0) setMoreFocus(`finding:${keyPrefix}:${next}`);
-            }}
-          >
-            Show more {name}
-          </button>
-          <span className="health-more-count">
-            {findings(shown)} of {findings(units)} shown
-          </span>
-        </li>
+        <ShowMore
+          key={`${keyPrefix}:more`}
+          label={`Show more ${MORE_NAMES[keyPrefix] ?? 'findings'}`}
+          shown={findings(shown)}
+          total={findings(units)}
+          onMore={() =>
+            batches.more(keyPrefix, () => bodyRef.current?.querySelector<HTMLElement>(`[data-item="finding:${keyPrefix}:${next}"]`))
+          }
+        />
       );
     }
     return rendered;
