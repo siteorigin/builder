@@ -3540,7 +3540,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await section.getByRole('button', { name: 'Update access token' }).click();
     expect(await section.getByLabel('User name').inputValue()).toBe('publisher');
     // The token field takes the focus a frame later, which would take the typing meant for the user name if it came first.
-    await expect.poll(() => section.getByLabel('New access token').evaluate((el) => el === document.activeElement)).toBe(true);
+    await expect.poll(() => section.getByLabel('New access token').and(page.locator(':focus')).count()).toBe(1);
     await section.getByLabel('User name').fill('deploy-bot');
     await section.getByLabel('New access token').fill('tok_fedcba9876543210');
     await section.getByRole('button', { name: 'Test and connect' }).click();
@@ -5015,7 +5015,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await panel.getByRole('button', { name: 'Use the home folder' }).click();
     expect(await panel.getByLabel('App folder', { exact: true }).inputValue()).toBe('.');
     // Focus goes to the folder chosen a frame later, which would take the typing meant for the next field if it came first.
-    await expect.poll(() => panel.getByLabel('App folder', { exact: true }).evaluate((el) => el === document.activeElement)).toBe(true);
+    await expect.poll(() => panel.getByLabel('App folder', { exact: true }).and(page.locator(':focus')).count()).toBe(1);
     await panel.getByLabel('Website address').fill('https://books.co.za/shop/');
     const draft = panel.getByTestId('web-server-app-setup-draft');
     await expect
@@ -5096,7 +5096,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       if (await where.count()) await where.click();
       await panel.getByRole('button', { name: 'Change', exact: true }).click();
       // Change focuses Server a frame later, which would take the typing meant for the field filled next.
-      await expect.poll(() => panel.getByLabel('Server', { exact: true }).evaluate((el) => el === document.activeElement)).toBe(true);
+      await expect.poll(() => panel.getByLabel('Server', { exact: true }).and(page.locator(':focus')).count()).toBe(1);
     };
     await reopen();
     await expect
