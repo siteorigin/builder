@@ -305,10 +305,16 @@ describe('routeFacts', () => {
     ).toBe(1);
     // Naming only the conversation it is sent in names no other design.
     expect(routeFacts(ctx({ mentions: [branch('c_here'), branch('c_here')] }), opts).branches).toBe(0);
-    // Combine variations with the open conversation chosen too: two designs, so synthesis.
+    // The conversation it is sent in, named beside another (typed or pasted, since Combine variations never names it,
+    // #5401): two designs, so synthesis.
     const combined = routeFacts(ctx({ scope: 'page', mentions: [branch('c_here'), branch('c_a')] }), opts);
     expect(combined.branches).toBe(2);
     expect(tiers(combined)).toMatchObject({ start: 'frontier', reason: 'synthesis' });
+    // Combine variations from the open conversation and one other names only the other: routed from what the message
+    // says, as the same mention typed would be, hosted first and the frontier if that fails (#5401).
+    const combineOne = routeFacts(ctx({ scope: 'page', mentions: [branch('c_a')] }), opts);
+    expect(combineOne.branches).toBe(1);
+    expect(tiers(combineOne)).toMatchObject({ start: 'hosted', escalate: 'frontier', reason: 'page' });
     expect(routeFacts(ctx({ mentions: [branch('c_a'), branch('c_b'), branch('c_here')] }), opts).branches).toBe(3);
   });
 });
