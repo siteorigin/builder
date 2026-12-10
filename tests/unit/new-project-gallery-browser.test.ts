@@ -1545,6 +1545,25 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect(await page.getByTestId('new-project-website').innerText()).toContain('old-site');
   });
 
+  it('offers a website’s folder its theme’s styles only, the blank site with no starter pages or sample pictures (#5311)', async () => {
+    // Not without a website to start from.
+    await open();
+    expect(await page.getByTestId('new-project-theme-shell').count()).toBe(0);
+    await open({ props: { website: { path: '/Users/test/old-site', folder: 'old-site', siteName: 'Old Site' } } });
+    const shell = page.getByTestId('new-project-theme-shell');
+    expect(await shell.innerText()).toContain('Theme styles only');
+    expect(await shell.innerText()).toContain('shared header and footer, with no starter pages or sample pictures');
+    await shell.getByRole('button', { name: 'Use theme styles only' }).click();
+    await page.getByRole('heading', { name: 'Theme styles only' }).waitFor();
+    await page.getByRole('button', { name: 'Use this design' }).click();
+    expect(await page.locator('.np-summary-name').innerText()).toBe('Theme styles only');
+    expect(await page.getByRole('textbox', { name: 'Project name' }).inputValue()).toBe('Old Site');
+    await page.locator('#new-project-name').press('Enter');
+    await expect.poll(async () => (await calls('projects.create')).length).toBe(1);
+    const [[, made]] = (await calls('projects.create')) as [[string, Record<string, unknown>]];
+    expect(made).toMatchObject({ name: 'Old Site', starter: 'blank', source: '/Users/test/old-site' });
+  });
+
   it('makes a catalogue design from the release that was shown, through the download (#5141)', async () => {
     const shown = HARBOR.releases[0];
     // A newer release came out meanwhile, without the Gallery kit or the Night style.
