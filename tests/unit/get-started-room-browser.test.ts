@@ -540,7 +540,7 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
   // #5215: a laptop's sidebar (a 1200x780 window), where the open card left the list about 330px, so Add page opened from
   // Get started showed its title field with Add page and Cancel cut off under the card.
   it('makes room for Add page and Cancel when Get started opens the form', async () => {
-    const page = await open(business, 240, 700, false, 1200);
+    const page = await open(business, 200, 700, false, 1200);
     try {
       await page.getByRole('button', { name: 'Add a page' }).click();
       await page.locator('#pages-add-form').waitFor();
@@ -592,6 +592,22 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
       const shorter = await buttonsInView(page, '.pages-order-note');
       expect(shorter.every(Boolean)).toBe(true);
       expect((await measure(page)).cardHead).toBe(true);
+      // Shorter still, the note runs taller than the list's view: its buttons show, at the view's foot.
+      await page.setViewportSize({ width: 1200, height: 440 });
+      await page.waitForTimeout(150);
+      expect(
+        await page.evaluate<boolean>(
+          `document.querySelector('.pages-order-note').offsetHeight > document.querySelector('.pages-panel .panel-body').clientHeight`
+        )
+      ).toBe(true);
+      expect((await buttonsInView(page, '.pages-order-note')).every(Boolean)).toBe(true);
+      // An author who scrolled away from the note is left where they are when the sidebar reflows.
+      await page.evaluate(`document.querySelector('.pages-panel .panel-body').scrollTop = 0`);
+      await page.waitForTimeout(100);
+      await page.evaluate(`document.getElementById('editor-sidebar').style.width = '240px'`);
+      await page.setViewportSize({ width: 1200, height: 620 });
+      await page.waitForTimeout(150);
+      expect(await page.evaluate<number>(`document.querySelector('.pages-panel .panel-body').scrollTop`)).toBe(0);
     } finally {
       await page.context().close();
     }

@@ -38,6 +38,12 @@
     flex-direction: column;
     max-height: max(min(40%, max(100% - 256px, 108px)), 100% - 288px, 92px);
   }
+  /* While Add page or the header menu order note is open in the list, the card gives way to it (#5215): either runs to
+     about 390px in a narrow sidebar, and their buttons sit at its foot, so it keeps 520px for the Pages header, Find
+     and that, down to its heading over a step, whose steps scroll. */
+  .side-panel-view:has(> .pages-panel > .panel-body > :is(.pages-add-form, .pages-order-note)) > .get-started:not(.folded) {
+    max-height: max(100% - 520px, 92px);
+  }
   .get-started-head,
   .get-started-meter {
     flex: none;
