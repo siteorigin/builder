@@ -43,7 +43,7 @@ const ENTRY = [
   // The host lets guests leave notes (#770), so a guest is offered one on a post it can only read (#4323).
   "const notes = role ? { notes: [], guestNotes: true, opening: 'remote:join-1' } : null;",
   "flushSync(() => useStore.setState({ screen: 'editor', remote, snapshot, notes, pageId: window.__project.site.homePageId, modal: null, leftTab: 'posts', postView: 'write', contentCollection: 'posts', post: window.__post }));",
-  "flushSync(() => createRoot(document.getElementById('root')).render(h('div', { style: { display: 'flex', alignItems: 'flex-start' } }, h('div', { style: { flex: 1, minWidth: 0 } }, h(PostsPanel), h(PostWriter, { hidden: false })), h('div', { style: { width: '320px', flex: 'none', position: 'sticky', top: 0, height: '100vh', overflow: 'auto' } }, h(PostInspectorHost)))));",
+  "flushSync(() => createRoot(document.getElementById('root')).render(h('div', { style: { display: 'flex', alignItems: 'flex-start' } }, h('div', { style: { flex: 1, minWidth: 0 } }, h(PostsPanel), h(PostWriter, { hidden: false })), h('div', { style: { width: '320px', flex: 'none', position: 'sticky', top: 0, height: '100vh', overflow: 'auto' } }, h(PostInspectorHost)))));"
 ].join('\n');
 
 /** The preload bridge: every call answers nothing, and is recorded (its path and arguments, as JSON) for the test. */
