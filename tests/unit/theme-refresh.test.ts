@@ -374,6 +374,15 @@ describe('theme component updates', () => {
         expect(themeUpdates(state).kept.find((k) => k.id === SECTION)?.reason, JSON.stringify(order)).toMatch(/"content" slot/);
       }
     });
+
+    it('holds it when the list a placement inherits stays empty, though the new version’s own default has an item (#5355)', () => {
+      const { state, sections } = project([]);
+      // The new version's default would show the content once; the placement keeps the empty list it shows now.
+      theme.components[at].properties.rows = rows([{ id: 'i_d', text: 'Default' }]);
+      expect(themeUpdates(state).kept.find((k) => k.id === SECTION)?.reason).toMatch(/"content" slot/);
+      const { state: after } = applyOperations(state, [{ type: 'theme.refresh' }]);
+      expect(Object.hasOwn((after.pages[after.site.homePageId].nodes[sections[0]] as InstanceNode).props, 'rows')).toBe(false);
+    });
   });
 
   /** The project's gallery placement and the page it is on. */
@@ -681,6 +690,57 @@ describe('theme component updates', () => {
       expect(validateState(next).filter((d) => d.severity === 'error')).toEqual([]);
     });
 
+    it('settles conditional defaults in the order they read each other, keeping only what would change', () => {
+      const theme = getTheme('foundation');
+      const at = theme.components.findIndex((c) => c.id === 'foundation.hero.centered');
+      const released = theme.components[at];
+      const levels = [
+        { value: 'h2', label: 'H2' },
+        { value: 'h3', label: 'H3' },
+        { value: 'h4', label: 'H4' }
+      ];
+      /** The hero with a level that follows `compact`, which follows `enabled`: declared in that order, readers first. */
+      const chained = (def: ComponentDefinition, enabled: boolean, level: [string, string]) => {
+        const d = structuredClone(def);
+        d.properties.level = {
+          type: 'enum',
+          label: 'Level',
+          options: levels,
+          default: level[0],
+          conditionalDefaults: [{ when: { prop: 'compact', equals: true }, value: level[1] }]
+        } as Prop;
+        d.properties.compact = {
+          type: 'boolean',
+          label: 'Compact',
+          default: false,
+          conditionalDefaults: [{ when: { prop: 'enabled', equals: true }, value: true }]
+        } as Prop;
+        d.properties.enabled = { type: 'boolean', label: 'Enabled', default: enabled } as Prop;
+        return d;
+      };
+      try {
+        // Installed: enabled, so compact, so an H3. Released: not enabled by default, and a compact hero is an H4.
+        theme.components[at] = chained(released, false, ['h3', 'h4']);
+        const state = installed();
+        const hero = chained(released, true, ['h2', 'h3']);
+        hero.description = 'An older description';
+        state.components[hero.id] = hero;
+        state.themeLock.components[hero.id].hash = definitionHash(hero);
+        const [at0] = placed(state, hero.id);
+        expect(shown(state, at0).props).toMatchObject({ enabled: true, compact: true, level: 'h3' });
+        const { state: next } = applyOperations(state, [{ type: 'theme.refresh', definitionIds: [hero.id] }]);
+        const [after] = placed(next, hero.id);
+        expect(next.components[hero.id].description).toBe(released.description);
+        // Keeping `enabled` keeps `compact` as it was, so only the level the new rule would change is stored.
+        expect(after.props.enabled).toBe(true);
+        expect(Object.hasOwn(after.props, 'compact')).toBe(false);
+        expect(after.props.level).toBe('h3');
+        expect(shown(next, after).props).toMatchObject({ enabled: true, compact: true, level: 'h3' });
+      } finally {
+        theme.components[at] = released;
+      }
+    });
+
     it('leaves a placement that set its own values untouched', () => {
       const state = installed();
       olderDefaults(state);
@@ -690,6 +750,7 @@ describe('theme component updates', () => {
       hero.variants = { tone: 'inverse' };
       const before = JSON.stringify(hero);
       const { state: next } = applyOperations(state, [{ type: 'theme.refresh', definitionIds: ['foundation.hero.centered'] }]);
+      expect(definitionHash(next.components['foundation.hero.centered'])).toBe(definitionHash(current('foundation.hero.centered')));
       expect(JSON.stringify(placed(next, 'foundation.hero.centered')[0])).toBe(before);
     });
 
@@ -712,6 +773,7 @@ describe('theme component updates', () => {
       state.themeLock.components[hero.id].hash = definitionHash(hero);
       const [at] = placed(state, hero.id);
       delete at.props.headingLevel;
+      // A tone read where the site runs (as a collection layout's entry field is): which heading level shows is known only there.
       at.variants = { tone: { $prop: 'tone' } } as never;
       expect(themeUpdates(state).kept.find((k) => k.id === hero.id)?.reason).toMatch(/Heading level.* the site decides/);
     });

@@ -9,7 +9,8 @@ import {
   type ComponentDefinition,
   isBinding,
   isBindingRef,
-  type VariantAxis
+  type VariantAxis,
+  type ListConnection
 } from '@shared/types';
 import { axesOf } from '@shared/variants';
 import { teaserFields } from '@shared/page-teasers';
@@ -18,6 +19,8 @@ import { clone } from './install';
 import { normalizeProp } from './values';
 import { own } from './apply-helpers';
 import { hasConditionalDefaults, propRuleState, UNKNOWN } from '@shared/prop-rules';
+import { connectedItems, normalizeConnection } from '@shared/collection-rows';
+import { queryCollection } from '@shared/collection-query';
 
 const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const isItem = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -34,6 +37,22 @@ function showsDefault(schema: PropSchema, has: boolean, v: unknown): boolean {
 }
 
 /**
+ * The rows a connected list shows with `schema`'s fields: one per entry of its collection, as the generator builds them
+ * (connectedItems). A collection only the page can tell (`$current`) is read field by field: what each one the map
+ * does not fill shows.
+ */
+function connectedRows(state: ProjectState, schema: Extract<PropSchema, { type: 'list' }>, connection: ListConnection): unknown {
+  const collection = queryCollection(state, connection.query);
+  if (collection) return connectedItems(state, schema.fields, connection, collection, Object.values(collection.entries), schema.titleField);
+  return [
+    schema.titleField,
+    Object.entries(schema.fields).map(([f, field]) =>
+      typeof own(connection.fields ?? {}, f) === 'string' ? f : [f, field.default, !!field.sampleDefault]
+    )
+  ];
+}
+
+/**
  * The order to settle a definition's properties in: each after the ones `next`'s conditional defaults read, so a value
  * kept for a condition is in place before the default that follows it is compared.
  */
@@ -45,7 +64,7 @@ function settleOrder(was: ComponentDefinition, next: ComponentDefinition): strin
     seen.add(name);
     const s = own(next.properties, name);
     for (const d of s && Array.isArray(s.conditionalDefaults) ? s.conditionalDefaults : [])
-      if (isItem(d) && isItem(d.when) && typeof d.when.prop === 'string') visit(d.when.prop);
+      if (isItem(d) && isItem(d.when) && 'prop' in d.when && typeof d.when.prop === 'string') visit(d.when.prop);
     if (own(was.properties, name)) order.push(name);
   };
   Object.keys(was.properties).forEach(visit);
@@ -81,6 +100,14 @@ export function inheritedValues(
       return false;
     }
   };
+  // Styles a placement keeps for items its inherited list does not show now wait for them; once the list is its own,
+  // they would be dropped as styles of removed items.
+  const waiting = (list: string, value: unknown) => {
+    const rows = new Set((Array.isArray(value) ? value : []).map((it) => (isItem(it) ? it.id : undefined)));
+    return Object.values(node.itemOverrides ?? {}).some((e) => e?.list === list && Object.keys(e.items ?? {}).some((id) => !rows.has(id)));
+  };
+  const waitingConflict = (list: string) =>
+    `${label}: ${was.name} keeps styles for “${list}” items its list does not show now, which this change would drop.`;
   // Variants first: a conditional default may follow the option an axis shows.
   const nextAxes = new Map(axesOf(next));
   for (const [axis, a] of axesOf(was)) {
@@ -99,27 +126,26 @@ export function inheritedValues(
   for (const name of settleOrder(was, next)) {
     const schema = was.properties[name];
     const now = own(next.properties, name);
+    if (!now || isBinding(node.props[name])) continue;
+    // A list connected to a collection shows one row per entry, each field the map fills from the entry and every
+    // other field from its definition, which nothing stored on the placement reaches: the rows must come out the same.
+    const connection = schema.type === 'list' && now.type === 'list' ? normalizeConnection(own(node.listSources ?? {}, name)) : null;
+    if (
+      connection &&
+      schema.type === 'list' &&
+      now.type === 'list' &&
+      !sameValue(connectedRows(state, schema, connection), connectedRows(state, now, connection))
+    )
+      conflicts.push(
+        `${label}: ${was.name} shows the entries of its “${now.label}” list with values from defaults the new version changes.`
+      );
     // A list that fills itself (a collection's entries) ignores what is stored, so nothing is kept for it.
-    if (!now || isBinding(node.props[name]) || (schema.type === 'list' && schema.feed)) continue;
-    if (schema.type === 'list' && now.type === 'list' && Object.hasOwn(node.listSources ?? {}, name)) {
-      // A list connected to a collection shows each entry's mapped fields, and every other field's default.
-      const mapped = node.listSources![name]?.fields ?? {};
-      const changed = Object.entries(schema.fields).find(([f, field]) => {
-        const nf = own(now.fields, f);
-        return (
-          nf && typeof own(mapped, f) !== 'string' && !sameValue([field.default, !!field.sampleDefault], [nf.default, !!nf.sampleDefault])
-        );
-      });
-      if (changed)
-        conflicts.push(
-          `${label}: ${was.name} shows “${now.fields[changed[0]].label}” on the entries of its “${now.label}” list from a default the new version changes.`
-        );
-      continue;
-    }
+    if (schema.type === 'list' && schema.feed) continue;
     const inherited = showsDefault(schema, Object.hasOwn(node.props, name), node.props[name]);
     let value = inherited ? schema.default : node.props[name];
     let nowDefault: unknown = now.default;
-    if (inherited && (hasConditionalDefaults(schema) || hasConditionalDefaults(now))) {
+    // As the generator reads them, conditional defaults apply only where the placement stores nothing at all.
+    if (!Object.hasOwn(node.props, name) && (hasConditionalDefaults(schema) || hasConditionalDefaults(now))) {
       value = before.defaultOf(name);
       nowDefault = after().defaultOf(name);
       if (value === UNKNOWN) {
@@ -134,14 +160,8 @@ export function inheritedValues(
       if (!check(now, value, now.label)) continue;
       // Styles a placement keeps for items its inherited list does not show now wait for them; once the list is its
       // own, they would be dropped as styles of removed items.
-      const rows = new Set((Array.isArray(value) ? value : []).map((it) => (isItem(it) ? it.id : undefined)));
-      const waiting = Object.values(node.itemOverrides ?? {}).some(
-        (e) => e?.list === name && Object.keys(e.items ?? {}).some((id) => !rows.has(id))
-      );
-      if (schema.type === 'list' && waiting) {
-        conflicts.push(
-          `${label}: ${was.name} keeps styles for “${now.label}” items its list does not show now, which this change would drop.`
-        );
+      if (schema.type === 'list' && waiting(name, value)) {
+        conflicts.push(waitingConflict(now.label));
         continue;
       }
       value = props[name] = clone(value);
@@ -161,6 +181,11 @@ export function inheritedValues(
       );
     });
     if (!fill.length || !fill.every(([f, field]) => check(now.fields[f], field.default, `${now.label} → ${now.fields[f].label}`))) continue;
+    // An inherited list filled in becomes the placement's own, so styles waiting for its other items would go.
+    if (!props[name] && inherited && waiting(name, value)) {
+      conflicts.push(waitingConflict(now.label));
+      continue;
+    }
     const items = (props[name] ?? clone(value)) as unknown[];
     for (const it of items) if (isItem(it)) for (const [f, field] of fill) if (empty(it, f, field)) it[f] = clone(field.default);
     props[name] = items;
