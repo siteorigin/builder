@@ -524,6 +524,79 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
     }
   });
 
+  /** Whether every button the selector's element holds is whole in the list's view and under the pointer. */
+  const buttonsInView = (p: Page, selector: string) =>
+    p.evaluate<boolean[]>(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      const port = el.closest('.panel-body');
+      const top = port.getBoundingClientRect().top + port.clientTop;
+      const bottom = top + port.clientHeight;
+      return [...el.querySelectorAll('button:not(.link-btn)')].map((b) => {
+        const r = b.getBoundingClientRect();
+        return r.top >= top - 0.5 && r.bottom <= bottom + 0.5 && (${HIT})(b);
+      });
+    })()`);
+
+  // #5215: a laptop's sidebar (a 1200x780 window), where the open card left the list about 330px, so Add page opened from
+  // Get started showed its title field with Add page and Cancel cut off under the card.
+  it('makes room for Add page and Cancel when Get started opens the form', async () => {
+    const page = await open(business, 240, 700, false, 1200);
+    try {
+      await page.getByRole('button', { name: 'Add a page' }).click();
+      await page.locator('#pages-add-form').waitFor();
+      await page.waitForTimeout(150);
+      expect(await page.evaluate(`document.activeElement?.closest('#pages-add-form') !== null`)).toBe(true);
+      const buttons = await buttonsInView(page, '#pages-add-form');
+      expect(buttons.length).toBe(2);
+      expect(buttons).toEqual([true, true]);
+      // The title field the caret is in stays in view too, and the card keeps its heading.
+      expect(await reachable(page, '#pages-add-form input', 0)).toBe(true);
+      expect((await measure(page)).cardHead).toBe(true);
+      // Cancel gives the card its room back.
+      const before = (await measure(page)).card.height;
+      await page.locator('#pages-add-form').getByRole('button', { name: 'Cancel' }).click();
+      await page.locator('#pages-add-form').waitFor({ state: 'detached' });
+      expect((await measure(page)).card.height).toBeGreaterThan(before);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  // #5215: in a narrow, laptop-height sidebar the order note was sliced mid-line above the card, and narrowing the
+  // sidebar later (its lines wrapping taller) pushed its buttons back under the card.
+  it('keeps the header menu order note and its buttons in view as the sidebar narrows', async () => {
+    const page = await open(longList, 220, 700, false, 1200);
+    try {
+      const ids = longList.site.pageOrder;
+      const moving = page.locator(`.pages-list [data-page="${ids[1]}"]`);
+      await moving.focus();
+      await moving.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+Shift+ArrowDown`);
+      await page.waitForFunction(`window.edits.length === 1`);
+      const moved = (await page.evaluate<Array<Array<{ pageIds: string[] }>>>('window.edits'))[0][0].pageIds;
+      await page.evaluate(
+        `window.store.setState((s) => ({ snapshot: { ...s.snapshot, revision: 2, state: { ...s.snapshot.state, site: { ...s.snapshot.state.site, pageOrder: ${json(moved)} } } } }))`
+      );
+      await page.locator('.pages-order-note').waitFor();
+      await page.waitForTimeout(150);
+      const first = await buttonsInView(page, '.pages-order-note');
+      expect(first.length).toBeGreaterThanOrEqual(3);
+      expect(first.every(Boolean)).toBe(true);
+      // The sidebar narrows: the note's lines wrap and it grows past where it was revealed.
+      await page.evaluate(`document.getElementById('editor-sidebar').style.width = '200px'`);
+      await page.waitForTimeout(150);
+      const narrowed = await buttonsInView(page, '.pages-order-note');
+      expect(narrowed.every(Boolean)).toBe(true);
+      // The window gets shorter: the list's view shrinks under the note.
+      await page.setViewportSize({ width: 1200, height: 640 });
+      await page.waitForTimeout(150);
+      const shorter = await buttonsInView(page, '.pages-order-note');
+      expect(shorter.every(Boolean)).toBe(true);
+      expect((await measure(page)).cardHead).toBe(true);
+    } finally {
+      await page.context().close();
+    }
+  });
+
   // Far past any usual zoom (a 130px sidebar), the card still shows a step under its heading and meter: a one-line
   // step fits whole.
   it('keeps a step in view in the shortest sidebar', async () => {
