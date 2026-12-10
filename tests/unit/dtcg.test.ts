@@ -547,10 +547,15 @@ describe('a paired dark file (#5372)', () => {
     expect(out.state.tokens.colorSchemeMode).toBe('toggle');
     expect(out.state.tokens.darkOverrides?.['color.brand']).toBe('#66b3ff');
     const css = generateTokensCss(out.state);
-    expect(css).toContain('--so-color-brand: #66b3ff;');
-    expect(css).toContain('--so-color-custom-palette-ink: #eeeeee;');
-    // The light palette is the light file's.
-    expect(css).toContain('--so-color-brand: #0066cc;');
+    // The light palette is the light file's, and the dark colors sit in the dark rules after it.
+    const at = css.indexOf('The dark palette');
+    expect(at).toBeGreaterThan(0);
+    const [light, darkCss] = [css.slice(0, at), css.slice(at)];
+    expect(light).toContain('--so-color-brand: #0066cc;');
+    expect(light).not.toContain('#66b3ff');
+    expect(darkCss).toContain('--so-color-brand: #66b3ff;');
+    expect(darkCss).toContain('--so-color-custom-palette-ink: #eeeeee;');
+    expect(darkCss).toContain('.so-theme-toggle');
   });
 
   it('leaves the light import alone when no dark color matches or the dark file is unreadable', () => {
