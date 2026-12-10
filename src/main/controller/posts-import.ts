@@ -357,7 +357,12 @@ export class PostsImport {
     if (this.siteChoice?.password !== undefined) this.cancelPostImport(this.siteChoice.id);
     if (this.postImport?.password !== undefined || this.postImport?.extracted) this.cancelPostImport(this.postImport.id);
     if (this.postRead?.extracting) this.postRead.abort.abort();
+    // One still being looked at is never extracted.
+    this.unseen++;
   }
+
+  /** How often those who would see a review went away (dropBackupPasswords): a ZIP file chosen before is no one's. */
+  private unseen = 0;
 
   /**
    * Stop `old`'s download, and once it and any read of its kept site have ended, remove its downloaded pictures and
@@ -485,6 +490,7 @@ export class PostsImport {
     // Its place in line among reviews, taken before anything is waited for: one asked for later replaces it, and it
     // never replaces a review asked for after it, whichever is read first.
     const generation = ++this.postReviews;
+    const seen = this.unseen;
     // A backup that asked for its password is no one's once another Import begins (#3709).
     this.locked = null;
     // A read for an earlier review is no one's now: its reader goes at once, not when it finishes (#3691).
@@ -534,8 +540,10 @@ export class PostsImport {
     }
     const after = gone();
     if (after) return after;
-    // Overtaken by a later Import while it was chosen or looked at: that one's review stands.
+    // Overtaken by a later Import while it was chosen or looked at: that one's review stands. A website's ZIP file is not
+    // extracted once nobody is left to import it (#5391).
     if (generation !== this.postReviews) return { ok: false };
+    if (kind.kind === 'static-site' && kind.zip && seen !== this.unseen) return { ok: false };
     const c = into();
     const records = !target.pages && !!c && collectionKind(c.settings) === 'structured';
     if (kind.kind === 'other')

@@ -402,6 +402,12 @@ describe('importing a Webflow code export’s ZIP file through Pages (#5391)', {
     await partOf<{ settleReviews(): Promise<void> }>(c, 'posts').settleReviews();
     expect(extractedFolders()).toEqual([]);
     expect(await c.commitPostImport(r.preview.id, key(), false)).toMatchObject({ ok: false });
+    // One still being looked at as the window goes is never extracted.
+    const looking = c.reviewContentImport(key(), { collectionId: null, pages: true }, { path: zip });
+    c.dropBackupPasswords();
+    expect(await looking).toEqual({ ok: false });
+    await partOf<{ settleReviews(): Promise<void> }>(c, 'posts').settleReviews();
+    expect(extractedFolders()).toEqual([]);
     // One being extracted then stops.
     c.send = (channel: string, payload: unknown) => {
       const e = payload as { progress: { phase: string; done: number } | null };

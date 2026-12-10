@@ -16,6 +16,7 @@ import { createWriteStream, promises as fs } from 'node:fs';
 import { basename, dirname, join, relative, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { isLocalState, isSystemClutter, ZipError } from '../unzip';
+import { foldName } from '../project/snapshot-inventory';
 import type { ZipMember } from '../zip-members';
 import { openImportZip } from './pictures';
 import { MAX_PICTURE_BYTES, type SiteZip } from './source';
@@ -93,24 +94,35 @@ export async function extractSiteZip(
         `${basename(file)} holds more than an import extracts: at most ${MAX_SITE_FILES.toLocaleString('en')} files, ${MAX_SITE_BYTES / MB / 1024} GB in all. Extract it with your computer’s own tools and import the website’s folder.`
       );
     let written = 0;
-    // Each folder and file written, by its name as a disk that ignores capitals and accents' spelling compares it: two
-    // that differ only so would be one there (a page's folder another page's), and one taken by a folder or a file is
-    // taken, on every computer alike.
-    const spelled = new Map<string, string>();
-    const sameAs = (path: string) => path.normalize('NFC').toLowerCase();
+    // Each folder made and file written, by its name as a disk that ignores capitals and spelling compares it (foldName,
+    // a name at a time): two that differ only so would be one there (a page's folder another page's), so the second is
+    // passed over, on every computer alike. Taken only once it is on the disk; each folder's key worked out once.
+    const owner = new Map<string, string>();
+    const folderKeys = new Map<string, string>();
+    const keyOf = (folder: string): string => {
+      let key = folderKeys.get(folder);
+      if (key === undefined) {
+        const cut = folder.lastIndexOf('/');
+        key = `${cut < 0 ? '' : `${keyOf(folder.slice(0, cut))}/`}${foldName(folder.slice(cut + 1))}`;
+        folderKeys.set(folder, key);
+      }
+      return key;
+    };
+    /** Folders whose every folder up to the top is known to be spelled as it was made. */
+    const settled = new Set<string>();
     const unusable: string[] = [];
     opts.onProgress?.(0, wanted.length);
     for (const m of wanted) {
       signal?.throwIfAborted();
       const rel = m.path.slice(zip.root.length);
       const parts = rel.split('/');
-      const folders = parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join('/'));
-      if (spelled.has(sameAs(rel)) || folders.some((f) => (spelled.get(sameAs(f)) ?? f) !== f)) {
+      const folder = parts.slice(0, -1).join('/');
+      const folders = folder && !settled.has(folder) ? parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join('/')) : [];
+      const fileKey = `${folder ? `${keyOf(folder)}/` : ''}${foldName(parts[parts.length - 1])}`;
+      if (owner.has(fileKey) || folders.some((f) => (owner.get(keyOf(f)) ?? f) !== f)) {
         clash.push(rel);
         continue;
       }
-      for (const f of folders) spelled.set(sameAs(f), f);
-      spelled.set(sameAs(rel), rel);
       const target = join(dir, ...parts);
       // Checked as it was indexed; checked again here, where it is written.
       const inside = relative(dir, target);
@@ -120,12 +132,12 @@ export async function extractSiteZip(
       }
       try {
         await fs.mkdir(dirname(target), { recursive: true, mode: 0o700 });
+        for (const f of folders) if (!owner.has(keyOf(f))) owner.set(keyOf(f), f);
+        if (folder) settled.add(folder);
         await pipeline(
           archive.open(m, { signal, maxBytes: MAX_SITE_FILE_BYTES }),
           createWriteStream(target, { flags: 'wx', mode: 0o600 }),
-          {
-            signal
-          }
+          { signal }
         );
       } catch (e) {
         signal?.throwIfAborted();
@@ -138,13 +150,16 @@ export async function extractSiteZip(
           clash.push(rel);
           continue;
         }
-        // A name this computer can't give a file (`?` on Windows, too long a name): that file alone is passed over.
+        // A name this computer can't give a file (`?` on Windows, which says it isn't there; too long a name): that file
+        // alone is passed over, while the folder it was being extracted into is still there.
         if (code === 'EINVAL' || code === 'ENAMETOOLONG' || code === 'EILSEQ' || code === 'ENOENT') {
+          if (!(await fs.stat(dir).catch(() => null))?.isDirectory()) throw e;
           unusable.push(rel);
           continue;
         }
         throw e;
       }
+      owner.set(fileKey, rel);
       written++;
       opts.onProgress?.(written, wanted.length);
     }

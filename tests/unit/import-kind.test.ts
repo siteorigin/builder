@@ -202,8 +202,21 @@ describe('identifyImport (#3695)', () => {
     );
     const oneExport = write('one-export.zip', await zipEntries([...webflow, { name: 'export.xml', data: wxr }]));
     expect(await identifyImport(oneExport)).toEqual({ kind: 'wordpress', zip: { member: 'export.xml', stamp } });
-    const twoExports = write('two-exports.zip', await zipEntries([...webflow, { name: 'a.xml', data: wxr }, { name: 'b.xml', data: wxr }]));
-    expect(await identifyImport(twoExports)).toMatchObject({ kind: 'other', looks: '“two-exports.zip” holds 2 WordPress exports.' });
+    const threeExports = write(
+      'three-exports.zip',
+      await zipEntries([...webflow, ...['a', 'b', 'c'].map((n) => ({ name: `${n}.xml`, data: wxr }))])
+    );
+    expect(await identifyImport(threeExports)).toMatchObject({ kind: 'other', looks: '“three-exports.zip” holds 3 WordPress exports.' });
+    // A website SiteOrigin Builder exported, in its folder with an empty one beside it, is still no hand-made one.
+    const builder = write(
+      'builder.zip',
+      await zipEntries([
+        { name: 'site/index.html', data: page('Bakery') },
+        { name: 'site/_app/immutable/start.js', data: Buffer.from('') },
+        { name: 'empty/', data: Buffer.alloc(0) }
+      ])
+    );
+    expect(await identifyImport(builder)).toMatchObject({ kind: 'other' });
     const loose = write('loose.zip', await zipEntries([{ name: 'about.html', data: page('About') }]));
     expect(await identifyImport(loose)).toMatchObject({
       kind: 'other',

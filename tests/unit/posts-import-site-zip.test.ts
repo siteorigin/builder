@@ -114,12 +114,17 @@ describe('extracting a website’s ZIP file for its review (#5391)', () => {
       { name: 'index.html', data: page('Home') },
       { name: 'DOCS/privacy.html', data: page('Privacy') },
       { name: 'docs/about.html', data: page('About') },
-      { name: 'docs/team/index.html', data: page('Team') }
+      { name: 'docs/team/index.html', data: page('Team') },
+      // Composed and decomposed accents, and a long s, are one folder on a disk that ignores them.
+      { name: 'caf\u00e9/a.html', data: page('A') },
+      { name: 'cafe\u0301/b.html', data: page('B') },
+      { name: 'site/c.html', data: page('C') },
+      { name: '\u017fite/d.html', data: page('D') }
     ]);
     const got = await extractSiteZip(file, { root: '', stamp }, join(temp(), 'reviews'));
-    expect(filesIn(got.dir)).toEqual(['DOCS/privacy.html', 'index.html']);
+    expect(filesIn(got.dir).map((f) => f.normalize('NFC'))).toEqual(['DOCS/privacy.html', 'caf\u00e9/b.html', 'index.html', 'site/c.html']);
     expect(got.skipped).toEqual([
-      '2 files in the ZIP file whose names, or their folders’, differ from another’s only in capitals, or are taken by a folder (docs/about.html, docs/team/index.html).'
+      '4 files in the ZIP file whose names, or their folders’, differ from another’s only in capitals, or are taken by a folder (caf\u00e9/a.html, docs/about.html, docs/team/index.html, \u017fite/d.html).'
     ]);
   });
 
