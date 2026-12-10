@@ -29,7 +29,8 @@ import {
   BookmarkPlus,
   Copy,
   RefreshCw,
-  ClipboardCopy
+  ClipboardCopy,
+  ClipboardPaste
 } from 'lucide-react';
 import { LucideIcon } from '../components/InsertIcon';
 import type { ComponentDefinition, GraphNode, OwnerRef, ProjectState } from '@shared/types';
@@ -2992,6 +2993,18 @@ export function InsertPanel() {
           >
             <SwatchBook aria-hidden="true" />
             <span className="lbl">Variants</span>
+          </button>
+        </Tooltip>
+        {/* A section copied in Webflow's Designer, pasted where Insert puts things now (#5385). An icon at every width:
+            beside the two named actions, a third name would crowd the header. */}
+        <Tooltip side="right" label="Paste from Webflow" state="Adds a section copied in Webflow’s Designer">
+          <button
+            className="btn btn-sm btn-ghost insert-webflow"
+            aria-label="Paste from Webflow"
+            aria-haspopup="dialog"
+            onClick={(e) => setState({ modal: { kind: 'webflow-paste', opener: e.currentTarget } })}
+          >
+            <ClipboardPaste aria-hidden="true" />
           </button>
         </Tooltip>
       </div>

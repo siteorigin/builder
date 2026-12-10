@@ -14,7 +14,15 @@ import { applyOperations } from '@pipeline/apply';
 import { blocksSaving, introducedDiagnostics, validateState } from '@pipeline/validate';
 import { generateProject } from '@generator/index';
 import { insertAt, type InsertAt } from '@shared/insert-at';
-import { looksLikeWebflow, readWebflow, skippedText, webflowOps, WEBFLOW_LIMITS, WEBFLOW_TYPE, type WebflowBlock } from '@shared/webflow-paste';
+import {
+  looksLikeWebflow,
+  readWebflow,
+  skippedText,
+  webflowOps,
+  WEBFLOW_LIMITS,
+  WEBFLOW_TYPE,
+  type WebflowBlock
+} from '@engine/webflow-paste';
 import { ProjectSession } from '../../src/main/project/session';
 
 const FIXTURE = readFileSync(join(__dirname, 'fixtures/webflow/designer-section.json'), 'utf8');
@@ -24,7 +32,11 @@ afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force
 
 /** A payload of `nodes`, as Designer wraps them. */
 const payload = (nodes: unknown[], extra: Record<string, unknown> = {}) =>
-  JSON.stringify({ type: WEBFLOW_TYPE, payload: { nodes, styles: [], assets: [], ix1: [], ix2: { interactions: [] }, ...extra }, meta: {} });
+  JSON.stringify({
+    type: WEBFLOW_TYPE,
+    payload: { nodes, styles: [], assets: [], ix1: [], ix2: { interactions: [] }, ...extra },
+    meta: {}
+  });
 const text = (id: string, v: string) => ({ _id: id, text: true, v });
 const el = (id: string, type: string, children: string[] = [], data: Record<string, unknown> = {}) => ({
   _id: id,
@@ -79,7 +91,11 @@ describe('reading a Webflow Designer payload', () => {
             name: 'Service Card',
             children: [
               { kind: 'heading', level: 3, text: 'Design' },
-              { kind: 'container', primitive: 'stack', children: [{ kind: 'paragraph', text: 'Plans drawn around how you use the space.' }] }
+              {
+                kind: 'container',
+                primitive: 'stack',
+                children: [{ kind: 'paragraph', text: 'Plans drawn around how you use the space.' }]
+              }
             ]
           }
         ]
@@ -99,7 +115,9 @@ describe('reading a Webflow Designer payload', () => {
   });
 
   it('reads parsed JSON as well as text, and takes top-level nodes in their order', () => {
-    const json = JSON.parse(payload([el('b', 'Heading', ['bt'], { tag: 'h4' }), text('bt', 'Second'), el('a', 'Paragraph', ['at']), text('at', 'Third')]));
+    const json = JSON.parse(
+      payload([el('b', 'Heading', ['bt'], { tag: 'h4' }), text('bt', 'Second'), el('a', 'Paragraph', ['at']), text('at', 'Third')])
+    );
     const r = readWebflow(json);
     expect(r.ok && r.blocks).toEqual([
       { kind: 'heading', level: 4, text: 'Second' },
@@ -153,7 +171,12 @@ describe('reading a Webflow Designer payload', () => {
         children: [
           { kind: 'heading', level: 2, text: 'About' },
           { kind: 'paragraph', text: 'Family run.' },
-          { kind: 'container', primitive: 'stack', tag: 'ol', children: [{ kind: 'container', primitive: 'stack', tag: 'li', children: [{ kind: 'paragraph', text: 'One' }] }] }
+          {
+            kind: 'container',
+            primitive: 'stack',
+            tag: 'ol',
+            children: [{ kind: 'container', primitive: 'stack', tag: 'li', children: [{ kind: 'paragraph', text: 'One' }] }]
+          }
         ]
       }
     ]);
@@ -162,7 +185,11 @@ describe('reading a Webflow Designer payload', () => {
 
   it('lays out a Row’s or Columns’ children in a line', () => {
     const r = readWebflow(payload([el('row', 'Columns', ['c']), el('c', 'Column', ['p']), el('p', 'Paragraph', ['t']), text('t', 'Left')]));
-    expect(r.ok && r.blocks[0]).toMatchObject({ kind: 'container', primitive: 'row', children: [{ kind: 'container', primitive: 'stack' }] });
+    expect(r.ok && r.blocks[0]).toMatchObject({
+      kind: 'container',
+      primitive: 'row',
+      children: [{ kind: 'container', primitive: 'stack' }]
+    });
   });
 
   describe('refuses a payload whose graph doesn’t hold together, making nothing', () => {
@@ -216,12 +243,27 @@ describe('reading a Webflow Designer payload', () => {
       ok: false,
       error: expect.stringMatching(tooMuchText)
     });
-    const longOnes = Array.from({ length: 5 }, (_, i) => [el(`p${i}`, 'Paragraph', [`t${i}`]), text(`t${i}`, 'a'.repeat(WEBFLOW_LIMITS.text))]).flat();
+    const longOnes = Array.from({ length: 5 }, (_, i) => [
+      el(`p${i}`, 'Paragraph', [`t${i}`]),
+      text(`t${i}`, 'a'.repeat(WEBFLOW_LIMITS.text))
+    ]).flat();
     expect(readWebflow(payload(longOnes))).toMatchObject({ ok: false, error: expect.stringMatching(tooMuchText) });
     // As many paragraphs as the operations allow, with the Stack and the Section around them, and one more.
-    const paras = (n: number) => payload([el('d', 'Block', Array.from({ length: n }, (_, i) => `t${i}`)), ...Array.from({ length: n }, (_, i) => el(`t${i}`, 'Heading', [`x${i}`], { tag: 'h2' })), ...Array.from({ length: n }, (_, i) => text(`x${i}`, 'x'))]);
+    const paras = (n: number) =>
+      payload([
+        el(
+          'd',
+          'Block',
+          Array.from({ length: n }, (_, i) => `t${i}`)
+        ),
+        ...Array.from({ length: n }, (_, i) => el(`t${i}`, 'Heading', [`x${i}`], { tag: 'h2' })),
+        ...Array.from({ length: n }, (_, i) => text(`x${i}`, 'x'))
+      ]);
     expect(readWebflow(paras(WEBFLOW_LIMITS.operations - 3)).ok).toBe(true);
-    expect(readWebflow(paras(WEBFLOW_LIMITS.operations - 2))).toMatchObject({ ok: false, error: expect.stringMatching(/too many elements to paste at once/) });
+    expect(readWebflow(paras(WEBFLOW_LIMITS.operations - 2))).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/too many elements to paste at once/)
+    });
   });
 
   it('leaves out a symbol or embed inside a heading’s text, words and all, and counts it', () => {
@@ -247,13 +289,23 @@ describe('reading a Webflow Designer payload', () => {
       error: 'Nothing in the copied Webflow content can be added: only containers, headings and paragraphs come across. Left out 1 embed.'
     });
     const r = readWebflow(payload([el('s', 'Section', ['e', 'empty']), el('e', 'HtmlEmbed'), el('empty', 'Block')]));
-    expect(r.ok && r.blocks).toEqual([{ kind: 'container', primitive: 'stack', children: [{ kind: 'container', primitive: 'stack', children: [] }] }]);
+    expect(r.ok && r.blocks).toEqual([
+      { kind: 'container', primitive: 'stack', children: [{ kind: 'container', primitive: 'stack', children: [] }] }
+    ]);
   });
 
   it('makes a list item a list item only inside a list', () => {
     const r = readWebflow(payload([el('li', 'ListItem', ['t']), text('t', 'On its own')]));
     expect(r.ok && r.blocks).toEqual([{ kind: 'container', primitive: 'stack', children: [{ kind: 'paragraph', text: 'On its own' }] }]);
-    const list = readWebflow(payload([el('l', 'List', ['h', 'li'], { tag: 'ol' }), el('h', 'Heading', ['ht']), text('ht', 'Loose'), el('li', 'ListItem', ['t']), text('t', 'Item')]));
+    const list = readWebflow(
+      payload([
+        el('l', 'List', ['h', 'li'], { tag: 'ol' }),
+        el('h', 'Heading', ['ht']),
+        text('ht', 'Loose'),
+        el('li', 'ListItem', ['t']),
+        text('t', 'Item')
+      ])
+    );
     expect(list.ok && list.blocks).toEqual([
       {
         kind: 'container',
@@ -269,11 +321,15 @@ describe('reading a Webflow Designer payload', () => {
 
   it('refuses what isn’t a Designer payload, and one with nothing that comes across', () => {
     expect(readWebflow('not json')).toEqual({ ok: false, error: 'That isn’t content copied from Webflow’s Designer.' });
-    expect(readWebflow('{"type":"other","payload":{"nodes":[]}}')).toEqual({ ok: false, error: 'That isn’t content copied from Webflow’s Designer.' });
+    expect(readWebflow('{"type":"other","payload":{"nodes":[]}}')).toEqual({
+      ok: false,
+      error: 'That isn’t content copied from Webflow’s Designer.'
+    });
     expect(readWebflow(payload([]))).toEqual({ ok: false, error: 'The copied Webflow content holds no elements.' });
     expect(readWebflow(payload([el('e', 'HtmlEmbed'), el('i', 'Image')]))).toEqual({
       ok: false,
-      error: 'Nothing in the copied Webflow content can be added: only containers, headings and paragraphs come across. Left out 1 embed and 1 image.'
+      error:
+        'Nothing in the copied Webflow content can be added: only containers, headings and paragraphs come across. Left out 1 embed and 1 image.'
     });
   });
 });
@@ -299,7 +355,9 @@ describe('inserting a pasted Webflow section', () => {
           'div (Container)': [
             'h1: Gardens that grow with you',
             'p: We design, plant and care for city gardens all year round.',
-            { 'div (Services Grid)': [{ 'div (Service Card)': ['h3: Design', { div: ['p: Plans drawn around how you use the space.'] }] }] },
+            {
+              'div (Services Grid)': [{ 'div (Service Card)': ['h3: Design', { div: ['p: Plans drawn around how you use the space.'] }] }]
+            },
             { ul: [{ li: ['p: Free first visit'] }, { li: ['p: Seasonal care plans'] }] }
           ]
         }
@@ -314,10 +372,15 @@ describe('inserting a pasted Webflow section', () => {
 
   it('goes inside a selected container, as an element inserted there does', () => {
     const { state, owner } = homePage();
-    const made = applyOperations(state, webflowOps(state, { owner, parentId: null }, [{ kind: 'container', primitive: 'stack', children: [] }], 'n_holder'));
+    const made = applyOperations(
+      state,
+      webflowOps(state, { owner, parentId: null }, [{ kind: 'container', primitive: 'stack', children: [] }], 'n_holder')
+    );
     const at = insertAt(made.state, owner, 'element', { owner, instancePath: [], nodeId: 'n_holder' });
     expect(at).toMatchObject({ parentId: 'n_holder' });
-    const r = readWebflow(payload([el('h', 'Heading', ['t'], { tag: 'h2' }), text('t', 'Inside'), el('p', 'Paragraph', ['pt']), text('pt', 'And this')]));
+    const r = readWebflow(
+      payload([el('h', 'Heading', ['t'], { tag: 'h2' }), text('t', 'Inside'), el('p', 'Paragraph', ['pt']), text('pt', 'And this')])
+    );
     if (!r.ok) throw new Error(r.error);
     const out = applyOperations(made.state, webflowOps(made.state, at!, r.blocks, 'n_pasted'));
     const tree = out.state.pages[owner.id];

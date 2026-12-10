@@ -43,29 +43,36 @@ export type WebflowBlock =
 export type WebflowSkip = 'embed' | 'symbol' | 'interaction' | 'image' | 'link' | 'form' | 'other';
 
 export type WebflowReading =
-  | { ok: true; blocks: WebflowBlock[]; made: number; skipped: Partial<Record<WebflowSkip, number>> }
-  | { ok: false; error: string };
+  { ok: true; blocks: WebflowBlock[]; made: number; skipped: Partial<Record<WebflowSkip, number>> } | { ok: false; error: string };
 
-type RawNode = { _id: string; type?: unknown; tag?: unknown; text?: unknown; v?: unknown; children?: unknown; classes?: unknown; data?: unknown };
+type RawNode = {
+  _id: string;
+  type?: unknown;
+  tag?: unknown;
+  text?: unknown;
+  v?: unknown;
+  children?: unknown;
+  classes?: unknown;
+  data?: unknown;
+};
 
 /** Containers, by Webflow's node type: the ones that lay their children out in a line are Rows. */
-const STACKS = new Set([
-  'Section',
-  'Container',
-  'Block',
-  'DivBlock',
-  'VFlex',
-  'Grid',
-  'Layout',
-  'Cell',
-  'Column',
-  'RichText',
-  'ListItem'
-]);
+const STACKS = new Set(['Section', 'Container', 'Block', 'DivBlock', 'VFlex', 'Grid', 'Layout', 'Cell', 'Column', 'RichText', 'ListItem']);
 const ROWS = new Set(['Row', 'Columns', 'HFlex']);
 /** Inline types whose text joins the line of text around them. */
 const INLINE = new Set(['Span', 'Strong', 'Emphasis', 'Superscript', 'Subscript', 'InlineCode', 'LineBreak', 'Link']);
-const EMBEDS = new Set(['HtmlEmbed', 'Video', 'YouTubeVideo', 'BackgroundVideoWrapper', 'MapWidget', 'Twitter', 'FacebookPage', 'Lottie', 'Spline', 'Rive']);
+const EMBEDS = new Set([
+  'HtmlEmbed',
+  'Video',
+  'YouTubeVideo',
+  'BackgroundVideoWrapper',
+  'MapWidget',
+  'Twitter',
+  'FacebookPage',
+  'Lottie',
+  'Spline',
+  'Rive'
+]);
 const IMAGES = new Set(['Image']);
 const LINKS = new Set(['LinkBlock', 'Link', 'NavbarLink', 'DropdownLink']);
 /** Rich text's inline elements, which Designer keeps by tag with no type. */
@@ -107,14 +114,16 @@ const refuse = (error: string): WebflowReading => ({ ok: false, error });
 export function readWebflow(input: unknown): WebflowReading {
   let data = input;
   if (typeof input === 'string') {
-    if (input.length > WEBFLOW_LIMITS.chars) return refuse('The copied Webflow content is too large to paste. Copy a smaller part of the page.');
+    if (input.length > WEBFLOW_LIMITS.chars)
+      return refuse('The copied Webflow content is too large to paste. Copy a smaller part of the page.');
     try {
       data = JSON.parse(input);
     } catch {
       return refuse('That isn’t content copied from Webflow’s Designer.');
     }
   }
-  if (!isObj(data) || data.type !== WEBFLOW_TYPE || !isObj(data.payload)) return refuse('That isn’t content copied from Webflow’s Designer.');
+  if (!isObj(data) || data.type !== WEBFLOW_TYPE || !isObj(data.payload))
+    return refuse('That isn’t content copied from Webflow’s Designer.');
   const payload = data.payload;
   const list = payload.nodes;
   if (!Array.isArray(list) || !list.length) return refuse('The copied Webflow content holds no elements.');
@@ -261,7 +270,7 @@ export function readWebflow(input: unknown): WebflowReading {
   const block = (n: RawNode): WebflowBlock | null => {
     const t = typeOf(n);
     if (isText(n)) return paragraphOf([n._id]) ?? null;
-    if (isSymbol(n)) return void skip('symbol'), null;
+    if (isSymbol(n)) return (void skip('symbol'), null);
     // Rich text's own elements have tags rather than Webflow types.
     const tag = t ? '' : tagOf(n);
     if (t === 'Heading' || /^h[1-6]$/.test(tag)) return heading(n);
@@ -269,14 +278,16 @@ export function readWebflow(input: unknown): WebflowReading {
     if (t === 'Blockquote' || tag === 'blockquote') return paragraph(n, true);
     if (t === 'List' || tag === 'ul' || tag === 'ol') {
       const list = items(n);
-      return list.length ? { kind: 'container', primitive: 'stack', tag: tagOf(n) === 'ol' ? 'ol' : 'ul', ...named(n), children: list } : null;
+      return list.length
+        ? { kind: 'container', primitive: 'stack', tag: tagOf(n) === 'ol' ? 'ol' : 'ul', ...named(n), children: list }
+        : null;
     }
     if (STACKS.has(t) || ROWS.has(t) || tag === 'div') {
       const children = blocksIn(n);
       if (!children.length && kids(n).length) return null;
       return { kind: 'container', primitive: ROWS.has(t) ? 'row' : 'stack', ...named(n), children };
     }
-    return void skip(reason(n)), null;
+    return (void skip(reason(n)), null);
   };
 
   const blocks = roots.flatMap((id) => {
@@ -293,7 +304,9 @@ export function readWebflow(input: unknown): WebflowReading {
   if (ix) skipped.interaction = ix;
   if (!blocks.length) {
     const left = skippedText(skipped);
-    return refuse(`Nothing in the copied Webflow content can be added: only containers, headings and paragraphs come across.${left ? ` ${left}` : ''}`);
+    return refuse(
+      `Nothing in the copied Webflow content can be added: only containers, headings and paragraphs come across.${left ? ` ${left}` : ''}`
+    );
   }
   const made = blocks.reduce((sum, b) => sum + count(b), 0);
   // The operations it takes, with a Stack around several blocks and a new Section around it all on a page.
@@ -306,10 +319,7 @@ export function readWebflow(input: unknown): WebflowReading {
 const count = (b: WebflowBlock): number => 1 + (b.kind === 'container' ? b.children.reduce((sum, c) => sum + count(c), 0) : 0);
 /** How many operations `b` takes to insert: one each, and one more for each tag or Layers name it carries. */
 const operations = (b: WebflowBlock): number =>
-  1 +
-  (tagOps(b) ? 1 : 0) +
-  (b.name ? 1 : 0) +
-  (b.kind === 'container' ? b.children.reduce((sum, c) => sum + operations(c), 0) : 0);
+  1 + (tagOps(b) ? 1 : 0) + (b.name ? 1 : 0) + (b.kind === 'container' ? b.children.reduce((sum, c) => sum + operations(c), 0) : 0);
 /** The tag a block's node takes beyond how its kind starts: a heading of another level than h2, a list, a quote. */
 const tagOps = (b: WebflowBlock): string | undefined => (b.kind === 'heading' ? (b.level !== 2 ? `h${b.level}` : undefined) : b.tag);
 

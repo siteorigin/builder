@@ -1,5 +1,5 @@
 /**
- * Pasting a section copied in Webflow's Designer through Insert (#5385): read as shared/webflow-paste reads it, put
+ * Pasting a section copied in Webflow's Designer through Insert (#5385): read as engine/webflow-paste reads it, put
  * where Insert would put a new Stack now (inside a selected container, beside a selected element, or in a new section
  * on the page), and added as one change, selected, with an Undo and a note of what was left out.
  */
@@ -10,7 +10,7 @@ import type { ProjectSnapshot } from '@shared/api';
 import { newId } from '@shared/ids';
 import { isRemoteOpening } from '@shared/remote-snapshot';
 import { LIVE_BATCH_MAX_OPERATIONS } from '@shared/live/capabilities';
-import { readWebflow, skippedText, webflowOps } from '@shared/webflow-paste';
+import { readWebflow, skippedText, webflowOps } from '@engine/webflow-paste';
 import { getState } from '../store';
 import { insertMade, insertPlan } from './actions';
 
