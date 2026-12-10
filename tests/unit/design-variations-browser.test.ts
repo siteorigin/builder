@@ -873,6 +873,8 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await page.evaluate('window.store.setState({ aiRuns: {} })');
     await (await more('Coastal')).getByRole('menuitem', { name: 'Delete…' }).click();
     await expect.poll(() => page.evaluate('window.getConfirm()?.title ?? null')).toBe('Delete this conversation?');
+    // Two others left to compare: the stage stays, and the question says nothing of closing it.
+    expect(await page.evaluate('window.getConfirm().details.map((d) => d.text).join(" ")')).not.toContain('Design Variations closes');
     await page.evaluate('window.getConfirm().resolve(true)');
     await expect.poll(() => page.evaluate('window.__removed')).toEqual([['c_coastal', 'w1']]);
     // Its card goes, its preview is let go of, and what the editor kept for it with them.

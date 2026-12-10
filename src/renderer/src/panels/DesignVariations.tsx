@@ -618,9 +618,10 @@ export function DesignVariations() {
     forgetConversation(m.id, r.active);
     toast(`Deleted “${m.title}”.`, 'info');
     // Its card goes as the list is read again: focus waits on Branches, where the stage's branches are chosen, unless the
-    // author has gone on elsewhere (the chat) meanwhile.
+    // author has gone on elsewhere (the chat, another card) meanwhile.
     const at = document.activeElement;
-    if (!at || at === document.body || stage.current?.contains(at)) branchesButton.current?.focus();
+    const card = at?.closest<HTMLElement>('.variations-card');
+    if (!at || at === document.body || card?.dataset.variation === m.id) branchesButton.current?.focus();
   };
   const moreItems = (m: FamilyMember, opener: HTMLElement, foldedNow: () => Folded) => (): MenuItem[] => {
     // Read as the menu draws: a request that starts while it is open says so on the items it holds, and a card that
