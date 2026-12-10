@@ -23,7 +23,7 @@ import { hoverPresetTarget } from '@engine/hover-presets';
 import type { HoverPresetsAt } from '../HoverPresets';
 import { placementRole } from '@engine/insert-role';
 import { getState, saveInLane, useStore } from '../../store';
-import { endPick, endPointedPick, pointPick, savePick, showPick, type StylePick } from '../../lib/style-preview';
+import { endPick, endPointedPick, pointPick, savePick, showStep, type StylePick } from '../../lib/style-preview';
 import { onEditorEscape } from '../../components/Tooltip';
 import { scopeForWidth } from '@shared/styles';
 import type { FocusImage } from '../FocusEditor';
@@ -119,7 +119,7 @@ export const savedWithPreview = (t: StyleTarget, scope: StyleScope, save: StyleS
  * the control's pick off the canvas, so the page shows what is saved (an axis let go where it began, #4527).
  */
 export const previewStyle = (t: StyleTarget, scope: StyleScope) => (property: string, value: StyleValue | null) =>
-  value === null ? endPick(pickId(t, property)) : void showPick(pickId(t, property), pickAt(t, scope, property, value));
+  value === null ? endPick(pickId(t, property)) : showStep(pickId(t, property), pickAt(t, scope, property, value));
 
 /**
  * An option pointed at in a style control's list (a preset, a site style), shown on the canvas before it is chosen;

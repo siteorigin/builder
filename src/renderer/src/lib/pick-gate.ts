@@ -29,8 +29,8 @@ export type PickSend = () => unknown;
 export interface PickGate {
   /**
    * Take a pick: sent now, or held in place of a pick held before it, which is let go (its `dropped` is called). One
-   * taken with `keep` (a drag let go, its own Undo step) is never let go: a pick taken after it is held behind it, and
-   * both are sent, in order, when the held pick goes.
+   * taken with `keep` (a drag let go, its own Undo step) is never let go: a pick taken after it sends it then, in its
+   * turn (with every pick held on other gates before it), and takes its place as the one held.
    */
   pick(send: PickSend, dropped?: () => void, keep?: boolean): void;
 }
@@ -74,20 +74,10 @@ export const picksSoFar = (): number => picked;
 /** Whether held picks are being sent now, ahead of a newer edit (see sendHeldPicks): what that edit shows stays. */
 export const sendingHeldPicks = (): boolean => sending;
 
-/** A pick's save started now, in its turn, its failure kept to its own promise. */
-function sendNow(send: PickSend): Promise<unknown> {
-  try {
-    return Promise.resolve(send());
-  } catch (e) {
-    return Promise.reject(e);
-  }
-}
-
 export function pickGate({ quiet = 0, most = Infinity }: PickPace = {}): PickGate {
   /** This gate's picks sent and not answered yet. */
   let running = 0;
-  /** The pick held, and the kept picks held before it (see `pick`), sent first. */
-  let waiting: { send: PickSend; dropped?: () => void; keep?: boolean; before: PickSend[] } | null = null;
+  let waiting: { send: PickSend; dropped?: () => void; keep?: boolean } | null = null;
   /** Ends the settle's wait for this gate's picks, once none is held or being saved. */
   let drained: (() => void) | null = null;
   /** When the newest pick was taken, and when the gate last sent one (see PickPace). */
@@ -100,7 +90,7 @@ export function pickGate({ quiet = 0, most = Infinity }: PickPace = {}): PickGat
     if (!w) return;
     waiting = null;
     held.delete(flush);
-    run(w.before.length ? () => Promise.allSettled([...w.before, w.send].map(sendNow)) : w.send);
+    run(w.send);
   };
   /** Send the held pick, with every one held on other gates before it, once nothing of this gate's is being saved. */
   const release = () => {
@@ -144,9 +134,10 @@ export function pickGate({ quiet = 0, most = Infinity }: PickPace = {}): PickGat
       // now, in its turn. A pick this gate holds was taken after it, so it is sent after it, in its own turn.
       if (sending) return run(send);
       if (!running && !burst) return run(send);
-      const before = waiting ? (waiting.keep ? [...waiting.before, waiting.send] : waiting.before) : [];
-      if (!waiting?.keep) waiting?.dropped?.();
-      waiting = { send, dropped, keep, before };
+      // A kept pick goes now, after every pick held before it; any other is let go for this one.
+      if (waiting?.keep) sendHeld(held.get(flush));
+      else waiting?.dropped?.();
+      waiting = { send, dropped, keep };
       // Its place is the newest pick's: a pick held on another swatch since then goes first.
       held.delete(flush);
       held.set(flush, ++picked);

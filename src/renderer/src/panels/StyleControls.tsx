@@ -1533,9 +1533,9 @@ export function StyleControls({
             })()
           ) : (
             <Control
-              // A Position side is its own control for each position in effect: a box set to another position meanwhile
-              // (Normal, under which a moving picture's box sets its offsets to auto) calls a drag of it off, preview and all.
-              key={cell ? `position:${JSON.stringify(own.position ?? shownUnder('position') ?? null)}` : undefined}
+              // A Position side's drag is called off, preview and all, by the box being set to another position
+              // meanwhile (Normal, under which a moving picture's box sets its offsets to auto).
+              scrubSource={cell ? JSON.stringify(own.position ?? shownUnder('position') ?? null) : undefined}
               def={p}
               label={side ? `${SIDES[p.id].short}, ${label.charAt(0).toLowerCase()}${label.slice(1)}` : label}
               value={value}
@@ -1981,6 +1981,7 @@ function Control({
   onNewProperty,
   state: styleState,
   describedBy,
+  scrubSource,
   onSet,
   onPreview,
   onPoint,
@@ -2007,6 +2008,8 @@ function Control({
   /** The interactive state being edited, or null for the resting style. */
   state: StyleState | null;
   describedBy?: string;
+  /** Calls a drag of the field off when it changes (what the field's value means, beyond the value). */
+  scrubSource?: string;
   /** `ownStep`: a step of its own in History (a numeric field dragged and let go). */
   onSet: (v: StyleValue | null, expectedRevision?: number, opts?: { ownStep?: boolean }) => unknown;
   /** A colour picked, or a number dragged, before its save is sent (see StyleControls); null takes it off. */
@@ -2120,7 +2123,7 @@ function Control({
   const scrubTurn = useRef(0);
   const scrub = useScrub({
     // What a drag starts from: the value here, or, with none, the one showing through.
-    source: set ? here : `${here}:${JSON.stringify(under ?? null)}`,
+    source: `${set ? here : `${here}:${JSON.stringify(under ?? null)}`}:${scrubSource ?? ''}`,
     read: (text) => {
       // Only from what is saved: text refused and kept, or a drag's save still on its way, is not dragged on from.
       if (!scrubs || scrubbed !== null || text.trim() !== (set ? String(value) : '')) return null;

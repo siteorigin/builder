@@ -640,6 +640,16 @@ export function showPick(id: string, p: StylePick | null, forSave = false): ((sa
   return p && pick ? previewPick(id, pick, MEDIA_QUERIES[p.size], forSave) : null;
 }
 
+/**
+ * A control's step shown as it is dragged (inspector previewStyle). One the canvas cannot show exactly (the box set to
+ * Normal meanwhile, at any size) takes the control's last step off, as a save that cannot show early does (savePick):
+ * the page shows what is saved, never a step it would not. One waiting on a save of its own style leaves it: that step
+ * is the save's, on its way.
+ */
+export function showStep(id: string, p: StylePick | null): void {
+  if (!showPick(id, p) && !(p && !p.quiet && awaited(p))) endPick(id);
+}
+
 /** Note a save on its way until it is answered (see onTheWay), or at most SAVE_WAIT_MS. */
 function onItsWay(p: StylePick | null, saved: unknown): void {
   if (!p) return;
