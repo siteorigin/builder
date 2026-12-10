@@ -9,7 +9,7 @@
  * design is a flat list of nodes that name their children, so a design of any depth has the same, fixed-depth schema.
  */
 import { z } from 'zod';
-import type { EditOperation, Op } from '@shared/ops';
+import { STATE_ENTER_DESCRIPTION, type EditOperation, type Op } from '@shared/ops';
 import type { ComponentDefinition, LinkValue, PropSchema, ProjectState, TokenGroup, UiStateSchema } from '@shared/types';
 import { linkRels, withRels } from '@shared/link-rel';
 import { linkCount, withCount } from '@shared/link-count';
@@ -22,6 +22,7 @@ import {
   DIVIDER_SHAPES,
   ELEMENT_ACTIONS,
   OVERLAY_MODES,
+  STATE_ENTERS,
   SLOT_PRIMITIVES,
   STYLE_SCOPES,
   STYLE_STATES
@@ -210,6 +211,10 @@ const APPEAR_DELAY = z
   .describe(
     "Steps (1 to 3) its entrance waits, so a design brings its parts in one after another: a hero's heading, then its text (1), then its button (2). Adds to a staggered item's own step."
   );
+const STATE_ENTER = z
+  .enum(STATE_ENTERS as unknown as [string, ...string[]])
+  .optional()
+  .describe(STATE_ENTER_DESCRIPTION);
 const TEXT_APPEAR = z
   .enum(TEXT_APPEAR_PRESETS as unknown as [string, ...string[]])
   .optional()
@@ -246,6 +251,7 @@ const DESIGN_NODES = [
         .describe(
           "A div below the root shown only while a yes/no state is on (its one condition): a dialog or drawer over the page, opened and closed by that state's buttons."
         ),
+      stateEnter: STATE_ENTER,
       styles: STYLES,
       ...CONDITIONS
     })
@@ -264,6 +270,7 @@ const DESIGN_NODES = [
       link: bindable(LINK).optional(),
       appear: TEXT_APPEAR,
       appearDelay: APPEAR_DELAY,
+      stateEnter: STATE_ENTER,
       styles: STYLES,
       ...CONDITIONS
     })

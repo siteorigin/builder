@@ -50,6 +50,8 @@ import {
   isAppearDelay,
   APPEAR_DELAYS,
   OVERLAY_MODES,
+  STATE_ENTERS,
+  isStateEnter,
   type OverlayMode,
   type FilterValue,
   type ButtonClickAction
@@ -2190,6 +2192,16 @@ export function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): 
       if (v === null || v === undefined || v === '') delete node.overlay;
       else if (typeof v === 'string' && (OVERLAY_MODES as readonly string[]).includes(v)) node.overlay = v as OverlayMode;
       else fail(`A dialog or drawer is ${OVERLAY_MODES.join(', ')}, or null to show the container in its place again.`);
+      return {};
+    }
+    case 'stateEnter': {
+      // Whether its condition reads UI state is judged once the whole batch is applied (stateEnterProblem), so the
+      // condition and the entrance can be set in the same batch, in either order.
+      if (!def || def.kind !== 'managed' || (node.kind !== 'element' && node.kind !== 'text'))
+        fail('Only a container or text in a component’s design comes into view as its UI state shows it.');
+      if (v === null || v === undefined || v === '') delete node.stateEnter;
+      else if (isStateEnter(v)) node.stateEnter = v;
+      else fail(`Content comes into view as ${STATE_ENTERS.join(' or ')}, or null to show at once again.`);
       return {};
     }
     case 'webmcpToolName':

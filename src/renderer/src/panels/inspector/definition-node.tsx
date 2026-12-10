@@ -38,7 +38,14 @@ import type { MenuItem } from '../../components/ui';
 import { isGridChild, isOrderedChild, designGridRef, gridAreasAround } from '../../lib/grid-child';
 import { StyleControls } from '../StyleControls';
 import { ConditionControls } from '../ConditionControls';
-import { UiStateSection, ClickActionSection, overlayOffered, OverlaySection } from '../InteractionControls';
+import {
+  UiStateSection,
+  ClickActionSection,
+  overlayOffered,
+  OverlaySection,
+  stateEnterOffered,
+  StateEnterSection
+} from '../InteractionControls';
 import { appearSummary, StaggerSwitch, ImageEntranceField, EntranceField } from '../EntranceControls';
 import { scrollMotionSummary, ScrollMotionField } from '../ScrollMotionControls';
 import { FormToolFields } from '../FormToolFields';
@@ -438,6 +445,7 @@ export function DefinitionNodeInspector({
       )}
       {node.kind === 'link' && <ClickActionSection def={def} node={node} level={LEVEL} />}
       {overlayOffered(def, node) && <OverlaySection def={def} node={node} level={LEVEL} />}
+      {stateEnterOffered(def, node) && <StateEnterSection def={def} node={node} level={LEVEL} />}
       {node.kind === 'instance' && webMcpOn(state.site) && isWebMcpForm(placedDef) && (
         <Section title="Agent tool" id="def-webmcp" defaultOpen={false} level={LEVEL}>
           <FormToolFields state={state} owner={owner} node={node} def={placedDef} />

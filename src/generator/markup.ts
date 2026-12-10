@@ -74,7 +74,7 @@ import { withChoiceSources } from '@shared/form-choice-sources';
 import { connectedList, loopBrowses, type LoopRows, type OnDay } from './collection-loops';
 import { TODAY_FILE, TODAY_IMPORT } from './today';
 import { actionWraps, cardKey, emptyFrameLabel, isCardLink, isCarouselTrack } from '@engine/card-links';
-import { booleanStateGuard, overlayProblem, stateActionProblem } from '@engine/schema';
+import { booleanStateGuard, overlayProblem, stateActionProblem, stateEnterOf } from '@engine/schema';
 import { hiddenEverywhere } from './search';
 import { BROWSE_COMPONENT_FILE, listingBrowse, type BrowseControls } from './collection-browse';
 import { derived } from './cache';
@@ -124,6 +124,8 @@ import {
   stateLocals,
   FILTER_OFF_CLASS,
   CHOICE_OFF_CLASS,
+  STATE_ENTER_CLASS,
+  STATE_ENTER_ON_CLASS,
   STATE_OFF_CLASS,
   appearPlumbing,
   loopEmptyMessage,
@@ -245,6 +247,8 @@ export interface EmitCtx {
   usesUid?: boolean;
   /** Editor variants: set when the markup shows something only while editing (`so_editing`, see `editingState`). */
   usesEditing?: boolean;
+  /** Set when content comes into view as its UI state shows it, armed by the placement's `so_enter` (see stateEnterCss). */
+  usesEnter?: boolean;
   /** The placement whose empty slots show its design's fallback while editing too: Component Studio's preview of it. */
   fallbackShown?: string;
   /** The isolated preview's editor variant: dialogs and drawers open in their state show in place (GenerateOptions.previewOpen). */
@@ -1265,6 +1269,14 @@ function classExpr(ctx: EmitCtx, node: GraphNode, extra: string[] = []): string 
     if (root) parts.push('className');
     // Kept in the page while its state hides it: hidden on screen, shown in print (see stateWidgets).
     parts.push(...offClasses(ctx, node));
+    // Comes into view as its state shows it, once a visitor has changed its placement's state (see stateEnterCss).
+    const enter = stateEnterOf(ctx.def, node);
+    if (enter) {
+      ctx.usesEnter = true;
+      parts.push(js(STATE_ENTER_CLASS));
+      if (enter === 'lift') parts.push(js(`${STATE_ENTER_CLASS}--lift`));
+      parts.push(`so_enter && ${js(STATE_ENTER_ON_CLASS)}`);
+    }
     // An item whose category is not the one chosen, likewise (see FilterGen).
     const filtered = filterItemClass(ctx, node);
     if (filtered) parts.push(filtered);

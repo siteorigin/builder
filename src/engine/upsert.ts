@@ -30,6 +30,7 @@ import type {
   NodeTree,
   ObjectProp,
   OverlayMode,
+  StateEnter,
   PartDef,
   ProjectState,
   PropSchema,
@@ -90,6 +91,7 @@ import {
   normalizeProperties,
   normalizeUiState,
   overlayProblem,
+  stateEnterProblem,
   repeatFilterProblem,
   stateActionProblem,
   stateRefProblem,
@@ -171,6 +173,7 @@ export function componentUpsert(state: ProjectState, given: UpsertOp, helpers: U
       (n.kind === 'link' && n.stateAction !== undefined ? actionProblem(candidate, n.stateAction, n.id) : null) ??
       (n.kind === 'link' && n.clickAction !== undefined ? (clickActionProblem(n.clickAction) ?? clickActionConflict(n)) : null) ??
       overlayProblem(candidate, n) ??
+      stateEnterProblem(candidate, n) ??
       (n.kind === 'text' && n.appear !== undefined && !wordsCapable(candidate, n)
         ? 'reveals its words or lines, which only a heading can: its choice of tags must all be headings (h1 to h6).'
         : null) ??
@@ -685,11 +688,15 @@ function designNode(state: ProjectState, s: DesignNode, ctx: DesignContext): Gra
       }
       // Checked against the finished component (overlayProblem), which knows the UI state that opens it.
       if (s.overlay !== undefined) n.overlay = s.overlay as OverlayMode;
+      // Checked against the finished component (stateEnterProblem), which knows the UI state its condition reads.
+      if (s.stateEnter !== undefined) n.stateEnter = s.stateEnter as StateEnter;
       return n;
     }
     case 'text': {
       const rich = s.rich === true;
       const n = { ...base, kind: 'text', tag: rich ? 'div' : 'p', text: '' } as TextNode;
+      // Checked against the finished component (stateEnterProblem), as a container's is.
+      if (s.stateEnter !== undefined) n.stateEnter = s.stateEnter as StateEnter;
       if (rich) {
         n.rich = true;
         if (s.tag !== undefined && s.tag !== 'div') refuse('rich text keeps its paragraph structure, so it takes no tag.');

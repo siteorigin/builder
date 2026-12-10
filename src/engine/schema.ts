@@ -7,6 +7,7 @@ import type {
   ComponentDefinition,
   Comparison,
   GraphNode,
+  StateEnter,
   TextNode,
   ListFeed,
   ListProp,
@@ -32,6 +33,8 @@ import {
   ICON_POSITIONS,
   LIST_FEEDS,
   OVERLAY_MODES,
+  STATE_ENTERS,
+  isStateEnter,
   RICH_CODE_FORMS,
   STATE_ACTION_OPS,
   TEXT_TAGS,
@@ -1376,6 +1379,44 @@ export function overlayProblem(def: ComponentDefinition, node: GraphNode): strin
   );
   if (sharing) return `is one of two dialogs or drawers opened by the UI state "${guard.state}"; each needs a yes/no state of its own.`;
   return null;
+}
+
+/**
+ * What is wrong with how content comes into view as its UI state shows it (`stateEnter`), as words that follow its
+ * name, or null when it works or asks for nothing. It is a container or text of a managed design, below the top
+ * element, whose own condition reads one of the design's UI states (a tab's panel, a disclosure's content): only
+ * there does a visitor's click show it. A dialog or drawer opens rather than entering, and content that also enters as
+ * the page scrolls takes that entrance alone. Shared by load validation, the editor's operation and the generator,
+ * which gives content with a problem no entrance.
+ */
+export function stateEnterProblem(def: ComponentDefinition | undefined, node: GraphNode): string | null {
+  if (!Object.hasOwn(node, 'stateEnter')) return null;
+  const preset: unknown = (node as { stateEnter?: unknown }).stateEnter;
+  if (preset === undefined) return null;
+  if (node.kind !== 'element' && node.kind !== 'text')
+    return 'comes into view as its UI state shows it, which only a container or text can.';
+  if (!def || def.kind !== 'managed' || !def.tree)
+    return 'comes into view as its UI state shows it, which only content in a component’s design can.';
+  if (!isStateEnter(preset))
+    return `comes into view as ${JSON.stringify(preset)?.slice(0, 40) ?? 'nothing'}, which is not ${listed([...STATE_ENTERS])}.`;
+  if (def.tree.rootIds.includes(node.id)) return 'is the component’s top element, which is always shown; give the entrance to content inside it.';
+  const reads = [node.when, node.unless].some((c) => {
+    const ref = conditionRef(c);
+    return isStateRef(ref) && typeof ref.$state === 'string' && !!declaredState(def, ref.$state);
+  });
+  if (!reads)
+    return 'comes into view as its UI state shows it, but its own condition reads no UI state of the component: show it only for a state’s value first.';
+  if (node.kind === 'element' && node.overlay !== undefined)
+    return 'is a dialog or drawer, which opens over the page rather than coming into view in its place.';
+  if (node.appear !== undefined && (node.appear as string) !== 'none')
+    return 'also enters as the page scrolls; it takes one entrance or the other.';
+  return null;
+}
+
+/** The entrance content takes as its UI state shows it, or null when it takes none or its choice cannot work. */
+export function stateEnterOf(def: ComponentDefinition | undefined, node: GraphNode): StateEnter | null {
+  const preset = (node as { stateEnter?: unknown }).stateEnter;
+  return preset !== undefined && !stateEnterProblem(def, node) ? (preset as StateEnter) : null;
 }
 
 /** A link value that goes somewhere, or may (a binding). */

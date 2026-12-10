@@ -440,6 +440,14 @@ export const isAppearFrom = (v: unknown): v is AppearFrom => typeof v === 'strin
 export type AppearDelay = 0 | 1 | 2 | 3;
 export const APPEAR_DELAYS: AppearDelay[] = [0, 1, 2, 3];
 export const isAppearDelay = (v: unknown): v is AppearDelay => typeof v === 'number' && (APPEAR_DELAYS as number[]).includes(v);
+/**
+ * How content a component's UI state shows comes into view each time a visitor's click shows it (`stateEnter`): it
+ * fades in, or fades in while it lifts a short way into place. Never on the first draw, in print, without scripts or
+ * for a visitor who asks for reduced motion, where it simply shows; hiding it is always at once.
+ */
+export type StateEnter = 'fade' | 'lift';
+export const STATE_ENTERS: readonly StateEnter[] = ['fade', 'lift'];
+export const isStateEnter = (v: unknown): v is StateEnter => typeof v === 'string' && (STATE_ENTERS as readonly string[]).includes(v);
 /** Any entrance, on a section or container (`AppearPreset`) or on a heading (`TextAppear`). */
 export type EntranceEffect = AppearPreset | TextAppear;
 export const HEADING_TAGS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] as const;
@@ -954,6 +962,12 @@ export interface ElementNode extends NodeBase {
    */
   overlay?: OverlayMode;
   /**
+   * Inside a component's design, on a container its own condition shows by a UI state (a tab's panel, a disclosure's
+   * content): how it comes into view as a visitor's click shows it (see `StateEnter`, engine/schema `stateEnterProblem`).
+   * Absent: it simply shows.
+   */
+  stateEnter?: StateEnter;
+  /**
    * Makes the container an interaction group (a card): the pointer anywhere over it, or focus anywhere inside it,
    * shows the `groupHover` and `groupFocus` styles of the elements inside it whose nearest group it is. A group inside
    * another is a boundary: what is inside it follows it, not the outer one.
@@ -971,6 +985,8 @@ export interface TextNode extends NodeBase {
   appear?: TextAppear;
   /** How many steps its entrance waits (see `AppearDelay`); on a design's root, a placement's own choice comes first. */
   appearDelay?: AppearDelay;
+  /** As a container's (see `ElementNode.stateEnter`): text its own condition shows by a UI state, coming into view. */
+  stateEnter?: StateEnter;
   /**
    * Plain text only: the date (YYYY-MM-DD) the text states. The text then renders inside a `<time>` element with
    * this as its machine-readable `datetime`, while it is set.

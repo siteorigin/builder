@@ -13,6 +13,7 @@ import {
   LINK_RELS,
   MOTION_SPEEDS,
   OVERLAY_MODES,
+  STATE_ENTERS,
   PAGE_TRANSITIONS,
   SLOT_PRIMITIVES,
   STYLE_SCOPES,
@@ -506,6 +507,13 @@ const designStyles = z
   .describe(
     'Style rules: { "paddingBlock": { "token": "space.lg" } } for every size, or by size and state: { "base": {...}, "desktop": {...}, "base:hover": {...} }.'
   );
+/** How content a UI state shows comes into view (`stateEnter`, see engine/schema stateEnterProblem). */
+export const STATE_ENTER_DESCRIPTION =
+  'Content whose own condition reads a UI state (a tab’s panel, a disclosure’s content), below the root: "fade" fades it in, "lift" also lifts it a short way into place, each time a visitor’s click shows it; never on the first draw, in print or for a visitor who asks for reduced motion, and hiding it is at once.';
+const STATE_ENTER_FIELD = z
+  .enum(STATE_ENTERS as unknown as [string, ...string[]])
+  .optional()
+  .describe(STATE_ENTER_DESCRIPTION);
 const DESIGN_NODE_BASE = {
   id: DESIGN_NODE_ID.describe(
     'The node\'s ID in the design, such as "title" or "card". Kept as it is, so a rebuild that names a node again keeps it.'
@@ -552,7 +560,8 @@ const DESIGN_NODE = z.discriminatedUnion('kind', [
         .optional()
         .describe(
           "A plain div whose one condition reads a yes/no UI state: shown over the page as a dialog or drawer while it holds, opened and closed by the state's buttons."
-        )
+        ),
+      stateEnter: STATE_ENTER_FIELD
     })
     .strict(),
   z
@@ -581,7 +590,8 @@ const DESIGN_NODE = z.discriminatedUnion('kind', [
         .optional()
         .describe(
           'Its entrance waits 1 to 3 short steps before it starts, so a design brings its parts in one after another; 0 or left out: none.'
-        )
+        ),
+      stateEnter: STATE_ENTER_FIELD
     })
     .strict(),
   z
@@ -1752,6 +1762,7 @@ export const OPERATION_SCHEMAS = {
         'appearDelay',
         'appearStagger',
         'overlay',
+        'stateEnter',
         'webmcpToolName',
         'webmcpToolDescription',
         'shape',
@@ -1760,7 +1771,7 @@ export const OPERATION_SCHEMAS = {
         'clickAction'
       ])
       .describe(
-        '"shape" (dividers): "line", "angle", "wave" or "icon"; "icon" on a divider of shape "icon" picks its icon. "webmcpToolName" / "webmcpToolDescription" (contact and signup form placements): the name and description AI agents in visitors\' browsers know the form by while the site has WebMCP on; "" or null goes back to the default. "interactionGroup" (containers): true makes it an interaction group (a card), whose hover or inner focus shows the groupHover and groupFocus styles of the elements inside it; false turns it off. "carousel" (a container whose tag is "ul" and that is not itself a link): true makes the list a carousel, which scrolls sideways a slide at a time with Previous and Next buttons; false turns it off. "clickAction" (buttons, on a page or in a component\'s design): what clicking it does in place of going somewhere: {"kind":"copy","text":"..."} copies the text, as written (at most 2000 characters), to the visitor\'s clipboard; {"kind":"api","route":"/api/..."} calls one of the site\'s own API endpoints (a path under /api/ with no parameters, whose file exports GET) with a GET and says whether it answered. The button must go nowhere (its link set to type "none", not bound) and change no UI state; null clears it. An API action works only on a site published with its server. "collapseEmpty" (containers of a component\'s design, or of a collection\'s entry layout (owner "template") outside a collection loop): true hides it when all children are hidden. "overlay" (a plain div in a definition whose one condition reads a yes/no UI state): "dialog", "drawer-start", "drawer-end" or "drawer-bottom" shows it over the page while that condition holds, opened and closed by the state\'s buttons; null shows it in its place again. "tag" must fit where the node sits: li in ul/ol, dt/dd in dl, figcaption in figure, summary in details, only inline content in a p or span. "appear": a section or container enters as "fade", "lift" or "scale-subtle", and a plain-text heading (h1 to h6) as "words" (its words rise in one after another) or "lines" (its lines rise one after another, each out of its own line); null clears, "none" turns a design\'s off. An image enters as "settle" (fades in, easing to its size in its frame) or "reveal" (uncovers from its bottom edge; "reveal-top", "reveal-left", "reveal-right" from that edge; append "-settle" to any reveal to also ease), or null. "appearFrom" (sections and containers): "below" or "above", which way a lift travels; null follows the design\'s (else below). "appearDelay" (anything with an entrance): 0 to 3 short steps its entrance waits, added to a staggered item\'s own step, so a design brings its parts in one after another; null follows the design\'s (else none). "appearStagger" (repeats): true staggers item entrances.'
+        '"shape" (dividers): "line", "angle", "wave" or "icon"; "icon" on a divider of shape "icon" picks its icon. "webmcpToolName" / "webmcpToolDescription" (contact and signup form placements): the name and description AI agents in visitors\' browsers know the form by while the site has WebMCP on; "" or null goes back to the default. "interactionGroup" (containers): true makes it an interaction group (a card), whose hover or inner focus shows the groupHover and groupFocus styles of the elements inside it; false turns it off. "carousel" (a container whose tag is "ul" and that is not itself a link): true makes the list a carousel, which scrolls sideways a slide at a time with Previous and Next buttons; false turns it off. "clickAction" (buttons, on a page or in a component\'s design): what clicking it does in place of going somewhere: {"kind":"copy","text":"..."} copies the text, as written (at most 2000 characters), to the visitor\'s clipboard; {"kind":"api","route":"/api/..."} calls one of the site\'s own API endpoints (a path under /api/ with no parameters, whose file exports GET) with a GET and says whether it answered. The button must go nowhere (its link set to type "none", not bound) and change no UI state; null clears it. An API action works only on a site published with its server. "collapseEmpty" (containers of a component\'s design, or of a collection\'s entry layout (owner "template") outside a collection loop): true hides it when all children are hidden. "overlay" (a plain div in a definition whose one condition reads a yes/no UI state): "dialog", "drawer-start", "drawer-end" or "drawer-bottom" shows it over the page while that condition holds, opened and closed by the state\'s buttons; null shows it in its place again. "stateEnter" (a container or text in a definition whose own condition reads a UI state, such as a tab\'s panel or a disclosure\'s content): "fade" or "lift", how it comes into view each time a visitor\'s click shows it (never on the first draw or for reduced motion); null shows it at once again. "tag" must fit where the node sits: li in ul/ol, dt/dd in dl, figcaption in figure, summary in details, only inline content in a p or span. "appear": a section or container enters as "fade", "lift" or "scale-subtle", and a plain-text heading (h1 to h6) as "words" (its words rise in one after another) or "lines" (its lines rise one after another, each out of its own line); null clears, "none" turns a design\'s off. An image enters as "settle" (fades in, easing to its size in its frame) or "reveal" (uncovers from its bottom edge; "reveal-top", "reveal-left", "reveal-right" from that edge; append "-settle" to any reveal to also ease), or null. "appearFrom" (sections and containers): "below" or "above", which way a lift travels; null follows the design\'s (else below). "appearDelay" (anything with an entrance): 0 to 3 short steps its entrance waits, added to a staggered item\'s own step, so a design brings its parts in one after another; null follows the design\'s (else none). "appearStagger" (repeats): true staggers item entrances.'
       ),
     value: z.unknown().describe(RICH_TEXT_VALUE)
   }),

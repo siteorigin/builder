@@ -149,12 +149,17 @@ function managedComponent(
       return `\tlet ${s.local} = $state(${js(s.schema.initial)});\n${shown}`;
     })
     .join('');
+  // Content that comes into view as its state shows it plays only once a visitor has changed some state of this
+  // placement (see stateEnterCss): the first run, as the placement mounts, only notes the states it starts at.
+  const enter = ctx.usesEnter
+    ? `\tlet so_enter = $state(false);\n\tlet so_enter_seen = false;\n\t$effect.pre(() => {\n\t\tvoid [${[...ctx.states!.values()].map((s) => s.local).join(', ')}];\n\t\tif (so_enter_seen) so_enter = true;\n\t\tso_enter_seen = true;\n\t});\n`
+    : '';
   // A design's own pictures: a converted copy's <style> block holds every rule already.
   const pictures = standalone ? '' : designFileCss(state, def);
   const imports = renderImports(ctx.imports);
   return (
     HEADER_NOTE(`siteorigin/components/${def.id}/component.json`) +
-    `<script>\n${imports ? imports + '\n\n' : ''}\tlet {\n${propDecls.join('\n')}\n\t} = $props();\n${uid}${states}${filters}${editingState(ctx)}${overlays}</script>\n\n${opts.instrument ? hotBoundary(markup, tree.rootIds.length) : markup}\n` +
+    `<script>\n${imports ? imports + '\n\n' : ''}\tlet {\n${propDecls.join('\n')}\n\t} = $props();\n${uid}${states}${enter}${filters}${editingState(ctx)}${overlays}</script>\n\n${opts.instrument ? hotBoundary(markup, tree.rootIds.length) : markup}\n` +
     (pictures ? `\n<style>\n${indentBlock(pictures)}\n</style>\n` : '')
   );
 }

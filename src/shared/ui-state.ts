@@ -5,8 +5,8 @@
  * one operation from the definition as the project holds it when the author acts; the engine still checks it, and
  * refuses a change that would leave a button or a condition reading a value the state no longer has.
  */
-import type { ComponentDefinition, ElementNode, GraphNode, OverlayMode, StateAction, UiStateSchema } from '@shared/types';
-import { OVERLAY_MODES } from '@shared/types';
+import type { ComponentDefinition, ElementNode, GraphNode, OverlayMode, StateAction, StateEnter, TextNode, UiStateSchema } from '@shared/types';
+import { OVERLAY_MODES, STATE_ENTERS } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import {
   booleanStateGuard,
@@ -14,6 +14,7 @@ import {
   declaredState,
   itemScopeProblem,
   overlayProblem,
+  stateEnterProblem,
   stateUsers,
   MAX_UI_STATES
 } from '@engine/schema';
@@ -337,4 +338,23 @@ export function overlayOpensWhen(def: ComponentDefinition, node: ElementNode): s
 /** Show a container over the page in one of the ways, or in its place again (null). */
 export function overlayOp(def: ComponentDefinition, node: GraphNode, mode: OverlayMode | null): EditOperation {
   return { type: 'node.setContent', owner: { kind: 'component', id: def.id }, nodeId: node.id, field: 'overlay', value: mode };
+}
+
+/** How content comes into view as its state shows it, in the Inspector's words. */
+export const STATE_ENTER_LABEL: Record<StateEnter, string> = {
+  fade: 'Fade in',
+  lift: 'Fade in and lift'
+};
+
+/**
+ * Why this container or text cannot come into view as its UI state shows it, as words that follow its name, or null
+ * when it can (or already does). The engine's own check, on the node as it would be with an entrance.
+ */
+export function stateEnterRefusal(def: ComponentDefinition, node: ElementNode | TextNode): string | null {
+  return stateEnterProblem(def, { ...node, stateEnter: node.stateEnter ?? STATE_ENTERS[0] });
+}
+
+/** Bring content into view in one of the ways as its state shows it, or show it at once again (null). */
+export function stateEnterOp(def: ComponentDefinition, node: GraphNode, preset: StateEnter | null): EditOperation {
+  return { type: 'node.setContent', owner: { kind: 'component', id: def.id }, nodeId: node.id, field: 'stateEnter', value: preset };
 }
