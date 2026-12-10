@@ -424,11 +424,16 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
       const height = (dir: string) =>
         page.evaluate<number>(`document.querySelector('.recent-card[data-dir="${dir}"]').getBoundingClientRect().height`);
       expect(await height(waiting.dir)).toBe(await height(project(3).dir));
-      // Every badge is whole, none clipped by the name beside it.
-      const clipped = await page.evaluate<number>(
-        `[...document.querySelectorAll('.recent-card[data-dir="${waiting.dir}"] .badge')].filter((b) => b.scrollWidth > b.clientWidth || b.getBoundingClientRect().width < 20).length`
-      );
-      expect(clipped).toBe(0);
+      // Down to the smallest window at 200% zoom, the name and every badge stay whole: the badges go under the name.
+      const cut = `(() => { const card = document.querySelector('.recent-card[data-dir="${waiting.dir}"]'); const box = card.getBoundingClientRect(); const name = card.querySelector('.recent-head > :first-child'); const strip = card.querySelector('.recent-badges'); return { name: name.scrollWidth - name.clientWidth, shown: name.getBoundingClientRect().width, strip: strip.scrollWidth - strip.clientWidth, badges: [...strip.querySelectorAll('.badge')].filter((b) => { const r = b.getBoundingClientRect(); return b.scrollWidth > b.clientWidth || r.width < 20 || r.right > box.right + 0.5; }).length }; })()`;
+      for (const width of [1280, 760, 560]) {
+        await page.setViewportSize({ width, height: 860 });
+        const seen = await page.evaluate<{ name: number; shown: number; strip: number; badges: number }>(cut);
+        expect(seen.badges, `at ${width}px`).toBe(0);
+        expect(seen.strip, `at ${width}px`).toBeLessThanOrEqual(0);
+        expect(seen.name, `at ${width}px`).toBeLessThanOrEqual(0);
+        expect(seen.shown, `at ${width}px`).toBeGreaterThan(0);
+      }
       expect(await page.locator(`.recent-card[data-dir="${project(3).dir}"] [data-testid="recent-badges"]`).count()).toBe(0);
       expect(errors).toEqual([]);
     } finally {

@@ -73,13 +73,16 @@ export function PublishedChangesList({
   className?: string;
 }) {
   const id = useId();
+  // Whether this list is still the one shown: mounted, and not in a tab or panel hidden since.
   const mounted = useRef(false);
+  const section = useRef<HTMLElement>(null);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
     };
   }, []);
+  const stillShown = () => mounted.current && !!section.current?.isConnected && section.current.getClientRects().length > 0;
   // A page or post off the website that the project still holds (a draft again) still opens.
   const state = useStore((s) => s.snapshot?.state);
   const parts = useMemo(
@@ -96,6 +99,7 @@ export function PublishedChangesList({
   const more = parts.length - shown.length;
   return (
     <section
+      ref={section}
       className={`published-changes${className ? ` ${className}` : ''}`}
       aria-labelledby={`${id}-title`}
       data-testid="published-changes"
@@ -110,7 +114,7 @@ export function PublishedChangesList({
               <button
                 type="button"
                 className="link-btn published-changes-name"
-                onClick={() => void openTarget(p.target!, onOpen, () => mounted.current)}
+                onClick={() => void openTarget(p.target!, onOpen, stillShown)}
               >
                 {p.label}
               </button>

@@ -578,11 +578,13 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* The name, and what waits in the project beside it (#5310), on one line. */
+  /* The name, and what waits in the project beside it (#5310), on one line while both fit. Short of room the badges
+     go under the name, and wrap among themselves, so neither the name nor a badge is ever cut away. */
   .recent-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: 2px 6px;
     min-width: 0;
   }
   .recent-head > strong,
@@ -590,11 +592,12 @@
     flex: 0 1 auto;
     min-width: 0;
   }
-  /* Short of room, the name gives way (its ellipsis) and every badge stays whole. */
   .recent-badges {
     display: flex;
-    flex: none;
+    flex-wrap: wrap;
+    flex: 0 1 auto;
     gap: 4px;
+    min-width: 0;
   }
   /* No taller than the name's line, so a card is as tall with them as without. */
   .recent-badges .badge {
