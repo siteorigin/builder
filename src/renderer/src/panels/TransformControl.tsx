@@ -216,7 +216,10 @@ export function TransformControl({
   const dragTo = (d: DragTarget) => {
     if (called.current) return;
     if (!dragRef.current) gesture.current++;
-    const revision = dragRef.current ? dragRef.current.revision : sent.current.length ? undefined : useStore.getState().snapshot?.revision;
+    // Without one while a save is unanswered or a stack sent from here is not the one saved yet; a save that changed
+    // nothing (two like layers swapped) is the one saved, and the drag is checked against the project as it is.
+    const waiting = inFlight.current > 0 || sent.current.some((t) => t !== saved);
+    const revision = dragRef.current ? dragRef.current.revision : waiting ? undefined : useStore.getState().snapshot?.revision;
     const next = { ...d, revision };
     dragRef.current = next;
     setDrag(next);

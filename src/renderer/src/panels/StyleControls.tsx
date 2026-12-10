@@ -1533,6 +1533,9 @@ export function StyleControls({
             })()
           ) : (
             <Control
+              // A Position side is its own control for each position in effect: a box set to another position meanwhile
+              // (Normal, under which a moving picture's box sets its offsets to auto) calls a drag of it off, preview and all.
+              key={cell ? `position:${JSON.stringify(own.position ?? shownUnder('position') ?? null)}` : undefined}
               def={p}
               label={side ? `${SIDES[p.id].short}, ${label.charAt(0).toLowerCase()}${label.slice(1)}` : label}
               value={value}

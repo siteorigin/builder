@@ -79,7 +79,19 @@ async function bundle(): Promise<string> {
   return chunk.code;
 }
 
-const ALLOWED = ['opacity', 'fontSize', 'lineHeight', 'letterSpacing', 'paddingBlock', 'transform'];
+const ALLOWED = [
+  'opacity',
+  'fontSize',
+  'lineHeight',
+  'letterSpacing',
+  'paddingBlock',
+  'transform',
+  'position',
+  'top',
+  'right',
+  'bottom',
+  'left'
+];
 const OWN = { ownStep: true };
 
 describe.skipIf(!browserInstalled)('Numeric style fields dragged sideways (#5204)', { timeout: 60_000 }, () => {
@@ -262,6 +274,19 @@ describe.skipIf(!browserInstalled)('Numeric style fields dragged sideways (#5204
     await letGo();
     expect(await sets()).toEqual([]);
     expect(await ends()).toEqual(['opacity']);
+  });
+
+  it('calls a drag of an offset off, preview and all, when the box is set to another position meanwhile', async () => {
+    await open({ base: { position: 'relative', top: '10px' } });
+    const top = field('top');
+    const letGo = await press(top, 4);
+    await expect.poll(() => previews()).toContainEqual(['top', '12px']);
+    // Normal arrives (chosen just before the drag, its save landing now).
+    await page.evaluate("window.setFromElsewhere('position', 'static')");
+    await expect.poll(() => ends()).toContain('top');
+    expect(await scrubbing()).toBe(false);
+    await letGo();
+    expect(await sets()).toEqual([]);
   });
 
   it('saves the value shown where it is let go, though a key was let go first', async () => {
