@@ -25,6 +25,7 @@ import type {
   TokenDef
 } from '@shared/types';
 import { CONTAINER_SCOPES, STYLE_STATES, isContainerScope, parseStyleScopeKey, styleScopeKey } from '@shared/types';
+import { RESPONSIVE_SCOPES, SCOPE_LABELS } from '@shared/responsive-scopes';
 import {
   CONTAINER_SCOPE_LABEL,
   STYLE_PROP_MAP,
@@ -58,8 +59,6 @@ import { resolveFontStack } from '@catalogue/fonts';
 import { boundaryOf, ownerLabel, pagesUsingShell, refLabel, treeFor } from '@shared/model';
 import { itemReachKey } from './item-reach';
 
-export const STYLE_SCOPES: ResponsiveScope[] = ['base', 'phone', 'tablet', 'desktop'];
-export const SCOPE_LABELS: Record<ResponsiveScope, string> = { base: 'All sizes', phone: 'Phone', tablet: 'Tablet', desktop: 'Desktop' };
 export const STATE_LABELS: Record<StyleState, string> = {
   groupHover: 'group hover',
   groupFocus: 'group focus',
@@ -71,7 +70,7 @@ export const STATE_LABELS: Record<StyleState, string> = {
 /** A size's resting rule and then its state rules: every rule a paste for that size writes. */
 const keysAt = (scope: StyleScope): StyleScopeKey[] => [scope, ...STYLE_STATES.map((st) => styleScopeKey(scope, st))];
 /** Every rule a set of styles can hold, in the order a paste lists them: the screen sizes', then the container widths'. */
-const ALL_KEYS: StyleScopeKey[] = [...STYLE_SCOPES, ...CONTAINER_SCOPES].flatMap(keysAt);
+const ALL_KEYS: StyleScopeKey[] = [...RESPONSIVE_SCOPES, ...CONTAINER_SCOPES].flatMap(keysAt);
 const scopeLabel = (scope: StyleScope) => (isContainerScope(scope) ? CONTAINER_SCOPE_LABEL[scope] : SCOPE_LABELS[scope]);
 /** Where a change applies, in words: "Phone", or "All sizes, hover". */
 /** A size range, and its state in brackets so a list of them never reads one as two: "All sizes (hover)". */
@@ -599,7 +598,7 @@ function keptOver(
       const widths = CONTAINER_SCOPES.filter(
         (c) => changes.some((x) => x.state === st && x.scope === c) || it.styles[styleScopeKey(c, st)]?.[property] !== undefined
       );
-      for (const size of [...STYLE_SCOPES, ...widths]) {
+      for (const size of [...RESPONSIVE_SCOPES, ...widths]) {
         const k = styleScopeKey(size, st);
         const used = (read: (k: StyleScopeKey) => StyleValue | undefined) => (size === 'base' ? read(k) : (read(k) ?? read(base)));
         if (sameValue(used(before), used(after))) continue;

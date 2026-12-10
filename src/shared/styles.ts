@@ -31,6 +31,19 @@ import type {
   TokenValue
 } from './types';
 import { isContainerScope, parseStyleScopeKey, STYLE_STATES, styleScopeKey } from './types';
+import {
+  BUCKET_ORDER,
+  MEDIA_QUERIES,
+  RESPONSIVE_SCOPES,
+  SCREEN_SIZES,
+  TABLET_AND_UP,
+  responsiveScopesAt,
+  scopeAppliesAt,
+  scopeForWidth,
+  screenBucketAppliesAt,
+  type ScreenBucket,
+  type ScreenSize
+} from './responsive-scopes';
 import { SITE_GRID_COUNT, SITE_GRID_GAP, SITE_GRID_PRESET, SITE_GRID_TRACKS, isGroupValue, namedInGroup } from './site-grid';
 
 /**
@@ -3548,11 +3561,8 @@ export function styleReducedMotionCss(propId: string, raw: StyleValue): string[]
     : ['transition-duration: 0.01ms !important', 'transition-delay: 0s !important'];
 }
 
-export const MEDIA_QUERIES: Record<'phone' | 'tablet' | 'desktop', string> = {
-  phone: '(max-width: 767.98px)',
-  tablet: '(min-width: 768px) and (max-width: 1023.98px)',
-  desktop: '(min-width: 1024px)'
-};
+/** Each screen size's media query and the size a width falls in, from the one definition of the sizes. */
+export { MEDIA_QUERIES, scopeForWidth };
 
 /**
  * The width ranges container rules apply in, of the nearest query container around the element (see
@@ -3615,12 +3625,6 @@ export function presetForWidth(width: number): ViewportPreset | null {
   return (Object.keys(VIEWPORT_PRESETS) as ViewportPreset[]).find((p) => VIEWPORT_PRESETS[p] === width) ?? null;
 }
 
-export function scopeForWidth(width: number): 'phone' | 'tablet' | 'desktop' {
-  if (width < 768) return 'phone';
-  if (width < 1024) return 'tablet';
-  return 'desktop';
-}
-
 // ---------------------------------------------------------------------------
 // The cascade the generated CSS gives one element
 // ---------------------------------------------------------------------------
@@ -3666,9 +3670,9 @@ export function columnSizesForAllSizes(styles: ResponsiveStyles | undefined): bo
  */
 export function withColumnSizes(styles: ResponsiveStyles): ResponsiveStyles {
   if (!columnSizesForAllSizes(styles)) return styles;
-  if (styles.tablet?.columns === undefined && styles.desktop?.columns === undefined) return styles;
+  if (TABLET_AND_UP.sizes.every((size) => styles[size]?.columns === undefined)) return styles;
   const out: ResponsiveStyles = { ...styles };
-  for (const size of ['tablet', 'desktop'] as const) {
+  for (const size of TABLET_AND_UP.sizes) {
     if (out[size]?.columns === undefined) continue;
     const { columns: _overridden, ...rest } = out[size]!;
     out[size] = rest;
@@ -3681,7 +3685,7 @@ export function withColumnSizes(styles: ResponsiveStyles): ResponsiveStyles {
  * so the element keeps whatever display mode its own styles give it.
  */
 export function resolveVisibility(styles: ResponsiveStyles): ResponsiveStyles {
-  const ranges = ['phone', 'tablet', 'desktop'] as const;
+  const ranges = SCREEN_SIZES;
   if (!ranges.some((r) => styles[r]?.hidden === false)) return styles;
   const out: ResponsiveStyles = structuredClone(styles);
   const hiddenBase = out.base?.hidden === true;
@@ -3718,11 +3722,10 @@ export interface StyleLayer {
   look?: { axis: string; variant: string };
 }
 
-const CASCADE_SIZES = ['phone', 'tablet', 'desktop'] as const;
-type Size = (typeof CASCADE_SIZES)[number];
-/** Where a rule sits in the stylesheet: unconditional rules, then tablet-and-up rules, then each size's own block. */
-const BUCKET_ORDER = { base: 0, wide: 1, phone: 2, tablet: 3, desktop: 4, container: 5 } as const;
-type Bucket = keyof typeof BUCKET_ORDER;
+const CASCADE_SIZES = SCREEN_SIZES;
+type Size = ScreenSize;
+/** Where a rule sits in the stylesheet (see BUCKET_ORDER): a block of screen-size rules, or the container ranges'. */
+type Bucket = ScreenBucket | 'container';
 /** Style properties that write the same CSS property, so only one of them takes effect at a size. */
 const CSS_CHANNEL: Record<string, string> = { columns: 'grid-template-columns', gridTemplate: 'grid-template-columns' };
 
@@ -3785,12 +3788,12 @@ function cascadeOf(layers: StyleLayer[], { inertShows = true, range }: { inertSh
     const weakerHides = (size: Size) => !!layer.unhides?.some((l) => l?.base?.hidden === true || l?.[size]?.hidden === true);
     // Visibility is folded the way the stylesheet writes it: a hide with sizes shown again hides in the others.
     const folded = resolveVisibility(withColumnSizes(raw));
-    for (const scope of ['base', 'phone', 'tablet', 'desktop'] as const) {
+    for (const scope of RESPONSIVE_SCOPES) {
       for (const [prop, value] of Object.entries(folded[scope] ?? {})) {
         if (value === undefined) continue;
         // A `hidden: false` that undoes no weaker hide writes nothing: it decides nothing in the stylesheet.
         if (!inertShows && prop === 'hidden' && value === false && !layer.marks) continue;
-        push(prop, value, scope === 'base' && wideOnlyStyle(prop, value, layer.wideColumns) ? 'wide' : scope);
+        push(prop, value, scope === 'base' && wideOnlyStyle(prop, value, layer.wideColumns) ? 'tabletAndUp' : scope);
       }
       // A size shown again (the folding removed the value): a display that undoes a weaker hide there.
       if (scope !== 'base' && raw[scope]?.hidden === false && (weakerHides(scope) || layer.marks)) push('hidden', false, scope);
@@ -3835,7 +3838,7 @@ function cascadeOf(layers: StyleLayer[], { inertShows = true, range }: { inertSh
 }
 
 /** The buckets whose rules apply at one size. */
-const appliesAt = (size: Size) => (b: Bucket) => b === 'base' || b === size || b === 'container' || (b === 'wide' && size !== 'phone');
+const appliesAt = (size: Size) => (b: Bucket) => b === 'container' || screenBucketAppliesAt(b, size);
 
 /**
  * The rule that wins one property at one screen size where a width range of the element's query container holds too,
@@ -3857,7 +3860,7 @@ export function styleWinnerInRange(
     winner && {
       value: winner.value,
       layer: winner.index,
-      scope: winner.bucket === 'wide' ? 'base' : winner.bucket === 'container' ? range : winner.bucket
+      scope: winner.bucket === 'tabletAndUp' ? 'base' : winner.bucket === 'container' ? range : winner.bucket
     }
   );
 }
@@ -4141,15 +4144,15 @@ export function flattenStyles(layers: StyleLayer[], opts: FlattenOptions = {}): 
     const named = [...best.values()];
     const wonAt = new Map(named.map((d) => [d.prop, d.value]));
     // A layer with a value kept off phones writes its custom CSS again in that tablet-and-up rule, after it.
-    const wideAgain = (d: CascadeDecl): CascadeDecl =>
-      size !== 'phone' &&
+    const tabletAndUpAgain = (d: CascadeDecl): CascadeDecl =>
+      screenBucketAppliesAt('tabletAndUp', size) &&
       d.bucket === 'base' &&
-      decls.some((x) => x.index === d.index && x.bucket === 'wide' && styleToCss(x.prop, x.value).length)
-        ? { ...d, bucket: 'wide' }
+      decls.some((x) => x.index === d.index && x.bucket === 'tabletAndUp' && styleToCss(x.prop, x.value).length)
+        ? { ...d, bucket: 'tabletAndUp' }
         : d;
     const custom = decls
       .filter((d) => d.prop === 'customCss' && applies(d.bucket) && typeof d.value === 'string')
-      .map(wideAgain)
+      .map(tabletAndUpAgain)
       .sort((a, b) => (a === b ? 0 : beats(a, b) ? 1 : -1));
     // Custom CSS from every layer applies, the stronger written later. A declaration a stronger property also sets
     // goes; one that sets more than a stronger property (a shorthand) stays, with that property's own after it.
@@ -4224,10 +4227,10 @@ export function flattenStyles(layers: StyleLayer[], opts: FlattenOptions = {}): 
         if (v) candidates.push({ d, order: styleDeclOrder('layout'), value: v });
       } else if (d.prop === 'customCss' && typeof d.value === 'string') {
         const v = displayOf(parseCustomCss(d.value).decls);
-        if (v) candidates.push({ d: wideAgain(d), order: styleDeclOrder('customCss'), value: v });
+        if (v) candidates.push({ d: tabletAndUpAgain(d), order: styleDeclOrder('customCss'), value: v });
       } else if (d.prop === 'hidden' && d.value === false) {
         // The display a show writes: the layout the layers give it, or what the theme gives its kind of element.
-        const layout = decls.filter((x) => x.prop === 'layout' && (x.bucket === 'base' || x.bucket === size)).at(-1);
+        const layout = decls.filter((x) => x.prop === 'layout' && applies(x.bucket)).at(-1);
         const v = (layout && displayOf(styleToCss('layout', layout.value))) || opts.shownDisplay?.(size) || '';
         candidates.push({ d, order: -1, value: layers[d.index]?.marks ? 'shown' : v });
       }
@@ -4315,7 +4318,7 @@ export function flattenStates(layers: StyleLayer[], opts: Pick<FlattenOptions, '
   const states = decls.filter((d) => d.state);
   if (!states.length) return {};
   // Two rules that can apply at the same size.
-  const meet = (a: Decl, b: Decl) => a.scope === 'base' || b.scope === 'base' || a.scope === b.scope;
+  const meet = (a: Decl, b: Decl) => SCREEN_SIZES.some((size) => scopeAppliesAt(a.scope, size) && scopeAppliesAt(b.scope, size));
   // Whether two rules can set something in common. Borders and corners are compared as families, so a side, a
   // colour or a physical edge never slips past its shorthand.
   // The two shift axes write one translate through a variable each, so one never overrides the other.
@@ -4355,10 +4358,10 @@ export function flattenStates(layers: StyleLayer[], opts: Pick<FlattenOptions, '
     for (const size of CASCADE_SIZES) {
       // Stronger first; as strong (one stylesheet block), a state rule after every resting one; then the size's own
       // rule after the rule for all sizes; then the later layer.
-      const rank = (d: Decl) => [d.strength, d.state ? 1 : 0, d.scope === 'base' ? 0 : 1, d.index];
+      const rank = (d: Decl) => [d.strength, d.state ? 1 : 0, BUCKET_ORDER[d.scope], d.index];
       const best = new Map<string, Decl>();
       for (const d of decls) {
-        if ((d.scope !== 'base' && d.scope !== size) || (d.state !== undefined && d.state !== state)) continue;
+        if (!scopeAppliesAt(d.scope, size) || (d.state !== undefined && d.state !== state)) continue;
         const held = best.get(d.prop);
         if (!held || later(rank(d), rank(held))) best.set(d.prop, d);
       }
@@ -4377,7 +4380,7 @@ export function flattenStates(layers: StyleLayer[], opts: Pick<FlattenOptions, '
     }
     if (!any) continue;
     const packed = packSizes(bySize, false);
-    for (const scope of ['base', ...CASCADE_SIZES] as const) if (packed[scope]) out[styleScopeKey(scope, state)] = packed[scope];
+    for (const scope of RESPONSIVE_SCOPES) if (packed[scope]) out[styleScopeKey(scope, state)] = packed[scope];
   }
   return out;
 }
@@ -4399,7 +4402,7 @@ export function customDisplay(css: unknown): 'none' | 'shown' | undefined {
  */
 export function displayWinner(
   layers: Array<ResponsiveStyles | undefined>,
-  size: 'phone' | 'tablet' | 'desktop'
+  size: ScreenSize
 ): 'none' | 'shown' | undefined {
   let out: 'none' | 'shown' | undefined;
   const ruleDisplay = (folded: StyleProps | undefined, raw: StyleProps | undefined) =>
@@ -4409,7 +4412,10 @@ export function displayWinner(
   for (const raw of layers) {
     if (!raw || typeof raw !== 'object') continue;
     const folded = resolveVisibility(raw);
-    const d = ruleDisplay(folded[size], raw[size]) ?? ruleDisplay(folded.base, raw.base);
+    // The size's own rule, written after the rule for all sizes, wins over it.
+    const d = responsiveScopesAt(size)
+      .reverse()
+      .reduce<'none' | 'shown' | undefined>((won, scope) => won ?? ruleDisplay(folded[scope], raw[scope]), undefined);
     if (d) out = d;
   }
   return out;
@@ -4450,10 +4456,10 @@ export function flattenContainers(layers: StyleLayer[], opts: Pick<FlattenOption
         // Where its rule sits in one stylesheet block: for all sizes, tablet and up (a value kept off phones), a size's
         // own block, then the container ranges'.
         const bucket = ranged
-          ? 5
+          ? BUCKET_ORDER.container
           : at.scope === 'base'
             ? !at.state && wideOnlyStyle(prop, value, layer.wideColumns)
-              ? BUCKET_ORDER.wide
+              ? BUCKET_ORDER.tabletAndUp
               : BUCKET_ORDER.base
             : BUCKET_ORDER[at.scope as Size];
         decls.push({
@@ -4579,14 +4585,14 @@ function shownIn(layers: StyleLayer[], size: Size, range: ContainerScope): boole
     const raw = layer.styles;
     if (!raw || typeof raw !== 'object') return;
     const folded = resolveVisibility(raw);
-    const all = ruleDisplay(folded.base, raw.base);
-    if (all) offer(all === 'shown', [layer.strength, BUCKET_ORDER.base, index, 0]);
-    const here = ruleDisplay(folded[size], raw[size]);
-    if (here) offer(here === 'shown', [layer.strength, BUCKET_ORDER[size], index, 0]);
+    for (const scope of responsiveScopesAt(size)) {
+      const shown = ruleDisplay(folded[scope], raw[scope]);
+      if (shown) offer(shown === 'shown', [layer.strength, BUCKET_ORDER[scope], index, 0]);
+    }
     const inRange = rangeDisplay(raw[range]);
     if (inRange) {
-      offer(inRange === 'shown', [layer.strength, 5, index, 0]);
-      if (displayWinner([raw], size) === 'none') offer(false, [layer.strength, 5, index, 1]);
+      offer(inRange === 'shown', [layer.strength, BUCKET_ORDER.container, index, 0]);
+      if (displayWinner([raw], size) === 'none') offer(false, [layer.strength, BUCKET_ORDER.container, index, 1]);
     }
   });
   return best ? best.shown : true;

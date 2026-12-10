@@ -9,6 +9,15 @@ import {
   wideOnlyStyle,
   type StyleLayer
 } from '@shared/styles';
+import {
+  BUCKET_ORDER,
+  RESPONSIVE_SCOPES,
+  SCREEN_SIZES,
+  TABLET_AND_UP,
+  scopeAppliesAt,
+  screenBucketAppliesAt,
+  type ScreenSize
+} from '@shared/responsive-scopes';
 
 export interface StyleSourceInput {
   prop: string;
@@ -29,7 +38,11 @@ export interface StyleSourceInput {
 
 /** Whether the element's own value for All sizes reaches this size in the generated CSS. */
 export function allSizesReach(prop: string, value: unknown, scope: ResponsiveScope, wideColumns?: boolean): boolean {
-  return value !== undefined && !(scope === 'phone' && wideOnlyStyle(prop, value, wideColumns));
+  // A value kept off phones is written for tablet and up only.
+  return (
+    value !== undefined &&
+    (scope === 'base' || !wideOnlyStyle(prop, value, wideColumns) || screenBucketAppliesAt('tabletAndUp', scope))
+  );
 }
 
 /**
@@ -57,7 +70,8 @@ export function styleUnder({ prop, scope, styles, inherited, designSizesWin, wid
   if (
     designSizesWin &&
     prop === 'columns' &&
-    (scope === 'tablet' || scope === 'desktop') &&
+    scope !== 'base' &&
+    TABLET_AND_UP.sizes.includes(scope) &&
     columnSizesForAllSizes({ base: { ...inherited?.base, ...styles?.base } })
   )
     return { value: undefined, from: undefined };
@@ -65,7 +79,7 @@ export function styleUnder({ prop, scope, styles, inherited, designSizesWin, wid
   // the same CSS wins there.
   if (!designSizesWin && cssRivals(prop).length && inherited?.base?.[prop] !== undefined) {
     const own = cascadeStyles([{ styles, strength: 1, wideColumns }]);
-    const shows = (['phone', 'tablet', 'desktop'] as const).some(
+    const shows = SCREEN_SIZES.some(
       (s) =>
         JSON.stringify(inherited[s]?.[prop]) === JSON.stringify(inherited.base![prop]) &&
         !cssRivals(prop).some((r) => own[s]?.[r] !== undefined)
@@ -198,7 +212,7 @@ export function stateUnder({ prop, scope, state, preview, styles, inherited, des
 } {
   // A container range applies at whatever screen size the canvas shows, and beats it within one layer.
   const range = isContainerScope(scope) ? scope : undefined;
-  const size = scope === 'base' || range ? preview : scope;
+  const size: ScreenSize = scope === 'base' || isContainerScope(scope) ? preview : scope;
   type Source = { styles: ResponsiveStyles | undefined; strength: number; own: boolean; block?: number };
   // Editing a design everywhere, its changes replace its original values in the same rules: one layer, where a
   // value taken away brings back the original.
@@ -224,8 +238,8 @@ export function stateUnder({ prop, scope, state, preview, styles, inherited, des
   sources.forEach((src, index) => {
     for (const [key, props] of Object.entries(src.styles ?? {})) {
       const at = parseStyleScopeKey(key);
-      if (!at || (at.scope !== 'base' && at.scope !== size && at.scope !== range) || (at.state !== undefined && at.state !== state))
-        continue;
+      const applies = at && (isContainerScope(at.scope) ? at.scope === range : scopeAppliesAt(at.scope, size));
+      if (!at || !applies || (at.state !== undefined && at.state !== state)) continue;
       if (at.state && !isStateStyleProp(prop, at.state)) continue;
       const value = props?.[prop];
       if (value === undefined) continue;
@@ -246,7 +260,7 @@ export function stateUnder({ prop, scope, state, preview, styles, inherited, des
         src.strength,
         src.block ?? 0,
         at.state ? 1 : 0,
-        at.scope === 'base' ? 0 : at.scope === range ? 2 : 1,
+        isContainerScope(at.scope) ? BUCKET_ORDER.container : BUCKET_ORDER[at.scope],
         index
       ];
       if (best && !rankAfter(rank, best.rank)) continue;
@@ -273,7 +287,7 @@ export function styleEffective(input: StyleSourceInput): StyleValue | undefined 
 
 /** The values a property ends up with at each size an edit at this scope reaches: under All sizes, every size. */
 export function styleReached(input: StyleSourceInput): StyleValue[] {
-  const scopes: ResponsiveScope[] = input.scope === 'base' ? ['base', 'phone', 'tablet', 'desktop'] : [input.scope];
+  const scopes: readonly ResponsiveScope[] = input.scope === 'base' ? RESPONSIVE_SCOPES : [input.scope];
   return scopes.map((scope) => styleEffective({ ...input, scope })).filter((v): v is StyleValue => v !== undefined);
 }
 

@@ -29,6 +29,7 @@ import {
 } from '@shared/styles';
 import { normalizeColorText } from '@shared/color-names';
 import { isVariableStyleKey, partVariable, variableValueProblem } from '@shared/part-variables';
+import { scopeAppliesAt, type ScreenSize } from '@shared/responsive-scopes';
 import { codeImportantProps, codeTakesOverrides } from '@engine/tree';
 import { designCalled } from '@generator/index';
 import {
@@ -147,8 +148,8 @@ export interface StylePick {
   inState?: StyleState;
   property: string;
   value: StyleValue | null;
-  /** The size the canvas shows (its width's: phone, tablet or desktop). */
-  size: 'phone' | 'tablet' | 'desktop';
+  /** The screen size the canvas shows (its width's, see scopeForWidth). */
+  size: ScreenSize;
   /** Saved without showing early (the AI is changing the project, or the canvas is made to show a state). */
   quiet?: boolean;
 }
@@ -449,7 +450,7 @@ export function stylePreview(p: StylePick): StyleShow | null {
     const at = parseStyleScopeKey(key);
     if (!at || !props || typeof props !== 'object') continue;
     if (p.property === 'layout' && Object.hasOwn(props, 'hidden')) return null;
-    const active = at.scope === 'base' || at.scope === p.size || isContainerScope(at.scope);
+    const active = isContainerScope(at.scope) || scopeAppliesAt(at.scope, p.size);
     if (!active) continue;
     // An offset of a box with a moving picture set to Normal here waits: where the picture moves, the stylesheet may
     // position it with its offsets set to auto (the generator's movingNormal), which a shown offset would cover.
@@ -480,7 +481,7 @@ export function stylePreview(p: StylePick): StyleShow | null {
     cls: t.cls,
     ...(written.some(isBorderDecl) && t.edge() ? { edge: true } : {}),
     // A shorthand with longhands after it in one rule reads back as nothing.
-    ...(repaints ? {} : { rule: p.scope === 'base' ? null : MEDIA_QUERIES[p.scope as keyof typeof MEDIA_QUERIES] })
+    ...(repaints ? {} : { rule: p.scope === 'base' || isContainerScope(p.scope) ? null : MEDIA_QUERIES[p.scope] })
   };
 }
 
@@ -641,7 +642,7 @@ function wayOf(p: StylePick): Way {
  * sizes' under a size's own.
  */
 function comesAfter(o: Way, p: StylePick): boolean {
-  if (o.scope !== 'base' && !isContainerScope(o.scope) && o.scope !== p.size) return false;
+  if (!isContainerScope(o.scope) && !scopeAppliesAt(o.scope, p.size)) return false;
   if (o.inState || isContainerScope(o.scope)) return true;
   if (o.scope === p.scope) return o.property !== p.property;
   return p.scope === 'base' && o.scope === p.size;

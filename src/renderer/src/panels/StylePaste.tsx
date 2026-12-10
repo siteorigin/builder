@@ -16,6 +16,7 @@ import {
 import type { ProjectSnapshot } from '@shared/api';
 import type { ElementRef, StyleValue, TokenDef } from '@shared/types';
 import { STYLE_PROP_MAP, cssRivals } from '@shared/styles';
+import { RESPONSIVE_SCOPES, SCOPE_LABELS } from '@shared/responsive-scopes';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { ChoiceField, Modal, type MenuItem } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
@@ -23,7 +24,6 @@ import { ColorChip } from '../components/ColorPick';
 import { BlockedNote, useProjectBlock } from '../components/BlockedNote';
 import { commitOps, dismissToast, getState, setState, toast, undoAction, useStore, type State } from '../store';
 import {
-  SCOPE_LABELS,
   STATE_LABELS,
   captureStyle,
   changeLabel,
@@ -148,10 +148,7 @@ export function useGroupStyleItems(refs: ElementRef[] | null, label: string, gua
 
 const SCOPE_CHOICES: Array<{ value: PasteScope; label: string }> = [
   { value: 'every', label: 'Match the copy' },
-  { value: 'base', label: 'All sizes' },
-  { value: 'phone', label: 'Phone' },
-  { value: 'tablet', label: 'Tablet' },
-  { value: 'desktop', label: 'Desktop' }
+  ...RESPONSIVE_SCOPES.map((scope) => ({ value: scope, label: SCOPE_LABELS[scope] }))
 ];
 
 /** Rows in the order they came, gathered under the part each lands on. */

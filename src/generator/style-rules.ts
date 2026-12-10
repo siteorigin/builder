@@ -112,14 +112,16 @@ import { safeDecl, inComment } from './tokens';
 import { nodeClass, variantClass, overrideClass, pageNodeClass } from '@shared/component-names';
 import { naturalDisplay, designHasMedia, keepWeakerHides } from '@engine/design-styles';
 import { linkedPresets, presetRules } from '@shared/element-presets';
+import { RESPONSIVE_SCOPES, SCREEN_SIZES, TABLET_AND_UP, responsiveScopesAt, type ScreenSize } from '@shared/responsive-scopes';
 
 /**
- * `wide` holds rules for tablet and desktop together (everything above phone width); `reduced`, the rules for
- * visitors who ask for reduced motion; `states`, the rules for each interactive state at each size.
+ * `tabletAndUp` holds the rules for All sizes kept off phones (see `wideOnlyStyle`), written for every screen from
+ * tablet up (`TABLET_AND_UP`); `reduced`, the rules for visitors who ask for reduced motion; `states`, the rules for
+ * each interactive state at each size.
  */
 type RuleSet = {
   base: string[];
-  wide: string[];
+  tabletAndUp: string[];
   phone: string[];
   tablet: string[];
   desktop: string[];
@@ -142,7 +144,7 @@ const copyLists = () => ({ phone: [] as string[], tablet: [] as string[] });
 const newRules = (editor = false): RuleSet => ({
   editor,
   base: [],
-  wide: [],
+  tabletAndUp: [],
   phone: [],
   tablet: [],
   desktop: [],
@@ -166,7 +168,6 @@ const newRules = (editor = false): RuleSet => ({
     active: copyLists()
   }
 });
-const WIDE_QUERY = '(min-width: 768px)';
 /**
  * The variable the editor's bridge sets to `auto` in Edit (`html[data-so-editing]`, runtime/bridge.client.js), so an
  * element styled to let the pointer pass through stays hoverable, selectable and editable there, while Preview (no
@@ -321,10 +322,12 @@ function unhider(
     ...later
   ].filter(Boolean) as ResponsiveStyles[];
   return (scope: ResponsiveScope): string | null => {
-    const scopes: ResponsiveScope[] = scope === 'base' ? ['base', 'phone', 'tablet', 'desktop'] : ['base', scope];
+    // A hide at any size an edit for All sizes reaches, or at a size by any rule that applies there.
+    const scopes = scope === 'base' ? RESPONSIVE_SCOPES : responsiveScopesAt(scope);
     if (!layers.some((l) => scopes.some((s) => l[s]?.hidden === true))) return null;
     let layout: unknown;
-    for (const l of [...layers, override]) for (const s of ['base', scope] as const) if (l[s]?.layout !== undefined) layout = l[s]!.layout;
+    const reach = scope === 'base' ? (['base'] as const) : responsiveScopesAt(scope);
+    for (const l of [...layers, override]) for (const s of reach) if (l[s]?.layout !== undefined) layout = l[s]!.layout;
     return nodeDisplay(layout) ?? natural;
   };
 }
@@ -340,7 +343,7 @@ export function shownClasses(def: ComponentDefinition, override: ResponsiveStyle
   const mark = shownMark(def);
   if (!override || def.kind !== 'code' || !def.source?.includes(mark)) return '';
   const out = override.base?.hidden === false ? [` ${mark}`] : [];
-  for (const size of ['phone', 'tablet', 'desktop'] as const) if (override[size]?.hidden === false) out.push(` ${mark}--${size}`);
+  for (const size of SCREEN_SIZES) if (override[size]?.hidden === false) out.push(` ${mark}--${size}`);
   return out.join('');
 }
 
@@ -351,7 +354,7 @@ export function shownClasses(def: ComponentDefinition, override: ResponsiveStyle
  * the cascade, and a marked element simply takes whatever display its other rules give it. A nested component's
  * marker names that component, so it never lifts a hide its container sets on the same element.
  */
-const shownGate = (raw: string, size: 'phone' | 'tablet' | 'desktop', mark: string) => `${raw}:not(:where(.${mark}, .${mark}--${size}))`;
+const shownGate = (raw: string, size: ScreenSize, mark: string) => `${raw}:not(:where(.${mark}, .${mark}--${size}))`;
 
 /**
  * Declaration order inside a rule. Composite values come first so the specific ones win (`gap` before `columnGap`,
@@ -557,17 +560,17 @@ function addRules(rules: RuleSet, raw: string, given: ResponsiveStyles | undefin
         .map((d) => `\t${d};`)
         .join('\n')}\n}`
     );
-  for (const scope of ['base', 'phone', 'tablet', 'desktop'] as const) {
+  for (const scope of RESPONSIVE_SCOPES) {
     // Showing a part a weaker layer hides needs an explicit display value, decided before visibility folding, and
     // only in the ranges where it is hidden: anywhere else the weaker layer's own layout must keep applying.
     const shown = scope !== 'base' && input[scope]?.hidden === false && opts.unhide ? opts.unhide(scope) : null;
     const props = styles[scope] ?? (shown ? {} : undefined);
     if (!props) continue;
     const decls: string[] = shown ? [`display: ${shown}`] : [];
-    const wide: string[] = [];
+    const tabletAndUp: string[] = [];
     // What the columns set here hold the grid's items to (#4902), on the items, at the same size and strength.
     const items: string[] = [];
-    const wideItems: string[] = [];
+    const tabletAndUpItems: string[] = [];
     const fallback: string[] = [];
     const reduced: string[] = [];
     // Composite text styles first so explicit typography wins; visibility last so it can override display.
@@ -580,11 +583,11 @@ function addRules(rules: RuleSet, raw: string, given: ResponsiveStyles | undefin
         continue;
       }
       const out = editorDecls(rules, k, restingDecls(opts.frame, opts.link, k, props[k]));
-      const target = scope === 'base' && wideOnlyStyle(k, props[k], opts.wideColumns) ? wide : decls;
+      const target = scope === 'base' && wideOnlyStyle(k, props[k], opts.wideColumns) ? tabletAndUp : decls;
       const safe = out.filter(safeDecl);
       target.push(...safe);
       const cap = safe.length ? gridCapCss(k, props[k]) : null;
-      if (cap) (target === wide ? wideItems : items).push(cap);
+      if (cap) (target === tabletAndUp ? tabletAndUpItems : items).push(cap);
       // The background shorthand resets the layers' longhands: they paint them again, from wherever they are set.
       if (media && k === 'background' && safe.length) target.push(...paintDecls(backgroundImageLayers(props[k]), media.extras));
       // A clip of the element's own, for each of those repaints to cut to.
@@ -607,7 +610,7 @@ function addRules(rules: RuleSet, raw: string, given: ResponsiveStyles | undefin
     if (movesNormal(opts.frame, decls)) rules[scope].push(whereMoving(rule(movingNormal(input, opts))));
     // The hide right after the rule it came from, per size, so it keeps its place in the cascade.
     if (gated && scope === 'base')
-      for (const size of ['phone', 'tablet', 'desktop'] as const)
+      for (const size of SCREEN_SIZES)
         rules.base.push(`@media ${MEDIA_QUERIES[size]} {\n\t${wrap(shownGate(raw, size, opts.gateHides!))} {\n\t\tdisplay: none;\n\t}\n}`);
     else if (gated && scope !== 'base') rules[scope].push(`${wrap(shownGate(raw, scope, opts.gateHides!))} {\n\tdisplay: none;\n}`);
     // At every size: a transition set for one size is turned off wherever the element is. Against important styles
@@ -620,17 +623,20 @@ function addRules(rules: RuleSet, raw: string, given: ResponsiveStyles | undefin
       );
     // Shown at all sizes: each range where it is hidden gets the display its own layout gives it.
     if (scope === 'base' && input.base?.hidden === false && opts.unhide)
-      for (const r of ['phone', 'tablet', 'desktop'] as const) {
+      for (const r of SCREEN_SIZES) {
         const d = input[r]?.hidden === undefined ? opts.unhide(r) : null;
         if (d) rules[r].push(rule([`display: ${d}`]));
       }
-    // Custom CSS has the last word in the wide range too, where these values land after the base rule.
-    if (wide.length && props.customCss !== undefined) wide.push(...styleToCss('customCss', props.customCss).filter(safeDecl));
-    if (wide.length) rules.wide.push(rule(oneStartLine(wide)));
-    if (wideItems.length) rules.wide.push(itemsRule(wideItems));
-    const wideEdge =
-      (opts.link || opts.edge) && wide.length ? themeHoverRules((hover) => wrap(`${raw}${hover}`), wide, opts.important) : null;
-    if (wideEdge) rules.wide.push(wideEdge);
+    // Custom CSS has the last word from tablet up too, where these values land after the base rule.
+    if (tabletAndUp.length && props.customCss !== undefined)
+      tabletAndUp.push(...styleToCss('customCss', props.customCss).filter(safeDecl));
+    if (tabletAndUp.length) rules.tabletAndUp.push(rule(oneStartLine(tabletAndUp)));
+    if (tabletAndUpItems.length) rules.tabletAndUp.push(itemsRule(tabletAndUpItems));
+    const tabletAndUpEdge =
+      (opts.link || opts.edge) && tabletAndUp.length
+        ? themeHoverRules((hover) => wrap(`${raw}${hover}`), tabletAndUp, opts.important)
+        : null;
+    if (tabletAndUpEdge) rules.tabletAndUp.push(tabletAndUpEdge);
   }
   addContainerRules(rules, raw, styles, input, opts);
   addStateRules(rules, raw, input, opts);
@@ -716,9 +722,9 @@ function addContainerRules(rules: RuleSet, raw: string, styles: ResponsiveStyles
     if (decls.some((d) => /^display\s*:/i.test(d))) {
       // Hidden at a screen size by this layer's own rules there: hidden in every container too. A stronger layer's
       // display shows what a weaker one hides, at a container width as at a screen size.
-      const hidden = (['phone', 'tablet', 'desktop'] as const).filter((size) => displayWinner([input], size) === 'none');
-      const hide = (size: 'phone' | 'tablet' | 'desktop') => (opts.gateHides ? wrap(shownGate(raw, size, opts.gateHides)) : selector);
-      if (hidden.length === 3 && !opts.gateHides) list.push(`${selector} {\n\t${mark('display: none')};\n}`);
+      const hidden = SCREEN_SIZES.filter((size) => displayWinner([input], size) === 'none');
+      const hide = (size: ScreenSize) => (opts.gateHides ? wrap(shownGate(raw, size, opts.gateHides)) : selector);
+      if (hidden.length === SCREEN_SIZES.length && !opts.gateHides) list.push(`${selector} {\n\t${mark('display: none')};\n}`);
       else
         for (const size of hidden) list.push(`@media ${MEDIA_QUERIES[size]} {\n\t${hide(size)} {\n\t\t${mark('display: none')};\n\t}\n}`);
     }
@@ -734,8 +740,7 @@ function addContainerRules(rules: RuleSet, raw: string, styles: ResponsiveStyles
 function restoreContainerLayouts(rules: RuleSet, selector: string, styles: ResponsiveStyles, opts: RuleOpts) {
   const unhide = opts.unhide;
   if (!unhide || !opts.under?.length) return;
-  const sizes = ['phone', 'tablet', 'desktop'] as const;
-  const shown = sizes.filter(
+  const shown = SCREEN_SIZES.filter(
     (size) =>
       (styles[size]?.hidden === false || (styles.base?.hidden === false && styles[size]?.hidden === undefined)) && unhide(size) !== null
   );
@@ -749,7 +754,7 @@ function restoreContainerLayouts(rules: RuleSet, selector: string, styles: Respo
     const display = nodeDisplay(layout);
     if (!display) continue;
     const rule = `${selector} {\n\t${mark(`display: ${display}`)};\n}`;
-    if (shown.length === 3) rules.container[scope].push(rule);
+    if (shown.length === SCREEN_SIZES.length) rules.container[scope].push(rule);
     else for (const size of shown) rules.container[scope].push(`@media ${MEDIA_QUERIES[size]} {\n${rule.replace(/^/gm, '\t')}\n}`);
   }
 }
@@ -852,8 +857,8 @@ const containerBlock = (query: string, list: string[]) => `@container ${query} {
 export function emitRules(rules: RuleSet): string {
   const out: string[] = [...rules.base];
   const block = (query: string, list: string[]) => `@media ${query} {\n${list.map((r) => r.replace(/^/gm, '\t')).join('\n')}\n}`;
-  if (rules.wide.length) out.push(block(WIDE_QUERY, rules.wide));
-  for (const scope of ['phone', 'tablet', 'desktop'] as const) {
+  if (rules.tabletAndUp.length) out.push(block(TABLET_AND_UP.mediaQuery, rules.tabletAndUp));
+  for (const scope of SCREEN_SIZES) {
     const list = scope === 'desktop' ? rules[scope] : [...rules.copies.rest[scope], ...rules[scope]];
     if (!list.length) continue;
     out.push(block(MEDIA_QUERIES[scope], list));
