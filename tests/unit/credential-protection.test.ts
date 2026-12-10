@@ -1,6 +1,6 @@
 /**
  * Saved credentials encrypted with a key the operating system keeps (#3200), once the author turns that on: off, nothing
- * reaches the keys and every store's file is plain; on, all eight are encrypted in place and read and saved as before; off
+ * reaches the keys and every store's file is plain; on, every one is encrypted in place and read and saved as before; off
  * again, they are the plain files they were. Keys that are locked, a write that fails halfway, a crash, and saves made
  * during the change lose nothing, and an automated launch never reaches the keys. The real stores over a stand-in for
  * the system's keys.
@@ -68,6 +68,7 @@ const { createMediaHostStore } = await import('../../src/main/media-hosts/store'
 const { CREDENTIAL_STEMS, isPrivateFileName } = await import('../../src/main/project/private-files');
 const { createSiteOriginSession } = await import('../../src/main/siteorigin-session');
 const { createEditorialKeyStore, newOwnerKeys } = await import('../../src/main/editorial/keys');
+const { createFigmaTokenStore } = await import('../../src/main/figma/tokens');
 const { newId } = await import('../../src/shared/editorial/bytes');
 
 const KEY = 'sk-ant-notARealKey-0123456789';
@@ -80,7 +81,9 @@ const SID = `sid_${'Q7'.repeat(21)}x`;
 const OWNER = await newOwnerKeys();
 const MAILBOX = newId();
 const MEDIA = 'bunny-zone-password-5e1f';
-const SECRETS = [KEY, SOURCE, HOST, PASSWORD, GIT, SID, MEDIA, OWNER.encryption.privateKey, OWNER.signing.privateKey];
+// The Figma access token Insert imports frames by link with (#5378).
+const FIGMA = 'figd_notARealToken-0123456789';
+const SECRETS = [KEY, SOURCE, HOST, PASSWORD, GIT, SID, MEDIA, FIGMA, OWNER.encryption.privateKey, OWNER.signing.privateKey];
 const BINDING = `hb_${'0'.repeat(24)}`;
 const REMOTE = `rb_${'0'.repeat(24)}`;
 
@@ -124,6 +127,7 @@ const free = () =>
     fetch: () => Promise.reject(new Error('Nothing is sent.'))
   });
 const editorial = () => createEditorialKeyStore(() => at('editorial-keys.json'));
+const figma = () => createFigmaTokenStore(() => at('figma-credentials.json'));
 /** The project's folder, a real one: the binding records which folder it is. */
 const workingCopy = () => ({ projectId: 'p1', dir: env.userData });
 const webOwner = { projectId: 'p1', dir: '/site', account: 'sftp://me@example.com:22', folder: '/www' };
@@ -139,6 +143,7 @@ async function saveAll() {
   await media().save(mediaOwner, mediaPlace, { password: MEDIA });
   await writeCredentialFile(at('siteorigin-ai-session.json'), JSON.stringify({ installations: { 'https://ai.siteorigin.com': SID } }));
   await editorial().enroll(workingCopy(), { mailboxId: MAILBOX, relay: 'https://siteorigin.link', owner: OWNER });
+  await figma().save(FIGMA);
 }
 /** Every credential, read as the app reads each. */
 async function readAll() {
@@ -151,10 +156,21 @@ async function readAll() {
     media: (await media().values())[0],
     free: (await free().secrets())[0],
     // The owner's keys open only when their private halves are read back whole.
-    editorial: (await editorial().authority(workingCopy()))?.owner.encryptionKeyId
+    editorial: (await editorial().authority(workingCopy()))?.owner.encryptionKeyId,
+    figma: await figma().token()
   };
 }
-const ALL = { ai: KEY, source: SOURCE, host: HOST, web: PASSWORD, git: GIT, media: MEDIA, free: SID, editorial: OWNER.encryption.keyId };
+const ALL = {
+  ai: KEY,
+  source: SOURCE,
+  host: HOST,
+  web: PASSWORD,
+  git: GIT,
+  media: MEDIA,
+  free: SID,
+  editorial: OWNER.encryption.keyId,
+  figma: FIGMA
+};
 
 beforeEach(() => {
   env.userData = mkdtempSync(join(tmpdir(), 'so-protect-'));
@@ -182,11 +198,11 @@ describe('protection off, as every launch starts', () => {
 });
 
 describe('turning protection on and off', () => {
-  it('encrypts all eight files in place, reads and saves through them, and writes back the very files they were', async () => {
+  it('encrypts every credential file in place, reads and saves through them, and writes back the very files they were', async () => {
     useCredentialKeys(fakeKeys());
     await saveAll();
     const before = raw();
-    expect(Object.keys(before)).toHaveLength(8);
+    expect(Object.keys(before).sort()).toEqual([...FILES].sort());
 
     await setCredentialProtection(env.userData, true);
     expect(await credentialProtection(env.userData)).toEqual({ on: true, available: true, problem: null });

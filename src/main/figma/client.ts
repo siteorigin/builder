@@ -30,11 +30,12 @@ const HOLDS_TOKEN =
 
 const fail = (problem: FigmaFetchProblem, message: string): FigmaFrameFetch => ({ ok: false, problem, message });
 
-/** How long to wait, in words, rounded up: "in a minute", "in 3 hours", "in 2 days". */
+/** How long to wait, in words, rounded up: "in a minute", "in 20 minutes", "in an hour", "in 3 hours", "in 2 days". */
 export function figmaWaitWords(seconds: number): string {
   const minutes = Math.max(1, Math.ceil(seconds / 60));
   if (minutes === 1) return 'in a minute';
-  if (minutes < 90) return `in ${minutes} minutes`;
+  if (minutes < 60) return `in ${minutes} minutes`;
+  if (minutes === 60) return 'in an hour';
   const hours = Math.ceil(seconds / 3600);
   if (hours < 48) return `in ${hours} hours`;
   return `in ${Math.ceil(seconds / 86400)} days`;
