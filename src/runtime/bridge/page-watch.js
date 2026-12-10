@@ -84,9 +84,9 @@ export function installPageWatch() {
     // An element deleted before its save, rendered again by an earlier change, is taken out again before it is painted.
     reconcileDeletes();
     // The page re-rendered the element being edited away (an update arrived): the edit is over, unless the update left
-    // its text as it was and it carries on in the element shown in its place (carryEdit, #5297). Text typed into it
-    // is handed to the editor as it would be on leaving it, never dropped: the editor checks it against what the
-    // update changed before it is saved, and keeps it for the author when it cannot be.
+    // its text as it was and it carries on in the element shown in its place (carryEdit, #5297), or waits a moment for
+    // the page to show it. Text typed into it is handed to the editor as it would be on leaving it, never dropped: the
+    // editor checks it against what the update changed before it is saved, and keeps it for the author when it cannot be.
     if (bridge.editing && (!bridge.editing.el.isConnected || markMoved(bridge.editing)) && !carryEdit()) {
       // A link still being typed has nowhere to go: say so, as saving does.
       if (bridge.linkEditor) {

@@ -126,9 +126,10 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
     const named = desc && desc.bind ? (el) => marksText(el, desc) : (el) => el.hasAttribute('data-so-node') && sameDesc(descOf(el), desc);
     while (clicked && !named(clicked)) clicked = clicked.parentElement;
     // The text pressed has been re-rendered since (the save of the text edited before it reached the page, #5297): it is
-    // the same text where the page shows it only once, and the caret finds its words again below.
-    if (!clicked && hit.click && target && !target.isConnected) {
-      const copies = findAll(desc).filter(desc && desc.bind ? typeableText : shownText);
+    // the same text where the page shows it only once, with the words pressed in it, and the caret finds them below.
+    if (!clicked && hit.click && hit.at && target && !target.isConnected) {
+      const shows = desc && desc.bind ? typeableText : shownText;
+      const copies = findAll(desc).filter((c) => shows(c) && textNodes(c).some((n) => n.nodeValue === hit.at.text));
       if (copies.length === 1) clicked = copies[0];
     }
     // The text double-clicked has been replaced since (the page updated): what the author meant to edit is gone.
@@ -171,7 +172,7 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
   let node = hit && hit.at && hit.at.node.deref();
   // The words under the pointer changed before the editor answered: the word clicked is no longer there.
   if (node && el.contains(node) && node.nodeValue !== hit.at.text) return send('textCancel', { desc, editId });
-  if (node && !el.contains(node)) node = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.nodeValue === hit.at.text);
+  if (node && !el.contains(node)) node = textNodes(el).find((n) => n.nodeValue === hit.at.text);
   const rich = el.classList.contains('so-rich');
   // before: the plain text shown as the edit began, so the editor can tell what the author typed over.
   bridge.editing = {
@@ -274,22 +275,31 @@ function listen(el, on) {
     set('compositionend', onEditCompositionEnd);
   }
 }
-/** Where `node` and `offset` fall in the words of `el`, counted in characters. */
+/** The text nodes inside `el`, in order. */
+function textNodes(el) {
+  const out = [];
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) out.push(n);
+  return out;
+}
+/**
+ * Where `node` and `offset` fall in the words of `el`: the characters before it, and whether it is at the start of a
+ * node, so a place between two lines or blocks (the end of one, the start of the next) is put back on the same side.
+ */
 function charsTo(el, node, offset) {
   const r = document.createRange();
   r.setStart(el, 0);
   r.setEnd(node, offset);
-  return r.toString().length;
+  return [r.toString().length, offset === 0];
 }
-/** The place `chars` characters into the words of `el` (charsTo), or its end. */
-function placeAt(el, chars) {
-  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-  let last = null;
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    if (chars <= n.length) return [n, chars];
+/** The place in the words of `el` that charsTo measured, or their end. */
+function placeAt(el, [chars, start]) {
+  const nodes = textNodes(el);
+  for (const n of nodes) {
+    if (start ? chars < n.length : chars <= n.length) return [n, chars];
     chars -= n.length;
-    last = n;
   }
+  const last = nodes.at(-1);
   return last ? [last, last.length] : [el, el.childNodes.length];
 }
 /**
@@ -302,31 +312,74 @@ function noteCaret() {
   if (!e || !s || !s.anchorNode || !e.el.contains(s.anchorNode) || !e.el.contains(s.focusNode)) return;
   e.caret = [charsTo(e.el, s.anchorNode, s.anchorOffset), charsTo(e.el, s.focusNode, s.focusOffset)];
 }
+/** How long an edit whose element the page took away waits for the page to show it again (carryEdit). */
+const CARRY_WAIT_MS = 100;
 /**
  * The page re-rendered the element being edited for an update that left its text as the edit began on it: the save of
  * the text edited just before it, reaching the page as the author types on in the next (#5297). The edit carries on in
  * the element the page shows in its place, the same copy of the same text, with what was typed in it and the caret and
- * the keyboard where they were. False when it cannot, and the edit ends as it did: the update changed this text too (it
- * is checked against what was typed), the page shows other copies now, a composition or the link field is open.
+ * the keyboard where they were. 'wait' while the page has taken the text away without showing it again yet: the next
+ * change to the page, or a moment later, decides. False when it cannot carry on, and the edit ends as it did: the
+ * keyboard was elsewhere (the toolbar, a field, another window), the update changed this text too (what was typed is
+ * checked against it), the page shows other copies now or none that takes the keyboard, a composition or the link field
+ * is open.
  */
 export function carryEdit() {
   const e = bridge.editing;
   if (!e || e.el.isConnected || markMoved(e) || e.composing || bridge.linkEditor || e.nth < 0) return false;
+  const at = document.activeElement;
+  if (!document.hasFocus() || (at && at !== document.body && at !== document.documentElement)) return false;
   const all = findAll(e.desc);
+  if (all.length < e.copies && Date.now() < (e.waitUntil ??= Date.now() + CARRY_WAIT_MS)) {
+    if (!e.waitTimer)
+      e.waitTimer = setTimeout(() => {
+        if (bridge.editing === e && !e.el.isConnected && !carryEdit()) commitEdit(true);
+      }, CARRY_WAIT_MS);
+    return 'wait';
+  }
   const next = all.length === e.copies ? all[e.nth] : null;
   if (!next || next.tagName !== e.el.tagName || next.classList.contains('so-rich') !== e.rich || next.hasAttribute('contenteditable'))
     return false;
+  if (!(e.desc.bind ? typeableText : shownText)(next)) return false;
   if (e.base == null ? next.innerHTML !== e.original : editedForm(next, e.rich) !== e.base) return false;
+  // The page's own markup, which Escape and an unchanged edit leave it showing.
+  const own = next.innerHTML;
+  const outline = e.outline;
+  takeTyping(next);
+  next.focus({ preventScroll: true });
+  if (document.activeElement !== next) {
+    // Shown where it cannot take the keyboard (inside something the page made inert): the edit ends.
+    next.removeAttribute('contenteditable');
+    next.removeAttribute('spellcheck');
+    for (const [p, value, priority] of e.outline)
+      if (value) next.style.setProperty(p, value, priority);
+      else next.style.removeProperty(p);
+    next.style.cursor = '';
+    e.outline = outline;
+    return false;
+  }
+  clearTimeout(e.waitTimer);
+  e.waitTimer = 0;
+  e.waitUntil = undefined;
   const old = e.el;
   const toolbar = !!bridge.toolbar;
   if (toolbar) closeToolbar();
   listen(old, false);
-  // What was typed goes with it; untouched text keeps the page's own nodes, which Svelte still owns.
-  if (old.innerHTML !== e.original) next.replaceChildren(...old.childNodes);
+  if (old.innerHTML !== e.original) {
+    // What was typed goes with it. A line of text is typed into the page's own text node, which Svelte still owns and
+    // writes the next update into.
+    const words = textNodes(next);
+    if (
+      !e.rich &&
+      words.length === 1 &&
+      [...old.childNodes].every((n) => n.nodeType === Node.TEXT_NODE || n.nodeType === Node.COMMENT_NODE)
+    )
+      words[0].nodeValue = old.textContent;
+    else next.replaceChildren(...old.childNodes);
+  }
   e.el = next;
-  takeTyping(next);
+  e.original = own;
   listen(next, true);
-  next.focus({ preventScroll: true });
   if (e.caret) {
     const r = document.createRange();
     const [anchor, focus] = e.caret.map((c) => placeAt(next, c));
@@ -624,6 +677,7 @@ function endEdit() {
   // edit a second time.
   listen(el, false);
   document.removeEventListener('selectionchange', noteCaret);
+  clearTimeout(bridge.editing.waitTimer);
   clearTimeout(checkpointTimer);
   checkpointTimer = 0;
   el.removeAttribute('contenteditable');

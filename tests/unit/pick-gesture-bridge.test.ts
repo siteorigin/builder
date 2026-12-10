@@ -58,6 +58,24 @@ async function editText(editId: string, node = 'title') {
 const ends = async () =>
   (await flushed()).filter((m) => ['textCancel', 'textCommit', 'editLeftByKey'].includes(m.type)).map((m) => [m.type, m.payload.editId]);
 
+/**
+ * The page renders the heading afresh, as a hot update does, showing `words`: in place, or (`later`) taken away first and
+ * shown again a moment later. `before` runs in the page first, in the same task.
+ */
+const rerender = (words: string, { later = false, before = '' } = {}) =>
+  frame.evaluate(`(() => {
+    ${before};
+    const fresh = document.createElement('h1');
+    fresh.setAttribute('data-so-node', 'title');
+    fresh.setAttribute('data-so-ctx', 'page:p');
+    fresh.textContent = ${JSON.stringify(words)};
+    const old = document.querySelector('[data-so-node="title"]');
+    if (!${later}) return old.replaceWith(fresh);
+    const at = old.parentElement;
+    old.remove();
+    setTimeout(() => at.prepend(fresh), 30);
+  })()`);
+
 describe.skipIf(!browserInstalled)('where the keyboard is, as the bridge reports it', () => {
   beforeAll(async () => {
     browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
@@ -227,15 +245,6 @@ describe.skipIf(!browserInstalled)('where the keyboard is, as the bridge reports
 
   it('carries an edit on through an update that renders its text again as it was, and ends it when the text changed (#5297)', async () => {
     const title = frame.locator('[data-so-node="title"]');
-    /** The page renders the heading afresh, as a hot update does, showing `words`. */
-    const rerender = (words: string) =>
-      frame.evaluate(`(() => {
-        const fresh = document.createElement('h1');
-        fresh.setAttribute('data-so-node', 'title');
-        fresh.setAttribute('data-so-ctx', 'page:p');
-        fresh.textContent = ${JSON.stringify(words)};
-        document.querySelector('[data-so-node="title"]').replaceWith(fresh);
-      })()`);
     await editText('e-carry');
     const words = await title.innerText();
     await page.keyboard.press('End');
@@ -254,5 +263,25 @@ describe.skipIf(!browserInstalled)('where the keyboard is, as the bridge reports
     await expect.poll(() => title.getAttribute('contenteditable')).toBeNull();
     const commits = (await flushed()).filter((m) => m.type === 'textCommit');
     expect(commits.map((m) => [m.payload.editId, (m.payload as { detached?: unknown }).detached])).toEqual([['e-carry', true]]);
+  });
+
+  it('waits a moment for text an update shows again later, and leaves the keyboard where it went (#5297)', async () => {
+    const title = frame.locator('[data-so-node="title"]');
+    await editText('e-late');
+    const words = await title.innerText();
+    await page.keyboard.press('End');
+    await page.keyboard.type('c');
+    await rerender(words, { later: true });
+    await expect.poll(() => title.getAttribute('contenteditable')).not.toBeNull();
+    expect(await focused()).toBe('title');
+    expect(await title.innerText()).toBe(`${words}c`);
+    expect(await ends()).toEqual([]);
+    // The keyboard moves to the header's link as the update renders the heading again: the edit ends there, and the
+    // keyboard stays on the link.
+    await rerender(words, { before: `document.querySelector('[data-so-node="about"]').focus()` });
+    await expect.poll(() => title.getAttribute('contenteditable')).toBeNull();
+    const commits = (await flushed()).filter((m) => m.type === 'textCommit');
+    expect(commits.map((m) => [m.payload.editId, (m.payload as { detached?: unknown }).detached])).toEqual([['e-late', true]]);
+    expect(await focused()).toBe('about');
   });
 });
