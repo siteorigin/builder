@@ -183,7 +183,7 @@ describe('generated site', () => {
     s = run(s, { type: 'page.create', pageId: 'pg_other', title: 'Other', route: '/other/' });
     const files = generateProject(s);
     const home = files.get(pageFile(s.pages[s.site.homePageId]))!;
-    expect(home).toMatch(new RegExp(`import SoButtonAction from '[^']*/runtime/${BUTTON_ACTION_FILE}'`));
+    expect(home).toContain(`import SoButtonAction from "../lib/siteorigin/runtime/${BUTTON_ACTION_FILE}";`);
     expect(home).toMatch(/<SoButtonAction action=\{\{"kind":"copy","text":"Say \\"hi\\" \\u003c\/script>"\}\} appearance=\{"primary"\}/);
     expect(files.get(pageFile(s.pages.pg_other))).not.toContain('ButtonAction');
     const helper = files.get(`src/lib/siteorigin/runtime/${BUTTON_ACTION_FILE}`)!;
@@ -211,15 +211,17 @@ describe('generated site', () => {
 
 describe('plain HTML pages', () => {
   it('keeps a page with such a button off plain HTML, and says why', () => {
-    const b = withButton();
-    const s = run(b, { type: 'page.update', pageId: b.site.homePageId, preferStaticHtml: true });
-    const before = staticHtmlVerdict(s, s.site.homePageId);
-    const t = setAction(s, 'n_copy', { kind: 'copy', text: 'SAVE10' });
-    const after = staticHtmlVerdict(t, t.site.homePageId);
+    const plain = { kind: 'page' as const, id: 'pg_plain' };
+    let s = run(fresh(), { type: 'page.create', pageId: plain.id, title: 'Plain', route: '/plain/' });
+    s = run(
+      s,
+      { type: 'page.update', pageId: plain.id, showHeader: false, showFooter: false, preferStaticHtml: true } as EditOperation,
+      { type: 'node.insert', owner: plain, primitive: 'button', newNodeId: 'n_copy', text: 'Copy' } as EditOperation
+    );
+    expect(staticHtmlVerdict(s, plain.id)).toEqual({ static: true });
+    const after = staticHtmlVerdict(setAction(s, 'n_copy', { kind: 'copy', text: 'SAVE10' }, plain), plain.id);
     expect(after).toMatchObject({ static: false, blocker: 'button-action' });
     if (!after.static) expect(staticHtmlReason(after)).toMatch(/copies text or calls the site’s API/);
-    // Whatever kept it off before, the button now does too, as the first reason only when nothing else did.
-    if (before.static) expect(after.static).toBe(false);
   });
 });
 

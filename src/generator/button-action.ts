@@ -33,8 +33,8 @@ export function buttonActionSvelte(instrument = false): string {
     : '';
   // The editor's own frame is never given the clipboard, so the preview says where copying can be tried.
   const copyFailed = instrument
-    ? `window.parent === window ? text.actionCopyFailed : 'The editor’s preview can’t copy. Open the page in a browser to try it.'`
-    : 'text.actionCopyFailed';
+    ? `window.parent === window ? text().actionCopyFailed : 'The editor’s preview can’t copy. Open the page in a browser to try it.'`
+    : 'text().actionCopyFailed';
   return `<script>
 	/**
 	 * A button that copies text to the visitor's clipboard (\`action\`: { kind: 'copy', text }) or calls one of the
@@ -49,6 +49,7 @@ export function buttonActionSvelte(instrument = false): string {
 	import { visitorText } from './visitor-text.js';
 
 	let { action = null, appearance = '', children, ...rest } = $props();
+	// The words in the page's language, read as each status is said.
 	const text = visitorText();
 	let status = $state('');
 	let busy = $state(false);
@@ -78,18 +79,18 @@ export function buttonActionSvelte(instrument = false): string {
 				writing = Promise.reject(error);
 			}
 			writing.then(
-				() => mine === turn && say(text.actionCopied),
+				() => mine === turn && say(text().actionCopied),
 				() => mine === turn && say(${copyFailed})
 			);
 		} else if (action?.kind === 'api' && typeof action.route === 'string') {
 			busy = true;
-			status = text.actionWorking;
+			status = text().actionWorking;
 			request = new AbortController();
 			// The site's own address only: a redirect elsewhere fails rather than reaching another site.
 			fetch(resolve(action.route), { method: 'GET', mode: 'same-origin', credentials: 'same-origin', signal: request.signal })
 				.then(
-					(response) => mine === turn && say(response.ok ? text.actionDone : text.actionFailed),
-					() => mine === turn && say(text.actionFailed)
+					(response) => mine === turn && say(response.ok ? text().actionDone : text().actionFailed),
+					() => mine === turn && say(text().actionFailed)
 				)
 				.finally(() => {
 					if (mine !== turn) return;
