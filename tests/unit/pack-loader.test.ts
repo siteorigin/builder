@@ -9,7 +9,7 @@ import { delimiter, join, relative, sep } from 'node:path';
 import sharp from 'sharp';
 import type { ComponentDefinition } from '@shared/types';
 import { BUNDLED_PACK_IDS, type AuthoredPack, type PackManifest } from '@catalogue/pack';
-import { COVER_VIEWPORTS, SITE_TYPES, coverFile } from '@catalogue/content';
+import { COVER_SCALE, COVER_VIEWPORTS, SITE_TYPES, coverFile, coverPixels } from '@catalogue/content';
 import { P, createPack } from '@catalogue/dsl';
 import { builtinFont } from '@catalogue/builtin-fonts';
 import { buildPack, fileSource, writeRelease } from '../../src/main/packs/build';
@@ -2150,14 +2150,17 @@ describe('site kit covers (#5058)', () => {
       for (const c of kit.covers!) {
         const screen = COVER_VIEWPORTS[c.viewport];
         expect(c.file).toBe(coverFile(kit.id, c.page, c.viewport, c.variation));
-        expect([c.width, c.height]).toEqual([screen.width, screen.height]);
+        // Its screen's size at a whole density up to the one covers are drawn at (#5210).
+        const scale = c.width / screen.width;
+        expect(Number.isInteger(scale) && scale >= 1 && scale <= COVER_SCALE, `${c.file} is ${c.width}×${c.height}`).toBe(true);
+        expect([c.width, c.height]).toEqual([screen.width * scale, screen.height * scale]);
         const style = c.variation ? ` in its ${pack.styleVariations!.find((v) => v.id === c.variation)!.name} style` : '';
         expect(c.alt).toBe(
           `Foundation: the ${kit.pages.find((p) => p.key === c.page)!.title} page of its ${kit.name} site kit${style}, ${c.viewport === 'phone' ? 'on a phone' : 'at desktop width'}.`
         );
         expect(files.get(c.file)!.size).toBeLessThanOrEqual(screen.maxBytes);
         const picture = await sharp(join(dir, c.file)).metadata();
-        expect([picture.format, picture.width, picture.height]).toEqual(['webp', screen.width, screen.height]);
+        expect([picture.format, picture.width, picture.height]).toEqual(['webp', c.width, c.height]);
       }
     }
     // The editor reads a cover as it reads a thumbnail, and nothing else of the release.
@@ -2176,12 +2179,22 @@ describe('site kit covers (#5058)', () => {
       [
         'a cover drawn at another size',
         (m) => (business(m).covers![1].height = 800),
-        'Site kit Business\'s phone cover of the page "home" is 390×800; a phone cover is 390×844.'
+        'Site kit Business\'s phone cover of the page "home" is 390×800; a phone cover is 390×844 or 780×1688.'
       ],
       [
         'a cover drawn at another width only',
         (m) => (business(m).covers![0].width = 1440),
-        'Site kit Business\'s desktop cover of the page "home" is 1440×800; a desktop cover is 1280×800.'
+        'Site kit Business\'s desktop cover of the page "home" is 1440×800; a desktop cover is 1280×800 or 2560×1600.'
+      ],
+      [
+        'a cover drawn denser than covers are drawn',
+        (m) => Object.assign(business(m).covers![0], coverPixels('desktop', COVER_SCALE + 1)),
+        'Site kit Business\'s desktop cover of the page "home" is 3840×2400; a desktop cover is 1280×800 or 2560×1600.'
+      ],
+      [
+        'a cover drawn at a density between two whole ones',
+        (m) => Object.assign(business(m).covers![1], { width: 585, height: 1266 }),
+        'Site kit Business\'s phone cover of the page "home" is 585×1266; a phone cover is 390×844 or 780×1688.'
       ],
       [
         'two covers drawn to one file',
@@ -2253,6 +2266,34 @@ describe('site kit covers (#5058)', () => {
     replaceListed(third.dir, 'covers/phone.business.home.webp', narrow);
     await expect(loadPackDir(third.dir, bundled(third.root))).rejects.toThrow(
       'covers/phone.business.home.webp is 360×844, but the pack lists 390×844.'
+    );
+  });
+
+  it('loads covers drawn at the density the pack build draws them at, and holds each picture to the size its record gives (#5210)', async () => {
+    const { root, dir } = foundationCopy();
+    const covers = business(manifestOf(dir)).covers!;
+    // Each of Business's own covers drawn again at COVER_SCALE, listed with its new size and hash.
+    const dense = new Map<string, Buffer>();
+    for (const c of covers.filter((x) => x.variation === undefined)) {
+      const { width, height } = coverPixels(c.viewport);
+      dense.set(c.file, await sharp(join(dir, c.file)).resize(width, height).webp({ quality: 80 }).toBuffer());
+    }
+    for (const [file, bytes] of dense) replaceListed(dir, file, bytes);
+    edit(dir, (m) => {
+      for (const c of business(m).covers!) if (dense.has(c.file)) Object.assign(c, coverPixels(c.viewport));
+    });
+    const { pack } = await loadPackDir(dir, bundled(root));
+    const loaded = pack
+      .siteKits!.find((k) => k.id === 'business')!
+      .covers!.find((c) => c.variation === undefined && c.viewport === 'phone')!;
+    expect([loaded.width, loaded.height]).toEqual([780, 1688]);
+    expect([loaded.width, loaded.height]).toEqual([COVER_VIEWPORTS.phone.width * COVER_SCALE, COVER_VIEWPORTS.phone.height * COVER_SCALE]);
+
+    // A record of a dense cover whose file still holds the picture drawn at 1× is not the picture it names.
+    const stale = foundationCopy();
+    edit(stale.dir, (m) => Object.assign(business(m).covers![1], coverPixels('phone')));
+    await expect(loadPackDir(stale.dir, bundled(stale.root))).rejects.toThrow(
+      'covers/phone.business.home.webp is 390×844, but the pack lists 780×1688.'
     );
   });
 

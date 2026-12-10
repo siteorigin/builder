@@ -899,9 +899,21 @@ export function captureAlt(
 }
 
 /**
- * Draw every page of each of the pack's site kits on every one of COVER_VIEWPORTS (kitPagesHtml, drawKitPages): with
- * `opts.covers`, its cover in each of the kit's cover styles (#5133), and with `opts.captures`, its full-length capture
- * in the kit's own style, at its screen's density on a page loaded for it (#5211). Each picture is found in `cacheDir` when the same page
+ * The part of every cover's cache key that says how covers are drawn: what a cover looks like depends on its screen's
+ * size and how densely it is drawn (`scale`), not the weight it is allowed. A cover drawn another way is never found
+ * in the cache under this key (#5210).
+ */
+export function coverCacheSettings(scale: number = COVER_SCALE): string {
+  const screens = Object.entries(COVER_VIEWPORTS).map(([viewport, { width, height }]) => [viewport, width, height]);
+  return createHash('sha256')
+    .update(JSON.stringify([COVER_RENDERER, screens, scale, COVER_WEBP]))
+    .digest('hex');
+}
+
+/**
+ * Draw every page of each of the pack's site kits on every one of COVER_VIEWPORTS (kitPagesHtml, drawKitPages), each
+ * page loaded once for its pictures: with `opts.covers`, its cover in each of the kit's cover styles (#5133), and with
+ * `opts.captures`, its full-length capture in the kit's own style, at its screen's density (#5211). Each picture is found in `cacheDir` when the same page
  * was drawn with the same fonts and pictures before. `files` and `opts.media` are as renderPreviews takes them. A kit
  * gets all its covers, in every style, or none, and all its captures or none: with `opts.require`, a picture that cannot
  * be drawn whole, or one heavier than its screen allows, fails the build; without it, its kit goes without that kind of
@@ -915,11 +927,7 @@ export async function renderKitPictures(
 ): Promise<{ covers: RenderedCovers | null; captures: RenderedCaptures | null }> {
   registerPacks([pack]);
   const { fontBytes, key: filesKey } = drawnWith(files, opts.media);
-  // What a cover looks like depends on its screen's size and how densely it is drawn, not the weight it is allowed.
-  const screens = Object.entries(COVER_VIEWPORTS).map(([viewport, { width, height }]) => [viewport, width, height]);
-  const coverSettings = createHash('sha256')
-    .update(JSON.stringify([COVER_RENDERER, screens, COVER_SCALE, COVER_WEBP]))
-    .digest('hex');
+  const coverSettings = coverCacheSettings();
   // A capture's height and quality depend on what it may weigh and how tall it may be, and where it is cut on how
   // the page is measured: each screen's own limits, so a change to one screen's draws only its captures again.
   const captureSettings = (viewport: CoverViewport) =>

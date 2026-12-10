@@ -19,6 +19,7 @@ import { packFileInfo } from '../../src/main/packs/files';
 import {
   CAPTURES_INDEX,
   capturePage,
+  coverCacheSettings,
   cutAt,
   frameOf,
   inkBoundsSource,
@@ -29,7 +30,7 @@ import {
   renderPreviews,
   writeCaptures
 } from '../../scripts/packs/previews';
-import { CAPTURE_VIEWPORTS, COVER_VIEWPORTS, captureFile, coverFile, type KitCapture } from '@catalogue/content';
+import { CAPTURE_VIEWPORTS, COVER_SCALE, COVER_VIEWPORTS, captureFile, coverFile, type KitCapture } from '@catalogue/content';
 import { CATALOGUE_IMAGE_MAX_BYTES } from '../../src/main/packs/catalogue-images';
 import { CATALOGUE_PICTURE_LIMITS } from '@catalogue/catalogue-index';
 import type { ThemePack } from '@catalogue/pack';
@@ -302,9 +303,26 @@ describe.skipIf(!browserInstalled)('site kit covers (#5058)', () => {
       const screen = COVER_VIEWPORTS[c.viewport];
       const webp = drawn.bytes.get(c.file)!;
       const picture = await sharp(webp).metadata();
-      expect([picture.format, picture.width, picture.height], c.file).toEqual(['webp', screen.width, screen.height]);
-      expect([c.width, c.height], c.file).toEqual([screen.width, screen.height]);
+      // Drawn at twice its screen's pixels, so a 2× display never enlarges it, and listed at the size it really is (#5210).
+      const pixels = c.viewport === 'desktop' ? [2560, 1600] : [780, 1688];
+      expect([screen.width * COVER_SCALE, screen.height * COVER_SCALE]).toEqual(pixels);
+      expect([picture.format, picture.width, picture.height], c.file).toEqual(['webp', ...pixels]);
+      expect([c.width, c.height], c.file).toEqual(pixels);
       expect(webp.length, c.file).toBeLessThanOrEqual(screen.maxBytes);
+    }
+    // What a cover is cached under says how densely it is drawn: one drawn at 1× is never found for one drawn at 2×.
+    expect(coverCacheSettings(1)).not.toBe(coverCacheSettings());
+    const kept = readdirSync(cache).filter((f) => f.endsWith('.cover.webp'));
+    expect(kept.length).toBe(covers.length);
+    for (const f of kept) {
+      const { width, height } = await sharp(join(cache, f)).metadata();
+      expect(
+        [
+          [2560, 1600],
+          [780, 1688]
+        ],
+        f
+      ).toContainEqual([width, height]);
     }
     // Each page is a picture of its own on each screen, not one page drawn for every cover.
     const hashes = new Set([...drawn.bytes.values()].map((b) => b.toString('base64')));
@@ -467,7 +485,7 @@ describe.skipIf(!browserInstalled)('full-length captures of site kit pages (#514
     const home = list.filter((c) => c.page === kit.pages[0].key);
     for (const c of home)
       expect(c.height, c.file).toBeGreaterThan(CAPTURE_VIEWPORTS[c.viewport].height * CAPTURE_VIEWPORTS[c.viewport].deviceScaleFactor * 2);
-    // Its top is its cover: the same first screen, as a visitor first sees it, at twice the pixels each way.
+    // Its top is its cover: the same first screen, as a visitor first sees it, at twice the pixels each way (a cover is drawn at COVER_SCALE, #5210).
     const top = await sharp(captures!.bytes.get(home[0].file)!)
       .extract({ left: 0, top: 0, width: 2560, height: 1600 })
       .resize(1280, 800)

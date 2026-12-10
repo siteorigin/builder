@@ -267,9 +267,17 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
   });
 
   /** Opens the page, with each catalogue picture answered in turn by `answers` (none: it never answers). */
-  async function open(answers: Record<string, unknown[]>, { cards, staged }: { cards?: 'gallery' | 'chosen'; staged?: boolean } = {}) {
+  async function open(
+    answers: Record<string, unknown[]>,
+    {
+      cards,
+      staged,
+      scale = 1,
+      catalogue = offers
+    }: { cards?: 'gallery' | 'chosen'; staged?: boolean; scale?: number; catalogue?: typeof offers } = {}
+  ) {
     // Tall enough to show every preview at once: the editor's styles let no page scroll.
-    context = await browser.newContext({ viewport: { width: 1200, height: 2000 } });
+    context = await browser.newContext({ viewport: { width: 1200, height: 2000 }, deviceScaleFactor: scale });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
@@ -279,7 +287,7 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
         : route.fulfill({
             contentType: 'text/html; charset=utf-8',
-            body: `<!doctype html><meta charset="utf-8"><style>${css} .frame { flex: 1; }</style><body><div id="root"></div><script>${BRIDGE}window.__answers = ${data(answers)};window.__packs = ${data([foundation])};window.__offers = ${data(offers)};window.__cards = ${data(cards ?? null)};window.__staged = ${!!staged};</script><script src="/app.js"></script>`
+            body: `<!doctype html><meta charset="utf-8"><style>${css} .frame { flex: 1; }</style><body><div id="root"></div><script>${BRIDGE}window.__answers = ${data(answers)};window.__packs = ${data([foundation])};window.__offers = ${data(catalogue)};window.__cards = ${data(cards ?? null)};window.__staged = ${!!staged};</script><script src="/app.js"></script>`
           })
     );
     await page.goto(`${SITE}/`);
@@ -521,6 +529,53 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
       return { frame: el.getBoundingClientRect().width, width: r.width, height: r.height, natural: img.naturalWidth };
     })()`);
     expect(phone).toEqual({ frame: 402, width: 390, height: 4000, natural: 780 });
+  });
+
+  it('never draws a cover on the stage wider than its pixels fill on a 2× screen, standing alone or in for the whole page (#5210)', async () => {
+    const ready = [{ state: 'ready' }];
+    const covers = (selector: string) =>
+      page.evaluate<{ width: number; height: number }>(`(() => {
+        const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+        return { width: Math.round(r.width), height: Math.round(r.height) };
+      })()`);
+    const answers = { [sha('home-desktop')]: ready, [sha('home-phone')]: ready, [sha('products-desktop')]: ready };
+    // Covers of 1280×800 and 390×844 pixels on a 2× screen: at most 640 and 195 CSS pixels wide, in a stage with room
+    // for more (900×500).
+    await open(answers, { staged: true, scale: 2 });
+    // Home's cover standing in while its whole page comes (it never does here), in a sheet as wide as the stage.
+    await expect.poll(() => named('#stage .kit-stage-sheet .kit-cover img')).toBe(sha('home-desktop'));
+    expect(await page.locator('#stage').locator('.kit-stage-pane').getAttribute('data-mode')).toBe('scroll');
+    expect(await covers('#stage .kit-stage-sheet .kit-cover')).toEqual({ width: 640, height: 400 });
+    // Products, its cover alone, would fit the stage at 800×500.
+    await page.evaluate(`window.__stage({ page: 'products' })`);
+    await expect.poll(() => named('#stage .kit-stage-layer:not([data-hidden]) img')).toBe(sha('products-desktop'));
+    await expect.poll(() => page.locator('#stage').locator('.kit-stage-layer').count()).toBe(1);
+    expect(await covers('#stage .kit-cover')).toEqual({ width: 640, height: 400 });
+    // Home on a phone would stand 231×500.
+    await page.evaluate(`window.__stage({ page: 'home', device: 'phone' })`);
+    await expect
+      .poll(() => named('#stage .kit-stage-layer:not([data-hidden]) .kit-stage-pane[data-viewport="phone"] img'))
+      .toBe(sha('home-phone'));
+    await expect.poll(() => page.locator('#stage').locator('.kit-stage-layer').count()).toBe(1);
+    expect(await covers('#stage .kit-stage-pane[data-viewport="phone"] .kit-cover')).toEqual({ width: 195, height: 422 });
+    await context.close();
+
+    // The same covers drawn at twice the pixels fill the stage as they did at 1×.
+    const dense = {
+      ...offers,
+      covers: offers.covers.map((c) => (c.kit === 'shop' ? { ...c, width: c.width * 2, height: c.height * 2 } : c))
+    };
+    await open(answers, { staged: true, scale: 2, catalogue: dense });
+    await page.evaluate(`window.__stage({ page: 'products' })`);
+    await expect.poll(() => named('#stage .kit-stage-layer:not([data-hidden]) img')).toBe(sha('products-desktop'));
+    await expect.poll(() => page.locator('#stage').locator('.kit-stage-layer').count()).toBe(1);
+    expect(await covers('#stage .kit-cover')).toEqual({ width: 800, height: 500 });
+    await page.evaluate(`window.__stage({ page: 'home', device: 'phone' })`);
+    await expect
+      .poll(() => named('#stage .kit-stage-layer:not([data-hidden]) .kit-stage-pane[data-viewport="phone"] img'))
+      .toBe(sha('home-phone'));
+    await expect.poll(() => page.locator('#stage').locator('.kit-stage-layer').count()).toBe(1);
+    expect(await covers('#stage .kit-stage-pane[data-viewport="phone"] .kit-cover')).toEqual({ width: 231, height: 500 });
   });
 
   it('follows the style chosen, keeping the page chosen, and never shows another style’s picture under its name (#5133)', async () => {

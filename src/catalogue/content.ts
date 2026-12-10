@@ -212,14 +212,14 @@ export interface SiteKit extends ContentCard {
  * cover may weigh, which the pack build and the loader hold each one to.
  *
  * A cover is drawn at COVER_SCALE device pixels to each CSS pixel (#5210), so the Themes stage, which shows a desktop
- * cover up to its screen's width, never enlarges one on a 2× display. Four times the pixels of the 1× covers before
- * it weigh more: the budgets are those 1× covers' heaviest (about 77 KB on a desktop and 36 KB on a phone, at the
- * same WebP quality) times four with room for photo-heavy pages and the theme's other style variations, each drawn
- * the same way (#5133). They stay a fraction of the 4 MB the catalogue's picture fetcher takes for one picture.
+ * cover up to its screen's width, never enlarges one on a 2× display. The budgets were set for covers drawn at 1×
+ * and hold at 2×: Foundation's covers drawn at 2×, 55 on each screen across its kits' pages and style variations
+ * (#5133), weigh at most 187 KB on a desktop and 87 KB on a phone (a median of 85 KB and 57 KB), a fraction of the
+ * 4 MB the catalogue's picture fetcher takes for one picture.
  */
 export const COVER_VIEWPORTS = {
-  desktop: { width: 1280, height: 800, maxBytes: 384 * 1024 },
-  phone: { width: 390, height: 844, maxBytes: 192 * 1024 }
+  desktop: { width: 1280, height: 800, maxBytes: 256 * 1024 },
+  phone: { width: 390, height: 844, maxBytes: 128 * 1024 }
 } as const;
 
 export type CoverViewport = keyof typeof COVER_VIEWPORTS;
