@@ -15,7 +15,7 @@ import { publicUrl } from '@shared/public-url';
 import { searchService } from '@shared/site-search';
 import { TURNSTILE_PROP, formFieldsAsSent, formKeyClashes, formServiceSetup, formUnchoosable, isFormContract } from '@shared/form-contract';
 import { withChoiceSources } from '@shared/form-choice-sources';
-import { LOCAL_URL_CODE, SHOPIFY_UNCONNECTED, websiteTrees } from '@pipeline/validate';
+import { API_ACTION_STATIC_CODE, LOCAL_URL_CODE, SHOPIFY_UNCONNECTED, websiteTrees } from '@pipeline/validate';
 import { serviceOf } from '@pipeline/website-forms';
 import { hostRuleMessages } from '@generator/host-redirects';
 import { collectionRouteOwner } from '@shared/collections';
@@ -91,6 +91,11 @@ export function destinationForDiagnostic(state: ProjectState, d: Diagnostic): Ed
     return { kind: 'pageSeo', pageId: d.owner.id, field: 'translationReview' };
   // A shop section that shows visitors nothing while the site has no store: the store is connected in Site settings.
   if (d.code === SHOPIFY_UNCONNECTED) return { kind: 'siteSection', section: 'site-shopify' };
+  // A button that calls the site's API on a site built without its server: the button, where it is (#5392).
+  if (d.code === API_ACTION_STATIC_CODE) {
+    const target = diagnosticTarget(state, d);
+    return target ? { kind: 'element', owner: target.owner, nodeId: target.nodeId } : null;
+  }
   // An image with no description or no picture, a button with no link, a link to a draft: the field that holds it, in
   // the Inspector.
   const field = fieldDestination(state, d);

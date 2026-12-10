@@ -1,8 +1,9 @@
 /**
  * Buttons that copy text or call the site's own API endpoint (#5392), in a real browser. On the website, a click copies
  * the text, or calls the endpoint once with a GET, and a status message says what happened (copied, couldn't copy,
- * working, done, failed), for screen readers too, while the button keeps its name. In the editor, with the real
- * preview bridge, nothing runs in Edit, nor in a frame the editor only shows the page in; the canvas's Preview runs it.
+ * working, done, failed), for screen readers too, while the button keeps its name, one message at a time. In the
+ * editor, with the real preview bridge, nothing runs in Edit, nor in a frame the editor only shows the page in; the
+ * canvas's Preview runs it, as does a live session guest's viewer.
  */
 import { existsSync } from 'node:fs';
 import { chromium, type Browser, type Frame, type Page } from 'playwright';
@@ -57,16 +58,22 @@ describe.skipIf(!browserInstalled)('button actions in a browser', () => {
     problems: string[];
     /** The requests that reached /api/stock. */
     calls: string[];
-    /** How the next call to /api/stock is answered. */
-    answer: { status: number; hold?: Promise<void> };
+    /** How the next call to /api/stock is answered: `moved` sends it on to /sign-in, which answers 200. */
+    answer: { status: number; hold?: Promise<void>; moved?: boolean };
+    /** The requests that reached /sign-in. */
+    signIns: number[];
   }
 
-  /** The website (`clean`, the page on its own) or the editor's variant in a frame of a stand-in editor with the bridge. */
-  async function open(variant: 'clean' | 'dev'): Promise<Opened> {
+  /**
+   * The website (`clean`, the page on its own), the editor's variant in a frame of a stand-in editor with the bridge
+   * (`dev`), or the editor's variant in a live session guest's viewer frame, which has no bridge (`guest`).
+   */
+  async function open(variant: 'clean' | 'dev' | 'guest'): Promise<Opened> {
     const page = await browser.newPage();
     const problems: string[] = [];
     const calls: string[] = [];
     const answer: Opened['answer'] = { status: 200 };
+    const signIns: number[] = [];
     page.on('console', (m) => {
       if ((m.type() === 'warning' || m.type() === 'error') && !m.text().startsWith('Failed to load resource')) problems.push(m.text());
     });
@@ -83,32 +90,39 @@ describe.skipIf(!browserInstalled)('button actions in a browser', () => {
       if (url.pathname === '/api/stock') {
         calls.push(route.request().method());
         await answer.hold;
+        if (answer.moved) return route.fulfill({ status: 302, headers: { location: '/sign-in' }, body: '' });
         return route.fulfill({ status: answer.status, contentType: 'application/json', body: '{"inStock":true}' });
+      }
+      if (url.pathname === '/sign-in') {
+        signIns.push(1);
+        return route.fulfill({ contentType: 'text/html', body: '<p>Sign in</p>' });
       }
       if (url.pathname === '/app.js') return route.fulfill({ contentType: 'text/javascript', body: script });
       if (url.pathname === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
       if (url.pathname === '/site') return route.fulfill({ contentType: 'text/html', body: site });
       if (url.pathname === '/') {
         const editor = `<!doctype html><title>Editor</title><iframe name="${SESSION}" src="/site" style="width:1000px;height:700px;border:0"></iframe>`;
-        return route.fulfill({ contentType: 'text/html', body: variant === 'dev' ? editor : site });
+        return route.fulfill({ contentType: 'text/html', body: variant === 'clean' ? site : editor });
       }
       return route.fulfill({ status: 404, body: '' });
     });
     await page.goto(`${ORIGIN}/`);
     let frame = page.mainFrame();
-    if (variant === 'dev') {
+    if (variant !== 'clean') {
       await expect.poll(() => page.frame({ name: SESSION })?.url()).toBe(`${ORIGIN}/site`);
       frame = page.frame({ name: SESSION })!;
       await frame.waitForLoadState();
     }
     await frame.addScriptTag({ url: '/app.js', type: 'module' });
     await frame.waitForFunction('typeof window.startSite === "function"');
-    await frame.evaluate(`window.startSite(${JSON.stringify(variant)})`);
+    // The relay's reload bridge marks a guest's frame before the site starts, and the editor's bridge stays out of it.
+    if (variant === 'guest') await frame.evaluate('window.__siteoriginLiveViewer = true');
+    await frame.evaluate(`window.startSite(${JSON.stringify(variant === 'clean' ? 'clean' : 'dev')})`);
     if (variant === 'dev') {
       await frame.addScriptTag({ url: '/bridge.js', type: 'module' });
       await frame.waitForFunction('window.__siteoriginBridge === true && document.documentElement.hasAttribute("data-so-editing")');
     }
-    return { page, site: frame, problems, calls, answer };
+    return { page, site: frame, problems, calls, answer, signIns };
   }
 
   /** The editor switching the preview between Edit and Preview: `canvas` for the canvas's own frame. */
@@ -165,7 +179,17 @@ describe.skipIf(!browserInstalled)('button actions in a browser', () => {
       await stock.click();
       await expect.poll(async () => (await statuses(site))[1]).toBe('Something went wrong. Please try again.');
       expect(calls).toEqual(['GET', 'GET']);
-      expect(problems.filter((p) => !p.includes('500'))).toEqual([]);
+      // Sent on elsewhere (a sign-in page, say) is not an answer: it fails, and the other address is never asked.
+      answer.status = 200;
+      answer.moved = true;
+      await stock.click();
+      await expect.poll(() => calls.length).toBe(3);
+      await expect.poll(async () => (await statuses(site))[1]).toBe('Something went wrong. Please try again.');
+      expect(opened.signIns).toEqual([]);
+      // One message at a time: another button's takes its place.
+      await site.getByRole('button', { name: 'Copy the code' }).click();
+      await expect.poll(async () => (await statuses(site)).filter(Boolean)).toEqual(['Copied to the clipboard.']);
+      expect(problems.filter((p) => !p.includes('500') && !p.includes('redirect'))).toEqual([]);
     } finally {
       await page.close();
     }
@@ -186,8 +210,9 @@ describe.skipIf(!browserInstalled)('button actions in a browser', () => {
       // Preview in a frame that is not the canvas (a component's preview, Insert): says where it works, calls nothing.
       await mode(opened, 'preview', false);
       await stock.click();
-      await copy.click();
       await expect.poll(async () => (await statuses(site))[1]).toBe('This button works in Preview.');
+      await copy.click();
+      await expect.poll(async () => (await statuses(site))[0]).toBe('This button works in Preview.');
       expect(calls).toEqual([]);
       expect(await site.evaluate('window.copied')).toEqual([]);
       // The canvas's Preview runs them as a visitor's click does.
@@ -202,6 +227,20 @@ describe.skipIf(!browserInstalled)('button actions in a browser', () => {
       await stock.click();
       await page.waitForTimeout(200);
       expect(calls).toEqual(['GET']);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('runs for a live session guest, whose viewer has no editor bridge, as for a visitor', async () => {
+    const { page, site, calls } = await open('guest');
+    try {
+      await site.getByRole('button', { name: 'Check stock' }).click();
+      await expect.poll(async () => (await statuses(site))[1]).toBe('Done.');
+      expect(calls).toEqual(['GET']);
+      await site.getByRole('button', { name: 'Copy the code' }).click();
+      await expect.poll(() => site.evaluate('window.copied')).toEqual(['SAVE10\n']);
+      await expect.poll(async () => (await statuses(site))[0]).toBe('Copied to the clipboard.');
     } finally {
       await page.close();
     }

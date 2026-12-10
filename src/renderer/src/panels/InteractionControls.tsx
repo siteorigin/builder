@@ -454,6 +454,9 @@ export function ButtonActionFields({ owner, node }: { owner: OwnerRef; node: Gra
   const withServer = useStore((s) => (s.snapshot ? runsOnNode(s.snapshot.state.site) : false));
   const bound = isBinding(node.link);
   const name = node.name?.trim() || (typeof node.label === 'string' && node.label.trim() ? `“${node.label.trim()}”` : 'the button');
+  // The change last sent, until it is answered: going back to the link waits for it, so an action given as the author
+  // left its field (the text to copy, saved on blur) is cleared rather than kept.
+  const sending = useRef<Promise<unknown> | null>(null);
   // Planned from the project as it is when the author acts, against that revision: refused if the button has gone.
   const send = (next: ButtonClickAction | null, words: string) => {
     const snap = getState().snapshot;
@@ -463,7 +466,7 @@ export function ButtonActionFields({ owner, node }: { owner: OwnerRef; node: Gra
     } catch {
       live = undefined;
     }
-    if (!snap || live?.kind !== 'link') return;
+    if (!snap || live?.kind !== 'link' || (!next && !live.clickAction)) return;
     const ops: EditOperation[] = [];
     if (next) {
       // One click does one thing: it goes nowhere and changes no UI state while it copies or calls.
@@ -472,7 +475,10 @@ export function ButtonActionFields({ owner, node }: { owner: OwnerRef; node: Gra
       if (live.stateAction !== undefined) ops.push({ type: 'node.setStateAction', owner, nodeId: node.id, action: null });
     }
     ops.push({ type: 'node.setContent', owner, nodeId: node.id, field: 'clickAction', value: next });
-    void applyOps(ops, words, undefined, snap.revision);
+    const sent = applyOps(ops, words, undefined, snap.revision).finally(() => {
+      if (sending.current === sent) sending.current = null;
+    });
+    sending.current = sent;
   };
   return (
     <>
@@ -495,7 +501,9 @@ export function ButtonActionFields({ owner, node }: { owner: OwnerRef; node: Gra
             const next = e.target.value as ClickKind;
             if (next === 'link') {
               setChosen(null);
-              if (action) send(null, `Make ${name} go to its link`);
+              const waiting = sending.current;
+              if (waiting) void waiting.then(() => send(null, `Make ${name} go to its link`));
+              else if (action) send(null, `Make ${name} go to its link`);
             } else setChosen(next === action?.kind ? null : next);
           }}
         >
@@ -548,25 +556,35 @@ function ApiRouteField({ current, server, onPick }: { current: string | undefine
   const opening = useStore((s) => s.snapshot?.workspaceKey ?? '');
   const developer = useStore((s) => !!s.settings?.developerMode && s.remote.phase !== 'admitted');
   const [list, setList] = useState<{ routes: string[] } | { error: string } | null>(null);
+  // While a listing is out, the one shown may be out of date: nothing in it can be chosen until it is answered.
+  const [listing, setListing] = useState(false);
   // Only the latest listing counts: one overtaken by another, or for a project since closed, is dropped.
   const asked = useRef(0);
   useEffect(() => {
+    setList(null);
     if (!developer || !opening) return;
     const load = () => {
       const mine = ++asked.current;
+      setListing(true);
+      const done = (next: { routes: string[] } | { error: string }) => {
+        if (mine !== asked.current) return;
+        setList(next);
+        setListing(false);
+      };
       api.project.listEndpoints(opening).then(
-        (r) => mine === asked.current && setList(r.ok ? { routes: apiActionRoutes(r.endpoints) } : { error: r.message }),
-        (e: unknown) => mine === asked.current && setList({ error: e instanceof Error ? e.message : String(e) })
+        (r) => done(r.ok ? { routes: apiActionRoutes(r.endpoints) } : { error: r.message }),
+        (e: unknown) => done({ error: e instanceof Error ? e.message : String(e) })
       );
     };
     load();
     window.addEventListener('focus', load);
     return () => {
       asked.current++;
+      setListing(false);
       window.removeEventListener('focus', load);
     };
   }, [developer, opening]);
-  const routes = list && 'routes' in list ? list.routes : [];
+  const routes = developer && list && 'routes' in list ? list.routes : [];
   const missing = !!current && !!list && 'routes' in list && !routes.includes(current);
   const hint = !developer
     ? 'Your site’s endpoints are listed in Developer mode.'
@@ -590,6 +608,7 @@ function ApiRouteField({ current, server, onPick }: { current: string | undefine
         id={id}
         className="select"
         value={current ?? ''}
+        disabled={!developer || listing}
         onChange={(e) => e.target.value && e.target.value !== current && onPick(e.target.value)}
       >
         {!current && <option value="">Choose an endpoint</option>}

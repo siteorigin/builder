@@ -14,6 +14,7 @@ import { geotaggedJpeg } from './fixtures/photos';
 import { writeAdapterNodeBuild } from './fixtures/fake-adapter-node';
 import { isWorkerGate, PAGES_GATE_FILE } from '../../src/main/password-gate-worker';
 import { partOf } from './controller-parts';
+import type { EditOperation } from '@shared/ops';
 
 const env = vi.hoisted(() => ({
   userData: '',
@@ -214,6 +215,8 @@ async function site(
     manifest?: string;
     visibility?: 'coming-soon' | 'maintenance' | 'password';
     password?: string;
+    /** A button on Home that calls this route of the site's API when clicked (#5392). */
+    calls?: string;
   } = {}
 ) {
   const dir = temp('project');
@@ -230,6 +233,13 @@ async function site(
       { type: 'page.create', pageId: 'pg_staff001', title: 'Staff', route: '/staff/' },
       { type: 'page.update', pageId: 'pg_staff001', draft: true }
     ]).state;
+  if (opts.calls) {
+    const owner = { kind: 'page' as const, id: state.site.homePageId };
+    state = applyOperations(state, [
+      { type: 'node.insert', owner, primitive: 'button', newNodeId: 'n_check', text: 'Check stock' },
+      { type: 'node.setContent', owner, nodeId: 'n_check', field: 'clickAction', value: { kind: 'api', route: opts.calls } }
+    ] as EditOperation[]).state;
+  }
   await (await ProjectSession.create(dir, state)).close();
   if (opts.manifest) writeFileSync(join(dir, 'package.json'), opts.manifest);
   if (opts.lock) {
@@ -690,6 +700,22 @@ describe('what a Node.js server must not answer', () => {
     });
     expect(env.served).toEqual([]);
     expect(existsSync(dest)).toBe(false);
+  });
+
+  it('stops for a button that calls an endpoint the site does not have, before anything is built (#5392)', async () => {
+    const { c } = await site('node', { endpoint: true, calls: '/api/stock' });
+    const dest = join(temp('out'), 'server');
+    const r = await c.buildStaticTo(dest);
+    expect(r).toMatchObject({
+      ok: false,
+      message:
+        'Home: the “Check stock” button calls /api/stock, which none of the site’s API endpoints answers. Choose another endpoint for it in the Inspector, under When clicked, or add that endpoint, then export again.'
+    });
+    expect(existsSync(dest)).toBe(false);
+    for (const ctl of controllers.splice(0)) await ctl.close();
+    // The endpoint it calls is there: the site is built.
+    const there = await site('node', { endpoint: true, calls: '/api/hello' });
+    expect(await there.c.buildStaticTo(join(temp('out'), 'server'))).toMatchObject({ ok: true });
   });
 
   it('stops for a file of the site’s own the server would send at a page’s or an old address’s place', async () => {

@@ -5,7 +5,7 @@
  * eligible; and warned about when the site is built without the server an API button needs.
  */
 import { describe, expect, it } from 'vitest';
-import type { ComponentDefinition, LinkNode, ProjectState } from '@shared/types';
+import type { ComponentDefinition, LinkNode, OwnerRef, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
@@ -18,14 +18,16 @@ import { unlinkedButtons } from '@generator/checks';
 import { buttonActionSvelte, BUTTON_ACTION_FILE, LIVE_ACTIONS_ATTR } from '@generator/button-action';
 import { apiActionRoute, apiActionRoutes, clickActionConflict, clickActionProblem, workingClickAction } from '@shared/button-actions';
 import { publishChecksText } from '@shared/export-summary';
-import { contentFacts, publishStops, websiteReadiness } from '../../src/renderer/src/lib/publish-readiness';
 import { FOUNDATION_AUTHOR as FOUNDATION } from './fixtures/packs';
+
+/* eslint-disable @typescript-eslint/no-explicit-any -- the renderer's readiness is loaded untyped, as other node tests load it, so its DOM types stay out of this project. */
+const load = (path: string): Promise<any> => import(/* @vite-ignore */ path);
 
 const NONE = { type: 'none' as const, target: '' };
 const fresh = () => createStarterState('business', 'Test Studio', false);
 const homeOf = (s: ProjectState) => ({ kind: 'page' as const, id: s.site.homePageId });
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
-const setAction = (s: ProjectState, nodeId: string, value: unknown, owner = homeOf(s)) =>
+const setAction = (s: ProjectState, nodeId: string, value: unknown, owner: OwnerRef = homeOf(s)) =>
   run(s, { type: 'node.setContent', owner, nodeId, field: 'clickAction', value } as EditOperation);
 
 /** The Business starter with a button of its own on Home, going nowhere yet. */
@@ -172,6 +174,17 @@ describe('node.setContent clickAction', () => {
     expect(() => setAction(toggled, 'go', { kind: 'copy', text: 'x' }, owner)).toThrow(/changes UI state/);
   });
 
+  it('keeps a button that copies going nowhere when it is turned into a component, its words still a property', () => {
+    const s = setAction(withButton(), 'n_copy', { kind: 'copy', text: 'SAVE10' });
+    const t = run(s, { type: 'component.createFromNode', owner: homeOf(s), nodeId: 'n_copy', name: 'Coupon button' });
+    const def = Object.values(t.components).find((d) => d.name === 'Coupon button')!;
+    const copied = Object.values(def.tree!.nodes).find((n) => n.kind === 'link') as LinkNode;
+    expect(copied.clickAction).toEqual({ kind: 'copy', text: 'SAVE10' });
+    expect(copied.link).toEqual(NONE);
+    expect(copied.label).toEqual({ $prop: expect.any(String) });
+    expect(validateState(t).filter((d) => d.code === 'CLICK_ACTION_INVALID')).toEqual([]);
+  });
+
   it('is an operation the schema takes, with the field named', () => {
     expect(
       validateOperation({
@@ -253,7 +266,7 @@ describe('plain HTML pages', () => {
 });
 
 describe('a static site’s API buttons', () => {
-  it('warns of each published one while the site is built without its server, and leads to it', () => {
+  it('warns of each published one while the site is built without its server, and leads to it', async () => {
     const s = setAction(withButton(), 'n_copy', { kind: 'api', route: '/api/stock' });
     const found = apiActionDiagnostics(s);
     expect(found).toEqual([
@@ -265,8 +278,11 @@ describe('a static site’s API buttons', () => {
       })
     ]);
     expect(validateState(s).some((d) => d.code === API_ACTION_STATIC_CODE)).toBe(true);
+    const { contentFacts, publishStops, websiteReadiness } = await load('../../src/renderer/src/lib/publish-readiness');
     const r = websiteReadiness(s, '2026-12-10');
     expect(r.apiActionNotes).toHaveLength(1);
+    // Each note leads to its button, where it is.
+    expect(r.apiActionNotes[0].destination).toEqual({ kind: 'element', owner: homeOf(s), nodeId: 'n_copy' });
     const facts = contentFacts({ ...r, sourceSyncs: [] }, []);
     expect(facts.apiActions).toBe(1);
     expect(publishStops({ readOnly: false, aiBusy: false, heldBack: false, toolsSettingUp: false, ...facts })).toContainEqual({

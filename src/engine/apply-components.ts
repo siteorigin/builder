@@ -348,14 +348,15 @@ export function createFromNode(state: ProjectState, op: Op<'component.createFrom
       properties[name] = { type: 'image', label: titleCase(name), default: clone(n.image) };
       n.image = { $prop: name };
       part(name);
-    } else if (n.kind === 'link' && (!isBinding(n.label) || !isBinding(n.link))) {
+    } else if (n.kind === 'link' && (!isBinding(n.label) || (!isBinding(n.link) && !n.clickAction))) {
       const name = propName('button');
       if (!isBinding(n.label)) {
         const key = propName(`${name}Label`);
         properties[key] = { type: 'string', label: `${titleCase(name)} label`, default: String(n.label) };
         n.label = { $prop: key };
       }
-      if (!isBinding(n.link)) {
+      // A button that copies or calls the site's API goes nowhere in every placement: its link stays none.
+      if (!isBinding(n.link) && !n.clickAction) {
         const key = propName(`${name}Link`);
         properties[key] = { type: 'link', label: `${titleCase(name)} link`, default: clone(n.link) };
         n.link = { $prop: key };

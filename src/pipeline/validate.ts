@@ -2368,21 +2368,32 @@ export const API_ACTION_STATIC_CODE = 'BUTTON_API_NEEDS_SERVER';
  */
 export function apiActionDiagnostics(state: ProjectState): Diagnostic[] {
   if (runsOnNode(state.site)) return [];
-  const live = publishedState(state);
-  const out: Diagnostic[] = [];
+  return apiActionButtons(publishedState(state)).map(({ owner, nodeId, route, label, words }) => ({
+    severity: 'warning',
+    code: API_ACTION_STATIC_CODE,
+    message: `${label}: ${words} calls ${route}, which only a site with its server can answer, so on this static site it tells visitors it failed. Choose Site with server in Site settings, under Deployment.`,
+    owner,
+    nodeId,
+    site: `${nodeId}|clickAction`
+  }));
+}
+
+/**
+ * The buttons of the website `live` (published, as publishedState gives it) that call one of its API endpoints when
+ * clicked: where each is (`label`, as a finding names the place), what it is called in a sentence (`words`), and the
+ * route it calls. Project health warns of them on a static site; exporting a site with its server checks each has an
+ * endpoint to answer it.
+ */
+export function apiActionButtons(
+  live: ProjectState
+): Array<{ owner: OwnerRef; nodeId: string; route: string; label: string; words: string }> {
+  const out: Array<{ owner: OwnerRef; nodeId: string; route: string; label: string; words: string }> = [];
   for (const { owner, tree, label } of renderedTrees(live)) {
     for (const n of shownNodes(tree)) {
       const action = workingClickAction(n);
       if (action?.kind !== 'api' || n.kind !== 'link') continue;
       const words = typeof n.label === 'string' && n.label.trim() ? `the “${n.label.trim()}” button` : displayName(live, n);
-      out.push({
-        severity: 'warning',
-        code: API_ACTION_STATIC_CODE,
-        message: `${label}: ${words} calls ${action.route}, which only a site with its server can answer, so on this static site it tells visitors it failed. Choose Site with server in Site settings, under Deployment.`,
-        owner,
-        nodeId: n.id,
-        site: `${n.id}|clickAction`
-      });
+      out.push({ owner, nodeId: n.id, route: action.route, label, words });
     }
   }
   return out;
