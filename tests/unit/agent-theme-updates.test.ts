@@ -798,12 +798,19 @@ describe('a notice for every page on a header that predates it', () => {
 
 describe('a component placed from a second installed theme (#5356)', () => {
   const ACME_HERO = `${SECOND_THEME}.hero.split`;
+  /** Acme's release, numbered apart from Foundation's so the lock shows which one an update came from. */
+  const ACME_VERSION = '7.3.1';
   afterEach(() => restorePacks());
+
+  const registerAcme = () => {
+    const pack = { ...secondTheme(['hero.split']), version: ACME_VERSION };
+    registerPacks([...listThemes().filter((p) => p.id !== pack.id), pack]);
+    return pack;
+  };
 
   /** A blank site on Foundation with Acme's hero placed, installed before the hero had its heading entrance. */
   function mixedIn(): ProjectState {
-    const pack = secondTheme(['hero.split']);
-    registerPacks([...listThemes().filter((p) => p.id !== pack.id), pack]);
+    const pack = registerAcme();
     const { state } = placedOn(pack);
     const s = structuredClone(state);
     const hero = s.components[ACME_HERO];
@@ -849,7 +856,31 @@ describe('a component placed from a second installed theme (#5356)', () => {
     expect(result?.status).toBe('completed');
     const latest = findTheme(SECOND_THEME)!.components.find((c) => c.id === ACME_HERO)!;
     expect(definitionHash(session.state.components[ACME_HERO])).toBe(definitionHash(latest));
-    expect(session.state.themeLock.components[ACME_HERO]).toMatchObject({ hash: definitionHash(latest) });
+    expect(getTheme('foundation').version).not.toBe(ACME_VERSION);
+    expect(session.state.themeLock.components[ACME_HERO]).toEqual({
+      componentId: 'hero.split',
+      version: ACME_VERSION,
+      hash: definitionHash(latest)
+    });
     expect(themeUpdates(session.state).available.map((u) => u.id)).not.toContain(ACME_HERO);
+  });
+
+  it('sees the update once Acme is installed, for the same project state', async () => {
+    const s = mixedIn();
+    await restorePacks();
+    expect(themeUpdateNote(s, s.components[ACME_HERO])).toBeUndefined();
+    registerAcme();
+    expect(themeUpdateNote(s, s.components[ACME_HERO])?.status).toBe('available');
+  });
+
+  it('says a component from Acme that is not installed yet is placed at its current version', async () => {
+    registerAcme();
+    const { h, applied } = host(structuredClone(createStarterState('blank', 'Test', false)));
+    const out = await tool(h, 'update_theme_component', { definitionId: ACME_HERO });
+    expect(out.ok).toBe(false);
+    expect(out.content).toMatchObject({
+      error: { message: expect.stringMatching(/is not installed yet: placing it uses the theme's current version/) }
+    });
+    expect(applied).toEqual([]);
   });
 });
