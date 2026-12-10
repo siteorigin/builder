@@ -579,6 +579,16 @@ describe('pictures in an HTML table (#5300)', () => {
     const items = (b: unknown) => (b as { items: Array<Array<{ text: string }>> }).items.map((i) => i.map((s) => s.text).join(''));
     expect(items(text[0])).toEqual(['Mix well', 'Bake\nslowly']);
     expect(items(text[3])).toEqual(['Tip one']);
+    // A break after a table in an item is the item's own.
+    expect(items(read('<ol><li>Start<table><tr><td>Step<img src="t"></td></tr></table><br>Done</li></ol>').text[0])).toEqual([
+      'Start Step\nDone'
+    ]);
+  });
+
+  it('reads a cell of very many spans with a picture among them', () => {
+    const many = '<b>A</b>B'.repeat(32500);
+    const { text } = read(`<table><tr><td>${many}<img src="p">${many}</td></tr></table>`);
+    expect(shape(text).slice(1)).toEqual(['[p]']);
   });
 
   it('says how many it moved, and moves none in code or when asked to leave them out', () => {

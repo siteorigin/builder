@@ -1130,7 +1130,10 @@ function convert(
       if (opts.tablePictures === false) out.push({ tag, children });
       else {
         report.tablePictures += above.length + below.length;
-        if (within.list && above.length + below.length) within.list.tablePictures = true;
+        if (within.list && above.length + below.length) {
+          within.list.tablePictures = true;
+          for (const n of [...above, ...below]) if (typeof n !== 'string') FROM_TABLE.add(n);
+        }
         pushAll(out, above);
         out.push({ tag, children });
         pushAll(out, below);
@@ -1167,6 +1170,9 @@ function picturesOut(node: RichDomNode, pictures: RichDomNode[]): RichDomNode {
   return { ...node, children };
 }
 
+/** Pictures a table within a list gave up: the list takes them out again, and they were on no line of its own. */
+const FROM_TABLE = new WeakSet<Exclude<RichDomNode, string>>();
+
 /** Puts each of `items` at the end of `out`: a page can have more pictures than one call takes as arguments. */
 function pushAll(out: RichDomNode[], items: RichDomNode[]) {
   for (const n of items) out.push(n);
@@ -1194,7 +1200,8 @@ function withoutPictures(
         line.holds = 'words';
       }
       out.push(n);
-    } else if (n.image) {
+    } else if (n.image && FROM_TABLE.has(n)) lifted.push(n);
+    else if (n.image) {
       lifted.push(n);
       line.holds = line.holds === 'nothing' || line.holds === 'pictures' ? 'pictures' : 'words, then a picture';
     } else if (n.tag === 'br') {
