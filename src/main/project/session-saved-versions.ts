@@ -2683,6 +2683,14 @@ export async function travel(session: SavedVersionsHost, to: number, checkpointR
     };
   // The documents it does not change are the very objects the project holds (shareUnchanged).
   const next = shareUnchanged(session.state, session.docs, docsToState(docs, session.state), docs);
+  // Several steps that leave every document as it is (a title changed and changed back) would save none, and so move
+  // no conversation's branch where each step would (#5305): presses sent together take one at a time instead.
+  if (reach?.several && sameDocs(stateToDocs(next), session.docs))
+    return {
+      ok: false,
+      revision: session.revision,
+      error: { code: 'CONFLICT', message: `Cannot ${direction} ${what} together: they change nothing between them.`, recoverable: true }
+    };
   // A request's step never changes what the author locked (#2404): that Undo or Redo is the author's to take.
   const lock = checkpointRun ? lockedChange(session.state, next) : null;
   if (lock)
@@ -2872,9 +2880,9 @@ export async function travel(session: SavedVersionsHost, to: number, checkpointR
       }
     }
     if (e instanceof DiskConflictError) {
-      // Refused before anything of it was written (a document on disk is neither what the project holds nor what this
+      // Refused before the save did anything (a document on disk is neither what the project holds nor what this
       // leaves there): presses sent together may take fewer steps instead.
-      if (reach && !crossed && !session.unsettled && session.docs === before) reach.write = false;
+      if (reach && !crossed && e.untouched) reach.write = false;
       return { ok: false, revision: session.revision, error: session.diskConflict(e) };
     }
     throw e;
@@ -3006,9 +3014,9 @@ export function redo(session: SavedVersionsHost, expected?: StepExpectation): Pr
  * steps, or the steps of none, at a time, that conversation's branch moving with them as one step at a time moves it:
  * a branch follows the site only from the design its head holds (followBranch), so while its head holds another
  * design one step goes, and so it does when the steps leave every document as it was, which saves nothing and so moves
- * no branch where each step would. A run refused, or failing, before anything was written (a page changed outside the
- * app since, say) takes one step instead, so a press still lands as far as it would on its own and the press that
- * can't go is refused as it would be. The reply says how many steps were taken (`historySteps`); the editor sends the
+ * no branch where each step would (travel refuses those). A run refused, or failing, before the save did anything (a
+ * page changed outside the app since, say) takes one step instead, so a press still lands as far as it would on its
+ * own and the press that can't go is refused as it would be. The reply says how many steps were taken (`historySteps`); the editor sends the
  * presses not taken again. Called inside the session's queue, with the next step checked already.
  */
 async function stepsTogether(session: SavedVersionsHost, direction: 'undo' | 'redo', count: number): Promise<ApplyResult> {
@@ -3025,7 +3033,6 @@ async function stepsTogether(session: SavedVersionsHost, direction: 'undo' | 're
       if (alone(e) || e.branch !== first.branch || (direction === 'undo' && e.guestName)) break;
       n++;
     }
-  if (n > 1 && leavesAsWas(ahead.slice(0, n), direction)) n = 1;
   if (n > 1 && first.branch !== undefined && !(await session.headIsDesign(first.branch, session.docs))) n = 1;
   const delta = direction === 'undo' ? -1 : 1;
   if (n > 1) {
@@ -3042,13 +3049,11 @@ async function stepsTogether(session: SavedVersionsHost, direction: 'undo' | 're
   return r.ok ? { ...r, historySteps: 1 } : r;
 }
 
-/** Whether `steps`, taken `direction`'s way in that order, leave every document they touch as it was. */
-function leavesAsWas(steps: readonly HistoryEntry[], direction: 'undo' | 'redo'): boolean {
-  const [from, to] = direction === 'undo' ? (['after', 'before'] as const) : (['before', 'after'] as const);
-  const ends = new Map<string, { start: string | null; end: string | null }>();
-  for (const e of steps)
-    for (const [path, d] of Object.entries(e.docs)) ends.set(path, { start: ends.has(path) ? ends.get(path)!.start : d[from], end: d[to] });
-  return [...ends.values()].every((x) => x.start === x.end);
+/** Whether two sets of documents hold the same documents, each with the same text (as a save compares them). */
+function sameDocs(a: ReadonlyMap<string, string>, b: ReadonlyMap<string, string>): boolean {
+  if (a.size !== b.size) return false;
+  for (const [path, text] of a) if (b.get(path) !== text) return false;
+  return true;
 }
 
 /**

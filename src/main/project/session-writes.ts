@@ -485,7 +485,7 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
     const unloaded = await session.unloadedEdit(
       new Set([...Object.keys(changed), MANIFEST, ...session.pending.keys(), ...(opts.absent ?? [])])
     );
-    if (unloaded) throw new DiskConflictError(unloaded);
+    if (unloaded) throw new DiskConflictError(unloaded, true);
   }
   // A change to an entry is allowed by its collection's settings, which it may not write (a synced collection's
   // entries are read-only): one changed outside the app since it was read makes the change wait for it.
@@ -496,7 +496,7 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
   );
   for (const path of settings)
     if (!Object.hasOwn(changed, path) && !sameContent(path, await session.diskContent(path), session.docs.get(path) ?? null))
-      throw new DiskConflictError(path);
+      throw new DiskConflictError(path, true);
   // Never overwrite a newer version on disk (for example an edit the file watcher has not delivered yet). A file
   // that already holds exactly what this change leaves there (a source kept when its definition was deleted
   // outside the app, say) is not overwritten by it.
@@ -505,19 +505,19 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
     // Still gone, and nothing else: a file back there (even as it was) is never removed with the component.
     if (opts.absent?.has(path)) {
       if (disk === null && !nextDocs.has(path)) return true;
-      throw new DiskConflictError(path);
+      throw new DiskConflictError(path, true);
     }
     const target = nextDocs.get(path);
     const already =
       (!session.activeRun || !!opts.checkpointRun) && target !== undefined && disk !== null && sameContent(path, disk, target);
-    if (!sameContent(path, disk, session.docs.get(path) ?? null) && !already) throw new DiskConflictError(path);
+    if (!sameContent(path, disk, session.docs.get(path) ?? null) && !already) throw new DiskConflictError(path, true);
     return true;
   };
   // So is a file a step changes and a later one puts back: its steps are Undo's to take back from what is there.
   for (const path of touched) await unchangedOnDisk(path);
   // The project files an Undo or Redo moves with its documents hold what it starts from, or nothing is written.
   for (const f of opts.runFiles ?? [])
-    if ((await readRunFile(session.dir, f.path).then(runFileHash, () => undefined)) !== f.from) throw new DiskConflictError(f.path);
+    if ((await readRunFile(session.dir, f.path).then(runFileHash, () => undefined)) !== f.from) throw new DiskConflictError(f.path, true);
   // An AI run's marker names the version it is leaving each file at, which is stored before the marker names it.
   if (session.activeRun) {
     await session.storeBlobs(blobs);

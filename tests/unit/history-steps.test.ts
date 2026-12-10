@@ -383,6 +383,7 @@ describe('Undo and Redo presses sent together (#5305)', () => {
     expect(applied(s)).toEqual([false, false, false, false]);
     expect(await s.redo({ revision: s.revision, entryId: ids[0], count: 45 })).toMatchObject({ ok: true, historySteps: 4 });
     expect(applied(s)).toEqual([true, true, true, true]);
+    expect(heard.slice(3)).toEqual(['Redo 4 changes']);
     await s.close();
   });
 
@@ -517,6 +518,11 @@ describe('Undo and Redo presses sent together (#5305)', () => {
       historySteps: 3
     });
     expect(applied(s)).toEqual([true, true, false, false, false, false]);
+    // And forward the same way.
+    expect(await s.redo({ revision: s.revision, entryId: all[2], count: 2 })).toMatchObject({ ok: true, historySteps: 2 });
+    expect(await s.redo({ revision: s.revision, entryId: all[4], count: 2 })).toMatchObject({ ok: true, historySteps: 1 });
+    expect(s.state.pages[contact].seo.title).toBe('Other');
+    expect(applied(s)).toEqual([true, true, true, true, true, false]);
     await s.close();
   });
 
