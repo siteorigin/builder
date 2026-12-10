@@ -367,11 +367,19 @@ export function SettingsModal() {
   // accident (#3387). Keep editing goes back to the key, on whichever provider it was typed for (backToKey, below).
   // `then` is what opens in its place once it has closed: the Themes view, for Settings › Themes' Browse themes (#5148),
   // or the Publish dialog, for Settings › Hosting's Open Publish (#5249).
-  const close = (then: { themesOpen?: true; themesOpener?: HTMLElement; modal?: State['modal'] } = {}) => {
+  // A dialog asked for (`modal`) is for the project open as `opening`: if another opened while the discard question was
+  // up, Settings only closes.
+  const close = (then: { themesOpen?: true; themesOpener?: HTMLElement; modal?: State['modal']; opening?: string | null } = {}) => {
     if (keyWrite.current) return;
     // A typed model ID counts as entered even if the field still has focus (Escape closes without a blur).
     if (custom) commitModelDraft();
-    if (!unsavedProviders.length) return setState({ modal: null, ...then });
+    const { opening, modal: next, ...rest } = then;
+    const leave = () =>
+      setState({
+        ...rest,
+        modal: next && (opening === undefined || getState().snapshot?.workspaceKey === opening) ? next : null
+      });
+    if (!unsavedProviders.length) return leave();
     const [first] = unsavedProviders;
     const many = unsavedProviders.length > 1;
     void confirmDialog({
@@ -391,7 +399,7 @@ export function SettingsModal() {
       tone: 'caution',
       icon: 'key'
     }).then((discard) => {
-      if (discard) return setState({ modal: null, ...then });
+      if (discard) return leave();
       setAnnouncement('');
       backToKey(first);
     });
@@ -2158,7 +2166,14 @@ export function SettingsModal() {
               label: t('tabs.hosting'),
               icon: <Cloud aria-hidden="true" />,
               panel: () => (
-                <HostingSettings onOpenPublish={() => close({ modal: { kind: 'export', tab: 'publish', opener: openedBy.current } })} />
+                <HostingSettings
+                  onOpenPublish={() =>
+                    close({
+                      modal: { kind: 'export', tab: 'publish', opener: openedBy.current },
+                      opening: getState().snapshot?.workspaceKey ?? null
+                    })
+                  }
+                />
               )
             }
           ]}
