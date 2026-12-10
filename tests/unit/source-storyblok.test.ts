@@ -123,7 +123,15 @@ describe('a Storyblok source read page by page', () => {
       publishedAt: '2026-01-02',
       updatedAt: '2026-03-04',
       excerpt: 'About 1',
-      featuredImage: { $image: { url: 'https://a.storyblok.com/f/1/1.png', alt: 'Picture 1' } }
+      // A mapped picture goes through the shared stable-id handling (#5364), so it carries a derived id and name.
+      featuredImage: {
+        $image: {
+          url: 'https://a.storyblok.com/f/1/1.png',
+          alt: 'Picture 1',
+          id: 'file:93e87cc67378a2e20f198b2dd9d69d8c4ccedd0af63ee37056ae542e8e464af0',
+          name: 'https://a.storyblok.com/f/1/1'
+        }
+      }
     });
     // An asset with no file chosen is no featured image either, never a failed sync.
     const empty = await run(api.origin, { mapping: { featuredImageUrl: 'content.thumb' } });
