@@ -369,7 +369,15 @@ export function recordStep(
       ...(opts.guestName && opts.guestGrant && opts.guestAccess ? { guestAccess: structuredClone(opts.guestAccess) } : {}),
       ...(opts.guestName && opts.guestGrant && opts.guestStep ? { guestStep: { ...opts.guestStep } } : {}),
       ...(opts.restore ? { restore: true as const } : {}),
-      ...(opts.switched && typeof opts.branch === 'string' ? { switched: { from: opts.switched.from, to: opts.branch } } : {}),
+      ...(opts.switched && typeof opts.branch === 'string'
+        ? {
+            switched: {
+              from: opts.switched.from,
+              ...(opts.switched.unknown && opts.switched.from === null ? { fromUnknown: true as const } : {}),
+              to: opts.branch
+            }
+          }
+        : {}),
       ...(opts.synced?.length ? { synced: [...opts.synced].sort() } : {}),
       ...(opts.notes?.length ? { notes: opts.notes } : {}),
       ...(opts.notes?.length && opts.notesBack ? { notesBack: true as const } : {}),

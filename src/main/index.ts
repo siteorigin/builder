@@ -1,3 +1,4 @@
+import { designSeen } from './design-asked';
 import {
   app,
   autoUpdater as nativeUpdater,
@@ -3354,7 +3355,8 @@ function registerIpc() {
         Array.isArray(published) ? published.filter((id): id is string => typeof id === 'string') : undefined,
         typeof id === 'string' ? id : undefined,
         {
-          cloudflarePages: !!options && typeof options === 'object' && (options as { cloudflarePages?: unknown }).cloudflarePages === true
+          cloudflarePages: !!options && typeof options === 'object' && (options as { cloudflarePages?: unknown }).cloudflarePages === true,
+          designSeen: options && typeof options === 'object' ? designSeen((options as { designSeen?: unknown }).designSeen) : undefined
         }
       )
     )
@@ -3469,6 +3471,7 @@ function registerIpc() {
             draftEntries?: unknown;
             round?: unknown;
             note?: unknown;
+            designSeen?: unknown;
           })
         : {};
     return controller.captureReviewEdition({
@@ -3478,7 +3481,8 @@ function registerIpc() {
       ...(r.drafts === undefined ? {} : { drafts: r.drafts }),
       ...(r.draftEntries === undefined ? {} : { draftEntries: r.draftEntries }),
       ...(r.round === undefined ? {} : { round: r.round }),
-      ...(r.note === undefined ? {} : { note: r.note })
+      ...(r.note === undefined ? {} : { note: r.note }),
+      ...(r.designSeen === undefined ? {} : { designSeen: r.designSeen })
     });
   });
   handle('project:stopReviewCapture', (id: unknown) => controller.stopReviewCapture(id));

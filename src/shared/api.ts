@@ -1180,6 +1180,18 @@ export interface ProjectSnapshot {
    * (`project.starterPicture`). Gone once the project is not as it was made, or the picture has done its part.
    */
   starterPage?: { pageId: string; route: string };
+  /**
+   * The AI conversation whose design the site holds now (#5406), as the project's History has it (#5168): what is
+   * edited, published and exported is that conversation's branch. Absent when none does, or whose it is isn't known.
+   */
+  designOwner?: string;
+  /** Set when the site holds a design no conversation is known to have (a switch that couldn't read its design, say). */
+  designUnknown?: true;
+  /**
+   * How many times another conversation's design has been put on the site (#5406). An export or a publish sends the
+   * count it was asked for on as `designSeen`, and stops if another design landed before the project is captured.
+   */
+  designPuts?: number;
 }
 
 /**
@@ -1819,6 +1831,8 @@ export type ExportFormat = 'folder' | 'zip';
  */
 export interface StaticExportOptions {
   cloudflarePages?: boolean;
+  /** The snapshot's designPuts as it was asked for (#5406). */
+  designSeen?: number;
 }
 
 /** Which of a project's private documents an editable export is asked to carry (#2194). */
@@ -5282,7 +5296,11 @@ export interface BuilderApi {
     /** Delete saved version `id`, freeing what only it held. A pinned one is refused. */
     deleteVersion(id: string, workspaceKey: string): Promise<{ ok: boolean; message?: string; freed?: number }>;
     /** `notes`: its author asked for the brief or to-do list to go too. With `publishedOnly`, only what the website publishes (#2140). */
-    exportSource(format?: ExportFormat, notes?: ExportNotesConsent, options?: { publishedOnly?: boolean }): Promise<ExportResult>;
+    exportSource(
+      format?: ExportFormat,
+      notes?: ExportNotesConsent,
+      options?: { publishedOnly?: boolean; designSeen?: number }
+    ): Promise<ExportResult>;
     /**
      * Build the website. `published` is the IDs of the pages the author was shown as published: an export whose
      * snapshot would publish other pages stops instead, so a page shown as a draft is never published unseen. With `id`,
@@ -5511,6 +5529,8 @@ export interface BuilderApi {
       draftEntries?: string[];
       round?: string;
       note?: string;
+      /** The snapshot's designPuts as Capture was pressed (#5406). */
+      designSeen?: number;
     }): Promise<ReviewEditionResult>;
     /** Stop the review edition being captured with `id`, if it is still being captured (#1413): nothing of it is kept, and its capture answers `stopped`. */
     stopReviewCapture(id: string): Promise<void>;

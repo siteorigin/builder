@@ -46,6 +46,8 @@ import '../components/PasswordHostGuides.css';
 
 import { formTestLine } from '../lib/form-tests';
 import { PublishedChangesList } from '../components/PublishedChangesList';
+import { branchName } from '../lib/canvas-branch';
+import { useCanvasBranch } from './CanvasBranchStatus';
 
 /** The publish under way for the shown project, or the last one's outcome, whoever started it. */
 // A preview's result (#3882) is the Publish dialog's alone: the toolbar speaks of the live site.
@@ -143,6 +145,9 @@ export function PublishControls({
     : changes
       ? `${status?.hostTarget?.state === 'never' ? 'Publish your website' : 'Publish every saved change'} to ${site}.\n${keys('⌘E')} opens the Publish dialog`
       : 'Publish your website';
+  // A forked conversation's design on the canvas (#5406): Publish opens the dialog, which names it, first.
+  const branch = useCanvasBranch();
+  const branchNote = branch ? `The canvas shows the design branch ${branchName(branch)}, so the Publish dialog opens first` : null;
   const shortcut = running ? undefined : changes ? 'publishChanges' : 'publish';
   /** Put away from its button: what a publish came to is seen, as when it is closed, so the next opening starts clean. */
   const putAway = () => {
@@ -211,7 +216,12 @@ export function PublishControls({
         </Tooltip>
       )}
       {label && (
-        <Tooltip shortcut={shortcut} state={unpublished && !status ? `${what}\n${unpublishedNote}` : what}>
+        <Tooltip
+          shortcut={shortcut}
+          state={[unpublished && !status ? `${what}\n${unpublishedNote}` : what, !running && changes ? branchNote : null]
+            .filter(Boolean)
+            .join('\n')}
+        >
           <button
             ref={trigger}
             className={`btn btn-sm${deferred ? '' : ' btn-primary'} export-btn`}

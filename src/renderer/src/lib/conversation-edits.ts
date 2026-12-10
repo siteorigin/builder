@@ -11,6 +11,7 @@ import { queueFor, withQueue } from './chatQueue';
 import { retargetDrops } from './chat-drop';
 import { activityPhrase, cutFromRequest } from './conversations';
 import { branchesOf } from './branch-tree';
+import { deletedBranchNote } from './canvas-branch';
 import { plural } from './storage';
 
 export const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
@@ -114,6 +115,7 @@ export async function askDeleteConversation(
   const first = c.prompts[0];
   // Its branches (#5173), every one forked from it or from one of them: each stays, whole, with its own design.
   const kids = branchesOf(list, c.id);
+  const onCanvas = deletedBranchNote(s.snapshot?.designOwner, c, list);
   const yes = await confirmDialog({
     title: 'Delete this conversation?',
     body: kids.length
@@ -122,6 +124,7 @@ export async function askDeleteConversation(
     subject: shownTitle(c),
     subjectNote: `${plural(c.prompts.length, 'request', 'requests')}, last active ${activityPhrase(c.updatedAt)}`,
     details: [
+      ...(onCanvas ? [{ kind: 'note' as const, text: onCanvas }] : []),
       // Two threads can share a title: what it starts with says which one this is.
       ...(first && quoted(first) !== c.title && !cutFromRequest(c)
         ? [{ kind: 'note' as const, text: `It starts “${quoted(first)}”` }]

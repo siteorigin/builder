@@ -163,7 +163,9 @@ export type PublishFocus =
   | 'host-password'
   | 'env'
   | 'public-url'
-  | 'outcome';
+  | 'outcome'
+  /** Another conversation's design took the canvas while Publish changes ran its checks (#5406): its notice. */
+  | 'design-branch';
 
 /**
  * One thing in a publish's way: a blocker stops it, in the dialog and from the toolbar alike; one to review is worth

@@ -2,6 +2,7 @@
  * Publishing to a Git repository, moved out of the Controller (#3714): the remote a project's publication is pushed
  * to (#1157), its credentials and receipts, and the editor's way to publish there (#2289).
  */
+import { designSeen, onDesignAsked } from '../design-asked';
 import { app } from 'electron';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -725,6 +726,12 @@ export class GitPublishing {
    * (pushPublication), in one turn of the publication queue, so no other publication or connection comes between them.
    */
   gitRemotePublish(request: unknown): Promise<GitRemotePublishResult> {
+    // The design it was asked for (#5406): a switch landing before the project is captured stops it.
+    const seen = request && typeof request === 'object' ? designSeen((request as { designSeen?: unknown }).designSeen) : undefined;
+    return onDesignAsked(this.context.session, seen, () => this.gitRemotePublishAsked(request));
+  }
+
+  private gitRemotePublishAsked(request: unknown): Promise<GitRemotePublishResult> {
     const r = (request && typeof request === 'object' ? request : {}) as Record<string, unknown>;
     if (typeof r.bindingId !== 'string' || !r.bindingId)
       return Promise.resolve({ ok: false, code: 'invalid', message: 'Choose the repository to push to.' });

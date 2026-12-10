@@ -3,6 +3,7 @@
  * and connections (#2492), where the project publishes, the publish itself and its checks, the full site's variables,
  * and the web server's folders and apps.
  */
+import { designSeen, onDesignAsked } from '../design-asked';
 import { app, shell } from 'electron';
 import { promises as fs } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -3023,7 +3024,11 @@ export class HostingPublishing {
       else logged.log?.note(`${'receipt' in r ? 'published, but' : 'not published'} (${r.code})`, r.message);
       return r;
     };
-    return timed('controller.hostingPublish', publish, (r) => ({ ok: r?.ok ?? false, ...(r && !r.ok ? { code: r.code } : {}) }))();
+    // The design it was asked for (#5406): a switch landing before the project is captured stops it.
+    const seen = request && typeof request === 'object' ? designSeen((request as { designSeen?: unknown }).designSeen) : undefined;
+    return onDesignAsked(this.context.session, seen, () =>
+      timed('controller.hostingPublish', publish, (r) => ({ ok: r?.ok ?? false, ...(r && !r.ok ? { code: r.code } : {}) }))()
+    );
   }
 
   /**

@@ -248,6 +248,7 @@ export function ClientReview({
     const routes = pickedPages.map((p) => p.route);
     const { pages: drafts, entries: draftEntries } = pickedDrafts;
     const opening = workspaceKey;
+    const designSeen = getState().snapshot?.designPuts;
     onBusy('capture');
     setOutcome(null);
     setProgress(null);
@@ -280,6 +281,7 @@ export function ClientReview({
             widths,
             ...words,
             id,
+            ...(designSeen !== undefined ? { designSeen } : {}),
             ...(drafts.length ? { drafts } : {}),
             ...(draftEntries.length ? { draftEntries } : {})
           });

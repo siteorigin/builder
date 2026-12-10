@@ -875,7 +875,8 @@ export const IPC = {
       drafts: opt(strings),
       draftEntries: opt(strings),
       round: opt(str),
-      note: opt(str)
+      note: opt(str),
+      designSeen: opt(num)
     })
   ),
   'project:stopReviewCapture': ch('project.stopReviewCapture', str),

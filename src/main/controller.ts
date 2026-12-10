@@ -2175,7 +2175,7 @@ export class Controller {
   }
 
   captureReviewEdition(
-    request: { routes: unknown; widths?: unknown; id?: unknown; drafts?: unknown; draftEntries?: unknown; round?: unknown; note?: unknown },
+    request: Parameters<ExportCoordinator['captureReviewEdition']>[0],
     run?: { runId: string; signal: AbortSignal }
   ): Promise<ReviewEditionResult> {
     return this.exports.captureReviewEdition(request, run);

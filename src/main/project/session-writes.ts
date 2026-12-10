@@ -211,6 +211,10 @@ export interface WritesHost {
   diskContent: (path: string) => Promise<string | null>;
   docs: Map<string, string>;
   emit: (eventName: string | symbol, ...args: unknown[]) => boolean;
+  /** The conversation a switch hands the site to, told with its documents (#5406): see ProjectSession.designOwner. */
+  arrivingOwner: string | null;
+  arrivingUnknown: boolean | null;
+  designPuts: number;
   failedSave: { label: string; message: string } | null;
   finishSave: (documents: StagedWrite[], files: Array<{ path: string; data: string }>) => Promise<void>;
   gcCountdown: number;
@@ -604,7 +608,11 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
   // switch gives it to, or the one holding it.
   if (planned) stepsSavedAs(planned.history, session.history, planned.entryId, owner);
   const holder = opts.holder ?? session.branchOwner;
-  if (planned && holder && planned.history.holder !== holder) planned = { ...planned, history: { ...planned.history, holder } };
+  // Handed to no conversation (#5406): History names none, so a reopened project never names the one that had it.
+  if (planned && opts.arrivesUnknown !== undefined && !opts.holder) {
+    const { holder: _was, ...rest } = planned.history;
+    planned = { ...planned, history: rest };
+  } else if (planned && holder && planned.history.holder !== holder) planned = { ...planned, history: { ...planned.history, holder } };
   const journaled = !!(writes.length || deletes.length || planned || opts.runFiles?.length);
   // A guard (CommitOptions.guard) is asked now, and again as the journal is about to take its place: the last moment
   // the change can be turned away whole, with nothing of it on disk but its blobs.
@@ -695,6 +703,13 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
         session.carryChecks(session.state, next, Object.keys(changed));
         session.state = next;
         session.docs = nextDocs;
+        // A switch's documents are another conversation's design (#5406): any snapshot from here on names whose they
+        // are, not only once the site is handed over (its caller does that as this save returns).
+        if (opts.holder && (opts.holder !== session.branchOwner || session.ownerUnknown)) session.arrivingOwner = opts.holder;
+        // Handed to no conversation: told so with its documents, and whether any is known to have it.
+        else if (opts.arrivesUnknown !== undefined) session.arrivingUnknown = opts.arrivesUnknown;
+        // Counted as another design put on the site from the moment its documents are the project's.
+        if (opts.designMoves) session.designPuts++;
         for (const w of writes) session.absentSources.delete(w.path);
         // The run's checkpoint holds the edit from now on, as its marker will once the journal is done.
         if (run && rebased && rebasedMarker) {

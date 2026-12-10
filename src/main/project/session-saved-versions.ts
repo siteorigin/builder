@@ -280,8 +280,12 @@ export interface SavedVersionsHost {
   ownerUnknown: boolean;
   /** How many times a design has been put on the site (session-branches.ts checkoutBranch, #5170). */
   checkouts: number;
+  /** A switch's incoming owner, until it is handed the site (ProjectSession.designOwner, #5406). */
+  arrivingOwner: string | null;
+  /** Set while a switch whose design no conversation is known to have is on its way (#5406). */
+  arrivingUnknown: boolean | null;
   stoppedSwitch: StoppedSwitch | null;
-  stopMidSwitch: (to: string | null, docs: ReadonlyMap<string, string>, before: ReadonlyMap<string, string>) => void;
+  stopMidSwitch: (to: string | null, docs: ReadonlyMap<string, string>, before: ReadonlyMap<string, string>, toUnknown?: boolean) => void;
   conversationKept: (id: string) => Promise<boolean>;
   headIsDesign: (id: string, docs: ReadonlyMap<string, string>) => Promise<boolean>;
   readonly cloudCopies: CloudCopy[];
@@ -2819,6 +2823,10 @@ export async function travel(session: SavedVersionsHost, to: number, checkpointR
       }
     };
   const handsOver = owner !== undefined && owner !== session.branchOwner;
+  // Put on the site with no conversation known to have it (#5406): a design no conversation was known to have as the
+  // switch left it (HistoryEntry.switched.fromUnknown), or one whose conversation was deleted since, a fork's maybe.
+  // Told as such, never as the main design.
+  const unknownArrives = owner === null && (arrives !== null || (direction === 'undo' && crossed?.from === null && !!crossed.fromUnknown));
   // Only through one conversation's changes at a time, a switch between two on its own, and never from under a request.
   const made = new Set(steps.flatMap((e) => (e.branch ? [e.branch] : [])));
   const mixed = mixedSteps(steps);
@@ -2863,6 +2871,8 @@ export async function travel(session: SavedVersionsHost, to: number, checkpointR
         source: 'user',
         notesPending: notes,
         ...(checkpointRun ? { checkpointRun } : {}),
+        ...(crossed ? { designMoves: true as const } : {}),
+        ...(crossed && owner === null ? { arrivesUnknown: unknownArrives } : {}),
         ...(fileMoves.length ? { runFiles: fileMoves } : {}),
         ...(owner !== undefined ? { branch: owner } : {}),
         ...(owner ? { holder: owner } : {}),
@@ -2873,13 +2883,17 @@ export async function travel(session: SavedVersionsHost, to: number, checkpointR
   } catch (e) {
     // Its documents in (a listener threw), or to be put in on Retry, or not: as a checkout leaves it (checkoutBranch).
     if (crossed && (session.docs !== before || session.unsettled)) {
-      if (session.docs === before) session.stopMidSwitch(handsOver ? owner! : session.branchOwner, docs, before);
+      if (session.docs === before) session.stopMidSwitch(handsOver ? owner! : session.branchOwner, docs, before, unknownArrives);
       else {
         session.checkouts++;
-        if (handsOver) [session.branchOwner, session.branchWanted, session.ownerUnknown] = [owner, owner, false];
+        if (handsOver) [session.branchOwner, session.branchWanted, session.ownerUnknown] = [owner, owner, unknownArrives];
+        else if (owner === null) [session.branchOwner, session.ownerUnknown] = [null, unknownArrives];
         session.emit('site-conversation', owner);
       }
     }
+    // Whoever's it is now, no owner is still on its way (#5406).
+    session.arrivingOwner = null;
+    session.arrivingUnknown = null;
     if (e instanceof DiskConflictError) {
       // Refused before the save did anything (a document on disk is neither what the project holds nor what this
       // leaves there): presses sent together may take fewer steps instead.
@@ -2890,7 +2904,15 @@ export async function travel(session: SavedVersionsHost, to: number, checkpointR
   }
   // Another conversation's design is on the site, whoever's it is: a request sent before it does not start on it.
   if (crossed) session.checkouts++;
-  if (handsOver) [session.branchOwner, session.branchWanted, session.ownerUnknown] = [owner, owner, false];
+  // Handed to no conversation across a switch (#5406): the design it puts back was none known to have, maybe a fork's
+  // whose chat couldn't be read, so it is never taken for the main design.
+  if (handsOver) [session.branchOwner, session.branchWanted, session.ownerUnknown] = [owner, owner, unknownArrives];
+  // Handed to no one, as no one held it: whether anyone is known to have it is the step's (#5406).
+  // Set as an owner of no one, which settles a reopened project's too: unsettled, the answer would not be told.
+  else if (crossed && owner === null) [session.branchOwner, session.ownerUnknown] = [null, unknownArrives];
+  // Not handed over (the site stays with the conversation holding it): no owner is still on its way (#5406).
+  session.arrivingOwner = null;
+  session.arrivingUnknown = null;
   // The editor's chat follows: it opens the conversation whose design the step put on the site, or one of none (#5397).
   if (crossed) session.emit('site-conversation', owner);
   session.emitNotes(notes);

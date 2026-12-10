@@ -16,6 +16,7 @@ import { heldGone, hostingRunBusy, publishModeOf, startHostingRun, targetChanges
 import { firstBlocker, publishStopsNow, type PublishFocus } from './publish-readiness';
 import type { PublishStatus } from '@shared/api';
 import { isRemoteShell } from './remote-session';
+import { canvasMayBeBranch } from './canvas-branch';
 import { viewAsRefusal, viewAsRole } from './view-as';
 import { publishButtonLabel } from './publish-state';
 
@@ -131,6 +132,11 @@ export function publishChanges(): void {
   if (hostingRunBusy() && bindingId && s.hostingRun?.opening === snap.workspaceKey) return void setState({ publishOpen: 'focus' });
   const mode = publishModeOf(snap);
   if (!bindingId || !mode) return openPublishDialog();
+  // A forked conversation's design on the canvas (#5406), or one not known yet to be the main design, is published only
+  // from the dialog, which names the branch.
+  if (canvasMayBeBranch(s)) return openPublishDialog();
+  // Whose design the site holds as it was asked for: another's put there while the checks run goes to the dialog.
+  const owner = snap.designOwner;
   // A blocker already: the dialog at once, with nothing saved or read first. What is only worth checking (#2898) is
   // counted in the popover, with Review, and never holds the publish back, as it doesn't hold back the dialog's own.
   const first = firstBlocker(publishStopsNow(s));
@@ -185,6 +191,10 @@ export function publishChanges(): void {
       const now = getState();
       const stop = firstBlocker(publishStopsNow(now, provider));
       if (stop) return { stop: stop.at };
+      // A branch's design put on the canvas while the checks ran, or one that may be (#5406): the dialog names it. Another
+      // conversation's design that is none of those still stops it, at the target, so it is published from there.
+      if (canvasMayBeBranch(now)) return { stop: 'design-branch' };
+      if (now.snapshot?.designOwner !== owner) return { stop: 'target' };
       // Password protected at a host that checks it (#2620): confirmed in the dialog for each publish, never from here.
       if (isPasswordHost(provider) && passwordProtected(now.snapshot?.state.site)) return { stop: 'host-password' };
       if (publicUrlStops(now, live)) return { stop: 'public-url' };

@@ -8,6 +8,7 @@ import {
   CircleCheck,
   Copy,
   FolderCode,
+  GitBranch,
   Globe,
   HardDriveDownload,
   Info,
@@ -131,6 +132,8 @@ import type { PublishPress } from './PublishPanel';
 import { publicUrlUnset } from '@shared/public-url';
 import { connectedAccount, HOSTING_PROVIDER_LABELS, type HostingPublishMode } from '@shared/hosting';
 import { ExportNoteLine } from './ExportNoteLine';
+import { useCanvasBranch } from './CanvasBranchStatus';
+import { branchName, canvasMayBeBranch, DESIGN_CHANGED } from '../lib/canvas-branch';
 import { Tooltip } from '../components/Tooltip';
 import './ExportModal.css';
 import { PublishedChangesList } from '../components/PublishedChangesList';
@@ -162,7 +165,8 @@ const FOCUS_AT: Record<Exclude<PublishFocus, 'target' | 'public-url' | 'outcome'
   'host-password': '[data-testid="publish-host-password"] input',
   // The first variable the host doesn't have, or a static website's public one with no value here (#3041), once they
   // are read; or why they couldn't be.
-  env: '[data-testid="publish-env-row"][data-missing], [data-testid="publish-env-problem"]'
+  env: '[data-testid="publish-env-row"][data-missing], [data-testid="publish-env-problem"]',
+  'design-branch': '[data-testid="export-design-branch"]'
 };
 const NO_SAMPLES: SampleContactGroup[] = [];
 const NO_SYNCS: FailedSourceSync[] = [];
@@ -1561,6 +1565,10 @@ export function ExportModal() {
   const [tab, setTab] = useState<PublishTab>(() =>
     asked?.kind === 'export' && asked.section === 'review' ? 'files' : asked?.kind === 'export' && asked.tab ? asked.tab : 'publish'
   );
+  // A forked conversation's design on the canvas (#5406): what is published or exported is that branch, said first.
+  const branch = useCanvasBranch();
+  // Main names a conversation whose lineage isn't known here yet: it may be a branch, and is said to be unknown.
+  const maybeBranch = useStore(canvasMayBeBranch);
   // The forms whose service can't work on the host this project publishes to (#2657), with those visitors can't send:
   // on Publish to web, which goes there. Files exported go wherever the author puts them.
   const boundHost = tab === 'publish' ? hosting.binding?.provider : undefined;
@@ -1690,6 +1698,9 @@ export function ExportModal() {
     setStage(null);
     setStopping(false);
     const opening = getState().snapshot?.workspaceKey;
+    // The design it is asked for on (#5406): main stops it if another lands before its capture.
+    const designSeen = getState().snapshot?.designPuts;
+    const seen = designSeen !== undefined ? { designSeen } : {};
     // The endpoints the warning named when the export was asked for (#2141): none from a receipt, which hides it.
     const warned = succeeded ? [] : serverEndpoints;
     // The dialog the export was asked for in: one closed, or closed and opened again, meanwhile has none of its controls.
@@ -1702,7 +1713,9 @@ export function ExportModal() {
         () => settleEdits(),
         async (): Promise<(ExportResult & { endpointsWarned?: true }) | null> => {
           if (getState().snapshot?.workspaceKey !== opening) return null;
-          if (!job && publishedOnly) return await api.project.exportSource(format, standing.current ?? undefined, { publishedOnly: true });
+          if (!job && publishedOnly)
+            return await api.project.exportSource(format, standing.current ?? undefined, { publishedOnly: true, ...seen });
+          if (!job && designSeen !== undefined) return await api.project.exportSource(format, standing.current ?? undefined, seen);
           if (!job) return await api.project.exportSource(format, ...(standing.current ? [standing.current] : []));
           if (job.stopAsked) return { ok: false, cancelled: true, message: EXPORT_CANCELLED, warnings: [] };
           // Checked again once the edits are saved (#2141): an endpoint the warning did not name when the export was
@@ -1724,7 +1737,10 @@ export function ExportModal() {
           // The website is built only if it still publishes the pages and entries counted here.
           const listed = from === 'later' ? shownPublication.current : plan ? publicationIds(plan) : undefined;
           shownPublication.current = listed;
-          return await api.project.exportStatic(format, listed, job.id, pagesGateOffer && forPages ? { cloudflarePages: true } : {});
+          return await api.project.exportStatic(format, listed, job.id, {
+            ...(pagesGateOffer && forPages ? { cloudflarePages: true } : {}),
+            ...seen
+          });
         }
       );
       // Called off while a change that could not be saved held it: said as called off, with what was not saved.
@@ -2159,6 +2175,8 @@ export function ExportModal() {
   const domainAsPublicUrl = async (url: string) => {
     const at = publicAddress.key;
     if (!at || domainPublishBlocked) return;
+    // The design it was asked on (#5406): another put on the canvas meanwhile publishes nothing.
+    const seen = getState().snapshot?.designPuts;
     const answer = await confirmDialog({
       title: 'Make this the Public URL and publish?',
       body: 'Canonical links, social previews, the sitemap and RSS use the Public URL. The website is published again so they use the new address.',
@@ -2175,7 +2193,9 @@ export function ExportModal() {
     // As the dialog stands once answered: another target shown meanwhile, or publishing stopped, asks nothing more.
     const now = addressNow.current;
     if (answer !== true || now.key !== at || blockedNow.current) return;
-    if ((await now.save(url)) && addressNow.current.key === at) publishLatest.current({}, undefined, { key: at, url });
+    if (!(await now.save(url)) || addressNow.current.key !== at) return;
+    if (getState().snapshot?.designPuts !== seen) return void toast(DESIGN_CHANGED, 'info');
+    publishLatest.current({}, undefined, { key: at, url });
   };
   const formatWords = format === 'zip' ? 'in one ZIP file' : 'as a folder';
   /** What the end of a card says it will do: start, work, or nothing until its blocker is cleared. Its name says the rest. */
@@ -2615,6 +2635,16 @@ export function ExportModal() {
                 <span className="export-note-line warn" data-testid="export-later-edits">
                   <TriangleAlert aria-hidden />
                   <strong>Later edits are missing.</strong> Changes saved while the website was being built aren’t in these files.{' '}
+                  {/* Exported again from here, with the notices above it hidden: the branch it would export is said (#5406). */}
+                  {maybeBranch && (
+                    <span data-testid="export-later-branch">
+                      {branch ? (
+                        <>It exports the design branch {branchName(branch)} on the canvas, not the main design.</>
+                      ) : (
+                        'It exports the design on the canvas, which may be a design branch’s.'
+                      )}{' '}
+                    </span>
+                  )}
                   <button
                     ref={laterButton}
                     type="button"
@@ -3089,6 +3119,30 @@ export function ExportModal() {
                   <ChevronRight size={13} aria-hidden />
                 </button>
               </p>
+            )}
+            {branch ? (
+              <div className="scope-note site export-blocker" data-testid="export-design-branch">
+                <GitBranch aria-hidden />
+                <span className="export-note-body export-blocker-text" id="export-design-branch">
+                  <strong>
+                    {tab === 'publish' ? 'Publishing' : 'Exporting'} the design branch {branchName(branch)}, not the main design.
+                  </strong>
+                  <span>
+                    The canvas shows this branch. To {tab === 'publish' ? 'publish' : 'export'} another design, switch to it from the branch
+                    in the status bar first.
+                  </span>
+                </span>
+              </div>
+            ) : (
+              maybeBranch && (
+                <div className="scope-note site export-blocker" data-testid="export-design-branch">
+                  <GitBranch aria-hidden />
+                  <span className="export-note-body export-blocker-text" id="export-design-branch">
+                    <strong>The design on the canvas may be a design branch’s.</strong>
+                    <span>Whose design it is isn’t known yet, so it may not be the main design.</span>
+                  </span>
+                </div>
+              )
             )}
             {/* A state, not a fault: read-only or the AI at work, said as every dialog says it; `availability` announces the change. */}
             {readOnly ? (

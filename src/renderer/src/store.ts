@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react';
 import { create, useStore as useStoreOf, type StoreApi } from 'zustand';
 import type { RecordTable } from '@shared/record-table';
+import type { CanvasConversation } from './lib/canvas-branch';
 import type {
   AiEvent,
   AppSettings,
@@ -775,6 +776,13 @@ export interface State {
    */
   conversationsEdited: number;
   /**
+   * The project's conversations as last listed in an opening, for naming the design branch on the canvas (#5406,
+   * lib/canvas-branch): read again as whose design the site holds, the list, or the requests going change.
+   */
+  canvasConversations: { opening: string; list: CanvasConversation[] } | null;
+  /** Why the chat's conversation can't be left now (a message on its way, its history being cleared), or null (#5406). */
+  chatSwitchBlocked: string | null;
+  /**
    * The composer's message is tried as variations (#5176) when sent, as a selection's Try variations… asks: each in a
    * conversation of its own, tried on drafts of the open one's design. Asked in one conversation of one opening of the
    * project (variationsKey), and only there (variationsArmed): another conversation, or project, sends as usual.
@@ -1379,6 +1387,8 @@ const live = create<State>((set) => ({
   designVariations: null,
   designVariationsKept: null,
   conversationsEdited: 0,
+  canvasConversations: null,
+  chatSwitchBlocked: null,
   chatVariations: null,
   viewport: 1280,
   previewScheme: 'system',

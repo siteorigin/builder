@@ -1013,6 +1013,139 @@ describe('checking out a conversation’s design (#5170)', () => {
     ).toEqual(['Rename site', 'Switch to “Fork”', 'Rename site', 'Switch to “c_a”']);
   });
 
+  it('tells the editor whose design the site holds as a switch, its Undo and its Redo change it (#5406)', async () => {
+    const { s } = await diverged();
+    const told: Array<string | null> = [];
+    s.on('design-owner', (id: string | null) => told.push(id));
+    // The snapshot sent for a switch's documents names whose they are already, never the conversation before.
+    const withDocs: Array<string | null> = [];
+    // And counts it as a design put on the site from then, so a publish asked for on what it shows is told apart.
+    const puts: number[] = [];
+    s.on('changed', () => {
+      withDocs.push(s.designOwner);
+      puts.push(s.designPuts);
+    });
+    const settled = () => new Promise((r) => setTimeout(r, 0));
+    expect(s.designOwner).toBe('c_a');
+    const start = s.designPuts;
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    await settled();
+    expect(s.designOwner).toBe('c_b');
+    await ok(s.undo());
+    await settled();
+    expect(s.designOwner).toBe('c_a');
+    await ok(s.redo());
+    await settled();
+    expect(s.designOwner).toBe('c_b');
+    // Once each, however many of its fields a step set, and nothing told between them.
+    expect(told).toEqual(['c_b', 'c_a', 'c_b']);
+    expect(withDocs).toEqual(['c_b', 'c_a', 'c_b']);
+    expect(puts).toEqual([start + 1, start + 2, start + 3]);
+    expect(s.designPuts).toBe(start + 3);
+    // Opening the conversation whose design the site holds already tells nothing.
+    expect(await open(s, 'c_b')).toEqual({ status: 'unchanged' });
+    await settled();
+    expect(told).toEqual(['c_b', 'c_a', 'c_b']);
+  });
+
+  it('tells a design no conversation was known to have as such when a switch from it is taken back (#5406)', async () => {
+    const { dir, s } = await diverged();
+    const settled = () => new Promise((r) => setTimeout(r, 0));
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    // A's design can't be read: opened, it takes B's design as it is, none known to be its own.
+    const head = history(dir).branches!.c_a.head!;
+    const leaf = manifest(dir, head).get(SITE)!;
+    renameSync(blob(dir, leaf), `${blob(dir, leaf)}.away`);
+    expect((await open(s, 'c_a')).status).toBe('unchanged');
+    await settled();
+    expect(s.designUnknown).toBe(true);
+    // Read again, A's own design is put there: known.
+    renameSync(`${blob(dir, leaf)}.away`, blob(dir, leaf));
+    expect((await open(s, 'c_a')).status).toBe('applied');
+    expect(s.designUnknown).toBe(false);
+    // Taken back, B's design is on the site with no conversation known to have it: never told as the main design.
+    await ok(s.undo());
+    await settled();
+    expect(s.state.site.name).toBe('Branches');
+    expect(s.designOwner).toBeNull();
+    expect(s.designUnknown).toBe(true);
+  });
+
+  it('tells a deleted conversation’s design put back by Redo as one no conversation is known to have (#5406)', async () => {
+    const { dir, s } = await diverged();
+    const settled = () => new Promise((r) => setTimeout(r, 0));
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    await ok(s.undo());
+    await settled();
+    expect(s.designOwner).toBe('c_a');
+    // B deleted, its switch still in History: put back, its design is on the site with no conversation known to have it.
+    rmSync(join(dir, '.siteorigin', 'sessions', 'chat', 'c_b.json'), { force: true });
+    await s.dropBranches(['c_b']);
+    const told: Array<[string | null, boolean]> = [];
+    s.on('changed', () => told.push([s.designOwner, s.designUnknown]));
+    await ok(s.redo());
+    await settled();
+    expect(s.state.site.name).toBe('Branches');
+    expect(s.designOwner).toBeNull();
+    expect(s.designUnknown).toBe(true);
+    // Told so with its documents, never as A's design or the main one.
+    expect(told[0]).toEqual([null, true]);
+    // Nor by a reopened project: History no longer says A holds the site.
+    await s.close();
+    const again = await reopen(dir);
+    expect(again.designOwner).toBeNull();
+    await again.close();
+  });
+
+  it('tells a deleted conversation’s design put back as unknown in a reopened project not settled yet (#5406)', async () => {
+    const { dir, s } = await diverged();
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    await ok(s.undo());
+    rmSync(join(dir, '.siteorigin', 'sessions', 'chat', 'c_b.json'), { force: true });
+    await s.dropBranches(['c_b']);
+    await s.close();
+    const again = await reopen(dir);
+    await ok(again.redo());
+    expect([again.state.site.name, again.designOwner, again.designUnknown]).toEqual(['Branches', null, true]);
+    await again.close();
+  });
+
+  it('keeps a design handed to no conversation as unknown when its Redo fails after landing (#5406)', async () => {
+    const { dir, s } = await diverged();
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    await ok(s.undo());
+    // B deleted while read elsewhere: the site's saves are no conversation's before the Redo that puts B's design back.
+    rmSync(join(dir, '.siteorigin', 'sessions', 'chat', 'c_b.json'), { force: true });
+    await s.dropBranches(['c_b']);
+    await s.ownBranch(null);
+    s.once('changed', () => {
+      throw new Error('A listener failed');
+    });
+    await expect(s.redo()).rejects.toThrow('A listener failed');
+    expect([s.state.site.name, s.designOwner, s.designUnknown]).toEqual(['Branches', null, true]);
+  });
+
+  it('names the conversation that held the site when the project was last saved, until a reopened project settles it (#5406)', async () => {
+    const { dir, s } = await diverged();
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    await s.close();
+    const again = await reopen(dir);
+    // Before the chat's restore decides it: what History says held the site, never nobody's.
+    expect(again.designOwner).toBe('c_b');
+    await again.settleBranch('c_a');
+    // Settled: the site is B's design, so B's, whichever conversation the chat restored.
+    expect(again.designOwner).toBe('c_b');
+    await again.close();
+
+    // B deleted while the project was closed: History's holder names a conversation it keeps no branch for, so none.
+    const third = await reopen(dir);
+    await third.dropBranches(['c_b']);
+    await third.close();
+    const fourth = await reopen(dir);
+    expect(fourth.designOwner).toBeNull();
+    await fourth.close();
+  });
+
   it('keeps Undo and Redo, and where each turn stands, whole across a switch', async () => {
     const { dir, s } = await diverged();
     // An AI turn in A, then a switch to B.
@@ -1790,11 +1923,16 @@ describe('checking out a conversation’s design (#5170)', () => {
 
   it('gives the site, once Retry finishes a switch that stopped after its journal, to the conversation whose design it holds', async () => {
     const { dir, s } = await diverged();
+    const puts = s.designPuts;
     failAfter(s, 'publishing', 'placeJournal');
     await expect(open(s, 'c_b')).rejects.toThrow(/ENOSPC/);
     expect(ownerOf(s)).toBeNull();
+    // Its documents not in yet: the design shown is still A's (#5406).
+    expect(s.designPuts).toBe(puts);
     expect((await s.retrySave()).ok).toBe(true);
     expect(s.state.site.name).toBe('Branches');
+    // Retry put B's design in: another design on the site, so a publish asked for on A's stops.
+    expect(s.designPuts).toBe(puts + 1);
     expect(ownerOf(s)).toBe('c_b');
     expect(s.branchNow()).toBe('c_b');
     await rename(s, 'Edited in B');
@@ -1804,6 +1942,7 @@ describe('checking out a conversation’s design (#5170)', () => {
 
   it('gives the site back to the conversation a stopped switch left when Retry finds nothing to finish', async () => {
     const { dir, s } = await diverged();
+    const puts = s.designPuts;
     failAfter(s, 'publishing', 'placeJournal');
     const told: Array<string | null> = [];
     s.on('site-conversation', (id: string | null) => told.push(id));
@@ -1817,6 +1956,8 @@ describe('checking out a conversation’s design (#5170)', () => {
     expect(ownerOf(s)).toBe('c_a');
     // The design it held kept: the editor's chat stays as it is (#5397).
     expect(told).toEqual([]);
+    // A's design throughout: nothing asked for on it is stopped (#5406).
+    expect(s.designPuts).toBe(puts);
   });
 
   it('gives the site, once Retry finishes an Undo of a switch that stopped after its journal, to the conversation it went back to', async () => {

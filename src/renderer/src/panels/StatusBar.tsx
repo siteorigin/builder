@@ -9,6 +9,7 @@ import { isRemoteOpening } from '@shared/remote-snapshot';
 import { pageCanvasCovered } from '../lib/asset-view';
 import { groupCount, liveGroup } from '../lib/actions';
 import { PostReadStatus } from './PostReadStatus';
+import { CanvasBranchStatus } from './CanvasBranchStatus';
 import { healthDiagnostics, statusTallies } from '../lib/sample-review';
 import { HeldStyle } from './StylePaste';
 import { useMenu, type MenuItem } from '../components/ui';
@@ -333,6 +334,8 @@ export function StatusBar() {
           )}
         </>
       )}
+      {/* The forked conversation's design the canvas shows (#5406), said with the chat closed too. */}
+      <CanvasBranchStatus />
       {devThemeDirs.length > 0 && (
         <>
           <span className="status-sep" aria-hidden="true" />

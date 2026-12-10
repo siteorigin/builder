@@ -341,6 +341,15 @@ describe('capturing a review edition', () => {
     expect(r.path.startsWith(join(dir, REVIEWS_DIR))).toBe(true);
   });
 
+  it('captures nothing when another design was put on the canvas after Capture was pressed (#5406)', async () => {
+    const { c } = await bookshop();
+    const { shoot, seen } = fakeShooter();
+    c.reviewShoot = shoot;
+    const r = await c.captureReviewEdition({ routes: ['/'], designSeen: c.snapshot()!.designPuts! + 1 });
+    expect(r).toMatchObject({ ok: false, message: expect.stringContaining('Another design was put on the canvas') });
+    expect(seen).toEqual([]);
+  });
+
   it('captures the widths asked for, in their order, under their names', async () => {
     const { c } = await bookshop();
     const { shoot, seen } = fakeShooter();

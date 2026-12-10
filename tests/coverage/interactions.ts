@@ -5699,6 +5699,33 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'assistant.design-branch-status',
+    area: 'assistant',
+    intent:
+      'See that the canvas shows a forked conversation’s design, with the chat closed, and go back to the main design, its conversation or Design Variations',
+    start: 'A conversation forked from another, its design on the canvas',
+    routes: ['item:CanvasBranchStatus:Switch to *', 'item:CanvasBranchStatus:Open * in chat', 'item:CanvasBranchStatus:Design Variations'],
+    outcome:
+      'The status bar names the branch whose design is on the canvas, whatever the chat shows or whether it is open; its menu switches to the main design (or the nearest conversation the branch came from that is still there), opens the branch in the chat, or opens Design Variations, and Publish changes, the Publish dialog and Export name the branch before anything goes out (#5406)',
+    scenario: 'Business starter · none',
+    proof: [
+      {
+        test: 'tests/unit/status-bar-tooltips-browser.test.ts',
+        kind: 'unit',
+        step: 'names the design branch on the canvas with the chat closed, with a way back to the main design (#5406)'
+      },
+      { test: 'tests/unit/canvas-branch.test.ts', kind: 'unit' },
+      { test: 'tests/unit/publish-changes.test.ts', kind: 'unit' }
+    ],
+    gaps: [
+      {
+        missing:
+          'No e2e script forks a conversation, closes the chat and uses the status bar’s branch menu, or publishes with a branch on the canvas',
+        owner: 'assistant'
+      }
+    ]
+  },
+  {
     id: 'assistant.design-variations',
     area: 'assistant',
     intent:
