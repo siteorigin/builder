@@ -202,6 +202,44 @@ const DOM_ESCAPE = new Set(['createElement', 'createElementNS', 'write', 'writel
 const GLOBAL_OBJECTS = new Set(['window', 'self', 'top', 'parent', 'frames', 'document', 'globalThis', 'navigator', 'global']);
 /** Browser-only objects that break prerendering when touched while the page is rendered on the server. */
 const BROWSER_ONLY = new Set(['window', 'document', 'localStorage', 'sessionStorage', 'navigator']);
+/** Expressions that only wrap the one inside them: parentheses, a TypeScript cast or `!`, an optional chain. */
+const WRAPPERS = new Set([
+  'ParenthesizedExpression',
+  'TSAsExpression',
+  'TSSatisfiesExpression',
+  'TSNonNullExpression',
+  'TSTypeAssertion',
+  'ChainExpression'
+]);
+/** Other globals a browser page has that Node's lacks, which a prop of the same name would take the place of. */
+const BROWSER_GLOBALS = new Set([
+  'location',
+  'history',
+  'screen',
+  'alert',
+  'confirm',
+  'prompt',
+  'matchMedia',
+  'getComputedStyle',
+  'requestAnimationFrame',
+  'cancelAnimationFrame',
+  'customElements',
+  'requestIdleCallback',
+  'innerWidth',
+  'innerHeight',
+  'scrollX',
+  'scrollY',
+  'scrollTo',
+  'devicePixelRatio',
+  'IntersectionObserver',
+  'ResizeObserver',
+  'MutationObserver',
+  'Image',
+  'HTMLElement',
+  'Element',
+  'Node',
+  'CSS'
+]);
 /** Elements that embed external content, run scripts or change how the page loads. */
 const EMBEDS = new Set(['iframe', 'frame', 'frameset', 'object', 'embed', 'portal', 'script', 'base', 'link', 'meta']);
 /** Attributes that load or submit to a URL. A link's href only navigates, so it may point anywhere safe. */
@@ -1584,7 +1622,75 @@ export async function codePropsTaken(
     props.push({ name, ...(written ? { default: { ...written, ...at } } : fallback ? { computed: true } : {}) });
   }
   for (const name of whole.read) if (!seen.has(name) && !editors(name)) props.push({ name });
-  return { props, handed: whole.handed, axes: [...axisProps] };
+  const pattern = propsPattern(ast);
+  return { props, handed: whole.handed, axes: [...axisProps], ...(pattern ? { pattern } : {}) };
+}
+
+/**
+ * Where new props can be written into the code's `$props()` (#5239): its one destructuring, when the script calls
+ * `$props()` exactly once and writes no type on it (a typed one would need its type to change too). Null otherwise.
+ */
+function propsPattern(ast: Node): CodePropsTaken['pattern'] | null {
+  const calls: Node[] = [];
+  const found: { id?: Node; declaration?: Node } = {};
+  walkAst(ast.instance, (n, around) => {
+    if (n.type !== 'CallExpression' || (n.callee as Node)?.type !== 'Identifier' || (n.callee as Node).name !== '$props') return;
+    calls.push(n);
+    const parent = around[around.length - 1];
+    if (parent?.type === 'VariableDeclarator' && parent.init === n) {
+      found.id = parent.id as Node;
+      found.declaration = around[around.length - 2];
+    }
+  });
+  const id = found.id;
+  const call = calls[0];
+  if (calls.length !== 1 || id?.type !== 'ObjectPattern' || id.typeAnnotation || call.typeArguments || call.typeParameters) return null;
+  if (((call.arguments as Node[]) ?? []).length) return null;
+  if (typeof id.start !== 'number' || typeof id.end !== 'number') return null;
+  // A type given in a JSDoc comment above it would need the new props too.
+  const comments = (found.declaration?.leadingComments as Array<{ type: string; value: string }> | undefined) ?? [];
+  if (comments.some((c) => c.type === 'Block' && c.value.startsWith('*') && /@(type|param)\b/.test(c.value))) return null;
+  const props = (id.properties as Node[]) ?? [];
+  const rest = props.find((p) => p.type === 'RestElement');
+  const named = props.filter((p) => p.type === 'Property');
+  const last = named[named.length - 1];
+  // The names a new prop must not have. In the scripts, every name the code declares or reads: a new prop would clash
+  // with it, take a global's place (`fetch`), or put a read that runs before $props() in its dead zone. In the markup,
+  // every name it declares, calls or reads into, and every global it reads (`map(parseFloat)`): a name it only reads
+  // that nothing declares is one a prop can give it (`{prop1}`). Anywhere, a name read as a store or rune (`$state`).
+  const names = markupNames(ast.fragment);
+  const property = (n: Node, parent: Node | undefined) =>
+    (parent?.type === 'MemberExpression' && parent.property === n && !parent.computed) ||
+    (parent?.type === 'Property' && parent.key === n && !parent.computed && parent.value !== n) ||
+    // An import's or export's other name, which binds nothing here.
+    ((parent?.type === 'ImportSpecifier' || parent?.type === 'ExportSpecifier') && parent.local !== n);
+  walkAst([ast.module, ast.instance], (n, around) => {
+    if (n.type === 'Identifier' && typeof n.name === 'string' && !property(n, around[around.length - 1])) names.add(n.name);
+  });
+  const global = (n: string) => n in globalThis || BROWSER_ONLY.has(n) || BROWSER_GLOBALS.has(n);
+  walkAst(ast.fragment, (n, around) => {
+    const parent = around[around.length - 1];
+    if (n.type !== 'Identifier' || typeof n.name !== 'string' || property(n, parent)) return;
+    // A name the markup calls or reads into (`open(…)`, `location.reload()`) is the code's own or a global's, never a
+    // prop of one plain value.
+    // Through any parentheses, cast or `!` around it: `(open as Opener)('/help')`.
+    let at: Node = n;
+    let up = around.length - 1;
+    while (up >= 0 && WRAPPERS.has(String(around[up].type))) at = around[up--];
+    const outer = around[up];
+    const used = (outer?.type === 'CallExpression' && outer.callee === at) || (outer?.type === 'MemberExpression' && outer.object === at);
+    if (used || n.name.startsWith('$') || global(n.name)) names.add(n.name);
+  });
+  for (const n of [...names]) if (n.startsWith('$') && n.length > 1) names.add(n.slice(1));
+  // Code that declares its own `props` (not as one of the props taken) reads `$props()` as that store, not the rune.
+  const own = scriptNames(ast.instance as Node | null, scriptNames(ast.module as Node | null)).own;
+  if (own.has('props') && !boundNames(id).has('props')) return null;
+  return {
+    at: [id.start, id.end],
+    ...(last && typeof last.end === 'number' ? { last: last.end } : {}),
+    ...(rest && typeof rest.start === 'number' ? { rest: rest.start } : {}),
+    names: [...names]
+  };
 }
 
 /**

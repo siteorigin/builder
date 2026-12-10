@@ -727,6 +727,94 @@ export function writeDefaultsToCode(source: string, defaults: ReturnType<typeof 
   return wrote ? out : null;
 }
 
+/**
+ * The code with the properties it never reads written into its `$props()` (#5239), each with the property's default
+ * when that is one plain value the code is handed as it is (text, a number, on/off, a choice, an icon), quoted as the
+ * code quotes its other text defaults: after the last prop it takes by name, or before its `...rest`, one to a line
+ * when the destructuring takes several lines. Null when the code has no one destructured `$props()` to write into, or
+ * none of `names` can be written: one the script already declares, or one no property has under that name. `source`
+ * is the code the check read, which the offsets are in.
+ */
+export function writePropsToCode(
+  source: string,
+  rows: SchemaRow[],
+  taken: CodePropsTaken,
+  names: string[]
+): { code: string; names: string[] } | null {
+  const pattern = taken.pattern;
+  if (!pattern) return null;
+  const [start, end] = pattern.at;
+  const inside = (n: number | undefined) => n === undefined || (Number.isInteger(n) && n > start && n < end);
+  if (!(Number.isInteger(start) && Number.isInteger(end) && start >= 0 && start < end && end <= source.length)) return null;
+  if (source[start] !== '{' || source[end - 1] !== '}' || !inside(pattern.last) || !inside(pattern.rest)) return null;
+  const all = rows.map((r) => r.name.trim());
+  if (new Set(all).size !== all.length) return null;
+  const declared = new Set([...pattern.names, ...taken.props.map((p) => p.name)]);
+  const quoteFrom = taken.props.find((p) => typeof p.default?.value === 'string' && p.default.at)?.default?.at;
+  const quote = quoteFrom && ['"', "'", '`'].includes(source[quoteFrom[0]]) ? source[quoteFrom[0]] : "'";
+  const entries: string[] = [];
+  const wrote: string[] = [];
+  for (const name of names) {
+    const row = rows.find((r) => r.name.trim() === name);
+    if (!row || declared.has(name) || !/^[A-Za-z_$][\w$]*$/.test(name)) continue;
+    try {
+      checkPropName(name);
+    } catch {
+      continue;
+    }
+    declared.add(name);
+    const value = row.schema.default;
+    // A default the property itself takes (in its range, one of its choices, a date), as the code is handed it.
+    const takes =
+      isPrimitive(value) &&
+      PREVIEWED.has(String(row.schema.type)) &&
+      (row.schema.type === 'icon' ? typeof value === 'string' : takesLiteral(row.schema, value));
+    const literal = takes
+      ? codeLiteral(value, typeof value === 'string' ? `${quote}${quote}` : typeof value === 'number' ? '0' : 'false')
+      : null;
+    entries.push(literal === null ? name : `${name} = ${literal}`);
+    wrote.push(name);
+  }
+  if (!entries.length) return null;
+  const eol = /\r\n/.test(source) ? '\r\n' : '\n';
+  const lineStart = (at: number) => source.lastIndexOf('\n', at - 1) + 1;
+  // The indentation of the line a prop already taken stands on, for a destructuring one prop to a line.
+  const indentAt = (at: number) => /^[ \t]*/.exec(source.slice(lineStart(at)))![0];
+  const insert = (at: number, text: string) => ({ code: source.slice(0, at) + text + source.slice(at), names: wrote });
+  if (pattern.rest !== undefined) {
+    const at = pattern.rest;
+    // The rest stays last: on a line of its own, the new props go on lines of their own above it, comments and all.
+    if (/^[ \t]*$/.test(source.slice(lineStart(at), at))) {
+      const from = lineStart(at);
+      return insert(from, entries.map((e) => `${indentAt(at)}${e},${eol}`).join(''));
+    }
+    return insert(at, entries.map((e) => `${e}, `).join(''));
+  }
+  if (pattern.last !== undefined) {
+    const at = pattern.last;
+    const nl = source.indexOf('\n', at);
+    const close = end - 1;
+    // What follows the last prop on its line: its comma and a comment, which stay with it.
+    const after = nl >= 0 && nl < close ? source.slice(at, source[nl - 1] === '\r' ? nl - 1 : nl) : null;
+    // A comment, a comma, and a comment after it, each one optional: a block comment closes on this line.
+    const block = String.raw`\/\*(?:(?!\*\/).)*\*\/[ \t]*`;
+    const tail = after === null ? null : new RegExp(String.raw`^[ \t]*(?:${block})?(,[ \t]*)?(?:\/\/.*|${block})?$`).exec(after);
+    if (tail) {
+      const indent = indentAt(at);
+      const comma = tail[1] !== undefined;
+      const lines = entries.map((e, i) => `${eol}${indent}${e}${comma || i < entries.length - 1 ? ',' : ''}`).join('');
+      const eolAt = at + tail[0].length;
+      // The last prop gets the comma it had none of, ahead of its comment.
+      const code = comma
+        ? source.slice(0, eolAt) + lines + source.slice(eolAt)
+        : source.slice(0, at) + ',' + source.slice(at, eolAt) + lines + source.slice(eolAt);
+      return { code, names: wrote };
+    }
+    return insert(at, entries.map((e) => `, ${e}`).join(''));
+  }
+  return insert(start + 1, ` ${entries.join(', ')} `);
+}
+
 /** `value` as the code writes a literal in the place of `written` (the literal there now, whose quotes it keeps); null when `written` is not a literal of that kind. */
 function codeLiteral(value: string | number | boolean, written: string): string | null {
   if (typeof value === 'boolean') return written === 'true' || written === 'false' ? String(value) : null;

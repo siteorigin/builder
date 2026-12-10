@@ -25,6 +25,7 @@ import {
   previewDefaults,
   unsavedDefaults,
   writeDefaultsToCode,
+  writePropsToCode,
   type SchemaRow,
   newOption,
   optionProblem,
@@ -612,6 +613,239 @@ describe('writing the properties’ defaults into the code (#3152)', () => {
     const at = (await codePropsTaken(crlf))!.props[0].default!.at!;
     expect(crlf.slice(...at)).toBe("'Hi'");
     expect(writeDefaultsToCode(crlf, defaultsForCode(rows, (await codePropsTaken(crlf))!, crlf))).toBe(crlf.replace("'Hi'", "'A'"));
+  });
+});
+
+describe('writing the properties the code never reads into its $props() (#5239)', () => {
+  const write = async (source: string, properties: Record<string, unknown>) => {
+    const taken = (await codePropsTaken(source))!;
+    const rows = rowsFromProperties(properties);
+    return writePropsToCode(source, rows, taken, codePropsSync(rows, taken).unread);
+  };
+  const page = (script: string) => `<script>\n${script}\n</script>\n<p>{title}</p>\n`;
+
+  it('writes each unread property with its default, after the props taken, so the code then reads all of them', async () => {
+    const source = page(`\tlet { title = 'Hi' } = $props();`);
+    const properties = {
+      title: { type: 'string', label: 'Title', default: 'Hi' },
+      lead: { type: 'string', label: 'Lead', default: 'It’s "new" </script>' },
+      count: { type: 'number', label: 'Count', default: 3 },
+      open: { type: 'boolean', label: 'Open', default: true },
+      tone: {
+        type: 'enum',
+        label: 'Tone',
+        default: 'dark',
+        options: [
+          { value: 'light', label: 'Light' },
+          { value: 'dark', label: 'Dark' }
+        ]
+      },
+      photo: { type: 'image', label: 'Photo' }
+    };
+    const out = (await write(source, properties))!;
+    expect(out.names).toEqual(['lead', 'count', 'open', 'tone', 'photo']);
+    expect(out.code).toContain(
+      `let { title = 'Hi', lead = 'It’s "new" <\\/script>', count = 3, open = true, tone = 'dark', photo } = $props();`
+    );
+    const taken = (await codePropsTaken(out.code))!;
+    expect(codePropsSync(rowsFromProperties(properties), taken)).toMatchObject({ unread: [], add: [], defaults: [], manual: [] });
+    expect(taken.props.map((p) => [p.name, p.default?.value])).toEqual(
+      Object.entries(properties).map(([name, p]) => [name, (p as { default?: unknown }).default])
+    );
+  });
+
+  it('writes one to a line in a destructuring that takes several, before any rest, and into an empty one', async () => {
+    const props = { title: { type: 'string', label: 'Title' }, lead: { type: 'string', label: 'Lead', default: 'x' } };
+    expect((await write(page(`\tlet {\n\t\ttitle,\n\t} = $props();`), props))!.code).toBe(
+      page(`\tlet {\n\t\ttitle,\n\t\tlead = 'x',\n\t} = $props();`)
+    );
+    expect((await write(page(`\tlet {\n\t\ttitle,\n\t\t...rest\n\t} = $props();`), props))!.code).toBe(
+      page(`\tlet {\n\t\ttitle,\n\t\tlead = 'x',\n\t\t...rest\n\t} = $props();`)
+    );
+    const two = { ...props, off: { type: 'boolean', label: 'Off', default: false } };
+    expect((await write(page(`\tlet { title, ...rest } = $props();\n\tconsole.log(rest.x);`), two))!.code).toContain(
+      `let { title, lead = 'x', off = false, ...rest } = $props();`
+    );
+    expect((await write(page(`\tlet {\n\t\ttitle,\n\t\t...rest\n\t} = $props();`), two))!.code).toBe(
+      page(`\tlet {\n\t\ttitle,\n\t\tlead = 'x',\n\t\toff = false,\n\t\t...rest\n\t} = $props();`)
+    );
+    expect((await write(page(`\tlet {} = $props();`), props))!.code).toContain(`let { title, lead = 'x' } = $props();`);
+    // Text defaults are quoted as the code quotes its own.
+    expect((await write(page(`\tlet { title = "Hi" } = $props();`), props))!.code).toContain(
+      `let { title = "Hi", lead = "x" } = $props();`
+    );
+  });
+
+  it('keeps a comment with the prop it follows, and a trailing comma where the code writes one', async () => {
+    const props = {
+      title: { type: 'string', label: 'Title' },
+      lead: { type: 'string', label: 'Lead', default: 'x' },
+      n: { type: 'number', label: 'N', default: 2 }
+    };
+    expect((await write(page(`\tlet {\n\t\ttitle // the heading\n\t} = $props();`), props))!.code).toBe(
+      page(`\tlet {\n\t\ttitle, // the heading\n\t\tlead = 'x',\n\t\tn = 2\n\t} = $props();`)
+    );
+    expect((await write(page(`\tlet {\n\t\ttitle /* heading */, /* end */\n\t} = $props();`), props))!.code).toBe(
+      page(`\tlet {\n\t\ttitle /* heading */, /* end */\n\t\tlead = 'x',\n\t\tn = 2,\n\t} = $props();`)
+    );
+    expect((await write(page(`\tlet {\r\n\t\ttitle, /* the heading */\r\n\t} = $props();`), props))!.code).toBe(
+      page(`\tlet {\r\n\t\ttitle, /* the heading */\r\n\t\tlead = 'x',\r\n\t\tn = 2,\r\n\t} = $props();`)
+    );
+  });
+
+  it('writes a default the property refuses, or one that is not one plain value, as no default', async () => {
+    const out = await write(page(`\tlet { title } = $props();`), {
+      title: { type: 'string', label: 'Title' },
+      count: { type: 'number', label: 'Count', default: 50, min: 1, max: 10 },
+      day: { type: 'string', label: 'Day', format: 'date', default: 'soon' },
+      icon: { type: 'icon', label: 'Icon', default: 'star' }
+    });
+    expect(out!.code).toContain(`let { title, count, day, icon = 'star' } = $props();`);
+  });
+
+  it('writes a name the markup reads that nothing declares, never one that would take a global’s place', async () => {
+    const props = {
+      title: { type: 'string', label: 'Title' },
+      lead: { type: 'string', label: 'Lead' },
+      fetch: { type: 'string', label: 'Fetch' }
+    };
+    const out = await write(`<script>\n\tlet { title } = $props();\n\tfetch('/x');\n</script>\n<p>{title}{lead}</p>\n`, props);
+    expect(out!.names).toEqual(['lead']);
+    expect(
+      await write(`<script lang="ts">\n\tlet { title } = $props<{ title: string }>();\n</script>\n<p>{title}</p>\n`, props)
+    ).toBeNull();
+  });
+
+  it('never writes a name that would change what the code already does (#5239 review)', async () => {
+    const one = { title: { type: 'string', label: 'Title' } };
+    const names = async (script: string, markup: string, props: Record<string, unknown>) =>
+      (await write(`<script>\n${script}\n</script>\n${markup}\n`, { ...one, ...props }))?.names ?? [];
+    // A rune or store read under the name: `$state` would become a store of the new prop.
+    expect(
+      await names(`\tlet { title } = $props();\n\tlet n = $state(0);`, '{title}{n}', { state: { type: 'string', label: 'State' } })
+    ).toEqual([]);
+    // A read before $props() that would fall in the new prop's dead zone.
+    expect(
+      await names(`\tconst had = typeof count !== 'undefined';\n\tlet { title } = $props();`, '{title}{had}', {
+        count: { type: 'number', label: 'Count' }
+      })
+    ).toEqual([]);
+    // A browser global the markup calls into, and names the markup binds.
+    expect(
+      await names(
+        `\tlet { title } = $props();\n\tlet p = Promise.resolve(1);`,
+        '<button onclick={() => location.reload()}>{title}</button>{#await p then got}{got}{/await}',
+        {
+          location: { type: 'string', label: 'Location' },
+          got: { type: 'string', label: 'Got' }
+        }
+      )
+    ).toEqual([]);
+    // A global the markup hands on, a rune read only in the markup, and a name a let: directive binds.
+    expect(
+      await names(
+        `\tlet { title } = $props();`,
+        '{["1.5"].map(parseFloat).join(", ")}{$state.snapshot(title)}<Child let:got>{got}</Child>',
+        {
+          parseFloat: { type: 'string', label: 'Parse' },
+          state: { type: 'string', label: 'State' },
+          got: { type: 'string', label: 'Got' }
+        }
+      )
+    ).toEqual([]);
+    // A name the markup calls or reads into, global or not.
+    expect(
+      await names(`\tlet { title } = $props();`, '<button onclick={() => open("/help")}>{title}</button>{helper.x}{(shout)("x")}', {
+        shout: { type: 'string', label: 'Shout' },
+        open: { type: 'boolean', label: 'Open' },
+        helper: { type: 'string', label: 'Helper' }
+      })
+    ).toEqual([]);
+    // Through a cast around it.
+    expect(
+      (
+        await write(
+          `<script lang="ts">\n\tlet { title } = $props();\n</script>\n<button onclick={() => (open as any)('/help')}>{title}</button>\n`,
+          { ...one, open: { type: 'boolean', label: 'Open' } }
+        )
+      )?.names ?? []
+    ).toEqual([]);
+    // A name handed to a function of the code's own is a plain value read, which a prop can give it.
+    expect(
+      await names(`\tlet { title } = $props();\n\tconst format = (v) => v;`, '{format(lead)}{title}', {
+        lead: { type: 'string', label: 'Lead' }
+      })
+    ).toEqual(['lead']);
+    // An import's exported name binds nothing, so a prop may have it.
+    expect(
+      await names(
+        `\timport { writable as makeStore } from 'svelte/store';\n\tlet { title } = $props();\n\tconst s = makeStore(1);`,
+        '{title}{$s}',
+        {
+          writable: { type: 'string', label: 'Writable' }
+        }
+      )
+    ).toEqual(['writable']);
+    // A module script's names.
+    expect(
+      (
+        await write(`<script module>\n\tconst lead = 1;\n</script>\n<script>\n\tlet { title } = $props();\n</script>\n{title}{lead}\n`, {
+          ...one,
+          lead: { type: 'string', label: 'Lead' }
+        })
+      )?.names ?? []
+    ).toEqual([]);
+  });
+
+  it('writes nothing where $props() is a store of the code’s own, or its type is given in a comment', async () => {
+    const props = { title: { type: 'string', label: 'Title' }, lead: { type: 'string', label: 'Lead' } };
+    expect(
+      await write(
+        page(`\timport { writable } from 'svelte/store';\n\tconst props = writable(() => ({ title: 'x' }));\n\tlet { title } = $props();`),
+        props
+      )
+    ).toBeNull();
+    expect(await write(page(`\t/** @type {{ title: string }} */\n\tlet { title } = $props();`), props)).toBeNull();
+    expect(
+      await write(
+        page(`\t/**\n\t * @type {{ title: string }}\n\t */\n\t/* inputs */\n\t// more\n\t/* again */\n\tlet { title } = $props();`),
+        props
+      )
+    ).toBeNull();
+    // JSDoc quoted in a line comment types nothing.
+    expect((await write(page(`\t// Example: /** @type {string} */\n\t/* inputs */\n\tlet { title } = $props();`), props))?.names).toEqual([
+      'lead'
+    ]);
+    // A prop taken under the name `props` is no store, and a JSDoc type on another declaration is not this one's.
+    expect((await write(page(`\tlet { title, data: props } = $props();\n\tconsole.log(props);`), props))?.names).toEqual(['lead']);
+    expect(
+      (
+        await write(
+          page(`\t/** @type {string} */\n\tconst a = 'x';\n\t/* the inputs */\n\tlet { title } = $props();\n\tconsole.log(a);`),
+          props
+        )
+      )?.names
+    ).toEqual(['lead']);
+  });
+
+  it('writes nothing where the props are not taken once by destructuring, or a name is already declared', async () => {
+    const props = { title: { type: 'string', label: 'Title' }, lead: { type: 'string', label: 'Lead' } };
+    expect(await write(page(`\tlet props = $props();\n\tconst title = props.title;`), props)).toBeNull();
+    expect(await write(page(`\tlet { title } = $props();\n\tlet { lead } = $props();\n\tconsole.log(lead);`), props)).toBeNull();
+    expect(
+      await write(`<script lang="ts">\n\tlet { title }: { title: string } = $props();\n</script>\n<p>{title}</p>\n`, props)
+    ).toBeNull();
+    expect(await write(page(`\tlet { title } = $props();\n\tconst lead = 'mine';`), props)).toBeNull();
+    // Only the names it can write are written.
+    const out = await write(page(`\tlet { title } = $props();\n\tfunction lead() {}`), {
+      ...props,
+      body: { type: 'string', label: 'Body' }
+    });
+    expect(out?.names).toEqual(['body']);
+    // Nothing while two properties share a code name.
+    const taken = (await codePropsTaken(page(`\tlet { title } = $props();`)))!;
+    const rows = rowsFromProperties(props);
+    expect(writePropsToCode(page(`\tlet { title } = $props();`), [...rows, { ...rows[1], key: 'other' }], taken, ['lead'])).toBeNull();
   });
 });
 

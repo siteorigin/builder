@@ -363,7 +363,12 @@ describe('declaring a code component’s properties from its code (#1527)', () =
         { name: 'discount', default: { value: 20, at: span(PRICING, '20') } }
       ],
       handed: false,
-      axes: []
+      axes: [],
+      pattern: {
+        at: span(PRICING, PRICING.slice(PRICING.indexOf('{ heading'), PRICING.indexOf(' = $props'))),
+        last: PRICING.indexOf(' } = $props'),
+        names: expect.arrayContaining(['heading', 'monthly', 'discount', 'className', 'so_o'])
+      }
     });
   });
 
@@ -401,9 +406,25 @@ describe('declaring a code component’s properties from its code (#1527)', () =
       `<script>\n\tlet { tone, title, ...rest } = $props();\n</script>\n<p {...rest}>{tone}{title}</p>\n`,
       { variantAxes: axes }
     );
-    expect(taken).toEqual({ props: [{ name: 'title' }], handed: true, axes: ['tone'] });
+    expect(taken).toMatchObject({ props: [{ name: 'title' }], handed: true, axes: ['tone'] });
     expect(await codePropsTaken('<script>let {')).toBeNull();
     expect(await codePropsTaken(PRICING, { designFile: true })).toBeNull();
+  });
+
+  it('says where props can be written into the code: its one destructured $props(), untyped (#5239)', async () => {
+    const source = `<script>\n\timport x from './x';\n\tlet { title = 'Hi', ...rest } = $props();\n\tconst lead = 1;\n</script>\n{#snippet row()}{/snippet}\n<p {...rest}>{title}{lead}{x}</p>\n`;
+    const pattern = (await codePropsTaken(source))!.pattern!;
+    expect(source.slice(...pattern.at)).toBe(`{ title = 'Hi', ...rest }`);
+    expect(source.slice(pattern.at[0], pattern.last)).toBe(`{ title = 'Hi'`);
+    expect(source.slice(pattern.rest)).toMatch(/^\.\.\.rest }/);
+    expect(new Set(pattern.names)).toEqual(new Set(['x', 'title', 'rest', 'lead', 'row', '$props', 'props']));
+    // None where the props are taken twice, whole, or with a type written on them.
+    for (const script of [
+      `<script>\n\tlet { a } = $props();\n\tlet { b } = $props();\n</script>\n{a}{b}\n`,
+      `<script>\n\tlet props = $props();\n</script>\n{props.a}\n`,
+      `<script lang="ts">\n\tlet { a }: { a: string } = $props();\n</script>\n{a}\n`
+    ])
+      expect((await codePropsTaken(script))!.pattern).toBeUndefined();
   });
 
   it('turns the starter’s properties into the pasted code’s, which then passes the check with no warnings', async () => {

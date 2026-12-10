@@ -44,7 +44,8 @@ import {
   sourceDefaults,
   starterUntouched,
   unsavedDefaults,
-  writeDefaultsToCode
+  writeDefaultsToCode,
+  writePropsToCode
 } from '../lib/prop-schema';
 import { CodeWorkspace, type WorkspaceReveal } from './CodeWorkspace';
 import { AiFixButton, AiFixOffer, useAiCodeFix } from './AiCodeFix';
@@ -1134,7 +1135,8 @@ const quoted = (v: unknown) =>
  * Properties tab, with that tab's Undo, or here for a new component's, which nothing has set yet. Either action shows
  * its result in the Properties tab, to review before saving, and works out what it does from the rows as they are
  * when it is pressed. The other way round, a default the properties have that the code writes otherwise is written
- * into the code (#3152), shown in the Source tab, where Undo takes it back. `taken` is what the check found in the
+ * into the code (#3152), shown in the Source tab, where Undo takes it back, and so are the properties it never reads,
+ * written into its `$props()` with their defaults rather than removed (#5239). `taken` is what the check found in the
  * code as it stands, or null while it has yet to say.
  */
 function CodePropsNote({
@@ -1174,6 +1176,9 @@ function CodePropsNote({
   // could not take from the code (a number outside a property's range, a choice).
   const writes = onCode ? defaultsForCode(rows, taken.props, taken.source) : [];
   const toCode = writeDefaultsToCode(taken.source, writes);
+  // The properties it never reads, written into the code's $props() rather than removed (#5239): also a starter one
+  // declaring would remove, which this keeps instead.
+  const propsToCode = onCode && sync.unread.length ? writePropsToCode(taken.source, rows, taken.props, sync.unread) : null;
   if (sync.ambiguous || (!declares && toCode === null && !sync.manual.length && !sync.invalid.length && !unread.length)) return null;
   const labelOf = (name: string) => `“${String(rows.find((x) => x.name.trim() === name)?.schema.label || name)}”`;
   const said: string[] = [];
@@ -1231,6 +1236,13 @@ function CodePropsNote({
       {toCode !== null && (
         <button className="btn btn-sm" disabled={disabled} onClick={() => onCode?.(toCode)}>
           {writes.length === 1 ? 'Write default to code' : 'Write defaults to code'}
+        </button>
+      )}
+      {propsToCode && (
+        <button className="btn btn-sm" disabled={disabled} onClick={() => onCode?.(propsToCode.code)}>
+          {propsToCode.names.length === 1
+            ? `Add ${labelOf(propsToCode.names[0])} to code`
+            : `Add ${propsToCode.names.length} properties to code`}
         </button>
       )}
       {unread.length > 0 &&
