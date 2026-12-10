@@ -158,7 +158,7 @@ function managedComponent(
   // that comes before what showed then has settled (whose still entrance a duration would play again): such a change
   // shows its content at once. Each change after that arms the placement for a moment longer than any entrance plays,
   // so what shows later for another reason (back from print, an element drawn afresh) simply shows. Focus reaching
-  // content that is entering finishes it, for good (see stateEnterCss). The page's own globals, through `globalThis`,
+  // content that is entering finishes its entrance (and only that), for good (see stateEnterCss). The page's own globals, through `globalThis`,
   // which no property's local can hide.
   const enter = ctx.usesEnter
     ? [
@@ -180,7 +180,7 @@ function managedComponent(
         `\t$effect(() => {`,
         `\t\tconst done = (event) => {`,
         `\t\t\tfor (let el = event.target.closest?.('.${STATE_ENTER_CLASS}'); el; el = el.parentElement?.closest('.${STATE_ENTER_CLASS}'))`,
-        `\t\t\t\tfor (const a of el.getAnimations()) a.finish();`,
+        `\t\t\t\tfor (const a of el.getAnimations()) if (a.animationName?.startsWith('so-enter-') && a.playState === 'running') a.finish();`,
         `\t\t};`,
         `\t\tglobalThis.document.addEventListener('focusin', done);`,
         `\t\treturn () => globalThis.document.removeEventListener('focusin', done);`,

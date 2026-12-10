@@ -181,7 +181,7 @@ describe.skipIf(!browserInstalled)('content a UI state shows, coming into view i
       return {
         present: true,
         shown: getComputedStyle(el).display !== 'none',
-        playing: el.getAnimations().filter((a) => a.playState === 'running').map((a) => [a.animationName, a.effect.getTiming().duration])
+        playing: el.getAnimations().filter((a) => a.animationName && a.playState === 'running').map((a) => [a.animationName, a.effect.getTiming().duration])
       };
     })()`) as Promise<{ present: boolean; shown: boolean; playing: Array<[string, number]> }>;
 
@@ -249,9 +249,21 @@ describe.skipIf(!browserInstalled)('content a UI state shows, coming into view i
       await page.keyboard.press('ArrowLeft');
       expect(await site.evaluate(`document.activeElement.textContent.trim()`)).toBe('Starter');
       expect((await entering(site, 'Starter details')).playing).toEqual([['so-enter-fade', ms]]);
-      // Focus reaching the panel while it plays finishes its entrance at once, so nothing focused is faded.
-      await site.evaluate(`document.querySelector('[role="tabpanel"]:not(.so-state-off)').focus()`);
-      expect(await site.evaluate(`document.activeElement.getAttribute('role')`)).toBe('tabpanel');
+      // Focus reaching something inside the panel while it plays finishes its entrance at once, so nothing focused is
+      // faded, and leaves the panel's other animations (a colour easing on it) to play out.
+      await site.evaluate(`(() => {
+        const panel = document.querySelector('[role="tabpanel"]:not(.so-state-off)');
+        panel.animate({ color: ['red', 'blue'] }, 10000).id = 'own';
+        const inner = panel.querySelector('p');
+        inner.tabIndex = -1;
+        inner.focus();
+      })()`);
+      expect(await site.evaluate(`document.activeElement.closest('[role="tabpanel"]') !== null`)).toBe(true);
+      expect(
+        await site.evaluate(
+          `document.querySelector('[role="tabpanel"]:not(.so-state-off)').getAnimations().find((a) => a.id === 'own').playState`
+        )
+      ).toBe('running');
       expect(await entering(site, 'Starter details')).toEqual({ present: true, shown: true, playing: [] });
       expect(await opacity(site, 'Starter details')).toBe('1');
       // Focus leaving at once leaves it finished, the placement still armed.
