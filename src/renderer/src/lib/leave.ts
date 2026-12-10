@@ -25,6 +25,7 @@ import {
 } from '../store';
 import { clearKeptDrafts, goneNotice, keptDraftKey, pruneKeptDrafts } from './kept-drafts';
 import { discardDraftCopies, dropDraftCopy, resumeDraftCopies, unparkDraftCopies, writeDraftCopiesNow } from './draft-copies';
+import { leaveTypingField } from './leave-field';
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -56,10 +57,7 @@ export async function goToRefused(target?: Refocusable | null): Promise<void> {
 export function settleEdits(hold?: () => void, barrier?: () => Promise<boolean>, leaving = false): Promise<Settled> {
   return settle({
     leaving,
-    blur: () => {
-      const el = document.activeElement;
-      if (el instanceof HTMLElement && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) el.blur();
-    },
+    blur: () => leaveTypingField(),
     hold,
     wait,
     barrier

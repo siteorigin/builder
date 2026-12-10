@@ -46,7 +46,7 @@ import type { CodeFileChange, CodeFileEntry, CodeFileList, CodeFileRead, EditorO
 import { MAX_CODE_FILE_BYTES, codeLanguage, codePathProblem } from '@shared/code-workspace';
 import { isEndpointFile } from '@shared/endpoints';
 import { codeIntelFile, type CodeIntelQuestion } from '@shared/code-intel';
-import { api, confirmDialog, markDraft, setState, toast, useStore } from '../store';
+import { api, confirmDialog, markDraft, setState, switchingIn, SWITCHING, toast, useStore } from '../store';
 import { CODE_DRAFT, hasDraft } from '../lib/pending';
 import { Modal, Spinner } from '../components/ui';
 import { CodeEditor, type CodeEditorHandle } from '../components/CodeEditor';
@@ -1294,6 +1294,8 @@ function ProjectFileEditor({
 
   const save = async () => {
     if (!file || !dirty || saving || changing || readOnly || newer) return;
+    // Not while main opens another conversation (#5403): the file may be the other design's by the time it is written.
+    if (switchingIn(opening)) return setProblem(SWITCHING);
     setSaving(true);
     setProblem(null);
     const wrote = text;

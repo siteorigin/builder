@@ -242,6 +242,42 @@ describe('a preview’s calls to the project', () => {
     expect(project.setEditingMode).not.toHaveBeenCalled();
   });
 
+  it('refuses the author’s calls that change the project while main opens another conversation, and waits for pictures on their way in (#5403)', async () => {
+    const moves = store as unknown as {
+      openConversationAfterEdits: (id: string) => Promise<unknown>;
+      SWITCHING: string;
+    };
+    let imported!: () => void;
+    project.importAssets.mockReturnValueOnce(new Promise((r) => (imported = () => r({ ok: true, assetIds: ['a_1'] }))));
+    const importing = api.project.importAssets(KEY, []);
+    let answer!: (c: unknown) => void;
+    ai.openConversation.mockReturnValueOnce(new Promise((r) => (answer = r)));
+    const opened = moves.openConversationAfterEdits('c_b');
+    await new Promise((r) => setTimeout(r, 50));
+    // The picture on its way in lands on the design it was added to before main is asked.
+    expect(ai.openConversation).not.toHaveBeenCalled();
+    imported();
+    expect(await importing).toEqual({ ok: true, assetIds: ['a_1'] });
+    await vi.waitFor(() => expect(ai.openConversation).toHaveBeenCalledWith('c_b'));
+    // Until main answers, every call that would change the project is refused, and none that reads it.
+    await expect(api.project.importAssets(KEY, [])).rejects.toThrow(moves.SWITCHING);
+    await expect(api.project.restoreVersion('v1')).rejects.toThrow(moves.SWITCHING);
+    // A request would be made on the design shown too; a conversation's list is only read.
+    await expect(api.ai.send('Tighten the hero', {}, 'c_a')).rejects.toThrow(moves.SWITCHING);
+    expect(project.importAssets).toHaveBeenCalledTimes(1);
+    expect(project.restoreVersion).not.toHaveBeenCalled();
+    expect(ai.send).not.toHaveBeenCalled();
+    expect(await api.project.readSource('src/routes/+page.svelte')).toBe('source');
+    await api.ai.conversations();
+    expect(ai.conversations).toHaveBeenCalled();
+    answer({ id: 'c_b', title: 'B', createdAt: '', messages: [] });
+    await opened;
+    await api.project.importAssets(KEY, []);
+    expect(project.importAssets).toHaveBeenCalledTimes(2);
+    await api.ai.send('Tighten the hero', {}, 'c_b');
+    expect(ai.send).toHaveBeenCalledTimes(1);
+  });
+
   it('takes only the last role chosen while an edit settles', async () => {
     const first = viewAs.setViewAs('content');
     const second = viewAs.setViewAs(null);

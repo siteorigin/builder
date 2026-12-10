@@ -278,6 +278,8 @@ describe('View menu state derivation and dispatch (#2889)', () => {
     const { composer: askComposer } = stubDocument({ hasComposer: true });
     store.setState({ dockOpen: false, rightTab: 'inspect', runStatus: 'awaiting-input', runMode: 'edit', runConversationId: 'conv_run' });
     expect(openAi()).toBe(true);
+    // Edits on their way land first (#5403), over the next turns.
+    await vi.advanceTimersByTimeAsync(1);
     expect(openConversation).toHaveBeenCalledWith('conv_run');
     expect(askComposer!.focus).not.toHaveBeenCalled();
     resolveConv(makeConversation('conv_run', 'Waiting'));
@@ -290,6 +292,8 @@ describe('View menu state derivation and dispatch (#2889)', () => {
     const { doc, composer: lateComposer } = stubDocument({ hasComposer: true });
     expect(openAi()).toBe(true);
     doc.activeElement = { id: 'other-field' };
+    await vi.advanceTimersByTimeAsync(1);
+    expect(openConversation).toHaveBeenCalledTimes(2);
     resolveConv(makeConversation('conv_run', 'Waiting'));
     await vi.runAllTimersAsync();
     expect(lateComposer!.focus).not.toHaveBeenCalled();

@@ -106,6 +106,7 @@ import type { ScreenshotRect } from '@shared/chat-screenshots';
 import type { ChatModel } from './lib/chatModel';
 import { PANEL_DEFAULTS, compactSidePanels, restorePanelWidth, restoreViewport, restoreZoom, type Zoom } from './lib/layout';
 import {
+  assetWritesUnderWay,
   draftCount,
   HELD_DRAFT,
   heldRefusal,
@@ -115,7 +116,9 @@ import {
   registerUnsent,
   sendTyped,
   onEditBegun,
+  isLeaving,
   setDraft,
+  settle,
   trackApply,
   type ApplyOutcome,
   type UnsentText
@@ -142,7 +145,7 @@ import type { StyleCopy } from './lib/style-copy';
 import type { LayerSet } from './lib/layer-set';
 import type { ElementLockClaim } from './lib/element-lock';
 import { slotTargetHolds, type SlotTarget } from '@shared/slot-target';
-import { leaveField } from './lib/leave-field';
+import { leaveField, leaveTypingField } from './lib/leave-field';
 import { postInspectorHost } from './lib/post-inspector-host';
 import type { PostRef } from './lib/posts';
 import type { CanvasDraftOffer } from './lib/canvas-drafts';
@@ -853,6 +856,11 @@ export interface State {
   keptHandoff: number;
   /** The project is about to close (pending edits are saved): the editor takes no more input. */
   leaving: boolean;
+  /** The openings in which main is opening another conversation, whose design the site may take (#5403): the canvas and
+   *  the views that edit the site take no input until it has (see holdSite). The chat stays as it is. */
+  siteHeld: readonly string[];
+  /** The openings in which main is opening another conversation whose design the editor may not show yet (switchingIn). */
+  conversationsOpening: readonly string[];
   /** A problem the preview page itself reported (a component that failed to render), in plain words. */
   previewIssue: string | null;
   /** Whether the right dock (Inspector / Site styles) is shown. Never together with the AI column (oneRightPanel). */
@@ -1393,6 +1401,8 @@ const live = create<State>((set) => ({
   checkRefusalShown: false,
   keptHandoff: 0,
   leaving: false,
+  siteHeld: [],
+  conversationsOpening: [],
   previewIssue: null,
   dockOpen: true,
   dockAwaitsPick: false,
@@ -1842,6 +1852,14 @@ function sendEdit(
   typed?: string | null,
   picksBefore?: number
 ): ReturnType<BuilderApi['project']['apply']> {
+  // Made while main opens another conversation (#5403): on the design shown, which the site may no longer have.
+  const snap = getState().snapshot;
+  if (switchingIn(opts?.opening ?? snap?.workspaceKey))
+    return Promise.resolve({
+      ok: false,
+      revision: snap?.revision ?? 0,
+      error: { code: 'CANCELLED', message: SWITCHING, recoverable: true }
+    });
   // A colour picked before this edit was made reaches the project before it (lib/pick-gate). Only those: an edit sent
   // in turn after others (a typed one) leaves a step held since for its own lane to send.
   sendPicksAhead(picksBefore);
@@ -2503,6 +2521,15 @@ function releaseHistory() {
  * are presses made while the question is open.
  */
 export function projectHistory(action: 'undo' | 'redo', repeat = false) {
+  // Nor a step through History while main opens another conversation (#5403): it would take one the editor doesn't show.
+  if (switchingIn(getState().snapshot?.workspaceKey)) {
+    if (!repeat)
+      toast(
+        `Nothing was ${action === 'undo' ? 'undone' : 'redone'}, because another conversation is being opened. Try again once it shows.`,
+        'info'
+      );
+    return;
+  }
   if (historyBusy) {
     if (repeat || !historyQueue) return;
     // Followed until they land, once however many wait: presses sent together may come back while none waits.
@@ -5294,6 +5321,190 @@ export function replaceThread(c: Conversation, extra?: Partial<State>) {
   setState({ conversation: c, ...extra });
 }
 
+/** Where a move to another conversation is asked from: the chat, or the Conversations manager over it. A field there
+ *  holds nothing of the site, and keeps focus, so Ctrl+Tab goes on from the message box. */
+const MOVE_ASKED_FROM = '#editor-ai, [data-conversations-manager]';
+/** How long a move waits for changes on their way into the site before saying one is still being saved (#5403). */
+const MOVE_SAVE_MS = 10_000;
+/**
+ * The longest the site is held once main is asked to open a conversation, in case it never answers or the editor never
+ * hears of the design it put there (as leaving's hold ends).
+ */
+const MOVE_HOLD_MS = 60_000;
+
+/** Said of a pick the chat following History overtook while it landed edits (openConversationAfterEdits). */
+export const FOLLOW_OVERTOOK =
+  'The conversation you picked was not opened, because the site’s design changed meanwhile and the chat followed it. Pick it again.';
+
+/** A move to another conversation refused because something typed on the site could not be saved first (#5403). */
+export class EditsNotSaved extends Error {}
+
+/** Count `key` in `counts` until the release returned is called, which counts once; `said` hears of each change. */
+function counted(counts: Map<string, number>, key: string, said?: () => void): () => void {
+  counts.set(key, (counts.get(key) ?? 0) + 1);
+  said?.();
+  let on = true;
+  return () => {
+    if (!on) return;
+    on = false;
+    const left = (counts.get(key) ?? 1) - 1;
+    if (left) counts.set(key, left);
+    else counts.delete(key);
+    said?.();
+  };
+}
+
+/** Holds of the site, by opening (holdSite). */
+const siteHolds = new Map<string, number>();
+/**
+ * Hold the site of opening `opening` while main opens another conversation (#5403): what was typed has landed on the
+ * branch it was made on, and the canvas, the views that edit the site and the toolbar take nothing more until the
+ * conversation is open and its design shows. The chat stays as it is, and so does another project opened meanwhile.
+ * Anything that still reaches the site meanwhile (a key, a menu command, a dialog) is refused once main has been asked
+ * (switchingIn). Returns the release, which counts once.
+ */
+const holdSite = (opening: string): (() => void) => counted(siteHolds, opening, () => setState({ siteHeld: [...siteHolds.keys()] }));
+
+/** Openings in which main has been asked to open another conversation whose design the editor may not show yet. */
+const switching = new Map<string, number>();
+/**
+ * Whether an edit made in opening `opening` now would be made on a design the site may no longer have (#5403): main is
+ * opening another conversation there, and the editor has not shown what that did. Such an edit is refused, never sent.
+ */
+export const switchingIn = (opening: string | undefined): boolean => !!opening && switching.has(opening);
+/** Whether main is opening another conversation in the opening on screen (switchingIn), as the store has it. */
+export const switchingHere = (s: State): boolean => !!s.snapshot && s.conversationsOpening.includes(s.snapshot.workspaceKey);
+/** Why an edit made while main opens another conversation was not sent (switchingIn). */
+export const SWITCHING = 'Nothing was changed, because another conversation is being opened. Make the change again once it shows.';
+
+/** Whether the site on screen is held while main opens another conversation (holdSite): nothing may change it. */
+export const siteHeldHere = (s: State): boolean => !!s.snapshot && s.siteHeld.includes(s.snapshot.workspaceKey);
+
+/** Resolves once the editor shows revision `revision` of opening `opening` (a design a checkout put on the site), the
+ *  opening has gone, or `ms` has passed. */
+function revisionShown(revision: number, opening: string, ms?: number): Promise<void> {
+  const there = (s: State) => s.snapshot?.workspaceKey !== opening || (s.snapshot?.revision ?? 0) >= revision;
+  if (there(getState())) return Promise.resolve();
+  return new Promise((resolve) => {
+    let off = () => {};
+    const timer = ms === undefined ? undefined : setTimeout(() => (off(), resolve()), ms);
+    off = useStore.subscribe((s) => {
+      if (!there(s)) return;
+      clearTimeout(timer);
+      off();
+      resolve();
+    });
+  });
+}
+
+/**
+ * Open conversation `id` in main once every edit on its way into the site has landed (#5403). Opening it gives the site,
+ * and its saves, to that conversation, with its design, once the branch left is moved to the site as it is: an inline
+ * edit still open on the canvas, or a field's change still being saved, would otherwise be lost from the branch it was
+ * made on, or land on the one opened. What is being typed is committed and waited for, as an explicit save does, and the
+ * site is held until the conversation is open and its design shows (holdSite). What can't be saved (text a field
+ * refused, an inline edit the page kept, a change still being saved after a while) keeps the conversation from opening,
+ * and says why; with `unsaved` 'keepSite' (the thread of a request, whose question can't wait for it) it is opened with
+ * the site kept as it is instead, main leaving its design off the site (its checkout 'blocked', said with a way to try
+ * again). A move overtaken while that settles (`current` false), or asked for as the project is being left, never asks.
+ */
+export async function openConversationAfterEdits(
+  id: string,
+  current: () => boolean = () => true,
+  unsaved: 'refuse' | 'keepSite' = 'refuse'
+): Promise<Conversation> {
+  const opening = getState().snapshot?.workspaceKey;
+  let release: (() => void) | undefined;
+  let asking: (() => void) | undefined;
+  let cap: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const { problems, finish } = await settle({
+      blur: () => leaveTypingField(MOVE_ASKED_FROM),
+      // Once the canvas has handed back its edit: nothing typed meanwhile is left out of what is waited for.
+      hold: () => void (opening && (release ??= holdSite(opening))),
+      wait: (ms) => new Promise<void>((r) => setTimeout(r, ms)),
+      saveTimeoutMs: MOVE_SAVE_MS,
+      writing: () => !!opening && assetWritesUnderWay(opening)
+    });
+    finish();
+    if (!current() || getState().leaving || isLeaving()) {
+      // Overtaken by the chat following a design History put on the site (#5397), which the author did not ask for here:
+      // the pick is said to be dropped, never silently, in the project it was made in.
+      if (opening && opening === getState().snapshot?.workspaceKey && !getState().leaving && !isLeaving() && followClaim?.())
+        toast(FOLLOW_OVERTOOK, 'info');
+      throw new Error('Another conversation was opened meanwhile.');
+    }
+    if (unsaved === 'refuse' && problems.length) {
+      throw new EditsNotSaved(`${problems.join(' ')} Open the conversation again once that is saved or discarded.`);
+    }
+    // From here, until the editor shows what main did, an edit made is refused: it would land on whichever design the
+    // site has then. The panels' hold gives way after a while; this does not.
+    if (opening) asking = counted(switching, opening, () => setState({ conversationsOpening: [...switching.keys()] }));
+    // Main decides, as it opens it, whether its design can go on the site: never over something here left unsaved.
+    const asked = problems.length ? api.ai.openConversation(id, { keepSite: true }) : api.ai.openConversation(id);
+    if (release) cap = setTimeout(release, MOVE_HOLD_MS);
+    const c = await asked;
+    if (opening && c.checkout?.status === 'applied') {
+      const shown = revisionShown(c.checkout.revision, opening);
+      // Edits are taken again only once the editor shows the design put on the site, however long that takes; the
+      // panels, and the conversation, once it does or after a while.
+      const taking = asking;
+      asking = undefined;
+      // An editor fallen behind the project would never show it: it asks for the project whole, a minute at a time.
+      const behind = setInterval(
+        () =>
+          void Promise.resolve()
+            .then(() => api.project.resync())
+            .catch(() => undefined),
+        MOVE_HOLD_MS
+      );
+      void shown.then(() => (clearInterval(behind), taking?.()));
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([shown, new Promise<void>((r) => (timer = setTimeout(r, MOVE_HOLD_MS)))]);
+      clearTimeout(timer);
+    }
+    return c;
+  } finally {
+    clearTimeout(cap);
+    release?.();
+    asking?.();
+  }
+}
+
+/** What was said of the site with the conversation a move showed last (openThread), or by a recovery since (#5403). */
+let noticed: { opening: string; id: string; checkout?: ConversationCheckout } | null = null;
+const sameCheckout = (a: ConversationCheckout | undefined, b: ConversationCheckout) =>
+  a?.status === b.status && (a.status === 'applied' || a.message === (b as { message?: string }).message);
+
+/**
+ * A move that failed, here or in main, may leave the screen on a conversation main no longer shows (#5403): one it
+ * overtook may have been opened meanwhile, with its design. Once this failure has been said, what main shows after its
+ * moves under way (shownConversation) is shown, unless it is on screen already or another move is asked for meanwhile.
+ * Called by whoever gives the move up: a move that goes on to ask main for something else (Hand off to parent's new
+ * conversation) never is.
+ */
+export function recoverOpened(opening: string, current: () => boolean) {
+  const recover = async () => {
+    if (!current()) return;
+    const shown = await Promise.resolve()
+      .then(() => api.ai.shownConversation(opening))
+      .catch(() => null);
+    if (!shown || !current()) return;
+    // Why the site is not its design comes with it (shownConversation): on screen already, that is said unless it was.
+    if (getState().conversation?.id === shown.id) {
+      const { checkout } = shown;
+      if (!checkout || (noticed?.opening === opening && noticed.id === shown.id && sameCheckout(noticed.checkout, checkout))) return;
+      noticed = { opening, id: shown.id, checkout };
+      return designNotice(checkout, shown.id, opening);
+    }
+    await openThread(Promise.resolve(shown), opening).catch(() => false);
+  };
+  setTimeout(() => void recover());
+}
+
+/** Conversation `id`, opened once edits have landed (openConversationAfterEdits), as a pick for openThread. */
+export const afterEditsOpen = (id: string) => (current: () => boolean) => openConversationAfterEdits(id, current);
+
 /**
  * The opening whose follow (followSite) a newer move overtook before it showed: if that move is refused, nothing else
  * shows what main moved to, so the follow asks main again.
@@ -5324,7 +5535,7 @@ export async function openThread(
         // Unless a newer move began meanwhile: it shows what main does.
         const mark = navigationMark();
         queueMicrotask(() => followOwed === opening && navigationMark() === mark && followSite({ workspaceKey: opening }));
-      }
+      } else if (followClaim !== current) recoverOpened(opening, current);
       throw e;
     }
     return null;
@@ -5333,6 +5544,7 @@ export async function openThread(
   // What opening it did to the site (#5170) is said once, never kept with the thread.
   const { checkout, ...c } = picked;
   if (checkout) designNotice(checkout, c.id, opening);
+  noticed = { opening, id: c.id, checkout };
   // A read for the thread on screen that is still out is older than this: the thread it was for has been left.
   catchingUp = null;
   if (c.messages.some((m) => m.role === 'assistant' && !!m.runId && !m.result))
@@ -5371,7 +5583,7 @@ export function designNotice(checkout: ConversationCheckout, id: string, opening
     label: 'Try again',
     opening,
     run: () =>
-      void openThread(api.ai.openConversation(id), opening).catch(
+      void openThread(afterEditsOpen(id), opening).catch(
         (e: Error) => getState().snapshot?.workspaceKey === opening && toast(errorText(e) || 'Could not open that conversation.', 'error')
       )
   });
@@ -5404,7 +5616,9 @@ export const stoppedRun = (runId: string): boolean => stoppedRuns.has(runId);
 export function openRunThread(id = getState().runConversationId): Promise<boolean> {
   const { snapshot } = getState();
   if (!id || !snapshot) return Promise.resolve(false);
-  return openThread(api.ai.openConversation(id), snapshot.workspaceKey).catch((e: Error) => {
+  // Edits on their way land first, as for any move. What can't be saved (an edit held while the request has the site)
+  // never keeps the author from its question: the thread opens with the site kept as it is, its design left off it.
+  return openThread((current) => openConversationAfterEdits(id, current, 'keepSite'), snapshot.workspaceKey).catch((e: Error) => {
     toast(errorText(e) || 'Could not open that conversation.', 'error');
     return false;
   });

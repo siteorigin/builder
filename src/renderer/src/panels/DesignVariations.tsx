@@ -28,7 +28,20 @@ import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } f
 import { cleanTitle, NEW_CONVERSATION, TITLE_MAX } from '@shared/conversations';
 import { BOARD_SESSION_PREFIX } from '@shared/measuring-frame';
 import { presetForWidth } from '@shared/styles';
-import { api, confirmDialog, errorText, getState, openThread, setState, toast, undoAction, useStore, withdrawConfirm, type RunEnd } from '../store';
+import {
+  afterEditsOpen,
+  api,
+  confirmDialog,
+  errorText,
+  getState,
+  openThread,
+  setState,
+  toast,
+  undoAction,
+  useStore,
+  withdrawConfirm,
+  type RunEnd
+} from '../store';
 import { Field, Modal, Segmented, Spinner, useMenu, type MenuItem, type MenuTriggerProps } from '../components/ui';
 import { Tooltip, untruncated } from '../components/Tooltip';
 import { boardZoomStep, holdBoardZoom, wheelZoom, type BoardZoom } from '../lib/board-zoom';
@@ -464,7 +477,7 @@ export function DesignVariations() {
   const openChat = (id: string) => {
     if (!opening) return;
     // The chat brought forward with it, where another panel had taken its place.
-    void openThread(api.ai.openConversation(id), opening, () => ({ aiOpen: true })).then(
+    void openThread(afterEditsOpen(id), opening, () => ({ aiOpen: true })).then(
       (shown) => {
         if (!shown) return;
         // The chat's message box, ready for a follow-up to this branch, once the panel shows.

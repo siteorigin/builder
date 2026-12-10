@@ -346,6 +346,9 @@ export interface SettleDeps {
   /** How long to wait for changes to land; by default as long as it takes, since one that is slow to land
    *  is still being saved (the app asks whether to keep waiting when the editor stops answering). */
   saveTimeoutMs?: number;
+  /** Also waited for, as changes on their way are, while it says so: a move to another conversation waits for pictures
+   *  and files on their way into the library (assetWritesUnderWay). */
+  writing?: () => boolean;
   /** Run once every tracked change has landed, and waited for: an explicit save also waits here for the
    *  project's other queued writes (the AI's edits, a restore) to reach the disk. It resolves to whether they did. */
   barrier?: () => Promise<boolean>;
@@ -375,6 +378,23 @@ async function until(cond: () => boolean, ms: number, wait: SettleDeps['wait']):
 }
 
 /** Commit every draft and wait for every change to land, collecting what could not be saved. */
+const STILL_SAVING = 'A change is still being saved.';
+
+/** Pictures and files on their way into a project's library, or an image there being changed, by opening (#5403). */
+const assetWrites = new Map<string, number>();
+/** Follow `p`, a picture or file on its way into the library of opening `opening` (or one being changed there), until
+ *  it ends. */
+export function trackAssetWrite(opening: string, p: Promise<unknown>): void {
+  assetWrites.set(opening, (assetWrites.get(opening) ?? 0) + 1);
+  const done = () => {
+    const left = (assetWrites.get(opening) ?? 1) - 1;
+    if (left) assetWrites.set(opening, left);
+    else assetWrites.delete(opening);
+  };
+  p.then(done, done);
+}
+/** Whether a picture or file is on its way into the library of opening `opening` (trackAssetWrite). */
+export const assetWritesUnderWay = (opening: string): boolean => assetWrites.has(opening);
 export async function settle(deps: SettleDeps): Promise<Settled> {
   // A settle already running (Save just before Close) may have heard of a refusal this one must answer too.
   const s: Active = {
@@ -396,16 +416,33 @@ export async function settle(deps: SettleDeps): Promise<Settled> {
   };
   const barrier = deps.barrier;
   let unconfirmed: string | null = null;
+  // A change still being saved once `saveTimeoutMs` has passed: this settle's alone, as the barrier's answer is, said
+  // where it was found among what was heard of.
+  let late = -1;
   try {
     // The preview hands back an inline edit by message; a field commits as it loses focus.
     if (canvasEditing()) canvasCommit?.();
     deps.blur();
-    if (flushers.size) await Promise.allSettled([...flushers].map((f) => Promise.resolve().then(f)));
+    if (flushers.size) {
+      const flushed = Promise.allSettled([...flushers].map((f) => Promise.resolve().then(f)));
+      if (deps.saveTimeoutMs === undefined) await flushed;
+      else {
+        // Waited for only as long as changes are (a move to another conversation): an editor whose save never ends is
+        // still saving.
+        let done = false;
+        await within(
+          flushed.then(() => void (done = true)),
+          deps.saveTimeoutMs
+        );
+        if (!done) late = s.problems.length;
+      }
+    }
     // A turn for what the blur started (a commit, an empty form closing) before anything is counted.
     await deps.wait(0);
     await until(() => !canvasEditing(), deps.canvasTimeoutMs ?? 3000, deps.wait);
     deps.hold?.();
-    if (!(await until(() => inflight.size === 0, deps.saveTimeoutMs ?? Infinity, deps.wait))) report('A change is still being saved.');
+    if (!(await until(() => inflight.size === 0 && !deps.writing?.(), deps.saveTimeoutMs ?? Infinity, deps.wait)))
+      late = late < 0 ? s.problems.length : late;
     else if (barrier) {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const late = new Promise<null>((r) => (timer = setTimeout(() => r(null), deps.barrierTimeoutMs ?? 10000)));
@@ -416,7 +453,7 @@ export async function settle(deps: SettleDeps): Promise<Settled> {
         late
       ]);
       clearTimeout(timer);
-      unconfirmed = saved === null ? 'A change is still being saved.' : saved ? null : 'A change could not be confirmed as saved.';
+      unconfirmed = saved === null ? STILL_SAVING : saved ? null : 'A change could not be confirmed as saved.';
     }
     await deps.wait(0);
     // Whatever is still open was not saved: a titled Add page form, unsaved code, an edit the preview kept, or
@@ -429,8 +466,11 @@ export async function settle(deps: SettleDeps): Promise<Settled> {
       if (kept && !s.refused && kept.field?.isConnected) s.refused = kept.field;
       report(kept?.message ?? LEFT_OPEN[key] ?? notes.get(key) ?? 'A change you were typing has not been saved.');
     }
-    // The barrier's answer is this settle's alone, kept out of what an overlapping one (a Close) copies.
-    const problems = unconfirmed && !s.problems.includes(unconfirmed) ? [...s.problems, unconfirmed] : [...s.problems];
+    // The barrier's answer, and a wait given up, are this settle's alone, kept out of what an overlapping one (a Close)
+    // copies.
+    const problems = [...s.problems];
+    if (late >= 0 && !problems.includes(STILL_SAVING)) problems.splice(late, 0, STILL_SAVING);
+    if (unconfirmed && !problems.includes(unconfirmed)) problems.push(unconfirmed);
     return { problems, refused: s.refused && reachable(s.refused) ? s.refused : null, finish };
   } catch (e) {
     finish();

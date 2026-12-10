@@ -23,6 +23,8 @@ import {
   copyTextAction,
   errorText,
   openThread,
+  openConversationAfterEdits,
+  EditsNotSaved,
   shownRun,
   SAID_ELSEWHERE,
   setEditorOpener,
@@ -2386,7 +2388,7 @@ export async function openSeoChat(h: SeoHandoff, saved = false): Promise<boolean
     if (!flushed) return (toast('The post you are writing has text that is not saved yet. See the note above its text.', 'error'), false);
     return openSeoChat(h, true);
   }
-  let conversation = s.conversation;
+  const conversation = s.conversation;
   // Files still being added to it make it the author's message too: the request never joins them.
   if (
     draftFor(s.chatDrafts, conversation.id).trim() ||
@@ -2397,19 +2399,19 @@ export async function openSeoChat(h: SeoHandoff, saved = false): Promise<boolean
     draftPending(conversation.id)
   ) {
     seoOpening = true;
+    let shown = false;
     try {
-      conversation = await api.ai.newConversation();
+      // The AI writes to a new conversation, shown as any conversation moved to is (#5403): a move asked for before it
+      // gives way, and one asked for after it, or another project opened meanwhile, goes instead. The message being
+      // written stays with its own (under Not sent yet).
+      shown = await openThread(api.ai.newConversation(), opening);
     } catch (e) {
       if (getState().snapshot?.workspaceKey === opening) toast((e as Error)?.message || 'Could not start a new AI conversation.', 'error');
       return false;
     } finally {
       seoOpening = false;
     }
-    // Another project opened meanwhile: the request was for the one before.
-    if (getState().snapshot?.workspaceKey !== opening) return false;
-    // The AI now writes to the new conversation, so the chat shows it whatever follows; the message being written stays
-    // with its own (under Not sent yet).
-    setState({ conversation });
+    if (!shown) return false;
     // A dialog opened meanwhile is the author's latest choice: the request doesn't close it to open the chat.
     if (getState().modal !== s.modal) return false;
     // Checked again from the start: what the writer holds may have changed meanwhile, and is saved before it is left.
@@ -2912,8 +2914,8 @@ export async function handOffToParent(
   // A new conversation is asked for only while this is still the latest move: one picked meanwhile stays open in main.
   const pick = (current: () => boolean) =>
     target.kind === 'parent'
-      ? api.ai.openConversation(target.id).catch((e: unknown) => {
-          if (goneConversation(e) && current()) return api.ai.newConversation();
+      ? openConversationAfterEdits(target.id, current).catch((e: unknown) => {
+          if (!(e instanceof EditsNotSaved) && goneConversation(e) && current()) return api.ai.newConversation();
           throw e;
         })
       : api.ai.newConversation();

@@ -65,6 +65,9 @@ async function readGeneratedCopy(path: string, size: number): Promise<Buffer | n
 const ORGANIZATION_FILE = 'organization.json';
 /** Why an organization written from an older list is refused: the list is read again. */
 const ORGANIZATION_STALE = 'The conversations changed meanwhile, so the list was read again. Try again.';
+/** Why a conversation opened with an edit not yet saved (#5403) leaves the site, and its saves, as they are. */
+const UNSAVED_KEPT =
+  'The site’s changes still go to the conversation you came from, where a change of yours is not saved yet. Save or discard it, then open this conversation again.';
 
 export abstract class ConversationStore {
   /**
@@ -152,11 +155,29 @@ export abstract class ConversationStore {
         ?.ownBranch?.(c?.id ?? null)
         .catch(() => undefined);
   }
-  /** Show `c` in the editor, leaving whose design the site holds, and whose branch saves go to, as they are. */
-  private show(c: Conversation | null) {
+  /** Show `c` in the editor, leaving whose design the site holds, and whose branch saves go to, as they are; `pick`, the
+   *  change of the open conversation it was asked as (picks). */
+  private show(c: Conversation | null, pick = this.picks) {
     this.opened = c;
     this.provisional = false;
+    this.shownPick = pick;
+    this.shownCheckout = null;
   }
+  /**
+   * Why the site is not the shown conversation's design as it would be, from the open that showed it (#5403): its
+   * design left off the site, or not read, and whose branch the saves went to then. Said with the conversation should
+   * the editor show it once more (withCheckout) while the saves still go there; any other show leaves nothing to say.
+   */
+  private shownCheckout: { checkout: ConversationCheckout; branch: string | null } | null = null;
+
+  /** `c`, the conversation shown, with why the site is not its design as it would be, while that holds (shownCheckout). */
+  private withCheckout(c: Conversation): Conversation {
+    const said = this.shownCheckout;
+    const session = this.deps.session();
+    return said && session?.branchNow && session.branchNow() === said.branch ? { ...c, checkout: said.checkout } : c;
+  }
+  /** The change of the open conversation (picks) the one shown was asked as. */
+  private shownPick = 0;
   /**
    * Changes of the open conversation asked for, counted: an open that read its file while a later one was asked for
    * gives way to it, so the thread main sends to is the one the editor shows last.
@@ -461,7 +482,7 @@ export abstract class ConversationStore {
    * with (Conversation.checkout says what happened). `adopt`: the conversation restored as the project opens takes the
    * site as it is instead, while the open one is still the one picked without being asked for.
    */
-  openConversation(id: string, opts: { adopt?: boolean } = {}): Promise<Conversation> {
+  openConversation(id: string, opts: { adopt?: boolean; keepSite?: boolean } = {}): Promise<Conversation> {
     return this.moved(this.openNow(id, opts));
   }
 
@@ -481,10 +502,11 @@ export abstract class ConversationStore {
     // Those of this opening: one an earlier opening left still reading is none of its business.
     const going = () => [...this.moving].flatMap(([move, opening]) => (opening === this.opening ? [move] : []));
     for (let now = going(); now.length; now = going()) await Promise.allSettled(now);
-    return this.conversation && this.read(this.conversation);
+    // With why the site is not its design, should the editor never have shown the open's own answer (#5403).
+    return this.conversation && this.withCheckout(this.read(this.conversation));
   }
 
-  private async openNow(id: string, opts: { adopt?: boolean }): Promise<Conversation> {
+  private async openNow(id: string, opts: { adopt?: boolean; keepSite?: boolean }): Promise<Conversation> {
     const session = this.deps.session();
     const dir = this.chatDir();
     if (!dir) throw new Error('No project open');
@@ -501,7 +523,7 @@ export abstract class ConversationStore {
     const adopting = !!opts.adopt && this.provisional;
     // Open already, with its design on the site (or none of its own): nothing to do.
     if (this.conversation?.id === id && !this.switches.size && this.hasSite(this.conversation, session) && !adopting)
-      return this.read(this.conversation);
+      return this.withCheckout(this.read(this.conversation));
     const shown = this.conversation?.id === id ? this.conversation : null;
     // Read in turn with the writes, renames and deletes queued before it, so it reads what they left (a request that
     // ended meanwhile queued its save ahead of this read).
@@ -520,17 +542,26 @@ export abstract class ConversationStore {
           running: this.runningFor(id),
           drafting: () => this.draftingIn(id),
           adopt: adopting,
+          // Asked with an edit the author has not saved (#5403): the site, and its saves, stay that edit's.
+          ...(opts.keepSite ? { keepSaves: UNSAVED_KEPT } : {}),
           current
         })
       );
       this.sameSession(session);
       if (this.gone(id)) throw new Error('That conversation was deleted.');
-      if (!checkout || pick !== this.picks) throw new Error('Another conversation was opened meanwhile.');
+      if (!checkout) throw new Error('Another conversation was opened meanwhile.');
+      // Overtaken once the site took its design, or its saves (#5403): shown all the same, unless one asked for later
+      // shows already, so what main shows is whose the site is should the later one fail before it changes the site.
+      if (pick !== this.picks && !(session.branchNow?.() === id && this.shownPick < pick))
+        throw new Error('Another conversation was opened meanwhile.');
     } else if (shown) return this.read(shown);
     // Without a checkout (a session that keeps no branches), the author's saves go to it as they did.
     const opened = this.read(this.runThread(id) ?? c);
-    if (checkout) this.show(opened);
-    else this.conversation = opened;
+    if (checkout) {
+      this.show(opened, pick);
+      if (checkout.status !== 'applied' && checkout.message && session?.branchNow)
+        this.shownCheckout = { checkout, branch: session.branchNow() };
+    } else this.conversation = opened;
     return checkout && (checkout.status !== 'unchanged' || checkout.message) ? { ...opened, checkout } : opened;
   }
 
@@ -551,7 +582,7 @@ export abstract class ConversationStore {
     const opening = this.opening;
     // One deleted since holds the site as no conversation does (a Retry may put its design back).
     const id = given !== null && this.gone(given) ? null : given;
-    ++this.picks;
+    const pick = ++this.picks;
     const mine = { opening };
     // A message being sent in the conversation shown until now is not checked against the site meanwhile.
     this.following = mine;
@@ -571,7 +602,8 @@ export abstract class ConversationStore {
         return null;
       // Deleted meanwhile, or another conversation's design put on the site: the conversation shown is the site's.
       if (id !== null && (this.gone(id) || (session.branchNow && session.branchNow() !== id))) return null;
-      this.show(id === null ? c : this.read(c));
+      // Shown as the move it began as: an open asked for since, whose design reaches the site after it, still shows.
+      this.show(id === null ? c : this.read(c), pick);
       return c;
     } finally {
       if (this.following === mine) this.following = null;

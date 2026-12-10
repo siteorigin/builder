@@ -38,6 +38,7 @@ import {
   RIGHT_TABS,
   saveLocal,
   setState,
+  siteHeldHere,
   toast,
   toggleRightPanel,
   toggleSidebar,
@@ -1091,6 +1092,8 @@ export function Editor() {
   // What the AI column's mark says while a run goes on: a solid pulse while it works, a ring while it waits for you.
   const aiRun = useAiRunMark();
   const leaving = useStore((s) => s.leaving);
+  // Main is opening another conversation (#5403): the site's own controls wait for its design, the chat does not.
+  const siteHeld = useStore(siteHeldHere);
   // New project, or a project to trust, chosen from here: asked over this project, which stays open until the new
   // one has opened (#80).
   const [switching, setSwitching] = useState<
@@ -1903,6 +1906,7 @@ export function Editor() {
           className={`side-panel${shown.left < 250 && !assetsWide ? ' narrow' : ''}${assetsWide ? ' assets-wide' : ''}`}
           style={{ width: shown.left, display: sidebarShown ? undefined : 'none' }}
           aria-label="Sidebar"
+          inert={siteHeld || undefined}
         >
           {leftTabs.map(({ id: t, label }) => (
             <div
@@ -1950,7 +1954,7 @@ export function Editor() {
           />
         )}
         {/* While a post is being written, or the SEO view or Site settings is open, the canvas stays loaded under it, as it was. */}
-        <div className="canvas-holder" inert={covered || undefined}>
+        <div className="canvas-holder" inert={covered || siteHeld || undefined}>
           <PanelFailure name="Canvas" resetKey={opening}>
             <Canvas />
           </PanelFailure>
@@ -1975,6 +1979,7 @@ export function Editor() {
         <div
           className="post-writer-holder"
           tabIndex={-1}
+          inert={siteHeld || undefined}
           style={focusing ? { left: 0, right: 0 } : { insetInlineStart: RAIL_WIDTH + shown.left, insetInlineEnd: RAIL_WIDTH + shown.right }}
           hidden={!writing}
         >
@@ -1988,6 +1993,7 @@ export function Editor() {
         <div
           className="seo-view-holder"
           tabIndex={-1}
+          inert={siteHeld || undefined}
           style={{ insetInlineStart: RAIL_WIDTH + shown.left, insetInlineEnd: RAIL_WIDTH + shown.right }}
           hidden={!seoing}
         >
@@ -2004,6 +2010,7 @@ export function Editor() {
         <div
           className="site-settings-holder"
           tabIndex={-1}
+          inert={siteHeld || undefined}
           style={{ insetInlineStart: RAIL_WIDTH + shown.left, insetInlineEnd: RAIL_WIDTH + shown.right }}
           hidden={!siteSetting}
         >
@@ -2033,6 +2040,7 @@ export function Editor() {
           className="dock"
           style={{ width: shown.right, display: dockOpen ? undefined : 'none' }}
           aria-label="Right panel"
+          inert={siteHeld || undefined}
         >
           {/* Every dock panel is built the first time it shows, and each stays mounted from then on, so the inspector
               keeps its state while hidden. The right rail switches them (#2965). */}

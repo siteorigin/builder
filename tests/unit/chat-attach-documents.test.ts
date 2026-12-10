@@ -59,6 +59,8 @@ function render(
   const conversation = { id: 'c_home', title: '', messages, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' };
   store.state = {
     snapshot,
+    siteHeld: [],
+    conversationsOpening: [],
     pageId: state.site.homePageId,
     selection: null,
     settings,
