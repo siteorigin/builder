@@ -397,11 +397,11 @@ export function PrimitiveInspector({
                 : undefined
             }
             hoverPresets={presetsAt(state, owner, node, node.styles)}
-            onSet={savedWithPreview({ owner, nodeId: node.id }, scope, (property, value, expectedRevision, inState) =>
+            onSet={savedWithPreview({ owner, nodeId: node.id }, scope, (property, value, expectedRevision, inState, opts) =>
               commitOps(
                 [{ type: 'node.setStyle', owner, nodeId: node.id, ...styleAt(scope, inState), property, value }],
                 styleLabel(state, property, refTo(owner, node.id), undefined, value, inState),
-                styleKey(property, `${node.id}:${styleScopeKey(scope, inState)}:${property}`, value),
+                styleKey(property, `${node.id}:${styleScopeKey(scope, inState)}:${property}`, value, opts),
                 expectedRevision
               )
             )}

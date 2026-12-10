@@ -1,4 +1,6 @@
 import './StyleControls.css';
+import { scrubFromName, useScrub } from '../lib/use-scrub';
+import { lengthScrub, numberScrub } from '../lib/scrub';
 import { FontSettingsField, textFontStack, textStyleMetrics } from './FontSettingsControl';
 import { describeFilter } from '@shared/filters';
 import { describeOrigin, describeTransform } from '@shared/transforms';
@@ -674,9 +676,10 @@ export function StyleControls({
   /**
    * `expectedRevision`: the change applies only to the project as it was then (a drag started there). What it
    * returns may be the change's promise, settling to null when the project refused it. `state`: the change is for
-   * that interactive state (hover, focus, pressed) rather than the resting style.
+   * that interactive state (hover, focus, pressed) rather than the resting style. `ownStep`: the change is a step of its
+   * own in History, never joined to the one before it (a field or a slider dragged and let go, #5204).
    */
-  onSet: (prop: string, value: StyleValue | null, expectedRevision?: number, state?: StyleState) => unknown;
+  onSet: (prop: string, value: StyleValue | null, expectedRevision?: number, state?: StyleState, opts?: { ownStep?: boolean }) => unknown;
   /**
    * Several resting styles saved as one change (a pin sets all four offsets); `doing` leads its History step. Without
    * it, no pins are offered.
@@ -1314,8 +1317,9 @@ export function StyleControls({
         data-prop={p.id}
       >
         {/* Not a <label>: the reset button beside the name must never be the target of a click on the name.
-            Each control carries its own accessible name. */}
-        <div className="style-label">
+            Each control carries its own accessible name. Pressed and moved sideways, the name drags the row's
+            numeric field, if it has one (#5204); clicked, it focuses that field. */}
+        <div className="style-label" onPointerDown={scrubFromName}>
           <Tooltip state={p.description}>
             <span>{cell ? INSET_NAMES[p.id as InsetSide] : side ? SIDES[p.id].short : label}</span>
           </Tooltip>
@@ -1465,7 +1469,7 @@ export function StyleControls({
               underText={underText}
               clears={scope === 'base' && !state && under === undefined}
               describedBy={lines.length ? sourceId : undefined}
-              onSet={(v, rev) => onSet(p.id, v, rev, state ?? undefined)}
+              onSet={(v, rev, o) => onSet(p.id, v, rev, state ?? undefined, o)}
               onPreview={onPreview && !state ? (v) => onPreview(p.id, v) : undefined}
             />
           ) : p.kind === 'origin' ? (
@@ -1527,6 +1531,9 @@ export function StyleControls({
             })()
           ) : (
             <Control
+              // A Position side's drag is called off, preview and all, by the box being set to another position
+              // meanwhile at any size the edit reaches (Normal, under which a moving picture's box sets its offsets to auto).
+              scrubSource={cell ? JSON.stringify([own.position ?? shownUnder('position') ?? null, reached('position')]) : undefined}
               def={p}
               label={side ? `${SIDES[p.id].short}, ${label.charAt(0).toLowerCase()}${label.slice(1)}` : label}
               value={value}
@@ -1539,7 +1546,7 @@ export function StyleControls({
               onNewProperty={properties && onNewProperty ? (start) => onNewProperty(p.id, start, state ?? undefined) : undefined}
               state={state}
               describedBy={lines.length ? sourceId : undefined}
-              onSet={(v, rev) => onSet(p.id, v, rev, state ?? undefined)}
+              onSet={(v, rev, o) => onSet(p.id, v, rev, state ?? undefined, o)}
               onPreview={onPreview && !state ? (v) => onPreview(p.id, v) : undefined}
               onPoint={onPoint && !state ? (v) => onPoint(p.id, v) : undefined}
               changed={changed}
@@ -1977,6 +1984,7 @@ function Control({
   onNewProperty,
   state: styleState,
   describedBy,
+  scrubSource,
   onSet,
   onPreview,
   onPoint,
@@ -2003,9 +2011,12 @@ function Control({
   /** The interactive state being edited, or null for the resting style. */
   state: StyleState | null;
   describedBy?: string;
-  onSet: (v: StyleValue | null, expectedRevision?: number) => unknown;
-  /** A colour picked, before its save is sent (see StyleControls). */
-  onPreview?: (v: StyleValue) => void;
+  /** Calls a drag of the field off when it changes (what the field's value means, beyond the value). */
+  scrubSource?: string;
+  /** `ownStep`: a step of its own in History (a numeric field dragged and let go). */
+  onSet: (v: StyleValue | null, expectedRevision?: number, opts?: { ownStep?: boolean }) => unknown;
+  /** A colour picked, or a number dragged, before its save is sent (see StyleControls); null takes it off. */
+  onPreview?: (v: StyleValue | null) => void;
   /** An option of the list pointed at before it is chosen, null when none is (see StyleControls). */
   onPoint?: (v: StyleValue | null) => void;
   /** False for a value the element started with (#4172): it shows in effect, untinted, as no change. */
@@ -2103,6 +2114,56 @@ function Control({
   );
   const refIndex = useMemo(() => tokenVarIndex(tokens), [tokens]);
   const refInfo = useMemo(() => (ref: TokenRefRange) => chipInfo(tokens, ref), [tokens]);
+  // A number, a length or a Position side dragged sideways (#5204): what its field shows while it is dragged and while
+  // its save is on the way. Another size, state or value (the save landing) shows what is saved again.
+  const [scrubbed, setScrubbed] = useState<string | null>(null);
+  useEffect(() => setScrubbed(null), [here]);
+  const scrubs = def.kind === 'number' ? 'number' : isInsetSide(def.id) ? 'inset' : def.kind === 'length' ? 'length' : null;
+  const scrubValueOf = (text: string): StyleValue => (scrubs === 'number' ? Number(text) : text);
+  // Where the drag's preview shows: taken off there, though the control has since moved to a state that shows none.
+  const scrubShownBy = useRef<((v: StyleValue | null) => void) | undefined>(undefined);
+  // Each drag's number: a save answered late never takes a newer drag's value off the field.
+  const scrubTurn = useRef(0);
+  const scrub = useScrub({
+    // What a drag starts from: the value here, or, with none, the one showing through.
+    source: `${set ? here : `${here}:${JSON.stringify(under ?? null)}`}:${scrubSource ?? ''}`,
+    read: (text) => {
+      // Only from what is saved: text refused and kept, or a drag's save still on its way, is not dragged on from.
+      if (!scrubs || scrubbed !== null || text.trim() !== (set ? String(value) : '')) return null;
+      const own = set ? value : undefined;
+      if (scrubs === 'number') return numberScrub(def, own, under);
+      return lengthScrub(def, own, scrubs === 'inset' ? (under ?? 'auto') : under, { autoAtZero: scrubs === 'inset' });
+    },
+    onMove: (text) => {
+      if (scrubShownBy.current === undefined) scrubTurn.current++;
+      setScrubbed(text);
+      scrubShownBy.current ??= onPreview;
+      scrubShownBy.current?.(scrubValueOf(text));
+    },
+    onEnd: (text) => {
+      const shownBy = scrubShownBy.current;
+      scrubShownBy.current = undefined;
+      if (text === null) {
+        setScrubbed(null);
+        shownBy?.(null);
+        return;
+      }
+      setScrubbed(text);
+      // One save, as a step of its own: Undo takes the whole drag back, and nothing typed before it.
+      const result = onSet(scrubValueOf(text), undefined, { ownStep: true });
+      // Once it is answered the field shows what is saved: the drag's value, or, refused, what was there. A save hands
+      // the preview over to itself; a refused one takes it off.
+      const turn = ++scrubTurn.current;
+      const done = () => requestAnimationFrame(() => scrubTurn.current === turn && setScrubbed((at) => (at === text ? null : at)));
+      // Taken off only while no newer drag shows its own in the same place.
+      const off = () => {
+        done();
+        if (scrubTurn.current === turn) shownBy?.(null);
+      };
+      void Promise.resolve(result).then((r) => (r === null || r === false ? off() : done()), off);
+    }
+  });
+  const scrubShown = scrubbed ?? (set ? String(value) : '');
   // The picker open now: where from, the style it starts at, what a choice does, and where focus goes back to.
   const [picking, setPicking] = useState<{
     anchor: HTMLElement;
@@ -2349,10 +2410,11 @@ function Control({
     const range = def.min !== undefined && def.max !== undefined ? ` (${def.min} to ${def.max}${unitText(def)})` : '';
     // A set value keeps its unit beside it, so -2 reads as -2°. The unit is drawn after an invisible copy of the
     // number in the field's own type, so it sits right after the digits; it steps aside while typing.
-    const unit = set ? unitText(def) : '';
+    const shownSet = set || scrubbed !== null;
+    const unit = shownSet ? unitText(def) : '';
     // Unset, the field's end says what it takes: its unit ("ms"), or for a bare number its range ("0–1").
     const takes =
-      set || underText
+      shownSet || underText
         ? ''
         : unitText(def).trim() ||
           (def.min !== undefined && def.max !== undefined ? (def.min < 0 ? `${def.min} to ${def.max}` : `${def.min}–${def.max}`) : '');
@@ -2360,10 +2422,11 @@ function Control({
       <span
         className={`style-field${unit ? ' has-unit' : ''}${takes ? ' has-takes' : ''}`}
         style={takes ? ({ '--takes': `${takes.length}ch` } as CSSProperties) : undefined}
+        {...scrub}
       >
         <DraftInput
-          className={`input sm grow style-input${state}`}
-          value={set ? String(value) : ''}
+          className={`input sm grow style-input${scrubbed !== null ? ' is-set' : state}`}
+          value={scrubShown}
           placeholder={underText || 'Default'}
           ariaLabel={`${label}${range}`}
           aria-describedby={describedBy}
@@ -2381,8 +2444,8 @@ function Control({
           </span>
         )}
         {unit && (
-          <span className={`style-unit${state}`} aria-hidden="true">
-            <span className="style-unit-digits">{String(value)}</span>
+          <span className={`style-unit${scrubbed !== null ? ' is-set' : state}`} aria-hidden="true">
+            <span className="style-unit-digits">{scrubShown}</span>
             {unit}
           </span>
         )}
@@ -2409,9 +2472,10 @@ function Control({
         // Each size and state has its own field: text refused in one never shows, or saves, in another.
         key={`${scope}:${styleState ?? ''}`}
         def={def}
-        className={`input sm style-input${state}`}
-        value={set ? String(value) : ''}
+        className={`input sm style-input${scrubbed !== null ? ' is-set' : state}`}
+        value={scrubShown}
         under={under}
+        scrub={scrub}
         placeholder={underText || 'Auto'}
         onSet={onSet}
         ariaLabel={label}
@@ -2438,13 +2502,13 @@ function Control({
   // here keeps the menu, which names it.
   if (def.kind === 'length' && !def.options?.length && !tokOpts.length && !followable.length && !creatable && !linked && !bound)
     return (
-      <div className="style-typed">
+      <div className="style-typed" {...scrub}>
         <TokenValueInput
           // Each size and state has its own field: text refused in one never shows, or saves, in another.
           key={`${scope}:${styleState ?? ''}`}
           def={def}
-          className={`input sm style-input${state}`}
-          value={set ? String(value) : ''}
+          className={`input sm style-input${scrubbed !== null ? ' is-set' : state}`}
+          value={scrubShown}
           placeholder={underText || 'Default'}
           clearable
           onSet={onSet}
@@ -2535,8 +2599,8 @@ function Control({
       <TokenValueInput
         key={`${scope}:${styleState ?? ''}`}
         def={def}
-        className={`input sm grow style-input${literal ? (changed === false ? ' is-start' : ' is-set') : ''}`}
-        value={literal ? String(value) : ''}
+        className={`input sm grow style-input${scrubbed !== null ? ' is-set' : literal ? (changed === false ? ' is-start' : ' is-set') : ''}`}
+        value={scrubbed ?? (literal ? String(value) : '')}
         placeholder={currentText ?? (def.placeholder ? `For example ${def.placeholder}` : undefined)}
         autoFocus={autoFocus}
         onSet={save}
@@ -2700,6 +2764,8 @@ function Control({
       {custom && (
         <div
           className="style-custom"
+          // A literal length set here is dragged sideways, as its own field is (#5204).
+          {...(def.kind === 'length' && literal ? scrub : {})}
           onKeyDown={(e) => {
             // Keys pressed in a dialog opened from here (the font library) reach this through React, not the page.
             if (e.key !== 'Escape' || literal || e.nativeEvent.isComposing || !e.currentTarget.contains(e.target as Node)) return;
@@ -2813,8 +2879,13 @@ function Control({
 /** One side of the Position box: typed and checked as any length, and stepped with the arrow keys. */
 function InsetField({
   under,
+  scrub,
   ...field
-}: Omit<Parameters<typeof CheckedValueInput>[0], 'handle' | 'clearable' | 'autoFocus'> & { under: StyleValue | undefined }) {
+}: Omit<Parameters<typeof CheckedValueInput>[0], 'handle' | 'clearable' | 'autoFocus'> & {
+  under: StyleValue | undefined;
+  /** Its field dragged sideways (#5204). */
+  scrub?: ReturnType<typeof useScrub>;
+}) {
   const handle = useRef<DraftHandle | null>(null);
   // The steps sent from here and not yet shown saved: a held key steps on from the last, never from an earlier step's
   // save arriving and showing in the field meanwhile. Any other value arriving (a step refused, a change made
@@ -2832,6 +2903,7 @@ function InsetField({
   return (
     <div
       className="style-typed"
+      {...scrub}
       onInput={forget}
       onBlur={forget}
       onKeyDownCapture={(e) => {

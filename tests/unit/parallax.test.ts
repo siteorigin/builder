@@ -28,6 +28,7 @@ import { PARALLAX_CSS, setsParallax, whereMoving } from '@generator/parallax';
 import { GenerationCache } from '@generator/cache';
 import { staticPageIds } from '@generator/static-pages';
 import { projectDesign, withoutThemeMotion } from './fixtures/packs';
+import { stylePreview } from '../../src/renderer/src/lib/style-preview';
 
 // What these tests check stands apart from the motion style Foundation gives a site without its own (#3510).
 withoutThemeMotion();
@@ -325,6 +326,22 @@ describe('the stylesheet', () => {
     normal = style(normal, 'n_band', 'position', 'static');
     normal = style(normal, 'n_band', 'top', '24px');
     expect(generateSiteCss(normal)).toContain(whereMoving(`${band} {\n\tposition: relative;\n\tinset: auto;\n}`));
+  });
+
+  it('shows an offset dragged on a moving box at once, unless the box is set to Normal, where it waits for its save (#5204)', () => {
+    let s = style(studio(), 'n_band', 'backgroundImage', { layers: [{ type: 'image', assetId: 'a_hero' }] });
+    s = style(s, 'n_band', 'parallax', 'subtle');
+    const offset = (st: ProjectState) =>
+      stylePreview({ state: st, owner: owner(st), nodeId: 'n_band', scope: 'base', property: 'top', value: '24px', size: 'desktop' });
+    expect(offset(style(s, 'n_band', 'position', 'relative'))).not.toBeNull();
+    // Where the picture moves, the stylesheet sets a Normal box's offsets to auto: a shown offset would cover that.
+    const normal = style(s, 'n_band', 'position', 'static');
+    expect(generateSiteCss(style(normal, 'n_band', 'top', '24px'))).toContain(
+      whereMoving(`${band} {\n\tposition: relative;\n\tinset: auto;\n}`)
+    );
+    expect(offset(normal)).toBeNull();
+    // Normal at a size the canvas does not show is not in the way.
+    expect(offset(style(style(s, 'n_band', 'position', 'relative'), 'n_band', 'position', 'static', 'phone'))).not.toBeNull();
   });
 
   it('leaves the files of a site with parallax as they were when an edit frames nothing new', () => {

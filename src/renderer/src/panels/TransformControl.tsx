@@ -21,6 +21,8 @@ import { DraftInput } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { useStore } from '../store';
 import { AXIS_WANTS, NEUTRAL, SLIDER, readAxis, sliderReading, sliderText, written } from '../lib/transform-fields';
+import { axisScrub } from '../lib/scrub';
+import { useScrub } from '../lib/use-scrub';
 
 type Patch = Partial<Record<Axis, string>>;
 /** Which field a drag is on: an axis of a layer (by its key), or the stack's own perspective. */
@@ -55,8 +57,11 @@ export function TransformControl({
    */
   clears: boolean;
   describedBy?: string;
-  /** `expectedRevision`: a drag's save applies only to the project as it was when the drag began. */
-  onSet: (v: StyleValue | null, expectedRevision?: number) => unknown;
+  /**
+   * `expectedRevision`: a drag's save applies only to the project as it was when the drag began. `ownStep`: a step of
+   * its own in History, as a drag let go is (#5204).
+   */
+  onSet: (v: StyleValue | null, expectedRevision?: number, opts?: { ownStep?: boolean }) => unknown;
   /** The stack while a slider is dragged, before its save; null takes that off again. */
   onPreview?: (v: StyleValue | null) => void;
 }) {
@@ -64,6 +69,8 @@ export function TransformControl({
   // change is made to the newest, so two made before the first save lands both hold.
   const saved = value === undefined ? '' : JSON.stringify(value);
   const sent = useRef<string[]>([]);
+  // This control's saves not answered yet (see `saving`).
+  const inFlight = useRef(0);
   const [pending, setPending] = useState<string | null>(null);
 
   // A key per layer, moved with it, so what is being typed in one stays with it through a reorder or a removal.
@@ -129,7 +136,7 @@ export function TransformControl({
   const focus = (selector: string) => requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(selector)?.focus());
 
   // `restructured`: layers were added, moved or removed, so a refusal leaves no layer's key known to be its own.
-  const save = (next: TransformValue, restructured = false, revision?: number) => {
+  const save = (next: TransformValue, restructured = false, revision?: number, opts?: { ownStep?: boolean }) => {
     latest.current = next;
     const empty = !next.transforms.length && next.perspective === undefined;
     const stored: TransformValue | null =
@@ -149,14 +156,18 @@ export function TransformControl({
       if (restructured) keys.current = [];
       setPending(sent.current.at(-1) ?? null);
     };
-    const result = onSet(stored, revision);
-    void Promise.resolve(result).then((r) => (r === null || r === false ? refused() : undefined), refused);
+    const result = onSet(stored, revision, opts);
+    inFlight.current++;
+    const answered = () => void inFlight.current--;
+    void Promise.resolve(result)
+      .then((r) => (r === null || r === false ? refused() : undefined), refused)
+      .finally(answered);
     return result;
   };
   const withLayers = (transforms: TransformLayer[]): TransformValue => ({ ...latest.current, transforms });
 
   // By key, read when the change is made: a field can commit after its layer has moved or gone.
-  const change = (key: number, patch: Patch & { hidden?: boolean }, revision?: number) => {
+  const change = (key: number, patch: Patch & { hidden?: boolean }, revision?: number, opts?: { ownStep?: boolean }) => {
     const at = keys.current.indexOf(key);
     const layer = latest.current.transforms[at];
     if (!layer) return;
@@ -165,13 +176,13 @@ export function TransformControl({
     // A layer a hand-edited document holds wrong is only ever removed, never saved on.
     if (transformLayerError(next)) return false;
     if (JSON.stringify(next) === JSON.stringify(layer)) return;
-    return save(withLayers(latest.current.transforms.map((l, i) => (i === at ? next : l))), false, revision);
+    return save(withLayers(latest.current.transforms.map((l, i) => (i === at ? next : l))), false, revision, opts);
   };
-  const setPerspective = (text: string | null, revision?: number) => {
+  const setPerspective = (text: string | null, revision?: number, opts?: { ownStep?: boolean }) => {
     const { perspective: was, ...rest } = latest.current;
     const next: TransformValue = text === null || isZero(text, 'perspective') ? rest : { ...rest, perspective: text };
     if (next.perspective === was) return;
-    return save(next, false, revision);
+    return save(next, false, revision, opts);
   };
   const move = (key: number, by: -1 | 1) => {
     const at = keys.current.indexOf(key);
@@ -205,7 +216,10 @@ export function TransformControl({
   const dragTo = (d: DragTarget) => {
     if (called.current) return;
     if (!dragRef.current) gesture.current++;
-    const revision = dragRef.current ? dragRef.current.revision : sent.current.length ? undefined : useStore.getState().snapshot?.revision;
+    // Without one while a save is unanswered or a stack sent from here is not the one saved yet; a save that changed
+    // nothing (two like layers swapped) is the one saved, and the drag is checked against the project as it is.
+    const waiting = inFlight.current > 0 || sent.current.some((t) => t !== saved);
+    const revision = dragRef.current ? dragRef.current.revision : waiting ? undefined : useStore.getState().snapshot?.revision;
     const next = { ...d, revision };
     dragRef.current = next;
     setDrag(next);
@@ -225,12 +239,17 @@ export function TransformControl({
     // Called off, let go where it began, or its layer gone meanwhile: the page shows what is saved.
     const gone = d.key !== 'perspective' && !keys.current.includes(d.key);
     if (!commit || gone || JSON.stringify(dragged(d)) === JSON.stringify(latest.current)) return off();
-    const result = d.key === 'perspective' ? setPerspective(d.perspective, d.revision) : change(d.key, d.patch, d.revision);
+    // A step of its own in History: Undo takes back the drag, and nothing typed just before it.
+    const own = { ownStep: true };
+    const result = d.key === 'perspective' ? setPerspective(d.perspective, d.revision, own) : change(d.key, d.patch, d.revision, own);
     // Refused (the project changed since the drag began): the same. A save hands the preview over to itself.
     if (result === false) off();
     else void Promise.resolve(result).then((r) => (r === null || r === false ? off() : undefined), off);
   };
 
+  // A save of the stack still unanswered: an axis is dragged only from a stack the project holds, so each drag let go is
+  // saved, never put in the place of another still waiting.
+  const saving = () => inFlight.current > 0;
   const isLinked = (key: number, layer: TransformLayer) => linked.get(key) ?? layer.x.trim() === layer.y.trim();
   // X and Y of a linked scale move as one: a drag or a typed value on either writes both, in one save.
   const patchFor = (key: number, layer: TransformLayer, axis: Axis, text: string): Patch =>
@@ -256,6 +275,7 @@ export function TransformControl({
               describedBy={describedBy}
               onDrag={(next) => dragTo({ key, patch: patchFor(key, layer, axis, next) })}
               onDragEnd={endDrag}
+              busy={saving}
               onCommit={(next) => change(key, patchFor(key, layer, axis, next))}
             />
           );
@@ -299,6 +319,7 @@ export function TransformControl({
           describedBy={describedBy}
           onDrag={(next) => dragTo({ key: 'perspective', perspective: next })}
           onDragEnd={endDrag}
+          busy={saving}
           onCommit={(next) => setPerspective(next)}
         />
       </div>
@@ -410,6 +431,7 @@ function AxisField({
   describedBy,
   onDrag,
   onDragEnd,
+  busy,
   onCommit
 }: {
   name: string;
@@ -423,6 +445,8 @@ function AxisField({
   onDrag: (text: string) => void;
   /** `commit`: false calls the drag off. */
   onDragEnd: (commit: boolean) => void;
+  /** Whether a save of the stack is on its way: its text is not dragged until it is answered. */
+  busy?: () => boolean;
   onCommit: (text: string) => unknown;
 }) {
   const [problem, setProblem] = useState<string | null>(null);
@@ -434,6 +458,18 @@ function AxisField({
   const read = value === '' && blank !== undefined ? NEUTRAL[grammar] : value;
   const reading = sliderReading(read, grammar);
   const range = reading ? (SLIDER[grammar][reading.unit] ?? null) : null;
+  // The text, or the axis's name, dragged sideways (#5204): the same drag as the slider's, reaching past its ends. A
+  // stack arriving from elsewhere ends it as it ends the slider's (TransformControl), or a press not yet moved.
+  const scrub = useScrub({
+    source: value,
+    showsDrag: true,
+    read: (text) => (busy?.() ? null : axisScrub(text === '' && blank !== undefined ? NEUTRAL[grammar] : text, grammar)),
+    onMove: onDrag,
+    onEnd: (text) => {
+      if (text !== null) onDrag(text);
+      onDragEnd(text !== null);
+    }
+  });
   const end = (commit: boolean) => {
     if (!sliding.current) return;
     sliding.current = false;
@@ -475,8 +511,10 @@ function AxisField({
   };
   return (
     <div className="style-transform-axis">
-      <label className="style-piece">
-        <span className="style-piece-name">{name}</span>
+      <label className="style-piece" {...scrub}>
+        <span className="style-piece-name" data-scrub-name="">
+          {name}
+        </span>
         <DraftInput
           className={`input sm style-input${draft ? ' is-inherited' : ' is-set'}`}
           value={value}

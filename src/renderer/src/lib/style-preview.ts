@@ -19,6 +19,7 @@ import {
   canonicalStyleValue,
   isStylePropRef,
   MEDIA_QUERIES,
+  isInsetSide,
   STYLE_PROP_MAP,
   styleFallbackCss,
   styleReducedMotionCss,
@@ -49,7 +50,7 @@ import { overrideClass, pageNodeClass } from '@shared/component-names';
 /**
  * The properties shown before their save. Colour and type, whose CSS is plain declarations that follow the site's
  * variables (a family is left out: a font the page does not use yet has no face on it until the save adds one). The
- * box's layout, spacing, size and resting transforms (a transform stack, its origins and perspective included), whose CSS is plain declarations too (a shift also starts both
+ * box's layout, spacing, size, offsets and resting transforms (a transform stack, its origins and perspective included), whose CSS is plain declarations too (a shift also starts both
  * axes at zero beneath every rule, as the saved stylesheet does). And its background colour or gradient (with the
  * longhands that paint its picture again, where it can carry one), borders, corners and shadow. Anything the generator
  * writes with more than that (background pictures, columns, visibility, motion) waits for its save.
@@ -91,6 +92,10 @@ export const PREVIEW_PROPS: ReadonlySet<string> = new Set([
   'height',
   'minHeight',
   'maxHeight',
+  'top',
+  'right',
+  'bottom',
+  'left',
   'translateX',
   'translateY',
   'scale',
@@ -421,6 +426,9 @@ export function stylePreview(p: StylePick): StyleShow | null {
     if (p.property === 'layout' && Object.hasOwn(props, 'hidden')) return null;
     const active = at.scope === 'base' || at.scope === p.size || isContainerScope(at.scope);
     if (!active) continue;
+    // An offset of a box with a moving picture set to Normal here waits: where the picture moves, the stylesheet may
+    // position it with its offsets set to auto (the generator's movingNormal), which a shown offset would cover.
+    if (isInsetSide(p.property) && !at.state && props.position === 'static' && t.frame() === 'box') return null;
     for (const [k, v] of Object.entries(props)) {
       if (!at.state && at.scope === p.scope && k === p.property) continue;
       // All sizes' value of this style, or of the whole border or radius it is a side or corner of, is written before a
@@ -630,6 +638,16 @@ function awaited(p: StylePick): boolean {
 export function showPick(id: string, p: StylePick | null, forSave = false): ((saved: unknown) => void) | null {
   const pick = p && !p.quiet && !awaited(p) ? stylePreview(p) : null;
   return p && pick ? previewPick(id, pick, MEDIA_QUERIES[p.size], forSave) : null;
+}
+
+/**
+ * A control's step shown as it is dragged (inspector previewStyle). One the canvas cannot show exactly (the box set to
+ * Normal meanwhile, at any size) takes the control's last step off, as a save that cannot show early does (savePick):
+ * the page shows what is saved, never a step it would not. One waiting on a save of its own style leaves it: that step
+ * is the save's, on its way.
+ */
+export function showStep(id: string, p: StylePick | null): void {
+  if (!showPick(id, p) && !(p && !p.quiet && awaited(p))) endPick(id);
 }
 
 /** Note a save on its way until it is answered (see onTheWay), or at most SAVE_WAIT_MS. */

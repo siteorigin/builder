@@ -18,8 +18,8 @@ import { SPACING_MEDIA } from './spacing.js';
 const stylesShown = new Map();
 let styleTokens = 0;
 /**
- * What a pick can show, as the editor's lib/style-preview offers it: colour and type, the box's layout, spacing, size
- * and resting transforms (a shift writes its axis's variable and the translate both axes make), and its background,
+ * What a pick can show, as the editor's lib/style-preview offers it: colour and type, the box's layout, spacing, size,
+ * offsets and resting transforms (a shift writes its axis's variable and the translate both axes make), and its background,
  * borders, corners and shadow.
  */
 const STYLE_PREVIEW_PROPS = new Set([
@@ -59,6 +59,11 @@ const STYLE_PREVIEW_PROPS = new Set([
   'height',
   'min-height',
   'max-height',
+  // A placed box's offsets (#5204).
+  'top',
+  'right',
+  'bottom',
+  'left',
   '--_so-translate-x',
   '--_so-translate-y',
   'translate',

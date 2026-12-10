@@ -324,6 +324,62 @@ describe('a control lane: a style or site style stepped with the keys (#4596)', 
     expect(await third).toEqual({ ok: true, revision: 3 });
   });
 
+  it('never lets go of a step kept as its own Undo step: a step after it sends it, and waits in its place (#5204)', async () => {
+    vi.useFakeTimers();
+    const p = project();
+    const first = sendInLane('style:a:opacity', p.save('typed'));
+    // A drag let go while the typed value is on its way, then a Reset and a further key step before it is answered.
+    const dragged = sendInLane('style:a:opacity', p.save('dragged'), LANE_PACE, true);
+    expect(p.sent).toEqual(['typed']);
+    let resetHeard: unknown = 'nothing';
+    void sendInLane('style:a:opacity', p.save('reset')).then((r) => (resetHeard = r));
+    // The Reset sends the drag ahead of it, and waits.
+    expect(p.sent).toEqual(['typed', 'dragged']);
+    const last = sendInLane('style:a:opacity', p.save('stepped'));
+    await pass(0);
+    // The Reset was let go for the step after it; the drag never is.
+    expect(resetHeard).toBeNull();
+    await answer(p, { ok: true, revision: 2 });
+    await answer(p, { ok: true, revision: 3 });
+    expect(await first).toEqual({ ok: true, revision: 2 });
+    expect(await dragged).toEqual({ ok: true, revision: 3 });
+    await pass(quiet);
+    // The step taken last is the value that lands.
+    expect(p.sent).toEqual(['typed', 'dragged', 'stepped']);
+    await answer(p, { ok: true, revision: 4 });
+    expect(await last).toEqual({ ok: true, revision: 4 });
+  });
+
+  it('sends every kept step, in order, each the next one’s turn', async () => {
+    vi.useFakeTimers();
+    const p = project();
+    void sendInLane('style:b:opacity', p.save('0.4'));
+    for (const v of ['0.5', '0.6', '0.7']) void sendInLane('style:b:opacity', p.save(v), LANE_PACE, true);
+    expect(p.sent).toEqual(['0.4', '0.5', '0.6']);
+    while (p.waiting().length) await answer(p);
+    await pass(quiet);
+    expect(p.sent).toEqual(['0.4', '0.5', '0.6', '0.7']);
+    await answer(p);
+  });
+
+  it('sends a kept step in the order it was taken: after a step held on another lane before it, ahead of one held after it', async () => {
+    vi.useFakeTimers();
+    const p = project();
+    void sendInLane('style:c:top', p.save('typed'));
+    void sendInLane('style:c:left', p.save('left 1'));
+    void sendInLane('style:c:left', p.save('left 2'));
+    void sendInLane('style:c:top', p.save('dragged'), LANE_PACE, true);
+    void sendInLane('style:c:width', p.save('width 1'));
+    void sendInLane('style:c:width', p.save('width 2'));
+    // The Reset sends what was held before the drag, then the drag; the step held after it waits.
+    void sendInLane('style:c:top', p.save('reset'));
+    expect(p.sent).toEqual(['typed', 'left 1', 'width 1', 'left 2', 'dragged']);
+    // An edit made now sends what is held, in the order it was taken.
+    void p.save('edit', true)();
+    expect(p.sent).toEqual(['typed', 'left 1', 'width 1', 'left 2', 'dragged', 'width 2', 'reset', 'edit']);
+    while (p.waiting().length) await answer(p);
+  });
+
   it('keeps a settle waiting for a step held until the keys pause', async () => {
     vi.useFakeTimers();
     const p = project();

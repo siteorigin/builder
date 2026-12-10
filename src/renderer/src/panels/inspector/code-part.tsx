@@ -459,13 +459,16 @@ export function CodePartInspector({
                 hoverPresets={presetsAt(state, owner, inst, ownItemStyles, partId, itemId, thisItem)}
                 resetLabel="Reset to shared style"
                 target={thisItem}
-                onSet={savedInLane(JSON.stringify(['item', inst.id, partId, itemId]), scope, (property, value, expectedRevision, inState) =>
-                  commitOps(
-                    [{ type: 'node.setStyle', owner, nodeId: inst.id, partId, itemId, ...styleAt(scope, inState), property, value }],
-                    styleLabel(state, property, here, thisItem, value, inState),
-                    styleKey(property, JSON.stringify([inst.id, partId, itemId, styleScopeKey(scope, inState), property]), value),
-                    expectedRevision
-                  )
+                onSet={savedInLane(
+                  JSON.stringify(['item', inst.id, partId, itemId]),
+                  scope,
+                  (property, value, expectedRevision, inState, opts) =>
+                    commitOps(
+                      [{ type: 'node.setStyle', owner, nodeId: inst.id, partId, itemId, ...styleAt(scope, inState), property, value }],
+                      styleLabel(state, property, here, thisItem, value, inState),
+                      styleKey(property, JSON.stringify([inst.id, partId, itemId, styleScopeKey(scope, inState), property]), value, opts),
+                      expectedRevision
+                    )
                 )}
                 onSetMany={(changes, doing) =>
                   commitOps(
@@ -503,11 +506,11 @@ export function CodePartInspector({
                 tokens={tokens}
                 image={codeImage([], itemOwnNote)}
                 hoverPresets={presetsAt(state, owner, inst, inst.overrides?.[partId], partId, undefined, part.label)}
-                onSet={savedWithPreview({ owner, nodeId: inst.id, partId }, scope, (property, value, expectedRevision, inState) =>
+                onSet={savedWithPreview({ owner, nodeId: inst.id, partId }, scope, (property, value, expectedRevision, inState, opts) =>
                   commitOps(
                     [{ type: 'node.setStyle', owner, nodeId: inst.id, partId, ...styleAt(scope, inState), property, value }],
                     styleLabel(state, property, here, part.label, value, inState),
-                    styleKey(property, `${inst.id}:${partId}:${styleScopeKey(scope, inState)}:${property}`, value),
+                    styleKey(property, `${inst.id}:${partId}:${styleScopeKey(scope, inState)}:${property}`, value, opts),
                     expectedRevision
                   )
                 )}

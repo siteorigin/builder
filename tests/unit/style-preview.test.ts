@@ -18,6 +18,7 @@ import {
   savePick,
   setStylePreviewSink,
   showPick,
+  showStep,
   stylePreview,
   stylePreviewDecls,
   type StylePick,
@@ -424,6 +425,36 @@ describe('style preview: the box’s layout, spacing, size and resting transform
     expect(written).toEqual(expect.arrayContaining([...shown.decls, ['--_so-translate-y', '4px']]));
   });
 
+  it('shows an offset of a placed box exactly as the stylesheet writes it, and waits for the save under Normal position', () => {
+    const { state, owner } = withBox();
+    const own = (st: ProjectState, property: string, value: StyleValue) =>
+      stylePreview({ ...pick(st, owner, 'box'), partId: undefined, property, value });
+    const placed = setOwn(state, owner, 'box', 'position', 'relative');
+    for (const [property, value] of [
+      ['top', '12px'],
+      ['right', '2rem'],
+      ['left', '-4%'],
+      ['bottom', 'auto']
+    ] as const) {
+      const show = own(placed, property, value);
+      expect(show, property).not.toBeNull();
+      const saved = setOwn(placed, owner, 'box', property, value);
+      const selector = `.${show!.cls}`.repeat(show!.times);
+      const before = ruleDecls(placed, selector, null);
+      const written = ruleDecls(saved, selector, null).filter(([k, v]) => !before.some(([l, w]) => l === k && w === v));
+      expect(
+        written.map(([k, v]) => [k, v]),
+        property
+      ).toEqual(show!.decls);
+      expect(
+        written.every(([, , important]) => important === show!.important),
+        property
+      ).toBe(true);
+    }
+    // At Normal, with no moving picture, an offset is written as it is, and shows as it is (CSS leaves it idle).
+    expect(own(setOwn(state, owner, 'box', 'position', 'static'), 'top', '12px')).not.toBeNull();
+  });
+
   it('waits for the save where the stylesheet writes more, or another of the same styles could win', () => {
     const { state, owner } = withBox();
     const own = (st: ProjectState, property: string, value: StyleValue, nodeId = 'box') =>
@@ -676,6 +707,33 @@ describe('style preview: handed to its save', () => {
     endPick('colour');
     endPick('shadow');
     expect(calls.length).toBeGreaterThan(0);
+  });
+
+  it('takes a dragged step off when the next cannot be shown exactly, and leaves one waiting on its own save (#5204)', async () => {
+    const { calls } = sink();
+    const { state, owner } = withBox();
+    const at = (property: string, value: StyleValue): StylePick => ({ ...pick(state, owner, 'box'), partId: undefined, property, value });
+    const cleared = () => calls.filter((c) => c[0] === 'clear' && c[1] === 'drag').length;
+    showStep('drag', at('opacity', 0.5));
+    expect(calls.some((c) => c[0] === 'show' && c[1] === 'drag')).toBe(true);
+    // A step the canvas cannot show exactly: the one showing comes off, so the page shows what is saved.
+    showStep('drag', at('display', 'grid'));
+    expect(cleared()).toBe(1);
+    // A step waiting on a save that writes after it (a picture set under the background) leaves the one showing.
+    showStep('drag', at('background', '#ff0000'));
+    let answer: (v: unknown) => void = () => {};
+    savePick(
+      'picture',
+      () => ({ ...at('backgroundImage', { layers: [{ type: 'image', assetId: 'photo' }] } as unknown as StyleValue), scope: 'phone' }),
+      () => new Promise((r) => (answer = r))
+    );
+    const before = cleared();
+    showStep('drag', at('background', '#0000ff'));
+    expect(cleared()).toBe(before);
+    answer({ ok: true, revision: 2 });
+    await Promise.resolve();
+    endPick('picture');
+    endPick('drag');
   });
 
   it('hands the pick to the revision its save made, and ends it when the save is refused or fails', async () => {
