@@ -676,9 +676,11 @@ const directus: SourceAdapter = {
     let expected: number | null = null;
     /** The last record read, by its key: the first a later page must send. */
     let last: string | null = null;
+    // A server that sends one record a page could never send one past the record asked again: it is read without.
+    let overlap = true;
     for (let offset = 0; ;) {
       const u = under(config.url!, `items/${encodeURIComponent(collection)}`);
-      const from = last === null ? offset : offset - 1;
+      const from = last === null || !overlap ? offset : offset - 1;
       for (const [k, v] of Object.entries({ fields: '*', sort, ...(limit ? { limit } : {}), offset: String(from), meta: 'filter_count' }))
         u.searchParams.set(k, v);
       let r: JsonReply;
@@ -698,8 +700,10 @@ const directus: SourceAdapter = {
       if (!Number.isInteger(count) || (count as number) < 0)
         throw new AdapterError('invalid', 'Directus did not say how many records the collection has');
       if ((expected ??= count as number) !== count) throw new AdapterError('failed', CHANGED);
-      if (last !== null && (!items.length || keyOf(items[0]) !== last)) throw new AdapterError('failed', CHANGED);
-      const fresh = last === null ? items : items.slice(1);
+      const again = last !== null && overlap;
+      if (again && (!items.length || keyOf(items[0]) !== last)) throw new AdapterError('failed', CHANGED);
+      const fresh = again ? items.slice(1) : items;
+      if (last === null && items.length === 1 && expected > 1) overlap = false;
       if (!fresh.length) {
         if (out.length !== expected) throw new AdapterError('failed', CHANGED);
         return out;

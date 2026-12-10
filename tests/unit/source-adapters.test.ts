@@ -1228,7 +1228,11 @@ describe('Sanity, Strapi and WordPress sources', () => {
     expect(api.seen[1].url.searchParams.get('offset')).toBe('1');
     expect(
       api.seen.every(
-        (r) => r.headers.authorization === undefined && r.method === 'GET' && r.url.searchParams.get('meta') === 'filter_count'
+        (r) =>
+          r.headers.authorization === undefined &&
+          r.method === 'GET' &&
+          r.url.searchParams.get('meta') === 'filter_count' &&
+          r.url.searchParams.get('sort') === 'id'
       )
     ).toBe(true);
   });
@@ -1255,7 +1259,14 @@ describe('Sanity, Strapi and WordPress sources', () => {
       ['/team/cms/items/news_stories', '3', '100'],
       ['/team/cms/items/news_stories', '4', '100']
     ]);
-    expect(api.seen.every((r) => r.url.searchParams.get('sort') === 'uuid' && r.url.searchParams.get('fields') === '*')).toBe(true);
+    expect(
+      api.seen.every(
+        (r) =>
+          r.url.searchParams.get('sort') === 'uuid' &&
+          r.url.searchParams.get('fields') === '*' &&
+          r.url.searchParams.get('meta') === 'filter_count'
+      )
+    ).toBe(true);
     expect(api.seen.every((r) => r.headers.authorization === `Bearer ${SECRET}`)).toBe(true);
     // Without the token it is refused, said as Directus means it: the collection may not exist, or may not be read.
     const refused = await run({ adapter: 'directus', config: { url: `${api.origin}/team/cms`, resource: 'news_stories' } });
@@ -1344,6 +1355,14 @@ describe('Sanity, Strapi and WordPress sources', () => {
       ['1', null],
       ['2', null]
     ]);
+    // A server that sends one record a page is read a record at a time, never asked again for the one before.
+    const single = await server((req, res) => {
+      const offset = Number(req.url.searchParams.get('offset'));
+      send(res, { data: all.slice(offset, offset + 1), meta: { filter_count: all.length } });
+    });
+    const one = await run({ adapter: 'directus', config: { url: single.origin, resource: 'posts' } });
+    expect(one.ok && one.records.map((r) => r.title)).toEqual(['Post 1', 'Post 2', 'Post 3']);
+    expect(single.seen.map((r) => r.url.searchParams.get('offset'))).toEqual(['0', '1', '2', '3']);
     // A request refused for something else is refused again, and said as the field it is read in order of.
     const sorted = await server((_req, res) => send(res, { errors: [{ message: 'no such field' }] }, {}, 400));
     const refused = await run({ adapter: 'directus', config: { url: sorted.origin, resource: 'posts', sortField: 'uuid' } });
