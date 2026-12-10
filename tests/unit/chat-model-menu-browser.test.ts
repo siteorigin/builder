@@ -44,7 +44,7 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { Chat } from ${src('renderer/src/panels/Chat')};`,
-  `import { useStore } from ${src('renderer/src/store')};`,
+  `import { useStore, variationsKey } from ${src('renderer/src/store')};`,
   "const time = '2026-11-27T00:00:00.000Z';",
   'window.mount = (state, providers, provider) => {',
   "  const settings = { ai: { provider, models: { openai: 'gpt-a', anthropic: 'claude-a', local: '' }, local: { baseURL: 'http://127.0.0.1:9/v1', allowRemote: false, toolMode: 'native', contextWindow: null, modelsByServer: {} }, sendOnEnter: true, setupAcknowledged: true }, developerMode: false };",
@@ -57,7 +57,7 @@ const ENTRY = [
   '  }));',
   "  flushSync(() => createRoot(document.getElementById('root')).render(h(Chat)));",
   '};',
-  'window.so = { mode: (chatMode) => useStore.setState({ chatMode }), running: (conversationId) => useStore.setState({ runStatus: "running", activeRunId: "run_1", runConversationId: conversationId }), sendOnEnter: (on) => useStore.setState((s) => ({ settings: { ...s.settings, ai: { ...s.settings.ai, sendOnEnter: on } } })), modal: () => useStore.getState().modal, provider: () => useStore.getState().settings.ai.provider, toasts: () => useStore.getState().toasts.map((t) => t.text), providers: (list) => { window.bridge.providers = list; useStore.setState({ providers: list }); } };'
+  'window.so = { arm: () => useStore.setState((s) => ({ chatVariations: variationsKey(s) })), armed: () => useStore.getState().chatVariations !== null, draft: (text) => useStore.setState((s) => ({ chatDrafts: { ...s.chatDrafts, c_m: text } })), mode: (chatMode) => useStore.setState({ chatMode }), running: (conversationId) => useStore.setState({ runStatus: "running", activeRunId: "run_1", runConversationId: conversationId }), sendOnEnter: (on) => useStore.setState((s) => ({ settings: { ...s.settings, ai: { ...s.settings.ai, sendOnEnter: on } } })), modal: () => useStore.getState().modal, provider: () => useStore.getState().settings.ai.provider, toasts: () => useStore.getState().toasts.map((t) => t.text), providers: (list) => { window.bridge.providers = list; useStore.setState({ providers: list }); } };'
 ].join('\n');
 
 /**
@@ -190,6 +190,33 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
     const [text, , count, conversationId] = (await calls('ai.tryVariations'))[0];
     expect([text, count, conversationId]).toEqual(['Which pages need images?', 3, 'c_m']);
     expect(await calls('ai.send')).toEqual([]);
+  });
+
+  it('cancels armed variations from the composer with nothing typed, and never fans a slash command out (#5400)', async () => {
+    await mount([hosted('openai', true)], 'openai');
+    await page.evaluate("so.mode('edit')");
+    const trigger = page.getByRole('button', { name: 'Try variations of this request', exact: true });
+    await page.evaluate("so.arm(); so.draft('')");
+    await expect.poll(() => trigger.isEnabled()).toBe(true);
+    await trigger.click();
+    const variations = page.getByRole('menu', { name: 'Try variations' });
+    await variations.waitFor();
+    // An empty message has nothing to try: only the way out is offered.
+    expect(await variations.getByRole('menuitem', { name: 'Try 2 variations', exact: true }).count()).toBe(0);
+    await variations.getByRole('menuitem', { name: 'Send as one request instead', exact: true }).click();
+    expect(await page.evaluate('so.armed()')).toBe(false);
+    await expect.poll(() => trigger.isDisabled()).toBe(true);
+
+    // A slash command is run, never tried as variations, armed or not.
+    await page.evaluate("so.arm(); so.draft('/fork')");
+    await expect.poll(() => trigger.isEnabled()).toBe(true);
+    await trigger.click();
+    await variations.waitFor();
+    expect(await variations.getByRole('menuitem', { name: /Try \d variations/ }).count()).toBe(0);
+    await variations.getByRole('menuitem', { name: 'Send as one request instead', exact: true }).click();
+    // Unarmed, the button is off for a command.
+    await expect.poll(() => trigger.isDisabled()).toBe(true);
+    expect(await calls('ai.tryVariations')).toEqual([]);
   });
 
   it('switches this chat’s model from the menu in two clicks, leaving the default model alone (#3393)', async () => {

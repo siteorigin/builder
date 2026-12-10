@@ -4213,6 +4213,8 @@ export function Chat() {
   };
   /** The command the composer holds, which its buttons run rather than sending. */
   const command = slashCommand(composerText);
+  /** Whether the message box holds a request that variations could be tried on (#5400): text, not a command, nothing in flight. */
+  const canFanOut = !!draft.trim() && !command && !switching && !running && !sending && !steering;
 
   /**
    * Send, steer, queue or answer what the composer holds, as Enter does. While this conversation's request runs, Enter
@@ -5839,25 +5841,31 @@ export function Chat() {
                       className={`icon-btn sm composer-variations${chatVariations ? ' active' : ''}`}
                       aria-label="Try variations of this request"
                       aria-pressed={chatVariations}
-                      disabled={!draft.trim() || switching || (!command && (running || sending || steering))}
+                      disabled={switching || (!canFanOut && !chatVariations)}
                       {...variationsMenu.triggerProps()}
                       onClick={(e) =>
                         variationsMenu.openAt(
                           e.currentTarget,
                           [
-                            {
-                              label: 'Try 2 variations',
-                              icon: <Shuffle />,
-                              onSelect: () => void send(undefined, undefined, { variations: 2 })
-                            },
-                            {
-                              label: 'Try 3 variations',
-                              icon: <Shuffle />,
-                              onSelect: () => void send(undefined, undefined, { variations: 3 })
-                            },
+                            // A slash command, an empty message or a request in flight is never fanned out (#5400); the armed
+                            // mode can still be cancelled then.
+                            ...(canFanOut
+                              ? [
+                                  {
+                                    label: 'Try 2 variations',
+                                    icon: <Shuffle />,
+                                    onSelect: () => void send(undefined, undefined, { variations: 2 })
+                                  },
+                                  {
+                                    label: 'Try 3 variations',
+                                    icon: <Shuffle />,
+                                    onSelect: () => void send(undefined, undefined, { variations: 3 })
+                                  }
+                                ]
+                              : []),
                             ...(chatVariations
                               ? [
-                                  { separator: true },
+                                  ...(canFanOut ? [{ separator: true }] : []),
                                   { label: 'Send as one request instead', onSelect: () => setState({ chatVariations: null }) }
                                 ]
                               : [])
