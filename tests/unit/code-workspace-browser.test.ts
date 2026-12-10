@@ -1766,12 +1766,15 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     });
     await page.locator('.cm-content').waitFor();
     // The preview is put away for the editor's room, one click away in the header.
-    expect([await shown('Files'), await shown('Preview')]).toEqual([true, false]);
+    expect(await shown('Files')).toBe(true);
+    expect(await page.locator('.cw-preview').count()).toBe(0);
+    const toggle = page.getByRole('button', { name: 'Preview and endpoint tools', exact: true });
+    expect(await toggle.getAttribute('aria-pressed')).toBe('false');
     expect((await box('.cw-editor')).width).toBeGreaterThanOrEqual(640);
     // The endpoint wraps, as it does in the Endpoints panel: nothing runs off the editor's edge.
     expect(await page.locator('.cm-content').getAttribute('class')).toContain('cm-lineWrapping');
     expect(await page.evaluate(`(() => { const s = document.querySelector('.cw-editor .cm-scroller'); return s.scrollWidth - s.clientWidth; })()`)).toBeLessThanOrEqual(1);
-    await page.getByRole('button', { name: 'Preview and endpoint tools', exact: true }).click();
+    await toggle.click();
     const pane = page.locator('.cw-preview');
     const middle = async (el: ReturnType<typeof pane.getByRole>) => {
       const b = (await el.boundingBox())!;
