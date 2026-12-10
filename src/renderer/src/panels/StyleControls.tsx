@@ -135,7 +135,7 @@ import {
 } from '../lib/style-source';
 import { STATE_LABEL, StatePicker, stateWhen } from './StatePicker';
 import { provenanceItems, type ComputedValues, type ProvenanceLayerInfo } from './StyleProvenance';
-import { styleProvenance, type ProvenanceEntry } from '../lib/style-provenance';
+import { quietTrace, styleProvenance, type ProvenanceEntry } from '../lib/style-provenance';
 import { readComputedStyle } from '../lib/computed-style';
 import { HoverPresetField, type HoverPresetsAt } from './HoverPresets';
 import { isSpacingRow, showSpacingHint } from '../lib/spacing-hint';
@@ -1244,18 +1244,8 @@ export function StyleControls({
     // row says where its value comes from, or where more takes part than the value here and one design value under it
     // at the same size and state (which the row's placeholder or reset already says).
     const trace = styleProvenance({ prop: p.id, layers: traced, ownLayer, scope, state, preview, measuredRange });
-    const others = trace.filter((e) => !e.current);
-    // Plain: nothing else takes part, or one value of a layer that cannot be opened from here, under this one at the
-    // same size and state. A value that can be gone to always offers the way there.
-    const plain =
-      others.length === 0 ||
-      (others.length === 1 &&
-        others[0].layer !== ownLayer &&
-        !traceInfo[others[0].layer]?.open &&
-        others[0].prop === p.id &&
-        (others[0].scope === scope || others[0].scope === 'base') &&
-        (others[0].state ?? null) === state &&
-        !others[0].loss?.kind.match(/^(size|state|range|phones|unwritten)$/));
+    // Plain: nothing the row's placeholder or the Text style row does not already say (see quietTrace).
+    const plain = quietTrace(trace, { prop: p.id, ownLayer, scope, state, canOpen: (layer) => !!traceInfo[layer]?.open });
     // Hidden is written folded into the display every layout sets, which the trace does not follow: it is never offered.
     const offersTrace = p.id !== 'hidden' && (!plain || lines.some((l) => !l.quiet));
     const showProvenance = (trigger: HTMLElement) => {
