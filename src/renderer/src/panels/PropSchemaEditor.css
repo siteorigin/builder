@@ -239,7 +239,7 @@
      fields. */
   .schema-rows > .schema-row.open > .schema-row-head {
     position: sticky;
-    top: calc(var(--schema-head-h, 0px) - 4px);
+    top: var(--schema-head-h, 0px);
     z-index: 3;
     border-radius: calc(var(--r-md) - 1px) calc(var(--r-md) - 1px) 0 0;
     background: var(--raised);
@@ -260,7 +260,7 @@
      stuck, it draws the same straight divider under itself. */
   .schema-rows > .schema-row.open .schema-field.open > .schema-row-head {
     position: sticky;
-    top: calc(var(--schema-head-h, 0px) - 4px + var(--schema-line-h, 0px));
+    top: calc(var(--schema-head-h, 0px) + var(--schema-line-h, 0px));
     z-index: 2;
     background: var(--raised);
     container-type: scroll-state;
@@ -374,7 +374,7 @@
     align-items: center;
     gap: 8px;
     min-height: 20px;
-    margin: 0 0 0 14px;
+    margin: 0 -6px 0 14px;
   }
   .schema-sum-part {
     display: inline-flex;
@@ -382,14 +382,12 @@
     min-width: 0;
     max-width: 100%;
   }
-  /* Told apart by a gap alone (docs/ui-copy.md), a shorter one beside the badge. */
+  /* Told apart by a gap alone (docs/ui-copy.md). Beside the badge the badge's -6px leaves 8px of it; a fact wrapped to
+     a line of its own keeps all 14px, which the row's -14px margin takes back. */
   .schema-sum-part::before {
     content: '';
     flex: none;
     width: 14px;
-  }
-  .schema-sum-lead + .schema-sum-part::before {
-    width: 8px;
   }
   .schema-sum-part.long {
     flex: 0 1 auto;

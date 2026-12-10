@@ -88,32 +88,34 @@ describe.skipIf(!browserInstalled)('the Properties tab’s layout (#5240)', { ti
   }, 60_000);
 
   it('keeps a clear gap between a closed row’s type badge and the fact after it', async () => {
-    const gap = await page.evaluate(() => {
-      const lead = document.querySelector('.schema-sum-lead')!;
-      // The fact's own text, without the spacer drawn before it.
+    // The fact's own text (a range leaves out the spacer drawn before it) against the badge's right edge.
+    const gap = (await page.evaluate(`(() => {
+      const lead = document.querySelector('.schema-sum-lead');
       const range = document.createRange();
-      range.selectNodeContents(lead.nextElementSibling!);
+      range.selectNodeContents(lead.nextElementSibling);
       return range.getBoundingClientRect().left - lead.getBoundingClientRect().right;
-    });
+    })()`)) as number;
     expect(gap).toBeGreaterThanOrEqual(8);
     expect(gap).toBeLessThanOrEqual(10);
   });
 
   it('sticks the head flush with the top of the pane, with no scrolled row above it', async () => {
-    const pane = page.locator('.code-props');
-    await pane.evaluate((el) => (el.scrollTop = 200));
-    await page.waitForTimeout(100);
-    const { paneTop, headTop, topRow } = await page.evaluate(() => {
-      const pane = document.querySelector('.code-props')!.getBoundingClientRect();
-      const head = document.querySelector('.schema-head')!;
+    const { scrolled, paneTop, headTop, topRow } = (await page.evaluate(`(async () => {
+      const el = document.querySelector('.code-props');
+      el.scrollTop = 200;
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const pane = el.getBoundingClientRect();
+      const head = document.querySelector('.schema-head');
       // Every point along the pane's first pixel row belongs to the head, not a scrolled card.
       const topRow = [0.1, 0.3, 0.5, 0.7, 0.9].map((f) => {
         const hit = document.elementFromPoint(pane.left + pane.width * f, pane.top + 0.5);
         return !!hit && head.contains(hit);
       });
-      return { paneTop: pane.top, headTop: head.getBoundingClientRect().top, topRow };
-    });
-    expect(headTop).toBeLessThanOrEqual(paneTop);
+      return { scrolled: el.scrollTop, paneTop: pane.top, headTop: head.getBoundingClientRect().top, topRow };
+    })()`)) as { scrolled: number; paneTop: number; headTop: number; topRow: boolean[] };
+    expect(scrolled).toBeGreaterThan(0);
+    // Flush with the pane, not tucked 4px above it where its own top is clipped away.
+    expect(Math.abs(headTop - paneTop)).toBeLessThan(0.5);
     expect(topRow).toEqual([true, true, true, true, true]);
   });
 });
