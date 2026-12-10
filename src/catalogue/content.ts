@@ -208,15 +208,34 @@ export interface SiteKit extends ContentCard {
 }
 
 /**
- * The screens a site kit's covers show each page on, the first screen of it: their size in pixels, and the most a
- * cover may weigh, which the pack build holds each one to.
+ * The screens a site kit's covers show each page on, the first screen of it: their size in CSS pixels, and the most a
+ * cover may weigh, which the pack build and the loader hold each one to.
+ *
+ * A cover is drawn at COVER_SCALE device pixels to each CSS pixel (#5210), so the Themes stage, which shows a desktop
+ * cover up to its screen's width, never enlarges one on a 2× display. Four times the pixels of the 1× covers before
+ * it weigh more: the budgets are those 1× covers' heaviest (about 77 KB on a desktop and 36 KB on a phone, at the
+ * same WebP quality) times four with room for photo-heavy pages and the theme's other style variations, each drawn
+ * the same way (#5133). They stay a fraction of the 4 MB the catalogue's picture fetcher takes for one picture.
  */
 export const COVER_VIEWPORTS = {
-  desktop: { width: 1280, height: 800, maxBytes: 256 * 1024 },
-  phone: { width: 390, height: 844, maxBytes: 128 * 1024 }
+  desktop: { width: 1280, height: 800, maxBytes: 384 * 1024 },
+  phone: { width: 390, height: 844, maxBytes: 192 * 1024 }
 } as const;
 
 export type CoverViewport = keyof typeof COVER_VIEWPORTS;
+
+/** How many device pixels a cover draws to each CSS pixel of its screen (#5210): a cover is its screen's size times this. */
+export const COVER_SCALE = 2;
+
+/**
+ * The size in pixels a cover on `viewport` is: its screen's size times a whole `scale` from 1 to COVER_SCALE. The
+ * pack build draws at COVER_SCALE; a loader takes any of them, so a release built before covers were drawn at
+ * COVER_SCALE still loads until it is rebuilt, and the stage bounds each by the pixels it holds.
+ */
+export function coverPixels(viewport: CoverViewport, scale: number = COVER_SCALE): { width: number; height: number } {
+  const { width, height } = COVER_VIEWPORTS[viewport];
+  return { width: width * scale, height: height * scale };
+}
 
 /**
  * One of a site kit's covers: a page of the kit on one of COVER_VIEWPORTS, in the style the kit is made in or in another
