@@ -62,7 +62,8 @@ function backToEdit() {
 /** Choose your brand color: Site styles at Brand color, in Basics. */
 function openColors() {
   if (!getState().snapshot) return;
-  openSiteStyles();
+  // A site-wide step: the selection the author left is no edit begun, and the list stays (lib/small-window-pages).
+  keepingPages(openSiteStyles);
   requestAnimationFrame(() => openSection('tok-basics', { focus: 'button[data-color-pick]' }));
 }
 
