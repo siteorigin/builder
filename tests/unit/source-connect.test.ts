@@ -583,6 +583,58 @@ describe('connecting a collection to an external source', () => {
     ]);
   });
 
+  it('syncs a Directus collection signed in with its token, and keeps every entry when a later page fails (#5362)', async () => {
+    // A collection of the author's own schema, its primary key and title under names of their own, two records a page
+    // at most however many are asked for.
+    const members = [
+      { member_uuid: 'm-1', full_name: 'Ana Ruiz', job: 'Architect' },
+      { member_uuid: 'm-2', full_name: 'Ben Okafor', job: 'Engineer' },
+      { member_uuid: 'm-3', full_name: 'Cy Tan', job: 'Planner' }
+    ];
+    let failing = false;
+    const api = await server((url, auth) => {
+      if (auth !== `Bearer ${SECRET}`) return { status: 403, json: { errors: [{ message: 'Forbidden' }] } };
+      const offset = Number(url.searchParams.get('offset'));
+      if (failing && offset > 0) return { status: 503, json: { errors: [{ message: 'Unavailable' }] } };
+      return { json: { data: members.slice(offset, offset + 2), meta: { filter_count: members.length } } };
+    });
+    const { dir, s, deps, save } = await setup();
+    const draft: SourceSettingsDraft = {
+      sourceId: 'team-directus',
+      name: 'Team (Directus)',
+      adapter: 'directus',
+      collectionId: 'team',
+      config: { url: `${api.origin}/cms`, resource: 'team_members', sortField: 'member_uuid', credentials: { token: { $secret: 'cda' } } },
+      mapping: { externalId: 'member_uuid', title: 'full_name', values: { role: 'job' } }
+    };
+    expect((await save(draft)).error?.message).toBeUndefined();
+    expect(await syncSource(deps, 'team-directus')).toMatchObject({ ok: true, created: 3 });
+    // Each page asked from the last record the one before it read.
+    expect(api.seen.map((u) => new URL(u, 'http://x').searchParams.get('offset'))).toEqual(['0', '1', '2']);
+    expect(api.seen.every((u) => u.startsWith('/cms/items/team_members?'))).toBe(true);
+    const team = () => Object.values(s.state.collections.team.entries).map((e) => [e.title, e.values?.role, e.source?.externalId]);
+    expect(team().sort()).toEqual([
+      ['Ana Ruiz', 'Architect', 'm-1'],
+      ['Ben Okafor', 'Engineer', 'm-2'],
+      ['Cy Tan', 'Planner', 'm-3']
+    ]);
+
+    // The first page changed and a later one fails: nothing is changed, nothing unpublished, no file written.
+    const before = structuredClone(s.state.collections.team.entries);
+    const files = fileTimes(dir);
+    const revision = s.revision;
+    members[0].full_name = 'Ana Ruiz-Diaz';
+    failing = true;
+    const asked = api.seen.length;
+    expect(await syncSource(deps, 'team-directus')).toMatchObject({ ok: false, code: 'network' });
+    // The failure is the later page's: the changed first page was read, then the next asked from where it ended.
+    expect(api.seen.slice(asked).map((u) => new URL(u, 'http://x').searchParams.get('offset'))).toEqual(['0', '1']);
+    expect(s.state.collections.team.entries).toEqual(before);
+    expect(s.revision).toBe(revision);
+    expect(fileTimes(dir)).toEqual(files);
+    expect((await readState(dir)).collections.team.entries).toEqual(before);
+  });
+
   it('never names the records whose dropped links, put in words together, spell a secret (#1426)', () => {
     const result = {
       records: [

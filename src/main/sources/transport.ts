@@ -142,13 +142,14 @@ async function readCapped(res: Response, max: number): Promise<string> {
 
 /** A reply's status as a fixed reason. */
 function statusError(status: number): AdapterError {
-  if (status === 401 || status === 403) return new AdapterError('auth', `the server answered ${status}`);
+  // The status goes with the reason, so a kind of source can say what its own server means by it (Directus's 403).
+  if (status === 401 || status === 403) return Object.assign(new AdapterError('auth', `the server answered ${status}`), { status });
   if (status === 404)
     return Object.assign(new AdapterError('failed', 'the server answered 404: it has nothing at that address'), { status });
   // A change refused because what it was guarded by changed meanwhile (#4651): its body is never read, as it may echo the request.
   if (status === 409) return Object.assign(new AdapterError('failed', 'the server answered 409'), { status });
   if (status === 429 || status >= 500) return new AdapterError('network', `the server answered ${status}; try again later`);
-  return new AdapterError('failed', `the server answered ${status}`);
+  return Object.assign(new AdapterError('failed', `the server answered ${status}`), { status });
 }
 
 /**

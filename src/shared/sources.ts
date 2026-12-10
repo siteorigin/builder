@@ -268,6 +268,15 @@ export const SOURCE_ADAPTERS: Readonly<Record<string, AdapterSpec>> = Object.fre
     credentials: { token: 'optional' },
     defaults: { externalId: '$key', title: 'title', slug: 'slug', publishedAt: 'publishedAt', updatedAt: 'updatedAt' }
   },
+  // A Directus collection's records are its own schema's: only `id` (its usual primary key) and the date Directus keeps
+  // for an edit have names every collection may share; the rest are mapped by the author.
+  directus: {
+    label: 'Directus',
+    keys: ['url', 'resource', 'sortField'],
+    required: ['url', 'resource'],
+    credentials: { token: 'optional' },
+    defaults: { externalId: 'id', title: 'title', slug: 'slug', updatedAt: 'date_updated' }
+  },
   wordpress: {
     label: 'WordPress',
     keys: ['url', 'resource'],
@@ -633,6 +642,22 @@ function paginationProblem(p: unknown): string | null {
   }
 }
 
+/** A Directus collection's name, and a field's, as its API takes them in an address: one name, never a path. */
+const DIRECTUS_NAME = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/;
+
+/** What is wrong with a Directus source's address, its collection or the field it is read in order of, or null. */
+function directusSettingsProblem(config: Record<string, unknown>): string | null {
+  // Its own query is what it is read with: one of the address's (`page`, `aggregate`) would read other records than
+  // the offsets it asks for, and a read that comes back with none would look like a collection emptied.
+  if (typeof config.url === 'string' && URL.canParse(config.url) && new URL(config.url).search)
+    return 'its Directus address has a ? part: give the address alone, and limit what it reads with its token’s role.';
+  if (config.resource !== undefined && (typeof config.resource !== 'string' || !DIRECTUS_NAME.test(config.resource)))
+    return 'its collection is not a Directus collection’s name of letters, numbers, hyphens and underscores.';
+  if (config.sortField !== undefined && (typeof config.sortField !== 'string' || !DIRECTUS_NAME.test(config.sortField)))
+    return 'the field it is read in order of is not one field’s name of letters, numbers, hyphens and underscores.';
+  return null;
+}
+
 /** What is wrong with a kind of source's own settings, or null. */
 function adapterConfigProblem(adapter: string, config: Record<string, unknown>): string | null {
   const spec = SOURCE_ADAPTERS[adapter];
@@ -668,6 +693,10 @@ function adapterConfigProblem(adapter: string, config: Record<string, unknown>):
     return `its region is not one of ${Object.keys(STORYBLOK_REGIONS).join(', ')}.`;
   if (config.startsWith !== undefined) {
     const p = storyblokPrefixProblem(config.startsWith);
+    if (p) return p;
+  }
+  if (adapter === 'directus') {
+    const p = directusSettingsProblem(config);
     if (p) return p;
   }
   if (config.method !== undefined && config.method !== 'GET' && config.method !== 'POST')
@@ -1108,6 +1137,8 @@ export function sourceEndpoint(doc: Pick<SourceDoc, 'adapter' | 'config'>): { ho
       return { host: hostOf(String(c.url ?? '')), where: shown(under(String(c.url ?? ''), `wp-json/wp/v2/${c.resource ?? 'posts'}`)) };
     case 'strapi':
       return { host: hostOf(String(c.url ?? '')), where: shown(under(String(c.url ?? ''), `api/${c.resource ?? ''}`)) };
+    case 'directus':
+      return { host: hostOf(String(c.url ?? '')), where: shown(under(String(c.url ?? ''), `items/${c.resource ?? ''}`)) };
     case 'contentful':
       return {
         host: 'cdn.contentful.com',
@@ -1158,6 +1189,7 @@ const REQUEST_PARTS: ReadonlyArray<[keyof SourceConfig | 'converter', string]> =
   ['editing', 'whether its drafts are edited here'],
   ['resource', 'what it reads'],
   ['dataSourceId', 'its data source'],
+  ['sortField', 'the field it is read in order of'],
   ['credentials', 'the secret it signs in with'],
   ['converter', 'its converter']
 ];

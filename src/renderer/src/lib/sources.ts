@@ -106,6 +106,8 @@ export interface SourceForm {
   dataset: string;
   groq: string;
   resource: string;
+  /** Directus (#5362): the field its records are read in order of, its primary key, as typed. Empty: `id`. */
+  sortField: string;
   /** A feed (#4557): how many of its newest items are kept, as typed. Empty: the default. */
   maxItems: string;
   /** A feed (#4557): what an entry's address is made from. */
@@ -349,6 +351,7 @@ export function sourceForm(state: ProjectState, collection: CollectionDoc, sourc
     dataset: c.dataset ?? '',
     groq: c.groq ?? '',
     resource: c.resource ?? '',
+    sortField: c.sortField ?? '',
     maxItems: c.maxItems !== undefined ? String(c.maxItems) : '',
     slugFrom: c.slugFrom ?? 'link',
     dataSourceId: c.dataSourceId ?? '',
@@ -368,6 +371,7 @@ export const ADDRESS_EXAMPLES: Readonly<Partial<Record<SourceAdapterId, string>>
   rest: 'https://api.example.com/team',
   graphql: 'https://api.example.com/graphql',
   strapi: 'https://cms.example.com',
+  directus: 'https://directus.example.com',
   wordpress: 'https://blog.example.com',
   feed: 'https://blog.example.com/feed/',
   csv: 'https://docs.google.com/spreadsheets/d/…/edit'
@@ -562,6 +566,11 @@ export function sourceDraft(f: SourceForm, collectionId: string): SourceSettings
     case 'strapi':
       set('url', f.url);
       set('resource', f.resource);
+      break;
+    case 'directus':
+      set('url', f.url);
+      set('resource', f.resource);
+      set('sortField', f.sortField);
       break;
     case 'wordpress':
       set('url', f.url);

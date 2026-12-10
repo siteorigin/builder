@@ -1201,6 +1201,262 @@ describe('Sanity, Strapi and WordPress sources', () => {
     });
   });
 
+  it('Directus: reads a public collection in order of its id, with no token, by the kind’s own reading of a record', async () => {
+    const records = [
+      { id: 1, title: 'First', slug: 'first', date_updated: '2026-04-02T10:00:00Z', status: 'published' },
+      { id: 2, title: 'Second', slug: 'second', date_updated: null, status: 'published' }
+    ];
+    const api = await server((req, res) => {
+      const offset = Number(req.url.searchParams.get('offset'));
+      send(res, { data: records.slice(offset, offset + 100), meta: { filter_count: 2 } });
+    });
+    const reply = await run({ adapter: 'directus', config: { url: api.origin, resource: 'articles' } });
+    expect(reply.ok && reply.records).toEqual([
+      { externalId: '1', title: 'First', slug: 'first', updatedAt: '2026-04-02' },
+      { externalId: '2', title: 'Second', slug: 'second' }
+    ]);
+    expect(api.seen.map((r) => r.url.pathname)).toEqual(['/items/articles', '/items/articles']);
+    expect(Object.fromEntries(api.seen[0].url.searchParams)).toEqual({
+      fields: '*',
+      sort: 'id',
+      limit: '100',
+      offset: '0',
+      meta: 'filter_count'
+    });
+    // A short page is never taken for the last: the next is asked from the last record read, and only one with nothing
+    // after it ends the read.
+    expect(api.seen[1].url.searchParams.get('offset')).toBe('1');
+    expect(
+      api.seen.every(
+        (r) =>
+          r.headers.authorization === undefined &&
+          r.method === 'GET' &&
+          r.url.searchParams.get('meta') === 'filter_count' &&
+          r.url.searchParams.get('sort') === 'id'
+      )
+    ).toBe(true);
+  });
+
+  it('Directus: signs in with its token, keeps the path it is served under, and asks again from where a capped page ended', async () => {
+    // A server that sends at most two records a page, whatever it is asked for, under a path of its own.
+    const all = Array.from({ length: 5 }, (_, i) => ({ uuid: `u-${i + 1}`, headline: `Story ${i + 1}`, title: 'not this' }));
+    const api = await server((req, res) => {
+      if (req.headers.authorization !== `Bearer ${SECRET}`) return send(res, { errors: [{ message: 'Forbidden' }] }, {}, 403);
+      const offset = Number(req.url.searchParams.get('offset'));
+      send(res, { data: all.slice(offset, offset + 2), meta: { filter_count: all.length } });
+    });
+    const reply = await run({
+      adapter: 'directus',
+      config: { url: `${api.origin}/team/cms/`, resource: 'news_stories', sortField: 'uuid', credentials: { token: { $secret: 'd' } } },
+      mapping: { externalId: 'uuid', title: 'headline' },
+      secrets: { d: SECRET }
+    });
+    expect(reply.ok && reply.records.map((r) => [r.externalId, r.title])).toEqual(all.map((x) => [x.uuid, x.headline]));
+    expect(api.seen.map((r) => [r.url.pathname, r.url.searchParams.get('offset'), r.url.searchParams.get('limit')])).toEqual([
+      ['/team/cms/items/news_stories', '0', '100'],
+      ['/team/cms/items/news_stories', '1', '100'],
+      ['/team/cms/items/news_stories', '2', '100'],
+      ['/team/cms/items/news_stories', '3', '100'],
+      ['/team/cms/items/news_stories', '4', '100']
+    ]);
+    expect(
+      api.seen.every(
+        (r) =>
+          r.url.searchParams.get('sort') === 'uuid' &&
+          r.url.searchParams.get('fields') === '*' &&
+          r.url.searchParams.get('meta') === 'filter_count'
+      )
+    ).toBe(true);
+    expect(api.seen.every((r) => r.headers.authorization === `Bearer ${SECRET}`)).toBe(true);
+    // Without the token it is refused, said as Directus means it: the collection may not exist, or may not be read.
+    const refused = await run({ adapter: 'directus', config: { url: `${api.origin}/team/cms`, resource: 'news_stories' } });
+    expect(refused).toMatchObject({ ok: false, code: 'auth' });
+    expect(!refused.ok && refused.detail).toMatch(/^Directus refused to read the collection “news_stories”/);
+    // A token named that is not saved stops the read before anything is asked.
+    const asked = api.seen.length;
+    expect(
+      await run({ adapter: 'directus', config: { url: api.origin, resource: 'news_stories', credentials: { token: { $secret: 'gone' } } } })
+    ).toMatchObject({ ok: false, code: 'auth' });
+    expect(api.seen).toHaveLength(asked);
+  });
+
+  it('Directus: fails the whole read when a later page fails, sends no list, or repeats a record, so none looks removed', async () => {
+    const page = (offset: number) => (offset < 4 ? [{ id: offset + 1 }, { id: offset + 2 }] : []);
+    const later = await server((req, res) => {
+      const offset = Number(req.url.searchParams.get('offset'));
+      if (offset >= 1) return send(res, { errors: [{ message: 'Service Unavailable' }] }, {}, 503);
+      send(res, { data: page(offset), meta: { filter_count: 4 } });
+    });
+    expect(await run({ adapter: 'directus', config: { url: later.origin, resource: 'posts' } })).toMatchObject({
+      ok: false,
+      code: 'network'
+    });
+    const noList = await server((req, res) => {
+      const offset = Number(req.url.searchParams.get('offset'));
+      send(res, offset === 0 ? { data: page(0), meta: { filter_count: 4 } } : { data: null, meta: { filter_count: 4 } });
+    });
+    expect(await run({ adapter: 'directus', config: { url: noList.origin, resource: 'posts' } })).toMatchObject({
+      ok: false,
+      code: 'invalid'
+    });
+    // A reply that is a bare list after a first page is no reply Directus sends: it never ends the read as empty.
+    const bare = await server((req, res) =>
+      send(res, req.url.searchParams.get('offset') === '0' ? { data: page(0), meta: { filter_count: 4 } } : [])
+    );
+    expect(await run({ adapter: 'directus', config: { url: bare.origin, resource: 'posts' } })).toMatchObject({
+      ok: false,
+      code: 'invalid'
+    });
+    // A server that ignores where it is asked from would send its first page for ever.
+    const stuck = await server((_req, res) => send(res, { data: page(0), meta: { filter_count: 4 } }));
+    expect(await run({ adapter: 'directus', config: { url: stuck.origin, resource: 'posts' } })).toMatchObject({
+      ok: false,
+      code: 'failed',
+      detail: 'Directus’s records changed while they were read. Sync again'
+    });
+    expect(stuck.seen).toHaveLength(2);
+    // Records that share the field they are read in order of cannot be told apart.
+    const shared = await server((_req, res) => send(res, { data: [{ id: 1 }, { id: 1 }], meta: { filter_count: 2 } }));
+    expect(await run({ adapter: 'directus', config: { url: shared.origin, resource: 'posts' } })).toMatchObject({
+      ok: false,
+      code: 'failed',
+      detail: 'Directus sent a record twice, so its pages cannot be told apart: check that id is the collection’s primary key'
+    });
+    // A record without the field it is read in order of cannot be told from the next.
+    const unkeyed = await server((_req, res) => send(res, { data: [{ title: 'No id' }], meta: { filter_count: 1 } }));
+    expect(await run({ adapter: 'directus', config: { url: unkeyed.origin, resource: 'posts' } })).toMatchObject({
+      ok: false,
+      code: 'invalid'
+    });
+    // Nothing at the address: the address with its path is named, never the collection's records' paging.
+    const missing = await server((_req, res) => send(res, { errors: [{ message: 'Route doesn’t exist' }] }, {}, 404));
+    const nowhere = await run({ adapter: 'directus', config: { url: `${missing.origin}/cms`, resource: 'posts' } });
+    expect(nowhere).toMatchObject({ ok: false, code: 'failed' });
+    expect(!nowhere.ok && nowhere.detail).toBe(
+      'nothing was found at /items/posts under the Directus address: check it, with any path Directus is served under'
+    );
+  });
+
+  it('Directus: asks a server whose most per page is lower again with no limit, and reads each of its pages from there', async () => {
+    // QUERY_LIMIT_MAX=2: a limit above it is refused, none is read as the server's own two.
+    const all = Array.from({ length: 3 }, (_, i) => ({ id: i + 1, title: `Post ${i + 1}` }));
+    const api = await server((req, res) => {
+      const limit = req.url.searchParams.get('limit');
+      if (limit !== null && Number(limit) > 2)
+        return send(res, { errors: [{ message: 'limit exceeds max', extensions: { code: 'INVALID_QUERY' } }] }, {}, 400);
+      const offset = Number(req.url.searchParams.get('offset'));
+      send(res, { data: all.slice(offset, offset + 2), meta: { filter_count: String(all.length) } });
+    });
+    const reply = await run({ adapter: 'directus', config: { url: api.origin, resource: 'posts' } });
+    expect(reply.ok && reply.records.map((r) => r.title)).toEqual(['Post 1', 'Post 2', 'Post 3']);
+    expect(api.seen.map((r) => [r.url.searchParams.get('offset'), r.url.searchParams.get('limit')])).toEqual([
+      ['0', '100'],
+      ['0', null],
+      ['1', null],
+      ['2', null]
+    ]);
+    // A server that sends one record a page is read a record at a time, never asked again for the one before.
+    const single = await server((req, res) => {
+      const offset = Number(req.url.searchParams.get('offset'));
+      send(res, { data: all.slice(offset, offset + 1), meta: { filter_count: all.length } });
+    });
+    const one = await run({ adapter: 'directus', config: { url: single.origin, resource: 'posts' } });
+    expect(one.ok && one.records.map((r) => r.title)).toEqual(['Post 1', 'Post 2', 'Post 3']);
+    expect(single.seen.map((r) => r.url.searchParams.get('offset'))).toEqual(['0', '1', '2', '3']);
+    // A request refused for something else is refused again, and said as the field it is read in order of.
+    const sorted = await server((_req, res) => send(res, { errors: [{ message: 'no such field' }] }, {}, 400));
+    const refused = await run({ adapter: 'directus', config: { url: sorted.origin, resource: 'posts', sortField: 'uuid' } });
+    expect(refused).toMatchObject({
+      ok: false,
+      code: 'failed',
+      detail: 'Directus would not read the collection in order of uuid: check that it is the collection’s primary key'
+    });
+    expect(sorted.seen).toHaveLength(2);
+  });
+
+  it('Directus: reads whole only what it counts the same on every page, so a record removed meanwhile never hides the next', async () => {
+    // Records 1 to 5, two a page; record 1 is removed once the first page is read, so 3 moves back past where it is read.
+    let ids = [1, 2, 3, 4, 5];
+    const shifting = await server((req, res) => {
+      const offset = Number(req.url.searchParams.get('offset'));
+      const data = ids.slice(offset, offset + 2).map((id) => ({ id }));
+      send(res, { data, meta: { filter_count: ids.length } });
+      if (offset === 0) ids = ids.slice(1);
+    });
+    expect(await run({ adapter: 'directus', config: { url: shifting.origin, resource: 'posts' } })).toMatchObject({
+      ok: false,
+      code: 'failed',
+      detail: 'Directus’s records changed while they were read. Sync again'
+    });
+    // Stopped at the page whose count changed, never read on to an empty one.
+    expect(shifting.seen.map((r) => r.url.searchParams.get('offset'))).toEqual(['0', '1']);
+    // One removed before where it is read and one added after, so the count never changes: the record the next page
+    // starts from is no longer the last one read, and the record that moved back is never taken for removed.
+    let replaced = [1, 2, 3, 4, 5];
+    const balanced = await server((req, res) => {
+      const offset = Number(req.url.searchParams.get('offset'));
+      send(res, { data: replaced.slice(offset, offset + 2).map((id) => ({ id })), meta: { filter_count: replaced.length } });
+      if (offset === 0) replaced = [2, 3, 4, 5, 6];
+    });
+    expect(await run({ adapter: 'directus', config: { url: balanced.origin, resource: 'posts' } })).toMatchObject({
+      ok: false,
+      code: 'failed',
+      detail: 'Directus’s records changed while they were read. Sync again'
+    });
+    // And one added before it: the record before where it is read is an earlier one now.
+    let added = [2, 3, 4, 5];
+    const grown = await server((req, res) => {
+      const offset = Number(req.url.searchParams.get('offset'));
+      send(res, { data: added.slice(offset, offset + 2).map((id) => ({ id })), meta: { filter_count: 4 } });
+      if (offset === 0) added = [1, 2, 3, 4];
+    });
+    expect(await run({ adapter: 'directus', config: { url: grown.origin, resource: 'posts' } })).toMatchObject({
+      ok: false,
+      code: 'failed'
+    });
+    // A first page with none of the records it counts (a page size of none, a page asked past them) is no empty collection.
+    const none = await server((_req, res) => send(res, { data: [], meta: { filter_count: 3 } }));
+    expect(await run({ adapter: 'directus', config: { url: none.origin, resource: 'posts' } })).toMatchObject({
+      ok: false,
+      code: 'failed'
+    });
+    // An empty collection, said so, is read as one.
+    const empty = await server((_req, res) => send(res, { data: [], meta: { filter_count: 0 } }));
+    expect(await run({ adapter: 'directus', config: { url: empty.origin, resource: 'posts' }, mode: 'sample' })).toMatchObject({
+      ok: true,
+      records: []
+    });
+    // A reply with no count cannot be known whole.
+    const uncounted = await server((_req, res) => send(res, { data: [{ id: 1 }] }));
+    expect(await run({ adapter: 'directus', config: { url: uncounted.origin, resource: 'posts' } })).toMatchObject({
+      ok: false,
+      code: 'invalid',
+      detail: 'Directus did not say how many records the collection has'
+    });
+  });
+
+  it('Directus: takes one collection and one field by name, never a path or a sort written another way', () => {
+    const doc = (config: Record<string, unknown>) => ({
+      schemaVersion: 1,
+      id: 'cms',
+      name: 'CMS',
+      adapter: 'directus',
+      collectionId: 'news',
+      config: { url: 'https://cms.example/directus', resource: 'articles', ...config }
+    });
+    expect(sourceDocProblem(doc({}))).toBeNull();
+    expect(sourceDocProblem(doc({ sortField: 'article_uuid', credentials: { token: { $secret: 'cms' } } }))).toBeNull();
+    for (const resource of ['..', '.', 'a/b', 'a b', 'articles?x=1'])
+      expect(sourceDocProblem(doc({ resource }))).toMatch(/collection’s name/);
+    for (const sortField of ['-id', 'id,title', 'author.name', ''])
+      expect(sourceDocProblem(doc({ sortField }))).toMatch(/read in order of/);
+    expect(sourceDocProblem(doc({ resource: undefined }))).toMatch(/need resource/);
+    expect(sourceDocProblem(doc({ url: undefined }))).toMatch(/need url/);
+    // Its own query is what it reads with: one in its address (a page, a filter) would read other records.
+    for (const url of ['https://cms.example/directus?page=2', 'https://cms.example/?filter[status][_eq]=published'])
+      expect(sourceDocProblem(doc({ url }))).toMatch(/\? part/);
+  });
+
   it('WordPress: reads every page its headers count, with each post’s featured image, author and words as text', async () => {
     const api = await server((req, res) => {
       const page = Number(req.url.searchParams.get('page'));
