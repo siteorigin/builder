@@ -118,6 +118,8 @@ export function installEditMode() {
       }
       e.preventDefault();
       e.stopPropagation();
+      // A press that ends an edit of the page's text: one on other text carries the editing there (#5297).
+      const fromEdit = !!bridge.editing;
       if (bridge.editing) commitEdit();
       // An answer to an earlier press begins nothing once the author has pressed again (the press is set below).
       bridge.clickHit = null;
@@ -170,7 +172,8 @@ export function installEditMode() {
         meta: e.metaKey || e.ctrlKey,
         pointer,
         ...(at ? { hit: bridge.clickHit.id } : {}),
-        ...(bind ? { bind } : {})
+        ...(bind ? { bind } : {}),
+        ...(fromEdit ? { fromEdit: true } : {})
       });
     },
     true

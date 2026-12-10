@@ -997,6 +997,22 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             beginTextEdit(text.ref, text.desc, hit, text.code, undefined, undefined, { fallback: () => forgetPressOnHeading(opening) });
             break;
           }
+          // A press on other text that ended an edit of the page's text (#5297): the editing carries on there, with the
+          // caret where the press landed and the text selected as a double-click selects it, so typing goes on with no
+          // second click. Not a press that adds to the selection. Should the page refuse it (a later press took over, or
+          // the text pressed is gone), the keyboard goes where it goes for any press.
+          if (text && hit && p.fromEdit === true && !p.alt && !p.meta) {
+            selectOnPage(text.ref);
+            const panel = !held || held.right === rightSideKey(getState()) ? canvasPickPanel(getState()) : null;
+            if (panel) setState(panel);
+            const pressed = { pointer: p.pointer, picked: true, held: !!held };
+            beginTextEdit(text.ref, text.desc, hit, text.code, undefined, undefined, {
+              fallback: () => {
+                if (keyboardLeavesPage(keyboardAt(getState()), pressed)) frameRef.current?.blur();
+              }
+            });
+            break;
+          }
           const next = pick(chain, !!p.alt || !!p.meta);
           const before = JSON.stringify(s.selection ?? null);
           // A click inside one item of a section's list that selects the whole section opens that item's row in the

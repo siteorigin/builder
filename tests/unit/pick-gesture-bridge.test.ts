@@ -195,4 +195,33 @@ describe.skipIf(!browserInstalled)('where the keyboard is, as the bridge reports
     await post('commitTextEdit', {});
     await expect.poll(() => frame.getAttribute('[data-so-node="copy"]', 'contenteditable')).toBeNull();
   });
+
+  it('says a press ended an edit, so a press on other text can carry the editing there (#5297)', async () => {
+    type Pick = Sent & { payload: { hit?: string; fromEdit?: unknown } };
+    const picks = async () => (await flushed()).filter((m) => m.type === 'select') as Pick[];
+    // A press on other text while the heading is edited: the heading's edit ends first, and the pick says it ended one.
+    await editText('e-hop');
+    await page.keyboard.press('End');
+    await page.keyboard.type('!');
+    const words = (await frame.locator('[data-so-node="copy"] p').boundingBox())!;
+    await page.mouse.click(words.x + 4, words.y + words.height / 2);
+    const sent = await flushed();
+    expect(sent.filter((m) => ['textCommit', 'select'].includes(m.type)).map((m) => m.type)).toEqual(['textCommit', 'select']);
+    const [hop] = sent.filter((m) => m.type === 'select') as Pick[];
+    expect([hop.payload.chain?.[0]?.node, hop.payload.pointer, hop.payload.fromEdit]).toEqual(['copy', true, true]);
+    expect(typeof hop.payload.hit).toBe('string');
+    // The editor begins the pressed text's edit for that press: the caret lands where it was pressed, with the keyboard.
+    await reset();
+    await post('beginTextEdit', { desc: { ctx: 'page:p', node: 'copy', items: '' }, editId: 'e-hopped', hit: hop.payload.hit });
+    await expect.poll(() => frame.getAttribute('[data-so-node="copy"]', 'contenteditable')).not.toBeNull();
+    expect(await focused()).toBe('copy');
+    await page.keyboard.type('X ');
+    expect(await frame.locator('[data-so-node="copy"]').innerText()).toMatch(/^X Some words/);
+    await post('commitTextEdit', {});
+    await expect.poll(() => frame.getAttribute('[data-so-node="copy"]', 'contenteditable')).toBeNull();
+    // A press with no edit open says nothing of one.
+    await reset();
+    await page.mouse.click(words.x + 4, words.y + words.height / 2);
+    expect((await picks()).map((m) => [m.payload.chain?.[0]?.node, m.payload.fromEdit])).toEqual([['copy', undefined]]);
+  });
 });
