@@ -75,6 +75,7 @@ import {
   type PostSummary,
   type PostStatus
 } from '../lib/posts';
+import { activeWorkspace } from '../lib/workspace';
 import { TermsManager, postTaxonomies, termsManagerTitle, termsOf } from './PostTerms';
 import { AuthorsManager } from './AuthorsManager';
 import { SHOW_AUTHOR_EVENT, takeShownAuthor, type ShowAuthor } from '../lib/open-destination';
@@ -853,6 +854,11 @@ export function PostsPanel() {
   const listed = useStore((s) => s.contentCollection);
   /** The sidebar's top level, the project's collections, rather than one collection's entries. */
   const atIndex = useStore((s) => s.contentIndex);
+  /**
+   * The centre lists the shown collection's entries (EntryList, under the writer with no entry open): an empty one's
+   * explanation and actions are its own there, and the sidebar keeps a quiet status, as with no collection (#5230).
+   */
+  const centreLists = useStore((s) => activeWorkspace(s) === 'write' && !s.post && !s.contentIndex);
   const [query, setQuery] = useState('');
   const [sort, setSortState] = useState<PostSort>(lastSort);
   const [fullTitles, setFullTitlesState] = useState(lastFullTitles);
@@ -1339,6 +1345,8 @@ export function PostsPanel() {
       (
         panel?.querySelector<HTMLElement>('[role="option"][tabindex="0"]') ??
         panel?.querySelector<HTMLElement>('.posts-empty .btn') ??
+        // An empty one's actions are the centre's while it lists it.
+        document.querySelector<HTMLElement>('.post-writer .entry-list-empty .btn:not(:disabled)') ??
         panel?.querySelector<HTMLElement>('.posts-head-add, .posts-back')
       )?.focus();
     });
@@ -1352,6 +1360,7 @@ export function PostsPanel() {
         if (document.activeElement && document.activeElement !== document.body) return;
         (
           document.querySelector<HTMLElement>('.posts-panel .posts-empty .btn-primary') ??
+          document.querySelector<HTMLElement>('.post-writer .entry-list-empty .btn-primary:not(:disabled)') ??
           headAdd.current ??
           headOptions.current ??
           document.querySelector<HTMLElement>(`.posts-panel [data-collection="${CSS.escape(id)}"]`)
@@ -2004,7 +2013,12 @@ export function PostsPanel() {
     // To the New button, the empty list's own add (the head has none while it shows), or the options button where the
     // shown collection has neither (a synced one).
     requestAnimationFrame(() =>
-      (headAdd.current ?? document.querySelector<HTMLElement>('.posts-panel .posts-empty .btn') ?? headOptions.current)?.focus()
+      (
+        headAdd.current ??
+        document.querySelector<HTMLElement>('.posts-panel .posts-empty .btn') ??
+        document.querySelector<HTMLElement>('.post-writer .entry-list-empty .btn:not(:disabled)') ??
+        headOptions.current
+      )?.focus()
     );
   };
 
@@ -2276,6 +2290,19 @@ export function PostsPanel() {
         {authorsDialog}
       </div>
     );
+
+  // A structured collection with no fields yet: Add fields leads its empty state, as its note says to (#5230).
+  const addFieldsFirst = !guest && !readOnly && !connectedUnsynced && !isBlog && emptyNeedsFields(collection, canDraft, false);
+  const addFieldsButton = (
+    <button
+      className="btn btn-sm btn-primary"
+      data-testid="posts-add-fields-empty"
+      aria-haspopup="dialog"
+      onClick={() => void openSaved().then((ok) => ok && (setSchemaAt('fields'), setSchema(collection.settings.id)))}
+    >
+      <Settings2 aria-hidden="true" /> Add fields
+    </button>
+  );
 
   /** Add a collection, from the collections' head: its starters, in the sidebar. */
   const addCollectionForm = addingCollection && (
@@ -2769,7 +2796,8 @@ export function PostsPanel() {
             </button>
           </div>
         )}
-        {!all && !adding && (
+        {!all && !adding && centreLists && <p className="posts-note">No {pluralNoun(noun)} yet.</p>}
+        {!all && !adding && !centreLists && (
           <div className="posts-empty">
             <p>
               {isBlog
@@ -2778,19 +2806,15 @@ export function PostsPanel() {
                   ? `No ${pluralNoun(noun)} yet. ${NO_FIELDS_NOTE}`
                   : `No ${pluralNoun(noun)} yet.`}
             </p>
+            {/* Fields first where the note asks for them first; the first entry is then the other way in. */}
+            {addFieldsFirst && addFieldsButton}
             {canDraft && !connectedUnsynced && (
-              <button className="btn btn-sm btn-primary" {...waitOpen} onClick={() => !entryOpening && openForm()}>
-                <Plus aria-hidden="true" /> {isBlog ? `Write the first ${noun}` : `Add the first ${noun}`}
-              </button>
-            )}
-            {!guest && !readOnly && !connectedUnsynced && !isBlog && emptyNeedsFields(collection, canDraft, false) && (
               <button
-                className="btn btn-sm"
-                data-testid="posts-add-fields-empty"
-                aria-haspopup="dialog"
-                onClick={() => void openSaved().then((ok) => ok && (setSchemaAt('fields'), setSchema(collection.settings.id)))}
+                className={`btn btn-sm${addFieldsFirst ? '' : ' btn-primary'}`}
+                {...waitOpen}
+                onClick={() => !entryOpening && openForm()}
               >
-                <Settings2 aria-hidden="true" /> Add fields
+                <Plus aria-hidden="true" /> {isBlog ? `Write the first ${noun}` : `Add the first ${noun}`}
               </button>
             )}
             {/* Offered only where something can come in: the options' Import… says why when nothing can. */}

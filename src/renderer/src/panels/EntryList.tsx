@@ -425,12 +425,12 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   };
   // New <entry> opens its form here, under it, ready and focused; pressed again with nothing typed, it puts it away. A
   // title typed is resumed as it is, from the sidebar's form too (lib/new-entry).
-  const newButton = (label: string) =>
+  const newButton = (label: string, primary = true) =>
     canNew && (
       <button
         ref={newRef}
         type="button"
-        className="btn btn-primary entry-list-new"
+        className={`btn${primary ? ' btn-primary' : ''} entry-list-new`}
         aria-expanded={adding}
         aria-controls={adding ? `${uid}-add` : undefined}
         onClick={() => (draft && draft.collectionId === id && !draft.title.trim() && !draft.busy ? cancelAdd() : startNewEntry(id, 'list'))}
@@ -693,18 +693,19 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
             <h3>{emptyCollectionTitle(collection)}</h3>
             {emptyNote && <p>{emptyNote}</p>}
             {addForm}
-            {/* Its first action, in the form's place while its own form shows; beside another collection's. */}
-            {!adding && newButton(firstEntryLabel(collection))}
+            {/* With no fields yet, Add fields leads, as the note says to; the first entry is then the other way in (#5230). */}
             {needsFields && !adding && (
               <button
                 type="button"
-                className="btn"
+                className="btn btn-primary"
                 data-testid="entry-list-add-fields"
                 onClick={() => void openSaved().then((ok) => ok && setSchema(true))}
               >
                 <Settings2 aria-hidden="true" /> Add fields
               </button>
             )}
+            {/* Its first action, in the form's place while its own form shows; beside another collection's. */}
+            {!adding && newButton(firstEntryLabel(collection), !needsFields)}
             {!sidebarAdding && offersEmptyImport(state, collection, { guest: role !== null, readOnlyProject }) && (
               <Tooltip state={importHint(collection)}>
                 <button
