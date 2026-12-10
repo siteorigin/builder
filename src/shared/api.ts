@@ -2492,6 +2492,11 @@ export interface ChatMessage {
     /** Fields the AI located for the answer, each offered as "Open in inspector". */
     locations?: FieldLocation[];
     /**
+     * Design directions the reply proposed (#5179), two or three, each a card the author can branch into a variation of
+     * its own; read through `storedDirections`. Only on a reply that asked for them: an ordinary one has none.
+     */
+    directions?: DesignDirection[];
+    /**
      * The request failed because of the AI setup, not the request: fixed in AI settings (`settings`), or with a new
      * API key (`key`). Either way the same request can be sent again once it is.
      */
@@ -2525,6 +2530,38 @@ export interface ChatMessage {
    * the admission it came under (a guest's later requests hear that admission's turns alone).
    */
   guest?: { name: string; id: string };
+}
+
+/**
+ * A design direction a reply proposed (#5179): a distinct look for the site, by its name, why it fits, its colors, its
+ * heading and body fonts and the layout or sections it puts weight on. `id` is the card's own, unique in its reply: a
+ * conversation branched from the card names it in its lineage (`directionId`).
+ */
+export interface DesignDirection {
+  id: string;
+  title: string;
+  rationale: string;
+  palette: DesignSwatch[];
+  headingFont: string;
+  bodyFont: string;
+  emphasis: string;
+}
+
+/** One color of a design direction's palette: a six-digit hex color, with the name the AI gave it when it gave one. */
+export interface DesignSwatch {
+  color: string;
+  name?: string;
+}
+
+/** What branching a reply's design directions made (#5179): see ai.branchDirections. */
+export interface BranchDirectionsResult {
+  ok: boolean;
+  message?: string;
+  /**
+   * Each direction asked for and its branch: one made now (with its request, when it started), or one made before and
+   * still there (`existing`), opened rather than made again.
+   */
+  branches?: Array<{ directionId: string; conversationId: string; runId?: string; existing?: true }>;
 }
 
 /** A client review edition an AI request captured (#1984): its ID, when it was made, and how many of its pictures were taken. */
@@ -2756,6 +2793,11 @@ export interface ConversationLineage {
   turnNumber: number;
   /** Its parent's ancestors, nearest first, ending with the root: a tree finds the nearest one still there. */
   ancestorIds: string[];
+  /**
+   * The design direction it was branched for (#5179): a card of its parent's reply `throughMessageId`, by the card's
+   * ID. Only on a branch Branch variation or Compare all directions made; that card opens it again.
+   */
+  directionId?: string;
 }
 
 /**
@@ -5557,6 +5599,19 @@ export interface BuilderApi {
       conversationId?: string,
       recipient?: Recipient
     ): Promise<TryVariationsResult>;
+    /**
+     * Branch design directions (#5179): for each card `directionIds` of reply `messageId` in the open conversation
+     * `conversationId`, its branch: one made before and still there, or one made now as a fork of that reply, named
+     * after the direction and sent its brief as a variation, on a draft of its own design while the site stays as it
+     * is. Only in the opening `workspaceKey`. `message` says what could not be made or started.
+     */
+    branchDirections(
+      conversationId: string,
+      workspaceKey: string,
+      messageId: string,
+      directionIds: string[],
+      recipient?: Recipient
+    ): Promise<BranchDirectionsResult>;
     /**
      * Choose text files to attach to a message (#1925): Markdown, text, CSV, TSV or JSON, each read and checked once.
      * `files` are those that can be attached (without IDs: the message gives them theirs); `refused` says why each

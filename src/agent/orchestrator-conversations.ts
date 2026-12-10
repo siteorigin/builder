@@ -83,6 +83,11 @@ export abstract class ConversationStore {
    * opened meanwhile it is that same thread (runThread), so its turn is never lost to a copy read from its file.
    */
   protected readonly variationsSending = new Map<string, Conversation>();
+  /**
+   * Design directions being branched (#5179), by conversation and reply: the last call's turn, which the next
+   * call for that reply waits for, so it finds the branches the one before made instead of making them again.
+   */
+  protected readonly directionsBranching = new Map<string, Promise<void>>();
   /** Clear-history calls in progress: nothing is renamed or deleted meanwhile, or it would come back after the clear. */
   private clearingAll = 0;
   /**
@@ -779,9 +784,16 @@ export abstract class ConversationStore {
    * running request, in that conversation or any other, go on as they were (a running turn stays behind). `current`
    * says the opening of the project it was asked in is still the editor's. Refused in a project open read-only, while
    * the history is cleared or a compaction is saved, and once the conversation is deleted. Nothing is left behind when
-   * it fails.
+   * it fails. `directionId`: the design direction of the reply it is forked through that it is branched for (#5179),
+   * named in its lineage.
    */
-  async forkConversation(id: unknown, options?: unknown, current: () => boolean = () => true, seed?: ForkStart): Promise<Conversation> {
+  async forkConversation(
+    id: unknown,
+    options?: unknown,
+    current: () => boolean = () => true,
+    seed?: ForkStart,
+    directionId?: string
+  ): Promise<Conversation> {
     const session = this.deps.session();
     const dir = this.chatDir();
     if (!session || !dir) throw new Error('No project open');
@@ -839,7 +851,7 @@ export abstract class ConversationStore {
           throw new Error('The project’s chat history is not in a plain folder, so the conversation was not forked.');
         // Its name as it stands now: a rename queued ahead has landed, or been put back when its save failed.
         source.title = this.names.get(id) ?? held?.title ?? source.title;
-        const fork = forkOf(source, { id: newId('c'), createdAt: new Date().toISOString(), throughMessageId, title });
+        const fork = forkOf(source, { id: newId('c'), createdAt: new Date().toISOString(), throughMessageId, title, directionId });
         // Its design state, recorded before its file is written: a crash between them leaves a branch with no file,
         // which the next opening lets go. From its parent's latest reply, the design the fork was asked for; from an
         // earlier one, the design that reply's turn left.

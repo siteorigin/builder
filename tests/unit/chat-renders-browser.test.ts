@@ -226,6 +226,8 @@ const ENTRY = [
   // A request started from elsewhere (a live session guest) while the chat is idle.
   "  busy: () => flushSync(() => useStore.setState({ runStatus: 'running', activeRunId: 'run_guest', runConversationId: 'c_r' })),",
   '  idle: () => flushSync(() => useStore.setState({ runStatus: null, activeRunId: null, runConversationId: null })),',
+  // Design Variations as asked for (#5175): the family and the branches it shows first.
+  '  designVariations: () => useStore.getState().designVariations,',
   '};'
 ].join('\n');
 
@@ -1361,6 +1363,192 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await page.evaluate("so.calls('ai.newConversation')")).toEqual([[]]);
       expect(await page.evaluate("so.calls('ai.openConversation')")).not.toContainEqual(['c_r']);
       expect(await page.evaluate("so.draft('c_new')")).toBe('@[Coastal palette](conversation:c_fork) ');
+    });
+  });
+
+  describe('design direction cards (#5179)', () => {
+    const CARDS = [
+      {
+        id: 'dd_quiet0000',
+        title: 'Quiet Modernism',
+        rationale: 'Calm space lets the photography lead.',
+        palette: [{ color: '#f4f1ec', name: 'Paper' }, { color: '#1f2a33' }],
+        headingFont: 'Inter',
+        bodyFont: 'Source Serif 4',
+        emphasis: 'A gallery straight after the hero.'
+      },
+      {
+        id: 'dd_craft0000',
+        title: 'Warm Craft',
+        rationale: 'Earthy colours for a hands-on practice.',
+        palette: [{ color: '#b5653a' }, { color: '#f2e6d8' }],
+        headingFont: 'Fraunces',
+        bodyFont: 'Work Sans',
+        emphasis: 'Story first, then process steps.'
+      }
+    ];
+    /** The project's conversations as main lists them: Renders, and a branch of its last reply for each card in `made`. */
+    const listed = (made: Array<[string, string]>) =>
+      page.evaluate((m) => {
+        const w = globalThis as unknown as { answers: Record<string, unknown> };
+        const at = '2026-11-25T00:00:00.000Z';
+        const row = (id: string, title: string, extra: object) => ({
+          id,
+          title,
+          createdAt: at,
+          updatedAt: at,
+          prompts: [],
+          replies: [],
+          changes: [],
+          ...extra
+        });
+        // Each was sent its direction: one request more than the 21 Renders had made by its last reply.
+        const sent = Array.from({ length: 22 }, (_, i) => `Request ${i}`);
+        const lineage = (directionId: string) => ({
+          rootId: 'c_r',
+          parentId: 'c_r',
+          parentTitle: 'Renders',
+          throughMessageId: 'm_live',
+          turnNumber: 21,
+          ancestorIds: [],
+          directionId
+        });
+        const list = [row('c_r', 'Renders', {}), ...m.map(([id, d]) => row(id, 'Branch', { prompts: sent, lineage: lineage(d) }))];
+        w.answers['ai.conversations'] = {
+          active: list[0],
+          list,
+          organization: { sections: [], inbox: [], pinned: [], archived: [] },
+          revision: 0
+        };
+      }, made);
+    const card = (title: string) => page.locator('[data-message-id="m_live"] .direction', { hasText: title });
+    const branchOf = (title: string) => card(title).locator('.direction-branch');
+
+    it('shows a reply’s cards, branches a card once however often it is pressed, then opens its branch, and compares them all', async () => {
+      await page.evaluate("so.ended('no-changes')");
+      await page.evaluate(
+        (c) => (globalThis as unknown as { so: { result(r: object): void } }).so.result({ summary: 'Two to try.', directions: c }),
+        CARDS
+      );
+      await expect.poll(() => page.locator('[data-message-id="m_live"] .direction').count()).toBe(2);
+      expect(await branchOf('Quiet Modernism').innerText()).toBe('Branch variation');
+      // Main takes its time: the button says so, and a second press asks nothing more of it.
+      await page.evaluate(() => {
+        const w = globalThis as unknown as { answers: Record<string, unknown>; releaseBranch: (r: unknown) => void };
+        w.answers['ai.branchDirections'] = new Promise((r) => (w.releaseBranch = r));
+      });
+      await branchOf('Quiet Modernism').dblclick();
+      await expect.poll(() => branchOf('Quiet Modernism').innerText()).toBe('Branching…');
+      await branchOf('Quiet Modernism').click({ force: true });
+      const asked = () => page.evaluate<unknown[][]>("so.calls('ai.branchDirections')");
+      expect((await asked()).map((a) => a.slice(0, 4))).toEqual([['c_r', 'w', 'm_live', ['dd_quiet0000']]]);
+      await listed([['c_quiet', 'dd_quiet0000']]);
+      await page.evaluate(() =>
+        (globalThis as unknown as { releaseBranch: (r: unknown) => void }).releaseBranch({
+          ok: true,
+          branches: [{ directionId: 'dd_quiet0000', conversationId: 'c_quiet', runId: 'run_q' }]
+        })
+      );
+      // Branched beside the author, who stays where they were and is told where it is.
+      await expect.poll(() => branchOf('Quiet Modernism').innerText()).toBe('Open branch');
+      expect(await page.evaluate('so.shown()')).toBe('c_r');
+      expect(await page.evaluate<string[]>('so.toasts()')).toContainEqual(
+        '“Quiet Modernism” was branched. It’s being tried as a variation in a conversation of its own.'
+      );
+
+      // Compare all directions: only the card with no branch yet is asked for, then every branch is shown beside it.
+      await page.evaluate(() => {
+        (globalThis as unknown as { answers: Record<string, unknown> }).answers['ai.branchDirections'] = {
+          ok: true,
+          branches: [
+            { directionId: 'dd_quiet0000', conversationId: 'c_quiet', existing: true },
+            { directionId: 'dd_craft0000', conversationId: 'c_craft', runId: 'run_c' }
+          ]
+        };
+      });
+      await listed([
+        ['c_quiet', 'dd_quiet0000'],
+        ['c_craft', 'dd_craft0000']
+      ]);
+      await page.getByRole('button', { name: 'Compare all directions' }).click();
+      await expect.poll(() => page.evaluate('so.designVariations()?.select ?? null')).toEqual(['c_r', 'c_quiet', 'c_craft']);
+      expect((await asked()).map((a) => a.slice(0, 4))).toEqual([
+        ['c_r', 'w', 'm_live', ['dd_quiet0000']],
+        ['c_r', 'w', 'm_live', ['dd_quiet0000', 'dd_craft0000']]
+      ]);
+      // Every card has its branch now: Compare shows them again without asking main to make anything.
+      await expect.poll(() => branchOf('Warm Craft').innerText()).toBe('Open branch');
+      await page.getByRole('button', { name: 'Compare all directions' }).click();
+      expect(await asked()).toHaveLength(2);
+      // Open branch goes to the card's branch.
+      await page.evaluate(
+        () =>
+          ((globalThis as unknown as { liveConv: unknown }).liveConv = {
+            id: 'c_quiet',
+            title: 'Quiet Modernism',
+            createdAt: '2026-11-25T00:00:00.000Z',
+            messages: []
+          })
+      );
+      await branchOf('Quiet Modernism').click();
+      await expect.poll(() => page.evaluate("so.calls('ai.openConversation')")).toEqual([['c_quiet']]);
+    });
+
+    it('stays where the author went while a card was being branched, and says where the branch is', async () => {
+      await page.evaluate("so.ended('no-changes')");
+      await page.evaluate(
+        (c) => (globalThis as unknown as { so: { result(r: object): void } }).so.result({ summary: 'Two to try.', directions: c }),
+        CARDS
+      );
+      await page.evaluate(() => {
+        const w = globalThis as unknown as { answers: Record<string, unknown>; releaseBranch: (r: unknown) => void };
+        w.answers['ai.branchDirections'] = new Promise((r) => (w.releaseBranch = r));
+      });
+      await branchOf('Warm Craft').click();
+      await expect.poll(() => page.evaluate<unknown[][]>("so.calls('ai.branchDirections')")).toHaveLength(1);
+      // Another conversation opened meanwhile; main finds the card had a branch already.
+      await page.evaluate("so.show({ id: 'c_other', title: 'Other', createdAt: '2026-11-24T00:00:00.000Z', messages: [] })");
+      await page.evaluate(() =>
+        (globalThis as unknown as { releaseBranch: (r: unknown) => void }).releaseBranch({
+          ok: true,
+          branches: [{ directionId: 'dd_craft0000', conversationId: 'c_craft', existing: true }]
+        })
+      );
+      await expect.poll(() => page.evaluate<string[]>('so.toasts()')).toContainEqual('“Warm Craft” already has a branch.');
+      expect(await page.evaluate('so.shown()')).toBe('c_other');
+      expect(await page.evaluate("so.calls('ai.openConversation')")).toEqual([]);
+    });
+
+    it('leaves the author choosing in the conversation manager when a card’s branch is found meanwhile', async () => {
+      await listed([]);
+      await page.evaluate("so.ended('no-changes')");
+      await page.evaluate(
+        (c) => (globalThis as unknown as { so: { result(r: object): void } }).so.result({ summary: 'Two to try.', directions: c }),
+        CARDS
+      );
+      const shown = await page.evaluate<string>('so.shown()');
+      await page.evaluate(() => {
+        const w = globalThis as unknown as { answers: Record<string, unknown>; releaseBranch: (r: unknown) => void };
+        w.answers['ai.branchDirections'] = new Promise((r) => (w.releaseBranch = r));
+      });
+      await branchOf('Warm Craft').click();
+      await expect.poll(() => page.evaluate<unknown[][]>("so.calls('ai.branchDirections')")).toHaveLength(1);
+      // The author opens the manager to choose a conversation, which moves nothing until they choose.
+      await page.getByRole('button', { name: /Conversations and branches/ }).click();
+      await page.locator('[data-branch-action="manage"]').click();
+      const manager = page.getByRole('dialog', { name: 'AI conversations' });
+      await manager.waitFor();
+      await page.evaluate(() =>
+        (globalThis as unknown as { releaseBranch: (r: unknown) => void }).releaseBranch({
+          ok: true,
+          branches: [{ directionId: 'dd_craft0000', conversationId: 'c_craft', existing: true }]
+        })
+      );
+      // The branch is said, never opened over the author's choice.
+      await expect.poll(() => page.evaluate<string[]>('so.toasts()')).toContainEqual('“Warm Craft” already has a branch.');
+      expect(await page.evaluate("so.calls('ai.openConversation')")).toEqual([]);
+      expect(await page.evaluate('so.shown()')).toBe(shown);
+      expect(await manager.count()).toBe(1);
     });
   });
 

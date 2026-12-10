@@ -936,6 +936,7 @@ export const IPC = {
   'ai:forkPoints': ch('ai.forkPoints', str, str),
   'ai:send': ch('ai.send', str, chatContext, opt(str), opt(recipient)),
   'ai:tryVariations': ch('ai.tryVariations', str, chatContext, oneOf(2, 3), opt(str), opt(recipient)),
+  'ai:branchDirections': ch('ai.branchDirections', str, str, str, strings, opt(recipient)),
   'ai:chooseTextFiles': ch('ai.chooseTextFiles'),
   // The request's own checks are the handler's: readCaptureRequest reads the rectangles in full.
   'ai:captureScreenshot': ch('ai.captureScreenshot', anything, str),

@@ -5,6 +5,7 @@
  */
 import type { ChatMessage, Conversation, ConversationLineage, ConversationSummary } from './api';
 import { plainMentions } from './chat-mentions';
+import { DIRECTION_ID } from './design-directions';
 
 /** A conversation's title before its first message. */
 export const NEW_CONVERSATION = 'New conversation';
@@ -110,7 +111,8 @@ export function readLineage(raw: unknown): ConversationLineage | null {
     parentTitle: storedTitle({ title: l.parentTitle }),
     throughMessageId: l.throughMessageId,
     turnNumber: l.turnNumber,
-    ancestorIds: [...l.ancestorIds]
+    ancestorIds: [...l.ancestorIds],
+    ...(typeof l.directionId === 'string' && DIRECTION_ID.test(l.directionId) ? { directionId: l.directionId } : {})
   };
 }
 

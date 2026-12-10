@@ -354,6 +354,16 @@ const rootAt = (s: ProjectState, i: number) => home(s).rootIds.at(i)!;
 const onHome = (s: ProjectState) => ({ kind: 'page' as const, id: s.site.homePageId });
 const firstItem = (s: ProjectState) => ((home(s).nodes[rootAt(s, 2)] as InstanceNode).props.items as ListItem[])[0].id;
 
+/** A design direction as propose_design_directions takes it (#5179). */
+const DIRECTION = (title: string) => ({
+  title,
+  rationale: 'Why it suits the site.',
+  palette: [{ color: '#112233' }, { color: '#f4f1ec', name: 'Paper' }],
+  headingFont: 'Inter',
+  bodyFont: 'Source Serif 4',
+  emphasis: 'A gallery after the hero.'
+});
+
 const CASES = {
   read_project: { where: 'site', ok: () => ({}), fail: () => ({ sections: ['nope'] }), code: 'INVALID_ARGUMENT' },
   read_page: {
@@ -853,6 +863,14 @@ const CASES = {
     request: 'Export the pages as a JSON file I can download',
     ok: () => ({ filename: 'pages', format: 'json', content: '[{"title":"Home"}]' }),
     fail: () => ({ filename: 'pages', format: 'json', content: '[{"title":' }),
+    code: 'INVALID_ARGUMENT'
+  },
+  // Design directions as cards on the reply (#5179), from a question as from an edit: two with one name are refused.
+  propose_design_directions: {
+    where: 'ask',
+    request: 'Give me two distinct visual directions for this site',
+    ok: () => ({ directions: [DIRECTION('Quiet Modernism'), DIRECTION('Warm Craft')] }),
+    fail: () => ({ directions: [DIRECTION('Quiet Modernism'), DIRECTION('Quiet Modernism')] }),
     code: 'INVALID_ARGUMENT'
   },
   save_version: {

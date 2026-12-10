@@ -29,6 +29,7 @@ import {
   MAX_ARTBOARDS,
   MIN_ARTBOARDS,
   VARIATION_WIDTHS,
+  askedSelection,
   baselineOf,
   familyMembers,
   firstSelection,
@@ -92,6 +93,9 @@ export function DesignVariations() {
 
   const [members, setMembers] = useState<FamilyMember[] | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
+  /** The branches the stage was asked to show (Compare all directions, #5179), and the last such ask it showed. */
+  const askedBranches = useStore((s) => s.designVariations?.select ?? null);
+  const shownAsk = useRef<string[] | null>(null);
   const [baseline, setBaseline] = useState(false);
   const [width, setWidth] = useState<VariationWidth>(() => {
     const p = presetForWidth(canvasWidth);
@@ -121,7 +125,17 @@ export function DesignVariations() {
         // Its branches deleted but one: nothing is left to compare.
         if (!hasBranches(family)) return closeDesignVariations();
         setMembers(family);
-        setSelected((was) => (was.length ? keptSelection(was, family, onCanvas) : firstSelection(family, onCanvas)));
+        // Asked for anew (the stage opened or compared again), those branches show; otherwise what was shown is kept.
+        const ask = getState().designVariations?.select ?? null;
+        const fresh = ask && ask !== shownAsk.current ? ask : null;
+        if (fresh) shownAsk.current = fresh;
+        setSelected((was) =>
+          fresh
+            ? askedSelection(fresh, family, onCanvas)
+            : was.length
+              ? keptSelection(was, family, onCanvas)
+              : firstSelection(family, onCanvas)
+        );
       },
       () => live && setMembers((was) => was ?? [conversation])
     );
@@ -130,7 +144,7 @@ export function DesignVariations() {
     };
     // The conversation's own changes (a message, a title) are read with the list on a reply's end, not on each.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conversation?.id, opening, listed, edited]);
+  }, [conversation?.id, opening, listed, edited, askedBranches]);
 
   // A reply that ended, in any of the family's branches, may have moved its head (and given it a title); a save of the
   // project moves the head of the branch on the canvas. Both are settled into one round of preparing, which main

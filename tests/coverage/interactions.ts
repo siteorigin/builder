@@ -5799,6 +5799,32 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'assistant.design-directions',
+    area: 'assistant',
+    intent: 'Ask for a few distinct design directions, then try one of them, or all of them side by side',
+    start: 'A conversation in the chat, asking for visual directions, design ideas or different looks for the site',
+    routes: ['chat:Branch variation', 'chat:Open branch', 'chat:Compare all directions'],
+    outcome:
+      'The reply carries two or three direction cards (a name, a rationale, colour swatches, heading and body fonts, and the layout it stresses), kept through a reload and a fork; Branch variation forks the conversation from that reply, named after the card, and tries its direction on a draft of its own, Open branch goes to the branch made before rather than making another, and Compare all directions branches every card from one design and opens Design Variations on them; an ordinary reply shows no cards',
+    scenario: 'Business starter · scripted model',
+    proof: [
+      { test: 'tests/unit/design-directions.test.ts', kind: 'unit' },
+      {
+        test: 'tests/unit/agent-variations.test.ts',
+        kind: 'unit',
+        step: 'compares all: the branches missing are made from one design, beside the one made before'
+      },
+      { test: 'tests/unit/chat-directions-browser.test.ts', kind: 'unit' }
+    ],
+    gaps: [
+      {
+        missing:
+          'No e2e script asks the built app for design directions, clicks a card’s Branch variation or Compare all directions, or watches Design Variations open on the branches',
+        owner: 'assistant'
+      }
+    ]
+  },
+  {
     id: 'assistant.conversations',
     area: 'assistant',
     intent: 'Find, rename or delete a conversation, and come back to a message I had not sent',

@@ -97,7 +97,13 @@ function cut(messages: unknown[], throughMessageId?: string): { at: number; id: 
  */
 export function forkOf(
   source: Conversation,
-  { id, createdAt, throughMessageId, title }: { id: string; createdAt: string; throughMessageId?: string; title?: string }
+  {
+    id,
+    createdAt,
+    throughMessageId,
+    title,
+    directionId
+  }: { id: string; createdAt: string; throughMessageId?: string; title?: string; directionId?: string }
 ): Conversation {
   const messages: unknown[] = Array.isArray(source.messages) ? source.messages : [];
   const { at, turnNumber } = cut(messages, throughMessageId);
@@ -123,7 +129,9 @@ export function forkOf(
     parentTitle,
     throughMessageId: through.id,
     turnNumber,
-    ancestorIds: parent ? [parent.parentId, ...parent.ancestorIds] : []
+    ancestorIds: parent ? [parent.parentId, ...parent.ancestorIds] : [],
+    // The design direction it was branched for (#5179): its own, never its parent's.
+    ...(directionId ? { directionId } : {})
   };
   return {
     id,

@@ -3,7 +3,8 @@
  * variations says in the conversations it makes. The runs themselves are ordinary requests (orchestrator.ts), each in
  * a conversation of its own, working on a draft of that conversation's branch head (main/project/isolated-draft.ts).
  */
-import type { ChatContext } from '@shared/api';
+import type { ChatContext, DesignDirection } from '@shared/api';
+import type { ProjectState } from '@shared/types';
 import type { RunTools } from './tools';
 
 /** How many variations Try variations makes at once: two, or three when asked for. */
@@ -78,7 +79,9 @@ const OFF_DRAFT = new Set<string>([
   'update_project_tasks',
   'update_site_authors',
   'pin_note',
-  'resolve_notes'
+  'resolve_notes',
+  // A variation tries one direction: it proposes none of its own (#5179).
+  'propose_design_directions'
 ]);
 
 /** Whether a request on a draft may be given tool `name`. */
@@ -112,3 +115,42 @@ export function variationTitle(k: number, request: string): string {
   const short = words.length > 48 ? `${words.slice(0, 47).trimEnd()}…` : words;
   return short ? `Variation ${k}: ${short}` : `Variation ${k}`;
 }
+
+/**
+ * What a design direction's branch is asked (#5179): to give its design the direction its card proposed, every part of
+ * it, as one variation among the reply's others.
+ */
+export function directionAsk(d: DesignDirection): string {
+  const colors = d.palette.map((s) => (s.name ? `${s.name} (${s.color})` : s.color)).join(', ');
+  return [
+    `Design direction “${d.title}”: give this variation’s design this direction.`,
+    d.rationale,
+    `Colors: ${colors}.`,
+    `Fonts: ${d.headingFont} for headings and ${d.bodyFont} for body text, or the closest the site can use.`,
+    `Layout and sections: ${d.emphasis}`,
+    'Change only this variation’s design; the other directions are tried in conversations of their own.'
+  ].join('\n');
+}
+
+/**
+ * The context a design direction's brief is sent with (#5179): an edit of the whole site, which a variation's draft can
+ * take, about the page the request that asked for the directions was about (the home page when it was about none the
+ * site still has), with nothing selected or attached: the reply's own request may have been a question.
+ */
+export function directionContext(asked: ChatContext | undefined, state: ProjectState): ChatContext {
+  const pageId = typeof asked?.pageId === 'string' && Object.hasOwn(state.pages, asked.pageId) ? asked.pageId : state.site.homePageId;
+  const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
+  return {
+    pageId,
+    pageTitle: page?.title ?? '',
+    selection: null,
+    selectionLabel: null,
+    viewport: typeof asked?.viewport === 'number' && Number.isFinite(asked.viewport) && asked.viewport > 0 ? asked.viewport : 1280,
+    mode: 'edit',
+    scope: 'site'
+  };
+}
+
+/** A reply whose design directions came with no words of their own (#5179): what it says above its cards. */
+export const directionsIntro = (count: number): string =>
+  `Here are ${count} design directions to choose from. Branch one to try it as a variation, or compare them all side by side.`;

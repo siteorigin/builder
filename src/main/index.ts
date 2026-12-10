@@ -271,6 +271,7 @@ import { saveGeneratedFile } from './chat-downloads';
 import { forkInOpening } from './conversation-fork';
 import { atomicWrite } from './project/fsutil';
 import { latestEndpointDiagnostics, setEndpointCheckRunner } from './project/endpoint-checks';
+import { MAX_DIRECTIONS } from '@shared/design-directions';
 import { MAX_ENDPOINT_BYTES } from '@shared/endpoints';
 import { MAX_ENV_NAMES } from '@shared/endpoint-env';
 import { installHostingTestHook } from './hosting/test-hook';
@@ -3811,6 +3812,37 @@ function registerIpc() {
     // Admitted just before the deadline, but started after it stopped everything: stopped now.
     if (aiJournal?.turns().spent) for (const v of started) void orchestrator.stopRun(v.runId!);
     return made;
+  });
+  // Design directions (#5179): each branch made now is a request of its own, counted as one; one made before is not.
+  handle('ai:branchDirections', async (conversationId: string, key: string, messageId: string, ids: string[], recipient?: unknown) => {
+    const changed = { ok: false, message: 'The project changed, so no direction was branched.' };
+    // Made only in the opening of the project the author asked in, and nothing more once it ends (as a fork is).
+    const current = () => key === controller.openingKey;
+    if (!current()) return changed;
+    perf.mark('ai.send', { mode: 'edit' });
+    if (await aiFeaturesOff()) return { ok: false, message: AI_OFF };
+    if (!current()) return changed;
+    const count = Math.min(Array.isArray(ids) ? ids.length : 0, MAX_DIRECTIONS);
+    let admitted = 0;
+    for (; aiJournal && admitted < count; admitted++) if (!aiJournal.admit()) break;
+    const giveBack = (n: number) => {
+      for (let i = 0; i < n; i++) aiJournal?.giveBack();
+    };
+    if (aiJournal && admitted < count) {
+      giveBack(admitted);
+      return { ok: false, message: AI_TURNS_SPENT };
+    }
+    let started: string[] = [];
+    try {
+      const made = await orchestrator.branchDirections(conversationId, messageId, ids, recipient, current);
+      started = (made.branches ?? []).flatMap((b) => (b.runId ? [b.runId] : []));
+      // Admitted just before the deadline, but started after it stopped everything: stopped now.
+      if (aiJournal?.turns().spent) for (const runId of started) void orchestrator.stopRun(runId);
+      return current() ? made : changed;
+    } finally {
+      // Only the requests that started are counted.
+      giveBack(Math.max(0, admitted - started.length));
+    }
   });
   // With a request ID, stop exactly that request and answer once it has ended and its changes are rolled back.
   handle('ai:stop', (runId) => orchestrator.stopRun(runId));

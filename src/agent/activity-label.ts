@@ -452,6 +452,10 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
     }
     return host ? `Inspecting the design of ${host.slice(0, 80)}` : 'Inspecting a website’s design';
   },
+  propose_design_directions: (a) => {
+    const n = Array.isArray(a.directions) ? a.directions.length : 0;
+    return n >= 2 && n <= 3 ? `Proposing ${n} design directions` : 'Proposing design directions';
+  },
   create_download: (a) =>
     `Making ${typeof a.filename === 'string' && a.filename.trim() ? `“${a.filename.trim().slice(0, 60)}”` : 'a file to save'}`,
   set_preview: (a, { state }) => previewLabel(a, state),
