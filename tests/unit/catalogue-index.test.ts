@@ -569,6 +569,7 @@ describe('discovery details (#5139)', () => {
       [edit((i) => (newest(i).renders![1].url = 'http://themes.example.com/r.webp')), `${at}.renders.1.url`, /not an https URL/],
       [edit((i) => ((newest(i).renders![1] as unknown as Record<string, string>).file = 'r.webp')), `${at}.renders.1`, /Unrecognized key/],
       [edit((i) => (newest(i).renders![0].width = 2559)), `${at}.renders.0.width`, /2559 pixels wide; a desktop render is 2560/],
+      [edit((i) => (newest(i).renders![1].width = 781)), `${at}.renders.1.width`, /781 pixels wide; a phone render is 780/],
       [edit((i) => (newest(i).counts!.components = 401)), `${at}.counts.components`, /<=400/],
       [edit((i) => (newest(i).counts!.pageLayouts = 401)), `${at}.counts.pageLayouts`, /<=400/],
       [edit((i) => (newest(i).counts!.pageLayouts = -1)), `${at}.counts.pageLayouts`, />=0/],

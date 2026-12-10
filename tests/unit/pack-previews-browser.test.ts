@@ -577,8 +577,9 @@ describe.skipIf(!browserInstalled)('full-length captures of site kit pages (#514
       const picture = await sharp(cut.captures!.bytes.get(home.file)!).metadata();
       expect([picture.width, picture.height]).toEqual([shorter.width, shorter.height]);
       // A page that fits is drawn whole, and says so.
-      for (const c of cut.captures!.list.filter((x) => x.viewport === 'desktop' && x.height < 1500 * density))
-        expect(c.cut, c.file).toBe(false);
+      const fitting = cut.captures!.list.filter((x) => x.height < 1500 * density);
+      expect(fitting.length).toBeGreaterThan(0);
+      for (const c of fitting) expect(c.cut, c.file).toBe(false);
     } finally {
       desktop.maxHeight = allowed;
     }

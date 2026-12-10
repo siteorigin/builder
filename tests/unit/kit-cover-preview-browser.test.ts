@@ -453,6 +453,17 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
     })()`);
     // The stage's whole width, the page filling it beside the scrollbar that is always drawn for it (#5152).
     expect(pane).toEqual({ frame: 900, width: 888, room: 888, scrolls: true });
+    // With room to spare, the page stands at its desktop's CSS width beside its scrollbar, not the picture's 2,560
+    // pixels: a 2× picture drawn with a pixel for each of a 2× screen's (#5211).
+    await page.evaluate(`document.getElementById('stage').style.width = '1800px'`);
+    const wide = () =>
+      page.evaluate<{ frame: number; width: number }>(`(() => {
+        const el = document.querySelector('#stage .kit-stage-pane');
+        return { frame: el.getBoundingClientRect().width, width: el.querySelector('.kit-stage-full').getBoundingClientRect().width };
+      })()`);
+    await expect.poll(wide).toEqual({ frame: 1292, width: 1280 });
+    await page.evaluate(`document.getElementById('stage').style.width = '900px'`);
+    await expect.poll(wide).toEqual({ frame: 900, width: 888 });
     // Side by side and back: the page stays where it was scrolled to on the desktop, with no page readied anew.
     await page.evaluate(`document.querySelector('#stage .kit-stage-pane').scrollTo(0, 600)`);
     await page.evaluate(`window.__stage({ device: 'both' })`);

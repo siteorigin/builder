@@ -447,8 +447,8 @@ optional, and an index with none of them verifies as before:
 - **Full-length page renders**: a release's `offers.renders`, a list shaped like `offers.covers` (kit, page, viewport,
   URL, size, SHA-256, width, height and alt text), at most 2,000 of them, at most one of each page on each viewport,
   each of a kit and page the release has. A page may have a cover, a render, both or neither. The limits are `CATALOGUE_PICTURE_LIMITS`
-  (`src/catalogue/catalogue-index.ts`): a render is exactly as wide as its viewport's cover (`COVER_VIEWPORTS`, 1280
-  pixels on a desktop and 390 on a phone), at most 16,383 pixels tall (the most a WebP picture can be, so a page
+  (`src/catalogue/catalogue-index.ts`): a render is exactly as wide as its viewport's capture in pixels, twice its CSS
+  width (`CAPTURE_VIEWPORTS`, #5211: 2,560 pixels on a desktop and 780 on a phone), at most 16,383 pixels tall (the most a WebP picture can be, so a page
   taller than that is cut there), and at most 4 MB, the most the picture fetcher reads (below). Like a cover, it is
   served only as one of the picture types the fetcher takes (AVIF, WebP, PNG or JPEG). Covers keep their own
   rules: a cover heavier than 4 MB still verifies, so an index that lists one still brings its revocations, and the
