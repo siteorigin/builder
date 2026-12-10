@@ -215,15 +215,15 @@ describe.skipIf(!browserInstalled)('the SEO view’s Sitemap tab (#4550)', { tim
     await page.getByRole('radio', { name: '0 listed' }).click();
     // The real stylesheets: the bundle leaves CSS out.
     for (const css of ['SeoView.css', 'SeoSitemap.css']) await page.addStyleTag({ path: resolve('src/renderer/src/panels', css) });
-    const gaps = await page.evaluate(() => {
-      const card = document.querySelector('.seo-sm .seo-ov-card')!.getBoundingClientRect();
-      const text = document.querySelector('.seo-ov-empty')!;
+    // The text's own box, against the card's edges below the head (a string: the tests' types have no DOM).
+    const gaps = (await page.evaluate(`(() => {
+      const card = document.querySelector('.seo-sm .seo-ov-card').getBoundingClientRect();
+      const head = document.querySelector('.seo-sm-head').getBoundingClientRect();
       const range = document.createRange();
-      range.selectNodeContents(text);
-      const r = range.getBoundingClientRect();
-      const head = document.querySelector('.seo-sm-head')!.getBoundingClientRect();
-      return { top: r.top - head.bottom, bottom: card.bottom - r.bottom };
-    });
+      range.selectNodeContents(document.querySelector('.seo-ov-empty'));
+      const text = range.getBoundingClientRect();
+      return { top: text.top - head.bottom, bottom: card.bottom - text.bottom };
+    })()`)) as { top: number; bottom: number };
     expect(gaps.bottom).toBeGreaterThanOrEqual(32);
     expect(Math.abs(gaps.top - gaps.bottom)).toBeLessThanOrEqual(2);
   });
