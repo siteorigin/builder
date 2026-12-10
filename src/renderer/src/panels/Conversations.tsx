@@ -1,5 +1,4 @@
 import './Conversations.css';
-import { withAttachedCopy } from '../lib/chatCopiedComponent';
 import {
   useEffect,
   useId,
@@ -54,27 +53,25 @@ import {
   UNSECTIONED
 } from '@shared/conversation-organization';
 import { newId } from '@shared/ids';
-import { api, confirmDialog, errorText, getState, noteUnread, setState, toast, useStore } from '../store';
+import { api, errorText, getState, noteUnread, toast, useStore } from '../store';
 import { Modal, Spinner } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import {
-  draftFor,
-  imagesFor,
-  screenshotsFor,
-  textFilesFor,
-  withDraft,
-  withImages,
-  withScreenshots,
-  withTextFiles
-} from '../lib/chatDrafts';
-import { queueFor, withQueue } from '../lib/chatQueue';
-import { retargetDrops } from '../lib/chat-drop';
+  askDeleteConversation,
+  conversationEditHeld,
+  conversationEditHeldNow,
+  flat,
+  forgetConversation,
+  missingFile,
+  renamedConversation,
+  shownTitle
+} from '../lib/conversation-edits';
 import { activityPhrase, cutFromRequest, matchExcerpt, runLabel } from '../lib/conversations';
 import { isImeComposing } from '../lib/ime';
 import { plural } from '../lib/storage';
 import { fullWhen } from '../lib/when';
 import { HistoryNote } from './SavedVersions';
-import { branchesOf, lineageNote } from '../lib/branch-tree';
+import { lineageNote } from '../lib/branch-tree';
 import { BlockedNote, BlockedStatus, aiRunning } from '../components/BlockedNote';
 
 /** The conversations as main lists them, how the author organized them, and the revision that organization was read at. */
@@ -105,21 +102,8 @@ interface Drop {
 
 /** No request going: one object, so the store's selector returns the same value each time it is asked. */
 const NO_RUNS: Record<string, RunState> = {};
-const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
-
-/** The first request as a confirmation quotes it: enough to tell two threads with the same title apart. */
-const quoted = (text: string, max = 140) => {
-  const chars = Array.from(flat(text));
-  return chars.length > max ? `${chars.slice(0, max).join('').trimEnd()}…` : chars.join('');
-};
-
-/** The name a conversation goes by here: its whole first request when its title was cut from it. */
-const shownTitle = (c: ConversationSummary) => (cutFromRequest(c) ? flat(c.prompts[0]) : c.title);
 /** What Rename starts from: a cut title without its ellipsis, so text added to it reads on. */
 const startName = (c: ConversationSummary) => (cutFromRequest(c) ? c.title.slice(0, -1) : c.title);
-
-/** A saved conversation whose file has gone since the list was read: said plainly, never as a path. */
-const missingFile = (message: string) => /ENOENT|no such file/i.test(message);
 
 /**
  * Earlier conversations, managed (issue 235, #4546): find one by its name or by anything asked in it, open it, name it,
@@ -176,12 +160,11 @@ export function ConversationsModal({
   const runs = useStore((s) => s.aiRuns ?? NO_RUNS);
   // Renaming and deleting wait for every request, one still waiting its turn too: each saves its thread when it ends.
   const running = !!runStatus || Object.keys(runs).length > 0;
-  const ai = runStatus === 'awaiting-input' ? 'the AI is waiting for your answer.' : 'the AI is working.';
   // Why an action can't be taken now, each said once above the list. Open never waits: a request goes on in its own
   // conversation while another is read (#1125). Renaming and deleting wait for the AI (a request saves its thread when
   // it ends) and for a project that is read-only here. Pinning, archiving and sorting never touch a conversation's own
   // file, so only a read-only project holds them.
-  const editBlocked = readOnly ? 'this project is read-only here.' : running ? ai : null;
+  const editBlocked = conversationEditHeld(readOnly, runStatus, runs);
   const orgBlocked = readOnly ? 'this project is read-only here.' : null;
   // Said only when it is the AI that holds them: a read-only project holds them anyway.
   const aiHolds = running && !readOnly;
@@ -458,63 +441,17 @@ export function ConversationsModal({
     setItems((all) => all.map((c) => (c.id === id ? { ...c, title: r.title, named: true } : c)));
     setRenaming(null);
     // The conversation on screen shows its new name at once, with whatever messages it has now.
-    const shown = getState().conversation;
-    setState({
-      conversationsEdited: getState().conversationsEdited + 1,
-      ...(shown?.id === id ? { conversation: { ...shown, title: r.title, named: true } } : {})
-    });
+    renamedConversation(id, r.title);
     focusRename(id);
   };
 
   const remove = async (c: ConversationSummary, index: number) => {
     if (busy || editBlocked) return;
-    const s = getState();
-    // Follow-ups queued in it (#1998, #4540) are unsent too.
-    const unsent =
-      !!draftFor(s.chatDrafts, c.id).trim() ||
-      imagesFor(s.chatImages, c.id).length > 0 ||
-      textFilesFor(s.chatTextFiles, c.id).length > 0 ||
-      screenshotsFor(s.chatScreenshots, c.id).length > 0 ||
-      !!queueFor(s.chatQueue, c.id);
-    const first = c.prompts[0];
-    // Its branches (#5173), every one forked from it or from one of them: each stays, whole, with its own design.
-    const kids = branchesOf(items, c.id);
-    const yes = await confirmDialog({
-      title: 'Delete this conversation?',
-      body: kids.length
-        ? `Only this conversation is deleted. Its ${plural(kids.length, 'branch', 'branches')} and your other conversations stay.`
-        : 'Only this conversation is deleted. Your other conversations stay.',
-      subject: shownTitle(c),
-      subjectNote: `${plural(c.prompts.length, 'request', 'requests')}, last active ${activityPhrase(c.updatedAt)}`,
-      details: [
-        // Two threads can share a title: what it starts with says which one this is.
-        ...(first && quoted(first) !== c.title && !cutFromRequest(c)
-          ? [{ kind: 'note' as const, text: `It starts “${quoted(first)}”` }]
-          : []),
-        ...(unsent ? [{ kind: 'lose' as const, text: 'The message you haven’t sent in it goes too.' }] : []),
-        ...(kids.length
-          ? [
-              {
-                kind: 'keep' as const,
-                text:
-                  kids.length === 1
-                    ? `Its branch “${kids[0].title}” keeps its messages and its design, and says it was forked from this one.`
-                    : `Its ${kids.length} branches keep their messages and their designs, and say they were forked from this one.`
-              }
-            ]
-          : []),
-        { kind: 'keep' as const, text: 'Changes the AI made to your site stay, and you can still undo them.' },
-        { kind: 'final' as const, text: 'A deleted conversation can’t be brought back.' }
-      ],
-      confirmLabel: 'Delete conversation',
-      tone: 'danger',
-      icon: 'delete'
-    });
+    const yes = await askDeleteConversation(c, items);
     // Cancelled: the question hands focus back to the Delete button it was asked from.
-    if (yes !== true || !stillOpen()) return;
+    if (!yes || !stillOpen()) return;
     // A hold that came while the question was open stops it here: the manager's note, back in view, says why.
-    const held = getState();
-    if (held.snapshot?.readOnly || held.runStatus || Object.keys(held.aiRuns ?? {}).length) return;
+    if (conversationEditHeldNow()) return;
     setBusy({ id: c.id, what: 'delete' });
     setError(null);
     const r = await api.ai.deleteConversation(c.id, opening).then(
@@ -532,20 +469,7 @@ export function ConversationsModal({
     if (renaming?.id === c.id) setRenaming(null);
     // Its unsent message and images go with it, images still being added included; the one on screen gives way to the
     // conversation main left open.
-    retargetDrops(c.id, null);
-    const now = getState();
-    const { [c.id]: _read, ...stillUnread } = now.chatUnread;
-    setState({
-      chatDrafts: withDraft(now.chatDrafts, c.id, ''),
-      chatImages: withImages(now.chatImages, c.id, []),
-      chatTextFiles: withTextFiles(now.chatTextFiles, c.id, []),
-      chatScreenshots: withScreenshots(now.chatScreenshots, c.id, []),
-      chatCopiedComponent: withAttachedCopy(now.chatCopiedComponent, c.id, null),
-      chatQueue: withQueue(now.chatQueue, c.id, null),
-      chatUnread: stillUnread,
-      conversationsEdited: now.conversationsEdited + 1,
-      ...(now.conversation?.id === c.id ? { conversation: r.active } : {})
-    });
+    forgetConversation(c.id, r.active);
     toast(`Deleted “${shownTitle(c)}”.`, 'info');
     focusRow(index);
   };

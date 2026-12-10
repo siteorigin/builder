@@ -38,6 +38,7 @@ const STARTUP = [
   'installReplay',
   'installScrollMotionPreview',
   'installCommands',
+  'installBoardZoom',
   'installPageWatch',
   'installFileDrag',
   'installReporting',

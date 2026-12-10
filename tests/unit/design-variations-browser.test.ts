@@ -102,6 +102,8 @@ const BRIDGE = `
     );
   };
   window.__reviews = [];
+  window.__renamed = [];
+  window.__removed = [];
   window.__adopts = [];
   window.__checks = [];
   window.__checkStamps = [];
@@ -142,6 +144,21 @@ const BRIDGE = `
             ? async () => []
           : key === 'newConversation'
             ? async () => (window.__opened.push('new'), { id: 'c_new', title: 'New conversation', createdAt: '2026-12-10T00:00:00.000Z', messages: [] })
+          : key === 'renameConversation'
+            ? async (id, title, opening) => {
+                window.__renamed.push([id, title, opening]);
+                window.__list = window.__list.map((c) => (c.id === id ? { ...c, title, named: true } : c));
+                return { ...window.__open(id), title, named: true };
+              }
+          : key === 'deleteConversation'
+            ? async (id, opening) => {
+                window.__removed.push([id, opening]);
+                window.__list = window.__list.filter((c) => c.id !== id);
+                // The open one gives way to a new conversation.
+                return window.store.getState().conversation?.id === id
+                  ? { id: 'c_fresh', title: 'New conversation', createdAt: '2026-12-10T00:00:00.000Z', messages: [] }
+                  : window.store.getState().conversation;
+              }
             : any('ai.' + String(key))
   });
   const on = (channel, cb) => {
@@ -176,6 +193,12 @@ const PREVIEW_PAGE = (key: string, broken = false) => `<!doctype html><meta char
       followedTo = scrollY;
     }
   });
+  // As the bridge does on an artboard's page (#5408): a pinch or Ctrl/Cmd+wheel zooms the stage, and scrolls nothing.
+  addEventListener('wheel', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.defaultPrevented) return;
+    e.preventDefault();
+    say('zoomWheel', { deltaY: e.deltaY, deltaMode: e.deltaMode });
+  }, { passive: false });
   // As the bridge does: a report from where a follow put the page says so, until it is scrolled anywhere else.
   let followedTo = null;
   addEventListener('scroll', () => {
@@ -558,9 +581,12 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await expect.poll(async () => (await asked()).length).toBe(9);
     await page.getByRole('checkbox', { name: 'Baseline' }).check();
     await expect.poll(async () => (await asked()).length).toBe(10);
-    // Where the first forked branch on the stage was forked.
+    // Where the first forked branch on the stage was forked, named after every branch shown that was forked there with it
+    // (#5408): Coastal and Bold were both forked through the same reply of Brand refresh.
     expect((await asked())[9]!.request).toEqual({ source: { conversationId: 'c_coastal', at: 'base' }, page: { pageId: 'p_home' } });
-    expect(await page.locator('.variations-card').first().textContent()).toContain('Where “Coastal” was forked');
+    expect(await page.locator('.variations-card').first().textContent()).toContain(
+      'Where “Coastal” was forked, at the same reply as “Bold”'
+    );
   });
 
   it('moves the chat to a branch from its artboard, the stage staying open with its ring on that branch', async () => {
@@ -736,6 +762,238 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     // Taken back on, it is prepared afresh.
     await again.getByRole('menuitemcheckbox', { name: 'Brand refresh' }).click();
     await expect.poll(() => cards().count()).toBe(3);
+  });
+
+  /** Opens a card's More actions, by its branch's title. */
+  const more = async (title: string) => {
+    await page.getByRole('button', { name: `More actions for “${title}”` }).click();
+    return page.getByRole('menu', { name: `Actions for “${title}”` });
+  };
+
+  it('hides a card from its own menu, making room for another branch, never below two (#5408)', async () => {
+    await shown();
+    await (await more('Coastal')).getByRole('menuitem', { name: /Hide from the stage/ }).click();
+    await expect.poll(() => cards().count()).toBe(2);
+    await expect.poll(released).toEqual(['h1@w1']);
+    expect(await page.getByRole('button', { name: /branches/ }).textContent()).toContain('2 of 3 branches');
+    // Focus waits on Branches, which puts it back.
+    await expect.poll(() => page.evaluate('document.activeElement?.hasAttribute("data-variations-branches")')).toBe(true);
+    // Two left, the Baseline beside them aside: neither comes off.
+    await page.getByRole('checkbox', { name: 'Baseline' }).check();
+    await expect.poll(() => cards().count()).toBe(3);
+    const menu = await more('Brand refresh');
+    const hide = menu.getByRole('menuitem', { name: /Hide from the stage/ });
+    expect(await hide.getAttribute('aria-disabled')).toBe('true');
+    expect(await hide.textContent()).toContain('The stage compares 2 branches at least');
+    // The Baseline has no branch of its own to hide, rename or delete.
+    await page.keyboard.press('Escape');
+    expect(await page.locator('.variations-card').first().locator('[data-variations-more]').count()).toBe(0);
+  });
+
+  it('keeps a narrow card’s actions on its card, folding Open in chat and Hand off into its More menu (#5408)', async () => {
+    await shown();
+    // Phone pages side by side in a stage just wide enough: the narrowest a card is drawn.
+    await page.setViewportSize({ width: 430, height: 700 });
+    await page.getByRole('radio', { name: 'Phone' }).click();
+    await expect.poll(async () => (await cards().first().boundingBox())!.width).toBeLessThan(140);
+    for (const id of ['c_root', 'c_coastal', 'c_bold']) {
+      const head = (await page.locator(`.variations-card[data-variation="${id}"] .variations-card-head`).boundingBox())!;
+      for (const b of await page.locator(`.variations-card[data-variation="${id}"] .variations-card-actions button`).all()) {
+        const at = (await b.boundingBox())!;
+        expect(at.x).toBeGreaterThanOrEqual(head.x);
+        expect(at.x + at.width).toBeLessThanOrEqual(head.x + head.width + 0.5);
+      }
+    }
+    const coastal = page.locator('.variations-card[data-variation="c_coastal"]');
+    expect(await coastal.locator('[data-variations-chat], [data-variations-handoff]').count()).toBe(0);
+    // The branch on the canvas has its chat open: only its hand off folds in.
+    const onCanvas = await more('Bold');
+    expect(await onCanvas.getByRole('menuitem', { name: 'Hand off to parent' }).count()).toBe(1);
+    expect(await onCanvas.getByRole('menuitem', { name: 'Open in chat' }).count()).toBe(0);
+    await page.keyboard.press('Escape');
+    const menu = await more('Coastal');
+    expect(await menu.getByRole('menuitem').allTextContents()).toEqual([
+      'Open in chat',
+      'Hand off to parent',
+      expect.stringContaining('Hide from the stage'),
+      'Rename…',
+      'Delete…'
+    ]);
+    await menu.getByRole('menuitem', { name: 'Open in chat' }).click();
+    await expect.poll(() => page.evaluate('window.__opened')).toEqual(['c_coastal']);
+  });
+
+  it('renames a branch from its card, keeping its page and the chat’s title in step (#5408)', async () => {
+    await shown();
+    await (await more('Coastal')).getByRole('menuitem', { name: 'Rename…' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Rename branch' });
+    const field = dialog.getByRole('textbox', { name: 'Branch name' });
+    expect(await field.inputValue()).toBe('Coastal');
+    await field.fill('   ');
+    await field.press('Enter');
+    await expect.poll(() => dialog.textContent()).toContain('A conversation’s name needs some text');
+    await field.fill('Coastal Calm');
+    await field.press('Enter');
+    await expect.poll(() => dialog.count()).toBe(0);
+    expect(await page.evaluate('window.__renamed')).toEqual([['c_coastal', 'Coastal Calm', 'w1']]);
+    await expect
+      .poll(() => page.locator('.variations-card[data-variation="c_coastal"] .variations-card-title').textContent())
+      .toBe('Coastal Calm');
+    // A name, not a new design: nothing is prepared again.
+    expect(await asked()).toHaveLength(3);
+    // The branch on the canvas is the chat's own: its title there changes too.
+    await (await more('Bold')).getByRole('menuitem', { name: 'Rename…' }).click();
+    await dialog.getByRole('textbox', { name: 'Branch name' }).fill('Bold Concrete');
+    await dialog.getByRole('button', { name: 'Rename' }).click();
+    await expect.poll(() => page.evaluate('window.store.getState().conversation.title')).toBe('Bold Concrete');
+    // Held while the AI works, as the conversation manager's Rename is.
+    await page.evaluate(`window.store.setState({ aiRuns: { r1: { runId: 'r1', conversationId: 'c_other', status: 'running' } } })`);
+    const held = (await more('Coastal Calm')).getByRole('menuitem', { name: /Rename…/ });
+    expect(await held.getAttribute('aria-disabled')).toBe('true');
+    expect(await held.textContent()).toContain('Can’t rename now: the AI is working.');
+  });
+
+  it('deletes a branch from its card once confirmed, as the conversation manager does (#5408)', async () => {
+    await shown();
+    await page.evaluate(`window.store.setState({ chatUnread: { c_coastal: true, c_other: true }, chatSiteGrants: { c_coastal: true } })`);
+    // Asked first, with what stays: the branches forked from the first conversation, for one.
+    await (await more('Brand refresh')).getByRole('menuitem', { name: 'Delete…' }).click();
+    await expect.poll(() => page.evaluate('window.getConfirm()?.title ?? null')).toBe('Delete this conversation?');
+    expect(await page.evaluate('window.getConfirm().body')).toBe(
+      'Only this conversation is deleted. Its 2 branches and your other conversations stay.'
+    );
+    await page.evaluate('window.getConfirm().resolve(false)');
+    // A request that starts while the question is open holds it.
+    await (await more('Coastal')).getByRole('menuitem', { name: 'Delete…' }).click();
+    await expect.poll(() => page.evaluate('window.getConfirm()?.title ?? null')).toBe('Delete this conversation?');
+    await page.evaluate(`window.store.setState({ aiRuns: { r1: { runId: 'r1', conversationId: 'c_other', status: 'queued' } } })`);
+    await page.evaluate('window.getConfirm().resolve(true)');
+    await page.waitForTimeout(100);
+    expect(await page.evaluate('window.__removed')).toEqual([]);
+    await page.evaluate('window.store.setState({ aiRuns: {} })');
+    await (await more('Coastal')).getByRole('menuitem', { name: 'Delete…' }).click();
+    await expect.poll(() => page.evaluate('window.getConfirm()?.title ?? null')).toBe('Delete this conversation?');
+    // Two others left to compare: the stage stays, and the question says nothing of closing it.
+    expect(await page.evaluate('window.getConfirm().details.map((d) => d.text).join(" ")')).not.toContain('Design Variations closes');
+    await page.evaluate('window.getConfirm().resolve(true)');
+    await expect.poll(() => page.evaluate('window.__removed')).toEqual([['c_coastal', 'w1']]);
+    // Its card goes, its preview is let go of, and what the editor kept for it with them.
+    await expect.poll(() => cards().count()).toBe(2);
+    await expect.poll(released).toEqual(['h1@w1']);
+    expect(await page.evaluate('window.store.getState().chatUnread')).toEqual({ c_other: true });
+    expect(await page.evaluate('window.store.getState().chatSiteGrants')).toEqual({});
+    expect(await page.evaluate('window.store.getState().conversation.id')).toBe('c_bold');
+    // Two left of a family of two: neither hides, with nothing to put on in its place, and deleting one leaves nothing to
+    // compare, which the question says first.
+    const hide = (await more('Brand refresh')).getByRole('menuitem', { name: /Hide from the stage/ });
+    expect(await hide.textContent()).toContain('The stage compares 2 branches at least.');
+    await page.getByRole('menu').getByRole('menuitem', { name: 'Delete…' }).click();
+    await expect.poll(() => page.evaluate('window.getConfirm()?.title ?? null')).toBe('Delete this conversation?');
+    expect(await page.evaluate('window.getConfirm().details.map((d) => d.text)')).toContain(
+      'No other branch is left to compare, so Design Variations closes.'
+    );
+    await page.evaluate('window.getConfirm().resolve(false)');
+  });
+
+  it('closes the stage once the branch on the canvas is deleted from its card, saying so first (#5408)', async () => {
+    await shown();
+    await (await more('Bold')).getByRole('menuitem', { name: 'Delete…' }).click();
+    await expect.poll(() => page.evaluate('window.getConfirm()?.title ?? null')).toBe('Delete this conversation?');
+    expect(await page.evaluate('window.getConfirm().details.map((d) => d.text)')).toContain(
+      'It’s the branch on the canvas: the chat starts a new conversation in its place, and Design Variations closes.'
+    );
+    await page.evaluate('window.getConfirm().resolve(true)');
+    await expect.poll(() => page.evaluate('window.store.getState().conversation.id')).toBe('c_fresh');
+    await expect.poll(() => page.getByTestId('design-variations').count()).toBe(0);
+    await expect.poll(released).toEqual(['h0@w1', 'h1@w1', 'h2@w1']);
+  });
+
+  it('zooms the stage by a pinch or Ctrl/Cmd+wheel, over its own surface or over a page, as its zoom bar does (#5408)', async () => {
+    await shown();
+    const zoom = page.getByRole('group', { name: 'Stage zoom' });
+    const percent = async () => Number((await zoom.getByRole('button', { name: /reset to 100%/ }).textContent())!.replace('%', ''));
+    const scales = async () => (await frameFacts()).map(([, , t]) => Number(/scale\(([\d.]+)\)/.exec(t)![1]));
+    const fitted = await percent();
+    // An ordinary wheel scrolls; it never zooms.
+    const bar = (await zoom.boundingBox())!;
+    await page.mouse.move(bar.x - 40, bar.y + bar.height / 2);
+    await page.mouse.wheel(0, -100);
+    await page.waitForTimeout(100);
+    expect(await percent()).toBe(fitted);
+    // Over the stage's own surface, a notch with Ctrl held zooms in about one step of the bar, and Fit lets go.
+    await page.keyboard.down('Control');
+    await page.mouse.wheel(0, -100);
+    await page.keyboard.up('Control');
+    await expect.poll(percent).toBeGreaterThan(fitted);
+    expect(await zoom.getByRole('button', { name: 'Fit' }).getAttribute('aria-pressed')).toBe('false');
+    const once = await percent();
+    expect(once).toBeLessThan(fitted * 1.35);
+    await expect.poll(async () => (await scales()).every((x) => Math.abs(x * 100 - once) < 1)).toBe(true);
+    // Over a page (another site's frame, so the wheel reaches its document): it says how far, and the stage zooms out.
+    const frame = (await page.locator('.variations-card[data-variation="c_coastal"] iframe').boundingBox())!;
+    await page.mouse.move(frame.x + frame.width / 2, frame.y + frame.height / 2);
+    await page.keyboard.down('Meta');
+    await page.mouse.wheel(0, 100);
+    await page.keyboard.up('Meta');
+    await expect.poll(percent).toBeLessThan(once);
+    // It scrolled no page.
+    expect(await frameOf('k1').evaluate('scrollY')).toBe(0);
+    // The bar steps on from wherever the pinch left it, to its own next level.
+    const out = await percent();
+    await zoom.getByRole('button', { name: 'Zoom in' }).click();
+    await expect.poll(percent).toBe([25, 50, 75, 100, 125, 150].find((l) => l > out + 0.5));
+    // Nothing is prepared again: the frames are drawn at another scale.
+    expect(await asked()).toHaveLength(3);
+    // A report that isn't a wheel's zooms nothing.
+    const now = await percent();
+    await frameOf('k1').evaluate(`say('zoomWheel', { deltaY: -50, deltaMode: 7 }); say('zoomWheel', { deltaY: 'far', deltaMode: 0 })`);
+    await page.waitForTimeout(150);
+    expect(await percent()).toBe(now);
+  });
+
+  it('keeps every artboard where it was as a pinch gives the frames another height, a shorter page stopping short (#5408)', async () => {
+    await shown();
+    const scrollYs = () => Promise.all(['k0', 'k1', 'k2'].map((k) => frameOf(k).evaluate('Math.round(scrollY)')));
+    // Scrolled to the shorter page's end: it follows as far as it goes.
+    const end = await frameOf('k2').evaluate<number>('document.documentElement.scrollHeight - innerHeight');
+    await page.locator('.variations-card[data-variation="c_root"] .variations-frame').hover();
+    await frameOf('k0').evaluate(`window.scrollTo({ top: ${end}, behavior: "instant" })`);
+    await expect.poll(scrollYs).toEqual([end, end, end]);
+    // Zoomed out over the stage's own surface: every frame is taller inside, so the shorter page's end comes up, and it
+    // stops short of where it was. That is no scroll of the author's: the others stay.
+    const bar = (await page.getByRole('group', { name: 'Stage zoom' }).boundingBox())!;
+    await page.mouse.move(bar.x - 40, bar.y + bar.height / 2);
+    await page.keyboard.down('Control');
+    await page.mouse.wheel(0, 100);
+    await page.keyboard.up('Control');
+    await expect.poll(() => frameOf('k2').evaluate<number>('Math.round(scrollY)')).toBeLessThan(end);
+    await page.waitForTimeout(300);
+    expect((await scrollYs()).slice(0, 2)).toEqual([end, end]);
+  });
+
+  it('lets Fit win over a pinch it was asked in the same moment, and zooms out no further than Fit draws (#5408)', async () => {
+    await shown();
+    const zoom = page.getByRole('group', { name: 'Stage zoom' });
+    const fit = zoom.getByRole('button', { name: 'Fit' });
+    const percent = async () => Number((await zoom.getByRole('button', { name: /reset to 100%/ }).textContent())!.replace('%', ''));
+    await page.evaluate(`(() => {
+      const stage = document.querySelector('[data-testid="design-variations"]');
+      for (let i = 0; i < 5; i++) stage.dispatchEvent(new WheelEvent('wheel', { deltaY: -40, ctrlKey: true, bubbles: true, cancelable: true }));
+      document.querySelector('[data-variations-fit]').click();
+    })()`);
+    await page.waitForTimeout(150);
+    expect(await fit.getAttribute('aria-pressed')).toBe('true');
+    // A stage too narrow for three desktop pages at the bar's least: Fit draws them under it, and out from there,
+    // nothing moves, and it stays Fit.
+    await page.setViewportSize({ width: 960, height: 700 });
+    await expect.poll(percent).toBeLessThan(25);
+    const before = (await frameFacts()).map(([, , t]) => t);
+    await page.evaluate(
+      `document.querySelector('[data-testid="design-variations"]').dispatchEvent(new WheelEvent('wheel', { deltaY: 40, ctrlKey: true, bubbles: true, cancelable: true }))`
+    );
+    await page.waitForTimeout(150);
+    expect((await frameFacts()).map(([, , t]) => t)).toEqual(before);
+    expect(await fit.getAttribute('aria-pressed')).toBe('true');
   });
 
   it('never takes a page as ready that another preview announces', async () => {

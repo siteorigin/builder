@@ -10,6 +10,7 @@ import type { BranchPreviewSource, ConversationLineage, ConversationSummary, Sav
 import { contentModeOn } from '@shared/content-mode';
 import { VIEWPORT_PRESETS } from '@shared/styles';
 import { assetsExpandedShown } from './asset-view';
+import { listOf } from './list-of';
 import { activeWorkspace, canvasCovered } from './workspace';
 
 /** The most branch artboards the stage shows at once, the baseline aside. */
@@ -35,7 +36,8 @@ export type VariationBackdrop = 'light' | 'dark';
 export type FamilyMember = Pick<ConversationSummary, 'id' | 'title' | 'createdAt'> & {
   /** When it was last continued: the open conversation, not yet listed, has none. */
   updatedAt?: string;
-  lineage?: Pick<ConversationLineage, 'rootId' | 'parentId'>;
+  /** Where it was forked: from which conversation, and through which of its replies (siblings forked together share both). */
+  lineage?: Pick<ConversationLineage, 'rootId' | 'parentId'> & Partial<Pick<ConversationLineage, 'throughMessageId'>>;
 };
 
 /** The family a conversation belongs to: the first conversation of its lineage, or its own ID when it was never forked. */
@@ -164,16 +166,55 @@ export function toggledSelection(selected: readonly string[], id: string, member
   return members.filter((c) => next.has(c.id)).map((c) => c.id);
 }
 
+/** The baseline the stage can show beside the branches: see baselineOf. */
+export interface Baseline {
+  source: BranchPreviewSource;
+  /** The first forked branch on the stage: the baseline is the design it started from. */
+  from: FamilyMember;
+  /** Every branch on the stage forked at that same point (`from` first), so the baseline is the start of each of them. */
+  shared: FamilyMember[];
+}
+
+/** Whether two branches were forked at one point: from one conversation, through one reply of it. */
+const forkedTogether = (a: FamilyMember, b: FamilyMember): boolean =>
+  !!a.lineage &&
+  !!b.lineage &&
+  a.lineage.parentId === b.lineage.parentId &&
+  !!a.lineage.throughMessageId &&
+  a.lineage.throughMessageId === b.lineage.throughMessageId;
+
 /**
  * The baseline the stage can show beside the branches: the design the first forked branch on the stage started from
- * (its fork point), and that branch. Null when no branch shown was forked.
+ * (its fork point), that branch, and every branch on the stage forked at the same point. Null when no branch shown was
+ * forked.
  */
-export function baselineOf(
-  selected: readonly string[],
-  members: readonly FamilyMember[]
-): { source: BranchPreviewSource; from: FamilyMember } | null {
-  const from = members.find((c) => selected.includes(c.id) && !!c.lineage);
-  return from ? { source: { conversationId: from.id, at: 'base' }, from } : null;
+export function baselineOf(selected: readonly string[], members: readonly FamilyMember[]): Baseline | null {
+  const shown = members.filter((c) => selected.includes(c.id));
+  const from = shown.find((c) => !!c.lineage);
+  if (!from) return null;
+  const shared = [from, ...shown.filter((c) => c !== from && forkedTogether(c, from))];
+  return { source: { conversationId: from.id, at: 'base' }, from, shared };
+}
+
+/**
+ * What the Baseline card says it is, under its name: where the first of them was forked, and the branches shown that
+ * were forked at the same reply (the start of each, without promising one design: see baselineTip).
+ */
+export function baselineNote(base: Baseline): string {
+  const [first, ...rest] = base.shared.map((c) => `“${c.title}”`);
+  return rest.length ? `Where ${first} was forked, at the same reply as ${listOf(rest)}` : `Where ${first} was forked`;
+}
+
+/**
+ * What the Baseline toggle shows, said on its tooltip: the design of the first of them, `from`, which the others share
+ * the reply of. (Two forks through a conversation's latest reply, with the canvas saved between them, start from two
+ * designs, so the one shown is named.)
+ */
+export function baselineTip(base: Baseline): string {
+  const [first, ...rest] = base.shared.map((c) => `“${c.title}”`);
+  return rest.length
+    ? `Show ${first} as it was before it was forked, at the same reply as ${listOf(rest)}, first on the stage`
+    : `Show ${first} as it was before it was forked, first on the stage`;
 }
 
 /** Every page any artboard's design has, each once (by ID, the first title it was given), in the order first met. */

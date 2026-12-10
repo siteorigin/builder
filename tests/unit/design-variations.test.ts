@@ -9,7 +9,9 @@ import {
   MIN_FIT_SCALE,
   MIN_ROW_HEIGHT,
   MIN_ROW_SCALE,
+  baselineNote,
   baselineOf,
+  baselineTip,
   designVariationsShown,
   familyMembers,
   familyOf,
@@ -100,15 +102,59 @@ describe('the baseline', () => {
   const family = familyMembers(root, list);
 
   it('is where the first forked branch on the stage was forked', () => {
+    const coastalOf = family.find((c) => c.id === 'coastal')!;
     expect(baselineOf(['root', 'bold', 'coastal'], family)).toEqual({
       source: { conversationId: 'coastal', at: 'base' },
-      from: family.find((c) => c.id === 'coastal')
+      from: coastalOf,
+      // Neither says through which reply it was forked: nothing shows they started from one design.
+      shared: [coastalOf]
     });
     expect(baselineOf(['bold-dark'], family)?.source).toEqual({ conversationId: 'bold-dark', at: 'base' });
   });
 
   it('is offered only with a forked branch on the stage', () => {
     expect(baselineOf(['root'], family)).toBeNull();
+  });
+
+  // Three directions branched from one reply of the first conversation, and one from a later reply (#5408).
+  const fork = (id: string, createdAt: string, through: string, parent = 'root'): FamilyMember => ({
+    id,
+    title: id.replace(/^./, (c) => c.toUpperCase()).replace('-', ' '),
+    createdAt,
+    updatedAt: createdAt,
+    lineage: { rootId: 'root', parentId: parent, throughMessageId: through }
+  });
+  const directions = familyMembers(root, [
+    root,
+    fork('coastal-calm', '2026-12-03', 'm1'),
+    fork('bold-concrete', '2026-12-04', 'm1'),
+    fork('heritage-plum', '2026-12-05', 'm1'),
+    fork('later', '2026-12-06', 'm4'),
+    fork('nested', '2026-12-07', 'm1', 'coastal-calm')
+  ]);
+
+  it('names every branch on the stage forked at the same point, not only the first (#5408)', () => {
+    const base = baselineOf(['coastal-calm', 'bold-concrete', 'heritage-plum'], directions)!;
+    expect(base.source).toEqual({ conversationId: 'coastal-calm', at: 'base' });
+    expect(base.shared.map((c) => c.id)).toEqual(['coastal-calm', 'bold-concrete', 'heritage-plum']);
+    expect(baselineNote(base)).toBe('Where “Coastal calm” was forked, at the same reply as “Bold concrete” and “Heritage plum”');
+    // The design shown is the first one's: the others share its reply, which doesn't promise the same design.
+    expect(baselineTip(base)).toBe(
+      'Show “Coastal calm” as it was before it was forked, at the same reply as “Bold concrete” and “Heritage plum”, first on the stage'
+    );
+    // Two of them shown, with the first conversation.
+    expect(baselineNote(baselineOf(['root', 'bold-concrete', 'heritage-plum'], directions)!)).toBe(
+      'Where “Bold concrete” was forked, at the same reply as “Heritage plum”'
+    );
+  });
+
+  it('names one branch alone when the others shown were forked elsewhere (#5408)', () => {
+    // A later reply of the same conversation, and a reply of another conversation with the same message ID, are other
+    // starting points.
+    const base = baselineOf(['coastal-calm', 'later', 'nested'], directions)!;
+    expect(base.shared.map((c) => c.id)).toEqual(['coastal-calm']);
+    expect(baselineNote(base)).toBe('Where “Coastal calm” was forked');
+    expect(baselineTip(base)).toBe('Show “Coastal calm” as it was before it was forked, first on the stage');
   });
 });
 

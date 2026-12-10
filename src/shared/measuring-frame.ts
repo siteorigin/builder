@@ -14,6 +14,13 @@ import type { PaletteScheme } from '@shared/color-scheme';
 export const MEASURING_SESSION_PREFIX = 'so-measure-';
 
 /**
+ * How the name of a Design Variations artboard's frame starts (#5408): a measuring frame whose bridge also hands a
+ * trackpad's pinch or a Ctrl/Cmd+wheel over its page to the stage, to zoom it, rather than letting it scroll the page
+ * (see `onBoard` in runtime/bridge/state.js).
+ */
+export const BOARD_SESSION_PREFIX = `${MEASURING_SESSION_PREFIX}board-`;
+
+/**
  * `scheme`: on a site with a dark palette, the palette the page shows. The frame's own color scheme is what the page's
  * prefers-color-scheme reads, as on the canvas (Canvas.tsx), whatever this computer's setting.
  */

@@ -4,6 +4,7 @@
 // artboard; a follow-up sent from a branch's artboard updates that artboard live; Escape goes back to the single canvas.
 // Then (#5177) a branch's whole design is applied to the canvas and undone, and colours picked from one branch and a
 // section with its image from another are applied as a step each, every branch adopted from keeping its head.
+// Last (#5408), a pinch over an artboard's page zooms the stage, and a card renames its branch and hides it.
 // A scripted model drives the app's real adapter and orchestrator.
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -347,6 +348,43 @@ try {
   await eventually(async () => assert.notEqual((await snapshot()).state.pages[home].rootIds[0], 'n_e2eshore'));
   assert.equal((await snapshot()).state.assets.assets.a_e2eshore, undefined);
   assert.equal(await canvasHas(CORAL), true);
+
+  step('a pinch over an artboard’s page zooms the stage, and a card renames its branch and hides it from the stage');
+  const zoomBar = stage().getByRole('group', { name: 'Stage zoom' });
+  const level = async () => Number(((await zoomBar.locator('.variations-zoom-level').textContent()) ?? '').replace('%', ''));
+  await zoomBar.getByRole('button', { name: 'Fit' }).click();
+  const fitted = await level();
+  const over = await box(card(coastalId).locator('iframe'));
+  // Turned at the main process with Ctrl held, as a trackpad's pinch arrives: it reaches the page's own document, never
+  // the editor's, and its bridge hands it to the stage.
+  await session.app.evaluate(
+    ({ BrowserWindow }, { url, x, y }) => {
+      const wc = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL() === url).webContents;
+      wc.sendInputEvent({ type: 'mouseMove', x, y });
+      wc.sendInputEvent({ type: 'mouseWheel', x, y, deltaX: 0, deltaY: 120, modifiers: ['control'] });
+    },
+    { url: page().url(), x: Math.round(over.x + over.width / 2), y: Math.round(over.y + over.height / 2) }
+  );
+  await eventually(async () => assert.notEqual(await level(), fitted));
+  assert.equal(await zoomBar.getByRole('button', { name: 'Fit' }).getAttribute('aria-pressed'), 'false');
+  await page().screenshot({ path: `${SHOTS}/design-variations-pinched.png` });
+  await zoomBar.getByRole('button', { name: 'Fit' }).click();
+  // Renamed from its card: the card, and the lists, show the new name.
+  await card(rootId).locator('[data-variations-more]').click();
+  await page().getByRole('menu').getByRole('menuitem', { name: 'Rename…' }).click();
+  const renameDialog = page().getByRole('dialog', { name: 'Rename branch' });
+  await renameDialog.getByRole('textbox', { name: 'Branch name' }).fill('Teal first');
+  await renameDialog.getByRole('button', { name: 'Rename' }).click();
+  await renameDialog.waitFor({ state: 'detached' });
+  await eventually(async () => assert.equal(await card(rootId).locator('.variations-card-title').textContent(), 'Teal first'));
+  // Hidden from its card: Branches puts it back.
+  await card(coastalId).locator('[data-variations-more]').click();
+  await page()
+    .getByRole('menu')
+    .getByRole('menuitem', { name: /Hide from the stage/ })
+    .click();
+  await eventually(async () => assert.equal(await stage().locator('.variations-card').count(), 2));
+  assert.match((await stage().locator('[data-variations-branches]').textContent()) ?? '', /2 of 3 branches/);
 
   assert.deepEqual(session.pageErrors, [], 'no page errors');
   assert.equal((await ok('session.close')).ended, 'quit');

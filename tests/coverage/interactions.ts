@@ -5710,10 +5710,16 @@ export const INTERACTIONS: Interaction[] = [
       'item:DesignVariations:<data>',
       'item:DesignVariations:Apply whole design…',
       'item:DesignVariations:Choose changes…',
+      'item:DesignVariations:Open in chat',
+      'item:DesignVariations:Hand off to parent',
+      'item:DesignVariations:Hand off to a new conversation',
+      'item:DesignVariations:Hide from the stage',
+      'item:DesignVariations:Rename…',
+      'item:DesignVariations:Delete…',
       'dialog:Choose changes › Apply changes'
     ],
     outcome:
-      'Design Variations opens between the sidebars with the chat beside it, one live artboard per branch (the one on the canvas ringed), at the width chosen and scrolled together; a follow-up sent from a branch’s artboard updates that artboard alone; a branch’s whole design, or the style groups, sections and pages ticked of it, apply to the canvas as one Undo step with the components and media they need (named before they are applied), leaving the branches they came from as they were; Combine variations names the branches on the stage in the open conversation’s message box, each once after what was written, and a forked artboard’s Hand off to parent opens the conversation it came from (a new one when that was deleted) with the branch named there (#5178); a request naming branches can read their exact saved design and opens the edit tools their changes need; Escape goes back to the single canvas',
+      'Design Variations opens between the sidebars with the chat beside it, one live artboard per branch (the one on the canvas ringed), at the width chosen and scrolled together; a follow-up sent from a branch’s artboard updates that artboard alone; a branch’s whole design, or the style groups, sections and pages ticked of it, apply to the canvas as one Undo step with the components and media they need (named before they are applied), leaving the branches they came from as they were; Combine variations names the branches on the stage in the open conversation’s message box, each once after what was written, and a forked artboard’s Hand off to parent opens the conversation it came from (a new one when that was deleted) with the branch named there (#5178); each branch’s card hides it from the stage while more than two show, and renames or deletes its branch (asked first, as the conversation manager asks) without leaving the stage (#5408); a trackpad’s pinch or Ctrl/Cmd+wheel, over the stage or over a page, zooms the stage smoothly, and the Baseline names every branch shown that was forked at its point (#5408); a request naming branches can read their exact saved design and opens the edit tools their changes need; Escape goes back to the single canvas',
     scenario: 'Business starter · scripted model server',
     proof: [
       {
@@ -5738,6 +5744,11 @@ export const INTERACTIONS: Interaction[] = [
         kind: 'e2e',
         step: 'colors picked from one branch and a section with its image from another apply as one step each, both branches kept'
       },
+      {
+        test: 'tests/e2e/design-variations.mjs',
+        kind: 'e2e',
+        step: 'a pinch over an artboard’s page zooms the stage, and a card renames its branch and hides it from the stage'
+      },
       { test: 'tests/unit/design-variations-browser.test.ts', kind: 'unit' },
       {
         test: 'tests/unit/design-variations-browser.test.ts',
@@ -5749,6 +5760,33 @@ export const INTERACTIONS: Interaction[] = [
         kind: 'unit',
         step: 'starts a new conversation for the handoff when the parent was deleted meanwhile (#5178)'
       },
+      {
+        test: 'tests/unit/design-variations-browser.test.ts',
+        kind: 'unit',
+        step: 'hides a card from its own menu, making room for another branch, never below two (#5408)'
+      },
+      {
+        test: 'tests/unit/design-variations-browser.test.ts',
+        kind: 'unit',
+        step: 'renames a branch from its card, keeping its page and the chat’s title in step (#5408)'
+      },
+      {
+        test: 'tests/unit/design-variations-browser.test.ts',
+        kind: 'unit',
+        step: 'keeps a narrow card’s actions on its card, folding Open in chat and Hand off into its More menu (#5408)'
+      },
+      {
+        test: 'tests/unit/design-variations-browser.test.ts',
+        kind: 'unit',
+        step: 'deletes a branch from its card once confirmed, as the conversation manager does (#5408)'
+      },
+      {
+        test: 'tests/unit/design-variations-browser.test.ts',
+        kind: 'unit',
+        step: 'zooms the stage by a pinch or Ctrl/Cmd+wheel, over its own surface or over a page, as its zoom bar does (#5408)'
+      },
+      { test: 'tests/unit/board-zoom-bridge.test.ts', kind: 'unit' },
+      { test: 'tests/unit/board-zoom.test.ts', kind: 'unit' },
       { test: 'tests/unit/branch-handoff.test.ts', kind: 'unit' },
       {
         test: 'tests/unit/chat-mentions-agent.test.ts',
