@@ -40,7 +40,9 @@ const BRIDGE = `
   window.calls = [];
   const answers = {
     'ai.organizeConversations': (organization, revision) => ({ organization, revision: revision + 1 }),
-    'ai.openConversation': (id) => ({ id, title: 'Thread ' + id, createdAt: '2026-12-01T00:00:00.000Z', messages: [] })
+    'ai.openConversation': (id) => ({ id, title: 'Thread ' + id, createdAt: '2026-12-01T00:00:00.000Z', messages: [] }),
+    // Thread a's own design is off the canvas, and no other conversation keeps it (#5429).
+    'ai.designsLost': (id) => (id === 'c_a' ? ['c_a'] : [])
   };
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
@@ -207,6 +209,13 @@ describe.skipIf(!browserInstalled)('organizing conversations in the manager (#45
       kind: 'keep',
       text: 'Its 2 branches keep their messages and their designs, and say they were forked from this one.'
     });
+    // Its own design, off the canvas, goes with it, though its branches keep theirs (#5429).
+    expect(asked.details).toContainEqual({
+      kind: 'lose',
+      text: 'Its design isn’t the one on the canvas, so it goes too and can’t be reopened.'
+    });
+    expect(asked.details).toContainEqual({ kind: 'keep', text: 'The design on the canvas stays, and you can still undo its changes.' });
+    expect(await page.evaluate("window.calls.filter((c) => c[0] === 'ai.designsLost').map((c) => c[1])")).toEqual([['c_a', 'w']]);
     await page.evaluate('window.answer(false)');
     // One with no branches says nothing of them.
     await page.getByRole('button', { name: 'Delete “Thread d”' }).click();
@@ -214,6 +223,9 @@ describe.skipIf(!browserInstalled)('organizing conversations in the manager (#45
     const plain = await page.evaluate<{ body: string; details: Array<{ text: string }> }>('window.confirming()');
     expect(plain.body).toBe('Only this conversation is deleted. Your other conversations stay.');
     expect(plain.details.some((d) => /branch/.test(d.text))).toBe(false);
+    // Its design is kept: every change the AI made stays on the site.
+    expect(plain.details.map((d) => d.text)).toContain('Changes the AI made to your site stay, and you can still undo them.');
+    expect(plain.details.some((d) => /reopened/.test(d.text))).toBe(false);
     await page.evaluate('window.answer(false)');
   });
 
