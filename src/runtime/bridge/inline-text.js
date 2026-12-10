@@ -125,12 +125,6 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
     // Text a code placement's author marked is the marked element; anything else, the editor's own element.
     const named = desc && desc.bind ? (el) => marksText(el, desc) : (el) => el.hasAttribute('data-so-node') && sameDesc(descOf(el), desc);
     while (clicked && !named(clicked)) clicked = clicked.parentElement;
-    // The text pressed has been re-rendered since (the save of the text edited before it reached the page, #5297): it is
-    // the same text where the page shows it only once, with the words pressed in it, and the caret finds them below.
-    if (!clicked && hit.click && hit.at && target && !target.isConnected) {
-      const copies = findAll(desc).filter(desc && desc.bind ? typeableText : shownText);
-      if (copies.length === 1 && textNodes(copies[0]).filter((n) => n.nodeValue === hit.at.text).length === 1) clicked = copies[0];
-    }
     // The text double-clicked has been replaced since (the page updated): what the author meant to edit is gone.
     if (!clicked) return send('textCancel', { desc, editId });
   }
@@ -171,7 +165,7 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
   let node = hit && hit.at && hit.at.node.deref();
   // The words under the pointer changed before the editor answered: the word clicked is no longer there.
   if (node && el.contains(node) && node.nodeValue !== hit.at.text) return send('textCancel', { desc, editId });
-  if (node && !el.contains(node)) node = textNodes(el).find((n) => n.nodeValue === hit.at.text);
+  if (node && !el.contains(node)) node = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.nodeValue === hit.at.text);
   const rich = el.classList.contains('so-rich');
   // before: the plain text shown as the edit began, so the editor can tell what the author typed over.
   bridge.editing = {
@@ -185,10 +179,9 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
     base: editedForm(el, rich),
     keep: !!keep,
     composing: false,
-    // Which of the copies the page shows is edited, and how many there are: the edit carries on in the same one should
-    // an update re-render it (carryEdit).
-    nth: findAll(desc).indexOf(el),
-    copies: findAll(desc).length,
+    // The page shows this text once, as the only copy of it: an edit carries on through an update that renders it again
+    // only then (carryEdit), where which copy is which cannot be mistaken.
+    single: findAll(desc).length === 1 && findAll(desc)[0] === el,
     caret: null
   };
   // Kept text put back is the element's text from here, typed over the element's own as before. Kept text the element
@@ -312,6 +305,21 @@ function noteCaret() {
   e.caret = [charsTo(e.el, s.anchorNode, s.anchorOffset), charsTo(e.el, s.focusNode, s.focusOffset)];
   // The places themselves too: typed text carried over as its own nodes takes them along (a new, empty line included).
   e.caretAt = [s.anchorNode, s.anchorOffset, s.focusNode, s.focusOffset];
+  // And the way to them through the text's markup, for the same markup rendered again (an empty line already there).
+  e.caretPath = [pathTo(e.el, s.anchorNode), s.anchorOffset, pathTo(e.el, s.focusNode), s.focusOffset];
+}
+/** The child indexes from `el` down to `node`, inside it. */
+function pathTo(el, node) {
+  const path = [];
+  for (let n = node; n !== el; n = n.parentNode) path.unshift([...n.parentNode.childNodes].indexOf(n));
+  return path;
+}
+/** The place a path (pathTo) and an offset name inside `el`, when `el` has it. */
+function atPath(el, path, offset) {
+  let n = el;
+  for (const i of path) n = n && n.childNodes[i];
+  const max = !n ? -1 : n.nodeType === Node.TEXT_NODE ? n.length : n.childNodes.length;
+  return n && offset <= max ? [n, offset] : null;
 }
 /** The caret and the selection put back where noteCaret last saw them, in the element the edit is in now. */
 function restoreCaret(e) {
@@ -319,7 +327,10 @@ function restoreCaret(e) {
   const r = document.createRange();
   const at = e.caretAt;
   const moved = at && e.el.contains(at[0]) && e.el.contains(at[2]);
-  const [anchor, focus] = moved ? [at.slice(0, 2), at.slice(2)] : e.caret.map((c) => placeAt(e.el, c));
+  // The same markup rendered again: the same places in it. Otherwise as far into the words as they were.
+  const p = e.caretPath;
+  const same = !moved && p && e.el.innerHTML === e.original ? [atPath(e.el, p[0], p[1]), atPath(e.el, p[2], p[3])] : null;
+  const [anchor, focus] = moved ? [at.slice(0, 2), at.slice(2)] : same && same[0] && same[1] ? same : e.caret.map((c) => placeAt(e.el, c));
   const s = getSelection();
   s.removeAllRanges();
   r.setStart(...anchor);
@@ -332,16 +343,16 @@ function restoreCaret(e) {
  * the element the page shows in its place, the same copy of the same text, with what was typed in it and the caret and
  * the keyboard where they were. False when it cannot carry on, and the edit ends as it did: the
  * keyboard was elsewhere (the toolbar, a field, another window), the update changed this text too (what was typed is
- * checked against it), the page shows other copies now or none that takes the keyboard, a composition or the link field
+ * checked against it), the page shows the text more than once, or not as one copy that takes the keyboard, a composition or the link field
  * is open.
  */
 export function carryEdit() {
   const e = bridge.editing;
-  if (!e || e.el.isConnected || markMoved(e) || e.composing || bridge.linkEditor || e.nth < 0) return false;
+  if (!e || e.el.isConnected || markMoved(e) || e.composing || bridge.linkEditor || !e.single) return false;
   const at = document.activeElement;
   if (!document.hasFocus() || (at && at !== document.body && at !== document.documentElement)) return false;
   const all = findAll(e.desc);
-  const next = all.length === e.copies ? all[e.nth] : null;
+  const next = all.length === 1 ? all[0] : null;
   if (!next || next.tagName !== e.el.tagName || next.classList.contains('so-rich') !== e.rich || next.hasAttribute('contenteditable'))
     return false;
   if (!(e.desc.bind ? typeableText : shownText)(next)) return false;
@@ -357,6 +368,7 @@ export function carryEdit() {
   // it (its markup or its marker; not how a focus style shows it): the edit ends as it would have without carrying on,
   // and the element is as the page made it.
   if (
+    bridge.editing !== e ||
     document.activeElement !== next ||
     !next.isConnected ||
     next.innerHTML !== own ||

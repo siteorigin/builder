@@ -306,7 +306,7 @@ describe.skipIf(!browserInstalled)('where the keyboard is, as the bridge reports
 
   it('keeps the caret on a new, empty line of rich text through an update that renders it again (#5297)', async () => {
     const copy = frame.locator('[data-so-node="copy"]');
-    const html = await copy.evaluate((el) => el.innerHTML);
+    const html = await copy.evaluate((el) => (el as HTMLElement).innerHTML);
     await editText('e-line', 'copy');
     await page.keyboard.press('ControlOrMeta+End');
     await page.keyboard.press('Enter');
@@ -320,9 +320,36 @@ describe.skipIf(!browserInstalled)('where the keyboard is, as the bridge reports
     })()`);
     await expect.poll(() => copy.getAttribute('contenteditable')).not.toBeNull();
     await page.keyboard.type('Z');
-    const lines = await copy.evaluate((el) => [...el.querySelectorAll('p')].map((p) => p.textContent));
+    const lines = await copy.evaluate((el) => [...(el as HTMLElement).querySelectorAll('p')].map((p) => p.textContent));
     expect(lines.at(-1)).toBe('Z');
     expect(lines.at(-2)).not.toMatch(/Z$/);
+    expect(await ends()).toEqual([]);
+    await post('commitTextEdit', {});
+    await expect.poll(() => copy.getAttribute('contenteditable')).toBeNull();
+  });
+
+  it('keeps the caret on an empty line already there through an update that renders the same rich text again (#5297)', async () => {
+    const copy = frame.locator('[data-so-node="copy"]');
+    const html = '<p>First line</p><p><br></p>';
+    const render = () =>
+      frame.evaluate(`(() => {
+        const fresh = document.createElement('div');
+        fresh.className = 'so-rich';
+        fresh.setAttribute('data-so-node', 'copy');
+        fresh.setAttribute('data-so-ctx', 'page:p');
+        fresh.innerHTML = ${JSON.stringify(html)};
+        document.querySelector('[data-so-node="copy"]').replaceWith(fresh);
+      })()`);
+    await render();
+    await editText('e-empty', 'copy');
+    await page.keyboard.press('ControlOrMeta+End');
+    await render();
+    await expect.poll(() => copy.getAttribute('contenteditable')).not.toBeNull();
+    await page.keyboard.type('Y');
+    expect(await copy.evaluate((el) => [...(el as HTMLElement).querySelectorAll('p')].map((p) => p.textContent))).toEqual([
+      'First line',
+      'Y'
+    ]);
     expect(await ends()).toEqual([]);
     await post('commitTextEdit', {});
     await expect.poll(() => copy.getAttribute('contenteditable')).toBeNull();
