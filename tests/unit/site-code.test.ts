@@ -124,6 +124,9 @@ describe('head code', () => {
       // Moved to the body, its styles would follow the head's own and win over them.
       ['<noscript><style>body { color: white }</style><img src="/p.gif" alt=""></noscript>', /cannot also hold <meta>, <link> or <style>/],
       ['<noscript><iframe src="/x"></iframe><meta name="a" content="b"></noscript>', /cannot also hold/],
+      // In the body, a tabindex could put it before the skip link.
+      ['<noscript><img src="/p.gif" alt="" tabindex="1"></noscript>', /tabindex/],
+      ['<noscript><iframe src="/x" tabindex="0"></iframe></noscript>', /tabindex/],
       ['<noscript><script>track()</script></noscript>', /a <script> in it never would/],
       ['<noscript><noscript></noscript></noscript>', /another <noscript>/],
       ['<noscript><title>Mine</title></noscript>', /<title> cannot go in a <noscript>/],
@@ -147,6 +150,10 @@ describe('head code', () => {
     ];
     for (const [code, message] of cases) expect(headCodeProblem(code)?.message, code).toMatch(message);
     expect(headCodeProblem('<meta name="a" content="b">\n<noscript>\n  <span></span>\n</noscript>')).toMatchObject({ line: 3, column: 3 });
+    expect(headCodeProblem('<meta name="a" content="b">\n  <noscript><style>a {}</style><img src="/p.gif"></noscript>')).toMatchObject({
+      line: 2,
+      column: 3
+    });
   });
 
   it('puts a <noscript> with an image or frame at the start of the body, where it leaves the head whole', () => {
@@ -223,9 +230,9 @@ describe('head code', () => {
     const script = '<script>const text = `one\n\n\ntwo`;</script>';
     expect(headCodeWithoutComments(script)).toBe(script);
     // A <noscript>'s comments go too, and nothing that only looks like one.
-    expect(headCodeWithoutComments('<noscript><!-- data-so-node --><img src="/p.gif"><!-- x --></noscript>')).toBe(
-      '<noscript><img src="/p.gif"></noscript>'
-    );
+    expect(
+      headCodeWithoutComments('<meta name="a" content="b">\n<noscript><!-- data-so-node --><img src="/p.gif"><!-- x --></noscript>')
+    ).toBe('<meta name="a" content="b">\n<noscript><img src="/p.gif"></noscript>');
     const lookalike = '<noscript><img alt="<!-- x -->" src="/p.gif"></noscript>\n<noscript><style>/* <!-- y --> */</style></noscript>';
     expect(headCodeWithoutComments(lookalike)).toBe(lookalike);
     // A comment followed by more than a short run of space before its line ends still goes with its line.

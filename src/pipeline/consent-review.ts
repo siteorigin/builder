@@ -12,7 +12,7 @@
  */
 import type { ProjectState } from '@shared/types';
 import { asksConsent, usableIntegrations } from '@shared/integrations';
-import { headCodeByConsent, siteHeadCode } from '@shared/site-code';
+import { headCodeByConsent, headCodeLeftOut, siteHeadCode } from '@shared/site-code';
 import { publishedHeadParts } from '@generator/privacy-consent';
 import { showsTurnstile } from '@generator/turnstile';
 import type { ConsentChange } from '@engine/consent-review';
@@ -30,11 +30,13 @@ export function consentChange(before: ProjectState, after: ProjectState): Consen
   if (!asksConsent(before.site) || asksConsent(after.site)) return null;
   const { waits } = publishedHeadParts({ ...after.site, privacyConsent: true });
   const turnstile = showsTurnstile(after);
-  if (!waits && !turnstile) return null;
+  // The head code's <noscript> fallbacks, left out while it asks, load for visitors without scripts once it stops.
+  const left = headCodeLeftOut(siteHeadCode(after.site));
+  if (!waits && !turnstile && !left) return null;
   const loads = [
     ...usableIntegrations(after.site).map(({ integration }) => integration.name),
-    ...(headCodeByConsent(siteHeadCode(after.site)).waits ? [CONSENT_HEAD_CODE] : []),
+    ...(headCodeByConsent(siteHeadCode(after.site)).waits || left ? [CONSENT_HEAD_CODE] : []),
     ...(turnstile ? [CONSENT_TURNSTILE] : [])
   ];
-  return { loads, key: `consent\u0000${JSON.stringify([waits, turnstile])}` };
+  return { loads, key: `consent\u0000${JSON.stringify([waits, turnstile, left])}` };
 }

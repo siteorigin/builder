@@ -330,23 +330,36 @@ export const CONSENT_SLOT_ATTR = 'data-so-consent-slot';
  * Markup that does not pass its check is used for neither.
  */
 export function headCodeByConsent(text: string): { now: string; waits: string } {
+  const { now, waits } = splitByConsent(text);
+  return { now, waits };
+}
+
+/**
+ * The <noscript> fallbacks the website leaves out of head markup while the site asks for consent (see
+ * headCodeByConsent), each in its order, one a line, or '' for none. They wait as much as what the template holds:
+ * switched off, the site loads them for a visitor without scripts.
+ */
+export const headCodeLeftOut = (text: string): string => splitByConsent(text).left;
+
+function splitByConsent(text: string): { now: string; waits: string; left: string } {
   const clean = headCodeWithoutComments(text);
   const elements: HeadElement[] = [];
-  if (!clean || checked(clean, () => readHead(clean, elements))) return { now: '', waits: '' };
+  if (!clean || checked(clean, () => readHead(clean, elements))) return { now: '', waits: '', left: '' };
   const now: string[] = [];
   const waits: string[] = [];
+  const left: string[] = [];
   let slots = 0;
   for (const el of elements) {
     const markup = clean.slice(el.start, el.end);
-    if (el.name === 'noscript' && waitsForConsent(el)) continue;
-    if (!waitsForConsent(el)) now.push(markup);
+    if (el.name === 'noscript' && waitsForConsent(el)) left.push(markup);
+    else if (!waitsForConsent(el)) now.push(markup);
     else if (mayStyle(el)) {
       const tag = el.name.length + 1;
       now.push(`<meta name="${CONSENT_SLOT_NAME}" content="${slots}">`);
       waits.push(`${markup.slice(0, tag)} ${CONSENT_SLOT_ATTR}="${slots++}"${markup.slice(tag)}`);
     } else waits.push(markup);
   }
-  return { now: now.join('\n'), waits: waits.join('\n') };
+  return { now: now.join('\n'), waits: waits.join('\n'), left: left.join('\n') };
 }
 
 /** Reads a comment at `i`, giving the index after it. A comment HTML reads as empty would end Svelte's {@html} early. */
@@ -437,6 +450,9 @@ function readElement(
       throw new Refusal('The website already sets the viewport, for its layouts at every size.', at);
   }
   if (name === 'iframe' && attrs.has('srcdoc')) throw new Refusal('A frame in a <noscript> loads its page from src, not srcdoc.', at);
+  // It goes in the body (headCodeByPlace), where a tabindex could put it before the skip link.
+  if (allowed === NOSCRIPT_ELEMENTS && BODY_FALLBACK.has(name) && attrs.has('tabindex'))
+    throw new Refusal('A fallback in a <noscript> is never focused by keyboard: leave out its tabindex.', at);
   if (VOID.has(name)) return { end: i, name, raw: false, attrs };
   if (selfClosed) throw new Refusal(`<${name}/> does not close in HTML: write <${name}></${name}>.`, at);
   // The text of a script, style or frame ends at its first end tag, whatever it is inside, and so, where scripts run,

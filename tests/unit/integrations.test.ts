@@ -1342,7 +1342,7 @@ describe('asking visitors for consent', () => {
     // A stylesheet of the site's own can still @import one from elsewhere.
     const styles = '<noscript><style>@import url(https://px.example.net/visit.css);</style></noscript>';
     const later = '<noscript><meta name="a" content="b"><link rel="stylesheet" href="/no-js.css"></noscript>';
-    const meta = '<noscript><meta name="x" content="y"></noscript>';
+    const meta = '<noscript><meta name="x" content="y"><meta name="z" content="w"></noscript>';
     const { now, waits } = headCodeByConsent([VERIFY, GTM, pixel, own, frame, outside, styles, later, meta].join('\n'));
     expect(now.split('\n')).toEqual([VERIFY, meta]);
     // Not even in the template, which nothing reads it from: a visitor who accepts runs the script beside it.

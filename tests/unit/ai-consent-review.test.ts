@@ -196,6 +196,21 @@ describe('consent changes', () => {
     expect(consentChange(other, off(other))!.key).not.toBe(consentChange(fathom, off(fathom))!.key);
   });
 
+  it('name the head code’s <noscript> fallbacks, left out while the site asks, as what switching it off releases (#5208)', () => {
+    const pixel = (id: string) => `<noscript><img src="https://px.example.net/tr?id=${id}" alt=""></noscript>`;
+    const off = (state: ProjectState) => applyOperations(state, [OFF]).state;
+    const alone = asking([{ type: 'site.update', headCode: pixel('1') }]);
+    expect(consentChange(alone, off(alone))).toMatchObject({ loads: [CONSENT_HEAD_CODE] });
+    const withFathom = asking([{ type: 'site.update', integrations: FATHOM, headCode: pixel('1') }]);
+    expect(consentChange(withFathom, off(withFathom))).toMatchObject({ loads: ['Fathom Analytics', CONSENT_HEAD_CODE] });
+    // Another pixel is another change.
+    const other = asking([{ type: 'site.update', headCode: pixel('2') }]);
+    expect(consentChange(other, off(other))!.key).not.toBe(consentChange(alone, off(alone))!.key);
+    // A fallback of <meta> alone loads at once either way: nothing is released.
+    const meta = asking([{ type: 'site.update', headCode: '<noscript><meta name="a" content="b"></noscript>' }]);
+    expect(consentChange(meta, off(meta))).toBeNull();
+  });
+
   it('are asked about in the app’s words, with what loads for its dialog', () => {
     const consent = { loads: ['Fathom Analytics', CONSENT_HEAD_CODE] };
     const q = formRoutingQuestion([], { consent });
