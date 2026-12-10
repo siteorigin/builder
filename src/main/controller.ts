@@ -206,7 +206,7 @@ import { ProjectLifecycle, type HostToolsOptions } from './controller/lifecycle'
 import type { RecordFormat } from '@shared/record-table';
 import { ExternalChanges } from './controller/external-changes';
 import { EditingCoordinator } from './controller/editing';
-import { AssetCoordinator } from './controller/assets';
+import { AssetCoordinator, type ImportAssetsAnswer } from './controller/assets';
 import { LibraryCoordinator } from './controller/library';
 import { PostsImport } from './controller/posts-import';
 import { SourceCoordinator } from './controller/sources';
@@ -1483,7 +1483,7 @@ export class Controller {
     choices?: ImportChoices,
     library?: LibraryImport,
     stock?: StockImport
-  ): Promise<{ ok: boolean; assetIds: string[]; restoredAssetIds?: string[]; message?: string; note?: string; ops?: EditOperation[] }> {
+  ): Promise<ImportAssetsAnswer> {
     return this.assets.importAssets(paths, only, choices, library, stock);
   }
 

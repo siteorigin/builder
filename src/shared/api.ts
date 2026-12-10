@@ -3766,6 +3766,22 @@ export interface PostImportResult {
   message?: string;
 }
 
+/** What an import of files into Assets did (importAssets). */
+export interface ImportAssetsResult {
+  ok: boolean;
+  /** The records the files are, each once: new ones, and ones already in the library that a file matched. */
+  assetIds: string[];
+  /**
+   * Each file that arrived, by the path it was given as, and the record it is (#5389): a file that matched one already
+   * in the library names that one. A file that could not be added is not here.
+   */
+  files?: Array<{ path: string; assetId: string }>;
+  /** Fonts already in the library whose missing file the import put back (#1425). */
+  restoredAssetIds?: string[];
+  message?: string;
+  note?: string;
+}
+
 export interface ImportChoices {
   /** The opening of the project the files were reviewed in (its snapshot's workspaceKey); any other refuses the import. */
   opening: string;
@@ -4695,17 +4711,7 @@ export interface BuilderApi {
      * review: which photos become web-sized copies, and the opening the review was made in. `note` says what was
      * done differently from what was asked (a copy that would be no smaller), without anything having failed.
      */
-    importAssets(
-      paths?: string[],
-      only?: AssetRecord['kind'],
-      choices?: ImportChoices
-    ): Promise<{
-      ok: boolean;
-      assetIds: string[];
-      /** Fonts already in the library whose missing file the import put back (#1425). */ restoredAssetIds?: string[];
-      message?: string;
-      note?: string;
-    }>;
+    importAssets(paths?: string[], only?: AssetRecord['kind'], choices?: ImportChoices): Promise<ImportAssetsResult>;
     /**
      * Write images pasted with no file of their own (a screenshot on the clipboard) where importAssets can read them
      * (#1410): PNG, JPEG, GIF, WebP or AVIF, at most four for a message (`into` 'chat', the default) and MAX_URL_IMAGES
