@@ -206,9 +206,6 @@
   }
   /* The files that differ (#4620): each a row that opens on how it differs, line by line, as a code diff. Outside
      Developer mode they sit folded under Technical details (#5246). */
-  .version-diffs-details > .version-review-lead {
-    margin-top: 6px;
-  }
   .version-diffs ul {
     display: flex;
     flex-direction: column;
