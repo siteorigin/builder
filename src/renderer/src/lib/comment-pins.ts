@@ -29,6 +29,8 @@ import { newId } from '@shared/ids';
 import { api, getOverlay, getState, openRunThread, setState, toast, type State } from '../store';
 import { activeWorkspace } from './workspace';
 import { captureCanvasRect, canvasFrame, frameSettled } from './canvas-capture';
+import { addNoteAt } from './notes';
+import { showProjectNotes } from './project-tasks';
 import {
   type PageRect,
   pinKey,
@@ -49,7 +51,9 @@ import {
   endedStatus,
   withRunStatus,
   withPinReopened,
-  withoutDonePins
+  withoutDonePins,
+  withoutPin,
+  pinNoteDraft
 } from './comment-pin-state';
 
 export * from './comment-pin-state';
@@ -386,6 +390,46 @@ export function pinsSent(sent: ReadonlyArray<{ id: string; key: string }> | unde
   const open = s.openPin ? next.pins.find((p) => p.id === s.openPin) : undefined;
   setState({ commentPins: next, ...(s.openPin && (!open || open.sent) ? { openPin: null } : {}) });
   reconcileSentPins(run.conversationId);
+}
+
+// ---------------------------------------------------------------------------
+// Save as a note (#5313)
+// ---------------------------------------------------------------------------
+
+/** The pins being saved as notes: a second press waits for the first. */
+const savingNotes = new Set<string>();
+export const isSavingPinNote = (id: string): boolean => savingNotes.has(id);
+
+/**
+ * Save a pin to Notes & tasks as a note on its element, at its width (lib/comment-pin-state pinNoteDraft), with or
+ * without an AI to send it to. Once the note is kept the pin leaves the page, its crop with it, and Notes & tasks is
+ * offered; a refusal (main's, or why the pin can't be a note yet) leaves it as it was, to change and save again.
+ */
+export async function savePinAsNote(id: string): Promise<boolean> {
+  const s = getState();
+  const opening = s.snapshot?.workspaceKey;
+  const pin = s.commentPins.pins.find((p) => p.id === id);
+  if (!opening || !pin || savingNotes.has(id)) return false;
+  // Handed to the AI chat and not sent yet: it is that message's until it is sent or discarded there.
+  if (s.chatRequest?.pins?.some((p) => p.id === id)) {
+    setState({ aiOpen: true });
+    return (toast('This pin is waiting in the AI chat. Send or discard it there first.', 'info'), false);
+  }
+  const draft = pinNoteDraft(pin);
+  if ('error' in draft) return (toast(draft.error, 'info'), false);
+  savingNotes.add(id);
+  try {
+    if (!(await addNoteAt(opening, draft))) return false;
+    const now = getState();
+    if (now.snapshot?.workspaceKey !== opening) return true;
+    stopCrop(id);
+    const pins = withoutPin(now.commentPins, id);
+    setState({ commentPins: pins, ...(now.openPin === id ? { openPin: null } : {}) });
+    toast('Saved to Notes & tasks.', 'info', { label: 'Show notes', run: showProjectNotes, opening });
+    return true;
+  } finally {
+    savingNotes.delete(id);
+  }
 }
 
 // ---------------------------------------------------------------------------

@@ -384,8 +384,8 @@ function StartView({ trigger }: { trigger: React.RefObject<HTMLButtonElement | n
         ) : mode === 'review' ? (
           <>
             <p className="share-lead">
-              Show a client the site without a live session: save pictures of the pages you choose, at the widths you choose, as one
-              file they open in any browser.
+              Show a client the site without a live session: save pictures of the pages you choose, at the widths you choose, as one file
+              they open in any browser.
             </p>
             <p className="share-hint">The file works on its own, so Builder needn’t stay open.</p>
             <button
@@ -403,12 +403,9 @@ function StartView({ trigger }: { trigger: React.RefObject<HTMLButtonElement | n
         ) : (
           <>
             <p className="share-lead">
-              Give writers a personal link to draft posts and pages in their browser. You review what they send before it goes on
-              the site.
+              Give writers a personal link to draft posts and pages in their browser. You review what they send before it goes on the site.
             </p>
-            <p className="share-hint">
-              While Builder is closed, what they send waits at the relay, encrypted, for up to 30 days.
-            </p>
+            <p className="share-hint">While Builder is closed, what they send waits at the relay, encrypted, for up to 30 days.</p>
             <button
               type="button"
               className="btn btn-primary share-start"
