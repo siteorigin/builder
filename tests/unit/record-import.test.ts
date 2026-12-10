@@ -1751,7 +1751,11 @@ describe('HTML cells and pictures by their web addresses (#5394)', () => {
 
   it('reads Markdown with a tag further in as Markdown, and a cell starting with an inline element as HTML', () => {
     const s = courses();
-    const p = plan(s, [header, ['Markdown', 'markdown', '**Bold** and <em>tagged</em>', ''], ['Inline', 'inline', '<strong>Only</strong> this', '']]);
+    const p = plan(s, [
+      header,
+      ['Markdown', 'markdown', '**Bold** and <em>tagged</em>', ''],
+      ['Inline', 'inline', '<strong>Only</strong> this', '']
+    ]);
     expect(p.problems).toEqual([]);
     // The text form keeps a tag as its words, as it always has.
     expect(summaryOf(s, p, 'markdown')).toEqual([{ type: 'p', spans: [{ text: 'Bold', strong: true }, { text: ' and <em>tagged</em>' }] }]);
@@ -1761,7 +1765,12 @@ describe('HTML cells and pictures by their web addresses (#5394)', () => {
   it('holds a picture’s address beside its record, out of the entry’s values, and counts each address once', () => {
     const s = courses();
     const url = 'https://cdn.prod.website-files.com/6571d2a0/65f0-soil.jpg';
-    const p = plan(s, [header, ['Soil', 'soil', '', url], ['Clay', 'clay', '', ` ${url} `], ['Sand', 'sand', '', 'http://framerusercontent.com/images/sand.png']]);
+    const p = plan(s, [
+      header,
+      ['Soil', 'soil', '', url],
+      ['Clay', 'clay', '', ` ${url} `],
+      ['Sand', 'sand', '', 'http://framerusercontent.com/images/sand.png']
+    ]);
     expect(p.problems).toEqual([]);
     expect(p.pictures).toBe(2);
     expect(p.records.map((r) => r.pictures)).toEqual([
@@ -1809,7 +1818,19 @@ describe('HTML cells and pictures by their web addresses (#5394)', () => {
   it('clears an entry’s own picture for a blank cell, keeps one a CSV file leaves blank that shows none, and leaves out the collection’s file', () => {
     let s = courses();
     s = applyOperations(s, [
-      { type: 'asset.add', asset: { id: 'a_soil', name: 'Soil', file: 'static/assets/soil.jpg', mime: 'image/jpeg', bytes: 10, hash: 'h1', kind: 'image', createdAt: '2026-01-01T00:00:00.000Z' } },
+      {
+        type: 'asset.add',
+        asset: {
+          id: 'a_soil',
+          name: 'Soil',
+          file: 'static/assets/soil.jpg',
+          mime: 'image/jpeg',
+          bytes: 10,
+          hash: 'h1',
+          kind: 'image',
+          createdAt: '2026-01-01T00:00:00.000Z'
+        }
+      },
       {
         type: 'entry.create',
         collectionId: 'courses',
@@ -1818,16 +1839,40 @@ describe('HTML cells and pictures by their web addresses (#5394)', () => {
         slug: 'soil',
         values: { photo: { assetId: 'a_soil', alt: 'Dark soil' } }
       },
-      { type: 'entry.create', collectionId: 'courses', entryId: 'en_clay0001', title: 'Clay', slug: 'clay', values: { photo: { assetId: null, alt: '' } } }
+      {
+        type: 'entry.create',
+        collectionId: 'courses',
+        entryId: 'en_clay0001',
+        title: 'Clay',
+        slug: 'clay',
+        values: { photo: { assetId: null, alt: '' } }
+      }
     ] as EditOperation[]).state;
-    const p = plan(s, [['slug', 'photo'], ['soil', ''], ['clay', ''], ['summer', '']], 'update');
+    const p = plan(
+      s,
+      [
+        ['slug', 'photo'],
+        ['soil', ''],
+        ['clay', ''],
+        ['summer', '']
+      ],
+      'update'
+    );
     expect(p.problems).toEqual([]);
-    expect(p.records.map((r) => r.op)).toEqual([{ type: 'entry.update', collectionId: 'courses', entryId: 'en_soil0001', values: { photo: null } }]);
+    expect(p.records.map((r) => r.op)).toEqual([
+      { type: 'entry.update', collectionId: 'courses', entryId: 'en_soil0001', values: { photo: null } }
+    ]);
     expect(p.unchanged).toBe(2);
     // A picture is a file of the library, which no cell holds: the collection's own file leaves it out, and imports back changing nothing.
     const sheet = collectionSheet(s, 'courses');
     expect(sheet[0]).not.toContain('photo');
-    const back = planRecordImport(s, 'courses', readCsvTable('c.csv', csvText(sheet)), suggestMapping(s.collections.courses, sheet[0]), 'update');
+    const back = planRecordImport(
+      s,
+      'courses',
+      readCsvTable('c.csv', csvText(sheet)),
+      suggestMapping(s.collections.courses, sheet[0]),
+      'update'
+    );
     expect([back.problems, back.updates]).toEqual([[], 0]);
   });
 
@@ -1836,6 +1881,8 @@ describe('HTML cells and pictures by their web addresses (#5394)', () => {
     const rows = Array.from({ length: 501 }, (_, i) => [`Course ${i}`, `course-${i}`, '', `https://example.com/${i}.jpg`]);
     const p = plan(s, [header, ...rows]);
     expect(p.pictures).toBe(501);
-    expect(p.problems).toEqual(['The file gives 501 pictures to download, and one import downloads at most 500: split it into smaller files.']);
+    expect(p.problems).toEqual([
+      'The file gives 501 pictures to download, and one import downloads at most 500: split it into smaller files.'
+    ]);
   });
 });

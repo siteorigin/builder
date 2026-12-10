@@ -287,7 +287,8 @@ export class SourceCoordinator {
     const before = now();
     if (before) return before;
     const plan = planRecordImport(s.state, collectionId, table, request.mapping as RecordMapping, existing, { newStatus });
-    if (plan.problems.length) return { ok: false, problems: plan.problems.map((message) => ({ message, column: plan.problemColumn[message] })) };
+    if (plan.problems.length)
+      return { ok: false, problems: plan.problems.map((message) => ({ message, column: plan.problemColumn[message] })) };
     const urls = [...new Set(plan.records.flatMap((r) => r.pictures ?? []).map((p) => p.url))];
     const abort = new AbortController();
     this.recordImports.set(requestId, abort);
@@ -337,7 +338,14 @@ export class SourceCoordinator {
             const file = staged.get(url)!;
             let made: Awaited<ReturnType<typeof importImageBytes>>;
             try {
-              made = await importImageBytes(s.dir, file.name, await fs.readFile(file.path), known, this.peers.assets.writeFence(s, wanted), wanted);
+              made = await importImageBytes(
+                s.dir,
+                file.name,
+                await fs.readFile(file.path),
+                known,
+                this.peers.assets.writeFence(s, wanted),
+                wanted
+              );
             } catch (e) {
               const stop = now();
               if (stop || abort.signal.aborted) return stop ?? canceled;

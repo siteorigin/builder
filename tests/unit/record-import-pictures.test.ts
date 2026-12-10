@@ -129,7 +129,9 @@ async function opened(replies: Record<string, () => Response>, names: Record<str
       requestId: `r-${Math.random()}`,
       collectionId: 'courses',
       table,
-      mapping: table.columns.map((col) => (col === 'Name' ? 'title' : col === 'Slug' ? 'slug' : col === 'Published' ? 'status' : `field:${col}`)),
+      mapping: table.columns.map((col) =>
+        col === 'Name' ? 'title' : col === 'Slug' ? 'slug' : col === 'Published' ? 'status' : `field:${col}`
+      ),
       existing: 'skip',
       newStatus: 'draft',
       expectedRevision: s.revision,
@@ -201,8 +203,10 @@ describe('importing records with pictures by their addresses', () => {
     const { c, s, request } = await opened(
       {
         'https://cdn.example.com/gone.png': () => new Response('gone', { status: 404 }),
-        'https://cdn.example.com/page.png': () => new Response('<!doctype html><p>Sign in</p>', { headers: { 'content-type': 'text/html' } }),
-        'https://cdn.example.com/moved.png': () => new Response(null, { status: 302, headers: { location: 'http://127.0.0.1/secret.png' } }),
+        'https://cdn.example.com/page.png': () =>
+          new Response('<!doctype html><p>Sign in</p>', { headers: { 'content-type': 'text/html' } }),
+        'https://cdn.example.com/moved.png': () =>
+          new Response(null, { status: 302, headers: { location: 'http://127.0.0.1/secret.png' } }),
         'https://inside.example.com/a.png': image(Buffer.from('x'))
       },
       { 'inside.example.com': ['10.0.0.8'] }
@@ -251,7 +255,9 @@ describe('importing records with pictures by their addresses', () => {
           { headers: { 'content-type': 'image/png' } }
         )
     });
-    const stale = await c.importRecords(request([HEADER, ['A', 'a', '', '', 'https://cdn.example.com/a.png']], { expectedRevision: s.revision - 1 }));
+    const stale = await c.importRecords(
+      request([HEADER, ['A', 'a', '', '', 'https://cdn.example.com/a.png']], { expectedRevision: s.revision - 1 })
+    );
     expect(stale).toMatchObject({ ok: false, message: expect.stringContaining('The project changed') });
     const req = request([HEADER, ['Slow', 'slow', '', '', 'https://cdn.example.com/slow.png']]);
     const going = c.importRecords(req);
@@ -271,8 +277,13 @@ describe('importing records with pictures by their addresses', () => {
     const entry = Object.values(s.state.collections.courses.entries)[0];
     const assetId = (entry.values!.photo as { assetId: string }).assetId;
     expect(
-      (await c.apply({ operations: [{ type: 'entry.update', collectionId: 'courses', entryId: entry.id, values: { photo: { assetId, alt: 'Soil in hand' } } }] }))
-        .ok
+      (
+        await c.apply({
+          operations: [
+            { type: 'entry.update', collectionId: 'courses', entryId: entry.id, values: { photo: { assetId, alt: 'Soil in hand' } } }
+          ]
+        })
+      ).ok
     ).toBe(true);
     const steps = s.historyInfo().entries.length;
     const again = await c.importRecords(request([HEADER, ['A', 'a', '', '', 'https://cdn.example.com/a.png']], { existing: 'update' }));

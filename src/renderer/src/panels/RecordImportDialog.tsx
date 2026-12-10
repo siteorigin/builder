@@ -221,7 +221,17 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
         const requestId = `records-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
         setDownloading(requestId);
         const got = await api.project
-          .importRecords({ opening, requestId, collectionId, table, mapping, existing, newStatus, expectedRevision: snap.revision, label: action })
+          .importRecords({
+            opening,
+            requestId,
+            collectionId,
+            table,
+            mapping,
+            existing,
+            newStatus,
+            expectedRevision: snap.revision,
+            label: action
+          })
           .catch((e: Error) => ({ ok: false as const, message: `The records couldn’t be imported: ${e.message}`, problems: undefined }));
         setDownloading(null);
         if (!got.ok) {
