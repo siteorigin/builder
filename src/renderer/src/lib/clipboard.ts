@@ -478,11 +478,11 @@ async function webflowNewer(clip: Promise<WebflowClipboard | null>, entry: Copie
   return !entry || c.stamp !== (await entry.stamp);
 }
 
-/** Paste the Webflow section `c` where Insert puts things now, in `opening` while the author is still editing it there;
- *  what holds it, or why it can't go in, is said. */
-async function pasteClipped(c: WebflowClipboard | null, opening: string): Promise<void> {
+/** Paste the Webflow section `c` where Insert puts things now, only while the author is still where they were as `pressed`
+ *  had it (in `opening`, on `owner`): what holds it, or why it can't go in, is said. */
+async function pasteClipped(c: WebflowClipboard | null, opening: string, pressed: State, owner: InsertAt['owner'] | null): Promise<void> {
+  if (!c || !unmovedSince(pressed, owner, opening)) return;
   const s = getState();
-  if (!c || openingNow() !== opening || s.mode !== 'edit') return;
   const held = projectBlock(s.snapshot, 'paste it', s.runStatus);
   if (held) return void toast(held.text, 'info');
   if (!c.text) return void toast(WEBFLOW_TOO_LARGE, 'error');
@@ -527,7 +527,9 @@ function pasteNow(opening: string, follow: boolean, clip?: Promise<WebflowClipbo
   }
   // Nothing of this project's to paste: a Webflow section on the clipboard is pasted, or why nothing was is said.
   if (clip) {
-    void webflowNewer(clip, null).then((newer) => (newer ? clip.then((c) => pasteClipped(c, opening)) : sayLeft(opening)));
+    const pressed = getState();
+    const owner = currentOwner();
+    void webflowNewer(clip, null).then((newer) => (newer ? clip.then((c) => pasteClipped(c, opening, pressed, owner)) : sayLeft(opening)));
     return true;
   }
   return sayLeft(opening);
@@ -628,7 +630,7 @@ async function pasteCopied(latest: Copied, opening: string, follow: boolean, cli
   // A project closed in the meantime (even if opened again) took its copies with it.
   if (openingNow() !== opening) return;
   // A section copied in Webflow's Designer since the copy that pastes, or with none that does, goes in instead (#5387).
-  if (clip && (await webflowNewer(clip, entry && got ? entry : null))) return pasteClipped(await clip, opening);
+  if (clip && (await webflowNewer(clip, entry && got ? entry : null))) return pasteClipped(await clip, opening, s, currentOwner(s));
   // A copy that failed has said so.
   if (!entry || !got) return;
   if (entry.kind === 'component') return pasteComponent(got as ComponentCopy, s, opening, follow);

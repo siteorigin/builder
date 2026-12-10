@@ -257,6 +257,8 @@ describe('⌘V with a section copied in Webflow’s Designer (#5387)', () => {
     await vi.waitFor(() => expect(roots()).toHaveLength(count + 1));
     await pending;
     expect(pastedWebflow()).toBe(false);
+    // The paste selects what it added; ⌘V is pressed again from there.
+    await vi.waitFor(() => expect(getState().selection?.nodeId).toBe(roots()[count]));
     // Copied in Webflow again since (shared as text this time): that copy is the newer one.
     system = { 'text/plain': DESIGNER.replace('Gardens that grow with you', 'Gardens that grow with you, again') };
     const before = entries().length;
@@ -264,6 +266,25 @@ describe('⌘V with a section copied in Webflow’s Designer (#5387)', () => {
     await vi.waitFor(() => expect(texts()).toContain('Gardens that grow with you, again'));
     await pending;
     expect(entries()).toHaveLength(before + 1);
+  });
+
+  it('adds nothing once the author has moved on while the clipboard was being read', async () => {
+    copyInWebflow();
+    let answer: (() => void) | undefined;
+    clipboardReads.mockImplementationOnce(
+      () => new Promise((done) => (answer = () => done(readWebflowClipboard(board)))) as ReturnType<typeof readWebflowClipboard>
+    );
+    setState({ selection: ref(roots()[0]) });
+    const before = entries().length;
+    expect(pressPaste()).toBe(true);
+    await vi.waitFor(() => expect(answer).toBeTypeOf('function'));
+    // Another section is picked before the clipboard has answered.
+    setState({ selection: ref(roots()[1]) });
+    answer!();
+    await new Promise((r) => setTimeout(r, 50));
+    await pending;
+    expect(entries()).toHaveLength(before);
+    expect(pastedWebflow()).toBe(false);
   });
 
   it('pastes the Copy made here when the clipboard holds nothing of Webflow’s', async () => {
