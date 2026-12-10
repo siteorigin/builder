@@ -95,6 +95,7 @@ async function setup(
     onOpen?: (want: Recipient | null | undefined, offer: RouteOptions) => void;
     onRoutes?: (call: number, orch: Orchestrator) => void;
     learning?: ChatRecorder;
+    offline?: () => boolean;
   } = {}
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'so-routing-'));
@@ -148,6 +149,7 @@ async function setup(
       if (!busy) markIdle();
     },
     codeEnabled: async () => true,
+    ...(opts.offline ? { offline: opts.offline } : {}),
     ...(opts.learning ? { learning: () => opts.learning! } : {})
   });
   const run = async (text: string, extra: Partial<ChatContext> = {}, recipient: Recipient = ROUTED) => {
@@ -398,6 +400,36 @@ describe('automatic routing through the orchestrator (#3866)', () => {
     expect(env.orch.busy).toBe(false);
     // Nothing of it was kept in the conversation: it is sent again whole.
     expect(env.orch.conversation?.messages ?? []).toEqual([]);
+  });
+
+  it('asks no model over the network once the computer goes offline mid-request, and refuses a message steered then (#5178)', async () => {
+    let offline = false;
+    const held: { orch?: Orchestrator; steered?: unknown } = {};
+    const env = await setup(
+      ({ session, offer }) => [
+        () => {
+          // The connection drops while the free tier answers its first step: main stops offering the cloud tiers.
+          offline = true;
+          Object.assign(offer, { hosted: null, frontier: null, offline: true });
+          held.steered = held.orch!.steer(held.orch!.runId!, 'Make it shorter');
+          return call('c1', 'apply_operations', {
+            expectedRevision: session.revision,
+            operations: [setHeading(session.state, 'Written before the drop')]
+          });
+        },
+        () => finish('Done.')
+      ],
+      () => [() => finish('Done.')],
+      { offline: () => offline }
+    );
+    held.orch = env.orch;
+    const { result, msg } = await env.run('Rewrite the hero heading');
+    expect(held.steered).toMatchObject({ ok: false, message: expect.stringContaining('offline') });
+    // Its next step, and any retry, never went: neither to the free tier nor on to the frontier model.
+    expect(env.hosted.requests).toHaveLength(1);
+    expect(env.top.requests).toHaveLength(0);
+    expect(result?.status).not.toBe('done');
+    expect(JSON.stringify({ result, text: msg.text })).toContain('offline');
   });
 
   it('hands on a lower tier whose replies the app cannot use, however it is corrected', async () => {

@@ -1806,6 +1806,9 @@ export class Orchestrator extends ConversationStore {
     // One still waiting its turn (#5169) is sent as it was written: the editor queues the message to go after it.
     if (!run.dispatched) return { ok: false, message: 'The request hasn’t started yet, so your message can’t be added to it.' };
     if (run.pendingQuestion || run.status === 'awaiting-input') return { ok: false, message: 'Answer the AI’s question first.' };
+    // Its model can't be reached offline (#5178): the editor keeps the message to go after the request instead.
+    if (run.remote && this.deps.offline?.())
+      return { ok: false, message: 'This computer is offline, so your message can’t reach the AI now.' };
     if (messageMentions(said).length > MAX_MENTIONS)
       return { ok: false, message: `A message can name up to ${MAX_MENTIONS} items with @. Remove some and send again.` };
     const steer: ChatSteer = { id: newId('steer'), text: said, time: new Date().toISOString() };
@@ -2238,6 +2241,7 @@ export class Orchestrator extends ConversationStore {
       });
       return;
     }
+    run.remote = laneOf(ad) === 'hosted';
     const label = modelInfo(ad.provider, ad.model).label;
     /**
      * Teacher mode (#4919, teacher.ts): a frontier model's attempt, while it is recorded, is held to its target's
@@ -5986,6 +5990,12 @@ export class Orchestrator extends ConversationStore {
               stableTools,
               maxOutputTokens: budget.maxOutputTokens
             };
+            // Offline (#5178), a model over the network is never asked, nor asked again: the turn fails as a lost
+            // connection does, its work so far kept, for the author to send again once back online.
+            if (run.remote && this.deps.offline?.()) {
+              failed = { type: 'error', code: 'network', message: OFFLINE_RUN };
+              break;
+            }
             const learnCall: CallContext = { call: 'turn', provider: ad.provider, requestIndex: ++requests, step: turns, attempt };
             // A teacher's request its target could not take is refused as the target's adapter refuses it.
             const refused = teacher ? teacherRefusal(teacher, request) : null;
@@ -7198,6 +7208,8 @@ async function withCodePartTexts(session: RunSession, authority: Authority): Pro
 
 /** How a History step a request took is named: its entry's label, or how many it took. */
 /** What the card says of a change a request tried after its History step and never made (#2012). */
+/** Why a request's model over the network was not asked (#5178). */
+const OFFLINE_RUN = 'This computer is offline, so the AI could not be reached. Send the request again once you are back online.';
 /** A routed request sent offline with no model on this computer to take it (#5178). */
 const OFFLINE_UNROUTED =
   'This computer is offline and has no AI model of its own to take this request, so it was not sent. Send it again once you are back online.';

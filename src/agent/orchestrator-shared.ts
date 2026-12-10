@@ -552,6 +552,8 @@ export interface OrchestratorDeps {
   onBusyChange(busy: boolean): void;
   /** Whether code components may be created or edited (Developer mode). */
   codeEnabled?(): Promise<boolean>;
+  /** Whether the computer is offline now, as the system says (#5178): no model over the network is asked meanwhile. */
+  offline?(): boolean;
   /** The personal component library for the project open now (#1970), or null; without it no request reaches the library. */
   library?(): AgentLibrary | null;
   /** The font library's shipped families for the project open now (#2284), or null; without it no request adds one. */
@@ -651,6 +653,8 @@ export const guestRunLabel = (label: string, guestName: string) => label.replace
 
 export interface ActiveRun {
   id: string;
+  /** Its model is reached over the network (#5178), not served on this computer: an offline computer can't reach it. */
+  remote?: boolean;
   /** Where its steps reach the project and its preview (RunHost), bound when it was admitted. */
   host: RunHost;
   /**
