@@ -225,6 +225,19 @@
       display: none;
     }
   }
+  /* Narrower than 111px (Linux's fonts at the 1100px window with Preview colors in the bar), the floors above and the
+     status's 28px glyph cannot share the column, so the page's glyph comes out of its 32px rather than add to it, and
+     the status stays off the centre group (#2650). */
+  @container chrome-start (max-width: 110px) {
+    .toolbar-group .toolbar-crumbs,
+    .toolbar-group .toolbar-crumbs:has(.brand),
+    .toolbar-group .toolbar-crumbs:has(.split):has(.brand) {
+      min-width: 60px;
+    }
+    .toolbar-group .toolbar-page .page {
+      min-width: 32px;
+    }
+  }
   .toolbar .segmented button {
     transition:
       background 120ms,

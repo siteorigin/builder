@@ -689,19 +689,24 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
   ])('keeps the page’s chevron off Saved and Saved in its column at every start column width, in %s (#5223)', async (_, patch) => {
     const page = await open('darwin', 1440);
     await page.evaluate((p) => (globalThis as unknown as { set: (p: unknown) => void }).set(p), patch);
-    // The column pinned to each width in turn, from the tightest (a guest's session controls beside it) up, so every
-    // step and both sides of it are drawn.
+    // The column pinned to each width in turn, from the narrowest a window draws it (92px: Linux's fonts at the 1100px
+    // window with Preview colors in the bar, #2650) up, so every step and both sides of it are drawn.
     const problems = await page.evaluate<string[]>(`(() => {
       const group = document.querySelector('.toolbar-group');
+      const gap = parseFloat(getComputedStyle(document.querySelector('.toolbar')).columnGap);
       const problems = [];
-      for (let w = 150; w <= 400; w++) {
+      for (let w = 92; w <= 400; w++) {
         group.style.flex = '0 0 ' + w + 'px';
         const g = group.getBoundingClientRect();
         const chev = document.querySelector('.toolbar-page .chev').getBoundingClientRect();
         const status = document.querySelector('.save-state').getBoundingClientRect();
         if (Math.round(g.width) !== w) problems.push(w + 'px: the column is ' + g.width + 'px');
         if (chev.right > status.left + 0.5) problems.push(w + 'px: the page chevron runs ' + Math.round(chev.right - status.left) + 'px into the status');
-        if (status.right > g.right + 0.5) problems.push(w + 'px: the status runs ' + Math.round(status.right - g.right) + 'px past its column');
+        // From 111px the page, its glyph, its chevron and the status's glyph fit the column. Narrower, nothing can: the
+        // status may run into the bar's gap, never across it into the centre group.
+        const room = w >= 111 ? 0 : gap;
+        if (status.right > g.right + room + 0.5)
+          problems.push(w + 'px: the status runs ' + Math.round(status.right - g.right) + 'px past its column');
       }
       return problems;
     })()`);
