@@ -2105,7 +2105,8 @@ function ThemedSiteStyles() {
       const inView = !!shown && shown.top >= box.top && shown.bottom <= box.bottom;
       // A little below the strip, so the row's name above its control is in view too.
       const top = target ? target.getBoundingClientRect().top - box.top + pane.scrollTop - 40 : 0;
-      if (!inView) pane.scrollTo({ top: Math.max(0, top), behavior });
+      // In view, an earlier jump's smooth scroll still under way is stopped where it is, or it would carry this one off.
+      pane.scrollTo(inView ? { top: pane.scrollTop, behavior: 'instant' } : { top: Math.max(0, top), behavior });
       (control ?? document.getElementById(`${TAB_ID}-tab-${landing.id}`))?.focus({ preventScroll: true });
     };
     frame = requestAnimationFrame(land);
