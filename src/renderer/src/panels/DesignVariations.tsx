@@ -150,6 +150,8 @@ export function DesignVariations() {
   const revision = useStore((s) => s.snapshot?.revision);
   const canvasWidth = useStore((s) => s.viewport);
   const canvasPage = useStore((s) => s.pageId);
+  /** The editor going to a page (Pages, the AI, a link followed): asked anew each time, even for the page it shows. */
+  const reveal = useStore((s) => s.pageReveal);
   const editorDir = useEditorDirection();
   const uid = useId();
   const menu = useMenu();
@@ -172,8 +174,10 @@ export function DesignVariations() {
   const runs = useStore((s) => s.aiRuns ?? NO_RUNS);
   const ends = useStore((s) => s.aiRunEnds ?? NO_ENDS);
   const [sync, setSync] = useState(true);
-  /** The page every artboard shows, by ID: the canvas's as the stage opens. */
+  /** The page every artboard shows, by ID: the canvas's as the stage opens, and as the editor goes to a page (#5404). */
   const [page, setPage] = useState<string | null>(canvasPage);
+  /** That page is the one the editor went to since the stage opened, not one chosen here: it stays, had by a design or not. */
+  const [followed, setFollowed] = useState(false);
   /** Each artboard's design's pages, as its last preparation gave them. */
   const [pagesOf, setPagesOf] = useState<Record<string, SavedVersionPageInfo[]>>({});
   /** Counts the moments the branches' heads may have moved: each prepares them again. */
@@ -268,14 +272,38 @@ export function DesignVariations() {
   );
 
   const pages = useMemo(() => pageUnion(boards.map((b) => pagesOf[b.key])), [boards, pagesOf]);
-  // The page shown is one some design has: the canvas's page, else the first one listed, once any is. One that none of
-  // the designs shown has any more (the board that had it taken off) gives way to the first, once every board has
-  // said what it has.
+  // A board taken off forgets what its design had: put back, it says again before the page shown can give way.
+  useEffect(() => {
+    setPagesOf((was) => {
+      const kept = Object.fromEntries(Object.entries(was).filter(([key]) => boards.some((b) => b.key === key)));
+      return Object.keys(kept).length === Object.keys(was).length ? was : kept;
+    });
+  }, [boards]);
+  // The editor going to another page, or to the one it shows again (Pages, the AI showing one, a link followed in the
+  // preview), shows it on every artboard (#5404), as the top bar and the chat's scope name it. Not as the stage opens.
+  const went = useRef({ page: canvasPage, reveal });
+  useEffect(() => {
+    const was = went.current;
+    went.current = { page: canvasPage, reveal };
+    if (canvasPage === was.page && (!reveal || reveal === was.reveal)) return;
+    setPage(canvasPage);
+    setFollowed(canvasPage !== null);
+  }, [canvasPage, reveal]);
+  // The page shown is one some design has: the canvas's page, else the first one listed, once any is. One chosen here
+  // that none of the designs shown has any more (the board that had it taken off) gives way to the first, once every
+  // board has said what it has. The page the editor went to stays, as the top bar and the chat name it: each design
+  // that lacks it says so, and a page the AI has just made shows once its branch's head has it.
   const listedAll = boards.length > 0 && boards.every((b) => !!pagesOf[b.key]);
   useEffect(() => {
     if (!pages.length) return;
-    if (page === null || (listedAll && !pages.some((p) => p.id === page))) setPage(pages[0]!.id);
-  }, [page, pages, listedAll]);
+    if (page === null || (!followed && listedAll && !pages.some((p) => p.id === page))) setPage(pages[0]!.id);
+  }, [page, pages, listedAll, followed]);
+  /** The page the editor went to, as the canvas names it, while no design shown lists it (yet). */
+  const canvasOwn = useStore((s) => {
+    const all = s.snapshot?.state?.pages;
+    return page && all && Object.hasOwn(all, page) ? all[page] : undefined;
+  });
+  const unlisted = followed && page !== null && canvasOwn && !pages.some((p) => p.id === page) ? canvasOwn : null;
   const asked: BranchPreviewPage = page ? { pageId: page } : null;
 
   // Laid out at the stage's width, as large as fits the room (Fit) or at the scale the author set.
@@ -517,11 +545,19 @@ export function DesignVariations() {
             className="select sm variations-page"
             aria-label="Page"
             value={page ?? ''}
-            disabled={!pages.length}
-            onChange={(e) => setPage(e.target.value)}
+            disabled={!pages.length && !unlisted}
+            onChange={(e) => {
+              setFollowed(false);
+              setPage(e.target.value);
+            }}
             data-variations-page
           >
-            {!pages.length && <option value="">Loading pages…</option>}
+            {!pages.length && !unlisted && <option value="">Loading pages…</option>}
+            {unlisted && page && (
+              <option value={page}>
+                {unlisted.title?.trim() || 'Untitled page'} ({unlisted.route})
+              </option>
+            )}
             {pages.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.title} ({p.route})

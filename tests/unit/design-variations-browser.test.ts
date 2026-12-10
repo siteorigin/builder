@@ -416,6 +416,126 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await expect.poll(() => page.locator('.variations-card[data-state="ready"]').count()).toBe(2);
   });
 
+  /** The editor going to `pageId`, as Pages and the AI's preview control do: the page, and Pages told to show it. */
+  const goTo = (pageId: string) =>
+    page.evaluate(
+      `window.setState({ pageId: ${JSON.stringify(pageId)}, pageReveal: { opening: 'w1', pageId: ${JSON.stringify(pageId)} } })`
+    );
+  /** The pages each artboard was asked for, from the `from`th ask on. */
+  const askedPages = async (from: number) => (await asked()).slice(from).map((a) => a.request.page);
+  /** The project's own pages, as the canvas has them: Pricing is in none of the designs on the stage. */
+  const ownPages = () =>
+    page.evaluate(
+      "window.setState({ snapshot: { ...window.store.getState().snapshot, state: { manifest: {}, pages: { p_home: { title: 'Home', route: '/' }, p_about: { title: 'About', route: '/about/' }, p_new: { title: 'Pricing', route: '/pricing/' } } } } })"
+    );
+  /** Lets the stage's renders and effects settle, so what it would do next has been done. */
+  const settled = () => page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))');
+  const about = { pageId: 'p_about' };
+  const home = { pageId: 'p_home' };
+
+  it('follows the editor to another page on every artboard, badging one whose design lacks it (#5404)', async () => {
+    await shown();
+    await ownPages();
+    // The page changed under it (an Undo, a page deleted): no ask to Pages comes with it.
+    await page.evaluate(`window.setState({ pageId: 'p_about' })`);
+    await expect.poll(async () => (await asked()).length).toBe(6);
+    expect(await askedPages(3)).toEqual([about, about, about]);
+    expect(await page.getByLabel('Page').inputValue()).toBe('p_about');
+    await answer(3);
+    await answer(4, 'missing');
+    await answer(5);
+    const missing = page.locator('.variations-card[data-variation="c_coastal"]');
+    await expect.poll(() => missing.getAttribute('data-state')).toBe('missing');
+    // The pages now shown are About's, newly prepared.
+    await expect.poll(async () => (await frameFacts()).map(([src]) => src.split('/').at(-2))).toEqual(['k3', 'k5']);
+    await expect.poll(() => page.locator('.variations-card[data-state="ready"]').count()).toBe(2);
+    expect(await page.evaluate('window.store.getState().designVariations')).not.toBeNull();
+  });
+
+  it('follows the editor to the page it shows, each time it is gone to again after another was chosen on the stage (#5404)', async () => {
+    await shown();
+    await ownPages();
+    const select = page.getByLabel('Page');
+    let n = 3;
+    for (const round of [1, 2]) {
+      await select.selectOption('p_about');
+      await expect.poll(async () => (await asked()).length).toBe(n + 3);
+      expect(await askedPages(n)).toEqual([about, about, about]);
+      for (const i of [n, n + 1, n + 2]) await answer(i);
+      n += 3;
+      // A save that names the same page again is no going to it.
+      await page.evaluate(`window.setState({ pageId: 'p_home' })`);
+      await settled();
+      expect(await select.inputValue(), `round ${round}`).toBe('p_about');
+      expect((await asked()).length).toBe(n);
+      await goTo('p_home');
+      await expect.poll(() => select.inputValue()).toBe('p_home');
+      await expect.poll(async () => (await asked()).length).toBe(n + 3);
+      expect(await askedPages(n)).toEqual([home, home, home]);
+      for (const i of [n, n + 1, n + 2]) await answer(i);
+      n += 3;
+    }
+  });
+
+  /** The editor going to a page of its own that no design on the stage has (one the AI has just made, say). */
+  const goToNew = () => goTo('p_new');
+
+  it('keeps the page the editor went to when no design has it, each artboard saying so, and names it in the picker (#5404)', async () => {
+    await shown();
+    await ownPages();
+    await goToNew();
+    await expect.poll(async () => (await asked()).length).toBe(6);
+    expect(await askedPages(3)).toEqual([{ pageId: 'p_new' }, { pageId: 'p_new' }, { pageId: 'p_new' }]);
+    for (const i of [3, 4, 5]) await answer(i, 'missing');
+    await expect.poll(() => page.locator('.variations-card[data-state="missing"]').count()).toBe(3);
+    await settled();
+    // Still open, on the page the top bar names, offered in the picker beside the pages the designs have.
+    expect(await page.evaluate('window.store.getState().designVariations')).not.toBeNull();
+    const select = page.getByLabel('Page');
+    expect(await select.inputValue()).toBe('p_new');
+    expect(await select.locator('option').allTextContents()).toEqual(['Pricing (/pricing/)', 'Home (/)']);
+    expect((await asked()).length).toBe(6);
+    // Another page chosen on the stage leaves it, and the picker no longer offers it.
+    await select.selectOption('p_home');
+    await expect.poll(async () => (await asked()).length).toBe(9);
+    expect(await askedPages(6)).toEqual([home, home, home]);
+    expect(await select.locator('option').allTextContents()).toEqual(['Home (/)']);
+  });
+
+  it('gives way to a page every design has once one chosen on the stage, while following the editor, turns out in none (#5404)', async () => {
+    await shown();
+    await ownPages();
+    await goToNew();
+    await expect.poll(async () => (await asked()).length).toBe(6);
+    // Chosen before the designs said whether they have the editor's page.
+    await page.getByLabel('Page').selectOption('p_about');
+    for (const i of [3, 4, 5]) await answer(i, 'missing');
+    await expect.poll(async () => (await asked()).length).toBe(9);
+    expect(await askedPages(6)).toEqual([about, about, about]);
+    for (const i of [6, 7, 8]) await answer(i, 'missing');
+    await expect.poll(() => page.getByLabel('Page').inputValue()).toBe('p_home');
+    await expect.poll(async () => (await asked()).length).toBe(12);
+    expect(await askedPages(9)).toEqual([home, home, home]);
+  });
+
+  it('keeps the page the editor went to once the only artboard with it is taken off (#5404)', async () => {
+    await shown();
+    await ownPages();
+    await goTo('p_about');
+    await expect.poll(async () => (await asked()).length).toBe(6);
+    await answer(3);
+    await answer(4, 'missing');
+    await answer(5, 'missing');
+    await expect.poll(() => page.locator('.variations-card[data-state="missing"]').count()).toBe(2);
+    await page.getByRole('button', { name: /3 of 3 branches/ }).click();
+    await page.getByRole('menu', { name: 'Branches' }).getByRole('menuitemcheckbox', { name: 'Brand refresh' }).click();
+    await expect.poll(() => cards().count()).toBe(2);
+    await settled();
+    expect(await page.getByLabel('Page').inputValue()).toBe('p_about');
+    expect((await asked()).length).toBe(6);
+    expect(await page.locator('.variations-card[data-state="missing"]').count()).toBe(2);
+  });
+
   it('prepares the branches again as a reply ends or the project saves, and shows the baseline when asked', async () => {
     await shown();
     await page.evaluate(
@@ -584,7 +704,43 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await page.getByRole('menu', { name: 'Branches' }).getByRole('menuitemcheckbox', { name: 'Brand refresh' }).click();
     await expect.poll(() => select.inputValue()).toBe('p_home');
     expect(await select.locator('option').allTextContents()).toEqual(['Home (/)']);
+    // The two left are asked for that page.
+    await expect.poll(async () => (await asked()).length).toBe(8);
+    expect((await asked()).slice(6).map((a) => a.request.page)).toEqual([{ pageId: 'p_home' }, { pageId: 'p_home' }]);
   });
+  it('waits for a board put back to say what its design has before the page chosen gives way (#5404)', async () => {
+    await shown();
+    const select = page.getByLabel('Page');
+    await select.selectOption('p_about');
+    await expect.poll(async () => (await asked()).length).toBe(6);
+    await answer(3);
+    await answer(4, 'missing');
+    await answer(5, 'missing');
+    await expect.poll(() => page.locator('.variations-card[data-state="missing"]').count()).toBe(2);
+    const toggle = async (name: string) => {
+      await page.getByRole('button', { name: /of 3 branches/ }).click();
+      await page.getByRole('menu', { name: 'Branches' }).getByRole('menuitemcheckbox', { name }).click();
+      await page.keyboard.press('Escape');
+    };
+    // Coastal taken off and put back (its branch may have the page by now), then the only board with it taken off.
+    await toggle('Coastal');
+    await expect.poll(() => cards().count()).toBe(2);
+    await toggle('Coastal');
+    await expect.poll(async () => (await asked()).length).toBe(7);
+    await toggle('Brand refresh');
+    await expect.poll(() => cards().count()).toBe(2);
+    await settled();
+    // Nothing gave way to Home: no board is asked for it.
+    expect((await asked()).length).toBe(7);
+    expect(await askedPages(6)).toEqual([about]);
+    // It has the page now: the page chosen stays.
+    await answer(6);
+    await expect.poll(() => page.locator('.variations-card[data-variation="c_coastal"]').getAttribute('data-state')).toBe('ready');
+    await expect.poll(() => select.inputValue()).toBe('p_about');
+    await settled();
+    expect((await asked()).length).toBe(7);
+  });
+
   it('applies what is ticked of a branch from its artboard, and its whole design once confirmed (#5177)', async () => {
     await shown();
     const review = {

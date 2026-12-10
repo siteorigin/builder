@@ -7,6 +7,7 @@
  * branch the stage can show, and the one open in the chat is the one on the canvas (its saves move its branch's head).
  */
 import type { BranchPreviewSource, ConversationLineage, ConversationSummary, SavedVersionPageInfo } from '@shared/api';
+import { contentModeOn } from '@shared/content-mode';
 import { VIEWPORT_PRESETS } from '@shared/styles';
 import { assetsExpandedShown } from './asset-view';
 import { activeWorkspace, canvasCovered } from './workspace';
@@ -61,6 +62,36 @@ export function designVariationsShown(
     familyOf(s.conversation) === d.family &&
     !canvasCovered(activeWorkspace(s)) &&
     !assetsExpandedShown(s)
+  );
+}
+
+/** What the canvas under the stage shows besides its page (sameCanvasView). */
+export interface CanvasView {
+  mode: 'edit' | 'preview';
+  definitionMode: { definitionId: string; studio?: object } | null;
+  templateMode: { collectionId: string; entryId: string | null; archive?: true } | null;
+  snapshot: { state: Parameters<typeof contentModeOn>[0] } | null;
+}
+
+/**
+ * Whether the canvas under the stage is in the same view (#5404): the same editing mode (Edit or Preview), the same
+ * component open on it (on a placement, or in Component Studio), the same collection layout on the same entry or
+ * index, and the design locked (Content mode) or not alike. The stage goes as any of it changes, so the view asked for
+ * shows; it follows the page shown instead (DesignVariations).
+ */
+export function sameCanvasView(a: CanvasView, b: CanvasView): boolean {
+  const da = a.definitionMode;
+  const db = b.definitionMode;
+  const ta = a.templateMode;
+  const tb = b.templateMode;
+  return (
+    a.mode === b.mode &&
+    (da?.definitionId ?? null) === (db?.definitionId ?? null) &&
+    !!da?.studio === !!db?.studio &&
+    (ta?.collectionId ?? null) === (tb?.collectionId ?? null) &&
+    (ta?.entryId ?? null) === (tb?.entryId ?? null) &&
+    !!ta?.archive === !!tb?.archive &&
+    contentModeOn(a.snapshot?.state) === contentModeOn(b.snapshot?.state)
   );
 }
 

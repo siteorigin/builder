@@ -47,7 +47,7 @@ import { findTheme } from '@catalogue/index';
 import { focusWritingShown } from './focus-writing';
 import { activeWorkspace, canvasCovered, panelAfter, workspaceFor } from './workspace';
 import { assetsExpandedShown } from './asset-view';
-import { familyMembers, familyOf, hasBranches } from './design-variations';
+import { designVariationsShown, familyMembers, familyOf, hasBranches, sameCanvasView } from './design-variations';
 import { focusInspector } from './inspector-focus';
 import { sameSubject, seoDocument, type SeoViewSubject } from './seo-view';
 import { leaveField } from './leave-field';
@@ -2049,7 +2049,9 @@ export function openLayout(collectionId: string, entryId?: string) {
     selection: null,
     mode: 'edit',
     previewReturn: null,
-    leftTab: 'layers'
+    leftTab: 'layers',
+    // Opened again over Design Variations, it is brought forward all the same (#5404).
+    designVariations: null
   });
 }
 
@@ -2104,7 +2106,8 @@ function enterArchiveLayout(collectionId: string) {
     selection: null,
     mode: 'edit',
     previewReturn: null,
-    leftTab: 'layers'
+    leftTab: 'layers',
+    designVariations: null
   });
 }
 
@@ -2150,10 +2153,12 @@ function choosePage(pageId: string, target?: ElementRef | null) {
   // A page chosen while a post is previewed ends that preview: the canvas goes to the page (see Editor). One chosen
   // while the post writer or the SEO view covers the canvas puts it away, so the page shows and the editor names it
   // (#578, #700); the page was not on screen, so it opens at its place as another page does. Assets widened over the
-  // canvas goes back to the sidebar the same way, even for the page under it (#5228).
+  // canvas goes back to the sidebar the same way, even for the page under it (#5228). Design Variations over the
+  // centre stays, and shows the page on its artboards (#5404): the canvas under it is out of sight as under Assets.
   const before = getState();
   const covered = canvasCovered(activeWorkspace(before));
   const assetsWide = assetsExpandedShown(before);
+  const comparing = designVariationsShown(before);
   const away = before.workspace ? { leftTab: 'pages' as const } : {};
   if (before.postView === 'preview') setState({ postView: 'write', ...away });
   else if (covered) setState({ leftTab: 'pages' });
@@ -2161,7 +2166,14 @@ function choosePage(pageId: string, target?: ElementRef | null) {
   const st = s.snapshot?.state;
   const itself =
     target === null ||
-    (target === undefined && !covered && !assetsWide && pageId === s.pageId && !s.definitionMode && !s.templateMode && s.mode === 'edit');
+    (target === undefined &&
+      !covered &&
+      !assetsWide &&
+      !comparing &&
+      pageId === s.pageId &&
+      !s.definitionMode &&
+      !s.templateMode &&
+      s.mode === 'edit');
   const selection = target !== undefined ? target : s.mode === 'edit' && !itself && st ? placeOn(st, s.pagePlaces, pageId) : null;
   // A page opened while previewing is where Edit opens: what was selected before Preview is not selected again.
   const pageReveal = s.snapshot ? { opening: s.snapshot.workspaceKey, pageId } : null;
@@ -2634,6 +2646,8 @@ export function openComponentStudio(definitionId: string, opts: { keepList?: boo
     // entered from is that studio's alone: the tab records it again when it is the way in.
     componentPreview: null,
     componentsStudio: null,
+    // Design Variations over the studio, or the page, makes way for it, the same component's studio included (#5404).
+    designVariations: null,
     pageId: returnPageId,
     definitionMode: {
       definitionId,
@@ -2828,11 +2842,14 @@ export async function openDesignVariations(opts: { select?: string[]; asked?: St
   if (!c || !opening) return false;
   const listed = await api.ai.conversations().catch(() => null);
   const s = getState();
-  // The author moved on meanwhile: to another conversation or project, or to a view the stage would take away.
+  // The author moved on meanwhile: to another conversation or project, or to a view the stage would take away or
+  // that would take the stage away (#5404).
   if (
     s.snapshot?.workspaceKey !== opening ||
     s.conversation?.id !== c.id ||
     activeWorkspace(s) !== activeWorkspace(asked) ||
+    !sameCanvasView(s, asked) ||
+    s.viewAs !== asked.viewAs ||
     assetsExpandedShown(s) !== assetsExpandedShown(asked) ||
     s.componentPreview !== asked.componentPreview ||
     s.seoSubject !== asked.seoSubject
