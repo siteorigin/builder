@@ -5,7 +5,8 @@
  * the packs are verified, and none of them reaches a pack: the newest project's card reads the picture kept of its first
  * page (projects:recentPicture) from the app's own store of them, without checking it against the project or its theme.
  * A siteorigin:// link can arrive at app start, and a link held unanswered would drop every link after it, so its answer
- * (app:answerDeepLink, #4578) never waits either; it reaches no pack.
+ * (app:answerDeepLink, #4578) never waits either; it reaches no pack. Welcome showing (app:welcomeShown, #5138) starts
+ * a theme catalogue check without waiting on it, and reaches no pack.
  */
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
@@ -56,6 +57,7 @@ describe('requests answered before the theme packs are verified', () => {
       'app:info',
       'app:openExternal',
       'app:quit',
+      'app:welcomeShown',
       'menu:popup',
       'project:feed',
       'project:snapshot',
