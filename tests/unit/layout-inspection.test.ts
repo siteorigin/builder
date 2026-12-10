@@ -63,6 +63,23 @@ describe('a layout check of a page', () => {
     expect(report).toEqual({ viewportWidth: 390, issues: [], images: { failed: 0 } });
   });
 
+  it('measures a variation’s draft at the page of its own it was prepared at, against the draft’s site (#5176)', async () => {
+    // The draft's site: its page holds a section the open project's doesn't, which the check expects to find.
+    const draft = structuredClone(state);
+    const { d, loads } = deps([{ viewportWidth: 390, issues: [], sections, images: { failed: 0, sources: [] } }], {
+      state: () => draft,
+      pageUrl: (route) => (route === draft.pages[home].route ? 'http://127.0.0.1:5173/__component/k1/' : null)
+    });
+    const report = await inspectLayoutPage({ requestId: 'r1', pageId: home, width: 390 }, d);
+    expect(loads).toHaveLength(1);
+    expect(loads[0].url).toBe('http://127.0.0.1:5173/__component/k1/');
+    expect(report).toEqual({ viewportWidth: 390, issues: [], images: { failed: 0 } });
+    // A page with nowhere to be loaded now is not measured at the preview's own route instead.
+    const none = deps([], { state: () => draft, pageUrl: () => null });
+    expect(await inspectLayoutPage({ requestId: 'r2', pageId: home, width: 390 }, none.d)).toEqual({ error: 'The preview is not running.' });
+    expect(none.loads).toHaveLength(0);
+  });
+
   it('loads a page that looked behind once more, in the palette the first load showed', async () => {
     const { d, loads, pauses } = deps([
       { viewportWidth: 390, issues: [], sections: [], scheme: 'dark' },

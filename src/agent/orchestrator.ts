@@ -2104,7 +2104,8 @@ export class Orchestrator extends ConversationStore {
         changes: extra.changes ?? [],
         validation: checks.map((c) => c.text),
         ...(checks.length ? { checks } : {}),
-        canUndo: !!extra.canUndo,
+        // A variation's change is its branch's (#5176): kept as one, never a step of the site's History to Undo.
+        canUndo: !!extra.canUndo && run.target !== 'draft',
         ...(versionsSaved.length ? { versionsSaved } : {}),
         error: extra.error,
         usage: extra.usage,
