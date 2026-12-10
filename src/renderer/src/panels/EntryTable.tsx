@@ -27,6 +27,7 @@ import {
   cellText,
   cellValue,
   nextSort,
+  type CellEditor,
   type EntryColumn,
   type EntrySort,
   type TableAccess
@@ -70,6 +71,11 @@ interface Editing {
   busy?: boolean;
   /** Each edit's own, so an answer to an earlier one never closes a later. */
   token: number;
+  /** The column's name, editor and the entry's title as editing began: said and offered to copy by them should the
+   *  column or the entry go meanwhile. */
+  label: string;
+  editor: CellEditor | null;
+  title: string;
 }
 
 /** How wide each kind of column starts, in pixels: a fixed layout, so drawing rows as they scroll in never moves it. */
@@ -175,15 +181,13 @@ export function EntryTable({
   const live = useRef(true);
   /** A change the author made that the table let go of unsaved, said with why: nothing typed goes without a word. */
   const lost = (ed: Editing, reason?: string) => {
-    const col = columns.find((c) => c.key === ed.column);
-    const label = col?.label ?? 'A cell';
-    const title = entryOf(ed.entryId)?.title;
-    const what = `Your change to ${label}${title ? ` for “${title}”` : ''} wasn’t saved`;
+    const title = entryOf(ed.entryId)?.title ?? ed.title;
+    const what = `Your change to ${ed.label} for “${title}” wasn’t saved`;
     const why = reason && reason !== NOT_SAVED ? reason.split(/(?<=\.)\s/)[0] : '';
     const said = why ? `${what}: ${why}` : `${what}.`;
     // Words typed are offered back to copy, as any field's going away offers them (a live session ending keeps them too).
-    const typed = col && col.editor !== 'select' && col.editor !== 'status' && col.editor !== 'boolean' && ed.value.trim();
-    toast(said, 'error', typed ? copyTextAction(ed.value, labelOf(ed.entryId, ed.column)) : undefined);
+    const typed = ed.editor !== 'select' && ed.editor !== 'status' && ed.editor !== 'boolean' && ed.value.trim();
+    toast(said, 'error', typed ? copyTextAction(ed.value, `Edit ${ed.label} of ${title}`) : undefined);
     // Saving the project or leaving it meanwhile: it hears so, rather than saying all is saved or leaving without asking.
     if (isSettling()) reportRefused(said);
   };
@@ -325,7 +329,7 @@ export function EntryTable({
     expected: { value: unknown } | undefined,
     wanted: () => boolean,
     ask: typeof confirmDialog
-  ): Promise<{ done: boolean; reason?: string; conflict?: { now: unknown } }> => {
+  ): Promise<{ done: boolean; reason?: string; conflict?: { now: unknown }; gone?: boolean }> => {
     // A draft dated after today is asked about, as Publish asks, whichever try finds it so; asking is no try.
     let asked: string | null = null;
     for (let tries = 0; tries < 2;) {
@@ -336,11 +340,8 @@ export function EntryTable({
       if (!s || s.workspaceKey !== opening) return { done: false, reason: NOT_SAVED };
       const plan = cellPlan(s.state, collectionId, entryId, column, input, expected);
       if (!plan.ok) {
-        if (plan.gone) {
-          toast(plan.reason, 'error');
-          if (isSettling()) reportRefused(plan.reason);
-        }
-        return { done: false, reason: plan.gone ? undefined : plan.reason, conflict: plan.conflict };
+        // The entry or its column gone (deleted, synced): `gone`, its words said with a copy by whoever let them go.
+        return { done: false, reason: plan.reason, conflict: plan.conflict, gone: plan.gone };
       }
       if (!plan.ops.length) return { done: true };
       if (column === 'status' && input === 'published') {
@@ -388,7 +389,17 @@ export function EntryTable({
     const prev = editingRef.current;
     if (prev && !prev.busy && (prev.error || prev.value !== prev.initial)) lost(prev, prev.error);
     setActive({ row: entryId, col });
-    setEditing({ entryId, column: c.key, value: seed ?? initial, initial, from, token: ++tokens.current });
+    setEditing({
+      entryId,
+      column: c.key,
+      value: seed ?? initial,
+      initial,
+      from,
+      token: ++tokens.current,
+      label: c.label,
+      editor: c.editor,
+      title: e.title
+    });
   };
 
   /** Where focus goes after a cell is saved, worked out before it is: the row after it now, whatever the save moves. */
@@ -451,6 +462,11 @@ export function EntryTable({
       const r = await save(ed.entryId, ed.column, inputOf(ed), { value: ed.from }, () => !putBack.current.has(ed.token));
       // Its editor gone meanwhile (another cell taken up, the table closed): a refusal is said, as nowhere keeps it.
       if (!live.current || editingRef.current?.token !== ed.token) return void (r.reason && lost(ed, r.reason));
+      // Its entry gone meanwhile: nowhere to keep it, so it is let go of with a copy.
+      if (r.gone) {
+        setEditing(null);
+        return lost(ed, r.reason);
+      }
       if (r.reason) {
         // Refused, its value kept to correct; changed meanwhile, saving again (Enter, Tab) replaces what it holds now. Left
         // for somewhere else while it was saving, it is put aside as a blur would (not for a question asked meanwhile, or

@@ -324,6 +324,14 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     await page.locator('input[aria-label^="Find "]').focus();
     await expect.poll(() => cell(ORDER[5], role).locator('[data-editor]').count()).toBe(0);
     expect(await batches()).toHaveLength(3);
+    // Removed elsewhere while its cell is being changed: the words typed are offered back to copy.
+    await cell(ORDER[6], role).focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('ControlOrMeta+A');
+    await page.keyboard.type('Glaze lead');
+    await so('change', { type: 'entry.remove', collectionId: 'team', entryId: ORDER[6] });
+    await expect.poll(() => so<string[]>('copies')).toContain('Glaze lead');
+    expect(await so('drafts')).toBe(0);
   });
 
   it('keeps a row being changed while the find would drop it, and a cell it refused when List is chosen', async () => {
