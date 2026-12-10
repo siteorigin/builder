@@ -59,7 +59,12 @@ describe('startup chat view (#5339)', () => {
     ]);
     expect(failed.active).toBeNull();
     expect(failed.messages).toEqual([]);
-    expect(failed.ended).toMatchObject({ runId: 'r1', user: { text: 'A cafe' }, model: MODEL, outcome: { kind: 'failed', error: { code: 'share' } } });
+    expect(failed.ended).toMatchObject({
+      runId: 'r1',
+      user: { text: 'A cafe' },
+      model: MODEL,
+      outcome: { kind: 'failed', error: { code: 'share' } }
+    });
     const again = run(failed, [{ type: 'started', sequence: 4, runId: 'r2', user: user('r2', 'A cafe') }]);
     expect(again.ended).toBeNull();
     const stopped = run(again, [
@@ -102,7 +107,9 @@ describe('startup chat view (#5339)', () => {
   it('keeps the ended run through a newer snapshot with no run under way, and clears it on demand', () => {
     const view = refuseStartupMessage(takeStartupSnapshot(EMPTY_STARTUP_CHAT, state(1)), 'Hi', { code: 'unavailable', message: 'No.' });
     expect(takeStartupSnapshot(view, state(2)).ended).toBe(view.ended);
-    expect(takeStartupSnapshot(view, state(2, { active: { runId: 'r', user: user('r', 'x'), model: null, text: '', tools: [] } })).ended).toBeNull();
+    expect(
+      takeStartupSnapshot(view, state(2, { active: { runId: 'r', user: user('r', 'x'), model: null, text: '', tools: [] } })).ended
+    ).toBeNull();
     expect(clearStartupEnded(view).ended).toBeNull();
   });
 

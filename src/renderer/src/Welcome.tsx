@@ -240,27 +240,27 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   const [finderFocus, setFinderFocus] = useState(0);
   const finderId = useId();
   const finderEntry = useRef<HTMLButtonElement>(null);
-  // What opened the finder, which takes the focus back when it closes: the rail's entry, or the hero's prompt.
-  const finderFrom = useRef<HTMLElement | null>(null);
+  // What opened the finder, which takes the focus back when it closes: the rail's entry, or the hero's prompt (which
+  // steps aside while the finder is open, the conversation going on there, and is back once it closes).
+  const finderFrom = useRef<'entry' | 'hero'>('entry');
   const [heroPrompt, setHeroPrompt] = useState('');
   const heroPromptBox = useRef<HTMLTextAreaElement>(null);
-  const openFinder = (from: HTMLElement | null) => {
+  const openFinder = (from: 'entry' | 'hero') => {
     finderFrom.current = from;
     setFinderOpen(true);
     setFinderFocus((n) => n + 1);
   };
   const closeFinder = () => {
     setFinderOpen(false);
-    const back = finderFrom.current ?? finderEntry.current;
-    finderFrom.current = null;
-    requestAnimationFrame(() => (back?.isConnected ? back : finderEntry.current)?.focus());
+    const from = finderFrom.current;
+    requestAnimationFrame(() => ((from === 'hero' && heroPromptBox.current) || finderEntry.current)?.focus());
   };
   /** First run: the hero's prompt starts the conversation, which carries on in the finder. */
   const sendHeroPrompt = () => {
     const text = heroPrompt.trim();
     if (!text || !finderTarget || !finderReady || finderChat.sending || finderChat.view.active || opening) return;
     setHeroPrompt('');
-    openFinder(heroPromptBox.current);
+    openFinder('hero');
     void finderChat.send(text, sendChoice(finderChoice, finderTarget));
   };
   // The Themes view closed with focus nowhere (what opened it went meanwhile: the showcase gave way to the sketch, say):
@@ -1040,7 +1040,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                 disabled={!!opening}
                 aria-expanded={finderOpen}
                 aria-controls={finderOpen ? finderId : undefined}
-                onClick={(e) => (finderOpen ? closeFinder() : openFinder(e.currentTarget))}
+                onClick={() => (finderOpen ? closeFinder() : openFinder('entry'))}
               >
                 <Sparkles className="ico" aria-hidden="true" />
                 <span className="label">{t('actions.findDesign')}</span>
@@ -1208,7 +1208,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                 <Plus /> New project
               </button>
               {/* With a model ready, the site can be described right away: the conversation carries on in the finder. */}
-              {aiOn && finderReady && (
+              {aiOn && finderReady && !finderOpen && (
                 <form
                   className="hero-finder"
                   onSubmit={(e) => {
@@ -1230,7 +1230,9 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                       disabled={!!opening}
                       onChange={(e) => setHeroPrompt(e.target.value)}
                       onKeyDown={(e) => {
-                        if (e.key !== 'Enter' || e.shiftKey || isImeComposing(e)) return;
+                        // As the finder's own box sends: Enter, or ⌘ or Ctrl with Enter where Settings say so.
+                        const sends = (settings?.ai.sendOnEnter ?? true) ? !e.shiftKey : e.metaKey || e.ctrlKey;
+                        if (e.key !== 'Enter' || !sends || isImeComposing(e)) return;
                         e.preventDefault();
                         if (!e.repeat) sendHeroPrompt();
                       }}

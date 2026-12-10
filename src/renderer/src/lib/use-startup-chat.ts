@@ -166,7 +166,11 @@ export function useStartupChat(): StartupChat {
       const from = epoch.current;
       commit(clearStartupEnded(current.current));
       try {
-        const r = await api.ai.startupChatSend({ text, ...(model !== undefined ? { model } : {}), ...(shareHistory ? { shareHistory } : {}) });
+        const r = await api.ai.startupChatSend({
+          text,
+          ...(model !== undefined ? { model } : {}),
+          ...(shareHistory ? { shareHistory } : {})
+        });
         if (from !== epoch.current || !mounted.current) return false;
         if (!r.ok) refuse(text, r.error);
         return r.ok;

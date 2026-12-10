@@ -3,13 +3,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { Check, Sparkles, X } from 'lucide-react';
 import { isUntouchedStarterSite } from '@catalogue/starter-mark';
 import { newId } from '@shared/ids';
-import {
-  PERSONALIZE_ANSWER_MAX,
-  personalizeOps,
-  personalizeTarget,
-  sameTarget,
-  type PersonalizeRecord
-} from '@shared/personalize';
+import { PERSONALIZE_ANSWER_MAX, personalizeOps, personalizeTarget, sameTarget, type PersonalizeRecord } from '@shared/personalize';
 import { api, commitOps, getState, saveLocal, setState, toast, trackHistory, useStore, type UndoTarget } from '../store';
 import { setMode } from '../lib/actions';
 import { aiHandoffOffered, isRemoteShell } from '../lib/remote-session';

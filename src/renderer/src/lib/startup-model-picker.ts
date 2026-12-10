@@ -52,7 +52,11 @@ export type StartupReadiness =
   | { kind: 'setup'; provider: ProviderId | null }
   | { kind: 'not-ready'; provider: 'local'; message: string; remote: boolean };
 
-export function startupReadiness(target: StartupTarget, providers: readonly ProviderStatus[], bundled: BundledModelStatus): StartupReadiness {
+export function startupReadiness(
+  target: StartupTarget,
+  providers: readonly ProviderStatus[],
+  bundled: BundledModelStatus
+): StartupReadiness {
   if (target.kind === 'bundled') return bundled.state === 'ready' ? { kind: 'ready' } : { kind: 'warming' };
   // Routing always has the free tier to send to.
   if (target.kind === 'routed') return { kind: 'ready' };

@@ -138,7 +138,8 @@ export function StartupFinder({ id, chat, choice, onChoose, bundled, covered, fo
     void Promise.resolve()
       .then(() => api.ai.localModels())
       .then(
-        (r) => seq === listingSeq.current && setListing({ state: 'listed', ok: r.ok, models: r.models, server: r.server, message: r.message }),
+        (r) =>
+          seq === listingSeq.current && setListing({ state: 'listed', ok: r.ok, models: r.models, server: r.server, message: r.message }),
         () => seq === listingSeq.current && setListing({ state: 'listed', ok: false, models: [] })
       );
     return () => void listingSeq.current++;
@@ -296,7 +297,13 @@ export function StartupFinder({ id, chat, choice, onChoose, bundled, covered, fo
     <div className="chat-connect-start finder-connect">
       {another ? (
         <>
-          <button type="button" className="btn btn-primary connected-model" {...menu.triggerProps()} onClick={(e) => openMenu(e.currentTarget)} onKeyDown={menuKeys}>
+          <button
+            type="button"
+            className="btn btn-primary connected-model"
+            {...menu.triggerProps()}
+            onClick={(e) => openMenu(e.currentTarget)}
+            onKeyDown={menuKeys}
+          >
             <Cpu aria-hidden="true" /> Choose another model <ChevronDown className="caret" aria-hidden="true" />
           </button>
           <button type="button" className="btn" onClick={() => openSettings()}>
@@ -449,7 +456,13 @@ export function StartupFinder({ id, chat, choice, onChoose, bundled, covered, fo
               <button
                 type="button"
                 className="link"
-                onClick={() => openSettings(view.ended?.outcome.kind === 'failed' && view.ended.outcome.error.repair === 'key' ? repairProvider(view.ended, target) : undefined)}
+                onClick={() =>
+                  openSettings(
+                    view.ended?.outcome.kind === 'failed' && view.ended.outcome.error.repair === 'key'
+                      ? repairProvider(view.ended, target)
+                      : undefined
+                  )
+                }
               >
                 Open AI settings
               </button>
@@ -466,7 +479,13 @@ export function StartupFinder({ id, chat, choice, onChoose, bundled, covered, fo
             </span>
           </div>
           <div className="finder-actions">
-            <button type="button" className="btn btn-sm" aria-busy={checking || undefined} disabled={checking} onClick={() => void checkAgain()}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              aria-busy={checking || undefined}
+              disabled={checking}
+              onClick={() => void checkAgain()}
+            >
               {checking ? <Spinner decorative /> : null} {checking ? 'Checking…' : 'Check again'}
             </button>
             <button type="button" className="btn btn-sm" onClick={() => openSettings('local')}>
