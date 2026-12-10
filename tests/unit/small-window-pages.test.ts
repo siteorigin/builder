@@ -150,6 +150,25 @@ describe('the Pages list in a small window', () => {
     expect(left()).toBe('pages');
   });
 
+  it('is not given back over the SEO view chosen while previewing', () => {
+    pick(false);
+    actions.setMode('preview');
+    store.setState({ leftTab: 'seo' });
+    expect(store.getState().workspace).toBe('seo');
+    store.setState({ leftTab: null });
+    store.setState({ dockOpen: true });
+    store.setState({ dockOpen: false });
+    expect(left()).toBe(null);
+    expect(store.getState().workspace).toBe('seo');
+  });
+
+  it('stays open for another project opening with a selection and the AI column', () => {
+    pick(true);
+    const snapshot = store.getState().snapshot;
+    store.setState({ snapshot: { ...snapshot, workspaceKey: 'w2' }, selection: { ...ref }, aiOpen: true });
+    expect(left()).toBe('pages');
+  });
+
   it('stays open in a wide window, and for a move made from the Pages view', () => {
     smallWindow.keepingPages(() => store.setState({ selection: ref, dockOpen: true }));
     expect(left()).toBe('pages');

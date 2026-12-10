@@ -26,6 +26,8 @@ export function followSmallWindowEdits(): () => void {
   let owed = false;
   /** Set while the list owed comes back: that is no reopen of the author's. */
   let restoring = false;
+  /** Whether the list is owed and its room is free: no list or workspace (SEO, Site settings, Posts) holds it. */
+  const owedBack = (s: State) => owed && !s.leftTab && !s.workspace && !s.dockSteppedAside;
   const give = () => {
     owed = false;
     restoring = true;
@@ -36,11 +38,16 @@ export function followSmallWindowEdits(): () => void {
     }
   };
   return useStore.subscribe((s, prev) => {
-    if (s.snapshot?.workspaceKey !== prev.snapshot?.workspaceKey) owed = false;
+    // Another project opening owes nothing, and is no edit begun.
+    if (s.snapshot?.workspaceKey !== prev.snapshot?.workspaceKey) {
+      owed = false;
+      return;
+    }
     // Site Preview ending (#4051) gives back the list and the selection Edit had: neither is a reopen or an edit begun. A
-    // list owed whose right panel was closed meanwhile comes back now.
+    // list owed whose right panel was closed meanwhile comes back now; a list showing as it ends (SEO chosen) owes none.
     if (prev.previewPanels && !s.previewPanels) {
-      if (owed && !s.leftTab && !rightShown(s) && !s.dockSteppedAside) give();
+      if (s.leftTab) owed = false;
+      else if (owedBack(s) && !rightShown(s)) give();
       return;
     }
     if (s.leftTab && !prev.leftTab && !restoring) {
@@ -54,7 +61,7 @@ export function followSmallWindowEdits(): () => void {
     if (!held && !userReopened && begun && right && s.leftTab === 'pages' && window.innerWidth < 1360) {
       owed = true;
       setState({ leftTab: null });
-    } else if (owed && !right && rightShown(prev) && closed(s, prev) && !s.leftTab && !s.dockSteppedAside) give();
+    } else if (owedBack(s) && !right && rightShown(prev) && closed(s, prev)) give();
   });
 }
 
