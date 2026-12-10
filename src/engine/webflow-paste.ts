@@ -248,8 +248,12 @@ export function readWebflow(input: unknown): WebflowReading {
     const img = isObj(data.img) ? data.img : {};
     return typeof img.id === 'string' ? assetUrls.get(img.id) : undefined;
   };
+  /** The name of `n`'s base class, as Navigator leads with it; else of its first class with a name. */
   const nameOf = (n: RawNode): string | undefined => {
-    const first = Array.isArray(n.classes) ? n.classes.find((c) => typeof c === 'string' && classNames.has(c)) : undefined;
+    const hasName = (c: unknown): c is string => typeof c === 'string' && classNames.has(c);
+    const first = Array.isArray(n.classes)
+      ? (n.classes.find((c) => hasName(c) && baseStyles.has(c)) ?? n.classes.find(hasName))
+      : undefined;
     const name = typeof first === 'string' ? classNames.get(first) : undefined;
     return name ? name.slice(0, WEBFLOW_LIMITS.name) : undefined;
   };
@@ -384,8 +388,14 @@ export function readWebflow(input: unknown): WebflowReading {
         ? { kind: 'container', primitive: 'stack', tag: tagOf(n) === 'ol' ? 'ol' : 'ul', ...named(n), ...boxed(n), children: list }
         : null;
     }
-    // Rich text's pictures are figures: the picture, in a div, and its caption.
-    if (STACKS.has(t) || ROWS.has(t) || tag === 'div' || tag === 'figure') {
+    // Rich text's pictures are figures: the picture, in a div, and its caption. An empty one is a picture lost.
+    if (tag === 'figure') {
+      const children = blocksIn(n);
+      if (children.length) return { kind: 'container', primitive: 'stack', ...named(n), ...boxed(n), children };
+      if (!kids(n).length) skip('image');
+      return null;
+    }
+    if (STACKS.has(t) || ROWS.has(t) || tag === 'div') {
       const children = blocksIn(n);
       if (!children.length && kids(n).length) return null;
       return { kind: 'container', primitive: ROWS.has(t) ? 'row' : 'stack', ...named(n), ...boxed(n), children };
