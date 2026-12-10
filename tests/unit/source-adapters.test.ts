@@ -1237,47 +1237,97 @@ describe('Sanity, Strapi and WordPress sources', () => {
     ).toBe(true);
   });
 
-  it('Directus: downloads a mapped file field, as an ID or an expanded file, from its public asset address under its path prefix', async () => {
+  it('Directus: downloads a mapped file field from its public asset address under its path prefix, as an ID or an expanded file', async () => {
     const A = '3f1c9a52-7b1e-4a58-9d3c-0a1b2c3d4e5f';
     const B = '9a8b7c6d-1e2f-4a3b-8c4d-5e6f7a8b9c0d';
+    const C = '11111111-2222-4333-8444-555555555555';
+    const meta = (id: string, modified: string) => ({
+      id,
+      type: 'image/png',
+      filename_download: `${id.slice(0, 4)}.png`,
+      description: 'A bee',
+      filesize: '10',
+      modified_on: modified
+    });
+    let modified = '2026-01-01T00:00:00Z';
     const records = [
-      { id: 1, title: 'ID', cover: A, other: null },
-      {
-        id: 2,
-        title: 'Expanded',
-        cover: null,
-        other: { id: B, type: 'image/png', filename_download: 'b.png', description: 'A bee', width: 10 }
-      },
-      { id: 3, title: 'None', cover: null, other: null }
+      { id: 1, title: 'ID', cover: A, other: null, ref: C },
+      { id: 2, title: 'Expanded', cover: null, other: { ...meta(B, modified), description: 'A cow' }, ref: null },
+      { id: 3, title: 'None', cover: null, other: null, ref: null }
     ];
     const api = await server((req, res) => {
+      if (req.url.pathname.endsWith('/files')) {
+        // Only A is a file; C is another collection's UUID.
+        const wanted = (req.url.searchParams.get('filter[id][_in]') ?? '').split(',');
+        return send(res, { data: wanted.includes(A) ? [meta(A, modified)] : [] });
+      }
       const offset = Number(req.url.searchParams.get('offset'));
       send(res, { data: records.slice(offset, offset + 100), meta: { filter_count: 3 } });
     });
     const cms = `${api.origin}/team/cms/`;
     const at = (id: string) => `${api.origin}/team/cms/assets/${id}`;
-    // The expanded file is read where it is, with its own description as the alt text.
-    const direct = await run({
-      adapter: 'directus',
-      config: { url: cms, resource: 'articles' },
-      mapping: { externalId: 'id', title: 'title', featuredImageUrl: 'other' }
-    });
-    expect(direct.ok && direct.fetched).toEqual([at(B)]);
-    expect(direct.ok && direct.records[1].featuredImage?.$image.alt).toBe('A bee');
-    // A file's ID names no address, so it is read as `$files.<field>`.
-    const reply = await run({
-      adapter: 'directus',
-      config: { url: cms, resource: 'articles' },
-      mapping: { externalId: 'id', title: 'title', featuredImageUrl: '$files.cover' }
-    });
-    expect(reply.ok).toBe(true);
-    if (!reply.ok) return;
-    expect(reply.fetched).toEqual([at(A)]);
-    expect(reply.records.map((r) => r.featuredImage?.$image.url)).toEqual([at(A), undefined, undefined]);
+    const sync = (featuredImageUrl: string) =>
+      run({
+        adapter: 'directus',
+        config: { url: cms, resource: 'articles' },
+        mapping: { externalId: 'id', title: 'title', featuredImageUrl }
+      });
+
+    // A file's ID is read where it is (Directus named it a file), with its description as the alt text.
+    const byId = await sync('cover');
+    expect(byId.ok).toBe(true);
+    if (!byId.ok) return;
+    expect(byId.fetched).toEqual([at(A)]);
+    expect(byId.records.map((r) => r.featuredImage?.$image.url)).toEqual([at(A), undefined, undefined]);
+    expect(byId.records[0].featuredImage?.$image.alt).toBe('A bee');
     // The picture arrives as bytes, so the entry needs the server no more; none was asked with a token.
-    expect(reply.images).toHaveLength(1);
-    expect(reply.images[0].bytes?.length).toBe(3);
-    expect(api.seen.every((r) => r.url.pathname.startsWith('/team/cms/items/') && r.headers.authorization === undefined)).toBe(true);
+    expect(byId.images).toHaveLength(1);
+    expect(byId.images[0].bytes?.length).toBe(3);
+    expect(api.seen.every((r) => r.headers.authorization === undefined)).toBe(true);
+    expect(api.seen.filter((r) => r.url.pathname.endsWith('/files')).map((r) => r.url.pathname)).toEqual(['/team/cms/files']);
+    // An expanded file, and the same one by `$files`, are read the same way.
+    expect(((await sync('other')) as { fetched: string[] }).fetched).toEqual([at(B)]);
+    expect(((await sync('$files.other')) as { fetched: string[] }).fetched).toEqual([at(B)]);
+    // A UUID Directus did not name a file is none.
+    expect((await sync('ref')).ok).toBe(false);
+    // Replacing the file under the same ID changes what the picture is known by.
+    const before = byId.records[0].featuredImage?.$image.id;
+    modified = '2026-02-02T00:00:00Z';
+    const after = await sync('cover');
+    expect(after.ok && after.records[0].featuredImage?.$image.id).not.toBe(before);
+  });
+
+  it('Directus: reads a file ID through $files when files cannot be read, and leaves an object that is no file alone', async () => {
+    const A = '3f1c9a52-7b1e-4a58-9d3c-0a1b2c3d4e5f';
+    const api = await server((req, res) => {
+      if (req.url.pathname.endsWith('/files')) return send(res, { errors: [{ message: 'no' }] }, {}, 403);
+      send(res, {
+        data: [
+          {
+            id: '5f8c1a52-7b1e-4a58-9d3c-0a1b2c3d4e5f',
+            title: 'Own',
+            cover: A,
+            portrait: { id: A, type: 'external', url: 'https://cdn.example/p.jpg' },
+            $files: { caption: 'Kept' }
+          }
+        ],
+        meta: { filter_count: 1 }
+      });
+    });
+    const sync = (featuredImageUrl: string, title = 'title') =>
+      run({
+        adapter: 'directus',
+        config: { url: api.origin, resource: 'articles' },
+        mapping: { externalId: 'id', title, featuredImageUrl }
+      });
+    const viaFiles = await sync('$files.cover');
+    expect(viaFiles.ok && viaFiles.fetched).toEqual([`${api.origin}/assets/${A}`]);
+    // An object with an ID and a `type` that holds its own address is no Directus file: its address stays.
+    const portrait = await sync('portrait.url');
+    expect(portrait.ok && portrait.fetched).toEqual(['https://cdn.example/p.jpg']);
+    // A field the record already has under `$files` is kept.
+    const own = await sync('$files.cover', '$files.caption');
+    expect(own.ok && own.records[0].title).toBe('Kept');
   });
 
   it('Directus: signs in with its token, keeps the path it is served under, and asks again from where a capped page ended', async () => {

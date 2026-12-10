@@ -9,7 +9,7 @@ import type { SourceConfig, SourcePagination } from '@shared/types';
 import { fillSecrets, pathSteps, readPath } from '@shared/source-paths';
 import { AdapterError, type AdapterEnv, type ReadContext, type SourceAdapter } from './registry';
 import { MAX_DETAIL, MAX_RECORDS } from './protocol';
-import type { JsonReply } from './transport';
+import type { JsonReply, Transport } from './transport';
 import { linkBase } from './richtext';
 import { sanityAssetUrl } from '@shared/sanity-assets';
 import { storyblokOrigin } from '@shared/sources';
@@ -646,7 +646,22 @@ const CHANGED = 'Directus’s records changed while they were read. Sync again';
 
 const DIRECTUS_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** A Directus file's description, as a mapping reads a picture by: its public address (never signed) and what Directus knows of it. */
+/** What Directus says of a file, beside its ID: enough to know it was replaced under the same ID, and to describe it. */
+const DIRECTUS_FILE_FIELDS = 'id,type,filename_download,title,description,width,height,filesize,uploaded_on,modified_on';
+
+/** Whether `f` is a Directus file's own object: its ID and a media type, not any object that has an `id` and a `type`. */
+function isDirectusFile(f: Record<string, unknown>): boolean {
+  return (
+    typeof f.id === 'string' &&
+    DIRECTUS_UUID.test(f.id) &&
+    typeof f.url !== 'string' &&
+    ((typeof f.type === 'string' && /^[a-z]+\/[^/\s]+$/i.test(f.type)) ||
+      typeof f.filename_disk === 'string' ||
+      typeof f.filename_download === 'string')
+  );
+}
+
+/** A Directus file as a mapping reads a picture by: its public address (never signed) and what Directus knows of it. */
 function directusFile(base: string, id: string, file: Record<string, unknown> = {}): Record<string, unknown> {
   const name = typeof file.filename_download === 'string' ? file.filename_download : undefined;
   return {
@@ -660,25 +675,71 @@ function directusFile(base: string, id: string, file: Record<string, unknown> = 
 /**
  * A Directus record as a mapping reads it. A file field holds the file's ID (`fields=*` sends only that) or, when it is
  * expanded, the file's own object; neither says where the file is. An expanded file gains its public `/assets/{id}`
- * address under the Directus address (its path prefix kept), and every field of the record that holds a file ID, or a
- * file, is also given under `$files` by its name (`$files.cover`), as that picture. Files only a token may read are
- * out of reach: a sync fetches pictures without the source's credentials.
+ * address under the Directus address (its path prefix kept), as does an ID Directus named a file, in place, and every field of the record that holds a file ID, or a
+ * file, is also given under `$files` by its name (`$files.cover`), as that picture, with what Directus said of the file
+ * in `known` (by ID; null when Directus could not be asked, when every ID is taken for a file). A field the record already has under `$files` is kept. Files only a token may read are out of
+ * reach: a sync fetches pictures without the source's credentials.
  */
-export function directusView(base: string, item: unknown): unknown {
+export function directusView(base: string, item: unknown, known: ReadonlyMap<string, Record<string, unknown>> | null = null): unknown {
   if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
   const o = item as Record<string, unknown>;
   const files: Record<string, unknown> = {};
   const view: Record<string, unknown> = { ...o };
   for (const [k, v] of Object.entries(o)) {
-    if (typeof v === 'string' && DIRECTUS_UUID.test(v)) files[k] = directusFile(base, v);
-    else if (v && typeof v === 'object' && !Array.isArray(v)) {
+    if (typeof v === 'string' && DIRECTUS_UUID.test(v)) {
+      // Once Directus has said which IDs are files, an ID it did not name is no file.
+      if (!known) files[k] = directusFile(base, v);
+      else if (known.has(v.toLowerCase())) files[k] = view[k] = directusFile(base, v, known.get(v.toLowerCase()));
+    } else if (v && typeof v === 'object' && !Array.isArray(v) && isDirectusFile(v as Record<string, unknown>)) {
       const f = v as Record<string, unknown>;
-      if (typeof f.id === 'string' && DIRECTUS_UUID.test(f.id) && ('filename_disk' in f || 'filename_download' in f || 'type' in f)) {
-        files[k] = view[k] = directusFile(base, f.id, f);
-      }
+      files[k] = view[k] = directusFile(base, f.id as string, f);
     }
   }
-  return Object.keys(files).length ? { ...view, $files: files } : view;
+  if (!Object.keys(files).length) return view;
+  const own = o.$files && typeof o.$files === 'object' && !Array.isArray(o.$files) ? (o.$files as Record<string, unknown>) : {};
+  return { ...view, $files: { ...files, ...own } };
+}
+
+/**
+ * What Directus says of the files whose IDs a page of records holds, by ID (lower case), or null when it would not say
+ * (the public role, or the token, may not read files): one request for the page's IDs, outside its primary key. A
+ * failed one is no failure of the read, since the files are only described by it.
+ */
+async function directusFiles(
+  config: SourceConfig,
+  items: readonly unknown[],
+  skip: string,
+  headers: Record<string, string>,
+  transport: Transport
+): Promise<Map<string, Record<string, unknown>> | null> {
+  const ids = new Set<string>();
+  for (const item of items) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    for (const [k, v] of Object.entries(item)) {
+      if (k === skip || k === 'id') continue;
+      if (typeof v === 'string' && DIRECTUS_UUID.test(v)) ids.add(v.toLowerCase());
+    }
+  }
+  if (!ids.size) return new Map();
+  const found = new Map<string, Record<string, unknown>>();
+  const all = [...ids];
+  try {
+    for (let i = 0; i < all.length; i += 100) {
+      const chunk = all.slice(i, i + 100);
+      const u = under(config.url!, 'files');
+      u.searchParams.set('fields', DIRECTUS_FILE_FIELDS);
+      u.searchParams.set('filter[id][_in]', chunk.join(','));
+      u.searchParams.set('limit', String(chunk.length));
+      const r = await transport.json(u.href, { headers });
+      for (const f of listAt(r.body, 'data', 'data')) {
+        if (f && typeof f === 'object' && !Array.isArray(f) && typeof (f as { id?: unknown }).id === 'string')
+          found.set((f as { id: string }).id.toLowerCase(), f as Record<string, unknown>);
+      }
+    }
+  } catch {
+    return null;
+  }
+  return found;
 }
 
 const directus: SourceAdapter = {
@@ -755,9 +816,10 @@ const directus: SourceAdapter = {
         keys.add(id);
         last = id;
       }
+      const known = await directusFiles(config, fresh, sort, headers, transport);
       gather(
         out,
-        fresh.map((item) => directusView(config.url!, item))
+        fresh.map((item) => directusView(config.url!, item, known))
       );
       offset += fresh.length;
     }
