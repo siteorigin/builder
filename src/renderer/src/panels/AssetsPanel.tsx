@@ -3943,13 +3943,13 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         <p>Images you add are copied into this project, so the site keeps working wherever it goes.</p>
       </div>
     );
-  } else ({ tools, body, foot } = browseView());
+  } else ({ tools, body, foot } = browseView(snap.workspaceKey));
   // Widened, an image's details open beside the images rather than in their place (#5229).
   const details = wide && sel && !replacing ? body : null;
-  if (details) ({ tools, body, foot } = browseView());
+  if (details) ({ tools, body, foot } = browseView(snap.workspaceKey));
 
   /** The images browsed: the search and filters over them, the grid, and what is selected under it while selecting. */
-  function browseView() {
+  function browseView(opening: string) {
     let foot: React.ReactNode = null;
     if (picks) {
       const all = picks.length > 0 && picks.length === shown.length;
@@ -4003,7 +4003,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                 className="btn btn-sm"
                 data-testid="asset-batch-convert"
                 disabled={!records.length || busy || locked || overCap}
-                onClick={() => setBatchConvert({ assets: records, opening: snap.workspaceKey })}
+                onClick={() => setBatchConvert({ assets: records, opening })}
               >
                 <FileType /> Convert…
               </button>
