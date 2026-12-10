@@ -207,6 +207,7 @@ describe('the collection table view', () => {
     expect(entryTableTakesSidebar({ ...base, entryTableShown: null })).toBe(false);
     expect(entryTableTakesSidebar({ ...base, entryTableShown: 'other' })).toBe(false);
     expect(entryTableTakesSidebar({ ...base, leftTab: 'pages' })).toBe(false);
+    expect(entryTableTakesSidebar({ ...base, leftTab: null })).toBe(false);
     expect(entryTableTakesSidebar({ ...base, post: { collectionId: 'menu', entryId: 'en_soup' } })).toBe(false);
     expect(entryTableTakesSidebar({ ...base, contentIndex: true })).toBe(false);
     expect(entryTableTakesSidebar({ ...base, workspace: null })).toBe(false);

@@ -35,6 +35,7 @@ const ENTRY = [
   `import { toggleSidebar, useStore } from ${src('renderer/src/store')};`,
   `import { applyOperations } from ${src('pipeline/apply')};`,
   `import { settleEdits } from ${src('renderer/src/lib/leave')};`,
+  `import { openCollectionList } from ${src('renderer/src/lib/actions')};`,
   `import { registerPacks } from ${src('catalogue/index')};`,
   'registerPacks(window.__packs);',
   'let root = null;',
@@ -70,6 +71,9 @@ const ENTRY = [
   // A section's jump to its drafts in Content (#3018).
   "  askDrafts: () => useStore.setState({ contentRequest: { opening: 'w', collectionId: 'team', kind: 'drafts', seq: 7 } }),",
   '  request: () => useStore.getState().contentRequest,',
+  '  panels: (p) => useStore.setState(p),',
+  '  where: () => { const s = useStore.getState(); return { leftTab: s.leftTab, workspace: s.workspace, aiOpen: s.aiOpen, collection: s.contentCollection }; },',
+  '  openList: (id) => openCollectionList(id, () => true),',
   '  draft: (entryId) => useStore.getState().snapshot.state.collections.team.entries[entryId].draft,',
   // Edits typed and not saved, as Save and Close Project count them.
   '  drafts: () => useStore.getState().drafting,',
@@ -610,6 +614,24 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     expect(await so('tableShown')).toBeNull();
     await expect.poll(() => page.locator('.entry-list-add').count()).toBe(0);
     await grid().waitFor();
+  });
+
+  it('leaves a sidebar hidden as the table comes to be shown beside it when asked, and keeps a small window’s right side (#5308)', async () => {
+    await mount();
+    await so('panels', { leftTab: null });
+    await toTable();
+    // Hidden before the table came: nothing is put away, so showing the sidebar shows it at once.
+    expect(await so('tableShown')).toBeNull();
+    await so('panels', { leftTab: 'posts' });
+    expect(await so('tableShown')).toBeNull();
+    // Remembered as a table, opened from elsewhere in a small window with the AI open: the AI stays, the sidebar is not
+    // brought in to be put away.
+    await page.evaluate(() => (globalThis as unknown as { unmount(): void }).unmount());
+    await so('panels', { leftTab: 'pages', workspace: null, aiOpen: true, contentCollection: null });
+    await page.setViewportSize({ width: 640, height: 900 });
+    await so('openList', 'team');
+    expect(await so('where')).toEqual({ leftTab: null, workspace: 'posts', aiOpen: true, collection: 'team' });
+    await page.setViewportSize({ width: 1200, height: 900 });
   });
 
   it('says a cell is changed in place under the pointer and on focus, and a cell only read says nothing (#5308)', async () => {

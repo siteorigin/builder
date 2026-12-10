@@ -1368,6 +1368,7 @@ export function CommandMenu() {
     mode,
     dockOpen,
     leftTab,
+    sidebarShows,
     dev,
     remote,
     oneClick,

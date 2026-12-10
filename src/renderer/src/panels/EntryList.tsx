@@ -388,10 +388,11 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
     return () => cancelAnimationFrame(raf);
   }, [shownRows, focused]);
   // The Table view on screen, with rows to show (an empty collection's start shows none): the sidebar, which lists the
-  // same entries, gives it its width while it does (#5308). Let go of with List, and with this list.
+  // same entries, gives it its width while it does (#5308). Let go of with List, and with this list. Only a sidebar
+  // showing as the table comes is put away: one hidden then, and shown again later, shows beside the table.
   const wide = tabled && !!state && view.totals.all > 0;
   useLayoutEffect(() => {
-    if (!opening || !wide) return;
+    if (!opening || !wide || getState().leftTab !== 'posts') return;
     setState({ entryTableShown: opening });
     return () => {
       if (getState().entryTableShown === opening) setState({ entryTableShown: null });

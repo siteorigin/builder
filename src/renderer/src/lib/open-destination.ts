@@ -164,7 +164,16 @@ export function openEditorDestination(dest: EditorDestination, sidebar: Destinat
     const options = `.posts-panel [data-testid="collection-options-${CSS.escape(dest.collectionId)}"]`;
     // The sidebar put away for the Table view (#5308): the bar over its entries holds its settings too.
     return void openCollectionFromDialog(dest.collectionId, claimDialogFocus).then(
-      (opened) => opened && focusWhenShown([options, '.post-writer-holder:not([hidden]) .post-bar-actions .btn'], from)
+      (opened) =>
+        opened &&
+        focusWhenShown(
+          [
+            options,
+            '.post-writer-holder:not([hidden]) .post-bar-actions .btn',
+            '.post-writer-holder:not([hidden]) .entry-table [tabindex="0"]'
+          ],
+          from
+        )
     );
   }
   if (dest.kind === 'element') return void showElement(snap.state, dest, sidebar);
