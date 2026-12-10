@@ -487,7 +487,7 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     await expect.poll(() => so('post')).toBe(ORDER[1]);
   });
 
-  it('lets go of a cell whose field becomes another kind while it is changed, saving nothing as that kind', async () => {
+  it('lets go of a cell whose field becomes a choice while it is changed, saving nothing as that kind', async () => {
     await mount();
     await toTable();
     const role = await colOf('Role');
@@ -501,7 +501,15 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
       type: 'collection.update',
       collectionId: 'team',
       fields: {
-        role: { type: 'boolean', label: 'Role', default: true },
+        role: {
+          type: 'enum',
+          label: 'Role',
+          default: 'Potter',
+          options: [
+            { value: 'Potter', label: 'Potter' },
+            { value: 'Glazer', label: 'Glazer' }
+          ]
+        },
         years: { type: 'number', label: 'Years', default: 0, min: 0 },
         lead: { type: 'boolean', label: 'Lead', default: false }
       }
