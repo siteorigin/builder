@@ -29,18 +29,33 @@
     background: var(--panel);
     border-bottom: 1px solid var(--border);
   }
-  .themes-bar-icon {
-    width: 16px;
-    height: 16px;
-    flex: none;
-    color: var(--text-2);
+  /* Over the gallery the bar is only the drag strip and Close, in the page's own colour: the title is the gallery's. */
+  .themes-bar.themes-bar-plain {
+    justify-content: flex-end;
+    background: var(--bg);
+    border-bottom: 0;
+  }
+  /* The gallery's heading and what it offers, on the cards' start edge. */
+  .themes-head {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 4px;
   }
   .themes-title {
-    flex: 1;
-    min-width: 0;
     margin: 0;
-    font-size: 14px;
+    font-size: 24px;
+    line-height: 30px;
     font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  .themes-lede {
+    margin: 0;
+    max-width: 72ch;
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--text-2);
+    text-wrap: pretty;
   }
   /* The gallery's tools stay in sight as its designs scroll under them, so whoever has scrolled far can still search
      and filter; whatever focus moves to is brought into view clear of them. */
@@ -51,96 +66,60 @@
     --themes-pad: clamp(16px, 4vw, 48px);
     padding: 0 var(--themes-pad) 40px;
     scroll-padding-block: 116px 16px;
+    /* A search that leaves the gallery short of the window doesn't move the tools sideways as its scrollbar goes. */
+    scrollbar-gutter: stable;
   }
   .themes-content > .np-gallery > .np-gallery-tools {
     container-type: scroll-state;
     position: sticky;
     top: 0;
     z-index: 2;
-    padding: 20px var(--themes-pad) 8px;
+    padding: 12px var(--themes-pad) 8px;
     margin-inline: calc(-1 * var(--themes-pad));
     background: var(--bg);
   }
-  /* The kinds of site keep to one row here, which scrolls sideways when the window is too narrow for all of them, so
-     the tools never take more of the window's height. The row fades out at an edge it can scroll past (drawn by its
-     own ends, which ask the row whether it can; no animation, so it holds under reduced motion), and while some are
-     out of sight a pair of steps after it brings the next into view either way (KindsRow); each kind stays a toggle
-     of its own, and one reached by Tab is scrolled clear of the fade. */
+  /* The kinds of site keep to one row here, so the tools never take more of the window's height: a window too narrow
+     for all of them shows them as a labelled select instead (KindsRow), the toggles laid out out of sight so the row
+     knows when they fit again. */
   .np-types-row {
+    position: relative;
     display: flex;
     align-items: center;
-    gap: 4px;
     min-width: 0;
   }
-  .np-types-steps {
+  .np-types-measure {
     display: flex;
-    flex: none;
-    gap: 2px;
-  }
-  /* The steps are drawn as the kinds are, a 28px square with the control edge, and spent, as a disabled control is. */
-  .np-types-row .np-types-step {
-    width: 28px;
-    height: 28px;
-    border: 1px solid var(--border-control);
-    background: var(--raised);
-  }
-  .np-types-row .np-types-step:disabled {
-    border-color: var(--border);
-    background: transparent;
-    color: var(--text-3);
-    opacity: 0.6;
-  }
-  .np-types-row > .np-types {
     flex: 1 1 auto;
     min-width: 0;
-    container-type: scroll-state;
+  }
+  .np-types-row .np-types {
+    flex: 1 1 auto;
     flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
+    min-width: 0;
+    overflow: hidden;
     padding: 4px;
     margin: -4px;
-    scroll-padding-inline: 40px;
   }
-  .np-types-row > .np-types > .np-type {
+  .np-types-row .np-type {
     flex: none;
   }
-  /* Before the steps, the row's outline room is its own, never over a step. */
-  .np-types-row[data-overflow] > .np-types {
-    margin-inline-end: 0;
-  }
-  .np-types-row > .np-types::before,
-  .np-types-row > .np-types::after {
-    content: '';
-    position: sticky;
-    z-index: 1;
-    flex: none;
-    width: 40px;
-    margin-block: -4px;
+  .np-types-row[data-overflow] > .np-types-measure {
+    position: absolute;
+    inset: 0;
+    visibility: hidden;
     pointer-events: none;
-    opacity: 0;
-    transition: opacity 120ms;
   }
-  /* Each end takes no room in the row, its gap to the next kind included, so the first kind starts at the tools' edge. */
-  .np-types-row > .np-types::before {
-    left: -4px;
-    order: -1;
-    margin-inline: -4px -42px;
-    background: linear-gradient(to right, var(--bg) 8px, transparent);
+  .np-kind-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
   }
-  .np-types-row > .np-types::after {
-    right: -4px;
-    margin-inline: -42px -4px;
-    background: linear-gradient(to left, var(--bg) 8px, transparent);
+  .np-kind-field > .field-label {
+    margin: 0;
   }
-  @container scroll-state(scrollable: left) {
-    .np-types-row > .np-types::before {
-      opacity: 1;
-    }
-  }
-  @container scroll-state(scrollable: right) {
-    .np-types-row > .np-types::after {
-      opacity: 1;
-    }
+  .np-kind-field > .select {
+    width: auto;
+    min-width: 220px;
   }
   /* Stuck, it rules itself off from the designs under it. The line is drawn by its first row, which the query reaches
      and which never scrolls, placed at the foot of the band (the sticky band is what it is placed against). */
@@ -151,7 +130,6 @@
     height: 1px;
     background: var(--border);
     opacity: 0;
-    transition: opacity 120ms;
   }
   @container scroll-state(stuck: top) {
     .themes-content > .np-gallery > .np-gallery-tools > :first-child::after {
@@ -160,11 +138,12 @@
   }
   /* The gallery's cards grow with the room, a little wider than New project's dialog gives them; on a very wide
      window it takes more columns (seven at 2560) rather than leaving the sides empty or the covers outsized. */
+  /* Cards keep a size to judge a page by on a wide window too: at most five across, not seven smaller ones. */
   .themes-content {
-    --design-card-min: 260px;
+    --design-card-min: 300px;
     --design-showcase-min: 320px;
     --design-showcase-max: 600px;
-    max-width: 2100px;
+    max-width: 1680px;
     margin: 0 auto;
     display: flex;
     flex-direction: column;
@@ -186,6 +165,33 @@
      device in the middle, where they stay whatever the actions beside them, and the actions at the end, where Close
      always is. On a narrow window the name truncates, Back to designs says Back, and the devices are drawn by their
      icons (DesignPreview's oneRow). */
+  /* The page and device stand over the middle of the stage, not of the window: the bar's last column is as wide as
+     the panel beside the stage, and holds the actions. */
+  .themes-stage .np-preview[data-aside] {
+    --aside-w: clamp(264px, 22vw, 340px);
+  }
+  /* The two sides of the controls are equal, so they keep their place from one design to the next; a name longer than
+     its side is never cut, it moves them along only as far as it needs. */
+  .themes-stage .np-preview[data-aside] > .np-stage-bar.themes-bar {
+    column-gap: 12px;
+    grid-template-columns:
+      minmax(max-content, 1fr) auto minmax(0, 1fr)
+      minmax(max-content, calc(var(--aside-w) - 12px - var(--chrome-end, 0px)));
+  }
+  /* A narrow window has no room to centre them: they follow the name, and the actions keep the end. */
+  .themes-stage .np-preview[data-aside] > .np-stage-bar.themes-bar[data-compact] {
+    grid-template-columns: minmax(0, max-content) auto minmax(0, 1fr) max-content;
+  }
+  .themes-stage .np-preview[data-aside] > .np-stage-bar > .np-stage-start {
+    column-gap: 12px;
+  }
+  /* A name past this truncates rather than pushing Start off the bar. */
+  .themes-stage .np-preview[data-aside] .np-stage-name {
+    max-inline-size: 240px;
+  }
+  .themes-stage .np-preview[data-aside] > .np-stage-bar > .np-stage-end {
+    grid-column: 4;
+  }
   .themes-stage .np-stage-bar.themes-bar {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr);
@@ -213,9 +219,12 @@
   .themes-stage .np-stage-bar .segmented button {
     height: 24px;
   }
-  .themes-stage .np-stage-end .themes-foot-status {
-    flex: 0 1 auto;
-    max-inline-size: 280px;
+  /* Close stands apart from Start with this design, past a rule, so a slip off the one action never closes the view. */
+  .themes-bar-rule {
+    align-self: stretch;
+    width: 1px;
+    margin-inline: 4px;
+    background: var(--border);
   }
   @container design-preview (max-width: 1240px) {
     .themes-back-more {
@@ -240,10 +249,8 @@
     min-block-size: 0;
     padding: 16px clamp(16px, 2vw, 32px);
   }
-  .themes-stage .np-details {
-    padding: 8px clamp(16px, 2vw, 32px) 12px;
-    background: var(--panel);
-    border-top: 1px solid var(--border);
+  .themes-stage .np-aside .themes-foot-status {
+    flex: 1 1 100%;
   }
   /* An install of the previewed theme on its own (#5148): how far it has got, or why it failed, before the actions. */
   .themes-foot-status {

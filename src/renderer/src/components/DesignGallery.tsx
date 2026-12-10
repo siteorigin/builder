@@ -12,11 +12,20 @@
  * Every kit is pictured by the covers the catalogue lists, installed or not (a release carries none of its own): an
  * installed one as New project always framed it (StarterPicture), from what the catalogue lists of its release.
  */
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject
+} from 'react';
 import {
   Check,
-  ChevronLeft,
-  ChevronRight,
   CloudOff,
   Columns2,
   FileArchive,
@@ -30,7 +39,7 @@ import {
   X
 } from 'lucide-react';
 import type { SiteType } from '@catalogue/content';
-import { stageDeviceFor, type StageDevice } from '@catalogue/kit-covers';
+import { stageDeviceFor, type KitCoverPage, type StageDevice } from '@catalogue/kit-covers';
 import type { StarterId } from '@catalogue/starter-options';
 import { downloadBlockedText, type ProjectThemeNotice } from '../lib/catalogue-project';
 import { themeContentFacts, type Design, type DesignKit, type DesignTheme, type GalleryControls } from '../lib/design-gallery';
@@ -49,7 +58,6 @@ import {
   type ShownVariation
 } from './KitCoverPreview';
 import { StarterPicture } from './StarterPicture';
-import { Tooltip } from './Tooltip';
 import { Facts, Segmented, Spinner, type SegmentedOption } from './ui';
 import './DesignGallery.css';
 
@@ -153,22 +161,53 @@ export function DesignPicture({
 
 /**
  * The theme a design comes from, said under its name in muted type, and, when it is on this computer already, a plain
- * Installed status (#5146). Only the few that are installed are marked: a mark on every design the catalogue offers
- * would turn each card into a status report, and what a download involves is said where it happens, in the preview's
- * details and as the site is named.
+ * Installed status (#5146), unless `mark` says the status tells this design from no other (every design in sight is
+ * installed): a mark on every card is a status report, not a difference. What a download involves is said where it
+ * happens, in the preview and as the site is named.
  */
-export function ThemeLine({ theme, id }: { theme: DesignTheme; id?: string }) {
+export function ThemeLine({
+  theme,
+  id,
+  mark = true,
+  pages
+}: {
+  theme: DesignTheme;
+  id?: string;
+  mark?: boolean;
+  /** How many pages the design makes, said after its theme where its card has no description to say what it is. */
+  pages?: number;
+}) {
   return (
     <span className="design-theme" id={id}>
-      <span className="design-theme-name">{theme.name} theme</span>
-      {!theme.download && (
+      <span className="design-theme-name">
+        {theme.name} theme
+        {pages ? `, ${pages === 1 ? '1 page' : `${pages} pages`}` : ''}
+      </span>
+      {mark && !theme.download && (
         <span className="badge design-installed">
+          <span className="sr-only">, </span>
           <Check aria-hidden="true" />
           Installed
         </span>
       )}
+      {/* A pause before a description read after it. */}
+      <span className="sr-only">.</span>
     </span>
   );
+}
+
+/**
+ * Which marks tell the designs in sight apart (#5146, #5149): Installed when some of their themes are on this computer
+ * and some are not, New when some are new and some are not. A first run, where every design is new and every one
+ * installed, marks none: the rail's New on Themes says it once.
+ */
+export function designMarks(designs: readonly Design[], fresh?: ReadonlySet<string>): { installed: boolean; fresh: boolean } {
+  const installed = designs.filter((d) => !d.theme.download).length;
+  const isNew = fresh ? designs.filter((d) => fresh.has(d.key)).length : 0;
+  return {
+    installed: installed > 0 && installed < designs.length,
+    fresh: isNew > 0 && isNew < designs.length
+  };
 }
 
 /**
@@ -182,6 +221,7 @@ export function DesignName({ name, id, newId, isNew }: { name: string; id: strin
       {isNew && (
         <span className="badge accent design-new" id={newId}>
           New
+          <span className="sr-only">, </span>
         </span>
       )}
     </span>
@@ -205,34 +245,32 @@ export function galleryStart(within: ParentNode | null | undefined): HTMLElement
  * A design's styles on a showcase card: the kit's own first, then its theme's other style variations, each by its
  * colours, named for a screen reader.
  */
+/** The most styles a card pictures. */
+const STYLE_PICS_MAX = 6;
+
 function DesignStyles({ design, id }: { design: Design; id: string }) {
   const { theme, kit } = design;
   const own = shownVariation(theme, kit, '');
   const styles = [
-    ...(own && own.swatches.length ? [{ key: '', name: own.name, swatches: own.swatches }] : []),
-    ...theme.variations
-      .filter((v) => v.id !== kit.variation && v.swatches.length)
-      .map((v) => ({ key: v.id, name: v.name, swatches: v.swatches }))
+    { key: '', name: own?.name ?? `${theme.name} default`, swatches: own?.swatches ?? theme.swatches },
+    ...theme.variations.filter((v) => v.id !== kit.variation).map((v) => ({ key: v.id, name: v.name, swatches: v.swatches }))
   ];
-  if (!styles.length) return null;
+  if (styles.length < 2) return null;
+  // Each style by the design's Home drawn in it (#5133), light or dark and its colours at a glance, or by its colours in
+  // small where it has no picture; named in words for a screen reader. A theme with many styles shows its first few, so
+  // none is drawn too small to read, and the count says how many there are.
   return (
     <span className="design-styles" id={id}>
-      <span className="sr-only">
-        {styles.length === 1 ? `Style: ${styles[0].name}.` : `${styles.length} styles: ${styles.map((v) => v.name).join(', ')}.`}
+      <span className="design-styles-pics" aria-hidden="true">
+        {styles.slice(0, STYLE_PICS_MAX).map((v) => {
+          const home = kit.coversIn(v.key || kit.variation)[0];
+          const mini = <StyleMini swatches={v.swatches} className="design-style-pic" />;
+          return <span key={v.key}>{home ? <KitCoverCard className="design-style-pic" pages={[home]} fallback={mini} /> : mini}</span>;
+        })}
       </span>
-      {/* What the palettes are, in words: a row of colours alone doesn't say it is a choice of styles. */}
-      {styles.length > 1 && (
-        <span className="design-styles-count" aria-hidden="true">
-          {styles.length} styles
-        </span>
-      )}
-      {styles.map((v) => (
-        <span key={v.key} className="kit-swatches" aria-hidden="true">
-          {v.swatches.map((c, i) => (
-            <i key={i} style={{ background: c }} />
-          ))}
-        </span>
-      ))}
+      <span className="design-styles-count">
+        {styles.length} styles<span className="sr-only">: {styles.map((v) => v.name).join(', ')}</span>
+      </span>
     </span>
   );
 }
@@ -287,10 +325,11 @@ function GalleryNotice({
     );
   if (notice.kind === 'online') return null;
   return (
-    <div className="scope-note info np-offline" role="status" data-notice={notice.kind} data-empty={empty ? '' : undefined}>
+    <div className="scope-note info np-offline" data-notice={notice.kind} data-empty={empty ? '' : undefined}>
       {notice.kind === 'no-theme' && empty ? <LayoutTemplate aria-hidden="true" /> : <CloudOff aria-hidden="true" />}
       <span className="np-offline-body">
-        <span className="np-offline-text">
+        {/* The words alone are announced, never its buttons' labels with them. */}
+        <span className="np-offline-text" role="status">
           {notice.kind === 'no-theme' && empty && <strong className="np-offline-title">No themes yet</strong>}
           <span>{notice.message}</span>
           <span className="np-offline-reason">{notice.reason}</span>
@@ -348,81 +387,55 @@ export function DownloadBlocked({ theme, notice, onRetry }: { theme: string; not
 /** The names of the orders a gallery sorts its designs in (#5149). */
 const SORT_NAMES: Record<DesignSort, string> = { featured: 'Featured', newest: 'Newest', name: 'Name' };
 
-/** Where a kind of site stands clear of the row's faded ends (ThemesView.css). */
-const KINDS_FADE = 40;
-
 /**
- * The kinds of site on one row that scrolls sideways (the Themes view). While some are out of sight, a pair of steps
- * after the row (the row keeps the tools' start edge) brings the next whole kind into view either way, for a pointer
- * that can't scroll sideways; each is spent at its end.
- * The kinds are reached by Tab whatever the row shows, so the steps are pointer aids, never Tab stops, and a click on
- * one leaves focus where it was.
+ * The kinds of site on one row (the Themes view), each a toggle, while the row has room for all of them; a window too
+ * narrow for that shows them as one labelled select instead, which always shows the kind chosen and keeps the tools to
+ * one row. The toggles stay laid out out of sight meanwhile, so the row knows when they fit again.
  */
-function KindsRow({ count, children }: { count: number; children: ReactNode }) {
+function KindsRow({ count, children, select }: { count: number; children: ReactNode; select: ReactNode }) {
   const rowRef = useRef<HTMLDivElement>(null);
-  const [ends, setEnds] = useState<{ start: boolean; end: boolean } | null>(null);
+  const [over, setOver] = useState(false);
+  // Whether the kind filter held focus, so a window resized under it moves focus to the form that stands in for it
+  // (the select, or the kind chosen among the toggles) rather than losing it.
+  const held = useRef(false);
+  const wasOver = useRef(over);
+  useLayoutEffect(() => {
+    if (wasOver.current === over) return;
+    wasOver.current = over;
+    const row = rowRef.current;
+    const at = row?.ownerDocument.activeElement;
+    // Only focus the swap took away: focus somewhere else (or out of the window) stays where it is.
+    if (!held.current || !row || (at && at !== row.ownerDocument.body)) return;
+    const to = over
+      ? row.querySelector<HTMLElement>('.np-kind-field select')
+      : (row.querySelector<HTMLElement>(".np-type[aria-pressed='true']") ?? row.querySelector<HTMLElement>('.np-type'));
+    to?.focus({ preventScroll: true });
+  }, [over]);
   useLayoutEffect(() => {
     const row = rowRef.current?.querySelector<HTMLElement>('.np-types');
     if (!row) return;
-    const measure = () => {
-      const over = row.scrollWidth - row.clientWidth;
-      const next = over > 1 ? { start: row.scrollLeft <= 1, end: row.scrollLeft >= over - 1 } : null;
-      setEnds((was) => (was?.start === next?.start && was?.end === next?.end ? was : next));
-    };
+    const measure = () => setOver(row.scrollWidth - row.clientWidth > 1);
     measure();
     const seen = new ResizeObserver(measure);
     seen.observe(row);
-    row.addEventListener('scroll', measure, { passive: true });
-    return () => {
-      seen.disconnect();
-      row.removeEventListener('scroll', measure);
-    };
+    return () => seen.disconnect();
   }, [count]);
-  const step = (way: 1 | -1) => {
-    const row = rowRef.current?.querySelector<HTMLElement>('.np-types');
-    if (!row) return;
-    const box = row.getBoundingClientRect();
-    const kinds = [...row.children] as HTMLElement[];
-    let left: number | undefined;
-    if (way > 0) {
-      // The first kind running into the far fade starts the row, clear of the near one.
-      const next = kinds.find((k) => k.getBoundingClientRect().right > box.right - KINDS_FADE);
-      if (next) left = row.scrollLeft + next.getBoundingClientRect().left - box.left - KINDS_FADE;
-    } else {
-      const last = kinds.findLast((k) => k.getBoundingClientRect().left < box.left + KINDS_FADE);
-      if (last) left = row.scrollLeft + last.getBoundingClientRect().right - box.right + KINDS_FADE;
-    }
-    if (left === undefined) return;
-    const still = row.ownerDocument.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    row.scrollTo({ left: Math.max(0, left), behavior: still ? 'auto' : 'smooth' });
-  };
-  const stepButton = (way: 1 | -1) => {
-    const label = way > 0 ? 'More kinds of site' : 'Earlier kinds of site';
-    return (
-      <Tooltip label={label}>
-        <button
-          type="button"
-          className="icon-btn np-types-step"
-          aria-label={label}
-          tabIndex={-1}
-          disabled={way > 0 ? ends?.end : ends?.start}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => step(way)}
-        >
-          {way > 0 ? <ChevronRight aria-hidden="true" /> : <ChevronLeft aria-hidden="true" />}
-        </button>
-      </Tooltip>
-    );
-  };
   return (
-    <div className="np-types-row" ref={rowRef} data-overflow={ends ? '' : undefined}>
-      {children}
-      {ends && (
-        <span className="np-types-steps">
-          {stepButton(-1)}
-          {stepButton(1)}
-        </span>
-      )}
+    <div
+      className="np-types-row"
+      ref={rowRef}
+      data-overflow={over ? '' : undefined}
+      onFocus={() => (held.current = true)}
+      onBlur={(e) => {
+        // Focus going out of the row lets go; focus lost as its control went (to nothing) does not.
+        if (e.relatedTarget && !rowRef.current?.contains(e.relatedTarget as Node)) held.current = false;
+      }}
+    >
+      {/* Out of sight while the select stands in, and out of reach: never a second set of controls. */}
+      <div className="np-types-measure" aria-hidden={over || undefined} inert={over}>
+        {children}
+      </div>
+      {over && select}
     </div>
   );
 }
@@ -500,8 +513,11 @@ export function DesignGallery({
   if (filtered && !narrowed) setNarrowed(true);
   const showcase = controls.layout === 'showcase';
   const others = !!onBlank || !!onShowcase;
-  // A sort is offered only where there is a grid to order and more than one way to order it.
-  const sorting = !!sort && sort.options.length > 1;
+  // A sort is offered only where there is a grid to order and more than one way to order it: a showcase of a few is
+  // read at a glance, in the order it is offered.
+  const sorting = !showcase && !!sort && sort.options.length > 1;
+  const marks = designMarks(found, fresh);
+  const themeName = theme ? themes.find((th) => th.id === theme)?.name : undefined;
   const clear = () => {
     onQuery('');
     onType(null);
@@ -521,8 +537,8 @@ export function DesignGallery({
   const kinds =
     controls.types && types.length > 0 ? (
       <div className="np-types" role="group" aria-label="Kind of site">
-        <button type="button" className="np-type" data-label="All designs" aria-pressed={type === null} onClick={() => onType(null)}>
-          All designs
+        <button type="button" className="np-type" data-label="Any kind" aria-pressed={type === null} onClick={() => onType(null)}>
+          Any kind
         </button>
         {types.map((id) => (
           <button
@@ -539,7 +555,15 @@ export function DesignGallery({
       </div>
     ) : null;
   return (
-    <div className="np-gallery" ref={rootRef} data-layout={controls.layout} tabIndex={empty ? -1 : undefined}>
+    <div
+      className="np-gallery"
+      ref={rootRef}
+      data-layout={controls.layout}
+      tabIndex={empty ? -1 : undefined}
+      // A showcase is as wide as all its designs make it, whatever a search leaves of them, so its tools and its cards
+      // share their edges and a narrowed showcase never moves.
+      style={showcase ? ({ '--designs': Math.max(1, designs.length) } as CSSProperties) : undefined}
+    >
       {/* The tools over the designs, together, so a host can keep them in sight while the designs scroll under them. */}
       <div className="np-gallery-tools">
         {(controls.search || controls.themes || sorting || others) && (
@@ -599,29 +623,42 @@ export function DesignGallery({
               </select>
             )}
             {sorting && sort && (
-              <select
-                className="select np-sort"
-                aria-label="Sort designs"
-                aria-controls={`${uid}-designs`}
-                value={sort.value}
-                onChange={(e) => sort.onChange(e.target.value as DesignSort)}
-              >
-                {sort.options.map((o) => (
-                  <option key={o} value={o}>
-                    {SORT_NAMES[o]}
-                  </option>
-                ))}
-              </select>
+              <label className="np-sort-field">
+                <span className="field-label">Sort</span>
+                <select
+                  className="select np-sort"
+                  aria-label="Sort designs"
+                  aria-controls={`${uid}-designs`}
+                  value={sort.value}
+                  onChange={(e) => sort.onChange(e.target.value as DesignSort)}
+                >
+                  {sort.options.map((o) => (
+                    <option key={o} value={o}>
+                      {SORT_NAMES[o]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {/* How many designs are in sight, in words a sighted person can read too (the status below says it aloud). */}
+            {notice && designs.length > 0 && (filtered || !showcase) && (
+              <span className="np-gallery-count" aria-hidden="true">
+                {filtered
+                  ? `${found.length} of ${designs.length} designs`
+                  : designs.length === 1
+                    ? '1 design'
+                    : `${designs.length} designs`}
+              </span>
             )}
             {others && (
               <div className="np-other-starts">
                 {onBlank && (
-                  <button type="button" className="btn" onClick={onBlank}>
+                  <button type="button" className="btn btn-ghost" onClick={onBlank}>
                     Start from a blank site
                   </button>
                 )}
                 {onShowcase && (
-                  <button type="button" className="btn" onClick={onShowcase}>
+                  <button type="button" className="btn btn-ghost" onClick={onShowcase}>
                     Component showcase
                   </button>
                 )}
@@ -629,7 +666,34 @@ export function DesignGallery({
             )}
           </div>
         )}
-        {kinds && (kindsRow ? <KindsRow count={types.length}>{kinds}</KindsRow> : kinds)}
+        {kinds &&
+          (kindsRow ? (
+            <KindsRow
+              count={types.length}
+              select={
+                <label className="np-kind-field">
+                  <span className="field-label">Kind of site</span>
+                  <select
+                    className="select"
+                    aria-controls={`${uid}-designs`}
+                    value={type ?? ''}
+                    onChange={(e) => onType((e.target.value || null) as SiteType | null)}
+                  >
+                    <option value="">Any kind</option>
+                    {types.map((id) => (
+                      <option key={id} value={id}>
+                        {t(`siteType.${id}`)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              }
+            >
+              {kinds}
+            </KindsRow>
+          ) : (
+            kinds
+          ))}
       </div>
       <GalleryNotice
         notice={notice}
@@ -643,13 +707,7 @@ export function DesignGallery({
         {notice && narrowed ? (found.length === 1 ? '1 design found.' : `${found.length} designs found.`) : ''}
       </div>
       {found.length > 0 ? (
-        <ul
-          className="design-grid"
-          id={`${uid}-designs`}
-          aria-label="Designs"
-          data-layout={controls.layout}
-          style={showcase ? ({ '--designs': found.length } as CSSProperties) : undefined}
-        >
+        <ul className="design-grid" id={`${uid}-designs`} aria-label="Designs" data-layout={controls.layout}>
           {found.map((d, i) => (
             <li key={d.key}>
               <button
@@ -658,7 +716,7 @@ export function DesignGallery({
                 data-design={d.key}
                 aria-labelledby={`${uid}-${i}-name`}
                 aria-describedby={[
-                  fresh?.has(d.key) ? `${uid}-${i}-new` : '',
+                  marks.fresh && fresh?.has(d.key) ? `${uid}-${i}-new` : '',
                   `${uid}-${i}-theme`,
                   showcase ? `${uid}-${i}-about ${uid}-${i}-styles` : ''
                 ]
@@ -672,8 +730,13 @@ export function DesignGallery({
               >
                 <DesignPicture theme={d.theme} starter={d.kit.id} variation={d.kit.variation} anyStyle />
                 <span className="design-copy">
-                  <DesignName name={d.kit.name} id={`${uid}-${i}-name`} newId={`${uid}-${i}-new`} isNew={fresh?.has(d.key)} />
-                  <ThemeLine theme={d.theme} id={`${uid}-${i}-theme`} />
+                  <DesignName
+                    name={d.kit.name}
+                    id={`${uid}-${i}-name`}
+                    newId={`${uid}-${i}-new`}
+                    isNew={marks.fresh && fresh?.has(d.key)}
+                  />
+                  <ThemeLine theme={d.theme} id={`${uid}-${i}-theme`} mark={marks.installed} pages={d.kit.pages.length} />
                   {showcase && d.kit.description && (
                     <span className="design-about" id={`${uid}-${i}-about`}>
                       {d.kit.description}
@@ -689,7 +752,10 @@ export function DesignGallery({
         // The search and filters control what is here, so it carries the id they name while no design is.
         <div className="np-empty" id={`${uid}-designs`}>
           <SearchX className="np-empty-mark" aria-hidden="true" />
-          <p>No designs match{query.trim() ? <> “{query.trim()}”</> : null}.</p>
+          <p>
+            No {themeName ? `${themeName} ` : ''}designs{type ? ` for ${t(`siteType.${type}`).toLowerCase()}` : ''}
+            {query.trim() ? <> match “{query.trim()}”</> : null}.
+          </p>
           <button
             type="button"
             className="btn"
@@ -764,9 +830,12 @@ function StyleSpecimen({
  * What a style's specimen on the stage stands for (#5216): there are no pictures of the design's pages in that style,
  * and the site's pages are made in what the specimen shows.
  */
-function specimenNote(colors: boolean, fonts: boolean): string {
+function specimenNote(colors: boolean, fonts: boolean, styleFonts = fonts, pageTitle?: string): string {
+  // A style pictured in other pages but not this one says which page it has no picture of.
+  const none = pageTitle ? `No picture of the ${pageTitle} page in this style yet.` : 'No page pictures in this style yet.';
+  if (colors && fonts && !styleFonts) return `${none} Your site’s pages use these colors, with the theme’s fonts.`;
   const what = colors && fonts ? 'these colors and fonts' : colors ? 'these colors' : 'these fonts';
-  return `No page previews in this style. Your site’s pages are made in ${what}.`;
+  return `${none} Your site’s pages are made in ${what}.`;
 }
 
 /**
@@ -834,7 +903,9 @@ export function DesignPreview({
   actions,
   barClassName,
   oneRow,
-  revealDetails
+  revealDetails,
+  aside,
+  asideActions
 }: {
   theme: DesignTheme;
   starter: StarterId;
@@ -864,6 +935,13 @@ export function DesignPreview({
    * under the dialog's foot, #5216). The Themes view gives up the stage's room to them instead.
    */
   revealDetails?: boolean;
+  /**
+   * The design's styles, what it includes and its theme's other designs in a panel beside the stage, open, rather than
+   * folded under it (the Themes view, whose window has the width): each style pictured by the page on show in it.
+   */
+  aside?: boolean;
+  /** The host's controls for the theme a design downloads, said with it in the panel (the Themes view's Install). */
+  asideActions?: ReactNode;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [compact, setCompact] = useState(false);
@@ -891,11 +969,27 @@ export function DesignPreview({
   const [looked, setLooked] = useState<{ kit: string; page: string } | null>(null);
   if (looked && looked.kit !== kit?.id) setLooked(null);
   const coverPage = looked && looked.kit === kit?.id ? looked.page : null;
-  const page = covers.find((p) => p.key === coverPage) ?? covers[0];
-  // The device chosen, kept while other pages, styles and kits of the theme are looked at, as long as the kit shown has
-  // a picture on it; until one is chosen, the page's own.
+  // The pages the Page control offers: every page pictured in any of the design's styles, its own style's first, so the
+  // control is the same whichever style is shown. The page looked at is chosen by its key (the first, Home, until
+  // another is), and stays chosen in a style with no picture of it, which then shows the style instead of another page.
+  const pageChoices = useMemo(() => {
+    if (!kit) return [];
+    const seen = new Map<string, KitCoverPage>();
+    for (const v of [kit.variation || undefined, ...theme.variations.map((x) => x.id)]) {
+      for (const p of kit.coversIn(v)) if (!seen.has(p.key)) seen.set(p.key, p);
+    }
+    return [...seen.values()];
+  }, [kit, theme.variations]);
+  const pageKey = coverPage && pageChoices.some((p) => p.key === coverPage) ? coverPage : pageChoices[0]?.key;
+  const page = pageKey ? covers.find((p) => p.key === pageKey) : undefined;
+  const missingPage = pageKey && !page ? pageChoices.find((p) => p.key === pageKey) : undefined;
+  // The device chosen, kept while other pages, styles and kits of the theme are looked at, and shown wherever the page
+  // on show has a picture on it; elsewhere the page's own, until a page that has one is shown again.
   const [device, setDevice] = useState<StageDevice | null>(null);
-  const shownOn: StageDevice = stageDeviceFor(covers, page, device);
+  const has = (p: KitCoverPage, v: 'desktop' | 'phone') => !!(p[v] || p.full?.[v]);
+  const shows = (p: KitCoverPage | undefined, d: StageDevice) => !!p && (d === 'both' ? has(p, 'desktop') && has(p, 'phone') : has(p, d));
+  // With no picture of the page at all, the device chosen is kept as it was (the desktop until one is), none chosen anew.
+  const shownOn: StageDevice = !page ? (device ?? 'desktop') : device && shows(page, device) ? device : stageDeviceFor([page], page, null);
   const styleGroup = useRef<HTMLDivElement>(null);
   // Its own IDs, so two previews in one document never take each other's labels.
   const uid = useId();
@@ -913,7 +1007,7 @@ export function DesignPreview({
       ];
   const staged = kit && page ? { kit, page } : null;
   // A design shown in a style its pictures don't come in (or with none at all) is shown by a specimen of the style.
-  const unpictured = !showcase && covers.length === 0;
+  const unpictured = !showcase && (covers.length === 0 || !!missingPage);
   const shownStyle = drawnIn ? theme.variations.find((v) => v.id === drawnIn) : undefined;
   const specimenType = shownStyle ? shownStyle.type : theme.type;
   // The style a specimen is of: the one shown, else (an installed theme with no style variations) its default's own.
@@ -929,33 +1023,46 @@ export function DesignPreview({
   const stageSpecimen = specimenShown && specimenStyle && (theme.download || kit) ? specimenStyle : undefined;
   // Why the stage shows no pages, and that the site's pages still come in what it does show (#5216).
   const stageSpecimenNote =
-    stageSpecimen && specimenNote(stageSpecimen.swatches.length > 0, !!specimenType?.length || theme.fonts.length > 0);
+    stageSpecimen &&
+    specimenNote(
+      stageSpecimen.swatches.length > 0,
+      !!specimenType?.length || theme.fonts.length > 0,
+      !!specimenType?.length,
+      covers.length > 0 ? missingPage?.title : undefined
+    );
   const contents = themeContentFacts(theme);
+  // The style checked: the one chosen, when it is one offered here, else the design's own, so the group always has one
+  // checked and one Tab stop (a kit opened from More from in the style it is drawn in has that style as its own).
+  const activeStyle = styles.some((s) => s.id === variation) ? variation : '';
+  const swatchesOf = (v: { id: string; swatches: readonly string[] }) =>
+    v.id ? v.swatches : (shownVariation(theme, kit, '')?.swatches ?? theme.swatches);
+  const onStyleKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const step = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const ids = styles.map((s) => s.id);
+    const at = Math.max(0, ids.indexOf(activeStyle));
+    const next = ids[(at + step + ids.length) % ids.length];
+    onVariation(next);
+    styleGroup.current?.querySelectorAll<HTMLElement>('[role="radio"]')[ids.indexOf(next)]?.focus();
+  };
+  const swatchRow = (swatches: readonly string[]) =>
+    swatches.length > 0 && (
+      <span className="np-swatches" aria-hidden="true">
+        {swatches.map((c, k) => (
+          <i key={k} style={{ background: c }} />
+        ))}
+      </span>
+    );
   // A design's styles are chosen in sight of its pages, with the details folded: the one shown is checked.
-  const stylePicker = styles.length > 1 && (
+  const stylePicker = !aside && styles.length > 1 && (
     <div className="np-details-styles">
       <span id={`${uid}-style-pick`} className="np-details-label">
         Style
       </span>
-      <div
-        ref={styleGroup}
-        className="np-variation"
-        role="radiogroup"
-        aria-labelledby={`${uid}-style-pick`}
-        onKeyDown={(e) => {
-          const step = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 0;
-          if (!step) return;
-          e.preventDefault();
-          const ids = styles.map((s) => s.id);
-          const at = Math.max(0, ids.indexOf(variation));
-          const next = ids[(at + step + ids.length) % ids.length];
-          onVariation(next);
-          styleGroup.current?.querySelectorAll<HTMLElement>('[role="radio"]')[ids.indexOf(next)]?.focus();
-        }}
-      >
+      <div ref={styleGroup} className="np-variation" role="radiogroup" aria-labelledby={`${uid}-style-pick`} onKeyDown={onStyleKey}>
         {styles.map((v) => {
-          const on = v.id === variation;
-          const swatches = v.id ? v.swatches : (shownVariation(theme, kit, '')?.swatches ?? theme.swatches);
+          const on = v.id === activeStyle;
           return (
             <button
               key={v.id}
@@ -967,16 +1074,48 @@ export function DesignPreview({
               data-on={on ? '' : undefined}
               onClick={() => onVariation(v.id)}
             >
-              <span className="np-swatches" aria-hidden="true">
-                {swatches.map((c, k) => (
-                  <i key={k} style={{ background: c }} />
-                ))}
-              </span>
+              {swatchRow(swatchesOf(v))}
               {v.name}
             </button>
           );
         })}
       </div>
+    </div>
+  );
+  // Beside the stage (the Themes view), each style is pictured by the page on show in it, from the pictures the
+  // catalogue drew of each style (#5133): a style with none is shown by its colours and type in small.
+  const styleList = aside && styles.length > 1 && (
+    <div ref={styleGroup} className="np-style-list" role="radiogroup" aria-labelledby={`${uid}-style-pick`} onKeyDown={onStyleKey}>
+      {styles.map((v) => {
+        const on = v.id === activeStyle;
+        const swatches = swatchesOf(v);
+        const inStyle = kit?.coversIn(v.id || kit.variation) ?? [];
+        // The page on show, in that style: a style with no picture of it is shown by its colours, never by another page.
+        const pic = pageKey ? inStyle.find((p) => p.key === pageKey) : inStyle[0];
+        const mini = <StyleMini swatches={swatches} />;
+        return (
+          <button
+            key={v.id}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            tabIndex={on ? 0 : -1}
+            className="np-style-option"
+            data-on={on ? '' : undefined}
+            onClick={() => onVariation(v.id)}
+          >
+            <span className="np-style-pic-wrap" aria-hidden="true">
+              {pic ? <KitCoverCard className="np-style-pic" pages={[pic]} fallback={mini} /> : mini}
+            </span>
+            <span className="np-style-text">
+              <span className="np-style-name">{v.name}</span>
+              {/* A style pictured by its page is told by the picture; one with none, by its colours too. */}
+              {!pic && swatchRow(swatches)}
+            </span>
+            {on && <Check className="np-style-check" aria-hidden="true" />}
+          </button>
+        );
+      })}
     </div>
   );
   // A theme to download says when, beside the choice to start: before the name step, not only in it.
@@ -993,8 +1132,192 @@ export function DesignPreview({
     revealing.current = false;
     if (detailsRef.current) revealBelow(detailsRef.current, barRef.current);
   }, [detailsOpen]);
+  // The pages a design makes, as one line: how many, then their names.
+  const pagesLine =
+    kit && kit.pages.length > 0
+      ? kit.pages.length === 1
+        ? `1 page: ${kit.pages[0]}`
+        : `${kit.pages.length} pages: ${kit.pages.join(', ')}`
+      : null;
+  // The theme's other designs to move to, the one on show left out (it is the bar's title); beside the stage a blank
+  // site is the gallery's to offer, not a design of the theme.
+  const moreFrom = others.filter((o) => o.id !== starter && !(aside && o.id === 'blank'));
+  // The page on show in the style chosen has pictures of its top alone: said, so the page that scrolled in another
+  // style and doesn't here isn't taken for a fault.
+  // Said under the picture itself, on each screen that has the top alone.
+  const topCaption = (viewport: 'desktop' | 'phone') =>
+    shownOn === 'both'
+      ? `The top of this page on ${viewport === 'phone' ? 'a phone' : 'a desktop'}.`
+      : `Showing the top of this page${styles.length > 1 ? ' in this style' : ''}. Your site gets the whole page.`;
+  // The devices the page on show has a picture on; one without is there, unavailable, and says why.
+  const inStyle = styles.length > 1 ? ' in this style' : '';
+  const deviceGap = (d: StageDevice) => {
+    if (shows(page, d)) return undefined;
+    if (!page) return `No pictures of this page${inStyle} yet`;
+    const missing = d === 'both' ? (has(page, 'desktop') ? 'phone' : 'desktop') : d;
+    return `No ${missing} picture of this page${inStyle} yet`;
+  };
+  const devices = (compact ? DEVICE_ICONS : DEVICES).map((d) => {
+    const gap = deviceGap(d.value);
+    return gap ? { ...d, disabled: true, title: gap, tip: gap } : d;
+  });
+  // Said for assistive tech with the device control, as its tooltips say it by pointer.
+  const devicesNote = page
+    ? (['phone', 'desktop'] as const)
+        .filter((v) => !has(page, v))
+        .map((v) => `No ${v} picture of this page${inStyle} yet.`)
+        .join(' ')
+    : `No pictures of this page${inStyle} yet.`;
+  const themeChooser = (blank || showcase) && starterThemes.length > 1 && (
+    <section className="np-preview-section" aria-labelledby={`${uid}-themes`}>
+      <h4 id={`${uid}-themes`} className="field-label">
+        Theme
+      </h4>
+      <div className="np-chips" role="group" aria-labelledby={`${uid}-themes`}>
+        {starterThemes.map((t) => (
+          <button key={t.id} type="button" className="np-type" aria-pressed={t.id === theme.id} onClick={() => onTheme(t.id)}>
+            {t.name}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+  const moreSection = !showcase && moreFrom.length > 0 && (
+    <section className="np-preview-section np-more-section">
+      <h4 id={`${uid}-more`} className={aside ? 'np-aside-title' : 'field-label'}>
+        More from {theme.name}
+      </h4>
+      <div className="np-more" role="group" aria-labelledby={`${uid}-more`}>
+        {moreFrom.map((o, i) => {
+          const other = theme.kits.find((k) => k.id === o.id);
+          // A picture that falls back to the design's own style, the one chosen having none of it, says so in its tag
+          // and, for assistive tech, in the card's description.
+          const fallback =
+            !!variation && !!other && other.coversIn(variation).length === 0 && other.coversIn(other.variation || undefined).length > 0
+              ? (shownVariation(theme, other, '')?.name ?? `${theme.name} default`)
+              : null;
+          return (
+            <button
+              key={o.id}
+              type="button"
+              className="np-more-card"
+              aria-labelledby={`${uid}-more-${i}`}
+              aria-describedby={fallback ? `${uid}-more-${i}-style` : undefined}
+              onClick={() => onStarter(o.id)}
+            >
+              <DesignPicture
+                theme={theme}
+                starter={o.id}
+                // In the style chosen for this design, else each in its own.
+                variation={variation || theme.kits.find((k) => k.id === o.id)?.variation}
+                anyStyle
+              />
+              <span className="np-more-name" id={`${uid}-more-${i}`}>
+                {o.name}
+              </span>
+              {fallback && (
+                <span className="sr-only" id={`${uid}-more-${i}-style`}>
+                  Pictured in {fallback}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+  const fontsLine = theme.fonts.length > 0 && <p className="np-preview-facts">Fonts: {theme.fonts.join(', ')}</p>;
+  const downloadFacts = theme.download && !blocked && (
+    <p className="np-preview-download">
+      {theme.downloadSize !== undefined ? `A ${formatBytes(theme.downloadSize)} download. ` : ''}
+      {installable
+        ? 'Install it now to use its patterns and layouts in any project.'
+        : 'Once downloaded, it stays on this computer for later projects.'}
+    </p>
+  );
+  const stage = (
+    <div className="np-stage">
+      {staged ? (
+        // Keyed by the design and its style, so another's pages are shown at once, never held under its name.
+        <KitStage
+          key={`${theme.id}\n${staged.kit.id}\n${drawnIn ?? ''}`}
+          pages={covers}
+          page={staged.page}
+          device={shownOn}
+          caption={topCaption}
+        />
+      ) : stageSpecimen ? (
+        // A catalogue design has nothing to draw before its theme is downloaded but its style, and an installed one
+        // nothing sharp at this size.
+        <StyleSheet
+          name={stageSpecimen.name}
+          swatches={stageSpecimen.swatches}
+          type={specimenType}
+          fonts={theme.fonts}
+          note={stageSpecimenNote || ''}
+        />
+      ) : (
+        <DesignPicture theme={theme} starter={starter} variation={drawnIn} open />
+      )}
+    </div>
+  );
+  const asideRef = useRef<HTMLElement>(null);
+  const asidePanel = aside && (
+    <aside ref={asideRef} className="np-aside" aria-label={`About ${name}`}>
+      {styleList ? (
+        <section className="np-aside-section">
+          <h4 id={`${uid}-style-pick`} className="np-aside-title">
+            Style
+          </h4>
+          {styleList}
+        </section>
+      ) : (
+        shown && (
+          <section className="np-aside-section">
+            <h4 className="np-aside-title">Style</h4>
+            <VariationNote variation={shown} />
+          </section>
+        )
+      )}
+      <section className="np-aside-section">
+        <h4 className="np-aside-title">This design</h4>
+        <p className="np-preview-about">{about}</p>
+        {pagesLine && <p className="np-preview-facts">{pagesLine}</p>}
+        {kit && <p className="np-preview-facts">{kit.samples ? 'Sample pictures included' : 'No sample pictures'}</p>}
+      </section>
+      {themeChooser}
+      {(contents.length > 0 || theme.fonts.length > 0 || theme.download) && (
+        <section className="np-aside-section np-aside-theme">
+          <h4 className="np-aside-title">{theme.name} theme</h4>
+          {!theme.download && <p className="np-preview-facts">Installed on this computer</p>}
+          {theme.download && !blocked && (
+            <p className="np-preview-about">
+              Not installed yet: it downloads
+              {theme.downloadSize !== undefined ? ` (${formatBytes(theme.downloadSize)})` : ''} when you create your site.
+            </p>
+          )}
+          {/* A theme still installs on its own while no site can start from it (a saved catalogue's, #5148). */}
+          {theme.download && asideActions}
+          {contents.length > 0 && <p className="np-preview-facts">{contents.join(', ')}</p>}
+          {fontsLine}
+        </section>
+      )}
+      {moreSection}
+    </aside>
+  );
+  // Another design opened from the panel's More from: its panel starts at its styles, and focus, left nowhere as the
+  // card it was on went, goes to its name.
+  const designKeyNow = `${theme.id}\n${starter}`;
+  const lastDesign = useRef(designKeyNow);
+  useEffect(() => {
+    if (lastDesign.current === designKeyNow) return;
+    lastDesign.current = designKeyNow;
+    if (asideRef.current) asideRef.current.scrollTop = 0;
+    const at = rootRef.current?.ownerDocument.activeElement;
+    if (!at || at === rootRef.current?.ownerDocument.body) headingRef.current?.focus();
+  }, [designKeyNow, headingRef]);
   return (
-    <div className="np-preview" ref={rootRef}>
+    <div className="np-preview" ref={rootRef} data-aside={aside ? '' : undefined}>
       <div ref={barRef} className={`np-stage-bar${barClassName ? ` ${barClassName}` : ''}`} data-compact={compact ? '' : undefined}>
         <div className="np-stage-start">
           {actions?.leading && <span className="np-stage-actions no-drag">{actions.leading}</span>}
@@ -1002,20 +1325,17 @@ export function DesignPreview({
             <h3 ref={headingRef} tabIndex={-1} className="np-preview-title">
               {name}
             </h3>
-            <ThemeLine theme={theme} />
+            {/* Beside the panel, whether the theme is installed is said in its section there. */}
+            <ThemeLine theme={theme} mark={!aside} />
           </div>
         </div>
-        {staged && (
+        {kit && pageKey && (
           <div className="np-stage-controls">
-            {covers.length > 1 ? (
+            {pageChoices.length > 1 ? (
               <label className="np-stage-page no-drag">
                 <span className="field-label">Page</span>
-                <select
-                  className="select sm"
-                  value={staged.page.key}
-                  onChange={(e) => setLooked({ kit: staged.kit.id, page: e.target.value })}
-                >
-                  {covers.map((p) => (
+                <select className="select" value={pageKey} onChange={(e) => setLooked({ kit: kit.id, page: e.target.value })}>
+                  {pageChoices.map((p) => (
                     <option key={p.key} value={p.key}>
                       {p.title}
                     </option>
@@ -1025,156 +1345,186 @@ export function DesignPreview({
             ) : (
               <span className="np-stage-page">
                 <span className="field-label">Page</span>
-                <span className="np-stage-page-only">{staged.page.title}</span>
+                <span className="np-stage-page-only">{(page ?? missingPage)?.title}</span>
               </span>
             )}
             <span className="no-drag">
-              <Segmented label="Preview device" value={shownOn} options={compact ? DEVICE_ICONS : DEVICES} onChange={setDevice} ringed />
+              <Segmented
+                label="Preview device"
+                value={shownOn}
+                options={devices}
+                onChange={setDevice}
+                describedBy={devicesNote ? `${uid}-devices-note` : undefined}
+                ringed
+              />
+              {devicesNote && (
+                <span id={`${uid}-devices-note`} className="sr-only">
+                  {devicesNote}
+                </span>
+              )}
             </span>
           </div>
         )}
         {actions?.trailing && <span className="np-stage-actions np-stage-end no-drag">{actions.trailing}</span>}
       </div>
       {theme.download && blocked}
-      <div className="np-stage">
-        {staged ? (
-          // Keyed by the design and its style, so another's pages are shown at once, never held under its name.
-          <KitStage key={`${theme.id}\n${staged.kit.id}\n${drawnIn ?? ''}`} pages={covers} page={staged.page} device={shownOn} />
-        ) : stageSpecimen ? (
-          // A catalogue design has nothing to draw before its theme is downloaded but its style, and an installed one
-          // nothing sharp at this size.
-          <div className="np-stage-specimen">
-            <StyleSpecimen name={stageSpecimen.name} swatches={stageSpecimen.swatches} type={specimenType} fonts={theme.fonts} large />
-            <p className="np-stage-specimen-note">{stageSpecimenNote}</p>
-          </div>
-        ) : (
-          <DesignPicture theme={theme} starter={starter} variation={drawnIn} open />
-        )}
-      </div>
-      {/* A fold (WAI-ARIA APG disclosure) whose bar also holds the style choice and when the theme downloads, so those
-          stay in reach and in reading order while what the design includes is folded away. */}
-      <div ref={detailsRef} className="np-details" data-open={detailsOpen ? '' : undefined}>
-        <div className="np-details-bar">
-          <button
-            type="button"
-            className="disclosure-trigger"
-            aria-expanded={detailsOpen}
-            aria-controls={`${uid}-details`}
-            onClick={() => {
-              revealing.current = !!revealDetails && !detailsOpen;
-              setDetailsOpen(!detailsOpen);
-            }}
-          >
-            <DisclosureMark />
-            Design details
-          </button>
-          {stylePicker || (shown && <VariationNote variation={shown} />)}
-          {downloadNote}
+      {aside ? (
+        <div className="np-body">
+          {stage}
+          {asidePanel}
         </div>
-        <div id={`${uid}-details`} className="np-details-body" hidden={!detailsOpen}>
-          {/* What the design is and makes, a specimen of a style its pictures don't show, then what comes with its theme. */}
-          <div className="np-details-groups">
-            <section className="np-preview-section np-preview-head" aria-labelledby={`${uid}-design`}>
-              <h4 id={`${uid}-design`} className="field-label">
-                This design
-              </h4>
-              <p className="np-preview-about">{about}</p>
-              {kit && kit.pages.length > 0 && (
-                <>
-                  <h5 id={`${uid}-pages`} className="np-preview-sub">
-                    {kit.pages.length === 1 ? 'Includes 1 page' : `Includes ${kit.pages.length} pages`}
-                  </h5>
-                  <ul className="np-pages" aria-labelledby={`${uid}-pages`}>
-                    {kit.pages.map((p, i) => (
-                      <li key={`${i}:${p}`}>{p}</li>
-                    ))}
-                  </ul>
-                </>
-              )}
-              {kit && <p className="np-preview-facts">{kit.samples ? 'Sample pictures included' : 'No sample pictures'}</p>}
-            </section>
-            {/* Not when the stage already shows it, at its size (#5216). */}
-            {specimen && !stageSpecimen && (
-              <section className="np-preview-section" aria-labelledby={`${uid}-style`}>
-                <h4 id={`${uid}-style`} className="field-label">
-                  Style
-                </h4>
-                {specimen}
-              </section>
-            )}
-            {(contents.length > 0 || theme.fonts.length > 0 || theme.download) && (
-              <section className="np-preview-section" aria-labelledby={`${uid}-contents`}>
-                <h4 id={`${uid}-contents`} className="field-label">
-                  {theme.name} theme
-                </h4>
-                {contents.length > 0 && <Facts className="np-preview-facts np-theme-facts">{contents}</Facts>}
-                {theme.fonts.length > 0 && (
-                  <>
-                    <h5 id={`${uid}-fonts`} className="np-preview-sub">
-                      Fonts
-                    </h5>
-                    <Facts className="np-preview-facts">{theme.fonts}</Facts>
-                  </>
+      ) : (
+        <>
+          {stage}
+          {/* A fold (WAI-ARIA APG disclosure) whose bar also holds the style choice and when the theme downloads, so those
+              stay in reach and in reading order while what the design includes is folded away. */}
+          <div ref={detailsRef} className="np-details" data-open={detailsOpen ? '' : undefined}>
+            <div className="np-details-bar">
+              {stylePicker || (shown && <VariationNote variation={shown} />)}
+              {downloadNote}
+              <button
+                type="button"
+                className="disclosure-trigger"
+                aria-expanded={detailsOpen}
+                aria-controls={`${uid}-details`}
+                onClick={() => {
+                  revealing.current = !!revealDetails && !detailsOpen;
+                  setDetailsOpen(!detailsOpen);
+                }}
+              >
+                <DisclosureMark />
+                Design details
+              </button>
+            </div>
+            <div id={`${uid}-details`} className="np-details-body" hidden={!detailsOpen}>
+              {/* What the design is and makes, a specimen of a style its pictures don't show, then what comes with its theme. */}
+              <div className="np-details-groups">
+                <section className="np-preview-section np-preview-head" aria-labelledby={`${uid}-design`}>
+                  <h4 id={`${uid}-design`} className="field-label">
+                    This design
+                  </h4>
+                  <p className="np-preview-about">{about}</p>
+                  {pagesLine && <p className="np-preview-facts">{pagesLine}</p>}
+                  {kit && <p className="np-preview-facts">{kit.samples ? 'Sample pictures included' : 'No sample pictures'}</p>}
+                </section>
+                {/* Not when the stage already shows it, at its size (#5216). */}
+                {specimen && !stageSpecimen && (
+                  <section className="np-preview-section" aria-labelledby={`${uid}-style`}>
+                    <h4 id={`${uid}-style`} className="field-label">
+                      Style
+                    </h4>
+                    {specimen}
+                  </section>
                 )}
-                {theme.download && !blocked && (
-                  <p className="np-preview-download">
-                    {theme.downloadSize !== undefined ? `A ${formatBytes(theme.downloadSize)} download. ` : ''}
-                    {/* When it downloads is said in the bar above; this says what it is and what else it is for. */}
-                    {installable
-                      ? 'Install it now to use its patterns and layouts in any project.'
-                      : 'Once downloaded, it stays on this computer for later projects.'}
-                  </p>
+                {(contents.length > 0 || theme.fonts.length > 0 || theme.download) && (
+                  <section className="np-preview-section" aria-labelledby={`${uid}-contents`}>
+                    <h4 id={`${uid}-contents`} className="field-label">
+                      {theme.name} theme
+                    </h4>
+                    {contents.length > 0 && <p className="np-preview-facts">{contents.join(', ')}</p>}
+                    {fontsLine}
+                    {downloadFacts}
+                  </section>
                 )}
-              </section>
-            )}
-            {(blank || showcase) && starterThemes.length > 1 && (
-              <section className="np-preview-section" aria-labelledby={`${uid}-themes`}>
-                <h4 id={`${uid}-themes`} className="field-label">
-                  Theme
-                </h4>
-                <div className="np-chips" role="group" aria-labelledby={`${uid}-themes`}>
-                  {starterThemes.map((t) => (
-                    <button key={t.id} type="button" className="np-type" aria-pressed={t.id === theme.id} onClick={() => onTheme(t.id)}>
-                      {t.name}
-                    </button>
-                  ))}
-                </div>
-              </section>
-            )}
-          </div>
-          {!showcase && others.length > 1 && (
-            <section className="np-preview-section np-more-section" aria-labelledby={`${uid}-more`}>
-              <h4 id={`${uid}-more`} className="field-label">
-                More from {theme.name}
-              </h4>
-              <div className="np-more" role="group" aria-labelledby={`${uid}-more`}>
-                {others.map((o, i) => (
-                  <button
-                    key={o.id}
-                    type="button"
-                    className="np-more-card"
-                    aria-pressed={o.id === starter}
-                    // Named by the design alone: a picture in another style names that style too.
-                    aria-labelledby={`${uid}-more-${i}`}
-                    onClick={() => onStarter(o.id)}
-                  >
-                    <DesignPicture
-                      theme={theme}
-                      starter={o.id}
-                      // In the style chosen for this design, else each in its own.
-                      variation={variation || theme.kits.find((k) => k.id === o.id)?.variation}
-                      anyStyle
-                    />
-                    <span className="np-more-name" id={`${uid}-more-${i}`}>
-                      {o.name}
-                    </span>
-                  </button>
-                ))}
+                {themeChooser}
               </div>
-            </section>
-          )}
-        </div>
+              {moreSection}
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** A style with no picture of the page, in small: its surface, a line of type in its ink, and its accent. */
+function StyleMini({ swatches, className = 'np-style-pic' }: { swatches: readonly string[]; className?: string }) {
+  const [surface, ink, accent] = swatches;
+  return (
+    <span className={`${className} np-style-mini`} aria-hidden="true" style={{ background: surface, color: ink } as CSSProperties}>
+      <span className="np-style-mini-type">Aa</span>
+      {accent && <i style={{ background: accent }} />}
+    </span>
+  );
+}
+
+/** What each colour a style shows stands for, in its picker's order (variationSwatches). */
+const SWATCH_ROLES = ['Background', 'Text', 'Accent'];
+/** What a style's font is set for, as a heading over its name. */
+const FONT_FOR: Record<StyleFont['role'], string> = { display: 'Headings', body: 'Text', both: 'Headings and text' };
+
+/**
+ * A style that isn't pictured, on the stage (#5150, #5216): why there are no pages, then a sheet in the style itself
+ * (its background, a heading and a paragraph in its fonts and ink, a button in its accent), and what it is made of in
+ * words: each colour with what it is for, and its fonts.
+ */
+function StyleSheet({
+  name,
+  swatches,
+  type,
+  fonts,
+  note
+}: {
+  name: string;
+  swatches: readonly string[];
+  type?: readonly StyleFont[];
+  fonts: readonly string[];
+  note: string;
+}) {
+  const [surface, ink, accent] = swatches;
+  const display = type?.find((f) => f.role === 'display' || f.role === 'both');
+  const body = type?.find((f) => f.role === 'body' || f.role === 'both');
+  return (
+    <div className="np-stage-specimen">
+      <p className="np-stage-specimen-note">{note}</p>
+      <div
+        className="np-sheet"
+        role="group"
+        aria-label={`${name} style`}
+        style={{ '--sheet-bg': surface, '--sheet-ink': ink, '--sheet-accent': accent } as CSSProperties}
+      >
+        <span className="np-sheet-kicker">{name}</span>
+        {/* Type is shown in the style's own fonts only where it names them: a catalogue style names its colours, and its
+            theme's fonts are listed under the sheet instead. */}
+        <span className="np-sheet-heading" style={{ fontFamily: display?.stack }}>
+          {display ? 'Headings look like this' : 'Your pages in these colors'}
+        </span>
+        <span className="np-sheet-text" style={{ fontFamily: body?.stack }}>
+          {body
+            ? 'And the text of your pages reads like this, in the style’s own colors and type.'
+            : 'Text in the style’s ink on its background, with its accent color.'}
+        </span>
+        {/* Its accent as a sample of the colour alone: which parts of a page take it is the theme's to say. */}
+        {accent && <span className="np-sheet-accent" aria-hidden="true" />}
       </div>
+      <dl className="np-sheet-facts">
+        {swatches.length > 0 && (
+          <div>
+            <dt>Colors</dt>
+            <dd className="np-sheet-colors">
+              {swatches.map((c, i) => (
+                <span key={i} className="np-sheet-color">
+                  <i style={{ background: c }} aria-hidden="true" />
+                  {SWATCH_ROLES[i] ?? 'Color'} <code>{c}</code>
+                </span>
+              ))}
+            </dd>
+          </div>
+        )}
+        {type?.length
+          ? type.map((f) => (
+              <div key={f.role}>
+                <dt>{FONT_FOR[f.role]}</dt>
+                <dd>{f.name}</dd>
+              </div>
+            ))
+          : fonts.length > 0 && (
+              <div>
+                <dt>Theme fonts</dt>
+                <dd>{fonts.join(', ')}</dd>
+              </div>
+            )}
+      </dl>
     </div>
   );
 }

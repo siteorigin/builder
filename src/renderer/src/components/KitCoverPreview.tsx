@@ -335,10 +335,13 @@ const deviceWords = (viewport: 'desktop' | 'phone') => (viewport === 'phone' ? '
 function StageScreen({
   page,
   viewport,
+  caption,
   onDrawn
 }: {
   page: KitCoverPage;
   viewport: 'desktop' | 'phone';
+  /** Said right under a picture of the page's top alone, so it isn't taken for the whole page. */
+  caption?: (viewport: 'desktop' | 'phone') => string;
   /** Called as the screen is drawn, or no longer is (asked for again, or gone). */
   onDrawn: (level: ScreenDrawn) => void;
 }) {
@@ -372,13 +375,14 @@ function StageScreen({
   if (!full) {
     const shot = cover!;
     return (
-      <div className="kit-stage-pane" data-viewport={viewport} data-mode="fit">
+      <div className="kit-stage-pane" data-viewport={viewport} data-mode="fit" data-captioned={caption ? '' : undefined}>
         <span
           className="kit-stage-fit"
           style={{ '--shot-w': shot.width, '--shot-h': shot.height, '--shot-max': coverMax } as CSSProperties}
         >
           <Cover key={coverKey(shot)} shot={shot} viewport={viewport} onDrawn={settled} onPending={pending} />
         </span>
+        {caption && <p className="kit-stage-caption">{caption(viewport)}</p>}
       </div>
     );
   }
@@ -539,11 +543,13 @@ function StageLayer({
   page,
   device,
   hidden,
+  caption,
   onReady
 }: {
   page: KitCoverPage;
   device: StageDevice;
   hidden: boolean;
+  caption?: (viewport: 'desktop' | 'phone') => string;
   onReady: (level: Shown['ready']) => void;
 }) {
   const screens = device === 'both' ? (['desktop', 'phone'] as const) : ([device] as const);
@@ -596,6 +602,7 @@ function StageLayer({
           key={`${viewport}\n${[page[viewport], page.full?.[viewport]].map((s) => (s ? coverKey(s) : '')).join('\n')}`}
           page={page}
           viewport={viewport}
+          caption={caption}
           onDrawn={markFor(viewport)}
         />
       ))}
@@ -624,7 +631,18 @@ interface Shown {
  * pages are never held under its name. The stage takes the size its host gives it: a pane of the window in the Themes
  * view, a set height in New project.
  */
-export function KitStage({ pages, page, device }: { pages: readonly KitCoverPage[]; page: KitCoverPage; device: StageDevice }) {
+export function KitStage({
+  pages,
+  page,
+  device,
+  caption
+}: {
+  pages: readonly KitCoverPage[];
+  page: KitCoverPage;
+  device: StageDevice;
+  /** Said under each screen that shows a picture of the page's top alone. */
+  caption?: (viewport: 'desktop' | 'phone') => string;
+}) {
   useWarmCovers(pages);
   const wanted: Shown = { key: layerKey(page), page, device, ready: false };
   const [shown, setShown] = useState<Shown>(wanted);
@@ -651,7 +669,7 @@ export function KitStage({ pages, page, device }: { pages: readonly KitCoverPage
   return (
     <div className="kit-stage">
       {layers.map((l) => (
-        <StageLayer key={l.key} page={l.page} device={l.device} hidden={held && l === wanted} onReady={drawn(l.key)} />
+        <StageLayer key={l.key} page={l.page} device={l.device} hidden={held && l === wanted} caption={caption} onReady={drawn(l.key)} />
       ))}
     </div>
   );

@@ -192,6 +192,51 @@
     min-inline-size: 0;
     min-block-size: 0;
   }
+  /* A picture of the page's top alone stands in the middle of its pane, not against the bar over an empty floor; a
+     whole page scrolls from its top. */
+  .kit-stage-pane:not([data-mode='scroll']) {
+    align-items: center;
+  }
+  /* A captioned picture stands with its caption right under it, the two together in the middle of the pane: the
+     picture fits the room the caption leaves. */
+  .kit-stage-pane[data-captioned] {
+    --caption-room: 30px;
+    flex-direction: column;
+    justify-content: center;
+    gap: 10px;
+  }
+  .kit-stage-pane[data-captioned] > .kit-stage-fit {
+    inline-size: min(100cqi, (100cqb - var(--caption-room)) * var(--shot-w) / var(--shot-h), var(--shot-max, 100cqi));
+  }
+  /* Side by side, the two screens' pages start level, a whole page scrolling from its top: a picture of a top alone
+     stands at the top of its pane too, its caption under it, room made for one that wraps in a narrow pane. */
+  .kit-stage-layer[data-device='both'] > .kit-stage-pane:not([data-mode='scroll']) {
+    align-items: flex-start;
+  }
+  .kit-stage-layer[data-device='both'] > .kit-stage-pane[data-captioned] {
+    --caption-room: 46px;
+    justify-content: flex-start;
+  }
+  .kit-stage-layer[data-device='both'] > .kit-stage-pane[data-captioned][data-viewport='desktop'] {
+    align-items: flex-end;
+    text-align: end;
+  }
+  .kit-stage-layer[data-device='both'] > .kit-stage-pane[data-captioned][data-viewport='phone'] {
+    align-items: flex-start;
+    text-align: start;
+  }
+  .kit-stage-layer[data-device='both'] > .kit-stage-pane[data-captioned] > .kit-stage-caption {
+    text-align: inherit;
+  }
+  .kit-stage-caption {
+    flex: none;
+    max-inline-size: 100%;
+    margin: 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+    text-align: center;
+  }
   /* A cover alone fits the pane whole: as wide as it can be without standing taller than the pane, or wider than its
      pixels fill on this screen (`--shot-max`, #5210), so a 2× display never enlarges it. */
   .kit-stage-fit {

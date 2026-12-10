@@ -38,11 +38,38 @@
   .np-gallery-tools:empty {
     display: none;
   }
+  /* The starting points that are no design, quiet at the row's end: ways out of the gallery, not filters. */
+  /* The other ways to start keep their distance from the tools: the row's slack is shared with the search field. */
   .np-other-starts {
     display: flex;
+    flex: 1 0 auto;
     flex-wrap: wrap;
-    gap: 8px;
-    margin-inline-start: auto;
+    justify-content: flex-end;
+    gap: 4px;
+    padding-inline-start: 16px;
+    /* Their words, not their ghost padding, end on the cards' edge. */
+    margin-inline-end: -12px;
+  }
+  /* The order, named, so it never reads as a filter hiding designs. */
+  .np-sort-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+  }
+  .np-sort-field > .field-label {
+    margin: 0;
+  }
+  .np-sort-field > .select {
+    width: auto;
+  }
+  /* How many designs are in sight, muted, after the controls that change it. */
+  .np-gallery-count {
+    flex: none;
+    font-size: 12px;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
   /* The kinds of site, and in a preview the other starting points and themes: one quiet row of toggles that wraps. */
   .np-types,
@@ -62,7 +89,7 @@
     padding: 0 11px;
     border: 1px solid var(--border-control);
     border-radius: var(--r-sm);
-    background: var(--raised);
+    background: transparent;
     color: var(--text-2);
     font: inherit;
     font-size: 12px;
@@ -100,8 +127,9 @@
   @media (forced-colors: active) {
     .np-type[aria-pressed='true'] {
       forced-color-adjust: none;
-      background: Highlight;
-      color: HighlightText;
+      border-color: SelectedItem;
+      background: SelectedItem;
+      color: SelectedItemText;
     }
   }
   .np-notice {
@@ -273,6 +301,7 @@
   }
   .design-copy {
     display: flex;
+    flex: 1;
     flex-direction: column;
     gap: 2px;
     padding: 10px 12px 12px;
@@ -321,6 +350,15 @@
     margin-block: -1px;
     margin-inline-start: auto;
   }
+  /* On a card, a badge that doesn't fit beside the theme and page count goes under them, never cutting them. */
+  .design-copy > .design-theme {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .design-copy > .design-theme > .design-theme-name {
+    flex: 1 0 auto;
+    max-width: 100%;
+  }
   .design-theme > .badge svg {
     width: 12px;
     height: 12px;
@@ -328,12 +366,17 @@
   /* A handful of designs (#5146, galleryControls) as a showcase: larger cards, as many a row as fit at a wider minimum
      (a host may set --design-showcase-min), each no wider than --design-showcase-max, so one or two designs don't
      stretch across the whole room; centred, with what each is and the styles it comes in under its picture. */
+  /* The showcase is one block, its tools and its cards on the same edges: as wide as all its designs at their widest
+     (--designs, all of them, whatever a search leaves), centred, a column for each design while each has its minimum,
+     so one a search leaves keeps its card's size and place rather than moving to the middle. */
+  /* One or two designs keep a showcase card's width; the tools above them keep the gallery's. */
   .design-grid[data-layout='showcase'] {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--design-showcase-min, 240px)), 1fr));
-    gap: 16px;
-    width: 100%;
     max-width: calc(var(--designs, 1) * var(--design-showcase-max, 560px) + (var(--designs, 1) - 1) * 16px);
-    margin-inline: auto;
+    grid-template-columns: repeat(
+      auto-fill,
+      minmax(min(100%, max(var(--design-showcase-min, 240px), (100% - (var(--designs, 1) - 1) * 16px) / var(--designs, 1))), 1fr)
+    );
+    gap: 16px;
   }
   .design-grid[data-layout='showcase'] .design-copy {
     gap: 6px;
@@ -352,16 +395,63 @@
     line-height: 17px;
     color: var(--text-2);
   }
+  /* A design's styles at the card's foot, level across a row whatever its description: the design's Home in each
+     style, small, then how many there are. */
   .design-styles {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 6px 10px;
-    margin-top: 4px;
+    gap: 10px;
+    min-width: 0;
+    margin-top: auto;
+    padding-top: 8px;
+  }
+  /* Every picture whole: they share the card's width, each at most 48px, rather than the last being cut. */
+  .design-styles-pics {
+    display: flex;
+    flex: 0 1 auto;
+    gap: 6px;
+    min-width: 0;
+    padding: 1px;
+  }
+  .design-styles-pics > span {
+    display: flex;
+    flex: 0 1 48px;
+    min-width: 0;
+  }
+  .design-style-pic {
+    position: relative;
+    display: block;
+    inline-size: 100%;
+    aspect-ratio: 16 / 10;
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  /* Its edge drawn inside, over the picture, so a white page keeps its edge on a white card. */
+  .design-style-pic::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 16%, transparent);
+    pointer-events: none;
+  }
+  .design-style-pic > .kit-cover {
+    height: 100%;
+  }
+  .design-style-pic > .kit-cover > img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center top;
+  }
+  .design-style-pic > .kit-variation {
+    display: none;
   }
   .design-styles-count {
+    flex: none;
     font-size: 12px;
     color: var(--text-3);
+    white-space: nowrap;
   }
   /* A catalogue kit with no picture to show: the same desk, with a quiet mark of a page. */
   .starter-art.design-none {
@@ -474,8 +564,7 @@
   }
   /* A starter drawn in place of pictures stands as large as the stage fits it, in a desktop screen's proportions. */
   .np-stage > .starter-art,
-  .np-stage > .kit-cover-card,
-  .np-stage > .np-stage-specimen {
+  .np-stage > .kit-cover-card {
     box-sizing: border-box;
     inline-size: min(100cqi, 100cqb * 1.6);
     block-size: min(100cqb, 100cqi / 1.6);
@@ -532,8 +621,10 @@
     gap: 6px 20px;
     min-block-size: 30px;
   }
+  /* The fold's trigger keeps the bar's end, whatever comes before it. */
   .np-details-bar > .disclosure-trigger {
     flex: none;
+    margin-inline-start: auto;
   }
   .np-details-styles {
     display: flex;
@@ -547,7 +638,7 @@
   }
   /* At the bar's end, or on a line of its own there when the styles leave it no room. */
   .np-details-note {
-    margin: 0 0 0 auto;
+    margin: 0;
     font-size: 12px;
     color: var(--text-3);
     text-align: end;
@@ -624,27 +715,24 @@
     font: inherit;
     text-align: start;
     overflow: hidden;
-    transition: box-shadow 140ms;
+    transition:
+      box-shadow 140ms,
+      transform 140ms;
   }
-  .np-more-card:hover:not([aria-pressed='true']) {
-    box-shadow: var(--card-ring-hover);
+  /* Hovered as a gallery card is: the control edge, the card's lift. */
+  .np-more-card:hover {
+    box-shadow:
+      0 0 0 1px var(--border-control),
+      var(--card-ring-hover);
+    transform: translateY(-1px);
   }
-  /* The design on show: a 2px accent ring on the card's edge, against the panel around it rather than the picture,
-     and its name in the accent; the focus outline stands 2px clear of it. */
-  .np-more-card[aria-pressed='true'] {
-    box-shadow: 0 0 0 2px var(--accent, var(--text));
-  }
-  .np-more-card[aria-pressed='true'] > .np-more-name {
-    color: var(--accent-text, var(--text));
-    font-weight: 600;
+  @media (prefers-reduced-motion: reduce) {
+    .np-more-card:hover {
+      transform: none;
+    }
   }
   .np-more-card:focus-visible {
-    outline-offset: 3px;
-  }
-  @media (forced-colors: active) {
-    .np-more-card[aria-pressed='true'] {
-      outline: 2px solid Highlight;
-    }
+    outline-offset: 2px;
   }
   .np-more-card > .starter-art,
   .np-more-card > .kit-cover-card {
@@ -691,10 +779,10 @@
     max-width: 100%;
   }
   .np-specimen-colors i {
-    width: 24px;
-    height: 24px;
-    border-radius: 50%;
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 25%, transparent);
+    width: 20px;
+    height: 20px;
+    border-radius: 4px;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 28%, transparent);
   }
   .np-specimen-type {
     display: flex;
@@ -720,18 +808,23 @@
   .np-specimen-names {
     font-size: 14px;
   }
-  /* On the stage, the specimen stands as large as a page would, its style's colours and type in the middle of it. */
-  .np-stage-specimen {
-    display: grid;
-    place-items: center;
-    align-content: center;
+  /* On the stage, a style with no pictures (#5216): why, then a sheet in the style itself, then what it is made of,
+     together in the middle of the room the page would take. */
+  .np-stage > .np-stage-specimen {
+    box-sizing: border-box;
+    inline-size: 100%;
+    block-size: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: safe center;
     gap: 16px;
     overflow: auto;
-    background: var(--panel-2);
+    border: 0;
+    background: transparent;
   }
-  /* Why the stage shows a style rather than pages, under it (#5216). */
   .np-stage-specimen-note {
-    max-inline-size: 44ch;
+    max-inline-size: 60ch;
     margin: 0;
     padding-inline: 16px;
     font-size: 13px;
@@ -739,40 +832,86 @@
     color: var(--text-2);
     text-align: center;
   }
-  .np-stage-specimen > .np-specimen {
-    max-width: 100%;
+  .np-sheet {
     box-sizing: border-box;
-    border: 0;
-    align-items: center;
-    text-align: center;
-    gap: 14px;
-  }
-  .np-specimen[data-large] .np-specimen-colors i {
-    width: 40px;
-    height: 40px;
-  }
-  .np-specimen[data-large] .np-specimen-font[data-role='display'],
-  .np-specimen[data-large] .np-specimen-font[data-role='both'] {
-    font-size: 28px;
-    line-height: 34px;
-  }
-  .np-specimen[data-large] .np-specimen-type,
-  .np-specimen[data-large] .np-specimen-colors {
-    align-items: center;
-    justify-content: center;
-  }
-  .np-pages {
+    inline-size: min(100%, 640px);
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    align-items: flex-start;
+    gap: 12px;
+    padding: clamp(24px, 5cqi, 44px);
+    border-radius: var(--r-md);
+    background: var(--sheet-bg, var(--raised));
+    color: var(--sheet-ink, var(--text));
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--text) 12%, transparent),
+      var(--shadow-sm);
+  }
+  .np-sheet-kicker {
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .np-sheet-heading {
+    font-size: clamp(22px, 3.2cqi, 34px);
+    line-height: 1.15;
+    font-weight: 600;
+    text-wrap: balance;
+  }
+  .np-sheet-text {
+    max-inline-size: 46ch;
+    font-size: 15px;
+    line-height: 1.6;
+  }
+  .np-sheet-accent {
+    inline-size: 72px;
+    block-size: 8px;
+    margin-top: 6px;
+    border-radius: 4px;
+    background: var(--sheet-accent);
+  }
+  .np-sheet-facts {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px 28px;
+    max-inline-size: 640px;
     margin: 0;
-    padding-inline-start: 18px;
-    overflow-wrap: anywhere;
-    font-size: 13px;
-    line-height: 18px;
+    font-size: 12px;
+  }
+  .np-sheet-facts > div {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .np-sheet-facts dt {
+    color: var(--text-3);
+  }
+  .np-sheet-facts dd {
+    margin: 0;
+    color: var(--text);
+  }
+  .np-sheet-colors {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+  .np-sheet-color {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .np-sheet-color > i {
+    width: 14px;
+    height: 14px;
+    border-radius: 3px;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 28%, transparent);
+  }
+  .np-sheet-color > code {
+    font-size: 12px;
     color: var(--text-2);
   }
-
   /* ---------- The design chosen, carried to New project's second step ---------- */
   .np-summary {
     display: flex;
@@ -845,19 +984,24 @@
     font-size: 12px;
     cursor: pointer;
   }
-  @media (forced-colors: active) {
-    .np-style[data-on] {
-      background: Highlight;
-      color: HighlightText;
-      forced-color-adjust: none;
-    }
-  }
-  /* Chosen as a kind of site is (.np-type): the accent's tint and an inner ring, apart from the focus outline. */
+  /* Chosen as a kind of site is (.np-type): the accent's tint and edge, apart from the focus outline. */
   .np-style[data-on] {
     border-color: var(--accent, var(--text));
     background: color-mix(in srgb, var(--accent) 12%, var(--raised));
     color: var(--accent-text, var(--text));
     font-weight: 600;
+  }
+  .np-style:hover:not([data-on]) {
+    background: color-mix(in srgb, var(--text) 5%, var(--raised));
+  }
+  /* After the rules it overrides: the system's own colours for the choice made. */
+  @media (forced-colors: active) {
+    .np-style[data-on] {
+      forced-color-adjust: none;
+      border-color: SelectedItem;
+      background: SelectedItem;
+      color: SelectedItemText;
+    }
   }
   /* The style's palette, as the kit's swatches are drawn (KitCoverPreview.css). */
   .np-swatches {
@@ -877,5 +1021,197 @@
     .np-more-card {
       border: 1px solid CanvasText;
     }
+  }
+
+  /* ---------- Beside the stage (the Themes view): the design's styles, what it includes, its theme's others ---------- */
+  .np-body {
+    flex: 1;
+    display: flex;
+    min-block-size: 0;
+  }
+  .np-body > .np-stage {
+    flex: 1;
+    min-inline-size: 0;
+  }
+  .np-aside {
+    flex: none;
+    box-sizing: border-box;
+    inline-size: clamp(264px, 22vw, 340px);
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    padding: 16px 16px 24px;
+    overflow-y: auto;
+    background: var(--panel);
+    border-inline-start: 1px solid var(--border);
+  }
+  .np-aside-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-inline-size: 0;
+  }
+  .np-aside-title {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .np-aside-note {
+    margin: 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-3);
+  }
+  .np-aside .np-preview-about {
+    font-size: 13px;
+    line-height: 19px;
+  }
+  .np-aside .np-preview-facts {
+    font-size: 12px;
+    line-height: 17px;
+    color: var(--text-3);
+  }
+  .np-aside-theme > .themes-offer {
+    margin-block: 2px 4px;
+  }
+  .themes-offer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  /* Each style as a row: the page on show in it, its name and colours; chosen, the accent's edge and tint and a check. */
+  .np-style-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .np-aside {
+    container: design-aside / inline-size;
+  }
+  .np-style-option {
+    display: grid;
+    grid-template-columns: 56px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+    padding: 5px 10px 5px 5px;
+    border: 1px solid var(--border-control);
+    border-radius: var(--r-md);
+    background: var(--raised);
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    text-align: start;
+    cursor: pointer;
+  }
+  .np-style-option:hover:not([data-on]) {
+    background: color-mix(in srgb, var(--text) 5%, var(--raised));
+  }
+  /* Chosen as a kind of site is (.np-type): the accent's edge and tint, with a check; a 1px edge, never the focus ring. */
+  .np-style-option[data-on] {
+    border-color: var(--accent, var(--text));
+    background: color-mix(in srgb, var(--accent) 10%, var(--raised));
+  }
+  .np-style-option:focus-visible {
+    outline-offset: 2px;
+  }
+  /* Its corners concentric with the row's, its edge drawn inside so a white page keeps it on a white row. */
+  .np-style-pic {
+    position: relative;
+    display: block;
+    inline-size: 56px;
+    aspect-ratio: 16 / 10;
+    border-radius: var(--r-xs);
+    overflow: hidden;
+  }
+  .np-style-pic:not(.np-style-mini)::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 16%, transparent);
+    pointer-events: none;
+  }
+  .np-style-pic > .kit-cover {
+    height: 100%;
+  }
+  .np-style-pic > .kit-cover > img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center top;
+  }
+  .np-style-pic > .kit-variation {
+    display: none;
+  }
+  /* A style with no picture, in small: its surface, a line of type in its ink, its accent at the corner. */
+  .np-style-mini {
+    display: grid;
+    place-items: center;
+    background: var(--raised);
+    color: var(--text);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 28%, transparent);
+  }
+  .np-style-mini-type {
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1;
+  }
+  .np-style-mini > i {
+    position: absolute;
+    inset-inline-end: 6px;
+    inset-block-end: 6px;
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+  }
+  .np-style-text {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-inline-size: 0;
+  }
+  /* A style's name is the choice: it wraps rather than being cut. */
+  .np-style-name {
+    line-height: 17px;
+    overflow-wrap: anywhere;
+  }
+  .np-style-option[data-on] .np-style-name {
+    font-weight: 600;
+  }
+  .np-style-check {
+    width: 16px;
+    height: 16px;
+    color: var(--accent-text, var(--text));
+  }
+  .np-style-pic-wrap {
+    display: block;
+    line-height: 0;
+  }
+  /* After the rules it overrides: the system's own colours for the choice made, its check included. */
+  @media (forced-colors: active) {
+    .np-style-option[data-on] {
+      forced-color-adjust: none;
+      border-color: SelectedItem;
+      background: SelectedItem;
+      color: SelectedItemText;
+    }
+    .np-style-option[data-on] .np-style-check {
+      color: SelectedItemText;
+    }
+  }
+  .np-aside .np-more {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  /* A card in another style says so in a tag kept small for the small card. */
+  .np-aside .np-more-card .kit-cover-card > .kit-variation {
+    inset-inline-start: 6px;
+    inset-block-end: 6px;
+    max-width: calc(100% - 12px);
+    padding: 2px 6px 2px 4px;
+    box-shadow:
+      0 0 0 1px var(--border),
+      var(--shadow-sm);
   }
 }
