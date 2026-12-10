@@ -75,7 +75,7 @@ import {
   reviewedWithout
 } from './packs/installed';
 import { readPackFile } from './packs/files';
-import { devPackDirs, withoutInstalled } from './packs/dev-packs';
+import { devPackDirs, pinnedReleaseDisplaced, withoutInstalled } from './packs/dev-packs';
 import { installPackFile, PACK_FILE_EXTENSION, removeInstalledPack, type InstallOptions, type InstallResult } from './packs/install-file';
 import { installCatalogueRelease, updateTurn } from './packs/install-catalogue';
 import { installMissingTheme, missingThemeOffer } from './packs/missing-theme';
@@ -801,6 +801,13 @@ async function reloadDevThemes(): Promise<{ ok: true; loaded: number; refused: n
         message: `The development release of ${was.name} did not load, so the themes were not reloaded${why ? `: ${why.reason}` : '.'} Rebuild it, then reload again.`
       };
     }
+    // Nor does one take the place of the release the open project is pinned to (#5459).
+    const displaced = pinnedReleaseDisplaced(before.packs, prepared.catalogue.packs, controller.themeReleasesInUse());
+    if (displaced)
+      return {
+        ok: false as const,
+        message: `The open project uses ${displaced.name} ${displaced.version}, and its development release would be used in its place, so the themes were not reloaded. Close the project, then reload again.`
+      };
     const catalogue = commitPacks(prepared);
     if (win && !win.isDestroyed()) win.webContents.send('packs:changed', catalogue);
     return { ok: true as const, catalogue };

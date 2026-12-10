@@ -81,6 +81,18 @@ const { applyOperations } = await import('@pipeline/apply');
 const { SCHEMA_VERSION } = await import('@shared/types');
 const { sha } = await import('../../src/main/project/fsutil');
 const { listThemes, registerPacks } = await import('@catalogue/index');
+const { installMissingTheme, missingThemeOffer } = await import('../../src/main/packs/missing-theme');
+
+/** A theme catalogue that offers exactly the release a pin names. */
+const exactCatalogue = {
+  forPin: (pin: { theme: string; version: string; digest?: string }) =>
+    ({
+      ok: true,
+      exact: true,
+      theme: { id: pin.theme, name: 'Foundation' },
+      release: { version: pin.version, digest: pin.digest, archive: { size: 1 } }
+    }) as never
+};
 
 type Tree = Record<string, { kind: string; size: number; mtimeMs: number; hash?: string; link?: string }>;
 
@@ -394,6 +406,93 @@ describe('a project that cannot be generated or read', () => {
       expect(codes).not.toContain('TOKEN_MISSING');
     } finally {
       theme.restore();
+    }
+  });
+
+  it('offers a project made with a checkout’s signed Foundation that release where it isn’t installed, and opens to edit once it is (#5459)', async () => {
+    const dir = await makeProject();
+    const themes = listThemes();
+    const foundation = themes.find((p) => p.id === 'foundation')!;
+    // Pinned to the committed release, as the catalogue's copy of it would pin it.
+    expect(JSON.parse(readFileSync(join(dir, 'siteorigin/theme-lock.json'), 'utf8')).theme).toEqual({
+      id: 'foundation',
+      version: foundation.version,
+      digest: foundation.digest
+    });
+    // A launch with no committed release, and no theme installed.
+    registerPacks([]);
+    try {
+      const { c } = controller();
+      expect((await c.trustAndOpen(dir)).ok).toBe(true);
+      expect(c.session?.readOnly?.reason).toMatch(/"foundation" 0\.1\.0, which is not installed/);
+      expect(c.session?.readOnly?.themeMissing).toBe(true);
+      const project = c.missingThemeProject()!;
+      expect(missingThemeOffer(project, exactCatalogue, new Set())).toMatchObject({
+        state: 'download',
+        exact: true,
+        version: foundation.version,
+        digest: foundation.digest
+      });
+      // Installed from the catalogue (or from Settings): the very release, as an installed one.
+      registerPacks([{ ...foundation, source: 'user', installOrigin: 'catalog', signed: true }]);
+      expect(missingThemeOffer(project, exactCatalogue, new Set())).toMatchObject({ state: 'installed' });
+      expect(await c.reopenWithTheme(project.opening)).toEqual({ ok: true });
+      expect(c.session?.readOnly).toBeNull();
+    } finally {
+      registerPacks(themes);
+    }
+  });
+
+  it('opens a project made with a checkout’s signed Foundation read-only where a newer one is committed, and updates it only when asked (#5459)', async () => {
+    const dir = await makeProject();
+    const themes = listThemes();
+    const foundation = themes.find((p) => p.id === 'foundation')!;
+    const lockFile = join(dir, 'siteorigin/theme-lock.json');
+    const css = join(dir, 'src/lib/siteorigin/styles/theme.css');
+    expect(readFileSync(css, 'utf8')).not.toContain('.so-newer');
+    // The checkout's committed Foundation moved on, with another base stylesheet.
+    const newer = {
+      ...foundation,
+      version: '0.1.2',
+      digest: 'b'.repeat(64),
+      baseCss: `${foundation.baseCss}\n.so-newer { color: red; }\n`
+    };
+    registerPacks(themes.map((p) => (p.id === 'foundation' ? newer : p)));
+    try {
+      const { c } = controller();
+      expect((await c.trustAndOpen(dir)).ok).toBe(true);
+      // Never switched to it by opening, nor refused as another design.
+      expect(c.session?.readOnly?.reason).toMatch(
+        /"foundation" 0\.1\.0, which is not on this computer: this copy of SiteOrigin Builder has the newer 0\.1\.2/
+      );
+      expect(c.session?.readOnly?.reason).not.toMatch(/different design/);
+      expect(c.session?.readOnly?.themeMissing).toBe(true);
+      expect(JSON.parse(readFileSync(lockFile, 'utf8')).theme.digest).toBe(foundation.digest);
+      expect(readFileSync(css, 'utf8')).not.toContain('.so-newer');
+      // Offered the update, never a download, which would not load beside the committed release.
+      const project = c.missingThemeProject()!;
+      const offer = () => {
+        const p = c.missingThemeProject();
+        return p ? missingThemeOffer(p, exactCatalogue, new Set(['foundation'])) : null;
+      };
+      expect(offer()).toMatchObject({ state: 'update', pinned: '0.1.0', version: '0.1.2', digest: newer.digest, committed: true });
+      const installs: unknown[] = [];
+      const result = await installMissingTheme(
+        { opening: project.opening, requestId: 'r1', version: '0.1.2', digest: newer.digest, update: true },
+        {
+          current: () => c.missingThemeProject(),
+          offer,
+          install: async (r) => (installs.push(r), { ok: false, reason: 'download', message: 'Nothing is downloaded.' }),
+          reopen: (opening, adopt) => c.reopenWithTheme(opening, adopt)
+        }
+      );
+      // Taken when asked: recorded in its theme lock, and open to edit.
+      expect(result).toEqual({ ok: true });
+      expect(installs).toEqual([]);
+      expect(c.session?.readOnly).toBeNull();
+      expect(JSON.parse(readFileSync(lockFile, 'utf8')).theme).toEqual({ id: 'foundation', version: '0.1.2', digest: newer.digest });
+    } finally {
+      registerPacks(themes);
     }
   });
 

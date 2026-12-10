@@ -229,7 +229,7 @@ export function cliThemeProblem(state: ProjectState): string | null {
   const id = state.site.themeId;
   if (findTheme(id)) return pin;
   const lock = state.themeLock?.theme?.id === id ? state.themeLock.theme : undefined;
-  return missingThemeText(id, lock?.version);
+  return missingThemeText(id, lock?.version, !!lock?.digest);
 }
 
 const savingProblems = (state: ProjectState): Diagnostic[] => coreValidation(state).core.filter(blocksSaving);

@@ -909,6 +909,7 @@ export async function loadPackDir(dir: string, root: PackRoot, reviewed: Readonl
     {
       dir,
       user: root.source === 'user',
+      bundled: root.source === 'bundled',
       keys: trustedPackKeys(),
       limits: { bytes: LIMITS.manifestBytes, depth: LIMITS.manifestDepth, marks: LIMITS.manifestMarks }
     },

@@ -386,16 +386,25 @@ function studioRelease(digest: string, over: Partial<AuthoredPack> = {}): ThemeP
 }
 
 describe('pinning an installed pack', () => {
-  it('records the exact release of an installed pack, never of a bundled one', () => {
+  it('records the exact release of an installed pack, or a committed one SiteOrigin signed, never of an unsigned one', () => {
     withInstalled('d1');
-    expect(themeLockEntry(getTheme('foundation'))).toEqual({ id: 'foundation', version: '0.1.0' });
+    const foundation = getTheme('foundation');
+    const alt = getTheme('foundation-alt');
+    // Foundation's committed release is the signed catalogue release (#5459); its development fixture is not signed.
+    expect(themeLockEntry(foundation)).toEqual({ id: 'foundation', version: '0.1.0', digest: foundation.digest });
+    expect(themeLockEntry(alt)).toEqual({ id: 'foundation-alt', version: alt.version });
     expect(themeLockEntry(getTheme('studio'))).toEqual({ id: 'studio', version: '1.0.0', digest: 'd1' });
     const next = applyOperations(createStarterState('business', 'Pin', false), [{ type: 'theme.apply', themeId: 'studio' }]).state;
     expect(next.themeLock.theme).toEqual({ id: 'studio', version: '1.0.0', digest: 'd1' });
-    // Back to a bundled theme, the pin goes.
+    // Back to the signed committed theme, it is pinned to that release; to the unsigned one, the pin goes.
     expect(applyOperations(next, [{ type: 'theme.apply', themeId: 'foundation' }]).state.themeLock.theme).toEqual({
       id: 'foundation',
-      version: '0.1.0'
+      version: '0.1.0',
+      digest: foundation.digest
+    });
+    expect(applyOperations(next, [{ type: 'theme.apply', themeId: 'foundation-alt' }]).state.themeLock.theme).toEqual({
+      id: 'foundation-alt',
+      version: alt.version
     });
   });
 
@@ -705,13 +714,17 @@ const onlyInter = () => ({
 describe('reloading development themes (#3781)', () => {
   it('makes the open project’s files again from its rebuilt theme, and works out its theme updates afresh', async () => {
     const d = tmp();
-    const s = await ProjectSession.create(d, createStarterState('business', 'Reload', false));
+    // Made with a development release of Foundation, which no digest pins: it follows each rebuild.
+    const shipped = getTheme('foundation');
+    registerPacks(listThemes().map((t) => (t.id === 'foundation' ? { ...shipped, source: 'dev' as const, signed: undefined } : t)));
+    const made = createStarterState('business', 'Reload', false);
+    expect(made.themeLock.theme).toEqual({ id: 'foundation', version: shipped.version });
+    const s = await ProjectSession.create(d, made);
     try {
-      // Worked out once under the shipped release, so a reload that kept it would offer nothing.
+      // Worked out once under the release it was made with, so a reload that kept it would offer nothing.
       expect(s.themeUpdates()).toEqual({ available: [], kept: [] });
       const theme = join(d, 'src/lib/siteorigin/styles/theme.css');
       expect(readFileSync(theme, 'utf8')).not.toContain('.so-rebuilt');
-      const shipped = getTheme('foundation');
       const placed = Object.values(s.state.components).filter((c) => c.owner === 'theme' && !c.dependencies?.length);
       expect(placed.length).toBeGreaterThan(0);
       // Rebuilt under the same version: other base CSS, and another description for every component the site places.

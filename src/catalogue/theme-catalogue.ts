@@ -309,9 +309,19 @@ export type MissingThemeOffer =
   /**
    * The release the project adopted can't be downloaded (`reason` says why), and a newer release of its theme is
    * installed (#5350): the project may be updated to it, explicitly, which records it in its theme lock and reopens it
-   * to edit. `version` and `digest` are the installed release's.
+   * to edit. `version` and `digest` are the installed release's. `committed`: that release is a checkout's committed one
+   * SiteOrigin signed (#5459), which comes with this copy of SiteOrigin Builder rather than being installed.
    */
-  | { state: 'update'; theme: string; name: string; pinned: string; version: string; digest: string; reason: string }
+  | {
+      state: 'update';
+      theme: string;
+      name: string;
+      pinned: string;
+      version: string;
+      digest: string;
+      reason: string;
+      committed?: true;
+    }
   | { state: 'offline'; theme: string; pinned: string; reason: string }
   | { state: 'unavailable'; theme: string; pinned: string; reason: string };
 
