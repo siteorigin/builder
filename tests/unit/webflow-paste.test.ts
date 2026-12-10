@@ -229,15 +229,15 @@ describe('inserting a pasted Webflow section', () => {
     const { state, owner, at } = homePage();
     const r = readWebflow(FIXTURE);
     if (!r.ok) throw new Error(r.error);
-    const before = state.pages[owner.id].tree.rootIds.length;
+    const before = state.pages[owner.id].rootIds.length;
     const ops = webflowOps(at, r.blocks, 'n_webflowroot');
     const out = applyOperations(state, ops);
-    expect(blocksSaving(introducedDiagnostics(validateState(state), validateState(out.state)))).toEqual([]);
-    const tree = out.state.pages[owner.id].tree;
+    expect(introducedDiagnostics(validateState(state), validateState(out.state)).filter(blocksSaving)).toEqual([]);
+    const tree = out.state.pages[owner.id];
     expect(tree.rootIds).toHaveLength(before + 1);
     const section = tree.nodes[tree.rootIds[before]] as InstanceNode;
     expect(section.kind).toBe('instance');
-    expect(section.definitionId).toBe('layout.section');
+    expect(section.definitionId).toMatch(/(^|\.)layout\.section$/);
     expect(section.slots?.content).toEqual(['n_webflowroot']);
     expect(outline(tree.nodes, 'n_webflowroot')).toEqual({
       'div (Hero Section)': [
@@ -266,7 +266,7 @@ describe('inserting a pasted Webflow section', () => {
     const r = readWebflow(payload([el('h', 'Heading', ['t'], { tag: 'h2' }), text('t', 'Inside'), el('p', 'Paragraph', ['pt']), text('pt', 'And this')]));
     if (!r.ok) throw new Error(r.error);
     const out = applyOperations(made.state, webflowOps(at!, r.blocks, 'n_pasted'));
-    const tree = out.state.pages[owner.id].tree;
+    const tree = out.state.pages[owner.id];
     // Two blocks: a Stack holds them, so the paste is one thing to select, move or remove.
     expect((tree.nodes.n_holder as ElementNode).children).toEqual(['n_pasted']);
     expect(outline(tree.nodes, 'n_pasted')).toEqual({ div: ['h2: Inside', 'p: And this'] });
@@ -282,12 +282,12 @@ describe('inserting a pasted Webflow section', () => {
     if (!r.ok) throw new Error(r.error);
     const done = await s.apply({ operations: webflowOps({ owner, parentId: null }, r.blocks) }, { label: 'Paste from Webflow' });
     expect(done.ok).toBe(true);
-    expect(Object.keys(s.state.pages[owner.id].tree.nodes).length).toBeGreaterThan(Object.keys(before.tree.nodes).length + 10);
+    expect(Object.keys(s.state.pages[owner.id].nodes).length).toBeGreaterThan(Object.keys(before.nodes).length + 10);
     expect(s.historyInfo()).toMatchObject({ canUndo: true, undoLabel: 'Paste from Webflow' });
     expect((await s.undo()).ok).toBe(true);
     expect(s.state.pages[owner.id]).toEqual(before);
     expect((await s.redo()).ok).toBe(true);
-    expect(s.state.pages[owner.id].tree.rootIds).toHaveLength(before.tree.rootIds.length + 1);
+    expect(s.state.pages[owner.id].rootIds).toHaveLength(before.rootIds.length + 1);
     await s.close();
   });
 
