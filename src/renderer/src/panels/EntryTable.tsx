@@ -13,7 +13,7 @@ import {
 import { ArrowDown, ArrowUp, ChevronRight } from 'lucide-react';
 import type { Collection, ProjectState } from '@shared/types';
 import { todayDate } from '@shared/dates';
-import { commitOps, confirmDialog, getState, markDraft, toast } from '../store';
+import { commitDraft, commitOps, confirmDialog, getState, markDraft, toast } from '../store';
 import { WindowedRows, type RowBlock, type WindowedRowsApi } from '../components/WindowedRows';
 import { Marked } from '../components/ListText';
 import { isImeComposing } from '../lib/ime';
@@ -338,7 +338,13 @@ export function EntryTable({
           };
       }
       tries++;
-      const r = await commitOps(plan.ops, plan.label, undefined, s.revision, { replanStale: true });
+      // Sent as typed text (no base: the cell's own check above guards it), so a live session ending before it lands keeps
+      // the words to offer back, as it does any field's.
+      const r = await commitDraft(
+        null,
+        () => commitOps(plan.ops, plan.label, undefined, s.revision, { replanStale: true }),
+        typeof input === 'string' ? input : null
+      );
       // Refused by the project (said in its own words, in a toast): the value stays to try again. Unless it landed all the
       // same (written, with what follows from it failing): the cell holds it, so nothing is left to save.
       if (!r) {
@@ -363,6 +369,9 @@ export function EntryTable({
     // so a field left to its default opens empty, with the default as its placeholder.
     const v = c.editor === 'select' || c.editor === 'status' ? cellValue(collection, e, c) : from;
     const initial = v === undefined || v === null || typeof v === 'object' ? '' : String(v);
+    // Another cell still holding a value it couldn't save (left for somewhere that takes no focus) is let go of, and said.
+    const prev = editingRef.current;
+    if (prev && !prev.busy && (prev.error || prev.value !== prev.initial)) lost(prev, prev.error);
     setActive({ row: entryId, col });
     setEditing({ entryId, column: c.key, value: seed ?? initial, initial, from, token: ++tokens.current });
   };
