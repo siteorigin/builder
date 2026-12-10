@@ -2,9 +2,10 @@
  * Try variations (#5176): one request tried as two or three variations, each in a conversation of its own forked from
  * the one it was asked in, each request working on a draft of its conversation's design with an isolated preview of
  * its own. Hosted ones go at once, side by side, while the author goes on editing the site; each kept variation moves
- * only its own branch's head, and one stopped leaves nothing behind.
+ * only its own branch's head, and one stopped leaves nothing behind. A reply's design direction cards (#5179) branch
+ * the same way, one card or all of them at once.
  */
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -536,5 +537,197 @@ describe('Try variations (#5176)', () => {
     expect(await env.orch.tryVariations('Make it bolder', env.ctx(), 2.5, parent)).toMatchObject({ ok: false });
     expect(await env.orch.tryVariations('   ', env.ctx(), 2, parent)).toMatchObject({ ok: false });
     expect(env.orch.conversation?.messages ?? []).toHaveLength(0);
+  });
+});
+
+/** Three distinct directions, as a reply's propose_design_directions gives them (#5179). */
+const DIRECTIONS = [
+  {
+    title: 'Quiet Modernism',
+    rationale: 'Calm space lets the studio’s photography lead.',
+    palette: [
+      { color: '#F4F1EC', name: 'Paper' },
+      { color: '#1F2A33', name: 'Ink' }
+    ],
+    headingFont: 'Inter',
+    bodyFont: 'Source Serif 4',
+    emphasis: 'A full-width project gallery straight after the hero.'
+  },
+  {
+    title: 'Brutalist Grid',
+    rationale: 'Raw concrete tones and a strict grid echo the buildings.',
+    palette: [{ color: '#8A8A85', name: 'Concrete' }, { color: '#FF4F00', name: 'Signal' }, { color: '#111111' }],
+    headingFont: 'Space Grotesk',
+    bodyFont: 'IBM Plex Sans',
+    emphasis: 'Dense project index with large numbers, services in a table.'
+  },
+  {
+    title: 'Warm Craft',
+    rationale: 'Earthy colours and a serif voice for a hands-on practice.',
+    palette: [
+      { color: '#B5653A', name: 'Clay' },
+      { color: '#F2E6D8', name: 'Linen' }
+    ],
+    headingFont: 'Fraunces',
+    bodyFont: 'Work Sans',
+    emphasis: 'Story-led about section first, then process steps.'
+  }
+];
+
+describe('Design direction branches (#5179)', () => {
+  /** A conversation whose last reply proposed DIRECTIONS: its ID, the reply's, and its cards' IDs. */
+  async function proposed(env: Awaited<ReturnType<typeof setup>>) {
+    const parent = (await env.orch.newConversation()).id;
+    env.adapters.push(new ScriptAdapter([call('p1', 'propose_design_directions', { directions: DIRECTIONS }), done('Three to try.')]));
+    const { scope: _scope, ...asked } = env.ctx();
+    const sent = await env.orch.send(
+      'Give me three distinct visual directions for this architecture studio',
+      { ...asked, mode: 'ask' },
+      parent
+    );
+    expect(sent.ok).toBe(true);
+    await until(() => !env.orch.busy, 'the question to end');
+    const reply = env.orch.conversation!.messages.at(-1)!;
+    expect(reply.result?.directions?.map((d) => d.title)).toEqual(DIRECTIONS.map((d) => d.title));
+    return { parent, reply: reply.id, ids: reply.result!.directions!.map((d) => d.id) };
+  }
+  const lineageOf = async (env: Awaited<ReturnType<typeof setup>>, id: string) =>
+    (await env.orch.readConversation(id)).conversation.lineage;
+  const baseOf = (dir: string, id: string) =>
+    (
+      JSON.parse(readFileSync(join(dir, '.siteorigin', 'history', 'history.json'), 'utf8')) as {
+        branches: Record<string, { base: string }>;
+      }
+    ).branches[id]?.base;
+
+  it('branches one card into a variation named after it, and opens that branch again rather than making another', async () => {
+    const env = await setup();
+    const { parent, reply, ids } = await proposed(env);
+    const original = hero(env.session.state).props.heading;
+    env.adapters.push(takes(env.session.state, 'Quiet take', null));
+
+    const made = await env.orch.branchDirections(parent, reply, [ids[0]]);
+    expect(made).toMatchObject({ ok: true, branches: [{ directionId: ids[0], runId: expect.any(String) }] });
+    expect(made.message).toBeUndefined();
+    const child = made.branches![0].conversationId;
+    // The author stays where they were; the branch is tried on a draft of its own.
+    expect(env.orch.conversation?.id).toBe(parent);
+    expect(env.statuses(made.branches![0].runId!).some((e) => e.status === 'preparing' && e.target === 'draft')).toBe(true);
+    await until(() => !env.orch.busy, 'the variation to end');
+
+    const branch = (await env.orch.readConversation(child)).conversation;
+    expect(branch.title).toBe('Quiet Modernism');
+    expect(branch.lineage).toMatchObject({ parentId: parent, throughMessageId: reply, directionId: ids[0] });
+    // Forked through the reply with the cards, which it keeps, then sent the direction's brief as its own request.
+    expect(branch.messages.map((m) => m.role)).toEqual(['user', 'assistant', 'user', 'assistant']);
+    expect(branch.messages[1].result?.directions?.map((d) => d.id)).toEqual(ids);
+    expect(branch.messages[2].text).toMatch(/^Design direction “Quiet Modernism”/);
+    expect(branch.messages[2].text).toContain('Paper (#f4f1ec), Ink (#1f2a33)');
+    expect(branch.messages[2].text).toContain('Inter for headings and Source Serif 4 for body text');
+    expect(branch.messages[2].context).toMatchObject({ mode: 'edit', scope: 'site', selection: null });
+    expect(branch.messages[3].result?.status).toBe('completed');
+    // Its take is its branch's alone: the site and the conversation it came from kept theirs.
+    expect(await env.headingOf(child)).toBe('Quiet take');
+    expect(hero(env.session.state).props.heading).toBe(original);
+    expect(await env.headingOf(parent)).toBe(original);
+
+    // Asked again, the card's branch is the one there is: nothing is made or sent.
+    const left = env.adapters.length;
+    const again = await env.orch.branchDirections(parent, reply, [ids[0]]);
+    expect(again).toEqual({ ok: true, branches: [{ directionId: ids[0], conversationId: child, existing: true }] });
+    expect(env.adapters.length).toBe(left);
+    expect((await env.orch.loadConversations()).list.filter((c) => c.lineage?.directionId === ids[0])).toHaveLength(1);
+  });
+
+  it('compares all: the branches missing are made from one design, beside the one made before', async () => {
+    const env = await setup();
+    const { parent, reply, ids } = await proposed(env);
+    env.adapters.push(takes(env.session.state, 'Quiet take', null));
+    const first = (await env.orch.branchDirections(parent, reply, [ids[0]])).branches![0].conversationId;
+    await until(() => !env.orch.busy, 'the first variation to end');
+
+    const gates = [new Gate(), new Gate()];
+    env.adapters.push(takes(env.session.state, 'Grid take', gates[0]), takes(env.session.state, 'Craft take', gates[1]));
+    const all = await env.orch.branchDirections(parent, reply, ids);
+    expect(all.ok).toBe(true);
+    expect(all.branches!.map((b) => b.directionId)).toEqual(ids);
+    expect(all.branches![0]).toEqual({ directionId: ids[0], conversationId: first, existing: true });
+    const [, grid, craft] = all.branches!;
+    expect(grid.runId && craft.runId).toBeTruthy();
+    // Both go at once, beside the author: neither holds the site.
+    await until(() => gates.every((g) => g.reached), 'both variations to reach their model');
+    expect(env.orch.editing).toBe(false);
+    // From one design, the reply's: the same base for both.
+    expect(baseOf(env.dir, grid.conversationId)).toBeTruthy();
+    expect(baseOf(env.dir, grid.conversationId)).toBe(baseOf(env.dir, craft.conversationId));
+    for (const g of gates) g.release();
+    await until(() => !env.orch.busy, 'both variations to end');
+    expect(await env.headingOf(grid.conversationId)).toBe('Grid take');
+    expect(await env.headingOf(craft.conversationId)).toBe('Craft take');
+    expect((await lineageOf(env, craft.conversationId))?.directionId).toBe(ids[2]);
+  });
+
+  it('makes a card’s branch once when it is asked for twice at once', async () => {
+    const env = await setup();
+    const { parent, reply, ids } = await proposed(env);
+    env.adapters.push(takes(env.session.state, 'Quiet take', null), takes(env.session.state, 'Should not run', null));
+    const [a, b] = await Promise.all([
+      env.orch.branchDirections(parent, reply, [ids[0]]),
+      env.orch.branchDirections(parent, reply, [ids[0]])
+    ]);
+    await until(() => !env.orch.busy, 'the variation to end');
+    expect(a.branches![0].runId).toBeTruthy();
+    expect(b.branches).toEqual([{ directionId: ids[0], conversationId: a.branches![0].conversationId, existing: true }]);
+    expect((await env.orch.loadConversations()).list.filter((c) => c.lineage?.directionId === ids[0])).toHaveLength(1);
+    expect(env.adapters).toHaveLength(1);
+  });
+
+  it('a fork keeps the cards, and its cards branch from the fork, never finding its parent’s branches', async () => {
+    const env = await setup();
+    const { parent, reply, ids } = await proposed(env);
+    env.adapters.push(takes(env.session.state, 'Parent’s take', null));
+    const fromParent = (await env.orch.branchDirections(parent, reply, [ids[1]])).branches![0].conversationId;
+    await until(() => !env.orch.busy, 'the variation to end');
+
+    const fork = await env.orch.forkConversation(parent, { throughMessageId: reply });
+    expect(fork.messages.at(-1)?.result?.directions?.map((d) => d.id)).toEqual(ids);
+    await env.orch.openConversation(fork.id);
+    env.adapters.push(takes(env.session.state, 'Fork’s take', null));
+    const fromFork = await env.orch.branchDirections(fork.id, reply, [ids[1]]);
+    await until(() => !env.orch.busy, 'the variation to end');
+    expect(fromFork.branches![0]).toMatchObject({ directionId: ids[1], runId: expect.any(String) });
+    expect(fromFork.branches![0].conversationId).not.toBe(fromParent);
+    expect(await lineageOf(env, fromFork.branches![0].conversationId)).toMatchObject({ parentId: fork.id, directionId: ids[1] });
+  });
+
+  it('refuses a card it can’t read, a conversation not open, and new branches while a request runs in it', async () => {
+    const env = await setup();
+    const { parent, reply, ids } = await proposed(env);
+    expect(await env.orch.branchDirections(parent, reply, ['dd_missing0'])).toEqual({
+      ok: false,
+      message: 'That reply no longer has those design directions.'
+    });
+    expect(await env.orch.branchDirections(parent, 'm_nope', [ids[0]])).toMatchObject({ ok: false });
+    expect(await env.orch.branchDirections(parent, reply, [])).toMatchObject({ ok: false });
+    expect(await env.orch.branchDirections(parent, reply, [...ids, ids[0], 'dd_another'])).toMatchObject({ ok: false });
+    // A request going in the conversation: its directions wait for it.
+    const gate = new Gate();
+    env.adapters.push(new ScriptAdapter([[gate, ...done('Thinking.')]]));
+    const { scope: _scope, ...asked } = env.ctx();
+    expect((await env.orch.send('And what about the footer?', { ...asked, mode: 'ask' }, parent)).ok).toBe(true);
+    await until(() => gate.reached, 'the question to reach its model');
+    expect(await env.orch.branchDirections(parent, reply, [ids[0]])).toEqual({
+      ok: false,
+      message: 'The AI is working on a request in this conversation. Branch the direction once it finishes.'
+    });
+    gate.release();
+    await until(() => !env.orch.busy, 'the question to end');
+    // Another conversation open: these cards are not on screen.
+    await env.orch.newConversation();
+    expect(await env.orch.branchDirections(parent, reply, [ids[0]])).toEqual({
+      ok: false,
+      message: 'That conversation is no longer open, so no direction was branched.'
+    });
+    expect((await env.orch.loadConversations()).list.some((c) => !!c.lineage?.directionId)).toBe(false);
   });
 });
