@@ -384,6 +384,11 @@ export function findTokenCycle(state: ProjectState): string | null {
 
 /** The first token that refers back to itself in one palette. */
 export function findTokenCycleIn(state: ProjectState, scheme: 'light' | 'dark'): string | null {
+  return tokenLoopIn(state, scheme)?.from ?? null;
+}
+
+/** The first loop of links in one palette: the token it was found from, and the tokens on the loop itself. */
+export function tokenLoopIn(state: ProjectState, scheme: 'light' | 'dark'): { from: string; loop: string[] } | null {
   const declared = declaredTokens(state);
   const byId = new Map(declared.map((t) => [t.id, t]));
   const dark = scheme === 'dark' ? state.tokens.darkOverrides : undefined;
@@ -394,10 +399,11 @@ export function findTokenCycleIn(state: ProjectState, scheme: 'light' | 'dark'):
     return own ?? light(id);
   };
   for (const t of declared) {
-    const seen = new Set<string>();
+    const path: string[] = [];
     for (let cur: string | null = t.id; cur; cur = linkOf(value(cur), byId.get(cur)?.group)) {
-      if (seen.has(cur)) return t.id;
-      seen.add(cur);
+      const at = path.indexOf(cur);
+      if (at >= 0) return { from: t.id, loop: path.slice(at) };
+      path.push(cur);
     }
   }
   return null;

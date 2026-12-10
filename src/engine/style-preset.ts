@@ -20,7 +20,7 @@ import { hasDarkPalette, colorSchemeMode } from '@shared/color-scheme';
 import { sameValue } from '@shared/same';
 import { getTheme } from '@catalogue/index';
 import { effectiveTokens } from './effective-tokens';
-import { declaredTokens } from './tokens';
+import { declaredTokens, tokenLoopIn } from './tokens';
 import { EngineError } from './tree';
 import {
   assertNoTokenCycles,
@@ -169,19 +169,31 @@ function placeCustom(state: ProjectState, styles: PresetStyles) {
   const darkOf = (t: TokenDef) => (Object.hasOwn(darks, t.id) ? darks[t.id] : undefined);
   /** The saved style's own styles `t` reads, light or dark, besides itself. */
   const reads = (t: TokenDef) => refsOf([t.value, darkOf(t)], ownVars).filter((r) => r !== t.id && groups.has(r));
-  // The theme styles it reads must be this theme's, of the kind they were, for it to be the same style here.
-  const themeById = new Map(getTheme(state.site.themeId).tokens.map((x) => [x.id, x]));
+  // One reading, in either palette, a theme style this theme lacks or has as another kind is left out, never placed: a
+  // copy would take links from the site's own, and a style here under its ID would be another style.
+  const theme = getTheme(state.site.themeId);
+  const themeById = new Map(theme.tokens.map((x) => [x.id, x]));
   const savedVars = varsOf([...styles.custom, ...Object.entries(styles.themeTokens).map(([id, x]) => ({ id, group: x.group }))]);
-  const fits = (t: TokenDef) =>
-    refsOf([t.value, darkOf(t)], savedVars).every((r) => {
-      if (groups.has(r)) return true;
+  const misfit = (t: TokenDef): string | null => {
+    for (const r of refsOf([t.value, darkOf(t)], savedVars)) {
+      if (groups.has(r)) continue;
       const mine = themeById.get(r);
-      return !!mine && (!styles.themeTokens[r] || styles.themeTokens[r].group === mine.group);
-    });
+      const name = mine?.label ?? styles.themeTokens[r]?.label ?? r;
+      if (!mine) return `It uses "${name}", which ${theme.name} doesn't have.`;
+      if (styles.themeTokens[r] && styles.themeTokens[r].group !== mine.group)
+        return `It uses "${name}", which is a different kind of style in ${theme.name}.`;
+    }
+    return null;
+  };
+  const unfit = new Map<string, string>();
+  for (const t of styles.custom) {
+    const why = misfit(t);
+    if (why) unfit.set(t.id, why);
+  }
   /** `t` is the site's style `cand` already, with the saved style's own placed as `map` says. */
   const same = (t: TokenDef, cand: string, map: ReadonlyMap<string, string>) => {
     const mine = state.tokens.custom.find((c) => c.id === cand);
-    if (!mine || mine.group !== t.group || !fits(t)) return false;
+    if (!mine || mine.group !== t.group || unfit.has(t.id)) return false;
     // Compared as it would be written there: what it reads of itself is read from `cand`.
     const here = new Map(map).set(t.id, cand);
     const raw = darkOf(t);
@@ -205,7 +217,7 @@ function placeCustom(state: ProjectState, styles: PresetStyles) {
     claimed.add(id);
   }
   for (const t of linkOrder(styles.custom, darks)) {
-    if (kept.has(t.id)) continue;
+    if (kept.has(t.id) || unfit.has(t.id)) continue;
     // One that reads another of the saved style's own with no place yet (a loop) can't be shown to be the same.
     const open = reads(t).some((r) => !ids.has(r));
     for (let i = 1; i < 1000; i++) {
@@ -232,7 +244,7 @@ function placeCustom(state: ProjectState, styles: PresetStyles) {
       break;
     }
   }
-  return { ids, reused, label, groups };
+  return { ids, reused, label, groups, unfit };
 }
 
 /** Each style's value in `state`, links followed (a text style's font too), for showing what a change does. */
@@ -258,9 +270,6 @@ function resolvedValues(state: ProjectState, scheme: 'light' | 'dark'): Map<stri
   return out;
 }
 
-/** The most links still refused that are tried with each left out in turn (see the joint pass). */
-const JOINT_SEARCH_MAX = 8;
-
 function refuse(message: string): never {
   throw new EngineError('INVALID_ARGUMENT', message);
 }
@@ -268,6 +277,8 @@ function refuse(message: string): never {
 interface Entry {
   key: string;
   id: string;
+  /** The style it writes in this project (the ID a style of the author's own goes under). */
+  writes?: string;
   label: string;
   scheme?: 'dark';
   run: () => void;
@@ -292,7 +303,7 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
   const beforeDark = hasDarkPalette(state.tokens) ? resolvedValues(state, 'dark') : null;
   const theme = getTheme(state.site.themeId);
   const themeTokens = new Map(theme.tokens.map((t) => [t.id, t]));
-  const { ids, reused, label: newLabel, groups } = placeCustom(state, styles);
+  const { ids, reused, label: newLabel, groups, unfit } = placeCustom(state, styles);
   const remap = <T>(v: T): T => remapValue(v, ids, groups);
   const ownIds = new Set(styles.custom.map((t) => t.id));
   const ownLabel = new Map(styles.custom.map((t) => [t.id, t.label]));
@@ -329,7 +340,7 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
     if (reused.has(t.id)) continue;
     const id = ids.get(t.id);
     if (!id) {
-      skipped.push({ id: t.id, label: t.label, reason: `No ID is free for "${t.label}" in this project.` });
+      skipped.push({ id: t.id, label: t.label, reason: unfit.get(t.id) ?? `No ID is free for "${t.label}" in this project.` });
       continue;
     }
     const value = remap(t.value);
@@ -368,6 +379,7 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
     light.push({
       key: `light:${id}`,
       id,
+      writes: id,
       label,
       run: () => {
         checkRefs(raw);
@@ -412,6 +424,11 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
         skipped.push({ id: from, label, scheme: 'dark', reason: `"${label}" is not a color in ${theme.name}.` });
         continue;
       }
+      // One of the author's own left out has no place here: its ID may be another style of the site's.
+      if (custom && !ids.has(from)) {
+        skipped.push({ id: from, label, scheme: 'dark', reason: `"${label}" was left out.` });
+        continue;
+      }
       const has = state.tokens.darkOverrides && Object.hasOwn(state.tokens.darkOverrides, id);
       if (has && hasDarkPalette(state.tokens) && sameValue(state.tokens.darkOverrides![id], value)) continue;
       darkIds.set(`dark:${from}`, id);
@@ -422,6 +439,7 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
       rest.push({
         key: `dark:${from}`,
         id: from,
+        writes: id,
         label,
         scheme: 'dark',
         run: () => {
@@ -484,36 +502,33 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
   const madeAt = made && landed.has('scheme') ? structuredClone(state.tokens.darkOverrides ?? {}) : null;
   pending = settle([...pending, ...rest]);
   // Links still refused may go in together: each put in place beside the others and checked there by its own setter.
-  // Those its setter still refuses are dropped, and the rest tried again, while two or more are left.
-  // When every one is refused (a loop the whole makes), each is left out in turn.
+  // Those its setter still refuses are dropped and the rest tried again; when all are refused, those on the loop the
+  // whole makes are. Each round drops at least one, so it ends.
   const together = (group: Entry[]) => {
     const failed = new Set<Entry>();
+    let loop: string[] = [];
     const why = attempt(() => {
       for (const e of group) e.loose!();
       for (const e of group) if (attempt(e.run) !== null) failed.add(e);
-      if (failed.size) refuse('Not all of them fit together.');
+      if (failed.size) {
+        loop = (tokenLoopIn(state, 'light') ?? tokenLoopIn(state, 'dark'))?.loop ?? [];
+        refuse('Not all of them fit together.');
+      }
     });
-    return why === null ? null : failed;
+    return why === null ? null : { failed, loop };
   };
   let links = pending.filter((e) => e.loose);
   while (links.length > 1) {
-    const failed = together(links);
-    if (failed && failed.size < links.length) {
-      links = links.filter((e) => !failed.has(e));
-      continue;
+    const out = together(links);
+    if (!out) {
+      const went = links;
+      for (const e of went) landed.add(e.key);
+      pending = pending.filter((e) => !went.includes(e));
+      break;
     }
-    const all = links;
-    // Leaving each out costs a try of the rest per link, so only a few links are searched this way.
-    const fit = !failed
-      ? all
-      : all.length > 2 && all.length <= JOINT_SEARCH_MAX
-        ? all.map((_, i) => all.filter((_, j) => j !== i)).find((g) => !together(g))
-        : undefined;
-    if (fit) {
-      for (const e of fit) landed.add(e.key);
-      pending = pending.filter((e) => !fit.includes(e));
-    }
-    break;
+    const drop = out.failed.size < links.length ? out.failed : new Set(links.filter((e) => out.loop.includes(e.writes!)));
+    if (!drop.size) break;
+    links = links.filter((e) => !drop.has(e));
   }
   // A light colour that went in after the palette was made: the made dark colours are made again from the light ones as
   // they now are, all but those the saved style gave or the site had staged.

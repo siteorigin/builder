@@ -282,6 +282,22 @@ describe('applying saved styles', () => {
     };
     expect(previewStylePreset(looped, three).skipped.map((x) => x.id)).toEqual(['color.error']);
     expect(apply(looped, three).state.tokens.overrides['color.accent']).toEqual({ token: 'color.border' });
+
+    // Two such loops, each with a link of the site's own: the links on them are left out, and the pair goes in.
+    const twice = run(looped, { type: 'token.set', tokenId: 'color.on-inverse', value: { token: 'color.inverse' } });
+    const four: PresetStyles = {
+      ...three,
+      overrides: { ...three.overrides, 'color.inverse': { token: 'color.on-inverse' } },
+      themeTokens: { ...three.themeTokens, 'color.inverse': { group: 'color', label: 'Inverse' } }
+    };
+    expect(
+      previewStylePreset(twice, four)
+        .skipped.map((x) => x.id)
+        .sort()
+    ).toEqual(['color.error', 'color.inverse']);
+    const landed = apply(twice, four).state;
+    expect(landed.tokens.overrides['color.brand']).toEqual({ token: 'color.focus' });
+    expect(landed.tokens.overrides['color.accent']).toEqual({ token: 'color.border' });
   });
 
   it('brings a style with the same light colour but another dark one in beside the site’s own', () => {
@@ -535,6 +551,33 @@ describe('applying saved styles', () => {
     expect(plan.reused).toEqual([]);
     expect(plan.skipped.map((x) => x.id)).toEqual(['color.custom-badge']);
     expect(plan.skipped[0].reason).toMatch(/uses "Highlight", which .* doesn't have/);
+  });
+
+  it('leaves out, rather than copies, a style whose dark colour reads a theme style this theme lacks', () => {
+    // The site's Badge, and Brand following it, stay as they are: a copy would take Brand's link.
+    const b = fresh();
+    b.tokens.custom.push(
+      { id: 'color.highlight', label: 'Highlight', group: 'color', value: '#ff0000' },
+      { id: 'color.custom-badge', label: 'Badge', group: 'color', value: '#2468ac' }
+    );
+    const before = structuredClone(b.tokens);
+    const styles: PresetStyles = {
+      overrides: { 'color.brand': { token: 'color.custom-badge' } },
+      themeTokens: { 'color.brand': { group: 'color', label: 'Brand' }, 'color.highlight': { group: 'color', label: 'Highlight' } },
+      custom: [{ id: 'color.custom-badge', label: 'Badge', group: 'color', value: '#2468ac' }],
+      colorSchemeMode: 'system',
+      darkOverrides: { 'color.custom-badge': { token: 'color.highlight' } }
+    };
+    const plan = previewStylePreset(b, styles);
+    expect(plan.added).toEqual([]);
+    const why = Object.fromEntries(plan.skipped.map((x) => [`${x.scheme ?? 'light'}:${x.id}`, x.reason]));
+    expect(why['light:color.custom-badge']).toMatch(/uses "Highlight", which .* doesn't have/);
+    expect(why['dark:color.custom-badge']).toBe('"Badge" was left out.');
+    expect(why['light:color.brand']).toBe('It uses "Badge", which was left out.');
+    const after = apply(b, styles).state;
+    expect(after.tokens.custom).toEqual(before.custom);
+    expect(after.tokens.overrides['color.brand']).toBeUndefined();
+    expect(after.tokens.darkOverrides?.['color.custom-badge']).toBeUndefined();
   });
 
   it('reuses, on a second apply, a moved text style that reads its own metrics', () => {
