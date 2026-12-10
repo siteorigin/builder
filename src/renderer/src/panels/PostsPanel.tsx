@@ -80,7 +80,7 @@ import { AuthorsManager } from './AuthorsManager';
 import { SHOW_AUTHOR_EVENT, takeShownAuthor, type ShowAuthor } from '../lib/open-destination';
 import { offersAuthors } from '../lib/bylines';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
-import { NO_FIELDS_NOTE, emptyNeedsFields } from '../lib/entry-list';
+import { EMPTY_LIST_ACTIONS, NO_FIELDS_NOTE, emptyNeedsFields } from '../lib/entry-list';
 import { NewEntryForm } from './NewEntryForm';
 import {
   OPENING_NOW,
@@ -1345,7 +1345,7 @@ export function PostsPanel() {
         panel?.querySelector<HTMLElement>('[role="option"][tabindex="0"]') ??
         panel?.querySelector<HTMLElement>('.posts-empty .btn') ??
         // An empty one's actions are the centre's while it lists it.
-        document.querySelector<HTMLElement>('.post-writer .entry-list-empty .btn:not(:disabled)') ??
+        document.querySelector<HTMLElement>(EMPTY_LIST_ACTIONS) ??
         panel?.querySelector<HTMLElement>('.posts-head-add, .posts-back')
       )?.focus();
     });
@@ -1359,7 +1359,7 @@ export function PostsPanel() {
         if (document.activeElement && document.activeElement !== document.body) return;
         (
           document.querySelector<HTMLElement>('.posts-panel .posts-empty .btn-primary') ??
-          document.querySelector<HTMLElement>('.post-writer .entry-list-empty .btn-primary:not(:disabled)') ??
+          document.querySelector<HTMLElement>(`${EMPTY_LIST_ACTIONS}.btn-primary`) ??
           headAdd.current ??
           headOptions.current ??
           document.querySelector<HTMLElement>(`.posts-panel [data-collection="${CSS.escape(id)}"]`)
@@ -2015,7 +2015,7 @@ export function PostsPanel() {
       (
         headAdd.current ??
         document.querySelector<HTMLElement>('.posts-panel .posts-empty .btn') ??
-        document.querySelector<HTMLElement>('.post-writer .entry-list-empty .btn:not(:disabled)') ??
+        document.querySelector<HTMLElement>(EMPTY_LIST_ACTIONS) ??
         headOptions.current
       )?.focus()
     );

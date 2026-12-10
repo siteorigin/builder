@@ -351,6 +351,11 @@ describe.skipIf(!browserInstalled)('New ‹entry› in Content’s main list (#4
     expect(await main().locator('.entry-list-empty').innerText()).toContain('Add the fields first');
     expect((await actions(main(), '.entry-list-empty')).map((t) => t.trim())).toEqual(['Add fields', 'Add the first event', 'Import…']);
     expect((await primaries()).map((t) => t.trim())).toEqual(['Add fields']);
+    // It opens the collection's settings, at its fields.
+    await main().getByTestId('entry-list-add-fields').click();
+    await page.getByRole('dialog').waitFor();
+    await page.keyboard.press('Escape');
+    await expect.poll(() => page.getByRole('dialog').count()).toBe(0);
     // The first entry is still there to begin, with a title alone, and Escape gives focus back to it.
     await main().getByRole('button', { name: 'Add the first event', exact: true }).click();
     await expect.poll(focused).toBe('main: New event title');
@@ -374,6 +379,20 @@ describe.skipIf(!browserInstalled)('New ‹entry› in Content’s main list (#4
     expect((await sidebar().locator('.panel-body').innerText()).trim()).toBe('No notices yet.');
     expect((await primaries()).map((t) => t.trim())).toEqual(['Add the first notice']);
     expect(await page.getByRole('button', { name: 'Add fields' }).count()).toBe(0);
+  });
+
+  // #5230: entered from the sidebar, an empty collection's first action is the main list's own, never the form of a new
+  // entry still being named there for another collection.
+  it('focuses an empty collection’s own first action in the main list when it is chosen in the sidebar', async () => {
+    await mount('team');
+    await main().getByRole('button', { name: 'New team member', exact: true }).click();
+    await expect.poll(focused).toBe('main: New team member title');
+    await page.keyboard.type('Ada Lovelace');
+    await sidebar().getByRole('button', { name: 'Back to Content' }).click();
+    await sidebar().locator('[data-collection="events"]').click();
+    await main().locator('.entry-list-empty').waitFor();
+    expect(await main().getByLabel('New team member title').inputValue()).toBe('Ada Lovelace');
+    await expect.poll(focused).toBe('main: Add fields');
   });
 
   it('says a new entry begun for another collection is still open, rather than making it one of this', async () => {

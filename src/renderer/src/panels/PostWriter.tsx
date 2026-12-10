@@ -223,6 +223,7 @@ import { AddCollection } from './AddCollection';
 import { entriesInSentence, entryNoun, entryNounLower, isReadOnlyCollection, pluralNoun } from '@shared/content';
 import { PostByline } from './PostByline';
 import { EntryList } from './EntryList';
+import { EMPTY_LIST_ACTIONS } from '../lib/entry-list';
 
 const MAX_EXCERPT = 320;
 /** How long before an action a field's refusal still stops it: the blur its button press caused. */
@@ -506,7 +507,7 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
     setHandoff(null);
     if (getState().leftTab !== 'posts' || document.activeElement !== document.body) return;
     const target =
-      document.querySelector<HTMLElement>('.post-writer .entry-list-empty .btn-primary:not(:disabled)') ??
+      document.querySelector<HTMLElement>(`${EMPTY_LIST_ACTIONS}.btn-primary`) ??
       document.querySelector<HTMLElement>('.posts-panel .posts-empty .btn-primary') ??
       document.querySelector<HTMLElement>('.posts-panel .posts-head-add');
     target?.focus();
