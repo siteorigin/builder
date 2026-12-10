@@ -642,16 +642,18 @@ function directusRefusal(e: unknown, collection: string, sort: string): unknown 
   return e;
 }
 
+const CHANGED = 'Directus’s records changed while they were read. Sync again';
+
 const directus: SourceAdapter = {
   origin: (config) => originOf(config.url),
   headers: (config, secrets) => bearer(slotSecret(config, 'token', secrets)),
   /**
    * Its records page by page, in order of its primary key (`sortField`), each page asked from where the records read so
-   * far end: a server that sends fewer than it was asked for (its own most per page) is asked again from there, and
-   * only a page with none ends the read. A record read twice (a server that ignores where it is asked from) stops it.
-   * Each page says how many records the collection has, and the read is whole only when every page says the same and
-   * that many were read: a record removed while the pages were read moves the next ones back past where the read is,
-   * and they would otherwise look removed too.
+   * far end, by how many were read: a server that sends fewer than it was asked for (its own most per page) is asked
+   * again from there, and only a page with nothing new ends the read. Each page past the first is asked from one record
+   * earlier, which must be the last record read: a record removed or added before where the read is moves the rest, so
+   * one would be read twice or never. Each page also says how many records the collection has, and the read is whole
+   * only when every page says the same and that many were read.
    */
   async items({ config, secrets, transport }) {
     const headers = bearer(slotSecret(config, 'token', secrets));
@@ -659,13 +661,25 @@ const directus: SourceAdapter = {
     const sort = config.sortField ?? 'id';
     const out: unknown[] = [];
     const keys = new Set<string>();
+    const keyOf = (item: unknown): string => {
+      const key = item && typeof item === 'object' && !Array.isArray(item) ? (item as Record<string, unknown>)[sort] : undefined;
+      if (typeof key !== 'string' && typeof key !== 'number')
+        throw new AdapterError(
+          'invalid',
+          `a record has no ${sort} to be read in order of: name its primary key as the field it is read in order of`
+        );
+      return `${typeof key}:${key}`;
+    };
     // A server whose most per page is set below what is asked refuses the request (400) rather than sending fewer: it is
     // asked again with none, and sends its own number a page.
     let limit: string | null = String(DIRECTUS_PAGE);
     let expected: number | null = null;
+    /** The last record read, by its key: the first a later page must send. */
+    let last: string | null = null;
     for (let offset = 0; ;) {
       const u = under(config.url!, `items/${encodeURIComponent(collection)}`);
-      for (const [k, v] of Object.entries({ fields: '*', sort, ...(limit ? { limit } : {}), offset: String(offset), meta: 'filter_count' }))
+      const from = last === null ? offset : offset - 1;
+      for (const [k, v] of Object.entries({ fields: '*', sort, ...(limit ? { limit } : {}), offset: String(from), meta: 'filter_count' }))
         u.searchParams.set(k, v);
       let r: JsonReply;
       try {
@@ -683,26 +697,25 @@ const directus: SourceAdapter = {
       const count = typeof given === 'string' && /^\d{1,9}$/.test(given) ? Number(given) : given;
       if (!Number.isInteger(count) || (count as number) < 0)
         throw new AdapterError('invalid', 'Directus did not say how many records the collection has');
-      if ((expected ??= count as number) !== count || (!items.length && out.length !== expected))
-        throw new AdapterError('failed', 'Directus’s records changed while they were read. Sync again');
-      if (!items.length) return out;
-      for (const item of items) {
-        const key = item && typeof item === 'object' && !Array.isArray(item) ? (item as Record<string, unknown>)[sort] : undefined;
-        if (typeof key !== 'string' && typeof key !== 'number')
-          throw new AdapterError(
-            'invalid',
-            `a record has no ${sort} to be read in order of: name its primary key as the field it is read in order of`
-          );
-        const id = `${typeof key}:${key}`;
+      if ((expected ??= count as number) !== count) throw new AdapterError('failed', CHANGED);
+      if (last !== null && (!items.length || keyOf(items[0]) !== last)) throw new AdapterError('failed', CHANGED);
+      const fresh = last === null ? items : items.slice(1);
+      if (!fresh.length) {
+        if (out.length !== expected) throw new AdapterError('failed', CHANGED);
+        return out;
+      }
+      for (const item of fresh) {
+        const id = keyOf(item);
         if (keys.has(id))
           throw new AdapterError(
             'failed',
             `Directus sent a record twice, so its pages cannot be told apart: check that ${sort} is the collection’s primary key`
           );
         keys.add(id);
+        last = id;
       }
-      gather(out, items);
-      offset += items.length;
+      gather(out, fresh);
+      offset += fresh.length;
     }
   }
 };

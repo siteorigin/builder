@@ -1202,18 +1202,14 @@ describe('Sanity, Strapi and WordPress sources', () => {
   });
 
   it('Directus: reads a public collection in order of its id, with no token, by the kind’s own reading of a record', async () => {
-    const api = await server((req, res) =>
-      send(res, {
-        data:
-          req.url.searchParams.get('offset') === '0'
-            ? [
-                { id: 1, title: 'First', slug: 'first', date_updated: '2026-04-02T10:00:00Z', status: 'published' },
-                { id: 2, title: 'Second', slug: 'second', date_updated: null, status: 'published' }
-              ]
-            : [],
-        meta: { filter_count: 2 }
-      })
-    );
+    const records = [
+      { id: 1, title: 'First', slug: 'first', date_updated: '2026-04-02T10:00:00Z', status: 'published' },
+      { id: 2, title: 'Second', slug: 'second', date_updated: null, status: 'published' }
+    ];
+    const api = await server((req, res) => {
+      const offset = Number(req.url.searchParams.get('offset'));
+      send(res, { data: records.slice(offset, offset + 100), meta: { filter_count: 2 } });
+    });
     const reply = await run({ adapter: 'directus', config: { url: api.origin, resource: 'articles' } });
     expect(reply.ok && reply.records).toEqual([
       { externalId: '1', title: 'First', slug: 'first', updatedAt: '2026-04-02' },
@@ -1227,8 +1223,9 @@ describe('Sanity, Strapi and WordPress sources', () => {
       offset: '0',
       meta: 'filter_count'
     });
-    // A short page is never taken for the last: only one with no records ends the read.
-    expect(api.seen[1].url.searchParams.get('offset')).toBe('2');
+    // A short page is never taken for the last: the next is asked from the last record read, and only one with nothing
+    // after it ends the read.
+    expect(api.seen[1].url.searchParams.get('offset')).toBe('1');
     expect(
       api.seen.every(
         (r) => r.headers.authorization === undefined && r.method === 'GET' && r.url.searchParams.get('meta') === 'filter_count'
@@ -1253,9 +1250,10 @@ describe('Sanity, Strapi and WordPress sources', () => {
     expect(reply.ok && reply.records.map((r) => [r.externalId, r.title])).toEqual(all.map((x) => [x.uuid, x.headline]));
     expect(api.seen.map((r) => [r.url.pathname, r.url.searchParams.get('offset'), r.url.searchParams.get('limit')])).toEqual([
       ['/team/cms/items/news_stories', '0', '100'],
+      ['/team/cms/items/news_stories', '1', '100'],
       ['/team/cms/items/news_stories', '2', '100'],
-      ['/team/cms/items/news_stories', '4', '100'],
-      ['/team/cms/items/news_stories', '5', '100']
+      ['/team/cms/items/news_stories', '3', '100'],
+      ['/team/cms/items/news_stories', '4', '100']
     ]);
     expect(api.seen.every((r) => r.url.searchParams.get('sort') === 'uuid' && r.url.searchParams.get('fields') === '*')).toBe(true);
     expect(api.seen.every((r) => r.headers.authorization === `Bearer ${SECRET}`)).toBe(true);
@@ -1275,7 +1273,7 @@ describe('Sanity, Strapi and WordPress sources', () => {
     const page = (offset: number) => (offset < 4 ? [{ id: offset + 1 }, { id: offset + 2 }] : []);
     const later = await server((req, res) => {
       const offset = Number(req.url.searchParams.get('offset'));
-      if (offset >= 2) return send(res, { errors: [{ message: 'Service Unavailable' }] }, {}, 503);
+      if (offset >= 1) return send(res, { errors: [{ message: 'Service Unavailable' }] }, {}, 503);
       send(res, { data: page(offset), meta: { filter_count: 4 } });
     });
     expect(await run({ adapter: 'directus', config: { url: later.origin, resource: 'posts' } })).toMatchObject({
@@ -1303,9 +1301,16 @@ describe('Sanity, Strapi and WordPress sources', () => {
     expect(await run({ adapter: 'directus', config: { url: stuck.origin, resource: 'posts' } })).toMatchObject({
       ok: false,
       code: 'failed',
-      detail: 'Directus sent a record twice, so its pages cannot be told apart: check that id is the collection’s primary key'
+      detail: 'Directus’s records changed while they were read. Sync again'
     });
     expect(stuck.seen).toHaveLength(2);
+    // Records that share the field they are read in order of cannot be told apart.
+    const shared = await server((_req, res) => send(res, { data: [{ id: 1 }, { id: 1 }], meta: { filter_count: 2 } }));
+    expect(await run({ adapter: 'directus', config: { url: shared.origin, resource: 'posts' } })).toMatchObject({
+      ok: false,
+      code: 'failed',
+      detail: 'Directus sent a record twice, so its pages cannot be told apart: check that id is the collection’s primary key'
+    });
     // A record without the field it is read in order of cannot be told from the next.
     const unkeyed = await server((_req, res) => send(res, { data: [{ title: 'No id' }], meta: { filter_count: 1 } }));
     expect(await run({ adapter: 'directus', config: { url: unkeyed.origin, resource: 'posts' } })).toMatchObject({
@@ -1336,8 +1341,8 @@ describe('Sanity, Strapi and WordPress sources', () => {
     expect(api.seen.map((r) => [r.url.searchParams.get('offset'), r.url.searchParams.get('limit')])).toEqual([
       ['0', '100'],
       ['0', null],
-      ['2', null],
-      ['3', null]
+      ['1', null],
+      ['2', null]
     ]);
     // A request refused for something else is refused again, and said as the field it is read in order of.
     const sorted = await server((_req, res) => send(res, { errors: [{ message: 'no such field' }] }, {}, 400));
@@ -1351,7 +1356,7 @@ describe('Sanity, Strapi and WordPress sources', () => {
   });
 
   it('Directus: reads whole only what it counts the same on every page, so a record removed meanwhile never hides the next', async () => {
-    // Records 1 to 5, two a page; record 1 is removed once the first page is read, so 3 moves back past offset 2.
+    // Records 1 to 5, two a page; record 1 is removed once the first page is read, so 3 moves back past where it is read.
     let ids = [1, 2, 3, 4, 5];
     const shifting = await server((req, res) => {
       const offset = Number(req.url.searchParams.get('offset'));
@@ -1365,7 +1370,31 @@ describe('Sanity, Strapi and WordPress sources', () => {
       detail: 'Directus’s records changed while they were read. Sync again'
     });
     // Stopped at the page whose count changed, never read on to an empty one.
-    expect(shifting.seen.map((r) => r.url.searchParams.get('offset'))).toEqual(['0', '2']);
+    expect(shifting.seen.map((r) => r.url.searchParams.get('offset'))).toEqual(['0', '1']);
+    // One removed before where it is read and one added after, so the count never changes: the record the next page
+    // starts from is no longer the last one read, and the record that moved back is never taken for removed.
+    let replaced = [1, 2, 3, 4, 5];
+    const balanced = await server((req, res) => {
+      const offset = Number(req.url.searchParams.get('offset'));
+      send(res, { data: replaced.slice(offset, offset + 2).map((id) => ({ id })), meta: { filter_count: replaced.length } });
+      if (offset === 0) replaced = [2, 3, 4, 5, 6];
+    });
+    expect(await run({ adapter: 'directus', config: { url: balanced.origin, resource: 'posts' } })).toMatchObject({
+      ok: false,
+      code: 'failed',
+      detail: 'Directus’s records changed while they were read. Sync again'
+    });
+    // And one added before it: the record before where it is read is an earlier one now.
+    let added = [2, 3, 4, 5];
+    const grown = await server((req, res) => {
+      const offset = Number(req.url.searchParams.get('offset'));
+      send(res, { data: added.slice(offset, offset + 2).map((id) => ({ id })), meta: { filter_count: 4 } });
+      if (offset === 0) added = [1, 2, 3, 4];
+    });
+    expect(await run({ adapter: 'directus', config: { url: grown.origin, resource: 'posts' } })).toMatchObject({
+      ok: false,
+      code: 'failed'
+    });
     // A first page with none of the records it counts (a page size of none, a page asked past them) is no empty collection.
     const none = await server((_req, res) => send(res, { data: [], meta: { filter_count: 3 } }));
     expect(await run({ adapter: 'directus', config: { url: none.origin, resource: 'posts' } })).toMatchObject({

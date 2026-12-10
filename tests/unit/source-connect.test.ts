@@ -609,8 +609,8 @@ describe('connecting a collection to an external source', () => {
     };
     expect((await save(draft)).error?.message).toBeUndefined();
     expect(await syncSource(deps, 'team-directus')).toMatchObject({ ok: true, created: 3 });
-    // Each page asked from where the last one's records ended.
-    expect(api.seen.map((u) => new URL(u, 'http://x').searchParams.get('offset'))).toEqual(['0', '2', '3']);
+    // Each page asked from the last record the one before it read.
+    expect(api.seen.map((u) => new URL(u, 'http://x').searchParams.get('offset'))).toEqual(['0', '1', '2']);
     expect(api.seen.every((u) => u.startsWith('/cms/items/team_members?'))).toBe(true);
     const team = () => Object.values(s.state.collections.team.entries).map((e) => [e.title, e.values?.role, e.source?.externalId]);
     expect(team().sort()).toEqual([
@@ -628,7 +628,7 @@ describe('connecting a collection to an external source', () => {
     const asked = api.seen.length;
     expect(await syncSource(deps, 'team-directus')).toMatchObject({ ok: false, code: 'network' });
     // The failure is the later page's: the changed first page was read, then the next asked from where it ended.
-    expect(api.seen.slice(asked).map((u) => new URL(u, 'http://x').searchParams.get('offset'))).toEqual(['0', '2']);
+    expect(api.seen.slice(asked).map((u) => new URL(u, 'http://x').searchParams.get('offset'))).toEqual(['0', '1']);
     expect(s.state.collections.team.entries).toEqual(before);
     expect(s.revision).toBe(revision);
     expect(fileTimes(dir)).toEqual(files);
