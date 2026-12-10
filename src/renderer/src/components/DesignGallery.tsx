@@ -866,11 +866,17 @@ export function DesignPreview({
   const unpictured = !showcase && covers.length === 0;
   const shownStyle = drawnIn ? theme.variations.find((v) => v.id === drawnIn) : undefined;
   const specimenType = shownStyle ? shownStyle.type : theme.type;
+  // The style a specimen is of: the one shown, else (an installed theme with no style variations) its default's own.
+  const specimenStyle = shown ?? (kit ? { name: styles[0]?.name ?? `${theme.name} default`, swatches: theme.swatches } : undefined);
   // Nothing to show (a catalogue default with no colours listed and no fonts) leaves the picture that was there.
-  const specimenShown = !!shown && unpictured && hasSpecimen(shown.swatches, specimenType, theme.fonts);
-  const specimen = shown && specimenShown && (
-    <StyleSpecimen name={shown.name} swatches={shown.swatches} type={specimenType} fonts={theme.fonts} />
+  const specimenShown = !!specimenStyle && unpictured && hasSpecimen(specimenStyle.swatches, specimenType, theme.fonts);
+  const specimen = specimenStyle && specimenShown && (
+    <StyleSpecimen name={specimenStyle.name} swatches={specimenStyle.swatches} type={specimenType} fonts={theme.fonts} />
   );
+  // On the stage, a kit its release drew no pictures of in the style shown is shown by that style's specimen (#5209),
+  // installed or not: the page sketched from the theme's small thumbnails is a card's picture and would be stretched
+  // far past the pixels they were drawn with. A blank site has no pictures to come in, so it keeps its drawn page.
+  const stageSpecimen = specimenShown && specimenStyle && (theme.download || kit) ? specimenStyle : undefined;
   const contents = themeContentFacts(theme);
   // A design's styles are chosen in sight of its pages, with the details folded: the one shown is checked.
   const stylePicker = styles.length > 1 && (
@@ -972,10 +978,11 @@ export function DesignPreview({
         {staged ? (
           // Keyed by the design and its style, so another's pages are shown at once, never held under its name.
           <KitStage key={`${theme.id}\n${staged.kit.id}\n${drawnIn ?? ''}`} pages={covers} page={staged.page} device={shownOn} />
-        ) : theme.download && specimenShown && shown ? (
-          // A catalogue design has nothing to draw before its theme is downloaded but its style.
+        ) : stageSpecimen ? (
+          // A catalogue design has nothing to draw before its theme is downloaded but its style, and an installed one
+          // nothing sharp at this size.
           <div className="np-stage-specimen">
-            <StyleSpecimen name={shown.name} swatches={shown.swatches} type={specimenType} fonts={theme.fonts} large />
+            <StyleSpecimen name={stageSpecimen.name} swatches={stageSpecimen.swatches} type={specimenType} fonts={theme.fonts} large />
           </div>
         ) : (
           <DesignPicture theme={theme} starter={starter} variation={drawnIn} open />

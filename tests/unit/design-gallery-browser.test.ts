@@ -57,7 +57,8 @@ const ENTRY = [
   '    notice: g.notice, onRetry: g.retry, onInstallFile: () => void g.installFromFile(), installing: g.installing,',
   '    noneInstalled: g.noneInstalled, searchRef,',
   '    onOpen: (d) => { g.choose(d.theme.id, d.kit.id); setOpen(true); },',
-  "    onBlank: g.blankFrom ? () => { g.choose(g.blankFrom.id, 'blank'); setOpen(true); } : undefined",
+  "    onBlank: g.blankFrom ? () => { g.choose(g.blankFrom.id, 'blank'); setOpen(true); } : undefined,",
+  "    onShowcase: g.showcaseFrom ? () => { g.choose(g.showcaseFrom.id, 'showcase'); setOpen(true); } : undefined",
   '  }));',
   '}',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(Host)));"
@@ -68,10 +69,11 @@ const BRIDGE = `
   window.__calls = [];
   window.__listeners = {};
   window.__emit = (channel, payload) => (window.__listeners[channel] || []).slice().forEach((cb) => cb(payload));
-  const picture = (label) => 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><desc>' + label + '</desc><rect width="320" height="200" fill="#dddddd"/></svg>');
+  // A picture with something drawn to its foot, when the showcase sketches its pages from them (flat, a section is empty).
+  const picture = (label) => 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><desc>' + label + '</desc><rect width="320" height="200" fill="#dddddd"/>' + (window.__showcase ? '<rect y="150" width="320" height="50" fill="#222222"/>' : '') + '</svg>');
   const answer = (path, args) => {
     switch (path) {
-      case 'app.info': return { dev: false };
+      case 'app.info': return { dev: !!window.__showcase };
       case 'app.themeCatalogue':
         return window.__holdView ? new Promise((done) => { window.__releaseView = () => done(window.__view); }) : window.__view;
       case 'app.checkThemeCatalogue': return window.__view;
@@ -243,12 +245,19 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     expect(errors).toEqual([]);
   });
 
-  async function open(width: number, height = 800, view: ThemeCatalogueView = VIEW, count = kitNames.length + 2, hold = false) {
+  async function open(
+    width: number,
+    height = 800,
+    view: ThemeCatalogueView = VIEW,
+    count = kitNames.length + 2,
+    hold = false,
+    showcase = false
+  ) {
     context = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
-    const setup = `window.__view = ${json(view)}; window.__holdView = ${hold};`;
+    const setup = `window.__view = ${json(view)}; window.__holdView = ${hold}; window.__showcase = ${showcase};`;
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
@@ -478,19 +487,26 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     );
     expect(row.preview).toBeGreaterThan(row.host / 2);
     await page.evaluate(`document.querySelector('.host').style.display = ''`);
-    // A drawn starter's picture stands as large as its stage fits it, whole.
+    // A drawn starter's picture is a card's (#5209): a card's size, whole, in the middle of the stage.
     await page.getByRole('button', { name: 'Back to designs' }).click();
     await page.getByRole('button', { name: 'Start from a blank site' }).click();
     await page.getByRole('heading', { name: 'Blank site' }).waitFor();
-    const art = await page.evaluate<{ width: number; height: number; stageWidth: number; stageHeight: number }>(`(() => {
+    const art = await page.evaluate<{ width: number; height: number; stageHeight: number; above: number; below: number }>(`(() => {
       const stage = document.querySelector('.np-stage');
+      const room = stage.getBoundingClientRect();
       const box = stage.firstElementChild.getBoundingClientRect();
-      return { width: box.width, height: box.height, stageWidth: stage.clientWidth, stageHeight: stage.clientHeight };
+      return {
+        width: box.width,
+        height: box.height,
+        stageHeight: stage.clientHeight,
+        above: box.top - room.top,
+        below: room.bottom - box.bottom
+      };
     })()`);
-    expect(art.height).toBeGreaterThan(250);
+    expect(art.width).toBeCloseTo(300, 0);
     expect(art.height).toBeLessThanOrEqual(art.stageHeight + 1);
-    expect(art.width).toBeLessThanOrEqual(art.stageWidth + 1);
     expect(Math.abs(art.height - art.width / 1.6)).toBeLessThanOrEqual(2);
+    expect(Math.abs(art.above - art.below)).toBeLessThanOrEqual(2);
     // Browsing asked nothing of the editor or of setup.
     const asked = await page.evaluate<string[]>(`window.__calls.map((c) => c[0])`);
     expect(asked.filter((p) => /^projects\./.test(p))).toEqual([]);
@@ -531,5 +547,75 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     await page.getByRole('radiogroup', { name: 'Style' }).getByRole('radio', { name: 'Harbor default' }).click();
     await page.locator('.np-stage .kit-stage').waitFor();
     expect(await page.locator('.np-stage .np-specimen').count()).toBe(0);
+  });
+
+  it('never stretches a drawn sketch over the stage: an installed design in a style it has no covers in shows that style’s specimen (#5209)', async () => {
+    await open(1280, 800, VIEW, kitNames.length + 2, false, true);
+    const journal = foundation.siteKits!.find((k) => k.id === 'journal')!;
+    const night = foundation.styleVariations!.find((v) => v.id === 'night')!;
+    // The installed release drew Journal in its own style only.
+    expect(journal.covers?.some((c) => c.variation === night.id)).toBe(false);
+    await page.locator('.design-grid').getByRole('button', { name: journal.name, exact: true }).click();
+    await page.getByRole('heading', { name: journal.name }).waitFor();
+    await page.locator('.np-stage .kit-stage').waitFor();
+    await page.getByRole('radiogroup', { name: 'Style' }).getByRole('radio', { name: night.name }).click();
+    // Night is shown by what it is made of, as large as the stage fits it, not by a page sketched from thumbnails.
+    await page
+      .locator('.np-stage')
+      .getByRole('group', { name: `${night.name} style` })
+      .waitFor();
+    expect(await page.locator('.np-stage .starter-art').count()).toBe(0);
+    expect(await page.locator('.np-stage .sheet-shot').count()).toBe(0);
+    // In Night's own colours, those its choice shows, not the theme's default ones.
+    const colors = (within: string) =>
+      page.evaluate<string[]>(`[...document.querySelectorAll(${JSON.stringify(within)})].map((i) => getComputedStyle(i).backgroundColor)`);
+    const nightColors = await colors('.np-style[aria-checked="true"] .np-swatches i');
+    expect(nightColors.length).toBeGreaterThan(0);
+    expect(await colors('.np-stage .np-specimen-colors i')).toEqual(nightColors);
+    expect(await colors('.np-style:first-child .np-swatches i')).not.toEqual(nightColors);
+    // Back in its own style, its covers again.
+    await page.getByRole('radiogroup', { name: 'Style' }).getByRole('radio').first().click();
+    await page.locator('.np-stage .kit-stage').waitFor();
+    expect(await page.locator('.np-stage .np-specimen').count()).toBe(0);
+    // The showcase is drawn from the theme's thumbnails: on the stage, never wider than they were drawn, even on a 2×
+    // screen.
+    await page.getByRole('button', { name: 'Back to designs' }).click();
+    await page.getByRole('button', { name: 'Component showcase' }).click();
+    await page.getByRole('heading', { name: 'Component showcase' }).waitFor();
+    await page.locator('.np-stage .starter-art.showcase:not([data-loading]) .sheet-shot img').first().waitFor();
+    const shown = await page.evaluate<{
+      shots: Array<{ shown: number; drawn: number; home: boolean }>;
+      width: number;
+      height: number;
+      left: number;
+      right: number;
+      above: number;
+      below: number;
+    }>(`(async () => {
+      const stage = document.querySelector('.np-stage');
+      const room = stage.getBoundingClientRect();
+      const box = stage.firstElementChild.getBoundingClientRect();
+      const imgs = [...stage.querySelectorAll('.sheet-shot img')];
+      await Promise.all(imgs.map((i) => i.decode().catch(() => {})));
+      return {
+        shots: imgs.map((i) => ({ shown: i.getBoundingClientRect().width, drawn: i.naturalWidth, home: !!i.closest('.sheet.home') })),
+        width: box.width,
+        height: box.height,
+        left: box.left - room.left,
+        right: room.right - box.right,
+        above: box.top - room.top,
+        below: room.bottom - box.bottom
+      };
+    })()`);
+    expect(shown.shots.some((s) => s.home)).toBe(true);
+    for (const s of shown.shots) {
+      expect(s.drawn).toBe(320);
+      expect(s.shown * 2).toBeLessThanOrEqual(s.drawn + 2);
+    }
+    // A card's size, in the middle of the stage.
+    expect(shown.width).toBeCloseTo(300, 0);
+    expect(Math.abs(shown.height - shown.width / 1.6)).toBeLessThanOrEqual(1);
+    expect(Math.abs(shown.left - shown.right)).toBeLessThanOrEqual(2);
+    expect(Math.abs(shown.above - shown.below)).toBeLessThanOrEqual(2);
   });
 });

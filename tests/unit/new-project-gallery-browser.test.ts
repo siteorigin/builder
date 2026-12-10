@@ -518,9 +518,12 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       height: number;
       stageWidth: number;
       stageHeight: number;
+      above: number;
+      below: number;
       sideways: boolean;
     }>(`(() => {
       const stage = document.querySelector('.np-stage');
+      const room = stage.getBoundingClientRect();
       const box = stage.firstElementChild.getBoundingClientRect();
       const body = document.querySelector('.modal-body');
       return {
@@ -528,12 +531,16 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
         height: box.height,
         stageWidth: stage.clientWidth,
         stageHeight: stage.clientHeight,
+        above: box.top - room.top,
+        below: room.bottom - box.bottom,
         sideways: body.scrollWidth > body.clientWidth
       };
     })()`);
-    expect(preview.height).toBeGreaterThanOrEqual(280);
+    // A drawn page is a card's picture (#5209): a card's size, in the middle of the stage, never stretched over it.
+    expect(preview.width).toBeCloseTo(300, 0);
+    expect(Math.abs(preview.height - preview.width / 1.6)).toBeLessThanOrEqual(1);
     expect(preview.height).toBeLessThanOrEqual(preview.stageHeight + 1);
-    expect(preview.width).toBeLessThanOrEqual(preview.stageWidth + 1);
+    expect(Math.abs(preview.above - preview.below)).toBeLessThanOrEqual(2);
     expect(preview.sideways).toBe(false);
   });
 
@@ -697,7 +704,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await expect.poll(() => page.locator('.kit-stage-pane').count()).toBeGreaterThan(0);
   });
 
-  it('redraws an installed design’s pages in the style chosen from its release, offline, and draws it instead in a style without covers (#5133)', async () => {
+  it('redraws an installed design’s pages in the style chosen from its release, offline, and shows a style without covers by its specimen (#5133, #5209)', async () => {
     // Foundation as a release drawn with its kits' covers in Night too lists them; it drew none in its other styles.
     const night = foundation.styleVariations!.find((v) => v.id === 'night')!;
     const styled: ThemePack = {
@@ -746,13 +753,26 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     const looked = kit.covers!.filter((c) => c.variation === night.id && c.page === second.key).map((c) => c.file);
     expect(looked).toHaveLength(2);
     await expect.poll(drawn).toEqual(looked);
-    // A style its release drew no covers in is drawn as the kit was before covers, never pictured in another style.
+    // A style its release drew no covers in is shown on the stage by its specimen (#5209), never pictured in another
+    // style, nor by a page sketched from the theme's thumbnails stretched to the stage.
     const other = foundation.styleVariations!.find((v) => v.id !== night.id)!;
     await style.getByRole('radio', { name: other.name }).click();
     await expect.poll(() => page.locator('.kit-stage').count()).toBe(0);
-    expect(await page.locator('.np-stage .starter-art').count()).toBe(1);
-    // And its colours and fonts in the details, the fonts it sets headings and text in named in themselves (#5150).
-    const specimen = page.locator('.np-details').getByRole('group', { name: `${other.name} style` });
+    await page
+      .locator('.np-stage')
+      .getByRole('group', { name: `${other.name} style` })
+      .waitFor();
+    expect(await page.locator('.np-stage .starter-art').count()).toBe(0);
+    // Its colours and fonts, the fonts it sets headings and text in named in themselves (#5150), on the stage at its
+    // size, and the same in the details.
+    const specimen = page.locator('.np-stage').getByRole('group', { name: `${other.name} style` });
+    expect(await specimen.getAttribute('data-large')).toBe('');
+    expect(
+      await page
+        .locator('.np-details')
+        .getByRole('group', { name: `${other.name} style` })
+        .count()
+    ).toBe(1);
     const typed = variationFonts(styled.tokens, styled.fonts, other);
     expect(typed.length).toBeGreaterThan(0);
     expect(await specimen.locator('.np-specimen-font').allInnerTexts()).toEqual(
