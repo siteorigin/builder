@@ -1,8 +1,9 @@
 /**
- * The right panel steps aside for the SEO view and the post writer (#2899): they edit what they show themselves, so the
+ * The right panel steps aside for the SEO view and Site settings (#2899): they edit what they show themselves, so the
  * Inspector has nothing of theirs, and their tables and fields get its width. Leaving them brings the panel back as it
- * was, on the same tab. The author can still show it there (its toggle, Shift+Cmd/Ctrl+\), and that choice is kept. A
- * post previewed in the site is on the canvas, so the panel shows there as it does for a page.
+ * was, on the same tab. The author can still show it there (its toggle, Shift+Cmd/Ctrl+\), and that choice is kept. The
+ * post writer's details are in the Inspector (#5309), so the panel stays beside the writer. A post previewed in the site
+ * is on the canvas, so the panel shows there as it does for a page.
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -69,12 +70,36 @@ beforeEach(() => {
   });
 });
 
+const WRITER = { leftTab: 'posts', post: spring, postView: 'write' } as const;
 const WORKSPACES = [
   ['the SEO view', { leftTab: 'seo', seoSubject: about }],
-  ['the post writer', { leftTab: 'posts', post: spring, postView: 'write' }],
   // Site settings covers the canvas the same way (#2894).
   ['Site settings', { leftTab: 'site' }]
 ] as const;
+
+describe('the right panel beside the post writer (#5309)', () => {
+  it('stays on entering and leaving, on the tab it showed', () => {
+    setState({ rightTab: 'styles' });
+    setState(WRITER);
+    expect(dock()).toEqual({ open: true, aside: false, tab: 'styles' });
+    setState({ leftTab: 'layers' });
+    expect(getState().workspace).toBeNull();
+    expect(dock()).toEqual({ open: true, aside: false, tab: 'styles' });
+  });
+
+  it('stays hidden as the author leaves it, inside the writer and after it', () => {
+    setState(WRITER);
+    dockKey();
+    expect(dock()).toMatchObject({ open: false, aside: false });
+    setState({ leftTab: 'pages' });
+    expect(dock()).toMatchObject({ open: false, aside: false });
+    setState({ dockOpen: false });
+    setState(WRITER);
+    expect(dock()).toMatchObject({ open: false, aside: false });
+    dockKey();
+    expect(dock()).toMatchObject({ open: true, aside: false });
+  });
+});
 
 for (const [name, enter] of WORKSPACES) {
   describe(`the right panel in ${name}`, () => {
@@ -129,25 +154,26 @@ for (const [name, enter] of WORKSPACES) {
 }
 
 describe('the right panel between workspaces', () => {
-  it('stays aside from the SEO view into the writer, and comes back as the writer is left', () => {
+  it('comes back from the SEO view into the writer, the entry’s details beside it (#5309)', () => {
     setState({ rightTab: 'styles' });
     setState({ leftTab: 'seo', seoSubject: about });
-    setState({ leftTab: 'posts', post: spring, postView: 'write' });
     expect(dock()).toMatchObject({ open: false, aside: true });
+    setState(WRITER);
+    expect(dock()).toEqual({ open: true, aside: false, tab: 'styles' });
     setState({ leftTab: 'assets' });
     expect(dock()).toEqual({ open: true, aside: false, tab: 'styles' });
   });
 
-  it('comes back for a post previewed in the site, which is on the canvas, and steps aside again for the writer', () => {
-    setState({ leftTab: 'posts', post: spring, postView: 'write' });
-    expect(dock()).toMatchObject({ open: false, aside: true });
+  it('stays for the writer, for a post previewed in the site, and back to writing', () => {
+    setState(WRITER);
+    expect(dock()).toMatchObject({ open: true, aside: false });
     // Preview in site: the post is on the canvas, as a page previewed is.
     setState({ postView: 'preview' });
     setState({ mode: 'preview' });
     expect(dock()).toMatchObject({ open: true, aside: false, tab: 'inspect' });
     // Back to writing.
     setState({ postView: 'write', leftTab: 'posts' });
-    expect(dock()).toMatchObject({ open: false, aside: true });
+    expect(dock()).toMatchObject({ open: true, aside: false });
   });
 
   it('is left by Escape out of the SEO view with the panel back', () => {
@@ -158,11 +184,14 @@ describe('the right panel between workspaces', () => {
     expect(getState()).toMatchObject({ leftTab: 'layers', workspace: null, dockOpen: true, dockSteppedAside: false });
   });
 
-  it('opens a project into the SEO view or the writer with the panel aside, whatever the last one showed', () => {
-    for (const leftTab of ['seo', 'posts']) {
+  it('opens a project into the SEO view with the panel aside, and into the writer with it beside, whatever the last one showed', () => {
+    for (const [leftTab, aside] of [
+      ['seo', true],
+      ['posts', false]
+    ] as const) {
       setState({ leftTab: 'pages', dockOpen: false });
       setState({ screen: 'editor', leftTab, dockOpen: true, postView: 'write', mode: 'edit' });
-      expect(dock()).toMatchObject({ open: false, aside: true });
+      expect(dock()).toMatchObject({ open: !aside, aside });
       leaveSeoView();
       setState({ leftTab: 'pages' });
       expect(dock()).toMatchObject({ open: true, aside: false });
@@ -206,7 +235,7 @@ describe('the right panel aside and the AI column (#3008)', () => {
   });
 
   it('brings the panel forward in the AI column’s place inside every workspace', () => {
-    for (const [, enter] of WORKSPACES) {
+    for (const enter of [...WORKSPACES.map(([, e]) => e), WRITER]) {
       setState({ leftTab: 'pages', aiOpen: true });
       setState(enter);
       expect(getState()).toMatchObject({ aiOpen: true, dockOpen: false });
@@ -227,17 +256,16 @@ describe('the right panel aside and the AI column (#3008)', () => {
     expect(getState()).toMatchObject({ leftTab: 'layers', dockOpen: false, dockSteppedAside: false });
   });
 
-  it('comes back for a post previewed from the writer in a one-panel window, taking the slot its list had', () => {
-    setState({ leftTab: 'posts', post: spring, postView: 'write' });
-    expect(dock()).toMatchObject({ open: false, aside: true });
+  it('keeps the panel for a post previewed from the writer in a one-panel window, owing nothing on the way back', () => {
+    setState(WRITER);
     win.innerWidth = 800;
-    // Preview in site asks for no list: the preview's Inspector, with its way back to writing, has the one slot.
+    // The preview's Inspector, with its way back to writing, shows: the writer's panel was never put aside.
     setState({ postView: 'preview' });
     setState({ mode: 'preview' });
-    expect(getState()).toMatchObject({ leftTab: null, dockOpen: true, dockSteppedAside: false });
-    // Back to writing brings the Posts list back, and the panel steps aside again.
+    expect(getState()).toMatchObject({ dockOpen: true, dockSteppedAside: false });
+    // Back to writing brings the Posts list back, with nothing owed for later.
     setState({ postView: 'write', leftTab: 'posts' });
-    expect(getState()).toMatchObject({ leftTab: 'posts', dockOpen: false, dockSteppedAside: true });
+    expect(getState()).toMatchObject({ leftTab: 'posts', dockSteppedAside: false });
   });
 });
 

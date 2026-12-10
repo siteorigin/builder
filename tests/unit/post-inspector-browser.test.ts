@@ -122,7 +122,7 @@ describe.skipIf(!browserInstalled)('an entry’s details in the Inspector beside
       singularName: 'Team member',
       hasBody: false,
       pages: { detail: false, archive: false },
-      fields: { role: { type: 'text', label: 'Role' } }
+      fields: { role: { type: 'string', label: 'Role' } }
     },
     { type: 'entry.create', collectionId: 'team', entryId: 'en_ana', title: 'Ana' }
   );

@@ -24,10 +24,11 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { applyOperations } from ${src('pipeline/apply')};`,
   `import { PostWriter } from ${src('renderer/src/panels/PostWriter')};`,
+  `import { PostInspectorHost } from ${src('renderer/src/lib/post-inspector')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
   'function Editor() {',
   '  const leftTab = useStore((s) => s.leftTab);',
-  '  return h("div", { id: "writer" }, h(PostWriter, { hidden: leftTab !== "posts" }));',
+  '  return h("div", { id: "writer" }, h(PostWriter, { hidden: leftTab !== "posts" }), h(PostInspectorHost));',
   '}',
   // Main as the writer meets it: the project at its own revision, its copy reaching the window `lag` ms after each change.
   // Held (`hold`), its copies wait until they are released.

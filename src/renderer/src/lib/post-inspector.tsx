@@ -55,7 +55,7 @@ export function PostInspectorHost() {
     <div className="panel-body insp post-inspector" hidden={!writing}>
       <div className="post-inspector-entry" ref={ref} />
       {/* F6 lands on the line, the Inspector having nothing else to focus (lib/pane-cycle). */}
-      {!claimed && (
+      {writing && !claimed && (
         <p className="insp-note muted insp-workspace-note" tabIndex={-1}>
           Open an entry to see its details here.
         </p>

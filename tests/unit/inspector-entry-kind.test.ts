@@ -217,8 +217,9 @@ describe.skipIf(!browserInstalled)('the Inspector names an entry by its collecti
     };
   };
 
-  it('says in one line that the writer has nothing to inspect, whatever the entry', async () => {
-    const nothing = { line: 'Nothing to inspect in the writer.', header: 0, note: 0, fields: 0 };
+  it('leaves the writer’s place to the open entry’s details, saying where they come from while none are drawn there (#5309)', async () => {
+    // Only the Inspector is mounted here: no writer draws an entry's details into it.
+    const nothing = { line: 'Open an entry to see its details here.', header: 0, note: 0, fields: 0 };
     for (const post of [REFS.blog, REFS.project, REFS.member, REFS.property, null]) expect(await covered({ post })).toEqual(nothing);
   });
 

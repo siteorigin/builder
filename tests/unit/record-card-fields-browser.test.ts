@@ -21,6 +21,7 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { PostWriter } from ${src('renderer/src/panels/PostWriter')};`,
+  `import { PostInspectorHost } from ${src('renderer/src/lib/post-inspector')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
   // `copyEditor`: admitted to a host\u2019s live session to change words only (#2187).
   'window.mount = (state, collectionId, entryId, copyEditor) => {',
@@ -30,7 +31,7 @@ const ENTRY = [
   "    screen: 'editor', remote, snapshot: { workspaceKey: copyEditor ? 'remote:join-1' : 'w', dir: '/project', state, assetUsage: {}, missingAssets: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly }, pageId: state.site.homePageId,",
   "    leftTab: 'posts', post: { collectionId, entryId }, postView: 'write'",
   '  }));',
-  "  flushSync(() => createRoot(document.getElementById('root')).render(h('div', { id: 'writer' }, h(PostWriter, { hidden: false }))));",
+  "  flushSync(() => createRoot(document.getElementById('root')).render(h('div', { id: 'writer' }, h(PostWriter, { hidden: false }), h(PostInspectorHost))));",
   '};',
   // A change as it arrives from main.
   'window.change = (state) => flushSync(() => { const s = useStore.getState().snapshot; useStore.setState({ snapshot: { ...s, state, revision: s.revision + 1 } }); });'
