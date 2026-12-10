@@ -9,6 +9,7 @@ import { resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { getTheme } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import type { EditOperation } from '@shared/ops';
@@ -25,6 +26,9 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { TurnIntoSlotModal } from ${renderer('panels/TurnIntoSlot')};`,
   `import { useStore } from ${renderer('store')};`,
+  `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
+  // The project's theme, as the app has it installed: a way is tried against the theme's site styles (#5060).
+  'registerPacks(window.__packs);',
   'const state = window.__project;',
   "const target = { owner: { kind: 'component', id: window.__defId }, instancePath: [], nodeId: window.__nodeId };",
   "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'turn-into-slot', ref: target, workspaceKey: 'w1' }, snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
@@ -125,7 +129,7 @@ describe.skipIf(!browserInstalled)('Turn into slot dialog (#2311)', { timeout: 6
       const path = new URL(route.request().url()).pathname;
       if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
-      const data = `window.__project = ${JSON.stringify(state).replace(/</g, '\\u003c')}; window.__defId = ${JSON.stringify(defId)}; window.__nodeId = ${JSON.stringify(nodeId)};`;
+      const data = `window.__project = ${JSON.stringify(state).replace(/</g, '\\u003c')}; window.__defId = ${JSON.stringify(defId)}; window.__nodeId = ${JSON.stringify(nodeId)}; window.__packs = ${JSON.stringify([getTheme(state.site.themeId)]).replace(/</g, '\\u003c')};`;
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
         body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}${data}</script><script src="/app.js"></script>`
