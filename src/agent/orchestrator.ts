@@ -826,6 +826,8 @@ export class Orchestrator extends ConversationStore {
     if (conversationId !== undefined && conv.id !== conversationId)
       return { ok: false, message: 'That conversation is no longer open, so your message was not sent. It is still in the message box.' };
     if (this.runIn(conv.id, false)) return working;
+    // A variation whose request Try variations is still sending is that request's to start (#5176).
+    if (!variation && this.variationsSending.has(conv.id)) return working;
     // A collaborator's request is an edit of the page, the selection or the whole site it sent, or a question about the
     // page or selection, which has no scope, and goes to whichever model the host's Settings choose: it names no model,
     // component, post, layout or images of its own.

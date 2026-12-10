@@ -458,6 +458,9 @@ describe('Try variations (#5176)', () => {
     expect((await env.orch.openConversation(waiting)).checkout?.status).toBe('blocked');
     expect((await env.orch.openConversation(held!)).checkout?.status).toBe('blocked');
     expect(env.session.branchNow()).toBe(parent);
+    // Nor can the author's own request start in it first.
+    expect(await env.orch.send('Something else', env.ctx(), held!)).toMatchObject({ ok: false });
+    expect(env.session.branchNow()).toBe(parent);
     admit();
     const r = await trying;
     expect(r).toMatchObject({ ok: true });
