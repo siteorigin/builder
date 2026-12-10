@@ -11,7 +11,7 @@ import type { AiEvent, ChatContext } from '@shared/api';
 import type { ElementRef, InstanceNode, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { getTheme } from '@catalogue/index';
+import { findTheme, getTheme, listThemes, registerPacks } from '@catalogue/index';
 import { definitionHash } from '@shared/definition-hash';
 import { applyOperations } from '@pipeline/apply';
 import { themeUpdates } from '@engine/theme-updates';
@@ -20,10 +20,12 @@ import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agen
 import { executeTool, toolsForRun, type ToolHost } from '@agent/tools';
 import { checkAuthority, type Authority } from '@agent/scope';
 import { describeSelection, projectSummary } from '@agent/context';
-import { themeUpdateChanges } from '@agent/theme-update';
+import { themeUpdateChanges, themeUpdateNote, themeUpdatesSummary } from '@agent/theme-update';
 import { describeOps } from '@agent/report';
 import { ProjectSession } from '../../src/main/project/session';
 import { managedDesign } from './fixtures/agent-designs';
+import { placedOn, secondTheme, SECOND_THEME } from './fixtures/second-bundled-theme';
+import { restorePacks } from './fixtures/packs';
 
 const HEADER = getTheme('foundation').components.find((c) => c.componentId === 'shell.header')!.id;
 const current = (id: string) => getTheme('foundation').components.find((c) => c.id === id)!;
@@ -791,5 +793,64 @@ describe('a notice for every page on a header that predates it', () => {
       "This project's header has no notice field. The theme's newer header has one, but this project cannot take it: Its stored definition was changed outside the theme."
     );
     expect(system).not.toContain('update_theme_component (definitionId');
+  });
+});
+
+describe('a component placed from a second installed theme (#5356)', () => {
+  const ACME_HERO = `${SECOND_THEME}.hero.split`;
+  afterEach(() => restorePacks());
+
+  /** A blank site on Foundation with Acme's hero placed, installed before the hero had its heading entrance. */
+  function mixedIn(): ProjectState {
+    const pack = secondTheme(['hero.split']);
+    registerPacks([...listThemes().filter((p) => p.id !== pack.id), pack]);
+    const { state } = placedOn(pack);
+    const s = structuredClone(state);
+    const hero = s.components[ACME_HERO];
+    delete (hero.properties as Record<string, unknown>).headingEntrance;
+    for (const page of Object.values(s.pages))
+      for (const n of Object.values(page.nodes))
+        if (n.kind === 'instance' && n.definitionId === ACME_HERO) delete n.props.headingEntrance;
+    s.themeLock.components[ACME_HERO] = { componentId: 'hero.split', version: pack.version, hash: definitionHash(hero) };
+    return s;
+  }
+
+  it('describes what the newer version adds, as Project health offers it', () => {
+    const s = mixedIn();
+    expect(s.site.themeId).not.toBe(SECOND_THEME);
+    expect(themeUpdates(s).available.map((u) => u.id)).toContain(ACME_HERO);
+    expect(themeUpdateNote(s, s.components[ACME_HERO])).toMatchObject({
+      status: 'available',
+      newVersionAdds: { properties: { headingEntrance: expect.objectContaining({ type: 'enum' }) } }
+    });
+    const summary = themeUpdatesSummary(s) as { available: Array<{ definitionId: string; adds?: string[] }> };
+    const entry = summary.available.find((a) => a.definitionId === ACME_HERO);
+    expect(entry?.adds?.some((l) => l.startsWith('property headingEntrance'))).toBe(true);
+  });
+
+  it('updates it through the assistant from the release it came from', async () => {
+    let session!: ProjectSession;
+    let offered: string[] | null = null;
+    let answer: ReturnType<typeof lastResult>;
+    const s = await setup(mixedIn(), [
+      (req) => {
+        offered = enumOf(req.tools.find((t) => t.name === 'update_theme_component'));
+        return [call('u1', 'update_theme_component', { definitionId: ACME_HERO })];
+      },
+      (req) => {
+        answer = lastResult(req);
+        return finish('Updated the hero to its newer version.');
+      }
+    ]);
+    session = s.session;
+    const { result } = await s.run('Give the hero heading an entrance animation');
+    expect(offered).toContain(ACME_HERO);
+    expect(answer!.isError).toBeFalsy();
+    expect(answer!.parsed).toMatchObject({ ok: true, added: { properties: { headingEntrance: expect.anything() } } });
+    expect(result?.status).toBe('completed');
+    const latest = findTheme(SECOND_THEME)!.components.find((c) => c.id === ACME_HERO)!;
+    expect(definitionHash(session.state.components[ACME_HERO])).toBe(definitionHash(latest));
+    expect(session.state.themeLock.components[ACME_HERO]).toMatchObject({ hash: definitionHash(latest) });
+    expect(themeUpdates(session.state).available.map((u) => u.id)).not.toContain(ACME_HERO);
   });
 });
