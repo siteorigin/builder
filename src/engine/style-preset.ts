@@ -169,10 +169,19 @@ function placeCustom(state: ProjectState, styles: PresetStyles) {
   const darkOf = (t: TokenDef) => (Object.hasOwn(darks, t.id) ? darks[t.id] : undefined);
   /** The saved style's own styles `t` reads, light or dark, besides itself. */
   const reads = (t: TokenDef) => refsOf([t.value, darkOf(t)], ownVars).filter((r) => r !== t.id && groups.has(r));
+  // The theme styles it reads must be this theme's, of the kind they were, for it to be the same style here.
+  const themeById = new Map(getTheme(state.site.themeId).tokens.map((x) => [x.id, x]));
+  const savedVars = varsOf([...styles.custom, ...Object.entries(styles.themeTokens).map(([id, x]) => ({ id, group: x.group }))]);
+  const fits = (t: TokenDef) =>
+    refsOf([t.value, darkOf(t)], savedVars).every((r) => {
+      if (groups.has(r)) return true;
+      const mine = themeById.get(r);
+      return !!mine && (!styles.themeTokens[r] || styles.themeTokens[r].group === mine.group);
+    });
   /** `t` is the site's style `cand` already, with the saved style's own placed as `map` says. */
   const same = (t: TokenDef, cand: string, map: ReadonlyMap<string, string>) => {
     const mine = state.tokens.custom.find((c) => c.id === cand);
-    if (!mine || mine.group !== t.group) return false;
+    if (!mine || mine.group !== t.group || !fits(t)) return false;
     // Compared as it would be written there: what it reads of itself is read from `cand`.
     const here = new Map(map).set(t.id, cand);
     const raw = darkOf(t);
@@ -248,6 +257,9 @@ function resolvedValues(state: ProjectState, scheme: 'light' | 'dark'): Map<stri
   }
   return out;
 }
+
+/** The most links still refused that are tried with each left out in turn (see the joint pass). */
+const JOINT_SEARCH_MAX = 8;
 
 function refuse(message: string): never {
   throw new EngineError('INVALID_ARGUMENT', message);
@@ -491,7 +503,12 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
       continue;
     }
     const all = links;
-    const fit = !failed ? all : all.length > 2 ? all.map((_, i) => all.filter((_, j) => j !== i)).find((g) => !together(g)) : undefined;
+    // Leaving each out costs a try of the rest per link, so only a few links are searched this way.
+    const fit = !failed
+      ? all
+      : all.length > 2 && all.length <= JOINT_SEARCH_MAX
+        ? all.map((_, i) => all.filter((_, j) => j !== i)).find((g) => !together(g))
+        : undefined;
     if (fit) {
       for (const e of fit) landed.add(e.key);
       pending = pending.filter((e) => !fit.includes(e));
@@ -506,17 +523,23 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
       ...(beforeTokens.darkPending ? Object.keys(beforeTokens.darkOverrides ?? {}) : [])
     ]);
     const fresh = madeDarkPalette(state);
-    for (const id of new Set([...Object.keys(madeAt), ...Object.keys(fresh)])) {
-      if (keep.has(id)) continue;
-      // Each on its own, kept as made when remaking it would loop.
-      attempt(() => {
-        const dark = (state.tokens.darkOverrides ??= {});
-        // Only a made one still as it was made, or one the palette makes now that nothing else set.
-        if (Object.hasOwn(madeAt, id) ? !sameValue(dark[id], madeAt[id]) : Object.hasOwn(dark, id)) return;
-        if (Object.hasOwn(fresh, id)) dark[id] = fresh[id];
-        else delete dark[id];
-        assertNoTokenCycles(state);
-      });
+    // Each on its own, kept as made when remaking it would loop; the refused tried again while a round lets any in,
+    // since one remade can break the loop another would make.
+    let todo = [...new Set([...Object.keys(madeAt), ...Object.keys(fresh)])].filter((id) => !keep.has(id));
+    for (;;) {
+      const left = todo.filter(
+        (id) =>
+          attempt(() => {
+            const dark = (state.tokens.darkOverrides ??= {});
+            // Only a made one still as it was made, or one the palette makes now that nothing else set.
+            if (Object.hasOwn(madeAt, id) ? !sameValue(dark[id], madeAt[id]) : Object.hasOwn(dark, id)) return;
+            if (Object.hasOwn(fresh, id)) dark[id] = fresh[id];
+            else delete dark[id];
+            assertNoTokenCycles(state);
+          }) !== null
+      );
+      if (!left.length || left.length === todo.length) break;
+      todo = left;
     }
   }
   for (const e of pending)

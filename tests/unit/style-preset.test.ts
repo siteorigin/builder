@@ -276,7 +276,8 @@ describe('applying saved styles', () => {
     const looped = run(b, { type: 'token.set', tokenId: 'color.error-on-inverse', value: { token: 'color.error' } });
     const three: PresetStyles = {
       ...both,
-      overrides: { ...both.overrides, 'color.error': { token: 'color.error-on-inverse' } },
+      // First, so leaving out only the last one would not find the pair.
+      overrides: { 'color.error': { token: 'color.error-on-inverse' }, ...both.overrides },
       themeTokens: { ...both.themeTokens, 'color.error': { group: 'color', label: 'Error' } }
     };
     expect(previewStylePreset(looped, three).skipped.map((x) => x.id)).toEqual(['color.error']);
@@ -516,6 +517,24 @@ describe('applying saved styles', () => {
     };
     const after = apply(fresh(), styles).state;
     expect((custom(after, 'text.caption-size')!.value as Record<string, unknown>).lineHeight).toBe('var(--so-text-caption-size, 1rem)');
+  });
+
+  it('does not take a style as the site’s own when it reads a theme style this theme lacks', () => {
+    // The site has its own colour under the ID of a theme colour the saved style's theme had.
+    const b = fresh();
+    b.tokens.custom.push(
+      { id: 'color.highlight', label: 'Highlight', group: 'color', value: '#ff0000' },
+      { id: 'color.custom-badge', label: 'Badge', group: 'color', value: { token: 'color.highlight' } }
+    );
+    const styles: PresetStyles = {
+      overrides: {},
+      themeTokens: { 'color.highlight': { group: 'color', label: 'Highlight' } },
+      custom: [{ id: 'color.custom-badge', label: 'Badge', group: 'color', value: { token: 'color.highlight' } }]
+    };
+    const plan = previewStylePreset(b, styles);
+    expect(plan.reused).toEqual([]);
+    expect(plan.skipped.map((x) => x.id)).toEqual(['color.custom-badge']);
+    expect(plan.skipped[0].reason).toMatch(/uses "Highlight", which .* doesn't have/);
   });
 
   it('reuses, on a second apply, a moved text style that reads its own metrics', () => {
