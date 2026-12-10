@@ -12,7 +12,7 @@ import { applyOperations } from '@pipeline/apply';
 import { installComponent, makeInstance } from '@engine/install';
 import { themeUpdates } from '@engine/theme-updates';
 import { validateState } from '@pipeline/validate';
-import { generateProject } from '@generator/index';
+import { generateProject, resolveInstanceProps } from '@generator/index';
 import { examplesFor } from '@agent/examples';
 import { item } from '@catalogue/dsl';
 import { FOUNDATION_AUTHOR, foundationDesign, projectDesign, type DesignSpec } from './fixtures/packs';
@@ -618,6 +618,118 @@ describe('theme component updates', () => {
     });
     const kept = themeUpdates(state).kept.find((k) => k.id === 'foundation.hero.centered');
     expect(kept?.reason).toMatch(/part "retired"/);
+  });
+
+  describe('values placements show from the installed version (#5355)', () => {
+    type Prop = ComponentDefinition['properties'][string];
+    /** The placements of a definition on pages and in the shell. */
+    const placed = (s: ProjectState, id: string) =>
+      [...Object.values(s.pages), s.site.shell.header, s.site.shell.footer].flatMap((t) =>
+        Object.values(t.nodes).filter((n): n is InstanceNode => n.kind === 'instance' && n.definitionId === id)
+      );
+    const shown = (s: ProjectState, n: InstanceNode) => ({
+      props: resolveInstanceProps(s.components[n.definitionId], n, { state: s }),
+      variants: n.variants
+    });
+    /**
+     * An installed hero, questions list and header whose defaults the current versions change: the hero's heading text,
+     * its tone and a heading level that follows the tone; the questions' item question; the header's stickiness.
+     */
+    function olderDefaults(s: ProjectState) {
+      const hero = s.components['foundation.hero.centered'];
+      hero.properties.heading.default = 'Older heading';
+      hero.variantAxes!.tone.default = 'muted';
+      (hero.properties.headingLevel as Prop).conditionalDefaults = [{ when: { axis: 'tone', equals: 'muted' }, value: 'h3' }];
+      const faq = s.components['foundation.faq.list'];
+      (faq.properties.items as Extract<Prop, { type: 'list' }>).fields.question.default = 'Older question?';
+      const header = s.components['foundation.shell.header'];
+      header.properties.sticky.default = false;
+      for (const d of [hero, faq, header]) s.themeLock.components[d.id].hash = definitionHash(d);
+      const [heroAt] = placed(s, hero.id);
+      delete heroAt.props.heading;
+      delete heroAt.props.headingLevel;
+      delete heroAt.variants;
+      const [faqAt] = placed(s, faq.id);
+      const items = structuredClone(current(faq.id).properties.items.default) as Array<Record<string, unknown>>;
+      delete items[0].question;
+      faqAt.props.items = items;
+      for (const h of placed(s, header.id)) delete h.props.sticky;
+    }
+
+    it('keeps each property, item field, variant and conditional default a placement inherits, and undo restores them', async () => {
+      const state = installed();
+      olderDefaults(state);
+      const ids = ['foundation.hero.centered', 'foundation.faq.list', 'foundation.shell.header'];
+      expect(themeUpdates(state).available.map((u) => u.id)).toEqual(expect.arrayContaining(ids));
+      const before = ids.flatMap((id) => placed(state, id)).map((n) => shown(state, n));
+      expect(before[0].props).toMatchObject({ heading: 'Older heading', headingLevel: 'h3' });
+      const { state: next } = applyOperations(state, [{ type: 'theme.refresh' }]);
+      for (const id of ids) expect(definitionHash(next.components[id])).toBe(definitionHash(current(id)));
+      // Every placement shows what it did, the hero's tone now chosen as its own.
+      expect(ids.flatMap((id) => placed(next, id)).map((n) => shown(next, n).props)).toEqual(before.map((b) => b.props));
+      const [hero] = placed(next, 'foundation.hero.centered');
+      expect(hero.props).toMatchObject({ heading: 'Older heading', headingLevel: 'h3' });
+      expect(hero.variants).toEqual({ tone: 'muted' });
+      const [faq] = placed(next, 'foundation.faq.list');
+      expect((faq.props.items as Array<Record<string, unknown>>)[0].question).toBe('Older question?');
+      // A field it set itself, and a default the new version shares, stay as they were.
+      expect((faq.props.items as Array<Record<string, unknown>>)[1]).toEqual(
+        (current('foundation.faq.list').properties.items.default as unknown[])[1]
+      );
+      expect(Object.hasOwn(hero.props, 'eyebrow')).toBe(false);
+      for (const h of placed(next, 'foundation.shell.header')) expect(h.props.sticky).toBe(false);
+      expect(validateState(next).ok).toBe(true);
+    });
+
+    it('leaves a placement that set its own values untouched', () => {
+      const state = installed();
+      olderDefaults(state);
+      const [hero] = placed(state, 'foundation.hero.centered');
+      hero.props.heading = 'My heading';
+      hero.props.headingLevel = 'h2';
+      hero.variants = { tone: 'inverse' };
+      const before = JSON.stringify(hero);
+      const { state: next } = applyOperations(state, [{ type: 'theme.refresh', definitionIds: ['foundation.hero.centered'] }]);
+      expect(JSON.stringify(placed(next, 'foundation.hero.centered')[0])).toBe(before);
+    });
+
+    it('holds an update whose new version cannot take a value a placement inherits, naming it', () => {
+      const state = installed();
+      const hero = state.components['foundation.hero.centered'];
+      const level = hero.properties.headingLevel as Extract<Prop, { type: 'enum' }>;
+      level.options = [...level.options, { value: 'h7', label: 'H7' }];
+      level.default = 'h7';
+      state.themeLock.components[hero.id].hash = definitionHash(hero);
+      delete placed(state, hero.id)[0].props.headingLevel;
+      expect(themeUpdates(state).kept.find((k) => k.id === hero.id)?.reason).toMatch(/Heading level: must be one of/);
+      expect(() => applyOperations(state, [{ type: 'theme.refresh', definitionIds: [hero.id] }])).toThrow(/cannot be updated/);
+    });
+
+    it('holds an update that changes the default a placement shows from a value only the site knows', () => {
+      const state = installed();
+      const hero = state.components['foundation.hero.centered'];
+      (hero.properties.headingLevel as Prop).conditionalDefaults = [{ when: { axis: 'tone', equals: 'muted' }, value: 'h3' }];
+      state.themeLock.components[hero.id].hash = definitionHash(hero);
+      const [at] = placed(state, hero.id);
+      delete at.props.headingLevel;
+      at.variants = { tone: { $prop: 'tone' } } as never;
+      expect(themeUpdates(state).kept.find((k) => k.id === hero.id)?.reason).toMatch(/Heading level.* the site decides/);
+    });
+
+    it('is undone through a session, back to the values each placement stored', async () => {
+      const dir = tempDir();
+      const start = installed();
+      olderDefaults(start);
+      const s = await ProjectSession.create(dir, start);
+      open.push(s);
+      const pages = JSON.stringify(s.state.pages);
+      const shell = JSON.stringify(s.state.site.shell);
+      expect((await s.apply({ operations: [{ type: 'theme.refresh' }] }, { label: 'Update theme components' })).ok).toBe(true);
+      expect(JSON.stringify(s.state.pages)).not.toBe(pages);
+      expect((await s.undo()).ok).toBe(true);
+      expect(JSON.stringify(s.state.pages)).toBe(pages);
+      expect(JSON.stringify(s.state.site.shell)).toBe(shell);
+    });
   });
 
   it('is undoable through a session, and reaches the disk through the journal', async () => {

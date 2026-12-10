@@ -10,7 +10,7 @@
  * - neither version places another component: nested theme components only make sense as a matched set;
  * - the new version keeps the public contract its placements rely on, and accepts the content they hold.
  */
-import type { ComponentDefinition, InstanceNode, NodeTree, ProjectState } from '@shared/types';
+import type { ComponentDefinition, InstanceNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { repeatProp, isBinding, sameValueType, slotChildren, slotFallback } from '@shared/types';
 import type { Op } from '@shared/ops';
 import type { ApplyContext } from './apply-types';
@@ -26,6 +26,7 @@ import { normalizeProp, refuseTopLevelGrowth } from './values';
 import { cardKey, cardLinkProblems, type CardProblem } from '@engine/card-links';
 import { slotIdent } from '@shared/component-names';
 import { liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
+import { inheritedValues } from './inherited-values';
 
 function own<T>(rec: Record<string, T>, key: string): T | undefined {
   return Object.hasOwn(rec, key) ? rec[key] : undefined;
@@ -256,12 +257,31 @@ export function hiddenSlotContent(
   );
 }
 
-/** What placements on pages and in the shell hold that `next` would no longer show or accept. */
+/**
+ * What each placement on pages and in the shell shows from `def` without setting it that `next` would show differently,
+ * to be kept as its own (`inheritedValues`), and the placement as it would stand then.
+ */
+function keptValues(state: ProjectState, def: ComponentDefinition, next: ComponentDefinition) {
+  const out: Array<{ node: InstanceNode; owner: OwnerRef; label: string; kept: ReturnType<typeof inheritedValues>; after: InstanceNode }> =
+    [];
+  // Placements inside project components stay pinned to the old definition, so only pages and the shell count.
+  for (const { node, owner, label } of instancesOf(state, def.id)) {
+    if (owner.kind === 'component') continue;
+    const kept = inheritedValues(state, node, def, next, label);
+    const after = { ...node, props: { ...node.props, ...kept.props } };
+    if (Object.keys(kept.variants).length) after.variants = { ...(node.variants ?? {}), ...kept.variants };
+    out.push({ node, owner, label, kept, after });
+  }
+  return out;
+}
+
+/** What placements on pages and in the shell would hold that `next` would no longer show or accept. */
 function placementConflicts(state: ProjectState, def: ComponentDefinition, next: ComponentDefinition): string[] {
   const out = new Set<string>();
   const rendered = new Set(next.tree ? next.tree.rootIds.flatMap((r) => subtreeIds(next.tree!, r)) : []);
-  for (const { node, owner, label } of instancesOf(state, def.id)) {
-    if (owner.kind === 'component') continue;
+  for (const { after: node, owner, label, kept } of keptValues(state, def, next)) {
+    // A value it shows now that the new version cannot hold, or cannot be kept for it, holds the update.
+    for (const m of kept.conflicts) out.add(m);
     for (const [name, schema] of Object.entries(next.properties)) {
       if (!Object.hasOwn(node.props, name) || isBinding(node.props[name])) continue;
       try {
@@ -396,6 +416,11 @@ export function themeRefresh(state: ProjectState, op: Op<'theme.refresh'>): { up
   const targets = op.definitionIds ? [...new Set(op.definitionIds)] : [...ready];
   for (const id of targets) {
     const { pack, next } = themeVersionOf(state.components[id])!;
+    // Placements keep what they show from the installed version where the new one's defaults differ.
+    for (const { node, kept } of keptValues(state, state.components[id], next)) {
+      Object.assign(node.props, kept.props);
+      if (Object.keys(kept.variants).length) node.variants = { ...(node.variants ?? {}), ...kept.variants };
+    }
     state.components[id] = clone(next);
     state.themeLock.components[id] = { componentId: next.componentId, version: pack.version, hash: definitionHash(next) };
   }
