@@ -601,12 +601,12 @@ describe('opening the chat with the request', () => {
 
   it('opens a new conversation rather than replace a message being written, which stays with its own', async () => {
     for (const unsent of [{ chatDrafts: { c_1: 'My own words' } }, { chatImages: { c_1: ['a_photo'] } }]) {
-      newConversation.mockReset().mockResolvedValue({ id: 'c_2' });
+      newConversation.mockReset().mockResolvedValue({ id: 'c_2', messages: [] });
       store.setState({ conversation: { id: 'c_1' }, chatDrafts: {}, chatImages: {}, ...unsent });
       expect(await actions.openSeoChat(toAbout)).toBe(true);
       const s = store.getState();
       expect(newConversation).toHaveBeenCalledTimes(1);
-      expect(s.conversation).toEqual({ id: 'c_2' });
+      expect(s.conversation).toEqual({ id: 'c_2', messages: [] });
       expect(s.chatDrafts).toEqual({ ...(unsent.chatDrafts ?? {}), c_2: toAbout.text });
       expect(s.chatImages).toEqual(unsent.chatImages ?? {});
       expect(s.chatContextEnabled).toEqual({ page: true, scope: 'page' });
@@ -621,13 +621,13 @@ describe('opening the chat with the request', () => {
 
   it('does nothing when the project changed, or the page went, while the new conversation opened', async () => {
     store.setState({ chatDrafts: { c_1: 'Mine' } });
-    let open!: (c: { id: string }) => void;
+    let open!: (c: { id: string; messages: never[] }) => void;
     newConversation.mockReturnValue(new Promise((r) => (open = r)));
     const pending = actions.openSeoChat(toAbout);
     // A second click meanwhile opens no second conversation.
     expect(await actions.openSeoChat(toAbout)).toBe(false);
     store.setState({ snapshot: { state: base, revision: 1, workspaceKey: 'opening#2' } as unknown as ProjectSnapshot });
-    open({ id: 'c_2' });
+    open({ id: 'c_2', messages: [] });
     expect(await pending).toBe(false);
     expect(newConversation).toHaveBeenCalledTimes(1);
     expect(store.getState().conversation).toEqual({ id: 'c_1' });
@@ -636,18 +636,18 @@ describe('opening the chat with the request', () => {
     const gone: ProjectState = structuredClone(base);
     delete gone.pages[about];
     gone.site.pageOrder = gone.site.pageOrder.filter((id) => id !== about);
-    newConversation.mockResolvedValue({ id: 'c_3' });
+    newConversation.mockResolvedValue({ id: 'c_3', messages: [] });
     const later = actions.openSeoChat(toAbout);
     store.setState({ snapshot: { state: gone, revision: 2, workspaceKey: 'opening#2' } as unknown as ProjectSnapshot });
     expect(await later).toBe(false);
     expect(newConversation).toHaveBeenCalledTimes(2);
     // The AI writes to the new conversation now, so the chat shows it; the message being written stays with its own.
-    expect(store.getState().conversation).toEqual({ id: 'c_3' });
+    expect(store.getState().conversation).toEqual({ id: 'c_3', messages: [] });
     expect(store.getState().pageId).toBe(home);
     expect(store.getState().chatDrafts).toEqual({ c_1: 'Mine' });
     expect(store.getState().toasts.map((t) => t.text)).toContain('That page is no longer on the site.');
     // A dialog the author opened meanwhile stays open, and the chat stays where it is.
-    newConversation.mockReset().mockResolvedValue({ id: 'c_4' });
+    newConversation.mockReset().mockResolvedValue({ id: 'c_4', messages: [] });
     store.setState({
       snapshot: { state: base, revision: 3, workspaceKey: 'opening#2' } as unknown as ProjectSnapshot,
       conversation: { id: 'c_1' },
@@ -659,7 +659,7 @@ describe('opening the chat with the request', () => {
     expect([store.getState().modal, store.getState().aiOpen, store.getState().conversation]).toEqual([
       { kind: 'settings', tab: 'ai' },
       false,
-      { id: 'c_4' }
+      { id: 'c_4', messages: [] }
     ]);
     store.setState({
       snapshot: { state: gone, revision: 2, workspaceKey: 'opening#2' } as unknown as ProjectSnapshot,
@@ -1316,7 +1316,7 @@ describe('opening the chat on an entry or an element', () => {
     );
     view.setState({ post: { collectionId: 'posts', entryId: 'en_winter' }, chatDrafts: { c_1: 'My own words' } });
     // By the time the conversation opens, the writer holds text it cannot save.
-    newConversation.mockReset().mockImplementation(async () => ((held = false), { id: 'c_2' }));
+    newConversation.mockReset().mockImplementation(async () => ((held = false), { id: 'c_2', messages: [] }));
     expect(await open(toPost)).toBe(false);
     expect(saves).toEqual(['saved', 'refused']);
     expect([view.getState().leftTab, view.getState().post]).toEqual(['pages', { collectionId: 'posts', entryId: 'en_winter' }]);

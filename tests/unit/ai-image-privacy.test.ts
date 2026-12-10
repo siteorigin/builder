@@ -74,6 +74,8 @@ describe('AI image privacy notice', () => {
     const snapshot = { workspaceKey: 'w', dir: '/project', state, revision: 1, history: { canUndo: false, canRedo: false, entries: [] } };
     store.state = {
       snapshot,
+      siteHeld: [],
+      conversationsOpening: [],
       pageId: state.site.homePageId,
       selection: null,
       settings: settings('openai', 'http://127.0.0.1:9/v1', false),
