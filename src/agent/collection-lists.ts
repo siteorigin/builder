@@ -97,7 +97,7 @@ export const CONNECT_LIST_ARGS = z
       .max(30)
       .optional()
       .describe(
-        'A placed section: which entry field fills each item field. Every field an item needs must be filled; others show their default, or nothing where the default is sample copy.'
+        'A placed section: which entry field fills each item field. Every field an item needs must be filled; others show their default.'
       ),
     disconnect: z.boolean().optional().describe('A placed section: show its own items again, as it kept them.'),
     archivePage: z
