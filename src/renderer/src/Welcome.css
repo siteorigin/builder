@@ -595,6 +595,11 @@
     flex: none;
     gap: 4px;
   }
+  /* No taller than the name's line, so a card is as tall with them as without. */
+  .recent-badges .badge {
+    height: 18px;
+    padding: 0 6px;
+  }
   .recent-meta .desc {
     font-size: 12px;
     line-height: 1.4;
