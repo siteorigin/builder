@@ -118,6 +118,8 @@ export interface ArrangedRow {
   pinned: boolean;
   archived: boolean;
   unread: boolean;
+  /** How far under the conversation it was forked from it is listed (#5173): absent for one listed at the top. */
+  depth?: number;
 }
 
 export interface ArrangedGroup {
@@ -185,9 +187,43 @@ export function arrange(
         rows.push({ ...row, match });
       } else rows.push(row);
     }
-    return { id, name, collapsed: collapsed && !narrowed, rows, total };
+    return { id, name, collapsed: collapsed && !narrowed, rows: byFamily(rows), total };
   };
   return [...org.sections.map((s) => group(s.id, s.name, !!s.collapsed)), group(null, UNSECTIONED, false)];
+}
+
+/**
+ * The rows of one group with each fork listed under its nearest relative listed beside it (#5173: its parent, else an
+ * ancestor), at its depth, so a family reads together. Pinned ones stay first; otherwise the author's order holds,
+ * among the conversations at the top and among each one's branches alike. Rows of no family are as they were.
+ */
+export function byFamily(rows: ArrangedRow[]): ArrangedRow[] {
+  const out: ArrangedRow[] = [];
+  for (const part of [rows.filter((r) => r.pinned), rows.filter((r) => !r.pinned)]) {
+    const ids = new Set(part.map((r) => r.c.id));
+    const under = (r: ArrangedRow): string | null => {
+      const l = r.c.lineage;
+      if (!l) return null;
+      for (const id of [l.parentId, ...(Array.isArray(l.ancestorIds) ? l.ancestorIds : [])]) if (id !== r.c.id && ids.has(id)) return id;
+      return null;
+    };
+    const kids = new Map<string | null, ArrangedRow[]>();
+    for (const r of part) {
+      const p = under(r);
+      kids.set(p, [...(kids.get(p) ?? []), r]);
+    }
+    const seen = new Set<string>();
+    const walk = (r: ArrangedRow, depth: number) => {
+      if (seen.has(r.c.id)) return;
+      seen.add(r.c.id);
+      out.push(depth ? { ...r, depth } : r);
+      for (const k of kids.get(r.c.id) ?? []) walk(k, depth + 1);
+    };
+    for (const r of kids.get(null) ?? []) walk(r, 0);
+    // A lineage that loops leaves its rows unreached: each is listed where it was.
+    for (const r of part) walk(r, 0);
+  }
+  return out;
 }
 
 /** The conversations the list shows now, in its order: none from a folded section. */

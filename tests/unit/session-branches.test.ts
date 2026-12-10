@@ -427,6 +427,40 @@ describe('design states (#5168)', () => {
     expect(kept.baseStateRef).toBe(history(dir).turnStates![0].ref);
   });
 
+  it('refuses a fork asked for with its design when that design’s stored documents are gone, though its manifest reads (#5173)', async () => {
+    const { dir, s } = await make();
+    await s.ownBranch('c_a');
+    expect(await s.beginRun('run_1', 'c_a')).toBeNull();
+    await rename(s, 'Blue', { runId: 'run_1', source: 'ai', history: false });
+    expect(await s.completeRun('AI: blue')).toBe(true);
+    await rename(s, 'Red');
+    const ref = history(dir).turnStates!.find((t) => t.runId === 'run_1')!.ref;
+    // Only Blue's site document is lost; the turn's record and its manifest stay.
+    await s.close();
+    rmSync(blob(dir, manifest(dir, ref).get(SITE)!));
+    const again = await reopen(dir);
+    const start = await again.forkStart('c_a');
+    await expect(again.forkRecord(start, 'c_a', 'c_blue', { runId: 'run_1' }, null, true)).rejects.toThrow(/couldn’t be read/);
+    await again.forkAbandon(start, 'c_a', 'c_blue');
+    expect(history(dir).branches?.c_blue).toBeUndefined();
+  });
+
+  it('tells the editor when a turn’s design is recorded after its run, and History says which turns it keeps (#5173)', async () => {
+    const { s } = await make();
+    const heard: string[] = [];
+    s.on('history', () => heard.push('history'));
+    expect(s.historyInfo().turnStates).toBeUndefined();
+    await s.noteTurnState('run_ask');
+    expect(heard).toEqual(['history']);
+    expect(s.historyInfo().turnStates).toBe('1:run_ask:run_ask');
+    // Recorded already: nothing new to tell.
+    await s.noteTurnState('run_ask');
+    expect(heard).toEqual(['history']);
+    for (let i = 0; i <= HISTORY_LIMIT; i++) await s.noteTurnState(`run_${i}`);
+    // The oldest aged out: the stamp says so.
+    expect(s.historyInfo().turnStates).toBe(`${HISTORY_LIMIT}:run_1:run_${HISTORY_LIMIT}`);
+  });
+
   it('keeps a branch’s states from a sweep until the branch goes, and then lets go of what only it kept', async () => {
     const { dir, s } = await make();
     await s.ownBranch('c_a');

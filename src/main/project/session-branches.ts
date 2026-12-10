@@ -106,6 +106,8 @@ export interface BranchesHost {
   putBlob: (content: string) => Promise<string>;
   getBlob: (h: string) => Promise<string>;
   installHistory: (history: HistoryFile) => Promise<void>;
+  /** Tell the editor History changed (`history`), as a step does. */
+  emit: (eventName: string | symbol, ...args: unknown[]) => boolean;
   serialize: <T>(fn: () => Promise<T>, writes?: boolean) => Promise<T>;
   stillOwner: () => Promise<boolean>;
   sweepSoon: () => void;
@@ -842,6 +844,8 @@ export function noteTurnState(session: BranchesHost, runId: string, conversation
     if (await recordRefusal(session)) return;
     const ref = await session.designStateOf(session.committedDocs());
     await session.installHistory(withTurnState(session.history, runId, ref));
+    // Which turns' designs are kept changed (an older one may have aged out): the editor's forks offered read it (#5173).
+    session.emit('history');
   });
 }
 
@@ -934,6 +938,10 @@ export function forkRecord(
         turn === null ? { ref: start.ref } : turn.runId ? await session.turnDesign(turn.runId) : { unavailable: 'history-pruned' };
       // Asked for with its design (#5173): one that can't be had is refused before anything is recorded.
       if (requireDesign && 'unavailable' in at) throw new Error(forkDesignRefusal(at.unavailable));
+      // An earlier reply's state is read whole first: one whose stored documents are gone would fork a design that can
+      // never be put on the site.
+      if (requireDesign && turn !== null && 'ref' in at && !(await headDocs(session, at.ref)))
+        throw new Error(forkDesignRefusal('state-unreadable'));
       const child: BranchState = 'ref' in at ? { base: at.ref, head: at.ref } : { base: null, head: null };
       const branches = { ...session.history.branches, [childId]: child };
       let enrolled: string | null = null;

@@ -3394,6 +3394,7 @@ export class ProjectSession extends EventEmitter {
 
   historyInfo(): {
     droppedRuns?: { [x: string]: DroppedRun } | undefined;
+    turnStates?: string | undefined;
     canUndo: boolean;
     canRedo: boolean;
     undoLabel: string;

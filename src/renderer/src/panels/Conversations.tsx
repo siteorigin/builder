@@ -1,6 +1,17 @@
 import './Conversations.css';
 import { withAttachedCopy } from '../lib/chatCopiedComponent';
-import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type DragEvent,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode
+} from 'react';
 import {
   Archive,
   ArchiveRestore,
@@ -763,7 +774,7 @@ export function ConversationsModal({
       </form>
     ) : null;
 
-  const renderRow = ({ c, match, index, pinned, archived }: ArrangedRow & { index: number }, g: ArrangedGroup) => {
+  const renderRow = ({ c, match, index, pinned, archived, depth }: ArrangedRow & { index: number }, g: ArrangedGroup) => {
     const editing = renaming?.id === c.id;
     const current = c.id === openId;
     const first = c.prompts[0] ?? '';
@@ -794,6 +805,9 @@ export function ConversationsModal({
         aria-current={current ? 'true' : undefined}
         data-conversation-id={c.id}
         data-row={c.id}
+        // Listed under the conversation it was forked from (#5173).
+        data-depth={depth || undefined}
+        style={depth ? ({ '--conversation-depth': Math.min(depth, 4) } as CSSProperties) : undefined}
         className={
           [editing && 'renaming', dragging === c.id && 'dragging', dropHere && 'drop-before'].filter(Boolean).join(' ') || undefined
         }

@@ -1311,7 +1311,7 @@ export function Chat() {
   const forkPoints = useForkPoints(
     conversation ?? null,
     snap?.workspaceKey ?? null,
-    `${historyEntries?.length ?? 0}:${historyEntries?.[0]?.id ?? ''}:${historyEntries?.at(-1)?.id ?? ''}`
+    `${snap?.history?.turnStates ?? ''}|${historyEntries?.length ?? 0}:${historyEntries?.[0]?.id ?? ''}:${historyEntries?.at(-1)?.id ?? ''}`
   );
   const chatHead = useRef<HTMLDivElement>(null);
   /** Forking (#5173), from the switcher, `/fork` or a reply: one at a time, set once `forkFrom` is. */

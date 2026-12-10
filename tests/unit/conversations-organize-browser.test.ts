@@ -184,6 +184,12 @@ describe.skipIf(!browserInstalled)('organizing conversations in the manager (#45
       { ...LIST[3], lineage: { ...lineage('c_gone', 'Old plan', 3), rootId: 'c_gone' }, parentDeleted: true }
     ];
     await open(EMPTY, {}, list);
+    // Each branch listed under the conversation it was forked from, a step in for each level.
+    await expect.poll(listed).toEqual([{ head: null, rows: ['c_a', 'c_b', 'c_c', 'c_d'] }]);
+    await expect(row('c_b').getAttribute('data-depth')).resolves.toBe('1');
+    await expect(row('c_c').getAttribute('data-depth')).resolves.toBe('2');
+    await expect(row('c_a').getAttribute('data-depth')).resolves.toBeNull();
+    await expect(row('c_d').getAttribute('data-depth')).resolves.toBeNull();
     await expect(row('c_a').getByTestId('conversation-branches').textContent()).resolves.toBe('2 branches');
     await expect(row('c_b').getByTestId('conversation-branches').textContent()).resolves.toBe('1 branch');
     await expect(row('c_b').getByTestId('conversation-lineage').textContent()).resolves.toBe('Forked from “Thread a” at reply 2');

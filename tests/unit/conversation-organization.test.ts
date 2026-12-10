@@ -289,3 +289,41 @@ describe('pins, archive and sections', () => {
     expect(ids(arrange(list, o)[1].rows)).toEqual(['c_a', 'c_b']);
   });
 });
+
+describe('families in the list (#5173)', () => {
+  /** `child` forked from `parent`, with its parent's own ancestors after it. */
+  const forked = (c: ConversationSummary, parent: string, ancestorIds: string[] = []): ConversationSummary => ({
+    ...c,
+    lineage: { rootId: ancestorIds.at(-1) ?? parent, parentId: parent, parentTitle: 'x', throughMessageId: 'm', turnNumber: 1, ancestorIds }
+  });
+  const shown = (org: ConversationOrganization, list: ConversationSummary[]) =>
+    arrange(list, org).flatMap((g) => g.rows.map((r) => `${'-'.repeat(r.depth ?? 0)}${r.c.id}`));
+
+  it('lists each branch under the conversation it was forked from, so two parents of the same name are told apart', () => {
+    // Newest first: Green (from the second Homepage), then Blue (from the first), then the two Homepages.
+    const [green, blue, home1, home2] = convs('green', 'blue', 'home1', 'home2');
+    const list = [forked(green, 'c_home2'), forked(blue, 'c_home1'), { ...home1, title: 'Homepage' }, { ...home2, title: 'Homepage' }];
+    expect(shown(EMPTY_ORGANIZATION, list)).toEqual(['c_home1', '-c_blue', 'c_home2', '-c_green']);
+  });
+
+  it('keeps the author’s order among the top rows and among each one’s branches, and pinned ones first', () => {
+    const [a, b, c, d, e] = convs('a', 'b', 'c', 'd', 'e');
+    // d forked from a; e from d; b from a. The author put them c, e, a, b, d.
+    const list = [a, forked(b, 'c_a'), c, forked(d, 'c_a'), forked(e, 'c_d', ['c_a'])];
+    const org: ConversationOrganization = { ...EMPTY_ORGANIZATION, inbox: ['c_c', 'c_e', 'c_a', 'c_b', 'c_d'] };
+    expect(shown(org, list)).toEqual(['c_c', 'c_a', '-c_b', '-c_d', '--c_e']);
+    // A pinned branch leads with the pinned ones, on its own; its own branch hangs under the next ancestor listed with
+    // it, in the author's order among that one's branches.
+    expect(shown({ ...org, pinned: ['c_d'] }, list)).toEqual(['c_d', 'c_c', 'c_a', '-c_e', '-c_b']);
+    // A branch whose parent is filtered out hangs under its next ancestor listed.
+    const narrowed = arrange(list, org, { unreadOnly: true }, new Set(['c_a', 'c_e']));
+    expect(narrowed.flatMap((g) => g.rows.map((r) => `${'-'.repeat(r.depth ?? 0)}${r.c.id}`))).toEqual(['c_a', '-c_e']);
+  });
+
+  it('lists rows of no family, and a lineage that loops, as they were', () => {
+    const [a, b] = convs('a', 'b');
+    expect(shown(EMPTY_ORGANIZATION, [a, b])).toEqual(['c_a', 'c_b']);
+    // Each is listed once, whatever its lineage says.
+    expect(shown(EMPTY_ORGANIZATION, [forked(a, 'c_b'), forked(b, 'c_a')])).toEqual(['c_a', '-c_b']);
+  });
+});

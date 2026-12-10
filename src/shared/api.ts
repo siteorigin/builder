@@ -544,6 +544,11 @@ export interface HistoryExpectation {
 export interface HistoryInfo {
   canUndo: boolean;
   canRedo: boolean;
+  /**
+   * Which chat turns' designs History keeps (#5168), as a stamp that changes as one is recorded or ages out (#5173):
+   * the replies a conversation offers to fork from are read again when it does. Absent while none is kept.
+   */
+  turnStates?: string;
   undoLabel?: string;
   redoLabel?: string;
   /**
