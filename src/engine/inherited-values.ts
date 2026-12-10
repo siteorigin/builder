@@ -61,7 +61,13 @@ function settleOrder(was: ComponentDefinition, next: ComponentDefinition): strin
  * to a collection shows from a changed default (nothing stored there reaches its rows) are conflicts, named for the
  * placement.
  */
-export function inheritedValues(state: ProjectState, node: InstanceNode, was: ComponentDefinition, next: ComponentDefinition, label: string) {
+export function inheritedValues(
+  state: ProjectState,
+  node: InstanceNode,
+  was: ComponentDefinition,
+  next: ComponentDefinition,
+  label: string
+) {
   const props: Record<string, unknown> = {};
   const variants: Record<string, string> = {};
   const conflicts: string[] = [];
@@ -89,8 +95,7 @@ export function inheritedValues(state: ProjectState, node: InstanceNode, was: Co
   }
   // What each version's conditional defaults show: the old as the placement stands, the new with what is kept so far.
   const before = propRuleState(was, { props: node.props, variants: node.variants });
-  const after = () =>
-    propRuleState(next, { props: { ...node.props, ...props }, variants: { ...(node.variants ?? {}), ...variants } });
+  const after = () => propRuleState(next, { props: { ...node.props, ...props }, variants: { ...(node.variants ?? {}), ...variants } });
   for (const name of settleOrder(was, next)) {
     const schema = was.properties[name];
     const now = own(next.properties, name);
@@ -102,9 +107,7 @@ export function inheritedValues(state: ProjectState, node: InstanceNode, was: Co
       const changed = Object.entries(schema.fields).find(([f, field]) => {
         const nf = own(now.fields, f);
         return (
-          nf &&
-          typeof own(mapped, f) !== 'string' &&
-          !sameValue([field.default, !!field.sampleDefault], [nf.default, !!nf.sampleDefault])
+          nf && typeof own(mapped, f) !== 'string' && !sameValue([field.default, !!field.sampleDefault], [nf.default, !!nf.sampleDefault])
         );
       });
       if (changed)
