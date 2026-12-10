@@ -316,6 +316,10 @@ describe('mapped pictures with signed, rotating addresses (#5364)', () => {
       key({ id: '1', name: 'A', img: { asset: { id: 'a1', url: notionFile('file-n', read).file.url, etag } } });
     expect(nested('e1', 2)).toBe(nested('e1', 1));
     expect(nested('e2')).not.toBe(nested('e1'));
+    // Two pictures that share a file's ID, each described under an ID of its own, are two.
+    const wrapped = (outer: string) =>
+      key({ id: '1', name: 'A', img: { id: outer, asset: { id: 'a1', url: attachment('attW', 1).url, etag: 'e1' } } });
+    expect(wrapped('w1')).not.toBe(wrapped('w2'));
     const bare = (etag: string, read = 1) => key({ id: '1', name: 'A', img: { url: notionFile('file-b', read).file.url, etag } });
     expect(bare('e1', 2)).toBe(bare('e1', 1));
     expect(bare('e2')).not.toBe(bare('e1'));
@@ -483,6 +487,11 @@ describe('an address’s signature', () => {
       `https://site.example.test/_next/image?url=${encodeURIComponent(unsignedUrl(inner)!)}&w=640`
     );
     expect(unsignedUrl('https://site.example.test/_next/image?url=https%3A%2F%2Fcdn.example.test%2Fa.png&w=640')).toBeNull();
+    // Cloudflare Images' private pictures, and only there.
+    expect(unsignedUrl('https://imagedelivery.net/acct/img-1/public?exp=1700000000&sig=abc123')).toBe(
+      'https://imagedelivery.net/acct/img-1/public'
+    );
+    expect(unsignedUrl('https://img.example.test/a.png?exp=1&sig=2')).toBeNull();
     // Written into HTML, given back as written there.
     expect(unsignedUrl('https://b.s3.amazonaws.com/a.png?X-Amz-Signature=s&amp;w=8&amp;X-Amz-Credential=c')).toBe(
       'https://b.s3.amazonaws.com/a.png?w=8'

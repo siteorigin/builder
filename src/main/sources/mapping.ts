@@ -227,7 +227,9 @@ function stableImageId(v: unknown, url: string): string | undefined {
   const o = v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
   // What the object giving the address says of its file, then what the object describing the picture says.
   const holder = o && imageHolder(o);
-  const id = ownId(holder) ?? ownId(o);
+  // Both, when the object giving the address and the one describing the picture each name the file in their own way.
+  const ids = [...new Set([ownId(holder), ownId(o)].filter((x): x is string => x !== undefined))];
+  const id = ids.length ? ids : undefined;
   const signals = holder && o ? [...replacedBy(holder), ...(holder === o ? [] : replacedBy(o))] : [];
   if (id !== undefined || signals.length) {
     // An address Airtable signs in its path names nothing, so a file with no ID there has nothing to be known by.

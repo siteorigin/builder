@@ -385,6 +385,8 @@ interface SigningFamily {
   marks: readonly string[];
   anyOf?: readonly string[];
   long?: string;
+  /** The hosts it signs on, with their subdomains, when its names are too plain to know it anywhere. */
+  hosts?: readonly string[];
   params: readonly string[];
 }
 
@@ -422,8 +424,19 @@ const SIGNING: readonly SigningFamily[] = [
     anyOf: ['se', 'si'],
     long: 'sig',
     params: ['sv', 'ss', 'srt', 'sp', 'se', 'st', 'spr', 'sig', 'sr', 'si', 'sdd', 'ses', 'skoid', 'sktid', 'skt', 'ske', 'sks', 'skv']
-  }
+  },
+  // Cloudflare Images' private pictures.
+  { marks: ['exp', 'sig'], hosts: ['imagedelivery.net'], params: ['exp', 'sig'] }
 ];
+
+/** The host an address names, in lower case, or '' when it names none it can be read by. */
+function hostOf(base: string): string {
+  try {
+    return new URL(base.startsWith('//') ? `https:${base}` : base).hostname.toLowerCase().replace(/\.+$/, '');
+  } catch {
+    return '';
+  }
+}
 
 /** A query parameter's name as SIGNING lists it: decoded, in lower case. */
 function paramName(part: string): string {
@@ -466,7 +479,8 @@ function signedQuery(url: string): { base: string; parts: string[]; sep: string;
     (f) =>
       f.marks.every((m) => values.has(m)) &&
       (!f.anyOf || f.anyOf.some((m) => values.has(m))) &&
-      (!f.long || (values.get(f.long) ?? '').length >= SIGNATURE_LENGTH)
+      (!f.long || (values.get(f.long) ?? '').length >= SIGNATURE_LENGTH) &&
+      (!f.hosts || f.hosts.some((h) => hostOf(head.slice(0, q)) === h || hostOf(head.slice(0, q)).endsWith(`.${h}`)))
   );
   return { base: head.slice(0, q), parts, sep, families, rest: hashAt < 0 ? '' : url.slice(hashAt) };
 }
@@ -476,7 +490,7 @@ function signedQuery(url: string): { base: string; parts: string[]; sep: string;
  * file's own address, the same on every read, with every other parameter as it was written (a size or version the
  * address chooses), in order. An address written into HTML (`&amp;`) is read and given back as written there.
  */
-export function unsignedUrl(url: string): string | null {
+export function unsignedUrl(url: string, depth = 0): string | null {
   const read = signedQuery(url);
   if (!read) return null;
   const drop = new Set(read.families.flatMap((f) => f.params));
@@ -486,7 +500,8 @@ export function unsignedUrl(url: string): string | null {
     .map((p) => {
       // An address given whole as a parameter (a picture service's `?url=`) loses its own signature too.
       const value = paramValue(p);
-      const inner = /^(?:https?:)?\/\//i.test(value) ? unsignedUrl(value) : null;
+      // Three addresses deep at most: no picture service wraps its own address in more.
+      const inner = depth < 3 && /^(?:https?:)?\/\//i.test(value) ? unsignedUrl(value, depth + 1) : null;
       if (inner === null) return p;
       changed = true;
       return `${p.split('=')[0]}=${encodeURIComponent(inner)}`;
@@ -555,8 +570,10 @@ export function textWithoutSignatures(v: unknown): unknown {
     if (typeof x === 'string') return unsignedText(x);
     if (!x || typeof x !== 'object') return x;
     if (Array.isArray(x)) return x.map(walk);
-    if (isImageRef(x)) {
-      const { url, id, ...said } = x.$image;
+    // A picture's fetch address is its own, even one too long to be one, which is then refused as it was given.
+    const image = (x as { $image?: unknown }).$image;
+    if (!Array.isArray(x) && Object.keys(x).length === 1 && image && typeof image === 'object' && !Array.isArray(image)) {
+      const { url, id, ...said } = image as Record<string, unknown>;
       return { $image: { url, ...(id !== undefined ? { id } : {}), ...(walk(said) as object) } };
     }
     const o = x as Record<string, unknown>;
