@@ -40,7 +40,7 @@ import {
   type SiteKit
 } from '@catalogue/content';
 import { POSTS_COLLECTION_ID } from '@shared/collections';
-import { STYLES_DIR, generateProject, pageFile, routeId } from '@generator/index';
+import { ROUTE_CSS_PREFIX, STYLES_DIR, generateProject, pageFile, routeId } from '@generator/index';
 import { thumbCrop, type Box } from '../../src/main/runtime/component-thumbs';
 import { inkBounds } from '../../src/runtime/ink-bounds.js';
 
@@ -344,9 +344,16 @@ export async function bundlePages(files: Map<string, string>, pages: string[]): 
   }
 }
 
-/** The pack's stylesheets, joined: what every rendered page carries in its head. */
+/**
+ * The pack's stylesheets, joined: what every rendered page carries in its head. The website's pages each load their
+ * own rules in a stylesheet of their route's, after site.css (generateRouteCss): every one of them follows it here, as
+ * one site.css held them all before.
+ */
 export function packCss(generated: Map<string, string>): string {
-  return ['tokens.css', 'theme.css', 'components.css', 'site.css'].map((f) => generated.get(`${STYLES_DIR}/${f}`) ?? '').join('\n');
+  const routes = [...generated.keys()].filter((path) => path.startsWith(ROUTE_CSS_PREFIX)).sort();
+  return [...['tokens.css', 'theme.css', 'components.css', 'site.css'].map((f) => `${STYLES_DIR}/${f}`), ...routes]
+    .map((path) => generated.get(path) ?? '')
+    .join('\n');
 }
 
 /**

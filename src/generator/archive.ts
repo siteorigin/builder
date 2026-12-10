@@ -58,6 +58,7 @@ import {
   type GenerateOptions
 } from './index';
 import { hasMarkdownMirror } from './llms';
+import { routeCssImport } from './routes';
 import { archiveMetadata } from './seo-metadata';
 import { archiveGraphScript, archiveTrail } from './structured-data';
 
@@ -130,7 +131,13 @@ function postBody(state: ProjectState, body: unknown, route: string): unknown[] 
  * collection's own, the layout shows the page's entries between its heading and its page links (see
  * emitArchiveLayout); otherwise they are the ready-made cards.
  */
-export function generateArchive(state: ProjectState, collectionId: string, route: string, opts: GenerateOptions = {}): string {
+export function generateArchive(
+  state: ProjectState,
+  collectionId: string,
+  route: string,
+  opts: GenerateOptions = {},
+  styles?: string
+): string {
   const series = collectionArchives(state, collectionId);
   const here = series.find((p) => p.route === route)!;
   const collection = state.collections[collectionId];
@@ -402,6 +409,8 @@ export function generateArchive(state: ProjectState, collectionId: string, route
   // An author's archive introduces the author under its heading: portrait, role, bio and profile links (#4333).
   const author = here.authorId ? authorIntro(state, here.authorId, uses) : [];
   const imports = [
+    // The archive layout's own stylesheet on the website, first (see generateRouteCss).
+    ...(layout && styles ? [routeCssImport(file, styles)] : []),
     `\timport { resolve } from '$app/paths';`,
     ...(uses.has('image') || uses.has('photo') || uses.has('postPhoto') || uses.has('avatar')
       ? [`\timport SoImage from ${js(relImport(file, `${RUNTIME_DIR}/Image.svelte`))};`]

@@ -347,11 +347,20 @@ export function breadcrumbContext(
   };
 }
 
-export function generatePage(state: ProjectState, page: PageDoc, opts: GenerateOptions): string {
-  return inGenerationRun(() => pageSource(state, page, opts));
+/**
+ * A page's +page.svelte. `styles` is the project path of the page's own stylesheet on the website, which it imports
+ * first (generateRouteCss); none in the editor's preview, whose site.css has every page's rules.
+ */
+export function generatePage(state: ProjectState, page: PageDoc, opts: GenerateOptions, styles?: string): string {
+  return inGenerationRun(() => pageSource(state, page, opts, styles));
 }
 
-function pageSource(state: ProjectState, page: PageDoc, opts: GenerateOptions): string {
+/** The import of a route's own stylesheet (see generateRouteCss) from the route's file, or '' without one. */
+export function routeCssImport(file: string, styles: string | undefined): string {
+  return styles ? `\timport ${js(relImport(file, styles))};` : '';
+}
+
+function pageSource(state: ProjectState, page: PageDoc, opts: GenerateOptions, styles?: string): string {
   const file = pageFile(page);
   const { tree, loops } = prepareLoops(state, page, { state });
   const ctx: EmitCtx = {
@@ -404,7 +413,9 @@ function pageSource(state: ProjectState, page: PageDoc, opts: GenerateOptions): 
   if (graph) head.push(`\t{@html ${js(graph)}}`);
   // The trail from Home, for a breadcrumb the page shows (intro.page's).
   const crumbs = breadcrumbContext(state, page, (s) => documentTrail(s, { kind: 'page', pageId: page.id }));
-  const imports = [renderImports(ctx.imports), hero ? HERO_ASSET_IMPORT : '', crumbs?.imports ?? ''].filter(Boolean).join('\n');
+  const imports = [routeCssImport(file, styles), renderImports(ctx.imports), hero ? HERO_ASSET_IMPORT : '', crumbs?.imports ?? '']
+    .filter(Boolean)
+    .join('\n');
   const script = [imports, crumbs?.script ?? '', editingState(ctx).trimEnd()].filter(Boolean).join('\n\n');
   return (
     HEADER_NOTE(`siteorigin/pages/${page.id}.json`) +

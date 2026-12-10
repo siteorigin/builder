@@ -167,7 +167,19 @@ export {
 } from './resolve';
 import { generateTokensCss, generateFontNotice, generateFontLicenses } from './tokens';
 export { type PackFileCopy, packFileCopies, preloadFontFiles, preloadUploadedFontFiles, generateTokensCss } from './tokens';
-import { appearPlumbing, parallaxNodes, generateComponentsCss, generateSiteCss, hasZoomFrames, sortedDefs } from './style-rules';
+import {
+  appearPlumbing,
+  parallaxNodes,
+  generateComponentsCss,
+  generateRouteCss,
+  generateSharedSiteCss,
+  generateSiteCss,
+  hasZoomFrames,
+  routeCssFile,
+  sortedDefs,
+  splitsRouteCss,
+  type RouteStyleOwner
+} from './style-rules';
 export {
   groupStateSelector,
   nestedStateClass,
@@ -179,9 +191,15 @@ export {
   FILTER_OFF_CLASS,
   LIST_EMPTY_CLASS,
   generateComponentsCss,
+  generateRouteCss,
+  generateSharedSiteCss,
   generateSiteCss,
   LAYOUT_FILL_CSS,
-  sortedBrokenCards
+  ROUTE_CSS_PREFIX,
+  routeCssFile,
+  type RouteStyleOwner,
+  sortedBrokenCards,
+  splitsRouteCss
 } from './style-rules';
 import { withEmptyListCue } from './markup';
 export {
@@ -429,7 +447,14 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
   put(`${FONTS_DIR}/NOTICE.txt`, () => file('fonts/NOTICE.txt', (s) => generateFontNotice(s) ?? '') || null);
   put(`${STYLES_DIR}/theme.css`, () => theme.baseCss);
   put(`${STYLES_DIR}/components.css`, () => file(`components.css${mode}`, (s) => generateComponentsCss(s, !!opts.instrument)));
-  put(`${STYLES_DIR}/site.css`, () => file(`site.css${mode}`, (s) => generateSiteCss(s, !!opts.instrument)));
+  // The editor's preview loads every rule of the site's own here; the website, while it has no Custom CSS, the shared
+  // header's and footer's (and the site-wide rules), each page loading its own in a stylesheet of its route's (see
+  // splitsRouteCss, generateRouteCss and generateFiles).
+  put(`${STYLES_DIR}/site.css`, () =>
+    file(`site.css${mode}`, (s) =>
+      opts.instrument || !splitsRouteCss(s) ? generateSiteCss(s, !!opts.instrument) : generateSharedSiteCss(s)
+    )
+  );
   // The author's own stylesheet, after every other (empty while there is none, so adding one changes no imports).
   put(`${STYLES_DIR}/${GLOBAL_CSS_FILE}`, () => file(GLOBAL_CSS_FILE, generateGlobalCss));
   for (const def of sortedDefs(state)) {
@@ -498,21 +523,42 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, day: string, 
   files.set('src/app.html', file('app.html', generateAppHtml));
   // A holding website (Coming soon or Maintenance, ./holding) has one page, the holding page, at its Home.
   const holding = isHoldingWebsite(state);
+  // On the website of a site with no Custom CSS, each page, and each collection layout, has its own rules in a
+  // stylesheet of its own, which its routes import (#5314, splitsRouteCss and generateRouteCss): written ahead of them,
+  // and only when it has rules. Its key is its owner's, so a change to one page's styles makes that page's stylesheet
+  // again and no other.
+  const routeSheets = new Map<string, string | undefined>();
+  const routeCss = (owner: RouteStyleOwner): string | undefined => {
+    if (opts.instrument || holding || !splitsRouteCss(state)) return undefined;
+    const key = `${owner.kind}:${owner.id}`;
+    if (routeSheets.has(key)) return routeSheets.get(key);
+    const css = file(`route-css:${key}`, (s) => generateRouteCss(s, owner));
+    const path = css ? routeCssFile(owner) : undefined;
+    if (path) files.set(path, css);
+    routeSheets.set(key, path);
+    return path;
+  };
   for (const id of state.site.pageOrder) {
     const page = state.pages[id];
-    if (page)
-      files.set(
-        pageFile(page),
-        holding ? generateHoldingPage(state, 'home') : file(`page:${id}${mode}`, (s) => generatePage(s, s.pages[id], opts))
-      );
+    if (!page) continue;
+    if (holding) {
+      files.set(pageFile(page), generateHoldingPage(state, 'home'));
+      continue;
+    }
+    const styles = routeCss({ kind: 'page', id });
+    files.set(
+      pageFile(page),
+      file(`page:${id}${mode}${styles ? '+css' : ''}`, (s) => generatePage(s, s.pages[id], opts, styles))
+    );
   }
   // Each entry's page reads that entry, its collection's settings (its layout among them), the entries listed beside
   // it and the site's, so one post's change makes its own file and its neighbours' again, and no other.
   for (const { collection, entry, route } of siteEntries(state)) {
     const cid = collection.settings.id;
+    const styles = routeCss({ kind: 'template', id: cid });
     files.set(
       entryFile(route),
-      file(`entry:${cid}:${entry.id}${mode}`, (s) => generateEntry(s, cid, entry.id, opts))
+      file(`entry:${cid}:${entry.id}${mode}${styles ? '+css' : ''}`, (s) => generateEntry(s, cid, entry.id, opts, styles))
     );
   }
   // Each old address goes straight to where it leads in the end, past any other old address on the way.
@@ -552,10 +598,12 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, day: string, 
   const archived = new Set<string>();
   for (const { collectionId, route } of archivePages(state)) {
     archived.add(archiveFile(route));
+    const layout = hasArchiveLayout(state.collections[collectionId].settings);
+    const styles = layout ? routeCss({ kind: 'archive', id: collectionId }) : undefined;
     files.set(
       archiveFile(route),
-      file(`archive:${collectionId}:${route}${hasArchiveLayout(state.collections[collectionId].settings) ? mode : ''}`, (s) =>
-        generateArchive(s, collectionId, route, opts)
+      file(`archive:${collectionId}:${route}${layout ? mode : ''}${styles ? '+css' : ''}`, (s) =>
+        generateArchive(s, collectionId, route, opts, styles)
       )
     );
   }

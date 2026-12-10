@@ -70,6 +70,7 @@ import {
   clipReplayDecls,
   offersTypes,
   paintDecls,
+  paintNeeds,
   paintPropertiesCss,
   resetDecls,
   typesCss
@@ -83,6 +84,7 @@ import {
 } from '@shared/background-image';
 import { allTrees } from '@engine/tree';
 import { DRAFT_NOTE_CSS, PAGE_TRANSITION_CSS } from './runtime-files';
+import { siteGlobalCss } from '@shared/site-code';
 import { sha256Hex } from '@shared/sha256';
 import { axesOf, selectedVariantStyles } from '@shared/variants';
 import { itemOverrideClass, liveItemStyles } from '@shared/item-styles';
@@ -95,13 +97,13 @@ import { SHOPIFY_CART_CSS, sellsOnline } from './shopify-cart';
 import { SHOPIFY_MARKET_CSS } from './shopify-market';
 import { siteAppearCss, usesAppear } from './appear';
 import { PARALLAX_CSS, setsParallax, whereMoving } from './parallax';
-import { scrollMotionCss, siteRises } from './scroll-motion';
+import { pageRises, scrollMotionCss, siteRises, type Rise } from './scroll-motion';
 import { motionHelpers, siteMotionCss } from './motion';
 import { THEME_TOGGLE_CSS, usesThemeToggle } from './color-scheme';
 import { LANGUAGE_SELECTOR_CSS } from './language-selector';
 import { CONSENT_CSS, showsConsent } from './privacy-consent';
 import { perRun } from './structured-data';
-import { designCalled, calledFor, parentMap } from './primitives';
+import { designCalled, calledFor, parentMap, STYLES_DIR } from './primitives';
 import { defKey } from '@shared/component-paths';
 import { usesLanguageSelector } from './translations';
 import { safeDecl, inComment } from './tokens';
@@ -1780,24 +1782,46 @@ export function placementCss(state: ProjectState, n: InstanceNode): string {
   return emitRules(rules);
 }
 
+/** A tree's own rules (see generateSiteCss): each of its nodes `keep` says yes to, in the order of their IDs. */
+function addTreeRules(
+  rules: RuleSet,
+  state: ProjectState,
+  tree: NodeTree,
+  lookups: Map<string, (nodeId: string) => string | null>,
+  keep: (n: GraphNode) => boolean = () => true
+): void {
+  // Which nodes an interaction group of the page encloses, and so can show their group states.
+  const group = groupLookup(tree);
+  for (const id of Object.keys(tree.nodes).sort()) {
+    const n = tree.nodes[id];
+    if (!keep(n)) continue;
+    if (n.kind === 'instance') addPlacementRules(rules, state, n, group(id) !== null, lookups);
+    else addPageNodeRules(rules, state, n, group(id) !== null);
+  }
+}
+
+/**
+ * Every rule of the site's own (the shared header's and footer's, each page's and each collection layout's), then the
+ * site-wide rules after them: what the editor's preview loads as site.css, on every page. The website splits it
+ * (generateSharedSiteCss and generateRouteCss).
+ */
 export function generateSiteCss(state: ProjectState, instrument = false): string {
   const rules = newRules(instrument);
   const lookups = new Map<string, (nodeId: string) => string | null>();
-  for (const { tree } of treeOwners(state)) {
-    // Which nodes an interaction group of the page encloses, and so can show their group states.
-    const group = groupLookup(tree);
-    for (const id of Object.keys(tree.nodes).sort()) {
-      const n = tree.nodes[id];
-      if (n.kind === 'instance') addPlacementRules(rules, state, n, group(id) !== null, lookups);
-      else addPageNodeRules(rules, state, n, group(id) !== null);
-    }
-  }
+  for (const { tree } of treeOwners(state)) addTreeRules(rules, state, tree, lookups);
+  return withScrimProperty(siteCssText(state, emitRules(rules), instrument));
+}
+
+/**
+ * site.css around `rules`: its note, then the site-wide rules, which come after every element's own. `rises` are the
+ * containers whose scroll motion it holds (every one but those of the pages that hold their own, see generateRouteCss).
+ */
+function siteCssText(state: ProjectState, rules: string, instrument: boolean, rises: readonly Rise[] = siteRises(state)): string {
   // The entrance rules, while the site has entrances, at its speed: they only ever animate what the observer arms.
   const appear = appearPlumbing(state) ? `\n${siteAppearCss(state)}` : '';
   // The parallax rules, while some node has parallax.
   const parallax = parallaxNodes(state).size ? `\n${PARALLAX_CSS}` : '';
   // The scroll motion rules, while some page's container rises with the scroll.
-  const rises = siteRises(state);
   const scroll = rises.length ? `\n${scrollMotionCss(rises, instrument)}` : '';
   // The cross-fade between pages, while the site's motion style asks for it (inert in the editor's preview, which
   // never starts one).
@@ -1813,9 +1837,157 @@ export function generateSiteCss(state: ProjectState, instrument = false): string
   // The draft keeper's note, while the layout runs the keeper (see DRAFTS_JS and ./kept-history), and the page filling
   // the window.
   const draftNote = keepsDrafts(state) ? `\n${DRAFT_NOTE_CSS}` : '';
-  return withScrimProperty(
-    `/* Page content styles and instance overrides. Generated from siteorigin/pages and siteorigin/site.json. */\n${emitRules(rules)}\n${appear}${pageFade}${parallax}${scroll}${toggle}${consent}${selector}${cart}${draftNote}\n${LAYOUT_FILL_CSS}\n`
-  );
+  return `/* Page content styles and instance overrides. Generated from siteorigin/pages and siteorigin/site.json. */\n${rules}\n${appear}${pageFade}${parallax}${scroll}${toggle}${consent}${selector}${cart}${draftNote}\n${LAYOUT_FILL_CSS}\n`;
+}
+
+/**
+ * Whose rules a route of the website loads in a stylesheet of its own (#5314): a page's, a collection's entry layout's
+ * (every entry's page loads the same one) or its archive layout's (every archive page that shows it).
+ */
+export type RouteStyleOwner = { kind: 'page' | 'template' | 'archive'; id: string };
+
+/** The start of every route's own stylesheet's path (see routeCssFile). */
+export const ROUTE_CSS_PREFIX = `${STYLES_DIR}/route-`;
+
+/** An ID a route's stylesheet is named with as it reads: lowercase letters, digits and `_`, with single dashes between. */
+const PLAIN_ROUTE_ID = /^[a-z0-9_]+(?:-[a-z0-9_]+)*$/;
+
+/**
+ * Where a route's own stylesheet is written: beside site.css, named by its owner's ID, never its address, so renaming a
+ * page keeps the file. A plain ID (a page's `pg_…`, a collection's `posts`) reads as itself; any other is spelled out
+ * whole, its UTF-8 bytes as one base-36 number after `x--`, which no plain ID contains, so no two owners share a file,
+ * even on a disk that ignores case.
+ */
+export function routeCssFile(owner: RouteStyleOwner): string {
+  const kind = owner.kind === 'page' ? 'page' : owner.kind === 'template' ? 'entry' : 'archive';
+  let name = owner.id;
+  if (!PLAIN_ROUTE_ID.test(name)) {
+    let n = BigInt(1);
+    for (const b of new TextEncoder().encode(owner.id)) n = n * BigInt(256) + BigInt(b);
+    name = `x--${n.toString(36)}`;
+  }
+  return `${ROUTE_CSS_PREFIX}${kind}-${name}.css`;
+}
+
+/** The tree a route's own stylesheet is made from, when the state has it. */
+function routeTree(state: ProjectState, owner: RouteStyleOwner): NodeTree | undefined {
+  if (owner.kind === 'page') return Object.hasOwn(state.pages, owner.id) ? state.pages[owner.id] : undefined;
+  const settings = Object.hasOwn(state.collections ?? {}, owner.id) ? state.collections[owner.id]?.settings : undefined;
+  const tree = owner.kind === 'template' ? settings?.template : settings?.archiveTemplate;
+  return tree?.nodes && typeof tree.nodes === 'object' ? tree : undefined;
+}
+
+/** The classes a node's own rules are written for (see addPageNodeRules and addPlacementRules), as a key of each. */
+function nodeClassKeys(n: GraphNode): string[] {
+  // An item's own class hashes its placement's ID, which the first key already names.
+  const keys = [pageNodeClass(n.id)];
+  if (n.kind === 'instance') for (const partId of Object.keys(n.overrides ?? {})) keys.push(overrideClass(n.id, partId));
+  return keys;
+}
+
+/**
+ * The classes more than one tree writes rules for: the classes of a node, or of a placement's part, that another tree's
+ * node shares (a node inserted with an ID of its own choosing can repeat another page's, and the classes read only the
+ * IDs' letters and digits). Every page has always loaded each of their rules, so the website keeps them in site.css.
+ */
+function sharedRouteClasses(state: ProjectState): string[] {
+  const trees = new Map<string, number>();
+  for (const { tree } of treeOwners(state)) {
+    const own = new Set(Object.values(tree.nodes).flatMap((n) => (n ? nodeClassKeys(n) : [])));
+    for (const key of own) trees.set(key, (trees.get(key) ?? 0) + 1);
+  }
+  return [...trees].flatMap(([key, count]) => (count > 1 ? [key] : [])).sort();
+}
+
+/** Whether a node's rules stay in the website's site.css, as one of a class another tree's node shares. */
+function sharedNode(state: ProjectState): (n: GraphNode) => boolean {
+  const shared = new Set(derived(state, 'sharedRouteClasses', sharedRouteClasses));
+  return (n) => nodeClassKeys(n).some((key) => shared.has(key));
+}
+
+/** The owners whose rules the website's site.css leaves to their routes' own stylesheets. */
+function routeOwners(state: ProjectState): RouteStyleOwner[] {
+  return treeOwners(state).flatMap(({ owner }) => (owner.kind === 'shell' ? [] : [owner as RouteStyleOwner]));
+}
+
+/** An owner's own rules, as its route's stylesheet holds them: '' when it has none. */
+function routeRules(state: ProjectState, owner: RouteStyleOwner, shared: (n: GraphNode) => boolean): string {
+  const tree = routeTree(state, owner);
+  if (!tree) return '';
+  const rules = newRules();
+  addTreeRules(rules, state, tree, new Map(), (n) => !shared(n));
+  return emitRules(rules);
+}
+
+/**
+ * The website's site.css, which every page loads: the shared header's and footer's rules, and those of every class more
+ * than one tree shares, then the site-wide rules, as the editor's whole site.css has them (generateSiteCss). Each page's
+ * own rules, and each collection layout's, are in their routes' own stylesheets (generateRouteCss). What a document holds
+ * once whichever page shows it (the registered paint variables, the switch to modern picture formats) is worked out from
+ * every route's rules, so it is the same on every page, whichever pages a visitor opened before.
+ */
+export function generateSharedSiteCss(state: ProjectState): string {
+  const rules = newRules();
+  const lookups = new Map<string, (nodeId: string) => string | null>();
+  const shared = sharedNode(state);
+  for (const { owner, tree } of treeOwners(state)) addTreeRules(rules, state, tree, lookups, (n) => owner.kind === 'shell' || shared(n));
+  // The scroll motion of the containers no page's own stylesheet holds (see generateRouteCss), in siteRises' order.
+  const routed = new Set(routeOwners(state).flatMap((owner) => (owner.kind === 'page' ? [owner.id] : [])));
+  const rises = Object.keys(state.pages)
+    .sort()
+    .flatMap((pageId) => pageRises(state, pageId).filter((r) => !routed.has(pageId) || shared(state.pages[pageId].nodes[r.nodeId])));
+  const css = siteCssText(state, emitRules(rules), false, rises);
+  const routes = derived(state, 'routeStyleNeeds', routeStyleNeeds);
+  return `${paintPropertiesCss(`${css}\n${routes.paint}`)}${offersTypes(css) || routes.types ? typesCss() : ''}${css}`;
+}
+
+/**
+ * What the routes' own stylesheets need registered in site.css (see generateSharedSiteCss): their paint variables, and
+ * whether they offer modern picture formats. Worked out apart, so a change to one page's styles that needs nothing new
+ * there makes its own stylesheet again and not site.css.
+ */
+function routeStyleNeeds(state: ProjectState): { paint: string; types: boolean } {
+  const shared = sharedNode(state);
+  const css = routeOwners(state)
+    .map((owner) => routeRules(state, owner, shared))
+    .join('\n');
+  return { paint: paintNeeds(css), types: offersTypes(css) };
+}
+
+/**
+ * Whether the website loads each page's own rules in a stylesheet of its route's (#5314): only while the site has no
+ * Custom CSS. Its global.css comes after site.css, so it has always won a tie with an element's own rule; a route's
+ * stylesheet, imported by its page, comes after global.css on the first page and is added after every stylesheet the
+ * page has on each page a visitor moves to, so it would win that tie instead (and a copy of the Custom CSS after the
+ * page's rules would not do: a layer it opens anew would be put after the ones it named before). Nothing else that came
+ * after the element's own rules can tie with them: the site-wide rules after them in site.css style markup of their
+ * own (the entrances' attributes, the selector, toggle, banner and cart, the parallax layers), weigh more or nothing,
+ * or set what no element's rule can (an element's own Custom CSS is declarations alone, see parseCustomCss), and a
+ * component's own rules carry its class (a placement's overrides of one weigh a class more, see overrideWeight). A
+ * site with Custom CSS keeps every rule in site.css, as the editor's preview does.
+ */
+export function splitsRouteCss(state: ProjectState): boolean {
+  return !siteGlobalCss(state.site);
+}
+
+/**
+ * A route's own stylesheet in the website (#5314): the rules of its page's or collection layout's elements and
+ * placements that no other tree shares, as the editor's site.css writes them; its route imports it, so a visitor loads
+ * only the rules of the pages they open. '' when the owner has no rules of its own (see splitsRouteCss for when the
+ * website has these).
+ */
+export function generateRouteCss(state: ProjectState, owner: RouteStyleOwner): string {
+  const shared = sharedNode(state);
+  const rules = routeRules(state, owner, shared);
+  // A page's containers that move with the scroll, after its rules as they come after every element's own in site.css.
+  const rises =
+    owner.kind === 'page' && routeTree(state, owner)
+      ? pageRises(state, owner.id).filter((r) => !shared(state.pages[owner.id].nodes[r.nodeId]))
+      : [];
+  const scroll = rises.length ? `\n${scrollMotionCss(rises, false)}` : '';
+  return rules || scroll
+    ? `/* This page's own styles. Generated from siteorigin/pages or a collection's layout in siteorigin/collections. */\n${rules}\n${scroll}`
+    : '';
 }
 
 /** The cards that must render as their plain container, in a stable order so an unchanged answer compares equal. */

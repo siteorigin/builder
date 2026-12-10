@@ -48,17 +48,22 @@ export interface Rise {
  * motion can't reach (see pageContainers), stays still.
  */
 export function siteRises(state: ProjectState): Rise[] {
+  return Object.keys(state.pages)
+    .sort()
+    .flatMap((pageId) => pageRises(state, pageId));
+}
+
+/** The containers of one page that move with the scroll, by node (see siteRises). */
+export function pageRises(state: ProjectState, pageId: string): Rise[] {
+  const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
+  if (!page) return [];
   const out: Rise[] = [];
-  for (const pageId of Object.keys(state.pages).sort()) {
-    const page = state.pages[pageId];
-    if (!page) continue;
-    const reached = pageContainers(page);
-    for (const nodeId of [...reached].sort()) {
-      const n = page.nodes[nodeId];
-      const motion = activeScrollMotion('page', page, n, n?.kind === 'element' && isAppearPreset(n.appear), reached);
-      // A slide that could escape the page's clip holds still (slideStaysInPage).
-      if (motion && (!isSlide(motion) || slideStaysInPage(page, nodeId))) out.push({ nodeId, motion });
-    }
+  const reached = pageContainers(page);
+  for (const nodeId of [...reached].sort()) {
+    const n = page.nodes[nodeId];
+    const motion = activeScrollMotion('page', page, n, n?.kind === 'element' && isAppearPreset(n.appear), reached);
+    // A slide that could escape the page's clip holds still (slideStaysInPage).
+    if (motion && (!isSlide(motion) || slideStaysInPage(page, nodeId))) out.push({ nodeId, motion });
   }
   return out;
 }
