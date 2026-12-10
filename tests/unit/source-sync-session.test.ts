@@ -1267,7 +1267,14 @@ describe('syncing a Notion data source into a project (#5367)', () => {
         img: { name: string; mime: string; ext: string; bytes: Uint8Array },
         known: Parameters<typeof importPackageImage>[2],
         createdAt: string
-      ) => importPackageImage(dir, { name: img.name, mime: img.mime, ext: img.ext, bytes: Buffer.from(img.bytes) }, known, undefined, createdAt)
+      ) =>
+        importPackageImage(
+          dir,
+          { name: img.name, mime: img.mime, ext: img.ext, bytes: Buffer.from(img.bytes) },
+          known,
+          undefined,
+          createdAt
+        )
     };
     const entry = () => orderedEntries(s.state.collections.team)[0];
     const picture = () => entry().body?.find((b) => b.type === 'image') as { assetId: string; alt: string; caption?: string };
@@ -1286,7 +1293,10 @@ describe('syncing a Notion data source into a project (#5367)', () => {
     expect(await syncSource(deps, 'people')).toMatchObject({ ok: true, created: 1, images: 1 });
     expect(world.fetched).toEqual([signed('file-1', 1)]);
     const first = picture();
-    expect(entry().body).toEqual([{ type: 'p', spans: [{ text: 'The beds in spring.' }] }, { ...first, alt: '', caption: 'Our garden' }]);
+    expect(entry().body).toEqual([
+      { type: 'p', spans: [{ text: 'The beds in spring.' }] },
+      { ...first, alt: '', caption: 'Our garden' }
+    ]);
     expect(Object.hasOwn(s.state.assets.assets, first.assetId)).toBe(true);
     expect(kept()).not.toMatch(/X-Amz|deadbeef|prod-files-secure|\$image:/);
     const exported = temp('so-sync-notion-export-');

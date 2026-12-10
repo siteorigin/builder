@@ -143,7 +143,11 @@ describe('a Notion page’s blocks as an entry’s text', () => {
     // Read again at addresses signed anew, each picture is the one it was, and so is the text.
     expect(keys(2)).toEqual(keys(1));
     expect(new Set(keys(1)).size).toBe(4);
-    const record = (read: number, file?: string): NormalizedRecord => ({ externalId: 'p1', title: 'Post', body: notionBlocks(blocks(read, file)) });
+    const record = (read: number, file?: string): NormalizedRecord => ({
+      externalId: 'p1',
+      title: 'Post',
+      body: notionBlocks(blocks(read, file))
+    });
     expect(recordHash(record(2))).toBe(recordHash(record(1)));
     // Another file put in its block is another picture, and the text has changed.
     expect(keys(2, 'file-9')[0]).not.toBe(keys(1)[0]);
