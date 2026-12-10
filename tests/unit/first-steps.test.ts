@@ -272,7 +272,11 @@ describe('Get started', () => {
     const withPages = (n: number) =>
       applyOperations(
         s,
-        Array.from({ length: n }, (_, i) => ({ type: 'page.create' as const, title: `Detail ${i + 1}`, route: `/services/detail-${i + 1}/` }))
+        Array.from({ length: n }, (_, i) => ({
+          type: 'page.create' as const,
+          title: `Detail ${i + 1}`,
+          route: `/services/detail-${i + 1}/`
+        }))
       ).state;
     expect(firstStepsFolded(s, record)).toBe(false);
     // The page step's one page leaves it open; several past the starter's fold it.

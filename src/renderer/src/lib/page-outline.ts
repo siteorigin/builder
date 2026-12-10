@@ -82,7 +82,14 @@ export function outline(st: Sited, saved: readonly string[]): Outline {
  * page listed after them, leaving every other page in its slot (a header menu that follows page order keeps its
  * order). Without folder rows, or where that would not draw `next`, the listed order is saved, as it always was.
  */
-export function savedOrderFor(st: Sited, saved: readonly string[], order: string[], place: Map<string, Place>, id: string, next: string[]): string[] {
+export function savedOrderFor(
+  st: Sited,
+  saved: readonly string[],
+  order: string[],
+  place: Map<string, Place>,
+  id: string,
+  next: string[]
+): string[] {
   const listed = pagesOf(next);
   if (!order.some(isFolder)) return listed;
   const block = blockOf(order, place, id);
@@ -91,7 +98,12 @@ export function savedOrderFor(st: Sited, saved: readonly string[], order: string
   const rest = known.filter((x) => !moving.has(x));
   const parent = place.get(id)?.parent;
   const siblings = next.filter((x) => place.get(x)?.parent === parent);
-  const slots = (x: string | undefined) => (x ? pagesOf(blockOf(order, place, x)).map((p) => rest.indexOf(p)).filter((k) => k >= 0) : []);
+  const slots = (x: string | undefined) =>
+    x
+      ? pagesOf(blockOf(order, place, x))
+          .map((p) => rest.indexOf(p))
+          .filter((k) => k >= 0)
+      : [];
   const after = slots(siblings[siblings.indexOf(id) + 1]);
   const before = slots(siblings[siblings.indexOf(id) - 1]);
   // Just before the sibling now after it, or else just after the one now before it.

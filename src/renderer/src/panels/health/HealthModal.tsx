@@ -1137,7 +1137,7 @@ export function HealthModal() {
     const limit = rowsShown[keyPrefix] ?? HEALTH_ROWS_AT_ONCE;
     const shown = units.flatMap((u, k) => (k < limit || u.items.some((e) => sampleKindOf(e.d)) ? [{ ...u, k }] : []));
     const rendered: ReactNode[] = [];
-    for (let k = 0; k < shown.length; ) {
+    for (let k = 0; k < shown.length;) {
       const { place } = shown[k];
       let j = k;
       while (j < shown.length && shown[j].place === place) j++;
