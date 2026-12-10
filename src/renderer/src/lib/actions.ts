@@ -2025,7 +2025,9 @@ export function openLayout(collectionId: string, entryId?: string) {
     selection: null,
     mode: 'edit',
     previewReturn: null,
-    leftTab: 'layers'
+    leftTab: 'layers',
+    // Opened again over Design Variations, it is brought forward all the same (#5404).
+    designVariations: null
   });
 }
 
@@ -2080,7 +2082,8 @@ function enterArchiveLayout(collectionId: string) {
     selection: null,
     mode: 'edit',
     previewReturn: null,
-    leftTab: 'layers'
+    leftTab: 'layers',
+    designVariations: null
   });
 }
 
@@ -2619,6 +2622,8 @@ export function openComponentStudio(definitionId: string, opts: { keepList?: boo
     // entered from is that studio's alone: the tab records it again when it is the way in.
     componentPreview: null,
     componentsStudio: null,
+    // Design Variations over the studio, or the page, makes way for it, the same component's studio included (#5404).
+    designVariations: null,
     pageId: returnPageId,
     definitionMode: {
       definitionId,
@@ -2820,6 +2825,7 @@ export async function openDesignVariations(opts: { select?: string[]; asked?: St
     s.conversation?.id !== c.id ||
     activeWorkspace(s) !== activeWorkspace(asked) ||
     !sameCanvasView(s, asked) ||
+    s.viewAs !== asked.viewAs ||
     assetsExpandedShown(s) !== assetsExpandedShown(asked) ||
     s.componentPreview !== asked.componentPreview ||
     s.seoSubject !== asked.seoSubject

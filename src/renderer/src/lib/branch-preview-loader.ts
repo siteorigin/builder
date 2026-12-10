@@ -28,7 +28,7 @@ export interface BranchPreviewCalls {
 export type BranchPreviewState =
   | { kind: 'preparing' }
   | { kind: 'shown'; key: string; path: string; stateRef: string; pageId: string; pages: SavedVersionPageInfo[] }
-  | { kind: 'missing'; message: string; pages: SavedVersionPageInfo[]; page: BranchPreviewPage }
+  | { kind: 'missing'; message: string; pages: SavedVersionPageInfo[] }
   | { kind: 'failed'; reason: BranchPreviewRefusal | 'error'; message: string };
 
 /** Whether two asks are for the same page. */
@@ -139,7 +139,7 @@ export class BranchPreviewLoader {
       this.held = null;
       this.renewed = false;
       if (!current) return;
-      this.set({ kind: 'missing', message: r.message, pages: r.pages, page });
+      this.set({ kind: 'missing', message: r.message, pages: r.pages });
       return;
     }
     // A handle main gave back keeps what it showed; none given back is no use any more.

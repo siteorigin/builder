@@ -1,13 +1,17 @@
 /**
  * Design Variations over the centre (#5175) as the sidebar and the editor's modes change under it (#5404): another
  * page chosen leaves it open (the stage follows the page), and a change of the canvas's view (Edit or Preview, a
- * component opened, a collection's layout, the design lock) takes it away, so the view asked for shows. A stage asked
- * for while the canvas changed view meanwhile never opens over it.
+ * component opened, a collection's layout, the design lock) takes it away, so the view asked for shows, as does a
+ * component's studio or a layout opened again while it is the view under the stage. A stage asked for while the
+ * canvas changed view meanwhile never opens over it.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectSnapshot } from '@shared/api';
+import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@pipeline/apply';
 import { designVariationsShown } from '../../src/renderer/src/lib/design-variations';
+import { splitHero } from './fixtures/definition-tools-designs';
 
 /** The conversation list main gives, answered when the test says. */
 let listed: { resolve: (r: unknown) => void } | null = null;
@@ -29,13 +33,29 @@ const load = (path: string) => import(/* @vite-ignore */ path);
 const store = (await load('../../src/renderer/src/store')) as Store;
 const actions = (await load('../../src/renderer/src/lib/actions')) as {
   selectPage: (pageId: string, target?: unknown) => void;
+  setMode: (mode: 'edit' | 'preview') => void;
+  openComponentStudio: (id: string) => boolean;
+  openLayout: (collectionId: string, entryId?: string) => void;
   openDesignVariations: (opts?: { select?: string[] }) => Promise<boolean>;
 };
 
-const state = createStarterState('business', 'Studio', false);
+// A site with a second page, a component of the project's own and a collection of two entries.
+const state = applyOperations(createStarterState('business', 'Studio', false), [
+  { type: 'collection.create', collectionId: 'posts' },
+  ...['en_one', 'en_two'].map((entryId, i) => ({
+    type: 'entry.create' as const,
+    collectionId: 'posts',
+    entryId,
+    title: `Entry ${i + 1}`,
+    publishedAt: `2027-03-0${i + 1}`,
+    draft: false
+  }))
+]).state as ProjectState;
+const card = splitHero();
+card.owner = 'project';
+state.components[card.id] = card;
 const home = state.site.homePageId;
 const other = Object.keys(state.pages).find((id) => id !== home)!;
-const collection = 'posts';
 const STAGE = { opening: 'w1', family: 'c_root' };
 const root = { id: 'c_root', title: 'Brand refresh', createdAt: '2026-12-01T00:00:00.000Z', messages: [] };
 const bold = { ...root, id: 'c_bold', title: 'Bold', lineage: { rootId: 'c_root', parentId: 'c_root' } };
@@ -47,6 +67,7 @@ const snapshot = (editingMode?: 'content') =>
     readOnly: null
   }) as unknown as ProjectSnapshot;
 const shown = () => designVariationsShown(store.getState() as never);
+const stage = () => store.getState().designVariations;
 
 beforeEach(() => {
   store.setState({
@@ -58,8 +79,11 @@ beforeEach(() => {
     leftTab: 'pages',
     workspace: null,
     post: null,
+    postView: 'write',
     selection: null,
+    previewReturn: null,
     modal: null,
+    viewAs: null,
     definitionMode: null,
     templateMode: null,
     pagePlaces: {},
@@ -74,50 +98,75 @@ beforeEach(() => {
 });
 
 describe('Design Variations as the canvas under it changes (#5404)', () => {
-  it('stays open as another page is chosen in Pages, which the canvas under it opens', () => {
+  it('stays open as another page is chosen in Pages, which the canvas under it opens at its place', () => {
     actions.selectPage(other);
     expect(store.getState()).toMatchObject({ pageId: other, designVariations: STAGE });
     expect(shown()).toBe(true);
     // The page under it, chosen again, opens at its place as under any view over the canvas: nothing is forgotten.
     const place = { owner: { kind: 'page', id: other }, instancePath: [], nodeId: state.pages[other]!.rootIds[0] };
-    store.setState({ pagePlaces: { [other]: place } });
+    store.setState({ pagePlaces: { [other]: place }, selection: null });
+    const went = store.getState().pageReveal;
     actions.selectPage(other);
     expect(store.getState().pagePlaces).toEqual({ [other]: place });
+    expect(store.getState().selection).toEqual(place);
+    // Pages is told again, a new ask the stage follows (DesignVariations).
+    expect(store.getState().pageReveal).toEqual({ opening: 'w1', pageId: other });
+    expect(store.getState().pageReveal).not.toBe(went);
     expect(shown()).toBe(true);
   });
 
-  it('goes as the editing mode changes, so Preview shows, and stays for a write of the same mode', () => {
+  it('goes as Preview or Edit is chosen, so that mode shows, and stays for a write of the same mode', () => {
     store.setState({ mode: 'edit' });
     expect(shown()).toBe(true);
-    store.setState({ mode: 'preview' });
+    actions.setMode('preview');
     expect(store.getState()).toMatchObject({ mode: 'preview', designVariations: null });
+    store.setState({ designVariations: STAGE });
+    expect(shown()).toBe(true);
+    actions.setMode('edit');
+    expect(store.getState()).toMatchObject({ mode: 'edit', designVariations: null });
   });
 
   it('goes as a component opens on the canvas, and as Component Studio opens on it, and stays for a change inside the studio', () => {
-    store.setState({ definitionMode: { definitionId: 'card', returnPageId: home } });
-    expect(store.getState().designVariations).toBeNull();
+    store.setState({ definitionMode: { definitionId: card.id, returnPageId: home } });
+    expect(stage()).toBeNull();
     // From editing it on its placement to the studio: the same component, another view.
     store.setState({ designVariations: STAGE });
-    store.setState({ definitionMode: { definitionId: 'card', returnPageId: home, studio: { variants: {}, sample: 'defaults' } } });
-    expect(store.getState().designVariations).toBeNull();
+    store.setState({ definitionMode: { definitionId: card.id, returnPageId: home, studio: { variants: {}, sample: 'defaults' } } });
+    expect(stage()).toBeNull();
     store.setState({ designVariations: STAGE });
-    store.setState({ definitionMode: { definitionId: 'card', returnPageId: home, studio: { variants: {}, sample: 'long' } } });
-    expect(store.getState().designVariations).toEqual(STAGE);
+    store.setState({ definitionMode: { definitionId: card.id, returnPageId: home, studio: { variants: {}, sample: 'long' } } });
+    expect(stage()).toEqual(STAGE);
     store.setState({ definitionMode: null });
-    expect(store.getState().designVariations).toBeNull();
+    expect(stage()).toBeNull();
   });
 
-  it('goes as a collection’s layout opens, as it moves to another entry or to its index, and as it is left for a page', () => {
-    store.setState({ templateMode: { collectionId: collection, entryId: 'e1' } });
-    expect(store.getState().designVariations).toBeNull();
+  it('goes as a component’s studio is opened, the one under it included', () => {
+    expect(actions.openComponentStudio(card.id)).toBe(true);
+    expect(store.getState().definitionMode).toMatchObject({ definitionId: card.id, studio: expect.any(Object) });
+    expect(stage()).toBeNull();
     store.setState({ designVariations: STAGE });
-    store.setState({ templateMode: { collectionId: collection, entryId: 'e1' } });
-    expect(store.getState().designVariations).toEqual(STAGE);
-    store.setState({ templateMode: { collectionId: collection, entryId: 'e2' } });
-    expect(store.getState().designVariations).toBeNull();
+    expect(shown()).toBe(true);
+    expect(actions.openComponentStudio(card.id)).toBe(true);
+    expect(stage()).toBeNull();
+  });
+
+  it('goes as a collection’s layout opens, the one under it included, as it moves to another entry or to its index, and as it is left for a page', () => {
+    actions.openLayout('posts', 'en_one');
+    expect(store.getState().templateMode).toEqual({ collectionId: 'posts', entryId: 'en_one' });
+    expect(stage()).toBeNull();
     store.setState({ designVariations: STAGE });
-    store.setState({ templateMode: { collectionId: collection, entryId: 'e2', archive: true } });
-    expect(store.getState().designVariations).toBeNull();
+    // The same layout written again (a save) is no new view; opened again, it is brought forward.
+    store.setState({ templateMode: { collectionId: 'posts', entryId: 'en_one' } });
+    expect(stage()).toEqual(STAGE);
+    actions.openLayout('posts', 'en_one');
+    expect(stage()).toBeNull();
+    // The layout's sample moved to another entry, or the index's layout.
+    store.setState({ designVariations: STAGE });
+    store.setState({ templateMode: { collectionId: 'posts', entryId: 'en_two' } });
+    expect(stage()).toBeNull();
+    store.setState({ designVariations: STAGE });
+    store.setState({ templateMode: { collectionId: 'posts', entryId: null, archive: true } });
+    expect(stage()).toBeNull();
     // Another page shown puts the layout away (the store's one view): the canvas shows a page again, not the layout.
     store.setState({ designVariations: STAGE });
     store.setState({ pageId: other });
@@ -128,26 +177,32 @@ describe('Design Variations as the canvas under it changes (#5404)', () => {
     store.setState({ snapshot: { ...snapshot(), revision: 2 } });
     expect(shown()).toBe(true);
     store.setState({ snapshot: snapshot('content') });
-    expect(store.getState().designVariations).toBeNull();
+    expect(stage()).toBeNull();
     store.setState({ designVariations: STAGE });
+    store.setState({ snapshot: { ...snapshot('content'), revision: 3 } });
+    expect(shown()).toBe(true);
     store.setState({ snapshot: snapshot() });
-    expect(store.getState().designVariations).toBeNull();
+    expect(stage()).toBeNull();
   });
 
   it('never opens over a view the canvas changed to while the conversations were being read', async () => {
-    store.setState({ designVariations: null });
-    const opened = actions.openDesignVariations();
-    await vi.waitFor(() => expect(listed).not.toBeNull());
-    store.setState({ mode: 'preview' });
-    listed!.resolve({ active: bold, list: [root, bold], revision: 0 });
-    expect(await opened).toBe(false);
+    const asked = async (meanwhile: () => void) => {
+      store.setState({ designVariations: null });
+      listed = null;
+      const opened = actions.openDesignVariations();
+      await vi.waitFor(() => expect(listed).not.toBeNull());
+      meanwhile();
+      listed!.resolve({ active: bold, list: [root, bold], revision: 0 });
+      return opened;
+    };
+    expect(await asked(() => store.setState({ mode: 'preview' }))).toBe(false);
     expect(store.getState()).toMatchObject({ mode: 'preview', designVariations: null });
+    // Nor over the editor viewed as another role, started meanwhile.
+    expect(await asked(() => store.setState({ viewAs: { id: 'v1', opening: 'w1', role: 'copy-editor' } }))).toBe(false);
+    expect(stage()).toBeNull();
+    store.setState({ viewAs: null });
     // Asked for with the canvas as it stays, it opens.
-    listed = null;
-    const again = actions.openDesignVariations();
-    await vi.waitFor(() => expect(listed).not.toBeNull());
-    listed!.resolve({ active: bold, list: [root, bold], revision: 0 });
-    expect(await again).toBe(true);
+    expect(await asked(() => undefined)).toBe(true);
     expect(shown()).toBe(true);
   });
 });

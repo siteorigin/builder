@@ -6,7 +6,7 @@
 import { entryNoun, entryRoute, hasArchivePages } from '@shared/collections';
 import type { LiveNote } from '@shared/live/notes';
 import { api, getState, leaveSeoView, setState, toast } from '../store';
-import { dialogInTheWay, leaveStudio, setMode } from '../lib/actions';
+import { closeDesignVariations, dialogInTheWay, leaveStudio, setMode } from '../lib/actions';
 import { saveOpenPost } from '../lib/post-draft';
 import { postAt } from '../lib/posts';
 import { isRemoteShell } from '../lib/remote-session';
@@ -43,6 +43,8 @@ function holds(): () => boolean {
 export function viewIndex(route: string, name: string, width?: number) {
   jumps++;
   // The index is a page of the website: Component Studio and a layout being edited close first, as opening a page does.
+  // So does Design Variations over the canvas, already in Preview or not (#5404).
+  closeDesignVariations();
   leaveStudio();
   if (getState().templateMode)
     setState({ templateMode: null, ...(getState().selection?.owner.kind === 'template' ? { selection: null } : {}) });

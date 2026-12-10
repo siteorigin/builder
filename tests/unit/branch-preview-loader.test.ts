@@ -144,12 +144,12 @@ describe('a branch preview loader', () => {
     expect(main.asked).toHaveLength(1);
   });
 
-  it('says a page its design lacks, which page that is, with its pages, and asks under the same handle for the next one', async () => {
+  it('says a page its design lacks, with its pages, and asks under the same handle for the next one', async () => {
     const main = fakeMain();
     const { l, states } = loader(main);
     l.show({ pageId: 'menu' });
     await main.asked[0]!.answer({ ok: false, reason: 'page-missing', message: 'No such page', handle: 'h1', stateRef: 's', pages });
-    expect(states.at(-1)).toEqual({ kind: 'missing', message: 'No such page', pages, page: { pageId: 'menu' } });
+    expect(states.at(-1)).toEqual({ kind: 'missing', message: 'No such page', pages });
     l.show({ pageId: 'about' });
     expect(main.asked[1]!.request.handle).toBe('h1');
   });

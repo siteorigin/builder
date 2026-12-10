@@ -207,11 +207,16 @@ describe('the canvas under the stage (#5404)', () => {
   };
 
   it('is the same view for the same mode, component, layout and design lock, whatever else changed', () => {
-    expect(sameCanvasView(view, { ...view, snapshot: { state: { manifest: { editingMode: 'full' } } } })).toBe(true);
+    // A save (another snapshot, the lock as it was) and a change inside the studio are no new view.
+    expect(sameCanvasView(view, { ...view, snapshot: { state: { manifest: {} } } })).toBe(true);
+    const locked = { ...view, snapshot: { state: { manifest: { editingMode: 'content' as const } } } };
+    expect(sameCanvasView(locked, { ...view, snapshot: { state: { manifest: { editingMode: 'content' as const } } } })).toBe(true);
     const studio = { ...view, definitionMode: { definitionId: 'card', studio: { sample: 'defaults' } } };
     expect(sameCanvasView(studio, { ...view, definitionMode: { definitionId: 'card', studio: { sample: 'long' } } })).toBe(true);
     const layout = { ...view, templateMode: { collectionId: 'posts', entryId: 'e1' } };
-    expect(sameCanvasView(layout, { ...layout })).toBe(true);
+    expect(sameCanvasView(layout, { ...view, templateMode: { collectionId: 'posts', entryId: 'e1' } })).toBe(true);
+    const index = { ...view, templateMode: { collectionId: 'posts', entryId: null, archive: true as const } };
+    expect(sameCanvasView(index, { ...view, templateMode: { collectionId: 'posts', entryId: null, archive: true as const } })).toBe(true);
   });
 
   it('is another view in Preview, with a component or layout opened or left, or the design locked', () => {
@@ -224,6 +229,10 @@ describe('the canvas under the stage (#5404)', () => {
     expect(sameCanvasView(view, layout)).toBe(false);
     expect(sameCanvasView(layout, { ...view, templateMode: { collectionId: 'posts', entryId: 'e2' } })).toBe(false);
     expect(sameCanvasView(layout, { ...view, templateMode: { collectionId: 'posts', entryId: 'e1', archive: true } })).toBe(false);
+    // Another collection's layout on an entry of the same ID, or its index.
+    expect(sameCanvasView(layout, { ...view, templateMode: { collectionId: 'news', entryId: 'e1' } })).toBe(false);
+    const index = { ...view, templateMode: { collectionId: 'posts', entryId: null, archive: true as const } };
+    expect(sameCanvasView(index, { ...view, templateMode: { collectionId: 'news', entryId: null, archive: true as const } })).toBe(false);
     expect(sameCanvasView(view, { ...view, snapshot: { state: { manifest: { editingMode: 'content' } } } })).toBe(false);
   });
 });
