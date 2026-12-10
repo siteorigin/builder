@@ -1050,6 +1050,13 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       await page.keyboard.press('Control+Shift+ArrowUp');
       await expect.poll(moves).toEqual([['Home', 'Journal', 'Contact', 'About', 'Hannah', 'Diary', 'Marcus'].map(idOf)]);
       await expect.poll(() => titles(page)).toEqual(['Home', '/work/', 'Journal', 'Contact', 'About', 'Hannah', 'Diary', 'Marcus']);
+      // The folder moves with all of its pages, past About and its pages, from the keyboard.
+      await folder.focus();
+      await page.keyboard.press('Control+Shift+ArrowDown');
+      await expect
+        .poll(async () => (await moves()).at(-1))
+        .toEqual(['Home', 'About', 'Hannah', 'Diary', 'Marcus', 'Journal', 'Contact'].map(idOf));
+      await expect.poll(() => titles(page)).toEqual(['Home', 'About', 'Hannah', 'Diary', 'Marcus', '/work/', 'Journal', 'Contact']);
       // Find shows the folder above a match inside it, as it shows a section.
       await page.getByLabel('Find a page by title or address').fill('journal');
       await expect.poll(() => titles(page)).toEqual(['/work/', 'Journal']);

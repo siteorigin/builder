@@ -33,7 +33,11 @@ export function folderLabel(st: Sited, order: readonly string[], place: Map<stri
 export function outline(st: Sited, saved: readonly string[]): Outline {
   const rows = pageRows(st.pages, saved);
   const kids = new Map<string | null, string[]>();
-  for (const r of rows) kids.set(r.parentId, [...(kids.get(r.parentId) ?? []), r.id]);
+  for (const r of rows) {
+    const list = kids.get(r.parentId);
+    if (list) list.push(r.id);
+    else kids.set(r.parentId, [r.id]);
+  }
   const order: string[] = [];
   const place = new Map<string, Place>();
   const visit = (parentId: string | null, depth: number, parent?: string) => {
@@ -48,7 +52,10 @@ export function outline(st: Sited, saved: readonly string[]): Outline {
     const members = new Map<string, string[]>();
     for (const id of list) {
       const f = folderOf(id);
-      if (f) members.set(f, [...(members.get(f) ?? []), id]);
+      if (!f) continue;
+      const list = members.get(f);
+      if (list) list.push(id);
+      else members.set(f, [id]);
     }
     const drawn = new Set<string>();
     for (const id of list) {
@@ -78,9 +85,10 @@ export function outline(st: Sited, saved: readonly string[]): Outline {
 
 /**
  * The saved order for a move whose listed order is `next` (#5315). Folder rows draw pages together that the saved
- * order may hold apart, so the pages that move are taken out of the saved order and put back just before the first
- * page listed after them, leaving every other page in its slot (a header menu that follows page order keeps its
- * order). Without folder rows, or where that would not draw `next`, the listed order is saved, as it always was.
+ * order may hold apart, so only the pages that change places are rearranged: the page moved and the siblings it went
+ * past, each with what is drawn under it, take one another's slots in the saved order in their new order, and every
+ * other page keeps its slot (a header menu that follows page order keeps its order). Without folder rows, or where
+ * that would not draw `next`, the listed order is saved, as it always was.
  */
 export function savedOrderFor(
   st: Sited,
@@ -92,28 +100,18 @@ export function savedOrderFor(
 ): string[] {
   const listed = pagesOf(next);
   if (!order.some(isFolder)) return listed;
-  const block = blockOf(order, place, id);
-  const moving = new Set(pagesOf(block));
-  const known = saved.filter((x) => Object.hasOwn(st.pages, x));
-  const rest = known.filter((x) => !moving.has(x));
   const parent = place.get(id)?.parent;
-  const siblings = next.filter((x) => place.get(x)?.parent === parent);
-  const slots = (x: string | undefined) =>
-    x
-      ? pagesOf(blockOf(order, place, x))
-          .map((p) => rest.indexOf(p))
-          .filter((k) => k >= 0)
-      : [];
-  const after = slots(siblings[siblings.indexOf(id) + 1]);
-  const before = slots(siblings[siblings.indexOf(id) - 1]);
-  // Just before the sibling now after it, or else just after the one now before it.
-  for (const at of [after.length ? Math.min(...after) : -1, before.length ? Math.max(...before) + 1 : -1]) {
-    if (at < 0) continue;
-    const out = [...rest.slice(0, at), ...known.filter((x) => moving.has(x)), ...rest.slice(at)];
-    const drawn = outline(st, out).order;
-    if (drawn.length === next.length && drawn.every((x, k) => x === next[k])) return out;
-  }
-  return listed;
+  const was = order.filter((x) => place.get(x)?.parent === parent);
+  const now = next.filter((x) => place.get(x)?.parent === parent);
+  const before = (list: string[], x: string) => list.indexOf(x) < list.indexOf(id);
+  const passed = was.filter((x) => x !== id && before(was, x) !== before(now, x));
+  const moving = new Set([id, ...passed].flatMap((x) => pagesOf(blockOf(order, place, x))));
+  const known = saved.filter((x) => Object.hasOwn(st.pages, x));
+  const into = listed.filter((x) => moving.has(x));
+  let k = 0;
+  const out = known.map((x) => (moving.has(x) ? into[k++] : x));
+  const drawn = outline(st, out).order;
+  return drawn.length === next.length && drawn.every((x, j) => x === next[j]) ? out : listed;
 }
 
 /** A page and the pages drawn under it: they move together. */

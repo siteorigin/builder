@@ -846,7 +846,11 @@ export function PagesPanel() {
     // Once the list has settled: the page open is brought straight back out of a fold (above), and keeps focus.
     requestAnimationFrame(() => {
       if (document.activeElement && document.activeElement !== document.body) return;
-      [focusedNow, ...ancestorsOf(place, focusedNow)].map(row).find(Boolean)?.focus();
+      // A folder row that went (its pages no longer share it) hands focus to the list's tab stop.
+      (
+        [focusedNow, ...ancestorsOf(place, focusedNow)].map(row).find(Boolean) ??
+        (isFolder(focusedNow) ? list.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]') : null)
+      )?.focus();
     });
   });
   // When the current page changes (from here, the toolbar, the canvas or the command menu), its row is
@@ -894,6 +898,8 @@ export function PagesPanel() {
   const hasSubpages = order.some((id) => !!place.get(id)?.parent);
   const countOf = (n: number, id?: string) =>
     id && isFolder(id) ? `${n} ${n === 1 ? 'page' : 'pages'}` : `${n} ${n === 1 ? 'subpage' : 'subpages'}`;
+  /** The page a page is inside, past any folder row it is drawn under. */
+  const pageParentOf = (id: string) => ancestorsOf(place, id).find((a) => !isFolder(a));
   /** What a row is called: a page's title, or a folder's address. */
   const nameOf = (id: string) => (isFolder(id) ? folderLabel(st, order, place, id) : st.pages[id].title);
   // Select mode's picks that are still pages to delete together: one gone (an undo, the assistant) or made Home since
@@ -1086,7 +1092,7 @@ export function PagesPanel() {
   // address can take pages in), and that page's own. In the saved order it follows the last of just those: a page
   // further down an earlier one, saved later, would put it too early once that page is back in its section.
   const sibling = parent
-    ? pageIds.filter((id) => place.get(id)?.parent === parent.id && !routeWithin(st.pages[id].route, newRoute)).pop()
+    ? pageIds.filter((id) => pageParentOf(id) === parent.id && !routeWithin(st.pages[id].route, newRoute)).pop()
     : undefined;
   const follows = sibling ? blockOf(order, place, sibling) : parent ? [parent.id] : [];
   const placeAfter = follows[follows.length - 1];
@@ -1225,7 +1231,7 @@ export function PagesPanel() {
     const section = place.get(id)?.parent;
     const level = o.filter((x) => place.get(x)?.parent === section);
     setAnnounce(
-      `${st.pages[id].title} ${how}, ${level.indexOf(id) + 1} of ${level.length} ${section ? `in ${nameOf(section)}` : 'at the top level'}`
+      `${nameOf(id)} ${how}, ${level.indexOf(id) + 1} of ${level.length} ${section ? `in ${nameOf(section)}` : 'at the top level'}`
     );
     requestAnimationFrame(() => {
       const row = rowEl(id);
@@ -1238,7 +1244,7 @@ export function PagesPanel() {
   /** Answer the move's note: focus goes back to the page that moved, where the list's keys work. */
   const endNote = (id: string) => {
     setLastMove(null);
-    refocus(`[data-page="${id}"]`);
+    refocus(`[data-row="${id}"]`);
   };
   /** Reorder the header menu's page links to follow Pages, keeping every other link where it is and each submenu whole. */
   const matchMenu = async () => {
@@ -1543,7 +1549,9 @@ export function PagesPanel() {
           'solo',
           'branch',
           d === 0 && prevId && 'after-section',
-          !!context?.has(id) && 'context'
+          !!context?.has(id) && 'context',
+          dragBlock.includes(id) && 'dragging',
+          dropAt?.id === id && (dropAt.after ? 'drop-after' : 'drop-before')
         ]
           .filter(Boolean)
           .join(' ')}
@@ -1558,12 +1566,49 @@ export function PagesPanel() {
         aria-description={[countOf(subpages(id), id), holdsCurrent && `${st.pages[openId!].title} is open, among its pages`]
           .filter(Boolean)
           .join(', ')}
-        style={{ '--depth': d } as React.CSSProperties}
+        style={{ '--depth': d, '--drop-depth': dropDepth } as React.CSSProperties}
         tabIndex={id === tabStop ? 0 : -1}
+        aria-keyshortcuts={
+          arrange && !finding && !selecting
+            ? `Shift+${mac ? 'Meta' : 'Control'}+ArrowUp Shift+${mac ? 'Meta' : 'Control'}+ArrowDown`
+            : undefined
+        }
+        // A folder moves among the rows beside it with all of its pages, as a page moves with its subpages.
+        draggable={arrange && !finding && !selecting}
+        onDragStart={(e) => {
+          e.dataTransfer.effectAllowed = 'move';
+          setPeek(null);
+          setDragId(id);
+        }}
+        onDragEnd={endDrag}
+        onDragOver={(e) => {
+          if (!dragId) return;
+          const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+          const next = dropTarget(id, e.clientY > r.top + r.height / 2);
+          if (next) (e.preventDefault(), (e.dataTransfer.dropEffect = 'move'));
+          if (next?.id !== dropAt?.id || next?.after !== dropAt?.after) setDropAt(next);
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropAt((x) => (x?.id === id ? null : x));
+        }}
+        onDrop={(e) => {
+          if (!dragId) return;
+          e.preventDefault();
+          const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+          const o = arrange && dragId ? dropped(dragId, id, e.clientY > r.top + r.height / 2) : null;
+          if (dragId && o) void moveTo(dragId, o, 'moved', false);
+          endDrag();
+        }}
         onClick={() => !selecting && toggle()}
         onKeyDown={(e) => {
           if (e.target !== e.currentTarget) return;
           if (e.key === 'Enter' || e.key === ' ') return void (e.preventDefault(), toggle());
+          if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (arrange && !finding && !selecting) move(id, e.key === 'ArrowUp' ? -1 : 1);
+            return;
+          }
           if (e.key === 'Escape' && finding) {
             e.stopPropagation();
             setQuery('');

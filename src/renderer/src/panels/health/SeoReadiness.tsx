@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type FocusEvent, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { Bot, CircleAlert, CircleCheck, Info, Link2, Network, Share2, TriangleAlert, Wrench } from 'lucide-react';
 import { type SeoFinding, type SeoPillar, SEO_PILLARS } from '@shared/seo';
 import { diagnosticKey } from '@pipeline/validate';
@@ -24,7 +25,7 @@ import {
   type SeoPillarFilter,
   type SeoSeverityFilter
 } from '../../lib/seo-health';
-import { reachable, HealthRow, Disclosure, offeredFix, ShowMore, useRowBatches } from './parts';
+import { reachable, HealthRow, Disclosure, offeredFix, ShowMore, useRowBatches, ROWS_AT_ONCE } from './parts';
 
 const PILLAR_ICONS: Record<SeoPillar, ReactNode> = {
   technical: <Wrench aria-hidden="true" />,
@@ -96,6 +97,8 @@ export function SeoReadiness({ audit, state, focusOnOpen }: { audit: SeoAuditRes
   const noteCount = noteGroups.reduce((n, g) => n + g.findings.length, 0);
   const shown = groups.reduce((n, g) => n + g.findings.length, 0) + noteCount;
   const readiness = seoReadiness(findings);
+  const runsOf = (list: typeof groups) => list.reduce((n, g) => n + sharedRuns(g.findings).length, 0);
+  const cut = runsOf(groups) > batches.limit('due') || runsOf(noteGroups) > batches.limit('notes');
   /** A list by area: its first rows, and the rest on request (#5315), each area's under its name. */
   const pillarList = (list: typeof groups, key: string) => {
     const limit = batches.limit(key);
@@ -210,11 +213,10 @@ export function SeoReadiness({ audit, state, focusOnOpen }: { audit: SeoAuditRes
             ))}
           </select>
           <span className="seo-showing" role="status">
-            {filtered ? (
-              `${shown} of ${findings.length} match${noteCount ? `, including ${noteCount === 1 ? '1 optional note' : `${noteCount} optional notes`}` : ''}`
-            ) : (
-              <span className="sr-only">All {findings.length} findings shown</span>
-            )}
+            {filtered
+              ? `${shown} of ${findings.length} match${noteCount ? `, including ${noteCount === 1 ? '1 optional note' : `${noteCount} optional notes`}` : ''}`
+              : // Only while every row is drawn: a long list says how many it shows at its foot (#5315).
+                !cut && <span className="sr-only">All {findings.length} findings shown</span>}
           </span>
         </div>
       )}
@@ -294,6 +296,9 @@ function SeoRow({ finding: f, state }: { finding: SeoFinding; state: ProjectStat
  */
 function SeoSharedRow({ findings, state }: { findings: SeoFinding[]; state: ProjectState }) {
   const textId = useId();
+  // Many pages sharing one description list their first, and the rest on request (#5315).
+  const [limit, setLimit] = useState(ROWS_AT_ONCE);
+  const listRef = useRef<HTMLUListElement>(null);
   const shared = findings.map(sharedValue);
   const first = findings[0];
   const names = shared.map((v) => v!.name);
@@ -307,8 +312,8 @@ function SeoSharedRow({ findings, state }: { findings: SeoFinding[]; state: Proj
       rule={first}
       details={
         <>
-          <ul className="seo-shared-pages">
-            {findings.map((f, k) => {
+          <ul className="seo-shared-pages" ref={listRef}>
+            {findings.slice(0, limit).map((f, k) => {
               const dest = reachable(f.destination, role, state);
               const fix = offeredFix(offersAi, role, () => findingHandoff(state, f));
               return (
@@ -328,6 +333,24 @@ function SeoSharedRow({ findings, state }: { findings: SeoFinding[]; state: Proj
                 </li>
               );
             })}
+            {findings.length > limit && (
+              <li className="health-more">
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    const from = limit;
+                    flushSync(() => setLimit(from + ROWS_AT_ONCE));
+                    listRef.current?.querySelectorAll<HTMLElement>(':scope > li')[from]?.querySelector<HTMLElement>('button')?.focus();
+                  }}
+                >
+                  Show more pages
+                </button>
+                <span className="health-more-count">
+                  {limit} of {findings.length} shown
+                </span>
+              </li>
+            )}
           </ul>
           <Disclosure label="Why it matters" summaryLabel={`Why it matters: ${listed} have the same ${shared[0]!.what}`}>
             {first.explanation}

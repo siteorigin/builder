@@ -1051,11 +1051,30 @@ export function HealthModal() {
             <span className="health-places-label" id={`${rowId}-p`}>
               In {items.length} places
             </span>
-            {targets.map((t, k) => (
+            {/* One finding on a great many elements lists its first places, and the rest on request (#5315). */}
+            {targets.slice(0, batches.limit(`places:${rowId}`)).map((t, k) => (
               <button key={k} className="btn btn-sm" aria-label={`Show ${labels[k]} on the page`} onClick={() => showElement(t!)}>
                 {labels[k]}
               </button>
             ))}
+            {targets.length > batches.limit(`places:${rowId}`) && (
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={() => {
+                  const from = batches.limit(`places:${rowId}`);
+                  batches.more(
+                    `places:${rowId}`,
+                    () => document.getElementById(`${rowId}-p`)?.parentElement?.querySelectorAll('button')[from]
+                  );
+                }}
+              >
+                Show more places{' '}
+                <span className="health-more-count">
+                  {batches.limit(`places:${rowId}`)} of {targets.length} shown
+                </span>
+              </button>
+            )}
           </div>
         }
       >
@@ -1068,22 +1087,25 @@ export function HealthModal() {
    * Items in their order, those saying exactly the same thing collected into one row: each returned list of items is
    * one row.
    */
-  const collected = (entries: Entry[]): Entry[][] => {
+  const collected = (entries: Entry[]): { items: Entry[]; count: number }[] => {
     const groups = new Map<string, Entry[]>();
     for (const e of entries) {
       const key = `${e.d.code}\n${e.d.owner?.kind ?? ''}:${e.d.owner?.id ?? ''}\n${e.rest ?? e.d.message}`;
-      groups.set(key, [...(groups.get(key) ?? []), e]);
+      const group = groups.get(key);
+      if (group) group.push(e);
+      else groups.set(key, [e]);
     }
     // Collected only when every one leads to an element; anything else is listed as it is, one row each. Several said
     // about the same element are one place, so the row offers one way to each element.
     return [...groups.values()].flatMap((g) => {
-      if (g.length < 2 || !g.every((e) => elementOf(e.d))) return g.map((e) => [e]);
+      if (g.length < 2 || !g.every((e) => elementOf(e.d))) return g.map((e) => ({ items: [e], count: 1 }));
       const seen = new Set<string>();
       const places = g.filter((e) => {
         const key = refKey(elementOf(e.d)!);
         return !seen.has(key) && !!seen.add(key);
       });
-      return [places.length > 1 ? places : [g[0]]];
+      // Counted as the findings it says, as the heading counts them.
+      return [{ items: places.length > 1 ? places : [g[0]], count: g.length }];
     });
   };
   /** One collected row; `unit` names it for finding it again (the first row Show more adds takes focus). */
@@ -1109,33 +1131,37 @@ export function HealthModal() {
     });
     // Each row in the order the list shows them, with the place it is listed under. Standalone items are collected
     // too, each run of them between the places in its own order.
-    const units: { place: string | null; items: Entry[] }[] = [];
+    const units: { place: string | null; items: Entry[]; count: number }[] = [];
     let loose: Entry[] = [];
-    const flush = () => (units.push(...collected(loose).map((items) => ({ place: null, items }))), (loose = []));
+    const flush = () => (units.push(...collected(loose).map((u) => ({ place: null, ...u }))), (loose = []));
     for (const item of out) {
       if (typeof item !== 'string') {
         loose.push(item);
         continue;
       }
       flush();
-      units.push(...collected(places.get(item)!.entries).map((items) => ({ place: item, items })));
+      units.push(...collected(places.get(item)!.entries).map((u) => ({ place: item, ...u })));
     }
     flush();
     const limit = batches.limit(keyPrefix);
     const shown = units.flatMap((u, k) => (k < limit || u.items.some((e) => sampleKindOf(e.d)) ? [{ ...u, k }] : []));
     const rendered: ReactNode[] = [];
+    // A place listed again further down (a contact detail shown past the rows above) is keyed apart by how many times.
+    const listedAt = new Map<string, number>();
     for (let k = 0; k < shown.length;) {
       const { place } = shown[k];
       let j = k;
       while (j < shown.length && shown[j].place === place) j++;
       const rows = shown.slice(k, j).map((u) => collectedRow(u.items, review, `finding:${keyPrefix}:${u.k}`));
-      // A place whose rows are split by Show more continues under its name again: the key keeps them apart.
-      if (place) rendered.push(placeGroup(place, rows, shown[k].k));
-      else rendered.push(...rows);
+      if (place) {
+        const n = listedAt.get(place) ?? 0;
+        listedAt.set(place, n + 1);
+        rendered.push(placeGroup(place, rows, n));
+      } else rendered.push(...rows);
       k = j;
     }
     if (units.length > shown.length) {
-      const findings = (us: { items: Entry[] }[]) => us.reduce((n, u) => n + u.items.length, 0);
+      const findings = (us: { count: number }[]) => us.reduce((n, u) => n + u.count, 0);
       const next = units.findIndex((u, k) => k >= limit && !u.items.some((e) => sampleKindOf(e.d)));
       rendered.push(
         <ShowMore
@@ -1150,10 +1176,10 @@ export function HealthModal() {
       );
     }
     return rendered;
-    function placeGroup(item: string, rows: ReactNode[], from: number) {
+    function placeGroup(item: string, rows: ReactNode[], again: number) {
       const p = places.get(item)!;
       return (
-        <li key={`${keyPrefix}:${item}:${from}`} className="health-place">
+        <li key={`${keyPrefix}:${item}${again ? `:${again}` : ''}`} className="health-place">
           <h4>
             {p.kind === 'page' ? (
               <FileText aria-hidden="true" />

@@ -321,7 +321,7 @@ export function PerformanceReadiness({ status }: { status: PerformanceStatus | n
         ].slice(0, batches.limit('flagged'))}
         {report.findings.length + flagged.length > batches.limit('flagged') && (
           <ShowMore
-            label="Show more"
+            label="Show more results"
             shown={batches.limit('flagged')}
             total={report.findings.length + flagged.length}
             onMore={() => more('flagged')}

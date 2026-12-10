@@ -520,9 +520,35 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
       .getByRole('button', { name: /^Show more on the Home page/ })
       .click();
     await expect.poll(() => items().count()).toBe(Math.min(40, home));
-    await expect.poll(() => page.evaluate(`document.activeElement?.classList.contains('health-row')`)).toBe(true);
+    // Focus is on the first item it added: the twenty-first of the place.
+    await expect
+      .poll(() =>
+        page.evaluate(
+          `[...document.querySelectorAll('[data-group="samples"] .sample-area-body:not([hidden]) .health-row')].indexOf(document.activeElement)`
+        )
+      )
+      .toBe(20);
     // Folded again, it draws none.
     await toggle('Home page').click();
     await expect.poll(() => items().count()).toBe(0);
+
+    // One finding said of a great many elements of a page is one row, listing its first places and the rest on request.
+    const homePage = state.pages[state.site.homePageId];
+    const nodes = Object.keys(homePage.nodes).slice(1, 31);
+    expect(nodes.length).toBeGreaterThan(20);
+    const same = nodes.map((nodeId) => ({
+      severity: 'warning',
+      code: 'NODE_REPEATED_TEST',
+      message: 'Home: This is said of many elements.',
+      owner: { kind: 'page', id: state.site.homePageId },
+      nodeId
+    }));
+    await page.evaluate(`window.__send(${json(same)})`);
+    const placesGroup = page.locator('[data-group="warnings"] .health-places');
+    await expect.poll(() => placesGroup.locator('.health-places-label').textContent()).toBe(`In ${nodes.length} places`);
+    expect(await placesGroup.getByRole('button', { name: /on the page$/ }).count()).toBe(20);
+    await placesGroup.getByRole('button', { name: /^Show more places/ }).click();
+    await expect.poll(() => placesGroup.getByRole('button', { name: /on the page$/ }).count()).toBe(nodes.length);
+    expect(await placesGroup.getByRole('button', { name: /^Show more places/ }).count()).toBe(0);
   });
 });

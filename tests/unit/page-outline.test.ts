@@ -217,8 +217,30 @@ describe('pages sharing a folder with no page at it (#5315)', () => {
     const last = moved(grouped, drawn.order, drawn.place, 'd1', 'd15', true)!;
     const lastSaved = savedOrderFor(grouped, keep, drawn.order, drawn.place, 'd1', last);
     expect(lastSaved.indexOf('d1')).toBe(lastSaved.indexOf('d15') + 1);
-    expect(lastSaved.indexOf('contact')).toBe(3);
+    // Contact keeps its slot, fifth, though the pages around it changed places.
+    expect(lastSaved.indexOf('contact')).toBe(4);
     expect(outline(grouped, lastSaved).order).toEqual(last);
+  });
+
+  it('changes places only among the pages a move goes past, whatever lies between them in the saved order', () => {
+    const three = site({ home: '/', a: '/services/a/', b: '/services/b/', c: '/services/c/', x: '/contact/' });
+    for (const [saved, want] of [
+      [
+        ['home', 'a', 'x', 'b', 'c'],
+        ['home', 'b', 'x', 'a', 'c']
+      ],
+      [
+        ['home', 'a', 'b', 'x', 'c'],
+        ['home', 'b', 'a', 'x', 'c']
+      ]
+    ]) {
+      const drawn3 = outline(three, saved);
+      expect(drawn3.order).toEqual(['home', 'folder:/services/', 'a', 'b', 'c', 'x']);
+      const o = stepped(three, drawn3.order, drawn3.place, 'a', 1)!;
+      expect(o).toEqual(['home', 'folder:/services/', 'b', 'a', 'c', 'x']);
+      // Contact keeps its place among the folder's pages, so a header menu that follows page order is not reshuffled.
+      expect(savedOrderFor(three, saved, drawn3.order, drawn3.place, 'a', o)).toEqual(want);
+    }
   });
 
   it('moves a page past a folder with all of its pages, and a folder never reaches the project', () => {

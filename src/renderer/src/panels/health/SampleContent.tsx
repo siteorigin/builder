@@ -158,8 +158,14 @@ export function SampleContent({
     const at = landing.current;
     const place = at && listRef.current?.querySelector<HTMLElement>(`[data-area="${CSS.escape(at.area)}"]`);
     if (!at || !place) return;
-    landing.current = null;
     const rows = [...place.querySelectorAll<HTMLElement>('.health-row')];
+    // Until the place is open and drawn as far as the item (resume asks for both), the landing waits for that render.
+    const area = areas.find((a) => a.key === at.area);
+    if (area && !rows.some((r) => r.dataset.sample === at.key)) {
+      const now = area.sections.flatMap((sec) => sec.items).findIndex((it) => keptSampleKey(it.d) === at.key);
+      if (rows.length <= Math.min(now >= 0 ? now : at.index, area.count - 1)) return;
+    }
+    landing.current = null;
     const row = rows.find((r) => r.dataset.sample === at.key) ?? rows[at.index] ?? rows[rows.length - 1];
     const target = row?.querySelector<HTMLElement>('.health-actions .btn') ?? place.querySelector<HTMLElement>('.sample-area-toggle');
     target?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });

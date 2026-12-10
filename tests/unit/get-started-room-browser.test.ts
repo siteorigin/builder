@@ -341,7 +341,7 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
     const toggle = page.locator('.get-started-toggle');
     const addPages = (n: number) =>
       page.evaluate(
-        `window.store.setState((s) => { const pages = { ...s.snapshot.state.pages }; const order = [...s.snapshot.state.site.pageOrder]; const home = pages[s.snapshot.state.site.homePageId]; for (let i = 1; i <= ${n}; i++) { const id = 'pg_detail' + i; pages[id] = { ...home, id, title: 'Detail ' + i, route: '/services/detail-' + i + '/' }; order.push(id); } return { snapshot: { ...s.snapshot, state: { ...s.snapshot.state, pages, site: { ...s.snapshot.state.site, pageOrder: order } } } }; })`
+        `window.store.setState((s) => { const pages = { ...s.snapshot.state.pages }; const order = [...s.snapshot.state.site.pageOrder]; const home = pages[s.snapshot.state.site.homePageId]; const from = Object.keys(pages).length; for (let i = from; i < from + ${n}; i++) { const id = 'pg_detail' + i; pages[id] = { ...home, id, title: 'Detail ' + i, route: '/services/detail-' + i + '/' }; order.push(id); } return { snapshot: { ...s.snapshot, state: { ...s.snapshot.state, pages, site: { ...s.snapshot.state.site, pageOrder: order } } } }; })`
       );
     try {
       expect(await toggle.getAttribute('aria-expanded')).toBe('true');
