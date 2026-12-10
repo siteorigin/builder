@@ -13,7 +13,7 @@ import {
 import { ArrowDown, ArrowUp, ChevronRight } from 'lucide-react';
 import type { Collection, ProjectState } from '@shared/types';
 import { todayDate } from '@shared/dates';
-import { commitDraft, commitOps, confirmDialog, getState, markDraft, toast } from '../store';
+import { commitOps, confirmDialog, getState, markDraft, toast } from '../store';
 import { WindowedRows, type RowBlock, type WindowedRowsApi } from '../components/WindowedRows';
 import { Marked } from '../components/ListText';
 import { isImeComposing } from '../lib/ime';
@@ -167,6 +167,8 @@ export function EntryTable({
     markDraft(draftKey, open, open ? (next.error ?? null) : undefined);
   };
   const entryOf = (id: string) => (Object.hasOwn(collection.entries, id) ? collection.entries[id] : undefined);
+  /** A cell's text as a live session reads it unsent: one key for the open cell and its save, so it is offered once. */
+  const unsentKey = (entryId: string, column: string) => `${draftKey}:${entryId}:${column}`;
   const tokens = useRef(0);
   /** The edits Escape put back: a save of one still trying again stops. */
   const putBack = useRef(new Set<number>());
@@ -293,8 +295,24 @@ export function EntryTable({
         follow();
       }
     };
+    // Its words readable until it ends, the table there or not, so a live session ending meanwhile offers them back to
+    // copy: read as the open cell is (the same key and label), so they are offered once.
+    const unsent =
+      typeof input === 'string' && input.trim()
+        ? registerUnsent(() => ({
+            key: unsentKey(entryId, column),
+            label: latest.current.labelOf(entryId, column),
+            text: input,
+            uncertain: true
+          }))
+        : () => {};
     const p = trySave(entryId, column, input, expected, wanted, ask);
-    void p.finally(() => release()).catch(() => {});
+    void p
+      .finally(() => {
+        release();
+        unsent();
+      })
+      .catch(() => {});
     return p;
   };
   const trySave = async (
@@ -338,13 +356,7 @@ export function EntryTable({
           };
       }
       tries++;
-      // Sent as typed text (no base: the cell's own check above guards it), so a live session ending before it lands keeps
-      // the words to offer back, as it does any field's.
-      const r = await commitDraft(
-        null,
-        () => commitOps(plan.ops, plan.label, undefined, s.revision, { replanStale: true }),
-        typeof input === 'string' ? input : null
-      );
+      const r = await commitOps(plan.ops, plan.label, undefined, s.revision, { replanStale: true });
       // Refused by the project (said in its own words, in a toast): the value stays to try again. Unless it landed all the
       // same (written, with what follows from it failing): the cell holds it, so nothing is left to save.
       if (!r) {
@@ -404,9 +416,9 @@ export function EntryTable({
    */
   /** This drawing's save and words, for the table's last moment (its unmount), which only the first drawing's effect sees. */
   /** What a cell's change is for, as the session's offer to copy names it: "Edit Role of Member 3". */
-  const labelOf = (ed: Editing) => {
-    const title = entryOf(ed.entryId)?.title;
-    return `Edit ${columns.find((c) => c.key === ed.column)?.label ?? 'a cell'}${title ? ` of ${title}` : ''}`;
+  const labelOf = (entryId: string, column: string) => {
+    const title = entryOf(entryId)?.title;
+    return `Edit ${columns.find((c) => c.key === column)?.label ?? 'a cell'}${title ? ` of ${title}` : ''}`;
   };
   const latest = useRef({ save, lost, labelOf });
   latest.current = { save, lost, labelOf };
@@ -416,8 +428,8 @@ export function EntryTable({
       registerUnsent(() => {
         const ed = editingRef.current;
         if (!ed || (ed.value === ed.initial && !ed.error)) return null;
-        const label = latest.current.labelOf(ed);
-        return { key: `${draftKey}:${ed.entryId}:${ed.column}`, label, text: ed.value, ...(ed.busy ? { uncertain: true } : {}) };
+        const label = latest.current.labelOf(ed.entryId, ed.column);
+        return { key: unsentKey(ed.entryId, ed.column), label, text: ed.value, ...(ed.busy ? { uncertain: true } : {}) };
       }),
     [draftKey]
   );
