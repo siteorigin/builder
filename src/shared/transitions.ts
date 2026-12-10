@@ -188,7 +188,8 @@ export function transitionLayerError(v: unknown): string | null {
     return `${name} "delay" must be a time such as 100ms or 0.5s (negative starts it partway), at most ${MAX_TRANSITION_TIME_MS / 1000}s either way.`;
   const easingProblem = layer.easing === undefined ? null : easingError(layer.easing);
   // A spring's own problem (out of range, or still moving at the end) says what to change.
-  if (easingProblem && typeof layer.easing === 'string' && /^\s*spring\s*\(/i.test(layer.easing)) return `${name} "easing": ${easingProblem}`;
+  if (easingProblem && typeof layer.easing === 'string' && /^\s*spring\s*\(/i.test(layer.easing))
+    return `${name} "easing": ${easingProblem}`;
   if (easingProblem)
     return `${name} "easing" must be one of ${TRANSITION_EASINGS.map((e) => e.value).join(', ')}, a curve such as cubic-bezier(0.2, 0, 0, 1) with both x values from 0 to 1, or a spring(damping, frequency) such as spring(0.5, 12).`;
   if (layer.hidden !== undefined && typeof layer.hidden !== 'boolean') return `${name} "hidden" must be true or false.`;

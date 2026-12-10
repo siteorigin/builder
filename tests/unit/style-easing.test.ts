@@ -174,7 +174,13 @@ describe('easing grammar', () => {
 
   it('refuses a spring out of range, at both ends of each number', () => {
     const { zeta, omega } = SPRING_LIMITS;
-    for (const bad of [`spring(${zeta.min - 0.01}, 20)`, `spring(${zeta.max + 0.01}, 40)`, `spring(0.5, ${omega.min - 0.01})`, `spring(0.5, ${omega.max + 1})`, 'spring(-0.5, 12)'])
+    for (const bad of [
+      `spring(${zeta.min - 0.01}, 20)`,
+      `spring(${zeta.max + 0.01}, 40)`,
+      `spring(0.5, ${omega.min - 0.01})`,
+      `spring(0.5, ${omega.max + 1})`,
+      'spring(-0.5, 12)'
+    ])
       expect(easingError(bad), bad).toMatch(/damping must be from 0.1 to 2, and its frequency from 4 to 40/);
     // The ends themselves are taken where the spring settles there.
     expect(easingError(`spring(${zeta.max}, ${omega.max})`)).toBeNull();
@@ -213,7 +219,13 @@ describe('easing grammar', () => {
     expect(springResidual({ zeta: 0.3, omega: 17 }, 1)).toBeCloseTo(Math.max(atEnd, Math.exp(-0.3 * 17 * turn)), 12);
     // And never less than any later point sampled densely, from the end or from the 95% it is checked from.
     for (const from of [0.95, 1])
-      for (const [zeta, omega] of [[0.3, 17], [0.15, 40], [0.5, 12], [0.9, 8], [0.13, 14.39]]) {
+      for (const [zeta, omega] of [
+        [0.3, 17],
+        [0.15, 40],
+        [0.5, 12],
+        [0.9, 8],
+        [0.13, 14.39]
+      ]) {
         let far = 0;
         for (let t = from; t <= 4; t += 0.0005) far = Math.max(far, Math.abs(1 - easingSamplesRaw(zeta, omega, t)));
         expect(springResidual({ zeta, omega }, from), `${zeta}, ${omega} from ${from}`).toBeGreaterThanOrEqual(far - 1e-12);
@@ -300,7 +312,9 @@ describe('easing grammar', () => {
     expect(transitionError({ transitions: [{ property: 'opacity', duration: '200ms', easing: 'spring(0.1, 10)' }] })).toMatch(
       /"easing": spring\(0\.1, 10\) is still moving/
     );
-    expect(transitionError({ transitions: [{ property: 'opacity', duration: '200ms', easing: 'bounce' }] })).toMatch(/spring\(damping, frequency\)/);
+    expect(transitionError({ transitions: [{ property: 'opacity', duration: '200ms', easing: 'bounce' }] })).toMatch(
+      /spring\(damping, frequency\)/
+    );
   });
 
   it('draws a curve in a range that takes in points past 0 and 1', () => {

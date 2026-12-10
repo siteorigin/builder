@@ -4293,7 +4293,8 @@ function valueHint(p: StylePropDef): string {
     return ` or one length in px, rem or em up to ${BLUR_LIMITS.px}px or ${BLUR_LIMITS.rem}rem, 0 for none: blurs what shows through a background at less than full strength, for frosted glass`;
   if (p.kind === 'filter')
     return `: {"layers": up to ${MAX_FILTER_LAYERS}, applied in order}, each {"kind": ${FILTER_KINDS.join(', ')}, "amount"}: blur a length, hue-rotate degrees, the rest a number where 1 is 100%; drop-shadow takes "x", "y", "blur" and "color" (a color or a site color's var(--so-color-...)) instead; "hidden": true keeps a layer unapplied, and {"layers": []} turns off a filter set elsewhere`;
-  if (p.kind === 'easing') return ' or a curve "cubic-bezier(x1, y1, x2, y2)", x1 and x2 from 0 to 1, or a spring "spring(damping, frequency)"';
+  if (p.kind === 'easing')
+    return ' or a curve "cubic-bezier(x1, y1, x2, y2)", x1 and x2 from 0 to 1, or a spring "spring(damping, frequency)"';
   if (p.kind === 'textShadow')
     return `: {"shadows": up to ${MAX_TEXT_SHADOWS}, the first on top}, each {"x", "y", "blur", "color" (a color or a site color's var(--so-color-...))}; "hidden": true keeps one unapplied, and {"shadows": []} turns off shadows set elsewhere`;
   if (p.id === 'textDecorationThickness') return ' (auto, from-font, a length in px, rem or em, or a percentage)';
