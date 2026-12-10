@@ -32,7 +32,7 @@ export interface ThemeComponentItem {
   description: string;
   hay: string;
   /** Its tags, which search ranks ahead of the rest of its text. */
-  keys: string;
+  keys?: string;
   /** Its category's name, which search ranks ahead of its tags ("shop" finds the Shop sections first). */
   category?: string;
   group: string;

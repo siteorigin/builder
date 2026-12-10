@@ -1818,6 +1818,15 @@ export function InsertPanel() {
   // What Enter in search does, and a click on the strip that names it (#5303): adds the highlighted result, or opens the
   // code editor for New code component.
   const addAimed = () => (current ? void add(current) : writeCode());
+  // Scrolled out of view, the highlighted result is shown first rather than added unseen: true when it was.
+  const revealAimed = () => {
+    const row = document.getElementById(`${id}-r${at}`);
+    const box = row?.getBoundingClientRect();
+    const view = bodyRef.current?.getBoundingClientRect();
+    if (!row || !box || !view || (box.top >= view.top - 1 && box.bottom <= view.bottom + 1)) return false;
+    row.scrollIntoView({ block: 'nearest' });
+    return true;
+  };
 
   const sectionAt = insertionPoint('section', selection, snap, undefined, slotTarget);
   const elementAt = insertionPoint('element', selection, snap, undefined, slotTarget);
@@ -2006,15 +2015,7 @@ export function InsertPanel() {
       setQ('');
     } else if (e.key === 'Enter' && total) {
       e.preventDefault();
-      // Scrolled out of view, the highlighted result is shown first rather than added unseen.
-      const row = document.getElementById(`${id}-r${at}`);
-      const box = row?.getBoundingClientRect();
-      const view = bodyRef.current?.getBoundingClientRect();
-      if (row && box && view && (box.top < view.top - 1 || box.bottom > view.bottom + 1)) {
-        row.scrollIntoView({ block: 'nearest' });
-        return;
-      }
-      if (e.repeat) return;
+      if (revealAimed() || e.repeat) return;
       addAimed();
     } else if (query && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
       e.preventDefault();
@@ -3077,7 +3078,7 @@ export function InsertPanel() {
           </div>
         )}
         {/* While searching, the strip names the highlighted result and where it goes: a button that adds it there, as Enter
-            does (#5303). Out of the tab order, since Enter in search is the keyboard's way, and pressing it keeps the cursor
+            does (#5303), first showing it when it is scrolled out of view. Out of the tab order, since Enter in search is the keyboard's way, and pressing it keeps the cursor
             in search, so typing carries on. */}
         <NextLine
           className={`insert-where-next${line.verb === REFUSED_LINE ? ' refused' : ''}${aimed ? ' go' : ''}`}
@@ -3085,9 +3086,13 @@ export function InsertPanel() {
             ? {
                 type: 'button',
                 tabIndex: -1,
-                'aria-label': codeActive ? 'Open the code editor for a new component' : `Add ${lineText(line)}`,
+                'aria-label':
+                  codeActive || !aimItem || !aimTo
+                    ? 'Open the code editor for a new component'
+                    : `Add ${fullName(aimItem)} ${aimTo.lead} ${placeText(aimTo)}`,
                 onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
-                onClick: addAimed
+                // As Enter does: a result scrolled out of view is shown first, and the next click adds it.
+                onClick: () => revealAimed() || addAimed()
               }
             : {})}
         >

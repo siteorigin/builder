@@ -227,18 +227,39 @@ describe('finding a category’s sections in Insert (#5303)', () => {
     const items = [
       item('Schedule', 'a running order', 'agenda workshop', 'Content'),
       item('Map', 'for a shop’s location', 'map', 'Media'),
-      item('Gift card', 'a voucher', 'shop gift', 'Content'),
+      item('Gift card', 'a voucher', 'shops gift', 'Content'),
+      item('Basket', 'a shopping basket', 'basket', 'Shopping'),
       item('Product grid', 'cards', 'products', 'Shop')
     ];
-    expect(searchItems(items, 'shop').map((it) => it.name)).toEqual(['Product grid', 'Gift card', 'Map', 'Schedule']);
+    const ranked = (q: string) => searchItems(items, q).map((it) => it.name);
+    // A whole word of the category, then a category it starts, then a tag, then a word of the text, then inside one.
+    expect(ranked('shop')).toEqual(['Product grid', 'Basket', 'Gift card', 'Map', 'Schedule']);
     // Each word counts, so a word every item has does not hand the lead back to panel order.
-    expect(searchItems(items, 'shop section').map((it) => it.name)).toEqual(['Product grid', 'Gift card', 'Map', 'Schedule']);
+    expect(ranked('shop section')).toEqual(['Product grid', 'Basket', 'Gift card', 'Map', 'Schedule']);
+    // And a later word decides between items the first word ties.
+    expect(ranked('content voucher')).toEqual(['Gift card']);
+    expect(ranked('content agenda')).toEqual(['Schedule']);
+    expect(
+      searchItems(
+        [item('Notes', 'running notes', 'workshop', 'Content'), item('Talk', 'a running talk', 'agenda', 'Content')],
+        'content agenda running'
+      ).map((it) => it.name)
+    ).toEqual(['Talk']);
+  });
+
+  it('counts a word that starts a word of the name, so the layout named for it leads', () => {
+    expect(found('two columns layout')[0]?.name).toBe('2 columns');
   });
 
   it('keeps a typed word with regular-expression characters a plain search', () => {
-    const items = [{ name: 'Notes', hay: 'notes c++ (beta) a.b', ...searchedAs('c++ (beta)', 'Content') }];
-    for (const q of ['c++', '(beta', 'a.b', '[', '\\']) expect(() => searchItems(items, q), q).not.toThrow();
-    expect(searchItems(items, 'c++').map((it) => it.name)).toEqual(['Notes']);
-    expect(searchItems(items, 'a.b').map((it) => it.name)).toEqual(['Notes']);
+    const items = [
+      { name: 'Notes', hay: 'notes axb [x] \\path', ...searchedAs('c++ (beta)', 'Content') },
+      { name: 'Code', hay: 'code a.b c++ (beta) [x] \\path', ...searchedAs('c++ (beta) a.b', 'Content') }
+    ];
+    for (const q of ['c++', '(beta', 'a.b', '[', '\\', '[x', '\\path']) expect(() => searchItems(items, q), q).not.toThrow();
+    expect(searchItems(items, 'c++').map((it) => it.name)).toEqual(['Code']);
+    // A dot is a dot, not any character: "a.b" is not found in "axb".
+    expect(searchItems(items, 'a.b').map((it) => it.name)).toEqual(['Code']);
+    expect(searchItems(items, '[x').map((it) => it.name)).toEqual(['Notes', 'Code']);
   });
 });
