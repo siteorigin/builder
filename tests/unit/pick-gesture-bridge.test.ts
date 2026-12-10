@@ -255,6 +255,14 @@ describe.skipIf(!browserInstalled)('where the keyboard is, as the bridge reports
       .toEqual(['e-late']);
     expect(await frame.getAttribute('[data-so-node="copy"]', 'contenteditable')).toBeNull();
     expect(await focused()).toBe('about');
+    // A press made with the keyboard already on the link (the press never moves it) still begins the edit it asks for.
+    await page.mouse.click(words.x + 4, words.y + words.height / 2);
+    const [press] = (await flushed()).filter((m) => m.type === 'select') as Array<Sent & { payload: { hit?: string } }>;
+    await post('beginTextEdit', { desc: { ctx: 'page:p', node: 'copy', items: '' }, editId: 'e-there', hit: press.payload.hit });
+    await expect.poll(() => frame.getAttribute('[data-so-node="copy"]', 'contenteditable')).not.toBeNull();
+    expect(await focused()).toBe('copy');
+    await post('commitTextEdit', {});
+    await expect.poll(() => frame.getAttribute('[data-so-node="copy"]', 'contenteditable')).toBeNull();
   });
 
   it('carries an edit on through an update that renders its text again as it was, and ends it when the text changed (#5297)', async () => {

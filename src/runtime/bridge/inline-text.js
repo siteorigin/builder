@@ -128,9 +128,19 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
     // The text double-clicked has been replaced since (the page updated): what the author meant to edit is gone.
     if (!clicked) return send('textCancel', { desc, editId });
     // A press answered late (the editor held it while the page caught up) after the author took the keyboard to a link,
-    // a button or a field on the page: the keyboard stays there. Text the press focused (inside a link) is the text's.
+    // a button or a field on the page: the keyboard stays there. Where it was at the press (a link Tabbed to before it,
+    // or the text whose edit the press ended) is no move of the author's.
     const at = document.activeElement;
-    if (hit.click && at && at !== document.body && at !== document.documentElement && !at.contains(clicked) && !clicked.contains(at))
+    const was = hit.focusAt && hit.focusAt.deref();
+    if (
+      hit.click &&
+      at &&
+      at !== was &&
+      at !== document.body &&
+      at !== document.documentElement &&
+      !at.contains(clicked) &&
+      !clicked.contains(at)
+    )
       return send('textCancel', { desc, editId });
   }
   // Begun from the editor's controls (Edit text): the copy the selection offered it as (selectedTexts), a heading

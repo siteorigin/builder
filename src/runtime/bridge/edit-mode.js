@@ -120,6 +120,9 @@ export function installEditMode() {
       e.stopPropagation();
       // A press that ends an edit of the page's text: one on other text carries the editing there (#5297).
       const fromEdit = !!bridge.editing;
+      // Where the keyboard was as it was pressed (the press itself never moves it): an edit begun for the press later
+      // leaves it alone if the author has taken it somewhere else on the page since.
+      const focusAt = document.activeElement;
       if (bridge.editing) commitEdit();
       // An answer to an earlier press begins nothing once the author has pressed again (the press is set below).
       bridge.clickHit = null;
@@ -164,7 +167,9 @@ export function installEditMode() {
       // caret there, and the marked text under it, as a double-click names it.
       // Every press replaces the last one's, off text too: an answer to an earlier press begins nothing.
       const at = pointer ? textAt(e.clientX, e.clientY) : null;
-      bridge.clickHit = at ? { id: String(++hitCount), target: new WeakRef(target), at, click: true } : null;
+      bridge.clickHit = at
+        ? { id: String(++hitCount), target: new WeakRef(target), at, click: true, focusAt: focusAt && new WeakRef(focusAt) }
+        : null;
       const bind = pointer ? textBindAt(target) : null;
       send('select', {
         chain: chainFrom(target, true),
