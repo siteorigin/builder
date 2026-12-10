@@ -547,6 +547,11 @@ export interface FrameHandlePart {
   /** For a grid or a row of flex items: its content box across the page, and the gap between its columns. */
   inner?: { x: number; width: number };
   gap?: number;
+  /**
+   * Scaled, rotated, skewed or zoomed, by itself or what holds it: drawn at another size than its tracks and gaps, so no
+   * divider that names it is drawn.
+   */
+  distorted?: true;
 }
 
 /** The parts the frame measured for the selection's split handles, by part ID; anything malformed is left out. */
@@ -561,6 +566,10 @@ export function handlePartsOf(v: unknown): Record<string, FrameHandlePart> {
     const inner = r.inner as Record<string, unknown> | undefined;
     const fine = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
     const row = inner && typeof inner === 'object' && fine(inner.x) && fine(inner.width) && inner.width > 0;
+    if (r.distorted === true) {
+      out[id] = { box: { x: r.box.x, y: r.box.y, width: r.box.width, height: r.box.height }, rtl: r.rtl === true, distorted: true };
+      continue;
+    }
     out[id] = {
       box: { x: r.box.x, y: r.box.y, width: r.box.width, height: r.box.height },
       rtl: r.rtl === true,

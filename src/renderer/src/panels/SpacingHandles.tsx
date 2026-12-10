@@ -9,6 +9,7 @@ import {
   planVariableSplit,
   selectedSplits,
   splitLine,
+  splitMeasured,
   splitText,
   splitValueAt,
   splitValues,
@@ -372,11 +373,11 @@ export function SpacingHandles({
     const out: Grip[] = [];
     sel.handles.forEach((h, i) => {
       const plan = planVariableSplit(sel.def, sel.inst, selection.owner, h, scope, shown);
-      const [a, b] = [handleParts[h.between[0]], handleParts[h.between[1]]];
-      if (!plan || !a || !b) return;
+      // The two parts, and the part holding them: its grid's tracks, and the row they share with the gap between them.
+      const measured = plan ? splitMeasured(h, handleParts) : null;
+      if (!plan || !measured) return;
+      const { a, b, holder } = measured;
       const id = `split-variable-${i}`;
-      // The part holding the two: its grid's tracks, and the row they share with the gap between them.
-      const holder = Object.hasOwn(handleParts, h.part) && !h.between.includes(h.part) ? handleParts[h.part] : undefined;
       const cols = holder?.cols ?? null;
       const row = holder?.inner ? { ...holder.inner, gap: holder.gap } : null;
       // A divider being dragged keeps the line it was drawn on while its own preview moves the parts; at rest it stands
