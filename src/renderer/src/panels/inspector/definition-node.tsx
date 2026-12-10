@@ -625,13 +625,16 @@ export function DefinitionNodeInspector({
                   : undefined
               }
               hoverPresets={presetsAt(state, owner, node, node.overrides?.root, 'root')}
-              onSet={savedInLane(JSON.stringify(['def', def.id, node.id, 'root']), scope, (property, value, expectedRevision, inState, opts) =>
-                commitOps(
-                  [{ type: 'node.setStyle', owner, nodeId: node.id, partId: 'root', ...styleAt(scope, inState), property, value }],
-                  styleLabel(state, property, refTo(owner, node.id), undefined, value, inState),
-                  styleKey(property, `${def.id}:${node.id}:root:${styleScopeKey(scope, inState)}:${property}`, value, opts),
-                  expectedRevision
-                )
+              onSet={savedInLane(
+                JSON.stringify(['def', def.id, node.id, 'root']),
+                scope,
+                (property, value, expectedRevision, inState, opts) =>
+                  commitOps(
+                    [{ type: 'node.setStyle', owner, nodeId: node.id, partId: 'root', ...styleAt(scope, inState), property, value }],
+                    styleLabel(state, property, refTo(owner, node.id), undefined, value, inState),
+                    styleKey(property, `${def.id}:${node.id}:root:${styleScopeKey(scope, inState)}:${property}`, value, opts),
+                    expectedRevision
+                  )
               )}
               onSetMany={(changes, doing) =>
                 commitOps(

@@ -741,24 +741,27 @@ export function PartInspector({
                   { name: 'Shared style for every item' }
                 ]}
                 hoverPresets={nested ? undefined : presetsAt(state, instOwner, inst, ownItemStyles, partId, itemId, thisItem)}
-                onSet={savedInLane(JSON.stringify(['item', keyAt, partId, itemId]), scope, (property, value, expectedRevision, inState, opts) =>
-                  commitOps(
-                    [
-                      {
-                        type: 'node.setStyle',
-                        owner: instOwner,
-                        nodeId: instNodeId,
-                        partId,
-                        itemId,
-                        ...styleAt(scope, inState),
-                        property,
-                        value
-                      }
-                    ],
-                    styleLabel(state, property, refTo(instOwner, instNodeId), thisItem, value, inState),
-                    styleKey(property, JSON.stringify([keyAt, partId, itemId, styleScopeKey(scope, inState), property]), value, opts),
-                    expectedRevision
-                  )
+                onSet={savedInLane(
+                  JSON.stringify(['item', keyAt, partId, itemId]),
+                  scope,
+                  (property, value, expectedRevision, inState, opts) =>
+                    commitOps(
+                      [
+                        {
+                          type: 'node.setStyle',
+                          owner: instOwner,
+                          nodeId: instNodeId,
+                          partId,
+                          itemId,
+                          ...styleAt(scope, inState),
+                          property,
+                          value
+                        }
+                      ],
+                      styleLabel(state, property, refTo(instOwner, instNodeId), thisItem, value, inState),
+                      styleKey(property, JSON.stringify([keyAt, partId, itemId, styleScopeKey(scope, inState), property]), value, opts),
+                      expectedRevision
+                    )
                 )}
                 onSetMany={(changes, doing) =>
                   commitOps(
