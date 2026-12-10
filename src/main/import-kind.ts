@@ -16,7 +16,7 @@ import type { RecordFormat } from '@shared/record-table';
 import { MANIFEST, ZipError, classifyZip, isSystemClutter } from './unzip';
 import type { ZipArchive, ZipMember } from './zip-members';
 import { openImportZip } from './posts-import/pictures';
-import type { WordPressBackup, ZipExport } from './posts-import/source';
+import type { SiteZip, WordPressBackup, ZipExport } from './posts-import/source';
 import { damagedBackup, duplicatorFiles, duplicatorProblem } from './posts-import/duplicator';
 import { dupArchiveHeader, isDupArchive } from './dup-archive';
 import { fileStamp } from './posts-import/files';
@@ -37,9 +37,10 @@ export type ImportKind =
   | { kind: 'markdown' }
   /**
    * A plain static HTML website's folder (#4562): its home page (`index.html`) at its top, beside its other pages,
-   * stylesheets and pictures, and nothing a site generator keeps its source in. Its pages become the project's.
+   * stylesheets and pictures, and nothing a site generator keeps its source in. Its pages become the project's. With
+   * `zip`, the file is a ZIP file holding such a site (#5391), a Webflow code export say, as it was when it was looked at.
    */
-  | { kind: 'static-site' }
+  | { kind: 'static-site'; zip?: SiteZip }
   | { kind: 'records'; format: RecordFormat }
   /**
    * Something Import takes none of. `looks`: a sentence saying what it looks like (“notes.pdf” looks like a PDF.);
@@ -209,30 +210,76 @@ const NOTES_FILE = /^(?:readme|license|licence|changelog|contributing|code_of_co
  * it is one, else null.
  */
 export async function staticSiteIndex(path: string): Promise<string | null> {
-  const indexes: string[] = [];
-  const names = new Set<string>();
-  let markdown = false;
-  let seen = 0;
+  const top: Array<{ name: string; file: boolean }> = [];
   const dir = await fs.opendir(path);
   try {
     for await (const e of dir) {
-      if (++seen > TOP_NAMES) break;
-      names.add(e.name.toLowerCase());
-      if (INDEX_PAGE.test(e.name) && e.isFile()) indexes.push(e.name);
-      else if (/\.(?:md|mdx|markdown)$/i.test(e.name) && !NOTES_FILE.test(e.name)) markdown = true;
+      if (top.length >= TOP_NAMES) break;
+      top.push({ name: e.name, file: e.isFile() });
     }
   } finally {
     await dir.close().catch(() => undefined);
   }
+  const index = siteHome(top);
+  if (index === null) return null;
+  const head = await readHead(join(path, index), 4096).catch(() => null);
+  return head && isFinishedPage(head) ? index : null;
+}
+
+/**
+ * The home page among the names at a folder's top (`file`: a file of its own, never a link or a folder), when they are a
+ * plain static website's (staticSiteIndex): `index.html` first when there are several, as a web server takes it; null
+ * when there is none, or the top holds Markdown posts or a site generator's source.
+ */
+function siteHome(top: ReadonlyArray<{ name: string; file: boolean }>): string | null {
+  const indexes: string[] = [];
+  const names = new Set<string>();
+  let markdown = false;
+  for (const e of top) {
+    names.add(e.name.toLowerCase());
+    if (INDEX_PAGE.test(e.name) && e.file) indexes.push(e.name);
+    else if (/\.(?:md|mdx|markdown)$/i.test(e.name) && !NOTES_FILE.test(e.name)) markdown = true;
+  }
   if (!indexes.length || markdown) return null;
   if ([...names].some((n) => GENERATOR_SOURCE.test(n))) return null;
   if (['config.toml', 'config.yaml', 'config.yml', 'config.json'].some((n) => names.has(n)) && names.has('content')) return null;
-  // `index.html` first when there are several, as a web server takes it.
-  const index = indexes.find((n) => n === 'index.html') ?? indexes.sort()[0];
-  const head = await readHead(join(path, index), 4096).catch(() => null);
-  if (!head) return null;
+  return indexes.find((n) => n === 'index.html') ?? indexes.sort()[0];
+}
+
+/** Whether a home page's start is a finished page's, not a generator's template (which starts with its settings). */
+function isFinishedPage(head: Buffer): boolean {
   const text = (decodeHead(head) ?? '').replace(/^\uFEFF/, '').trimStart();
-  return /^(?:---|\+\+\+)/.test(text) ? null : index;
+  return !/^(?:---|\+\+\+)/.test(text);
+}
+
+/**
+ * Where a plain static website is in a ZIP file (#5391), such as a Webflow code export: its home page and the files
+ * beside it at the archive's top, or inside the one folder everything else is in, told as staticSiteIndex tells a
+ * folder, by the names there and the start of its home page. That folder's path in the archive (`''` for its top, else
+ * ending in `/`), or null when it holds no such site.
+ */
+async function staticSiteRoot(archive: ZipArchive): Promise<string | null> {
+  const listed = archive.members.filter((m) => !m.special && !isSystemClutter(m.path));
+  const tops = new Set(listed.map((m) => m.path.split('/')[0]));
+  const only = tops.size === 1 ? [...tops][0] : null;
+  const roots = ['', ...(only !== null && !listed.some((m) => !m.directory && m.path === only) ? [`${only}/`] : [])];
+  for (const root of roots) {
+    const top = new Map<string, { name: string; file: boolean }>();
+    for (const m of listed) {
+      if (!m.path.startsWith(root)) continue;
+      const rest = m.path.slice(root.length);
+      const name = rest.split('/')[0];
+      if (!name || top.has(name) || top.size >= TOP_NAMES) continue;
+      top.set(name, { name, file: rest === name && !m.directory });
+    }
+    const index = siteHome([...top.values()]);
+    if (index === null) continue;
+    const member = archive.get(`${root}${index}`);
+    if (!member || archive.unreadable(member)) continue;
+    const head = await memberHead(archive, member).catch(() => null);
+    if (head && isFinishedPage(head.subarray(0, 4096))) return root;
+  }
+  return null;
 }
 
 /** What a file is by the bytes it starts with, for the formats that say so; null for text, or anything else. */
@@ -359,6 +406,9 @@ async function zipKind(path: string): Promise<ImportKind> {
         instead: 'In the spreadsheet, save it as “CSV UTF-8”, then import that file.'
       };
     if (has('[Content_Types].xml') && has('word/document.xml')) return { kind: 'other', looks: `${name} looks like a Word document.` };
+    // A plain website's files (#5391), such as a Webflow code export: extracted for its review, as its folder would be read.
+    const root = await staticSiteRoot(archive);
+    if (root !== null) return { kind: 'static-site', zip: { root, stamp } };
     return await zipContents(name, archive, stamp);
   } finally {
     await archive.close();

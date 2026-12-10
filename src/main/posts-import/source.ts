@@ -285,6 +285,16 @@ export interface ZipExport {
 }
 
 /**
+ * A plain static website packed in a ZIP file (#5391), a Webflow code export say, as Import recognised it: the folder in
+ * the archive its home page is at (`''` for the top, else ending in `/`), and what the ZIP file was when Import looked
+ * at it (fileStamp). Its review extracts that very file, and only it, into a private folder of its own.
+ */
+export interface SiteZip {
+  root: string;
+  stamp: string;
+}
+
+/**
  * A backup of a whole WordPress site Import recognised: its format, a Duplicator backup (#3704) or an All-in-One WP
  * Migration one (`.wpress`, #3703), and what its file was when Import looked at it (a Duplicator backup's fileStamp, a
  * `.wpress` one's archiveStamp), so that only that very file is read for its review, and read again as the review's

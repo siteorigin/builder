@@ -139,6 +139,46 @@ describe('identifyImport (#3695)', () => {
     expect(await identifyImport(at('no-index'))).toEqual({ kind: 'markdown' });
   });
 
+  it('knows a plain website packed in a ZIP file, a Webflow code export, at its top or in its one folder (#5391)', async () => {
+    const page = (title: string) => Buffer.from(`<!DOCTYPE html><html><head><title>${title}</title></head><body><h1>${title}</h1></body></html>`);
+    const webflow = [
+      { name: 'index.html', data: page('Bakery') },
+      { name: 'about.html', data: page('About') },
+      { name: 'css/normalize.css', data: Buffer.from('html{}') },
+      { name: 'css/bakery.webflow.css', data: Buffer.from('body{}') },
+      { name: 'js/webflow.js', data: Buffer.from('') },
+      { name: 'images/logo.png', data: Buffer.from([0x89, 0x50, 0x4e, 0x47]) }
+    ];
+    const top = write('bakery.webflow.zip', await zipEntries(webflow));
+    const stamp = expect.any(String);
+    expect(await identifyImport(top)).toEqual({ kind: 'static-site', zip: { root: '', stamp } });
+    // Compressed as a folder, with the system's clutter beside it.
+    const wrapped = write(
+      'wrapped.zip',
+      await zipEntries([
+        ...webflow.map((f) => ({ ...f, name: `bakery/${f.name}` })),
+        { name: '__MACOSX/bakery/._index.html', data: Buffer.from('x') }
+      ])
+    );
+    expect(await identifyImport(wrapped)).toEqual({ kind: 'static-site', zip: { root: 'bakery/', stamp } });
+    // A site generator's source, or a home page written as a template, is no website: named by what it holds.
+    const jekyll = write(
+      'jekyll.zip',
+      await zipEntries([
+        { name: 'index.html', data: Buffer.from('---\nlayout: home\n---\n') },
+        { name: '_config.yml', data: Buffer.from('title: Blog\n') }
+      ])
+    );
+    expect(await identifyImport(jekyll)).toMatchObject({ kind: 'other', looks: expect.stringMatching(/^“jekyll\.zip” is a ZIP file of/) });
+    const template = write('template.zip', await zipEntries([{ name: 'index.html', data: Buffer.from('---\ntitle: Home\n---\n<p>Hi</p>') }]));
+    expect(await identifyImport(template)).toMatchObject({ kind: 'other' });
+    // Pages with no home page at the top, or deeper than the one folder, are no website either.
+    const deep = write('deep.zip', await zipEntries(webflow.map((f) => ({ ...f, name: `a/b/${f.name}` }))));
+    expect(await identifyImport(deep)).toMatchObject({ kind: 'other' });
+    const loose = write('loose.zip', await zipEntries([{ name: 'about.html', data: page('About') }]));
+    expect(await identifyImport(loose)).toMatchObject({ kind: 'other', looks: '“loose.zip” is a ZIP file of 1 web page, with no WordPress export.' });
+  });
+
   it('knows a spreadsheet and a JSON file of records by their contents', async () => {
     expect(await identifyImport(write('courses.csv', 'title,code\nBotany,B-1\n'))).toEqual({ kind: 'records', format: 'csv' });
     expect(await identifyImport(write('courses.txt', 'title;code\nBotany;B-1\n'))).toEqual({ kind: 'records', format: 'csv' });
