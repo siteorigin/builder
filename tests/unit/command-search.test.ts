@@ -175,8 +175,8 @@ describe('the command menu’s search of the site’s content', () => {
       }
     }
     // A page's section keeps its whole name too.
-    const page = answer(state, { query: 'footer', role: null }).sections.find((s) => s.ref.owner.kind === 'page');
-    if (page) expect(page.label).toBe(`${page.name} on ${page.where}`);
+    const page = answer(state, { query: 'split hero', role: null }).sections.find((s) => s.ref.owner.kind === 'page');
+    expect(page).toMatchObject({ name: 'Split hero', where: 'Home', label: 'Split hero on Home' });
   });
 
   it('starts the listing of the site’s words again after one that failed, rather than waiting on it forever', () => {
