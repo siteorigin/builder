@@ -90,7 +90,9 @@ function takes(state: ProjectState, heading: string, gate: Gate | null) {
       ...call('c1', 'apply_operations', {
         expectedRevision: 1,
         scope: { kind: 'page', targetIds: [home] },
-        operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId: hero(state).id, prop: 'heading', value: heading }]
+        operations: [
+          { type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId: hero(state).id, prop: 'heading', value: heading }
+        ]
       })
     ],
     done(`Set the heading to ${heading}.`)
@@ -190,7 +192,8 @@ describe('Try variations (#5176)', () => {
     expect(MAX_VARIATIONS_AT_ONCE).toBe(3);
     await until(() => gates.every((g) => g.reached), 'every variation to reach its model');
     expect(env.orch.editing).toBe(false);
-    for (const v of made.variations!) expect(env.statuses(v.runId!).some((e) => e.status === 'preparing' && e.target === 'draft')).toBe(true);
+    for (const v of made.variations!)
+      expect(env.statuses(v.runId!).some((e) => e.status === 'preparing' && e.target === 'draft')).toBe(true);
     const renamed = await env.session.apply({ operations: [{ type: 'site.update', name: 'Edited meanwhile' }] }, { label: 'Rename' });
     expect(renamed.ok).toBe(true);
 
@@ -223,7 +226,13 @@ describe('Try variations (#5176)', () => {
           expectedRevision: 1,
           scope: { kind: 'page', targetIds: [home] },
           operations: [
-            { type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId: hero(env.session.state).id, prop: 'heading', value: 'Measured' }
+            {
+              type: 'instance.setProp',
+              owner: { kind: 'page', id: home },
+              nodeId: hero(env.session.state).id,
+              prop: 'heading',
+              value: 'Measured'
+            }
           ]
         }),
         call('m2', 'inspect_layout', { pageId: home, viewport: 'desktop' }),
@@ -256,7 +265,13 @@ describe('Try variations (#5176)', () => {
           expectedRevision: 1,
           scope: { kind: 'page', targetIds: [home] },
           operations: [
-            { type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId: hero(env.session.state).id, prop: 'heading', value: 'Half done' }
+            {
+              type: 'instance.setProp',
+              owner: { kind: 'page', id: home },
+              nodeId: hero(env.session.state).id,
+              prop: 'heading',
+              value: 'Half done'
+            }
           ]
         }),
         [stuck]
@@ -333,7 +348,10 @@ describe('Try variations (#5176)', () => {
     );
     const sent = await env.orch.send('Refine it', env.ctx(), fork);
     expect(sent).toMatchObject({ ok: true });
-    await until(() => env.statuses(sent.runId!).some((e) => e.kind === 'status' && ['completed', 'failed'].includes(e.status!)), 'the edit to end');
+    await until(
+      () => env.statuses(sent.runId!).some((e) => e.kind === 'status' && ['completed', 'failed'].includes(e.status!)),
+      'the edit to end'
+    );
     expect(env.statuses(sent.runId!).at(-1)?.status).toBe('completed');
     expect(await env.headingOf(fork)).toBe('First, refined');
     expect(env.session.branchNow()).toBe(parent);

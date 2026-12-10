@@ -3076,9 +3076,7 @@ export function Chat() {
           : {
               provider: next.provider,
               model: next.id,
-              ...(next.provider === 'local'
-                ? { localServer: next.localServer ?? null, ...(next.auto ? { auto: true as const } : {}) }
-                : {})
+              ...(next.provider === 'local' ? { localServer: next.localServer ?? null, ...(next.auto ? { auto: true as const } : {}) } : {})
             }
         : undefined;
       r = opts?.variations
@@ -5685,62 +5683,70 @@ export function Chat() {
               </button>
             ) : (
               <>
-              {!askMode && !snap.readOnly && (
-                // Try variations (#5176): two or three takes on the request, each in a conversation of its own, tried on
-                // drafts of this conversation's design while the site stays as it is.
-                <Tooltip label="Try variations" state={chatVariations ? 'Your message is tried as variations' : undefined}>
+                {!askMode && !snap.readOnly && (
+                  // Try variations (#5176): two or three takes on the request, each in a conversation of its own, tried on
+                  // drafts of this conversation's design while the site stays as it is.
+                  <Tooltip label="Try variations" state={chatVariations ? 'Your message is tried as variations' : undefined}>
+                    <button
+                      type="button"
+                      className={`icon-btn sm composer-variations${chatVariations ? ' active' : ''}`}
+                      aria-label="Try variations of this request"
+                      aria-pressed={chatVariations}
+                      disabled={!draft.trim() || switching || (!command && (running || sending || steering))}
+                      {...variationsMenu.triggerProps()}
+                      onClick={(e) =>
+                        variationsMenu.openAt(
+                          e.currentTarget,
+                          [
+                            {
+                              label: 'Try 2 variations',
+                              icon: <Shuffle />,
+                              onSelect: () => void send(undefined, undefined, { variations: 2 })
+                            },
+                            {
+                              label: 'Try 3 variations',
+                              icon: <Shuffle />,
+                              onSelect: () => void send(undefined, undefined, { variations: 3 })
+                            },
+                            ...(chatVariations
+                              ? [
+                                  { separator: true },
+                                  { label: 'Send as one request instead', onSelect: () => setState({ chatVariations: false }) }
+                                ]
+                              : [])
+                          ],
+                          'Try variations'
+                        )
+                      }
+                    >
+                      <Shuffle />
+                    </button>
+                  </Tooltip>
+                )}
+                <Tooltip
+                  label={chatVariations && !askMode ? 'Try 2 variations' : 'Send'}
+                  state={running && !command ? 'You can send once the request in the other conversation finishes' : undefined}
+                >
                   <button
-                    type="button"
-                    className={`icon-btn sm composer-variations${chatVariations ? ' active' : ''}`}
-                    aria-label="Try variations of this request"
-                    aria-pressed={chatVariations}
+                    className="send-btn"
                     disabled={!draft.trim() || switching || (!command && (running || sending || steering))}
-                    {...variationsMenu.triggerProps()}
-                    onClick={(e) =>
-                      variationsMenu.openAt(
-                        e.currentTarget,
-                        [
-                          { label: 'Try 2 variations', icon: <Shuffle />, onSelect: () => void send(undefined, undefined, { variations: 2 }) },
-                          { label: 'Try 3 variations', icon: <Shuffle />, onSelect: () => void send(undefined, undefined, { variations: 3 }) },
-                          ...(chatVariations
-                            ? [
-                                { separator: true },
-                                { label: 'Send as one request instead', onSelect: () => setState({ chatVariations: false }) }
-                              ]
-                            : [])
-                        ],
-                        'Try variations'
-                      )
+                    aria-label={
+                      running && !command
+                        ? 'Send (available when the other conversation’s request finishes)'
+                        : chatVariations && !askMode && !command
+                          ? 'Try 2 variations'
+                          : 'Send'
                     }
+                    onClick={(e) => {
+                      if (e.detail > 1) return;
+                      dictation.cancel();
+                      if (command) return runCommand(command);
+                      void send(undefined, undefined, chatVariations && !askMode ? { variations: 2 } : undefined);
+                    }}
                   >
-                    <Shuffle />
+                    <ArrowUp />
                   </button>
                 </Tooltip>
-              )}
-              <Tooltip
-                label={chatVariations && !askMode ? 'Try 2 variations' : 'Send'}
-                state={running && !command ? 'You can send once the request in the other conversation finishes' : undefined}
-              >
-                <button
-                  className="send-btn"
-                  disabled={!draft.trim() || switching || (!command && (running || sending || steering))}
-                  aria-label={
-                    running && !command
-                      ? 'Send (available when the other conversation’s request finishes)'
-                      : chatVariations && !askMode && !command
-                        ? 'Try 2 variations'
-                        : 'Send'
-                  }
-                  onClick={(e) => {
-                    if (e.detail > 1) return;
-                    dictation.cancel();
-                    if (command) return runCommand(command);
-                    void send(undefined, undefined, chatVariations && !askMode ? { variations: 2 } : undefined);
-                  }}
-                >
-                  <ArrowUp />
-                </button>
-              </Tooltip>
               </>
             )}
           </div>

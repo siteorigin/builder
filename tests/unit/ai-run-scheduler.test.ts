@@ -313,7 +313,13 @@ describe('variations on drafts (#5176)', () => {
 
   it('leaves the live project free: an edit of the canvas and a question start beside variations going', () => {
     const plan = planRuns(
-      [draft('a', 'hosted', true), draft('b', 'hosted', true), draft('c', 'hosted', true), run('edit', 'edit', 'hosted'), run('ask', 'ask', 'hosted')],
+      [
+        draft('a', 'hosted', true),
+        draft('b', 'hosted', true),
+        draft('c', 'hosted', true),
+        run('edit', 'edit', 'hosted'),
+        run('ask', 'ask', 'hosted')
+      ],
       null
     );
     expect(plan.start).toEqual(['edit', 'ask']);

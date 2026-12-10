@@ -1265,20 +1265,19 @@ export class Orchestrator extends ConversationStore {
       host = made.host;
       dispose = () => made.dispose();
       // Checked again once it is made: the project, the conversation or a stop may have moved on meanwhile.
-      const moved =
-        this.closing
-          ? 'The project is closing.'
-          : this.clearing
-            ? clearing.message
-            : this.compacting
-              ? compacting.message
-              : this.generation !== generation
-                ? 'The AI was stopped, so your message was not sent. It is still in the message box.'
-                : this.deps.session() !== session || this.opening !== opening || !here()
-                  ? 'That conversation is no longer open, so your message was not sent. It is still in the message box.'
-                  : this.runIn(conv.id) || conv.messages.length !== turns
-                    ? working.message
-                    : null;
+      const moved = this.closing
+        ? 'The project is closing.'
+        : this.clearing
+          ? clearing.message
+          : this.compacting
+            ? compacting.message
+            : this.generation !== generation
+              ? 'The AI was stopped, so your message was not sent. It is still in the message box.'
+              : this.deps.session() !== session || this.opening !== opening || !here()
+                ? 'That conversation is no longer open, so your message was not sent. It is still in the message box.'
+                : this.runIn(conv.id) || conv.messages.length !== turns
+                  ? working.message
+                  : null;
       if (moved) {
         void made.dispose().catch(() => undefined);
         return { ok: false, message: moved };
@@ -1398,7 +1397,12 @@ export class Orchestrator extends ConversationStore {
     count: unknown,
     conversationId?: string,
     recipient?: unknown
-  ): Promise<{ ok: boolean; message?: string; conversation?: Conversation; variations?: Array<{ conversationId: string; runId?: string }> }> {
+  ): Promise<{
+    ok: boolean;
+    message?: string;
+    conversation?: Conversation;
+    variations?: Array<{ conversationId: string; runId?: string }>;
+  }> {
     const opening = this.opening;
     const generation = this.generation;
     if (this.switchingNow) await this.switched();
@@ -1520,8 +1524,7 @@ export class Orchestrator extends ConversationStore {
         validation: [],
         canUndo: false
       };
-    } else if (children.length < count)
-      reply.result = { ...reply.result!, summary: variationsReply(children.length) };
+    } else if (children.length < count) reply.result = { ...reply.result!, summary: variationsReply(children.length) };
     await this.queueSave(transcript);
     const variations: Array<{ conversationId: string; runId?: string }> = [];
     const unsent: string[] = [];
@@ -1532,7 +1535,10 @@ export class Orchestrator extends ConversationStore {
       variations.push({ conversationId: conv.id, ...(r.runId ? { runId: r.runId } : {}) });
       if (!r.ok) unsent.push(`“${conv.title}” wasn’t started: ${r.message ?? 'it could not be sent.'}`);
     }
-    const message = [failed && children.length ? `Only ${children.length} of ${count} variations could be made: ${failed}` : null, ...unsent]
+    const message = [
+      failed && children.length ? `Only ${children.length} of ${count} variations could be made: ${failed}` : null,
+      ...unsent
+    ]
       .filter(Boolean)
       .join(' ');
     return {
@@ -2926,82 +2932,84 @@ export class Orchestrator extends ConversationStore {
     const webPageAsked = !!webPages && asksAboutLivePage(masked);
     /** The run's tools with each tool group open as `open` says. */
     const buildTools = (open: (g: ToolGroup) => boolean): RunTools =>
-      (run.target === 'draft' ? draftTools : (t: RunTools) => t)(contentModeRun(
-        withLibraryTools(
-          withBriefTool({
-            ...(stopAsked ? { stopAsked } : {}),
-            ...(webPageAsked ? { webPageAsked } : {}),
-            ...(importAsked || (open('import_posts') && !groupAsked.import_posts) ? { importAsked: true } : {}),
-            ...toolsForRun({
-              // A small model is offered the preview and History controls only when the request asks for them (#3863).
-              editor: delegation ? editor : { ...editor, asked: { preview: open('preview'), history: open('undo_redo') } },
-              state: session.state,
-              selection: authority.kind === 'selection' && !authority.others?.length ? selected : null,
-              // Layers selected together are each named by their ID (#2064).
-              group: authority.kind === 'selection' && authority.others?.length ? authority.owner : null,
-              // A part of a placement (as the run's authority reads it) never changes its component's design.
-              ...(authority.kind === 'selection' ? { selectionPart: !!authority.part } : {}),
-              widened: authority.kind === 'site' ? selected : null,
-              capabilities: toolCaps,
-              codeEnabled,
-              // Contract edits are visual changes to managed components: offered whenever the run may change a component's
-              // design (the whole site, a component edited everywhere, or a selection inside one), with or without
-              // Developer mode.
-              definitionOps: canEditContracts(authority),
-              definition: definitionRun,
-              // Until the user lets the run change more: a small model edits the design with its definition tools.
-              definitionTarget: definitionTarget(authority),
-              ...(componentTask ? { task: 'component' as const } : rebuild ? { task: 'rebuild' as const } : {}),
-              // A small site run sent with a post or layout open, or a component's design, is about it, whatever its words (#1961).
-              ...(open('components') || (authority.kind === 'site' && !!userMsg.context?.component) ? { componentRequest: true } : {}),
-              ...(svelteAsked ? { svelteRequest: true } : {}),
-              ...(open('collections') || (authority.kind === 'site' && (!!shownLayout || !!userMsg.context?.post))
-                ? { collectionRequest: true }
-                : {}),
-              ...(open('data_sources') ? { sourceRequest: true } : {}),
-              ...(open('remove_source') ? { sourceRemoval: true } : {}),
-              ...(open('performance') ? { performanceRequest: true } : {}),
-              ...(open('find_replace') ? { contentRequest: true } : {}),
-              ...(open('section_blocks') ? { blockRequest: true } : {}),
-              // Shop section schemas take room in a small model's request: it asks for them with the shop (#3863).
-              ...(open('shop') ? { shopRequest: true } : {}),
-              ...(endpointHost ? { endpoints: true } : {}),
-              ...(open('api_endpoints') ? { endpointRequest: true } : {}),
-              ...(shopifyHost ? { shopify: true } : {}),
-              ...(open('shop') ? { shopifyRequest: true } : {}),
-              ...(delegation ? { delegated: true } : {}),
-              ...(open('open_page') ? { pageRequest: true } : {}),
-              ...(open('editor_views') ? { openRequest: true } : {}),
-              ...(open('import_posts') ? { importRequest: true } : {}),
-              ...(session.readOnly ? { readOnly: true } : {}),
-              ...(open('save_version') ? { versionRequest: true } : {}),
-              ...(open('versions') ? { versionReadRequest: true } : {}),
-              // Only while it may change the whole site.
-              ...(open('restore_version') && authority.kind === 'site' ? { restoreRequest: true } : {}),
-              ...(open('review_editions') ? { reviewRequest: true } : {}),
-              ...(open('capture_review_edition') ? { captureRequest: true } : {}),
-              ...(open('download') ? { downloadRequest: true } : {}),
-              ...(webPages?.named() && this.deps.inspectWebsite ? { websiteRequest: true } : {}),
-              ...(describer ? { describer } : {}),
-              ...(codeWriter ? { codeWriter } : {}),
-              ...(notesWanted?.list ? { notesRequest: notesWanted } : {}),
-              attachedImages: !!userMsg.images?.length,
-              attachedFiles: attachedFiles.size > 0,
-              ...(webPages?.named() ? { webPages: true } : {}),
-              ask,
-              focused: onlyFocused,
-              page:
-                authority.kind === 'page' && Object.hasOwn(session.state.pages, authority.pageId)
-                  ? { route: session.state.pages[authority.pageId].route }
-                  : null,
-              entry: authority.kind === 'entry' ? { collectionId: authority.collectionId, entryId: authority.entryId } : null,
-              layout: authority.kind === 'template' ? { owner: authority.owner } : null
-            })
-          }),
-          open
-        ),
-        session.state
-      ));
+      (run.target === 'draft' ? draftTools : (t: RunTools) => t)(
+        contentModeRun(
+          withLibraryTools(
+            withBriefTool({
+              ...(stopAsked ? { stopAsked } : {}),
+              ...(webPageAsked ? { webPageAsked } : {}),
+              ...(importAsked || (open('import_posts') && !groupAsked.import_posts) ? { importAsked: true } : {}),
+              ...toolsForRun({
+                // A small model is offered the preview and History controls only when the request asks for them (#3863).
+                editor: delegation ? editor : { ...editor, asked: { preview: open('preview'), history: open('undo_redo') } },
+                state: session.state,
+                selection: authority.kind === 'selection' && !authority.others?.length ? selected : null,
+                // Layers selected together are each named by their ID (#2064).
+                group: authority.kind === 'selection' && authority.others?.length ? authority.owner : null,
+                // A part of a placement (as the run's authority reads it) never changes its component's design.
+                ...(authority.kind === 'selection' ? { selectionPart: !!authority.part } : {}),
+                widened: authority.kind === 'site' ? selected : null,
+                capabilities: toolCaps,
+                codeEnabled,
+                // Contract edits are visual changes to managed components: offered whenever the run may change a component's
+                // design (the whole site, a component edited everywhere, or a selection inside one), with or without
+                // Developer mode.
+                definitionOps: canEditContracts(authority),
+                definition: definitionRun,
+                // Until the user lets the run change more: a small model edits the design with its definition tools.
+                definitionTarget: definitionTarget(authority),
+                ...(componentTask ? { task: 'component' as const } : rebuild ? { task: 'rebuild' as const } : {}),
+                // A small site run sent with a post or layout open, or a component's design, is about it, whatever its words (#1961).
+                ...(open('components') || (authority.kind === 'site' && !!userMsg.context?.component) ? { componentRequest: true } : {}),
+                ...(svelteAsked ? { svelteRequest: true } : {}),
+                ...(open('collections') || (authority.kind === 'site' && (!!shownLayout || !!userMsg.context?.post))
+                  ? { collectionRequest: true }
+                  : {}),
+                ...(open('data_sources') ? { sourceRequest: true } : {}),
+                ...(open('remove_source') ? { sourceRemoval: true } : {}),
+                ...(open('performance') ? { performanceRequest: true } : {}),
+                ...(open('find_replace') ? { contentRequest: true } : {}),
+                ...(open('section_blocks') ? { blockRequest: true } : {}),
+                // Shop section schemas take room in a small model's request: it asks for them with the shop (#3863).
+                ...(open('shop') ? { shopRequest: true } : {}),
+                ...(endpointHost ? { endpoints: true } : {}),
+                ...(open('api_endpoints') ? { endpointRequest: true } : {}),
+                ...(shopifyHost ? { shopify: true } : {}),
+                ...(open('shop') ? { shopifyRequest: true } : {}),
+                ...(delegation ? { delegated: true } : {}),
+                ...(open('open_page') ? { pageRequest: true } : {}),
+                ...(open('editor_views') ? { openRequest: true } : {}),
+                ...(open('import_posts') ? { importRequest: true } : {}),
+                ...(session.readOnly ? { readOnly: true } : {}),
+                ...(open('save_version') ? { versionRequest: true } : {}),
+                ...(open('versions') ? { versionReadRequest: true } : {}),
+                // Only while it may change the whole site.
+                ...(open('restore_version') && authority.kind === 'site' ? { restoreRequest: true } : {}),
+                ...(open('review_editions') ? { reviewRequest: true } : {}),
+                ...(open('capture_review_edition') ? { captureRequest: true } : {}),
+                ...(open('download') ? { downloadRequest: true } : {}),
+                ...(webPages?.named() && this.deps.inspectWebsite ? { websiteRequest: true } : {}),
+                ...(describer ? { describer } : {}),
+                ...(codeWriter ? { codeWriter } : {}),
+                ...(notesWanted?.list ? { notesRequest: notesWanted } : {}),
+                attachedImages: !!userMsg.images?.length,
+                attachedFiles: attachedFiles.size > 0,
+                ...(webPages?.named() ? { webPages: true } : {}),
+                ask,
+                focused: onlyFocused,
+                page:
+                  authority.kind === 'page' && Object.hasOwn(session.state.pages, authority.pageId)
+                    ? { route: session.state.pages[authority.pageId].route }
+                    : null,
+                entry: authority.kind === 'entry' ? { collectionId: authority.collectionId, entryId: authority.entryId } : null,
+                layout: authority.kind === 'template' ? { owner: authority.owner } : null
+              })
+            }),
+            open
+          ),
+          session.state
+        )
+      );
     /**
      * The groups this step could be given and has not been (#2342): those whose tools the run would have with every group
      * it may be given open, and does not have now, or has with other parameters (SCHEMA_GROUPS, #3863).

@@ -772,12 +772,7 @@ export abstract class ConversationStore {
    * the history is cleared or a compaction is saved, and once the conversation is deleted. Nothing is left behind when
    * it fails.
    */
-  async forkConversation(
-    id: unknown,
-    options?: unknown,
-    current: () => boolean = () => true,
-    seed?: ForkStart
-  ): Promise<Conversation> {
+  async forkConversation(id: unknown, options?: unknown, current: () => boolean = () => true, seed?: ForkStart): Promise<Conversation> {
     const session = this.deps.session();
     const dir = this.chatDir();
     if (!session || !dir) throw new Error('No project open');

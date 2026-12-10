@@ -2283,8 +2283,7 @@ export class ProjectSession extends EventEmitter {
               opts.steps
                 ? 'Only the host’s decision lands a contributor’s proposal.'
                 : editorialSyncRefusal(base(), ops, opts.editorialSync);
-            if (editorial)
-              return { ok: false, revision: rev(), error: { code: 'SCOPE_MISMATCH', message: editorial, recoverable: false } };
+            if (editorial) return { ok: false, revision: rev(), error: { code: 'SCOPE_MISMATCH', message: editorial, recoverable: false } };
           }
           const context = {
             clipboards: this.clipboards,
@@ -2323,14 +2322,12 @@ export class ProjectSession extends EventEmitter {
             const refused = opts.briefWrite
               ? briefWriteRefusal(ops, opts.briefWrite, base().brief)
               : 'The project brief can only be changed in the editor, or with update_project_brief when the author asks for it.';
-            if (refused)
-              return { ok: false, revision: rev(), error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
+            if (refused) return { ok: false, revision: rev(), error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
           }
           // The site's author directory (#4325): a run changes it only as its author tool or replace_site_text composed (#4332).
           if ((opts.source === 'ai' || opts.runId) && ops.some(isAuthorOp)) {
             const refused = authorWriteRefusal(ops, opts.authorWrite);
-            if (refused)
-              return { ok: false, revision: rev(), error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
+            if (refused) return { ok: false, revision: rev(), error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
           }
           // Project health's rules (#4553) are the team's choice of what to be told about: changed in the editor alone.
           if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'health.setRule'))
@@ -2352,8 +2349,7 @@ export class ProjectSession extends EventEmitter {
             const refused = opts.taskWrite
               ? taskWriteRefusal(ops, opts.taskWrite)
               : 'The project’s to-do list can only be changed in the editor, or with update_project_tasks when the author asks for it.';
-            if (refused)
-              return { ok: false, revision: rev(), error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
+            if (refused) return { ok: false, revision: rev(), error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
           }
           // So are external sources' settings (#676), which name the secrets the user signs in with, apart from the one
           // mapping or converter the assistant's source tool tested (#680), as it tested it.
@@ -2365,8 +2361,7 @@ export class ProjectSession extends EventEmitter {
                 : opts.sourceWrite
                   ? sourceWriteRefusal(ops, opts.sourceWrite, base().sources)
                   : 'External sources can only be changed in the editor.';
-            if (refused)
-              return { ok: false, revision: rev(), error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
+            if (refused) return { ok: false, revision: rev(), error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
           }
           // So is the site's Shopify connection (#3218), saved only once Site settings > Shopify has tested the store, apart
           // from the one change an assistant's Shopify tool composed once it tested the demo store or read the product (#3222).
@@ -2374,17 +2369,12 @@ export class ProjectSession extends EventEmitter {
             const refused = opts.shopifyWrite
               ? shopifyGrantRefusal(base(), ops, opts.shopifyWrite)
               : 'The site’s Shopify connection can only be changed in Site settings > Shopify.';
-            if (refused)
-              return { ok: false, revision: rev(), error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
+            if (refused) return { ok: false, revision: rev(), error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
           }
           // A product or collection an assistant's batch names is one its bind tool read from the store, or one the project
           // has already (#3222): never one the model made up.
           if (opts.source === 'ai' || opts.runId) {
-            const made = unverifiedShopifyBindings(
-              base(),
-              ops,
-              opts.shopifyWrite?.kind === 'bind' ? opts.shopifyWrite.binding : undefined
-            );
+            const made = unverifiedShopifyBindings(base(), ops, opts.shopifyWrite?.kind === 'bind' ? opts.shopifyWrite.binding : undefined);
             if (made.length)
               return {
                 ok: false,
@@ -2402,8 +2392,7 @@ export class ProjectSession extends EventEmitter {
           // is the editor's.
           const ai = opts.source === 'ai' || !!opts.runId;
           const granted = ai && opts.collectionWrite ? collectionGrantRefusal(ops, opts.collectionWrite, base().collections) : null;
-          if (granted)
-            return { ok: false, revision: rev(), error: { code: 'SCOPE_MISMATCH', message: granted, recoverable: true } };
+          if (granted) return { ok: false, revision: rev(), error: { code: 'SCOPE_MISMATCH', message: granted, recoverable: true } };
           if (ai && !opts.collectionWrite && !opts.sourceSync && ops.some(isCollectionOperation))
             return {
               ok: false,
@@ -2440,8 +2429,7 @@ export class ProjectSession extends EventEmitter {
                   context
                 )
               : null;
-          if (inLayouts)
-            return { ok: false, revision: rev(), error: { code: 'SCOPE_MISMATCH', message: inLayouts, recoverable: true } };
+          if (inLayouts) return { ok: false, revision: rev(), error: { code: 'SCOPE_MISMATCH', message: inLayouts, recoverable: true } };
           // A library image's file is only ever one the importer checked and wrote.
           if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'asset.relink'))
             return {
@@ -2792,8 +2780,7 @@ export class ProjectSession extends EventEmitter {
               ),
               built
             );
-            if (problem)
-              return { ok: false, revision: rev(), error: { code: 'VALIDATION_FAILED', message: problem, recoverable: true } };
+            if (problem) return { ok: false, revision: rev(), error: { code: 'VALIDATION_FAILED', message: problem, recoverable: true } };
           }
           // A design built whole is generated here before it is saved: it must compile, for the server and the browser.
           const upserted = [
@@ -2815,8 +2802,7 @@ export class ProjectSession extends EventEmitter {
             } catch (e) {
               problem = `The design can't be generated: ${(e as Error).message}`;
             }
-            if (problem)
-              return { ok: false, revision: rev(), error: { code: 'VALIDATION_FAILED', message: problem, recoverable: true } };
+            if (problem) return { ok: false, revision: rev(), error: { code: 'VALIDATION_FAILED', message: problem, recoverable: true } };
           }
           // An import is checked place by place: a problem in what it brings is new even if another component has the same.
           let introduced: Diagnostic[];
@@ -2834,10 +2820,7 @@ export class ProjectSession extends EventEmitter {
             introduced = introduced.filter((d) => !madeRequiredBy(base(), next, asked, d));
             // Each step is one Undo can go back to: none may leave a problem the step before it did not have.
             for (let i = 0; stepStates && !introduced.length && i < stepStates.length; i++) {
-              introduced = introducedDiagnostics(
-                this.savingProblems(i ? stepStates[i - 1] : base()),
-                this.savingProblems(stepStates[i])
-              );
+              introduced = introducedDiagnostics(this.savingProblems(i ? stepStates[i - 1] : base()), this.savingProblems(stepStates[i]));
               refusedAt = stepStates[i];
             }
           } catch (e) {

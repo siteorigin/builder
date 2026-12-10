@@ -1296,8 +1296,7 @@ export function commitDraft(
     const next = await session.runDesignState(session.history, runId, id, docs);
     // Asked again with nothing more awaited before History is written: from there, the variation is kept.
     if (stillWanted && !stillWanted()) return stopped;
-    if (branchOf(session.history, id)?.head !== startRef || session.branchOwner === id)
-      return { ok: false, message: VARIATION_MOVED };
+    if (branchOf(session.history, id)?.head !== startRef || session.branchOwner === id) return { ok: false, message: VARIATION_MOVED };
     await installOrUndo(session, next);
     return { ok: true, ref: branchOf(next, id)!.head! };
   });

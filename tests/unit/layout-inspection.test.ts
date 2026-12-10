@@ -76,7 +76,9 @@ describe('a layout check of a page', () => {
     expect(report).toEqual({ viewportWidth: 390, issues: [], images: { failed: 0 } });
     // A page with nowhere to be loaded now is not measured at the preview's own route instead.
     const none = deps([], { state: () => draft, pageUrl: () => null });
-    expect(await inspectLayoutPage({ requestId: 'r2', pageId: home, width: 390 }, none.d)).toEqual({ error: 'The preview is not running.' });
+    expect(await inspectLayoutPage({ requestId: 'r2', pageId: home, width: 390 }, none.d)).toEqual({
+      error: 'The preview is not running.'
+    });
     expect(none.loads).toHaveLength(0);
   });
 

@@ -4646,7 +4646,8 @@ export class ProjectLifecycle {
     if ('error' in made) return { ok: false, message: made.error };
     const inlined = await inlinePackFonts(made.files, state, readPackFile);
     if ('error' in inlined) return { ok: false, message: inlined.error };
-    const stillShown = () => this.context.session === session && this.context.dev === dev && !!dev.url && this.openedAs(opening) === session;
+    const stillShown = () =>
+      this.context.session === session && this.context.dev === dev && !!dev.url && this.openedAs(opening) === session;
     if (!stillShown()) return notRunning;
     const root = this.stage ?? session.dir;
     // The lock is read again before writing into the project: a takeover the heartbeat has not seen yet gets nothing.

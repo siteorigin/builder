@@ -2206,10 +2206,7 @@ export function askAiAbout(ref: ElementRef | null, together = false) {
  * an element of a page or of the shared header or footer (never a component's design, which variations don't try).
  */
 export const variationsOfferedOn = (s: State, ref: ElementRef): boolean =>
-  editWithAiOffered(s) &&
-  !isRemoteShell(s) &&
-  !s.snapshot?.readOnly &&
-  (ref.owner.kind === 'page' || ref.owner.kind === 'shell');
+  editWithAiOffered(s) && !isRemoteShell(s) && !s.snapshot?.readOnly && (ref.owner.kind === 'page' || ref.owner.kind === 'shell');
 
 /**
  * Try variations… on element `ref` (#5176): Edit with AI on it (askAiAbout), the message the author then writes tried

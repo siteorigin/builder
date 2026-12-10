@@ -102,7 +102,9 @@ export function variationRunHost(draft: DraftSession, deps: VariationHostDeps): 
         { state: () => state, pageUrl: () => (deps.previewUrl() ? `${deps.previewUrl()}${made.path}` : null) }
       );
       // The state of the draft the page was made from: a check of the draft as it is now trusts only that one.
-      return report && typeof report === 'object' && !(report as { error?: unknown }).error ? { ...report, previewRevision: revision } : report;
+      return report && typeof report === 'object' && !(report as { error?: unknown }).error
+        ? { ...report, previewRevision: revision }
+        : report;
     } finally {
       held.readers--;
       if (held.stale && !held.readers) drop(key, held);
