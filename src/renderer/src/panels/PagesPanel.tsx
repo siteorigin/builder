@@ -2558,20 +2558,22 @@ function CollectionArchive(props: {
 /**
  * One collection: its name (with its settings a button away), one quieter line with its count and where its pages live
  * ("Lists only" when its entries have none of their own), then one line of actions: Edit layout for the layout its
- * entries' pages share, and Index settings, which discloses its index's settings in the card under it.
+ * entries' pages share, and Index settings, which discloses its index's settings in the card under it. `held` leaves only
+ * View index: for a guest, whose host has the layouts and settings, and in Content mode, which protects them (#5296).
  */
 function CollectionRow({
   state,
   id,
   open,
-  guest,
+  held,
   expanded,
   onIndex
 }: {
   state: ProjectState;
   id: string;
   open: 'entry' | 'index' | 'previewed' | null;
-  guest: boolean;
+  /** Whether its layout and settings are out of reach here. */
+  held: boolean;
   /** Whether its index settings are the ones open. */
   expanded: boolean;
   onIndex: (open: boolean) => void;
@@ -2583,10 +2585,18 @@ function CollectionRow({
   const paged = hasDetailPages(c.settings);
   const indexed = hasArchivePages(c.settings);
   const regionId = `pages-collection-index-${id}`;
+  // Held again once the entry being written is saved, from the editor's live state: Content mode can come on meanwhile,
+  // while this panel is hidden and draws the state it was hidden with.
   const openSettings = () =>
-    void saveOpenPost().then((ok) =>
-      ok ? setSettings(true) : toast('The entry you are writing has a change that is not saved yet. See the note beside it.', 'error')
-    );
+    void saveOpenPost().then((ok) => {
+      if (!ok) return toast('The entry you are writing has a change that is not saved yet. See the note beside it.', 'error');
+      const now = getState();
+      if (!guestEditorShown(now) && !contentMode(now.snapshot)) setSettings(true);
+    });
+  // Settings held once open are closed, not hidden, so unlocking design editing never opens them again by itself.
+  useEffect(() => {
+    if (held) setSettings(false);
+  }, [held]);
   const toggleRef = useRef<HTMLButtonElement>(null);
   // Set when the author opens the settings, so only that brings them into view, never settings remembered open.
   const opening = useRef(false);
@@ -2602,7 +2612,7 @@ function CollectionRow({
   }, [expanded, regionId]);
   const route = c.settings.route;
   return (
-    <li className={`pages-collection${open ? ' open' : ''}${guest ? '' : ' has-gear'}`} aria-current={open ? 'true' : undefined}>
+    <li className={`pages-collection${open ? ' open' : ''}${held ? '' : ' has-gear'}`} aria-current={open ? 'true' : undefined}>
       <span className="pages-collection-glyph">
         <Library aria-hidden="true" />
       </span>
@@ -2627,8 +2637,8 @@ function CollectionRow({
             {open === 'previewed' ? 'Index in the preview' : open === 'index' ? 'Index design open' : 'Entry layout open'}
           </span>
         )}
-        {guest
-          ? // The layout and settings are the host's: a guest only looks at the index.
+        {held
+          ? // The layout and settings are the host's, or protected by Content mode: the index can only be looked at.
             indexed && (
               <div className="pages-collection-buttons">
                 <button className="btn btn-sm" aria-label={`View index of ${name}`} onClick={() => viewIndex(route ?? '', name)}>
@@ -2662,15 +2672,15 @@ function CollectionRow({
               </div>
             )}
         {/* At the end of the name's line, but after the row's actions in the Tab order (the rare one), before its card. */}
-        {!guest && (
+        {!held && (
           <Tooltip side="right" label="Collection settings…">
             <button className="icon-btn sm pages-collection-gear" aria-label={`Collection settings of ${name}`} onClick={openSettings}>
               <Settings2 aria-hidden="true" />
             </button>
           </Tooltip>
         )}
-        {!guest && indexed && !expanded && <div id={regionId} hidden />}
-        {!guest && indexed && expanded && (
+        {!held && indexed && !expanded && <div id={regionId} hidden />}
+        {!held && indexed && expanded && (
           <CollectionArchive
             id={regionId}
             collectionId={id}
@@ -2685,7 +2695,7 @@ function CollectionRow({
           />
         )}
       </div>
-      {settings && !guest && <CollectionSchemaDialog collectionId={id} onClose={() => setSettings(false)} />}
+      {settings && !held && <CollectionSchemaDialog collectionId={id} onClose={() => setSettings(false)} />}
     </li>
   );
 }
@@ -2699,6 +2709,8 @@ function CollectionLayouts({ state }: { state: ProjectState }) {
   const template = useStore((s) => s.templateMode);
   // A guest's, or a copy editor's the author views the editor as (#5206).
   const guest = useStore(guestEditorShown);
+  // Content mode (#2403) refuses every change to a collection's layout and settings (#5296).
+  const locked = useStore((s) => contentMode(s.snapshot));
   // The index the site's preview went to is what the canvas shows, whatever layout is open under it (#3102).
   const previewedAt = useStore(previewAddress);
   const previewed = previewedAt === null ? null : previewPlace(state, previewedAt);
@@ -2729,7 +2741,13 @@ function CollectionLayouts({ state }: { state: ProjectState }) {
       label="Collections"
       count={ids.length}
       current={current ? `${state.collections[current].settings.name}: ${currentWhat[openOf(current)!]}` : null}
-      note={guest ? 'Only the host can change collection layouts and settings.' : undefined}
+      note={
+        guest
+          ? 'Only the host can change collection layouts and settings.'
+          : locked
+            ? `Collection layouts and settings are part of the site’s design. ${CONTENT_MODE_UNLOCK}`
+            : undefined
+      }
     >
       {ids.map((id) => (
         <CollectionRow
@@ -2737,7 +2755,7 @@ function CollectionLayouts({ state }: { state: ProjectState }) {
           state={state}
           id={id}
           open={openOf(id)}
-          guest={guest}
+          held={guest || locked}
           expanded={indexOpen === id}
           onIndex={(open) => {
             const next = open ? id : null;

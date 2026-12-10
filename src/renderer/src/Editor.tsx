@@ -983,7 +983,9 @@ export function Editor() {
     // Site settings stays: its Project group, the design lock among it, is still the author's (#2897).
     if (s.rightTab === 'styles') setState({ rightTab: 'inspect' });
     if (s.definitionMode) setState({ definitionMode: null });
-    if (s.templateMode && s.mode === 'edit') setState({ templateMode: null });
+    // What was selected in the layout goes with it, so the Inspector never offers the layout's words to change (#5296).
+    if (s.templateMode && s.mode === 'edit')
+      setState({ templateMode: null, ...(s.selection?.owner.kind === 'template' ? { selection: null } : {}) });
   }, [contentOn, leftTab, rightTab, definitionModeOn, templateModeOn, editMode]);
   // AI features turned off (#3385) take the AI column with them, from this computer's project or the host's: the right
   // panel shows in the place it took, as it does for a guest without one (#3008).

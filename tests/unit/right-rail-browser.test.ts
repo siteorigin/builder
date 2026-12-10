@@ -663,6 +663,19 @@ describe.skipIf(!browserInstalled)('the right rail (#2965)', { timeout: 120_000 
     expect(await page!.locator('#dock-panel-styles').count()).toBe(0);
   });
 
+  it('leaves a collection’s layout and what was selected in it when Content mode turns on (#5296)', async () => {
+    await open(1440);
+    // A layout open with one of its elements selected, as editing it leaves them.
+    await page!.evaluate(
+      `window.__set({ templateMode: { collectionId: 'posts', entryId: null }, selection: { owner: { kind: 'template', id: 'posts' }, instancePath: [], nodeId: 'n1' } })`
+    );
+    await page!.evaluate(
+      `(() => { const s = window.__store.getState(); window.__store.setState({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, manifest: { ...s.snapshot.state.manifest, editingMode: 'content' } } } }); })()`
+    );
+    await expect.poll(() => page!.evaluate('window.__store.getState().templateMode')).toBeNull();
+    expect(await page!.evaluate('window.__store.getState().selection')).toBeNull();
+  });
+
   const offers: [string, { role?: Role; content?: boolean }, readonly string[]][] = [
     ['a collaborator', { role: 'collaborator' }, ['AI', 'Inspector', 'Site styles']],
     ['a viewer', { role: 'viewer' }, ['Inspector', 'Site styles']],
