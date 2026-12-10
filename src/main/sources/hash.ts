@@ -4,17 +4,27 @@
  * was read at this time, so a signed link that changes on every read changes nothing.
  */
 import { createHash } from 'node:crypto';
-import { imageKey, isImageRef, type NormalizedRecord } from './protocol';
+import { imageKey, isImageRef, TEXT_IMAGE, textImages, type NormalizedRecord } from './protocol';
 
-/** `v` as JSON with every object's keys sorted, and each picture as its identity. */
+/** An object as JSON with its keys sorted, each value in its canonical form. */
+function objectForm(o: Record<string, unknown>): string {
+  const keys = Object.keys(o)
+    .filter((k) => o[k] !== undefined)
+    .sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonical(o[k])}`).join(',')}}`;
+}
+
+/**
+ * `v` as JSON with every object's keys sorted, and each picture as its identity: a picture reference, and a picture
+ * in text (an image block whose asset is `$image:` and its address) by the identity textImages gives it.
+ */
 export function canonical(v: unknown): string {
   if (isImageRef(v)) return JSON.stringify({ $image: imageKey(v.$image), alt: v.$image.alt ?? '' });
   if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`;
   if (v && typeof v === 'object') {
-    const keys = Object.keys(v)
-      .filter((k) => (v as Record<string, unknown>)[k] !== undefined)
-      .sort();
-    return `{${keys.map((k) => `${JSON.stringify(k)}:${canonical((v as Record<string, unknown>)[k])}`).join(',')}}`;
+    const o = v as Record<string, unknown>;
+    const [inText] = o.type === 'image' && typeof o.assetId === 'string' && o.assetId.startsWith(TEXT_IMAGE) ? textImages([o]) : [];
+    return objectForm(inText ? { ...o, assetId: `${TEXT_IMAGE}${imageKey(inText)}` } : o);
   }
   return JSON.stringify(v ?? null);
 }

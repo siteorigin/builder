@@ -26,6 +26,7 @@ import { decodeEntities } from '@shared/html-entities';
 import { checkCanonicalUrl } from '@shared/seo';
 import { MAX_AUDIO_URL, audioUrlProblem } from '@shared/audio';
 import {
+  derivedImageId,
   isImageRef,
   kindOf,
   MAX_DETAIL,
@@ -33,6 +34,10 @@ import {
   type ListKind,
   type NormalizedRecord,
   type RecordSeo,
+  signedImageId,
+  textWithoutSignatures,
+  unsignedText,
+  unsignedUrl,
   type SourceImageRef,
   type TermNames
 } from './protocol';
@@ -50,9 +55,12 @@ const DAY = /^(\d{4}-\d{2}-\d{2})(?:$|[Tt ]\d{2}:\d{2})/;
 const DAY_TIME =
   /^(\d{4}-\d{2}-\d{2})(?:[Tt ]((?:[01]\d|2[0-3]):[0-5]\d)(?::[0-5]\d(?:\.\d+)?)?(?:[Zz]|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?)?$/;
 
-/** Text as one line, cut to `max` characters at a word where it can be, and never inside a character. */
+/**
+ * Text as one line, cut to `max` characters at a word where it can be, and never inside a character. A signed web
+ * address in it loses its signature first (#5364): a cut could otherwise leave half a signature no longer known as one.
+ */
 export function oneLine(v: string, max: number): string {
-  const t = v.replace(/\s+/g, ' ').trim();
+  const t = unsignedText(v).replace(/\s+/g, ' ').trim();
   if (t.length <= max) return t;
   let cut = '';
   for (const ch of t) {
@@ -115,6 +123,19 @@ const noAsset = (v: unknown): boolean => {
   return typeof o._type === 'string' && absent(o.asset) && !['url', 'src', 'source_url', 'file', 'fields'].some((k) => Object.hasOwn(o, k));
 };
 
+/** The places an object describing a picture says where its file is, each CMS in its own way. */
+const IMAGE_URL_PATHS = ['url', 'src', 'source_url', 'fields.file.url', 'file.url', 'asset.url', 'external.url'];
+
+/** The object that gives a picture's address (`asset` for `asset.url`), within the object describing it. */
+function imageHolder(o: Record<string, unknown>): Record<string, unknown> {
+  for (const path of IMAGE_URL_PATHS) {
+    if (typeof readPath(o, path) !== 'string') continue;
+    const holder = path.includes('.') ? readPath(o, path.slice(0, path.lastIndexOf('.'))) : o;
+    return holder && typeof holder === 'object' && !Array.isArray(holder) ? (holder as Record<string, unknown>) : o;
+  }
+  return o;
+}
+
 /** A web address as a picture's, from the address itself or an object holding one (a CMS's asset). */
 function imageUrl(v: unknown): string | undefined {
   if (typeof v === 'string') {
@@ -124,8 +145,9 @@ function imageUrl(v: unknown): string | undefined {
   }
   if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
   const o = v as Record<string, unknown>;
-  // Contentful's asset, Sanity's, Strapi's and WordPress's media: each says where the file is in its own way.
-  for (const path of ['url', 'src', 'source_url', 'fields.file.url', 'file.url', 'asset.url']) {
+  // Contentful's asset, Sanity's, Strapi's and WordPress's media, and Notion's file (or its link to one elsewhere):
+  // each says where the file is in its own way.
+  for (const path of IMAGE_URL_PATHS) {
     const u = readPath(o, path);
     if (typeof u === 'string') return imageUrl(u);
   }
@@ -141,12 +163,110 @@ function imageAlt(v: unknown): string | undefined {
   return undefined;
 }
 
-/** A picture reference for an address, with what the source calls it. */
+/**
+ * Whether a picture's address is one Airtable signs in its path, a new one on every read (#5364): nothing in the
+ * address names the file, so only the attachment's own ID can.
+ */
+function pathSigned(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.toLowerCase().replace(/\.+$/, '');
+    return host === 'airtableusercontent.com' || host.endsWith('.airtableusercontent.com');
+  } catch {
+    return false;
+  }
+}
+
+/** The ID a source gives its own file, on the object it describes it with: text, or a whole number. */
+function ownId(o: Record<string, unknown> | undefined): string | undefined {
+  const id = o?.id;
+  if (typeof id === 'string' && id.trim() && id.length <= 512) return id;
+  return typeof id === 'number' && Number.isSafeInteger(id) ? String(id) : undefined;
+}
+
+/**
+ * What a source says, beside a file's ID, that changes when another file is put in its place under the same ID: its
+ * version or revision, a digest of its bytes, its size and dimensions, or when it last changed. Read from the object
+ * that describes the file, by these names only.
+ */
+const REPLACED_BY = [
+  'version',
+  'revision',
+  'etag',
+  'hash',
+  'checksum',
+  'digest',
+  'md5',
+  'sha1',
+  'sha256',
+  'size',
+  'width',
+  'height',
+  'updatedAt',
+  'updated_at',
+  'modified',
+  'modifiedAt'
+] as const;
+
+/** The values of REPLACED_BY a file's object gives, by name, each text or a number: what says it was replaced. */
+function replacedBy(o: Record<string, unknown>): Array<[string, string | number]> {
+  return REPLACED_BY.flatMap((k): Array<[string, string | number]> => {
+    const v = o[k];
+    return (typeof v === 'string' && v.length <= 200) || (typeof v === 'number' && Number.isFinite(v)) ? [[k, v]] : [];
+  });
+}
+
+/**
+ * A picture's identity beyond its address (#5364), so a record whose picture addresses change on every read is neither
+ * fetched nor written again while its pictures are the same, and is when one is replaced. A file the source describes
+ * with an ID or what says it was replaced (REPLACED_BY), on the object giving its address or the one describing it, is
+ * known by those and its address without any signature: all of it but the address when Airtable signs the address in
+ * its path, which then names nothing. A file described by its address alone, signed in its query, is known by the
+ * file's own address (signedImageId). Undefined when the address is the picture's only identity.
+ */
+function stableImageId(v: unknown, url: string): string | undefined {
+  const o = v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+  // What the object giving the address says of its file, then what the object describing the picture says.
+  const holder = o && imageHolder(o);
+  // Both, when the object giving the address and the one describing the picture each name the file in their own way.
+  // An ID given as a signed address is known by it without its signature, as every address is.
+  const ids = [...new Set([ownId(holder), ownId(o)].filter((x): x is string => x !== undefined).map(unsignedText))];
+  const id = ids.length ? ids : undefined;
+  const signals = holder && o ? [...replacedBy(holder), ...(holder === o ? [] : replacedBy(o))] : [];
+  if (id !== undefined || signals.length) {
+    // An address Airtable signs in its path names nothing, so a file with no ID there has nothing to be known by.
+    if (pathSigned(url)) return id === undefined ? undefined : derivedImageId('file', [id, signals, null]);
+    return derivedImageId('file', [id ?? null, signals, unsignedUrl(url) ?? url]);
+  }
+  return pathSigned(url) ? undefined : signedImageId(url);
+}
+
+/** What the source calls a picture's file (an Airtable attachment's `filename`), for the library: never its address. */
+function imageName(v: unknown): string | undefined {
+  const name = v && typeof v === 'object' && !Array.isArray(v) ? (v as { filename?: unknown }).filename : undefined;
+  const stem = typeof name === 'string' ? name.trim().replace(/\.[A-Za-z0-9]+$/, '') : '';
+  return stem ? stem.slice(0, 200) : undefined;
+}
+
+/**
+ * A picture reference for an address, with what the source calls it and, when its address changes on every read, who
+ * it is (stableImageId). A reference an adapter already made is kept as it is, its identity the adapter's.
+ */
 export function imageRef(v: unknown, alt?: string): SourceImageRef | undefined {
+  if (isImageRef(v)) {
+    const { url, name, alt: own } = v.$image;
+    // One given no ID is known by its address, as a mapped one is.
+    const id = v.$image.id ?? signedImageId(url);
+    const given = alt ?? own;
+    return {
+      $image: { url, ...(id !== undefined ? { id } : {}), ...(name !== undefined ? { name } : {}), ...(given ? { alt: given } : {}) }
+    };
+  }
   const url = imageUrl(v);
   if (!url) return undefined;
   const given = alt ?? imageAlt(v);
-  return { $image: { url, ...(given ? { alt: given } : {}) } };
+  const id = stableImageId(v, url);
+  const name = imageName(v);
+  return { $image: { url, ...(id ? { id } : {}), ...(name ? { name } : {}), ...(given ? { alt: given } : {}) } };
 }
 
 /**
@@ -454,7 +574,8 @@ export function withRowIds(field: string, rows: readonly unknown[]): unknown[] {
   );
   return rows.map((r) => {
     if (!r || typeof r !== 'object' || Array.isArray(r) || (r as { id?: unknown }).id !== undefined) return r;
-    const what = canonical(r);
+    // What it says without any signature (#5364): a signed address that changes on every read never changes its ID.
+    const what = canonical(textWithoutSignatures(r));
     let n = held.get(what) ?? 0;
     let id = rowIdOf(field, ['held', what, n]);
     while (given.has(id)) id = rowIdOf(field, ['held', what, ++n]);
@@ -648,13 +769,14 @@ export function shapeConverted(r: unknown, fields: FieldKinds): unknown {
   if (!r || typeof r !== 'object' || Array.isArray(r)) return r;
   const o = { ...(r as Record<string, unknown>) };
   if (typeof o.externalId === 'number') o.externalId = String(o.externalId);
-  if (typeof o.featuredImage === 'string') o.featuredImage = imageRef(o.featuredImage);
+  if (typeof o.featuredImage === 'string' || isImageRef(o.featuredImage)) o.featuredImage = imageRef(o.featuredImage);
   if (o.values && typeof o.values === 'object' && !Array.isArray(o.values)) {
     const values = { ...(o.values as Record<string, unknown>) };
     for (const [k, v] of Object.entries(values)) {
       if (!Object.hasOwn(fields, k)) continue;
       const kind = fields[k];
-      if (kind === 'image' && typeof v === 'string') values[k] = imageRef(v);
+      // A picture given by its address, or as a reference with no ID, is known as a mapped one is (#5364).
+      if (kind === 'image' && (typeof v === 'string' || isImageRef(v))) values[k] = imageRef(v);
       // A rich text field holds words only, as a mapping reads it: a section heading steps down, and pictures, code,
       // tables and rules are left as words or out.
       else if (kind === 'richtext' && Array.isArray(v)) values[k] = withoutArticleForms(v as RichText);
@@ -668,7 +790,7 @@ export function shapeConverted(r: unknown, fields: FieldKinds): unknown {
               if (!Object.hasOwn(kind.cells, cell)) continue;
               // A cell the record has nothing for is left out, so the row gives it its default.
               if (cv === null) delete r[cell];
-              else if (kind.cells[cell] === 'image' && typeof cv === 'string') r[cell] = imageRef(cv);
+              else if (kind.cells[cell] === 'image' && (typeof cv === 'string' || isImageRef(cv))) r[cell] = imageRef(cv);
               else if (kind.cells[cell] === 'richtext' && Array.isArray(cv)) r[cell] = withoutArticleForms(cv as RichText);
             }
             return r;

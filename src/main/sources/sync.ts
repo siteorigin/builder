@@ -34,7 +34,7 @@ import type { SourceSyncGrant } from '@engine/sources';
 import { SyncError, syncFailureMessage, type SyncResult, type SyncRunner } from './client';
 import type { SecretStore } from './secrets';
 import type { ApprovalStore } from './approvals';
-import { SAMPLE_SIZE, type FieldKinds, type NormalizedRecord, type TermNames } from './protocol';
+import { SAMPLE_SIZE, withoutSignedUrls, type FieldKinds, type NormalizedRecord, type TermNames } from './protocol';
 import { openSpool, type Spool } from './spool';
 import { knownHashes, planIsEmpty, planSourceSync, SyncPlanError, syncOperations, type SyncPlan } from './reconcile';
 import { REDACTED, redactSecrets } from './redact';
@@ -364,6 +364,25 @@ export async function sampleSource(
   source: SourceDoc,
   opts: { offline?: boolean } = {}
 ): Promise<SourceSampleResult> {
+  return unsignedView(await readSample(deps, state, source, opts));
+}
+
+/**
+ * What a Test or the assistant is shown of a source, with no picture's signed address in it (#5364): only the file's
+ * own address, without its signature (withoutSignedUrls). A sheet's columns and a website's feeds are the author's to
+ * choose from as the source names them, and are kept as they are.
+ */
+function unsignedView<T extends object>(r: T): T {
+  return Object.fromEntries(Object.entries(r).map(([k, v]) => [k, k === 'table' || k === 'feeds' ? v : withoutSignedUrls(v)])) as T;
+}
+
+/** A Test of `source`, as sampleSource shows it but with every address as the source gave it. */
+async function readSample(
+  deps: Pick<SyncDeps, 'runner' | 'secrets' | 'signal' | 'now'>,
+  state: ProjectState,
+  source: SourceDoc,
+  opts: { offline?: boolean }
+): Promise<SourceSampleResult> {
   const missing = converterMissing(source);
   if (missing) return { ok: false, code: 'converter', message: missing };
   const projectId = state.manifest.projectId;
@@ -523,6 +542,15 @@ export type SourceInspection = { ok: true; raw: unknown[]; total: number } | { o
  * Nothing is written and no picture fetched, and nothing comes back that holds one of the user's secrets.
  */
 export async function inspectSource(
+  deps: Pick<SyncDeps, 'runner' | 'secrets' | 'approvals' | 'signal'>,
+  state: ProjectState,
+  source: SourceDoc
+): Promise<SourceInspection> {
+  return unsignedView(await readInspection(deps, state, source));
+}
+
+/** An inspection of `source`, as inspectSource shows it but with every address as the source gave it. */
+async function readInspection(
   deps: Pick<SyncDeps, 'runner' | 'secrets' | 'approvals' | 'signal'>,
   state: ProjectState,
   source: SourceDoc
