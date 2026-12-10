@@ -1947,4 +1947,409 @@ describe('forking a conversation (#5166)', () => {
       await until(() => history(env.dir).branches === undefined, 'the branch to be let go');
     });
   });
+
+  describe('opening a conversation with its design (#5170)', () => {
+    const history = (dir: string) =>
+      JSON.parse(readFileSync(join(dir, '.siteorigin', 'history', 'history.json'), 'utf8')) as {
+        branches?: Record<string, { base: string | null; head: string | null }>;
+        turnStates?: { runId: string; ref: string }[];
+      };
+    const siteName = (dir: string, ref: string | null) => {
+      const blob = (h: string) => readFileSync(join(dir, '.siteorigin', 'history', 'blobs', `${h}.json`), 'utf8');
+      const docs = (JSON.parse(blob(ref!)) as { docs: Record<string, string> }).docs;
+      return (JSON.parse(blob(docs['siteorigin/site.json'])) as { name: string }).name;
+    };
+    const rename = async (env: Awaited<ReturnType<typeof setup>>, name: string) =>
+      expect((await env.session.apply({ operations: [{ type: 'site.update', name }] }, { label: 'Rename site' })).ok).toBe(true);
+    /** A conversation and a fork of it whose designs differ: the parent, renamed since, open in the editor. */
+    async function diverged() {
+      const env = await setup();
+      const parent = await env.ask('Make a launch checklist');
+      const fork = await env.orch.forkConversation(parent);
+      await rename(env, 'In the parent');
+      return { ...env, parent, fork: fork.id };
+    }
+
+    it('puts each conversation’s design on the site as it opens, from its file or from memory, and says so once', async () => {
+      const env = await diverged();
+      const opened = await env.orch.openConversation(env.fork);
+      expect(opened.checkout).toEqual({ status: 'applied', revision: env.session.revision });
+      expect(env.session.state.site.name).toBe('Studio');
+      // Said in the answer alone: never kept with the thread, in memory or in its file.
+      expect(env.orch.conversation!.checkout).toBeUndefined();
+      await rename(env, 'In the fork');
+
+      // The parent is in memory (its request ended in this opening): the same.
+      expect((await env.orch.openConversation(env.parent)).checkout).toMatchObject({ status: 'applied' });
+      expect(env.session.state.site.name).toBe('In the parent');
+      expect(existsSync(env.file(env.parent)) && env.stored(env.parent).checkout).toBe(undefined);
+      const branches = history(env.dir).branches!;
+      expect(siteName(env.dir, branches[env.fork].head)).toBe('In the fork');
+      expect(siteName(env.dir, branches[env.parent].head)).toBe('In the parent');
+
+      // Opened again, or a conversation with the same design: nothing to say, nothing written.
+      const revision = env.session.revision;
+      const shown = env.orch.conversation;
+      expect(await env.orch.openConversation(env.parent)).toBe(shown);
+      const twin = await env.orch.forkConversation(env.parent);
+      expect((await env.orch.openConversation(twin.id)).checkout).toBeUndefined();
+      expect(env.session.revision).toBe(revision);
+    });
+
+    it('opens another conversation to be read while a request holds the site, and loads it once the request has ended', async () => {
+      const env = await diverged();
+      env.adapter.hold = true;
+      expect(await env.orch.send('Tighten the hero', env.ctx, env.parent)).toMatchObject({ ok: true });
+      await until(() => env.adapter.waiting, 'the request to reach the model');
+
+      const read = await env.orch.openConversation(env.fork);
+      expect(read.id).toBe(env.fork);
+      expect(read.checkout).toEqual({ status: 'blocked', message: expect.stringContaining('still working in “Make a launch checklist”') });
+      expect(env.session.state.site.name).toBe('In the parent');
+      // The site's saves are still the request's conversation's.
+      expect(env.session.branchNow()).toBe(env.parent);
+      // Back to the request's own conversation: the site as the request has it.
+      expect((await env.orch.openConversation(env.parent)).checkout).toBeUndefined();
+      expect((await env.orch.openConversation(env.fork)).checkout?.status).toBe('blocked');
+
+      env.adapter.hold = false;
+      env.adapter.release();
+      await until(() => !env.orch.busy, 'the request to finish');
+      // Sent in it while another's design holds the site: its design is put there first, and the message waits for a look.
+      const sent = await env.orch.send('Make it blue', env.ctx, env.fork);
+      expect(sent).toEqual({ ok: false, message: expect.stringContaining('The site now shows this conversation’s design') });
+      expect(env.session.state.site.name).toBe('Studio');
+      expect(env.session.branchNow()).toBe(env.fork);
+      expect((await env.orch.openConversation(env.fork)).checkout).toBeUndefined();
+      expect(await env.orch.send('Make it blue', env.ctx, env.fork)).toMatchObject({ ok: true });
+      await until(() => !env.orch.busy, 'the request to finish');
+    });
+
+    it('queues a request sent in another conversation while one holds the site, and starts it on its own design (#5169)', async () => {
+      const env = await diverged();
+      env.adapter.hold = true;
+      expect(await env.orch.send('Tighten the hero', env.ctx, env.parent)).toMatchObject({ ok: true });
+      await until(() => env.adapter.waiting, 'the request to reach the model');
+      const asked = env.adapter.seen.length;
+      expect((await env.orch.openConversation(env.fork)).checkout?.status).toBe('blocked');
+      // Sent in the fork, opened to be read: it waits its turn, the site still the parent's request's.
+      expect(await env.orch.send('Make it blue', env.ctx, env.fork)).toMatchObject({ ok: true });
+      expect(env.session.state.site.name).toBe('In the parent');
+      expect(env.session.branchNow()).toBe(env.parent);
+      expect(env.adapter.seen).toHaveLength(asked);
+
+      // As it starts, the fork's design is put on the site, and the parent's stays its own head.
+      env.adapter.release();
+      await until(() => env.adapter.seen.length === asked + 1 && env.adapter.waiting, 'the fork’s request to reach the model');
+      expect(env.session.state.site.name).toBe('Studio');
+      expect(env.session.branchNow()).toBe(env.fork);
+      expect(siteName(env.dir, history(env.dir).branches![env.parent].head)).toBe('In the parent');
+      env.adapter.hold = false;
+      env.adapter.release();
+      await until(() => !env.orch.busy, 'both requests to finish');
+      const turn = (await env.orch.readConversation(env.fork)).conversation.messages.at(-1)!;
+      expect(turn.result?.status).toBe('no-changes');
+    });
+
+    it('starts an edit sent beside another conversation’s question on its own design, and answers a question there as the site is', async () => {
+      const env = await diverged();
+      env.adapter.hold = true;
+      const question = await env.orch.send('What does the hero say?', { ...env.ctx, mode: 'ask' }, env.parent);
+      expect(question).toMatchObject({ ok: true });
+      await until(() => env.adapter.waiting, 'the question to reach the model');
+      const asked = env.adapter.seen.length;
+      expect((await env.orch.openConversation(env.fork)).checkout?.status).toBe('blocked');
+      // A question going holds no canvas (#5169): the edit starts at once, on the fork's design.
+      expect(await env.orch.send('Make it blue', env.ctx, env.fork)).toMatchObject({ ok: true });
+      await until(() => env.adapter.seen.length === asked + 1, 'the edit to reach the model');
+      expect(env.session.state.site.name).toBe('Studio');
+      expect(env.session.branchNow()).toBe(env.fork);
+      env.adapter.hold = false;
+      env.adapter.release();
+      await until(() => !env.orch.busy, 'both requests to finish');
+      // The question ended with the fork's design on the site: it left nothing of the parent's to fork from.
+      expect((history(env.dir).turnStates ?? []).some((t) => t.runId === question.runId)).toBe(false);
+
+      // A collaborator's question, with the parent shown again to be read beside a request: about the preview as it is.
+      env.adapter.hold = true;
+      expect(await env.orch.send('Tighten the hero', env.ctx, env.fork)).toMatchObject({ ok: true });
+      await until(() => env.adapter.waiting, 'the request to reach the model');
+      expect((await env.orch.openConversation(env.parent)).checkout?.status).toBe('blocked');
+      env.adapter.hold = false;
+      env.adapter.release();
+      await until(() => !env.orch.busy, 'the request to finish');
+      const guest = { guestName: 'Sam', grantId: 'g_1', accept: () => null, check: () => null };
+      const revision = env.session.revision;
+      const before = env.adapter.seen.length;
+      expect(await env.orch.send('What is on this page?', { ...env.ctx, mode: 'ask' }, undefined, undefined, guest)).toMatchObject({
+        ok: true
+      });
+      await until(() => !env.orch.busy, 'the question to finish');
+      expect(env.adapter.seen.length).toBe(before + 1);
+      expect(env.session.state.site.name).toBe('Studio');
+      expect(env.session.revision).toBe(revision);
+    });
+
+    it('takes a question sent while a waiting request’s design is being put on the site', async () => {
+      const env = await diverged();
+      env.adapter.hold = true;
+      expect(await env.orch.send('Tighten the hero', env.ctx, env.parent)).toMatchObject({ ok: true });
+      await until(() => env.adapter.waiting, 'the request to reach the model');
+      await env.orch.openConversation(env.fork);
+      expect(await env.orch.send('Make it blue', env.ctx, env.fork)).toMatchObject({ ok: true });
+      const third = (await env.orch.forkConversation(env.parent)).id;
+      expect((await env.orch.openConversation(third)).checkout?.status).toBe('blocked');
+      // The fork's design is held on its way to the site as its request starts.
+      let gate!: () => void;
+      const held = new Promise<void>((r) => (gate = r));
+      let starting = false;
+      const checkout = env.session.checkoutBranch.bind(env.session);
+      vi.spyOn(env.session, 'checkoutBranch').mockImplementation(async (id, ask) => {
+        if (ask.sentWith !== undefined) {
+          starting = true;
+          await held;
+        }
+        return checkout(id, ask);
+      });
+      env.adapter.hold = false;
+      env.adapter.release();
+      await until(() => starting, 'the fork’s request to start');
+      const asking = env.orch.send('What changed?', { ...env.ctx, mode: 'ask' }, third);
+      gate();
+      const answered = await asking;
+      expect(answered).toMatchObject({ ok: true });
+      await until(() => !env.orch.busy, 'every request to finish');
+      expect(env.session.branchNow()).toBe(env.fork);
+      const turn = (await env.orch.readConversation(third)).conversation.messages.find((m) => m.runId === answered.runId);
+      expect(turn?.result?.status).toBe('no-changes');
+    });
+
+    it('turns a collaborator’s question away when the preview changed while it was sent', async () => {
+      const env = await diverged();
+      let gate!: () => void;
+      const held = new Promise<void>((r) => (gate = r));
+      let switching = false;
+      const checkout = env.session.checkoutBranch.bind(env.session);
+      vi.spyOn(env.session, 'checkoutBranch').mockImplementation(async (id, ask) => {
+        switching = true;
+        await held;
+        return checkout(id, ask);
+      });
+      const opening = env.orch.openConversation(env.fork);
+      await until(() => switching, 'the fork’s design to be on its way');
+      const guest = { guestName: 'Sam', grantId: 'g_1', accept: () => null, check: () => null };
+      const asking = env.orch.send('What is on this page?', { ...env.ctx, mode: 'ask' }, undefined, undefined, guest);
+      gate();
+      expect((await opening).checkout?.status).toBe('applied');
+      expect(await asking).toEqual({ ok: false, message: expect.stringContaining('design changed') });
+    });
+
+    it('starts a request that waited on its conversation’s design when another put the same one there first', async () => {
+      const env = await diverged();
+      expect((await env.orch.openConversation(env.fork)).checkout?.status).toBe('applied');
+      const twin = (await env.orch.forkConversation(env.fork)).id;
+      expect((await env.orch.openConversation(env.parent)).checkout?.status).toBe('applied');
+      env.adapter.hold = true;
+      expect(await env.orch.send('Tighten the hero', env.ctx, env.parent)).toMatchObject({ ok: true });
+      await until(() => env.adapter.waiting, 'the request to reach the model');
+      await env.orch.openConversation(env.fork);
+      expect(await env.orch.send('Make it blue', env.ctx, env.fork)).toMatchObject({ ok: true });
+      await env.orch.openConversation(twin);
+      const sent = await env.orch.send('Make it green', env.ctx, twin);
+      expect(sent).toMatchObject({ ok: true });
+      env.adapter.hold = false;
+      env.adapter.release();
+      await until(() => !env.orch.busy, 'every request to finish');
+      // The fork's request put the design they share on the site: the twin's starts on it, and holds it.
+      const turn = (await env.orch.readConversation(twin)).conversation.messages.find((m) => m.runId === sent.runId);
+      expect(turn?.result?.status).toBe('no-changes');
+      expect(env.session.branchNow()).toBe(twin);
+      expect(env.session.state.site.name).toBe('Studio');
+    });
+
+    it('opens it again to try once more, after the request ends', async () => {
+      const env = await diverged();
+      env.adapter.hold = true;
+      expect(await env.orch.send('Tighten the hero', env.ctx, env.parent)).toMatchObject({ ok: true });
+      await until(() => env.adapter.waiting, 'the request to reach the model');
+      expect((await env.orch.openConversation(env.fork)).checkout?.status).toBe('blocked');
+      env.adapter.hold = false;
+      env.adapter.release();
+      await until(() => !env.orch.busy, 'the request to finish');
+      expect((await env.orch.openConversation(env.fork)).checkout?.status).toBe('applied');
+      expect(env.session.state.site.name).toBe('Studio');
+      // Its saves are its own from then.
+      expect(env.session.branchNow()).toBe(env.fork);
+      await rename(env, 'Retried');
+      expect(siteName(env.dir, history(env.dir).branches![env.fork].head)).toBe('Retried');
+    });
+
+    /** Hold the next design put on the site just before it lands, until `release`. */
+    function holdLanding(env: Awaited<ReturnType<typeof diverged>>) {
+      const session = env.session as unknown as { publishing: <T>(fn: () => Promise<T>) => Promise<T> };
+      const publishing = session.publishing.bind(session);
+      let landing!: () => void;
+      let release!: () => void;
+      const reached = new Promise<void>((r) => (landing = r));
+      const gate = new Promise<void>((r) => (release = r));
+      vi.spyOn(session, 'publishing').mockImplementationOnce(async (fn) => {
+        landing();
+        await gate;
+        return publishing(fn);
+      });
+      return { reached, release };
+    }
+
+    it('opens the conversation shown again behind a design still being put on the site, so the site ends with its own', async () => {
+      const env = await diverged();
+      const held = holdLanding(env);
+      const going = env.orch.openConversation(env.fork);
+      await held.reached;
+      const back = env.orch.openConversation(env.parent);
+      held.release();
+      await expect(going).rejects.toThrow('Another conversation was opened meanwhile.');
+      expect((await back).checkout).toMatchObject({ status: 'applied' });
+      expect(env.session.state.site.name).toBe('In the parent');
+      expect(env.session.branchNow()).toBe(env.parent);
+    });
+
+    it('never starts a request on a design being put on the site as it is sent', async () => {
+      const env = await diverged();
+      const held = holdLanding(env);
+      const going = env.orch.openConversation(env.fork);
+      await held.reached;
+      const sent = env.orch.send('Tighten the hero', env.ctx, env.parent);
+      held.release();
+      expect((await going).checkout?.status).toBe('applied');
+      expect(await sent).toEqual({ ok: false, message: expect.stringContaining('no longer open') });
+      expect(env.orch.busy).toBe(false);
+      expect(env.session.state.site.name).toBe('Studio');
+      expect(siteName(env.dir, history(env.dir).branches![env.parent].head)).toBe('In the parent');
+    });
+
+    it('puts the shown conversation’s design back when it is opened again after Undo took its switch back', async () => {
+      const env = await diverged();
+      expect((await env.orch.openConversation(env.fork)).checkout?.status).toBe('applied');
+      expect((await env.session.undo()).ok).toBe(true);
+      // The site is the parent's again, and so are its saves; the fork keeps its own design.
+      expect(env.session.state.site.name).toBe('In the parent');
+      expect(env.session.branchNow()).toBe(env.parent);
+      expect(siteName(env.dir, history(env.dir).branches![env.fork].head)).toBe('Studio');
+      expect((await env.orch.openConversation(env.fork)).checkout?.status).toBe('applied');
+      expect(env.session.state.site.name).toBe('Studio');
+    });
+
+    it('keeps the site’s saves with its design when the conversation open to be read is deleted', async () => {
+      const env = await diverged();
+      env.adapter.hold = true;
+      expect(await env.orch.send('Tighten the hero', env.ctx, env.parent)).toMatchObject({ ok: true });
+      await until(() => env.adapter.waiting, 'the request to reach the model');
+      expect((await env.orch.openConversation(env.fork)).checkout?.status).toBe('blocked');
+      env.adapter.hold = false;
+      env.adapter.release();
+      await until(() => !env.orch.busy, 'the request to finish');
+      await env.orch.deleteConversation(env.fork);
+      expect(env.session.branchNow()).toBe(env.parent);
+      await rename(env, 'Kept by the parent');
+      expect(siteName(env.dir, history(env.dir).branches![env.parent].head)).toBe('Kept by the parent');
+    });
+
+    it('leaves the site’s saves with no conversation when the one whose design it holds is deleted while another is read', async () => {
+      const env = await diverged();
+      env.adapter.hold = true;
+      expect(await env.orch.send('Tighten the hero', env.ctx, env.parent)).toMatchObject({ ok: true });
+      await until(() => env.adapter.waiting, 'the request to reach the model');
+      expect((await env.orch.openConversation(env.fork)).checkout?.status).toBe('blocked');
+      env.adapter.hold = false;
+      env.adapter.release();
+      await until(() => !env.orch.busy, 'the request to finish');
+      await env.orch.deleteConversation(env.parent);
+      // No saved conversation's head moves to a design that is none of theirs, and the deleted one's branch is gone.
+      expect(env.session.branchNow()).toBeNull();
+      expect(history(env.dir).branches![env.parent]).toBeUndefined();
+      const forkHead = history(env.dir).branches![env.fork].head;
+      await rename(env, 'Orphaned');
+      expect(history(env.dir).branches![env.fork].head).toBe(forkHead);
+      // Opened, the fork's own design is put back on the site.
+      expect((await env.orch.openConversation(env.fork)).checkout?.status).toBe('applied');
+      expect(env.session.state.site.name).toBe('Studio');
+    });
+
+    it('starts a request only on the design it was sent with', async () => {
+      const env = await diverged();
+      const begin = vi.spyOn(env.session, 'beginRun');
+      const sent = env.session.checkouts;
+      expect(await env.orch.send('Tighten the hero', env.ctx, env.parent)).toMatchObject({ ok: true });
+      await until(() => !env.orch.busy, 'the request to finish');
+      expect(begin).toHaveBeenCalledWith(expect.any(String), env.parent, sent);
+    });
+
+    it('gives the site back when the first request of a new conversation is not sent after all', async () => {
+      const env = await diverged();
+      await env.orch.newConversation();
+      const refused = { guestName: 'Sam', grantId: 'g_1', accept: () => 'Sam’s access was taken away.', check: () => null };
+      const sent = await env.orch.send('Add a pricing page', { ...env.ctx, mode: 'edit', scope: 'page' }, undefined, undefined, refused);
+      expect(sent).toEqual({ ok: false, message: 'Sam’s access was taken away.' });
+      // Nothing was sent in it: the site's saves are the parent's again.
+      expect(env.session.branchNow()).toBe(env.parent);
+      await rename(env, 'After the refusal');
+      expect(siteName(env.dir, history(env.dir).branches![env.parent].head)).toBe('After the refusal');
+    });
+
+    it('keeps the site, and its saves, with the conversation it came from until something is sent in a new one', async () => {
+      const env = await diverged();
+      await env.orch.newConversation();
+      // Nothing sent in the new one yet: an edit by hand is the parent's, whose design the site still holds.
+      await rename(env, 'Before sending');
+      expect(env.session.branchNow()).toBe(env.parent);
+      expect(siteName(env.dir, history(env.dir).branches![env.parent].head)).toBe('Before sending');
+      const fresh = await env.ask('Add a pricing page');
+      expect(env.session.branchNow()).toBe(fresh);
+      await rename(env, 'After sending');
+      expect(siteName(env.dir, history(env.dir).branches![fresh].head)).toBe('After sending');
+      expect(siteName(env.dir, history(env.dir).branches![env.parent].head)).toBe('Before sending');
+      expect((await env.orch.openConversation(env.parent)).checkout?.status).toBe('applied');
+      expect(env.session.state.site.name).toBe('Before sending');
+    });
+
+    it('gives the site’s saves, as the project opens, to the conversation whose design it holds, whichever is shown first', async () => {
+      const env = await diverged();
+      expect((await env.orch.openConversation(env.fork)).checkout?.status).toBe('applied');
+      expect((await env.orch.openConversation(env.parent)).checkout?.status).toBe('applied');
+      const again = env.make();
+      const { active } = await again.loadConversations();
+      expect(env.session.branchNow()).toBe(env.parent);
+      await rename(env, 'After reopening');
+      expect(siteName(env.dir, history(env.dir).branches![env.parent].head)).toBe('After reopening');
+      expect(siteName(env.dir, history(env.dir).branches![env.fork].head)).toBe('Studio');
+      // Shown first without its design on the site, it is put there once opened.
+      if (active.id === env.fork) {
+        expect((await again.openConversation(env.fork)).checkout?.status).toBe('applied');
+        expect(env.session.state.site.name).toBe('Studio');
+      }
+    });
+
+    it('restores the conversation open when the project was last used with the site as it is', async () => {
+      const env = await diverged();
+      // Changed outside the app while it was closed: the design of no branch.
+      expect(
+        (await env.session.apply({ operations: [{ type: 'site.update', name: 'Edited outside' }] }, { label: 'Reload', source: 'system' }))
+          .ok
+      ).toBe(true);
+      // As the project opens again: the conversation continued most recently is picked first, then the editor restores
+      // the one it had open.
+      const again = env.make();
+      const { active } = await again.loadConversations();
+      const remembered = active.id === env.fork ? env.parent : env.fork;
+      const revision = env.session.revision;
+      expect((await again.openConversation(remembered, { adopt: true })).checkout).toBeUndefined();
+      expect(env.session.state.site.name).toBe('Edited outside');
+      expect(env.session.revision).toBe(revision);
+      expect(env.session.branchNow()).toBe(remembered);
+      // Once restored, opening is opening: adopt is for the conversation the project opens with.
+      const other = remembered === env.fork ? env.parent : env.fork;
+      expect((await again.openConversation(other, { adopt: true })).checkout?.status).toBe('applied');
+      expect(env.session.state.site.name).toBe(other === env.fork ? 'Studio' : 'In the parent');
+    });
+  });
 });

@@ -10,6 +10,7 @@ import {
   type ChatMessage,
   type ChatMode,
   type Conversation,
+  type ConversationCheckout,
   type ConversationDesignState,
   type DescribeImageResult,
   type InspectLayoutOptions,
@@ -204,7 +205,12 @@ export function endpointGuidance(writes: boolean, node: boolean): string {
 export interface ForkStart {
   ref: string;
   enrolled: string | null;
+  /** How many designs had been put on the site as it started (#5170). */
+  checkouts: number;
 }
+
+/** A request going on in this opening, by its conversation and that conversation's name (RunSession.checkoutBranch). */
+export type RunningConversation = { id: string; title: string | null };
 
 export interface RunSession {
   dir: string;
@@ -214,13 +220,46 @@ export interface RunSession {
   readOnly?: { reason: string; canUnlock?: boolean } | null;
   local(...parts: string[]): string;
   /** `conversationId`: the conversation the request was made in (#5168), whose branch its committed changes move. */
-  beginRun(runId: string, conversationId?: string | null): Promise<string | null>;
+  beginRun(runId: string, conversationId?: string | null, designs?: number): Promise<string | null>;
   /**
    * Conversation branches' design states (#5168, main/project/session-branches.ts). Optional: a session that keeps none
    * (a test's) forks, deletes and runs as before.
    */
   ownBranch?(id: string | null): Promise<void>;
-  noteTurnState?(runId: string): Promise<void>;
+  /** The conversation whose branch the author's saves belong to now (main/project/session-branches.ts branchNow). */
+  branchNow?(): string | null;
+  /**
+   * Conversation `id` is opened (#5170): the site takes the design its own changes left it with, when it can, and the
+   * author's saves are its branch's from then (main/project/session-branches.ts checkoutBranch). `current`: whether the
+   * open is still the one wanted, asked as its turn comes; null when it no longer was, and nothing was done.
+   */
+  checkoutBranch?(
+    id: string,
+    ask: {
+      title: string;
+      running: RunningConversation | null | (() => RunningConversation | null);
+      unknownOwner?: boolean;
+      adopt?: boolean;
+      current?: () => boolean;
+      keepSite?: boolean;
+      reading?: boolean;
+      sentWith?: number;
+    }
+  ): Promise<ConversationCheckout | null>;
+  /**
+   * The project opens with conversation `id` shown, picked without being asked for (#5170): the author's saves go to
+   * the branch whose design the site holds, else to `id`'s. Which conversation that is, and whether the site is its
+   * design (`exact`).
+   */
+  settleBranch?(id: string): Promise<{ owner: string; exact: boolean }>;
+  /**
+   * Conversation `id` took the site for a request that was not sent after all (#5170): the site goes back to the
+   * conversation it was taken from, unless it has changed hands since.
+   */
+  giveBack?(id: string): Promise<void>;
+  /** How many times another conversation's design has been put on the site (#5170). */
+  readonly checkouts?: number;
+  noteTurnState?(runId: string, conversationId?: string): Promise<void>;
   forkStart?(parentId: string): Promise<ForkStart>;
   forkRecord?(
     start: ForkStart,
@@ -624,6 +663,13 @@ export interface ActiveRun {
    * be ending then, and nothing it sends may show in the next opening's thread, not even the same one read again.
    */
   conversationId: string;
+  /** The designs put on the site when it was sent (RunSession.checkouts, #5170): it starts only on that design. */
+  designs?: number;
+  /**
+   * Sent while a request in another conversation held the site's design (#5170): its own conversation's design is put
+   * on the site as it starts, and what it is about is checked again then, as for one that waited.
+   */
+  designLater?: boolean;
   /** The model has answered at least once: until then, the turn has not been handled by the model it names. */
   reached: boolean;
   /** The model the composer named for this message; a run that would go to another one sends nothing. */

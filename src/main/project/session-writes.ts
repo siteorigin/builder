@@ -101,7 +101,8 @@ import {
   sameContent,
   SAVED_COPIES,
   UNSETTLED,
-  withNotesPending
+  withNotesPending,
+  stepsSavedAs
 } from './session-shared';
 
 /** In the dev cache: hashes of the generated project files the dev variants stand in for. */
@@ -214,12 +215,22 @@ export interface WritesHost {
   filesDay: string | undefined;
   history: HistoryFile;
   readonly branchOwner: string | null;
+  /** Whose design the site held was not known as the project opened (session-branches.ts settleBranch). */
+  ownerUnknown: boolean;
+  readonly checkouts: number;
   advanceBranch: (
     h: HistoryFile,
     owner: string | null | undefined,
     docs: ReadonlyMap<string, string>,
     live?: boolean
   ) => Promise<HistoryFile | null>;
+  followBranch: (
+    h: HistoryFile,
+    id: string,
+    before: ReadonlyMap<string, string>,
+    after: ReadonlyMap<string, string>
+  ) => Promise<HistoryFile | null>;
+  headIsDesign: (id: string, docs: ReadonlyMap<string, string>) => Promise<boolean>;
   iconsAsked: string | null;
   iconsPublished: { key: string; id: number | null } | null;
   iconsRecalled: boolean;
@@ -357,6 +368,17 @@ async function unstoredBlobs(session: WritesHost, named: Map<string, string>): P
   perf.count('files.stats', versions.length);
   const stored = await inBatches(versions, ([h]) => pathExists(session.local('history', 'blobs', `${h}.json`)));
   return new Map(versions.filter((_, i) => !stored[i]));
+}
+
+/** `h` with switch step `back.entry` recording the conversation it gives the site back to when put back (#5170). */
+function switchedBack(h: HistoryFile, back: CommitOptions['switchedBack']): HistoryFile {
+  if (!back) return h;
+  const entries = h.entries.map((e) => {
+    if (e.id !== back.entry || !e.switched) return e;
+    const { back: _was, ...switched } = e.switched;
+    return { ...e, switched: back.id ? { ...switched, back: back.id } : switched };
+  });
+  return { ...h, entries };
 }
 
 export async function writeState(session: WritesHost, next: ProjectState, opts: PersistOptions): Promise<SessionEvent> {
@@ -507,20 +529,40 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
   }
   const rebasedMarker = run && rebased ? await session.runMarker(rebased, nextDocs) : undefined;
   const runMarker = rebasedMarker?.marker;
+  // Whose change it is (#5168), which its step records (HistoryEntry.branch). A change the app makes on its own (source
+  // 'system': a reload, a background copy, a record of an export) or a live guest's is no conversation's, unless it
+  // names one.
+  const nobody = opts.source === 'system' || !!opts.guestName || !!opts.guestGrant;
+  // A conversation named before another's design was put on the site (#5170) is not where the change lands now.
+  const branchHolds = opts.branch !== undefined && (opts.branchAt === undefined || opts.branchAt === session.checkouts);
+  const said = branchHolds ? opts.branch : nobody ? null : askedBranch(session, session.checkouts);
+  // Nor is one named as a request began (branchAt, or the conversation it was asked in) that has since let another take
+  // the site as it was, once that one has changed it: the change lands on that one's design, and is that one's.
+  const early = branchHolds ? opts.branchAt !== undefined : !nobody;
+  const asked =
+    early && typeof said === 'string' && said !== session.branchOwner && !(await session.headIsDesign(said, session.docs))
+      ? undefined
+      : said;
+  const owner = opts.checkpointRun ? session.activeRun?.conversationId : asked !== undefined ? asked : session.branchOwner;
+  const planOpts = { ...opts, savedAs: owner };
   // The undo position is part of the change: planned now, journaled with the documents, installed with them. A change
   // folded into History (amendHistory) is journaled with the History it leaves too.
   let planned: { history: HistoryFile; pruned: boolean; entryId: string | undefined } | null = rebased
     ? Object.keys(step).length
-      ? session.planHistory(step, opts, session.revision + 1)
+      ? session.planHistory(step, planOpts, session.revision + 1)
       : null
     : opts.stepStates
       ? stepped.length
-        ? session.planHistory(stepped, opts, session.revision + 1)
+        ? session.planHistory(stepped, planOpts, session.revision + 1)
         : null
       : opts.history !== false && (Object.keys(changed).length || opts.notes?.length)
-        ? session.planHistory(changed, opts, session.revision + 1)
+        ? session.planHistory(changed, planOpts, session.revision + 1)
         : opts.cursor !== undefined
-          ? { history: withNotesPending({ ...session.history, cursor: opts.cursor }, opts.notesPending), pruned: false, entryId: undefined }
+          ? {
+              history: withNotesPending(switchedBack({ ...session.history, cursor: opts.cursor }, opts.switchedBack), opts.notesPending),
+              pruned: false,
+              entryId: undefined
+            }
           : opts.amendHistory && Object.keys(changed).length
             ? { history: amendedHistory(session.history, changed), pruned: false, entryId: undefined }
             : null;
@@ -531,16 +573,26 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
   // is where the branch's own changes left it, not wherever the canvas stands.
   const moves = run && rebased ? Object.keys(step).length > 0 : Object.keys(changed).length > 0;
   const branchDocs = !moves ? null : opts.checkpointRun ? nextDocs : run && rebased ? rebased : session.activeRun ? null : nextDocs;
-  // A change the app makes on its own (source 'system': a reload, a background copy, a record of an export) or a live
-  // guest's is no conversation's, unless it names one.
-  const nobody = opts.source === 'system' || !!opts.guestName || !!opts.guestGrant;
-  const asked = opts.branch !== undefined ? opts.branch : nobody ? null : askedBranch(session);
-  const owner = opts.checkpointRun ? session.activeRun?.conversationId : asked !== undefined ? asked : session.branchOwner;
   // An AI request's own conversation, whose transcript is saved only as the request ends (an undo or a restore it
   // takes for the author), becomes a branch without its file.
   const live = !!owner && owner === session.activeRun?.conversationId;
   const branched = branchDocs && owner ? await session.advanceBranch(planned?.history ?? session.history, owner, branchDocs, live) : null;
   if (branched) planned = planned ? { ...planned, history: branched } : { history: branched, pruned: false, entryId: undefined };
+  // Saved as the site's owner's, its design is the owner's own from now (#5170): its head moved to it, or was it already.
+  const known =
+    !!branched ||
+    (!!branchDocs && !!owner && owner === session.branchOwner && session.ownerUnknown && (await session.headIsDesign(owner, branchDocs)));
+  // A step another conversation made, taken back or put back while one that took the site as it was holds it: that
+  // conversation's branch goes with the site too, from the design it held (CommitOptions.follows).
+  if (moves && opts.follows && opts.follows !== owner) {
+    const followed = await session.followBranch(planned?.history ?? session.history, opts.follows, session.docs, nextDocs);
+    if (followed) planned = planned ? { ...planned, history: followed } : { history: followed, pruned: false, entryId: undefined };
+  }
+  // Each step it records says whose it is (HistoryEntry.branch), and History whose the site is from now on: the one a
+  // switch gives it to, or the one holding it.
+  if (planned) stepsSavedAs(planned.history, session.history, planned.entryId, owner);
+  const holder = opts.holder ?? session.branchOwner;
+  if (planned && holder && planned.history.holder !== holder) planned = { ...planned, history: { ...planned.history, holder } };
   const journaled = !!(writes.length || deletes.length || planned || opts.runFiles?.length);
   // A guard (CommitOptions.guard) is asked now, and again as the journal is about to take its place: the last moment
   // the change can be turned away whole, with nothing of it on disk but its blobs.
@@ -639,6 +691,7 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
           run.written = rebasedMarker.written;
         }
         if (planned) session.history = planned.history;
+        if (known && owner === session.branchOwner) session.ownerUnknown = false;
         session.revision++;
         // The run's History step is taken: it goes on from the project the step leaves, with nothing of its own yet.
         if (opts.checkpointRun && session.activeRun?.id === opts.checkpointRun)

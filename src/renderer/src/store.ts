@@ -16,6 +16,7 @@ import type {
   ChatMode,
   ContentImportTarget,
   Conversation,
+  ConversationCheckout,
   FormRoutingPrompt,
   ImportReviewRow,
   ImportSiteChoice,
@@ -4990,17 +4991,38 @@ export async function openThread(
   extra?: (c: Conversation) => Partial<State>
 ): Promise<boolean> {
   const current = claimNavigation(opening);
-  const c = await pick.catch((e: unknown) => {
+  const picked = await pick.catch((e: unknown) => {
     if (current()) throw e;
     return null;
   });
-  if (!c || !current()) return false;
+  if (!picked || !current()) return false;
+  // What opening it did to the site (#5170) is said once, never kept with the thread.
+  const { checkout, ...c } = picked;
+  if (checkout) designNotice(checkout, c.id, opening);
   // A read for the thread on screen that is still out is older than this: the thread it was for has been left.
   catchingUp = null;
   if (c.messages.some((m) => m.role === 'assistant' && !!m.runId && !m.result))
     await showConversation(c, opening, current, () => extra?.(c) ?? {});
   else setState({ conversation: c, ...extra?.(c) });
   return current();
+}
+
+/**
+ * Say what opening conversation `id` did to the site (#5170): its design put there, or why it could not be, with a way
+ * to try again once it can (opening it again, which tries once more).
+ */
+export function designNotice(checkout: ConversationCheckout, id: string, opening: string) {
+  if (checkout.status === 'applied') return toast('The site now shows this conversation’s design. Undo puts back the one before.');
+  if (!checkout.message) return;
+  if (checkout.status === 'unchanged') return toast(checkout.message);
+  toast(checkout.message, 'info', {
+    label: 'Try again',
+    opening,
+    run: () =>
+      void openThread(api.ai.openConversation(id), opening).catch(
+        (e: Error) => getState().snapshot?.workspaceKey === opening && toast(e.message || 'Could not open that conversation.', 'error')
+      )
+  });
 }
 
 /**

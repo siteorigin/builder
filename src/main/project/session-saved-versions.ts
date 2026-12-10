@@ -85,6 +85,7 @@ import {
 } from './turn-review';
 import { atomicWrite, removeDurable, RenameConflict, safeJoin, sha, toJson, WriteNotDurable } from './fsutil';
 import { isRunFile, readRunFile, runFileHash } from './run-files';
+import type { StoppedSwitch } from './session-branches';
 import { ENV_NAMES_FILE } from '@shared/endpoint-env';
 import { endpointRoute, isApiEndpointFile } from '@shared/endpoints';
 import { endpointNaming } from './endpoints';
@@ -276,6 +277,15 @@ function historyKey(h: HistoryFile): string {
  */
 export interface SavedVersionsHost {
   activeRun: ActiveRunInfo | null;
+  /** The conversation whose branch saves belong to, and the one wanted, as session-branches.ts keeps them (#5168). */
+  branchOwner: string | null;
+  branchWanted: string | null;
+  ownerUnknown: boolean;
+  /** How many times a design has been put on the site (session-branches.ts checkoutBranch, #5170). */
+  checkouts: number;
+  stoppedSwitch: StoppedSwitch | null;
+  stopMidSwitch: (to: string | null, docs: ReadonlyMap<string, string>, before: ReadonlyMap<string, string>) => void;
+  conversationKept: (id: string) => Promise<boolean>;
   readonly cloudCopies: CloudCopy[];
   aiTurnReview: (entryId: string, keys?: readonly string[]) => Promise<{ error: string } | AiTurnReviewed>;
   captureAuto: (name: string, opts?: Omit<CaptureOptions, 'auto' | 'plain'>) => Promise<SavedVersion>;
@@ -2772,6 +2782,56 @@ export async function travel(session: SavedVersionsHost, to: number, checkpointR
   let changed: string[];
   // The pinned notes AI steps on the way changed (#2000) follow them, recorded with the move and made once it is kept.
   const notes = steps.flatMap((e) => notesOf(e, direction === 'undo' ? 'back' : 'forward'));
+  // A step that put a conversation's design on the site (#5170) makes the site the design of the one it replaced when
+  // taken back, and its own again when put back: the move saves as that conversation's (its head is where it arrives,
+  // as it left it), and so do the author's changes after it; one no longer listed leaves the site's saves with none.
+  const crossed = steps.length === 1 ? steps[0].switched : undefined;
+  // Put back, a switch gives the site to the conversation that held it as it was taken back, when that one took it as it
+  // was after the switch (HistoryEntry.switched.back) and is still the project's, a branch of its own yet or not: the
+  // steps it made after the switch, put back after it, stay its own.
+  const backTo =
+    crossed && direction === 'redo' && crossed.back && (await session.conversationKept(crossed.back)) ? crossed.back : undefined;
+  const arrives = crossed ? (direction === 'undo' ? crossed.from : (backTo ?? crossed.to)) : undefined;
+  const owner =
+    arrives === undefined
+      ? undefined
+      : arrives !== null && (session.history.branches?.[arrives] || arrives === session.branchOwner || arrives === backTo)
+        ? arrives
+        : null;
+  const handsOver = owner !== undefined && owner !== session.branchOwner;
+  // Only through one conversation's changes at a time, a switch between two on its own, and never from under a request.
+  const made = new Set(steps.flatMap((e) => (e.branch ? [e.branch] : [])));
+  const mixed = mixedSteps(steps);
+  // Any other step is the conversation's that made it: its branch goes with the site from the design it held, as one
+  // that took the site as it was (a fork, a new conversation) holds it. With none holding it, the site's saves are no
+  // branch's, Undo and Redo among them.
+  const follows = !crossed && made.size === 1 && session.branchOwner !== null ? [...made][0] : undefined;
+  if (mixed)
+    return {
+      ok: false,
+      revision: session.revision,
+      error: {
+        code: 'CONFLICT',
+        message: `Cannot ${direction} ${what}: they were made in more than one conversation. ${direction === 'undo' ? 'Undo' : 'Redo'} them one at a time.`,
+        recoverable: false
+      }
+    };
+  if (crossed && (checkpointRun || session.activeRun))
+    return {
+      ok: false,
+      revision: session.revision,
+      error: {
+        code: 'CONFLICT',
+        message: `Cannot ${direction} ${what} while the AI is working: it would put another conversation’s design on the site.`,
+        recoverable: true
+      }
+    };
+  // Taken back, a switch is put back for the conversation holding the site now, unless the site isn't known to be its
+  // design: recorded on the step (HistoryEntry.switched.back), with the move.
+  const holder = session.branchOwner;
+  const back =
+    crossed && direction === 'undo' ? { entry: steps[0].id, id: holder !== null && !session.ownerUnknown ? holder : undefined } : undefined;
+  const before = session.docs;
   try {
     // The cursor moves in the same journaled change as the documents and files, so a crash never separates them.
     changed = (
@@ -2782,13 +2842,28 @@ export async function travel(session: SavedVersionsHost, to: number, checkpointR
         source: 'user',
         notesPending: notes,
         ...(checkpointRun ? { checkpointRun } : {}),
-        ...(fileMoves.length ? { runFiles: fileMoves } : {})
+        ...(fileMoves.length ? { runFiles: fileMoves } : {}),
+        ...(owner !== undefined ? { branch: owner } : {}),
+        ...(owner ? { holder: owner } : {}),
+        ...(follows ? { follows } : {}),
+        ...(back ? { switchedBack: back } : {})
       })
     ).changedDocs;
   } catch (e) {
+    // Its documents in (a listener threw), or to be put in on Retry, or not: as a checkout leaves it (checkoutBranch).
+    if (crossed && (session.docs !== before || session.unsettled)) {
+      if (session.docs === before) session.stopMidSwitch(handsOver ? owner! : session.branchOwner, docs, before);
+      else {
+        session.checkouts++;
+        if (handsOver) [session.branchOwner, session.branchWanted, session.ownerUnknown] = [owner, owner, false];
+      }
+    }
     if (e instanceof DiskConflictError) return { ok: false, revision: session.revision, error: session.diskConflict(e) };
     throw e;
   }
+  // Another conversation's design is on the site, whoever's it is: a request sent before it does not start on it.
+  if (crossed) session.checkouts++;
+  if (handsOver) [session.branchOwner, session.branchWanted, session.ownerUnknown] = [owner, owner, false];
   session.emitNotes(notes);
   const moved = fileMoves.filter((f) => f.moved).map((f) => f.path);
   // One saved outside the app in the moment before it moved is the author's: left, and said.
@@ -2948,6 +3023,18 @@ export function stepTo(
   });
 }
 
+/** Why an AI turn made in a conversation that doesn't hold the site now is not undone on its own (#5170). */
+export const OTHER_CONVERSATION_TURN = 'This turn was made in another conversation. Open it to undo the turn.';
+
+/**
+ * Whether History can't step through `steps` in one go (#5170): they were made in more than one conversation, or take a
+ * switch between two with other steps.
+ */
+function mixedSteps(steps: readonly HistoryEntry[]): boolean {
+  const made = new Set(steps.flatMap((e) => (e.branch ? [e.branch] : [])));
+  return made.size > 1 || (steps.length > 1 && steps.some((e) => e.switched));
+}
+
 /** Undo a specific history group only when it is the latest applied group. */
 export function undoGroup(session: SavedVersionsHost, runId: string): Promise<ApplyResult> {
   return session.serialize(async () => {
@@ -2966,6 +3053,8 @@ export function undoGroup(session: SavedVersionsHost, runId: string): Promise<Ap
           recoverable: false
         }
       };
+    if (latest.branch && latest.branch !== session.branchOwner)
+      return { ok: false, revision: session.revision, error: { code: 'CONFLICT', message: OTHER_CONVERSATION_TURN, recoverable: true } };
     return session.travel(session.history.cursor - 1);
   });
 }
@@ -3600,7 +3689,9 @@ export async function aiTurnReview(
     later,
     redoable: h.entries.length - h.cursor,
     revert: { ok: true },
-    ...(whole ? {} : { items: chosen.map((r) => ({ key: r.key, name: r.name })) })
+    ...(whole ? {} : { items: chosen.map((r) => ({ key: r.key, name: r.name })) }),
+    // History's own step back (or forward) to it, refused when it would go through more than one conversation's.
+    ...(mixedSteps(applied ? h.entries.slice(at, h.cursor) : h.entries.slice(h.cursor, at + 1)) ? { stepBlocked: true as const } : {})
   };
   const selection: TurnSelection = { whole, complete, rows: chosen };
   const refuse = (reason: string) => {
@@ -3608,6 +3699,12 @@ export async function aiTurnReview(
     return { review, entry, selection };
   };
   if (reverter) return refuse(`It was already undone on its own by “${reverter.label}”. Undo that change to bring the turn back.`);
+  // Made in another conversation, whose design the site doesn't hold now (#5170): taken back here, it would change this
+  // design and say that one's turn was undone.
+  if (entry.branch && entry.branch !== session.branchOwner) {
+    review.elsewhere = true;
+    return refuse(OTHER_CONVERSATION_TURN);
+  }
   if (!applied) return refuse('It is already undone.');
   const already = chosen.filter((r) => undone.has(r.key));
   if (keys && already.length)

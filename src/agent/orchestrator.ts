@@ -767,6 +767,10 @@ export class Orchestrator extends ConversationStore {
     // What a stop or a close turns away: a request still being admitted when either comes is never admitted after it.
     const generation = this.generation;
     const opening = this.opening;
+    // The designs put on the site so far (#5170): one put there while this is checked was not what it was written for.
+    const designs = this.deps.session()?.checkouts;
+    // One being put there as this is sent goes first: the request is checked against what it leaves.
+    if (this.switchingNow) await this.switched();
     // A collaborator's request goes now or not at all (#5169): their session follows one request of theirs at a time.
     const idle = { ok: false, message: 'The AI is already working on a request.' };
     if (delegation && this.runs.size) return idle;
@@ -1188,13 +1192,55 @@ export class Orchestrator extends ConversationStore {
         : laneOf(bound);
     // Named by its first request with words in it, unless the author has named it.
     const titled = conv.named || conv.messages.some((m) => m.role === 'user' && typeof m.text === 'string' && m.text.trim());
+    // A request works on the design of the conversation it is sent in (#5170): one open to be read while another's
+    // design held the site, or a new one whose first request this is, has the site first, once the request is known to
+    // be one that can go. A collaborator's never gives the site another design. While a request in another conversation
+    // is going, which holds the site's design, it is sent as it is (#5169): its own design is put there as it starts.
+    // A new conversation given the site for this request (nothing to put there: it takes it as it is) gives it back to
+    // the one it was taken from if the request is not sent after all, as it then has nothing in it.
+    let handBack = (r: { ok: boolean; message: string }) => r;
+    const elsewhere = !!session.branchNow && session.branchNow() !== conv.id && this.goingBeside(conv.id);
+    // A collaborator's question is about the preview they see, whichever conversation the host has open.
+    const asIs = !!delegation && mode === 'ask';
+    if (session.branchNow && session.branchNow() !== conv.id && !elsewhere && !asIs) {
+      const unloaded = await this.designFor(conv, session, !!delegation, context?.mode === 'ask');
+      if (unloaded) return { ok: false, message: unloaded };
+      handBack = (r) => {
+        if (!conv.messages.length) void session.giveBack?.(conv.id).catch(() => undefined);
+        return r;
+      };
+      // Checked again: a request, a clear, a stop or a switch may have come while it waited its turn.
+      if (this.runIn(conv.id) || conv.messages.length !== turns) return handBack(working);
+      if (delegation && this.runs.size) return handBack(idle);
+      if (this.generation !== generation)
+        return handBack({ ok: false, message: 'The AI was stopped, so your message was not sent. It is still in the message box.' });
+      if (this.closing) return handBack({ ok: false, message: 'The project is closing.' });
+      if (this.clearing) return handBack(clearing);
+      if (this.compacting) return handBack(compacting);
+      if (this.conversation !== conv || this.deps.session() !== session)
+        return handBack({
+          ok: false,
+          message: 'That conversation is no longer open, so your message was not sent. It is still in the message box.'
+        });
+    }
     // Where its steps reach the project and its preview, bound now (#5167): never whichever project is open at a step.
     const host = this.hostFor(session);
-    if (!host) return { ok: false, message: 'The project changed, so your message was not sent. It is still in the message box.' };
+    if (!host)
+      return handBack({ ok: false, message: 'The project changed, so your message was not sent. It is still in the message box.' });
+    // Checked in the same moment the request is installed: a design put on the site since it was sent (another's
+    // opened, or an Undo across a switch) is not what an edit, or a collaborator's question about their preview, was
+    // written for. The author's question is about the site as it is.
+    if ((mode === 'edit' || delegation) && session.checkouts !== designs)
+      return handBack({
+        ok: false,
+        message: 'The site’s design changed while your message was being sent, so it was not sent: check it still fits, then send it again.'
+      });
     // The last moment the request can be turned away: from here it is the collaborator's run, with nothing awaited
     // between taking it and installing it, so nothing the host decides meanwhile can slip past.
     const refusal = delegation?.accept(runId);
-    if (refusal) return { ok: false, message: refusal };
+    if (refusal) return handBack({ ok: false, message: refusal });
+    // Sent in, it is the conversation whose design the site holds, whichever was shown as the project opened.
+    if (!elsewhere && !asIs) this.knownOwner(conv);
     conv.messages.push(userMsg, assistant);
     if (!titled && text.trim()) conv.title = autoTitle(plainMentions(text));
     const transcript: RunTranscript = {
@@ -1232,6 +1278,8 @@ export class Orchestrator extends ConversationStore {
       authorEdits: [],
       message: assistant,
       conversationId: conv.id,
+      designs,
+      ...(elsewhere ? { designLater: true } : {}),
       reached: false,
       recipient: bound,
       routed,
@@ -1324,7 +1372,7 @@ export class Orchestrator extends ConversationStore {
           // the transcript that ends with the turn is saved, so a reply on disk always has its state.
           const noted =
             active.transcript.opening === this.opening
-              ? active.transcript.session.noteTurnState?.(runId).catch(() => undefined)
+              ? active.transcript.session.noteTurnState?.(runId, active.transcript.conv.id).catch(() => undefined)
               : undefined;
           // Only this run's own entry goes: the registry never loses another request's.
           if (this.runs.get(runId) === active) this.runs.delete(runId);
@@ -1946,8 +1994,20 @@ export class Orchestrator extends ConversationStore {
     /** Working time the run may use, not counting time spent waiting for the user's answers. */
     const limitMs = ad.provider === 'local' ? LIMITS.localActiveMs : LIMITS.activeMs;
     const timeLimit = `the ${Math.round(limitMs / 60_000)}-minute time limit`;
+    // One that waited its turn (#5169), or was sent while another conversation's request held the site, starts on its
+    // own conversation's design (#5170), put there now if the site holds another's.
+    const away = ask || ctl.carried || !(run.waited || run.designLater) ? null : await this.designAtStart(run, session);
+    // Stopped while it was put there: the design stays, a step Undo takes back, and the request ends here.
+    if (signal.aborted) {
+      await endBeforeWork('cancelled', 'Stopped.');
+      return;
+    }
+    if (away) {
+      await finish('failed', away, { error: away });
+      return;
+    }
     // A handed-off attempt already holds the checkpoint its rollback took (#3866).
-    const lockErr = ask || ctl.carried ? null : await session.beginRun(runId, run.conversationId);
+    const lockErr = ask || ctl.carried ? null : await session.beginRun(runId, run.conversationId, run.designs);
     if (lockErr) {
       await finish('failed', lockErr, { error: lockErr });
       return;

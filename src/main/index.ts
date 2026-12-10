@@ -1926,7 +1926,9 @@ const handle = createHandle({
     const session = controller.session;
     if (!session) return (run) => run();
     const branch = session.branchNow();
-    return (run) => asRequest(session, branch, run);
+    // Until another conversation's design is put on the site (#5170): a save after that lands on that design.
+    const checkouts = session.checkouts;
+    return (run) => asRequest(session, branch, run, checkouts);
   }
 });
 
@@ -3522,7 +3524,7 @@ function registerIpc() {
   });
   handle('ai:conversations', (opts?: { design?: boolean }) => orchestrator.loadConversations({ design: opts?.design === true }));
   handle('ai:newConversation', () => orchestrator.newConversation());
-  handle('ai:openConversation', (id: string) => orchestrator.openConversation(id));
+  handle('ai:openConversation', (id: string, opts?: { adopt?: boolean }) => orchestrator.openConversation(id, opts));
   // Read only for the opening of the project it was asked about, and answered only while that opening lasts.
   handle('ai:readConversation', async (id: unknown, key?: unknown) => {
     const changed = 'The project changed, so the conversation was not read.';

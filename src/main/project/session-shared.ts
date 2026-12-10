@@ -220,6 +220,17 @@ export function withNotesPending(h: HistoryFile, pending: PendingNotes[] | undef
 /** The list of saved copies, in the recovery folder beside them. */
 export const SAVED_COPIES = 'copies.json';
 
+/**
+ * The steps planned History `h` records that `before` does not hold, and step `entryId` (one a change joined), saved as
+ * conversation `owner`'s (HistoryEntry.branch, #5170): the one whose design the site held before them and holds after.
+ * `h` is a planned copy, changed in place. A change no conversation's branch moves names none.
+ */
+export function stepsSavedAs(h: HistoryFile, before: HistoryFile, entryId: string | undefined, owner: string | null | undefined): void {
+  if (!owner || !h.branches?.[owner]) return;
+  const held = new Set(before.entries.map((e) => e.id));
+  for (const e of h.entries) if (!held.has(e.id) || e.id === entryId) e.branch = owner;
+}
+
 /** History as its file holds it, with the project's revision as it is written (HistoryFile.revision), when known. */
 export function historyText(history: HistoryFile, revision: number | undefined): string {
   const { revision: _revision, ...rest } = history;

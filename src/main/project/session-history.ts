@@ -28,7 +28,7 @@ import type {
   ReadOnlyInfo,
   SessionEvent
 } from './session-types';
-import { DiskConflictError, historyText, LOCAL_DIR, UNSETTLED, withNotesPending } from './session-shared';
+import { DiskConflictError, historyText, LOCAL_DIR, stepsSavedAs, UNSETTLED, withNotesPending } from './session-shared';
 
 /** How many let-go AI runs History remembers the standing of (see HistoryFile.droppedRuns). */
 const DROPPED_RUN_LIMIT = 200;
@@ -175,6 +175,10 @@ function noteDropped(h: HistoryFile, dropped: Array<HistoryEntry | null | undefi
  */
 export interface HistoryHost {
   readonly activeRun: ActiveRunInfo | null;
+  /** The conversation whose branch the site's design is (session-branches.ts, #5168). */
+  readonly branchOwner: string | null;
+  /** Whose design the site held was not known as the project opened (session-branches.ts settleBranch). */
+  ownerUnknown: boolean;
   assetGate: Promise<void> | null;
   assetInventory: (h: HistoryFile, mode: 'storage' | 'sweep') => Promise<AssetInventory | null>;
   attemptContent: (path: string) => Promise<string | null | undefined>;
@@ -331,7 +335,8 @@ export function recordStep(
     last?.coalesceKey === opts.coalesceKey &&
     Date.now() - Date.parse(last.time) < 4000 &&
     joins &&
-    !!last.contentMode === contentMode
+    !!last.contentMode === contentMode &&
+    (!last.branch || last.branch === opts.savedAs)
   ) {
     id = last.id;
     for (const [path, d] of Object.entries(docs)) {
@@ -363,6 +368,7 @@ export function recordStep(
       ...(opts.guestName && opts.guestGrant && opts.guestAccess ? { guestAccess: structuredClone(opts.guestAccess) } : {}),
       ...(opts.guestName && opts.guestGrant && opts.guestStep ? { guestStep: { ...opts.guestStep } } : {}),
       ...(opts.restore ? { restore: true as const } : {}),
+      ...(opts.switched && typeof opts.branch === 'string' ? { switched: { from: opts.switched.from, to: opts.branch } } : {}),
       ...(opts.synced?.length ? { synced: [...opts.synced].sort() } : {}),
       ...(opts.notes?.length ? { notes: opts.notes } : {}),
       ...(opts.notes?.length && opts.notesBack ? { notesBack: true as const } : {}),
@@ -380,10 +386,14 @@ export async function installHistory(session: HistoryHost, history: HistoryFile)
 
 /** Record a step for a change already on disk (one made outside the app, or a settled conflict). */
 export async function recordHistory(session: HistoryHost, docs: HistoryEntry['docs'], opts: CommitOptions & { runId?: string }) {
-  const planned = session.planHistory(docs, opts, session.revision);
+  const planned = session.planHistory(docs, { ...opts, savedAs: opts.branch }, session.revision);
   // A change the author chose in conversation `opts.branch` moves its branch's head with the step (#5168).
   const branched = opts.branch ? await session.advanceBranch(planned.history, opts.branch, session.docs) : null;
-  await session.installHistory(branched ?? planned.history);
+  const next = branched ?? planned.history;
+  stepsSavedAs(next, session.history, planned.entryId, opts.branch);
+  await session.installHistory(next);
+  // Kept as the site's owner's, it makes the site that conversation's own design, known from now (#5170).
+  if (branched && opts.branch === session.branchOwner) session.ownerUnknown = false;
   // Collect when history was pruned, and every so often for blobs left by provisional AI batches and undo.
   if (planned.pruned || --session.gcCountdown <= 0) session.sweepSoon();
 }

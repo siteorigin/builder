@@ -83,6 +83,25 @@ export interface HistoryEntry {
    */
   restore?: true;
   /**
+   * The step put conversation `to`'s design on the site in place of conversation `from`'s (#5170, null: none's). Taking
+   * it back makes the site `from`'s again, and putting it back `to`'s: the author's saves go to that
+   * conversation's branch, never to the one open when the design it holds is another's.
+   */
+  switched?: {
+    from: string | null;
+    to: string;
+    /**
+     * The conversation holding the site as the switch was last taken back, when the site was known to be its design: put
+     * back, the switch gives the site to it, so one that took the site as it was after the switch keeps its later steps.
+     */
+    back?: string;
+  };
+  /**
+   * The conversation whose branch the step was saved as (#5170). Taken back or put back while another holds the site
+   * (one that took it as it was), that conversation's branch moves with it too (CommitOptions.follows).
+   */
+  branch?: string;
+  /**
    * The collections an AI run's own syncs of their sources wrote (#1964). Like a restore, taking the run back or putting
    * it back again may rewrite their entries: Undo returns what was there before the run, Redo what its sync wrote.
    */
@@ -145,6 +164,12 @@ export interface HistoryFile {
    * fork from that turn starts from. A turn no longer listed has aged out, and so has its state.
    */
   turnStates?: TurnState[];
+  /**
+   * The conversation holding the site as History was last saved (#5170), or the one a switch saved with it gave the site
+   * to: opened again, the project gives the site to it while its head is still the site's design, before another whose
+   * head is the same.
+   */
+  holder?: string;
 }
 
 /**
@@ -277,6 +302,33 @@ export interface CommitOptions {
    * branch's, as for an AI request's rollback, which commits nothing of one.
    */
   branch?: string | null;
+  /**
+   * How many designs the session had put on the site when `branch` was taken (ProjectSession.checkouts, #5170): once
+   * another conversation's design has been put there since, the change lands on that design, and belongs to the
+   * conversation whose design it is instead.
+   */
+  branchAt?: number;
+  /**
+   * The change puts conversation `branch`'s design on the site in place of conversation `from`'s (#5170, null: none's,
+   * the author's saves going to no branch): recorded on its step (HistoryEntry.switched), so Undo and Redo move the
+   * site back and forth with it.
+   */
+  switched?: { from: string | null };
+  /** Taking back switch step `entry`, the conversation holding the site now, which putting it back gives the site to. */
+  switchedBack?: { entry: string; id: string | undefined };
+  /** The conversation the change gives the site to, a switch's or Undo or Redo of one (HistoryFile.holder). */
+  holder?: string;
+  /**
+   * The change takes back or puts back a step conversation `follows` made (HistoryEntry.branch, #5170) while another
+   * holds the site: one that took it as it was, a fork or a new conversation. Its branch moves with the site too when
+   * its head is the design the site held, so its design is what its History says.
+   */
+  follows?: string;
+  /**
+   * The conversation whose change this is (writeState decides it, #5170): its step joins the last one only if that was
+   * the same conversation's, so each step stays one conversation's (HistoryEntry.branch).
+   */
+  savedAs?: string | null;
 }
 
 /** How a change is saved (ProjectSession.persist). */
