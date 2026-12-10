@@ -2049,7 +2049,7 @@ export function SeoView({ shown }: { shown: boolean }) {
                   />
                 )
               },
-              { value: 'sitemap', label: 'Sitemap', panel: () => <SeoSitemap state={state} locked={locked} root={root} /> }
+              { value: 'sitemap', label: 'Sitemap', panel: () => <SeoSitemap state={state} locked={locked} siteLocked={archiveLocked} root={root} /> }
             ]}
           />
         ) : null}

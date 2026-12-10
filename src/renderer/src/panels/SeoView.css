@@ -773,7 +773,9 @@
     }
   }
   .seo-ov-empty {
-    margin: 40px auto;
+    /* Padding, not margin: the card clips without a block formatting context, so a margin would fall through its edge. */
+    margin: 0 auto;
+    padding: 40px 0;
     max-width: 44ch;
     text-align: center;
     color: var(--text-3);
