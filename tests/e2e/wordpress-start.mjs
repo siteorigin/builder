@@ -57,6 +57,7 @@ await eventually(async () =>
 // Readable whole, never scrolled inside the notice (#5222).
 const text = win.locator('.toast.error .toast-text').last();
 assert.ok(await text.evaluate((el) => el.scrollHeight <= el.clientHeight), 'the refusal fits its notice');
+assert.ok(await text.evaluate((el) => el.scrollHeight <= 3 * 20), 'the refusal is three lines at most');
 assert.equal(await form.count(), 0, 'New project is not offered');
 assert.equal(await win.locator('.welcome').count(), 1);
 
