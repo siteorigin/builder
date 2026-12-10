@@ -228,7 +228,7 @@ import {
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { visitAddress } from './Canvas';
 import { SeoInlineActions, subjectKey, useDocumentPreview, useTypedSeo } from './SeoPreview';
-import { Hideable, useShownValue } from '../lib/hideable';
+import { Hideable, RevealPanel, useShownValue } from '../lib/hideable';
 import { PostSearchFields } from './PostSearchFields';
 import { MAX_CAPTION, PostPicturesDialog, placeablePictures, unsaidPictures, type BatchPicture } from './PostPicturesDialog';
 import { EntryValueFields } from './EntryValueFields';
@@ -862,7 +862,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const metaHost = usePostInspectorHost();
   const metaRef = useRef<HTMLDivElement>(null);
   useEffect(() => (metaHost ? claimPostInspector() : undefined), [metaHost]);
+  /** Show the dock on the Inspector, where the details are (#5309). */
+  const showDetailsDock = () => setState({ rightTab: 'inspect', dockOpen: true });
   const postOpening = useStore((s) => s.postOpening);
+  // Whether the details are out of sight: the dock away, on another view, or focus writing putting it out of sight.
+  const detailsAway = useStore((s) => !s.dockOpen || s.rightTab !== 'inspect' || focusWritingShown(s));
   /** The editable element, kept after React lets go of it: a writer going away still saves what it held. */
   const rootEl = useRef<HTMLDivElement | null>(null);
   /** The project this writer was opened in. */
@@ -1332,14 +1336,15 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
    * drawn there: the Inspector is built the first time it shows. Nothing when it never does, or another entry opens.
    */
   const showInInspector = <T,>(find: (meta: HTMLElement) => T | null | undefined, then: (found: T) => void) => {
-    const s = getState();
-    if (!s.dockOpen || s.rightTab !== 'inspect') setState({ rightTab: 'inspect', dockOpen: true });
+    // Asked for even when the dock is open: focus writing puts it out of sight, and asking for a panel ends that mode.
+    showDetailsDock();
     const opened = `${post.collectionId}:${post.entryId}`;
+    const opening = getState().snapshot?.workspaceKey;
     let frames = 0;
     const step = () => {
-      if (!mounted.current) return;
+      if (!mounted.current || getState().snapshot?.workspaceKey !== opening) return;
       const meta = metaRef.current;
-      const found = meta?.dataset.entry === opened && !meta.closest('[hidden]') ? find(meta) : null;
+      const found = meta?.dataset.entry === opened && meta.getClientRects().length > 0 ? find(meta) : null;
       if (found) return then(found);
       if (++frames < 30) requestAnimationFrame(step);
     };
@@ -3066,17 +3071,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const showDetails = () =>
     showInInspector(
       (meta) => meta.querySelector<HTMLElement>('[data-section="post-details"]'),
-      (section) => {
-        window.dispatchEvent(new CustomEvent('inspector-open-section', { detail: { id: 'post-details', scroll: false } }));
-        requestAnimationFrame(() => {
-          section.scrollIntoView({
-            block: 'start',
-            behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
-          });
-          // Chosen from a menu by pointer too, the heading shows it has focus: that is where the author landed.
-          section.querySelector<HTMLElement>('.section-head')?.focus({ preventScroll: true, focusVisible: true } as FocusOptions);
-        });
-      }
+      // Opened, brought into view under the Inspector's header, and its heading focused (Section's own landing).
+      () => window.dispatchEvent(new CustomEvent('inspector-open-section', { detail: { id: 'post-details' } }))
     );
 
   // What the bar does less often, behind its … button: saving the draft by hand (it saves as it is typed), going to the
@@ -3109,99 +3105,103 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const inspected =
     metaHost &&
     createPortal(
-      <div
-        className="post-entry-details"
-        ref={metaRef}
-        inert={!!postOpening}
-        aria-busy={postOpening ? true : undefined}
-        data-entry={`${post.collectionId}:${post.entryId}`}
-      >
-        <Header
-          title={entry.title || 'Untitled'}
-          kind={gone ? `Deleted ${nounLower}` : published ? `Published ${nounLower}` : `Draft ${nounLower}`}
-          icon={structured ? <FileText /> : <Newspaper />}
-        />
-        {(synced || hostsOwn) && !gone && (
-          <p className="insp-note muted post-entry-details-note" role="note">
-            {synced
-              ? `Read-only: this ${nounLower} is synced from an external source.`
-              : `Read-only: this ${nounLower} is published, so only the host can change it.`}
-          </p>
-        )}
-        {structured && (
-          <Section id="post-record-cards" title="Cards and lists" level={LEVEL} defaultOpen remember={false} keepMounted>
-            <fieldset className="post-fieldset" disabled={readOnly || gone} aria-label="Cards and lists">
-              <p className="post-group-hint">
-                {paged
-                  ? `The summary and picture shown in lists, and when the ${nounLower}’s page is shared.`
-                  : `The summary and picture a section shows for each ${nounLower}.`}
-                {pictureFallback}
-              </p>
-              <div className="post-fields">
-                {excerptField}
-                {/* A copy editor writes words, not the picture (#2187): the picture locks itself, its alt text stays open. */}
-                {featuredImageField}
-              </div>
-            </fieldset>
-          </Section>
-        )}
-        {terms && (
-          <Section id="post-record-terms" title={termsManagerTitle(collection)} level={LEVEL} defaultOpen remember={false} keepMounted>
-            <fieldset className="post-fieldset" disabled={readOnly || gone || copyOnly} aria-label={termsManagerTitle(collection)}>
-              <div className="post-fields">
-                <PostTermFields
-                  post={post}
-                  collection={collection}
-                  entry={entry}
-                  sendAt={sendAt}
-                  track={track}
-                  refused={refused}
-                  canAddTerms={!guest}
-                />
-              </div>
-            </fieldset>
-          </Section>
-        )}
-        <div className="post-details">
-          <Section
-            id={structured ? 'post-record-publishing' : 'post-details'}
-            title={structured ? 'Publishing' : `${noun} details`}
-            scope={
-              structured ? (
-                <Facts>
-                  {shortDate(entry.publishedAt, collectionLanguage(state, collection.settings))}
-                  {entryByline(state, entry)}
-                  {paged ? route : ''}
-                </Facts>
-              ) : (
-                detailsScope
-              )
-            }
-            level={LEVEL}
-            // Closed for each entry it opens on, its heading saying what it holds.
-            defaultOpen={false}
-            remember={false}
-            keepMounted
-          >
-            <fieldset className="post-fieldset" disabled={readOnly || gone} aria-label={structured ? 'Publishing' : `${noun} details`}>
-              {!structured && hasFields && <div className="post-custom">{values}</div>}
-              {details}
-            </fieldset>
-          </Section>
-        </div>
-        {paged && (
-          <PostSearchSettings
-            state={state}
-            post={post}
-            collection={collection}
-            entry={entry}
-            update={update}
-            off={readOnly || gone}
-            hidden={hidden}
+      // A field here holding text it refused is gone back to with the writer shown, then the Inspector (Keep editing, Not
+      // saved), so a closed dock is opened for it.
+      <RevealPanel hidden={detailsAway} show={showDetailsDock}>
+        <div
+          className="post-entry-details"
+          ref={metaRef}
+          inert={!!postOpening}
+          aria-busy={postOpening ? true : undefined}
+          data-entry={`${post.collectionId}:${post.entryId}`}
+        >
+          <Header
+            title={entry.title || 'Untitled'}
+            kind={gone ? `Deleted ${nounLower}` : published ? `Published ${nounLower}` : `Draft ${nounLower}`}
+            icon={structured ? <FileText /> : <Newspaper />}
           />
-        )}
-        {paged && <PostTranslations state={state} collection={collection} entry={entry} off={readOnly || gone} />}
-      </div>,
+          {(synced || hostsOwn) && !gone && (
+            <p className="insp-note muted post-entry-details-note" role="note">
+              {synced
+                ? `Read-only: this ${nounLower} is synced from an external source.`
+                : `Read-only: this ${nounLower} is published, so only the host can change it.`}
+            </p>
+          )}
+          {structured && (
+            <Section id="post-record-cards" title="Cards and lists" level={LEVEL} defaultOpen remember={false} keepMounted>
+              <fieldset className="post-fieldset" disabled={readOnly || gone} aria-label="Cards and lists">
+                <p className="post-group-hint">
+                  {paged
+                    ? `The summary and picture shown in lists, and when the ${nounLower}’s page is shared.`
+                    : `The summary and picture a section shows for each ${nounLower}.`}
+                  {pictureFallback}
+                </p>
+                <div className="post-fields">
+                  {excerptField}
+                  {/* A copy editor writes words, not the picture (#2187): the picture locks itself, its alt text stays open. */}
+                  {featuredImageField}
+                </div>
+              </fieldset>
+            </Section>
+          )}
+          {terms && (
+            <Section id="post-record-terms" title={termsManagerTitle(collection)} level={LEVEL} defaultOpen remember={false} keepMounted>
+              <fieldset className="post-fieldset" disabled={readOnly || gone || copyOnly} aria-label={termsManagerTitle(collection)}>
+                <div className="post-fields">
+                  <PostTermFields
+                    post={post}
+                    collection={collection}
+                    entry={entry}
+                    sendAt={sendAt}
+                    track={track}
+                    refused={refused}
+                    canAddTerms={!guest}
+                  />
+                </div>
+              </fieldset>
+            </Section>
+          )}
+          <div className="post-details">
+            <Section
+              id={structured ? 'post-record-publishing' : 'post-details'}
+              title={structured ? 'Publishing' : `${noun} details`}
+              scope={
+                structured ? (
+                  <Facts>
+                    {shortDate(entry.publishedAt, collectionLanguage(state, collection.settings))}
+                    {entryByline(state, entry)}
+                    {paged ? route : ''}
+                  </Facts>
+                ) : (
+                  detailsScope
+                )
+              }
+              level={LEVEL}
+              // Closed for each entry it opens on, its heading saying what it holds.
+              defaultOpen={false}
+              remember={false}
+              keepMounted
+            >
+              <fieldset className="post-fieldset" disabled={readOnly || gone} aria-label={structured ? 'Publishing' : `${noun} details`}>
+                {!structured && hasFields && <div className="post-custom">{values}</div>}
+                {details}
+              </fieldset>
+            </Section>
+          </div>
+          {paged && (
+            <PostSearchSettings
+              state={state}
+              post={post}
+              collection={collection}
+              entry={entry}
+              update={update}
+              off={readOnly || gone}
+              hidden={hidden}
+            />
+          )}
+          {paged && <PostTranslations state={state} collection={collection} entry={entry} off={readOnly || gone} />}
+        </div>
+      </RevealPanel>,
       metaHost
     );
   return (

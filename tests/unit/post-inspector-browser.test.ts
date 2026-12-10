@@ -187,33 +187,69 @@ describe.skipIf(!browserInstalled)('an entry’s details in the Inspector beside
     expect(between).toBeLessThan(80);
   });
 
+  /** Whether an edit of `entryId`'s address to `slug` has been sent to the project. */
+  const sentSlug = (entryId: string, slug: string) =>
+    inPage<boolean>(
+      `return window.__applied.some((b) => b.operations.some((o) => o.type === 'entry.update' && o.entryId === ${JSON.stringify(entryId)} && o.slug === ${JSON.stringify(slug)}));`
+    );
+  /** Notes whether the dock was still open, and whose entry was open, as the focused field was left. */
+  const noteBlur = () =>
+    inPage(
+      `const el = document.activeElement; el.addEventListener('blur', () => { window.__blurDock = window.__store.getState().dockOpen; window.__blurPost = window.__store.getState().post?.entryId; }, { once: true });`
+    );
+
   it('keeps the details through putting the dock away and showing it again, saving a field typed in first', async () => {
     await open();
-    await details().locator('[data-section="post-details"]').waitFor();
+    await details().locator('[data-section="post-details"] .section-head').click();
     // The host and the fields in it are the same ones after the dock comes back.
     await inPage(`document.querySelector('#editor-dock .post-entry-details').setAttribute('data-test-kept', '');`);
-    await details().locator('[data-section="post-details"] .section-head').click();
     const address = details().getByRole('textbox', { name: 'Address' });
     await address.fill('spring-open-studio-2027');
-    // Put away by its shortcut while the field still has focus: the address is sent before the field is out of sight.
+    expect(await address.evaluate((el) => el === el.ownerDocument.activeElement)).toBe(true);
+    expect(await sentSlug('en_one', 'spring-open-studio-2027')).toBe(false);
+    await noteBlur();
+    // Put away by its shortcut while the field still has focus: the field is left, and its address sent, while the
+    // dock is still open, and focus goes to the dock's rail button.
     await page!.keyboard.press('Meta+Shift+Backslash');
     expect(await inPage(`return window.__store.getState().dockOpen;`)).toBe(false);
+    expect(await inPage(`return window.__blurDock;`)).toBe(true);
     expect(await dockShown()).toBe(false);
-    await expect
-      .poll(() =>
-        inPage<boolean>(
-          `return window.__applied.some((b) => b.operations.some((o) => o.type === 'entry.update' && o.entryId === 'en_one' && o.slug === 'spring-open-studio-2027'));`
-        )
-      )
-      .toBe(true);
-    // The writer has the window's width the dock had; its text is untouched.
-    expect(await page!.locator('.post-writer-holder .post-body').count()).toBe(1);
+    await expect.poll(() => sentSlug('en_one', 'spring-open-studio-2027')).toBe(true);
+    await expect.poll(() => inPage<string | null>(`return document.activeElement?.getAttribute('data-rail') ?? null;`)).toBe('inspect');
+    // The writer keeps its text, in view.
+    expect(await page!.locator('.post-writer-holder .post-body').isVisible()).toBe(true);
     await page!.keyboard.press('Meta+Shift+Backslash');
     expect(await dockShown()).toBe(true);
     expect(await page!.locator('#editor-dock .post-entry-details[data-test-kept]').count()).toBe(1);
-    // Another entry's details follow it into the same place.
+    expect(await details().locator('[data-section="post-details"] .section-head').getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('saves a field typed in for its own entry as another opens', async () => {
+    await open();
+    await details().locator('[data-section="post-details"] .section-head').click();
+    const address = details().getByRole('textbox', { name: 'Address' });
+    await address.fill('spring-moved');
+    await noteBlur();
     await set({ post: { collectionId: 'posts', entryId: 'en_two' } });
+    expect(await inPage(`return window.__blurPost;`)).toBe('en_one');
+    await expect.poll(() => sentSlug('en_one', 'spring-moved')).toBe(true);
+    expect(await sentSlug('en_two', 'spring-moved')).toBe(false);
     await expect.poll(() => details().locator('.insp-head h3').innerText()).toBe('Winter hours');
+  });
+
+  it('opens a put-away dock on a field of the details that could not be saved', async () => {
+    await open();
+    await details().locator('[data-section="post-details"] .section-head').click();
+    const excerpt = details().locator('[data-entry-field="excerpt"] textarea');
+    await excerpt.fill('x'.repeat(321));
+    await excerpt.press('Tab');
+    await expect.poll(() => excerpt.getAttribute('aria-invalid')).toBe('true');
+    await set({ dockOpen: false });
+    expect(await dockShown()).toBe(false);
+    await page!.locator('.post-writer-holder').getByRole('button', { name: 'Show the field' }).click();
+    await expect.poll(dockShown).toBe(true);
+    await expect.poll(() => excerpt.evaluate((el) => el === el.ownerDocument.activeElement)).toBe(true);
+    expect(await excerpt.inputValue()).toBe('x'.repeat(321));
   });
 
   it('opens the dock on the details from the writer’s menu', async () => {
@@ -224,7 +260,22 @@ describe.skipIf(!browserInstalled)('an entry’s details in the Inspector beside
     await page!.getByRole('menuitem', { name: 'Go to post details' }).click();
     await expect.poll(dockShown).toBe(true);
     await expect
-      .poll(() => inPage<boolean>(`return !!document.activeElement?.closest('#editor-dock [data-section="post-details"]');`))
+      .poll(() => inPage<boolean>(`return !!document.activeElement?.matches('#editor-dock [data-section="post-details"] .section-head');`))
+      .toBe(true);
+    expect(await details().locator('[data-section="post-details"] .section-head').getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('ends focus writing to show the details from the writer’s menu', async () => {
+    await open();
+    await page!.locator('.post-bar').getByRole('button', { name: 'Focus writing', exact: true }).click();
+    await expect.poll(dockShown).toBe(false);
+    expect(await inPage(`return window.__store.getState().dockOpen;`)).toBe(true);
+    await page!.locator('.post-bar').getByRole('button', { name: 'More post actions' }).click();
+    await page!.getByRole('menuitem', { name: 'Go to post details' }).click();
+    await expect.poll(dockShown).toBe(true);
+    expect(await inPage(`return window.__store.getState().focusWriting;`)).toBeNull();
+    await expect
+      .poll(() => inPage<boolean>(`return !!document.activeElement?.matches('#editor-dock [data-section="post-details"] .section-head');`))
       .toBe(true);
   });
 
@@ -236,6 +287,8 @@ describe.skipIf(!browserInstalled)('an entry’s details in the Inspector beside
     expect(await details().locator('[data-section="post-record-cards"]').count()).toBe(1);
     expect(await details().locator('[data-section="post-record-publishing"]').count()).toBe(1);
     expect(await page!.locator('.post-page [data-entry-field="excerpt"]').count()).toBe(0);
+    // A record without pages has no address to share: no Search & sharing.
+    expect(await details().locator('[data-section="post-seo"]').count()).toBe(0);
   });
 
   it('says what shows there with no entry open', async () => {

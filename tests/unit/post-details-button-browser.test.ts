@@ -117,6 +117,8 @@ describe.skipIf(!browserInstalled)('the Post details button (#3030)', { timeout:
   const more = () => page.locator('#writer .post-bar').getByRole('button', { name: 'More post actions' });
   const button = () => ({
     click: async () => {
+      // The dock put away on another view: the jump shows it, on the Inspector (#5309).
+      await page.evaluate(`window.so.set({ dockOpen: false, rightTab: 'styles' })`);
       await more().click();
       await page.getByRole('menuitem', { name: /^Go to post details/ }).click();
     }

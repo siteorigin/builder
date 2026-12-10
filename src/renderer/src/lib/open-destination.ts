@@ -609,10 +609,8 @@ function focusWhenShown(selectors: string | string[], from: Element | null) {
 
 function revealInWriter(control: string, field?: string, still: () => boolean = () => true, inInspector = false) {
   let frames = 0;
-  if (inInspector) {
-    const s = getState();
-    if (!s.dockOpen || s.rightTab !== 'inspect') setState({ rightTab: 'inspect', dockOpen: true });
-  }
+  // Asked for even when the dock is open: focus writing puts it out of sight, and asking for a panel ends that mode.
+  if (inInspector) setState({ rightTab: 'inspect', dockOpen: true });
   const find = (selector: string) =>
     document.querySelector<HTMLElement>(`${inInspector ? '.post-inspector' : '.post-writer-holder'}:not([hidden]) ${selector}`);
   const step = () => {

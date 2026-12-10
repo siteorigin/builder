@@ -43,7 +43,8 @@ step('a section of Home selected in Layers, as the Inspector shows');
 const s0 = await snapshot();
 const home = s0.state.pages[s0.state.site.homePageId];
 const inspector = win.locator('#dock-panel-inspect');
-const inspected = inspector.locator('.insp-name h3');
+// The name the Inspector shows: an entry's details kept beside the writer (#5309) are hidden while it is away.
+const inspected = inspector.locator('.insp-name h3:visible');
 /** Whether the right panel shows: it stays beside the writer, which edits an entry's details in it (#5309). */
 const dockShown = () => win.locator('#editor-dock').isVisible();
 /** The Inspector's one line beside the writer while no entry is open (#5309). */
@@ -132,10 +133,11 @@ const noPageSettings = async (where) => {
   const text = await inspector.innerText();
   assert.ok(!text.includes(sectionName), `${where}: Home's section is out of the Inspector`);
   assert.ok(!/Home page at \//.test(text), `${where}: Home's page settings are out of the Inspector`);
+  // The open entry's own details, kept beside the writer (#5309), are the entry's, not the page's.
   assert.equal(
-    await inspector.locator('input, textarea, select, [contenteditable="true"]').count(),
+    await inspector.locator(':is(input, textarea, select, [contenteditable="true"]):not(.post-inspector *)').count(),
     0,
-    `${where}: nothing in the Inspector to change`
+    `${where}: nothing of the page's in the Inspector to change`
   );
 };
 /** The toolbar Page menu's checked pages, by their text; null while Content's writer or a post is in front, where the
@@ -374,7 +376,11 @@ assert.equal(await win.locator('#editor-sidebar').isVisible(), false, 'and so is
 await win.locator('.rail-right').getByRole('button', { name: 'Inspector', exact: true }).click();
 await eventually(async () => assert.equal(await dockShown(), true, 'the right panel shows from its rail'));
 await eventually(async () =>
-  assert.match(await inspector.locator('.insp-kind-label').innerText(), /Draft post \(preview\)/, 'the Inspector names the previewed post')
+  assert.match(
+    await inspector.locator('.insp-kind-label:visible').innerText(),
+    /Draft post \(preview\)/,
+    'the Inspector names the previewed post'
+  )
 );
 assert.equal(await inspected.innerText(), 'Opening the kiln');
 await noPageSettings('previewing');
@@ -432,7 +438,7 @@ const visit = async (link, to) => {
 await visit(article.locator('.so-rich a', { hasText: 'studio hours' }), about.route);
 await eventually(async () => assert.equal(await placeShown.innerText(), about.title, 'the toolbar names About, where the visitor is'));
 await eventually(async () => assert.equal(await inspected.innerText(), about.title, 'and so does the Inspector'));
-assert.equal(await inspector.locator('.insp-kind-label').innerText(), 'Page (preview)');
+assert.equal(await inspector.locator('.insp-kind-label:visible').innerText(), 'Page (preview)');
 await noPageSettings('a visitor on About');
 assert.deepEqual(await checkedPages(), [about.title], 'the toolbar menu checks About');
 await win.getByRole('group', { name: 'Preview', exact: true }).getByRole('button', { name: 'Back', exact: true }).click();
@@ -442,7 +448,7 @@ await eventually(async () => assert.equal(await inspected.innerText(), 'Opening 
 assert.equal(await checkedPages(), null, 'and has no page list');
 // The site's own link home, then the Inspector's way back to the writer, which brings the sidebar back with it.
 await visit(frame.locator('header.so-header a[href="/"]').first(), '/');
-await eventually(async () => assert.match(await inspector.locator('.insp-kind-label').innerText(), /^Home page \(preview\)$/));
+await eventually(async () => assert.match(await inspector.locator('.insp-kind-label:visible').innerText(), /^Home page \(preview\)$/));
 await noPageSettings('a visitor on Home');
 await inspector.getByRole('button', { name: 'Back to writing' }).click();
 await eventually(async () => assert.equal(await win.locator('.post-writer-holder').isVisible(), true, 'the writer shows again'));

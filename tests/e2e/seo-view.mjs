@@ -38,7 +38,8 @@ const holder = win.locator('.seo-view-holder');
 const view = win.getByRole('region', { name: 'SEO view' });
 const panel = win.locator('.seo-panel');
 const inspector = win.locator('#dock-panel-inspect');
-const inspected = inspector.locator('.insp-name h3');
+// The name the Inspector shows: an entry's details kept beside the writer (#5309) are hidden while it is away.
+const inspected = inspector.locator('.insp-name h3:visible');
 /** Whether the right panel shows: it steps aside for the SEO view (#2899). */
 const dockShown = () => win.locator('#editor-dock').isVisible();
 const placeShown = win.locator('.toolbar .toolbar-page .page');

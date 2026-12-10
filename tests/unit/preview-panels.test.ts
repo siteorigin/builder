@@ -244,6 +244,16 @@ describe('site Preview and the editor panels', () => {
     expect(panels()).toEqual({ leftTab: 'layers', dockOpen: true, aiOpen: false });
   });
 
+  it('leaves a dock the author put away beside the writer put away after a post’s preview (#5309)', () => {
+    store.setState({ leftTab: 'posts', post: { collectionId: 'posts', entryId: 'en_spring' }, postView: 'write' });
+    store.setState({ dockOpen: false });
+    store.setState({ postView: 'preview' });
+    store.setState({ mode: 'preview' });
+    expect(panels()).toEqual({ leftTab: null, dockOpen: false, aiOpen: false });
+    store.setState({ postView: 'write', leftTab: 'posts', mode: 'edit' });
+    expect(store.getState()).toMatchObject({ leftTab: 'posts', dockOpen: false, dockSteppedAside: false, previewPanels: null });
+  });
+
   it('leaves Component Studio as it was: its Inspector belongs beside the preview', () => {
     expect(actions.openComponentStudio(def.id)).toBe(true);
     store.setState({ dockOpen: true, rightTab: 'inspect' });
