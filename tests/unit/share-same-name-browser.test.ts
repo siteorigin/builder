@@ -228,11 +228,8 @@ describe.skipIf(!browserInstalled)('guests who share a name in Share (#1796)', {
     expect(await focused()).toBe('tab:Contributors');
     // Every tab names a panel that is there, the chosen one alone shown.
     expect(
-      await dialog.evaluate((el) =>
-        [...el.querySelectorAll('[role="tab"]')].map((t) => {
-          const panel = document.getElementById(t.getAttribute('aria-controls') ?? '');
-          return [panel?.getAttribute('role'), panel?.hidden];
-        })
+      await p.evaluate(
+        `[...document.querySelectorAll('.share-popover [role="tab"]')].map((t) => { const panel = document.getElementById(t.getAttribute('aria-controls') ?? ''); return [panel?.getAttribute('role'), panel?.hidden]; })`
       )
     ).toEqual([
       ['tabpanel', true],

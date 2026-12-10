@@ -373,16 +373,21 @@ function StartView({ trigger }: { trigger: React.RefObject<HTMLButtonElement | n
     setMode(m);
   };
   // A start that fails is said beside Start: Live session comes back to say it, whichever way was being looked at.
+  // Focus in a panel the failure took away (its action) goes to Live session's tab once it shows, so the popover keeps
+  // the keyboard.
+  const refocus = useRef(false);
   useEffect(() => {
     if (!failure) return;
+    refocus.current = shareMode.last !== 'live';
     shareMode.last = 'live';
     setMode('live');
-    // Focus left in the panel that went (its action) goes to Live session's tab, so the popover keeps the keyboard.
-    requestAnimationFrame(() => {
-      if (document.activeElement && document.activeElement !== document.body) return;
-      document.querySelector<HTMLElement>('.share-popover [role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
-    });
   }, [failure]);
+  useEffect(() => {
+    if (!refocus.current) return;
+    refocus.current = false;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    document.querySelector<HTMLElement>('.share-popover [role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+  }, [mode]);
   // Focus goes back to Share first, so the dialog a mode opens returns there when it closes, not to a button that is gone.
   const handOff = () => {
     if (trigger.current) quietFocus(trigger.current, { preventScroll: true });
