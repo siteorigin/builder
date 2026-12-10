@@ -208,6 +208,8 @@ interface TileProps {
   devUrl: string | null;
   /** In the library, where a damaged tile says where its repair is. */
   drag: boolean;
+  /** Its details show beside the grid (Assets widened, #5229). */
+  current: boolean;
 }
 
 /**
@@ -228,7 +230,8 @@ const AssetTile = memo(function AssetTile({
   tabbable,
   view,
   devUrl,
-  drag
+  drag,
+  current
 }: TileProps) {
   const compact = view === 'compact';
   const factsId = useId();
@@ -292,9 +295,10 @@ const AssetTile = memo(function AssetTile({
       <Tooltip label={name} state={reason || repair || undefined} side="right">
         <button
           data-asset={a.id}
-          className={`asset-tile asset-row${reason ? ' blocked' : ''}${picked ? ' picked' : ''}`}
+          className={`asset-tile asset-row${reason ? ' blocked' : ''}${picked ? ' picked' : ''}${current ? ' current' : ''}`}
           tabIndex={tabbable ? 0 : -1}
           aria-pressed={picked}
+          aria-current={current || undefined}
           aria-disabled={reason ? true : undefined}
           aria-label={label}
           aria-describedby={factsId}
@@ -335,9 +339,10 @@ const AssetTile = memo(function AssetTile({
     >
       <button
         data-asset={a.id}
-        className={`asset-tile${reason ? ' blocked' : ''}${picked ? ' picked' : ''}`}
+        className={`asset-tile${reason ? ' blocked' : ''}${picked ? ' picked' : ''}${current ? ' current' : ''}`}
         tabIndex={tabbable ? 0 : -1}
         aria-pressed={picked}
+        aria-current={current || undefined}
         aria-disabled={reason ? true : undefined}
         aria-label={label}
       >
@@ -351,7 +356,11 @@ const AssetTile = memo(function AssetTile({
           </span>
         )}
         {/* Smaller thumbnails are for scanning by eye: the name is in the tile's tooltip and its spoken name. */}
-        {!compact && <span className="asset-name">{shortName(nameOf(a))}</span>}
+        {!compact && (
+          <span className="asset-name" data-name={shortName(nameOf(a))}>
+            <span>{shortName(nameOf(a))}</span>
+          </span>
+        )}
         {apart && !compact && <span className="asset-tile-id">{apart}</span>}
       </button>
     </Tooltip>
@@ -1189,6 +1198,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const [connecting, setConnecting] = useState<string | null>(null);
   const chooseSource = (to: string) => {
     if (projectId) rememberSource(projectId, to);
+    // A project image's details (open beside the widened grid) give way to the source chosen, which is then shown.
+    setSelected(null);
     setSource(to);
   };
   // A connection kept as the source but no longer listed (removed elsewhere) gives way to the library, for good.
@@ -1260,6 +1271,19 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const detailsTop = useRef(0);
   // The images view's scroll container, in browsing and in Replace everywhere alike.
   const bodyRef = useRef<HTMLDivElement>(null);
+  // Widened, an image's details scroll on their own beside the grid (#5229).
+  const detailsRef = useRef<HTMLDivElement>(null);
+  const splitRef = useRef<HTMLDivElement>(null);
+  // Where the fields were in the details pane as the author stepped to another image, while they were in view.
+  const fieldsAt = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const at = fieldsAt.current;
+    fieldsAt.current = null;
+    const pane = detailsRef.current;
+    const fields = pane?.querySelector('.asset-fields');
+    if (at === null || !pane || !fields) return;
+    pane.scrollTop += fields.getBoundingClientRect().top - pane.getBoundingClientRect().top - at;
+  }, [selected]);
   // The grid draws only the rows in and near its view (#973): it puts a tile out of view in the page when asked, and
   // keeps the rows it measured for each of its two uses, so the grid drawn again on Back starts from them.
   const gridApi = useRef<WindowedGridApi | null>(null);
@@ -1293,6 +1317,27 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     const frame = requestAnimationFrame(() => tileFor(id)?.scrollIntoView({ block: 'start' }));
     return () => cancelAnimationFrame(frame);
   }, [view, wide]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Widened, the image whose details show stays in view beside them: as they open (the grid narrows to make room) and as
+  // the panel widens with them open.
+  useEffect(() => {
+    if (!wide || !selected) return;
+    const frame = requestAnimationFrame(() => tileFor(selected)?.scrollIntoView({ block: 'nearest' }));
+    return () => cancelAnimationFrame(frame);
+  }, [wide, selected]); // eslint-disable-line react-hooks/exhaustive-deps
+  // With too little room for both, the details take the grid's place (AssetsPanel.css): the focus goes with them to
+  // Close, as they open there or as the room narrows under them, rather than staying on a tile no longer drawn.
+  useEffect(() => {
+    const split = splitRef.current;
+    if (!wide || !selected || !split) return;
+    const observer = new ResizeObserver(() => {
+      const main = split.querySelector<HTMLElement>('.asset-split-main');
+      const at = document.activeElement;
+      if (main && !main.getClientRects().length && (!at || at === document.body || main.contains(at)))
+        split.querySelector<HTMLElement>('.asset-close')?.focus();
+    });
+    observer.observe(split);
+    return () => observer.disconnect();
+  }, [wide, selected]);
   const [nameError, setNameError] = useState<string | null>(null);
   const [allPlaces, setAllPlaces] = useState(false);
   // Replacing in some places: the uses ticked (by key) and the image picked for them. Null: every place, as picked.
@@ -1396,11 +1441,11 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const [shownFont, setShownFont] = useState<string | null>(null);
   const fontRevealed = useCallback(() => setShownFont(null), []);
   const sel = selected && assetsDoc ? (assetsDoc[selected] ?? null) : null;
-  // Widening is for browsing the project's images: an image's details, Replace, choosing places, another kind's tab or a
-  // media host's files go back to the sidebar, and offer no Expand.
+  // Widening is for the project's images, and an image's details open beside them there (#5229). Replace, choosing
+  // places, another kind's tab or a media host's files go back to the sidebar, and offer no Expand.
   const hostShown =
     !remoteShell && !choosing && !picking && shownSource !== PROJECT_SOURCE && !!mediaHosts.connections?.some((c) => c.id === shownSource);
-  const widens = !sel && !replacing && !choosing && section === 'images' && !hostShown;
+  const widens = !replacing && !choosing && section === 'images' && !hostShown;
   useEffect(() => {
     if (wide && !widens) setState({ assetsExpanded: null });
   }, [wide, widens]);
@@ -1720,14 +1765,35 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       el?.focus();
     });
   const gridBody = () => bodyRef.current;
-  /** Open an image's details, remembering where the grid was. */
+  /** A way to a place on the page (or a workspace): widened Assets goes back to the sidebar first, so it is in view. */
+  const onPage = (go: (() => void) | undefined) =>
+    go &&
+    (() => {
+      if (wide) setState({ assetsExpanded: null });
+      go();
+    });
+  /**
+   * Open an image's details, remembering where the grid was. Widened, they open beside the grid, which stays as it is
+   * with the focus on the tile clicked, so the next image is one click or arrow key away (#5229).
+   */
   const openDetails = (id: string) => {
-    browseScroll.current = gridBody()?.scrollTop ?? 0;
+    if (!wide) browseScroll.current = gridBody()?.scrollTop ?? 0;
+    // Beside the grid, the next image's fields open where the last one's were, so an author going through alt text image
+    // by image finds the field in the same place, whatever lines the picture's facts above it take (layout effect below).
+    if (wide && selected) {
+      const pane = detailsRef.current;
+      const fields = pane?.querySelector('.asset-fields');
+      const at = pane && fields ? fields.getBoundingClientRect().top - pane.getBoundingClientRect().top : null;
+      fieldsAt.current = at !== null && pane && at < pane.clientHeight ? at : null;
+      setSelected(id);
+      return;
+    }
     setSelected(id);
     // The details start at the picture, whatever depth of the grid they were opened from (unless Back came first).
     cancelAnimationFrame(detailsTop.current);
     detailsTop.current = requestAnimationFrame(() => {
-      if (bodyRef.current) bodyRef.current.scrollTop = 0;
+      const scroller = wide ? detailsRef.current : bodyRef.current;
+      if (scroller) scroller.scrollTop = 0;
     });
   };
   /**
@@ -1742,8 +1808,9 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       setReplacing(false);
     });
     const body = gridBody();
-    const tile = id ? tileFor(id, body ? browseScroll.current : undefined) : null;
-    if (body && !tile) body.scrollTop = browseScroll.current;
+    // Widened, the grid never left: the tile whose details closed takes the focus where it is.
+    const tile = id ? tileFor(id, body && !wide ? browseScroll.current : undefined) : null;
+    if (body && !tile && !wide) body.scrollTop = browseScroll.current;
     const el = tile || searchRef.current || document.querySelector<HTMLElement>('.asset-drop');
     el?.focus({ preventScroll: !!body });
     if (body && el?.matches('[data-asset]')) el.scrollIntoView({ block: 'nearest' });
@@ -2509,11 +2576,14 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     if (i < 0) return;
     // Space on an image while browsing starts selecting, with that image selected (#4636); Enter still opens it.
     // Held down, the repeats that follow are not presses: they would arm the button and take the image out again.
-    if (e.key === ' ' && e.repeat && !replacing && !sel) return e.preventDefault();
-    if (e.key === ' ' && !picking && !replacing && !sel && !snap.readOnly) {
+    // Widened, an image's details beside the grid close as selecting starts: a click then selects rather than opens.
+    const browsingGrid = !sel || wide;
+    if (e.key === ' ' && e.repeat && !replacing && browsingGrid) return e.preventDefault();
+    if (e.key === ' ' && !picking && !replacing && browsingGrid && !snap.readOnly) {
       e.preventDefault();
       if (!e.repeat) {
         setPickNote(null);
+        setSelected(null);
         setPicking([shown[i].id]);
       }
       return;
@@ -2617,13 +2687,14 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           view={view}
           devUrl={devUrl}
           drag={!!drag}
+          current={!!drag && wide && a.id === selected}
         />
       );
     };
     return (
       <>
         <span className="sr-only" id="asset-grid-keys">
-          Arrow keys move between images.
+          Arrow keys move between images.{drag && !snap.readOnly ? ' Enter opens an image, and Space selects it.' : ''}
         </span>
         <WindowedGrid
           className={`asset-grid${view === 'grid' ? '' : ` ${view}`}`}
@@ -2776,6 +2847,11 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     </div>
   );
   const filtering = !!(needle || series.key || group.key || kindShown !== 'all');
+  // The group shown can be renamed or removed: its images stay either way.
+  const groupTools = !replacing && !picking && group.key && !snap.readOnly && (
+    <GroupTools key={group.key} group={group.list.find((g) => g.key === group.key)!} follow={group.follow} unfollow={group.unfollow} />
+  );
+  const altStrip = !replacing && <AltRunStrip />;
   const browseTools = (
     <div className="asset-tools">
       <div className="asset-search-row">
@@ -2838,7 +2914,11 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
               aria-pressed={!!picking}
               aria-label="Select images"
               disabled={pickBusy}
-              onClick={() => setPicking((p) => (p ? null : []))}
+              onClick={() => {
+                // Widened, an image's details beside the grid close: a click then selects rather than opens.
+                if (!picking) setSelected(null);
+                setPicking((p) => (p ? null : []));
+              }}
             >
               <ListChecks />
             </button>
@@ -2863,14 +2943,13 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         format={format}
         onFormat={replacing ? undefined : setFormat}
       />
-      {/* The group shown can be renamed or removed: its images stay either way. */}
-      {!replacing && !picking && group.key && !snap.readOnly && (
-        <GroupTools key={group.key} group={group.list.find((g) => g.key === group.key)!} follow={group.follow} unfollow={group.unfollow} />
-      )}
+      {!wide && groupTools}
       {!replacing && (unused.length > 0 || damaged.length > 0 || unchecked.length > 0) && (
         <Segmented
           radio
           full
+          // Widened, the bar is a toolbar row, and its tray is drawn as the toolbar's are: the chosen face ringed.
+          ringed={wide}
           label="Filter images"
           value={mode}
           onChange={setFilter}
@@ -2903,6 +2982,9 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           ]}
         />
       )}
+      {/* Widened, the AI's offer ends the bar's first line, and the rows under it follow it, in the order they are read. */}
+      {wide && altStrip}
+      {wide && groupTools}
       {!replacing && !picking && mode === 'unused' && removable.length > 0 && (
         <div className="asset-cleanup">
           <p>
@@ -2923,7 +3005,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           </button>
         </div>
       )}
-      {!replacing && <AltRunStrip />}
+      {!wide && altStrip}
       <p className={filtering && shown.length ? 'asset-result' : 'sr-only'} role="status">
         {filtering
           ? `${within ? `${shown.length}${needle ? ' match' : ''} in ${withinLong}, out of` : `${shown.length} of`} ${mode === 'unused' ? plural(unused.length, 'unused image', 'unused images') : mode === 'missing' ? plural(damaged.length, 'image with missing files', 'images with missing files') : mode === 'unchecked' ? plural(unchecked.length, 'image with alt text to check', 'images with alt text to check') : plural(assets.length - (replacing ? 1 : 0), 'image', 'images')}`
@@ -3171,7 +3253,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     // One place the image is used: a way to it, or how it is changed where it can't be opened.
     const placeRow = (p: (typeof places)[number]) => {
       const Icon = PLACE_ICON[p.icon];
-      const go = showUse(snap.state, p);
+      const go = onPage(showUse(snap.state, p));
       const hint = go ? undefined : changeHint(snap.state, p);
       const inner = (
         <>
@@ -3216,6 +3298,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     const onePlace = (places.length || used) === 1;
     const place = async () => {
       if (placingNow.current || !placement.at) return;
+      // Placed, the image shows on the page: widened Assets goes back to the sidebar so the page is in view (#5229).
+      if (wide) setState({ assetsExpanded: null });
       placingNow.current = true;
       setPlacing(true);
       try {
@@ -3227,24 +3311,55 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     };
     body = (
       <div className="asset-detail" id="asset-detail">
-        <div className="asset-detail-top">
-          {/* Back goes to the grid as it was left, so it names what that grid shows. */}
-          <button className="btn btn-sm btn-ghost asset-back" autoFocus onClick={back}>
-            <ArrowLeft />{' '}
-            {mode === 'missing'
-              ? 'Missing images'
-              : mode === 'unused'
-                ? 'Unused images'
-                : mode === 'unchecked'
-                  ? 'Unchecked images'
-                  : filtering
-                    ? 'Back to results'
-                    : 'All images'}
-          </button>
-          <span className="asset-detail-name" aria-hidden="true">
-            {nameOf(sel)}
-          </span>
-        </div>
+        {wide ? (
+          // Beside the grid, nothing is gone to go back to: the details close, and the focus stays where the author is.
+          <div className="asset-detail-top">
+            {/* The name stays in view as the details scroll: the pane's one heading, not repeated under the picture. */}
+            <h4 className="asset-detail-name">{nameOf(sel)}</h4>
+            {/* A search or filter can leave the image open with its tile out of the results: the edit stays open. */}
+            {!shown.some((a) => a.id === sel.id) && <span className="asset-detail-outside">Not in these results</span>}
+            {/* In a short pane the fields start below the first screen: a way straight to them, as Used in goes to the
+                places. The heading takes focus, so the next Tab is Name. */}
+            <button
+              className="link-btn asset-fields-jump"
+              onClick={() => {
+                const head = document.getElementById('asset-fields-title');
+                head?.setAttribute('tabindex', '-1');
+                head?.scrollIntoView({
+                  block: 'start',
+                  behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+                });
+                head?.focus({ preventScroll: true });
+              }}
+            >
+              Edit details
+            </button>
+            <Tooltip label="Close details" keys="Esc">
+              <button className="icon-btn md asset-back asset-close" aria-label="Close details" onClick={back}>
+                <X />
+              </button>
+            </Tooltip>
+          </div>
+        ) : (
+          <div className="asset-detail-top">
+            {/* Back goes to the grid as it was left, so it names what that grid shows. */}
+            <button className="btn btn-sm btn-ghost asset-back" autoFocus onClick={back}>
+              <ArrowLeft />{' '}
+              {mode === 'missing'
+                ? 'Missing images'
+                : mode === 'unused'
+                  ? 'Unused images'
+                  : mode === 'unchecked'
+                    ? 'Unchecked images'
+                    : filtering
+                      ? 'Back to results'
+                      : 'All images'}
+            </button>
+            <span className="asset-detail-name" aria-hidden="true">
+              {nameOf(sel)}
+            </span>
+          </div>
+        )}
         <div className="asset-preview">
           {hurt === 'all' ? (
             <span className="asset-preview-off">
@@ -3272,7 +3387,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           )}
         </div>
         <div className="asset-ident">
-          <h4>{nameOf(sel)}</h4>
+          {!wide && <h4>{nameOf(sel)}</h4>}
           <p className="asset-meta">
             {[sel.width && sel.height ? `${sel.width} × ${sel.height}` : '', formatBytes(sel.bytes), formatType(sel.mime)]
               .filter(Boolean)
@@ -3512,7 +3627,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                     const Icon = PLACE_ICON[c.icon];
                     // Why the place is listed, read with the row it belongs to.
                     const why = `asset-alt-why-${n}-${i}`;
-                    const go = goToPlace(snap.state, c);
+                    const go = onPage(goToPlace(snap.state, c));
                     const inner = (
                       <>
                         <Icon aria-hidden="true" />
@@ -3693,26 +3808,6 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
               }}
             />
           </Field>
-          <Field label="Private note" hint="What’s in it and where it fits. It helps you and the AI pick images.">
-            <DraftInput
-              multiline
-              rows={2}
-              limit={TEXT_LIMITS.assetDescription}
-              keep={`asset:${sel.id}:description`}
-              keepWhile={assetAlive(sel.id)}
-              placeholder="For example: team photo outside the studio, summer"
-              value={sel.description ?? ''}
-              onCommit={(v) => void applyOps([{ type: 'asset.update', assetId: sel.id, description: v }], 'Edit image note')}
-            />
-          </Field>
-          {/* The author's own groups it is in (#4223): only for finding images here and when choosing one. */}
-          <Field
-            label="Groups"
-            hint="Your own groups, for finding images together here and when choosing one. The website never shows them."
-          >
-            <ImageGroups image={sel} disabled={!!snap.readOnly} />
-            {!snap.readOnly && <GroupEditor key={sel.id} ids={[sel.id]} groups={browseGroup.list} />}
-          </Field>
           <Field
             label="Suggested alt text"
             action={altAi.action}
@@ -3770,6 +3865,26 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
               </div>
             </div>
           )}
+          <Field label="Private note" hint="What’s in it and where it fits. It helps you and the AI pick images.">
+            <DraftInput
+              multiline
+              rows={2}
+              limit={TEXT_LIMITS.assetDescription}
+              keep={`asset:${sel.id}:description`}
+              keepWhile={assetAlive(sel.id)}
+              placeholder="For example: team photo outside the studio, summer"
+              value={sel.description ?? ''}
+              onCommit={(v) => void applyOps([{ type: 'asset.update', assetId: sel.id, description: v }], 'Edit image note')}
+            />
+          </Field>
+          {/* The author's own groups it is in (#4223): only for finding images here and when choosing one. */}
+          <Field
+            label="Groups"
+            hint="Your own groups, for finding images together here and when choosing one. The website never shows them."
+          >
+            <ImageGroups image={sel} disabled={!!snap.readOnly} />
+            {!snap.readOnly && <GroupEditor key={sel.id} ids={[sel.id]} groups={browseGroup.list} />}
+          </Field>
         </section>
         <section className="asset-uses" aria-labelledby="asset-uses-title">
           <h5 id="asset-uses-title">{used ? `Used in ${plural(places.length || used, 'place', 'places')}` : 'Not used anywhere yet'}</h5>
@@ -3828,8 +3943,14 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         <p>Images you add are copied into this project, so the site keeps working wherever it goes.</p>
       </div>
     );
-  } else {
-    tools = browseTools;
+  } else ({ tools, body, foot } = browseView());
+  // Widened, an image's details open beside the images rather than in their place (#5229).
+  const details = wide && sel && !replacing ? body : null;
+  if (details) ({ tools, body, foot } = browseView());
+
+  /** The images browsed: the search and filters over them, the grid, and what is selected under it while selecting. */
+  function browseView() {
+    let foot: React.ReactNode = null;
     if (picks) {
       const all = picks.length > 0 && picks.length === shown.length;
       const some = picks.length > 0 && !all;
@@ -3921,7 +4042,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         </div>
       );
     }
-    body = (
+    const body = (
       <>
         {shown.length
           ? picks
@@ -3931,22 +4052,39 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         {!filtering && mode === 'all' && <p className="asset-drop-hint">You can also drop files anywhere on this panel.</p>}
       </>
     );
+    return { tools: browseTools, body, foot };
   }
 
-  const browsing = !sel && !replacing;
+  // The library is browsed, its kinds' tabs and Add over it: always but while an image's details or Replace take the
+  // images' place (in the sidebar; widened, the details sit beside them).
+  const browsing = !replacing && (!sel || !!details);
   // A media host is shown only while the library is browsed: replacing an image, choosing one for places, or selecting
   // images for a group picks from the library alone, so the switcher and its hosts step aside then.
   const switchable = !remoteShell && browsing && !choosing && !picking;
   const hosted = switchable && shownSource !== PROJECT_SOURCE ? (mediaHosts.connections?.find((c) => c.id === shownSource) ?? null) : null;
   /** What takes a paste: the library's head and body, never a hosted source's. */
   const pasteProps = hosted ? {} : { 'data-assets-paste': '' };
+  // The images and, widened, an image's details beside them (#5229), under the bar, which spans both so nothing in it moves
+  // as the details open. The grid's column is the same element either way, so opening or closing the details never draws
+  // the grid again from its top.
   const imagesView = (
     <>
       {tools}
-      <div ref={bodyRef} className={`panel-body${assets.length ? '' : ' asset-body-empty'}`}>
-        {body}
+      <div ref={splitRef} className={`asset-split${details ? ' has-details' : ''}`}>
+        <div className="asset-split-main">
+          <div ref={bodyRef} className={`panel-body${assets.length ? '' : ' asset-body-empty'}`}>
+            {body}
+          </div>
+          {foot}
+        </div>
+        {details && (
+          <section className="asset-inspector" aria-label={`Details of ${nameOf(sel!)}`}>
+            <div ref={detailsRef} className="panel-body asset-inspector-body">
+              {details}
+            </div>
+          </section>
+        )}
       </div>
-      {foot}
     </>
   );
   // One Add in the head for every kind, empty or not, in the same place and form: the kind is in its words.
@@ -3982,6 +4120,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     );
   };
 
+  // Escape leaves an image's details (or Replace), or selecting, before anything else: from the head as from the body.
+  const escapeKey = sel ? onEscape(replacing ? closeReplace : back) : picking && !replacing ? onEscape(leavePicking) : undefined;
   return (
     <>
       {/* Outside what takes dropped files: one dropped on the dialog is not for the panel. */}
@@ -3995,8 +4135,9 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           onDownloaded={(...got) => void importDownloaded(urlImport.opening, ...got)}
         />
       )}
-      {/* Files can be dropped on the head too: it is part of the panel the drop overlay covers. */}
-      <div className="panel-head asset-head" {...(hosted ? {} : dropProps)} {...pasteProps}>
+      {/* Files can be dropped on the head too: it is part of the panel the drop overlay covers. Escape there leaves what
+          the body has open first, as it does in the body, before the editor's own Escape puts widened Assets back. */}
+      <div className="panel-head asset-head" {...(hosted ? {} : dropProps)} {...pasteProps} onKeyDown={hosted ? undefined : escapeKey}>
         {switchable ? (
           <SourceSwitcher
             source={hosted ? hosted.id : PROJECT_SOURCE}
@@ -4069,13 +4210,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           />
         </div>
       ) : (
-        <div
-          className="asset-host"
-          ref={hostRef}
-          {...dropProps}
-          {...pasteProps}
-          onKeyDown={sel ? onEscape(replacing ? closeReplace : back) : picking && !replacing ? onEscape(leavePicking) : undefined}
-        >
+        <div className="asset-host" ref={hostRef} {...dropProps} {...pasteProps} onKeyDown={escapeKey}>
           {adding && (
             <p className="asset-importing" role="status">
               <Spinner decorative /> Adding files…
@@ -4084,7 +4219,12 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           {browsing ? (
             <Tabs<Section>
               value={section}
-              onChange={setSection}
+              // Widened, an image's details show beside the images: another kind's tab closes them as it goes back to the
+              // sidebar, so its own list shows there rather than a picture's details.
+              onChange={(next) => {
+                if (next !== 'images') setSelected(null);
+                setSection(next);
+              }}
               label="Kinds of asset"
               idBase="asset-section"
               className="dock-tabs asset-sections"

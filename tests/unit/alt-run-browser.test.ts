@@ -173,7 +173,7 @@ describe.skipIf(!browserInstalled)('writing missing alt text for many images (#4
 
   it('names the model and count before sending, describes the chosen images with it, and applies what is accepted in one edit', async () => {
     await mount(studio());
-    await page.getByText('3 images without any').waitFor();
+    await page.getByText('3 in this project have no alt text').waitFor();
     await page.getByRole('button', { name: 'Write missing alt text with AI' }).click();
     await dialog().getByText('3 images in Assets have no suggested alt text.', { exact: false }).waitFor();
     await dialog().getByText('Described by Claude Haiku 5.5 from Anthropic.', { exact: false }).waitFor();
