@@ -169,9 +169,16 @@ assert.ok(JSON.parse(homeBefore).rootIds.length > 0, 'Home has sections to lose'
 await win.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined));
 await win.keyboard.press('Backspace');
 await win.keyboard.press(`${MOD}+d`);
-await win.keyboard.press('Escape');
 await win.waitForTimeout(800);
 assert.equal(await homeNodes(), homeBefore, 'Home keeps its sections');
+// Escape steps out of Content (#5233): the entry closes to its collection's list, and Home under it stays as it was.
+await win.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined));
+await win.keyboard.press('Escape');
+await eventually(async () => assert.equal(await body.count(), 0, 'Escape closes the entry to its list'));
+await eventually(async () => assert.equal(await win.locator(`.posts-panel [data-post="${entryId}"]`).count(), 1, 'its list shows'));
+assert.equal(await homeNodes(), homeBefore, 'Home still keeps its sections');
+await win.locator(`.posts-panel [data-post="${entryId}"]`).click();
+await body.waitFor();
 // Home chosen in the command menu puts the writer away and opens Home where the author left it: the section, still selected.
 await win.keyboard.press(`${MOD}+K`);
 await win.locator('.cmdk').waitFor();
