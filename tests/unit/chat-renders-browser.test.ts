@@ -211,8 +211,8 @@ const ENTRY = [
   '  conv: () => useStore.getState().conversation,',
   // The conversations changed in the editor (a rename, a delete, a fork): the head reads the list again.
   '  edited: () => flushSync(() => useStore.setState({ conversationsEdited: useStore.getState().conversationsEdited + 1 })),',
-  // History as it changes (#5173): its steps, and which turns' designs it keeps.
-  '  history: (h) => flushSync(() => { const s = useStore.getState().snapshot; useStore.setState({ snapshot: { ...s, history: { ...s.history, ...h } } }); }),',
+  // History's fields as they change (#5173): its steps, and which turns' designs it keeps.
+  '  historyAs: (h) => flushSync(() => { const s = useStore.getState().snapshot; useStore.setState({ snapshot: { ...s, history: { ...s.history, ...h } } }); }),',
   // A request waits its turn in another conversation (#5169).
   "  waitsElsewhere: () => flushSync(() => applyAiEvent({ runId: 'run_solo', conversationId: 'c_solo', kind: 'status', status: 'queued', mode: 'ask', position: 1 })),",
   '  title: () => useStore.getState().conversation?.title,',
@@ -1120,8 +1120,10 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await old.getAttribute('aria-label')).toBe('Fork from here');
       // Read again as History's kept designs change, never on an ordinary step.
       const reads = await page.evaluate<number>("so.calls('ai.forkPoints').length");
-      await page.evaluate("so.history({ entries: [{ id: 'h_1', label: 'Edit', source: 'user', time: '', revision: 1, applied: true }] })");
-      await page.evaluate("so.history({ turnStates: '1:run_a19:run_a19' })");
+      await page.evaluate(
+        "so.historyAs({ entries: [{ id: 'h_1', label: 'Edit', source: 'user', time: '', revision: 1, applied: true }] })"
+      );
+      await page.evaluate("so.historyAs({ turnStates: '1:run_a19:run_a19' })");
       await page.waitForFunction(
         (n) => (globalThis as unknown as { so: { calls(p: string): unknown[] } }).so.calls('ai.forkPoints').length > n,
         reads
