@@ -82,8 +82,7 @@ function LeftAtHost({ provider }: { provider: CloudHostingProviderId }) {
  */
 export function HostingSettings({ onOpenPublish }: { onOpenPublish?: () => void } = {}) {
   const publishable = useStore(
-    (s) =>
-      s.screen === 'editor' && !!s.snapshot && !s.snapshot.readOnly && !isRemoteOpening(s.snapshot.workspaceKey) && !s.leaving
+    (s) => s.screen === 'editor' && !!s.snapshot && !s.snapshot.readOnly && !isRemoteOpening(s.snapshot.workspaceKey) && !s.leaving
   );
   const [read, setRead] = useState<Read | null>(null);
   const [reach, setReach] = useState<Record<string, Reach>>({});

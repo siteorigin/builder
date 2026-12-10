@@ -2158,9 +2158,7 @@ export function SettingsModal() {
               label: t('tabs.hosting'),
               icon: <Cloud aria-hidden="true" />,
               panel: () => (
-                <HostingSettings
-                  onOpenPublish={() => close({ modal: { kind: 'export', tab: 'publish', opener: openedBy.current } })}
-                />
+                <HostingSettings onOpenPublish={() => close({ modal: { kind: 'export', tab: 'publish', opener: openedBy.current } })} />
               )
             }
           ]}

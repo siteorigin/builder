@@ -155,10 +155,10 @@ describe.skipIf(!browserInstalled)('connected hosting accounts in App settings (
           })
     );
     await page.goto(`${SITE}/`);
-    await page.evaluate(
-      ([g, p]) => (globalThis as unknown as { mount(g: boolean, p: Setup['project'] | null): void }).mount(g, p),
-      [!!setup.guest, setup.project ?? null] as const
-    );
+    await page.evaluate(([g, p]) => (globalThis as unknown as { mount(g: boolean, p: Setup['project'] | null): void }).mount(g, p), [
+      !!setup.guest,
+      setup.project ?? null
+    ] as const);
   };
   const calls = (path: string) =>
     page.evaluate((p) => (globalThis as unknown as { bridge: Bridge }).bridge.calls.filter((c) => c[0] === p).map((c) => c.slice(1)), path);
@@ -246,7 +246,8 @@ describe.skipIf(!browserInstalled)('connected hosting accounts in App settings (
       'No hosting accounts are connected. Connect one in this project’s Publish dialog.'
     );
     await page.getByRole('button', { name: 'Open Publish…' }).click();
-    const modal = () => page.evaluate(() => (globalThis as unknown as { store: { getState(): { modal: unknown } } }).store.getState().modal);
+    const modal = () =>
+      page.evaluate(() => (globalThis as unknown as { store: { getState(): { modal: unknown } } }).store.getState().modal);
     await expect.poll(modal).toMatchObject({ kind: 'export', tab: 'publish' });
     expect(await page.getByTestId('settings-hosting').count()).toBe(0);
   });
