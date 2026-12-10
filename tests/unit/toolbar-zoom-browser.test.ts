@@ -693,7 +693,11 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     // window with Preview colors in the bar, #2650) up, so every step and both sides of it are drawn.
     const problems = await page.evaluate<string[]>(`(() => {
       const group = document.querySelector('.toolbar-group');
-      const gap = parseFloat(getComputedStyle(document.querySelector('.toolbar')).columnGap);
+      const crumbs = document.querySelector('.toolbar-crumbs');
+      const pageName = document.querySelector('.toolbar-page .page');
+      const name = document.querySelector('.toolbar-page .page .ellipsis');
+      const text = document.createRange();
+      text.selectNodeContents(name);
       const problems = [];
       for (let w = 92; w <= 400; w++) {
         group.style.flex = '0 0 ' + w + 'px';
@@ -702,12 +706,20 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
         const status = document.querySelector('.save-state').getBoundingClientRect();
         if (Math.round(g.width) !== w) problems.push(w + 'px: the column is ' + g.width + 'px');
         if (chev.right > status.left + 0.5) problems.push(w + 'px: the page chevron runs ' + Math.round(chev.right - status.left) + 'px into the status');
-        // From 94px the crumbs' tightest floor, the gap and the status's glyph fit the column, the page's glyph taking
-        // what room is left. Narrower, nothing can: the status may run into the bar's gap, never across it into the
-        // centre group.
-        const room = w >= 94 ? 0 : gap;
-        if (status.right > g.right + room + 0.5)
+        // From 94px the crumbs' tightest floor (60px), the gap and the status's glyph fit the column. Narrower, nothing
+        // can, and the status runs past it by no more than the shortfall.
+        if (status.right > g.right + Math.max(0, 94 - w) + 0.5)
           problems.push(w + 'px: the status runs ' + Math.round(status.right - g.right) + 'px past its column');
+        // In the tightest column (to 183px with the glyph) the glyph takes the room beyond those 94px, up to its 17px,
+        // on the page's floor and the crumbs' alike, so the name gets every pixel the column can spare.
+        if (w <= 183) {
+          const glyph = Math.min(17, Math.max(0, w - 94));
+          const floors = [parseFloat(getComputedStyle(crumbs).minWidth), parseFloat(getComputedStyle(pageName).minWidth)];
+          if (Math.abs(floors[0] - (60 + glyph)) > 0.5 || Math.abs(floors[1] - (32 + glyph)) > 0.5)
+            problems.push(w + 'px: the floors are ' + floors.join(' and ') + 'px, not ' + (60 + glyph) + ' and ' + (32 + glyph) + 'px');
+        } else if (name.scrollWidth > name.clientWidth || text.getBoundingClientRect().width > name.getBoundingClientRect().width + 0.5)
+          // Above it, Home is never cut short.
+          problems.push(w + 'px: Home is cut short');
       }
       return problems;
     })()`);
