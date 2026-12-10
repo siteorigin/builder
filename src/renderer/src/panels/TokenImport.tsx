@@ -9,7 +9,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { FileJson } from 'lucide-react';
 import type { ProjectState } from '@shared/types';
-import { dtcgThemeTokens, readDtcgRoot, type DtcgDark } from '@shared/dtcg';
+import { DTCG_MAX_TEXT, dtcgThemeTokens, readDtcgRoot, type DtcgDark } from '@shared/dtcg';
 import { figmaChoice, importFigmaVariables, type FigmaChoice, type FigmaVariables } from '@shared/figma-variables';
 import { readTokenSource } from '@shared/token-file';
 import { colorSchemeMode } from '@shared/color-scheme';
@@ -24,6 +24,8 @@ import './PersonalStyles.css';
 interface Chosen {
   name: string;
   text: string;
+  /** Its size on disk. */
+  bytes: number;
   /** Counts the files chosen, so choosing the same file again reviews it afresh. */
   n: number;
   /** A companion file of the dark mode's colors, by the same token paths (#5372). */
@@ -60,16 +62,18 @@ function TokenImportDialog({
   const packs = shown?.packs ?? 0;
   // The file's JSON, parsed once (a companion dark file aside): a Figma export, then, is read again for each collection
   // and mode picked.
-  const text = file.text;
-  const source = useMemo(() => readTokenSource(text), [text]);
+  const { text, bytes } = file;
+  const source = useMemo(() => readTokenSource(text, bytes), [text, bytes]);
   const figma = 'kind' in source && source.kind === 'figma' ? source.figma : null;
+  // A Figma export, whether or not the import can take it.
+  const isFigma = 'kind' in source ? source.kind === 'figma' : !!source.figma;
   // The collection and modes picked, for this file: another file (or the same one chosen again) starts afresh.
   const [picked, setPicked] = useState<(Partial<FigmaChoice> & { n: number }) | null>(null);
   const choice = figma ? figmaChoice(figma, picked?.n === file.n ? picked : {}) : null;
   const pick = (want: Partial<FigmaChoice>) => setPicked({ ...choice, ...want, n: file.n });
   // A Figma export's dark palette is one of its modes: a dark file kept from a DTCG file chosen before is let go, so it
   // can't pair unseen with the next DTCG file chosen.
-  const strayDark = !!figma && !!file.dark;
+  const strayDark = isFigma && !!file.dark;
   useEffect(() => {
     if (strayDark) onDropDark();
   }, [strayDark, onDropDark]);
@@ -129,7 +133,7 @@ function TokenImportDialog({
         Choose another file…
       </button>
       {/* A Figma export's dark palette is one of its modes, picked above, never a second file. */}
-      {figma ? null : file.dark ? (
+      {isFigma ? null : file.dark ? (
         <button type="button" className="btn" disabled={busy || choosing} onClick={onRemoveDark} data-token-import-dark-remove>
           Remove dark file
         </button>
@@ -331,7 +335,7 @@ export function TokenImport({ state, say, disabled }: { state: ProjectState; say
       if (r.message) toast(r.message, 'error');
       return;
     }
-    setFile((f) => ({ name: r.name, text: r.text, n: (f?.n ?? 0) + 1, dark: f?.dark }));
+    setFile((f) => ({ name: r.name, text: r.text, bytes: r.bytes, n: (f?.n ?? 0) + 1, dark: f?.dark }));
   };
   const chooseDark = async () => {
     const mine = ++turn.current;
@@ -344,9 +348,14 @@ export function TokenImport({ state, say, disabled }: { state: ProjectState; say
       return;
     }
     // A Figma export's dark palette is one of its own modes, picked in the dialog: as a dark file it would match nothing.
-    const kind = readTokenSource(r.text);
-    if ('kind' in kind && kind.kind === 'figma') {
+    const kind = readTokenSource(r.text, r.bytes);
+    if ('kind' in kind ? kind.kind === 'figma' : kind.figma) {
       toast(`${r.name} is a Figma variables export: import it on its own, and pick its dark mode there.`, 'error');
+      return;
+    }
+    // A dark file is a DTCG file, held to its limit as the file is on disk.
+    if (r.bytes > DTCG_MAX_TEXT) {
+      toast(`${r.name} is larger than ${DTCG_MAX_TEXT / 1_000_000} MB, more than a design tokens file holds.`, 'error');
       return;
     }
     setFile((f) => (f ? { ...f, n: f.n + 1, dark: { name: r.name, text: r.text } } : f));
@@ -370,8 +379,8 @@ export function TokenImport({ state, say, disabled }: { state: ProjectState; say
           choosing={choosing}
           onChoose={() => void choose()}
           onChooseDark={() => void chooseDark()}
-          onRemoveDark={() => setFile((f) => (f ? { name: f.name, text: f.text, n: f.n + 1 } : f))}
-          onDropDark={() => setFile((f) => (f?.dark ? { name: f.name, text: f.text, n: f.n } : f))}
+          onRemoveDark={() => setFile((f) => (f ? { name: f.name, text: f.text, bytes: f.bytes, n: f.n + 1 } : f))}
+          onDropDark={() => setFile((f) => (f?.dark ? { name: f.name, text: f.text, bytes: f.bytes, n: f.n } : f))}
           onClose={close}
         />
       )}

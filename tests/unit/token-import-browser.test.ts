@@ -100,7 +100,9 @@ describe.skipIf(!browserInstalled)('Importing Figma variables from Site styles (
   let workerHeld: Promise<void> | null = null;
   const project = JSON.stringify(createStarterState('business', 'Test Studio', false)).replace(/</g, '\\u003c');
   const packs = JSON.stringify(listThemes()).replace(/</g, '\\u003c');
-  const file = JSON.stringify({ ok: true, name: 'variables.json', text: JSON.stringify(FILE) }).replace(/</g, '\\u003c');
+  /** A file as the chooser answers with one: its name, text and size on disk. */
+  const chosen = (name: string, text: string, bytes = Buffer.byteLength(text)) => ({ ok: true, name, text, bytes });
+  const file = JSON.stringify(chosen('variables.json', JSON.stringify(FILE))).replace(/</g, '\\u003c');
 
   beforeAll(async () => {
     [built, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
@@ -257,15 +259,10 @@ describe.skipIf(!browserInstalled)('Importing Figma variables from Site styles (
     expect(errors).toEqual([]);
   });
 
-  it('lets a DTCG file’s dark file go when a Figma export is chosen, and refuses an export as a dark file', async () => {
+  it('lets a DTCG file’s dark file go when a Figma export is chosen, and refuses an export or a file too large as a dark file', async () => {
     const dtcg = JSON.stringify({ color: { $type: 'color', brand: { $value: '#123456' } } });
     const darkFile = JSON.stringify({ color: { $type: 'color', brand: { $value: '#abcdef' } } });
-    await page.evaluate(
-      `window.__files = ${JSON.stringify([
-        { ok: true, name: 'tokens.json', text: dtcg },
-        { ok: true, name: 'dark.json', text: darkFile }
-      ])}`
-    );
+    await page.evaluate(`window.__files = ${JSON.stringify([chosen('tokens.json', dtcg), chosen('dark.json', darkFile)])}`);
     await open();
     await page.locator('[data-token-import-dark]').click();
     await page.locator('[data-preset-change="dark:color.brand"]').waitFor();
@@ -273,7 +270,7 @@ describe.skipIf(!browserInstalled)('Importing Figma variables from Site styles (
     await page.locator('[data-token-import-choose]').click();
     await collection().waitFor();
     // A DTCG file again: no dark file comes back with it.
-    await page.evaluate(`window.__files = ${JSON.stringify([{ ok: true, name: 'tokens.json', text: dtcg }])}`);
+    await page.evaluate(`window.__files = ${JSON.stringify([chosen('tokens.json', dtcg)])}`);
     await page.locator('[data-token-import-choose]').click();
     await page.locator('[data-preset-change="light:color.brand"]').waitFor();
     expect(await page.locator('[data-token-import-dark-remove]').count()).toBe(0);
@@ -283,6 +280,13 @@ describe.skipIf(!browserInstalled)('Importing Figma variables from Site styles (
     await expect
       .poll(() => page.evaluate<string[]>('window.__store.getState().toasts.map((t) => t.text)'))
       .toEqual(['variables.json is a Figma variables export: import it on its own, and pick its dark mode there.']);
+    expect(await page.locator('[data-token-import-dark-remove]').count()).toBe(0);
+    // A dark file larger on disk than a DTCG file may be is refused too.
+    await page.evaluate(`window.__files = ${JSON.stringify([chosen('dark.json', darkFile, 1_000_001)])}`);
+    await page.locator('[data-token-import-dark]').click();
+    await expect
+      .poll(() => page.evaluate<string[]>('window.__store.getState().toasts.map((t) => t.text)'))
+      .toContain('dark.json is larger than 1 MB, more than a design tokens file holds.');
     expect(await page.locator('[data-token-import-dark-remove]').count()).toBe(0);
     expect(errors).toEqual([]);
   });

@@ -85,12 +85,13 @@ export const FILE = response(
       ],
       Array.from({ length: 20 }, (_, i) => `VariableID:2:${i + 1}`)
     ),
+    // Its modes' names in another case: Theme's Light follows its light.
     collection(
       BRAND,
       'Brand',
       [
-        ['3:0', 'Light'],
-        ['3:1', 'Dark']
+        ['3:0', 'light'],
+        ['3:1', 'dark']
       ],
       ['VariableID:3:1']
     ),

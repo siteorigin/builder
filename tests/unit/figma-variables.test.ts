@@ -76,18 +76,25 @@ describe('reading a Figma variables export', () => {
       writeFileSync(join(dir, name), ' '.repeat(bytes));
       return join(dir, name);
     };
-    expect(await readTokenFile(at('fits.json', TOKEN_FILE_MAX_BYTES))).toMatchObject({ ok: true, name: 'fits.json' });
+    const fits = await readTokenFile(at('fits.json', TOKEN_FILE_MAX_BYTES));
+    expect(fits).toMatchObject({ ok: true, name: 'fits.json', bytes: TOKEN_FILE_MAX_BYTES });
+    expect(fits.ok && fits.text.length).toBe(TOKEN_FILE_MAX_BYTES);
     expect(await readTokenFile(at('big.json', TOKEN_FILE_MAX_BYTES + 1))).toEqual({
       ok: false,
       message: 'big.json is larger than 5 MB, more than the token import reads.'
     });
+    // Saved as UTF-16: its text, and its size as the file is.
+    const json = JSON.stringify({ color: { $type: 'color', a: { $value: '#000000' } } });
+    writeFileSync(join(dir, 'utf16.json'), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(json, 'utf16le')]));
+    expect(await readTokenFile(join(dir, 'utf16.json'))).toEqual({ ok: true, name: 'utf16.json', text: json, bytes: 2 + 2 * json.length });
   });
 
   it('recognizes the REST response and its meta, says Figma’s own errors, and leaves DTCG files to the DTCG reader', () => {
     expect(readTokenSource(JSON.stringify(FILE))).toMatchObject({ kind: 'figma' });
     expect(readTokenSource(JSON.stringify(FILE.meta))).toMatchObject({ kind: 'figma' });
     expect(readTokenSource(JSON.stringify({ status: 403, error: true, message: 'Limited by Figma plan' }))).toEqual({
-      error: expect.stringMatching(/error Figma answered with \(403: Limited by Figma plan\)/)
+      error: expect.stringMatching(/error Figma answered with \(403: Limited by Figma plan\)/),
+      figma: true
     });
     // DTCG groups that happen to share Figma's names are still DTCG.
     const dtcg = {
@@ -99,7 +106,8 @@ describe('reading a Figma variables export', () => {
     const empty = { meta: { variables: {}, variableCollections: {} }, color: { $type: 'color', ink: { $value: '#000000' } } };
     expect(readTokenSource(JSON.stringify(empty))).toMatchObject({ kind: 'dtcg' });
     expect(readTokenSource(JSON.stringify({ status: 200, error: false, meta: { variables: {}, variableCollections: {} } }))).toEqual({
-      error: 'The file has no variable collections to import.'
+      error: 'The file has no variable collections to import.',
+      figma: true
     });
     expect(readTokenSource('{ nope')).toEqual({ error: expect.stringMatching(/not JSON/) });
   });
@@ -123,6 +131,12 @@ describe('reading a Figma variables export', () => {
     expect(readTokenSource(wide)).toEqual({ error: expect.stringMatching(/larger than 1 MB/) });
     expect(readTokenSource(' '.repeat(TOKEN_FILE_MAX_BYTES + 1))).toEqual({ error: expect.stringMatching(/larger than 5 MB/) });
     expect(readTokenSource(`"${'é'.repeat(TOKEN_FILE_MAX_BYTES / 2)}"`)).toEqual({ error: expect.stringMatching(/larger than 5 MB/) });
+    // Its size on disk, when known, is what counts: a small file said to be larger, and a wide one saved smaller (UTF-16).
+    const small = JSON.stringify({ color: { $type: 'color', a: { $value: '#000000' } } });
+    expect(readTokenSource(small, DTCG_MAX_TEXT + 1)).toEqual({ error: expect.stringMatching(/larger than 1 MB/) });
+    expect(readTokenSource(small, DTCG_MAX_TEXT)).toMatchObject({ kind: 'dtcg' });
+    expect(readTokenSource(wide, 2 * wide.length)).toMatchObject({ kind: 'dtcg' });
+    expect(readTokenSource(small, TOKEN_FILE_MAX_BYTES + 1)).toEqual({ error: expect.stringMatching(/larger than 5 MB/) });
     const many = Object.fromEntries(
       Array.from({ length: FIGMA_MAX_VARIABLES + 1 }, (_, i) => [
         `VariableID:1:${i}`,
@@ -167,6 +181,27 @@ describe('reading a Figma variables export', () => {
     expect(broken.excluded).toEqual([
       { name: 'No parent mode', reason: 'Its Light mode doesn’t say which mode it extends.' },
       { name: 'Loop', reason: 'It extends itself in a loop.' }
+    ]);
+    // One whose parent the file doesn't include, or that extends a mode its parent doesn't have, can't be read either.
+    const orphan = modelOf(
+      response(
+        [
+          collection(THEME, 'Theme', [[LIGHT, 'Light']], []),
+          collection('VariableCollectionId:7:0', 'Orphan', [['7:0', 'Light', '6:0']], [], {
+            isExtension: true,
+            parentVariableCollectionId: 'VariableCollectionId:6:0'
+          }),
+          collection('VariableCollectionId:8:0', 'Wrong mode', [['8:0', 'Light', 'gone']], [], {
+            isExtension: true,
+            parentVariableCollectionId: THEME
+          })
+        ],
+        []
+      )
+    );
+    expect(orphan.excluded).toEqual([
+      { name: 'Orphan', reason: 'It extends a collection the file doesn’t include.' },
+      { name: 'Wrong mode', reason: 'Its Light mode extends a mode the collection it extends doesn’t have.' }
     ]);
     // A choice it can take: the first collection in its default mode, no dark palette unless picked, never the same mode twice.
     expect(figmaChoice(model)).toEqual({ collectionId: PRIMITIVES, modeId: '1:0', darkModeId: null });
@@ -279,6 +314,49 @@ describe('reading a Figma variables export', () => {
     expect(read(FILE, { collectionId: THEME }).styles.overrides['color.brand']).toBe('#0066cc');
   });
 
+  it('reads an extension of an extension, and one that lists its variables only as inherited and its own', () => {
+    // Base ← Brand ← Campaign: each level's own value wins over those further up, and an alias into Base reads it so.
+    const [base, brand, campaign] = ['VariableCollectionId:7:0', 'VariableCollectionId:8:0', 'VariableCollectionId:9:0'];
+    const ids = ['VariableID:7:1', 'VariableID:7:2', 'VariableID:7:3'];
+    const file = response(
+      [
+        collection(base, 'Base', [['7:0', 'Default']], ids),
+        collection(brand, 'Brand', [['8:0', 'Default', '7:0']], [], {
+          isExtension: true,
+          parentVariableCollectionId: base,
+          inheritedVariableIds: ids,
+          localVariableIds: [],
+          variableOverrides: { 'VariableID:7:1': { '8:0': rgb(1, 0, 0) }, 'VariableID:7:2': { '8:0': rgb(0, 1, 0) } }
+        }),
+        collection(campaign, 'Campaign', [['9:0', 'Default', '8:0']], [], {
+          isExtension: true,
+          parentVariableCollectionId: brand,
+          inheritedVariableIds: ids,
+          localVariableIds: ['VariableID:9:1'],
+          variableOverrides: { 'VariableID:7:1': { '9:0': rgb(0, 0, 1) } }
+        })
+      ],
+      [
+        variable('VariableID:7:1', 'color/brand', base, 'COLOR', { '7:0': rgb(0, 0, 0) }),
+        variable('VariableID:7:2', 'color/accent', base, 'COLOR', { '7:0': rgb(0, 0, 0) }),
+        variable('VariableID:7:3', 'color/link', base, 'COLOR', { '7:0': alias('VariableID:7:1') }),
+        variable('VariableID:9:1', 'color/sale', campaign, 'COLOR', { '9:0': alias('VariableID:7:2') })
+      ]
+    );
+    expect(modelOf(file).collections.map((c) => [c.name, c.variables])).toEqual([
+      ['Base', 3],
+      ['Brand', 3],
+      ['Campaign', 4]
+    ]);
+    const r = read(file, { collectionId: campaign });
+    expect(r.styles.overrides['color.brand']).toBe('#0000ff');
+    expect(r.styles.overrides['color.accent']).toBe('#00ff00');
+    expect(got(r, 'color/link')).toBe('#0000ff');
+    expect(got(r, 'color/sale')).toBe('#00ff00');
+    expect(read(file, { collectionId: brand }).styles.overrides['color.brand']).toBe('#ff0000');
+    expect(read(file, { collectionId: base }).styles.overrides['color.brand']).toBe('#000000');
+  });
+
   it('says plainly when a variable follows a library the export doesn’t include, a loop, or a variable the file lacks', () => {
     const r = read(FILE, { collectionId: THEME });
     expect(reason(r, 'color/library-ink')).toBe(
@@ -320,7 +398,21 @@ describe('reading a Figma variables export', () => {
             [LIGHT, 'Light'],
             [DARK, 'Dark']
           ],
-          ['VariableID:2:1', 'VariableID:2:2', 'VariableID:2:3', 'VariableID:2:4', 'VariableID:2:5', 'VariableID:2:6', 'VariableID:2:7']
+          [
+            'VariableID:2:1',
+            'VariableID:2:2',
+            'VariableID:2:3',
+            'VariableID:2:4',
+            'VariableID:2:5',
+            'VariableID:2:6',
+            'VariableID:2:7',
+            'VariableID:2:8',
+            'VariableID:2:9',
+            'VariableID:2:10',
+            'VariableID:2:11',
+            'VariableID:2:12',
+            'VariableID:2:13'
+          ]
         )
       ],
       [
@@ -333,7 +425,15 @@ describe('reading a Figma variables export', () => {
         variable('VariableID:2:5', 'size/odd', THEME, 'FLOAT', { [LIGHT]: alias('VariableID:2:6'), [DARK]: alias('VariableID:2:6') }),
         variable('VariableID:2:6', 'color/real', THEME, 'COLOR', { [LIGHT]: rgb(1, 0, 0), [DARK]: rgb(1, 0, 0) }),
         // A library-shaped ID whose entry the file has but can't read is said as unreadable.
-        variable('VariableID:2:7', 'color/broken', THEME, 'COLOR', { [LIGHT]: alias(LIBRARY_RED), [DARK]: alias(LIBRARY_RED) })
+        variable('VariableID:2:7', 'color/broken', THEME, 'COLOR', { [LIGHT]: alias(LIBRARY_RED), [DARK]: alias(LIBRARY_RED) }),
+        // Into a mismatch, and further on.
+        variable('VariableID:2:8', 'color/near', THEME, 'COLOR', { [LIGHT]: alias('VariableID:2:4'), [DARK]: alias('VariableID:2:4') }),
+        variable('VariableID:2:9', 'color/far', THEME, 'COLOR', { [LIGHT]: alias('VariableID:2:8'), [DARK]: alias('VariableID:2:8') }),
+        // Into a loop, and further on.
+        variable('VariableID:2:10', 'color/p', THEME, 'COLOR', { [LIGHT]: alias('VariableID:2:11'), [DARK]: alias('VariableID:2:11') }),
+        variable('VariableID:2:11', 'color/q', THEME, 'COLOR', { [LIGHT]: alias('VariableID:2:10'), [DARK]: alias('VariableID:2:10') }),
+        variable('VariableID:2:12', 'color/x', THEME, 'COLOR', { [LIGHT]: alias('VariableID:2:10'), [DARK]: alias('VariableID:2:10') }),
+        variable('VariableID:2:13', 'color/y', THEME, 'COLOR', { [LIGHT]: alias('VariableID:2:12'), [DARK]: alias('VariableID:2:12') })
       ]
     );
     (file.meta.variables as Record<string, unknown>)[LIBRARY_RED] = { id: LIBRARY_RED, name: 7 };
@@ -347,6 +447,12 @@ describe('reading a Figma variables export', () => {
     expect(reason(dark, 'color/broken')).toBe(
       'It follows a variable whose entry in the file this import can’t read, so its value isn’t known.'
     );
+    expect(reason(dark, 'color/near')).toBe('It follows “color/odd”, which is a color but follows “size/odd”, a number.');
+    expect(reason(dark, 'color/far')).toBe(
+      'It follows “color/near”, which leads to “color/odd”, a color that follows “size/odd”, a number.'
+    );
+    expect(reason(dark, 'color/x')).toBe('It follows “color/p”, which refers to itself in a loop.');
+    expect(reason(dark, 'color/y')).toBe('It follows “color/x”, which leads to “color/p”, which refers to itself in a loop.');
   });
 
   it('reads a color made from another and an opacity, each followed in the mode picked', () => {
@@ -359,11 +465,31 @@ describe('reading a Figma variables export', () => {
             [LIGHT, 'Light'],
             [DARK, 'Dark']
           ],
-          ['VariableID:2:1', 'VariableID:2:2', 'VariableID:2:3', 'VariableID:2:4', 'VariableID:2:5', 'VariableID:2:6']
+          [
+            'VariableID:2:1',
+            'VariableID:2:2',
+            'VariableID:2:3',
+            'VariableID:2:4',
+            'VariableID:2:5',
+            'VariableID:2:6',
+            'VariableID:2:7',
+            'VariableID:2:8',
+            'VariableID:2:9'
+          ]
         )
       ],
       [
         variable('VariableID:2:1', 'color/ink', THEME, 'COLOR', { [LIGHT]: rgb(0, 0.4, 0.8), [DARK]: rgb(0.4, 0.6, 1) }),
+        // A literal opacity, and opacities past 0 to 100, which Figma holds to them.
+        variable('VariableID:2:7', 'color/ink-literal', THEME, 'COLOR', {
+          [LIGHT]: { color: alias('VariableID:2:1'), opacity: 50 },
+          [DARK]: { color: alias('VariableID:2:1'), opacity: 50 }
+        }),
+        variable('VariableID:2:8', 'opacity/over', THEME, 'FLOAT', { [LIGHT]: 120, [DARK]: -5 }, { scopes: ['OPACITY'] }),
+        variable('VariableID:2:9', 'color/ink-clamped', THEME, 'COLOR', {
+          [LIGHT]: { color: alias('VariableID:2:1'), opacity: alias('VariableID:2:8') },
+          [DARK]: { color: alias('VariableID:2:1'), opacity: alias('VariableID:2:8') }
+        }),
         variable('VariableID:2:2', 'opacity/half', THEME, 'FLOAT', { [LIGHT]: 50, [DARK]: 25 }, { scopes: ['OPACITY'] }),
         variable('VariableID:2:3', 'color/ink-soft', THEME, 'COLOR', {
           [LIGHT]: { color: alias('VariableID:2:1'), opacity: alias('VariableID:2:2') },
@@ -392,6 +518,9 @@ describe('reading a Figma variables export', () => {
       'Its color follows a variable from a Figma library that this export doesn’t include, so its value isn’t known.'
     );
     expect(reason(r, 'color/odd-opacity')).toBe('Its opacity follows “color/ink”, which is a color.');
+    expect(custom('color.custom-ink-literal')).toBe('rgb(0 102 204 / 0.5)');
+    expect(custom('color.custom-ink-clamped')).toBe('#0066cc');
+    expect(r.styles.darkOverrides?.['color.custom-ink-clamped']).toBe('rgb(102 153 255 / 0)');
   });
 
   it('takes numbers used for spacing or corners, and text used as a font family', () => {
@@ -414,13 +543,14 @@ describe('reading a Figma variables export', () => {
             PRIMITIVES,
             'Tokens',
             [['1:0', 'Value']],
-            ['VariableID:1:1', 'VariableID:1:2', 'VariableID:1:3', 'VariableID:1:4', 'VariableID:1:5', 'VariableID:1:6']
+            ['VariableID:1:1', 'VariableID:1:2', 'VariableID:1:3', 'VariableID:1:4', 'VariableID:1:5', 'VariableID:1:6', 'VariableID:1:7']
           )
         ],
         [
           variable('VariableID:1:1', 'size/4', PRIMITIVES, 'FLOAT', { '1:0': 4 }),
           variable('VariableID:1:2', 'card/round', PRIMITIVES, 'FLOAT', { '1:0': 12 }, { scopes: ['CORNER_RADIUS'] }),
-          variable('VariableID:1:3', 'gutter', PRIMITIVES, 'FLOAT', { '1:0': 24 }, { scopes: ['GAP'] }),
+          variable('VariableID:1:3', 'between/a', PRIMITIVES, 'FLOAT', { '1:0': 24 }, { scopes: ['GAP'] }),
+          variable('VariableID:1:7', 'card/inner', PRIMITIVES, 'FLOAT', { '1:0': 6 }, { scopes: ['CORNER_RADIUS', 'WIDTH_HEIGHT'] }),
           variable('VariableID:1:4', 'avatar/48', PRIMITIVES, 'FLOAT', { '1:0': 48 }, { scopes: ['GAP', 'WIDTH_HEIGHT'] }),
           variable('VariableID:1:5', 'type/heading', PRIMITIVES, 'STRING', { '1:0': 'Inter' }, { scopes: ['FONT_FAMILY'] }),
           variable('VariableID:1:6', 'type/caption', PRIMITIVES, 'STRING', { '1:0': 'Inter' })
@@ -430,7 +560,8 @@ describe('reading a Figma variables export', () => {
     );
     expect(reason(plain, 'size/4')).toMatch(/give it only the Gap or only the Corner radius scope in Figma/);
     expect(idOf(plain, 'card/round')).toBe('radius.custom-card-round');
-    expect(idOf(plain, 'gutter')).toBe('space.custom-gutter');
+    expect(idOf(plain, 'between/a')).toBe('space.custom-between-a');
+    expect(reason(plain, 'card/inner')).toMatch(/give it only the Gap or only the Corner radius scope in Figma/);
     expect(reason(plain, 'avatar/48')).toMatch(/give it only the Gap or only the Corner radius scope in Figma/);
     expect(idOf(plain, 'type/heading')).toBe('font.custom-type-heading');
     expect(reason(plain, 'type/caption')).toMatch(/only as font families/);
@@ -466,10 +597,11 @@ describe('a mode for the dark palette', () => {
   it('pairs a dark value with the variable the light one came from, whichever path claimed the theme style', () => {
     // `color/brand` names the theme's brand exactly, but its light value can't be known: `colors/brand` sets it, and the
     // dark value is `colors/brand`'s, never `color/brand`'s, nor that of another collection's variable of the same name.
-    const other = 'VariableCollectionId:6:0';
+    const [other, after] = ['VariableCollectionId:6:0', 'VariableCollectionId:7:0'];
     const file = response(
       [
         collection(other, 'Other', [['6:0', 'Value']], ['VariableID:6:1']),
+        collection(after, 'After', [['7:0', 'Value']], ['VariableID:7:1']),
         collection(
           THEME,
           'Theme',
@@ -483,7 +615,8 @@ describe('a mode for the dark palette', () => {
       [
         variable('VariableID:6:1', 'colors/brand', other, 'COLOR', { '6:0': rgb(0, 1, 0) }),
         variable('VariableID:2:1', 'colors/brand', THEME, 'COLOR', { [LIGHT]: rgb(0, 0, 0.5), [DARK]: rgb(0, 0, 1) }),
-        variable('VariableID:2:2', 'color/brand', THEME, 'COLOR', { [LIGHT]: alias(NOT_EXPORTED), [DARK]: rgb(1, 0, 0) })
+        variable('VariableID:2:2', 'color/brand', THEME, 'COLOR', { [LIGHT]: alias(NOT_EXPORTED), [DARK]: rgb(1, 0, 0) }),
+        variable('VariableID:7:1', 'colors/brand', after, 'COLOR', { '7:0': rgb(1, 1, 0) })
       ]
     );
     const r = read(file, { collectionId: THEME, darkModeId: DARK });

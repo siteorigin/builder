@@ -4162,10 +4162,10 @@ export interface SourceManifest {
 /** A file chosen for its rows: its name and text; or `ok: false`, with why it can't be read (none when nothing was chosen). */
 export type ChosenTableFile = { ok: true; name: string; text: string } | { ok: false; message?: string };
 /**
- * A design tokens file (#5371) or Figma variables export (#5375) chosen to import into Site styles: its name and text,
- * or why it can't be read.
+ * A design tokens file (#5371) or Figma variables export (#5375) chosen to import into Site styles: its name, its text
+ * and its size on disk in bytes, or why it can't be read.
  */
-export type ChosenTokenFile = ChosenTableFile;
+export type ChosenTokenFile = { ok: true; name: string; text: string; bytes: number } | { ok: false; message?: string };
 
 /** Whether a Figma access token is saved on this computer (#5378), never the token itself; or why that can't be said. */
 export type FigmaTokenStatus = { ok: true; saved: boolean } | { ok: false; message: string };

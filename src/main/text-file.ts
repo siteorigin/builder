@@ -7,7 +7,9 @@ import { MAX_FIGMA_FILE_BYTES } from '@shared/figma-import';
 import { TOKEN_FILE_MAX_BYTES } from '@shared/token-file';
 
 export type TextFile =
-  { ok: true; text: string } | { ok: false; problem: 'unreadable'; why: string } | { ok: false; problem: 'large' | 'encoding' };
+  | { ok: true; text: string; bytes: number }
+  | { ok: false; problem: 'unreadable'; why: string }
+  | { ok: false; problem: 'large' | 'encoding' };
 
 /** The text of the file at `path`, of at most `max` bytes: UTF-8, or UTF-16 when it says so (a spreadsheet's Unicode text). */
 export async function readTextFile(path: string, max: number): Promise<TextFile> {
@@ -34,7 +36,7 @@ export async function readTextFile(path: string, max: number): Promise<TextFile>
   if (bytes.length > max) return { ok: false, problem: 'large' };
   try {
     const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' : bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be' : 'utf-8';
-    return { ok: true, text: new TextDecoder(encoding, { fatal: true }).decode(bytes) };
+    return { ok: true, text: new TextDecoder(encoding, { fatal: true }).decode(bytes), bytes: bytes.length };
   } catch {
     return { ok: false, problem: 'encoding' };
   }
@@ -73,7 +75,7 @@ export async function readFigmaFile(path: string): Promise<ChosenTableFile> {
 export async function readTokenFile(path: string): Promise<ChosenTokenFile> {
   const name = basename(path);
   const read = await readTextFile(path, TOKEN_FILE_MAX_BYTES);
-  if (read.ok) return { ok: true, name, text: read.text };
+  if (read.ok) return { ok: true, name, text: read.text, bytes: read.bytes };
   if (read.problem === 'unreadable') return { ok: false, message: `${name} can’t be read: ${read.why}.` };
   if (read.problem === 'large')
     return {

@@ -83,7 +83,7 @@ interface Collection {
 interface Level {
   id: string;
   modeId: string;
-  collection: Collection | undefined;
+  collection: Collection;
 }
 
 /**
@@ -93,15 +93,17 @@ interface Level {
 function levelsOf(byId: ReadonlyMap<string, Collection>, c: Collection, modeId: string): Level[] | string {
   const levels: Level[] = [{ id: c.id, modeId, collection: c }];
   const seen = new Set([c.id]);
-  for (let at: Collection | undefined = c, mode = modeId; at?.extension;) {
+  for (let at = c, mode = modeId; at.extension;) {
     if (!at.parentId) return 'It extends a collection the file doesn’t name.';
     if (seen.has(at.parentId)) return 'It extends itself in a loop.';
-    const m = at.modes.find((x) => x.id === mode);
-    if (!m) return 'It extends a mode the collection it extends doesn’t have.';
+    const m = at.modes.find((x) => x.id === mode)!;
     if (!m.parentId) return `Its ${m.name} mode doesn’t say which mode it extends.`;
     seen.add(at.parentId);
+    // Its inherited values, and those of each collection further up, are in the collection it extends.
     const parent = byId.get(at.parentId);
-    levels.push({ id: at.parentId, modeId: m.parentId, collection: parent });
+    if (!parent) return 'It extends a collection the file doesn’t include.';
+    if (!parent.modes.some((x) => x.id === m.parentId)) return `Its ${m.name} mode extends a mode the collection it extends doesn’t have.`;
+    levels.push({ id: parent.id, modeId: m.parentId, collection: parent });
     at = parent;
     mode = m.parentId;
   }
@@ -358,12 +360,12 @@ function resolver(model: FigmaVariables, collectionId: string, modeId: string) {
       // The collection picked, or one it extends: the nearest extended collection's own value, else its value in the mode
       // extended (by mode ID, which says which collection's it is).
       for (const l of levels) {
-        const o = l.collection?.overrides[v.id];
+        const o = l.collection.overrides[v.id];
         if (isRecord(o) && Object.hasOwn(o, l.modeId)) return { raw: o[l.modeId] };
         if (Object.hasOwn(v.values, l.modeId)) return { raw: v.values[l.modeId] };
       }
       const l = levels[at];
-      return { failed: noValue(v, l.collection?.modes.find((m) => m.id === l.modeId)?.name ?? l.modeId.slice(0, 100)) };
+      return { failed: noValue(v, l.collection.modes.find((m) => m.id === l.modeId)!.name) };
     }
     const mode = modeOf(v);
     if ('reason' in mode)
@@ -499,9 +501,9 @@ function composedColor(
   if (!rgb) return { ok: false, reason: 'Its color isn’t one this import reads.' };
   const opacity = part(v.opacity, 'FLOAT', 'opacity');
   if (!opacity.ok) return opacity;
-  const pct = opacity.value;
-  if (typeof pct !== 'number' || !Number.isFinite(pct) || pct < 0 || pct > 100)
-    return { ok: false, reason: 'Its opacity must be a percentage from 0 to 100.' };
+  if (typeof opacity.value !== 'number' || !Number.isFinite(opacity.value)) return { ok: false, reason: 'Its opacity is not a number.' };
+  // A percentage, which Figma holds to 0 to 100.
+  const pct = Math.min(100, Math.max(0, opacity.value));
   return { ok: true, value: { ...rgb, alpha: typeof rgb.alpha === 'number' ? (rgb.alpha * pct) / 100 : rgb.alpha } };
 }
 
