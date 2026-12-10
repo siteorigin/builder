@@ -1451,13 +1451,14 @@ describe('asking visitors for consent', () => {
     );
     expect(publishedHeadParts(s.site)).toEqual({
       now: '',
-      waits: `<script defer data-domain="example.com" data-api="/stats/api/event" src="/stats/js/script.js"></script>\n<script defer src="/u/script.js" data-website-id="${UUID}" data-host-url="/u" data-exclude-hash="true"></script>\n${formEventsScript(s.site)}`
+      waits: `<script defer data-domain="example.com" data-api="/stats/api/event" src="/stats/js/script.js"></script>\n<script defer src="/u/script.js" data-website-id="${UUID}" data-host-url="/u" data-exclude-hash="true"></script>\n${formEventsScript(s.site)}`,
+      body: ''
     });
   });
 
   it('asks nothing while nothing waits, and leaves the banner’s words and styles out of a site that never shows it', () => {
     const quiet = run(fresh(), { type: 'site.update', headCode: VERIFY, privacyConsent: true });
-    expect(publishedHeadParts(quiet.site)).toEqual({ now: VERIFY, waits: '' });
+    expect(publishedHeadParts(quiet.site)).toEqual({ now: VERIFY, waits: '', body: '' });
     for (const s of [quiet, fresh()]) {
       const files = generateProject(s);
       expect(files.get(LAYOUT)).not.toContain('so-consent');
