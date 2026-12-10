@@ -19,6 +19,7 @@ import {
   BadgeCheck,
   Bot,
   Code2,
+  Columns2,
   Columns3,
   Magnet,
   Globe,
@@ -142,7 +143,8 @@ import { platformKeys } from './CopyPaste';
 import { pageChoices, matchesWords, matchesNear, commandText, exactDetailFirst, isAddress } from '../lib/page-switch';
 import { fold, folded } from '@shared/fold';
 import { Runs } from '../components/ListText';
-import { runCanvasCommand } from '../lib/canvas-commands';
+import { runCanvasCommand, toggleSizeCompare } from '../lib/canvas-commands';
+import { sizeCompareAllowed } from '../lib/size-compare';
 import { LucideIcon } from '../components/InsertIcon';
 import { openContentMatch } from './FindReplace';
 import { insertChoices, insertLanding } from '../lib/command-inserts';
@@ -588,6 +590,8 @@ export function CommandMenu() {
   const pageId = useStore((s) => s.pageId);
   const mode = useStore((s) => s.mode);
   const gridShown = useStore((s) => s.columnGridShown);
+  const compareSizes = useStore((s) => s.compareSizes);
+  const compareAllowed = useStore(sizeCompareAllowed);
   const gridSnap = useStore((s) => s.columnGrid.snap);
   const studio = useStore((s) => !!s.definitionMode?.studio);
   // In focus writing mode (#3028) every panel is out of sight: each toggle offers to show it.
@@ -1080,7 +1084,20 @@ export function CommandMenu() {
               group: 'View',
               icon: <Magnet />,
               run: () => setColumnGrid({ snap: !gridSnap })
-            }
+            },
+            // The page at Desktop, Tablet and Phone beside the canvas (#5380), as Zoom's menu shows and hides it.
+            ...(compareSizes || compareAllowed
+              ? [
+                  {
+                    id: 'compare-sizes',
+                    label: compareSizes ? 'Hide Compare sizes' : 'Compare sizes',
+                    keywords: 'compare sizes screen desktop tablet phone mobile responsive side by side viewports widths',
+                    group: 'View',
+                    icon: <Columns2 />,
+                    run: () => void toggleSizeCompare()
+                  }
+                ]
+              : [])
           ]),
       {
         id: 'desktop',
@@ -1392,7 +1409,9 @@ export function CommandMenu() {
     aiOn,
     noAi,
     gridShown,
-    studio
+    studio,
+    compareSizes,
+    compareAllowed
   ]);
   // Pages that share a title, by id, with the address that tells them apart.
   const clashing = useMemo(() => {

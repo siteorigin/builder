@@ -114,6 +114,7 @@ import { dismissTooltip, pointerInFrame } from '../../components/Tooltip';
 import { replayHolds, variantReply } from '../../lib/variant-preview';
 import { PAGE_FILE_DRAG } from '../../lib/window-drop';
 import { onColumnNumber } from '../../lib/column-grid';
+import { canvasArrival } from '../../lib/size-compare';
 
 /** No text or pictures reported around the hovered element. */
 const NO_NEARBY: ReturnType<typeof rectList> = [];
@@ -134,6 +135,13 @@ const sameMeasured = (a: BridgeDesc | null, b: BridgeDesc | null) =>
 /** A click held for the page to catch up, with what the editor showed when it was made (`right`: lib/right-rail rightSideKey). */
 export type HeldPick = { session: string; scene: string; selection: string | null; right: string; madeAt: number };
 const selectionKey = (s: ReturnType<typeof getState>): string | null => (s.selection ? refKey(s.selection) : null);
+
+/** The canvas's frame arrived at `path` (Compare sizes follows it, #5380): noted once per page, opening and server. */
+function noteCanvasAt(path: string) {
+  const s = getState();
+  const at = canvasArrival(s.canvasAt, s.snapshot?.workspaceKey ?? null, s.runtime.state === 'ready' ? s.runtime.url : null, path);
+  if (at !== s.canvasAt) setState({ canvasAt: at });
+}
 const sceneKey = (s: ReturnType<typeof getState>): string =>
   JSON.stringify([
     viewKey(s),
@@ -535,6 +543,9 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             else recoverRoute(intended.route, s.snapshot!.revision, session);
             break;
           }
+          // Where the canvas is now, for Compare sizes (#5380) to show at its other sizes: a page that works, never a
+          // component preview or one that answered an error.
+          if (!brokenPage && !showsStudio() && !s.definitionMode?.studio) noteCanvasAt(path);
           // A component preview reports whether the component is on the page; only the one the frame was last given counts.
           const studio = showsStudio();
           // A preview of a component the author has since moved on from is set up, but takes no picks until they come
@@ -762,6 +773,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // The page the frame is showing, so following it below does not send the frame back there (which would
           // drop a #section the visitor's link went to, and its scroll position).
           frameAt.current = path;
+          if (p.error !== true) noteCanvasAt(path);
           // A page that works, reached in place from an error page: where the author scrolls it is kept. One a new frame
           // opened on its way to a visitor's address goes back to where the author had that page (#4511).
           {
