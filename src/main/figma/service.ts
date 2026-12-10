@@ -63,7 +63,7 @@ async function framePictures(
   const listed = wanted.flatMap((w) => (urls && Object.hasOwn(urls, w.ref) ? [{ ...w, url: urls[w.ref] }] : []));
   const got = listed.length ? await downloadFigmaImages(listed, fetch, signal) : [];
   if (!got.length || signal.aborted) return {};
-  return stage(got, signal).catch(() => ({}));
+  return stage(got, signal);
 }
 
 export function createFigmaService({ store, fetch }: { store: FigmaTokenStore; fetch: SafeFetch }): FigmaService {
@@ -119,7 +119,13 @@ export function createFigmaService({ store, fetch }: { store: FigmaTokenStore; f
         const frame = await fetchFigmaFrame(parsed.link, token, fetch, mine.signal);
         const got: FigmaFrameFetch =
           frame.ok && stage && !mine.signal.aborted
-            ? { ...frame, images: await framePictures(frame.node, parsed.link, token, fetch, stage, mine.signal) }
+            ? {
+                ...frame,
+                // Pictures are the frame's extra: whatever goes wrong with them, the frame comes in without them.
+                images: await Promise.resolve()
+                  .then(() => framePictures(frame.node, parsed.link, token, fetch, stage, mine.signal))
+                  .catch(() => ({}))
+              }
             : frame;
         if (typed === null || mine.signal.aborted || !(got.ok || TOKEN_TAKEN.has(got.problem))) return got;
         // A token typed is kept for next time once Figma has taken it (one it refused, or that never reached it, is not),

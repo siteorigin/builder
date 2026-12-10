@@ -570,15 +570,43 @@ describe('bringing in a frame’s pictures (#5383)', () => {
         {
           type: 'RECTANGLE',
           name: 'Photo',
-          fills: [picture('r_photo')],
+          // A hidden picture painted over it shows nothing, and is asked for by no one.
+          fills: [picture('r_photo'), picture('r_unseen', 'FILL', { visible: false })],
           cornerRadius: 8,
           strokes: [solid(0, 0, 0)],
           strokeWeight: 2,
           ...box(320, 200)
         },
         { type: 'ELLIPSE', name: 'Avatar', fills: [picture('r_avatar', 'FIT', { opacity: 0.5 })], ...box(64, 64) },
-        // The same picture again, stretched across its row.
+        // The same picture again, stretched across the stack.
         { type: 'RECTANGLE', name: 'Wide', fills: [picture('r_photo', 'STRETCH')], layoutSizingHorizontal: 'FILL', ...box(900, 300) },
+        // Cropped to its right third (Crop, saved as a stretched fill moved by its imageTransform).
+        {
+          type: 'RECTANGLE',
+          name: 'Crop',
+          fills: [
+            picture('r_photo', 'STRETCH', {
+              imageTransform: [
+                [1 / 3, 0, 2 / 3],
+                [0, 1, 0]
+              ]
+            })
+          ],
+          ...box(200, 200)
+        },
+        // Tiled: a box repeating the picture at its own size.
+        { type: 'RECTANGLE', name: 'Texture', fills: [picture('r_avatar', 'TILE')], cornerRadius: 4, ...box(640, 160) },
+        // A scale Figma doesn't have is a fill's; a box past what a length is keeps its proportions.
+        { type: 'RECTANGLE', name: 'Odd', fills: [picture('r_avatar', 'constructor')], ...box(20000, 10000) },
+        {
+          type: 'FRAME',
+          name: 'Strip',
+          layoutMode: 'HORIZONTAL',
+          children: [
+            { type: 'TEXT', name: 'Caption', characters: 'Beside it' },
+            { type: 'RECTANGLE', name: 'Grow', fills: [picture('r_photo')], layoutSizingHorizontal: 'FILL', ...box(500, 250) }
+          ]
+        },
         // Under a white color, with a see-through black over it.
         {
           type: 'FRAME',
@@ -589,6 +617,22 @@ describe('bringing in a frame’s pictures (#5383)', () => {
           ...box(1200, 400)
         },
         { type: 'FRAME', name: 'Cover', layoutMode: 'VERTICAL', fills: [picture('r_banner', 'FIT')], ...box(1200, 600) },
+        // Holding only a layer that doesn't come in, it takes its picture's box, cropped to its lower half.
+        {
+          type: 'FRAME',
+          name: 'Backdrop',
+          layoutMode: 'VERTICAL',
+          fills: [
+            picture('r_banner', 'STRETCH', {
+              imageTransform: [
+                [1, 0, 0],
+                [0, 0.5, 0.5]
+              ]
+            })
+          ],
+          children: [{ type: 'TEXT', name: 'Floating', characters: 'Free', layoutPositioning: 'ABSOLUTE' }],
+          ...box(800, 400)
+        },
         { type: 'RECTANGLE', name: 'Hidden photo', visible: false, fills: [picture('r_hidden')] },
         { type: 'RECTANGLE', name: 'Loose photo', layoutPositioning: 'ABSOLUTE', fills: [picture('r_loose')] }
       ]
@@ -609,7 +653,7 @@ describe('bringing in a frame’s pictures (#5383)', () => {
   it('makes image-filled rectangles and ellipses Images, and a frame’s image fill its background picture', () => {
     const { plan, state, root } = placed(gallery());
     expect(validateState(state).filter((d) => d.severity === 'error')).toEqual([]);
-    const [photo, avatar, wide, banner, cover] = kids(state, root);
+    const [photo, avatar, wide, crop, texture, odd, strip, banner, cover, backdrop] = kids(state, root);
     expect(photo).toMatchObject({ kind: 'image', name: 'Photo', image: { assetId: 'a_photo' } });
     expect(photo.styles?.base).toMatchObject({
       aspectRatio: '320/200',
@@ -621,10 +665,24 @@ describe('bringing in a frame’s pictures (#5383)', () => {
     });
     expect(avatar).toMatchObject({ kind: 'image', image: { assetId: 'a_avatar' } });
     expect(avatar.styles?.base).toMatchObject({ aspectRatio: '64/64', objectFit: 'contain', radius: '50%', opacity: '0.5' });
-    // One picture shown twice is one Asset; filling its row, it takes no width of its own.
+    // One picture shown twice is one Asset; filling the stack's width, it takes all of it.
     expect(wide).toMatchObject({ kind: 'image', image: { assetId: 'a_photo' } });
-    expect(wide.styles?.base).toMatchObject({ objectFit: 'fill' });
-    expect(wide.styles?.base?.width).toBeUndefined();
+    expect(wide.styles?.base).toMatchObject({ objectFit: 'fill', width: '100%' });
+    expect(wide.styles?.base?.maxWidth).toBeUndefined();
+    // A crop covers its box, kept on the part it shows.
+    expect(crop.styles?.base).toMatchObject({ objectFit: 'cover', objectPosition: '100% 50%' });
+    expect(texture).toMatchObject({ kind: 'element', name: 'Texture', children: [] });
+    expect(texture.styles?.base?.objectFit).toBeUndefined();
+    expect(texture.styles?.base).toMatchObject({
+      backgroundImage: { layers: [{ type: 'image', assetId: 'a_avatar', size: 'tile' }] },
+      aspectRatio: '640/160',
+      width: '640px',
+      radius: '4px'
+    });
+    expect(odd.styles?.base).toMatchObject({ objectFit: 'cover', aspectRatio: '10000/5000' });
+    // Filling its row, it grows from its own width into what the row has left.
+    const grow = kids(state, strip)[1];
+    expect(grow.styles?.base).toMatchObject({ width: '500px', maxWidth: '100%', flexGrow: '1' });
     expect(banner.styles?.base).toMatchObject({
       background: '#ffffff',
       backgroundImage: {
@@ -640,11 +698,18 @@ describe('bringing in a frame’s pictures (#5383)', () => {
       backgroundImage: { layers: [{ type: 'image', assetId: 'a_banner', size: 'contain' }] },
       aspectRatio: '1200/600'
     });
-    expect(kids(state, root)).toHaveLength(5);
+    expect(backdrop.styles?.base).toMatchObject({
+      backgroundImage: { layers: [{ type: 'image', assetId: 'a_banner', position: '50% 100%' }] },
+      aspectRatio: '800/400'
+    });
+    expect(kids(state, root)).toHaveLength(10);
     expect(plan.notes).toMatchObject({
       fills: [],
       images: [],
-      skipped: [{ name: 'Loose photo', why: 'positioned freely over the others' }]
+      skipped: [
+        { name: 'Floating', why: 'positioned freely over the others' },
+        { name: 'Loose photo', why: 'positioned freely over the others' }
+      ]
     });
     expect(figmaFeedback(plan)).not.toMatch(/fill/i);
     // The pictures the walk shows, each once: none hidden or left out.
@@ -655,6 +720,9 @@ describe('bringing in a frame’s pictures (#5383)', () => {
     ]);
     expect(figmaImageRefs(gallery())).toEqual(plan.imageRefs);
   });
+
+  /** A frame's first layer, with fills it can show. */
+  const headlineOf = (frame: FigmaNode): FigmaNode => ({ ...(frame.children as FigmaNode[])[0], fills: [] });
 
   it('says which pictures didn’t come in, and each kind of fill it can’t show, by layer', () => {
     const frame: FigmaNode = {
@@ -669,24 +737,34 @@ describe('bringing in a frame’s pictures (#5383)', () => {
           layoutMode: 'VERTICAL',
           fills: [picture('r_missing'), { type: 'GRADIENT_LINEAR', gradientStops: [] }]
         },
+        { type: 'FRAME', name: 'Wave', layoutMode: 'VERTICAL', fills: [{ type: 'EMOJI' }] },
         { type: 'FRAME', name: 'Teaser', layoutMode: 'VERTICAL', fills: [{ type: 'VIDEO', videoRef: 'v' }] },
         { type: 'FRAME', name: 'Tiles', layoutMode: 'VERTICAL', fills: [{ type: 'PATTERN' }] },
         { type: 'FRAME', name: 'Faded', layoutMode: 'VERTICAL', fills: [picture('r_faded', 'FILL', { opacity: 0.5 })] },
-        // Painted over by an opaque color, the picture doesn't show in Figma either.
+        // A see-through picture over another: the one under it shows.
+        {
+          type: 'FRAME',
+          name: 'Layered',
+          layoutMode: 'VERTICAL',
+          fills: [picture('r_banner'), picture('r_grain', 'FILL', { opacity: 0.5 })]
+        },
+        // Painted over by an opaque color, the picture doesn't show in Figma either, and isn't missed.
         { type: 'FRAME', name: 'Covered', layoutMode: 'VERTICAL', fills: [picture('r_covered'), solid(0.2, 0.2, 0.2)] },
-        { type: 'RECTANGLE', name: 'Lost photo', fills: [picture('r_lost')] }
+        { type: 'RECTANGLE', name: 'Lost photo', fills: [{ type: 'GRADIENT_RADIAL', gradientStops: [] }, picture('r_lost')] }
       ]
     };
     const { plan, state, root } = placed(frame);
     // Only the pictures that would show are asked for; the text's and the see-through one's never are.
-    expect(plan.imageRefs.map((r) => r.ref)).toEqual(['r_missing', 'r_lost']);
+    expect(plan.imageRefs.map((r) => r.ref)).toEqual(['r_missing', 'r_banner', 'r_lost']);
     expect(figmaImageRefs(frame)).toEqual(plan.imageRefs);
     // A picture Figma didn't send leaves its frame in place without it, and its rectangle out.
-    const [headline, promo, , , , covered] = kids(state, root);
-    expect(kids(state, root)).toHaveLength(6);
+    const [headline, promo, , , , , layered, covered] = kids(state, root);
+    expect(kids(state, root)).toHaveLength(8);
     expect(headline.styles?.base?.color).toBeUndefined();
     expect(promo.styles?.base?.backgroundImage).toBeUndefined();
+    expect(layered.styles?.base?.backgroundImage).toEqual({ layers: [{ type: 'image', assetId: 'a_banner' }] });
     expect(covered.styles?.base).toMatchObject({ background: '#333333' });
+    expect(covered.styles?.base?.backgroundImage).toBeUndefined();
     expect(plan.notes.images).toEqual([
       { name: 'Promo', why: 'missing' },
       { name: 'Lost photo', why: 'missing' }
@@ -694,17 +772,29 @@ describe('bringing in a frame’s pictures (#5383)', () => {
     expect(plan.notes.skipped).toEqual([]);
     expect(figmaFeedback(plan)).toBe(
       'Imported “Mixed” from Figma. The images on “Promo” and “Lost photo” couldn’t be brought in from Figma, so they were left out. ' +
-        'Gradient fills on “Promo”, video fills on “Teaser”, pattern fills on “Tiles”, see-through image fills on “Faded”, ' +
-        'image fills on the text “Headline” and extra fills on “Covered” were left out.'
+        'Gradient fills on “Promo” and “Lost photo”, video fills on “Teaser”, emoji fills on “Wave”, pattern fills on “Tiles”, ' +
+        'see-through image fills on “Faded” and “Layered” and image fills on the text “Headline” were left out.'
+    );
+    // One picture missing is said as one.
+    const solo = placed({
+      type: 'FRAME',
+      name: 'Solo',
+      layoutMode: 'VERTICAL',
+      children: [{ type: 'RECTANGLE', name: 'Lone', fills: [picture('r_lone')] }, headlineOf(frame)]
+    });
+    expect(figmaFeedback(solo.plan)).toBe(
+      'Imported “Solo” from Figma. The image on “Lone” couldn’t be brought in from Figma, so it was left out.'
     );
   });
 
   it('says a saved file’s pictures come in only by the frame’s link, and asks for none', () => {
-    const { plan, state, root } = placed(gallery(), {}, 'file');
-    expect(kids(state, root).map((n) => n.name)).toEqual(['Banner', 'Cover']);
-    expect(plan.notes.images.map((i) => i.why)).toEqual(['file', 'file', 'file', 'file', 'file']);
+    // Even given Assets for them: a file has no addresses its pictures could have been downloaded from.
+    const { plan, state, root } = placed(gallery(), IMAGES, 'file');
+    expect(kids(state, root).map((n) => n.name)).toEqual(['Strip', 'Banner', 'Cover', 'Backdrop']);
+    expect(JSON.stringify(home(state).nodes)).not.toMatch(/a_photo|a_banner|a_avatar/);
+    expect(new Set(plan.notes.images.map((i) => i.why))).toEqual(new Set(['file']));
     expect(figmaFeedback(plan)).toContain(
-      'Image fills on “Photo”, “Avatar”, “Wide”, “Banner” and “Cover” come in only when a frame is imported by its link, so they were left out.'
+      'Image fills on “Photo”, “Avatar”, “Wide”, “Crop”, “Texture”, “Odd”, “Grow”, “Banner”, “Cover” and “Backdrop” come in only when a frame is imported by its link, so they were left out.'
     );
   });
 
@@ -717,13 +807,16 @@ describe('bringing in a frame’s pictures (#5383)', () => {
     }));
     // The first picture again, past the limit: it is one of those already brought in.
     const frame = { type: 'FRAME', name: 'Wall', layoutMode: 'VERTICAL', children: [...rects, { ...rects[0], name: 'Shot again' }] };
+    expect(MAX_FIGMA_IMAGES).toBe(20);
     const refs = figmaImageRefs(frame).map((r) => r.ref);
     expect(refs).toEqual(Array.from({ length: MAX_FIGMA_IMAGES }, (_, i) => `r${i}`));
+    // Given an Asset for every picture, those past the limit still aren't placed.
+    const all = rects.map((_, i) => `r${i}`);
     const s = applyOperations(
       blank(),
-      refs.map((r) => ({ type: 'asset.add' as const, asset: record(`a_${r}`) }))
+      all.map((r) => ({ type: 'asset.add' as const, asset: record(`a_${r}`) }))
     ).state;
-    const plan = figmaImportOps(frame, sectionPlace(s), 'link', Object.fromEntries(refs.map((r) => [r, `a_${r}`])));
+    const plan = figmaImportOps(frame, sectionPlace(s), 'link', Object.fromEntries(all.map((r) => [r, `a_${r}`])));
     if (!plan.ok) throw new Error(plan.message);
     const state = applyOperations(s, plan.ops).state;
     const shots = kids(state, home(state).nodes[plan.rootId]);
@@ -734,13 +827,15 @@ describe('bringing in a frame’s pictures (#5383)', () => {
       { name: `Shot ${MAX_FIGMA_IMAGES + 2}`, why: 'limit' }
     ]);
     expect(figmaFeedback(plan)).toContain(
-      `Only the first ${MAX_FIGMA_IMAGES} images in a frame come in, so the images on “Shot ${MAX_FIGMA_IMAGES + 1}” and “Shot ${MAX_FIGMA_IMAGES + 2}” were left out.`
+      `Only the first ${MAX_FIGMA_IMAGES} different images in a frame come in, so the images on “Shot ${MAX_FIGMA_IMAGES + 1}” and “Shot ${MAX_FIGMA_IMAGES + 2}” were left out.`
     );
   });
 
   it('asks for no picture of a frame it would refuse', () => {
     let deep: FigmaNode = { type: 'RECTANGLE', name: 'Deep photo', fills: [picture('r_deep')] };
     for (let i = 0; i < MAX_FIGMA_DEPTH; i++) deep = { type: 'FRAME', name: `L${i}`, children: [deep] };
+    // Its own picture, found before the walk is refused, isn't asked for either.
+    deep = { ...deep, fills: [picture('r_root')] };
     expect(figmaImageRefs(deep)).toEqual([]);
     expect(figmaImageRefs({ type: 'RECTANGLE', name: 'Alone', fills: [picture('r')] })).toEqual([]);
   });

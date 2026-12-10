@@ -317,8 +317,9 @@ export class LibraryCoordinator {
   /**
    * Pictures a frame fetched from Figma brought (#5383), written to the project they were fetched for and waiting for
    * the change that places the frame to add their records, by that very opening of the project (one reopened at the
-   * same folder is another), each until a few minutes have passed. Their files are young, so no sweep takes them
-   * meanwhile (ASSET_GRACE_MS); one whose change never comes is swept as any import's file that no record names.
+   * same folder is another), each until a few minutes after the last fetch that gave it. Their files are young, so no
+   * sweep takes them meanwhile (ASSET_GRACE_MS); one whose change never comes is swept as any import's file that no
+   * record names. One that lands keeps waiting, so a frame fetched with it before an Undo took it back still places it.
    */
   private readonly figmaPending = new WeakMap<ProjectSession, Map<string, { record: AssetRecord; until: number }>>();
 
@@ -367,10 +368,12 @@ export class LibraryCoordinator {
             );
             if (made.restored) restored = true;
             out[image.ref] = made.record.id;
-            if (!made.existing) {
-              known.push(made.record);
-              waiting.set(made.record.id, { record: made.record, until: Date.now() + FIGMA_PICTURES_WAIT_MS });
-            }
+            // One already waiting waits as long again, for this fetch's frame too.
+            const id = made.record.id;
+            const before = waiting.get(id);
+            if (!made.existing) known.push(made.record);
+            if (!made.existing || (before && !Object.hasOwn(s.state.assets.assets, id)))
+              waiting.set(id, { record: before?.record ?? made.record, until: Date.now() + FIGMA_PICTURES_WAIT_MS });
           } catch {
             // A picture the importer refuses is left out, said with the frame; one called off ends them all.
             if (signal.aborted || this.peers.lifecycle.openedAs(opening) !== s) break;
@@ -409,10 +412,11 @@ export class LibraryCoordinator {
           return p && !Object.hasOwn(owned, id) ? [p.record] : [];
         });
         if (!records.length) return save(batch);
+        // Said in its own words, not as an edit the project moved past (which the editor says as one).
         const refused = (message: string): ApplyResult => ({
           ok: false,
           revision: session.revision,
-          error: { code: 'STALE_REVISION', message, recoverable: true }
+          error: { code: 'CONFLICT', message, recoverable: false }
         });
         const missing = await findMissingAssetFiles(session.dir, Object.fromEntries(records.map((r) => [r.id, r]))).catch(() => null);
         if (!missing || missing.length)
@@ -427,13 +431,11 @@ export class LibraryCoordinator {
           next || !doubled()
             ? null
             : {
-                code: 'STALE_REVISION',
+                code: 'CONFLICT',
                 message: 'The project changed while the pictures from Figma were being added. Import the frame again.',
-                recoverable: true
+                recoverable: false
               };
         const r = await save({ ...batch, operations: [...added, ...batch.operations] }, guard);
-        // Whatever the save says, a record the library now holds waits no more.
-        for (const op of added) if (Object.hasOwn(session.state.assets.assets, op.asset.id)) waiting.delete(op.asset.id);
         if (r.ok)
           this.peers.assets.admitAlt(
             session,

@@ -178,7 +178,13 @@ async function figma(hero: Buffer, banner: Buffer) {
     [HERO_URL]: () => new Response(hero, { headers: { 'content-type': 'image/jpeg' } }),
     [BANNER_URL]: () => new Response(banner, { headers: { 'content-type': 'image/jpeg' } })
   });
-  return { web, service: createFigmaService({ store: { token: async () => TOKEN, save: async () => true }, fetch: web.fetch }) };
+  return {
+    web,
+    service: createFigmaService({
+      store: { token: async () => TOKEN, save: async () => true, values: async () => [TOKEN] },
+      fetch: web.fetch
+    })
+  };
 }
 
 /** Fetch the frame for the project open in `c`, as the editor asks for it. */
@@ -208,10 +214,10 @@ describe('a Figma frame’s pictures in Assets (#5383)', () => {
     // Written to the project, waiting for the change that places them: not in the library yet.
     expect(hero && banner && hero !== banner).toBeTruthy();
     expect(Object.hasOwn(s.state.assets.assets, hero)).toBe(false);
-    const entries = s.history.entries.length;
+    const entries = s.historyInfo().entries.length;
     const { plan, r } = await place(c, got.node, got.images!);
     expect(r.ok, r.error?.message).toBe(true);
-    expect(s.history.entries.length).toBe(entries + 1);
+    expect(s.historyInfo().entries.length).toBe(entries + 1);
     expect(s.state.assets.assets[hero]).toMatchObject({ kind: 'image', name: 'Hero photo', mime: 'image/jpeg' });
     expect(s.state.assets.assets[banner]).toMatchObject({ kind: 'image', name: 'Banner' });
     for (const id of [hero, banner]) expect(existsSync(join(dir, s.state.assets.assets[id].file))).toBe(true);
@@ -283,6 +289,64 @@ describe('a Figma frame’s pictures in Assets (#5383)', () => {
     const gone = await c.apply({ operations: plan.ops, expectedRevision: s.revision }, { opening: c.openingKey! });
     expect(gone).toMatchObject({ ok: false, error: { message: expect.stringMatching(/removed before the frame could be placed/) } });
     for (const id of ids) expect(Object.hasOwn(s.state.assets.assets, id)).toBe(false);
+  }, 60_000);
+
+  it('keeps a picture waiting for a frame fetched again with it, and for a frame placed again after an Undo', async () => {
+    const { c, s } = await openProject();
+    const { service } = await figma(await jpeg(90), await jpeg(200));
+    let now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      const first = await fetchFor(c, service);
+      if (!first.ok) throw new Error(first.message);
+      now += 4 * 60_000;
+      const again = await fetchFor(c, service);
+      if (!again.ok) throw new Error(again.message);
+      expect(Object.keys(first.images!)).toEqual(['ref-hero', 'ref-banner']);
+      expect(again.images).toEqual(first.images);
+      // Past the first fetch's wait, inside the second's: the frame still places its pictures.
+      now += 2 * 60_000;
+      expect((await place(c, again.node, again.images!)).r.ok).toBe(true);
+      // Undone, and placed again from the first fetch: its pictures come back with it.
+      expect((await c.undo())?.ok).toBe(true);
+      for (const id of Object.values(first.images!)) expect(Object.hasOwn(s.state.assets.assets, id)).toBe(false);
+      const { r } = await place(c, first.node, first.images!);
+      expect(r.ok, r.error?.message).toBe(true);
+      for (const id of Object.values(first.images!)) expect(Object.hasOwn(s.state.assets.assets, id)).toBe(true);
+    } finally {
+      clock.mockRestore();
+    }
+  }, 60_000);
+
+  it('refuses a frame whose picture the library gained meanwhile under another record, and places it once fetched again', async () => {
+    const { c, s } = await openProject();
+    const hero = await jpeg(90);
+    const { service } = await figma(hero, await jpeg(200));
+    const got = await fetchFor(c, service);
+    if (!got.ok) throw new Error(got.message);
+    // Named as the layer is, it is stored in the very file the frame's picture was written to.
+    const own = join(temp('files'), 'Hero photo.jpg');
+    writeFileSync(own, hero);
+    const imported = await c.importAssets([own], 'image');
+    expect(imported.ok).toBe(true);
+    const [same] = imported.assetIds;
+    expect(same).not.toBe(got.images!['ref-hero']);
+    expect(s.state.assets.assets[same].file).toMatch(/^static\/assets\/hero-photo-[0-9a-f]+\.jpg$/);
+    // The import's own follow-up changes landed first.
+    for (let rev = -1; rev !== s.revision;) {
+      rev = s.revision;
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    const { r } = await place(c, got.node, got.images!);
+    expect(r).toMatchObject({
+      ok: false,
+      error: { code: 'CONFLICT', message: expect.stringMatching(/changed while the pictures from Figma were being added/) }
+    });
+    expect(Object.hasOwn(s.state.assets.assets, got.images!['ref-banner'])).toBe(false);
+    const again = await fetchFor(c, service);
+    if (!again.ok) throw new Error(again.message);
+    expect(again.images!['ref-hero']).toBe(same);
+    expect((await place(c, again.node, again.images!)).r.ok).toBe(true);
   }, 60_000);
 
   it('writes nothing into a project other than the one the import began in', async () => {

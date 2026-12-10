@@ -367,6 +367,7 @@ describe('Import from Figma by link (#5378)', () => {
       createdAt: 'now'
     };
     expect((await session.apply({ operations: [{ type: 'asset.add', asset }] }, { label: 'Import image', source: 'user' })).ok).toBe(true);
+    opening = 'opening#7';
     refresh();
     const team = {
       type: 'FRAME',
@@ -380,13 +381,13 @@ describe('Import from Figma by link (#5378)', () => {
     fetched = { ok: true, node: team, images: { 'ref-portrait': 'a_portrait' } };
     const r = await importFigmaLink(LINK, asked().opts);
     expect(r).toMatchObject({ ok: true });
-    expect(openings).toEqual(['opening#1']);
+    expect(openings).toEqual(['opening#7']);
     const section = page().nodes[page().rootIds.at(-1)!] as { children: string[] };
     expect(section.children.map((id) => page().nodes[id])).toEqual([
       expect.objectContaining({ kind: 'image', name: 'Portrait', image: expect.objectContaining({ assetId: 'a_portrait' }) })
     ]);
     expect(getState().toasts.at(-1)!.text).toBe(
-      'Imported “Team” from Figma. The images on “Lost” couldn’t be brought in from Figma, so they were left out.'
+      'Imported “Team” from Figma. The image on “Lost” couldn’t be brought in from Figma, so it was left out.'
     );
   });
 

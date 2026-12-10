@@ -42,7 +42,15 @@ export const MAX_FIGMA_IMAGES = 20;
 export type FigmaImages = Readonly<Record<string, string>>;
 
 type Rgba = { r?: unknown; g?: unknown; b?: unknown; a?: unknown };
-type Paint = { type?: unknown; visible?: unknown; opacity?: unknown; color?: Rgba; imageRef?: unknown; scaleMode?: unknown };
+type Paint = {
+  type?: unknown;
+  visible?: unknown;
+  opacity?: unknown;
+  color?: Rgba;
+  imageRef?: unknown;
+  scaleMode?: unknown;
+  imageTransform?: unknown;
+};
 
 /** The parts of a Figma node this import reads (Figma's REST API node shape). */
 export type FigmaNode = {
@@ -80,6 +88,7 @@ export type FigmaNode = {
   absoluteBoundingBox?: { width?: unknown; height?: unknown } | null;
   layoutSizingHorizontal?: unknown;
   layoutAlign?: unknown;
+  layoutGrow?: unknown;
   characters?: unknown;
   style?: { fontSize?: unknown } | null;
   characterStyleOverrides?: unknown;
@@ -230,7 +239,11 @@ function cssColor(solid: Paint): string {
   return alpha >= 1 ? `#${hex(r)}${hex(g)}${hex(b)}` : `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-/** What a picture fill is drawn as, by how Figma scales it: an Image's fit, and a background picture's size. */
+/**
+ * What a picture fill is drawn as, by how Figma scales it: an Image's fit, and a background picture's size. A tiled
+ * shape is a box repeating its picture, and a stretched one (Crop, as the API saves it) is stretched only when it isn't
+ * cropped (cropOf).
+ */
 const IMAGE_FIT: Record<string, { fit: string; size: 'cover' | 'contain' | 'tile' }> = {
   FILL: { fit: 'cover', size: 'cover' },
   FIT: { fit: 'contain', size: 'contain' },
@@ -238,14 +251,33 @@ const IMAGE_FIT: Record<string, { fit: string; size: 'cover' | 'contain' | 'tile
   TILE: { fit: 'cover', size: 'tile' }
 };
 
+/**
+ * How a stretched picture fill is cropped, from its imageTransform (which maps the layer's box into the picture, so a
+ * crop to its right third is [[1/3, 0, 2/3], [0, 1, 0]]): null when it isn't, and otherwise the part the crop shows as
+ * the focus that keeps it in view when the picture covers its box ("X% Y%" across and down), or none for one turned,
+ * skewed or shrunk, covered from its middle.
+ */
+function cropOf(transform: unknown): { focus?: string } | null {
+  if (!Array.isArray(transform) || transform.length !== 2) return null;
+  const [[a, b, tx], [c, d, ty]] = transform.map((r) =>
+    Array.isArray(r) && r.length === 3 ? r.map((v) => num(v) ?? NaN) : [NaN, NaN, NaN]
+  );
+  if (![a, b, tx, c, d, ty].every(Number.isFinite)) return null;
+  const near = (v: number, to: number) => Math.abs(v - to) < 1e-4;
+  if (near(a, 1) && near(b, 0) && near(tx, 0) && near(c, 0) && near(d, 1) && near(ty, 0)) return null;
+  if (!near(b, 0) || !near(c, 0) || a <= 0 || d <= 0 || a > 1 + 1e-4 || d > 1 + 1e-4) return {};
+  const at = (start: number, span: number) => (span >= 1 - 1e-4 ? 50 : Math.round(Math.min(1, Math.max(0, start / (1 - span))) * 100));
+  return { focus: `${at(tx, a)}% ${at(ty, d)}%` };
+}
+
 /** What a layer's fills come in as, and the kinds of those left out. */
 type Fills = {
   /** The topmost solid under its picture (or of them all, without one): a text's color, a frame's background color. */
   color?: string;
   /** A frame's see-through solid painted over its picture, as a color layer above it. */
   tint?: string;
-  /** The topmost picture with nothing opaque painted over it, with how it is scaled and how opaque it is. */
-  image?: { ref: string; fit: string; size: 'cover' | 'contain' | 'tile'; alpha: number };
+  /** The topmost picture with nothing opaque painted over it: how it is scaled, the part a crop keeps, how opaque it is. */
+  image?: { ref: string; fit: string; size: 'cover' | 'contain' | 'tile'; focus?: string; alpha: number };
   left: FigmaFillKind[];
 };
 
@@ -262,8 +294,9 @@ function leftKind(p: Paint, text: boolean): FigmaFillKind {
 
 /**
  * A layer's fills (Figma lists them bottom first) as `takes` draws them: text takes a color, a shape its one picture, a
- * frame a color under one picture and a see-through color over it. A picture painted over by an opaque solid doesn't
- * show, and isn't taken; on a frame, one that is itself see-through is left out rather than shown at full strength.
+ * frame a color under one picture and a see-through color over it. Nothing under the topmost opaque solid shows, so
+ * nothing there is taken or said to be left out. On a frame, a picture that is itself see-through is left out rather
+ * than shown at full strength, and the next one down is taken in its place.
  */
 function fillsOf(fills: unknown, takes: 'text' | 'shape' | 'frame'): Fills {
   const paints = ((Array.isArray(fills) ? fills.filter(isObject) : []) as Paint[]).filter(
@@ -271,31 +304,36 @@ function fillsOf(fills: unknown, takes: 'text' | 'shape' | 'frame'): Fills {
   );
   const out: Fills = { left: [] };
   const taken = new Set<number>();
+  let floor = 0;
+  for (let i = paints.length - 1; i > 0; i--)
+    if (paints[i].type === 'SOLID' && alphaOf(paints[i]) >= 1) {
+      floor = i;
+      break;
+    }
   let at = -1;
   if (takes !== 'text')
-    for (let i = paints.length - 1; i >= 0; i--) {
+    for (let i = paints.length - 1; i >= floor; i--) {
       const p = paints[i];
-      if (p.type === 'SOLID' && alphaOf(p) >= 1) break;
-      if (p.type === 'IMAGE' && typeof p.imageRef === 'string' && p.imageRef) {
-        const alpha = Math.min(1, Math.max(0, num(p.opacity) ?? 1));
-        if (takes === 'frame' && alpha < 1) {
-          out.left.push('translucent');
-          taken.add(i);
-          break;
-        }
-        const scaled = IMAGE_FIT[typeof p.scaleMode === 'string' ? p.scaleMode : ''] ?? IMAGE_FIT.FILL;
-        out.image = { ref: p.imageRef, ...scaled, alpha };
+      if (p.type !== 'IMAGE' || typeof p.imageRef !== 'string' || !p.imageRef) continue;
+      const alpha = Math.min(1, Math.max(0, num(p.opacity) ?? 1));
+      if (takes === 'frame' && alpha < 1) {
+        out.left.push('translucent');
         taken.add(i);
-        at = i;
-        break;
+        continue;
       }
+      const mode = typeof p.scaleMode === 'string' && Object.hasOwn(IMAGE_FIT, p.scaleMode) ? p.scaleMode : 'FILL';
+      const crop = mode === 'STRETCH' ? cropOf(p.imageTransform) : null;
+      out.image = { ref: p.imageRef, ...(crop ? { fit: 'cover', size: 'cover' as const, ...crop } : IMAGE_FIT[mode]), alpha };
+      taken.add(i);
+      at = i;
+      break;
     }
   const solid = (from: number, to: number) => {
     for (let i = to - 1; i >= from; i--) if (paints[i].type === 'SOLID') return i;
     return -1;
   };
   if (takes !== 'shape') {
-    const under = solid(0, at >= 0 ? at : paints.length);
+    const under = solid(floor, at >= 0 ? at : paints.length);
     if (under >= 0) {
       out.color = cssColor(paints[under]);
       taken.add(under);
@@ -306,7 +344,7 @@ function fillsOf(fills: unknown, takes: 'text' | 'shape' | 'frame'): Fills {
       taken.add(over);
     }
   }
-  paints.forEach((p, i) => taken.has(i) || out.left.push(leftKind(p, takes === 'text')));
+  paints.forEach((p, i) => i < floor || taken.has(i) || out.left.push(leftKind(p, takes === 'text')));
   return out;
 }
 
@@ -368,8 +406,12 @@ export function figmaTextTag(node: FigmaNode): 'h1' | 'h2' | 'h3' | 'h4' | 'h5' 
   return size >= 32 ? 'h2' : size >= 24 ? 'h3' : 'p';
 }
 
-/** A side of a picture's box as one term of an aspect ratio: never nothing, nor past what a length is taken as. */
-const ratioTerm = (n: number) => Math.max(0.01, Math.round(Math.min(n, MAX_LENGTH) * 100) / 100);
+/** A box's proportions as an aspect ratio: both sides scaled together until neither is past what a length is taken as. */
+function ratioOf(w: number, h: number): string {
+  const k = Math.min(1, MAX_LENGTH / Math.max(w, h));
+  const term = (n: number) => Math.max(0.01, Math.round(n * k * 100) / 100);
+  return `${term(w)}/${term(h)}`;
+}
 
 /**
  * The pictures of a frame fetched by its link (#5383), by imageRef, each once, in the frame's order and at most
@@ -403,9 +445,10 @@ export function figmaImportOps(json: unknown, at: FigmaPlace, from: FigmaSource 
   /** The Asset showing picture `ref` on `node`, or null, said for `label`, when it isn't one this import was given. */
   const picture = (ref: string, node: FigmaNode, label: string): string | null => {
     if (!refs.has(ref)) refs.set(ref, { at: refs.size, name: nameOf(node) || 'Figma image' });
-    const asset = Object.hasOwn(images, ref) ? images[ref] : undefined;
+    const over = refs.get(ref)!.at >= MAX_FIGMA_IMAGES;
+    const asset = from === 'link' && !over && Object.hasOwn(images, ref) ? images[ref] : undefined;
     if (typeof asset === 'string' && asset) return asset;
-    notes.images.push({ name: label, why: from === 'file' ? 'file' : refs.get(ref)!.at >= MAX_FIGMA_IMAGES ? 'limit' : 'missing' });
+    notes.images.push({ name: label, why: from === 'file' ? 'file' : over ? 'limit' : 'missing' });
     return null;
   };
   const leftOut = (fills: Fills, label: string) => {
@@ -413,27 +456,39 @@ export function figmaImportOps(json: unknown, at: FigmaPlace, from: FigmaSource 
   };
 
   /**
-   * A rectangle or ellipse filled with a picture as an Image showing its Asset: its box's proportions, cropped or fitted
-   * as Figma scales the picture, its width unless it fills its row, its corners (an ellipse is round), see-through as
-   * the fill is, and its stroke as a border.
+   * A shape's box: its proportions, and its width, or (filling its parent's width) the rest of its row from there, or a
+   * stack's or grid cell's whole width.
    */
-  const imageLayer = (node: FigmaNode, fill: Fills, assetId: string, where: FigmaPlace, id: string, label: string) => {
-    ops.push({ type: 'node.insert', newNodeId: id, ...where, primitive: 'image' });
-    ops.push({ type: 'node.setContent', owner, nodeId: id, field: 'image', value: assetId });
+  const boxSize = (node: FigmaNode, id: string, row: boolean) => {
+    const [w, h] = [num(node.absoluteBoundingBox?.width) ?? 0, num(node.absoluteBoundingBox?.height) ?? 0];
+    if (!(w > 0 && h > 0)) return;
+    style(id, 'aspectRatio', ratioOf(w, h));
+    const fills = node.layoutSizingHorizontal === 'FILL' || (row ? num(node.layoutGrow) === 1 : node.layoutAlign === 'STRETCH');
+    if (fills && !row) return void style(id, 'width', '100%');
+    style(id, 'width', px(w));
+    style(id, 'maxWidth', '100%');
+    if (fills) style(id, 'flexGrow', '1');
+  };
+
+  /**
+   * A rectangle or ellipse filled with a picture, as an Image showing its Asset (cropped or fitted as Figma scales the
+   * picture, kept on the part a crop shows), or one tiled with it as a box repeating it: its box (boxSize), its corners
+   * (an ellipse is round), see-through as the fill is, and its stroke as a border.
+   */
+  const shapeLayer = (node: FigmaNode, fill: Fills, assetId: string, where: FigmaPlace, id: string, label: string, row: boolean) => {
+    const image = fill.image!;
+    const tiled = image.size === 'tile';
+    ops.push({ type: 'node.insert', newNodeId: id, ...where, primitive: tiled ? 'stack' : 'image' });
+    if (tiled) style(id, 'backgroundImage', { layers: [{ type: 'image', assetId, size: 'tile' }] });
+    else ops.push({ type: 'node.setContent', owner, nodeId: id, field: 'image', value: assetId });
     const name = nameOf(node);
     if (name) ops.push({ type: 'node.rename', owner, nodeId: id, name: clipName(name) });
-    const [w, h] = [num(node.absoluteBoundingBox?.width) ?? 0, num(node.absoluteBoundingBox?.height) ?? 0];
-    if (w > 0 && h > 0) {
-      style(id, 'aspectRatio', `${ratioTerm(w)}/${ratioTerm(h)}`);
-      if (node.layoutSizingHorizontal !== 'FILL' && node.layoutAlign !== 'STRETCH') {
-        style(id, 'width', px(w));
-        style(id, 'maxWidth', '100%');
-      }
-    }
-    style(id, 'objectFit', fill.image!.fit);
+    boxSize(node, id, row);
+    if (!tiled) style(id, 'objectFit', image.fit);
+    if (!tiled && image.focus) style(id, 'objectPosition', image.focus);
     if (node.type === 'ELLIPSE') style(id, 'radius', '50%');
     else cornerStyles(node, id);
-    if (fill.image!.alpha < 1) style(id, 'opacity', String(Math.max(0.01, Math.round(fill.image!.alpha * 100) / 100)));
+    if (image.alpha < 1) style(id, 'opacity', String(Math.max(0.01, Math.round(image.alpha * 100) / 100)));
     strokeStyles(node, id, label);
     leftOut(fill, label);
   };
@@ -486,7 +541,8 @@ export function figmaImportOps(json: unknown, at: FigmaPlace, from: FigmaSource 
     if (rowSpan && rowSpan > 1) style(id, 'rowSpan', String(rowSpan));
   };
 
-  const walk = (node: FigmaNode, parent: FigmaPlace, depth: number): string | null => {
+  /** `row`: whether `parent` lays its layers out across, as a Row. */
+  const walk = (node: FigmaNode, parent: FigmaPlace, depth: number, row: boolean): string | null => {
     if (refusal) return null;
     if (depth > MAX_FIGMA_DEPTH) {
       refusal = `That frame nests its layers more than ${MAX_FIGMA_DEPTH} deep. ${ADVICE[from].smaller}`;
@@ -519,9 +575,14 @@ export function figmaImportOps(json: unknown, at: FigmaPlace, from: FigmaSource 
     if (node.type === 'RECTANGLE' || node.type === 'ELLIPSE') {
       const fill = fillsOf(node.fills, 'shape');
       if (fill.image) {
-        const assetId = picture(fill.image.ref, node, name || 'Unnamed layer');
-        if (!assetId) return null;
-        imageLayer(node, fill, assetId, where, id, name || 'Unnamed layer');
+        const label = name || 'Unnamed layer';
+        const assetId = picture(fill.image.ref, node, label);
+        if (!assetId) {
+          // Its other fills are said too, beside the picture's own note.
+          leftOut(fill, label);
+          return null;
+        }
+        shapeLayer(node, fill, assetId, where, id, label, row);
         return id;
       }
     }
@@ -581,18 +642,16 @@ export function figmaImportOps(json: unknown, at: FigmaPlace, from: FigmaSource 
     } else if (kids.length) (mode === 'GRID' ? notes.grids : notes.stacked).push(name || 'Unnamed frame');
     const fill = fillsOf(node.fills, 'frame');
     if (fill.color) style(id, 'background', fill.color);
-    // Its picture as its background picture, under the see-through color painted over it; a frame holding nothing
-    // takes its box's proportions, so the picture shows.
+    // Its picture as its background picture (kept on the part a crop shows), under the see-through color over it.
     const assetId = fill.image ? picture(fill.image.ref, node, name || 'Unnamed frame') : null;
     if (fill.image && assetId) {
-      const layer = { type: 'image' as const, assetId, size: fill.image.size };
+      const layer = { type: 'image' as const, assetId, size: fill.image.size, ...(fill.image.focus ? { position: fill.image.focus } : {}) };
       style(id, 'backgroundImage', { layers: fill.tint ? [{ type: 'color', color: fill.tint }, layer] : [layer] });
-      const [w, h] = [num(node.absoluteBoundingBox?.width) ?? 0, num(node.absoluteBoundingBox?.height) ?? 0];
-      if (!kids.length && w > 0 && h > 0) style(id, 'aspectRatio', `${ratioTerm(w)}/${ratioTerm(h)}`);
     }
     leftOut(fill, name || 'Unnamed frame');
     strokeStyles(node, id, name || 'Unnamed frame');
     cornerStyles(node, id);
+    let placed = 0;
     for (const child of kids) {
       // A freely positioned layer in an Auto Layout frame sits over the others, which no Stack or Row lays out.
       if (auto && child.layoutPositioning === 'ABSOLUTE') {
@@ -604,13 +663,17 @@ export function figmaImportOps(json: unknown, at: FigmaPlace, from: FigmaSource 
         notes.skipped.push({ name: nameOf(child) || 'Unnamed layer', why: 'positioned freely over the others' });
         continue;
       }
-      const childId = walk(child, { owner, parentId: id }, depth + 1);
+      const childId = walk(child, { owner, parentId: id }, depth + 1, mode === 'HORIZONTAL' && columns === null);
+      if (childId) placed++;
       if (childId && columns !== null) gridPlacement(child, childId, columns);
     }
+    // A frame showing a picture with nothing in it takes its box's proportions, so the picture shows.
+    const [w, h] = [num(node.absoluteBoundingBox?.width) ?? 0, num(node.absoluteBoundingBox?.height) ?? 0];
+    if (assetId && !placed && w > 0 && h > 0) style(id, 'aspectRatio', ratioOf(w, h));
     return id;
   };
 
-  const rootId = walk(frame.node, at, 1);
+  const rootId = walk(frame.node, at, 1, false);
   if (refusal) return { ok: false, message: refusal };
   if (!rootId) return { ok: false, message: 'That frame holds nothing Builder can edit yet.' };
   return {
@@ -686,10 +749,18 @@ export function figmaFeedback(imp: Extract<FigmaImport, { ok: true }>): string {
   const images = (why: FigmaNotes['images'][number]['why']) => [...new Set(notes.images.filter((i) => i.why === why).map((i) => i.name))];
   if (images('file').length)
     lines.push(`Image fills on ${namesIn(images('file'))} come in only when a frame is imported by its link, so they were left out.`);
-  if (images('missing').length)
-    lines.push(`The images on ${namesIn(images('missing'))} couldn’t be brought in from Figma, so they were left out.`);
-  if (images('limit').length)
-    lines.push(`Only the first ${MAX_FIGMA_IMAGES} images in a frame come in, so the images on ${namesIn(images('limit'))} were left out.`);
+  const missing = images('missing');
+  if (missing.length)
+    lines.push(
+      missing.length === 1
+        ? `The image on ${namesIn(missing)} couldn’t be brought in from Figma, so it was left out.`
+        : `The images on ${namesIn(missing)} couldn’t be brought in from Figma, so they were left out.`
+    );
+  const over = images('limit');
+  if (over.length)
+    lines.push(
+      `Only the first ${MAX_FIGMA_IMAGES} different images in a frame come in, so the ${over.length === 1 ? 'image' : 'images'} on ${namesIn(over)} ${over.length === 1 ? 'was' : 'were'} left out.`
+    );
   if (notes.fills.length) {
     const parts = FILL_KINDS.flatMap(([kind, words]) => {
       const names = [...new Set(notes.fills.filter((f) => f.kind === kind).map((f) => f.name))];

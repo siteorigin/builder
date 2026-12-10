@@ -242,11 +242,15 @@ describe('a frame’s pictures (#5383)', () => {
     ['a limit', () => figmaJson({ status: 429, err: 'Rate limited' }, 429)],
     ['a refusal', () => figmaJson({ status: 403, err: 'Forbidden' }, 403)],
     ['no images', () => figmaJson({ meta: { images: ['r1'] } })],
+    ['no list of images', () => figmaJson({ meta: {} })],
+    ['a redirect', () => new Response(null, { status: 302, headers: { location: 'https://s3.example.com/elsewhere' } })],
     ['no JSON', () => new Response('<html>', { headers: { 'content-type': 'text/html' } })],
     ['broken JSON', () => new Response('{ nope', { headers: { 'content-type': 'application/json' } })]
   ])('gives no addresses for %s', async (_what, reply) => {
-    const web = await cannedWeb({ [IMAGES]: reply });
+    const web = await cannedWeb({ [IMAGES]: reply, 'https://s3.example.com/elsewhere': () => figmaJson({ meta: { images: {} } }) });
     expect(await fetchFigmaImageUrls(LINK, TOKEN, ['r1'], web.fetch)).toBeNull();
+    // The token goes to Figma's API alone, never where it sends a request on.
+    expect(web.asked).toEqual([IMAGES]);
   });
 
   it('downloads each over HTTPS with no token, leaving out what isn’t a picture, can’t be had or leads inward', async () => {
@@ -279,21 +283,52 @@ describe('a frame’s pictures (#5383)', () => {
     expect(web.server.requests.some((r) => 'x-figma-token' in r.headers)).toBe(false);
   });
 
-  it('takes no more than they may weigh in all, and nothing once called off', async () => {
-    const web = await cannedWeb({ 'https://s3.example.com/one': png, 'https://s3.example.com/two': png });
+  it('takes no more than they may weigh in all, counting what isn’t a picture, and nothing once called off', async () => {
+    let paged!: () => void;
+    const page = new Promise<void>((r) => (paged = r));
+    const web = await cannedWeb({
+      'https://s3.example.com/one': png,
+      'https://s3.example.com/two': png,
+      // A page heavier than all the pictures may be, answered first.
+      'https://s3.example.com/page': () => {
+        setTimeout(paged, 300);
+        return new Response('<p>'.padEnd(PNG.length * 4, 'x'), { headers: { 'content-type': 'text/html' } });
+      },
+      // Its picture sent only once the page is in.
+      'https://s3.example.com/late': () =>
+        new Response(
+          new ReadableStream({
+            async start(c) {
+              await page;
+              c.enqueue(new Uint8Array(PNG));
+              c.close();
+            }
+          }),
+          { headers: { 'content-type': 'image/png' } }
+        )
+    });
     const both = [
       { ref: 'r1', name: 'One', url: 'https://s3.example.com/one' },
       { ref: 'r2', name: 'Two', url: 'https://s3.example.com/two' }
     ];
-    const room = await downloadFigmaImages(both, web.fetch, new AbortController().signal, { maxBytes: PNG.length + 1 });
-    expect(room).toHaveLength(1);
+    expect(await downloadFigmaImages(both, web.fetch, new AbortController().signal, { maxBytes: PNG.length - 1 })).toEqual([]);
+    const spent = await downloadFigmaImages(
+      [
+        { ref: 'r3', name: 'Page', url: 'https://s3.example.com/page' },
+        { ref: 'r4', name: 'Late', url: 'https://s3.example.com/late' }
+      ],
+      web.fetch,
+      new AbortController().signal,
+      { maxBytes: PNG.length * 2 }
+    );
+    expect(spent).toEqual([]);
     const off = new AbortController();
     off.abort();
     expect(await downloadFigmaImages(both, web.fetch, off.signal)).toEqual([]);
   });
 
   describe('fetched with their frame', () => {
-    const store = (): FigmaTokenStore => ({ token: async () => TOKEN, save: async () => true });
+    const store = (): FigmaTokenStore => ({ token: async () => TOKEN, save: async () => true, values: async () => [TOKEN] });
     const frame = {
       id: '1:2',
       type: 'FRAME',
@@ -326,7 +361,13 @@ describe('a frame’s pictures (#5383)', () => {
       expect(staged).toEqual([[{ ref: 'r_ada', name: 'Ada', bytes: PNG, ext: '.png' }]]);
       // Figma is asked once for the frame and once for its pictures; the hidden one's is never downloaded.
       expect(web.asked.filter((a) => a.startsWith('https://api.figma.com/'))).toEqual([NODES, IMAGES]);
+      expect(web.asked).toContain('https://s3.example.com/grace');
       expect(web.asked).not.toContain('https://s3.example.com/hidden');
+      // Pictures that can't be written leave the frame to come in without them.
+      const broken = await service.fetchFrame(LINK_TEXT, null, () => {
+        throw new Error('The disk is full');
+      });
+      expect(broken).toEqual({ ok: true, node: frame, images: {} });
     });
 
     it('brings the frame without its pictures when Figma won’t say where they are, and asks nothing for a frame without any', async () => {

@@ -15,6 +15,7 @@ import { figmaImagesUrl, figmaNodesUrl, type FigmaLink } from '@shared/figma-lin
 import { downloadRemoteImage } from '../remote-image';
 import type { SafeFetch, SafeFetchFailure, SafeFetchOptions } from '../safe-fetch';
 import { createFetchImage } from '../sources/fetch-image';
+import type { ImageFetcher } from '../sources/run';
 
 /** The most a reply may weigh, sent and unpacked: a frame's JSON is several times its saved export's (5 MB). */
 export const FIGMA_REPLY_MAX_BYTES = 10 * 1024 * 1024;
@@ -176,8 +177,9 @@ export async function fetchFigmaImageUrls(
 /**
  * Download the pictures `wanted`, a few at a time, through safeFetch with no credential: each over HTTPS, never from
  * this computer or the local network at any hop, no larger than the library takes, and all of them within
- * FIGMA_IMAGES_TIMEOUT_MS and FIGMA_IMAGES_MAX_BYTES. Those that arrive as pictures the library takes, in the order
- * asked; one that doesn't is left out. Settles at once when `signal` aborts.
+ * FIGMA_IMAGES_TIMEOUT_MS and FIGMA_IMAGES_MAX_BYTES (counted as the bytes arrive, a picture or not, the rest called off
+ * once they are spent). Those that arrived as pictures the library takes, in the order asked; one that didn't is left
+ * out. Settles at once when `signal` aborts.
  */
 export async function downloadFigmaImages(
   wanted: ReadonlyArray<{ ref: string; name: string; url: string }>,
@@ -185,9 +187,36 @@ export async function downloadFigmaImages(
   signal: AbortSignal,
   opts: { timeoutMs?: number; maxBytes?: number } = {}
 ): Promise<FigmaImageDownload[]> {
-  const ended = AbortSignal.any([signal, AbortSignal.timeout(opts.timeoutMs ?? FIGMA_IMAGES_TIMEOUT_MS)]);
-  const fetchImage = createFetchImage(fetch);
-  let room = opts.maxBytes ?? FIGMA_IMAGES_MAX_BYTES;
+  const spent = new AbortController();
+  const ended = AbortSignal.any([signal, spent.signal, AbortSignal.timeout(opts.timeoutMs ?? FIGMA_IMAGES_TIMEOUT_MS)]);
+  const maxBytes = opts.maxBytes ?? FIGMA_IMAGES_MAX_BYTES;
+  let bytes = 0;
+  const count = (n: number) => {
+    bytes += n;
+    if (bytes > maxBytes) spent.abort();
+  };
+  const fetched = createFetchImage(fetch);
+  // Each answer's bytes are counted as they arrive, as a collection import's pictures are (record-pictures.ts).
+  const fetchImage: ImageFetcher = async (url, most, sig, check, _sink, own) => {
+    const chunks: Uint8Array[] = [];
+    const answer = await fetched(
+      url,
+      most,
+      sig,
+      check,
+      async (chunk) => {
+        count(chunk.byteLength);
+        if (spent.signal.aborted) throw new Error('Canceled');
+        chunks.push(chunk);
+      },
+      own
+    );
+    if (answer.bytes) {
+      if (!chunks.length) count(answer.bytes.byteLength);
+      return answer;
+    }
+    return { mime: answer.mime, bytes: Buffer.concat(chunks) };
+  };
   const got: Array<FigmaImageDownload | undefined> = [];
   let next = 0;
   const worker = async () => {
@@ -196,8 +225,8 @@ export async function downloadFigmaImages(
       const w = wanted[i];
       if (!URL.canParse(w.url) || new URL(w.url).protocol !== 'https:') continue;
       const r = await downloadRemoteImage(w.url, { signal: ended, fileName: w.name, fetchImage });
-      if (!r.ok || ended.aborted || r.bytes.byteLength > room) continue;
-      room -= r.bytes.byteLength;
+      // One that arrived whole before the bytes or the time ran out is kept.
+      if (!r.ok) continue;
       got[i] = { ref: w.ref, name: r.stem, bytes: r.bytes, ext: r.ext };
     }
   };
