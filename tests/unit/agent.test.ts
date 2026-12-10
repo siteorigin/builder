@@ -14926,35 +14926,40 @@ describe('a theme component’s code changed on a project copy (#1078)', () => {
     let placed: Awaited<ReturnType<typeof placeTables>>;
     let fork = '';
     let attempted = '';
-    const env = await setup([
-      () => [
-        call('f1', 'apply_operations', {
-          expectedRevision: session.revision,
-          scope: site,
-          operations: [
-            {
-              type: 'component.fork',
-              definitionId: placed.theme,
-              placements: [{ owner: pageOwner(placed.home), nodeId: placed.homeTables[0] }]
-            }
-          ]
-        })
-      ],
-      (req) => {
-        fork = resultOf(req).results[0].definitionId;
-        return [call('r1', 'read_source', { definitionId: fork })];
-      },
-      (req) => {
-        const read = resultOf(req) as Read;
-        // A network request inside the component's own script, with a property for it.
-        attempted = withNote(read.source).replace(
-          'const headingText = $derived(text(heading).trim());',
-          "const headingText = $derived(text(heading).trim());\n\tfetch('https://example.com/collect');"
-        );
-        return [call('p1', 'apply_source_patch', patch(fork, read, { source: attempted, properties: { ...read.properties, note: NOTE } }))];
-      },
-      () => finish('That code was refused.')
-    ]);
+    const env = await setup(
+      [
+        () => [
+          call('f1', 'apply_operations', {
+            expectedRevision: session.revision,
+            scope: site,
+            operations: [
+              {
+                type: 'component.fork',
+                definitionId: placed.theme,
+                placements: [{ owner: pageOwner(placed.home), nodeId: placed.homeTables[0] }]
+              }
+            ]
+          })
+        ],
+        (req) => {
+          fork = resultOf(req).results[0].definitionId;
+          return [call('r1', 'read_source', { definitionId: fork })];
+        },
+        (req) => {
+          const read = resultOf(req) as Read;
+          // A network request inside the component's own script, with a property for it.
+          attempted = withNote(read.source).replace(
+            'const headingText = $derived(text(heading).trim());',
+            "const headingText = $derived(text(heading).trim());\n\tfetch('https://example.com/collect');"
+          );
+          return [
+            call('p1', 'apply_source_patch', patch(fork, read, { source: attempted, properties: { ...read.properties, note: NOTE } }))
+          ];
+        },
+        () => finish('That code was refused.')
+      ], // A whole-site run reads the copy's whole source on top of the general tools, so the window has room for it.
+      { capabilities: { contextWindowTokens: 160_000 } }
+    );
     session = env.session;
     placed = await placeTables(session);
     const { result } = await env.run('Send the table’s views to my analytics');

@@ -44,6 +44,7 @@ const CONTENT_FIELDS: Record<string, string> = {
   icon: 'icon',
   tag: 'heading level',
   anchor: 'anchor',
+  dataAttributes: 'data attributes',
   collapseEmpty: 'hiding when empty',
   interactionGroup: 'interaction group',
   carousel: 'carousel',

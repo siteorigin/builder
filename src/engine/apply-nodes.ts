@@ -83,6 +83,7 @@ import {
 import { metricRefError } from '@shared/token-refs';
 import { shellLanguage } from '@shared/shell-languages';
 import { newId } from '@shared/ids';
+import { DATA_ATTRIBUTE_KINDS, dataAttributesProblem } from '@shared/data-attributes';
 import { ruleToken, withStartStyles } from '@shared/start-styles';
 import { ELEMENT_STUBS, SLIDE_WIDTHS } from '@shared/element-stubs';
 import { isWebMcpForm, WEBMCP_TYPED_NAME_MAX, webMcpToolName, WEBMCP_DESCRIPTION_MAX, toolOverrides } from '@shared/webmcp';
@@ -890,6 +891,8 @@ function unwrapProblem(state: ProjectState, def: ComponentDefinition | undefined
     return `${name} shows only under a condition, which what it holds would lose, so it can’t be ungrouped. Remove the condition first.`;
   if (n.anchor) return `Links can jump to ${name} by its anchor “${n.anchor}”, so it can’t be ungrouped. Remove the anchor first.`;
   if (n.ariaLabel !== undefined) return `${name} has an accessible name, so it can’t be ungrouped. Remove it first.`;
+  if (n.dataAttributes && Object.keys(n.dataAttributes).length)
+    return `Scripts can find ${name} by its data attributes, so it can’t be ungrouped. Remove them first.`;
   // What it holds would follow an outer group, or none, instead of this one.
   if (n.interactionGroup)
     return `${name} is an interaction group, whose hover and focus the elements inside it respond to, so it can’t be ungrouped. Turn the group off first.`;
@@ -2091,6 +2094,19 @@ export function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): 
         );
       if (a) node.anchor = a;
       else delete node.anchor;
+      return {};
+    }
+    case 'dataAttributes': {
+      // Cleared wherever it is, so a map a hand-edited node was left with can go.
+      if (v === null || v === undefined || (typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 0)) {
+        delete node.dataAttributes;
+        return {};
+      }
+      if (!DATA_ATTRIBUTE_KINDS.has(node.kind))
+        fail('Data attributes can be set on containers, text, images, buttons, icons and dividers: pick the element itself.');
+      const problem = dataAttributesProblem(v);
+      if (problem) fail(problem);
+      node.dataAttributes = { ...(v as Record<string, string>) };
       return {};
     }
     case 'interactionGroup': {

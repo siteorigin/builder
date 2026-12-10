@@ -9,6 +9,7 @@
  * design is a flat list of nodes that name their children, so a design of any depth has the same, fixed-depth schema.
  */
 import { isVariableStyleKey, partVariable, variableValueProblem } from '@shared/part-variables';
+import { DATA_ATTRIBUTE_MAX, dataAttributesFromList, type DataAttributePair } from '@shared/data-attributes';
 import { z } from 'zod';
 import { STATE_ENTER_DESCRIPTION, type EditOperation, type Op } from '@shared/ops';
 import type { ComponentDefinition, LinkValue, PartVariable, PropSchema, ProjectState, TokenGroup, UiStateSchema } from '@shared/types';
@@ -180,6 +181,12 @@ const CONDITIONS = {
   unless: CONDITION.optional().describe('Hidden while it is set, or while the comparison holds.')
 };
 const CHILDREN = z.array(NODE_ID).max(200).optional().describe('IDs of the nodes inside it, in order.');
+/** A native node's own data-* attributes (#5390), kept by a rebuild only when sent again: pairs, as strict schemas need. */
+const DATA_ATTRIBUTES = z
+  .array(z.object({ name: z.string(), value: z.string() }).strict())
+  .max(DATA_ATTRIBUTE_MAX)
+  .optional()
+  .describe('data-* attributes as name and value pairs ("" renders bare). Send them again on a rebuild to keep them.');
 const NODE_HEAD = {
   id: NODE_ID.describe('Its ID in the design, such as "title" or "card".'),
   name: z.string().max(60).optional(),
@@ -228,6 +235,7 @@ const DESIGN_NODES = [
     .object({
       kind: z.literal('element'),
       ...NODE_HEAD,
+      dataAttributes: DATA_ATTRIBUTES,
       tag: bindable(z.string()).optional().describe('section, div, header, ul, li, article… Defaults to div.'),
       children: CHILDREN,
       link: bindable(LINK).optional().describe('Makes the whole container one link (a card): nothing inside may be a link.'),
@@ -261,6 +269,7 @@ const DESIGN_NODES = [
     .object({
       kind: z.literal('text'),
       ...NODE_HEAD,
+      dataAttributes: DATA_ATTRIBUTES,
       tag: bindable(z.string()).optional().describe('h2, h3, p, span… Defaults to p.'),
       text: bindable(z.union([z.string(), z.array(z.string())])),
       rich: z.boolean().optional().describe('Rich text (paragraphs, lists, links), bound to a richtext property.'),
@@ -280,6 +289,7 @@ const DESIGN_NODES = [
     .object({
       kind: z.literal('image'),
       ...NODE_HEAD,
+      dataAttributes: DATA_ATTRIBUTES,
       image: bindable(IMAGE),
       fallbackAlt: bindable(z.string()).optional(),
       appear: IMAGE_APPEAR,
@@ -292,6 +302,7 @@ const DESIGN_NODES = [
     .object({
       kind: z.literal('link'),
       ...NODE_HEAD,
+      dataAttributes: DATA_ATTRIBUTES,
       link: bindable(LINK),
       label: bindable(z.string()),
       appearance: bindable(z.enum(APPEARANCES)).optional().describe('Button style; defaults to primary.'),
@@ -307,6 +318,7 @@ const DESIGN_NODES = [
     .object({
       kind: z.literal('icon'),
       ...NODE_HEAD,
+      dataAttributes: DATA_ATTRIBUTES,
       icon: bindable(z.string()),
       ariaLabel: bindable(z.string()).optional(),
       styles: STYLES,
@@ -317,6 +329,7 @@ const DESIGN_NODES = [
     .object({
       kind: z.literal('divider'),
       ...NODE_HEAD,
+      dataAttributes: DATA_ATTRIBUTES,
       shape: z.enum(DIVIDER_SHAPES).optional().describe(DIVIDER_SHAPE_TEXT),
       icon: z.string().optional().describe('Shape "icon" only: the icon between the hairlines.'),
       styles: STYLES,
@@ -1199,6 +1212,13 @@ function compile(state: ProjectState, args: ManagedComponentArgs, rebuiltFrom?: 
     const prev =
       was?.tree && Object.hasOwn(was.tree.nodes, n.id) ? (was.tree.nodes[n.id] as unknown as Record<string, unknown>) : undefined;
     if (prev?.kind === 'text' && n.kind === 'text') out.text = unclip(n.text, prev.text);
+    // Pairs here, a map in the design (the engine checks names and values).
+    const pairs = (n as { dataAttributes?: DataAttributePair[] }).dataAttributes;
+    if (pairs !== undefined) {
+      const r = dataAttributesFromList(pairs);
+      if ('problem' in r) issues.push({ field: `${at}.dataAttributes`, message: `"${n.id}": ${r.problem}` });
+      else out.dataAttributes = r.map;
+    }
     for (const field of BINDABLE[n.kind] ?? []) {
       const v = (n as Record<string, unknown>)[field];
       if (v === undefined) continue;

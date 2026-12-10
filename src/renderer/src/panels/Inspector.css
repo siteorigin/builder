@@ -2417,4 +2417,32 @@
   .variant-options-list .option-select-name {
     font-weight: 400;
   }
+
+  /* An element's own data attributes (#5390): a name and a value per row, with its Remove button. */
+  .insp-data-attrs {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    min-width: 0;
+  }
+  .insp-data-attrs-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .insp-data-attrs-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 4px;
+    width: 100%;
+  }
+  .insp-data-attrs > .insp-data-attrs-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
 }
