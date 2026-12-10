@@ -788,6 +788,39 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     expect(await page.locator('.variations-card').first().locator('[data-variations-more]').count()).toBe(0);
   });
 
+  it('keeps a narrow card’s actions on its card, folding Open in chat and Hand off into its More menu (#5408)', async () => {
+    await shown();
+    // Phone pages side by side in a stage just wide enough: the narrowest a card is drawn.
+    await page.setViewportSize({ width: 430, height: 700 });
+    await page.getByRole('radio', { name: 'Phone' }).click();
+    await expect.poll(async () => (await cards().first().boundingBox())!.width).toBeLessThan(140);
+    for (const id of ['c_root', 'c_coastal', 'c_bold']) {
+      const head = (await page.locator(`.variations-card[data-variation="${id}"] .variations-card-head`).boundingBox())!;
+      for (const b of await page.locator(`.variations-card[data-variation="${id}"] .variations-card-actions button`).all()) {
+        const at = (await b.boundingBox())!;
+        expect(at.x).toBeGreaterThanOrEqual(head.x);
+        expect(at.x + at.width).toBeLessThanOrEqual(head.x + head.width + 0.5);
+      }
+    }
+    const coastal = page.locator('.variations-card[data-variation="c_coastal"]');
+    expect(await coastal.locator('[data-variations-chat], [data-variations-handoff]').count()).toBe(0);
+    // The branch on the canvas has its chat open: only its hand off folds in.
+    const onCanvas = await more('Bold');
+    expect(await onCanvas.getByRole('menuitem', { name: 'Hand off to parent' }).count()).toBe(1);
+    expect(await onCanvas.getByRole('menuitem', { name: 'Open in chat' }).count()).toBe(0);
+    await page.keyboard.press('Escape');
+    const menu = await more('Coastal');
+    expect(await menu.getByRole('menuitem').allTextContents()).toEqual([
+      'Open in chat',
+      'Hand off to parent',
+      expect.stringContaining('Hide from the stage'),
+      'Rename…',
+      'Delete…'
+    ]);
+    await menu.getByRole('menuitem', { name: 'Open in chat' }).click();
+    await expect.poll(() => page.evaluate('window.__opened')).toEqual(['c_coastal']);
+  });
+
   it('renames a branch from its card, keeping its page and the chat’s title in step (#5408)', async () => {
     await shown();
     await (await more('Coastal')).getByRole('menuitem', { name: 'Rename…' }).click();

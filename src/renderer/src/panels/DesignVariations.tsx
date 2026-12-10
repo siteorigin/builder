@@ -603,11 +603,17 @@ export function DesignVariations() {
     // Its card goes as the list is read again: focus waits on Branches, where the stage's branches are chosen.
     branchesButton.current?.focus();
   };
-  const moreItems = (m: FamilyMember, opener: HTMLElement) => (): MenuItem[] => {
+  const moreItems = (m: FamilyMember, opener: HTMLElement, folded: Folded) => (): MenuItem[] => {
     // Read as the menu draws: a request that starts while it is open says so on the items it holds.
     const held = conversationEditHeldNow();
     const few = shownNow.current.length <= MIN_ARTBOARDS;
+    // A narrow card's own buttons, folded in here so its head still holds Use and this.
+    const fold: MenuItem[] = [
+      ...(folded.chat ? [{ id: 'chat', label: 'Open in chat', onSelect: () => openChat(m.id) }] : []),
+      ...(folded.handOff ? [{ id: 'handoff', label: handoffTarget(m, family)?.kind === 'new' ? 'Hand off to a new conversation' : 'Hand off to parent', onSelect: () => handOff(m) }] : [])
+    ];
     return [
+      ...(fold.length ? [...fold, { separator: true }] : []),
       {
         id: 'hide',
         label: 'Hide from the stage',
@@ -863,8 +869,8 @@ export function DesignVariations() {
                 const m = b.conversationId ? family.find((c) => c.id === b.conversationId) : undefined;
                 // Focus goes back to the card's button, or to Branches once the card has gone (hidden, deleted).
                 return m
-                  ? (el: HTMLElement) =>
-                      menu.openAt(el, moreItems(m, el), `Actions for “${m.title}”`, {
+                  ? (el: HTMLElement, folded: Folded) =>
+                      menu.openAt(el, moreItems(m, el, folded), `Actions for “${m.title}”`, {
                         returnTo: () => (el.isConnected ? el : branchesButton.current)
                       })
                   : undefined;
@@ -946,6 +952,12 @@ export function useFamilyBranches(conversation: FamilyMember | null, opening: st
   return !!key && known?.key === key && known.yes;
 }
 
+/** A narrow card's buttons folded into its More menu (#5408): Open in chat, and Hand off to parent. */
+interface Folded {
+  chat: boolean;
+  handOff: boolean;
+}
+
 /** What the frame holds: the preview prepared (its key), its address on the preview server, and the frame's session. */
 interface Framed {
   key: string;
@@ -1006,8 +1018,9 @@ function Artboard({
   onHandOff?: () => void;
   /** The parent was deleted, so Hand off starts a new conversation instead of opening it. */
   handOffNew?: boolean;
-  /** Its branch's own actions, from the control `el` (#5408): hide it, rename it, delete it. None for the baseline. */
-  onMore?: (el: HTMLElement) => void;
+  /** Its branch's own actions, from the control `el` (#5408): hide it, rename it, delete it, with the buttons a narrow
+   *  card folds in (`folded`). None for the baseline. */
+  onMore?: (el: HTMLElement, folded: Folded) => void;
   moreTrigger?: MenuTriggerProps;
   /** A pinch or Ctrl/Cmd+wheel over its page, as its bridge said it (#5408): the stage zooms. */
   onZoomWheel: (deltaY: number, deltaMode: number) => void;
@@ -1201,6 +1214,11 @@ function Artboard({
    */
   const keptNothing = !!unfinished && unfinished.status !== 'partial' && unfinished.status !== 'conflicted';
   const busy = !!working || (!!updating && !keptNothing);
+  // On a narrow card, with its More actions (#5408), Open in chat and Hand off go into that menu: its head holds Use and
+  // More beside its badges, at the narrowest a card is drawn.
+  const chat = !!onOpenChat && !chatHolds;
+  const handing = !!onHandOff && !busy;
+  const folded: Folded = { chat: narrow && !!onMore && chat, handOff: narrow && !!onMore && handing };
   return (
     <li
       className={`variations-card${onCanvas ? ' on-canvas' : ''}`}
@@ -1271,7 +1289,7 @@ function Artboard({
               </button>
             </Tooltip>
           )}
-          {onOpenChat && !chatHolds && (
+          {chat && !folded.chat && (
             <Tooltip label="Open in chat">
               <button
                 type="button"
@@ -1284,7 +1302,7 @@ function Artboard({
               </button>
             </Tooltip>
           )}
-          {onHandOff && !busy && (
+          {handing && !folded.handOff && (
             <Tooltip
               label={
                 handOffNew
@@ -1311,7 +1329,7 @@ function Artboard({
                 aria-label={`More actions for “${board.title}”`}
                 {...moreTrigger}
                 data-variations-more
-                onClick={(e) => onMore(e.currentTarget)}
+                onClick={(e) => onMore(e.currentTarget, folded)}
               >
                 <Ellipsis aria-hidden="true" />
               </button>

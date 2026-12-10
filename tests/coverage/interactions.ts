@@ -5710,6 +5710,8 @@ export const INTERACTIONS: Interaction[] = [
       'item:DesignVariations:<data>',
       'item:DesignVariations:Apply whole design…',
       'item:DesignVariations:Choose changes…',
+      'item:DesignVariations:Open in chat',
+      'item:DesignVariations:Hand off to parent',
       'item:DesignVariations:Hide from the stage',
       'item:DesignVariations:Rename…',
       'item:DesignVariations:Delete…',
@@ -5766,6 +5768,11 @@ export const INTERACTIONS: Interaction[] = [
         test: 'tests/unit/design-variations-browser.test.ts',
         kind: 'unit',
         step: 'renames a branch from its card, keeping its page and the chat’s title in step (#5408)'
+      },
+      {
+        test: 'tests/unit/design-variations-browser.test.ts',
+        kind: 'unit',
+        step: 'keeps a narrow card’s actions on its card, folding Open in chat and Hand off into its More menu (#5408)'
       },
       {
         test: 'tests/unit/design-variations-browser.test.ts',
