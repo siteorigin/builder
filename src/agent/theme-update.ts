@@ -211,7 +211,8 @@ export function themeUpdatesSummary(state: ProjectState, only?: (definitionId: s
   const u = themeUpdatesOf(state);
   const wanted = (id: string) => (!only || only(id)) && Object.hasOwn(state.components, id);
   const available = u.available.filter((a) => wanted(a.id));
-  const held = u.kept.filter((k) => wanted(k.id));
+  // One placed from a later release than the theme installed now has no update here, only an older copy.
+  const held = u.kept.filter((k) => wanted(k.id) && !k.newer);
   if (!available.length && !held.length) return undefined;
   // What each adds to set, when it adds anything: a version that only changes its design adds nothing to ask for.
   const adds = (id: string) => {

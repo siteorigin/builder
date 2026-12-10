@@ -414,19 +414,20 @@ export function themeUpdates(state: ProjectState): ThemeUpdates {
   for (const def of outdated) {
     const next = latest.get(def.id)!;
     const keep = (reason: string) => out.kept.push({ id: def.id, name: def.name, reason });
-    if (state.themeLock.components[def.id]?.hash !== definitionHash(def)) {
-      keep('Its stored definition was changed outside the theme.');
-      continue;
-    }
-    const placedVersion = state.themeLock.components[def.id]?.version;
+    // Before any other reason, so the theme's older copy is never described as a newer version.
+    const placedVersion: unknown = state.themeLock.components[def.id]?.version;
     const installed = release.get(def.id)!;
-    if (placedVersion && PACK_VERSION_RE.test(placedVersion) && comparePackVersions(placedVersion, installed.version) > 0) {
+    if (typeof placedVersion === 'string' && PACK_VERSION_RE.test(placedVersion) && comparePackVersions(placedVersion, installed.version) > 0) {
       out.kept.push({
         id: def.id,
         name: def.name,
         reason: `It comes from ${installed.name} ${placedVersion}, newer than the ${installed.version} installed, which would take it back to an older version.`,
         newer: true
       });
+      continue;
+    }
+    if (state.themeLock.components[def.id]?.hash !== definitionHash(def)) {
+      keep('Its stored definition was changed outside the theme.');
       continue;
     }
     const user = pinned.get(def.id);

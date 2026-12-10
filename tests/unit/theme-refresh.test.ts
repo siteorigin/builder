@@ -7,7 +7,7 @@ import type { ComponentDefinition, InstanceNode, ProjectState } from '@shared/ty
 import { definitionHash } from '@shared/definition-hash';
 import { sha256Hex } from '@shared/sha256';
 import { createStarterState } from '@catalogue/starters';
-import { getTheme } from '@catalogue/index';
+import { getTheme, registerPacks, type ThemePack } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
 import { installComponent, makeInstance } from '@engine/install';
 import { shownSlots, themeUpdates } from '@engine/theme-updates';
@@ -16,7 +16,7 @@ import { validateState } from '@pipeline/validate';
 import { generateProject, resolveInstanceProps } from '@generator/index';
 import { examplesFor } from '@agent/examples';
 import { item } from '@catalogue/dsl';
-import { FOUNDATION_AUTHOR, foundationDesign, projectDesign, type DesignSpec } from './fixtures/packs';
+import { FOUNDATION_AUTHOR, foundationDesign, projectDesign, restorePacks, type DesignSpec } from './fixtures/packs';
 import { ProjectSession } from '../../src/main/project/session';
 import { toJson } from '../../src/main/project/fsutil';
 
@@ -627,6 +627,47 @@ describe('theme component updates', () => {
     expect(results[0].updated).not.toContain(hero.id);
     expect(JSON.stringify(next.components[hero.id])).toBe(before);
     expect(next.themeLock.components[hero.id].version).toBe(later());
+  });
+
+  it('places a hero from a newer Foundation, then reopened where only the older one is installed, never moves it back (#5354)', async () => {
+    const committed = getTheme('foundation');
+    const v = later();
+    const HERO = 'foundation.hero.centered';
+    const newer: ThemePack = {
+      ...committed,
+      version: v,
+      components: committed.components.map((c) => ({
+        ...c,
+        ...(c.id === HERO ? { description: 'From the newer release' } : {}),
+        provenance: { ...c.provenance!, packVersion: v }
+      }))
+    };
+    const dir = tempDir();
+    const blank = createStarterState('blank', 'Newer', false);
+    expect(blank.components[HERO]).toBeUndefined();
+    registerPacks([newer, ...(await restorePacks()).filter((p) => p.id !== 'foundation')]);
+    let placed: ProjectState;
+    try {
+      placed = applyOperations(blank, [
+        { type: 'node.insert', owner: { kind: 'page', id: blank.site.homePageId }, parentId: null, componentId: 'hero.centered' }
+      ]).state;
+    } finally {
+      await restorePacks();
+    }
+    expect(placed.themeLock.components[HERO].version).toBe(v);
+    expect(placed.themeLock.theme.version).toBe(committed.version);
+    const s = await ProjectSession.create(dir, placed);
+    open.push(s);
+    expect((await s.reloadFromDisk()).ok).toBe(true);
+    const before = JSON.stringify(s.state.components[HERO]);
+    const u = themeUpdates(s.state);
+    expect(u.available.map((x) => x.id)).not.toContain(HERO);
+    expect(u.kept.find((k) => k.id === HERO)).toMatchObject({ newer: true, reason: expect.stringContaining(`${v}, newer than the ${committed.version}`) });
+    const refused = await s.apply({ operations: [{ type: 'theme.refresh', definitionIds: [HERO] }] }, { label: 'Update theme components' });
+    expect(refused.ok).toBe(false);
+    expect((await s.apply({ operations: [{ type: 'theme.refresh' }] }, { label: 'Update theme components' })).ok).toBe(true);
+    expect(JSON.stringify(s.state.components[HERO])).toBe(before);
+    expect(s.state.themeLock.components[HERO].version).toBe(v);
   });
 
   it('still offers a changed definition from the same release (#5354)', async () => {
