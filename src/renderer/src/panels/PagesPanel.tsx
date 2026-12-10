@@ -533,13 +533,14 @@ export function PagesPanel() {
       near = note.contains(document.activeElement) || (r.bottom > p.top && r.top < p.bottom);
     };
     const landed = () => ((flying = false), follow());
-    const author = () => (flying = false);
+    let first = 0;
+    let fix = 0;
+    // The author taking the list over ends our reveal, and the one still to come after a move.
+    const author = () => ((flying = false), cancelAnimationFrame(first));
     const input = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
     for (const type of input) port.addEventListener(type, author, { passive: true });
     port.addEventListener('scroll', follow, { passive: true });
     port.addEventListener('scrollend', landed, { passive: true });
-    let first = 0;
-    let fix = 0;
     reveal();
     // A move's own scroll to its row runs after the note is drawn, and can lift the note out again.
     first = requestAnimationFrame(() => (first = requestAnimationFrame(() => reveal())));

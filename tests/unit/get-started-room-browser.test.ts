@@ -636,8 +636,11 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
         )
       ).toBe(true);
       await noteButtonsShown(page);
-      // An author who scrolled away from the note is left where they are when the sidebar reflows.
-      await wheelToTop(page);
+      // An author who scrolled away from the note is left where they are when the sidebar reflows, however long after
+      // they last touched the list the scroll came (a scrollbar drag, a pan, momentum).
+      await page.waitForTimeout(1200);
+      await page.evaluate(`document.querySelector('.pages-panel .panel-body').scrollTop = 0`);
+      await page.waitForTimeout(150);
       await page.evaluate(`document.getElementById('editor-sidebar').style.width = '240px'`);
       await page.setViewportSize({ width: 1200, height: 620 });
       await page.waitForTimeout(150);
