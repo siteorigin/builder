@@ -1923,7 +1923,7 @@ export function SeoView({ shown }: { shown: boolean }) {
             <Tooltip label="Back to overview">
               <button ref={backRef} className="btn btn-sm btn-ghost seo-back" aria-label="Back to overview" onClick={back}>
                 <ArrowLeft aria-hidden="true" />
-                Overview
+                <span className="seo-back-words">Overview</span>
               </button>
             </Tooltip>
             <span className="seo-bar-sep" aria-hidden="true" />

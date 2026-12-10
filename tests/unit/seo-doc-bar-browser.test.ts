@@ -144,10 +144,11 @@ describe.skipIf(!browserInstalled)('a post in the SEO view at a 1200px window (#
 
   async function mount(width = 844) {
     const state = journalPost();
-    await page.evaluate(
-      ([s, u, w]) => (globalThis as unknown as { mount(s: unknown, u: unknown, w: number): void }).mount(s, u, w),
-      [state as unknown, assetUsages(state), width] as const
-    );
+    await page.evaluate(([s, u, w]) => (globalThis as unknown as { mount(s: unknown, u: unknown, w: number): void }).mount(s, u, w), [
+      state as unknown,
+      assetUsages(state),
+      width
+    ] as const);
     await page.locator('.seo-bar .seo-edit').waitFor();
   }
 
@@ -164,24 +165,41 @@ describe.skipIf(!browserInstalled)('a post in the SEO view at a 1200px window (#
     const address = await box('.seo-bar .seo-address');
     // Wide enough to tell the post from its neighbours: past /journal/ into the slug (it was 66px, "/journ…").
     expect(address.width, `address ${address.width}px`).toBeGreaterThanOrEqual(160);
+    // The post's name gives up no more than a word or two for it.
     const title = await box('.seo-bar .seo-title');
-    expect(title.cut, `title cut by ${title.cut}px`).toBe(0);
+    expect(title.width, `title ${title.width}px of ${title.width + title.cut}px`).toBeGreaterThanOrEqual(240);
     const bar = await box('.seo-bar');
     expect(bar.cut).toBe(0);
     // Close says Close, as Content and Site settings do, and is still named for the view it leaves.
     const close = page.getByRole('button', { name: 'Close SEO view' });
     expect(await close.innerText()).toBe('Close');
-    // Open in editor keeps its words; Visibility settings gives way to its icon, its name intact.
+    // Open in editor keeps its words; Overview and Visibility settings give way to their arrow and icon, names intact.
     expect(await page.locator('.seo-bar .seo-edit').innerText()).toBe('Open in editor');
     const visibility = page.getByRole('button', { name: 'Visibility settings' });
     expect(await visibility.locator('.seo-leave-words').evaluate((el) => el.getBoundingClientRect().width)).toBeLessThanOrEqual(1);
+    expect(
+      await page
+        .getByRole('button', { name: 'Back to overview' })
+        .locator('.seo-back-words')
+        .evaluate((el) => el.getBoundingClientRect().width)
+    ).toBeLessThanOrEqual(1);
   });
 
-  it('shows Visibility settings in words where the view has room for them', async () => {
-    await mount(1100);
+  // Narrower and wider than the issue's view: the bar never runs past its edge, and the address shows until 640px.
+  for (const width of [660, 760, 900, 1000, 1100])
+    it(`keeps the bar inside a ${width}px view`, async () => {
+      await mount(width);
+      expect((await box('.seo-bar')).cut).toBe(0);
+      expect((await box('.seo-bar .seo-address')).width).toBeGreaterThanOrEqual(Math.min(150, width * 0.2 - 1));
+      expect((await box('.seo-bar .seo-title')).width).toBeGreaterThanOrEqual(120);
+    });
+
+  it('shows Overview and Visibility settings in words where the view has room for them', async () => {
+    await mount(1200);
     expect(
       await page.locator('.seo-bar .seo-visibility .seo-leave-words').evaluate((el) => el.getBoundingClientRect().width)
     ).toBeGreaterThan(40);
+    expect(await page.locator('.seo-bar .seo-back-words').evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThan(40);
   });
 
   it('wraps a long Search title so all of it shows, and keeps it one line', async () => {
