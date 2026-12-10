@@ -296,9 +296,11 @@
     flex: none;
     width: 104px;
   }
-  /* The address and Send as one: too narrow for the line (a narrowed side pane), they go under the method together. */
+  /* The address and Send as one: too narrow for the line (a narrowed side pane), they go under the method together. The
+     basis keeps the three on one line in the code workspace's endpoint pane at its narrowest unnarrowed width (300px
+     less its padding), the address still wide enough to read a short route. */
   .ep-target {
-    flex: 1 1 210px;
+    flex: 1 1 160px;
     min-width: 0;
     display: flex;
     gap: 6px;

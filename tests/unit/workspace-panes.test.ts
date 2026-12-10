@@ -7,26 +7,32 @@ const show = (files: boolean, preview: boolean) => ({ files, preview });
 
 describe('fitPanes', () => {
   it('shows what is wanted where the editor keeps its room beside it', () => {
+    // 1314 wide: 208 files, 394.2 preview and two 12px gaps leave the editor 687.8.
     expect(fitPanes(both, null, 1314)).toEqual(show(true, true));
     expect(fitPanes({ files: false, preview: true }, null, 1314)).toEqual(show(false, true));
-    // Over 1000 the panes are at their wider widths: at 1075, 208 files, 322.5 preview and two gaps leave the editor 520.5.
-    expect(fitPanes(both, null, 1075)).toEqual(show(true, true));
   });
 
   it('shows what is wanted before the row is measured', () => {
     expect(fitPanes({ files: true, preview: false }, null, null)).toEqual(show(true, false));
   });
 
-  it('keeps the editor its 520px exactly', () => {
-    // 722: the files (190) and a gap leave 520; at 721, 519.
-    expect(fitPanes({ files: true, preview: false }, null, 722)).toEqual(show(true, false));
-    expect(fitPanes({ files: true, preview: false }, null, 721)).toEqual(show(false, false));
+  it('keeps the editor its 640px exactly', () => {
+    // 842: the files (190) and a gap leave 640; at 841, 639.
+    expect(fitPanes({ files: true, preview: false }, null, 842)).toEqual(show(true, false));
+    expect(fitPanes({ files: true, preview: false }, null, 841)).toEqual(show(false, false));
+  });
+
+  it('gives the editor reading room on a 1200 by 780 window, the preview put away (#5242)', () => {
+    // The workspace's row there is 1114: files and preview (334.2) would leave the editor 547.8, the files alone 894.
+    expect(fitPanes(both, null, 1114)).toEqual(show(true, false));
+    // The preview stays one click away: asked for, it shows in the files' place.
+    expect(fitPanes(both, 'preview', 1114)).toEqual(show(false, true));
   });
 
   it('puts the preview away first, then the files, as the row narrows', () => {
-    // 1075 wide: 208 files, 322.5 preview and two 12px gaps leave 520.5; at 1074, 519.8.
-    expect(fitPanes(both, null, 1075)).toEqual(show(true, true));
-    expect(fitPanes(both, null, 1074)).toEqual(show(true, false));
+    // 1246 wide: 208 files, 373.8 preview and two 12px gaps leave 640.2; at 1245, 639.5.
+    expect(fitPanes(both, null, 1246)).toEqual(show(true, true));
+    expect(fitPanes(both, null, 1245)).toEqual(show(true, false));
     // 554 (1280 wide at 200%): even the files alone would leave the editor 352.
     expect(fitPanes(both, null, 554)).toEqual(show(false, false));
   });
@@ -38,9 +44,9 @@ describe('fitPanes', () => {
   });
 
   it('shows the pane asked for even where the other would fit and it alone would not', () => {
-    // 780: the files alone leave 578, the preview alone (280.8) only 487.2, so it takes the row.
-    expect(fitPanes(both, null, 780)).toEqual(show(true, false));
-    expect(fitPanes(both, 'preview', 780)).toEqual(show(false, true));
+    // 900: the files alone leave 698, the preview alone (324) only 564, so it takes the row.
+    expect(fitPanes(both, null, 900)).toEqual(show(true, false));
+    expect(fitPanes(both, 'preview', 900)).toEqual(show(false, true));
   });
 
   it('shows the pane asked for on its own where it would crush the editor, and nothing that was not', () => {
