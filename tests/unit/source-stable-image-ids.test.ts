@@ -515,11 +515,18 @@ describe('an address’s signature', () => {
     const variant = signed[1].replace('w=4', 'w=8');
     expect(deep(variant)).not.toBe(deep(signed[1]));
     // Half a character pair in a nested address is written back, never refused.
-    const halfPair = `https://p.example.test/i?url=${encodeURIComponent(`${inner}&n=`)}\uD800&w=1`;
-    expect(unsignedUrl(halfPair)).toBe(`https://p.example.test/i?url=${encodeURIComponent(`${unsignedUrl(inner)}&n=\uFFFD`)}&w=1`);
-    // A separator padded past any HTML writer's form is written back short.
-    const padded = `https://b.s3.amazonaws.com/a.png?X-Amz-Signature=s&#${'0'.repeat(200)}38;X-Amz-Credential=c&#38;a=1&#38;b=2`;
-    expect(unsignedUrl(padded)).toBe('https://b.s3.amazonaws.com/a.png?a=1&amp;b=2');
+    for (const half of ['\uD800', '\uDC00']) {
+      const halfPair = `https://p.example.test/i?url=${encodeURIComponent(`${inner}&n=`)}${half}&w=1`;
+      expect(unsignedUrl(halfPair)).toBe(`https://p.example.test/i?url=${encodeURIComponent(`${unsignedUrl(inner)}&n=\uFFFD`)}&w=1`);
+    }
+    // Each separator is written back as it was written, so nothing given back is longer than what was read.
+    const pad = `&#${'0'.repeat(200)}38;`;
+    const padded = `https://b.s3.amazonaws.com/a.png?X-Amz-Signature=s${pad}X-Amz-Credential=c&#38;a=1&#38;b=2`;
+    expect(unsignedUrl(padded)).toBe('https://b.s3.amazonaws.com/a.png?a=1&#38;b=2');
+    const many = `https://b.s3.amazonaws.com/a.png?a=1${pad}b=2${'&c=3'.repeat(50)}&X-Amz-Signature=s&X-Amz-Credential=c`;
+    expect(unsignedUrl(many)).toBe(`https://b.s3.amazonaws.com/a.png?a=1${pad}b=2${'&c=3'.repeat(50)}`);
+    // Two addresses written with different separators stay two.
+    expect(unsignedUrl(`${inner}&#x026;w=640`)).not.toBe(unsignedUrl(`${inner}&amp;w=640`));
     // Deep but unsigned, within what is read, stays as given.
     expect(unsignedUrl(wrap('https://cdn.example.test/a.png', 8))).toBeNull();
     // Cloudflare Images' private pictures, and only there.
