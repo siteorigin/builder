@@ -5600,7 +5600,8 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/design-variations.mjs', kind: 'e2e', step: 'Escape goes back to the single canvas' },
       { test: 'tests/unit/design-variations-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/design-variations.test.ts', kind: 'unit' },
-      { test: 'tests/unit/branch-preview-loader.test.ts', kind: 'unit' }
+      { test: 'tests/unit/branch-preview-loader.test.ts', kind: 'unit' },
+      { test: 'tests/unit/sync-scroll-bridge.test.ts', kind: 'unit' }
     ]
   },
   {

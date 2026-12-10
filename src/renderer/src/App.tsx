@@ -89,6 +89,9 @@ import { DeepLinkDialog } from './components/DeepLinkDialog';
 import { useI18n } from './lib/i18n';
 
 /** What Undo and Redo, and keys forwarded from the preview frame, act on right now. */
+/** Whether the Escape last pressed in a frame on the page was taken by an editor tooltip or a pointed-at preview. */
+let escapeTaken = false;
+
 function historyContext(): HistoryContext {
   const s = getState();
   // Text being edited on the canvas or in the preview: neither, before the editor's code has loaded.
@@ -386,21 +389,19 @@ export function App() {
       // dialog, which keeps the keyboard.
       api.on('input:escape-up', () => {
         const c = historyContext();
-        if (c.editor && c.focus === 'variations' && !c.overlay) editorModule()?.stepOutOfArtboard();
+        // Not a press whose going down an editor tooltip or a pointed-at preview took (below): that was all it did.
+        const taken = escapeTaken;
+        escapeTaken = false;
+        if (!taken && c.editor && c.focus === 'variations' && !c.overlay) editorModule()?.stepOutOfArtboard();
       }),
       api.on('input:key', (k) => {
         // A tooltip showing over the editor takes Escape, as it does from the editor itself (components/Tooltip). Only
         // while the preview frame has focus: otherwise the editor sees this Escape too, and its tooltip takes it there.
         // A preview pointed at in a panel ends on it too, as it does from the editor (escapeOverEditor).
-        if (
-          k.key === 'Escape' &&
-          !k.meta &&
-          !k.ctrl &&
-          !k.alt &&
-          document.activeElement instanceof HTMLIFrameElement &&
-          escapeOverEditor(!!k.repeat)
-        )
-          return;
+        if (k.key === 'Escape' && !k.meta && !k.ctrl && !k.alt && document.activeElement instanceof HTMLIFrameElement) {
+          escapeTaken = escapeOverEditor(!!k.repeat);
+          if (escapeTaken) return;
+        }
         // Back and Forward step through the visitor's journey, never the project's history.
         const dir = forwardedVisitorStep(historyContext(), k, api.platform === 'darwin');
         // Keys come from the preview frame, which only the editor shows: its code is loaded by then.

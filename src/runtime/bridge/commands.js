@@ -426,8 +426,10 @@ export function installCommands() {
             const y = m.payload.y;
             if (!measuring || typeof y !== 'number' || !Number.isFinite(y) || leftBehind(m)) break;
             window.scrollTo({ top: Math.max(0, y), behavior: 'instant' });
-            // Where it got to, a shorter page's end included: its reports from there are the follow's.
+            // Where it got to, a shorter page's end included: its reports from there are the follow's. Said at once, so
+            // the editor knows where the follow left it before any scroll of its own after (one back to where it was).
             bridge.followedTo = window.scrollY;
+            sendRects();
             break;
           }
           case 'scrollBy': {
