@@ -369,6 +369,74 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
     await expect.poll(() => mark(row)).toBe(0);
   });
 
+  it('gives a narrow sidebar’s quiet marks’ room to a deep name while the row’s controls show, and keeps them at rest (#5238)', async () => {
+    await page.addStyleTag({
+      content:
+        readFileSync(resolve('src/renderer/src/panels/LayersPanel.css'), 'utf8') +
+        '.grow{flex:1 1 0;min-width:0}.ellipsis{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.icon-btn{width:24px;height:24px;padding:0;flex:none}'
+    });
+    // Four stacks deep, the innermost named "Feature card", its branch open.
+    const home = state.site.homePageId;
+    const owner = { kind: 'page' as const, id: home };
+    let s = state;
+    let parent: string | null = null;
+    for (let i = 0; i < 4; i++) {
+      s = applyOperations(s, [{ type: 'node.insert', owner, parentId: parent, index: 0, primitive: 'stack' }]).state;
+      parent = parent ? (s.pages[home].nodes[parent] as { children: string[] }).children[0] : s.pages[home].rootIds[0];
+    }
+    const card = parent!;
+    s = applyOperations(s, [{ type: 'node.rename', owner, nodeId: card, name: 'Feature card' } as EditOperation]).state;
+    const put = (styled: boolean, locked = false) =>
+      page.evaluate(`(() => {
+        const { snapshot } = window.store.getState();
+        const state = ${JSON.stringify(s).replace(/</g, '\\u003c')};
+        const node = state.pages[window.home].nodes['${card}'];
+        if (${styled}) node.styles = { ...node.styles, base: { ...node.styles?.base, background: '#e8f0ec' } };
+        if (${locked}) node.locked = true;
+        window.store.setState({ snapshot: { ...snapshot, state, revision: snapshot.revision + 1 }, selection: { owner: { kind: 'page', id: window.home }, instancePath: [], nodeId: '${card}' } });
+      })()`);
+    const row = page.locator(`.layers-tree [role="treeitem"][data-node="${card}"]`);
+    const flag = row.locator('.layer-own-styles');
+    const name = row.locator('.layer-name');
+    const nameWidth = () => name.evaluate((el) => el.getBoundingClientRect().width);
+    const flagWidth = () => flag.evaluate((el) => el.getBoundingClientRect().width);
+    const width = (px: number) => page.evaluate(`document.querySelector('.side-panel-view').style.width = '${px}px'`);
+    const hovered = async () => {
+      await name.hover();
+      await expect.poll(() => row.locator('.actions').isVisible()).toBe(true);
+      expect(await row.locator('.layer-eye').isVisible()).toBe(true);
+    };
+
+    await width(200);
+    // The same row without style changes: what its name has beside the eye and options button alone.
+    await put(false);
+    await row.waitFor();
+    expect(await row.getAttribute('aria-level')).toBe('4');
+    await hovered();
+    const plain = await nameWidth();
+    await page.mouse.move(0, 0);
+
+    await put(true);
+    await expect.poll(() => flag.count()).toBe(1);
+    expect(await flagWidth()).toBeGreaterThan(0);
+    await hovered();
+    expect(await flagWidth()).toBe(0);
+    expect(await nameWidth()).toBeCloseTo(plain, 0);
+    // The mark still says what it says: the row's name carries the style changes.
+    expect(await row.getAttribute('aria-label')).toContain(', with style changes');
+    await page.mouse.move(0, 0);
+    await expect.poll(flagWidth).toBeGreaterThan(0);
+
+    // A roomy sidebar has the width for the mark and the controls together.
+    await width(320);
+    await hovered();
+    expect(await flagWidth()).toBeGreaterThan(0);
+
+    // A locked row's mark gives way the same way, so its row says it is locked.
+    await put(true, true);
+    await expect.poll(() => row.getAttribute('aria-label')).toContain(', with style changes, locked');
+  });
+
   it('names the page Layers shows in its head, and switches page from there (#953)', async () => {
     const about = state.site.pageOrder.find((id) => state.pages[id].route === '/about/')!;
     await expect.poll(() => subject().getAttribute('aria-label')).toBe('Home, switch page');
