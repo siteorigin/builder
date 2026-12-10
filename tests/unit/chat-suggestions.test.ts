@@ -1112,6 +1112,10 @@ describe('Content mode keeps the starters to what it lets through (#5244)', () =
     hero.props.image = { assetId: null, alt: '' };
     state.assets.assets.a_new = asset('a_new', 'Sea wall', { createdAt: '2026-11-23T10:00:00.000Z' });
     expect(starters(state, second)[0].text).toBe('Place the “Sea wall” image in the empty image on the “お問い合わせ” page');
+    // Not while the picture comes from somewhere else.
+    hero.listSources = { image: { sourceId: 'src' } } as unknown as InstanceNode['listSources'];
+    expect(texts(starters(state, second)).join('\n')).not.toMatch(/empty image/);
+    delete hero.listSources;
     // An empty page has no words to rewrite, and Home's are still offered.
     const blank = locked(createStarterState('blank', 'Kloof', false));
     expect(starters(blank, blank.site.homePageId)).toEqual([]);
@@ -1171,56 +1175,33 @@ describe('Content mode keeps the starters to what it lets through (#5244)', () =
     ).toEqual([]);
   });
 
-  it('rewrites a design’s words only where the placement holds them for that element alone, as text', () => {
+  it('leaves an element inside a placed design to the placement’s own starters', () => {
     const { state, home } = lighthouse();
     const def = projectDesign(state, {
       componentId: 'project.bound',
       name: 'Bound',
-      properties: {
-        heading: P.str('Heading', 'Hello there'),
-        echo: P.str('Echo', 'Twice'),
-        count: P.num('Count', 3),
-        tone: P.choice('Tone', 'calm', [
-          ['calm', 'Calm'],
-          ['bold', 'Bold']
-        ]),
-        intro: P.object('Intro', { title: P.str('Title', 'Welcome'), size: P.num('Size', 2) }),
-        shown: P.str('Shown', 'Only sometimes'),
-        photo: P.image('Photo')
-      },
+      properties: { heading: P.str('Heading', 'Hello there'), photo: P.image('Photo') },
       parts: {},
       build: (b) =>
         b.el('r', 'section', { name: 'Section' }, [
           b.text('h', 'h2', prop('heading'), { name: 'Heading' }),
-          b.text('e1', 'p', prop('echo'), { name: 'Echo' }),
-          b.text('e2', 'p', prop('echo'), { name: 'Echo again' }),
-          b.text('n', 'p', prop('count'), { name: 'Count' }),
-          b.text('t', 'p', prop('tone'), { name: 'Tone' }),
-          b.text('it', 'p', { $prop: 'intro', field: 'title' }, { name: 'Intro title' }),
-          b.text('sz', 'p', { $prop: 'intro', field: 'size' }, { name: 'Intro size' }),
-          b.text('s', 'p', prop('shown'), { name: 'Shown', when: { $prop: 'shown' } }),
-          b.image('img', { $prop: 'photo' }, { name: 'Photo' }),
-          b.image('art', { assetId: null, alt: '' }, { name: 'Art' })
+          b.text('lit', 'p', 'Words the design holds', { name: 'Words' }),
+          b.image('img', { $prop: 'photo' }, { name: 'Photo' })
         ])
     });
     const placed = makeInstance(def, {});
     state.pages[home].nodes[placed.id] = placed;
     state.pages[home].rootIds.push(placed.id);
     const inside = (nodeId: string): ElementRef => ({ owner: { kind: 'page', id: home }, instancePath: [placed.id], nodeId });
+    // Outside Content mode, each is offered its own.
+    for (const id of ['h', 'lit', 'img']) expect(starters(state, home, { selection: inside(id) }).length).toBeGreaterThan(0);
     locked(state);
-    expect(texts(starters(state, home, { selection: inside('h') }))[0]).toBe('Make the Heading warmer and more confident');
-    // Shown twice, a change to one is a change to both; a number is not words.
-    expect(starters(state, home, { selection: inside('e1') })).toEqual([]);
-    expect(starters(state, home, { selection: inside('n') })).toEqual([]);
-    expect(starters(state, home, { selection: inside('t') })).toEqual([]);
-    // One text field of an object property is its own; a number field of it is not words.
-    expect(texts(starters(state, home, { selection: inside('it') }))[0]).toBe('Make the Intro title warmer and more confident');
-    expect(starters(state, home, { selection: inside('sz') })).toEqual([]);
-    // Words that also decide whether they show: changing them can change more than the selection.
-    expect(starters(state, home, { selection: inside('s') })).toEqual([]);
-    // The placement's own picture can be chosen; the one drawn by the design is the design's.
-    expect(texts(starters(state, home, { selection: inside('img') }))).toEqual(['Suggest what kind of photo suits the Photo']);
-    expect(starters(state, home, { selection: inside('art') })).toEqual([]);
+    for (const id of ['h', 'lit', 'img']) expect(starters(state, home, { selection: inside(id) })).toEqual([]);
+    // The placement itself rewrites the words it holds.
+    expect(texts(starters(state, home, { selection: onPage(home, placed.id) }))).toEqual([
+      'Rewrite the text in the Bound to sound warmer',
+      'Make the text in the Bound shorter and easier to scan'
+    ]);
   });
 
   it('does not offer to fill an empty picture a design draws', () => {

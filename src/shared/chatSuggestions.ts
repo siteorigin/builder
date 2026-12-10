@@ -618,47 +618,6 @@ function isWholeShell(state: ProjectState, tree: NodeTree | undefined, n: GraphN
  * words, change its picture and alt text, retarget its link, where the page (or the shared header or footer) holds
  * them. Empty when there is nothing of that kind, rather than the page's starters, since the message still goes to it.
  */
-const CONTENT_TYPES: ReadonlySet<PropSchema['type']> = new Set(['string', 'richtext', 'image', 'link']);
-
-/**
- * Whether a value a design's node takes from its placement can be rewritten in Content mode for that node alone: a
- * text, picture or link property (or list item field) the design shows nowhere else, so changing it changes only the
- * selection.
- */
-function boundAlone(def: ComponentDefinition | undefined, ref: ElementRef, v: unknown): boolean {
-  if (!def?.tree || !v || typeof v !== 'object') return false;
-  let schema: PropSchema | undefined;
-  let key: (b: unknown, nodeId: string) => boolean;
-  if ('$prop' in v && typeof v.$prop === 'string') {
-    const prop = v.$prop;
-    // One field of an object property, as its own value.
-    const sub = 'field' in v && typeof v.field === 'string' ? v.field : undefined;
-    const whole = own(def.properties, prop);
-    schema = sub === undefined ? whole : whole?.type === 'object' ? own(whole.fields, sub) : undefined;
-    // The whole property, or the same field of it; a condition on it counts as a use too.
-    key = (b) =>
-      !!b &&
-      typeof b === 'object' &&
-      '$prop' in b &&
-      b.$prop === prop &&
-      (sub === undefined || !('field' in b) || b.field === undefined || b.field === sub);
-  } else if ('$item' in v && typeof v.$item === 'string') {
-    const list = listPropFor(def, ref.nodeId);
-    const items = list ? own(def.properties, list) : undefined;
-    const field = v.$item;
-    schema = items?.type === 'list' ? own(items.fields, field) : undefined;
-    key = (b, nodeId) => isBinding(b) && '$item' in b && b.$item === field && listPropFor(def, nodeId) === list;
-  } else return false;
-  if (!schema || !CONTENT_TYPES.has(schema.type)) return false;
-  let uses = 0;
-  for (const n of Object.values(def.tree.nodes)) {
-    const values: unknown[] = n.kind === 'text' ? [n.text] : n.kind === 'link' ? [n.label, n.link] : n.kind === 'image' ? [n.image] : [];
-    values.push(n.when, n.unless);
-    for (const b of values) if (key(b, n.id)) uses++;
-  }
-  return uses === 1;
-}
-
 function selectionStarters(input: SuggestionInput, ref: ElementRef, locked: boolean): ChatSuggestion[] | null {
   const { state } = input;
   let r: ReturnType<typeof resolveRef>;
@@ -686,12 +645,10 @@ function selectionStarters(input: SuggestionInput, ref: ElementRef, locked: bool
   const where = whole ? '' : shell ? ` in the site ${shell}` : ref.owner.kind === 'component' ? ' wherever it is used' : '';
   const out: string[] = [];
   // Whether Content mode lets a change rewrite this value where the selection is: the page's or the shared header or
-  // footer's own, or a placement's property the element shows. A design's own copy, or one taken from elsewhere, is not.
+  // footer's own. Inside a placed design, a value is the design's or a property the placement may show elsewhere too,
+  // which a change kept to the selection cannot reach for certain: the placement's own starters cover its words.
   const placed = ref.owner.kind !== 'component';
-  const writable = (v: unknown): boolean =>
-    !locked ||
-    (placed &&
-      (isBinding(v) ? ref.instancePath.length === 1 && boundAlone(r.def, ref, v) && resolved(r, ref, v).known : !ref.instancePath.length));
+  const writable = (v: unknown): boolean => !locked || (placed && !ref.instancePath.length && !isBinding(v));
 
   if (locked && !placed) return [];
   if (n.kind === 'text') {
