@@ -6,7 +6,7 @@ import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createProject, eventually, launch, scratch, showRightPanel, step } from './harness.mjs';
 
-const { WORK, cleanup } = scratch('saved-styles');
+const { WORK, SHOTS, cleanup } = scratch('saved-styles');
 const { app, win, errors } = await launch(WORK);
 const library = join(WORK, 'userdata', 'saved-styles');
 
@@ -77,9 +77,10 @@ await review.locator('[data-preset-change="light:color.brand"]').waitFor();
 await review.locator('[data-preset-added="color.custom-sea-2"]', { hasText: 'Sea 2' }).waitFor();
 await review.locator('[data-preset-setting="scheme"]').waitFor();
 assert.deepEqual(await tokens(), before, 'the review changes nothing');
+await win.locator('.modal').first().screenshot({ path: join(SHOTS, 'saved-styles-review.png') });
 
 step('Apply is one change: the styles land beside B’s own, and one Undo takes them all back');
-await dialog.locator('[data-saved-style-apply]').click();
+await win.locator('[data-saved-style-apply]').click();
 await dialog.waitFor({ state: 'detached' });
 await win.locator('.toast', { hasText: 'Coast applied.' }).waitFor();
 await eventually(async () => assert.equal(await applied(), entries + 1, 'as one change'));
