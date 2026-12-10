@@ -46,6 +46,7 @@ import { findParent } from '@engine/tree';
 import { WEBFLOW_TOO_LARGE, WEBFLOW_UNREAD } from '@engine/webflow-paste';
 import { projectBlock } from './blocked';
 import { pasteWebflow } from './webflow-paste';
+import { plural } from './storage';
 
 /** What Cmd+C last copied: a section or element on a page, or several side by side selected together in Layers.
  *  The open project holds the content itself, taken when it was copied, so editing or deleting the original
@@ -484,6 +485,9 @@ async function webflowNewer(clip: Promise<WebflowClipboard | null>, entry: Copie
   return was !== WEBFLOW_UNREAD && c.stamp !== was;
 }
 
+/** The opening a ⌘V paste of a Webflow section is under way in, while its pictures download (#5389). */
+let clipping: string | null = null;
+
 /** Paste the Webflow section `c` where Insert puts things now, only while the author is still where they were as `pressed`
  *  had it (in `opening`, on `owner`): what holds it, or why it can't go in, is said. */
 async function pasteClipped(c: WebflowClipboard | null, opening: string, pressed: State, owner: InsertAt['owner'] | null): Promise<void> {
@@ -492,7 +496,14 @@ async function pasteClipped(c: WebflowClipboard | null, opening: string, pressed
   const held = projectBlock(s.snapshot, 'paste it', s.runStatus);
   if (held) return void toast(held.text, 'info');
   if (!c.text) return void toast(WEBFLOW_TOO_LARGE, 'error');
-  const r = await pasteWebflow(c.text);
+  // One at a time: a second one's pictures couldn't download beside the first's, and it would go in without them.
+  if (clipping === opening) return;
+  clipping = opening;
+  // No dialog says its pictures are downloading, so a toast does.
+  const onImages = (n: number) => void (n && toast(`Downloading ${plural(n, 'image', 'images')}`, 'info'));
+  const r = await pasteWebflow(c.text, { onImages }).finally(() => {
+    if (clipping === opening) clipping = null;
+  });
   if (!r.added && r.error) toast(r.error, 'error');
 }
 

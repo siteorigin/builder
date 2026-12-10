@@ -37,6 +37,8 @@ const dir = '/sites/gardens';
 let app: AppClipboard;
 const clipboardReads = vi.fn(() => readWebflowClipboard(board));
 const stampReads = vi.fn(() => readWebflowClipboard(board).then((c) => c.stamp));
+/** The pictures a paste downloads (#5389): each one is refused unless a test says. */
+const downloads = vi.fn();
 let pending: Promise<unknown> = Promise.resolve();
 const track = <T>(p: Promise<T>) => ((pending = p), p);
 const bridge = {
@@ -55,7 +57,9 @@ const bridge = {
         () => (key === opening ? componentCopy(session.state, dir, definitionId) : { ok: false as const, message: 'Closed.' }),
         (r) => (r.ok ? r.copy : null)
       ),
-    saveLocalState: async () => {}
+    saveLocalState: async () => {},
+    downloadImages: downloads,
+    releasePastedImages: async () => {}
   },
   // As main answers them (main/index.ts app:heldCopy, edit:webflowClipboard and edit:webflowStamp).
   app: { heldCopy: () => app.getStamped() },
@@ -130,6 +134,8 @@ beforeEach(async () => {
   app = new AppClipboard(() => readWebflowClipboard(board).then((c) => c.stamp));
   clipboardReads.mockClear();
   stampReads.mockClear();
+  downloads.mockReset();
+  downloads.mockImplementation(async (_batch: string, urls: string[]) => urls.map((url) => ({ url, problem: 'Not found' })));
   await loadEditor();
   setState({
     toasts: [],
@@ -197,6 +203,9 @@ describe('⌘V with a section copied in Webflow’s Designer (#5387)', () => {
     expect(planned).toMatchObject({ owner: home(), parentId: null, index: 1 });
     expect(roots()).toEqual([first, expect.any(String), ...was.slice(1)]);
     expect(was).not.toContain(roots()[1]);
+    // Read as Insert's Paste from Webflow reads it: its image asked for (#5389), its classes' styles mapped.
+    expect(downloads).toHaveBeenCalledWith(expect.any(String), [expect.stringContaining('_garden.jpg')]);
+    expect(Object.values(session.state.pages[homeId()].nodes).map((n) => n.styles?.base?.paddingBlockStart)).toContain('96px');
     const count = was.length;
     await bridge.project.undo();
     expect(roots()).toHaveLength(count);
@@ -335,6 +344,39 @@ describe('⌘V with a section copied in Webflow’s Designer (#5387)', () => {
     await vi.waitFor(() => expect(roots()).toHaveLength(count + 2));
     await pending;
     expect(pastedWebflow()).toBe(false);
+  });
+
+  it('downloads a section’s pictures once, saying so, when ⌘V is pressed again while they download', async () => {
+    system = {
+      'text/plain': JSON.stringify({
+        type: '@webflow/XscpData',
+        payload: {
+          nodes: [
+            { _id: 'b', type: 'Block', tag: 'div', children: ['h', 'i'] },
+            { _id: 'h', type: 'Heading', tag: 'h2', children: ['t'] },
+            { _id: 't', text: true, v: 'Gardens that grow with you' },
+            { _id: 'i', type: 'Image', tag: 'img', children: [], data: { attr: { src: 'https://x.test/garden.jpg' } } }
+          ],
+          styles: []
+        }
+      })
+    };
+    let arrive: (() => void) | undefined;
+    downloads.mockImplementation(
+      (_batch: string, urls: string[]) => new Promise((done) => (arrive = () => done(urls.map((url) => ({ url, problem: 'Not found' })))))
+    );
+    const before = entries().length;
+    expect(pressPaste()).toBe(true);
+    await vi.waitFor(() => expect(arrive).toBeTypeOf('function'));
+    expect(lastToast()?.text).toBe('Downloading 1 image');
+    expect(pressPaste()).toBe(true);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(downloads).toHaveBeenCalledTimes(1);
+    expect(entries()).toHaveLength(before);
+    arrive!();
+    await vi.waitFor(() => expect(pastedWebflow()).toBe(true));
+    await pending;
+    expect(entries()).toHaveLength(before + 1);
   });
 
   it('says what holds it while the project is read-only or the AI is making changes, and adds nothing', async () => {
