@@ -33,7 +33,7 @@ vi.mock('../../src/renderer/src/lib/leave', async (importOriginal) => ({
 vi.mock('../../src/renderer/src/lib/clipboard', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   copySelection: vi.fn(() => true),
-  pasteCopy: vi.fn(() => true)
+  pasteShortcut: vi.fn(() => true)
 }));
 vi.mock('../../src/renderer/src/lib/publish-changes', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
