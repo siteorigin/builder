@@ -137,26 +137,49 @@ describe.skipIf(!browserInstalled)('the canvas’s side of Compare sizes (#5380)
   const home = () => state.pages[state.site.homePageId].route;
   const settle = () => page.evaluate('new Promise((r) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(r)), 50))');
 
-  it('notes the page its frame arrives at, on the preview server and in the opening it is in', async () => {
+  it('notes the page its frame arrives at, with its query, on the preview server and in the opening it is in', async () => {
     expect(await get('canvasAt')).toBeNull();
     await send(frame, 'ready', { path: home(), title: 'Home' });
     await page.locator('main.canvas[data-frame="ready"]').waitFor();
     expect(await get('canvasAt')).toEqual({ opening: 'w', url: PREVIEW, path: home() });
-    // In Preview, a visitor's link moves the canvas on, and the pane with it.
+    // In Preview, a visitor's link moves the canvas on, and the pane with it, to the same query a loader reads.
     const other = Object.values(state.pages).find((p) => p.id !== state.site.homePageId)!;
     await set({ mode: 'preview' });
-    await send(frame, 'navigated', { path: other.route });
-    await expect.poll(() => get('canvasAt')).toEqual({ opening: 'w', url: PREVIEW, path: other.route });
+    await send(frame, 'navigated', { path: other.route, search: '?q=chairs' });
+    await expect.poll(() => get('canvasAt')).toEqual({ opening: 'w', url: PREVIEW, path: `${other.route}?q=chairs` });
   });
 
-  it('never notes a page that answered an error', async () => {
+  it('never notes the editor’s own page answering an error while it is not served yet, but does note a dead link', async () => {
     await send(frame, 'ready', { path: home(), title: 'Home' });
     await page.locator('main.canvas[data-frame="ready"]').waitFor();
+    const at = { opening: 'w', url: PREVIEW, path: home() };
+    // The page the editor shows, not served yet: the canvas recovers it, and the pane keeps what it had.
+    await send(frame, 'ready', { path: home(), title: 'Error 404', status: 404 });
+    await send(frame, 'navigated', { path: home(), error: true });
+    await settle();
+    expect(await get('canvasAt')).toEqual(at);
+    // A visitor's link to a page the site doesn't have: that is where the canvas is, so the sizes show it too.
     await set({ mode: 'preview' });
-    await send(frame, 'ready', { path: '/missing/', title: 'Error 404', status: 404 });
     await send(frame, 'navigated', { path: '/gone/', error: true });
+    await expect.poll(() => get('canvasAt')).toEqual({ ...at, path: '/gone/' });
+  });
+
+  it('never notes a page the canvas is sending its frame on from', async () => {
+    await send(frame, 'ready', { path: home(), title: 'Home' });
+    await page.locator('main.canvas[data-frame="ready"]').waitFor();
+    // A document a visitor opened in full that loads after Edit began: the canvas sends it back to the editor's page.
+    await send(frame, 'ready', { path: '/elsewhere/', title: 'Elsewhere' });
     await settle();
     expect(await get('canvasAt')).toEqual({ opening: 'w', url: PREVIEW, path: home() });
+  });
+
+  it('forgets where its last frame was as a new frame replaces it', async () => {
+    await send(frame, 'ready', { path: home(), title: 'Home' });
+    await page.locator('main.canvas[data-frame="ready"]').waitFor();
+    expect(await get('canvasAt')).not.toBeNull();
+    // The preview server restarted at another address: nothing is known of its page until the new frame says.
+    await set({ runtime: { state: 'ready', url: `${PREVIEW}/restarted` } });
+    await expect.poll(() => get('canvasAt')).toBeNull();
   });
 
   it('hears nothing from a passive frame of the same preview, even one speaking for the canvas’s session', async () => {
@@ -164,22 +187,22 @@ describe.skipIf(!browserInstalled)('the canvas’s side of Compare sizes (#5380)
     await page.locator('main.canvas[data-frame="ready"]').waitFor();
     const session = (await page.locator('iframe[title="Website preview"]').getAttribute('name'))!;
     // A size's frame beside the canvas, named as a measuring frame, as Compare sizes names its own.
-    await page.evaluate((url) => {
-      const el = document.createElement('iframe');
-      el.name = 'so-measure-passive';
-      el.src = url;
-      document.body.append(el);
-    }, `${PREVIEW}/passive/`);
+    await page.evaluate(
+      `(() => { const el = document.createElement('iframe'); el.name = 'so-measure-passive'; el.src = ${JSON.stringify(`${PREVIEW}/passive/`)}; document.body.append(el); })()`
+    );
     await expect.poll(() => page.frames().some((f) => f.name() === 'so-measure-passive')).toBe(true);
     const passive = page.frames().find((f) => f.name() === 'so-measure-passive')!;
     await passive.waitForFunction("typeof window.send === 'function'");
-    const before = { at: await get('canvasAt'), ready: await get('frameReady'), selection: await get('selection') };
+    const before = { at: await get('canvasAt'), ready: await get('frameReady'), motion: await get('canvasReducedMotion') };
     for (const as of [undefined, session]) {
       await send(passive, 'ready', { path: '/passive/', title: 'Passive' }, as);
       await send(passive, 'navigated', { path: '/passive/' }, as);
-      await send(passive, 'selected', { chain: [{ ctx: 'page', node: 'n_passive' }] }, as);
+      await send(passive, 'motion', { reduce: !before.motion }, as);
     }
     await settle();
-    expect({ at: await get('canvasAt'), ready: await get('frameReady'), selection: await get('selection') }).toEqual(before);
+    expect({ at: await get('canvasAt'), ready: await get('frameReady'), motion: await get('canvasReducedMotion') }).toEqual(before);
+    // The same report from the canvas's own frame is heard: the check above is not passing for want of a handler.
+    await send(frame, 'motion', { reduce: !before.motion });
+    await expect.poll(() => get('canvasReducedMotion')).toBe(!before.motion);
   });
 });

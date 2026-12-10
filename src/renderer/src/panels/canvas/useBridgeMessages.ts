@@ -136,10 +136,13 @@ const sameMeasured = (a: BridgeDesc | null, b: BridgeDesc | null) =>
 export type HeldPick = { session: string; scene: string; selection: string | null; right: string; madeAt: number };
 const selectionKey = (s: ReturnType<typeof getState>): string | null => (s.selection ? refKey(s.selection) : null);
 
-/** The canvas's frame arrived at `path` (Compare sizes follows it, #5380): noted once per page, opening and server. */
-function noteCanvasAt(path: string) {
+/**
+ * The canvas's frame arrived at `path`, with its query `search` (Compare sizes follows it, #5380): noted once per page,
+ * opening and server.
+ */
+function noteCanvasAt(path: string, search: unknown) {
   const s = getState();
-  const at = canvasArrival(s.canvasAt, s.snapshot?.workspaceKey ?? null, s.runtime.state === 'ready' ? s.runtime.url : null, path);
+  const at = canvasArrival(s.canvasAt, s.snapshot?.workspaceKey ?? null, s.runtime.state === 'ready' ? s.runtime.url : null, path, search);
   if (at !== s.canvasAt) setState({ canvasAt: at });
 }
 const sceneKey = (s: ReturnType<typeof getState>): string =>
@@ -543,9 +546,6 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             else recoverRoute(intended.route, s.snapshot!.revision, session);
             break;
           }
-          // Where the canvas is now, for Compare sizes (#5380) to show at its other sizes: a page that works, never a
-          // component preview or one that answered an error.
-          if (!brokenPage && !showsStudio() && !s.definitionMode?.studio) noteCanvasAt(path);
           // A component preview reports whether the component is on the page; only the one the frame was last given counts.
           const studio = showsStudio();
           // A preview of a component the author has since moved on from is set up, but takes no picks until they come
@@ -724,6 +724,11 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // A document a visitor opened in full that loads after Edit began goes back to the editor's page.
           else if (sameFrame) backToShownPage(path);
           notePostPreviewAt(path);
+          // Where the canvas stays, for Compare sizes (#5380) to show at its other sizes: never a page the frame is
+          // being sent on from (its arrival there is noted instead), nor the editor's own page while it is not served
+          // yet. A visitor's dead link is where the canvas is, and is noted.
+          if (!nav.current.request && !s.definitionMode?.studio && !(brokenPage && intended?.route && samePath(intended.route, path)))
+            noteCanvasAt(path, p.search);
           break;
         }
         case 'history': {
@@ -773,7 +778,13 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // The page the frame is showing, so following it below does not send the frame back there (which would
           // drop a #section the visitor's link went to, and its scroll position).
           frameAt.current = path;
-          if (p.error !== true) noteCanvasAt(path);
+          // Where the canvas went (Compare sizes, #5380), unless it is the editor's own page answering an error while
+          // it is not served yet.
+          {
+            const st = getState().snapshot?.state;
+            const intended = st ? shownView(st, getState().pageId, getState().templateMode)?.route : null;
+            if (!nav.current.request && !(p.error === true && intended && samePath(intended, path))) noteCanvasAt(path, p.search);
+          }
           // A page that works, reached in place from an error page: where the author scrolls it is kept. One a new frame
           // opened on its way to a visitor's address goes back to where the author had that page (#4511).
           {

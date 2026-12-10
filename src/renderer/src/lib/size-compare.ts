@@ -10,6 +10,7 @@
 import { VIEWPORT_PRESETS, VIEWPORT_PRESET_NAMES } from '@shared/styles';
 import { pageCanvasCovered } from './asset-view';
 import { designVariationsShown } from './design-variations';
+import { CANVAS_MIN } from './layout';
 
 /** The sizes the pane can show, widest first. */
 export const COMPARE_SIZES = ['desktop', 'tablet', 'phone'] as const;
@@ -69,14 +70,22 @@ export interface CanvasArrival {
 }
 
 /**
- * Where the canvas is after its frame says it arrived at `path` (a site address) on the preview server at `url`, in the
- * opening `opening`: the same object when nothing changed, so the store is not written for a page reported again.
- * Nothing new is noted without an opening, a server or an address of the site.
+ * Where the canvas is after its frame says it arrived at `path` (a site address), with its query `search` when it has
+ * one (a loader can show something else at the same path), on the preview server at `url`, in the opening `opening`:
+ * the same object when nothing changed, so the store is not written for a page reported again. Nothing new is noted
+ * without an opening, a server or an address of the site.
  */
-export function canvasArrival(was: CanvasArrival | null, opening: string | null, url: string | null, path: string): CanvasArrival | null {
+export function canvasArrival(
+  was: CanvasArrival | null,
+  opening: string | null,
+  url: string | null,
+  path: string,
+  search?: unknown
+): CanvasArrival | null {
   if (!opening || !url || !path.startsWith('/') || path.startsWith('//')) return was;
-  if (was && was.opening === opening && was.url === url && was.path === path) return was;
-  return { opening, url, path };
+  const address = typeof search === 'string' && search.startsWith('?') && search.length > 1 ? path + search : path;
+  if (was && was.opening === opening && was.url === url && was.path === address) return was;
+  return { opening, url, path: address };
 }
 
 /**
@@ -120,10 +129,23 @@ export const sizeCompareShown = (s: Parameters<typeof sizeCompareAllowed>[0] & {
   s.compareSizes && sizeCompareAllowed(s);
 
 /**
- * How wide the pane is beside a centre `centre` pixels wide: about a third of it, from 200 to 420px, and never more
- * than half, so the canvas keeps the larger share in a narrow window.
+ * How wide the pane would be with `room` pixels between the rails: about a fifth of it, from 200 to 420px. The side
+ * panels give way to it first (Editor hands fitPanels the window less this), as to a narrower window.
  */
-export function comparePaneWidth(centre: number): number {
+export function comparePaneWidth(room: number): number {
+  const r = Math.max(0, Math.floor(room));
+  return Math.max(200, Math.min(420, Math.round(r * 0.22)));
+}
+
+/** The least the pane is drawn at, whatever the canvas is left with. */
+export const COMPARE_MIN_PANE = 160;
+
+/**
+ * How wide the pane is drawn beside a centre `centre` pixels wide, wanting `want`: what it wants while the canvas keeps
+ * CANVAS_MIN beside it; past that, where the side panels are already as narrow as they go, only the room left over,
+ * never under COMPARE_MIN_PANE (the canvas gives that last bit), and never more than half the centre.
+ */
+export function comparePaneRoom(want: number, centre: number): number {
   const c = Math.max(0, Math.floor(centre));
-  return Math.min(Math.floor(c / 2), Math.max(200, Math.min(420, Math.round(c * 0.32))));
+  return Math.min(Math.floor(c / 2), Math.max(COMPARE_MIN_PANE, Math.min(want, c - CANVAS_MIN)));
 }

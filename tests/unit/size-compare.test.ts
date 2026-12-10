@@ -7,14 +7,17 @@ import {
   COMPARE_GAP,
   COMPARE_LABEL,
   COMPARE_MIN_PAGE,
+  COMPARE_MIN_PANE,
   COMPARE_SIZES,
   canvasArrival,
   compareLayout,
+  comparePaneRoom,
   comparePaneWidth,
   compareTarget,
   sizeCompareAllowed,
   sizeCompareShown
 } from '../../src/renderer/src/lib/size-compare';
+import { CANVAS_MIN } from '../../src/renderer/src/lib/layout';
 
 describe('the pane’s sizes and layout', () => {
   it('shows Desktop, Tablet and Phone at their own widths, widest first', () => {
@@ -46,12 +49,23 @@ describe('the pane’s sizes and layout', () => {
     expect(compareLayout(['phone'], 0, 900)[0].scale).toBe(1);
   });
 
-  it('takes about a third of the centre, from 200 to 420px, and never more than half of a narrow one', () => {
-    expect(comparePaneWidth(1000)).toBe(320);
+  it('wants about a fifth of the room between the rails, from 200 to 420px', () => {
+    expect(comparePaneWidth(1500)).toBe(330);
     expect(comparePaneWidth(2400)).toBe(420);
-    expect(comparePaneWidth(500)).toBe(200);
-    expect(comparePaneWidth(300)).toBe(150);
-    expect(comparePaneWidth(-10)).toBe(0);
+    expect(comparePaneWidth(800)).toBe(200);
+    expect(comparePaneWidth(-10)).toBe(200);
+  });
+
+  it('keeps the canvas its minimum beside it where it can, and only then takes its least width from the canvas', () => {
+    // Room for both: the pane as wanted.
+    expect(comparePaneRoom(300, 300 + CANVAS_MIN + 200)).toBe(300);
+    expect(comparePaneRoom(300, 300 + CANVAS_MIN)).toBe(300);
+    // Less: what the canvas leaves over its minimum.
+    expect(comparePaneRoom(300, 250 + CANVAS_MIN)).toBe(250);
+    // The side panels as narrow as they go: the pane's least, from the canvas.
+    expect(comparePaneRoom(300, CANVAS_MIN + 20)).toBe(COMPARE_MIN_PANE);
+    // Never more than half a centre that narrow.
+    expect(comparePaneRoom(300, 200)).toBe(100);
   });
 });
 
@@ -66,6 +80,16 @@ describe('where the canvas is, and what the pane shows', () => {
     expect(canvasArrival(first, 'w1', URL, '/')).toEqual({ opening: 'w1', url: URL, path: '/' });
     expect(canvasArrival(first, 'w2', URL, '/about/')).toEqual({ opening: 'w2', url: URL, path: '/about/' });
     expect(canvasArrival(first, 'w1', 'http://127.0.0.1:5174', '/about/')?.url).toBe('http://127.0.0.1:5174');
+  });
+
+  it('keeps the query of the page arrived at, which a loader can read', () => {
+    const at = canvasArrival(null, 'w1', URL, '/search/', '?q=chairs');
+    expect(at?.path).toBe('/search/?q=chairs');
+    expect(canvasArrival(at, 'w1', URL, '/search/', '?q=chairs')).toBe(at);
+    expect(canvasArrival(at, 'w1', URL, '/search/', '?q=tables')?.path).toBe('/search/?q=tables');
+    // No query, an empty one or anything not a query: the path alone.
+    for (const search of [undefined, '', '?', 'q=x', 7]) expect(canvasArrival(null, 'w1', URL, '/search/', search)?.path).toBe('/search/');
+    expect(compareTarget(at, 'w1', URL)?.src).toBe(`${URL}/search/?q=chairs`);
   });
 
   it('notes nothing without an opening, a server or an address of the site', () => {
@@ -116,7 +140,8 @@ describe('when the pane shows', () => {
     expect(sizeCompareShown({ ...base, mode: 'preview' })).toBe(true);
     expect(sizeCompareShown({ ...base, compareSizes: false })).toBe(false);
     // The pane can still be asked for while it is off.
-    expect(sizeCompareAllowed({ ...base, compareSizes: false })).toBe(true);
+    const off = { ...base, compareSizes: false };
+    expect(sizeCompareAllowed(off)).toBe(true);
   });
 
   it('gives way to whatever covers the canvas or replaces its page, and to no project', () => {

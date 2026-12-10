@@ -12,7 +12,7 @@
  *
  * The wheel over a size scrolls its page; its Show on canvas button shows that size on the canvas, to edit there.
  */
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { CircleAlert, X } from 'lucide-react';
 import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '@shared/bridge';
 import { MEASURING_SESSION_PREFIX } from '@shared/measuring-frame';
@@ -46,34 +46,46 @@ export function SizeCompare({ width }: { width: number }) {
     (s) => !!s.templateMode && !!s.snapshot && shownView(s.snapshot.state, s.pageId, s.templateMode)?.route === null
   );
   const target = noEntry ? null : compareTarget(at, opening, url, reload);
-  // The address the frames show: the first at once, each after it once a run of page changes settles.
+  // The address the frames show: the pane's first at once, each after it once a run of changes settles, so a page
+  // left again at once (an empty layout, then another page) is never loaded on the way.
   const [shown, setShown] = useState<Target | null>(target);
   const targetKey = target?.key ?? null;
   const latest = useRef(target);
   latest.current = target;
-  /** What the frames show as last drawn: none, and the next address loads at once. */
-  const shownKey = useRef<string | null>(null);
+  const first = useRef(!target);
   useEffect(() => {
     if (!targetKey) return setShown(null);
-    const timer = setTimeout(() => setShown(latest.current), shownKey.current === null ? 0 : COMPARE_SETTLE_MS);
+    const wait = first.current ? 0 : COMPARE_SETTLE_MS;
+    first.current = false;
+    const timer = setTimeout(() => setShown(latest.current), wait);
     return () => clearTimeout(timer);
   }, [targetKey]);
   // Never a page of another opening or server, for as long as the next one takes to settle.
   const now = shown && target && shown.opening === target.opening && shown.url === target.url ? shown : null;
-  shownKey.current = now?.key ?? null;
 
   const body = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState({ w: 0, h: 0 });
   useLayoutEffect(() => {
     const el = body.current;
     if (!el) return;
-    const measure = () => setRoom({ w: el.clientWidth, h: el.clientHeight });
+    // Inside its padding: the pages are fitted to the room they are drawn in.
+    const measure = () => {
+      const pad = getComputedStyle(el);
+      const x = parseFloat(pad.paddingLeft) + parseFloat(pad.paddingRight);
+      const y = parseFloat(pad.paddingTop) + parseFloat(pad.paddingBottom);
+      setRoom({ w: Math.max(0, el.clientWidth - x), h: Math.max(0, el.clientHeight - y) });
+    };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
   const cards = compareLayout(COMPARE_SIZES, room.w, room.h);
+  // Closed from its own button, focus goes to the canvas the pane stood beside, never to nowhere.
+  const hide = () => {
+    setState({ compareSizes: false });
+    document.querySelector<HTMLElement>('main.canvas')?.focus({ preventScroll: true });
+  };
 
   return (
     <aside className="size-compare" style={{ width }} aria-labelledby="size-compare-title" data-testid="size-compare">
@@ -82,7 +94,7 @@ export function SizeCompare({ width }: { width: number }) {
           Compare sizes
         </h2>
         <Tooltip label="Hide Compare sizes">
-          <button type="button" className="icon-btn" aria-label="Hide Compare sizes" onClick={() => setState({ compareSizes: false })}>
+          <button type="button" className="icon-btn" aria-label="Hide Compare sizes" onClick={hide}>
             <X aria-hidden="true" />
           </button>
         </Tooltip>
@@ -101,6 +113,7 @@ export function SizeCompare({ width }: { width: number }) {
               key={card.size}
               card={card}
               shown={now}
+              body={body}
               onCanvas={canvasWidth === card.width}
               scheme={scheme}
               // Laid out from the pane's own width, never wider.
@@ -118,13 +131,15 @@ function CompareSizeCard({
   shown,
   onCanvas,
   scheme,
-  room
+  room,
+  body
 }: {
   card: CompareCard;
   shown: Target | null;
   onCanvas: boolean;
   scheme: PaletteScheme | undefined;
   room: number;
+  body: RefObject<HTMLDivElement | null>;
 }) {
   const nameId = `size-compare-${card.size}`;
   return (
@@ -135,17 +150,20 @@ function CompareSizeCard({
         </span>
         <span className="size-compare-width mono">{card.width}&nbsp;px</span>
         <span className="grow" />
-        {onCanvas ? (
-          <span className="size-compare-on">On the canvas</span>
-        ) : (
-          <button type="button" className="link-btn" onClick={() => previewSize(card.size)} aria-describedby={nameId}>
-            Show on canvas
-          </button>
-        )}
+        {/* One button throughout, so focus stays on it as its size goes onto the canvas. */}
+        <button
+          type="button"
+          className={`link-btn size-compare-show${onCanvas ? ' on' : ''}`}
+          aria-disabled={onCanvas || undefined}
+          aria-describedby={nameId}
+          onClick={() => !onCanvas && previewSize(card.size)}
+        >
+          {onCanvas ? 'On the canvas' : 'Show on canvas'}
+        </button>
       </div>
       <div className="size-compare-frame" style={{ width: Math.min(room, Math.ceil(card.width * card.scale)), height: card.shownHeight }}>
         {shown ? (
-          <CompareFrame key={shown.key} src={shown.src} card={card} scheme={scheme} />
+          <CompareFrame key={shown.key} src={shown.src} card={card} scheme={scheme} body={body} />
         ) : (
           <p className="size-compare-state">
             <Spinner decorative /> Waiting for the page…
@@ -157,7 +175,17 @@ function CompareSizeCard({
 }
 
 /** One size's page: a measuring frame of its own, its own session, its own listeners, gone with it. */
-function CompareFrame({ src, card, scheme }: { src: string; card: CompareCard; scheme: PaletteScheme | undefined }) {
+function CompareFrame({
+  src,
+  card,
+  scheme,
+  body
+}: {
+  src: string;
+  card: CompareCard;
+  scheme: PaletteScheme | undefined;
+  body: RefObject<HTMLDivElement | null>;
+}) {
   const [session] = useState(() => MEASURING_SESSION_PREFIX + newSessionId());
   const origin = new URL(src).origin;
   const el = useRef<HTMLIFrameElement>(null);
@@ -197,14 +225,18 @@ function CompareFrame({ src, card, scheme }: { src: string; card: CompareCard; s
     };
   }, [origin, session]);
 
-  // The wheel over the size scrolls its page, at the page's own scale; a pinch or a modified wheel is left alone.
+  // The wheel over the size scrolls its page, at the page's own scale. A pinch or a modified wheel is left alone, and so
+  // is any wheel while the pane itself has more sizes than room, which it scrolls through instead.
   useEffect(() => {
     const target = box.current;
     if (!target) return;
     const onWheel = (e: WheelEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || !view.current) return;
-      const unit = e.deltaMode === 1 ? LINE_PX : e.deltaMode === 2 ? height.current : 1;
-      const y = (e.deltaY * unit) / Math.max(scale.current, 0.01);
+      const pane = body.current;
+      if (pane && pane.scrollHeight > pane.clientHeight + 1) return;
+      // A page's worth is the page's own height as shown; lines and pixels are the editor's, scaled up to the page's.
+      const y =
+        e.deltaMode === 2 ? e.deltaY * height.current : (e.deltaY * (e.deltaMode === 1 ? LINE_PX : 1)) / Math.max(scale.current, 0.01);
       if (!y) return;
       e.preventDefault();
       postToFrame(el.current, origin, session, 'scrollBy', { y }, view.current);

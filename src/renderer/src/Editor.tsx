@@ -55,7 +55,7 @@ import { damagedReply } from './lib/damaged-project';
 import { Toolbar } from './panels/Toolbar';
 import { Canvas, showEditedPage, stepVisitor, visitAddress } from './panels/Canvas';
 import { SizeCompare } from './panels/SizeCompare';
-import { comparePaneWidth, sizeCompareShown } from './lib/size-compare';
+import { comparePaneRoom, comparePaneWidth, sizeCompareShown } from './lib/size-compare';
 import { entryRoute } from '@shared/collections';
 import { saveOpenPost } from './lib/post-draft';
 import { activeWorkspace, canvasCovered, entryTableTakesSidebar, viewChoice, workspaceFor } from './lib/workspace';
@@ -1055,7 +1055,11 @@ export function Editor() {
   else if (dockOpen) lastRight.current = 'right';
   const rightSeam = aiShown ? 'ai' : dockOpen || !aiOffered ? 'right' : lastRight.current;
   const prefs: PanelPrefs = { left: sidebarShown ? leftWidth : null, right: dockOpen || aiShown ? rightWidth : null };
-  const shown = fitPanels(windowWidth, prefs);
+  // Compare sizes (#5380) takes its room beside the canvas first: the side panels give way to it as to a narrower
+  // window, so the canvas keeps its minimum wherever the panels can make room.
+  const sizeCompare = useStore(sizeCompareShown);
+  const compareWant = sizeCompare ? comparePaneWidth(windowWidth - 2 * RAIL_WIDTH) : 0;
+  const shown = fitPanels(windowWidth - compareWant, prefs);
   // The Posts panel's writer takes the canvas's place, except while its post is previewed there, and so does the SEO
   // view while its panel shows (#700). The canvas stays loaded under either, out of reach.
   const workspace = useStore(activeWorkspace);
@@ -1069,7 +1073,6 @@ export function Editor() {
   // Design Variations (#5175) takes the centre the same way, the chat beside it.
   const comparing = useStore(designVariationsShown);
   const covered = canvasCovered(workspace) || assetsWide || comparing;
-  const sizeCompare = useStore(sizeCompareShown);
   // Focus writing mode (#3028): the rails and the side panels are out of sight, still mounted and as they were, and the
   // writer takes the window's width.
   const focusing = useStore(focusWritingShown);
@@ -1944,7 +1947,7 @@ export function Editor() {
           {/* Compare sizes (#5380): the canvas's page at the other sizes, beside it, taking its room from the canvas. */}
           {sizeCompare && (
             <PanelFailure name="Compare sizes" resetKey={opening}>
-              <SizeCompare width={comparePaneWidth(windowWidth - 2 * RAIL_WIDTH - shown.left - shown.right)} />
+              <SizeCompare width={comparePaneRoom(compareWant, windowWidth - 2 * RAIL_WIDTH - shown.left - shown.right)} />
             </PanelFailure>
           )}
         </div>

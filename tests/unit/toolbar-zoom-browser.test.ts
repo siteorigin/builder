@@ -388,6 +388,12 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     expect(await compare.getAttribute('aria-disabled')).toBe('true');
     expect(await compare.innerText()).toContain('Shown beside the site’s pages only.');
     await page.keyboard.press('Escape');
+    // Left on from before, it can still be turned off there.
+    await page.evaluate('window.set({ compareSizes: true })');
+    await zoom.click();
+    expect(await compare.getAttribute('aria-disabled')).not.toBe('true');
+    await compare.click();
+    expect(await page.evaluate("window.get('compareSizes')")).toBe(false);
     await page.context().close();
   });
 

@@ -55,12 +55,17 @@
   .size-compare-name {
     font-weight: 600;
   }
-  .size-compare-width,
-  .size-compare-on {
+  .size-compare-width {
     color: var(--text-2);
   }
   .size-compare-label .link-btn {
     font-size: 12px;
+  }
+  /* The size the canvas shows says so in the same place, quiet, and takes no click. */
+  .size-compare-show.on {
+    color: var(--text-2);
+    text-decoration: none;
+    cursor: default;
   }
   /* The page laid out at its size's width and scaled to the card, from its top left whatever the editor's direction. */
   .size-compare-frame {

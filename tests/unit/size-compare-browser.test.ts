@@ -75,6 +75,11 @@ const PREVIEW_PAGE = (path: string) => `<!doctype html><meta charset="utf-8"><ti
     if (!m || m.sessionId !== window.name) return;
     window.__got.push(m.type === 'mode' ? 'mode:' + m.payload.mode : m.type === 'scrollBy' ? 'scrollBy:' + Math.round(m.payload.y) : m.type);
   });
+  // The preview server's update for a save, sent to every page of it that is open (as Vite's hot updates are).
+  new BroadcastChannel('updates').onmessage = (e) => {
+    document.querySelector('main').textContent = e.data.text;
+    say('revisionApplied', { revision: e.data.revision });
+  };
   say('ready', { path: ${JSON.stringify(path)}, title: document.title });
 </script>`;
 
@@ -150,7 +155,15 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     }
   }
 
-  const set = (patch: Record<string, unknown>) => page.evaluate((p) => (window as unknown as { set: (p: unknown) => void }).set(p), patch);
+  const set = (patch: Record<string, unknown>) =>
+    page.evaluate((p) => (globalThis as unknown as { set: (p: unknown) => void }).set(p), patch);
+  const snapshot = async () =>
+    (await page.evaluate('window.get("snapshot")')) as Record<string, unknown> & { state: Record<string, unknown> };
+  const emit = (channel: string, payload: unknown) =>
+    page.evaluate(([c, p]) => (globalThis as unknown as { __emit: (c: string, p: unknown) => void }).__emit(c as string, p), [
+      channel,
+      payload
+    ] as const);
   const arrive = (path: string, url = PREVIEW, opening = 'w1') => set({ canvasAt: { opening, url, path } });
   const ready = (n: number) => expect.poll(() => page.locator('.size-compare-page[data-state="ready"]').count()).toBe(n);
   /** Each frame: its size, address, laid-out width and scale, and whether it is a measuring frame. */
@@ -164,11 +177,14 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
       (await frames()).map(async (f) => {
         const frame = page.frame({ name: f.name });
         if (!frame) throw new Error(`no frame ${f.name}`);
-        return { name: f.name, ...(await frame.evaluate('({ width: innerWidth, got: window.__got })')) } as {
-          name: string;
+        const inside = (await frame.evaluate(
+          '({ width: innerWidth, got: window.__got, text: document.querySelector("main").textContent })'
+        )) as {
           width: number;
           got: string[];
+          text: string;
         };
+        return { ...inside, name: f.name };
       })
     );
   /** The listeners left: window message listeners, and the preview's load failures listened to. */
@@ -237,7 +253,14 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
   it('takes each saved edit as the canvas does, without loading its frames again', async () => {
     await open();
     const sessions = (await frames()).map((f) => f.name);
-    for (const revision of [2, 3, 4]) await set({ snapshot: { ...(await page.evaluate('window.get("snapshot")')), revision } });
+    for (const revision of [2, 3, 4]) {
+      await set({ snapshot: { ...(await snapshot()), revision } });
+      // The save's update, as the preview server sends it to every page it serves: each size shows it, still open.
+      await page
+        .frame({ name: sessions[0] })!
+        .evaluate(`new BroadcastChannel('updates').postMessage({ text: 'Edit ${revision}', revision: ${revision} })`);
+      await expect.poll(async () => (await insides()).map((i) => i.text)).toEqual(Array(3).fill(`Edit ${revision}`));
+    }
     // The same page reported again by the canvas (a reload in place) is no new page either.
     await arrive('/');
     await page.waitForTimeout(400);
@@ -248,6 +271,27 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     await ready(3);
     await expect.poll(async () => (await frames()).map((f) => f.src)).toEqual(Array(3).fill(`${PREVIEW}/about-us/`));
     expect((await frames()).some((f) => sessions.includes(f.name))).toBe(false);
+  });
+
+  it('loads the page at the query the canvas arrived with', async () => {
+    await open();
+    await arrive('/search/?q=chairs');
+    await expect.poll(async () => (await frames()).map((f) => f.src)).toEqual(Array(3).fill(`${PREVIEW}/search/?q=chairs`));
+    await ready(3);
+  });
+
+  it('never loads the page the canvas had on its way out of a layout with no entry', async () => {
+    await open();
+    const shot = await snapshot();
+    const collections = { c1: { settings: { id: 'c1', name: 'Posts', template: { sections: [] } }, entries: {} } };
+    await set({ snapshot: { ...shot, state: { ...shot.state, collections } }, templateMode: { collectionId: 'c1', entryId: null } });
+    expect(await page.locator('.size-compare iframe').count()).toBe(0);
+    // Another page chosen: the canvas still says it is on the page it kept behind the layout until the new one arrives.
+    await set({ templateMode: null });
+    await arrive('/next/');
+    await ready(3);
+    expect((await frames()).map((f) => f.src)).toEqual(Array(3).fill(`${PREVIEW}/next/`));
+    expect(loads).toEqual([...Array(3).fill('/'), ...Array(3).fill('/next/')]);
   });
 
   it('loads only the last of a run of page changes, and keeps one frame and listener per size', async () => {
@@ -273,7 +317,7 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     await ready(3);
     expect((await frames()).map((f) => f.src)).toEqual(Array(3).fill(`${OTHER}/`));
     // Another project opened on that server: nothing of this one's until its canvas arrives.
-    await set({ snapshot: { ...(await page.evaluate('window.get("snapshot")')), workspaceKey: 'w2' } });
+    await set({ snapshot: { ...(await snapshot()), workspaceKey: 'w2' } });
     expect(await page.locator('.size-compare iframe').count()).toBe(0);
     await arrive('/', OTHER, 'w2');
     await ready(3);
@@ -285,10 +329,10 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
 
   it('shows no page under a collection’s layout with no entry to show it on, and the page again after', async () => {
     await open();
-    const snapshot = (await page.evaluate('window.get("snapshot")')) as { state: Record<string, unknown> };
+    const shot = await snapshot();
     const collections = { c1: { settings: { id: 'c1', name: 'Posts', template: { sections: [] } }, entries: {} } };
     await set({
-      snapshot: { ...snapshot, state: { ...snapshot.state, collections } },
+      snapshot: { ...shot, state: { ...shot.state, collections } },
       templateMode: { collectionId: 'c1', entryId: null }
     });
     expect(await page.locator('.size-compare iframe').count()).toBe(0);
@@ -309,7 +353,12 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     expect((await insides())[0].got).toEqual(['mode:preview']);
     await page.locator('.size-compare-card[data-size="tablet"]').getByRole('button', { name: 'Show on canvas' }).click();
     expect(await page.evaluate('window.get("viewport")')).toBe(834);
-    expect(await page.locator('.size-compare-card[data-size="tablet"] .size-compare-on').innerText()).toBe('On the canvas');
+    // The same button says so now, and keeps focus, taking no click.
+    const show = page.locator('.size-compare-card[data-size="tablet"] .size-compare-show');
+    expect(await show.innerText()).toBe('On the canvas');
+    expect(await show.getAttribute('aria-disabled')).toBe('true');
+    expect(await page.evaluate('document.activeElement?.className')).toContain('size-compare-show');
+    expect(await page.evaluate('document.activeElement?.textContent')).toBe('On the canvas');
     // The sizes stay as they were: none is loaded again.
     expect(loads).toEqual(Array(3).fill('/'));
   });
@@ -317,17 +366,12 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
   it('says when a size’s page did not load, and only that size', async () => {
     await open();
     const [, tablet] = await frames();
-    await page.evaluate(
-      (frame) => (window as unknown as { __emit: (c: string, p: unknown) => void }).__emit('preview:load-failed', { url: '', frame }),
-      tablet.name
-    );
+    await emit('preview:load-failed', { url: '', frame: tablet.name });
     await expect.poll(() => page.locator('.size-compare-card[data-size="tablet"] [role="alert"]').count()).toBe(1);
     expect(await page.locator('.size-compare-card[data-size="tablet"] [role="alert"]').innerText()).toMatch(/did not load/);
     expect(await page.locator('.size-compare [role="alert"]').count()).toBe(1);
     // A failure of a frame that is no size's is not the pane's.
-    await page.evaluate(() =>
-      (window as unknown as { __emit: (c: string, p: unknown) => void }).__emit('preview:load-failed', { url: '', frame: 'canvas' })
-    );
+    await emit('preview:load-failed', { url: '', frame: 'canvas' });
     expect(await page.locator('.size-compare [role="alert"]').count()).toBe(1);
   });
 });

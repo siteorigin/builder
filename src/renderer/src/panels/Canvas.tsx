@@ -934,8 +934,9 @@ export function Canvas() {
     [url, session]
   ); // eslint-disable-line react-hooks/exhaustive-deps
   // A new frame (another server, or Try again) is not ready until it says so: nothing is sent to it before then.
+  // Nor is it anywhere yet, for Compare sizes (#5380): another server or Try again at the same address included.
   useEffect(() => {
-    setState({ frameReady: false });
+    setState({ frameReady: false, ...(getState().canvasAt ? { canvasAt: null } : {}) });
     setReady(false);
     endKeptHold(false);
   }, [url, session]);
