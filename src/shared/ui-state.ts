@@ -5,7 +5,16 @@
  * one operation from the definition as the project holds it when the author acts; the engine still checks it, and
  * refuses a change that would leave a button or a condition reading a value the state no longer has.
  */
-import type { ComponentDefinition, ElementNode, GraphNode, OverlayMode, StateAction, StateEnter, TextNode, UiStateSchema } from '@shared/types';
+import type {
+  ComponentDefinition,
+  ElementNode,
+  GraphNode,
+  OverlayMode,
+  StateAction,
+  StateEnter,
+  TextNode,
+  UiStateSchema
+} from '@shared/types';
 import { OVERLAY_MODES, STATE_ENTERS } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import {

@@ -1399,7 +1399,8 @@ export function stateEnterProblem(def: ComponentDefinition | undefined, node: Gr
     return 'comes into view as its UI state shows it, which only content in a component’s design can.';
   if (!isStateEnter(preset))
     return `comes into view as ${JSON.stringify(preset)?.slice(0, 40) ?? 'nothing'}, which is not ${listed([...STATE_ENTERS])}.`;
-  if (def.tree.rootIds.includes(node.id)) return 'is the component’s top element, which is always shown; give the entrance to content inside it.';
+  if (def.tree.rootIds.includes(node.id))
+    return 'is the component’s top element, which is always shown; give the entrance to content inside it.';
   const reads = [node.when, node.unless].some((c) => {
     const ref = conditionRef(c);
     return isStateRef(ref) && typeof ref.$state === 'string' && !!declaredState(def, ref.$state);

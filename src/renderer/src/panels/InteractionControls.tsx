@@ -829,9 +829,7 @@ export function StateEnterSection({ def, node, level }: { def: ComponentDefiniti
             void run(
               def.id,
               (d) => stateEnterOp(d, node, next),
-              next
-                ? `${STATE_ENTER_LABEL[next]} ${node.name?.trim() || what}`
-                : `Show ${node.name?.trim() || what} at once`
+              next ? `${STATE_ENTER_LABEL[next]} ${node.name?.trim() || what}` : `Show ${node.name?.trim() || what} at once`
             );
           }}
         >

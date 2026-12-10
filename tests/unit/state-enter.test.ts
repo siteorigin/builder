@@ -148,7 +148,9 @@ describe('which content comes into view as its UI state shows it', () => {
       ({ type: 'component.upsert', name: 'Faq', properties: {}, state: { open: { type: 'boolean' } }, nodes }) as unknown as EditOperation;
     const root = { kind: 'element', id: 'root', tag: 'section', children: ['toggle', 'answer'] };
     const toggle = { kind: 'link', id: 'toggle', link: '', label: 'Show', stateAction: { op: 'toggle', state: 'open' } };
-    const next = apply(s, [upsert([root, toggle, { kind: 'text', id: 'answer', text: 'Yes', when: { $state: 'open' }, stateEnter: 'lift' }])]);
+    const next = apply(s, [
+      upsert([root, toggle, { kind: 'text', id: 'answer', text: 'Yes', when: { $state: 'open' }, stateEnter: 'lift' }])
+    ]);
     expect(Object.values(next.components).find((d) => d.name === 'Faq')!.tree!.nodes.answer).toMatchObject({ stateEnter: 'lift' });
     expect(() => apply(s, [upsert([root, toggle, { kind: 'text', id: 'answer', text: 'Yes', stateEnter: 'fade' }])])).toThrow(
       /reads no UI state/
@@ -189,7 +191,9 @@ describe('the generated site and the editor’s preview', () => {
     expect(lines[promo]).toContain(fades);
     // Content without one has none.
     expect(openTagOf(svelte, nodeClass(def, 'panel-a'))).not.toContain(STATE_ENTER_CLASS);
-    expect(svelte).toMatch(/let so_enter = \$state\(false\);\n\tlet so_enter_seen = false;\n\t\$effect\.pre\(\(\) => \{\n\t\tvoid \[[^\]]+\];/);
+    expect(svelte).toMatch(
+      /let so_enter = \$state\(false\);\n\tlet so_enter_seen = false;\n\t\$effect\.pre\(\(\) => \{\n\t\tvoid \[[^\]]+\];/
+    );
     // It compiles cleanly for the server and the browser, in the site and in the editor.
     for (const instrument of [false, true]) {
       const source = file(generateProject(s, { instrument }), defFile(s.components[def.id]));

@@ -302,7 +302,9 @@ describe.skipIf(!browserInstalled)('content a UI state shows, coming into view i
       // Back in Edit, content shown there (as the bridge shows what the selection is inside) is there at once, though
       // the placement is armed: its hiding class comes off here directly.
       await mode(opened, 'edit');
-      await site.evaluate(`[...document.querySelectorAll('.so-enter')].find((e) => e.textContent.trim() === 'Team details').classList.remove('so-state-off')`);
+      await site.evaluate(
+        `[...document.querySelectorAll('.so-enter')].find((e) => e.textContent.trim() === 'Team details').classList.remove('so-state-off')`
+      );
       expect(await entering(site, 'Team details')).toEqual({ present: true, shown: true, playing: [] });
       expect(problems).toEqual([]);
     } finally {
