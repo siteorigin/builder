@@ -3818,7 +3818,7 @@ function registerIpc() {
     if (blocked) throw new Error(blocked);
     return orchestrator.organizeConversations(organization, revision);
   });
-  handle('ai:deleteConversation', async (id: string, key?: string) => {
+  handle('ai:deleteConversation', async (id: string, key?: string, designKept?: boolean) => {
     if (typeof key !== 'string' || key !== controller.openingKey)
       throw new Error('The project changed, so the conversation was not deleted.');
     const blocked = readOnlyReason();
@@ -3827,7 +3827,7 @@ function registerIpc() {
     // project closes during the delete. A delete that fails puts it back.
     const restore = controller.forgetConversation(id, key);
     try {
-      return await orchestrator.deleteConversation(id);
+      return await orchestrator.deleteConversation(id, { designKept });
     } catch (e) {
       restore();
       throw e;
@@ -3859,10 +3859,10 @@ function registerIpc() {
     })
   );
   // Chat history belongs to the app editing the project; a read-only view never clears it.
-  handle('ai:clearHistory', async (key?: string) => {
+  handle('ai:clearHistory', async (key?: string, designsTold?: string[]) => {
     // Cleared only in the opening of the project the confirmation was given in.
     if (key !== undefined && key !== controller.openingKey) throw new Error('The project changed, so its history was not cleared.');
-    return readOnlyReason() ? (await orchestrator.loadConversations()).active : orchestrator.clearHistory();
+    return readOnlyReason() ? (await orchestrator.loadConversations()).active : orchestrator.clearHistory({ designsTold });
   });
   // A question may be asked of a project another app is editing; the orchestrator decides (it writes nothing).
   // Text files to attach to a message (#1925): only those the chooser returned are read.

@@ -22,6 +22,7 @@ import type { AiEvent, ChatContext, ChatGeneratedFile, ChatMessage, Conversation
 import { createStarterState } from '@catalogue/starters';
 import { mentionToken, plainMentions } from '@shared/chat-mentions';
 import { Orchestrator } from '@agent/orchestrator';
+import { DESIGN_GOES_NOW, DESIGNS_GO_NOW } from '@agent/orchestrator-conversations';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { autoTitle, byRecentActivity, cleanTitle, matchConversation, storedTitle, summarize, TITLE_MAX } from '@shared/conversations';
 import { SMALL_WINDOW_TOKENS } from '@shared/context-usage';
@@ -1999,6 +2000,30 @@ describe('forking a conversation (#5166)', () => {
       expect(Object.keys(history(env.dir).branches!)).toEqual([other.id]);
       await env.orch.forkConversation(other.id);
       await env.orch.clearHistory();
+      expect(history(env.dir).branches).toBeUndefined();
+    });
+
+    it('refuses a delete or a clear that would lose a design its question said stays, and keeps everything (#5429)', async () => {
+      const env = await setup();
+      const id = await env.ask('Make a launch checklist');
+      const fork = await env.orch.forkConversation(id);
+      const other = await env.orch.forkConversation(id);
+      // The open conversation moves on: both forks keep the design it was forked at, off the canvas now.
+      await rename(env, 'Moved on');
+      expect((await env.session.designsLost([fork.id, other.id])).sort()).toEqual([fork.id, other.id].sort());
+      // Each was asked about while the other kept that design: the first goes, and the second would lose it now.
+      await env.orch.deleteConversation(fork.id, { designKept: true });
+      await expect(env.orch.deleteConversation(other.id, { designKept: true })).rejects.toThrow(DESIGN_GOES_NOW);
+      expect(existsSync(env.file(other.id))).toBe(true);
+      expect(Object.keys(history(env.dir).branches!).sort()).toEqual([id, other.id].sort());
+      // A Clear history told of none of it is refused too; told of it, it goes.
+      await expect(env.orch.clearHistory({ designsTold: [] })).rejects.toThrow(DESIGNS_GO_NOW);
+      expect(existsSync(env.file(other.id))).toBe(true);
+      expect(Object.keys(history(env.dir).branches!).sort()).toEqual([id, other.id].sort());
+      // Asked again, once told, each goes.
+      await env.orch.deleteConversation(other.id);
+      expect(Object.keys(history(env.dir).branches!)).toEqual([id]);
+      await env.orch.clearHistory({ designsTold: [] });
       expect(history(env.dir).branches).toBeUndefined();
     });
 

@@ -5709,8 +5709,12 @@ export interface BuilderApi {
       revision: number,
       workspaceKey: string
     ): Promise<{ organization: ConversationOrganization; revision: number }>;
-    /** Delete one stored conversation; the open one is replaced by a new conversation. Resolves with the open one. */
-    deleteConversation(id: string, workspaceKey: string): Promise<Conversation>;
+    /**
+     * Delete one stored conversation; the open one is replaced by a new conversation. Resolves with the open one.
+     * `designKept`: its question said its own design stays (designsLost didn't name it, #5429); main refuses the delete
+     * if that design would go now.
+     */
+    deleteConversation(id: string, workspaceKey: string, designKept?: boolean): Promise<Conversation>;
     /**
      * What deleting conversation `id` (null: clearing the history) would lose of the designs (#5429), asked as its
      * confirmation is: the IDs of the conversations whose own design is not on the site and no other conversation keeps,
@@ -5729,8 +5733,11 @@ export interface BuilderApi {
      * Only in the opening `workspaceKey`.
      */
     forkPoints(id: string, workspaceKey: string): Promise<ConversationForkPoints>;
-    /** `workspaceKey` is the opening of the project the user confirmed this in; main refuses any other. */
-    clearHistory(workspaceKey?: string): Promise<Conversation>;
+    /**
+     * `workspaceKey` is the opening of the project the user confirmed this in; main refuses any other. `designsTold`: the
+     * conversations its question said lose their own designs (#5429); main refuses if another's would go now too.
+     */
+    clearHistory(workspaceKey?: string, designsTold?: string[]): Promise<Conversation>;
     /**
      * Compact the open conversation (#4543): its messages before the newest exchange reach the model through the summary
      * from then on. Refused while a request runs, and when it would leave nothing shorter.

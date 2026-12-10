@@ -21,6 +21,12 @@ import { normalizeOrganization, type ConversationOrganization } from '@shared/co
 import { GENERATED_FILE_ID, generatedFilesDir, generatedFileStoredName, storedGeneratedFiles } from '@shared/chat-downloads';
 import { type ActiveRun, type ForkStart, type OrchestratorDeps, type RunSession, type RunTranscript } from './orchestrator-shared';
 
+/** Why a delete the author was told keeps its design is refused once that design would go with it (#5429). */
+export const DESIGN_GOES_NOW = 'Its design would go with it now, and can’t be reopened. Delete it again to see what goes.';
+/** Why a Clear history is refused once a design the author wasn't told of would go with it (#5429). */
+export const DESIGNS_GO_NOW =
+  'Another conversation’s design would go with it now, and can’t be reopened. Clear history again to see what goes.';
+
 /**
  * Whether conversation `id`'s generated files folder is the conversation's own (#1926): reached from the project's
  * private folder (`local`, its `.siteorigin`) through plain folders only, never through a link anywhere from that
@@ -1061,9 +1067,11 @@ export abstract class ConversationStore {
   /**
    * Delete one conversation and nothing else: the site, its undo history and every other conversation stay. Changes
    * queued before it land first; nothing asked for after it can open or name it. The open one gives way to a new
-   * conversation. A delete that fails leaves the conversation as it was, still listed and still saved.
+   * conversation. A delete that fails leaves the conversation as it was, still listed and still saved. `designKept`: the
+   * author was told its own design stays (#5429); one that would go now (another that kept it was deleted since, or the
+   * site moved off it) is refused, to be asked about again.
    */
-  async deleteConversation(id: string): Promise<Conversation> {
+  async deleteConversation(id: string, { designKept = false }: { designKept?: boolean } = {}): Promise<Conversation> {
     const session = this.deps.session();
     const dir = this.chatDir();
     if (!session || !dir) throw new Error('No project open');
@@ -1079,6 +1087,8 @@ export abstract class ConversationStore {
       await this.queueFileChange(async () => {
         if (session.readOnly) throw new Error(session.readOnly.reason);
         if (this.deps.session() !== session) throw new Error('The project changed, so the conversation was not deleted.');
+        // Read in turn with the deletes before it, whose branches are gone by now.
+        if (designKept && (await session.designsLost?.([id]))?.includes(id)) throw new Error(DESIGN_GOES_NOW);
         // Its generated files go first (#1926): a delete that can't remove them fails with the conversation still
         // listed, so it can be asked for again, and never leaves them behind a conversation that is gone. Only a folder
         // reached through plain folders is removed: never whatever a link leads to.
@@ -1121,7 +1131,11 @@ export abstract class ConversationStore {
     return this.conversation ?? (await this.loadConversations()).active;
   }
 
-  async clearHistory(): Promise<Conversation> {
+  /**
+   * `designsTold`: the conversations the author was told lose their own designs with it (#5429); a clear that would
+   * lose another's now is refused, to be asked about again.
+   */
+  async clearHistory({ designsTold }: { designsTold?: readonly string[] } = {}): Promise<Conversation> {
     if (this.deps.session()?.readOnly) return (await this.loadConversations()).active;
     this.notRunning('clearing the history');
     const session = this.deps.session();
@@ -1139,6 +1153,10 @@ export abstract class ConversationStore {
       // organizeConversations), even when there was nothing to clear.
       if (dir)
         await this.queueFileChange(async () => {
+          if (designsTold && session && this.deps.session() === session) {
+            const lost = (await session.designsLost?.(null)) ?? [];
+            if (lost.some((id) => !designsTold.includes(id))) throw new Error(DESIGNS_GO_NOW);
+          }
           // Only this opening's: a clear an earlier opening queued never turns this one's lists away.
           if (this.opening === opening) this.organizationRevision++;
           await fs.rm(dir, { recursive: true, force: true });

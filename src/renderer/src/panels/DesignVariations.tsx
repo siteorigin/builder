@@ -640,7 +640,7 @@ export function DesignVariations() {
     const heldNow = conversationEditHeldNow();
     if (heldNow) return toast(`“${m.title}” wasn’t deleted: ${heldNow}`, 'info');
     deleting.current.add(m.id);
-    const r = await api.ai.deleteConversation(m.id, opening).then(
+    const r = await api.ai.deleteConversation(m.id, opening, sure.designKept).then(
       (active) => ({ ok: true as const, active }),
       (e: unknown) => ({ ok: false as const, message: errorText(e) })
     );

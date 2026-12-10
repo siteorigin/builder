@@ -75,8 +75,8 @@ export function clearHistoryDetails(lost: readonly string[] | null): ConfirmDeta
   const text = !lost
     ? 'Any conversation’s design that isn’t on the canvas goes too, and can’t be reopened.'
     : lost.length === 1
-      ? 'The design of a conversation that isn’t on the canvas goes too, and can’t be reopened.'
-      : `The designs of ${lost.length} conversations that aren’t on the canvas go too, and can’t be reopened.`;
+      ? 'A conversation’s design isn’t on the canvas, so it goes too and can’t be reopened.'
+      : `${lost.length} conversations have designs that aren’t on the canvas, so those go too and can’t be reopened.`;
   return [{ kind: 'lose', text }, CANVAS_STAYS];
 }
 
@@ -88,19 +88,21 @@ const preparing = new Set<string>();
  * (forked from it or from one of them, in `list`) and the AI's changes to the site stay. Its own design goes too when
  * it isn't the one on the canvas, read from main as it is asked (#5429). `more` says what else follows where it is asked
  * (the stage closing), `key` lets the asker take the question back unanswered (withdrawConfirm), and `still` says
- * whether it is still wanted once main has answered. True to go ahead.
+ * whether it is still wanted once main has answered. Null for no; to go ahead, whether it said its design stays, which
+ * the delete passes on so main refuses it if that design would go after all (ai.deleteConversation).
  */
 export async function askDeleteConversation(
   c: ConversationSummary,
   list: readonly ConversationSummary[],
   opening: string,
   { more = [], key, still }: { more?: ConfirmDetail[]; key?: string; still?: () => boolean } = {}
-): Promise<boolean> {
+): Promise<{ designKept: boolean } | null> {
   // A second press while main reads it asks nothing more.
-  if (preparing.has(c.id)) return false;
+  if (preparing.has(c.id)) return null;
   preparing.add(c.id);
   const lost = await designsLost(c.id, opening).finally(() => preparing.delete(c.id));
-  if (getState().snapshot?.workspaceKey !== opening || (still && !still())) return false;
+  if (getState().snapshot?.workspaceKey !== opening || (still && !still())) return null;
+  const designKept = !!lost && !lost.includes(c.id);
   const s = getState();
   // Follow-ups queued in it (#1998, #4540) are unsent too.
   const unsent =
@@ -128,9 +130,9 @@ export async function askDeleteConversation(
       // Its own design, when the canvas holds another's and no other conversation keeps it (#5429).
       ...(!lost
         ? [{ kind: 'lose' as const, text: 'If its design isn’t the one on the canvas, that goes too and can’t be reopened.' }]
-        : lost.includes(c.id)
-          ? [{ kind: 'lose' as const, text: 'Its design isn’t the one on the canvas, so it goes too and can’t be reopened.' }]
-          : []),
+        : designKept
+          ? []
+          : [{ kind: 'lose' as const, text: 'Its design isn’t the one on the canvas, so it goes too and can’t be reopened.' }]),
       ...(kids.length
         ? [
             {
@@ -143,7 +145,7 @@ export async function askDeleteConversation(
           ]
         : []),
       ...more,
-      lost && !lost.includes(c.id) ? SITE_STAYS : CANVAS_STAYS,
+      designKept ? SITE_STAYS : CANVAS_STAYS,
       { kind: 'final' as const, text: 'A deleted conversation can’t be brought back.' }
     ],
     confirmLabel: 'Delete conversation',
@@ -151,7 +153,7 @@ export async function askDeleteConversation(
     icon: 'delete',
     ...(key ? { key } : {})
   });
-  return yes === true;
+  return yes === true ? { designKept } : null;
 }
 
 /**

@@ -2191,14 +2191,10 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       await ask(['c_a', 'c_b']);
       expect(await page.evaluate("so.calls('ai.designsLost')")).toEqual([[null, 'w']]);
       expect(await details()).toEqual([
-        'The designs of 2 conversations that aren’t on the canvas go too, and can’t be reopened.',
+        '2 conversations have designs that aren’t on the canvas, so those go too and can’t be reopened.',
         'The design on the canvas stays, and you can still undo its changes.',
         'Deleted conversations can’t be brought back.'
       ]);
-      await page.evaluate('so.confirm(false)');
-      await page.waitForFunction('so.confirming() === null');
-      await ask(['c_a']);
-      expect((await details())[0]).toBe('The design of a conversation that isn’t on the canvas goes too, and can’t be reopened.');
       await page.evaluate('so.confirm(false)');
       await page.waitForFunction('so.confirming() === null');
       // None off the canvas: every change the AI made stays on the site, as before.
@@ -2208,7 +2204,14 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
         'Deleted conversations can’t be brought back.'
       ]);
       await page.evaluate('so.confirm(false)');
+      await page.waitForFunction('so.confirming() === null');
       expect(await page.evaluate("so.calls('ai.clearHistory')")).toEqual([]);
+      await ask(['c_a']);
+      expect((await details())[0]).toBe('A conversation’s design isn’t on the canvas, so it goes too and can’t be reopened.');
+      // Confirmed, main is told which it said go, to refuse a clear that would lose another's by now.
+      await page.evaluate('so.confirm(true)');
+      await expect.poll(() => page.evaluate("so.calls('ai.clearHistory')")).toEqual([['w', ['c_a']]]);
+      await page.waitForFunction("so.shown() === 'c_clear'");
     });
 
     it('pauses the queue when Stop is pressed outside the chat, even if the request then ends cleanly (#4540)', async () => {

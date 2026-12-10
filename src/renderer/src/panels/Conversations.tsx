@@ -483,7 +483,7 @@ export function ConversationsModal({
     if (conversationEditHeldNow()) return;
     setBusy({ id: c.id, what: 'delete' });
     setError(null);
-    const r = await api.ai.deleteConversation(c.id, opening).then(
+    const r = await api.ai.deleteConversation(c.id, opening, yes.designKept).then(
       (active) => ({ ok: true as const, active }),
       (err: unknown) => ({ ok: false as const, message: errorText(err) })
     );
