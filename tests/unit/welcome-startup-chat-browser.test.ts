@@ -267,22 +267,31 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
         { type: 'started', runId: 'run-1', user: { role: 'user', runId: 'run-1', text: 'A bakery with online orders' } },
         { type: 'model', runId: 'run-1', model: BUNDLED },
         { type: 'tool', runId: 'run-1', step: { callId: 'c1', name: 'search_designs', status: 'running' } },
-        { type: 'text', runId: 'run-1', delta: 'Here are **two** designs' }
+        { type: 'text', runId: 'run-1', delta: 'Here are ' },
+        { type: 'text', runId: 'run-1', delta: '**two** designs' }
       );
       await expect.poll(() => finder(page).locator('.msg-user').innerText()).toContain('A bakery with online orders');
       await expect.poll(() => finder(page).locator('.activity-list').innerText()).toContain('Searching the designs');
+      expect(await finder(page).locator('.msg-ai .text').innerText()).toBe('Here are two designs');
       expect(await finder(page).locator('.msg-ai .text strong').innerText()).toBe('two');
       expect(await finder(page).getByRole('log').getAttribute('aria-busy')).toBe('true');
       await finder(page).getByRole('button', { name: 'Stop', exact: true }).click();
       await expect.poll(async () => (await calls(page, 'ai.startupChatStop')).map((c) => c.args[0])).toEqual(['run-1']);
       await emit(page, { type: 'stopped', runId: 'run-1', reason: 'user' });
       await expect.poll(() => finder(page).locator('.finder-ended').innerText()).toContain('Stopped.');
-      // What it had written stays, with the step it was taking marked as stopped.
+      // What it had written stays, with the step it was taking marked as stopped, and the log is idle again.
       expect(await finder(page).locator('.msg-ai .text').innerText()).toContain('Here are two designs');
+      expect(await finder(page).locator('.activity.stopped').count()).toBe(1);
+      expect(await finder(page).locator('.activity-list .spinner, .activity.running').count()).toBe(0);
+      expect(await finder(page).getByRole('log').getAttribute('aria-busy')).toBeNull();
+      // Start over clears the conversation and what was being written, and the box keeps the focus.
+      await box(page).fill('Half a thought');
       await finder(page).getByRole('button', { name: 'Start over', exact: true }).click();
       await expect.poll(async () => (await calls(page, 'ai.startupChatReset')).length).toBe(1);
       await expect.poll(() => finder(page).locator('.msg-user').count()).toBe(0);
       await expect.poll(() => finder(page).getByRole('heading', { name: 'Describe the site you want' }).count()).toBe(1);
+      expect(await box(page).inputValue()).toBe('');
+      await expect.poll(() => focused(page)).toBe('Describe the site you want');
       // Closed, the hero's prompt is back, with the focus.
       await finder(page).getByRole('button', { name: 'Close Find a design', exact: true }).click();
       await expect
@@ -315,8 +324,8 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
 
       await box(page).fill('A portfolio for a potter');
       await box(page).press('Enter');
-      // Settings' own model, left for main to read as it sends.
-      await expect.poll(() => sent(page)).toEqual([{ text: 'A portfolio for a potter' }]);
+      // The model the composer shows, named, so Settings changed meanwhile never send it elsewhere.
+      await expect.poll(() => sent(page)).toEqual([{ text: 'A portfolio for a potter', model: { provider: 'openai', model: 'gpt-a' } }]);
       expect(await box(page).inputValue()).toBe('');
       await emit(
         page,
@@ -339,6 +348,8 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       expect(await finder(page).locator('.activity-list').count()).toBe(0);
       await finder(page).getByRole('button', { name: 'Show 1 step', exact: true }).click();
       expect(await finder(page).locator('.activity-list').innerText()).toContain('Searched the designs');
+      await finder(page).getByRole('button', { name: 'Hide steps', exact: true }).click();
+      expect(await finder(page).locator('.activity-list').count()).toBe(0);
 
       // Another model for this chat alone.
       await finder(page).getByRole('button', { name: 'This chat: GPT A. Change this chat’s model', exact: true }).click();
@@ -346,7 +357,16 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       await menu.waitFor();
       expect(await menu.getByRole('menuitemradio', { name: /^Default:/ }).getAttribute('aria-checked')).toBe('true');
       await menu.getByRole('menuitemradio', { name: 'GPT B, OpenAI', exact: true }).click();
-      await finder(page).getByRole('button', { name: 'This chat: GPT B. Change this chat’s model', exact: true }).waitFor();
+      const picked = finder(page).getByRole('button', { name: 'This chat: GPT B. Change this chat’s model', exact: true });
+      await picked.waitFor();
+      await picked.click();
+      await menu.waitFor();
+      expect(await menu.getByRole('menuitemradio', { name: 'GPT B, OpenAI', exact: true }).getAttribute('aria-checked')).toBe('true');
+      expect(await menu.getByRole('menuitemradio', { name: /^Default:/ }).getAttribute('aria-checked')).toBe('false');
+      await page.keyboard.press('Escape');
+      await expect.poll(() => menu.count()).toBe(0);
+      // Escape in the menu closes only the menu.
+      expect(await finder(page).count()).toBe(1);
       await box(page).fill('Something darker');
       await box(page).press('Enter');
       await expect
@@ -361,11 +381,25 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       await page.dispatchEvent('.welcome-main', 'dragenter', { dataTransfer, bubbles: true, cancelable: true });
       await page.locator('.welcome-drop').waitFor();
       await page.dispatchEvent('.welcome-drop', 'dragleave', { dataTransfer, bubbles: true, cancelable: true });
+      await expect.poll(() => page.locator('.welcome-drop').count()).toBe(0);
 
-      // Closed, the focus goes back to the rail's entry.
-      await finder(page).getByRole('button', { name: 'Close Find a design', exact: true }).click();
+      // Escape in the finder closes it, and the focus goes back to the rail's entry.
+      await box(page).focus();
+      await page.keyboard.press('Escape');
       await expect.poll(() => finder(page).count()).toBe(0);
       await expect.poll(() => focused(page)).toBe('Find a design with AI');
+
+      // Too narrow for three columns, it lies over the pane, which is out of reach until a click there closes it.
+      await page.setViewportSize({ width: 900, height: 700 });
+      await entry(page).click();
+      await finder(page).waitFor();
+      expect(await page.locator('.welcome-main').getAttribute('inert')).not.toBeNull();
+      const [over, side] = await Promise.all([finder(page).boundingBox(), page.locator('.welcome-side').boundingBox()]);
+      expect(over!.x).toBeGreaterThanOrEqual(side!.x + side!.width - 0.5);
+      expect(await entry(page).isEnabled()).toBe(true);
+      await page.mouse.click(side!.x + side!.width + 40, 400);
+      await expect.poll(() => finder(page).count()).toBe(0);
+      expect(await page.locator('.welcome-main').getAttribute('inert')).toBeNull();
       expect(errors).toEqual([]);
     } finally {
       await close();
@@ -382,6 +416,8 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       await finder(page).waitFor();
       await finder(page).getByRole('heading', { name: 'Connect an AI provider' }).waitFor();
       expect(await box(page).count()).toBe(0);
+      // With no box, the finder's heading takes the focus.
+      await expect.poll(() => focused(page)).toBe('Find a design');
       for (const name of ['Use free SiteOrigin AI', 'Connect a provider', 'Set up a local server', 'Turn off AI features'])
         expect(await finder(page).getByRole('button', { name, exact: true }).count(), name).toBe(1);
       // The free tier is the finder's own choice: the box comes, and Settings stay as they are.
@@ -414,11 +450,22 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       await notice.waitFor();
       expect(await notice.innerText()).toContain('Can’t use your local model server.');
       expect(await notice.innerText()).toContain('Could not connect to the server.');
-      // The server answers now: checked again, the notice goes.
+      // Checked again while the server still doesn't answer: the notice stays, with what the check said now.
+      const still = provider('local', true, { check: { ok: false, stage: 'server', message: 'The server refused the connection.' } });
+      await page.evaluate(`window.__providers = ${json([...OPENAI.slice(0, 3), still])}`);
+      await notice.getByRole('button', { name: 'Check again', exact: true }).click();
+      await expect.poll(() => notice.innerText()).toContain('The server refused the connection.');
+      expect(await calls(page, 'ai.localModels')).toHaveLength(1);
+      // The server answers now: checked again, the notice goes, and a message goes to it.
       await page.evaluate(`window.__providers = ${json([...OPENAI.slice(0, 3), provider('local', true, { check: { ok: true } })])}`);
       await notice.getByRole('button', { name: 'Check again', exact: true }).click();
-      await expect.poll(async () => (await calls(page, 'ai.localModels')).length).toBeGreaterThan(0);
       await expect.poll(() => notice.count()).toBe(0);
+      expect(await calls(page, 'ai.localModels')).toHaveLength(2);
+      await box(page).fill('A site for a choir');
+      await box(page).press('Enter');
+      await expect
+        .poll(async () => (await sent(page))[0])
+        .toMatchObject({ text: 'A site for a choir', model: { provider: 'local', model: null } });
       expect(errors).toEqual([]);
     } finally {
       await close();
@@ -427,7 +474,8 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
 
   it('offers no way in while AI features are off, and goes when they are turned off', async () => {
     sequence = 0;
-    const off = await open({ recents: [], settings: settings({ enabled: false }), bundled: READY });
+    // A hosted model is ready, so nothing but AI features being off keeps the hero's prompt away.
+    const off = await open({ recents: [], settings: settings({ enabled: false }), providers: OPENAI, bundled: READY });
     try {
       expect(await off.page.locator('.hero-finder').count()).toBe(0);
       expect(await entry(off.page).count()).toBe(0);
@@ -440,11 +488,24 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
     try {
       await entry(page).click();
       await finder(page).waitFor();
-      await page.evaluate(
-        `window.__store.setState({ settings: { ...window.__settings, ai: { ...window.__settings.ai, enabled: false } } })`
-      );
+      await box(page).fill('A bakery');
+      await box(page).press('Enter');
+      await emit(page, { type: 'started', runId: 'run-1', user: { role: 'user', runId: 'run-1', text: 'A bakery' } });
+      await finder(page).getByRole('button', { name: 'Stop', exact: true }).waitFor();
+      const setAi = (enabled: boolean) =>
+        page.evaluate(
+          `window.__store.setState({ settings: { ...window.__settings, ai: { ...window.__settings.ai, enabled: ${enabled} } } })`
+        );
+      await setAi(false);
+      // Main stops the run as AI features go off.
+      await emit(page, { type: 'stopped', runId: 'run-1', reason: 'ai-off' });
       await expect.poll(() => finder(page).count()).toBe(0);
       expect(await entry(page).count()).toBe(0);
+      // Turned on again, the way in is back, and the finder stays closed until it is used.
+      await setAi(true);
+      await entry(page).waitFor();
+      await page.waitForTimeout(100);
+      expect(await finder(page).count()).toBe(0);
       expect(errors).toEqual([]);
     } finally {
       await close();
@@ -479,33 +540,64 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
         .toEqual({ text: 'Something warmer', model: { provider: 'openai', model: 'gpt-a' } });
       const question =
         'Earlier messages in this chat stayed on this computer. If this one goes to GPT A, they can go there too, with it or with a later message.';
-      await emit(
-        page,
-        { type: 'started', runId: 'run-2', user: { role: 'user', runId: 'run-2', text: 'Something warmer' } },
-        { type: 'model', runId: 'run-2', model: GPT_A },
-        { type: 'failed', runId: 'run-2', error: { code: 'share', message: question } }
-      );
+      const refuse = (runId: string) =>
+        emit(
+          page,
+          { type: 'started', runId, user: { role: 'user', runId, text: 'Something warmer' } },
+          { type: 'model', runId, model: GPT_A },
+          { type: 'failed', runId, error: { code: 'share', message: question } }
+        );
+      await refuse('run-2');
       const asked = finder(page).getByRole('group', { name: question });
       await asked.waitFor();
-      await asked.getByRole('button', { name: 'Send to GPT A', exact: true }).click();
-      await expect
-        .poll(async () => (await sent(page))[2])
-        .toEqual({
-          text: 'Something warmer',
-          model: { provider: 'openai', model: 'gpt-a' },
-          shareHistory: 'run-2'
-        });
-      // Cancel instead puts the message back in the box, to send elsewhere or not at all.
-      await emit(
-        page,
-        { type: 'started', runId: 'run-3', user: { role: 'user', runId: 'run-3', text: 'Something warmer' } },
-        { type: 'model', runId: 'run-3', model: GPT_A },
-        { type: 'failed', runId: 'run-3', error: { code: 'share', message: question } }
-      );
+      // Cancel puts the message back in the box, ahead of anything written since, to send elsewhere or not at all.
+      await box(page).fill('And a menu page');
       await asked.getByRole('button', { name: 'Cancel', exact: true }).click();
       await expect.poll(() => asked.count()).toBe(0);
-      expect(await box(page).inputValue()).toBe('Something warmer');
+      expect(await box(page).inputValue()).toBe('Something warmer\n\nAnd a menu page');
+      expect(await sent(page)).toHaveLength(2);
+
+      // Asked again, and agreed to after the menu has moved on: the message goes to the model the question named.
+      await box(page).fill('Something warmer');
+      await box(page).press('Enter');
+      await expect.poll(async () => (await sent(page)).length).toBe(3);
+      await refuse('run-3');
+      await asked.waitFor();
+      await finder(page).getByRole('button', { name: 'This chat: GPT A. Change this chat’s model', exact: true }).click();
+      await page.getByRole('menuitemradio', { name: 'GPT B, OpenAI', exact: true }).click();
+      await asked.getByRole('button', { name: 'Send to GPT A', exact: true }).click();
+      await expect.poll(async () => (await sent(page)).length).toBe(4);
+      expect((await sent(page))[3]).toEqual({
+        text: 'Something warmer',
+        model: { provider: 'openai', model: 'gpt-a' },
+        shareHistory: 'run-3'
+      });
       expect(await calls(page, 'app.setSettings')).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  });
+
+  it('sends a failed message again to the model it was meant for, not to whatever the default falls back to now', async () => {
+    sequence = 0;
+    const { page, errors, close } = await open({ recents: [project(1)], providers: OPENAI, bundled: READY });
+    try {
+      await entry(page).click();
+      await box(page).fill('A bakery');
+      await box(page).press('Enter');
+      await expect.poll(() => sent(page)).toEqual([{ text: 'A bakery', model: 'bundled' }]);
+      // It failed before the model answered, and the on-device model then went back to getting ready.
+      await emit(
+        page,
+        { type: 'started', runId: 'run-1', user: { role: 'user', runId: 'run-1', text: 'A bakery' } },
+        { type: 'failed', runId: 'run-1', error: { code: 'model', message: 'The model stopped answering.' } }
+      );
+      await page.evaluate(`window.__emit('ai:bundledModel', { state: 'warming' })`);
+      await finder(page).getByRole('button', { name: 'This chat: GPT A. Change this chat’s model', exact: true }).waitFor();
+      await finder(page).getByRole('button', { name: 'Try again', exact: true }).click();
+      // Still on this computer: main says the on-device model isn't ready, rather than the brief going to OpenAI.
+      await expect.poll(async () => (await sent(page))[1]).toEqual({ text: 'A bakery', model: 'bundled' });
       expect(errors).toEqual([]);
     } finally {
       await close();

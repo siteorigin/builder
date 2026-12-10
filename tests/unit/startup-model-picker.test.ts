@@ -71,6 +71,9 @@ describe('the design finder’s model (#5339)', () => {
     expect(
       startupTarget(undefined, ai({ provider: 'local', local: { ...ai().local, modelsByServer: { [LOCAL_URL]: 'qwen' } } }), NONE)
     ).toEqual({ kind: 'model', provider: 'local', id: 'qwen', localServer: LOCAL_URL });
+    // The on-device model while it is ready, even with Settings routing; an explicit routing choice routes.
+    expect(startupTarget(undefined, ai({ routing: 'automatic' }), READY)).toEqual({ kind: 'bundled' });
+    expect(startupTarget('automatic', ai(), READY)).toEqual({ kind: 'routed' });
     // A choice of its own wins over both.
     expect(startupTarget({ provider: 'anthropic', model: 'claude-a' }, ai(), READY)).toEqual({
       kind: 'model',
@@ -80,25 +83,52 @@ describe('the design finder’s model (#5339)', () => {
     });
   });
 
-  it('says whether the target can take a message: ready, getting ready, to set up, or a local server that failed', () => {
-    const t = (choice: Parameters<typeof startupTarget>[0], a = ai(), b: typeof READY | typeof NONE | typeof WARMING = NONE) =>
-      startupReadiness(startupTarget(choice, a, b), ALL, b).kind;
-    expect(t(undefined, ai(), READY)).toBe('ready');
-    expect(t('bundled', ai(), WARMING)).toBe('warming');
+  it('says whether the target can take a message: ready, getting ready, gone, to set up, or a local model that failed', () => {
+    const t = (choice: Parameters<typeof startupTarget>[0], a = ai(), b: typeof READY | typeof NONE | typeof WARMING = NONE, p = ALL) =>
+      startupReadiness(startupTarget(choice, a, b), p, b, a);
+    expect(t(undefined, ai(), READY)).toEqual({ kind: 'ready' });
+    expect(t('bundled', ai(), WARMING)).toEqual({ kind: 'warming' });
+    expect(t('bundled', ai(), NONE)).toEqual({ kind: 'unavailable' });
     // A fresh install: OpenAI is Settings' provider, with no key.
-    expect(startupReadiness(startupTarget(undefined, ai(), NONE), [status('siteorigin', true), status('openai', false)], NONE)).toEqual({
-      kind: 'setup',
-      provider: 'openai'
+    expect(t(undefined, ai(), NONE, [status('siteorigin', true), status('openai', false)])).toEqual({ kind: 'setup', provider: 'openai' });
+    expect(t(undefined, ai({ provider: 'siteorigin' }))).toEqual({ kind: 'ready' });
+    expect(t(undefined, ai({ routing: 'automatic' }))).toEqual({ kind: 'ready' });
+    // The free tier's last check found its allowance used: still offered, with what the check said.
+    const used = { ok: false as const, cause: 'quota' as const, message: 'Your free SiteOrigin AI allowance is used up for now.' };
+    expect(
+      t(undefined, ai({ provider: 'siteorigin' }), NONE, [status('siteorigin', true, { serviceCheck: used }), ...ALL.slice(1)])
+    ).toEqual({
+      kind: 'ready',
+      note: used.message
     });
-    expect(t(undefined, ai({ provider: 'siteorigin' }))).toBe('ready');
-    expect(t(undefined, ai({ routing: 'automatic' }))).toBe('ready');
-    const failed = [...ALL.slice(0, 3), status('local', true, { check: { ok: false, stage: 'server', message: 'Nothing answered.' } })];
-    expect(startupReadiness(startupTarget(undefined, ai({ provider: 'local' }), NONE), failed, NONE)).toEqual({
+
+    // The local server failed its check of the model Settings name on it.
+    const remote = 'http://10.0.0.5:8080/v1';
+    const qwen = (baseURL = LOCAL_URL) =>
+      ai({ provider: 'local', local: { ...ai().local, baseURL, modelsByServer: { [baseURL]: 'qwen' } } });
+    const failing = (stage: 'server' | 'chat') => [
+      ...ALL.slice(0, 3),
+      status('local', true, { check: { ok: false, stage, message: 'Nothing answered.' } })
+    ];
+    expect(t(undefined, qwen(), NONE, failing('server'))).toEqual({
       kind: 'not-ready',
       provider: 'local',
+      stage: 'server',
       message: 'Nothing answered.',
       remote: false
     });
+    expect(t(undefined, qwen(remote), NONE, failing('chat'))).toEqual({
+      kind: 'not-ready',
+      provider: 'local',
+      stage: 'chat',
+      message: 'Nothing answered.',
+      remote: true
+    });
+    // Another model on that server, chosen in the finder, wasn't the one checked.
+    expect(t({ provider: 'local', model: 'llama', localServer: LOCAL_URL }, qwen(), NONE, failing('chat'))).toEqual({ kind: 'ready' });
+    expect(t({ provider: 'local', model: 'qwen', localServer: LOCAL_URL }, qwen(), NONE, failing('chat')).kind).toBe('not-ready');
+    // One chosen on a server Settings have since moved from can't be sent to.
+    expect(t({ provider: 'local', model: 'qwen', localServer: remote }, qwen(), NONE, ALL)).toEqual({ kind: 'setup', provider: 'local' });
   });
 
   it('lists the default and the on-device model first, then each provider’s models with no routing row, ticking its own choice', () => {
@@ -123,7 +153,12 @@ describe('the design finder’s model (#5339)', () => {
       shape(startupPickerRows(ALL, ai(), listing, WARMING, { provider: 'openai', model: 'gpt-b' })).filter((r) => r.startsWith('✓'))
     ).toEqual(['✓ openai:gpt-b']);
     expect(shape(startupPickerRows(ALL, ai(), listing, WARMING, 'bundled'))[1]).toBe('✓ bundled (getting ready)');
-    expect(shape(startupPickerRows(ALL, ai(), listing, NONE, undefined))).not.toContain('  bundled');
+    const gone = startupPickerRows(ALL, ai(), listing, NONE, undefined);
+    expect(gone.some((r) => r.kind === 'bundled')).toBe(false);
+    expect(gone[0]).toMatchObject({ kind: 'default', description: 'The model in AI settings, now GPT A' });
+    expect(startupPickerRows(ALL, ai(), listing, READY, undefined)[0]).toMatchObject({
+      description: 'The on-device model while it is ready, else GPT A from AI settings'
+    });
   });
 
   it('gives every model row a choice main accepts as it is, a local one for the server that listed it', () => {
@@ -142,11 +177,41 @@ describe('the design finder’s model (#5339)', () => {
     expect(startupPickerRows(ALL, ai(), elsewhere, NONE, undefined).some((r) => r.kind === 'model' && r.provider === 'local')).toBe(false);
   });
 
-  it('names the on-device model when it sends there by default, so a model that stops never lets it go elsewhere', () => {
-    expect(sendChoice(undefined, { kind: 'bundled' })).toBe('bundled');
-    expect(sendChoice(undefined, { kind: 'model', provider: 'openai', id: 'gpt-a' })).toBeUndefined();
-    expect(sendChoice(undefined, { kind: 'routed' })).toBeUndefined();
+  it('names the model the composer shows when it sends by default, so it never goes elsewhere meanwhile', () => {
+    const remote = 'http://10.0.0.5:8080/v1';
+    for (const [target, want] of [
+      [{ kind: 'bundled' }, 'bundled'],
+      [{ kind: 'routed' }, 'automatic'],
+      [
+        { kind: 'model', provider: 'openai', id: 'gpt-a' },
+        { provider: 'openai', model: 'gpt-a' }
+      ],
+      [
+        { kind: 'model', provider: 'anthropic', id: 'claude-x' },
+        { provider: 'anthropic', model: 'claude-x' }
+      ],
+      [
+        { kind: 'model', provider: 'siteorigin', id: null },
+        { provider: 'siteorigin', model: SITEORIGIN_AI_MODEL.id }
+      ],
+      [
+        { kind: 'model', provider: 'local', id: 'qwen', localServer: remote },
+        { provider: 'local', model: 'qwen', localServer: remote }
+      ],
+      [
+        { kind: 'model', provider: 'local', id: null, localServer: LOCAL_URL },
+        { provider: 'local', model: null, localServer: LOCAL_URL }
+      ]
+    ] as const) {
+      expect(sendChoice(undefined, target)).toEqual(want);
+      expect(readStartupModelChoice(sendChoice(undefined, target))).toEqual(want);
+    }
+    // Where it names no model, main reads Settings.
+    expect(sendChoice(undefined, { kind: 'model', provider: 'openai', id: null })).toBeUndefined();
+    expect(sendChoice(undefined, { kind: 'model', provider: 'local', id: 'qwen', localServer: null })).toBeUndefined();
+    // The finder's own choice goes as it is.
     expect(sendChoice({ provider: 'openai', model: 'gpt-b' }, { kind: 'bundled' })).toEqual({ provider: 'openai', model: 'gpt-b' });
+    expect(sendChoice('automatic', { kind: 'bundled' })).toBe('automatic');
   });
 
   it('pins a shared message to the model the author agreed to, as a choice main accepts', () => {

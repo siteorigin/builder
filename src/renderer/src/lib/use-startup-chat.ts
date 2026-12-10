@@ -6,7 +6,6 @@ import {
   clearStartupEnded,
   EMPTY_STARTUP_CHAT,
   refuseStartupMessage,
-  startupChatKnown,
   takeStartupSnapshot,
   type StartupChatView
 } from './startup-chat-view';
@@ -53,6 +52,8 @@ export interface StartupChat {
    * question the author has agreed to. Answers whether a run started; a refusal is shown as the ended exchange.
    */
   send(text: string, model: StartupChatModelChoice | undefined, shareHistory?: string): Promise<boolean>;
+  /** The model a run of this conversation was sent to, as the finder named it: `has` false for a run it didn't send. */
+  sentWith(runId: string): { has: boolean; model: StartupChatModelChoice | undefined };
   stop(): void;
   /** Start over: main forgets the conversation, and stops a run under way. */
   reset(): Promise<void>;
@@ -78,13 +79,16 @@ export function useStartupChat(): StartupChat {
   const sendingNow = useRef(false);
   // Each Start over: a send answered after one is from the conversation it cleared, and says nothing about this one.
   const epoch = useRef(0);
+  // The model each run was sent to, so sending one again never goes somewhere else.
+  const sent = useRef(new Map<string, StartupChatModelChoice | undefined>());
   const mounted = useRef(true);
   const commit = useCallback((next: StartupChatView) => {
     if (!mounted.current || next === current.current) return;
     current.current = next;
     setView(next);
   }, []);
-  const snapshot = useRef<(state: StartupChatState) => void>(() => undefined);
+  // Main's state after a Start over, from its answer: applied as its own `state` event is, whichever comes first.
+  const resetTo = useRef<(state: StartupChatState) => void>(() => undefined);
 
   useEffect(() => {
     mounted.current = true;
@@ -110,6 +114,9 @@ export function useStartupChat(): StartupChat {
     };
     /** Apply every waiting event that follows on from the view; the rest wait for the events before them. */
     const drain = () => {
+      // A reset replaces the conversation: what came before it no longer needs the events it waits for.
+      const reset = waiting.findLastIndex((e) => e.type === 'state');
+      if (reset > 0) waiting = waiting.slice(reset);
       let next = current.current;
       let behind = false;
       const rest: StartupChatEvent[] = [];
@@ -132,16 +139,20 @@ export function useStartupChat(): StartupChat {
       commit(takeStartupSnapshot(current.current, state));
       drain();
     };
-    snapshot.current = (state) => {
-      if (live) take(state);
+    const hear = (e: StartupChatEvent) => {
+      waiting.push(e);
+      waiting.sort((a, b) => order(a) - order(b));
+      return drain();
+    };
+    resetTo.current = (state) => {
+      if (live) hear({ type: 'state', state });
     };
     const off = api.on('ai:startupChat', (raw) => {
       const e = readEvent(raw);
       if (!live || !e) return;
-      waiting.push(e);
-      waiting.sort((a, b) => order(a) - order(b));
-      // Before the first snapshot nothing can be applied; one asked for since, while still behind, catches up.
-      if (drain() && startupChatKnown(current.current)) ask();
+      // Behind (before the first snapshot, or after a missed event): the snapshot is read again, unless a read is
+      // already on its way, so a first read that failed is tried again with the next event.
+      if (hear(e)) ask();
     });
     // Heard first, then asked, so no event falls between the snapshot and the first event applied after it.
     ask();
@@ -172,7 +183,8 @@ export function useStartupChat(): StartupChat {
           ...(shareHistory ? { shareHistory } : {})
         });
         if (from !== epoch.current || !mounted.current) return false;
-        if (!r.ok) refuse(text, r.error);
+        if (r.ok) sent.current.set(r.runId, model);
+        else refuse(text, r.error);
         return r.ok;
       } catch (e) {
         if (from === epoch.current && mounted.current) refuse(text, { code: 'model', message: `The message wasn’t sent: ${errorText(e)}` });
@@ -193,18 +205,19 @@ export function useStartupChat(): StartupChat {
 
   const reset = useCallback(async () => {
     epoch.current++;
+    sent.current.clear();
     setDraft('');
     try {
       const state = readState(await api.ai.startupChatReset());
-      if (state) snapshot.current(state);
-      // What the cleared conversation ended with goes with it, whichever of the answer and the event came first.
-      commit(clearStartupEnded(current.current));
+      if (state) resetTo.current(state);
     } catch {
       // Main's own `state` event, if it reset, says so; otherwise the conversation is as it was.
     }
-  }, [commit, setDraft]);
+  }, [setDraft]);
+
+  const sentWith = useCallback((runId: string) => ({ has: sent.current.has(runId), model: sent.current.get(runId) }), []);
 
   const dismiss = useCallback(() => commit(clearStartupEnded(current.current)), [commit]);
 
-  return { view, sending, draft, setDraft, send, stop, reset, dismiss };
+  return { view, sending, draft, setDraft, send, sentWith, stop, reset, dismiss };
 }

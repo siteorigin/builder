@@ -41,29 +41,47 @@ export function startupTarget(choice: StartupChatModelChoice | undefined, ai: Ai
 
 /**
  * Whether the finder can send to its target now:
- * - `ready`: it can, as far as the editor knows;
+ * - `ready`: it can, as far as the editor knows, with `note` saying what the free tier's last check found wrong;
  * - `warming`: the model on this computer was chosen and is getting ready;
- * - `setup`: the provider needs setting up first (no key, no local server);
- * - `not-ready`: the local server was set up but failed its last check, with what it said.
+ * - `unavailable`: the model on this computer was chosen and can't run now;
+ * - `setup`: the provider needs setting up first (no key, no local server, or not the server Settings now name);
+ * - `not-ready`: the local server and model Settings name failed their last check, with what it said.
  */
 export type StartupReadiness =
-  | { kind: 'ready' }
+  | { kind: 'ready'; note?: string }
   | { kind: 'warming' }
+  | { kind: 'unavailable' }
   | { kind: 'setup'; provider: ProviderId | null }
-  | { kind: 'not-ready'; provider: 'local'; message: string; remote: boolean };
+  | { kind: 'not-ready'; provider: 'local'; stage: 'server' | 'chat'; message: string; remote: boolean };
 
 export function startupReadiness(
   target: StartupTarget,
   providers: readonly ProviderStatus[],
-  bundled: BundledModelStatus
+  bundled: BundledModelStatus,
+  ai: Pick<Ai, 'local'>
 ): StartupReadiness {
-  if (target.kind === 'bundled') return bundled.state === 'ready' ? { kind: 'ready' } : { kind: 'warming' };
+  if (target.kind === 'bundled')
+    return bundled.state === 'ready' ? { kind: 'ready' } : bundled.state === 'warming' ? { kind: 'warming' } : { kind: 'unavailable' };
   // Routing always has the free tier to send to.
   if (target.kind === 'routed') return { kind: 'ready' };
   const status = providers.find((p) => p.id === target.provider);
   if (!status?.configured) return { kind: 'setup', provider: status ? target.provider : null };
-  if (target.provider === 'local' && status.check && !status.check.ok)
-    return { kind: 'not-ready', provider: 'local', message: status.check.message, remote: !!remoteServerHost(target.localServer) };
+  if (target.provider === 'siteorigin' && status.serviceCheck && !status.serviceCheck.ok)
+    return { kind: 'ready', note: status.serviceCheck.message };
+  if (target.provider !== 'local') return { kind: 'ready' };
+  // A model chosen on a server Settings no longer name: main won't send there (MOVED).
+  const server = localServerKey(ai.local.baseURL);
+  if ((target.localServer ?? null) !== server) return { kind: 'setup', provider: 'local' };
+  // The check is of the model Settings name on that server: another one the server lists may still answer.
+  const checked = (target.id ?? '') === localModelFor(ai.local);
+  if (checked && status.check && !status.check.ok)
+    return {
+      kind: 'not-ready',
+      provider: 'local',
+      stage: status.check.stage,
+      message: status.check.message,
+      remote: !!remoteServerHost(server)
+    };
   return { kind: 'ready' };
 }
 
@@ -169,13 +187,18 @@ export function sameChoice(a: StartupChatModelChoice | undefined, b: StartupChat
 }
 
 /**
- * The choice that sends the next message where the composer says it goes. The on-device model is named, so a model
- * that stops between the two never lets the message fall through to a provider elsewhere; Settings' default is left to
- * main, which reads Settings as they are when it sends.
+ * The choice that sends the next message where the composer says it goes, named, so the message never goes elsewhere:
+ * not to a provider while the on-device model stops between the two, nor to a model Settings changed to meanwhile.
+ * Left out only where the composer names no model (a hosted provider whose model Settings leave blank).
  */
 export function sendChoice(choice: StartupChatModelChoice | undefined, target: StartupTarget): StartupChatModelChoice | undefined {
   if (choice !== undefined) return choice;
-  return target.kind === 'bundled' ? 'bundled' : undefined;
+  if (target.kind === 'bundled') return 'bundled';
+  if (target.kind === 'routed') return 'automatic';
+  if (target.provider === 'siteorigin') return { provider: 'siteorigin', model: SITEORIGIN_AI_MODEL.id };
+  if (target.provider === 'local')
+    return target.localServer ? { provider: 'local', model: target.id, localServer: target.localServer } : undefined;
+  return target.id ? { provider: target.provider, model: target.id } : undefined;
 }
 
 /**

@@ -76,6 +76,7 @@ import { registerLinkOpener } from './lib/deep-links';
 import { useBundledModel } from './lib/bundled-model';
 import { useStartupChat, useStartupChoice } from './lib/use-startup-chat';
 import { sendChoice, startupReadiness, startupTarget } from './lib/startup-model-picker';
+import { localServerKey } from '@shared/local';
 import { isImeComposing } from './lib/ime';
 import { STARTUP_CHAT_TEXT_MAX } from '@shared/startup-chat';
 
@@ -234,8 +235,22 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   const finderChat = useStartupChat();
   const [finderChoice, setFinderChoice] = useStartupChoice();
   const finderTarget = settings ? startupTarget(finderChoice, settings.ai, bundled) : null;
-  const finderReady = !!finderTarget && startupReadiness(finderTarget, providers, bundled).kind === 'ready';
+  const finderReady = !!finderTarget && !!settings && startupReadiness(finderTarget, providers, bundled, settings.ai).kind === 'ready';
+  const settingsSaving = useStore((s) => s.settingsSaving > 0);
   const [finderOpen, setFinderOpen] = useState(false);
+  // A model chosen on a local server Settings have since moved from is no one's choice now: the default takes over.
+  const finderServer = settings ? localServerKey(settings.ai.local.baseURL) : null;
+  useEffect(() => {
+    if (finderChoice && typeof finderChoice === 'object' && finderChoice.provider === 'local' && finderChoice.localServer !== finderServer)
+      setFinderChoice(undefined);
+  }, [finderChoice, finderServer, setFinderChoice]);
+  // AI features turned off close the finder (main stops its run), and turned on again leave it closed.
+  useEffect(() => {
+    if (!aiOn) setFinderOpen(false);
+  }, [aiOn]);
+  // Too narrow for three columns, the finder lies over the pane: the pane is out of reach until it closes.
+  const narrow = useMediaMatch('(max-width: 999.98px)');
+  const finderOver = aiOn && finderOpen && narrow;
   // Counted up each time the finder should take the focus: opened by the author, or a message sent from the hero.
   const [finderFocus, setFinderFocus] = useState(0);
   const finderId = useId();
@@ -258,7 +273,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   /** First run: the hero's prompt starts the conversation, which carries on in the finder. */
   const sendHeroPrompt = () => {
     const text = heroPrompt.trim();
-    if (!text || !finderTarget || !finderReady || finderChat.sending || finderChat.view.active || opening) return;
+    if (!text || !finderTarget || !finderReady || finderChat.sending || finderChat.view.active || settingsSaving || opening) return;
     setHeroPrompt('');
     openFinder('hero');
     void finderChat.send(text, sendChoice(finderChoice, finderTarget));
@@ -1179,7 +1194,10 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
           <p>{t('foot.about')}</p>
         </footer>
       </aside>
-      <main className={`welcome-main${sparse.current === 'one' || sparse.current === 'few' ? ` sparse ${sparse.current}` : ''}`}>
+      <main
+        className={`welcome-main${sparse.current === 'one' || sparse.current === 'few' ? ` sparse ${sparse.current}` : ''}`}
+        inert={finderOver || undefined}
+      >
         <div className="sr-only" role="status">
           {openingNote}
         </div>
@@ -1421,8 +1439,10 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
         <AppearanceToggle disabled={!!opening} />
       </main>
       {/* Beside the pane, which stays as it was: a project can be made, opened or dropped while the finder is open. */}
+      {/* Over the pane in a narrow window: a click on what it covers closes it. */}
+      {finderOver && <div className="welcome-finder-scrim" aria-hidden="true" onClick={closeFinder} />}
       {aiOn && finderOpen && (
-        <Suspense fallback={<aside className="welcome-finder no-drag" aria-busy="true" />}>
+        <Suspense fallback={<aside className="welcome-finder" aria-busy="true" />}>
           <StartupFinder
             id={finderId}
             chat={finderChat}
@@ -1572,4 +1592,17 @@ function initials(name: string) {
     .slice(0, 2)
     .map((w) => [...w][0].toUpperCase())
     .join('');
+}
+
+/** Whether the window matches a media query now, and again whenever that changes. */
+function useMediaMatch(query: string): boolean {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const list = window.matchMedia(query);
+    const update = () => setMatches(list.matches);
+    update();
+    list.addEventListener('change', update);
+    return () => list.removeEventListener('change', update);
+  }, [query]);
+  return matches;
 }

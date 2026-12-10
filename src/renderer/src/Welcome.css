@@ -1682,6 +1682,19 @@
       width: min(380px, calc(100vw - var(--welcome-rail)));
       box-shadow: var(--shadow-lg);
     }
+    /* What it covers is out of reach until it closes, which a click there does. */
+    .welcome-finder-scrim {
+      position: fixed;
+      inset-block: 0;
+      inset-inline: var(--welcome-rail) 0;
+      z-index: 4;
+      background: color-mix(in srgb, var(--bg) 55%, transparent);
+    }
+  }
+  @media (min-width: 1000px) {
+    .welcome-finder-scrim {
+      display: none;
+    }
   }
   /* First run, with a model ready: the site described right away, under the one action. */
   .hero-finder {

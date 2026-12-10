@@ -134,6 +134,10 @@
   .welcome-finder .finder-composer {
     margin-top: 8px;
   }
+  /* A long message scrolls in its box before the box pushes Send out of a short window (the smallest under View zoom). */
+  .welcome-finder .finder-composer textarea {
+    max-height: min(240px, 28vh);
+  }
   .finder-stop svg {
     width: 11px;
     height: 11px;

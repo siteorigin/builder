@@ -52,7 +52,7 @@ import { Md } from '../panels/chat/Markdown';
 import { Steps } from '../panels/chat/TurnParts';
 import { sizeToFit } from '../panels/chat/layout';
 import { Tooltip } from './Tooltip';
-import { Spinner, useMenu, type MenuItem } from './ui';
+import { openDialogs, Spinner, useMenu, watchDialogs, type MenuItem } from './ui';
 
 /** Why a run stopped before it answered, said under what it had written. */
 const STOPPED: Record<StartupChatStopReason, string> = {
@@ -84,6 +84,8 @@ export interface StartupFinderProps {
 export function StartupFinder({ id, chat, choice, onChoose, bundled, covered, focusRequest, onClose }: StartupFinderProps) {
   const settings = useStore((s) => s.settings);
   const providers = useStore((s) => s.providers);
+  // Settings being saved: main may already send by the new ones, which the composer doesn't show yet (as Chat waits).
+  const switching = useStore((s) => s.settingsSaving > 0);
   const sendOnEnter = settings?.ai.sendOnEnter ?? true;
   const { view, sending, draft, setDraft } = chat;
   const menu = useMenu();
@@ -97,18 +99,23 @@ export function StartupFinder({ id, chat, choice, onChoose, bundled, covered, fo
 
   const ai = settings?.ai;
   const target = ai ? startupTarget(choice, ai, bundled) : null;
-  const readiness = target ? startupReadiness(target, providers, bundled) : { kind: 'setup' as const, provider: null };
+  const readiness = target && ai ? startupReadiness(target, providers, bundled, ai) : { kind: 'setup' as const, provider: null };
   const targetText = target ? startupTargetText(target, providers) : '';
   const canWrite = readiness.kind === 'ready' || readiness.kind === 'not-ready';
   const running = !!view.active;
   const freeTier = providers.find((p) => p.id === 'siteorigin');
   const another = anotherReady(providers, bundled);
 
-  // The menu, drawn over the window, goes with Welcome when the editor's outline covers it.
+  // The menu, drawn over the window, goes when the editor's outline covers Welcome, or a dialog opens over it.
   useEffect(() => {
     if (covered) menu.close();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [covered]);
+  useEffect(
+    () => watchDialogs(() => openDialogs.length > 0 && menu.close()),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
 
   // Opened, or a message sent from the hero: the box takes the focus, or the setup's heading while there is no box.
   useEffect(() => {
@@ -251,25 +258,32 @@ export function StartupFinder({ id, chat, choice, onChoose, bundled, covered, fo
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
     const text = draft.trim();
-    if (!text || !target || !canWrite || running || sending || covered) return;
+    if (!text || !target || !canWrite || running || sending || switching || covered) return;
     setDraft('');
     following.current = true;
     void chat.send(text, sendChoice(choice, target));
   };
-  /** The ended exchange sent again: to the model it named, once the author has agreed it may have the conversation. */
+  /**
+   * The ended exchange sent again, to where it went (the model that took it, else the one the finder named), never to
+   * whatever the menu says now: a message meant for this computer stays here. With `share`, once the author has agreed
+   * that model may have the conversation.
+   */
   const resend = (ended: StartupChatEnded, share: boolean) => {
-    if (!target || running || sending || covered) return;
+    if (!target || !ended.runId || running || sending || switching || covered) return;
     following.current = true;
-    if (share && ended.runId && ended.model) {
-      void chat.send(ended.user.text, pinnedChoice(ended.model) ?? sendChoice(choice, target), ended.runId);
-      return;
-    }
-    void chat.send(ended.user.text, sendChoice(choice, target));
+    const went = ended.model ? pinnedChoice(ended.model) : null;
+    const named = chat.sentWith(ended.runId);
+    const model = went ?? (named.has ? named.model : sendChoice(choice, target));
+    void chat.send(ended.user.text, model, share ? ended.runId : undefined);
   };
-  /** The question put away: the message goes back in the box, to send elsewhere or not at all. */
+  /** The question put away: the message goes back in the box, before anything written since, to send elsewhere or not at all. */
   const cancelShare = (ended: StartupChatEnded) => {
     chat.dismiss();
-    if (!draft.trim()) setDraft(ended.user.text);
+    setDraft(draft.trim() ? `${ended.user.text}\n\n${draft}` : ended.user.text);
+    focusBox();
+  };
+  const startOver = () => {
+    void chat.reset();
     focusBox();
   };
 
@@ -291,6 +305,8 @@ export function StartupFinder({ id, chat, choice, onChoose, bundled, covered, fo
   );
 
   const setupNeeded = readiness.kind === 'setup';
+  // A run under way keeps its box and Stop, whatever the next message's model now needs.
+  const composing = !setupNeeded || running || sending;
   const empty = turns === 0;
   // Nothing set up yet: the ways to set a model up, as the editor's chat offers them (`.chat-connect-start`).
   const connect = setupNeeded && (
@@ -357,14 +373,24 @@ export function StartupFinder({ id, chat, choice, onChoose, bundled, covered, fo
   );
 
   return (
-    <aside id={id} className="welcome-finder no-drag" aria-labelledby={`${id}-title`}>
+    // Escape closes the finder once a menu or tooltip in it has had the key.
+    <aside
+      id={id}
+      className="welcome-finder"
+      aria-labelledby={`${id}-title`}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || e.defaultPrevented || isImeComposing(e)) return;
+        e.preventDefault();
+        if (!e.repeat) onClose();
+      }}
+    >
       <header className="finder-head">
         <h2 id={`${id}-title`} ref={heading} tabIndex={-1}>
           Find a design
         </h2>
         {(view.messages.length > 0 || view.active || view.ended) && (
           <Tooltip label="Start over" state="Clears this conversation">
-            <button type="button" className="icon-btn" aria-label="Start over" disabled={covered} onClick={() => void chat.reset()}>
+            <button type="button" className="icon-btn" aria-label="Start over" disabled={covered} onClick={startOver}>
               <RotateCcw aria-hidden="true" />
             </button>
           </Tooltip>
@@ -437,7 +463,7 @@ export function StartupFinder({ id, chat, choice, onChoose, bundled, covered, fo
           <Ended
             ended={view.ended}
             idBase={id}
-            busy={running || sending || covered}
+            busy={running || sending || switching || covered}
             onRetry={() => view.ended && resend(view.ended, false)}
             onShare={() => view.ended && resend(view.ended, true)}
             onCancel={() => view.ended && cancelShare(view.ended)}
@@ -445,7 +471,7 @@ export function StartupFinder({ id, chat, choice, onChoose, bundled, covered, fo
           />
         )}
       </div>
-      {!empty && connect}
+      {!empty && !running && connect}
       {/* Refused before anything was sent: said by the box, which has the message back. */}
       {view.ended && !view.ended.runId && view.ended.outcome.kind === 'failed' && (
         <div className="scope-note danger finder-refused" role="alert">
@@ -475,7 +501,12 @@ export function StartupFinder({ id, chat, choice, onChoose, bundled, covered, fo
           <div className="scope-note danger">
             <CircleAlert aria-hidden="true" />
             <span>
-              <strong>Can’t use your {readiness.remote ? 'remote' : 'local'} model server.</strong> {readiness.message}
+              <strong>
+                {readiness.stage === 'chat'
+                  ? `Your ${readiness.remote ? 'remote' : 'local'} model did not answer.`
+                  : `Can’t use your ${readiness.remote ? 'remote' : 'local'} model server.`}
+              </strong>{' '}
+              {readiness.message}
             </span>
           </div>
           <div className="finder-actions">
@@ -494,13 +525,23 @@ export function StartupFinder({ id, chat, choice, onChoose, bundled, covered, fo
           </div>
         </div>
       )}
-      {readiness.kind === 'warming' && (
+      {(readiness.kind === 'warming' || readiness.kind === 'unavailable') && (
         <p className="scope-note finder-warming" role="status">
           <Info aria-hidden="true" />
-          <span>The {ON_DEVICE.toLowerCase()} is getting ready. Choose another model to start now.</span>
+          <span>
+            {readiness.kind === 'warming'
+              ? `The ${ON_DEVICE.toLowerCase()} is getting ready. Choose another model to start now.`
+              : `The ${ON_DEVICE.toLowerCase()} can’t run on this computer now. Choose another model.`}
+          </span>
         </p>
       )}
-      {!setupNeeded && (
+      {readiness.kind === 'ready' && readiness.note && (
+        <p className="scope-note finder-warming" role="status">
+          <CircleAlert aria-hidden="true" />
+          <span>{readiness.note}</span>
+        </p>
+      )}
+      {composing && (
         <form className="composer finder-composer" onSubmit={submit} onClick={(e) => e.target === e.currentTarget && box.current?.focus()}>
           <div className="composer-field">
             <textarea
@@ -535,7 +576,9 @@ export function StartupFinder({ id, chat, choice, onChoose, bundled, covered, fo
                 type="submit"
                 className="send-btn"
                 aria-label="Send"
-                aria-disabled={!draft.trim() || !canWrite || sending || covered || undefined}
+                aria-disabled={!draft.trim() || !canWrite || sending || switching || covered || undefined}
+                // Held, Enter on the button is one press, as it is in the box.
+                onKeyDown={(e) => e.key === 'Enter' && e.repeat && e.preventDefault()}
               >
                 {sending ? <Spinner decorative /> : <ArrowUp aria-hidden="true" />}
               </button>
@@ -643,7 +686,12 @@ function Ended({
       <div className="msg-ai">
         <span className="sr-only">AI: </span>
         {ended.tools.length > 0 && (
-          <Steps items={startupSteps(ended.tools)} stopped={outcome.kind === 'stopped'} failed={outcome.kind === 'failed'} recent={3} />
+          <Steps
+            items={startupSteps(ended.tools, true)}
+            stopped={outcome.kind === 'stopped'}
+            failed={outcome.kind === 'failed'}
+            recent={3}
+          />
         )}
         {ended.text && (
           <div className="text">

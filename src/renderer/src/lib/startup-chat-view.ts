@@ -87,7 +87,10 @@ export function applyStartupEvent(view: StartupChatView, event: StartupChatEvent
     case 'text':
       return { view: { ...view, sequence, active: { ...run, text: run.text + event.delta } }, behind: false };
     case 'tool': {
-      const at = run.tools.findIndex((t) => t.callId === event.step.callId);
+      // As main keeps them: each call starts a step of its own (a later reply may use the same call ID), and its end
+      // settles the step it started.
+      const at =
+        event.step.status === 'running' ? -1 : run.tools.findLastIndex((t) => t.callId === event.step.callId && t.status === 'running');
       const tools = at < 0 ? [...run.tools, event.step] : run.tools.map((t, i) => (i === at ? event.step : t));
       return { view: { ...view, sequence, active: { ...run, tools } }, behind: false };
     }
@@ -142,14 +145,16 @@ const TOOL_LABELS: Record<string, { running: string; done: string }> = {
 };
 
 /** A run's tool calls as the steps the editor's chat shows (`Steps` in panels/chat/TurnParts.tsx). */
-export function startupSteps(tools: readonly StartupChatToolStep[]): ChatActivity[] {
-  return tools.map((t) => {
+export function startupSteps(tools: readonly StartupChatToolStep[], ended = false): ChatActivity[] {
+  return tools.map((t, i) => {
     const named = TOOL_LABELS[t.name];
     const label = named ? (t.status === 'running' ? named.running : named.done) : t.status === 'running' ? 'Using a tool' : 'Used a tool';
     return {
-      id: t.callId,
+      // A call ID can come again in a later reply of the same run.
+      id: `${i}:${t.callId}`,
       label,
-      status: t.status === 'failed' ? 'error' : t.status,
+      // A run that ended with a step still going cut it short: `Steps` shows that as stopped, or failed with the run.
+      status: t.status === 'failed' || (ended && t.status === 'running') ? 'error' : t.status,
       tool: t.name
     };
   });
