@@ -17,7 +17,7 @@ import {
   wordpressHtml,
   type GalleryPicture,
   type ReadHtmlOptions
-} from './html';
+} from '@shared/html-reader';
 import {
   MAX_LAYOUT_WIDGETS,
   pageBuilderParts,

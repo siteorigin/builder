@@ -19,7 +19,7 @@ import { linkRoutes } from '@shared/archives';
 import { resolveLink } from '../../src/generator/index';
 import { readWordPress } from '../../src/main/posts-import/wxr';
 import { readMarkdownFolder } from '../../src/main/posts-import/folder';
-import { emptyReport, htmlToRichText } from '../../src/main/posts-import/html';
+import { emptyReport, htmlToRichText } from '@shared/html-reader';
 import { planOperations, planPostImport } from '../../src/main/posts-import/plan';
 import { postImportPreview } from '../../src/main/posts-import/preview';
 import { createDownloadStore, downloadPictures } from '../../src/main/posts-import/download';

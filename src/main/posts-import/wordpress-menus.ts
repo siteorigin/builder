@@ -3,7 +3,7 @@
  * site was read from: each menu's links in the order the site shows them, nested as it nests them, and where each goes
  * among what the import brings. The plan (plan.ts) turns them into links of the project's header or footer menu.
  */
-import { htmlToPlain } from './html';
+import { htmlToPlain } from '@shared/html-reader';
 import { clipLabel } from './menus';
 import type { SourceMenu, SourceMenuItem, SourceMenuTarget } from './source';
 import type { WordPressItem, WordPressSite } from './wordpress-site';

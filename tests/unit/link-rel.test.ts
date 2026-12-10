@@ -17,7 +17,7 @@ import { normalizeLink, normalizeRichText } from '@engine/values';
 import { resolveLink } from '@generator/index';
 import { linkAt, setLink, typedLink } from '../../src/renderer/src/lib/richtext-commands';
 import { richDom } from '../../src/renderer/src/lib/richtext';
-import { emptyReport, htmlToRichText } from '../../src/main/posts-import/html';
+import { emptyReport, htmlToRichText } from '@shared/html-reader';
 import { articleLinks } from '../../src/renderer/src/lib/article-links';
 import { ProjectSession } from '../../src/main/project/session';
 

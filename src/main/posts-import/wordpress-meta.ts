@@ -3,7 +3,7 @@
  * elements and a database dump in its `wp_postmeta` rows. The readers of SEO settings, sharing pictures and footnotes
  * take it, and page-builder layouts are read from its values, wherever the item came from.
  */
-import type { Footnote } from './html';
+import type { Footnote } from '@shared/html-reader';
 
 /** An item's meta values by key. A key WordPress keeps twice reads as its first value, as `get_post_meta(…, true)` does. */
 export type PostMeta = ReadonlyMap<string, string>;
