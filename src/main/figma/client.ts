@@ -61,7 +61,12 @@ function failure(r: SafeFetchFailure): FigmaFrameFetch {
   if (r.code === 'too-large' || r.code === 'compression-ratio') return fail('large', TOO_LARGE);
   if (r.code === 'timeout') return fail('network', SLOW);
   if (r.code === 'busy') return fail('network', 'Too many downloads are waiting. Try again shortly.');
-  if (r.code === 'unsupported-content' || r.code === 'invalid-response' || r.code === 'unsupported-encoding' || r.code === 'invalid-compression')
+  if (
+    r.code === 'unsupported-content' ||
+    r.code === 'invalid-response' ||
+    r.code === 'unsupported-encoding' ||
+    r.code === 'invalid-compression'
+  )
     return fail('reply', UNREADABLE);
   return fail('network', UNREACHABLE);
 }
@@ -78,12 +83,7 @@ function holds(v: unknown, token: string, depth = 0): boolean {
  * Ask Figma for the frame at `link` with `token`: the frame's node as Figma's API gives it (`GET /v1/files/:key/nodes`),
  * or why not. Never throws.
  */
-export async function fetchFigmaFrame(
-  link: FigmaLink,
-  token: string,
-  fetch: SafeFetch,
-  signal?: AbortSignal
-): Promise<FigmaFrameFetch> {
+export async function fetchFigmaFrame(link: FigmaLink, token: string, fetch: SafeFetch, signal?: AbortSignal): Promise<FigmaFrameFetch> {
   const got = await fetch(figmaNodesUrl(link), {
     maxBytes: FIGMA_REPLY_MAX_BYTES,
     timeoutMs: FIGMA_TIMEOUT_MS,

@@ -58,9 +58,12 @@ async function insertFrame(
   // the collection layout and the entry it is shown on, which followChange reads only by collection.
   const before = getState();
   const watch = followChange(opening);
-  const done = await commitOps(plan.ops, `Import ${plan.name} from Figma ${placeWords(snap.state, at.owner)}`, undefined, snap.revision).finally(
-    watch.stop
-  );
+  const done = await commitOps(
+    plan.ops,
+    `Import ${plan.name} from Figma ${placeWords(snap.state, at.owner)}`,
+    undefined,
+    snap.revision
+  ).finally(watch.stop);
   if (!done?.ok || getState().snapshot?.workspaceKey !== done.workspaceKey) return { ok: true, entryId: done?.entryId };
   const { notes } = plan;
   // Anything left out or changed stays said until it is read and dismissed.

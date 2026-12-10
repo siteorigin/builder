@@ -20,7 +20,12 @@ const SITE = 'http://figma-import.test';
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
 const LINK = 'https://www.figma.com/design/AbCdEf1234567890/Site?node-id=1-2';
 const TOKEN = 'figd_notARealToken-0123456789';
-const FRAME = { type: 'FRAME', name: 'Pricing', layoutMode: 'VERTICAL', children: [{ type: 'TEXT', name: 'Heading', characters: 'Plans' }] };
+const FRAME = {
+  type: 'FRAME',
+  name: 'Pricing',
+  layoutMode: 'VERTICAL',
+  children: [{ type: 'TEXT', name: 'Heading', characters: 'Plans' }]
+};
 
 const ENTRY = [
   "import { createElement as h } from 'react';",
@@ -142,12 +147,14 @@ describe.skipIf(!browserInstalled)('Import from Figma by link (#5378)', { timeou
     expect(errors).toEqual([]);
   });
 
-  const answer = (path: string, value: unknown) => page.evaluate(([p, v]) => (globalThis as unknown as Win).answer(p as string, v), [path, value]);
+  const answer = (path: string, value: unknown) =>
+    page.evaluate(([p, v]) => (globalThis as unknown as Win).answer(p as string, v), [path, value]);
   const calls = () => page.evaluate(() => (globalThis as unknown as Win).calls);
-  const roots = () => page.evaluate(() => {
-    const st = (globalThis as unknown as Win).view();
-    return st.pages[st.site.homePageId].rootIds.length;
-  });
+  const roots = () =>
+    page.evaluate(() => {
+      const st = (globalThis as unknown as Win).view();
+      return st.pages[st.site.homePageId].rootIds.length;
+    });
   const open = async () => {
     await page.evaluate((state) => (globalThis as unknown as Win).show(state), s as unknown);
     await page.locator('#dock-panel-insert').getByRole('button', { name: 'Import from Figma' }).click();
@@ -208,7 +215,11 @@ describe.skipIf(!browserInstalled)('Import from Figma by link (#5378)', { timeou
     await page.evaluate(() => (globalThis as unknown as Win).answer('figma.tokenStatus', { ok: true, saved: true }));
     await dialog.getByLabel('Figma access token').fill(TOKEN);
     await dialog.getByRole('textbox', { name: 'Frame link' }).fill(LINK);
-    await answer('figma.fetchFrame', { ok: false, problem: 'busy', message: 'Figma is limiting how often your token can read files. Try again in 2 days.' });
+    await answer('figma.fetchFrame', {
+      ok: false,
+      problem: 'busy',
+      message: 'Figma is limiting how often your token can read files. Try again in 2 days.'
+    });
     await dialog.getByRole('button', { name: 'Import' }).click();
     await expect.poll(() => dialog.locator('.figma-import-failed').textContent()).toContain('Try again in 2 days.');
     expect(await dialog.getByRole('textbox', { name: 'Frame link' }).inputValue()).toBe(LINK);
@@ -217,7 +228,9 @@ describe.skipIf(!browserInstalled)('Import from Figma by link (#5378)', { timeou
     // Closed and opened again on the same project, the link typed is still there.
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await page.locator('#dock-panel-insert').getByRole('button', { name: 'Import from Figma' }).click();
-    expect(await page.getByRole('dialog', { name: 'Import from Figma' }).getByRole('textbox', { name: 'Frame link' }).inputValue()).toBe(LINK);
+    expect(await page.getByRole('dialog', { name: 'Import from Figma' }).getByRole('textbox', { name: 'Frame link' }).inputValue()).toBe(
+      LINK
+    );
   });
 
   it('gives way to the chooser for a saved export', async () => {

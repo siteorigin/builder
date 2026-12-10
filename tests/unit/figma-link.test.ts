@@ -41,7 +41,9 @@ describe('parseFigmaLink', () => {
   });
 
   it('says to copy a frame’s link when the link is to the whole file', () => {
-    expect(read(`https://www.figma.com/design/${KEY}/Landing`)).toMatch(/^That link is to the whole file, not a frame\. In Figma, right-click/);
+    expect(read(`https://www.figma.com/design/${KEY}/Landing`)).toMatch(
+      /^That link is to the whole file, not a frame\. In Figma, right-click/
+    );
     expect(read(`https://www.figma.com/design/${KEY}/Landing?node-id=`)).toMatch(/whole file/);
   });
 

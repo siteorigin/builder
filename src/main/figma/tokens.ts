@@ -53,7 +53,9 @@ export function createFigmaTokenStore(file: () => string): FigmaTokenStore {
     save(token) {
       // Checked before anything is written, so a refused token leaves the saved one as it was.
       if (token !== null && (typeof token !== 'string' || figmaTokenProblem(token)))
-        return Promise.reject(new FigmaCredentialError(typeof token === 'string' ? figmaTokenProblem(token)! : 'Paste your Figma access token.'));
+        return Promise.reject(
+          new FigmaCredentialError(typeof token === 'string' ? figmaTokenProblem(token)! : 'Paste your Figma access token.')
+        );
       // The whole file is the one token: a new one (or none) replaces whatever was there, a damaged file included.
       const run = writes.then(() => writeCredentialFile(file(), JSON.stringify(token === null ? {} : { token: token.trim() })));
       writes = run.catch(() => undefined);

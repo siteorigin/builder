@@ -9,7 +9,13 @@ import type { SafeFetch, SafeFetchResult } from '../../src/main/safe-fetch/types
 
 const TOKEN = 'figd_TestToken-123_abc';
 const LINK = { fileKey: 'AbCdEf1234567890xyzQRS', nodeId: '1:2' };
-const FRAME = { id: '1:2', type: 'FRAME', name: 'Pricing', layoutMode: 'VERTICAL', children: [{ type: 'TEXT', name: 'T', characters: 'Plans' }] };
+const FRAME = {
+  id: '1:2',
+  type: 'FRAME',
+  name: 'Pricing',
+  layoutMode: 'VERTICAL',
+  children: [{ type: 'TEXT', name: 'T', characters: 'Plans' }]
+};
 const reply = (nodes: unknown) => JSON.stringify({ name: 'Site', lastModified: '2026-12-01T00:00:00Z', nodes });
 
 const servers: TestServer[] = [];

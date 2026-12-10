@@ -16,7 +16,13 @@ type TokenState = { state: 'asking' } | { state: 'saved' } | { state: 'none' } |
  * now. A saved export of the frame can be chosen instead. What went wrong is said beside what fixes it, and the dialog
  * stays; once a frame is planned it closes, and the import says what came in beside its Undo.
  */
-export function FigmaImportDialog({ link: initial, onClose }: { link: string; /** Given the link typed, kept for the next time. */ onClose: (link: string) => void }) {
+export function FigmaImportDialog({
+  link: initial,
+  onClose
+}: {
+  link: string;
+  /** Given the link typed, kept for the next time. */ onClose: (link: string) => void;
+}) {
   const id = useId();
   const [link, setLink] = useState(initial);
   const [token, setToken] = useState<TokenState>({ state: 'asking' });
@@ -59,7 +65,9 @@ export function FigmaImportDialog({ link: initial, onClose }: { link: string; /*
       return false;
     }
     setBusy('token');
-    const r = await api.figma.setToken(tokenText).catch(() => ({ ok: false as const, message: 'The Figma token couldn’t be saved. Try again.' }));
+    const r = await api.figma
+      .setToken(tokenText)
+      .catch(() => ({ ok: false as const, message: 'The Figma token couldn’t be saved. Try again.' }));
     if (!open.current) return false;
     setBusy(null);
     if (!r.ok || !r.saved) {
@@ -77,7 +85,9 @@ export function FigmaImportDialog({ link: initial, onClose }: { link: string; /*
   const removeToken = async () => {
     if (busy) return;
     setBusy('token');
-    const r = await api.figma.setToken(null).catch(() => ({ ok: false as const, message: 'The Figma token couldn’t be removed. Try again.' }));
+    const r = await api.figma
+      .setToken(null)
+      .catch(() => ({ ok: false as const, message: 'The Figma token couldn’t be removed. Try again.' }));
     if (!open.current) return;
     setBusy(null);
     if (!r.ok) return void setFailed(r.message);
@@ -232,7 +242,12 @@ export function FigmaImportDialog({ link: initial, onClose }: { link: string; /*
           )
         )}
         {replacing && token.state === 'saved' && (
-          <button type="button" className="link-btn figma-import-keep" disabled={!!busy} onClick={() => (setReplacing(false), setTokenText(''), setTokenError(''))}>
+          <button
+            type="button"
+            className="link-btn figma-import-keep"
+            disabled={!!busy}
+            onClick={() => (setReplacing(false), setTokenText(''), setTokenError(''))}
+          >
             Keep the saved token
           </button>
         )}
