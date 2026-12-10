@@ -101,6 +101,8 @@ export function DesignVariations() {
   const revision = useStore((s) => s.snapshot?.revision);
   const canvasWidth = useStore((s) => s.viewport);
   const canvasPage = useStore((s) => s.pageId);
+  /** The editor going to a page (Pages, the AI, a link followed): asked anew each time, even for the page it shows. */
+  const reveal = useStore((s) => s.pageReveal);
   const editorDir = useEditorDirection();
   const uid = useId();
   const menu = useMenu();
@@ -122,10 +124,12 @@ export function DesignVariations() {
   const backdrop: VariationBackdrop = picked ?? scheme;
   const runs = useStore((s) => s.aiRuns ?? NO_RUNS);
   const [sync, setSync] = useState(true);
-  /** The page every artboard shows, by ID: the canvas's as the stage opens. */
+  /** The page every artboard shows, by ID: the canvas's as the stage opens, and as the editor goes to a page (#5404). */
   const [page, setPage] = useState<string | null>(canvasPage);
-  /** Each artboard's design's pages, as its last preparation gave them. */
-  const [pagesOf, setPagesOf] = useState<Record<string, SavedVersionPageInfo[]>>({});
+  /** That page is the canvas's, gone to since the stage opened, and the artboards haven't said yet that any has it. */
+  const [followed, setFollowed] = useState(false);
+  /** Each artboard's design's pages, as its last preparation gave them, with the page that preparation was for. */
+  const [pagesOf, setPagesOf] = useState<Record<string, { page: string | null; list: SavedVersionPageInfo[] }>>({});
   /** Counts the moments the branches' heads may have moved: each prepares them again. */
   const [tick, setTick] = useState(0);
 
@@ -217,15 +221,30 @@ export function DesignVariations() {
     [baseline, base?.from.id, base?.from.title, selected, members]
   );
 
-  const pages = useMemo(() => pageUnion(boards.map((b) => pagesOf[b.key])), [boards, pagesOf]);
+  const pages = useMemo(() => pageUnion(boards.map((b) => pagesOf[b.key]?.list)), [boards, pagesOf]);
+  // The editor going to another page, or to the one it shows again (Pages, the AI showing one, a link followed in the
+  // preview), shows it on every artboard (#5404), as the top bar and the chat's scope name it. Not as the stage opens.
+  const went = useRef({ page: canvasPage, reveal });
+  useEffect(() => {
+    const was = went.current;
+    went.current = { page: canvasPage, reveal };
+    if (canvasPage === was.page && (!reveal || reveal === was.reveal)) return;
+    setPage(canvasPage);
+    setFollowed(canvasPage !== null);
+  }, [canvasPage, reveal]);
   // The page shown is one some design has: the canvas's page, else the first one listed, once any is. One that none of
-  // the designs shown has any more (the board that had it taken off) gives way to the first, once every board has
-  // said what it has.
-  const listedAll = boards.length > 0 && boards.every((b) => !!pagesOf[b.key]);
+  // the designs shown has (the board that had it taken off) gives way to the first, once every board has said what its
+  // design has since it was asked for that page; a list from before (a page the AI has just made) says nothing of it.
+  // The canvas's page gone to that none of them has takes the stage away instead, so the page asked for shows.
+  const answered = boards.length > 0 && boards.every((b) => pagesOf[b.key]?.page === page);
   useEffect(() => {
     if (!pages.length) return;
-    if (page === null || (listedAll && !pages.some((p) => p.id === page))) setPage(pages[0]!.id);
-  }, [page, pages, listedAll]);
+    if (page === null) return void setPage(pages[0]!.id);
+    if (!answered) return;
+    if (pages.some((p) => p.id === page)) return void (followed && setFollowed(false));
+    if (followed) return void closeDesignVariations();
+    setPage(pages[0]!.id);
+  }, [page, pages, answered, followed]);
   const asked: BranchPreviewPage = page ? { pageId: page } : null;
 
   // Laid out at the stage's width, as large as fits the room (Fit) or at the scale the author set.
@@ -468,7 +487,10 @@ export function DesignVariations() {
             aria-label="Page"
             value={page ?? ''}
             disabled={!pages.length}
-            onChange={(e) => setPage(e.target.value)}
+            onChange={(e) => {
+              setFollowed(false);
+              setPage(e.target.value);
+            }}
             data-variations-page
           >
             {!pages.length && <option value="">Loading pages…</option>}
@@ -570,7 +592,11 @@ export function DesignVariations() {
               tick={b.conversationId ? tick : 0}
               onCanvas={!!b.conversationId && b.conversationId === onCanvas}
               run={b.conversationId ? (Object.values(runs).find((r) => r.conversationId === b.conversationId) ?? null) : null}
-              onPages={(list) => setPagesOf((was) => (was[b.key] === list ? was : { ...was, [b.key]: list }))}
+              onPages={(list, answered) =>
+                setPagesOf((was) =>
+                  was[b.key]?.list === list && was[b.key]?.page === answered ? was : { ...was, [b.key]: { page: answered, list } }
+                )
+              }
               onOpenChat={b.conversationId ? () => openChat(b.conversationId!) : undefined}
               onAdopt={b.conversationId && onCanvas ? (el) => menu.openAt(el, adoptItems(b, el), `Use “${b.title}”`) : undefined}
               adoptTrigger={menu.triggerProps(`adopt:${b.key}`)}
@@ -676,7 +702,8 @@ function Artboard({
   onCanvas: boolean;
   /** A request filed in its branch's conversation now (#5169): its design is still being made, or waits its turn. */
   run: RunState | null;
-  onPages: (pages: SavedVersionPageInfo[]) => void;
+  /** Its design's pages, as a preparation of `page` (by ID) gave them. */
+  onPages: (pages: SavedVersionPageInfo[], page: string | null) => void;
   onOpenChat?: () => void;
   /** Its design onto the canvas, from the control `el` (#5177): none for the baseline. */
   onAdopt?: (el: HTMLElement) => void;
@@ -696,7 +723,8 @@ function Artboard({
   const told = useRef(onPages);
   told.current = onPages;
   useEffect(() => {
-    if (state.kind === 'shown' || state.kind === 'missing') told.current(state.pages);
+    if (state.kind === 'shown') told.current(state.pages, state.pageId);
+    else if (state.kind === 'missing') told.current(state.pages, state.page && 'pageId' in state.page ? state.page.pageId : null);
   }, [state]);
 
   // The preview server it prepares on: none (stopped, starting again) lets go of what it held, and its next start

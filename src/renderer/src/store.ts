@@ -83,7 +83,7 @@ import {
 } from './lib/workspace';
 import { renameLabels, type RenameLabel } from './lib/page-navigation';
 import { assetsExpandedShown } from './lib/asset-view';
-import { familyOf } from './lib/design-variations';
+import { familyOf, sameCanvasView } from './lib/design-variations';
 import { earlyPending } from './lib/early-selection';
 import { isAssetSort, type AssetSort } from '@shared/asset-order';
 import { parseSerpView, SERP_VIEW_KEY, type SerpView } from './lib/serp-page';
@@ -2047,10 +2047,14 @@ export const setState = (p: Partial<State>) => {
   const late = assetsLetGo(before, p);
   if (late !== p) p = assetsExpandedShown(before) && !dockGoesAside({ ...before, ...late }) ? { ...late, dockSteppedAside: false } : late;
   // Design Variations goes as the project changes, as the chat moves to a conversation of another family, and as a
-  // workspace, Assets widened or a theme component opened takes the centre (#5175).
+  // workspace, Assets widened or a theme component opened takes the centre (#5175). So it does as the canvas under it
+  // changes view (#5404): Edit or Preview, a component opened (in Component Studio too) or a collection's layout, or the
+  // design locked or unlocked, so the view asked for shows. Another page shown it follows instead (DesignVariations).
   if (before.designVariations && !('designVariations' in p)) {
     const after = { ...before, ...p };
     if (
+      // A layout left for another page or a component (oneView, below) is a view of its own left too.
+      !sameCanvasView(before, { ...after, ...oneView(p) }) ||
       (!!after.componentPreview && after.componentPreview !== before.componentPreview) ||
       after.snapshot?.workspaceKey !== before.designVariations.opening ||
       !after.conversation ||

@@ -19,6 +19,7 @@ import {
   hasBranches,
   keptSelection,
   pageUnion,
+  sameCanvasView,
   toggledSelection,
   variationWidth,
   zoomLayout,
@@ -194,5 +195,35 @@ describe('whether the stage shows', () => {
   it('gives way to a workspace over the canvas and to Assets widened', () => {
     expect(designVariationsShown({ ...s, workspace: 'seo' })).toBe(false);
     expect(designVariationsShown({ ...s, leftTab: 'assets', assetsExpanded: 'w1' })).toBe(false);
+  });
+});
+
+describe('the canvas under the stage (#5404)', () => {
+  const view = {
+    mode: 'edit' as const,
+    definitionMode: null,
+    templateMode: null,
+    snapshot: { state: { manifest: {} } }
+  };
+
+  it('is the same view for the same mode, component, layout and design lock, whatever else changed', () => {
+    expect(sameCanvasView(view, { ...view, snapshot: { state: { manifest: { editingMode: 'full' } } } })).toBe(true);
+    const studio = { ...view, definitionMode: { definitionId: 'card', studio: { sample: 'defaults' } } };
+    expect(sameCanvasView(studio, { ...view, definitionMode: { definitionId: 'card', studio: { sample: 'long' } } })).toBe(true);
+    const layout = { ...view, templateMode: { collectionId: 'posts', entryId: 'e1' } };
+    expect(sameCanvasView(layout, { ...layout })).toBe(true);
+  });
+
+  it('is another view in Preview, with a component or layout opened or left, or the design locked', () => {
+    expect(sameCanvasView(view, { ...view, mode: 'preview' })).toBe(false);
+    const placement = { ...view, definitionMode: { definitionId: 'card' } };
+    expect(sameCanvasView(view, placement)).toBe(false);
+    expect(sameCanvasView(placement, { ...view, definitionMode: { definitionId: 'card', studio: {} } })).toBe(false);
+    expect(sameCanvasView(placement, { ...view, definitionMode: { definitionId: 'hero' } })).toBe(false);
+    const layout = { ...view, templateMode: { collectionId: 'posts', entryId: 'e1' } };
+    expect(sameCanvasView(view, layout)).toBe(false);
+    expect(sameCanvasView(layout, { ...view, templateMode: { collectionId: 'posts', entryId: 'e2' } })).toBe(false);
+    expect(sameCanvasView(layout, { ...view, templateMode: { collectionId: 'posts', entryId: 'e1', archive: true } })).toBe(false);
+    expect(sameCanvasView(view, { ...view, snapshot: { state: { manifest: { editingMode: 'content' } } } })).toBe(false);
   });
 });

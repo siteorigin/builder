@@ -370,6 +370,57 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await expect.poll(() => page.locator('.variations-card[data-state="ready"]').count()).toBe(2);
   });
 
+  /** The editor going to `pageId`, as Pages and the AI's preview control do: the page, and Pages told to show it. */
+  const goTo = (pageId: string) =>
+    page.evaluate(`window.setState({ pageId: ${JSON.stringify(pageId)}, pageReveal: { opening: 'w1', pageId: ${JSON.stringify(pageId)} } })`);
+
+  it('follows the editor to another page on every artboard, badging one whose design lacks it (#5404)', async () => {
+    await shown();
+    await goTo('p_about');
+    await expect.poll(async () => (await asked()).length).toBe(6);
+    expect((await asked()).slice(3).map((a) => a.request.page)).toEqual([{ pageId: 'p_about' }, { pageId: 'p_about' }, { pageId: 'p_about' }]);
+    expect(await page.getByLabel('Page').inputValue()).toBe('p_about');
+    await answer(3);
+    await answer(4, 'missing');
+    await answer(5);
+    const missing = page.locator('.variations-card[data-variation="c_coastal"]');
+    await expect.poll(() => missing.getAttribute('data-state')).toBe('missing');
+    await expect.poll(() => page.locator('.variations-card[data-state="ready"]').count()).toBe(2);
+    expect(await page.evaluate('window.store.getState().designVariations')).not.toBeNull();
+  });
+
+  it('follows the editor to the page it shows, gone to again after another was chosen on the stage (#5404)', async () => {
+    await shown();
+    const select = page.getByLabel('Page');
+    await select.selectOption('p_about');
+    await expect.poll(async () => (await asked()).length).toBe(6);
+    for (const i of [3, 4, 5]) await answer(i);
+    await expect.poll(() => page.locator('.variations-card[data-state="ready"]').count()).toBe(3);
+    // A save that names the same page again is no going to it.
+    await page.evaluate(`window.setState({ pageId: 'p_home' })`);
+    expect(await select.inputValue()).toBe('p_about');
+    await goTo('p_home');
+    await expect.poll(() => select.inputValue()).toBe('p_home');
+    await expect.poll(async () => (await asked()).length).toBe(9);
+    expect((await asked()).slice(6).map((a) => a.request.page)).toEqual([{ pageId: 'p_home' }, { pageId: 'p_home' }, { pageId: 'p_home' }]);
+  });
+
+  it('goes once every artboard says its design lacks the page the editor went to, and not on lists from before (#5404)', async () => {
+    await shown();
+    // No list the artboards gave has the page (one the AI has just made, say): they are asked for it before anything goes.
+    await goTo('p_new');
+    await expect.poll(async () => (await asked()).length).toBe(6);
+    expect(await page.getByTestId('design-variations').count()).toBe(1);
+    await answer(3, 'missing');
+    await answer(4, 'missing');
+    await expect.poll(() => page.locator('.variations-card[data-state="missing"]').count()).toBe(2);
+    expect(await page.evaluate('window.store.getState().designVariations')).not.toBeNull();
+    await answer(5, 'missing');
+    await expect.poll(() => page.evaluate('window.store.getState().designVariations')).toBeNull();
+    expect(await page.getByTestId('design-variations').count()).toBe(0);
+    expect(await page.evaluate('window.store.getState().pageId')).toBe('p_new');
+  });
+
   it('prepares the branches again as a reply ends or the project saves, and shows the baseline when asked', async () => {
     await shown();
     await page.evaluate(
