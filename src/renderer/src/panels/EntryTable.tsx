@@ -183,7 +183,7 @@ export function EntryTable({
   const setEditing = (next: Editing | null) => {
     editingRef.current = next;
     setEditingState(next);
-    const open = !!next && (next.value !== next.initial || !!next.error);
+    const open = !!next && (next.value !== next.initial || !!next.error || !!next.conflicted);
     markDraft(draftKey, open, open ? (next.error ?? null) : undefined);
     // A refusal kept after the cell was left (see putAside) holds only while it is still said beside the cell.
     if (!next?.error) retainRefused(draftKey, null);
@@ -503,7 +503,8 @@ export function EntryTable({
     if (away && ed.conflicted) return putAside(ed, ed.error);
     const col = grid.findIndex((c) => c?.key === ed.column);
     const to = away ? null : after(ed.entryId, col, move);
-    const unchanged = ed.value === ed.initial && !ed.error;
+    // Told it changed meanwhile, the value saved again is the author's choice over that, even the one it first held.
+    const unchanged = ed.value === ed.initial && !ed.error && !ed.conflicted;
     if (!unchanged) {
       setEditing({ ...ed, busy: true, error: undefined });
       const r = await save(ed.entryId, ed.column, inputOf(ed), { value: ed.from }, () => !putBack.current.has(ed.token));

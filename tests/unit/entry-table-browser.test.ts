@@ -288,6 +288,7 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     expect(await so('value', { entryId: ORDER[2], field: 'years' })).toBe(3);
     expect(await batches()).toHaveLength(2);
     // Someone else changes the role while it is being changed here: saving says so rather than writing over it.
+    const before = await so<string>('value', { entryId: ORDER[2], field: 'role' });
     await page.keyboard.press('Enter');
     await so('change', { type: 'entry.update', collectionId: 'team', entryId: ORDER[2], values: { role: 'Head of kilns' } });
     await page.keyboard.press('ControlOrMeta+A');
@@ -299,9 +300,12 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     expect(await focused()).toEqual({ entry: ORDER[2], col: role, editor: true });
     // Save and Close Project count it as not saved.
     expect(await so('drafts')).toBe(1);
-    // Saved again, knowingly, it replaces it.
+    // Saved again, knowingly, it replaces it, even typed back to what the cell first held.
+    await page.keyboard.press('ControlOrMeta+A');
+    await page.keyboard.type(before);
+    expect(await so('drafts')).toBe(1);
     await page.keyboard.press('Enter');
-    await expect.poll(() => so('value', { entryId: ORDER[2], field: 'role' })).toBe('Thrower');
+    await expect.poll(() => so('value', { entryId: ORDER[2], field: 'role' })).toBe(before);
     expect(await so('drafts')).toBe(0);
     // Changed meanwhile again and then left: the other change is kept, never saved over, and the value typed stays in its
     // cell with why, an unsaved draft, until it is saved or put back.
