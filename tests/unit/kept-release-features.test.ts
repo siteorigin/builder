@@ -155,6 +155,8 @@ describe('a site on a first-party release once a newer one installs beside it (#
       expect(g.copy['harbour.hero.split']).toContain('heading');
       expect(g.outline['studio.hero.split']).toBe(true);
       expect(g.outline['harbour.hero.split']).toBe(true);
+      expect(g.paint['studio.hero.split']).toBeDefined();
+      expect(g.paint['harbour.hero.split']).toBeDefined();
       expect(g.markdown).toContain(HEADING);
       expect(g.markdown).toContain(MIXED_HEADING);
       expect(g.plainHtml).toMatchObject({ static: true });
@@ -167,6 +169,9 @@ describe('a site on a first-party release once a newer one installs beside it (#
     // The theme lock records each release the project's sections came from, the mixed-in theme's too, so each is kept
     // for the project once a newer one replaces it (main/packs/kept-releases.ts).
     expect(state.themeLock.components['harbour.hero.split']).toMatchObject({ version: '1.0.0', theme: 'harbour', digest: harbour.digest });
+    // Its own theme's sections too, as applying the theme placed them, each by the release it is from.
+    for (const def of sectionsOf(state, 'studio'))
+      expect(state.themeLock.components[def.id]).toMatchObject({ version: '1.0.0', theme: 'studio', digest: studio.digest });
     expect(lockPins(state)).toEqual([
       { id: 'studio', digest: studio.digest },
       { id: 'harbour', digest: harbour.digest }
@@ -208,6 +213,7 @@ describe('a site on a first-party release once a newer one installs beside it (#
       const g = grants(changed);
       expect(g.copy[mine.id] ?? []).toEqual([]);
       expect(g.outline[mine.id]).toBeUndefined();
+      expect(g.paint[mine.id]).toBeUndefined();
       expect(g.hashes[mine.id]).toBeUndefined();
       expect(g.markdown).not.toContain(MIXED_HEADING);
       expect(g.plainHtml).toMatchObject({ static: false, blocker: 'code' });
@@ -217,6 +223,8 @@ describe('a site on a first-party release once a newer one installs beside it (#
       const g = grants(state);
       expect(g.copy['studio.hero.split'] ?? []).toEqual([]);
       expect(g.copy['harbour.hero.split'] ?? []).toEqual([]);
+      expect(g.paint['studio.hero.split']).toBeUndefined();
+      expect(g.paint['harbour.hero.split']).toBeUndefined();
       expect(g.markdown).not.toContain(HEADING);
       expect(g.plainHtml).toMatchObject({ static: false, blocker: 'code' });
       expect(otherReleaseDefinitions(state).map((d) => d.id)).toEqual(expect.arrayContaining(['studio.hero.split']));

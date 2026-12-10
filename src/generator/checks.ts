@@ -2421,8 +2421,10 @@ function markerPaths(shipped: ComponentDefinition): string[] {
 function markedText(def: ComponentDefinition): { paths: Set<string>; gate: (path: string, c: GateContext) => boolean } | undefined {
   if (def.owner !== 'theme' || def.kind !== 'code') return undefined;
   const foundation = FOUNDATION_PACKS.includes(def.provenance?.pack ?? '');
+  // Of Foundation's, the release it renders exactly as when it does, a kept one included (#5352).
   const shipped = foundation
-    ? findTheme(def.provenance!.pack!)?.components.find((c) => c.componentId === def.componentId && c.kind === 'code')
+    ? (bundledRendering(def) ??
+      findTheme(def.provenance!.pack!)?.components.find((c) => c.componentId === def.componentId && c.kind === 'code'))
     : bundledRendering(def);
   if (!shipped?.source) return undefined;
   let paths = markerPaths(shipped);

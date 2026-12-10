@@ -191,9 +191,9 @@ export interface ShippedRelease {
  * definition, code and all, as its release ships it. `releases`: by theme ID, the exact release (version and manifest
  * digest) those come from, the project's own theme and any theme whose sections it mixes in, so a guest's app without
  * that release can be offered it: the release each is exactly from, kept beside a newer one or loaded (#5352). One
- * release a theme: of a project with sections from two releases of one theme, the first's. A release loaded without a
- * digest (a test's pack made in memory) vouches for its definitions all the same, but is named by nothing a catalogue
- * could find.
+ * release a theme: of a project with sections from two releases of one theme, the one loaded under its ID, else the
+ * first's. A release loaded without a digest (a test's pack made in memory) vouches for its definitions all the same,
+ * but is named by nothing a catalogue could find.
  */
 export function shippedForGuests(state: Pick<ProjectState, 'components'>): {
   hashes: Record<string, string>;
@@ -205,9 +205,10 @@ export function shippedForGuests(state: Pick<ProjectState, 'components'>): {
     const match = matchAsIs(def);
     if (!match) continue;
     hashes[id] = hashOfBundled(match.def);
-    // Found in a release of the theme its provenance names, and only there.
+    // Found in a release of the theme its provenance names, and only there. The release loaded under the theme's ID is
+    // named before a kept one: a guest without it is offered it, as before a release was kept (#5350).
     const theme = match.release;
-    if (theme.digest && !Object.hasOwn(releases, theme.id))
+    if (theme.digest && (!Object.hasOwn(releases, theme.id) || findTheme(theme.id) === theme))
       releases[theme.id] = { version: theme.version, digest: theme.digest, name: theme.name.replace(/\s+/g, ' ').trim() };
   }
   return { hashes, releases };
@@ -255,15 +256,23 @@ const shippedUnmarked = new WeakMap<ComponentDefinition, string>();
  * nothing else changed, as a publication carries it (src/main/publication.ts), which shows visitors the same.
  */
 function matchRendering(def: ComponentDefinition): Shipped | undefined {
+  return renderingMatches(def)[0];
+}
+
+/**
+ * Every first-party definition `def` renders exactly as (matchRendering), in the order they are looked up in: more than
+ * one only when several releases of its theme here ship it alike (an identical section in two releases of one version).
+ */
+function renderingMatches(def: ComponentDefinition): readonly Shipped[] {
   // Each walk reads every placement's definition: compared once per definition object and the packs loaded.
   const generation = packsGeneration();
   const known = renderings.get(def);
-  if (known?.generation === generation && known.source === def.source) return known.match;
-  const match = shippedCandidates(def).find((c) => rendersAs(def, c.def));
-  renderings.set(def, { generation, source: def.source, match });
-  return match;
+  if (known?.generation === generation && known.source === def.source) return known.matches;
+  const matches = shippedCandidates(def).filter((c) => rendersAs(def, c.def));
+  renderings.set(def, { generation, source: def.source, matches });
+  return matches;
 }
-const renderings = new WeakMap<ComponentDefinition, { generation: number; source: string | undefined; match: Shipped | undefined }>();
+const renderings = new WeakMap<ComponentDefinition, { generation: number; source: string | undefined; matches: readonly Shipped[] }>();
 
 /**
  * The definition a first-party theme ships that `def` renders exactly as (matchRendering): its release's own copy, so
@@ -273,12 +282,13 @@ const renderings = new WeakMap<ComponentDefinition, { generation: number; source
 export const bundledRendering = (def: ComponentDefinition): ComponentDefinition | undefined => matchRendering(def)?.def;
 
 /**
- * The first-party release `def` renders exactly as a definition of (matchRendering): the release a section a project
- * placed is from, loaded under its theme's ID or kept beside a newer one for the projects that use it (#5350). What
- * the plain-HTML check takes the word of (generator/static-pages.ts), and what an exported site's sync is given to
- * read the sections with (main/export.ts).
+ * The first-party releases `def` renders exactly as a definition of (renderingMatches): the release a section a project
+ * placed is from, loaded under its theme's ID or kept beside a newer one for the projects that use it (#5350), and any
+ * other here that ships it alike. What the plain-HTML check takes the word of (generator/static-pages.ts), and what an
+ * exported site's sync is given to read the sections with (main/export.ts). The first is the one its features are read
+ * from (bundledRendering).
  */
-export const shippedRelease = (def: ComponentDefinition): ThemePack | undefined => matchRendering(def)?.release;
+export const shippedReleases = (def: ComponentDefinition): ThemePack[] => renderingMatches(def).map((m) => m.release);
 
 /** Whether `def` is exactly `shipped`, or `shipped` with the editor's markers and text hook taken out of its code and nothing else changed. */
 function rendersAs(def: ComponentDefinition, shipped: ComponentDefinition): boolean {

@@ -208,7 +208,7 @@ function ThemeRow({
             aria-describedby={held ? heldId : undefined}
             // An install of it from the Themes view holds the theme's one place in the queue.
             disabled={!!held || !!run}
-            onClick={() => void updateFromCatalogue(theme, update)}
+            onClick={() => void updateFromCatalogue(theme, update, !!news?.revoked)}
           >
             <Download aria-hidden="true" />
             {failed ? 'Try again' : 'Update'}
@@ -294,17 +294,23 @@ function DevThemes({ dirs }: { dirs: string[] }) {
 /**
  * Update an installed theme to the newer release the catalogue offers (#4997), once the person has confirmed it knowing
  * what the projects made with the release installed keep: the release the update replaces is kept for them (#5350), so
- * the sections they placed from it keep their copy editing and outlines (#5352).
+ * the sections they placed from it keep their copy editing and outlines (#5352). Not one SiteOrigin `withdrawn`, which
+ * isn't kept once nothing open uses it (kept-releases.ts): its projects open read-only and offer the new release.
  */
-async function updateFromCatalogue(theme: ThemePack, { entry, release }: AvailableTheme) {
+async function updateFromCatalogue(theme: ThemePack, { entry, release }: AvailableTheme, withdrawn: boolean) {
   const ok = await confirmDialog({
     title: `Update ${theme.name} to ${release.version}?`,
     body: `${entry.name} ${release.version} replaces ${theme.version}. It is a ${formatBytes(release.size)} download from the theme catalog.`,
     details: [
-      {
-        kind: 'keep',
-        text: `Projects made with ${theme.version} keep working, and the sections they placed from it keep their copy editing and outlines.`
-      }
+      withdrawn
+        ? {
+            kind: 'risk',
+            text: `SiteOrigin withdrew ${theme.version}, so it isn’t kept for the projects made with it: each opens read-only and offers ${release.version} in its place.`
+          }
+        : {
+            kind: 'keep',
+            text: `Projects made with ${theme.version} keep working, and the sections they placed from it keep their copy editing and outlines.`
+          }
     ],
     confirmLabel: 'Update'
   });

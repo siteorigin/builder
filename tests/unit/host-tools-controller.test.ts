@@ -21,7 +21,7 @@ vi.mock('electron', () => ({
 const settings = vi.hoisted(() => ({ trusted: new Map<string, string>(), trusts: 0 }));
 vi.mock('../../src/main/settings', () => ({
   addRecent: async () => undefined,
-  setRecentThemeRelease: async () => undefined,
+  setRecentThemeReleases: async () => undefined,
   renameRecent: async () => undefined,
   isTrusted: async (dir: string, hash: string) => settings.trusted.get(dir) === hash,
   trust: async (dir: string, hash: string) => {

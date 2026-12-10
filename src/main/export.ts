@@ -32,7 +32,7 @@ import { HOST_TOOL_VERSIONS, type HostToolsHost } from '@shared/starter-packages
 import { publicUrl } from '@shared/public-url';
 import { BUNDLED_SAMPLE_LICENSE } from '@catalogue/content';
 import { adoptedRelease, findTheme, getTheme, installedThemeRequirement, listThemes, type ThemePack } from '@catalogue/index';
-import { shippedRelease } from '@engine/shipped-copy';
+import { shippedReleases } from '@engine/shipped-copy';
 import { codeNeeds } from '@engine/definitions';
 import {
   definitionsRenderedBy,
@@ -2793,7 +2793,7 @@ async function writeSyncTheme(dest: string, state: ProjectState | null): Promise
     // Every other release kept beside a newer one that a section of the project is exactly from (#5352), of only the
     // sections the project uses, so the sync reads them against their own release as the app does: their outlines and
     // plain-HTML pages. One whose theme's newer release didn't load this time too.
-    const sectionReleases = [...new Set(used.flatMap((d) => shippedRelease(d) ?? []))]
+    const sectionReleases = [...new Set(used.flatMap((d) => shippedReleases(d)))]
       .filter((t) => t !== adopted && !!t.digest && findTheme(t.id) !== t)
       .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : a.digest! < b.digest! ? -1 : 1))
       .map((t) => ({ ...data(t), components: t.components.filter((c) => used.some((d) => d.id === c.id)) }));

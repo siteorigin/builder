@@ -18,8 +18,11 @@ export const SLICE_MS = 8;
 
 export interface MirrorHost {
   post(message: FromWorker): void;
-  /** The editor's themes, as the catalogue every question reads from now on. */
-  install(packs: ThemePack[]): void;
+  /**
+   * The editor's themes, as the catalogue every question reads from now on, with the earlier releases kept for projects
+   * (#5350), which a section placed from one is read against (#5352).
+   */
+  install(packs: ThemePack[], kept: ThemePack[]): void;
   /** `fn` in a task of its own, after anything already waiting. */
   later(fn: () => void): void;
   now(): number;
@@ -114,7 +117,7 @@ export function createMirror(handlers: Iterable<QueryHandler>, host: MirrorHost,
     receive(m) {
       switch (m.kind) {
         case 'seed':
-          host.install(m.packs);
+          host.install(m.packs, m.kept ?? []);
           held = { stamp: m.stamp, state: m.state };
           dropStale();
           return;
@@ -130,7 +133,7 @@ export function createMirror(handlers: Iterable<QueryHandler>, host: MirrorHost,
             lose(messageOf(e));
             return;
           }
-          if (m.packs) host.install(m.packs);
+          if (m.packs) host.install(m.packs, m.kept ?? []);
           held = { stamp: m.stamp, state };
           dropStale();
           return;

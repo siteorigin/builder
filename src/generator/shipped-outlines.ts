@@ -19,7 +19,7 @@
  * Foundation's (shippedOutline, shippedButtonsOutline), whose other features they know by component ID.
  */
 import type { ComponentDefinition, GraphNode, NodeTree, ProjectState, TextTag } from '@shared/types';
-import { bundledCode, bundledRendering, fromFoundation } from '@engine/shipped-copy';
+import { bundledRendering, fromFoundation } from '@engine/shipped-copy';
 import { packsGeneration } from '@catalogue/index';
 import { outlineTree, type OutlineFlags } from '@shared/section-outline';
 import { itemHeadingFor } from '@shared/item-heading';
@@ -103,8 +103,9 @@ const made: Record<Which, WeakMap<ComponentDefinition, { packs: number; design: 
 
 /** The design `def` is read as, cached as bundledOutline says. */
 function cachedDesign(state: ProjectState, def: ComponentDefinition, which: Which): ComponentDefinition | undefined {
-  // Only a first-party theme's code that declares one could have one, whatever else it is.
-  const claimed = bundledCode(def);
+  // Only a section that renders as a first-party theme's code that declares one could have one (#5352: of whichever
+  // release on this computer it is from).
+  const claimed = bundledRendering(def);
   if (!claimed?.outline || (which === 'buttons') !== !!claimed.outline.buttonsOnly) return undefined;
   if (isTracked(state))
     return derived(state, `${which === 'outline' ? 'bundledOutline' : 'bundledButtons'}:${def.id}`, designById(def.id, which)) ?? undefined;

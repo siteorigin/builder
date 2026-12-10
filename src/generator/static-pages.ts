@@ -22,9 +22,9 @@ import { pageLanguage, siteLanguage } from '@shared/languages';
 import { shellFor } from '@engine/tree';
 import { isFormDefinition } from '@shared/form-contract';
 import { sha256Hex } from '@shared/sha256';
-import { attestsStaticHtml, STATIC_HTML_CHECK_KINDS, type StaticHtmlCheck } from '@catalogue/pack';
+import { attestsStaticHtml, type StaticHtmlCheck } from '@catalogue/pack';
 import { adoptedRelease, findTheme, listThemes, packsGeneration } from '@catalogue/index';
-import { shippedRelease } from '@engine/shipped-copy';
+import { shippedReleases } from '@engine/shipped-copy';
 import { siteEntries } from '@shared/collections';
 import { archivePages } from '@shared/archives';
 import { usesThemeToggle } from './color-scheme';
@@ -96,19 +96,20 @@ function recordedDigests(state: ProjectState): Recorded {
 }
 
 /**
- * The check the release a section is exactly from records for it (#5352): the row of the section's component in that
- * release's record, when the release's word counts and the row names the section's code. Whatever else shares that
- * code gains nothing from it: the release vouches for its own section, as it ships it.
+ * Whether a release a section is exactly from records it as `check` (#5352): the row of the section's component in that
+ * release's record, when the release's word counts and the row names the section's code. Any release here that ships
+ * the section alike may (shippedReleases). Whatever else shares that code gains nothing from it: a release vouches for
+ * its own section, as it ships it.
  */
-function sectionRecord(def: ComponentDefinition, digest: string): StaticHtmlCheck | undefined {
-  const release = shippedRelease(def);
-  const record: unknown = release?.staticHtml;
-  if (!release || !attestsStaticHtml(release) || !record || typeof record !== 'object') return undefined;
-  const row: unknown = Object.hasOwn(record, def.componentId) ? (record as Record<string, unknown>)[def.componentId] : undefined;
-  if (!row || typeof row !== 'object') return undefined;
-  const { check, shipped, unmarked } = row as { check?: unknown; shipped?: unknown; unmarked?: unknown };
-  if (typeof check !== 'string' || !(STATIC_HTML_CHECK_KINDS as readonly string[]).includes(check)) return undefined;
-  return shipped === digest || unmarked === digest ? (check as StaticHtmlCheck) : undefined;
+function sectionRecord(def: ComponentDefinition, digest: string, check: StaticHtmlCheck): boolean {
+  return shippedReleases(def).some((release) => {
+    const record: unknown = release.staticHtml;
+    if (!attestsStaticHtml(release) || !record || typeof record !== 'object') return false;
+    const row: unknown = Object.hasOwn(record, def.componentId) ? (record as Record<string, unknown>)[def.componentId] : undefined;
+    if (!row || typeof row !== 'object') return false;
+    const r = row as { check?: unknown; shipped?: unknown; unmarked?: unknown };
+    return r.check === check && (r.shipped === digest || r.unmarked === digest);
+  });
 }
 
 /**
@@ -141,7 +142,7 @@ function digestOf(source: string): string {
 function checked(recorded: Recorded, check: StaticHtmlCheck, def: ComponentDefinition): boolean {
   if (def.kind !== 'code' || typeof def.source !== 'string') return false;
   const digest = digestOf(def.source);
-  return recorded[check].has(digest) || sectionRecord(def, digest) === check;
+  return recorded[check].has(digest) || sectionRecord(def, digest, check);
 }
 /** Whether code passes wherever it is placed (the recorded `static` code). */
 const checkedCode = (recorded: Recorded, def: ComponentDefinition): boolean => checked(recorded, 'static', def);

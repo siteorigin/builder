@@ -59,7 +59,7 @@ vi.mock('../../src/main/safe-fetch', async (original) => ({
 
 vi.mock('../../src/main/settings', () => ({
   addRecent: async () => undefined,
-  setRecentThemeRelease: async () => undefined,
+  setRecentThemeReleases: async () => undefined,
   renameRecent: async () => undefined,
   isTrusted: async (dir: string, hash: string) => settings.trusted.get(dir) === hash,
   trust: async (dir: string, hash: string) => {

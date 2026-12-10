@@ -42,7 +42,7 @@ async function listed(folder: string, recorded: { id: string; digest: string } |
       join(dir, 'siteorigin', 'theme-lock.json'),
       JSON.stringify({ schemaVersion: 1, theme, ...(components === undefined ? {} : { components }) })
     );
-  await settings.addRecent(dir, folder, folder, undefined, recorded);
+  await settings.addRecent(dir, folder, folder, undefined, recorded ? [recorded] : null);
   return dir;
 }
 
@@ -52,7 +52,7 @@ describe('the releases recent projects record', () => {
     await listed('updated', { id: 'studio', digest: D('a') }, { id: 'studio', version: '1.1.0', digest: D('b') });
     // On a drive that isn't connected: what it recorded.
     rmSync(join(root, 'gone'), { recursive: true, force: true });
-    await settings.addRecent(join(root, 'gone'), 'gone', 'gone', undefined, { id: 'studio', digest: D('c') });
+    await settings.addRecent(join(root, 'gone'), 'gone', 'gone', undefined, [{ id: 'studio', digest: D('c') }]);
     // Damaged: no theme ID, or a digest that names no manifest.
     await listed('no-id', { id: 'studio', digest: D('d') }, { version: '1.0.0' });
     await listed('bad-digest', { id: 'studio', digest: D('e') }, { id: 'studio', version: '1.0.0', digest: 'bad' });
@@ -64,7 +64,7 @@ describe('the releases recent projects record', () => {
     expect(settled).toBe(true);
     expect(pins.map((p) => p.digest).sort()).toEqual([D('b'), D('c'), D('d'), D('e')]);
     // Never shown with the recent list.
-    expect((await settings.recents()).some((r) => 'themeRelease' in r)).toBe(false);
+    expect((await settings.recents()).some((r) => 'themeReleases' in r)).toBe(false);
   });
 
   it('reads the release each of a project’s theme definitions came from, a mixed-in theme’s too (#5352)', async () => {
@@ -115,17 +115,26 @@ describe('the releases recent projects record', () => {
     expect(pins.map((p) => p.digest).sort()).toEqual([D('a'), D('c')]);
   });
 
-  it('records the release a project uses as its lock changes, for when its folder can’t be read', async () => {
+  it('records the releases a project uses as its lock changes, for when its folder can’t be read', async () => {
     const dir = await listed('switched', { id: 'studio', digest: D('a') });
-    await settings.setRecentThemeRelease(dir, { id: 'harbor', digest: D('b') });
+    await settings.setRecentThemeReleases(dir, [{ id: 'harbor', digest: D('b') }]);
     // Its drive disconnected: what it last recorded stands for it.
     rmSync(dir, { recursive: true });
     expect((await settings.recentThemeReleases()).pins).toEqual([{ id: 'harbor', digest: D('b') }]);
-    // Switched to a theme the app ships: no release.
-    await settings.setRecentThemeRelease(dir, null);
+    // With a section mixed in from another theme's release (#5352): both stand for it.
+    await settings.setRecentThemeReleases(dir, [
+      { id: 'harbor', digest: D('b') },
+      { id: 'studio', digest: D('d') }
+    ]);
+    expect((await settings.recentThemeReleases()).pins).toEqual([
+      { id: 'harbor', digest: D('b') },
+      { id: 'studio', digest: D('d') }
+    ]);
+    // Switched to a theme the app ships, with nothing mixed in: no release.
+    await settings.setRecentThemeReleases(dir, []);
     expect((await settings.recentThemeReleases()).pins).toEqual([]);
     // A folder that isn't listed records nothing.
-    await settings.setRecentThemeRelease(join(root, 'elsewhere'), { id: 'studio', digest: D('c') });
+    await settings.setRecentThemeReleases(join(root, 'elsewhere'), [{ id: 'studio', digest: D('c') }]);
     expect((await settings.recentThemeReleases()).pins).toEqual([]);
   });
 
