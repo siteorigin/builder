@@ -727,6 +727,63 @@ export function writeDefaultsToCode(source: string, defaults: ReturnType<typeof 
   return wrote ? out : null;
 }
 
+/**
+ * The code with the properties it never reads written into its `$props()` (#5239), each with the property's default
+ * when that is one plain value the code is handed as it is (text, a number, on/off, a choice, an icon), quoted as the
+ * code quotes its other text defaults: after the last prop it takes by name, or before its `...rest`, one to a line
+ * when the destructuring takes several lines. Null when the code has no one destructured `$props()` to write into, or
+ * none of `names` can be written: one the script already declares, or one no property has under that name. `source`
+ * is the code the check read, which the offsets are in.
+ */
+export function writePropsToCode(
+  source: string,
+  rows: SchemaRow[],
+  taken: CodePropsTaken,
+  names: string[]
+): { code: string; names: string[] } | null {
+  const pattern = taken.pattern;
+  if (!pattern) return null;
+  const [start, end] = pattern.at;
+  const inside = (n: number | undefined) => n === undefined || (Number.isInteger(n) && n > start && n < end);
+  if (!(Number.isInteger(start) && Number.isInteger(end) && start >= 0 && start < end && end <= source.length)) return null;
+  if (source[start] !== '{' || source[end - 1] !== '}' || !inside(pattern.last) || !inside(pattern.rest)) return null;
+  const all = rows.map((r) => r.name.trim());
+  if (new Set(all).size !== all.length) return null;
+  const declared = new Set([...pattern.names, ...taken.props.map((p) => p.name)]);
+  const quoteFrom = taken.props.find((p) => typeof p.default?.value === 'string' && p.default.at)?.default?.at;
+  const quote = quoteFrom && ['"', "'", '`'].includes(source[quoteFrom[0]]) ? source[quoteFrom[0]] : "'";
+  const entries: string[] = [];
+  const wrote: string[] = [];
+  for (const name of names) {
+    const row = rows.find((r) => r.name.trim() === name);
+    if (!row || declared.has(name) || !/^[A-Za-z_$][\w$]*$/.test(name)) continue;
+    declared.add(name);
+    const value = row.schema.default;
+    const literal = isPrimitive(value) && PREVIEWED.has(String(row.schema.type)) ? codeLiteral(value, typeof value === 'string' ? `${quote}${quote}` : typeof value === 'number' ? '0' : 'false') : null;
+    entries.push(literal === null ? name : `${name} = ${literal}`);
+    wrote.push(name);
+  }
+  if (!entries.length) return null;
+  const multiline = /\n/.test(source.slice(start, end));
+  // The indentation of the line a prop already taken starts on, for a destructuring one prop to a line.
+  const indentAt = (at: number) => /^[ \t]*/.exec(source.slice(source.lastIndexOf('\n', at - 1) + 1))![0];
+  let at: number;
+  let text: string;
+  if (pattern.rest !== undefined) {
+    at = pattern.rest;
+    const own = multiline && /^[ \t]*$/.test(source.slice(source.lastIndexOf('\n', at - 1) + 1, at));
+    text = entries.map((e) => `${e},${own ? `\n${indentAt(at)}` : ' '}`).join('');
+  } else if (pattern.last !== undefined) {
+    at = pattern.last;
+    const line = indentAt(at);
+    text = entries.map((e) => (multiline ? `,\n${line}${e}` : `, ${e}`)).join('');
+  } else {
+    at = start + 1;
+    text = ` ${entries.join(', ')} `;
+  }
+  return { code: source.slice(0, at) + text + source.slice(at), names: wrote };
+}
+
 /** `value` as the code writes a literal in the place of `written` (the literal there now, whose quotes it keeps); null when `written` is not a literal of that kind. */
 function codeLiteral(value: string | number | boolean, written: string): string | null {
   if (typeof value === 'boolean') return written === 'true' || written === 'false' ? String(value) : null;

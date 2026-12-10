@@ -25,6 +25,7 @@ import {
   previewDefaults,
   unsavedDefaults,
   writeDefaultsToCode,
+  writePropsToCode,
   type SchemaRow,
   newOption,
   optionProblem,
@@ -612,6 +613,74 @@ describe('writing the properties’ defaults into the code (#3152)', () => {
     const at = (await codePropsTaken(crlf))!.props[0].default!.at!;
     expect(crlf.slice(...at)).toBe("'Hi'");
     expect(writeDefaultsToCode(crlf, defaultsForCode(rows, (await codePropsTaken(crlf))!, crlf))).toBe(crlf.replace("'Hi'", "'A'"));
+  });
+});
+
+describe('writing the properties the code never reads into its $props() (#5239)', () => {
+  const write = async (source: string, properties: Record<string, unknown>) => {
+    const taken = (await codePropsTaken(source))!;
+    const rows = rowsFromProperties(properties);
+    return writePropsToCode(source, rows, taken, codePropsSync(rows, taken).unread);
+  };
+  const page = (script: string) => `<script>\n${script}\n</script>\n<p>{title}</p>\n`;
+
+  it('writes each unread property with its default, after the props taken, so the code then reads all of them', async () => {
+    const source = page(`\tlet { title = 'Hi' } = $props();`);
+    const properties = {
+      title: { type: 'string', label: 'Title', default: 'Hi' },
+      lead: { type: 'string', label: 'Lead', default: 'It’s "new" </script>' },
+      count: { type: 'number', label: 'Count', default: 3 },
+      open: { type: 'boolean', label: 'Open', default: true },
+      tone: {
+        type: 'enum',
+        label: 'Tone',
+        default: 'dark',
+        options: [
+          { value: 'light', label: 'Light' },
+          { value: 'dark', label: 'Dark' }
+        ]
+      },
+      photo: { type: 'image', label: 'Photo' }
+    };
+    const out = (await write(source, properties))!;
+    expect(out.names).toEqual(['lead', 'count', 'open', 'tone', 'photo']);
+    expect(out.code).toContain(`let { title = 'Hi', lead = 'It’s "new" <\\/script>', count = 3, open = true, tone = 'dark', photo } = $props();`);
+    const taken = (await codePropsTaken(out.code))!;
+    expect(codePropsSync(rowsFromProperties(properties), taken)).toMatchObject({ unread: [], add: [], defaults: [], manual: [] });
+    expect(taken.props.map((p) => [p.name, p.default?.value])).toEqual(
+      Object.entries(properties).map(([name, p]) => [name, (p as { default?: unknown }).default])
+    );
+  });
+
+  it('writes one to a line in a destructuring that takes several, before any rest, and into an empty one', async () => {
+    const props = { title: { type: 'string', label: 'Title' }, lead: { type: 'string', label: 'Lead', default: 'x' } };
+    expect((await write(page(`\tlet {\n\t\ttitle,\n\t} = $props();`), props))!.code).toBe(
+      page(`\tlet {\n\t\ttitle,\n\t\tlead = 'x',\n\t} = $props();`)
+    );
+    expect((await write(page(`\tlet {\n\t\ttitle,\n\t\t...rest\n\t} = $props();`), props))!.code).toBe(
+      page(`\tlet {\n\t\ttitle,\n\t\tlead = 'x',\n\t\t...rest\n\t} = $props();`)
+    );
+    expect((await write(page(`\tlet { title, ...rest } = $props();\n\tconsole.log(rest.x);`), props))!.code).toContain(
+      `let { title, lead = 'x', ...rest } = $props();`
+    );
+    expect((await write(page(`\tlet {} = $props();`), props))!.code).toContain(`let { title, lead = 'x' } = $props();`);
+    // Text defaults are quoted as the code quotes its own.
+    expect((await write(page(`\tlet { title = "Hi" } = $props();`), props))!.code).toContain(`let { title = "Hi", lead = "x" } = $props();`);
+  });
+
+  it('writes nothing where the props are not taken once by destructuring, or a name is already declared', async () => {
+    const props = { title: { type: 'string', label: 'Title' }, lead: { type: 'string', label: 'Lead' } };
+    expect(await write(page(`\tlet props = $props();\n\tconst title = props.title;`), props)).toBeNull();
+    expect(await write(page(`\tlet { title } = $props();\n\tlet { lead } = $props();\n\tconsole.log(lead);`), props)).toBeNull();
+    expect(await write(`<script lang="ts">\n\tlet { title }: { title: string } = $props();\n</script>\n<p>{title}</p>\n`, props)).toBeNull();
+    expect(await write(page(`\tlet { title } = $props();\n\tconst lead = 'mine';`), props)).toBeNull();
+    // Only the names it can write are written.
+    const out = await write(page(`\tlet { title } = $props();\n\tfunction lead() {}`), { ...props, body: { type: 'string', label: 'Body' } });
+    expect(out?.names).toEqual(['body']);
+    // Nothing while two properties share a code name.
+    const taken = (await codePropsTaken(page(`\tlet { title } = $props();`)))!;
+    const rows = rowsFromProperties(props);
+    expect(writePropsToCode(page(`\tlet { title } = $props();`), [...rows, { ...rows[1], key: 'other' }], taken, ['lead'])).toBeNull();
   });
 });
 

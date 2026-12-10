@@ -3975,6 +3975,13 @@ export interface CodePropsTaken {
   handed: boolean;
   /** The props the component's variant axes arrive in: never properties, whether the code takes them or not. */
   axes: string[];
+  /**
+   * Where props can be added to the code (#5239): present only when its script takes `$props()` once, destructured
+   * with no type written on it. `at` is the destructuring's braces (start and end offsets in the source checked),
+   * `last` the end of the last prop it takes by name, `rest` the start of its `...rest`, and `names` every name the
+   * script and markup already declare at the top level, which a new prop's name must not repeat.
+   */
+  pattern?: { at: [number, number]; last?: number; rest?: number; names: string[] };
 }
 
 /** The manifest a code component's source is checked against in the code editor (see BuilderApi.project.validateSource). */

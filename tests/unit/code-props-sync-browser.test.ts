@@ -36,7 +36,7 @@ const BRIDGE = `
   });
   window.__applied = [];
   const answers = {
-    validateSource: async (source) => ({ ok: true, errors: [], diagnostics: [], props: source.includes('monthly') ? window.__taken : window.__starter }),
+    validateSource: async (source) => ({ ok: true, errors: [], diagnostics: [], props: window.__takenFor ? window.__takenFor(source) : source.includes('monthly') ? window.__taken : window.__starter }),
     apply: async (batch) => (window.__applied.push(batch), { ok: true, revision: 2 })
   };
   const project = new Proxy({}, { get: (_, key) => answers[key] ?? any('project.' + String(key)) });
@@ -153,6 +153,55 @@ describe.skipIf(!browserInstalled)('declaring a new code component’s propertie
     expect(properties.heading.default).toBe('Simple pricing');
     expect(properties.monthly).toMatchObject({ type: 'number', label: 'Monthly', default: 29 });
   });
+  it('writes a property the code never reads into its $props(), with its default, instead of removing it (#5239)', async () => {
+    page = await (await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' })).newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    // The check's answer for a one-line destructuring of plain props: what it takes, and where more can be written.
+    const takenFor = `(source) => {
+      const open = source.indexOf('let {') + 4;
+      const close = source.indexOf('} = $props()');
+      if (open < 4 || close < 0) return { props: [], handed: false, axes: [] };
+      const entries = source.slice(open + 1, close).split(',').map((e) => e.trim()).filter(Boolean);
+      const props = entries
+        .map((e) => e.split('=').map((x) => x.trim()))
+        .filter(([key]) => !key.includes(':') && key !== 'so_o')
+        .map(([name, value]) => (value === undefined ? { name } : { name, default: { value: JSON.parse(value.replace(/'/g, '"')) } }));
+      return { props, handed: false, axes: [], pattern: { at: [open, close + 1], last: source.lastIndexOf(entries[entries.length - 1], close) + entries[entries.length - 1].length, names: [] } };
+    }`;
+    await page.route(`${SITE}/**`, (route) => {
+      if (new URL(route.request().url()).pathname === '/app.js')
+        return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script });
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__takenFor = ${takenFor};</script><script src="/app.js"></script>`
+      });
+    });
+    await page.goto(`${SITE}/`);
+    await page.locator('.cm-content').waitFor();
+    // Code that never reads the starter's “Text” property.
+    const code = `<script>\n\tlet { heading = 'Hello', class: className = '', so_o } = $props();\n</script>\n\n<h2 class={className}>{heading}</h2>\n`;
+    await page.locator('.cm-content').click();
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+a' : 'Control+a');
+    await page.keyboard.insertText(code);
+    const note = page.locator('.code-props-sync');
+    await note.waitFor();
+    expect(await note.textContent()).toContain('It never reads “Text”.');
+    await note.getByRole('button', { name: 'Remove “Text”' }).waitFor();
+    await note.getByRole('button', { name: 'Add “Text” to code' }).click();
+    // The code now takes it with its default, shown in the Source tab, and the note goes.
+    await page.getByRole('tab', { name: 'Source', selected: true }).waitFor();
+    await note.waitFor({ state: 'detached' });
+    await page.getByLabel('Name', { exact: true }).fill('Card');
+    await page.locator('button.code-save').click();
+    await page.waitForFunction('window.__applied.length > 0');
+    const [batch] = (await page.evaluate('window.__applied')) as Array<{
+      operations: Array<{ source: string; properties: Record<string, { default: unknown }> }>;
+    }>;
+    expect(batch.operations[0].source).toBe(code.replace('so_o }', "so_o, text = 'A custom component.' }"));
+    expect(Object.keys(batch.operations[0].properties)).toEqual(['heading', 'text']);
+  });
+
   it('explains the conventions in a Reference tab in Developer mode, and keeps the code as it was', async () => {
     page = await (await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' })).newPage();
     errors = [];

@@ -1584,7 +1584,40 @@ export async function codePropsTaken(
     props.push({ name, ...(written ? { default: { ...written, ...at } } : fallback ? { computed: true } : {}) });
   }
   for (const name of whole.read) if (!seen.has(name) && !editors(name)) props.push({ name });
-  return { props, handed: whole.handed, axes: [...axisProps] };
+  const pattern = propsPattern(ast);
+  return { props, handed: whole.handed, axes: [...axisProps], ...(pattern ? { pattern } : {}) };
+}
+
+/**
+ * Where new props can be written into the code's `$props()` (#5239): its one destructuring, when the script calls
+ * `$props()` exactly once and writes no type on it (a typed one would need its type to change too). Null otherwise.
+ */
+function propsPattern(ast: Node): CodePropsTaken['pattern'] | null {
+  const calls: Node[] = [];
+  let pattern: Node | null = null;
+  walkAst(ast.instance, (n, around) => {
+    if (n.type !== 'CallExpression' || (n.callee as Node)?.type !== 'Identifier' || (n.callee as Node).name !== '$props') return;
+    calls.push(n);
+    const parent = around[around.length - 1];
+    if (parent?.type === 'VariableDeclarator' && parent.init === n) pattern = parent.id as Node;
+  });
+  const id = pattern as Node | null;
+  if (calls.length !== 1 || id?.type !== 'ObjectPattern' || id.typeAnnotation) return null;
+  if (typeof id.start !== 'number' || typeof id.end !== 'number') return null;
+  const props = (id.properties as Node[]) ?? [];
+  const rest = props.find((p) => p.type === 'RestElement');
+  const named = props.filter((p) => p.type === 'Property');
+  const last = named[named.length - 1];
+  const names = new Set([...scriptNames(ast.module as Node | null).own, ...scriptNames(ast.instance as Node | null).own]);
+  walkAst(ast.fragment, (n) => {
+    if (n.type === 'SnippetBlock' && (n.expression as Node)?.type === 'Identifier') names.add(String((n.expression as Node).name));
+  });
+  return {
+    at: [id.start, id.end],
+    ...(last && typeof last.end === 'number' ? { last: last.end } : {}),
+    ...(rest && typeof rest.start === 'number' ? { rest: rest.start } : {}),
+    names: [...names]
+  };
 }
 
 /**
