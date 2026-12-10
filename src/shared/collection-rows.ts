@@ -173,7 +173,9 @@ export function projectField(
 
 /**
  * A connected list's items: one per entry, keyed by the entry's ID, each item field the map fills read from the
- * entry, and every other one its default. Fields the map names that the list no longer has are left out.
+ * entry, and every other one its default, or an empty value where that default is only sample words (#5302): a
+ * Services grid's "Describe what this service includes" would otherwise show under every entry's title. Fields the
+ * map names that the list no longer has are left out.
  */
 export function connectedItems(
   state: Pick<ProjectState, 'site' | 'pages' | 'assets' | 'collections'>,
@@ -191,7 +193,9 @@ export function connectedItems(
       item[name] =
         typeof source === 'string' && rowFieldSchema(collection, source)
           ? projectField(state, collection, entry, source, schema)
-          : structuredClone(schema.default);
+          : schema.sampleDefault
+            ? asType(schema.type, undefined)
+            : structuredClone(schema.default);
     }
     return item;
   });

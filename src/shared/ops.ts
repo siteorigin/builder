@@ -1837,7 +1837,7 @@ export const OPERATION_SCHEMAS = {
           fields: z
             .record(z.string(), z.string())
             .describe(
-              'Which entry field fills each item field, by item field name: "title", "excerpt", "publishedAt", "featuredImage", "categories", "terms.<grouping>", "field.<name>", "id", "slug" or "entryLink" (a link to the entry\'s page). Every field an item needs must be filled; others left out show their default.'
+              'Which entry field fills each item field, by item field name: "title", "excerpt", "publishedAt", "featuredImage", "categories", "terms.<grouping>", "field.<name>", "id", "slug" or "entryLink" (a link to the entry\'s page). Every field an item needs must be filled; others left out show their default, or nothing where the default is sample copy.'
             ),
           browse: BROWSE_LIST,
           empty: EMPTY_LIST

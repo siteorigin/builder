@@ -1198,7 +1198,8 @@ export interface ChoiceConnection {
 /**
  * A list property connected to a collection: the entries `query` finds, newest first unless it sorts them, each an
  * item whose `fields` (item field → entry field, such as `name` ← `title`, `role` ← `field.role`, `portrait` ←
- * `featuredImage`, `link` ← `entryLink`) are read from it. An item field left out of the map shows its default.
+ * `featuredImage`, `link` ← `entryLink`) are read from it. An item field left out of the map shows its default, or an
+ * empty value where that default is sample copy (`sampleDefault`, #5302).
  */
 export interface ListConnection {
   query: CollectionQuery;

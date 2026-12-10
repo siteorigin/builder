@@ -5,7 +5,8 @@
  * Everything is written into the exported site as plain markup: nothing reads a collection in the visitor's browser.
  */
 import { afterAll, describe, expect, it } from 'vitest';
-import type { InstanceNode, ListItem, OwnerRef, ProjectState, RepeatNode } from '@shared/types';
+import type { InstanceNode, ListItem, ListProp, OwnerRef, ProjectState, RepeatNode } from '@shared/types';
+import { connectedItems } from '@shared/collection-rows';
 import { describeOps } from '@agent/report';
 import { EditOperationSchema, type EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
@@ -243,6 +244,63 @@ describe('a list property connected to a collection', () => {
     expect(html).not.toContain('Zoe Zola');
     expect(html).not.toContain('Cara Diaz');
     expect(html).not.toContain('Ben Okafor');
+  });
+
+  it("never shows a Services grid's starter copy on cards bound to entries with no excerpt (#5302)", async () => {
+    const site = studio();
+    const placed = applyOperations(site, [{ type: 'node.insert', owner: home(site), parentId: null, componentId: 'features.grid' }]);
+    const id = placed.results[0].nodeId as string;
+    const starter = 'Describe what this service includes and who it is for.';
+    // The first map switching to "A collection" makes: the title from the entry's, the description left unmapped.
+    let s = run(placed.state, {
+      type: 'instance.setListSource',
+      owner: home(placed.state),
+      nodeId: id,
+      prop: 'items',
+      source: { query: { collectionId: 'projects' }, fields: { title: 'title', link: 'entryLink' } }
+    });
+    expect(errors(s)).toEqual([]);
+    let html = await serverHtml(generateProject(publishedState(s)), 'loops-services-');
+    expect(html).toContain('The Old Mill');
+    expect(html).toContain('Dockside Offices');
+    expect(html).not.toContain(starter);
+    // Mapped to the excerpt these entries leave blank, the cards still say nothing in its place.
+    s = run(s, {
+      type: 'instance.setListSource',
+      owner: home(s),
+      nodeId: id,
+      prop: 'items',
+      source: { query: { collectionId: 'projects' }, fields: { title: 'title', description: 'excerpt' } }
+    });
+    html = await serverHtml(generateProject(publishedState(s)), 'loops-services-excerpt-');
+    expect(html).toContain('The Old Mill');
+    expect(html).not.toContain(starter);
+    // Any text field the author chooses fills it instead.
+    s = run(s, {
+      type: 'instance.setListSource',
+      owner: home(s),
+      nodeId: id,
+      prop: 'items',
+      source: { query: { collectionId: 'projects' }, fields: { title: 'title', description: 'field.client' } }
+    });
+    html = await serverHtml(generateProject(publishedState(s)), 'loops-services-client-');
+    expect(html).toContain('Hart Family');
+    expect(html).not.toContain(starter);
+  });
+
+  it('leaves an unmapped item field at its default unless that default is only sample copy (#5302)', () => {
+    const s = studio();
+    const grid = Object.values(s.components).find((d) => d.owner === 'theme' && d.componentId === 'features.grid')!;
+    const schema = grid.properties.items as ListProp;
+    expect(schema.fields.description.sampleDefault).toBe(true);
+    const projects = s.collections.projects;
+    const items = connectedItems(s, schema.fields, { fields: { title: 'title' } }, projects, Object.values(projects.entries));
+    expect(items.length).toBeGreaterThan(0);
+    for (const it of items) {
+      expect(it.description).toBe('');
+      // A default ready to publish as it is, an icon, still shows.
+      expect(it.icon).toBe(schema.fields.icon.default);
+    }
   });
 
   it('keeps its own items while connected, and shows them again once disconnected', () => {

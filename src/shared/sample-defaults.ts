@@ -10,7 +10,8 @@
  * - a list: the items it starts with (a computed list stores none, so it cannot be marked, nor can a field its
  *   entries fill: a field they leave alone shows its own default on every item, and can be);
  * - a table: the columns and rows it starts with;
- * - a text or rich text field of a list: what the field holds in a newly added item;
+ * - a text or rich text field of a list: what the field holds in a newly added item. A list connected to a collection
+ *   shows such a field empty on every entry while its map leaves the field unfilled (shared/collection-rows.ts);
  * - a text or rich text field of an object: what the field holds in the object's default.
  * An object is marked field by field, since its fields are often a sample text beside a link that is not.
  */

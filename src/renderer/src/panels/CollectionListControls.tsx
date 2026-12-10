@@ -1164,9 +1164,10 @@ function connectionFor(first: ProjectState['collections'][string], schema: ListP
   return { query: { collectionId: first.settings.id }, fields: map };
 }
 
-/** What an item field left unfilled shows: its default words, or nothing. */
+/** What an item field left unfilled shows: its default words, or nothing (always, for words that are only sample copy). */
 function unfilled(target: ListProp['fields'][string]): string {
   if (target.required) return 'Choose a field';
+  if (target.sampleDefault) return 'Nothing';
   const d = target.default;
   if (typeof d === 'string' && d.trim()) {
     const words = d.trim();
