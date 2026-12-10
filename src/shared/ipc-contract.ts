@@ -471,6 +471,7 @@ export const IPC = {
   'edit:pasteAndMatchStyle': ch('edit.pasteAndMatchStyle'),
   'dialogs:chooseFolder': ch('dialogs.chooseFolder', str, opt(str)),
   'dialogs:chooseTableFile': ch('dialogs.chooseTableFile'),
+  'dialogs:chooseFigmaFile': ch('dialogs.chooseFigmaFile'),
   'dialogs:defaultProjectsFolder': ch('dialogs.defaultProjectsFolder'),
   'projects:recents': ch('projects.recents'),
   'projects:recentChoices': ch('projects.recentChoices'),

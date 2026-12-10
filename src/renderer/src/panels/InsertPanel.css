@@ -99,11 +99,26 @@
     height: 13px;
   }
   /* A narrow sidebar keeps both header actions whole as icons (named by aria-label and tooltip). */
+  /* Import from Figma is an icon at every width (named by aria-label and tooltip), so the header keeps its two labels. */
+  .insert-panel .panel-head .insert-figma {
+    flex: none;
+    width: 28px;
+    padding: 0;
+    color: var(--text-2);
+  }
+  .insert-panel .panel-head .insert-figma svg {
+    width: 13px;
+    height: 13px;
+  }
   .insert-panel.narrow .panel-head :is(.insert-variants, .insert-jump) .lbl {
     display: none;
   }
   /* The quiet ink is for rest: pointed at, pressed or open, an action takes the full ink (above the primitive's layer). */
-  :is(.insert-jump, .insert-variants, .insert-lib-new, .insert-more):is(:hover, [aria-pressed='true'], [aria-expanded='true']) {
+  :is(.insert-jump, .insert-variants, .insert-figma, .insert-lib-new, .insert-more):is(
+    :hover,
+    [aria-pressed='true'],
+    [aria-expanded='true']
+  ) {
     color: var(--text);
   }
   .insert-panel.narrow .panel-head :is(.insert-variants, .insert-jump) {

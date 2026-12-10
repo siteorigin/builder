@@ -30,7 +30,8 @@ import {
   Copy,
   RefreshCw,
   ClipboardCopy,
-  ClipboardPaste
+  ClipboardPaste,
+  Import
 } from 'lucide-react';
 import { LucideIcon } from '../components/InsertIcon';
 import type { ComponentDefinition, GraphNode, OwnerRef, ProjectState } from '@shared/types';
@@ -108,6 +109,7 @@ import { axesOf } from '@shared/variants';
 import './InsertPanel.css';
 import { listOf } from '../lib/list-of';
 import { AUTHORS_FIELD } from '@shared/authors';
+import { importFigma } from '../lib/figma-insert';
 
 /** A preview card's left (it is 336px wide): past the panel's canvas-side edge, its right or, as the editor reads right to
  *  left, its left (#4564), and inside the window. */
@@ -2997,6 +2999,18 @@ export function InsertPanel() {
             <span className="lbl">Variants</span>
           </button>
         </Tooltip>
+        {/* A Figma frame's saved JSON, as editable elements where a section goes (#5377). The host chooses the file. */}
+        {!guest && !snap.readOnly && (
+          <Tooltip
+            side="right"
+            label="Import from Figma"
+            state="Choose a frame’s saved JSON to add it as editable elements where a section goes"
+          >
+            <button className="btn btn-sm btn-ghost insert-figma" aria-label="Import from Figma" onClick={() => void importFigma()}>
+              <Import aria-hidden="true" />
+            </button>
+          </Tooltip>
+        )}
       </div>
       <div className="insert-search-row">
         <div className="search insert-search">

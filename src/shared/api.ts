@@ -4287,6 +4287,8 @@ export interface BuilderApi {
     chooseImages(): Promise<string[]>;
     /** Choose a file of rows on this computer, for a table to import. */
     chooseTableFile(): Promise<ChosenTableFile>;
+    /** Choose a Figma node export (JSON) on this computer, for Insert to place as editable elements (#5377). */
+    chooseFigmaFile(): Promise<ChosenTableFile>;
     defaultProjectsFolder(): Promise<string>;
   };
   projects: {

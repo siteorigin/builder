@@ -252,7 +252,7 @@ import { KeptDraftStore } from './kept-drafts';
 import { buildIdentity } from './kept-page-inputs';
 import { createPageChecker } from './page-check-window';
 import { createWebsiteInspector } from './website-inspection-window';
-import { readTableFile } from './text-file';
+import { readFigmaFile, readTableFile } from './text-file';
 import { desktopForLaunch, headlessSwitches, launchMode } from './headless-desktop';
 import { setEditorHandOff } from './external-editor';
 import { blockWebviews, hardenEditorSession, withEditorHeaders } from './editor-security';
@@ -2409,6 +2409,15 @@ function registerIpc() {
       filters: [{ name: 'CSV, TSV or Markdown', extensions: ['csv', 'tsv', 'txt', 'md'] }]
     });
     return r.canceled || !r.filePaths[0] ? { ok: false } : readTableFile(r.filePaths[0]);
+  });
+  handle('dialogs:chooseFigmaFile', async () => {
+    const r = await dialog.showOpenDialog(win!, {
+      title: 'Choose a Figma frame’s JSON',
+      buttonLabel: 'Import',
+      properties: ['openFile'],
+      filters: [{ name: 'Figma node JSON', extensions: ['json'] }]
+    });
+    return r.canceled || !r.filePaths[0] ? { ok: false } : readFigmaFile(r.filePaths[0]);
   });
   handle('dialogs:defaultProjectsFolder', () => suggestedProjectsFolder());
   handle('projects:recents', () => recents(), { anytime: true });
