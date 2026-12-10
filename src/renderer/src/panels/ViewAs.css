@@ -1,0 +1,49 @@
+@layer components {
+  /* View as (#5206): the preview's pill in the toolbar, where a guest's session pill sits, in the plum of the editor's
+     modes (the component band, Content mode's band), with the way back beside it. The pill states which role the
+     editor shows; it is not a control. Its edge is 3:1 or better on the toolbar in both themes. */
+  .toolbar .view-as {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .toolbar .view-as-pill {
+    --view-edge: 75%;
+    height: 28px;
+    padding-block: 0;
+    padding-inline: 8px 10px;
+    gap: 5px;
+    max-width: 240px;
+    min-width: 0;
+    background: var(--plum-soft);
+    border-color: color-mix(in srgb, var(--plum) var(--view-edge), transparent);
+    color: var(--text);
+    box-shadow: none;
+    cursor: default;
+  }
+  :where(:root[data-appearance='dark']) .toolbar .view-as-pill {
+    --view-edge: 60%;
+  }
+  .toolbar .view-as-pill .view-as-glyph {
+    width: 15px;
+    height: 15px;
+    flex: none;
+    color: var(--plum);
+  }
+  /* As tall as the pill beside it, so the pair shares one top and bottom edge (and the icon-only form is square). */
+  .toolbar .view-as-back {
+    height: 28px;
+    gap: 5px;
+    flex: none;
+  }
+  .toolbar .view-as-back svg {
+    width: 14px;
+    height: 14px;
+  }
+  .toolbar .view-as-back.icon-only {
+    width: 28px;
+    padding: 0;
+    justify-content: center;
+  }
+}

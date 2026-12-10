@@ -3,7 +3,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Keyb
 import { AlertTriangle, ChevronRight, FileDown, FileText, Newspaper, Plug, Plus, RefreshCw, Search, Settings2, X } from 'lucide-react';
 import type { Collection } from '@shared/types';
 import { getState, setState, useStore } from '../store';
-import { guestHeld, shellRole } from '../lib/remote-session';
+import { guestHeld, viewRole } from '../lib/remote-session';
 import { isCalendarDate } from '@shared/dates';
 import { SOURCE_SYNC_FAILURES, sourceOfCollection, sourceSyncFailureCode } from '@shared/sources';
 import { Segmented, Spinner, dialogOpener, useDialogOpen } from '../components/ui';
@@ -280,7 +280,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   if (view.filtered) narrowed.current = true;
   /** The focused row's place, so a row taken away under keyboard focus (an Undo, a sync, a collaborator) hands it on. */
   const focusAt = useRef<number | null>(null);
-  const role = useStore(shellRole);
+  const role = useStore(viewRole);
   const readOnlyProject = useStore((s) => !!s.snapshot?.readOnly);
   /** The project is open read-only, not for a copy editor's grant, which still writes its words. */
   const lockedProject = useStore((s) => !!s.snapshot?.readOnly && !s.snapshot.readOnly.copyOnly);

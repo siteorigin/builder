@@ -105,7 +105,7 @@ import { ancestorsOf, blockOf, dropOn, movesWithHint, moved, outline, stepped, v
 import { routeWithin } from '@shared/page-tree';
 import { openImport } from './ImportDialog';
 import { StorefrontTemplates } from './Storefront';
-import { aiHandoffOffered, guestReaches, isRemoteShell, shellRole } from '../lib/remote-session';
+import { aiHandoffOffered, guestReaches, isRemoteShell, viewRole, guestEditorShown } from '../lib/remote-session';
 import { contentMode } from '../lib/content-mode';
 import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 import { BlockedNote, readOnlyBlock } from '../components/BlockedNote';
@@ -291,7 +291,8 @@ export function PagesPanel() {
   const folded = folds.dir === dir ? folds.ids : NONE_FOLDED;
   // Counts the pages brought out of a fold, so the one gone to is scrolled to once its row is there.
   const [revealed, setRevealed] = useState(0);
-  const guest = useStore(isRemoteShell);
+  // A guest's, or a copy editor's the author views the editor as (#5206).
+  const guest = useStore(guestEditorShown);
   // What this person may change here. A read-only project, a viewer, a copy editor (whose words are on the pages, not
   // in this list: shared/live/copy-editor.ts) and a collaborator whose editing is paused all browse only.
   const canEdit = !!snap && !snap.readOnly;
@@ -302,7 +303,7 @@ export function PagesPanel() {
   const locked = contentMode(snap);
   const arrange = canEdit && !locked;
   const aiOffered = useStore(aiHandoffOffered);
-  const role = useStore(shellRole);
+  const role = useStore(viewRole);
   /** The WordPress export is being read: one at a time, held from before the post being written is saved. */
   const importHeld = useRef(false);
   const optionsShown = useRef<MenuItem[]>([]);
@@ -2696,7 +2697,8 @@ function CollectionRow({
  */
 function CollectionLayouts({ state }: { state: ProjectState }) {
   const template = useStore((s) => s.templateMode);
-  const guest = useStore(isRemoteShell);
+  // A guest's, or a copy editor's the author views the editor as (#5206).
+  const guest = useStore(guestEditorShown);
   // The index the site's preview went to is what the canvas shows, whatever layout is open under it (#3102).
   const previewedAt = useStore(previewAddress);
   const previewed = previewedAt === null ? null : previewPlace(state, previewedAt);

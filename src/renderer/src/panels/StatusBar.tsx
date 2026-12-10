@@ -303,8 +303,9 @@ export function StatusBar() {
       {snap.readOnly && (
         <>
           <span className="status-sep" aria-hidden="true" />
-          {isRemoteOpening(snap.workspaceKey) ? (
-            // The host's project in a live session (#766): its health is the host's; the reason is all there is to say.
+          {isRemoteOpening(snap.workspaceKey) || snap.readOnly.copyOnly ? (
+            // The host's project in a live session (#766), or a copy editor's the author views it as (#5206): its health is
+            // the host's; the reason is all there is to say.
             // A copy editor (#1318) edits its words and pictures, unless editing is paused.
             <Tooltip side="top" state={snap.readOnly.reason}>
               <span className="read-only">

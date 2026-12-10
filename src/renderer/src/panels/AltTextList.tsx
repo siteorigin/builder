@@ -9,7 +9,7 @@ import { Thumb } from '../components/AssetPicture';
 import { projectBlock } from '../lib/blocked';
 import { copyEditing, copyGrant } from '../lib/copy-only';
 import { guestBatchProblem, guestHold } from '../lib/find-guest';
-import { shellRole } from '../lib/remote-session';
+import { viewRole } from '../lib/remote-session';
 import { savePostIfOpen } from '../lib/post-draft';
 import { isImeComposing } from '../lib/ime';
 import { altGroups, altRows, type AltRow } from '../lib/alt-text-list';
@@ -54,7 +54,7 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
   const snap = useStore((s) => s.snapshot);
   const [workspace] = useState(() => snap?.workspaceKey);
   const [own] = useState(() => getState().modal);
-  const role = useStore(shellRole);
+  const role = useStore(viewRole);
   const grant = copyGrant(snap);
   const runStatus = useStore((s) => s.runStatus);
   const devUrl = useStore((s) => (s.runtime.state === 'ready' ? s.runtime.url : null));

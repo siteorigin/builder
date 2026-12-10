@@ -12,7 +12,8 @@ import {
   Settings,
   ShieldCheck,
   Sparkles,
-  SquareDashed
+  SquareDashed,
+  Undo2
 } from 'lucide-react';
 import { instancesOf } from '@engine/tree';
 import { templateKindOf } from '@engine/storefront-templates';
@@ -200,7 +201,6 @@ import { contentMode, setContentMode } from './lib/content-mode';
 import { publishChanges } from './lib/publish-changes';
 import { aiFeaturesOn } from './lib/ai-features';
 import {
-  admittedRemote,
   confirmLeaveLive,
   guestReadsPost,
   guestViewRefused,
@@ -212,8 +212,10 @@ import {
   remoteAiOffered,
   remoteLeftTabs,
   remoteRightTabs,
-  showsRemote
+  showsRemote,
+  viewRole
 } from './lib/remote-session';
+import { backToAuthor, viewAsRefusal, viewAsRole } from './lib/view-as';
 import { RemoteChat } from './panels/RemoteChat';
 import { timedPanel } from './lib/perf-panels';
 import { perfMark } from './lib/perf';
@@ -235,6 +237,18 @@ import { openProjectSettings } from './lib/site-settings';
 import { useWordPressStart } from './lib/wordpress-start';
 import { useEditorDirection } from './lib/i18n';
 
+/** The dialogs a View as preview (#5206) holds for Author view: Publish, and History with its saved versions. */
+const PREVIEW_HELD_MODALS: ReadonlySet<string> = new Set(['export', 'history']);
+/** The app menu's commands a View as preview (#5206) holds for Author view: publishing, importing and saved versions. */
+const PREVIEW_HELD_MENU: ReadonlySet<string> = new Set([
+  'publish',
+  'publish-changes',
+  'export',
+  'import',
+  'version-history',
+  'save-version'
+]);
+
 /** The Inspector brought forward, as its rail button does: a field in it gone back to while another view has its place
  *  (lib/hideable usePanelReveal). Site styles is shown by name (openSiteStyles), so its own rules apply. */
 const showInspector = () => setState({ rightTab: 'inspect', dockOpen: true });
@@ -254,7 +268,7 @@ const showSeoView = () => void openSeoView();
  */
 export function editorWideKey(k: { key: string; meta: boolean; ctrl: boolean; shift: boolean }): boolean {
   const key = k.key.toLowerCase();
-  return (k.meta || k.ctrl) && (['k', 'e', 's', '\\', '|', '/'].includes(key) || (k.shift && (key === 'f' || key === 't')));
+  return (k.meta || k.ctrl) && (['k', 'e', 's', '\\', '|', '/'].includes(key) || (k.shift && (key === 'f' || key === 't' || key === 'b')));
 }
 
 function isTyping(e: KeyboardEvent) {
@@ -327,6 +341,12 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
   // Notes & tasks (#2890), open at a new task, from anywhere in the editor. Never over another dialog or an open menu.
   if (mod && shift && key.toLowerCase() === 't') {
     if (!s.modal && !openDialogs.length && !openMenus.count) showProjectTasks(true);
+    return true;
+  }
+  // Back to Author view from a View as preview (#5206), from anywhere in the editor. Never over another dialog or an open
+  // menu, which keeps the keyboard; with no preview the key is not the editor's.
+  if (mod && shift && key.toLowerCase() === 'b' && viewAsRole(s)) {
+    if (!repeat && !s.modal && !openDialogs.length && !openMenus.count) void backToAuthor();
     return true;
   }
   // Find and replace in the site's content, as Edit → Find and Replace… opens it.
@@ -855,9 +875,12 @@ export function Editor() {
   // and the views and dialogs that are the host's alone are never mounted.
   const remoteShell = useStore(isRemoteShell);
   // A collaborator has the AI view too (#769); a viewer has only the Inspector and Site styles, and a copy editor
-  // (#1318) the Inspector, with the pages and their layers and nothing to insert.
-  const remoteTabs = useStore((s) => remoteRightTabs(admittedRemote(s)?.role));
-  const remoteLeft = useStore((s) => remoteLeftTabs(admittedRemote(s)?.role));
+  // (#1318) the Inspector, with the pages and their layers and nothing to insert. So does this computer's project while
+  // the author views it as a copy editor (#5206).
+  const guestRole = useStore(viewRole);
+  const guestRules = guestRole !== null;
+  const remoteTabs = remoteRightTabs(guestRole);
+  const remoteLeft = remoteLeftTabs(guestRole);
   useFirstStepsTracking();
   // A note left for whoever the project was handed to (#2406), once on this computer.
   useHandoverWelcome();
@@ -896,48 +919,61 @@ export function Editor() {
   const definitionModeOn = useStore((s) => !!s.definitionMode);
   const templateModeOn = useStore((s) => !!s.templateMode);
   const editMode = useStore((s) => s.mode === 'edit');
-  const modal = remoteShell && storedModal && !REMOTE_MODALS.has(storedModal.kind) ? null : storedModal;
+  // The role the author views the editor as (#5206): Publish and History wait for Author view, however they were asked for.
+  const viewing = useStore(viewAsRole);
+  const modal =
+    storedModal && ((guestRules && !REMOTE_MODALS.has(storedModal.kind)) || (viewing && PREVIEW_HELD_MODALS.has(storedModal.kind)))
+      ? null
+      : storedModal;
   // Content mode (#2403) protects the site's design: nothing to insert, no Site styles, and no Site settings, whose
   // changes it refuses too.
   const contentOn = useStore((s) => contentMode(s.snapshot));
   // A project open read-only, or held by the AI, can't save the change: Unlock waits rather than asking for nothing.
   const contentHeld = useStore((s) => !!s.snapshot?.readOnly || !!s.snapshot?.aiBusy);
-  const leftTabs = offeredTabs(remoteShell ? remoteLeft : null, contentOn);
-  const rightTabs = remoteShell
+  // `viewing`, above, has the band offer the way back in Unlock's place.
+  const leftTabs = offeredTabs(guestRules ? remoteLeft : null, contentOn);
+  const rightTabs = guestRules
     ? RIGHT_TABS.filter((t) => remoteTabs.has(t))
     : contentOn
       ? RIGHT_TABS.filter((t) => t !== 'styles')
       : RIGHT_TABS;
   // A component copied before the editor last loaded is still the app's to paste (#3467).
   useEffect(() => restoreHeldCopy(), []);
+  // Publish or History asked for in a View as preview (#5206), by a key or a link: said, and closed, so it never opens
+  // over the author's editor once they are back unless they ask for it there.
+  // A link to a change in History, or to Publish, is kept for the way back.
+  useEffect(() => {
+    const view = getState().viewAs;
+    if (viewing && view && storedModal && PREVIEW_HELD_MODALS.has(storedModal.kind)) {
+      const held = storedModal;
+      setState({ modal: null });
+      // Only from the same preview, and opened only over the same project's own editor with nothing else open.
+      const openHeld = () => {
+        const s = getState();
+        if (!s.viewAs && s.snapshot?.workspaceKey === view.opening && !s.modal && !openDialogs.length) setState({ modal: held });
+      };
+      toast(viewAsRefusal(viewing), 'info', {
+        label: 'Back to Author',
+        run: () => void (getState().viewAs?.id === view.id && backToAuthor().then((back) => back && openHeld()))
+      });
+    }
+  }, [viewing, storedModal]);
   // A view or dialog of the host's alone, asked for some other way (a command, a shortcut), gives way at once.
   useEffect(() => {
-    if (!remoteShell) return;
+    if (!guestRole) return;
     const s = getState();
-    if (guestViewRefused(s, admittedRemote(s)?.role)) setState(viewChoice(s, 'pages'));
-    if (!remoteRightTabs(admittedRemote(s)?.role).has(s.rightTab)) setState({ rightTab: 'inspect' });
+    if (guestViewRefused(s, guestRole)) setState(viewChoice(s, 'pages'));
+    if (!remoteRightTabs(guestRole).has(s.rightTab)) setState({ rightTab: 'inspect' });
     // The AI column is a collaborator's alone (#769): a viewer or a copy editor never has it, however it was asked for,
     // and the right panel shows in the place it would have taken (#3008).
-    if (s.aiOpen && !remoteAiOffered(admittedRemote(s)?.role)) layoutChange({ aiOpen: false, dockOpen: true });
+    if (s.aiOpen && !remoteAiOffered(guestRole)) layoutChange({ aiOpen: false, dockOpen: true });
     if (s.modal && !REMOTE_MODALS.has(s.modal.kind)) setState({ modal: null });
     // Component definitions and collection layouts are the host's: editing one everywhere, or Component Studio, is not
     // a guest's to open, however it was asked for. In Preview, a collection's layout stands for an entry the visitor
     // went to, and stays.
     if (s.definitionMode) setState({ definitionMode: null });
     if (s.templateMode && s.mode === 'edit') setState({ templateMode: null });
-  }, [
-    remoteShell,
-    remoteTabs,
-    remoteLeft,
-    leftTab,
-    heldWorkspace,
-    rightTab,
-    aiOpen,
-    storedModal,
-    definitionModeOn,
-    templateModeOn,
-    editMode
-  ]);
+  }, [guestRole, leftTab, heldWorkspace, rightTab, aiOpen, storedModal, definitionModeOn, templateModeOn, editMode]);
   // So do the views that only change the design in Content mode, however they were asked for: a design edited
   // everywhere and a collection's layout are left too.
   useEffect(() => {
@@ -1333,6 +1369,9 @@ export function Editor() {
         else if (cmd === 'keyboard-shortcuts') setState({ modal: KEYBOARD_SHORTCUTS });
         return;
       }
+      // Viewing the editor as another role (#5206): publishing, importing and saved versions wait for Author view.
+      const previewing = viewAsRole(getState());
+      if (previewing && PREVIEW_HELD_MENU.has(cmd)) return toast(viewAsRefusal(previewing), 'info');
       // Joining another computer's session closes this project first; the dialog says so.
       if (cmd === 'join-live') setState({ joinOpen: true });
       if (cmd === 'publish') setState({ modal: { kind: 'export' } });
@@ -1801,24 +1840,35 @@ export function Editor() {
             <strong>Content mode</strong>
             <span>The site’s design is protected. Edit its words, pictures, SEO and posts.</span>
           </p>
-          <Tooltip
-            state={
-              contentHeld
-                ? 'Not while the project is read-only or the AI is working on it'
-                : 'Change the site’s styles, sections and layout again'
-            }
-          >
-            <button className="btn btn-sm mode-band-studio" disabled={contentHeld} onClick={() => void setContentMode(false)}>
-              <LockOpen aria-hidden="true" />
-              Unlock design editing
-            </button>
-          </Tooltip>
+          {viewing ? (
+            // Viewing the editor as Content mode (#5206): the project's own lock is not this band's to turn off, and the
+            // way out is the author's own editor.
+            <Tooltip shortcut="backToAuthor" state="Your own editor, with everything">
+              <button className="btn btn-sm mode-band-studio" onClick={() => void backToAuthor()}>
+                <Undo2 aria-hidden="true" />
+                Back to Author
+              </button>
+            </Tooltip>
+          ) : (
+            <Tooltip
+              state={
+                contentHeld
+                  ? 'Not while the project is read-only or the AI is working on it'
+                  : 'Change the site’s styles, sections and layout again'
+              }
+            >
+              <button className="btn btn-sm mode-band-studio" disabled={contentHeld} onClick={() => void setContentMode(false)}>
+                <LockOpen aria-hidden="true" />
+                Unlock design editing
+              </button>
+            </Tooltip>
+          )}
         </div>
       )}
       <span className="sr-only" role="status">
         {modeAnnouncement}
       </span>
-      {!remoteShell && <GetStartedStatus />}
+      {!guestRules && <GetStartedStatus />}
       <div className={`workspace${focusing ? ' focus-writing' : ''}`}>
         <Rail tabs={leftTabs} />
         {/* Each view is built the first time it shows, and stays mounted while hidden from then on, so a search,
@@ -1858,7 +1908,7 @@ export function Editor() {
                     </Hideable>
                   </ShownOnce>
                 )}
-                {t === 'pages' && !remoteShell && <FirstSteps />}
+                {t === 'pages' && !guestRules && <FirstSteps />}
               </PanelFailure>
             </div>
           ))}

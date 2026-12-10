@@ -39,6 +39,8 @@ import { samplesWanted } from '@engine/theme-content';
 import { definitionHash } from '@shared/definition-hash';
 import { packComponent } from '../project/component-package';
 import { isShopifyOp } from '@shared/shopify-setup';
+import { isViewAsRole, type ViewAsRole } from '@shared/view-as';
+import { viewAsGuard } from './view-as-guard';
 import { timed } from '../perf';
 import type { ControllerContext, Coordinators } from './context';
 import { STALE_PASTE, type LandingFailure } from './support';
@@ -72,9 +74,13 @@ const historyElsewhere = (session: ProjectSession | null): ApplyResult => ({
  * that is not text names no opening, so the options are refused (null) rather than the opening dropped and the edit
  * taken as the open project's, or matched against no opening while one closes.
  */
-function editOptions(opts: unknown): { label?: string; coalesceKey?: string; steps?: string[]; opening?: string } | null {
+function editOptions(opts: unknown): EditOptions | null {
   const o = (opts && typeof opts === 'object' ? opts : {}) as Record<string, unknown>;
   if (o.opening !== undefined && typeof o.opening !== 'string') return null;
+  // A role the edit is held to that is not one: refused, never taken as an edit held to none. A preview is named only
+  // with its role.
+  if (o.viewAs !== undefined && !isViewAsRole(o.viewAs)) return null;
+  if (o.preview !== undefined && (typeof o.preview !== 'string' || o.viewAs === undefined)) return null;
   const text = (v: unknown) => (typeof v === 'string' ? v : undefined);
   // Keys that are not all text are no steps: the session refuses a batch whose steps do not match its operations.
   const steps =
@@ -83,8 +89,17 @@ function editOptions(opts: unknown): { label?: string; coalesceKey?: string; ste
       : Array.isArray(o.steps) && Array.from(o.steps as unknown[], (k) => typeof k === 'string').every(Boolean)
         ? (o.steps as string[])
         : [];
-  return { label: text(o.label), coalesceKey: text(o.coalesceKey), ...(steps ? { steps } : {}), opening: o.opening };
+  return {
+    label: text(o.label),
+    coalesceKey: text(o.coalesceKey),
+    ...(steps ? { steps } : {}),
+    opening: o.opening,
+    ...(o.viewAs !== undefined ? { viewAs: o.viewAs } : {}),
+    ...(typeof o.preview === 'string' ? { preview: o.preview } : {})
+  };
 }
+
+type EditOptions = { label?: string; coalesceKey?: string; steps?: string[]; opening?: string; viewAs?: ViewAsRole; preview?: string };
 
 /** The label a batch carries, when it is text. */
 const batchLabel = (batch: EditBatch): string | undefined => (typeof batch.label === 'string' ? batch.label : undefined);
@@ -101,7 +116,7 @@ export class EditingCoordinator {
     this.peers = peers;
   }
 
-  apply(batch: unknown, opts: { label?: string; coalesceKey?: string; steps?: string[]; opening?: string } = {}): Promise<ApplyResult> {
+  apply(batch: unknown, opts: EditOptions = {}): Promise<ApplyResult> {
     if (!editBatch(batch)) return Promise.resolve(badBatch(this.context.session));
     const checked = editOptions(opts);
     if (!checked) return Promise.resolve(otherOpening(this.context.session));
@@ -117,10 +132,7 @@ export class EditingCoordinator {
     )();
   }
 
-  private async applyNow(
-    batch: EditBatch,
-    opts: { label?: string; coalesceKey?: string; steps?: string[]; opening?: string }
-  ): Promise<ApplyResult> {
+  private async applyNow(batch: EditBatch, opts: EditOptions): Promise<ApplyResult> {
     const session = this.context.session;
     if (!session)
       return { ok: false, revision: 0, error: { code: 'INVALID_ARGUMENT', message: 'No project is open.', recoverable: false } };
@@ -178,6 +190,9 @@ export class EditingCoordinator {
           revision: session.revision,
           error: { code: 'BUSY', message: 'The AI is making changes. Stop it before editing.', recoverable: true }
         };
+      // Held to the role the author views the editor as (#5206), first: the batch as it is saved, samples included.
+      const viewing = viewAsGuard(session, b.operations, opts.viewAs);
+      const held: CommitOptions['guard'] | undefined = viewing && guard ? (next) => viewing(next) ?? guard(next) : (viewing ?? guard);
       return written(
         session,
         session.apply(b, {
@@ -186,7 +201,11 @@ export class EditingCoordinator {
           ...(opts.steps ? { steps: opts.steps } : {}),
           source: 'user',
           codeAllowed,
-          ...(guard ? { guard } : {})
+          // A copy editor's edit credits no author it was not given, as a live session guest's does (#4327), and is one
+          // History step, as a guest's is. Its steps say which preview made them (HistoryEntry.preview).
+          ...(opts.viewAs === 'copy-editor' ? { guest: true, steps: undefined } : {}),
+          ...(opts.preview ? { preview: opts.preview } : {}),
+          ...(held ? { guard: held } : {})
         })
       );
     };

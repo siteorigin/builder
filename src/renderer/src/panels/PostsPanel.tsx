@@ -31,7 +31,7 @@ import {
   X
 } from 'lucide-react';
 import { api, commitOps, confirmDialog, getState, setState, toast, undoAction, useStore } from '../store';
-import { aiHandoffOffered, guestHeld, shellRole } from '../lib/remote-session';
+import { aiHandoffOffered, guestHeld, viewRole } from '../lib/remote-session';
 import { Facts, Field, Modal, Segmented, dialogOpener, useMenu, type MenuItem } from '../components/ui';
 import { WindowedRows, type RowBlock, type WindowedRowsApi } from '../components/WindowedRows';
 import { Tooltip, untruncated } from '../components/Tooltip';
@@ -1226,7 +1226,7 @@ export function PostsPanel() {
   });
   // A live session's guest (#2187) writes entries and adds drafts (never while its editing is paused, nor as a viewer),
   // and sorts and finds them; the collections themselves, imports, groupings, publishing and deleting are the host's.
-  const role = useStore(shellRole);
+  const role = useStore(viewRole);
   const held = useStore(guestHeld);
   /** The seconds before its source may be synced from here again (#4558): asked before anything can return early. */
   const cooldown = useSyncCooldown(state && collection ? sourceOfCollection(state, collection.settings.id)?.id : undefined);
@@ -1803,7 +1803,7 @@ export function PostsPanel() {
     setDating({ collectionId, entryId, date: e.publishedAt ?? '' });
   };
   /** Whether a live session's shell is a guest now: the host's dates are not theirs to change. */
-  const guestNow = () => shellRole(getState()) !== null;
+  const guestNow = () => viewRole(getState()) !== null;
 
   /** File the picked posts under terms, or take them out of them, as one change. True once it is made (or needs none). */
   const bulkTerms = async (ids: string[], changes: TermChange[]): Promise<boolean> => {

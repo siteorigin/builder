@@ -75,6 +75,13 @@ export class HostOnlyError extends Error {
 
 type Listener = (payload: unknown) => void;
 
+/**
+ * A hold on calls to this computer's own project (#5206, lib/view-as.ts): for a call as it is made, the call to make in
+ * its place (one that refuses it, or checks it on its way), or null to leave it as it is. Never asked of a remote
+ * project's, which its remote shell holds to the guest's role itself.
+ */
+export type LocalHold = (ns: string, name: string, target: (...args: unknown[]) => unknown) => ((...args: unknown[]) => unknown) | null;
+
 export interface Transport {
   /** The API the editor uses. */
   readonly api: BuilderApi;
@@ -82,6 +89,8 @@ export interface Transport {
   use(remote: RemoteApi | null): void;
   /** Whether another computer's project is shown. */
   readonly remote: boolean;
+  /** Hold the calls to this computer's own project (LocalHold), or let them all through again (null). */
+  hold(hold: LocalHold | null): void;
   /** An event of the shown remote project, for the editor's listeners; dropped unless `remote` is the one shown. */
   emit(remote: RemoteApi, channel: string, payload: unknown): void;
   /**
@@ -94,6 +103,7 @@ export interface Transport {
 /** A transport over this computer's own API, read when first used (tests stand in a partial one). */
 export function createTransport(local: () => BuilderApi): Transport {
   let shown: RemoteApi | null = null;
+  let held: LocalHold | null = null;
   const remoteListeners = new Map<string, Set<Listener>>();
   // This computer's project comes as changes from the copy sent before (shared/project-feed.ts), read once here into
   // the snapshot the editor's listeners are handed, whichever project is shown, so the copy held keeps up. One that
@@ -187,7 +197,8 @@ export function createTransport(local: () => BuilderApi): Transport {
     }
     const target = (local() as unknown as Record<string, Record<string, unknown>>)[ns]?.[name];
     if (typeof target !== 'function') throw new TypeError(`api.${ns}.${name} is not a function`);
-    return target as (...args: unknown[]) => unknown;
+    const call = target as (...args: unknown[]) => unknown;
+    return (held && (PROJECT_NAMESPACES as readonly string[]).includes(ns) && held(ns, name, call)) || call;
   };
 
   /** Each namespace's methods, made once and kept: the same function for the same name, routed when called. */
@@ -272,6 +283,9 @@ export function createTransport(local: () => BuilderApi): Transport {
     },
     get remote() {
       return shown !== null;
+    },
+    hold(hold) {
+      held = hold;
     },
     emit(remote, channel, payload) {
       if (shown !== remote) return;

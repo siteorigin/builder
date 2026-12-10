@@ -16,6 +16,7 @@ import { heldGone, hostingRunBusy, publishModeOf, startHostingRun, targetChanges
 import { firstBlocker, publishStopsNow, type PublishFocus } from './publish-readiness';
 import type { PublishStatus } from '@shared/api';
 import { isRemoteShell } from './remote-session';
+import { viewAsRefusal, viewAsRole } from './view-as';
 import { publishButtonLabel } from './publish-state';
 
 /** Whether the toolbar's main action publishes in one click now: the project publishes to a host, whatever it published to last. */
@@ -120,6 +121,10 @@ export function publishChanges(): void {
   const snap = s.snapshot;
   // Never over a dialog: the shortcut and the menu reach here while one is open.
   if (!snap || isRemoteShell(s) || s.modal) return;
+  // Nor from a View as preview (#5206): the key, a toast's action or a command waits for Author view, so no publish it
+  // started can reach the host after the author goes back.
+  const viewing = viewAsRole(s);
+  if (viewing) return toast(viewAsRefusal(viewing), 'info');
   // Opened read-only, nothing is published from here, and no target is said: the dialog says why.
   if (snap.readOnly) return openPublishDialog('read-only');
   const bindingId = snap.publishStatus?.hostTarget?.bindingId;

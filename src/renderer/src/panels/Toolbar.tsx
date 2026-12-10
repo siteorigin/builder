@@ -101,7 +101,11 @@ import { ShareControl } from './SharePopover';
 import { ColumnGridPopover } from './ColumnGridPopover';
 import { NotesControl } from './NotesPopover';
 import { RemoteSessionControl } from './RemoteSession';
-import { confirmLeaveLive, guestCommand, isRemoteShell, shellRole } from '../lib/remote-session';
+import { confirmLeaveLive, guestCommand, isRemoteShell, viewRole } from '../lib/remote-session';
+import { backToAuthor, setViewAs, viewAsRole, viewAsUnavailable } from '../lib/view-as';
+import { authorSnapshot } from '../lib/view-as-snapshot';
+import { VIEW_AS_LABELS } from '@shared/view-as';
+import { ViewAsPill, ViewAsStatus } from './ViewAs';
 import { aiFeaturesOn } from '../lib/ai-features';
 import { canSetContentMode, contentMode, CONTENT_MODE_HINT, setContentMode } from '../lib/content-mode';
 import { canRenameProject } from '../lib/project-name';
@@ -155,7 +159,10 @@ export function Toolbar() {
   const reviewSubject = useRoutingReviewSubject();
   // Another computer's project, as a guest in its live session (#766): its host alone exports, shares and versions it.
   const remoteShell = useStore(isRemoteShell);
-  const role = useStore(shellRole);
+  // A guest's role, or a copy editor's while the author views the editor as one (#5206): what the bar offers follows it.
+  const role = useStore(viewRole);
+  const viewing = useStore(viewAsRole);
+  const viewAsHeld = useStore(viewAsUnavailable);
   const pageId = useStore((s) => s.pageId);
   const viewport = useStore((s) => s.viewport);
   const zoom = useStore((s) => s.zoom);
@@ -856,60 +863,102 @@ export function Toolbar() {
   }));
   appRows.current = remoteShell
     ? [{ label: 'Leave live session…', icon: <LogOut />, onSelect: () => void confirmLeaveLive() }, { separator: true }, ...appSettings]
-    : [
-        // Back to Welcome by the same route as Close project, so edits are saved or the author is asked first.
-        { label: 'All projects', icon: <LayoutGrid />, onSelect: () => void closeProject() },
-        ...(recentRows.length ? [{ separator: true as const }, { heading: 'Open recent' }, ...recentRows] : []),
-        { separator: true },
-        { label: 'New project…', icon: <Plus />, shortcut: keys('⇧⌘N'), onSelect: () => sendCommand('new-project') },
-        { label: 'Browse themes', icon: <LayoutTemplate />, onSelect: () => sendCommand('browse-themes') },
-        { label: 'Open project…', icon: <FolderOpen />, shortcut: keys('⌘O'), onSelect: () => sendCommand('open-project') },
-        { label: 'Import…', icon: <FileDown />, disabled: !!snap.readOnly, onSelect: () => sendCommand('import') },
-        { label: 'Join live session…', icon: <Radio />, onSelect: () => sendCommand('join-live') },
-        { separator: true },
-        ...appSettings
-      ];
+    : viewing === 'copy-editor'
+      ? // A copy editor's, as a guest's is: the way out first (#5206), then this computer's settings.
+        [
+          { label: 'Back to Author view', icon: <Undo2 />, shortcut: keys('⇧⌘B'), onSelect: () => void backToAuthor() },
+          { separator: true },
+          ...appSettings
+        ]
+      : [
+          // Back to Welcome by the same route as Close project, so edits are saved or the author is asked first.
+          { label: 'All projects', icon: <LayoutGrid />, onSelect: () => void closeProject() },
+          ...(recentRows.length ? [{ separator: true as const }, { heading: 'Open recent' }, ...recentRows] : []),
+          { separator: true },
+          { label: 'New project…', icon: <Plus />, shortcut: keys('⇧⌘N'), onSelect: () => sendCommand('new-project') },
+          { label: 'Browse themes', icon: <LayoutTemplate />, onSelect: () => sendCommand('browse-themes') },
+          { label: 'Open project…', icon: <FolderOpen />, shortcut: keys('⌘O'), onSelect: () => sendCommand('open-project') },
+          { label: 'Import…', icon: <FileDown />, disabled: !!snap.readOnly, onSelect: () => sendCommand('import') },
+          { label: 'Join live session…', icon: <Radio />, onSelect: () => sendCommand('join-live') },
+          { separator: true },
+          ...appSettings
+        ];
   // The design lock (Content mode, #2403, #2897), with what it means said where it is chosen. Turning it off asks first
-  // (setContentMode). A project open read-only, or held by the AI, can't save the change: it waits, saying why.
-  const designLocked = contentMode(snap);
-  const lockHeld = snap.readOnly ? 'Read-only' : snap.aiBusy ? 'AI working' : undefined;
-  const lockRows: MenuItem[] = canSetContentMode(snap)
-    ? [
-        { separator: true },
-        {
-          id: 'content-mode',
-          label: 'Lock design (Content mode)',
-          icon: <ShieldCheck />,
-          checked: designLocked,
-          toggle: true,
-          description: CONTENT_MODE_HINT,
-          disabled: !!lockHeld,
-          hint: lockHeld,
-          onSelect: () => void setContentMode(!designLocked)
-        },
+  // (setContentMode). A project open read-only, or held by the AI, can't save the change: it waits, saying why. So does
+  // one viewed as another role (#5206), whose lock is the project's own, as the author left it.
+  const designLocked = contentMode(authorSnapshot(snap));
+  const lockHeld = viewing ? 'Previewing' : snap.readOnly ? 'Read-only' : snap.aiBusy ? 'AI working' : undefined;
+  const lockRows: MenuItem[] =
+    canSetContentMode(snap) && viewing !== 'copy-editor'
+      ? [
+          { separator: true },
+          {
+            id: 'content-mode',
+            label: 'Lock design (Content mode)',
+            icon: <ShieldCheck />,
+            checked: designLocked,
+            toggle: true,
+            description: CONTENT_MODE_HINT,
+            disabled: !!lockHeld,
+            hint: lockHeld,
+            onSelect: () => void setContentMode(!designLocked)
+          },
+          { separator: true }
+        ]
+      : [];
+  // View as (#5206): the editor as a client in Content mode, or a live session's copy editor, would have it, without
+  // changing the project; Author is the author's own. A choice that can't be made now says why.
+  const viewChoice = (id: 'author' | 'content' | 'copy-editor', label: string, description: string): MenuItem => {
+    const held = id !== 'author' && viewing !== id ? viewAsHeld : null;
+    return {
+      id: `view-as:${id}`,
+      label,
+      checked: (viewing ?? 'author') === id,
+      description: held ?? description,
+      disabled: !!held,
+      ...(id === 'author' ? { shortcut: viewing ? keys('⇧⌘B') : undefined } : {}),
+      onSelect: () => void (id === 'author' ? backToAuthor() : setViewAs(id))
+    };
+  };
+  const viewRows: MenuItem[] = remoteShell
+    ? []
+    : [
+        { heading: 'View as' },
+        viewChoice('author', 'Author', 'Your own editor, with everything'),
+        viewChoice('content', VIEW_AS_LABELS.content, 'A client’s editor, with the site’s design protected'),
+        viewChoice('copy-editor', VIEW_AS_LABELS['copy-editor'], 'A live session copy editor’s, with words and pictures only'),
         { separator: true }
+      ];
+  // This project's own actions. Home is the way back to the site from anywhere in the editor (#3313). Viewed as another
+  // role (#5206), only Home, View as and Close project: the rest are the author's, and wait for their own editor.
+  projectRows.current = viewing
+    ? [
+        { label: 'Home', icon: <House />, onSelect: () => selectPage(state.site.homePageId) },
+        ...lockRows,
+        ...(lockRows.length ? [] : [{ separator: true as const }]),
+        ...viewRows,
+        { label: 'Close project', icon: <LogOut />, shortcut: keys('⇧⌘W'), onSelect: () => void closeProject() }
       ]
-    : [];
-  // This project's own actions. Home is the way back to the site from anywhere in the editor (#3313).
-  projectRows.current = [
-    { label: 'Home', icon: <House />, onSelect: () => selectPage(state.site.homePageId) },
-    { label: 'Show project folder', icon: <FolderSearch />, onSelect: () => void api.projects.reveal() },
-    // The project's own code files, as the command menu offers them (#4120).
-    ...(codeTools
-      ? [{ label: 'Code workspace…', icon: <FileCode2 />, onSelect: () => setState({ modal: { kind: 'code-workspace' } }) }]
-      : []),
-    { label: 'Duplicate project…', icon: <Copy />, onSelect: () => sendCommand('duplicate-project') },
-    // The project's own name (#4144), in Site settings' Project group: the site's name stays as it is.
-    ...(canRenameProject(snap)
-      ? [{ label: 'Rename project…', icon: <Pencil />, onSelect: () => void openProjectSettings('projectName') }]
-      : []),
-    // Both open Saved versions, at its name field, ready to type a version's name and save it. The undo list is the
-    // dialog's other tab, Changes.
-    { label: 'Version history…', icon: <History />, onSelect: () => setState({ modal: { kind: 'history', tab: 'versions' } }) },
-    { label: 'Save version…', icon: <BookmarkPlus />, onSelect: () => setState({ modal: { kind: 'history', tab: 'versions' } }) },
-    ...lockRows,
-    { label: 'Close project', icon: <LogOut />, shortcut: keys('⇧⌘W'), onSelect: () => void closeProject() }
-  ];
+    : [
+        { label: 'Home', icon: <House />, onSelect: () => selectPage(state.site.homePageId) },
+        { label: 'Show project folder', icon: <FolderSearch />, onSelect: () => void api.projects.reveal() },
+        // The project's own code files, as the command menu offers them (#4120).
+        ...(codeTools
+          ? [{ label: 'Code workspace…', icon: <FileCode2 />, onSelect: () => setState({ modal: { kind: 'code-workspace' } }) }]
+          : []),
+        { label: 'Duplicate project…', icon: <Copy />, onSelect: () => sendCommand('duplicate-project') },
+        // The project's own name (#4144), in Site settings' Project group: the site's name stays as it is.
+        ...(canRenameProject(snap)
+          ? [{ label: 'Rename project…', icon: <Pencil />, onSelect: () => void openProjectSettings('projectName') }]
+          : []),
+        // Both open Saved versions, at its name field, ready to type a version's name and save it. The undo list is the
+        // dialog's other tab, Changes.
+        { label: 'Version history…', icon: <History />, onSelect: () => setState({ modal: { kind: 'history', tab: 'versions' } }) },
+        { label: 'Save version…', icon: <BookmarkPlus />, onSelect: () => setState({ modal: { kind: 'history', tab: 'versions' } }) },
+        ...lockRows,
+        ...viewRows,
+        { label: 'Close project', icon: <LogOut />, shortcut: keys('⇧⌘W'), onSelect: () => void closeProject() }
+      ];
   // The Page menu is read again while it is open, so a page added, renamed or removed meanwhile shows as it is. Add
   // page… is offered as the command menu offers it: not in Content mode (#2403), to a guest only while its role inserts,
   // and over a read-only project of this computer's, unavailable and saying why (#2723).
@@ -1311,8 +1360,9 @@ export function Toolbar() {
                 }
               ]}
             />
-            {/* Comment pin mode (#4547): pins with comments for the AI, dropped on the page's elements. */}
-            {aiOn && !remoteShell && (
+            {/* Comment pin mode (#4547): pins with comments for the AI, dropped on the page's elements. Not in a View as
+                preview (#5206), whose AI requests wait for Author view. */}
+            {aiOn && !remoteShell && !viewing && (
               <Tooltip
                 label={pinsOn ? 'Leave Comment pin mode' : 'Comment pins'}
                 state={
@@ -1368,11 +1418,15 @@ export function Toolbar() {
           <RemoteSessionControl compact={tier !== 'full'} />
         ) : (
           <>
-            {/* A live session of this project (#764): who is in it, who waits, and its link. */}
-            <ShareControl compact={!roomForShare} />
+            {/* A live session of this project (#764): who is in it, who waits, and its link. While the author views the
+                editor as another role (#5206), the preview's pill takes its place, with the way back. */}
+            {viewing ? <ViewAsPill compact={!roomForShare} /> : <ShareControl compact={!roomForShare} />}
+            <ViewAsStatus />
             {/* The bound target's state (#2649) and Publish, or once the project publishes to a host, Publish changes in one
-                click (#2650), which share a popover (#2898). */}
-            <PublishControls keys={keys} unpublished={unpublished} unpublishedNote={unpublishedNote} compact={!roomForState} />
+                click (#2650), which share a popover (#2898). Publishing waits for Author view in a preview. */}
+            {!viewing && (
+              <PublishControls keys={keys} unpublished={unpublished} unpublishedNote={unpublishedNote} compact={!roomForState} />
+            )}
           </>
         )}
       </div>

@@ -816,6 +816,30 @@ export const INTERACTIONS: Interaction[] = [
     gaps: [{ missing: 'No e2e script locks and unlocks the design from the Project menu', owner: 'projects' }]
   },
   {
+    id: 'projects.view-as',
+    area: 'projects',
+    intent:
+      'See and use the editor as a client in Content mode or a live session’s copy editor would, without changing the project (#5206)',
+    start: 'A project of the author’s own open to edit',
+    routes: ['item:Toolbar:Back to Author view', 'command:view-as:author', 'key:b'],
+    outcome:
+      'The Project menu’s View as group shows the editor as the role chosen, held to its rules, with a pill naming it; Back to Author, the band, the command menu and Shift+Cmd+B give the author’s editor back with its panels, and nothing about the project or its settings changes',
+    scenario: 'Blank starter · none',
+    proof: [
+      {
+        test: 'tests/unit/view-as.test.ts',
+        kind: 'unit',
+        step: 'starts and ends without changing the project, and gives the author’s panels back'
+      },
+      {
+        test: 'tests/unit/view-as.test.ts',
+        kind: 'unit',
+        step: 'never undoes or redoes a step it did not make, however it is asked'
+      }
+    ],
+    gaps: [{ missing: 'No e2e script enters and leaves a View as preview', owner: 'projects' }]
+  },
+  {
     id: 'projects.publish-posts-live',
     area: 'projects',
     intent: 'Have the writer’s Publish post and site and Move to drafts publish the site at once, on a project bound to a host (#3069)',

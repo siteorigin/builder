@@ -63,6 +63,8 @@ export function commentModeRefusal(s: State = getState()): string | null {
   if (!s.snapshot || !aiFeaturesOn(s)) return 'AI features are off.';
   if (isRemoteOpening(s.snapshot.workspaceKey)) return 'Comment pins can be added in your own projects only.';
   if (s.snapshot.readOnly) return 'This project is open read-only, so comment pins can’t be kept with it.';
+  // Viewing the editor as another role (#5206), whose AI requests wait for Author view.
+  if (s.viewAs?.opening === s.snapshot.workspaceKey) return 'Comment pins wait for Author view.';
   if (s.mode !== 'edit' || s.templateMode || s.definitionMode || activeWorkspace(s) || !s.pageId)
     return 'Comment pins go on a page being edited on the canvas.';
   return null;

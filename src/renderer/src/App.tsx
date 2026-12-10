@@ -41,6 +41,7 @@ import { readFirstSteps } from '@shared/first-steps';
 import { readPersonalizeRecord } from '@shared/personalize';
 import { cleanCommentPins, NO_COMMENT_PINS } from '@shared/comment-pins';
 import { persistCommentPins, pinRunEvent } from './lib/comment-pins';
+import { settleViewAs } from './lib/view-as';
 import { Welcome } from './Welcome';
 import { ThemesHost } from './components/ThemesView';
 import { handOffPath } from './lib/folder-handoff';
@@ -254,6 +255,7 @@ export function App() {
           frameReady: false,
           previewIssue: null,
           snapshot: null,
+          viewAs: null,
           selection: null,
           pagePlaces: {},
           previewReturn: null,
@@ -430,6 +432,8 @@ export function App() {
       useStore.subscribe(persistChatState),
       useStore.subscribe(persistPlaces),
       useStore.subscribe(persistCommentPins),
+      // An AI edit starting under a View as preview (#5206) gives the author their own editor back.
+      useStore.subscribe(settleViewAs),
       // The palette the canvas previews, which the AI's layout checks (measured in the main process) show too (#4279).
       followPreviewScheme(),
       // The live session this opening hosts, and where the host is for guests following it (#764).
@@ -595,6 +599,8 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     frameReady: false,
     previewIssue: null,
     snapshot: snap,
+    // Each opening starts in the author's own editor (#5206): a preview of another role is never carried over.
+    viewAs: null,
     runtime: snap.runtime,
     // A follow-up queued in the project that was open is never sent into this one (#1998).
     chatQueue: {},

@@ -68,6 +68,11 @@ export interface HistoryEntry {
   kept?: string[];
   /** The live-session guest who made this change, by the name the host let them in under (#765); on an AI step, the guest the AI ran for (#769). */
   guestName?: string;
+  /**
+   * The View as preview the author made this change in (#5206), by the editor's name for it: while that preview is on,
+   * only its own steps are undone or redone, and none of them ever joins a step made outside it.
+   */
+  preview?: string;
   /** That guest's admission (the live host's grant id), so an Undo of this step can tell them (#2192). Never shown. */
   guestGrant?: string;
   /**
@@ -311,6 +316,8 @@ export interface CommitOptions {
   guard?: (next: ProjectState | null) => ToolError | null;
   /** The change passed Content mode's check (#2403): its History step says so (HistoryEntry.contentMode). */
   contentMode?: boolean;
+  /** The View as preview the change was made in (#5206): its History step says so (HistoryEntry.preview). */
+  preview?: string;
   /**
    * The conversation whose branch the change belongs to (#5168), when it is not the one open as the change is saved: a
    * command that saves only once something else is done says where it was asked (ProjectSession.branchNow). null: no

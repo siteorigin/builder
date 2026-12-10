@@ -11,7 +11,7 @@ import { SITE_DEPLOYMENT_ALONE, SITE_SETTINGS_GROUP_LIST, SITE_SETTINGS_SECTION_
 import { getState, setState, toast, useStore, type State } from '../store';
 import { openSection } from './open-section';
 import { canSetContentMode, contentMode } from './content-mode';
-import { isRemoteShell, remoteLeftTabs, shellRole } from './remote-session';
+import { remoteLeftTabs, viewRole } from './remote-session';
 
 /** The workspace's groups, in the order its list shows them. */
 export const SITE_SETTINGS_GROUPS = SITE_SETTINGS_GROUP_LIST;
@@ -79,7 +79,9 @@ export const SITE_TYPE_CONTROL = '#site-deployment-type [aria-checked="true"]';
  */
 function siteGroupsOffered(s: Pick<State, 'snapshot' | 'remote'>): boolean {
   if (!s.snapshot || contentMode(s.snapshot)) return false;
-  return !isRemoteShell(s) || remoteLeftTabs(shellRole(s)).has('site');
+  // A guest's role, or a copy editor's the author views the editor as (#5206).
+  const role = viewRole(s);
+  return !role || remoteLeftTabs(role).has('site');
 }
 
 /** Why Content mode offers none of the website's own groups (#2403), as the author is told when something asks for one. */
@@ -130,7 +132,7 @@ export function siteSettingsGroups(s: Pick<State, 'snapshot' | 'remote' | 'setti
   const snap = s.snapshot;
   if (!snap) return [];
   const site = siteGroupsOffered(s);
-  const project = !isRemoteShell(s) && canSetContentMode(snap);
+  const project = !viewRole(s) && canSetContentMode(snap);
   return SITE_SETTINGS_GROUPS.filter((g) =>
     g.id === 'project' ? project : site && (g.id === 'details' || g.sections.some((x) => siteSectionShown(x, s)))
   ).map((g) => g.id);

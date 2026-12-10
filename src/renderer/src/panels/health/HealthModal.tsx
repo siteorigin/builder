@@ -46,7 +46,7 @@ import { otherReleaseSections } from '../../lib/other-release-sections';
 import { saveFailureNotice } from '../../lib/savestate';
 import { damagedReply } from '../../lib/damaged-project';
 import { isRemoteOpening } from '@shared/remote-snapshot';
-import { aiHandoffOffered, guestReachesOwner, shellRole } from '../../lib/remote-session';
+import { aiHandoffOffered, guestReachesOwner, viewRole } from '../../lib/remote-session';
 import { openAsset, openOutline } from '../../lib/actions';
 import { destinationForDiagnostic, destinationLabel, diagnosticTarget } from '../../lib/destinations';
 import { diagnosticAltField } from '../../lib/alt-targets';
@@ -232,7 +232,7 @@ function SampleActions({
   onKept: (value: string) => void;
 }) {
   // Keeping a sample on purpose is the host's to decide: a guest's keep would hide it from the guest alone.
-  const role = useStore(shellRole);
+  const role = useStore(viewRole);
   const g = sampleGroups(state).find((x) => x.kind === kind);
   if (!g) return null;
   const identity = reachable({ kind: 'site', field: 'identity' } as const, role, state);
@@ -282,7 +282,7 @@ export function HealthModal() {
   const runtime = useStore((s) => s.runtime);
   // A guest in another computer's live session (#1853): the host's findings, with only the ways to a fix its role
   // reaches; the website tools, and keeping a sample on purpose, are the host's.
-  const role = useStore(shellRole);
+  const role = useStore(viewRole);
   const offersAi = useStore(aiHandoffOffered);
   const pageIssue = useStore((s) => s.previewIssue);
   const frameReady = useStore((s) => s.frameReady);

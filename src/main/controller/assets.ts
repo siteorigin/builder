@@ -487,13 +487,14 @@ export class AssetCoordinator {
           only,
           admitted.edit && s.activeRun?.id === answering.runId ? answering.runId : null,
           library,
-          stock
+          stock,
+          choices?.preview
         );
       } finally {
         admitted.done();
       }
     }
-    return this.importAssetsNow(s, picked, refused, reviewed, only, null, library, stock);
+    return this.importAssetsNow(s, picked, refused, reviewed, only, null, library, stock, choices?.preview);
   }
 
   private importAssetsNow(
@@ -504,7 +505,8 @@ export class AssetCoordinator {
     only: AssetRecord['kind'] | undefined,
     askingRun: string | null,
     library?: LibraryImport,
-    stock?: StockImport
+    stock?: StockImport,
+    preview?: string
   ): Promise<{ ok: boolean; assetIds: string[]; restoredAssetIds?: string[]; message?: string; note?: string; ops?: EditOperation[] }> {
     // A switch for automatic alt text that can't take pictures now asks again, for the imports after this one (#4269).
     if (this.autoAlt && !this.autoAlt.accepting()) void this.autoAlt.refresh().catch(() => undefined);
@@ -702,7 +704,8 @@ export class AssetCoordinator {
                 {
                   label: ops.length === 1 ? `Import ${noun[0]}` : `Import ${ops.length} ${noun[1]}`,
                   source: 'user',
-                  ...(askingRun ? { asking: { runId: askingRun, imports: true as const } } : {})
+                  ...(askingRun ? { asking: { runId: askingRun, imports: true as const } } : {}),
+                  ...(preview ? { preview } : {})
                 }
               );
               if (!r.ok) {

@@ -10,7 +10,7 @@ import { CATALOGUE_FOLDERS, type CatalogueKind } from '@shared/storefront/routes
 import { TEMPLATE_KINDS, TEMPLATE_NAMES, customTemplate, hasStorefront } from '@engine/storefront-templates';
 import { applyOps, useStore } from '../store';
 import { openComponentStudio } from '../lib/actions';
-import { isRemoteShell } from '../lib/remote-session';
+import { guestEditorShown } from '../lib/remote-session';
 import { ChoiceField, SwitchRow } from '../components/ui';
 import { PagesGroup } from './PagesGroup';
 
@@ -27,7 +27,8 @@ const ABOUT: Record<CatalogueKind, string> = { product: 'Every product’s page'
 
 /** The store's templates, each one design for every page of its kind. */
 export function StorefrontTemplates({ state }: { state: ProjectState }) {
-  const guest = useStore(isRemoteShell);
+  // A guest's, or a copy editor's the author views the editor as (#5206).
+  const guest = useStore(guestEditorShown);
   if (!hasStorefront(state.site)) return null;
   return (
     <PagesGroup

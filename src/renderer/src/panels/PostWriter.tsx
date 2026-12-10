@@ -115,7 +115,7 @@ import {
   useMenu,
   type MenuItem
 } from '../components/ui';
-import { guestHeld, guestReadsPost, shellRole } from '../lib/remote-session';
+import { guestHeld, guestReadsPost, viewRole } from '../lib/remote-session';
 import { noteRights } from '../lib/notes';
 import {
   canSetPublishPostsLive,
@@ -473,7 +473,7 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
   const state = snap?.state;
   const workspaceKey = snap?.workspaceKey;
   const readOnly = snap?.readOnly ?? null;
-  const guest = useStore(shellRole) !== null;
+  const guest = useStore(viewRole) !== null;
   const post = useStore((s) => s.post);
   // With nothing open: the collection the sidebar shows, whose entries are listed here (EntryList).
   const listed = useStore((s) => (s.snapshot ? listedCollection(s.snapshot.state, s.contentCollection, s.post) : undefined));
@@ -506,7 +506,7 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
   // open to change, never one synced from a source, whose terms come with its entries.
   const canTerms = canChange && !!listed && !isReadOnlyCollection(listed) && postTaxonomies(listed).length > 0;
   // Who can add an entry, as the list's New does: the host, and a live session's writing guests while not paused.
-  const role = useStore(shellRole);
+  const role = useStore(viewRole);
   const paused = useStore(guestHeld);
   // A copy editor's read-only state carries its grant, which still adds entries; a paused one is `paused`.
   const canAdd = !(readOnly && !readOnly.copyOnly) && !paused && (role === null || role === 'collaborator' || role === 'copy-editor');
@@ -903,7 +903,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // A live session's guest (#2187): it writes and saves drafts, but publishing, dates and addresses are the host's, and
   // a copy editor writes only words; nothing while its editing is paused, nor as a viewer, nor of a published entry
   // (#4323), on which it leaves a note instead, where it can.
-  const role = useStore(shellRole);
+  const role = useStore(viewRole);
   const guestHolds = useStore(guestHeld);
   // A project open to read only takes no text (a copy editor's does): the empty text then invites none.
   const projectLocked = useStore((s) => !!s.snapshot?.readOnly && !s.snapshot.readOnly.copyOnly);

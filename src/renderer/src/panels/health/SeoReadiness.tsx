@@ -4,7 +4,7 @@ import { type SeoFinding, type SeoPillar, SEO_PILLARS } from '@shared/seo';
 import { diagnosticKey } from '@pipeline/validate';
 import { getState, useStore } from '../../store';
 import type { ProjectState } from '@shared/types';
-import { aiHandoffOffered, shellRole } from '../../lib/remote-session';
+import { aiHandoffOffered, viewRole } from '../../lib/remote-session';
 import { destinationLabel } from '../../lib/destinations';
 import { openEditorDestination } from '../../lib/open-destination';
 import { findingHandoff } from '@shared/seoHandoff';
@@ -224,7 +224,7 @@ export function SeoReadiness({ audit, state, focusOnOpen }: { audit: SeoAuditRes
 /** One finding: what it is, why it matters, the way to where it is fixed when one place fixes it, and Fix with AI when the AI can. */
 function SeoRow({ finding: f, state }: { finding: SeoFinding; state: ProjectState }) {
   // A guest (#1853) is taken only where its role reaches, and offered Fix with AI only as AiHandoffButton offers it (#1854).
-  const role = useStore(shellRole);
+  const role = useStore(viewRole);
   const offersAi = useStore(aiHandoffOffered);
   const dest = reachable(f.destination, role, state);
   const fix = offeredFix(offersAi, role, () => findingHandoff(state, f));
@@ -272,7 +272,7 @@ function SeoSharedRow({ findings, state }: { findings: SeoFinding[]; state: Proj
   const first = findings[0];
   const names = shared.map((v) => v!.name);
   const listed = names.length > 2 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names.join(' and ');
-  const role = useStore(shellRole);
+  const role = useStore(viewRole);
   const offersAi = useStore(aiHandoffOffered);
   return (
     <HealthRow

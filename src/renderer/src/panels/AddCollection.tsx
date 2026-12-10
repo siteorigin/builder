@@ -4,7 +4,7 @@ import type { EditOperation } from '@shared/ops';
 import type { CollectionKind, ProjectState } from '@shared/types';
 import { commitOps, getState, toast } from '../store';
 import { contentChoiceCount } from '../lib/actions';
-import { shellRole } from '../lib/remote-session';
+import { viewRole } from '../lib/remote-session';
 import { indexMenuLabel, indexMenuOffer, indexMenuSaid } from '../lib/page-navigation';
 import { Field, Segmented } from '../components/ui';
 import { isImeComposing } from '../lib/ime';
@@ -64,7 +64,7 @@ export function AddCollection({
     if (!plan || busy) return;
     const cur = getState();
     const snapNow = cur.snapshot;
-    if (!snapNow || snapNow.readOnly || shellRole(cur) !== null) return;
+    if (!snapNow || snapNow.readOnly || viewRole(cur) !== null) return;
     const opening = snapNow.workspaceKey;
     const choice = contentChoiceCount();
     const initialPost = cur.post;

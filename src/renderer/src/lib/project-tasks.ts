@@ -13,7 +13,7 @@ import { openPost, revealSection, selectPage, setMode } from './actions';
 import { refreshNotes } from './notes-feed';
 import { openEditorDestination } from './open-destination';
 import { flushOpenPost } from './post-draft';
-import { isRemoteShell } from './remote-session';
+import { guestEditorShown } from './remote-session';
 import { activeWorkspace } from './workspace';
 import { postShown } from './posts';
 
@@ -197,7 +197,7 @@ export function showProjectNotes(): void {
 function showNotesAndTasks(target: NotesFocusTarget): void {
   const s = getState();
   const snap = s.snapshot;
-  if (!snap || isRemoteShell(s) || s.leaving) return;
+  if (!snap || guestEditorShown(s) || s.leaving) return;
   claimDialogFocus();
   refreshNotes();
   setState({ notesOpen: true, notesFocusRequest: { opening: snap.workspaceKey, target } });

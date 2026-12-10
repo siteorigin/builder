@@ -157,7 +157,8 @@ import { contentMode, setContentMode } from '../lib/content-mode';
 import { openProjectSettings, openSiteSettings, SITE_TYPE_CONTROL } from '../lib/site-settings';
 import type { SiteDetailsField, SiteSettingsSection } from '@shared/api';
 import { aiFeaturesOn, aiUnconnected } from '../lib/ai-features';
-import { confirmLeaveLive, guestCommand, guestInsertsOn, remoteAiOffered, shellRole } from '../lib/remote-session';
+import { confirmLeaveLive, guestCommand, guestInsertsOn, remoteAiOffered, shellRole, viewRole } from '../lib/remote-session';
+import { backToAuthor, viewAsRole } from '../lib/view-as';
 import { guestCanSend } from '@shared/seoHandoff';
 import { Tooltip } from '../components/Tooltip';
 import { WideMonitor } from '../components/WideMonitor';
@@ -188,6 +189,17 @@ const SELECTION_COMMANDS: ReadonlyArray<{ command: SelectionCommand; label: stri
 ];
 /** The AI's own commands, which AI features off take away (#3385). The working notes stay saved in Site settings. */
 const AI_COMMANDS: ReadonlySet<string> = new Set(['ai', 'ai:new', 'ai:manage', 'ai:ask', 'ai:site', 'brief-notes']);
+/** What a View as preview (#5206) leaves out besides the AI's: publishing, sharing, History and importing a site. */
+const PREVIEW_HELD_COMMANDS: ReadonlySet<string> = new Set([
+  'export',
+  'publish-changes',
+  'client-review',
+  'share',
+  'history',
+  'change-history',
+  'save-version',
+  'import'
+]);
 
 interface Cmd {
   id: string;
@@ -587,8 +599,12 @@ export function CommandMenu() {
   const oneClick = useStore(publishesInOneClick);
   // Site settings hides its Deployment and API endpoints sections from a guest in the host's session.
   const admitted = useStore((s) => s.remote.phase === 'admitted');
-  // A guest in another computer's live session (#1853) is offered only what its role reaches there.
-  const role = useStore(shellRole);
+  // A guest in another computer's live session (#1853) is offered only what its role reaches there, and so is the
+  // author viewing the editor as a copy editor (#5206).
+  const role = useStore(viewRole);
+  const viewing = useStore(viewAsRole);
+  // The guest's own role, in another computer's live session: closing the project is leaving it.
+  const sessionRole = useStore(shellRole);
   const getStartedHidden = useStore((s) => !!s.firstSteps?.hidden);
   // AI features off (#3385): no AI commands, and AI assistant settings is the way back to them.
   const aiOn = useStore(aiFeaturesOn);
@@ -1278,9 +1294,23 @@ export function CommandMenu() {
         icon: <PanelRight />,
         run: toggleRightPanel
       },
+      // Out of a View as preview (#5206), back to the author's own editor.
+      ...(viewing
+        ? [
+            {
+              id: 'view-as:author',
+              shortcut: 'backToAuthor' as const,
+              label: 'Back to Author view',
+              keywords: 'view as preview role content mode copy editor client exit leave',
+              group: 'View',
+              icon: <Undo2 />,
+              run: () => void backToAuthor()
+            }
+          ]
+        : []),
       // Closing the host's project is leaving its live session, as the toolbar's App menu says it. Close project's key
       // is no way out of it (the menu's Close Project is this computer's own project's), so the row shows none.
-      role
+      sessionRole
         ? {
             id: 'close',
             label: 'Leave live session…',
@@ -1299,8 +1329,9 @@ export function CommandMenu() {
             run: () => void closeProject()
           }
     ];
-    // AI features off (#3385) take every AI command with them.
-    const offered = aiOn ? all : all.filter((c) => !AI_COMMANDS.has(c.id));
+    // AI features off (#3385) take every AI command with them, as a View as preview (#5206) does, with what publishes,
+    // shares or restores the project: each waits for Author view.
+    const offered = aiOn && !viewing ? all : all.filter((c) => !AI_COMMANDS.has(c.id) && !(viewing && PREVIEW_HELD_COMMANDS.has(c.id)));
     if (role) return offered.filter((c) => guestCommand(c.id, role, !snap.readOnly));
     // Content mode (#2403) runs nothing that only changes the design or how the site is arranged. Those are locked:
     // left out at rest, and listed unavailable when searched for, so a search for one says why rather than finding nothing.
@@ -1310,19 +1341,22 @@ export function CommandMenu() {
       return offered.map((c) =>
         c.inserts || c.acts || sections.has(c.id) || c.id.startsWith('studio:') || c.id.startsWith('details:') || DESIGN_COMMANDS.has(c.id)
           ? { ...c, locked: true }
-          : c.id === 'content-mode'
-            ? // Asked here, as the toolbar's Project menu asks it, rather than in Site settings.
-              {
-                ...c,
-                id: 'content-mode',
-                label: 'Unlock design editing…',
-                keywords: `${c.keywords ?? ''} unlock`,
-                action: 'Unlock design editing',
-                kind: 'Content mode is on',
-                icon: <LockOpen />,
-                run: () => void setContentMode(false)
-              }
-            : c
+          : c.id === 'content-mode' && viewing
+            ? // Viewing the editor as Content mode (#5206): the lock is the project's own, and the way out is Author view.
+              { ...c, locked: true }
+            : c.id === 'content-mode'
+              ? // Asked here, as the toolbar's Project menu asks it, rather than in Site settings.
+                {
+                  ...c,
+                  id: 'content-mode',
+                  label: 'Unlock design editing…',
+                  keywords: `${c.keywords ?? ''} unlock`,
+                  action: 'Unlock design editing',
+                  kind: 'Content mode is on',
+                  icon: <LockOpen />,
+                  run: () => void setContentMode(false)
+                }
+              : c
       );
     }
     return offered;
@@ -1336,6 +1370,8 @@ export function CommandMenu() {
     oneClick,
     admitted,
     role,
+    viewing,
+    sessionRole,
     getStartedHidden,
     selection,
     slotTarget,
@@ -1647,7 +1683,8 @@ export function CommandMenu() {
     : [];
   nearIds = new Set(nearNames.map((c) => c.id));
   const byName = [...exactDetailFirst(exactNames, q), ...nearNames];
-  const unlock = cmds.find((c) => c.id === 'content-mode');
+  // In a View as preview (#5206), the way out of a locked command is the author's own editor, not the project's lock.
+  const unlock = cmds.find((c) => c.id === (viewing ? 'view-as:author' : 'content-mode'));
   const searched = [...byName, ...contentRows];
   // With nothing typed, a few pages (not the one already open) and a few things to insert, each with a row that opens
   // up the rest in place, so the commands are in view too. The opened rows take the "Show more" row's place, so the
@@ -1729,8 +1766,9 @@ export function CommandMenu() {
   const onSite = found.filter((c) => c.id !== 'find:all' || found.length > 1 || !matched.length || q.trim().length >= 2);
   // Whatever is typed can be handed to the AI as a request or a question, put in its message box to read and send (#2057).
   const typedText = q.trim();
+  // Never in a View as preview (#5206), whose AI requests wait for Author view.
   const handoff: Cmd[] =
-    typedText && aiOn
+    typedText && aiOn && !viewing
       ? [
           ...(readOnly
             ? []
@@ -2041,7 +2079,7 @@ export function CommandMenu() {
       live.snapshot?.state === held.state &&
       live.snapshot?.workspaceKey === held.key &&
       live.snapshot?.readOnly === held.readOnly &&
-      shellRole(live) === held.role
+      viewRole(live) === held.role
     )
       pick(target);
   });
