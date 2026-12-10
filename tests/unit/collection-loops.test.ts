@@ -301,6 +301,24 @@ describe('a list property connected to a collection', () => {
       // A default ready to publish as it is, an icon, still shows.
       expect(it.icon).toBe(schema.fields.icon.default);
     }
+    // Mapped to an excerpt these entries leave blank, it is just as empty.
+    const mapped = connectedItems(
+      s,
+      schema.fields,
+      { fields: { title: 'title', description: 'excerpt' } },
+      projects,
+      Object.values(projects.entries)
+    );
+    expect(mapped.map((it) => it.description)).toEqual(items.map(() => ''));
+    // Rich text sample copy left unmapped is no paragraphs at all.
+    const rich = connectedItems(
+      s,
+      { body: { type: 'richtext', label: 'Body', default: [{ type: 'p', spans: [{ text: 'Say more.' }] }], sampleDefault: true } },
+      { fields: {} },
+      projects,
+      Object.values(projects.entries)
+    );
+    expect(rich.map((it) => it.body)).toEqual(items.map(() => []));
   });
 
   it('keeps its own items while connected, and shows them again once disconnected', () => {
