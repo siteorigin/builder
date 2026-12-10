@@ -1995,7 +1995,7 @@ export function asksToRemoveSource(text: string, state?: ProjectState): boolean 
 
 export function asksForSource(text: string, state?: ProjectState): boolean {
   if (
-    /\b(?:sources?|converters?|mapping|map|api|cms|feeds?|rss|atom|syndicat\w*|podcasts?|json|payload|contentful|sanity|strapi|wordpress|graphql|rest|sync)\b/i.test(
+    /\b(?:sources?|converters?|mapping|map|api|cms|feeds?|rss|atom|syndicat\w*|podcasts?|json|payload|contentful|sanity|strapi|wordpress|notion|graphql|rest|sync)\b/i.test(
       text
     )
   )

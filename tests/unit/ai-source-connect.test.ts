@@ -476,6 +476,47 @@ describe('connecting a collection from chat', () => {
     expect(JSON.stringify(p.s.state.sources)).not.toContain(SECRET);
   });
 
+  it('connects a Notion database by its data source ID however it is written, opening the dialog for its token (#5367)', async () => {
+    const p = await project();
+    const results: Record<string, any>[] = [];
+    const id = '1f2e3d4c-5b6a-4978-8695-a4b3c2d1e0f9';
+    const out = await run(
+      p,
+      'Connect my Notion database to Team',
+      [
+        () => [
+          call('c1', 'connect_external_source', {
+            collectionId: 'team',
+            adapter: 'notion',
+            settings: { dataSourceId: `collection://${id.replace(/-/g, '').toUpperCase()}` },
+            token: 'notion-token',
+            mapping: { values: [{ field: 'role', path: 'properties.Role' }] }
+          })
+        ],
+        (req) => (results.push(lastResult(req)), finish('Enter your Notion token in Connect external source.'))
+      ],
+      'allow'
+    );
+    expect(out.adapter.requests[0].tools.map((t) => t.name)).toContain('connect_external_source');
+    expect(out.questions).toHaveLength(1);
+    expect(out.questions[0].text).toContain(`api.notion.com, data source ${id}`);
+    expect(results[0], JSON.stringify(results[0]).slice(0, 300)).toMatchObject({
+      ok: true,
+      connected: false,
+      missingSecrets: ['notion-token']
+    });
+    expect(p.s.state.sources).toBeUndefined();
+    expect(out.opened[0]).toMatchObject({
+      kind: 'sourceSettings',
+      collectionId: 'team',
+      draft: {
+        adapter: 'notion',
+        config: { dataSourceId: id, credentials: { token: { $secret: 'notion-token' } } },
+        mapping: { values: { role: 'properties.Role' } }
+      }
+    });
+  });
+
   it('asks again for a new address, but not for a change that sends the same requests', async () => {
     const api = await feed(() => ({ data: PEOPLE, more: { data: PEOPLE } }));
     const p = await project();

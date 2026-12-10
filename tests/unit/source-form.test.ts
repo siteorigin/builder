@@ -256,6 +256,32 @@ describe('the Connect dialog’s settings', () => {
     expect(converterProblems(form.converter)).toEqual([]);
   });
 
+  it('make a Notion source from its data source ID however it is pasted, and read it back (#5367)', () => {
+    const state = project();
+    const form = sourceForm(state, state.collections.team.settings, undefined);
+    const id = '1f2e3d4c-5b6a-4978-8695-a4b3c2d1e0f9';
+    const draft = sourceDraft(
+      { ...form, adapter: 'notion', dataSourceId: ` collection://${id.replace(/-/g, '').toUpperCase()} `, token: 'notion-token' },
+      'team'
+    );
+    expect(draft).toMatchObject({ adapter: 'notion', config: { dataSourceId: id, credentials: { token: { $secret: 'notion-token' } } } });
+    if (typeof draft === 'string') return;
+    const { sourceId, ...rest } = draft;
+    const doc = { schemaVersion: 1, id: sourceId, ...rest };
+    expect(sourceDocProblem(doc)).toBeNull();
+    expect(sourceForm(state, state.collections.team.settings, doc as never)).toMatchObject({
+      adapter: 'notion',
+      dataSourceId: id,
+      token: 'notion-token'
+    });
+    expect(sourceDraft({ ...form, adapter: 'notion', dataSourceId: '9A8B7C6D5E4F43219ABCDEF012345678', token: 'n' }, 'team')).toMatchObject(
+      { config: { dataSourceId: '9a8b7c6d-5e4f-4321-9abc-def012345678' } }
+    );
+    expect(sourceDraft({ ...form, adapter: 'notion', dataSourceId: 'https://www.notion.so/Team-abc', token: 'n' }, 'team')).toMatch(
+      /^The data source ID is not one Notion gives/
+    );
+  });
+
   it('give a new source an ID no other source has', () => {
     const state = project();
     expect(freeSourceId(state, 'team')).toBe('team');

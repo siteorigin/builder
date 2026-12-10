@@ -18,6 +18,7 @@ import type { SourceSettingsDraft, SourceSyncCounts, SourceSyncResult } from '@s
 import { collectionHasBody } from '@shared/collections';
 import { csvLink, type SourceTable } from '@shared/csv-source';
 import { FEED_ITEMS, type FeedSlugFrom } from '@shared/feed-source';
+import { notionDataSourceId } from '@shared/notion-source';
 import {
   BODY_FORMATS,
   CONVERTER_FORBIDDEN_NAMES,
@@ -104,6 +105,8 @@ export interface SourceForm {
   maxItems: string;
   /** A feed (#4557): what an entry's address is made from. */
   slugFrom: FeedSlugFrom;
+  /** Notion (#5367): its data source's ID, as typed or pasted. */
+  dataSourceId: string;
   /** The secret a CMS's own token is, by name. */
   token: string;
   /** Sanity (#4651): whether its drafts are edited, published and unpublished from Builder. */
@@ -341,6 +344,7 @@ export function sourceForm(state: ProjectState, collection: CollectionDoc, sourc
     resource: c.resource ?? '',
     maxItems: c.maxItems !== undefined ? String(c.maxItems) : '',
     slugFrom: c.slugFrom ?? 'link',
+    dataSourceId: c.dataSourceId ?? '',
     token: c.credentials?.token?.$secret ?? '',
     editing: c.editing === 'drafts',
     writeToken: c.credentials?.writeToken?.$secret ?? '',
@@ -560,6 +564,15 @@ export function sourceDraft(f: SourceForm, collectionId: string): SourceSettings
       const link = csvLink(f.url);
       if (!link.ok) return link.problem;
       config.url = link.url;
+      break;
+    }
+    case 'notion': {
+      // Saved as Notion's API takes it, however it was pasted (without hyphens, or as Notion copies it).
+      if (!f.dataSourceId.trim()) break;
+      const id = notionDataSourceId(f.dataSourceId);
+      if (!id)
+        return 'The data source ID is not one Notion gives: in Notion, open the database’s ••• menu, then Manage data sources, and copy its ID.';
+      config.dataSourceId = id;
       break;
     }
     case 'feed': {

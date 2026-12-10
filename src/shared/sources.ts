@@ -17,6 +17,7 @@ import {
 import type { SourceDroppedLinks } from './api';
 import { csvLink } from './csv-source';
 import { feedSettingsProblem } from './feed-source';
+import { notionDataSourceId } from './notion-source';
 import { isCollectionId, isTermId } from './collections';
 import { interpolatedSecretNames, isItemPath, isPath, ITEM_PATH, secretTemplateProblem } from './source-paths';
 
@@ -290,6 +291,16 @@ export const SOURCE_ADAPTERS: Readonly<Record<string, AdapterSpec>> = Object.fre
       body: 'content',
       bodyFormat: 'html'
     }
+  },
+  // A Notion data source's pages (#5367), each property under `properties` by its name (notion.ts): its title read from
+  // whichever property is its title, so a database whose title column is named "Name" reads as one named "Title" does.
+  // Its cover is read only when the mapping says: a picture Notion keeps has an address that changes on every read.
+  notion: {
+    label: 'Notion',
+    keys: ['dataSourceId'],
+    required: ['dataSourceId'],
+    credentials: { token: 'required' },
+    defaults: { externalId: 'id', title: 'title', publishedAt: 'createdTime', updatedAt: 'lastEditedTime' }
   }
 });
 
@@ -613,6 +624,11 @@ function adapterConfigProblem(adapter: string, config: Record<string, unknown>):
     const p = feedSettingsProblem(config);
     if (p) return p;
   }
+  if (
+    config.dataSourceId !== undefined &&
+    (typeof config.dataSourceId !== 'string' || notionDataSourceId(config.dataSourceId) !== config.dataSourceId)
+  )
+    return 'its data source ID is not one Notion gives, such as 1f2e3d4c-5b6a-4978-8695-a4b3c2d1e0f9.';
   if (config.method !== undefined && config.method !== 'GET' && config.method !== 'POST')
     return 'it is asked with neither GET nor POST. A source only reads.';
   if (config.body !== undefined) {
@@ -1058,6 +1074,8 @@ export function sourceEndpoint(doc: Pick<SourceDoc, 'adapter' | 'config'>): { ho
           `cdn.contentful.com, space ${c.spaceId ?? ''}, environment ${c.environment ?? 'master'}, content type ${c.contentType ?? ''}`
         )
       };
+    case 'notion':
+      return { host: 'api.notion.com', where: shown(`api.notion.com, data source ${c.dataSourceId ?? ''}`) };
     case 'sanity': {
       // A source that edits drafts reads the API itself, never its cache, so a document just published is read as it is.
       const host = `${c.projectId ?? ''}.${c.credentials?.token || c.editing === 'drafts' ? 'api' : 'apicdn'}.sanity.io`;
@@ -1088,6 +1106,7 @@ const REQUEST_PARTS: ReadonlyArray<[keyof SourceConfig | 'converter', string]> =
   ['groq', 'its GROQ query'],
   ['editing', 'whether its drafts are edited here'],
   ['resource', 'what it reads'],
+  ['dataSourceId', 'its data source'],
   ['credentials', 'the secret it signs in with'],
   ['converter', 'its converter']
 ];
