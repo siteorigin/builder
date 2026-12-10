@@ -315,7 +315,10 @@ export function figmaImportOps(json: unknown, at: FigmaPlace): FigmaImport {
       if (columns !== null) {
         const rows = num(node.gridRowCount);
         style(id, 'gridTemplate', tracksOf(columns, node.gridColumnSizes, true)!);
-        const rowTracks = rows !== undefined && Number.isInteger(rows) && rows >= 1 && rows <= MAX_GRID_TRACKS ? tracksOf(rows, node.gridRowSizes, false) : null;
+        const rowTracks =
+          rows !== undefined && Number.isInteger(rows) && rows >= 1 && rows <= MAX_GRID_TRACKS
+            ? tracksOf(rows, node.gridRowSizes, false)
+            : null;
         if (rowTracks && rowTracks !== Array(rows).fill('auto').join(' ')) style(id, 'gridTemplateRows', rowTracks);
         const [cg, rg] = [num(node.gridColumnGap) ?? 0, num(node.gridRowGap) ?? 0];
         if (cg < 0 || rg < 0) notes.overlap.push(name || 'Unnamed frame');

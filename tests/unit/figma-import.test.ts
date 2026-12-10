@@ -252,7 +252,11 @@ describe('inserting a Figma frame', () => {
       gridRowCount: 2,
       gridColumnGap: 16,
       gridRowGap: 8,
-      gridColumnSizes: [{ type: 'FIXED', value: 200 }, { type: 'FLEX', value: 1 }, { type: 'FLEX', value: 2 }],
+      gridColumnSizes: [
+        { type: 'FIXED', value: 200 },
+        { type: 'FLEX', value: 1 },
+        { type: 'FLEX', value: 2 }
+      ],
       paddingTop: 10,
       children: [
         { type: 'TEXT', name: 'A', characters: 'One' },
