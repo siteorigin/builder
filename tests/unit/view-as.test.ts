@@ -181,7 +181,7 @@ describe('a preview’s calls to the project', () => {
     await viewAs.setViewAs('content');
     const undone = (await api.project.undo()) as ApplyResult;
     expect(undone.ok).toBe(false);
-    expect(undone.ok === false && undone.error.message).toMatch(/before you started viewing as Content mode/);
+    expect(undone.error?.message).toMatch(/before you started viewing as Content mode/);
     // A toast's Undo, made before the preview, names its step: refused too.
     expect(((await api.project.undoEntry('before')) as ApplyResult).ok).toBe(false);
     expect(project.undo).not.toHaveBeenCalled();
