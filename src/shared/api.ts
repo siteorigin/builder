@@ -2863,7 +2863,7 @@ export interface ConversationLineage {
   ancestorIds: string[];
   /**
    * The design direction it was branched for (#5179): a card of its parent's reply `throughMessageId`, by the card's
-   * ID. Only on a branch Branch variation or Compare all directions made; that card opens it again.
+   * ID. Only on a branch Try this direction or Compare all directions made; that card opens it again.
    */
   directionId?: string;
 }

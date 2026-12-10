@@ -1,7 +1,7 @@
 /**
  * Design directions (#5179): when the author asks the assistant for distinct looks to try ("three visual directions for
  * this architecture studio"), its reply can carry two or three cards, each a direction the author can branch into a
- * variation of its own (Branch variation) or try beside the others (Compare all directions). The AI proposes them
+ * variation of its own (Try this direction) or try beside the others (Compare all directions). The AI proposes them
  * through propose_design_directions; the reply keeps them in its result (`directions`), so they come back with the
  * conversation and with every fork of it. Read back through `storedDirections`, which keeps only cards it can show.
  */

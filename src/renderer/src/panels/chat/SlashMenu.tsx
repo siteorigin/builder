@@ -27,6 +27,10 @@ export function SlashMenu({
       openMenus.count--;
     };
   }, []);
+  // Rows wrap what they do (#5432), so a short window can hold fewer than all of them: the keyboard's row stays in view.
+  useEffect(() => {
+    document.getElementById(optionId(active))?.scrollIntoView({ block: 'nearest' });
+  }, [active, optionId, rows.length]);
   return (
     // Pressing in it never takes the cursor out of the message.
     <div className="menu mention-menu slash-menu" onMouseDown={(e) => e.preventDefault()}>

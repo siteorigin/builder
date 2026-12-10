@@ -883,8 +883,8 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       '/clearStart a new conversation',
       '/findSearch this conversation',
       '/exportCopy the chat as Markdown',
-      '/compareCompare this conversation’s branches side by side',
-      '/forkFork this conversation from its latest reply, with an optional name'
+      '/compareCompare this conversation’s variations side by side',
+      '/forkStart a new conversation from the last finished reply, with an optional name'
     ]);
     expect(await selected()).toBe('/clear');
     expect(await box.getAttribute('aria-activedescendant')).toBe(await menu.getByRole('option').first().getAttribute('id'));
@@ -929,6 +929,50 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await menu.count()).toBe(0);
     expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
   });
+
+  // What each command does wraps in its column at the chat's narrowest rather than being cut short (#5432): the menu is
+  // as wide as the composer, a little under the chat panel's 300px least and 320px default.
+  for (const width of [260, 300])
+    it(`shows what every command does in full in a ${width}px command menu (#5432)`, async () => {
+      // Named whole, so test:changed sees which stylesheets this reads.
+      const sheets = [
+        'src/renderer/src/styles/tokens.css',
+        'src/renderer/src/styles/reset.css',
+        'src/renderer/src/styles/primitives.css',
+        'src/renderer/src/styles/layout.css',
+        'src/renderer/src/panels/Chat.css'
+      ].map((f) => readFileSync(resolve(f), 'utf8'));
+      const layers = /^@layer [\w, ]+;$/m.exec(readFileSync(resolve('src/renderer/src/styles/index.css'), 'utf8'))?.[0] ?? '';
+      await page.addStyleTag({ content: [layers, ...sheets].join('\n') });
+      // The menu lies over the page as wide as the window here (above), so the window is the composer's width.
+      await page.setViewportSize({ width, height: 800 });
+      await page.evaluate('so.done()');
+      await page.getByRole('textbox', { name: 'Message', exact: true }).pressSequentially('/');
+      await page.getByRole('listbox', { name: 'Chat commands' }).waitFor();
+      const rows = await page.evaluate<Array<{ text: string; cut: boolean; inside: boolean; lines: number }>>(`(() =>
+        [...document.querySelectorAll('.slash-menu [role="option"]')].map((o) => {
+          const hint = o.querySelector('.hint');
+          const row = o.getBoundingClientRect();
+          const name = o.querySelector('.slash-name').getBoundingClientRect();
+          const b = hint.getBoundingClientRect();
+          return {
+            text: hint.textContent,
+            cut: hint.scrollWidth > hint.clientWidth + 0.5 || hint.scrollHeight > hint.clientHeight + 0.5,
+            inside: b.left >= name.right - 0.5 && b.right <= row.right + 0.5 && b.bottom <= row.bottom + 0.5,
+            lines: Math.round(b.height / parseFloat(getComputedStyle(hint).lineHeight))
+          };
+        }))()`);
+      expect(rows.map((r) => r.text)).toEqual([
+        'Start a new conversation',
+        'Search this conversation',
+        'Copy the chat as Markdown',
+        'Compare this conversation’s variations side by side',
+        'Start a new conversation from the last finished reply, with an optional name'
+      ]);
+      expect(rows.filter((r) => r.cut || !r.inside)).toEqual([]);
+      // The long ones take more lines rather than losing their ends.
+      expect(rows.at(-1)!.lines).toBeGreaterThan(1);
+    });
 
   it('runs `/find` and `/export` in the editor, from the menu, Enter or Send, and never asks the AI (#4542)', async () => {
     await page.evaluate('so.done()');
@@ -1152,6 +1196,21 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await page.evaluate('so.shown()')).toBe('c_r');
     });
 
+    it('keeps `/compare` in the box and says how to make variations when there are none to compare yet (#5432)', async () => {
+      await page.evaluate('so.done()');
+      const box = page.getByRole('textbox', { name: 'Message', exact: true });
+      await box.fill('/compare');
+      await box.press('Enter');
+      await page.waitForFunction("so.toasts().some((t) => t.includes('no variations'))");
+      // The chat is in Ask mode here, where Try variations isn't offered.
+      expect(await page.evaluate<string[]>('so.toasts()')).toContainEqual(
+        'This conversation has no variations to compare yet. To make some, ask the AI for design directions, or use Try variations beside Send in Edit mode.'
+      );
+      expect(await page.evaluate("so.draft('c_r')")).toBe('/compare');
+      expect(await page.evaluate('so.designVariations()')).toBeNull();
+      expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
+    });
+
     it('offers Fork from here on every settled reply, and says why on one whose design is no longer kept', async () => {
       await page.evaluate('so.done()');
       await page.evaluate((c) => ((globalThis as unknown as { liveConv: unknown }).liveConv = c), FORK);
@@ -1190,6 +1249,29 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
         ['c_r', 'w', { throughMessageId: 'm_a5', requireDesign: true }]
       ]);
       expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
+    });
+
+    it('says the latest reply forks from the design as it is now, and an earlier one from the design it left (#5432)', async () => {
+      const LATEST =
+        'A new conversation from this reply, starting from this conversation’s design as it is now, including any edits made to it since this reply';
+      const EARLIER = 'A new conversation from this reply, starting from the design as this reply left it';
+      await page.evaluate('so.done()');
+      const latest = page.locator('[data-fork-from="m_a19"]');
+      await latest.waitFor();
+      expect(await latest.getAttribute('aria-description')).toBe(LATEST);
+      expect(await page.locator('[data-fork-from="m_a5"]').getAttribute('aria-description')).toBe(EARLIER);
+      // A reply settling is the latest at once, before main is asked where the conversation can be forked from again:
+      // the one before it forks from the design it left from then on.
+      await page.evaluate(() => {
+        const w = globalThis as unknown as { answers: Record<string, unknown> };
+        w.answers['ai.forkPoints'] = new Promise(() => undefined);
+      });
+      await page.evaluate("so.ended('no-changes')");
+      await page.evaluate("so.result({ summary: 'Done.' })");
+      const settled = page.locator('[data-fork-from="m_live"]');
+      await settled.waitFor();
+      expect(await settled.getAttribute('aria-description')).toBe(LATEST);
+      expect(await latest.getAttribute('aria-description')).toBe(EARLIER);
     });
 
     it('opens every conversation as a tree from the title, worked from the keys, without taking the transcript’s height', async () => {
@@ -1471,14 +1553,14 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
         CARDS
       );
       await expect.poll(() => page.locator('[data-message-id="m_live"] .direction').count()).toBe(2);
-      expect(await branchOf('Quiet Modernism').innerText()).toBe('Branch variation');
+      expect(await branchOf('Quiet Modernism').innerText()).toBe('Try this direction');
       // Main takes its time: the button says so, and a second press asks nothing more of it.
       await page.evaluate(() => {
         const w = globalThis as unknown as { answers: Record<string, unknown>; releaseBranch: (r: unknown) => void };
         w.answers['ai.branchDirections'] = new Promise((r) => (w.releaseBranch = r));
       });
       await branchOf('Quiet Modernism').dblclick();
-      await expect.poll(() => branchOf('Quiet Modernism').innerText()).toBe('Branching…');
+      await expect.poll(() => branchOf('Quiet Modernism').innerText()).toBe('Starting variation…');
       await branchOf('Quiet Modernism').click({ force: true });
       const asked = () => page.evaluate<unknown[][]>("so.calls('ai.branchDirections')");
       expect((await asked()).map((a) => a.slice(0, 4))).toEqual([['c_r', 'w', 'm_live', ['dd_quiet0000']]]);
@@ -1490,10 +1572,10 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
         })
       );
       // Branched beside the author, who stays where they were and is told where it is.
-      await expect.poll(() => branchOf('Quiet Modernism').innerText()).toBe('Open branch');
+      await expect.poll(() => branchOf('Quiet Modernism').innerText()).toBe('Open variation');
       expect(await page.evaluate('so.shown()')).toBe('c_r');
       expect(await page.evaluate<string[]>('so.toasts()')).toContainEqual(
-        '“Quiet Modernism” was branched. It’s being tried as a variation in a conversation of its own.'
+        '“Quiet Modernism” is being tried as a variation, in a branch of its own.'
       );
 
       // Compare all directions: only the card with no branch yet is asked for, then every branch is shown beside it.
@@ -1517,10 +1599,10 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
         ['c_r', 'w', 'm_live', ['dd_quiet0000', 'dd_craft0000']]
       ]);
       // Every card has its branch now: Compare shows them again without asking main to make anything.
-      await expect.poll(() => branchOf('Warm Craft').innerText()).toBe('Open branch');
+      await expect.poll(() => branchOf('Warm Craft').innerText()).toBe('Open variation');
       await page.getByRole('button', { name: 'Compare all directions' }).click();
       expect(await asked()).toHaveLength(2);
-      // Open branch goes to the card's branch.
+      // Open variation goes to the card's branch.
       await page.evaluate(
         () =>
           ((globalThis as unknown as { liveConv: unknown }).liveConv = {
@@ -1554,7 +1636,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
           branches: [{ directionId: 'dd_craft0000', conversationId: 'c_craft', existing: true }]
         })
       );
-      await expect.poll(() => page.evaluate<string[]>('so.toasts()')).toContainEqual('“Warm Craft” already has a branch.');
+      await expect.poll(() => page.evaluate<string[]>('so.toasts()')).toContainEqual('“Warm Craft” already has a variation.');
       expect(await page.evaluate('so.shown()')).toBe('c_other');
       expect(await page.evaluate("so.calls('ai.openConversation')")).toEqual([]);
     });
@@ -1585,7 +1667,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
         })
       );
       // The branch is said, never opened over the author's choice.
-      await expect.poll(() => page.evaluate<string[]>('so.toasts()')).toContainEqual('“Warm Craft” already has a branch.');
+      await expect.poll(() => page.evaluate<string[]>('so.toasts()')).toContainEqual('“Warm Craft” already has a variation.');
       expect(await page.evaluate("so.calls('ai.openConversation')")).toEqual([]);
       expect(await page.evaluate('so.shown()')).toBe(shown);
       expect(await manager.count()).toBe(1);

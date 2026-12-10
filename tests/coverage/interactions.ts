@@ -5908,9 +5908,9 @@ export const INTERACTIONS: Interaction[] = [
     area: 'assistant',
     intent: 'Ask for a few distinct design directions, then try one of them, or all of them side by side',
     start: 'A conversation in the chat, asking for visual directions, design ideas or different looks for the site',
-    routes: ['chat:Branch variation', 'chat:Open branch', 'chat:Compare all directions'],
+    routes: ['chat:Try this direction', 'chat:Open variation', 'chat:Compare all directions'],
     outcome:
-      'The reply carries two or three direction cards (a name, a rationale, colour swatches, heading and body fonts, and the layout it stresses), kept through a reload and a fork; Branch variation forks the conversation from that reply, named after the card, and tries its direction on a draft of its own, Open branch goes to the branch made before rather than making another, and Compare all directions branches every card from one design and opens Design Variations on them; an ordinary reply shows no cards',
+      'The reply carries two or three direction cards (a name, a rationale, colour swatches, heading and body fonts, and the layout it stresses), kept through a reload and a fork; Try this direction forks the conversation from that reply, named after the card, and tries its direction on a draft of its own, Open variation goes to the branch made before rather than making another, and Compare all directions branches every card from one design and opens Design Variations on them; an ordinary reply shows no cards',
     scenario: 'Business starter · scripted model',
     proof: [
       { test: 'tests/unit/design-directions.test.ts', kind: 'unit' },
@@ -5924,7 +5924,7 @@ export const INTERACTIONS: Interaction[] = [
     gaps: [
       {
         missing:
-          'No e2e script asks the built app for design directions, clicks a card’s Branch variation or Compare all directions, or watches Design Variations open on the branches',
+          'No e2e script asks the built app for design directions, clicks a card’s Try this direction or Compare all directions, or watches Design Variations open on the branches',
         owner: 'assistant'
       }
     ]

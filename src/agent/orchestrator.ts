@@ -1636,7 +1636,7 @@ export class Orchestrator extends ConversationStore {
    * stays as it is. Every branch of one reply starts from one design: the one a direction branched from it before started
    * from, else the reply's as Fork from here takes it (directionSeed). One made but never sent its brief (stopped, or
    * turned away, as it was made) is sent it now rather than opened as it is. Calls for the same reply go one after
-   * another, so a second click, or Compare all directions after Branch variation, finds the branches the first made.
+   * another, so a second click, or Compare all directions after Try this direction, finds the branches the first made.
    * `current` says whether the editor that asked still has this project open: once it doesn't, nothing more is made.
    * Resolves with every branch there is for the cards asked for; what could not be made or started is said in `message`.
    */
@@ -1660,7 +1660,7 @@ export class Orchestrator extends ConversationStore {
     if (this.closing) return { ok: false, message: 'The project is closing.' };
     if (!this.conversation) await this.loadConversations();
     const parent = this.conversation;
-    const notOpen = { ok: false as const, message: 'That conversation is no longer open, so no direction was branched.' };
+    const notOpen = { ok: false as const, message: 'That conversation is no longer open, so no direction was tried.' };
     if (!parent || parent.id !== conversationId || this.deps.session() !== session || this.opening !== opening) return notOpen;
     const reply = parent.messages.find((m) => m?.id === messageId);
     const cards = reply?.role === 'assistant' && typeof reply.result?.status === 'string' ? storedDirections(reply.result.directions) : [];
@@ -1700,17 +1700,17 @@ export class Orchestrator extends ConversationStore {
       this.closing
         ? 'The project is closing.'
         : this.clears !== clears || this.clearing
-          ? 'The conversation history was cleared, so no direction was branched.'
+          ? 'The conversation history was cleared, so no direction was tried.'
           : this.deps.session() !== session || this.opening !== opening || !current()
-            ? 'The project changed, so no direction was branched.'
+            ? 'The project changed, so no direction was tried.'
             : this.goneNow(parent.id)
-              ? 'That conversation was deleted, so no direction was branched.'
+              ? 'That conversation was deleted, so no direction was tried.'
               : null;
     const first = changed();
     if (first) return { ok: false, message: first };
     // The branches made before, still there: each opened again rather than made twice.
     const listed = await this.loadConversations().catch(() => null);
-    if (!listed) return { ok: false, message: 'This project’s conversations could not be read, so no direction was branched.' };
+    if (!listed) return { ok: false, message: 'This project’s conversations could not be read, so no direction was tried.' };
     // A history cleared, or the project closed, while the list was read: none of it is this opening's to give back.
     const read = changed();
     if (read) return { ok: false, message: read };
@@ -1753,10 +1753,10 @@ export class Orchestrator extends ConversationStore {
     if (late) return refuse(late);
     if (session.readOnly) return refuse(session.readOnly.reason);
     if (!this.deps.variation || !session.directionSeed || !session.branchNow)
-      return refuse('Design directions can’t be branched in this project.');
-    if (this.generation !== generation) return refuse('The AI was stopped, so no direction was branched.');
+      return refuse('Design directions can’t be tried in this project.');
+    if (this.generation !== generation) return refuse('The AI was stopped, so no direction was tried.');
     if (this.runIn(parent.id) || this.variationsSending.has(parent.id))
-      return refuse('The AI is working on a request in this conversation. Branch the direction once it finishes.');
+      return refuse('The AI is working on a request in this conversation. Try the direction once it finishes.');
     const asking = (() => {
       const at = parent.messages.indexOf(reply);
       for (let i = at - 1; i >= 0; i--) if (parent.messages[i]?.role === 'user') return parent.messages[i];
@@ -1839,13 +1839,16 @@ export class Orchestrator extends ConversationStore {
             }));
         this.variationsSending.delete(conv.id);
         branches.push({ directionId, conversationId: conv.id, ...(r.runId ? { runId: r.runId } : {}) });
-        if (!r.ok) notStarted.push(`“${conv.title}” was branched but not started: ${r.message ?? 'it could not be sent.'}`);
+        if (!r.ok)
+          notStarted.push(
+            `“${conv.title}” has a branch of its own, but its variation wasn’t started: ${r.message ?? 'it could not be sent.'}`
+          );
       }
     } finally {
       for (const id of claimed) this.variationsSending.delete(id);
     }
     const message = [
-      failed ? `${forked ? `Only ${forked} of ${missing.length} directions` : 'No direction'} could be branched: ${failed}` : null,
+      failed ? `${forked ? `Only ${forked} of ${missing.length} directions` : 'No direction'} could be tried: ${failed}` : null,
       ...notStarted
     ]
       .filter(Boolean)

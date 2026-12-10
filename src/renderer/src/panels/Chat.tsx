@@ -1359,9 +1359,17 @@ export function Chat() {
       : clearingHistory
         ? 'The conversation history is being cleared.'
         : null;
+  // The latest settled reply, which forks from the design as it is now (#5432): from the messages shown, so it moves on
+  // the moment a reply settles, before main is asked again where the conversation can be forked from.
+  const latestReply = conversation ? (settledReplies(conversation.messages).at(-1)?.id ?? null) : null;
   const turnForks = useMemo<TurnForks>(
-    () => ({ points: forkPoints, blocked: turnBlocked, fork: (id) => void forkRef.current({ throughMessageId: id }) }),
-    [forkPoints, turnBlocked]
+    () => ({
+      points: forkPoints,
+      blocked: turnBlocked,
+      latest: latestReply,
+      fork: (id) => void forkRef.current({ throughMessageId: id })
+    }),
+    [forkPoints, turnBlocked, latestReply]
   );
   // Design directions (#5179): the branch each card of the open conversation has, from the list the head reads, and
   // the cards being branched now, by conversation (a fork's cards have the same IDs as its parent's).
@@ -1369,7 +1377,7 @@ export function Chat() {
   const [directionsBusy, setDirectionsBusy] = useState<ReadonlySet<string>>(() => new Set());
   const branchDirectionsRef = useRef<(messageId: string, ids: string[], compare: boolean) => Promise<void>>(async () => undefined);
   const directionsBlocked = snap?.readOnly
-    ? 'This project is open read-only here, so its directions can’t be branched.'
+    ? 'This project is open read-only here, so its directions can’t be tried.'
     : clearingHistory
       ? 'The conversation history is being cleared.'
       : null;
@@ -3656,7 +3664,7 @@ export function Chat() {
    * Branch design directions (#5179): cards `ids` of reply `messageId` in the open conversation. A card with a branch
    * already opens it, and Compare all directions with every card branched shows them; otherwise main makes the branches
    * that are missing, each tried as a variation, and then Compare all directions shows the conversation beside every
-   * branch in Design Variations, while they are tried, and Branch variation says where its branch is.
+   * branch in Design Variations, while they are tried, and Try this direction says where its variation is.
    */
   const branchDirections = async (messageId: string, ids: string[], compare: boolean) => {
     const asked = getState();
@@ -3669,7 +3677,7 @@ export function Chat() {
     const side = (branches: string[]) => openDesignVariations({ select: [shown.id, ...branches], asked });
     if (!compare && made[0]) return openNamed(made[0]);
     if (compare && made.every((b): b is string => !!b)) return void side(made as string[]);
-    if (!configured) return toast('Set up an AI provider to branch a direction.', 'info');
+    if (!configured) return toast('Set up an AI provider to try a direction.', 'info');
     const keys = ids.map((id) => `${shown.id}\n${directionKey(messageId, id)}`);
     if (keys.some((k) => directionsBusyRef.current.has(k))) return;
     const mark = (on: boolean) => {
@@ -3681,13 +3689,13 @@ export function Chat() {
     try {
       r = await api.ai.branchDirections(shown.id, opening, messageId, ids, composerRecipient());
     } catch (e) {
-      r = { ok: false, message: errorText(e) || 'Could not branch those directions.' };
+      r = { ok: false, message: errorText(e) || 'Could not try those directions.' };
     } finally {
       mark(false);
     }
     if (!stillOpen()) return;
     if (r.branches?.length) setState({ conversationsEdited: getState().conversationsEdited + 1 });
-    if (!r.ok) return void toast(r.message ?? 'Could not branch those directions.', 'error');
+    if (!r.ok) return void toast(r.message ?? 'Could not try those directions.', 'error');
     const branches = r.branches ?? [];
     /**
      * Whether the author is where they asked from: only then does the answer take them anywhere. Choosing in the
@@ -3704,15 +3712,15 @@ export function Chat() {
     const title = storedDirections(shown.messages.find((m) => m.id === messageId)?.result?.directions).find((d) => d.id === ids[0])?.title;
     const named = `“${title ?? 'That direction'}”`;
     const open = { label: 'Open', run: () => openNamed(b.conversationId) };
-    // Made before: opened, as Open branch would have, unless the author has gone elsewhere meanwhile.
+    // Made before: opened, as Open variation would have, unless the author has gone elsewhere meanwhile.
     if (b.existing) {
       if (r.message) toast(r.message, 'info', open);
       else if (stayed()) openNamed(b.conversationId);
-      else toast(`${named} already has a branch.`, 'info', open);
+      else toast(`${named} already has a variation.`, 'info', open);
       return;
     }
-    if (!b.runId) return void toast(r.message ?? `${named} was branched, but it couldn’t be tried.`, 'error', open);
-    toast(`${named} was branched. It’s being tried as a variation in a conversation of its own.`, 'success', open);
+    if (!b.runId) return void toast(r.message ?? `A branch was made for ${named}, but its variation couldn’t be tried.`, 'error', open);
+    toast(`${named} is being tried as a variation, in a branch of its own.`, 'success', open);
   };
   branchDirectionsRef.current = branchDirections;
   /** Back to the thread the request runs in, taken now, before the request can end: its question waits there. */
@@ -4454,7 +4462,7 @@ export function Chat() {
           {/* Design Variations (#5175), once the conversation's family has branches to compare: pressed while it shows. */}
           {(branched || comparing) && (
             <Tooltip
-              label={comparing ? 'Back to the canvas' : 'Compare branches'}
+              label={comparing ? 'Back to the canvas' : 'Compare variations'}
               state={comparing ? 'Esc also closes Design Variations' : 'Side by side, or type /compare'}
             >
               <button

@@ -1,11 +1,12 @@
 /**
  * Design directions (#5179): the cards a reply proposed, each a distinct look for the site (its name, why it fits, its
  * colors, its heading and body fonts and the layout it puts weight on), stacked to fit the chat's narrowest column.
- * Each offers Branch variation, which tries it as a variation in a conversation of its own and, once there is one,
- * Open branch; a reply with two or three offers Compare all directions, which tries every one and shows them side by
- * side in Design Variations. The chat says which cards have branches and does the branching; each reply reaches it
- * through this context, so the turns themselves stay as they were memoized. Without it (a reply shown elsewhere) the
- * cards are shown alone.
+ * Each offers Try this direction, which tries it as a variation in its own branch of the conversation and, once there
+ * is one, Open variation (#5432: the words of Design Variations, with the branch named where it is told); a reply
+ * with two or three offers Compare all directions, which tries every one and shows them side by side in Design
+ * Variations. The chat says which cards have branches and does the branching; each reply reaches it through this
+ * context, so the turns themselves stay as they were memoized. Without it (a reply shown elsewhere) the cards are shown
+ * alone.
  */
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Columns3, GitBranch, MessagesSquare } from 'lucide-react';
@@ -37,7 +38,7 @@ export interface TurnDirections {
 export const TurnDirectionsContext = createContext<TurnDirections | null>(null);
 
 /** Why Compare all directions waits: a card is being branched, and the comparison is asked for once it is. */
-const COMPARE_BUSY = 'A direction is being branched. Compare them once it is.';
+const COMPARE_BUSY = 'A direction is being started as a variation. Compare them once it is.';
 
 /** A reply's design direction cards, when it has any: an ordinary reply shows nothing. */
 export function DesignDirections({ m }: { m: ChatMessage }) {
@@ -69,7 +70,7 @@ export function DesignDirections({ m }: { m: ChatMessage }) {
               : actions.blocked && !allMade
                 ? actions.blocked
                 : allMade
-                  ? 'Show every direction’s branch side by side'
+                  ? 'Show every direction’s variation side by side'
                   : 'Try every direction as a variation and show them side by side as they are made'
           }
         >
@@ -88,14 +89,14 @@ export function DesignDirections({ m }: { m: ChatMessage }) {
   );
 }
 
-/** One direction: what it proposes, then its way to a branch. */
+/** One direction: what it proposes, then its way to a variation of its own. */
 function DirectionCard({ m, d, actions }: { m: ChatMessage; d: DesignDirection; actions: TurnDirections | null }) {
   const key = directionKey(m.id, d.id);
   const made = actions?.branches.get(key) ?? null;
   const busy = !!actions?.busy.has(key);
   const titleId = `direction-${m.id}-${d.id}`;
   // Its branch's request while one is filed (#5180): the card says the variation is still being made, as the stage and
-  // the switcher do, rather than offering Open branch as if it were done.
+  // the switcher do, rather than offering Open variation as if it were done.
   const run = useStore((s) => (made ? (Object.values(s.aiRuns ?? NO_RUNS).find((r) => r.conversationId === made) ?? null) : null));
   const working = made && run ? runLabel(made, run) : null;
   // Heard once its branch's request ends, as the badge just goes.
@@ -109,7 +110,7 @@ function DirectionCard({ m, d, actions }: { m: ChatMessage; d: DesignDirection; 
   const press = () => {
     if (!actions) return;
     if (made) return actions.open(made);
-    if (busy) return toast(`“${d.title}” is being branched.`, 'info');
+    if (busy) return toast(`“${d.title}” is being started as a variation.`, 'info');
     if (actions.blocked) return toast(actions.blocked, 'info');
     actions.branch(m.id, [d.id], false);
   };
@@ -122,7 +123,7 @@ function DirectionCard({ m, d, actions }: { m: ChatMessage; d: DesignDirection; 
         {made && working && <RunBadge id={made} run={run} />}
         {/* Said aloud as it changes, with the direction's name, in a region that stays put so every change is heard. */}
         <span className="sr-only" role="status">
-          {made && working ? `${d.title}: ${working}` : finished ? `${d.title}: the AI has finished with this branch` : ''}
+          {made && working ? `${d.title}: ${working}` : finished ? `${d.title}: the AI has finished with this variation` : ''}
         </span>
       </div>
       <p className="direction-rationale">{d.rationale}</p>
@@ -152,11 +153,11 @@ function DirectionCard({ m, d, actions }: { m: ChatMessage; d: DesignDirection; 
           state={
             made
               ? working
-                ? `${working}. Open the conversation “${d.title}” was branched into`
-                : `Open the conversation “${d.title}” was branched into`
+                ? `${working}. Open the variation of “${d.title}”, a branch of this conversation`
+                : `Open the variation of “${d.title}”, a branch of this conversation`
               : busy
-                ? `“${d.title}” is being branched`
-                : (actions.blocked ?? `Try “${d.title}” as a variation, in a conversation of its own`)
+                ? `“${d.title}” is being started as a variation`
+                : (actions.blocked ?? `Try “${d.title}” as a variation, in a branch of this conversation that starts at this reply`)
           }
         >
           <button
@@ -168,7 +169,7 @@ function DirectionCard({ m, d, actions }: { m: ChatMessage; d: DesignDirection; 
             onClick={press}
           >
             {made ? <MessagesSquare aria-hidden="true" /> : busy ? <Spinner decorative /> : <GitBranch aria-hidden="true" />}
-            {made ? 'Open branch' : busy ? 'Branching…' : 'Branch variation'}
+            {made ? 'Open variation' : busy ? 'Starting variation…' : 'Try this direction'}
           </button>
         </Tooltip>
       )}

@@ -3521,10 +3521,26 @@
   .mention-menu .menu-item {
     cursor: pointer;
   }
-  /* A built-in command's name, in its own column ahead of what it does (#4542). */
+  /* A built-in command's name, in its own column ahead of what it does (#4542). What it does wraps in its column rather
+     than being cut short (#5432): a reader new to the commands needs all of it. */
+  .slash-menu .menu-item {
+    height: auto;
+    min-height: 30px;
+    padding-block: 6px;
+    align-items: baseline;
+  }
   .slash-menu .slash-name {
+    flex: none;
     min-width: 4.5em;
     font-family: var(--mono);
+  }
+  .slash-menu .menu-item .hint {
+    flex: 1 1 auto;
+    overflow: visible;
+    white-space: normal;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
   }
   .mention-menu .menu-label {
     position: sticky;
