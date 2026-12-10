@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 
 import { bridge } from './state.js';
-import { nextNavigation, shownPath, shownSearch, showsErrorPage } from './navigation.js';
+import { nextNavigation, shownPath, shownAddress, showsErrorPage } from './navigation.js';
 import { reconcileMove } from './move-preview.js';
 import { reconcileStandIns } from './stand-ins.js';
 import { reconcileDeletes } from './delete-preview.js';
@@ -146,7 +146,7 @@ function reportNav() {
   stopKeeping();
   stopShowing();
   stopReplay();
-  send('navigated', { path: shownPath(), ...shownSearch(), ...(showsErrorPage() ? { error: true } : {}) });
+  send('navigated', { path: shownPath(), ...shownAddress(), ...(showsErrorPage() ? { error: true } : {}) });
   // The page arrived at may have a code placement that threw: said after the editor hears where the page went.
   queueRenderErrors();
   scheduleRects();

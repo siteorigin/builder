@@ -66,26 +66,34 @@ export function compareLayout(sizes: readonly CompareSize[], width: number, heig
 export interface CanvasArrival {
   opening: string;
   url: string;
+  /** The address as the browser has it: encoded, with any query. */
   path: string;
+  /** Whether the page answered an error there: the same address working later is a new arrival, loaded again. */
+  error: boolean;
 }
 
+/** A site address: one path from the site's root, never another host's (`//host`). */
+const siteAddress = (a: unknown): a is string => typeof a === 'string' && a.startsWith('/') && !a.startsWith('//');
+
 /**
- * Where the canvas is after its frame says it arrived at `path` (a site address), with its query `search` when it has
- * one (a loader can show something else at the same path), on the preview server at `url`, in the opening `opening`:
- * the same object when nothing changed, so the store is not written for a page reported again. Nothing new is noted
- * without an opening, a server or an address of the site.
+ * Where the canvas is after its frame says it arrived at `path` (the readable path it reports), or at `address` (the
+ * address as the browser has it, encoded and with its query, sent when it says more: a loader can show something else
+ * for a query), and whether the page answered an `error` there, on the preview server at `url`, in the opening
+ * `opening`: the same object when nothing changed, so the store is not written for a page reported again. Nothing new
+ * is noted without an opening, a server or an address of the site.
  */
 export function canvasArrival(
   was: CanvasArrival | null,
   opening: string | null,
   url: string | null,
   path: string,
-  search?: unknown
+  address?: unknown,
+  error = false
 ): CanvasArrival | null {
-  if (!opening || !url || !path.startsWith('/') || path.startsWith('//')) return was;
-  const address = typeof search === 'string' && search.startsWith('?') && search.length > 1 ? path + search : path;
-  if (was && was.opening === opening && was.url === url && was.path === address) return was;
-  return { opening, url, path: address };
+  if (!opening || !url || !siteAddress(path)) return was;
+  const at = siteAddress(address) ? address : path;
+  if (was && was.opening === opening && was.url === url && was.path === at && was.error === error) return was;
+  return { opening, url, path: at, error };
 }
 
 /**
@@ -100,7 +108,7 @@ export function compareTarget(
   reload = 0
 ): { key: string; src: string; url: string; opening: string } | null {
   if (!at || !opening || !url || at.opening !== opening || at.url !== url) return null;
-  return { key: JSON.stringify([opening, url, at.path, reload]), src: url + at.path, url, opening };
+  return { key: JSON.stringify([opening, url, at.path, !!at.error, reload]), src: url + at.path, url, opening };
 }
 
 /**
@@ -138,7 +146,7 @@ export function comparePaneWidth(room: number): number {
 }
 
 /** The least the pane is drawn at, whatever the canvas is left with. */
-export const COMPARE_MIN_PANE = 160;
+export const COMPARE_MIN_PANE = 176;
 
 /**
  * How wide the pane is drawn beside a centre `centre` pixels wide, wanting `want`: what it wants while the canvas keeps

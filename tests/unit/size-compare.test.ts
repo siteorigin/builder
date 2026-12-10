@@ -74,22 +74,35 @@ describe('where the canvas is, and what the pane shows', () => {
 
   it('notes where the canvas’s frame arrived, once per page, opening and server', () => {
     const first = canvasArrival(null, 'w1', URL, '/about/');
-    expect(first).toEqual({ opening: 'w1', url: URL, path: '/about/' });
+    expect(first).toEqual({ opening: 'w1', url: URL, path: '/about/', error: false });
     // The same page reported again: the same object, so the store is not written.
     expect(canvasArrival(first, 'w1', URL, '/about/')).toBe(first);
-    expect(canvasArrival(first, 'w1', URL, '/')).toEqual({ opening: 'w1', url: URL, path: '/' });
-    expect(canvasArrival(first, 'w2', URL, '/about/')).toEqual({ opening: 'w2', url: URL, path: '/about/' });
+    expect(canvasArrival(first, 'w1', URL, '/')).toEqual({ opening: 'w1', url: URL, path: '/', error: false });
+    expect(canvasArrival(first, 'w2', URL, '/about/')).toEqual({ opening: 'w2', url: URL, path: '/about/', error: false });
     expect(canvasArrival(first, 'w1', 'http://127.0.0.1:5174', '/about/')?.url).toBe('http://127.0.0.1:5174');
   });
 
-  it('keeps the query of the page arrived at, which a loader can read', () => {
-    const at = canvasArrival(null, 'w1', URL, '/search/', '?q=chairs');
+  it('keeps the address as the browser has it, with its query, which a loader can read', () => {
+    const at = canvasArrival(null, 'w1', URL, '/search/', '/search/?q=chairs');
     expect(at?.path).toBe('/search/?q=chairs');
-    expect(canvasArrival(at, 'w1', URL, '/search/', '?q=chairs')).toBe(at);
-    expect(canvasArrival(at, 'w1', URL, '/search/', '?q=tables')?.path).toBe('/search/?q=tables');
-    // No query, an empty one or anything not a query: the path alone.
-    for (const search of [undefined, '', '?', 'q=x', 7]) expect(canvasArrival(null, 'w1', URL, '/search/', search)?.path).toBe('/search/');
+    expect(canvasArrival(at, 'w1', URL, '/search/', '/search/?q=chairs')).toBe(at);
+    expect(canvasArrival(at, 'w1', URL, '/search/', '/search/?q=tables')?.path).toBe('/search/?q=tables');
     expect(compareTarget(at, 'w1', URL)?.src).toBe(`${URL}/search/?q=chairs`);
+    // Encoded as it was, not as the readable path spells it: `%2F` in a segment is no slash.
+    expect(canvasArrival(null, 'w1', URL, '/item/%2F/', '/item/%252F/')?.path).toBe('/item/%252F/');
+    // No address, or none of the site: the path alone.
+    for (const address of [undefined, '', '?q=x', 'search/', '//elsewhere.test/', 7])
+      expect(canvasArrival(null, 'w1', URL, '/search/', address)?.path).toBe('/search/');
+  });
+
+  it('notes a page that answered an error, and the same page again once it works, to load it again', () => {
+    const broken = canvasArrival(null, 'w1', URL, '/new/', undefined, true);
+    expect(broken?.error).toBe(true);
+    expect(canvasArrival(broken, 'w1', URL, '/new/', undefined, true)).toBe(broken);
+    const working = canvasArrival(broken, 'w1', URL, '/new/');
+    expect(working).toEqual({ opening: 'w1', url: URL, path: '/new/', error: false });
+    expect(compareTarget(working, 'w1', URL)?.key).not.toBe(compareTarget(broken, 'w1', URL)?.key);
+    expect(compareTarget(working, 'w1', URL)?.src).toBe(compareTarget(broken, 'w1', URL)?.src);
   });
 
   it('notes nothing without an opening, a server or an address of the site', () => {

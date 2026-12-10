@@ -804,7 +804,7 @@ export interface State {
    * answered an error or a component preview), on which preview server, in which opening: the page Compare sizes shows.
    * Null until it reports.
    */
-  canvasAt: { opening: string; url: string; path: string } | null;
+  canvasAt: { opening: string; url: string; path: string; error: boolean } | null;
   /** The column grid's settings popover is open under the toolbar (#4895). */
   columnGridOpen: boolean;
   /** How the column grid is drawn, kept on this computer across projects (see setColumnGrid). */

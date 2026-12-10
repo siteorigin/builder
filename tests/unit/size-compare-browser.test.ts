@@ -74,6 +74,8 @@ const PREVIEW_PAGE = (path: string) => `<!doctype html><meta charset="utf-8"><ti
     const m = e.data;
     if (!m || m.sessionId !== window.name) return;
     window.__got.push(m.type === 'mode' ? 'mode:' + m.payload.mode : m.type === 'scrollBy' ? 'scrollBy:' + Math.round(m.payload.y) : m.type);
+    // A measuring frame says where its page is after a scroll, as the bridge does (window.__atBottom: at its end).
+    if (m.type === 'scrollBy') say('scrollEdges', { top: false, bottom: window.__atBottom === true });
   });
   // The preview server's update for a save, sent to every page of it that is open (as Vite's hot updates are).
   new BroadcastChannel('updates').onmessage = (e) => {
@@ -273,6 +275,18 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     expect((await frames()).some((f) => sessions.includes(f.name))).toBe(false);
   });
 
+  it('opened while the canvas is on its way to another page, waits for that page', async () => {
+    await open(false);
+    await set({ frameReady: false });
+    expect(await page.evaluate('window.toggle()')).toBe(true);
+    await page.waitForTimeout(400);
+    expect(await page.locator('.size-compare iframe').count()).toBe(0);
+    await arrive('/next/');
+    await set({ frameReady: true });
+    await ready(3);
+    expect(loads).toEqual(Array(3).fill('/next/'));
+  });
+
   it('loads the page at the query the canvas arrived with', async () => {
     await open();
     await arrive('/search/?q=chairs');
@@ -365,6 +379,34 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     expect(await page.evaluate('document.activeElement?.textContent')).toBe('On the canvas');
     // The sizes stay as they were: none is loaded again.
     expect(loads).toEqual(Array(3).fill('/'));
+  });
+
+  it('scrolls a short pane through its sizes, and a size’s page once it is in view, until that page is at its end', async () => {
+    await open();
+    await page.evaluate("document.getElementById('root').firstElementChild.style.height = '360px'");
+    const pane = "document.querySelector('.size-compare-body')";
+    await expect.poll(() => page.evaluate(`${pane}.scrollHeight > ${pane}.clientHeight + 1`)).toBe(true);
+    const scrolled = () => page.evaluate(`${pane}.scrollTop`) as Promise<number>;
+    // The desktop size, wholly in view at the top: the wheel scrolls its page, not the pane.
+    await page.locator('.size-compare-card[data-size="desktop"] .size-compare-page').hover();
+    const [desktop] = await frames();
+    await page.frame({ name: desktop.name })!.evaluate('window.__atBottom = true');
+    await page.mouse.wheel(0, 40);
+    await expect.poll(async () => (await insides())[0].got.filter((g) => g.startsWith('scrollBy')).length).toBe(1);
+    expect(await scrolled()).toBe(0);
+    // Its page at its end: the pane scrolls on to the next sizes, and the page is asked for nothing more.
+    await page.mouse.wheel(0, 40);
+    await expect.poll(scrolled).toBeGreaterThan(0);
+    expect((await insides())[0].got.filter((g) => g.startsWith('scrollBy'))).toHaveLength(1);
+    // The desktop size, partly scrolled out of view at the top: the wheel up scrolls the pane back to it first.
+    await page.evaluate(`${pane}.scrollTop = 60`);
+    const box = (await page.evaluate(
+      '(() => { const r = document.querySelector(\'.size-compare-card[data-size="desktop"] .size-compare-page\').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.bottom - 10 }; })()'
+    )) as { x: number; y: number };
+    await page.mouse.move(box.x, box.y);
+    await page.mouse.wheel(0, -20);
+    await expect.poll(scrolled).toBeLessThan(60);
+    expect((await insides())[0].got.filter((g) => g.startsWith('scrollBy'))).toHaveLength(1);
   });
 
   it('says when a size’s page did not load, and only that size', async () => {

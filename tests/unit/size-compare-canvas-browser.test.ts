@@ -141,30 +141,36 @@ describe.skipIf(!browserInstalled)('the canvas’s side of Compare sizes (#5380)
     expect(await get('canvasAt')).toBeNull();
     await send(frame, 'ready', { path: home(), title: 'Home' });
     await page.locator('main.canvas[data-frame="ready"]').waitFor();
-    expect(await get('canvasAt')).toEqual({ opening: 'w', url: PREVIEW, path: home() });
+    expect(await get('canvasAt')).toEqual({ opening: 'w', url: PREVIEW, path: home(), error: false });
     // In Preview, a visitor's link moves the canvas on, and the pane with it, to the same query a loader reads.
     const other = Object.values(state.pages).find((p) => p.id !== state.site.homePageId)!;
     await set({ mode: 'preview' });
-    await send(frame, 'navigated', { path: other.route, search: '?q=chairs' });
-    await expect.poll(() => get('canvasAt')).toEqual({ opening: 'w', url: PREVIEW, path: `${other.route}?q=chairs` });
+    await send(frame, 'navigated', { path: other.route, address: `${other.route}?q=chairs` });
+    await expect.poll(() => get('canvasAt')).toEqual({ opening: 'w', url: PREVIEW, path: `${other.route}?q=chairs`, error: false });
+    // A full load at an address too.
+    await send(frame, 'ready', { path: '/item/%2F/', address: '/item/%252F/', title: 'Item' });
+    await expect.poll(() => get('canvasAt')).toEqual({ opening: 'w', url: PREVIEW, path: '/item/%252F/', error: false });
   });
 
-  it('never notes the editor’s own page answering an error while it is not served yet, but does note a dead link', async () => {
+  it('notes a page that answered an error where the canvas stays on it, and that page again once it works', async () => {
     await send(frame, 'ready', { path: home(), title: 'Home' });
     await page.locator('main.canvas[data-frame="ready"]').waitFor();
-    const at = { opening: 'w', url: PREVIEW, path: home() };
-    // The page the editor shows, not served yet: the canvas recovers it, and the pane keeps what it had.
+    const at = { opening: 'w', url: PREVIEW, path: home(), error: false };
+    // The page the editor shows, loaded in full as an error page while it is not served yet: the canvas loads it again
+    // rather than stay there, and the pane keeps what it had meanwhile.
     await send(frame, 'ready', { path: home(), title: 'Error 404', status: 404 });
-    await send(frame, 'navigated', { path: home(), error: true });
     await settle();
     expect(await get('canvasAt')).toEqual(at);
     // A visitor's link to a page the site doesn't have: that is where the canvas is, so the sizes show it too.
     await set({ mode: 'preview' });
     await send(frame, 'navigated', { path: '/gone/', error: true });
+    await expect.poll(() => get('canvasAt')).toEqual({ ...at, path: '/gone/', error: true });
+    // The same address working (the page made since): a new arrival, so the sizes load it again.
+    await send(frame, 'navigated', { path: '/gone/' });
     await expect.poll(() => get('canvasAt')).toEqual({ ...at, path: '/gone/' });
-    // And a link to the editor's own page with a query its loader answers with an error: that is not the page unserved.
-    await send(frame, 'navigated', { path: home(), search: '?id=missing', error: true });
-    await expect.poll(() => get('canvasAt')).toEqual({ ...at, path: `${home()}?id=missing` });
+    // A link to the editor's own page with a query its loader answers with an error.
+    await send(frame, 'navigated', { path: home(), address: `${home()}?id=missing`, error: true });
+    await expect.poll(() => get('canvasAt')).toEqual({ ...at, path: `${home()}?id=missing`, error: true });
   });
 
   it('never notes a page the canvas is sending its frame on from', async () => {
@@ -173,11 +179,11 @@ describe.skipIf(!browserInstalled)('the canvas’s side of Compare sizes (#5380)
     // A document a visitor opened in full that loads after Edit began: the canvas sends it back to the editor's page.
     await send(frame, 'ready', { path: '/elsewhere/', title: 'Elsewhere' });
     await settle();
-    expect(await get('canvasAt')).toEqual({ opening: 'w', url: PREVIEW, path: home() });
+    expect(await get('canvasAt')).toEqual({ opening: 'w', url: PREVIEW, path: home(), error: false });
     // And one it opened in place: the canvas follows it, and sends it back.
     await send(frame, 'navigated', { path: '/archive/' });
     await settle();
-    expect(await get('canvasAt')).toEqual({ opening: 'w', url: PREVIEW, path: home() });
+    expect(await get('canvasAt')).toEqual({ opening: 'w', url: PREVIEW, path: home(), error: false });
   });
 
   it('forgets where its last frame was as a new frame replaces it', async () => {

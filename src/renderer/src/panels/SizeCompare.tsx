@@ -48,14 +48,14 @@ export function SizeCompare({ width }: { width: number }) {
   const target = noEntry ? null : compareTarget(at, opening, url, reload);
   // The address the frames show: the pane's first at once, each after it once a run of changes settles, so a page
   // left again at once (an empty layout, then another page) is never loaded on the way.
-  const [shown, setShown] = useState<Target | null>(target);
+  // While the canvas is on its way to another page (it is not ready until that page arrives), the sizes keep what they
+  // show, and the pane opened meanwhile shows nothing yet: the page the canvas still reports is the one it is leaving.
+  const canvasReady = useStore((s) => s.frameReady);
+  const [shown, setShown] = useState<Target | null>(() => (canvasReady ? target : null));
   const targetKey = target?.key ?? null;
   const latest = useRef(target);
   latest.current = target;
-  const first = useRef(!target);
-  // While the canvas is on its way to another page (it is not ready until that page arrives), the sizes keep what they
-  // show: the page the canvas still reports is the one it is leaving.
-  const canvasReady = useStore((s) => s.frameReady);
+  const first = useRef(!shown);
   useEffect(() => {
     if (!targetKey) return setShown(null);
     if (!canvasReady) return;
@@ -201,6 +201,8 @@ function CompareFrame({
   scale.current = card.scale;
   const height = useRef(card.pageHeight);
   height.current = card.pageHeight;
+  // Whether the page is at its top or bottom, as it last said after a scroll: a page starts at its top.
+  const edges = useRef({ top: true, bottom: false });
 
   useEffect(() => {
     // A page that never says it is ready (its script failed before the bridge started) says so, never spins on.
@@ -209,7 +211,12 @@ function CompareFrame({
       const m = acceptMessage(e, el.current, origin, session, view.current);
       if (!m) return;
       view.current = viewAfter(m, view.current);
+      if (m.type === 'scrollEdges') {
+        edges.current = { top: m.payload.top === true, bottom: m.payload.bottom === true };
+        return;
+      }
       if (m.type !== 'ready') return;
+      edges.current = { top: true, bottom: false };
       // Nothing here asks whether the page is still there: the port it hands over is let go of.
       e.ports?.[0]?.close();
       // Shown as visitors see it, again after every full load (an update that loads the page again).
@@ -234,13 +241,18 @@ function CompareFrame({
     const target = box.current;
     if (!target) return;
     const onWheel = (e: WheelEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || !view.current) return;
-      // A pane with more sizes than room scrolls itself until this size is wholly in view, then scrolls its page.
+      if (e.ctrlKey || e.metaKey || e.altKey || !view.current || !e.deltaY) return;
+      // A pane with more sizes than room scrolls itself until this size is wholly in view, then scrolls its page, and
+      // scrolls itself again once the page is at its end that way. A pane that can go no further leaves it to the page.
       const pane = body.current;
       if (pane && pane.scrollHeight > pane.clientHeight + 1) {
+        const down = e.deltaY > 0;
+        const paneAtEnd = down ? pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 1 : pane.scrollTop <= 0;
         const at = target.getBoundingClientRect();
         const room = pane.getBoundingClientRect();
-        if (at.top < room.top - 1 || at.bottom > room.bottom + 1) return;
+        const whole = at.top >= room.top - 1 && at.bottom <= room.bottom + 1;
+        const pageAtEnd = down ? edges.current.bottom : edges.current.top;
+        if (!paneAtEnd && (!whole || pageAtEnd)) return;
       }
       // A page's worth is the page's own height as shown; lines and pixels are the editor's, scaled up to the page's.
       const y =
