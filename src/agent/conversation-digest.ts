@@ -107,7 +107,10 @@ function tokenRow(t: TokenChange, level: Level): Record<string, unknown> {
 function tokenRows(diff: DesignDiff): TokenChange[] {
   const all = DESIGN_DOMAINS.flatMap((d) => diff.tokens[d] ?? []);
   const rank = (t: TokenChange) => (t.group === 'font' ? 0 : t.group === 'color' ? 1 : t.group === 'text' ? 2 : 3);
-  return all.map((t, i) => ({ t, i })).sort((a, b) => rank(a.t) - rank(b.t) || a.i - b.i).map(({ t }) => t);
+  return all
+    .map((t, i) => ({ t, i }))
+    .sort((a, b) => rank(a.t) - rank(b.t) || a.i - b.i)
+    .map(({ t }) => t);
 }
 
 /** The font families its fonts and text styles changed between, each once: the pairing it moved to. */
@@ -198,14 +201,21 @@ function designOf(result: DesignDiffResult | null, level: Level): Record<string,
         }
       : {}),
     ...(shownSections.length ? { sections: shownSections.map(({ p, s }) => sectionRow(p, s, level)) } : {}),
-    ...(definitions.length ? { definitions: definitions.map((d) => ({ id: d.id, ...(level.labels ? { name: d.name } : {}), change: d.change })) } : {}),
+    ...(definitions.length
+      ? { definitions: definitions.map((d) => ({ id: d.id, ...(level.labels ? { name: d.name } : {}), change: d.change })) }
+      : {}),
     counts: diff.counts,
     ...(Object.keys(omitted).length ? { omitted } : {})
   };
 }
 
 /** One branch's digest at `level`. */
-function digestAt(m: ConversationMention, source: BranchSource | undefined, level: Level, currentId: string | null): Record<string, unknown> {
+function digestAt(
+  m: ConversationMention,
+  source: BranchSource | undefined,
+  level: Level,
+  currentId: string | null
+): Record<string, unknown> {
   if (m.conversationId === currentId)
     return { kind: m.kind, conversationId: m.conversationId, name: m.label, current: true, note: 'the conversation this request is in' };
   const c = source?.conversation;

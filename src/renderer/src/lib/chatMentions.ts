@@ -1,4 +1,4 @@
-import type { ChatMention } from '@shared/api';
+import type { ChatMention, ConversationSummary } from '@shared/api';
 import type { ProjectState, TokenDef, TokenGroup } from '@shared/types';
 import { maskMentions, mentionLabel, mentionSpans, mentionToken, messageMentions } from '@shared/chat-mentions';
 import { axesOf } from '@shared/variants';
@@ -63,7 +63,8 @@ export function mentionQuery(text: string, caret: number | null): MentionQuery |
  */
 export const mentionMenuShows = (query: string, rows: number): boolean => rows > 0 || (query.length <= LOOSE_QUERY && !/\s/.test(query));
 
-export type MentionGroup = 'Pages' | 'Sections' | 'Components' | 'Collections' | 'Entries' | 'Images and documents' | 'Design tokens';
+export type MentionGroup =
+  'Pages' | 'Sections' | 'Components' | 'Collections' | 'Entries' | 'Images and documents' | 'Design tokens' | 'Conversations';
 
 /** One row of the menu: what it names, how it reads, and the item it writes in. */
 export interface MentionOption {
@@ -81,7 +82,7 @@ export interface MentionOption {
 const PER_GROUP = 6;
 const PER_GROUP_BROWSING = 4;
 /** Room for every group's best matches, so an exact name in the last group is never cut. */
-const MAX_OPTIONS = PER_GROUP * 7;
+const MAX_OPTIONS = PER_GROUP * 8;
 
 /** What each kind of design token is called, as one of its rows reads. */
 export const TOKEN_GROUP_NAMES: Record<TokenGroup, string> = {
@@ -225,12 +226,82 @@ function withTwinIds(
 
 const text = (v: unknown, fallback: string) => (typeof v === 'string' && v.trim() ? v.trim() : fallback);
 
+/** The family a conversation belongs to (#5166): the first of it, which every fork of it names. */
+const familyOf = (c: Pick<ConversationSummary, 'id' | 'lineage'>) => c.lineage?.rootId ?? c.id;
+
+/** How conversation `c` is related to the open one, `open` (#5174), in words. */
+export function branchRelation(c: ConversationSummary, open: ConversationSummary | undefined): string {
+  const turn = (n: number) => `turn ${n}`;
+  if (open && c.lineage?.parentId === open.id) return `Forked from this conversation at ${turn(c.lineage.turnNumber)}`;
+  if (open?.lineage?.parentId === c.id) return 'This conversation was forked from it';
+  if (open && familyOf(c) === familyOf(open)) {
+    if (c.lineage && open.lineage && c.lineage.parentId === open.lineage.parentId) return 'Sibling branch';
+    return c.lineage
+      ? `Branch of this family, forked from ${text(c.lineage.parentTitle, 'Untitled')}`
+      : 'First conversation of this family';
+  }
+  return c.lineage ? `Forked from ${text(c.lineage.parentTitle, 'Untitled')} at ${turn(c.lineage.turnNumber)}` : 'Conversation';
+}
+
+/** What a branch's design changed (#5171), in words: its colours, fonts, spacing, shapes and sections, by count. */
+export function branchChange(c: ConversationSummary): string {
+  const n = c.design?.counts;
+  if (!n) return '';
+  const count = (k: number, one: string, many: string) => (k ? `${k} ${k === 1 ? one : many}` : '');
+  const parts = [
+    count(n.color, 'color', 'colors'),
+    count(n.typography, 'font or text style', 'fonts and text styles'),
+    count(n.spacing, 'spacing', 'spacings'),
+    count(n.shape, 'corner or shadow', 'corners and shadows'),
+    count(n.pages, 'page', 'pages'),
+    count(n.sections, 'section', 'sections'),
+    count(n.components, 'component', 'components')
+  ].filter(Boolean);
+  if (!parts.length) return 'Design unchanged';
+  return `${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0]} changed`;
+}
+
+/**
+ * The conversations an `@` can name (#5174), as mention rows: every one but the open one, its own branches and
+ * siblings (its family) first, then the rest, each in the list's order (the most recently active first).
+ */
+function conversationRows(list: ConversationSummary[], openId: string | null | undefined): Array<Omit<MentionOption, 'group'>> {
+  const open = list.find((c) => c.id === openId);
+  const others = list.filter((c) => c && typeof c.id === 'string' && c.id !== openId && c.id.length <= 200);
+  const family = open ? familyOf(open) : null;
+  const ordered = [...others.filter((c) => familyOf(c) === family), ...others.filter((c) => familyOf(c) !== family)];
+  return ordered.map((c) => {
+    const label = text(c.title, 'Untitled conversation');
+    const change = branchChange(c);
+    const swatch = c.design?.colors.find((x) => x.changed)?.value;
+    const relation = branchRelation(c, open);
+    return {
+      key: `conversation:${c.id}`,
+      label,
+      // How it is related to the open one, then what its design changed.
+      detail: change ? `${relation}, ${change.charAt(0).toLowerCase()}${change.slice(1)}` : relation,
+      ...(swatch ? { swatch } : {}),
+      mention: { kind: 'conversation', conversationId: c.id, label }
+    };
+  });
+}
+
 /**
  * The project's items an `@` can name that match the query, by group: pages with their addresses; the sections of the
  * page shown and of any page the message already names; the project's own components; collections and their entries;
  * and library images and documents. Each group lists its best matches first, a few of them while nothing is typed.
  */
-export function mentionOptions(state: ProjectState, query: string, opts: { pageId?: string | null; text?: string } = {}): MentionOption[] {
+export function mentionOptions(
+  state: ProjectState,
+  query: string,
+  opts: {
+    pageId?: string | null;
+    text?: string;
+    /** The project's conversations, as main lists them (#5174), and the one open: the others can be named. */
+    conversations?: ConversationSummary[];
+    conversationId?: string | null;
+  } = {}
+): MentionOption[] {
   const q = words(query);
   const cap = q.length ? PER_GROUP : PER_GROUP_BROWSING;
   const groups: Array<{ group: MentionGroup; rows: Array<Omit<MentionOption, 'group'>> }> = [];
@@ -349,6 +420,8 @@ export function mentionOptions(state: ProjectState, query: string, opts: { pageI
       (r) => (r.mention.kind === 'token' ? (groupOf.get(r.mention.tokenId) ?? '') : '')
     )
   );
+
+  if (opts.conversations?.length) add('Conversations', conversationRows(opts.conversations, opts.conversationId));
 
   const out: MentionOption[] = [];
   for (const { group, rows } of groups) {

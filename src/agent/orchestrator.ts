@@ -3109,7 +3109,10 @@ export class Orchestrator extends ConversationStore {
       const digests = branches.length
         ? conversationDigests(branches, branchSources, { detail: 'compact', currentId: run.conversationId })
         : null;
-      const text = steerText(s.text, mentionedNow(readState(), named, (m) => digests?.get(m.conversationId)));
+      const text = steerText(
+        s.text,
+        mentionedNow(readState(), named, (m) => digests?.get(m.conversationId))
+      );
       return { kind: 'user', text: branches.length ? `${text}\n${CONVERSATION_MENTION_NOTE}` : text };
     };
     /**
