@@ -427,6 +427,8 @@ export async function wpressReader(origin: WpressOrigin, password?: string): Pro
 /** Open the pictures `origin` records, for an import to read: an encrypted backup's with `password`, its review's (#3709, #3711). */
 export async function openPictures(origin: PictureOrigin, password?: string): Promise<PictureReader> {
   switch (origin.kind) {
+    case 'none':
+      throw new Error('it was not downloaded.');
     case 'folder':
       return folderReader(origin.realRoot);
     case 'zip':

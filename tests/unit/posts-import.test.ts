@@ -7412,8 +7412,21 @@ describe('how far a read has got (#3691)', () => {
       { phase: 'parse', done: 4, total: 10 },
       { phase: 'items', done: 0, total: 2 }
     ]);
-    // The steps' one order: sorting out comes before the posts, and the pictures after them.
-    expect(POST_READ_PHASES).toEqual(['file', 'archive', 'folder', 'parse', 'database', 'keep', 'files', 'index', 'items', 'pictures']);
+    // The steps' one order: sorting out comes before the posts, and the pictures after them, then a published page's
+    // pictures downloaded for its review (#5395).
+    expect(POST_READ_PHASES).toEqual([
+      'file',
+      'archive',
+      'folder',
+      'parse',
+      'database',
+      'keep',
+      'files',
+      'index',
+      'items',
+      'pictures',
+      'download'
+    ]);
     // A quarter of a second, unless told otherwise.
     const byDefault: ReadProgress[] = [];
     const clock = { t: 0 };

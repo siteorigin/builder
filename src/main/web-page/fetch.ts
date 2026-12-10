@@ -15,7 +15,9 @@ const TIMEOUT_MS = 20_000;
 export class WebPageError extends Error {
   constructor(
     readonly kind: 'refused' | 'failed' | 'cancelled',
-    message: string
+    message: string,
+    /** What went wrong as safeFetch named it, when the fetch itself failed: for a caller that words it for someone else. */
+    readonly code?: SafeFetchFailure['code']
   ) {
     super(message);
   }
@@ -33,9 +35,9 @@ export interface FetchPageOptions {
   signal?: AbortSignal;
   /**
    * What is read: a web page (HTML or plain text), or a site's robots.txt or sitemap (#3282), which can also be XML or a
-   * gzip file, unpacked within the same limit.
+   * gzip file, unpacked within the same limit, or a page's stylesheet (CSS, #5395).
    */
-  kind?: 'page' | 'sitemap';
+  kind?: 'page' | 'sitemap' | 'stylesheet';
   /** Why a redirect from one address to another is not followed, or null. */
   redirect?: (from: URL, to: URL) => string | null;
   timeoutMs?: number;
@@ -46,7 +48,8 @@ export interface FetchPageOptions {
 
 const ACCEPT = {
   page: 'text/html,application/xhtml+xml,text/plain;q=0.8,*/*;q=0.1',
-  sitemap: 'application/xml,text/xml,text/plain;q=0.9,*/*;q=0.1'
+  sitemap: 'application/xml,text/xml,text/plain;q=0.9,*/*;q=0.1',
+  stylesheet: 'text/css,*/*;q=0.1'
 };
 /** What a robots.txt or sitemap may be sent as, besides a page's own types: XML, and a gzip file (often with no type of its own). */
 const SITEMAP_TYPES = /^(?:text\/xml|application\/xml|application\/[\w.-]+\+xml|application\/(?:x-)?gzip|application\/octet-stream)$/;
@@ -167,7 +170,8 @@ export async function fetchPage(address: string, opts: FetchPageOptions = {}): P
     accept: ACCEPT[opts.kind ?? 'page'],
     // A page in English where the site has one, as the author reads it; any other where not.
     language: 'en;q=0.5,*;q=0.4',
-    statuses: 'any',
+    // A stylesheet that answers with an error is no stylesheet: refused before its body is read.
+    statuses: opts.kind === 'stylesheet' ? 'ok' : 'any',
     unpackGzip: sitemap,
     checkHop: (to, from) => {
       if (!from) return null;
@@ -177,6 +181,7 @@ export async function fetchPage(address: string, opts: FetchPageOptions = {}): P
     },
     checkType: (contentType) => {
       const mime = contentType.split(';')[0].trim().toLowerCase();
+      if (opts.kind === 'stylesheet') return mime === 'text/css' || mime === '' ? null : 'It is not a stylesheet.';
       html = !sitemap && (mime === '' || mime === 'text/html' || mime === 'application/xhtml+xml');
       const kind = /^[\w.+-]+\/[\w.+-]+$/.test(mime) ? mime.slice(0, 80) : 'a file of another kind';
       if (sitemap && mime && !SITEMAP_TYPES.test(mime) && !/^text\/(?:plain|html)$|^application\/xhtml\+xml$/.test(mime))
@@ -186,7 +191,10 @@ export async function fetchPage(address: string, opts: FetchPageOptions = {}): P
       return null;
     }
   });
-  if (!got.ok) throw pageError(got, max);
+  if (!got.ok) {
+    const e = pageError(got, max);
+    throw new WebPageError(e.kind, e.message, got.code);
+  }
   const contentType = got.contentType;
   const bytes = got.bytes ?? Buffer.alloc(0);
   const body = binary(bytes, contentType) ? null : decode(bytes, contentType, html);

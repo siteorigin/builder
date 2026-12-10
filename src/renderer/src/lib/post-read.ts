@@ -19,7 +19,7 @@ export function postReadProgressText(p: PostReadProgress | null, kind: PostImpor
   if (!p) return 'Preparing the review';
   switch (p.phase) {
     case 'file':
-      return `Opening the file${share(p)}`;
+      return kind === 'web-page' ? 'Fetching the page' : `Opening the file${share(p)}`;
     case 'archive':
       return `Looking through the backup${share(p)}`;
     case 'parse':
@@ -33,11 +33,13 @@ export function postReadProgressText(p: PostReadProgress | null, kind: PostImpor
     case 'folder':
       return `Looking through the folder, ${count(p.done)} ${p.done === 1 ? 'file or folder' : 'files and folders'} so far`;
     case 'files':
-      return reading(p, kind === 'static-site' ? 'pages' : 'post files');
+      return kind === 'web-page' ? 'Reading the page' : reading(p, kind === 'static-site' ? 'pages' : 'post files');
     case 'index':
       return `Sorting out what is there, ${done(p)}`;
     case 'pictures':
       return `Looking for the pictures, ${done(p)}`;
+    case 'download':
+      return p.total ? `Downloading ${count(p.total)} ${p.total === 1 ? 'picture' : 'pictures'}` : 'Downloading the pictures';
   }
 }
 

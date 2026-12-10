@@ -81,6 +81,12 @@ export interface Footnote {
 export interface HtmlImage {
   src: string;
   alt: string;
+  /** Its responsive candidates (`srcset`), as written, when it gives them: a published page's reader chooses among them. */
+  srcset?: string;
+  /** The address a lazy-loading script puts in `src` (`data-src`), when it names one. */
+  lazy?: string;
+  /** The candidates a lazy-loading script puts in `srcset` (`data-srcset`), when it names them. */
+  lazySrcset?: string;
 }
 
 export interface ReadHtmlOptions {
@@ -105,6 +111,12 @@ export interface ReadHtmlOptions {
    * it keeps them out.
    */
   tablePictures?: false;
+  /**
+   * A page as a site publishes it (#5395): what a browser never shows of it on a large screen is left out, an element
+   * marked `hidden` or styled `display: none`, or one of classes the page's own stylesheet hides at that size, as
+   * `display` reads it: a copy of a design made for other screen sizes, such as Framer's (`ssr-variant hidden-…`).
+   */
+  published?: { display: (classes: ReadonlySet<string>, id?: string) => Display | null };
 }
 
 /** A picture a WordPress export lists: its address, its description, and its caption as plain text. */
@@ -425,6 +437,31 @@ const DROP = new Set([
   'base'
 ]);
 /** Starting one of these ends an open paragraph, as it does in a browser. */
+/** How many elements open inside a hidden one are kept track of. */
+const MAX_UNSEEN_DEPTH = 512;
+
+/** Elements whose end tag may be left out: where one ends can't be told by counting its tags. */
+const OPTIONAL_END = new Set([
+  'p',
+  'li',
+  'dt',
+  'dd',
+  'option',
+  'optgroup',
+  'rb',
+  'rt',
+  'rtc',
+  'rp',
+  'tr',
+  'td',
+  'th',
+  'thead',
+  'tbody',
+  'tfoot',
+  'colgroup',
+  'caption'
+]);
+
 const CLOSES_P = new Set([
   'address',
   'article',
@@ -484,12 +521,23 @@ interface PostScan {
  * Read markup into a tree, closing what is left open. Counts what is dropped on the way. `post`: the post's own text.
  * With `players` (a WordPress post's, #3876), an audio or video player is a link to each file it plays instead.
  */
-function parseHtml(html: string, report: HtmlReport, scan?: PostScan, post = false, players = false): HNode[] {
+function parseHtml(
+  html: string,
+  report: HtmlReport,
+  scan?: PostScan,
+  post = false,
+  players = false,
+  published?: ReadHtmlOptions['published']
+): HNode[] {
   const root: HElement = { tag: '#root', attrs: {}, children: [] };
   const stack: HElement[] = [root];
   const budget = scan ?? { nodes: 0 };
-  /** Inside a dropped element: its name and how deeply the same name is nested in it. */
-  let dropping: { tag: string; depth: number } | null = null;
+  /**
+   * Inside a dropped element: its name and how deeply the same name is nested in it. One a published page never shows
+   * (#5395) keeps the names of the elements open inside it instead (`unseen`), so that it ends where a browser ends it:
+   * at its own end tag, or one of an element around it. Text that is never markup inside it is skipped whole.
+   */
+  let dropping: { tag: string; depth: number; unseen?: string[] } | null = null;
   /** A player being read: what stands in for it, and the addresses of the files it names (its own, its sources'). */
   let player: { el: HElement; srcs: string[] } | null = null;
   /** The player read, as its links; one that names no file is dropped, as every other player is. */
@@ -530,7 +578,6 @@ function parseHtml(html: string, report: HtmlReport, scan?: PostScan, post = fal
 
   let i = 0;
   const n = html.length;
-  let lower: string | null = null;
   while (i < n) {
     const lt = html.indexOf('<', i);
     const textEnd = lt < 0 ? n : lt;
@@ -616,6 +663,21 @@ function parseHtml(html: string, report: HtmlReport, scan?: PostScan, post = fal
     }
 
     if (closing) {
+      if (dropping?.unseen) {
+        const inner = dropping.unseen;
+        const at = inner.lastIndexOf(tag);
+        if (at >= 0) {
+          inner.length = at;
+          continue;
+        }
+        if (tag === dropping.tag) {
+          dropping = null;
+          continue;
+        }
+        // A stray end tag is nothing; one of an element around it ends it too, and is read as any other.
+        if (indexOfOpen([tag]) < 0) continue;
+        dropping = null;
+      }
       if (dropping) {
         if (tag === dropping.tag && --dropping.depth === 0) {
           dropping = null;
@@ -631,6 +693,11 @@ function parseHtml(html: string, report: HtmlReport, scan?: PostScan, post = fal
       }
       continue;
     }
+    if (dropping?.unseen) {
+      if (RAW.has(tag)) i = rawEnd(html, tag, i);
+      else if (!VOID.has(tag) && !selfClosing && dropping.unseen.length < MAX_UNSEEN_DEPTH) dropping.unseen.push(tag);
+      continue;
+    }
     if (dropping) {
       if (tag === dropping.tag && !VOID.has(tag) && !selfClosing) dropping.depth++;
       // A player's sources, and the link it offers a browser that plays none of them.
@@ -644,10 +711,7 @@ function parseHtml(html: string, report: HtmlReport, scan?: PostScan, post = fal
     if (!closing && !dropping && !RAW.has(tag) && Object.keys(attrs).some((a) => a.startsWith('on'))) report.scripts++;
     if (RAW.has(tag)) {
       // Its content is never markup: skip to its end tag.
-      lower ??= html.toLowerCase();
-      const end = lower.indexOf(`</${tag}`, i);
-      const close = end < 0 ? n : html.indexOf('>', end);
-      i = close < 0 ? n : close + 1;
+      i = rawEnd(html, tag, i);
       if (tag === 'script') report.scripts++;
       else if (tag === 'iframe') add({ tag: 'iframe', attrs: { src: attrs.src ?? '' }, children: [] });
       else if (tag === 'noscript' || tag === 'noembed' || tag === 'noframes') {
@@ -668,6 +732,16 @@ function parseHtml(html: string, report: HtmlReport, scan?: PostScan, post = fal
       if (!VOID.has(tag) && !selfClosing) dropping = { tag, depth: 1 };
       continue;
     }
+    // One whose end tag may be left out (`<p hidden>`) is read, so nothing after it is ever lost with it.
+    if (published && !OPTIONAL_END.has(tag) && unseen(attrs, published)) {
+      // A block ends an open paragraph before it is left out, as it would be read.
+      if (CLOSES_P.has(tag)) {
+        const p = indexOfOpen(['p'], ['li', 'td', 'th', 'blockquote', 'div', 'figure']);
+        if (p > 0) popTo(p);
+      }
+      if (!VOID.has(tag) && !selfClosing) dropping = { tag, depth: 1, unseen: [] };
+      continue;
+    }
     if (CLOSES_P.has(tag)) {
       const p = indexOfOpen(['p'], ['li', 'td', 'th', 'blockquote', 'div', 'figure']);
       if (p > 0) popTo(p);
@@ -685,6 +759,82 @@ function parseHtml(html: string, report: HtmlReport, scan?: PostScan, post = fal
   // A player the markup left open still names its files.
   endPlayer();
   return root.children;
+}
+
+/**
+ * Whether a published page's element (#5395) is never seen on a large screen: marked hidden, styled out of sight, or of
+ * classes the page's stylesheet hides there (`hidden`). What is only hidden from screen readers (`aria-hidden`)
+ * is seen, and kept.
+ */
+function unseen(attrs: Record<string, string>, published: NonNullable<ReadHtmlOptions['published']>): boolean {
+  const inline = displayOf(attrs.style ?? '');
+  const classes = attrs.class?.trim() ? attrs.class.trim().split(/\s+/) : [];
+  const sheet = classes.length || attrs.id ? published.display(new Set(classes), attrs.id) : null;
+  // Its own style over the stylesheet's, unless only the stylesheet's is `!important`; `hidden` under either.
+  const display = inline && (inline.important || !sheet?.important) ? inline : (sheet ?? inline);
+  return display ? display.none : Object.hasOwn(attrs, 'hidden');
+}
+
+/** Whether a published page's element is one a browser never shows on a large screen (#5395). */
+export function unseenOnPage(attrs: Record<string, string>, published: NonNullable<ReadHtmlOptions['published']>): boolean {
+  return unseen(attrs, published);
+}
+
+/** What a rule's or an element's `display` is: whether it hides it, and whether it is `!important`. */
+export interface Display {
+  none: boolean;
+  important: boolean;
+}
+
+/** The `display` declarations `declarations` (`a: b; c: d`) come to, as a browser reads them: the last `!important`, else the last. */
+export function displayOf(declarations: string): Display | null {
+  let out: Display | null = null;
+  // Its comments and strings set aside, so neither's text is a declaration.
+  const plain = declarations.replace(/\/\*(?:[^*]|\*(?!\/))*(?:\*\/|$)|"(?:[^"\\\n]|\\[\s\S])*"?|'(?:[^'\\\n]|\\[\s\S])*'?/g, (m) =>
+    m.startsWith('/') ? ' ' : '""'
+  );
+  for (const declaration of plain.split(';')) {
+    const colon = declaration.indexOf(':');
+    if (colon < 0 || declaration.slice(0, colon).trim().toLowerCase() !== 'display') continue;
+    let value = declaration.slice(colon + 1).trim();
+    const bang = value.lastIndexOf('!');
+    const important =
+      bang >= 0 &&
+      value
+        .slice(bang + 1)
+        .trim()
+        .toLowerCase() === 'important';
+    if (important) value = value.slice(0, bang).trim();
+    // One with no value is no declaration: a browser ignores it.
+    if (!value) continue;
+    const display = { none: value.toLowerCase() === 'none', important };
+    if (!out || important || !out.important) out = display;
+  }
+  return out;
+}
+
+/** Where raw text started at `from` (a `<script>`'s, a `<textarea>`'s) ends: just past its end tag, or the input's end. */
+function rawEnd(html: string, tag: string, from: number): number {
+  const end = new RegExp(`</${tag}(?=[\\t\\n\\f\\r />])`, 'gi');
+  end.lastIndex = from;
+  const m = end.exec(html);
+  const close = m ? html.indexOf('>', m.index) : -1;
+  return close < 0 ? html.length : close + 1;
+}
+
+/** A picture as the reader is told of it: its address, its description, and the other addresses it names. */
+function imageOf(img: HElement): HtmlImage {
+  const { src, alt, srcset } = img.attrs;
+  // A lazy-loading script's own: the address it puts in `src`, and the candidates it puts in `srcset`.
+  const lazy = img.attrs['data-src']?.trim() || img.attrs['data-lazy-src']?.trim();
+  const lazySrcset = img.attrs['data-srcset']?.trim() || img.attrs['data-lazy-srcset']?.trim();
+  return {
+    src: src ?? '',
+    alt: oneLine(alt ?? ''),
+    ...(srcset?.trim() ? { srcset: srcset.trim() } : {}),
+    ...(lazy ? { lazy } : {}),
+    ...(lazySrcset ? { lazySrcset } : {})
+  };
 }
 
 /** Where a WordPress post's footnotes go in its tree: at its end. */
@@ -1041,7 +1191,7 @@ function convert(
       out.push({ tag: 'ol', children: items });
       places.notes = null;
     } else if (tag === 'img') {
-      const key = opts.image({ src: node.attrs.src ?? '', alt: oneLine(node.attrs.alt ?? '') });
+      const key = opts.image(imageOf(node));
       if (key) out.push({ tag: 'figure', image: { assetId: key, alt: oneLine(node.attrs.alt ?? '') }, children: [] });
     } else if (tag === 'figure') {
       // Left out of a table (tablePictures), a picture is never the figure's: the table, read below, leaves it out.
@@ -1066,7 +1216,7 @@ function convert(
                   .join(' ')
               )
             : '';
-          const key = opts.image({ src: img.attrs.src ?? '', alt: oneLine(img.attrs.alt ?? '') });
+          const key = opts.image(imageOf(img));
           if (key)
             out.push({
               tag: 'figure',
@@ -1226,7 +1376,7 @@ export function htmlToRichText(html: string, opts: ReadHtmlOptions, report: Html
   if (opts.shortcodes) text = outsideCode(text, (t) => readShortcodes(t, report, opts.gallery));
   if (opts.autop) text = autop(text);
   const scan: PostScan | undefined = opts.wordpress ? { nodes: 0, ids: new Set(), numbered: new Set(), block: false } : undefined;
-  const parsed = parseHtml(text, report, scan, true, !!opts.wordpress);
+  const parsed = parseHtml(text, report, scan, true, !!opts.wordpress, opts.published);
   const places = opts.wordpress && scan ? postPlaces(parsed, opts.wordpress.footnotes, report, scan, opts) : undefined;
   const tree = convert(parsed, opts, report, false, places);
   const { blocks, droppedLinks } = blocksFromDom(tree, {}, { link: opts.link });

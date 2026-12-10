@@ -9,7 +9,7 @@ import type { RichText } from '@shared/types';
 import type { SoSection } from './siteorigin';
 import type { SourceFields } from './wordpress-fields';
 
-export type SourceKind = 'wordpress' | 'markdown' | 'static-site';
+export type SourceKind = 'wordpress' | 'markdown' | 'static-site' | 'web-page';
 
 /** Told how far a read has got as the reader works (#3691): the import reader sends it on, a little at a time. */
 export type ReportProgress = (progress: PostReadProgress) => void;
@@ -228,6 +228,11 @@ export interface KnownPosts {
  * (pictures.ts opens it for the import, and closes it after).
  */
 export type PictureOrigin =
+  | {
+      /** A published web page's (#5395): its pictures are on the web, and only those downloaded for its review are read. */
+      kind: 'none';
+      place: string;
+    }
   | {
       kind: 'folder';
       /** Where a picture is looked for, as the review says it: "the chosen folder" (an archive's: "the ZIP file"). */

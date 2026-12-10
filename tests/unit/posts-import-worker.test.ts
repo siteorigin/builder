@@ -32,6 +32,29 @@ async function ask(m: Omit<ReadRequest, 'id' | 'pages'>): Promise<ReadReply> {
 }
 
 describe('the import reader process (#3701)', () => {
+  it('reads a published web page from the HTML it is given, and nothing for one it isn’t given (#5395)', async () => {
+    // Asked for by one address, it ended up at another: its links are read from where it ended up.
+    const page = {
+      url: 'https://www.studionine.com/work/',
+      html: '<html><head><title>Work</title><link rel="stylesheet" href="/s.css"></head><body><h1>Work</h1><p>Calm spaces. <a href="team">Meet us</a>.</p><div class="phone"><p>Tap to call.</p></div></body></html>',
+      // The stylesheet it links to, fetched with it: its phone copy is one a large screen never shows.
+      styles: {
+        'https://www.studionine.com/s.css':
+          '@media (max-width: 809px) { .desk { display: none } } @media (min-width: 810px) { .phone { display: none } }'
+      }
+    };
+    const r = await ask({ kind: 'web-page', path: 'https://studionine.com/w', page });
+    expect(r).toMatchObject({
+      ok: true,
+      source: { kind: 'web-page', label: 'www.studionine.com/work', pages: [{ title: 'Work', draft: true }] }
+    });
+    const body = JSON.stringify((r as Extract<ReadReply, { source: unknown }>).source.pages![0].body);
+    expect(body).toContain('Calm spaces.');
+    expect(body).toContain('https://www.studionine.com/work/team');
+    expect(body).not.toContain('Tap to call.');
+    expect(await ask({ kind: 'web-page', path: page.url })).toMatchObject({ ok: false, error: 'The page could not be read.' });
+  });
+
   it('reads a WordPress database dump, gzipped or not, with the dump reader, and an export with the export reader', async () => {
     const sql = dumpOfExport(EXPORT);
     writeFileSync(join(dir, 'site.sql'), sql);

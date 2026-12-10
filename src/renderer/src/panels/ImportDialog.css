@@ -54,6 +54,17 @@
     gap: 8px;
   }
 
+  /* A published page's address (#5395), under the drop area: fetched and read as one new draft page. */
+  .import-url {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 12px;
+  }
+  .import-url .field-hint {
+    margin: 0;
+  }
+
   /* A backup's password (#3709), asked in the drop area's place: what is protected and what comes next, then the
      field. Its actions are the dialog's footer. */
   .import-password {
