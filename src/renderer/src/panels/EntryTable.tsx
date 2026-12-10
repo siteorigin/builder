@@ -192,19 +192,18 @@ export function EntryTable({
     if (isSettling()) reportRefused(said);
   };
   const inputOf = (ed: Editing) => (grid.find((c) => c?.key === ed.column)?.editor === 'boolean' ? ed.value === 'true' : ed.value);
-  // Gone with a change open (the view changed, the find left no rows, the list closed): saved as leaving it would, and
-  // said if it could not be. One changed meanwhile by someone else is never saved over it.
+  // Gone with a change open (another's change left the find no rows, the list closed meanwhile): said, with a copy.
   useEffect(
     () => () => {
       live.current = false;
       markDraft(draftKey, false);
       const ed = editingRef.current;
       if (!ed || ed.busy || (ed.value === ed.initial && !ed.error)) return;
-      const { save, lost } = latest.current;
       // The project itself gone (closed, a live session ended): its leaving asked about the cell, or offered its text back.
       if (getState().snapshot?.workspaceKey !== opening) return;
-      if (ed.conflicted) return lost(ed, ed.error);
-      void save(ed.entryId, ed.column, inputOf(ed), { value: ed.from }).then((r) => r.reason && lost(ed, r.reason));
+      // Gone without the author leaving the cell (leaving it saves it first): what was typed may be half done, so it is
+      // not saved but offered back to copy.
+      latest.current.lost(ed, ed.error);
     },
     [draftKey]
   );
@@ -428,14 +427,14 @@ export function EntryTable({
    * Save the cell being changed, then move on: on Enter down, on Tab across. A blur saves it where it is and leaves focus
    * wherever it went. Left as it opened, nothing is sent.
    */
-  /** This drawing's save and words, for the table's last moment (its unmount), which only the first drawing's effect sees. */
+  /** This drawing's words, for what outlives it (its unmount, a save still on its way), which only the first drawing sees. */
   /** What a cell's change is for, as the session's offer to copy names it: "Edit Role of Member 3". */
   const labelOf = (entryId: string, column: string) => {
     const title = entryOf(entryId)?.title;
     return `Edit ${columns.find((c) => c.key === column)?.label ?? 'a cell'}${title ? ` of ${title}` : ''}`;
   };
-  const latest = useRef({ save, lost, labelOf });
-  latest.current = { save, lost, labelOf };
+  const latest = useRef({ lost, labelOf });
+  latest.current = { lost, labelOf };
   // A live session the host ends reads what the cell holds unsaved, to offer it back to copy, as any field's text.
   useEffect(
     () =>
@@ -483,9 +482,12 @@ export function EntryTable({
         return gone ? putAside(kept, r.reason) : setEditing(kept);
       }
     }
+    // Focus moves on only from a key pressed in the editor, and only while it is still there: never after a blur, or once
+    // the author has gone on to another cell while it saved.
+    const at = document.activeElement;
+    const stayed = !at || at === document.body || !!at.closest('[data-editor]');
     setEditing(null);
-    // Focus moves on only from a key pressed in the editor: never after a blur, which put it where the author wanted.
-    if (!to) return;
+    if (!to || !stayed) return;
     requestAnimationFrame(() => {
       const now = document.activeElement;
       if (now && now !== document.body && !tableRef.current?.contains(now)) return;
@@ -648,9 +650,9 @@ export function EntryTable({
           className="select entry-cell-input"
           value={ed.value}
           onChange={(e) => {
-            if (ed.busy) return;
-            set(e.target.value);
-            void commit('stay');
+            // Chosen, it is saved as typing is, with Enter, Tab or leaving it: an arrow key over a closed choice never
+            // saves (publishes) by itself.
+            if (!ed.busy) set(e.target.value);
           }}
           onKeyDown={keys}
         >

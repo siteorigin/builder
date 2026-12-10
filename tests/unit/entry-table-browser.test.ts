@@ -62,6 +62,7 @@ const ENTRY = [
   '  change: (op) => { const s = useStore.getState().snapshot; const state = applyOperations(s.state, [op]).state; flushSync(() => useStore.setState({ snapshot: { ...s, state, revision: s.revision + 1 } })); },',
   '  value: ({ entryId, field }) => useStore.getState().snapshot.state.collections.team.entries[entryId].values[field] ?? null,',
   '  post: () => useStore.getState().post?.entryId ?? null,',
+  '  draft: (entryId) => useStore.getState().snapshot.state.collections.team.entries[entryId].draft,',
   // Edits typed and not saved, as Save and Close Project count them.
   '  drafts: () => useStore.getState().drafting,',
   "  errors: () => useStore.getState().toasts.filter((t) => t.kind === 'error').map((t) => t.text),",
@@ -324,11 +325,35 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     await page.locator('input[aria-label^="Find "]').focus();
     await expect.poll(() => cell(ORDER[5], role).locator('[data-editor]').count()).toBe(0);
     expect(await batches()).toHaveLength(3);
-    // The only row found, removed elsewhere while its cell is being changed (the table gives way to no matches): the
-    // words typed are offered back to copy, once.
+    // A choice is saved as text is, with Enter: picking it alone (an arrow key over it) sends nothing.
+    const status = await colOf('Status');
+    await so('change', { type: 'entry.update', collectionId: 'team', entryId: ORDER[7], draft: true });
+    await cell(ORDER[7], status).focus();
+    await page.keyboard.press('Enter');
+    await cell(ORDER[7], status).locator('select').selectOption('published');
+    await frames();
+    expect(await batches()).toHaveLength(3);
+    expect(await so('draft', ORDER[7])).toBe(true);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => so('draft', ORDER[7])).toBe(false);
+    expect(await batches()).toHaveLength(4);
+    // The only row found, moved out of the find by another's change while its cell is half changed: not saved, but
+    // offered back to copy.
     await page.locator('input[aria-label^="Find "]').fill('Member 300');
     await expect.poll(drawnRows).toHaveLength(1);
     const [only] = await drawnRows();
+    const had = await so('value', { entryId: only, field: 'years' });
+    await cell(only, years).focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('ControlOrMeta+A');
+    await page.keyboard.type('2');
+    await so('change', { type: 'entry.update', collectionId: 'team', entryId: only, title: 'Member three hundred' });
+    await expect.poll(() => grid().count()).toBe(0);
+    expect(await so('value', { entryId: only, field: 'years' })).toBe(had);
+    await expect.poll(async () => (await so<string[]>('copies')).filter((t) => t === '2')).toEqual(['2']);
+    await so('change', { type: 'entry.update', collectionId: 'team', entryId: only, title: 'Member 300' });
+    await grid().waitFor();
+    // Removed elsewhere while its cell is being changed (the table gives way to no matches): offered back once.
     await cell(only, role).focus();
     await page.keyboard.press('Enter');
     await page.keyboard.press('ControlOrMeta+A');
