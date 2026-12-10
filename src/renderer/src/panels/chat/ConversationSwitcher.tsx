@@ -109,22 +109,24 @@ function designSummary(design: DesignSwatches): { short: string; full: string } 
  */
 function DesignGlance({ design, summary }: { design: DesignSwatches; summary: { short: string; full: string } }) {
   return (
-    <span className="branch-design">
-      {design.colors.length > 0 && (
-        // The colours themselves, for the eye: their values say nothing read aloud, and what changed is in the words.
-        <span className="branch-swatches" aria-hidden="true">
-          {design.colors.map((c) => (
-            <span key={c.id} className={`branch-swatch${c.changed ? ' changed' : ''}`} style={{ background: c.value }} />
-          ))}
-        </span>
-      )}
-      {summary.short && (
-        <span className="branch-summary" aria-hidden="true">
-          {summary.short}
-        </span>
-      )}
-      <span className="sr-only">{summary.full}</span>
-    </span>
+    <Tooltip label={summary.full} side="right">
+      <span className="branch-design">
+        {design.colors.length > 0 && (
+          // The colours themselves, for the eye: their values say nothing read aloud, and what changed is in the words.
+          <span className="branch-swatches" aria-hidden="true">
+            {design.colors.map((c) => (
+              <span key={c.id} className={`branch-swatch${c.changed ? ' changed' : ''}`} style={{ background: c.value }} />
+            ))}
+          </span>
+        )}
+        {summary.short && (
+          <span className="branch-summary" aria-hidden="true">
+            {summary.short}
+          </span>
+        )}
+        <span className="sr-only">{summary.full}</span>
+      </span>
+    </Tooltip>
   );
 }
 
@@ -339,8 +341,9 @@ function SwitcherPopover({
     // hand-off button's words, which are that button's own.
     const rowId = `${id}-row-${c.id}`;
     return (
-      // The design's breakdown opens on the row, so it shows for the keyboard's focus as well as the pointer.
-      <Tooltip key={c.id} label={glance?.full} side="right">
+      // The design's breakdown opens for the keyboard's focus on the row (the pointer's is the design line's own, so
+      // moving on to the hand-off button and back brings it again).
+      <Tooltip key={c.id} label={glance?.full} side="right" skip={(el) => !el.matches(':focus-visible') || el.matches(':hover')}>
         <div
           role="treeitem"
           aria-labelledby={has ? `${rowId}-t ${rowId}-k` : `${rowId}-t`}
