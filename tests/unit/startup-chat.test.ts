@@ -739,7 +739,10 @@ describe('the model a startup chat run goes to', () => {
     const refused = await h.ended(asked);
     expect(refused).toMatchObject({
       type: 'failed',
-      error: { code: 'share', message: expect.stringMatching(/http:\/\/10\.0\.0\.5:8080\/v1.*with a later message/) }
+      error: {
+        code: 'share',
+        message: expect.stringMatching(/http:\/\/10\.0\.0\.5:8080\/v1, they can go there too, with it or with a later message/)
+      }
     });
     // An agreement to this server doesn't reach the same model on another one, nor the other way round.
     const other = { ...first, localServer: 'http://10.0.0.5:8080/team/v1' };
@@ -1204,7 +1207,11 @@ describe('the startup chat’s IPC contract', () => {
     expect(checkIpcArgs('ai:startupChatSend', [{ text: 'A blog', shareHistory: 'run-1' }])).toEqual([
       { text: 'A blog', shareHistory: 'run-1' }
     ]);
-    for (const model of ['automatic', { provider: 'local', model: 'qwen', localServer: 'http://10.0.0.5:8080/v1' }])
+    for (const model of [
+      'automatic',
+      { provider: 'openai', model: 'gpt-6.2-sol' },
+      { provider: 'local', model: 'qwen', localServer: 'http://10.0.0.5:8080/v1' }
+    ])
       expect(checkIpcArgs('ai:startupChatSend', [{ text: 'A blog', model, shareHistory: 'run-1' }])).toEqual([
         { text: 'A blog', model, shareHistory: 'run-1' }
       ]);
@@ -1233,6 +1240,12 @@ describe('the startup chat’s IPC contract', () => {
     for (const channel of ['ai:startupChatSend', 'ai:startupChatStop', 'ai:startupChatReset', 'ai:startupChatState'])
       expect(main).toContain(`handle('${channel}'`);
     expect(main).toContain("controller.send('ai:startupChat', event)");
+    // A local model is opened only on the server it names, checked on the reading of Settings it is opened from.
+    expect(main).toContain('open: (want, signal) => orchestratorDeps.adapter(signal, want, true)');
+    const local = main.slice(main.indexOf('const saved = await localEndpoint(s);'), main.indexOf('const opened = await openLocalAdapter('));
+    expect(local).toMatch(
+      /if \(pinned && want\?\.provider === 'local' && localServerKey\(saved\.baseURL\) !== \(want\.localServer \?\? null\)\)/
+    );
     expect(main).toContain("startupChat.stop(undefined, 'project-open')");
     expect(main).toContain("startupChat.stop(undefined, 'ai-off')");
     // Nobody is left to stop a run once the editor crashes, navigates or closes, nor at a test's deadline.

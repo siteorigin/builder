@@ -32,7 +32,11 @@ export interface StartupModelDeps {
   routes(): Promise<RouteOptions>;
   /** The computer is offline (#5178): only a model on this computer can take a request. */
   offline(): boolean;
-  /** The adapter for `want`, from Settings as they are now, or why there is none. */
+  /**
+   * The adapter for `want`, from Settings as they are now, or why there is none. A local recipient is opened only on the
+   * server it names, checked against the same reading of Settings the server is opened from: nothing, a probe included,
+   * reaches another one.
+   */
   open(want: Recipient, signal: AbortSignal): Promise<OpenedProvider | { error: string; repair?: 'settings' | 'key' }>;
   /**
    * The local server Settings name now (as `localServerKey` gives it): `open` reaches that one, so a local model meant
@@ -67,7 +71,7 @@ const NONE_SET_UP = 'Choose an AI provider in Settings to use the assistant.';
 const NONE_REACHABLE = 'No AI model can take the request now: this computer is offline, and no model on it is set up.';
 const NO_TIER = 'No AI model is set up for automatic routing. Choose an AI provider in Settings.';
 const OFFLINE = 'This computer is offline, so nothing was sent. Try again once it is back online, or choose a model on this computer.';
-const MOVED =
+export const MOVED =
   'The model chosen for this chat isn’t the one that would answer now: the local AI server in Settings changed, or offers another model first. Choose the model again.';
 
 const unavailable = (message: string, repair?: 'settings' | 'key'): { error: StartupChatError } => ({

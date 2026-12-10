@@ -205,6 +205,7 @@ import { createAutoAlt } from './auto-alt';
 import { createBundledModel } from './bundled-model';
 import { createPersonalizer } from './personalize';
 import { createStartupChat } from './startup-chat';
+import { MOVED as STARTUP_MODEL_MOVED } from './startup-chat-model';
 import { designInventory } from '@catalogue/design-inventory';
 import type { PersonalizeRequest, PersonalizeResult } from '@shared/personalize';
 import { AI_OFF_MESSAGE, DESCRIBER_MODELS, describerDestination, type Describer } from '@agent/describe-image';
@@ -1339,7 +1340,7 @@ async function orchestratorAdapter(signal?: AbortSignal) {
 }
 
 const orchestratorDeps = {
-  adapter: async (signal?: AbortSignal, want?: Recipient | null) => {
+  adapter: async (signal?: AbortSignal, want?: Recipient | null, pinned = false) => {
     const s = (await loadSettings()).settings.ai;
     // Every request reaches a provider through here (chat, a collaborator's, a code fix): none while AI is off.
     if (!aiFeaturesOn || !s.enabled) return { error: AI_OFF, repair: 'settings' };
@@ -1353,6 +1354,10 @@ const orchestratorDeps = {
       // The same reading of Settings as the provider: a model chosen meanwhile is the next request's. With none
       // chosen, the server's first model takes the request, and the turn says so.
       const saved = await localEndpoint(s);
+      // A request pinned to its server (the startup chat's) reaches no other, not even a probe, from this same reading
+      // of Settings (#5337). The editor's chat says itself where a message would now go instead.
+      if (pinned && want?.provider === 'local' && localServerKey(saved.baseURL) !== (want.localServer ?? null))
+        return { error: STARTUP_MODEL_MOVED, repair: 'settings' as const };
       const endpoint = want?.provider === 'local' ? { ...saved, model: want.auto ? '' : (want.model ?? '') } : saved;
       const auto = !endpoint.model;
       // What the request learns about this server and model is what Chat and Settings show until something newer.
@@ -1538,7 +1543,7 @@ const startupChat = createStartupChat({
   defaultRecipient,
   routes: routeOptions,
   offline: () => !net.isOnline(),
-  open: (want, signal) => orchestratorDeps.adapter(signal, want),
+  open: (want, signal) => orchestratorDeps.adapter(signal, want, true),
   localServer: async () => localServerKey((await localEndpoint((await loadSettings()).settings.ai)).baseURL),
   // The designs New project's gallery offers now: the installed themes and the theme catalogue's.
   inventory: async () => designInventory(await themeCatalogueService().view(), installedCatalogue().packs),
