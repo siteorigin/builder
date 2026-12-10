@@ -4,7 +4,7 @@
  * any entry on the way no longer matches the project or History has moved since the entry was shown.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
@@ -366,6 +366,9 @@ describe('Undo and Redo presses sent together (#5305)', () => {
 
   it('takes no more steps than History has left, and names a single one as Undo does', async () => {
     const { s, ids } = await fourChanges();
+    const heard: string[] = [];
+    s.on('changed', (e: { label: string }) => heard.push(e.label));
+    s.on('history', () => heard.push('History'));
     expect(await s.undo(undefined, undefined, { revision: s.revision, entryId: ids[3], count: 1 })).toMatchObject({
       ok: true,
       label: 'Title Contact',
@@ -375,6 +378,8 @@ describe('Undo and Redo presses sent together (#5305)', () => {
       ok: true,
       historySteps: 3
     });
+    // Several steps are told to the editor by their change alone, where one step's History follows it as ever.
+    expect(heard).toEqual(['Undo Title Contact', 'History', 'Undo 3 changes']);
     expect(applied(s)).toEqual([false, false, false, false]);
     expect(await s.redo({ revision: s.revision, entryId: ids[0], count: 45 })).toMatchObject({ ok: true, historySteps: 4 });
     expect(applied(s)).toEqual([true, true, true, true]);
@@ -414,8 +419,13 @@ describe('Undo and Redo presses sent together (#5305)', () => {
       error: { code: 'STALE_REVISION' }
     });
     expect(s.historyInfo().entries[4].guestName).toBe('Sam');
+    // Confirmed, it goes alone, and is said to be a guest's, however many presses were sent with it.
+    const heard: string[] = [];
+    const confirmed = { entryId: all[4], revision: s.historyInfo().entries[4].revision };
+    expect((await s.undo(confirmed, (e) => heard.push(e.guestName), { revision: s.revision, entryId: all[4], count: 2 })).ok).toBe(true);
+    expect(heard).toEqual(['Sam']);
+    expect(applied(s)).toEqual([true, true, true, true, false, false]);
     // Redo brings a guest's step back with the rest, as one at a time would.
-    expect((await s.undo({ entryId: all[4], revision: s.historyInfo().entries[4].revision })).ok).toBe(true);
     expect(await s.redo({ revision: s.revision, entryId: all[4], count: 2 })).toMatchObject({ ok: true, historySteps: 2 });
     expect(ids).toEqual(all.slice(0, 4));
     await s.close();
@@ -443,9 +453,14 @@ describe('Undo and Redo presses sent together (#5305)', () => {
   it('takes the steps it can when one further back can’t be taken, and the press that reaches it is refused as on its own', async () => {
     const { s, about, contact, ids } = await fourChanges();
     // About's title changed since "Title About", in a change History does not hold.
-    expect((await s.apply({ operations: [{ type: 'page.update', pageId: about, seoTitle: 'Elsewhere' }] }, { history: false })).ok).toBe(
-      true
-    );
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'page.update', pageId: about, seoTitle: 'Elsewhere' }] },
+          { label: 'Title About', history: false }
+        )
+      ).ok
+    ).toBe(true);
     const back = await s.undo(undefined, undefined, { revision: s.revision, entryId: ids[3], count: 3 });
     expect(back).toMatchObject({ ok: true, historySteps: 1, label: 'Title Contact' });
     expect(s.state.pages[contact].seo.title).not.toBe('Contact title');
@@ -455,6 +470,89 @@ describe('Undo and Redo presses sent together (#5305)', () => {
       error: { code: 'CONFLICT', message: expect.stringContaining('Title About') }
     });
     expect(applied(s)).toEqual([true, true, true, false]);
+    await s.close();
+  });
+
+  it('takes one step when the next one’s version is on disk already, as that press alone would', async () => {
+    const { dir, s, contact, ids } = await fourChanges();
+    const file = join(dir, `siteorigin/pages/${contact}.json`);
+    const titled = readFileSync(file, 'utf8');
+    expect(
+      (await s.apply({ operations: [{ type: 'page.update', pageId: contact, seoTitle: 'Other' }] }, { label: 'Title Other' })).ok
+    ).toBe(true);
+    const other = s.historyInfo().entries[4].id;
+    // Contact as Undo of "Title Other" leaves it, saved outside the app before the project read it.
+    writeFileSync(file, titled);
+    expect(await s.undo(undefined, undefined, { revision: s.revision, entryId: other, count: 2 })).toMatchObject({
+      ok: true,
+      historySteps: 1
+    });
+    expect(s.state.pages[contact].seo.title).toBe('Contact title');
+    expect(await s.undo(undefined, undefined, { revision: s.revision, entryId: ids[3], count: 1 })).toMatchObject({
+      ok: true,
+      historySteps: 1
+    });
+    expect(applied(s)).toEqual([true, true, true, false, false]);
+    await s.close();
+  });
+
+  it('takes one step at a time through steps that end where they began, which save nothing together', async () => {
+    const { s, contact } = await fourChanges();
+    const title = async (t: string) =>
+      expect((await s.apply({ operations: [{ type: 'page.update', pageId: contact, seoTitle: t }] }, { label: `Title ${t}` })).ok).toBe(
+        true
+      );
+    await title('Other');
+    await title('Contact title');
+    const all = s.historyInfo().entries.map((e) => e.id);
+    expect(all).toHaveLength(6);
+    expect(await s.undo(undefined, undefined, { revision: s.revision, entryId: all[5], count: 2 })).toMatchObject({
+      ok: true,
+      historySteps: 1
+    });
+    expect(s.state.pages[contact].seo.title).toBe('Other');
+    // Steps that change something between them go together.
+    expect(await s.undo(undefined, undefined, { revision: s.revision, entryId: all[4], count: 3 })).toMatchObject({
+      ok: true,
+      historySteps: 3
+    });
+    expect(applied(s)).toEqual([true, true, false, false, false, false]);
+    await s.close();
+  });
+
+  it('takes an AI step that wrote API endpoint files on its own, whose routes are checked against the files before it', async () => {
+    const { dir, s, about } = await fourChanges();
+    const endpoint = join(dir, 'src/routes/api/lead/+server.ts');
+    expect(await s.beginRun('run_api')).toBeNull();
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'page.update', pageId: about, seoTitle: 'About, by AI' }] },
+          { label: 'AI', source: 'ai', runId: 'run_api', history: false }
+        )
+      ).ok
+    ).toBe(true);
+    expect(
+      await s.writeRunFiles('run_api', [
+        { path: 'src/routes/api/lead/+server.ts', expected: null, next: 'export const POST = () => new Response("ok");\n' }
+      ])
+    ).toEqual({ ok: true });
+    expect(await s.completeRun('AI: Lead endpoint')).toBe(true);
+    const all = s.historyInfo().entries.map((e) => e.id);
+    expect(all).toHaveLength(5);
+    expect(await s.undo(undefined, undefined, { revision: s.revision, entryId: all[4], count: 3 })).toMatchObject({
+      ok: true,
+      historySteps: 1
+    });
+    expect(existsSync(endpoint)).toBe(false);
+    expect(await s.undo(undefined, undefined, { revision: s.revision, entryId: all[3], count: 2 })).toMatchObject({
+      ok: true,
+      historySteps: 2
+    });
+    // Forward, the steps before it go together, and then it alone.
+    expect(await s.redo({ revision: s.revision, entryId: all[2], count: 3 })).toMatchObject({ ok: true, historySteps: 2 });
+    expect(await s.redo({ revision: s.revision, entryId: all[4], count: 1 })).toMatchObject({ ok: true, historySteps: 1 });
+    expect(existsSync(endpoint)).toBe(true);
     await s.close();
   });
 });
@@ -476,6 +574,12 @@ describe('what Undo presses sent together say about pages out of sight (#5305)',
     const where = `${state.pages[about].title} and ${state.pages[contact].title}`;
     expect(historyNotice('undo', undefined, changed, place, state, state, 4)?.text).toBe(`Undid 4 changes on ${where}.`);
     expect(historyNotice('redo', 'Title About', changed, place, state, state, 2)?.text).toBe(`Redid 2 changes on ${where}.`);
+    // Some of them on the page on screen, or the site's settings: still all of them counted, and the pages out of sight
+    // named as some of where.
+    for (const also of [`siteorigin/pages/${home}.json`, 'siteorigin/site.json'])
+      expect(historyNotice('undo', undefined, [also, ...changed], place, state, state, 3)?.text).toBe(
+        `Undid 3 changes, including changes on ${where}.`
+      );
     // One step is named by its label, as ever.
     expect(historyNotice('undo', 'Title About', changed, place, state, state, 1)?.text).toBe(`Undid “Title About” on ${where}.`);
   });
