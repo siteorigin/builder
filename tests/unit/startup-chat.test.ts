@@ -179,7 +179,7 @@ function harness(o: HarnessOptions = {}) {
   return { chat, events, runtime, bundled, opened, settings, ofRun, ended };
 }
 
-async function started(chat: ReturnType<typeof harness>['chat'], text: string, model?: unknown, shareHistory?: boolean) {
+async function started(chat: ReturnType<typeof harness>['chat'], text: string, model?: unknown, shareHistory?: string) {
   const sent = await chat.send({
     text,
     ...(model !== undefined ? { model } : {}),
@@ -613,30 +613,70 @@ describe('the model a startup chat run goes to', () => {
     expect(nowhere.opened).toEqual([]);
   });
 
-  it('never sends messages answered on this computer to a model elsewhere, unless the author agreed', async () => {
+  it('never sends messages answered on this computer to a model elsewhere, unless the author agreed to that model', async () => {
     const bundled = new FakeAdapter([said('A studio kit suits it.')]);
     const configured = new FakeAdapter([said('The second one, then.'), said('Sure.')]);
-    const h = harness({ bundled: { adapter: bundled, state: 'ready' }, configured });
+    const o: Parameters<typeof harness>[0] = { bundled: { adapter: bundled, state: 'ready' }, configured };
+    const h = harness(o);
     await h.ended(await started(h.chat, 'A photography portfolio'));
     // The bundled model stops, so the next message would go to the model Settings name, with the first exchange.
     h.runtime!.set('warming');
-    const refused = await h.ended(await started(h.chat, 'Tell me more'));
-    expect(refused).toMatchObject({
+    const asked = await started(h.chat, 'Tell me more');
+    expect(await h.ended(asked)).toMatchObject({
       type: 'failed',
       error: { code: 'share', message: expect.stringMatching(/stayed on this computer/) }
     });
+    expect(h.ofRun(asked).find((e) => e.type === 'model')).toMatchObject({ model: { source: 'openai', leavesComputer: true } });
     expect(configured.requests).toEqual([]);
     expect(h.chat.state().messages).toHaveLength(2);
-    // Agreed to, it goes, with the earlier exchange.
-    const agreed = await h.ended(await started(h.chat, 'Tell me more', undefined, true));
-    expect(agreed.type === 'answer' && agreed.message.model).toMatchObject({ source: 'openai', leavesComputer: true });
+
+    // Agreement to another run's question, or to no question, is none.
+    for (const share of ['made-up', '']) {
+      expect(await h.ended(await started(h.chat, 'Tell me more', undefined, share))).toMatchObject({ error: { code: 'share' } });
+    }
+    // Agreed to the model named, after Settings name another: asked again, and nothing goes to either.
+    const named = await started(h.chat, 'Tell me more');
+    await h.ended(named);
+    o.recipient = { provider: 'anthropic', model: 'claude-sonnet-5-5' };
+    const moved = await started(h.chat, 'Tell me more', undefined, named);
+    expect(await h.ended(moved)).toMatchObject({ type: 'failed', error: { code: 'share' } });
+    expect(configured.requests).toEqual([]);
+
+    // Agreed to the model it goes to, it goes, with the earlier exchange.
+    const agreed = await h.ended(await started(h.chat, 'Tell me more', undefined, moved));
+    expect(agreed.type === 'answer' && agreed.message.model).toMatchObject({ source: 'anthropic', leavesComputer: true });
     expect(configured.requests[0].items.map((i) => (i.kind === 'user' ? i.text : i.kind))).toEqual([
       'A photography portfolio',
       'assistant',
       'Tell me more'
     ]);
-    // Once it has left, what it carries next is no news: no agreement is asked again.
+    // That model has had them now: the next message to it asks nothing.
     expect((await h.ended(await started(h.chat, 'And the colours?'))).type).toBe('answer');
+    // Another model elsewhere has not, and the exchange answered here is still among those it would carry.
+    o.recipient = { provider: 'openai', model: 'gpt-6.2-sol' };
+    expect(await h.ended(await started(h.chat, 'And the fonts?'))).toMatchObject({ type: 'failed', error: { code: 'share' } });
+  });
+
+  it('takes an agreement only for the conversation it was given in', async () => {
+    for (const reset of [false, true]) {
+      const bundled = new FakeAdapter([said('First.'), said('Second.')]);
+      const configured = new FakeAdapter([said('never')]);
+      const h = harness({ bundled: { adapter: bundled, state: 'ready' }, configured });
+      await h.ended(await started(h.chat, 'A blog'));
+      h.runtime!.set('warming');
+      const asked = await started(h.chat, 'More');
+      await h.ended(asked);
+      // Something else answered here since, after a reset or not: the old agreement doesn't carry it.
+      if (reset) h.chat.reset();
+      h.runtime!.set('ready');
+      await h.ended(await started(h.chat, 'A private note'));
+      h.runtime!.set('warming');
+      expect(await h.ended(await started(h.chat, 'More', undefined, asked))).toMatchObject({
+        type: 'failed',
+        error: { code: 'share' }
+      });
+      expect(configured.requests).toEqual([]);
+    }
   });
 
   it('asks nothing of a message that stays on this computer, or of one with nothing answered here before it', async () => {
@@ -1065,14 +1105,15 @@ describe('the startup chat’s IPC contract', () => {
       { provider: 'local', model: null, auto: true }
     ])
       expect(checkIpcArgs('ai:startupChatSend', [{ text: 'A blog', model }])).toHaveLength(1);
-    expect(checkIpcArgs('ai:startupChatSend', [{ text: 'A blog', shareHistory: true }])).toHaveLength(1);
+    expect(checkIpcArgs('ai:startupChatSend', [{ text: 'A blog', shareHistory: 'run-1' }])).toHaveLength(1);
     for (const bad of [
       [],
       ['A blog'],
       [{ text: 42 }],
       [{ text: 'A blog', model: 'frontier' }],
       [{ text: 'A blog', model: { provider: 'x' } }],
-      [{ text: 'A blog', shareHistory: 'yes' }]
+      [{ text: 'A blog', shareHistory: true }],
+      [{ text: 'A blog', shareHistory: 1 }]
     ])
       expect(() => checkIpcArgs('ai:startupChatSend', bad)).toThrow(IpcPayloadError);
     expect(checkIpcArgs('ai:startupChatStop', [])).toEqual([]);

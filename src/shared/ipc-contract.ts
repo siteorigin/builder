@@ -988,7 +988,7 @@ export const IPC = {
   // The message's length and the model's own checks are the startup chat's (readStartupModelChoice).
   'ai:startupChatSend': ch(
     'ai.startupChatSend',
-    shape({ text: str, model: opt(either(oneOf('bundled', 'automatic'), recipient)), shareHistory: opt(bool) })
+    shape({ text: str, model: opt(either(oneOf('bundled', 'automatic'), recipient)), shareHistory: opt(str) })
   ),
   'ai:startupChatStop': ch('ai.startupChatStop', opt(str)),
   'ai:startupChatReset': ch('ai.startupChatReset'),

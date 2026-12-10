@@ -95,8 +95,8 @@ interface Run {
   user: StartupChatUserMessage;
   /** The model the author chose for it, if any. */
   choice: StartupChatModelChoice | undefined;
-  /** The author agreed that messages answered on this computer may go with it to a model elsewhere. */
-  share: boolean;
+  /** The run whose `share` failure the author agreed to, if any. */
+  share: string | null;
   /** Its `started` event has been sent: until then it can be stopped, but the editor has not been told of it. */
   started: boolean;
   model: StartupChatModel | null;
@@ -114,6 +114,8 @@ export function createStartupChat(deps: StartupChatDeps) {
   let messages: StartupChatMessage[] = [];
   let active: Run | null = null;
   let sequence = 0;
+  /** The last run that failed with `share`: the model it named and the conversation as it was. */
+  let asked: { runId: string; model: StartupChatModel; messages: StartupChatMessage[] } | null = null;
   let counter = 0;
   const newId = deps.newId ?? (() => `startup-${Date.now().toString(36)}-${++counter}`);
 
@@ -195,7 +197,7 @@ export function createStartupChat(deps: StartupChatDeps) {
       ctl: new AbortController(),
       user: { role: 'user', runId: id, text },
       choice,
-      share: raw.shareHistory === true,
+      share: typeof raw.shareHistory === 'string' ? raw.shareHistory : null,
       started: false,
       model: null,
       text: '',
@@ -247,12 +249,18 @@ export function createStartupChat(deps: StartupChatDeps) {
     const room = Math.max(0, caps.contextWindowTokens * CONTEXT_SHARE - maxOutputTokens);
     const current: CanonicalItem = { kind: 'user', text: run.user.text };
     const history = replayed(tools, room, current, constrained, !!caps.sharedSchemas);
-    // What was answered on this computer leaves it only when the author has been told so and agreed.
-    if (model.leavesComputer && history.local && !run.share)
-      return fail(run, {
-        code: 'share',
-        message: `Earlier messages in this chat stayed on this computer. Sending this one to ${model.label} sends them there too.`
-      });
+    // What was answered on this computer leaves it only when the author has been told where, and agreed: to that model,
+    // with the conversation as it was then.
+    if (model.leavesComputer && carriesLocal(history.answers, model)) {
+      const agreed = asked && asked.runId === run.share && asked.messages === messages && sameModel(asked.model, model);
+      if (!agreed) {
+        asked = { runId: run.id, model, messages };
+        return fail(run, {
+          code: 'share',
+          message: `Earlier messages in this chat stayed on this computer. Sending this one to ${model.label} sends them there too.`
+        });
+      }
+    }
     const items: CanonicalItem[] = [...history.items, current];
 
     const said: string[] = [];
@@ -361,8 +369,8 @@ export function createStartupChat(deps: StartupChatDeps) {
   /**
    * The answered exchanges a run sends again, oldest first: at most REPLAYED_EXCHANGES, and fewer when they would fill
    * more of the context window than `room` tokens leave beside the instructions, the tools and the `current` message.
-   * An answer that recommended designs says which, by ID, so "the second one" can be read. `local`: one of them was
-   * answered by a model on this computer.
+   * An answer that recommended designs says which, by ID, so "the second one" can be read. `answers`: the answers of
+   * the exchanges kept, oldest first.
    */
   function replayed(
     tools: ToolDefinition[],
@@ -370,9 +378,9 @@ export function createStartupChat(deps: StartupChatDeps) {
     current: CanonicalItem,
     constrained: boolean,
     shared: boolean
-  ): { items: CanonicalItem[]; local: boolean } {
+  ): { items: CanonicalItem[]; answers: StartupChatAssistantMessage[] } {
     const pairs: CanonicalItem[][] = [];
-    const local: boolean[] = [];
+    const answers: StartupChatAssistantMessage[] = [];
     for (let i = 0; i + 1 < messages.length; i += 2) {
       const user = messages[i];
       const answer = messages[i + 1];
@@ -381,12 +389,12 @@ export function createStartupChat(deps: StartupChatDeps) {
         { kind: 'user', text: user.text },
         { kind: 'assistant', text: replayedAnswer(answer), toolCalls: [] }
       ]);
-      local.push(!answer.model.leavesComputer);
+      answers.push(answer);
     }
     let from = Math.max(0, pairs.length - REPLAYED_EXCHANGES);
     const size = () => estimateRequestTokens(STARTUP_SYSTEM_PROMPT, tools, [...pairs.slice(from).flat(), current], constrained, shared);
     while (from < pairs.length && size() > room) from++;
-    return { items: pairs.slice(from).flat(), local: local.slice(from).includes(true) };
+    return { items: pairs.slice(from).flat(), answers: answers.slice(from) };
   }
 
   return {
@@ -423,6 +431,7 @@ export function createStartupChat(deps: StartupChatDeps) {
         run.ctl.abort();
       }
       messages = [];
+      asked = null;
       // A snapshot of its own, after every one read before it.
       sequence++;
       const now = state();
@@ -435,6 +444,24 @@ export function createStartupChat(deps: StartupChatDeps) {
 }
 
 /** An outcome as a result with no project behind it: the same fields, with no revision. */
+/** Two names for one model: the same provider and model, on the same server. */
+function sameModel(a: StartupChatModel, b: StartupChatModel): boolean {
+  return a.source === b.source && a.id === b.id && (a.localServer ?? null) === (b.localServer ?? null);
+}
+
+/**
+ * Whether `answers` (oldest first) carry an exchange answered on this computer to `model` that it has not had: back
+ * from the newest, until the newest it answered itself, which already carried everything before it (as the editor's
+ * composer reads a conversation, #3866).
+ */
+function carriesLocal(answers: readonly StartupChatAssistantMessage[], model: StartupChatModel): boolean {
+  for (let i = answers.length - 1; i >= 0; i--) {
+    if (sameModel(answers[i].model, model)) return false;
+    if (!answers[i].model.leavesComputer) return true;
+  }
+  return false;
+}
+
 function unrevised(outcome: ToolOutcome): UnrevisedResult {
   if (!outcome.ok) return { ok: false, error: outcome.content.error };
   const { ok: _ok, revision: _revision, error: _error, ...fields } = outcome.content;
