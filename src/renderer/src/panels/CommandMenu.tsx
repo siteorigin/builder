@@ -134,7 +134,8 @@ import { shellMenus } from '@engine/tree';
 import { copiedHere, copySelection, pasteFromMenu } from '../lib/clipboard';
 import { runSelectionCommand, selectionRefusal, type SelectionCommand } from '../lib/selection-commands';
 import { rightRailPressed } from '../lib/right-rail';
-import { activeWorkspace, canvasCovered, viewChoice, workspaceFor } from '../lib/workspace';
+import { activeWorkspace, viewChoice, workspaceFor } from '../lib/workspace';
+import { assetsExpandedShown, pageCanvasCovered } from '../lib/asset-view';
 import { keepingPages } from '../lib/small-window-pages';
 import { platformKeys } from './CopyPaste';
 import { pageChoices, matchesWords, matchesNear, commandText, exactDetailFirst, isAddress } from '../lib/page-switch';
@@ -610,9 +611,9 @@ export function CommandMenu() {
   const [allInserts, setAllInserts] = useState(false);
   const askAi = useStore((s) => s.settings?.shortcuts?.askAi ?? DEFAULT_SHORTCUTS.askAi);
   // With an element selected and in sight, that key edits it (see handleShortcut), which Open AI chat does not do.
-  const keyEdits = useStore((s) => !!s.selection && !canvasCovered(activeWorkspace(s)));
-  // The SEO view or the post writer in the canvas's place.
-  const covered = useStore((s) => canvasCovered(activeWorkspace(s)));
+  const keyEdits = useStore((s) => !!s.selection && !pageCanvasCovered(s));
+  // The SEO view or the post writer in the canvas's place, or Assets widened over it (#5228).
+  const covered = useStore(pageCanvasCovered);
   // Where the menu was opened from, read before it takes the focus (as useDialogFocus does).
   const [fromLayers] = useState(() => !!dialogOpener().closest('.layers-tree, .layers-picked'));
   const cmds = useMemo<Cmd[]>(() => {
@@ -1559,8 +1560,10 @@ export function CommandMenu() {
   // The page under the post writer or the SEO view, or behind a post's preview, is out of sight: nothing is copied from
   // it, pasted into it or inserted on it (#578, #700).
   const workspace = useStore(activeWorkspace);
-  // The page on screen: none while a workspace is in front of it, so going to the page under it is offered.
-  const pageShown = workspace ? null : pageId;
+  // Assets widened over the canvas puts the page out of sight the same way (#5228).
+  const assetsWide = useStore(assetsExpandedShown);
+  // The page on screen: none while a workspace or Assets is in front of it, so going to the page under it is offered.
+  const pageShown = workspace || assetsWide ? null : pageId;
   const readOnly = !!snap?.readOnly;
   const importBusy = useStore(() => importReadBusy());
   const unavailable = (c: Cmd) => {
@@ -1573,6 +1576,8 @@ export function CommandMenu() {
       return 'Not in Site settings';
     if (c.id === 'settings:site' && workspace === 'site') return 'Already open';
     if (workspace === 'write' && isPresetCommand(c.id)) return 'Not while writing a post';
+    if (assetsWide && (c.id === 'copy' || c.id === 'paste' || c.acts || c.inserts || isPresetCommand(c.id)))
+      return 'Not while Assets is expanded';
     if (workspace && (c.id === 'copy' || c.id === 'paste' || c.acts || c.inserts))
       return workspace === 'write' ? 'Not while writing a post' : 'Not while previewing a post';
     if (c.inserts) return readOnly ? 'Read-only' : role && !guestInsertsOn(currentOwner()) ? 'Only on a page in a live session' : c.refused;

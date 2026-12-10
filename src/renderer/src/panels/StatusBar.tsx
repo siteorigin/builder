@@ -6,7 +6,7 @@ import { setState, useStore } from '../store';
 import { refKey } from '@shared/types';
 import { breadcrumb, inDefinition, type Crumb } from '@shared/model';
 import { isRemoteOpening } from '@shared/remote-snapshot';
-import { activeWorkspace, canvasCovered } from '../lib/workspace';
+import { pageCanvasCovered } from '../lib/asset-view';
 import { groupCount, liveGroup } from '../lib/actions';
 import { PostReadStatus } from './PostReadStatus';
 import { healthDiagnostics, statusTallies } from '../lib/sample-review';
@@ -210,8 +210,9 @@ export function StatusBar() {
   const pageIssue = useStore((s) => s.previewIssue);
   const stylesOpen = useStore((s) => s.rightTab === 'styles' && s.dockOpen);
   const definitionMode = useStore((s) => s.definitionMode);
-  // The post writer or the SEO view covers the canvas: no path leads to what is selected under it (#578, #700).
-  const covered = useStore((s) => canvasCovered(activeWorkspace(s)));
+  // The post writer or the SEO view covers the canvas, or Assets is widened over it: no path leads to what is selected
+  // under it (#578, #700, #5228).
+  const covered = useStore(pageCanvasCovered);
   const frameReady = useStore((s) => s.frameReady);
   // The toolbar says when a conflict appears or clears.
   const announce = useHealthAnnouncement(() => true, undefined, true);

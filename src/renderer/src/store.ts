@@ -1797,11 +1797,23 @@ export function oneRightPanel(before: Pick<State, 'aiOpen' | 'dockOpen'>, p: Par
 /** Whether a workspace covers the canvas (lib/workspace canvasCovered): the SEO view or the post writer. */
 const coversCanvas = (s: Pick<State, 'workspace' | 'postView' | 'mode' | 'post'>): boolean => canvasCovered(activeWorkspace(s));
 
-type DockAsideState = Pick<State, 'workspace' | 'postView' | 'mode' | 'post' | 'leftTab' | 'dockOpen' | 'dockSteppedAside' | 'aiOpen'>;
+type DockAsideState = Pick<
+  State,
+  | 'workspace'
+  | 'postView'
+  | 'mode'
+  | 'post'
+  | 'leftTab'
+  | 'assetsExpanded'
+  | 'snapshot'
+  | 'dockOpen'
+  | 'dockSteppedAside'
+  | 'aiOpen'
+>;
 
 /**
- * The dock steps aside for the SEO view and the post writer (#2899): they have nothing for it to inspect, and their
- * tables and fields get its width. Entering one puts a showing dock away and remembers it; leaving gives it back, on
+ * The dock steps aside for the SEO view and the post writer (#2899), and for Assets widened over the canvas (#5228):
+ * they have nothing for it to inspect, and their tables and fields (the images) get its width. Entering one puts a showing dock away and remembers it; leaving gives it back, on
  * the tab it showed, unless the AI column holds the right side by then (#3008): the right side's one panel is not taken
  * from it. The author showing or hiding the dock inside them (its toggle, its shortcut) is a choice kept on leaving, and
  * so is one made on the way out. A move the window's room makes (`layout`) is no choice. In a one-panel window a list
@@ -1814,19 +1826,35 @@ export function dockStepsAside(
   p: Partial<State>,
   o: { fresh: boolean; layout: boolean; compact: boolean }
 ): Partial<State> {
-  // Most updates touch neither what the workspace is nor the dock.
-  if (!o.fresh && !('workspace' in p || 'postView' in p || 'mode' in p || 'post' in p || 'dockOpen' in p)) return p;
+  // Most updates touch neither what the workspace is, Assets widened, nor the dock.
+  if (
+    !o.fresh &&
+    !(
+      'workspace' in p ||
+      'postView' in p ||
+      'mode' in p ||
+      'post' in p ||
+      'dockOpen' in p ||
+      'assetsExpanded' in p ||
+      'leftTab' in p ||
+      'snapshot' in p
+    )
+  )
+    return p;
   const at = <K extends keyof DockAsideState>(k: K): DockAsideState[K] => (k in p ? (p as DockAsideState)[k] : before[k]);
   const after = {
     workspace: at('workspace'),
     postView: at('postView'),
     mode: at('mode'),
     post: at('post'),
+    leftTab: at('leftTab'),
+    assetsExpanded: at('assetsExpanded'),
+    snapshot: at('snapshot'),
     dockOpen: at('dockOpen'),
     aiOpen: at('aiOpen')
   };
-  const was = !o.fresh && coversCanvas(before);
-  const now = coversCanvas(after);
+  const was = !o.fresh && (coversCanvas(before) || assetsExpandedShown(before));
+  const now = coversCanvas(after) || assetsExpandedShown(after);
   const asked = 'dockOpen' in p && !o.fresh && !o.layout;
   const aside = !o.fresh && before.dockSteppedAside;
   if (!was && now) {
@@ -1843,8 +1871,10 @@ export function dockStepsAside(
   if (asked) return { ...p, dockSteppedAside: false };
   // A list asked for on the way out keeps the one panel's room in a one-panel window, and the panel is owed no more. A way
   // out that asks for no list (Preview in site, the open list's own rail button) gives the panel back now, and the
-  // window's one slot with it. The AI column opened meanwhile keeps the right side.
-  if ((o.compact && p.leftTab) || after.aiOpen) return { ...p, dockSteppedAside: false };
+  // window's one slot with it. The AI column opened meanwhile keeps the right side. Assets put back in the sidebar keeps
+  // the one panel's room too (an image's details open there), so the panel is owed no more.
+  const assetsStay = !coversCanvas(before) && !!after.leftTab;
+  if ((o.compact && (p.leftTab || assetsStay)) || after.aiOpen) return { ...p, dockSteppedAside: false };
   return { ...p, dockSteppedAside: false, dockOpen: true };
 }
 
@@ -1897,6 +1927,8 @@ export const setState = (p: Partial<State>) => {
   // Content left: the way back to where a jump to it began, and what that jump asked of its list, go with it (#3018).
   if ('workspace' in p && p.workspace !== 'posts' && (before.contentReturn || before.contentRequest) && !('contentReturn' in p))
     p = { ...p, contentReturn: null, contentRequest: null };
+  // Settled before the dock is, so a page or mode change that puts Assets back gives the dock back with it (#5228).
+  p = assetsLetGo(before, p);
   const win = typeof window !== 'undefined';
   p = dockStepsAside(before, p, { fresh: 'screen' in p, layout: layoutDriven, compact: win && compactSidePanels(window.innerWidth) });
   p = previewPutsPanelsAway(before, p, {
@@ -1938,17 +1970,10 @@ export const setState = (p: Partial<State>) => {
     )
   )
     p = { ...p, componentPreview: null };
-  // Assets widened over the canvas goes back to the sidebar as its tab closes or the project changes (#4637), and as the
-  // page shown or the editing mode changes, so the canvas the author asked for is not left out of sight under it.
-  if (
-    before.assetsExpanded &&
-    !('assetsExpanded' in p) &&
-    (('leftTab' in p ? p.leftTab : before.leftTab) !== 'assets' ||
-      ('snapshot' in p ? p.snapshot?.workspaceKey : before.snapshot?.workspaceKey) !== before.assetsExpanded ||
-      ('pageId' in p && p.pageId !== before.pageId) ||
-      ('mode' in p && p.mode !== before.mode))
-  )
-    p = { ...p, assetsExpanded: null };
+  // Again, for a sidebar the window's room closed above: the right side it went for keeps the dock's slot, so the dock
+  // stepped aside for Assets is owed no more.
+  const late = assetsLetGo(before, p);
+  if (late !== p) p = assetsExpandedShown(before) && !coversCanvas({ ...before, ...late }) ? { ...late, dockSteppedAside: false } : late;
   // Design Variations goes as the project changes, as the chat moves to a conversation of another family, and as a
   // workspace, Assets widened or a theme component opened takes the centre (#5175).
   if (before.designVariations && !('designVariations' in p)) {
@@ -1977,6 +2002,23 @@ export const setState = (p: Partial<State>) => {
 /** Whether a theme component shown from the Components tab is let go of: its tab is not the one open, or its project is not. */
 export const previewLetGo = (preview: { opening: string }, leftTab: LeftTab | null | undefined, opening: string | undefined): boolean =>
   leftTab !== 'components' || opening !== preview.opening;
+
+/**
+ * Assets widened over the canvas goes back to the sidebar as its tab closes or the project changes (#4637), and as the
+ * page shown or the editing mode changes, so the canvas the author asked for is not left out of sight under it.
+ */
+function assetsLetGo(before: State, p: Partial<State>): Partial<State> {
+  if (
+    before.assetsExpanded &&
+    !('assetsExpanded' in p) &&
+    (('leftTab' in p ? p.leftTab : before.leftTab) !== 'assets' ||
+      ('snapshot' in p ? p.snapshot?.workspaceKey : before.snapshot?.workspaceKey) !== before.assetsExpanded ||
+      ('pageId' in p && p.pageId !== before.pageId) ||
+      ('mode' in p && p.mode !== before.mode))
+  )
+    return { ...p, assetsExpanded: null };
+  return p;
+}
 
 /** Leave the SEO view for the canvas as it was, with the sidebar back on the panel it replaced. */
 export function leaveSeoView() {

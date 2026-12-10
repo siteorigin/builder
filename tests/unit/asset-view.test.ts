@@ -10,6 +10,7 @@ import { createStarterState } from '@catalogue/starters';
 import {
   assetsExpandedShown,
   beforeAssetsCollapse,
+  pageCanvasCovered,
   listFileName,
   middleParts,
   rememberAssetView,
@@ -35,6 +36,17 @@ const load = (path: string) => import(/* @vite-ignore */ path);
 const store = (await load('../../src/renderer/src/store')) as Store;
 const editor = (await load('../../src/renderer/src/Editor')) as {
   handleShortcut: (key: string, mod: boolean, shift: boolean) => boolean;
+};
+const actions = (await load('../../src/renderer/src/lib/actions')) as {
+  selectPage: (pageId: string, target?: unknown) => void;
+  pageOutOfSight: (s: unknown, pageId: string) => boolean;
+  openSiteStyles: () => void;
+};
+const canvasCommands = (await load('../../src/renderer/src/lib/canvas-commands')) as {
+  runCanvasCommand: (command: string) => boolean;
+};
+const viewMenu = (await load('../../src/renderer/src/lib/view-menu')) as {
+  editorViewMenuSnapshot: (s: unknown) => { mode: string } | null;
 };
 
 afterEach(() => kept.clear());
@@ -169,6 +181,47 @@ describe('Assets widened over the canvas', () => {
     store.setState({ assetsExpanded: 'w1' });
     store.setState({ mode: 'preview' });
     expect(store.getState().assetsExpanded).toBeNull();
+  });
+
+  it('counts as the canvas covered, as a workspace over it does (#5228)', () => {
+    expect(pageCanvasCovered(store.getState() as never)).toBe(false);
+    store.setState({ assetsExpanded: 'w1' });
+    expect(pageCanvasCovered(store.getState() as never)).toBe(true);
+    store.setState({ assetsExpanded: null, leftTab: 'seo' });
+    expect(pageCanvasCovered(store.getState() as never)).toBe(true);
+  });
+
+  it('puts the Inspector aside while it shows, and back as it goes, a page change included (#5228)', () => {
+    store.setState({ dockOpen: true, dockSteppedAside: false, aiOpen: false, rightTab: 'inspect' });
+    store.setState({ assetsExpanded: 'w1' });
+    expect(store.getState()).toMatchObject({ dockOpen: false, dockSteppedAside: true });
+    store.setState({ pageId: 'another-page' });
+    expect(store.getState()).toMatchObject({ assetsExpanded: null, dockOpen: true, dockSteppedAside: false, rightTab: 'inspect' });
+  });
+
+  it('goes back to the sidebar for the page under it chosen again, from the Project menu or the Command menu (#5228)', () => {
+    const home = store.getState().pageId;
+    store.setState({ assetsExpanded: 'w1' });
+    expect(actions.pageOutOfSight(store.getState(), home)).toBe(true);
+    actions.selectPage(home);
+    expect(store.getState()).toMatchObject({ pageId: home, assetsExpanded: null, leftTab: 'assets' });
+    expect(actions.pageOutOfSight(store.getState(), home)).toBe(false);
+  });
+
+  it('goes back to the sidebar as Site styles open from the right rail (#5228)', () => {
+    store.setState({ assetsExpanded: 'w1', dockOpen: false, rightTab: 'inspect' });
+    actions.openSiteStyles();
+    expect(store.getState()).toMatchObject({ assetsExpanded: null, dockOpen: true, rightTab: 'styles' });
+  });
+
+  it('takes no zoom or mode key for the canvas under it, from the keys or the View menu (#5228)', () => {
+    store.setState({ zoom: 1, assetsExpanded: 'w1' });
+    expect(canvasCommands.runCanvasCommand('zoom-in')).toBe(false);
+    expect(canvasCommands.runCanvasCommand('switch-mode')).toBe(false);
+    expect(store.getState()).toMatchObject({ zoom: 1, mode: 'edit', assetsExpanded: 'w1' });
+    expect(viewMenu.editorViewMenuSnapshot(store.getState())?.mode).toBe('other');
+    store.setState({ assetsExpanded: null });
+    expect(viewMenu.editorViewMenuSnapshot(store.getState())?.mode).toBe('edit');
   });
 
   it('keeps the page under it out of reach of the keys that change what is selected, and leaves on Escape', () => {

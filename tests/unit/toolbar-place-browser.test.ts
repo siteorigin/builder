@@ -367,6 +367,21 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     expect(await canvasControls(), 'the SEO view over the preview').toEqual(none);
   });
 
+  it('takes the canvas’s controls away while Assets is widened over it, and back as Assets goes back to the sidebar (#5228)', async () => {
+    await dualPalette();
+    const all = { mode: 1, presets: 1, width: 1, zoom: 1, colors: 1 };
+    const none = { mode: 0, presets: 0, width: 0, zoom: 0, colors: 0 };
+    await set({ leftTab: 'assets', assetsExpanded: 'w1' });
+    expect(await canvasControls(), 'Assets widened').toEqual(none);
+    // The page switcher stays: choosing a page puts Assets back and shows it.
+    expect(await page.locator('.toolbar-page .page').count()).toBe(1);
+    await set({ assetsExpanded: null });
+    expect(await canvasControls(), 'Assets in the sidebar').toEqual(all);
+    // Widened in another project's opening, it covers nothing here.
+    await set({ assetsExpanded: 'w2' });
+    expect(await canvasControls(), 'another opening').toEqual(all);
+  });
+
   it('drops the combined Zoom menu from a narrow window while the canvas is covered, App settings being in the App menu (#2887, #2888)', async () => {
     await dualPalette();
     await page.setViewportSize({ width: 1000, height: 800 });

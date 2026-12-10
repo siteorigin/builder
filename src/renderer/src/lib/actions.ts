@@ -2080,15 +2080,18 @@ function enterArchiveLayout(collectionId: string) {
 
 /**
  * Whether showing `pageId` takes opening it: another page is open, a component is edited everywhere, or the Posts
- * workspace or the SEO view is in front of the page (#578, #700). A jump to something on the page (a match, a broken
- * link) opens it first.
+ * workspace, the SEO view or Assets widened is in front of the page (#578, #700, #5228). A jump to something on the
+ * page (a match, a broken link) opens it first.
  */
 export function pageOutOfSight(
-  s: Pick<State, 'pageId' | 'definitionMode' | 'templateMode' | 'workspace' | 'postView' | 'mode' | 'post'>,
+  s: Pick<
+    State,
+    'pageId' | 'definitionMode' | 'templateMode' | 'workspace' | 'postView' | 'mode' | 'post' | 'assetsExpanded' | 'leftTab' | 'snapshot'
+  >,
   pageId: string
 ): boolean {
   // A collection's layout open on the canvas covers its page too (#679).
-  return s.pageId !== pageId || !!s.definitionMode || !!s.templateMode || !!activeWorkspace(s);
+  return s.pageId !== pageId || !!s.definitionMode || !!s.templateMode || !!activeWorkspace(s) || assetsExpandedShown(s);
 }
 
 /**
@@ -2116,9 +2119,11 @@ export function selectPage(pageId: string, target?: ElementRef | null) {
 function choosePage(pageId: string, target?: ElementRef | null) {
   // A page chosen while a post is previewed ends that preview: the canvas goes to the page (see Editor). One chosen
   // while the post writer or the SEO view covers the canvas puts it away, so the page shows and the editor names it
-  // (#578, #700); the page was not on screen, so it opens at its place as another page does.
+  // (#578, #700); the page was not on screen, so it opens at its place as another page does. Assets widened over the
+  // canvas goes back to the sidebar the same way, even for the page under it (#5228).
   const before = getState();
   const covered = canvasCovered(activeWorkspace(before));
+  const assetsWide = assetsExpandedShown(before);
   const away = before.workspace ? { leftTab: 'pages' as const } : {};
   if (before.postView === 'preview') setState({ postView: 'write', ...away });
   else if (covered) setState({ leftTab: 'pages' });
@@ -2126,7 +2131,7 @@ function choosePage(pageId: string, target?: ElementRef | null) {
   const st = s.snapshot?.state;
   const itself =
     target === null ||
-    (target === undefined && !covered && pageId === s.pageId && !s.definitionMode && !s.templateMode && s.mode === 'edit');
+    (target === undefined && !covered && !assetsWide && pageId === s.pageId && !s.definitionMode && !s.templateMode && s.mode === 'edit');
   const selection = target !== undefined ? target : s.mode === 'edit' && !itself && st ? placeOn(st, s.pagePlaces, pageId) : null;
   // A page opened while previewing is where Edit opens: what was selected before Preview is not selected again.
   const pageReveal = s.snapshot ? { opening: s.snapshot.workspaceKey, pageId } : null;
@@ -2137,6 +2142,7 @@ function choosePage(pageId: string, target?: ElementRef | null) {
     definitionMode: null,
     templateMode: null,
     previewReturn: null,
+    ...(assetsWide ? { assetsExpanded: null } : {}),
     ...(itself ? { pagePlaces: forgetPlace(s.pagePlaces, pageId) } : {})
   });
   saveLocal({ pageId });
@@ -2749,7 +2755,7 @@ export function openOutline(of?: string | { kind: 'template' | 'archive'; id: st
 
 /** Open Site styles. Site styles are site-wide, so this leaves component editing first: the plum band
  *  must never sit over site-wide controls. A change to them is watched on the page, so a workspace over the canvas
- *  (the SEO view, the post writer) gives way too (#1108). */
+ *  (the SEO view, the post writer) gives way too (#1108), and so does Assets widened over it (#5228). */
 export function openSiteStyles() {
   if (designHeld('Site styles are the site’s design.')) return;
   // A Preview still waiting on the writer's save never began. It goes first, so the page is never seen as previewed.
@@ -2761,6 +2767,7 @@ export function openSiteStyles() {
   setState({
     ...(dm ? { definitionMode: null, pageId: dm.returnPageId, selection: null } : {}),
     ...uncover,
+    ...(assetsExpandedShown(s) ? { assetsExpanded: null } : {}),
     rightTab: 'styles',
     dockOpen: true
   });

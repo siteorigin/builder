@@ -308,6 +308,41 @@ describe('dockStepsAside', () => {
     expect(dockStepsAside(owed, { dockOpen: false }, o)).toEqual({ dockOpen: false, dockSteppedAside: false });
   });
 
+  // Assets widened over the canvas (#5228) covers it as a workspace does: the Inspector has nothing in sight to inspect.
+  const assets = { ...page, leftTab: 'assets', assetsExpanded: null, snapshot: { workspaceKey: 'w1' } };
+  const wide = { ...assets, assetsExpanded: 'w1', dockOpen: false, dockSteppedAside: true };
+
+  it('puts the panel aside as Assets widens over the canvas, and gives it back as Assets goes back to the sidebar (#5228)', () => {
+    expect(dockStepsAside(assets, { assetsExpanded: 'w1' }, o)).toEqual({ assetsExpanded: 'w1', dockOpen: false, dockSteppedAside: true });
+    // Widened in another opening than the one on screen, it covers nothing.
+    expect(dockStepsAside(assets, { assetsExpanded: 'w2' }, o)).toEqual({ assetsExpanded: 'w2' });
+    expect(dockStepsAside(wide, { assetsExpanded: null }, o)).toEqual({ assetsExpanded: null, dockOpen: true, dockSteppedAside: false });
+    // The Assets tab closing (another tab, or the sidebar hidden) puts it back too.
+    expect(dockStepsAside(wide, { leftTab: 'layers', assetsExpanded: null }, o)).toEqual({
+      leftTab: 'layers',
+      assetsExpanded: null,
+      dockOpen: true,
+      dockSteppedAside: false
+    });
+    // The AI column holding the right side by then keeps it.
+    expect(dockStepsAside({ ...wide, aiOpen: true }, { assetsExpanded: null }, o)).toEqual({ assetsExpanded: null, dockSteppedAside: false });
+  });
+
+  it('owes the panel no more when Assets, back in a one-panel window’s sidebar, keeps its room (#5228)', () => {
+    // An image's details open in the narrow Assets: the dock coming back would take the one panel's room from them.
+    expect(dockStepsAside(wide, { assetsExpanded: null }, { ...o, compact: true })).toEqual({
+      assetsExpanded: null,
+      dockSteppedAside: false
+    });
+    // The sidebar hidden gives the room back to the dock.
+    expect(dockStepsAside(wide, { leftTab: null, assetsExpanded: null }, { ...o, compact: true })).toEqual({
+      leftTab: null,
+      assetsExpanded: null,
+      dockOpen: true,
+      dockSteppedAside: false
+    });
+  });
+
   it('treats a project opening as a start, not a return', () => {
     expect(dockStepsAside(seo, { screen: 'editor', workspace: 'seo', dockOpen: true }, { ...o, fresh: true })).toEqual({
       screen: 'editor',
