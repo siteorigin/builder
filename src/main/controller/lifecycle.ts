@@ -2988,6 +2988,17 @@ export class ProjectLifecycle {
     session.on('save-failed', () => {
       if (this.context.session === session) this.peers.snapshots.broadcast();
     });
+    // So does which conversation's design the site holds (#5398), which an open, a request or a switch taken back moves
+    // with nothing saved: told after the turn that moved it, so it never fails what moved it.
+    session.on('canvas', () => {
+      if (this.context.session !== session || this.closing) return;
+      try {
+        this.peers.snapshots.sendSnapshot();
+      } catch (e) {
+        // The editor asks for the whole project again (resyncEditor) when the next change does not fit its copy.
+        console.warn(`Whose design the site holds could not be sent: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    });
     // An outside edit of a code component refused for its errors, or one no longer refused, is told at once (#1533).
     session.on('refused-sources', () => {
       if (this.context.session === session) this.peers.snapshots.broadcast();

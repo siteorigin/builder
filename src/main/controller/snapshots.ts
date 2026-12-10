@@ -210,6 +210,7 @@ export class SnapshotFeed {
       recoveryNotes: s.openNotes.length ? [...s.recoveryNotes, ...s.openNotes] : s.recoveryNotes,
       aiBusy: this.context.aiBusy(),
       aiRunId: this.context.aiRunId(),
+      canvasBranch: s.canvasBranch(),
       assetUsage: frozen(safeUsages(s)),
       missingAssets: s.missingAssets,
       // A file deleted outside the app is said so on its row from the start, not only once it is compared.

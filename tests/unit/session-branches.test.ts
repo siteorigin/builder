@@ -1201,6 +1201,51 @@ describe('checking out a conversation’s design (#5170)', () => {
     expect(diskName(dir)).toBe('Edited outside');
   });
 
+  it('tells the editor whose design the site holds as it changes hands, and nothing for an open that leaves it (#5398)', async () => {
+    const { s } = await diverged();
+    const told: Array<ReturnType<ProjectSession['canvasBranch']>> = [];
+    s.on('canvas', () => told.push(s.canvasBranch()));
+    const settled = () => new Promise<void>((r) => setImmediate(r));
+    const held = (conversationId: string, known = true) => ({ conversationId, known });
+    expect(s.canvasBranch()).toEqual(held('c_a'));
+
+    // Opened again where it holds the site already, or opened to be read: the site, and what the editor is told of
+    // it, stay A's.
+    expect(await open(s, 'c_a')).toEqual({ status: 'unchanged' });
+    await ok(s.setEditingMode('content'));
+    expect((await open(s, 'c_b')).status).toBe('blocked');
+    await ok(s.setEditingMode('full'));
+    expect(await s.beginRun('run_1', 'c_a')).toBeNull();
+    expect((await open(s, 'c_b', { running: { id: 'c_a', title: 'Launch' } })).status).toBe('blocked');
+    await s.abortRun();
+    await settled();
+    expect(s.canvasBranch()).toEqual(held('c_a'));
+    expect(told).toEqual([]);
+
+    // Put there, once; and given back by Undo of the switch, with the chat still on B.
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    await settled();
+    expect(told).toEqual([held('c_b')]);
+    await ok(s.undo());
+    await settled();
+    expect(told).toEqual([held('c_b'), held('c_a')]);
+
+    // The site's saves are the conversation opened from the moment its turn comes, not as it is asked for.
+    const moving = s.ownBranch('c_b');
+    expect(s.canvasBranch()).toEqual(held('c_a'));
+    await moving;
+    await settled();
+    expect(told.at(-1)).toEqual(held('c_b'));
+    // Whether the site is its design is told too.
+    (s as unknown as { ownerUnknown: boolean }).ownerUnknown = true;
+    await settled();
+    expect(told.at(-1)).toEqual(held('c_b', false));
+    (s as unknown as { ownerUnknown: boolean }).ownerUnknown = false;
+    await settled();
+    expect(told.at(-1)).toEqual(held('c_b'));
+    expect(told).toHaveLength(5);
+  });
+
   it('keeps Content mode, the brief and the record of what was exported as they are now', async () => {
     const { dir, s } = await diverged();
     await ok(s.setEditingMode('content'));
