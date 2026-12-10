@@ -143,6 +143,7 @@ import type { LayerSet } from './lib/layer-set';
 import type { ElementLockClaim } from './lib/element-lock';
 import { slotTargetHolds, type SlotTarget } from '@shared/slot-target';
 import { leaveField } from './lib/leave-field';
+import { postInspectorHost } from './lib/post-inspector-host';
 import type { PostRef } from './lib/posts';
 import type { CanvasDraftOffer } from './lib/canvas-drafts';
 import { chosenLeftTab, previewPutsPanelsAway, type PreviewPanels } from './lib/preview-panels';
@@ -1778,7 +1779,7 @@ function leavePostDetailsField(p: Partial<State>) {
   const s = useStore.getState();
   const was = postDetailsShown(s);
   if (!was || postDetailsShown({ ...s, ...p }) === was) return;
-  const host = document.getElementById('post-inspector');
+  const host = postInspectorHost();
   const typing = !!host && host.contains(document.activeElement);
   leaveField(host, '[data-draft-field]');
   // The dock put away around the field: focus goes to its rail button, as it does for any control in it, which the
