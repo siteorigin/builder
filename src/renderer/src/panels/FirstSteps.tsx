@@ -233,10 +233,14 @@ export function FirstSteps() {
   // takes them all: focus that was on one of them goes to the heading. Read as the list is drawn again, while the
   // control is still there.
   const cardRef = useRef<HTMLElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const focusWasHere = !!cardRef.current?.contains(document.activeElement);
   const shownKey = `${steps.join()}${folded ? ':folded' : ''}`;
   useLayoutEffect(() => {
-    if (focusWasHere && document.activeElement === document.body) toggleRef.current?.focus({ preventScroll: true });
+    const active = document.activeElement;
+    // A control taken away leaves focus on the page; one folded away is still focused until the browser notices.
+    const lost = active === document.body || (folded && !!bodyRef.current?.contains(active));
+    if (focusWasHere && lost) toggleRef.current?.focus({ preventScroll: true });
   }, [shownKey]);
   if (!record || record.hidden || !done) return null;
   const next = steps.find((id) => !done[id]);
@@ -292,7 +296,7 @@ export function FirstSteps() {
       <div className="get-started-meter" aria-hidden="true">
         <span style={{ width: `${(count / steps.length) * 100}%` }} />
       </div>
-      <div id={`${listId}-body`} className="get-started-body" hidden={folded}>
+      <div ref={bodyRef} id={`${listId}-body`} className="get-started-body" hidden={folded}>
         {all ? (
           <div className="get-started-done">
             <p>
