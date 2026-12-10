@@ -9,6 +9,7 @@ import { promises as fs } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { SourceReply } from '@shared/api';
+import type { SourceMapping } from '@shared/types';
 import { missingColumn, type SourceTable } from '@shared/csv-source';
 import type { FeedChoice } from '@shared/feed-source';
 import type { SafeFetch } from '../safe-fetch';
@@ -310,8 +311,9 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
       // could change it past knowing, then write it out.
       const echoed = (v: unknown) => holdsSecretValue(JSON.stringify(v ?? null), secrets);
       const ECHO = 'the source sent back one of the secrets it was sent, which a converter is never given';
-      const items = async () => {
-        const read = await adapter.items!(context());
+      // Given the mapping it is read for, a kind reads what that mapping asks of it (a Notion page's text, #5368).
+      const items = async (mapping?: SourceMapping) => {
+        const read = await adapter.items!({ ...context(), ...(mapping ? { mapping } : {}) });
         if (typeof req.converter === 'string' && echoed(read)) throw new AdapterError('invalid', ECHO);
         return read;
       };
@@ -402,7 +404,7 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
         // Said before anything is read, so a source with no records yet never makes a mapping look right.
         const wrong = mappingFieldsProblem(mapping, fields, req.taxonomies ?? {});
         if (wrong) return failed('invalid', wrong);
-        read = await items();
+        read = await items(mapping);
         // A sheet's mapping reads its columns by name: one it doesn't have is said before any row is read without it.
         const absent = table ? missingColumn(table, req.mapping, mapping) : null;
         if (absent !== null) {

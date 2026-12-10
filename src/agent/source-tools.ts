@@ -229,7 +229,20 @@ export const WRITE_SOURCE_ARGS = z
   .strict();
 
 /** The kinds of source connect_external_source sets up, as SOURCE_ADAPTERS names them. */
-const KINDS = ['rest', 'graphql', 'wordpress', 'ghost', 'contentful', 'sanity', 'strapi', 'storyblok', 'directus', 'csv', 'feed', 'notion'] as const;
+const KINDS = [
+  'rest',
+  'graphql',
+  'wordpress',
+  'ghost',
+  'contentful',
+  'sanity',
+  'strapi',
+  'storyblok',
+  'directus',
+  'csv',
+  'feed',
+  'notion'
+] as const;
 const pairs = (what: string) =>
   z
     .array(
@@ -265,7 +278,7 @@ export const CONNECT_SOURCE_ARGS = z
       .enum(KINDS)
       .optional()
       .describe(
-        "The kind of source: rest (a JSON API or feed), graphql, wordpress (a WordPress site's own address), ghost (a Ghost site's API URL, read with its Content API key as token), contentful, sanity, strapi, storyblok (a space's published stories, its region's Content Delivery API), directus, or csv (a shared Google Sheet, or a CSV or TSV file at a public https:// address; each row a record, each cell read at its column's name, with a . [ ] or % in it written %2E %5B %5D %25, and a name of only digits after a %), feed (RSS or Atom), or notion (a Notion data source's pages, each property under properties by name). Needed for a new source; a different kind starts its settings afresh."
+        "The kind of source: rest (a JSON API or feed), graphql, wordpress (a WordPress site's own address), ghost (a Ghost site's API URL, read with its Content API key as token), contentful, sanity, strapi, storyblok (a space's published stories, its region's Content Delivery API), directus, or csv (a shared Google Sheet, or a CSV or TSV file at a public https:// address; each row a record, each cell read at its column's name, with a . [ ] or % in it written %2E %5B %5D %25, and a name of only digits after a %), feed (RSS or Atom), or notion (a Notion data source's pages, each property under properties by name, and each page's own text at body, read only when the mapping reads body, as the entry's body or a richtext field). Needed for a new source; a different kind starts its settings afresh."
       ),
     name: z.string().min(1).max(120).optional().describe('What the author calls it. Default: the collection\'s name and "source".'),
     // A source asked with POST (what it sends may change something there) is set up by the author, in Connect external

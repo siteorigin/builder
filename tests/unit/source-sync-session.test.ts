@@ -997,4 +997,148 @@ describe('syncing a Notion data source into a project (#5367)', () => {
       [pid(3), 'Cy', false, 'Curator']
     ]);
   });
+
+  it('keeps every entry’s text as it was when a block of a later page’s text will not load, then syncs the new text (#5368)', async () => {
+    const { createServer } = await import('node:http');
+    const { ADAPTERS } = await import('../../src/main/sources/adapters');
+    const token = 'ntn_0a1b2c3d4e5f6a7b8c9d';
+    const id = '1f2e3d4c-5b6a-4978-8695-a4b3c2d1e0f9';
+    const pid = (n: number) => `0000000${n}-aaaa-4bbb-8ccc-dddddddddddd`;
+    const words = (text: string) => ({ rich_text: [{ type: 'text', text: { content: text, link: null }, plain_text: text }] });
+    const block = (blockId: string, type: string, text: string, hasChildren = false) => ({
+      object: 'block',
+      id: blockId,
+      type,
+      has_children: hasChildren,
+      [type]: words(text)
+    });
+    const world = {
+      pages: [1, 2].map((n) => ({
+        object: 'page',
+        id: pid(n),
+        created_time: `2026-03-0${n}T09:00:00.000Z`,
+        last_edited_time: '2026-03-02T09:00:00.000Z',
+        properties: { Name: { type: 'title', title: [{ plain_text: n === 1 ? 'Ana' : 'Ben' }] } }
+      })),
+      children: {
+        [pid(1)]: [block('a-1', 'paragraph', 'Ana designs houses.')],
+        [pid(2)]: [block('b-1', 'bulleted_list_item', 'Ben builds', true)],
+        'b-1': [block('b-2', 'paragraph', 'with timber.')]
+      } as Record<string, unknown[]>,
+      failNested: false,
+      asked: 0
+    };
+    const api = createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        world.asked++;
+        const send = (status: number, body: unknown) => {
+          res.writeHead(status, { 'content-type': 'application/json' });
+          res.end(JSON.stringify(body));
+        };
+        if (req.headers.authorization !== `Bearer ${token}`) return send(401, { object: 'error', code: 'unauthorized' });
+        const url = new URL(req.url ?? '/', 'http://x');
+        if (req.method === 'POST') return send(200, { object: 'list', results: world.pages, next_cursor: null, has_more: false });
+        const of = decodeURIComponent(/^\/v1\/blocks\/([^/]+)\/children$/.exec(url.pathname)?.[1] ?? '');
+        if (of === 'b-1' && world.failNested) return send(503, { object: 'error', code: 'service_unavailable' });
+        if (!Object.hasOwn(world.children, of)) return send(404, { object: 'error', code: 'object_not_found' });
+        send(200, { object: 'list', results: world.children[of], next_cursor: null, has_more: false, type: 'block' });
+      });
+    });
+    await new Promise<void>((r) => api.listen(0, '127.0.0.1', r));
+    open.push({ close: () => new Promise((r) => (api.closeAllConnections(), api.close(r))) });
+    const addr = api.address();
+    const origin = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}`;
+
+    const dir = temp('so-sync-notion-text-');
+    env.userData = temp('so-userdata-');
+    const s = await ProjectSession.create(dir, createStarterState('business', 'Sync', false));
+    open.push(s);
+    const made = await s.apply(
+      {
+        operations: [
+          {
+            type: 'collection.create',
+            collectionId: 'team',
+            name: 'Team',
+            kind: 'structured',
+            pages: { detail: true, archive: false },
+            route: '/team/'
+          },
+          {
+            type: 'source.upsert',
+            sourceId: 'people',
+            name: 'Team in Notion',
+            adapter: 'notion',
+            collectionId: 'team',
+            config: { dataSourceId: id, credentials: { token: { $secret: 'notion-token' } } },
+            mapping: { body: 'body' }
+          }
+        ] as EditOperation[]
+      },
+      { label: 'Add the Notion source' }
+    );
+    expect(made.error?.message).toBeUndefined();
+    const secrets = createSecretStore(() => join(env.userData, 'source-secrets.json')).in(dir);
+    await secrets.set(s.state.manifest.projectId, 'notion-token', token);
+    const spawn = (): SyncHandle => {
+      const e = new EventEmitter();
+      return {
+        postMessage: (m: SyncRequest) =>
+          void runSync(m, {
+            adapters: ADAPTERS,
+            env: { endpoints: { notion: origin } },
+            fetchImage: async () => {
+              throw new Error('no picture is fetched here');
+            }
+          }).then((reply: SyncReply) => e.emit('message', reply)),
+        on: (ev: string, l: (x: never) => void) => (e.on(ev, l as (x: unknown) => void), undefined),
+        kill: () => true
+      } as unknown as SyncHandle;
+    };
+    const deps = {
+      session: s,
+      runner: createSyncRunner(spawn),
+      secrets,
+      approvals: { approved: async () => true },
+      current: () => true,
+      spoolRoot: join(env.userData, 'source-sync'),
+      importImage: async () => {
+        throw new Error('no picture is imported here');
+      }
+    };
+
+    expect(await syncSource(deps, 'people')).toMatchObject({ ok: true, created: 2 });
+    const bodies = () => orderedEntries(s.state.collections.team).map((e) => [e.title, e.body]);
+    expect(bodies()).toEqual([
+      ['Ana', [{ type: 'p', spans: [{ text: 'Ana designs houses.' }] }]],
+      ['Ben', [{ type: 'ul', items: [[{ text: 'Ben builds\nwith timber.' }]] }]]
+    ]);
+    const before = structuredClone(s.state.collections.team.entries);
+    const revision = s.revision;
+    const entryFiles = () =>
+      readdirSync(join(dir, 'siteorigin/collections/team/entries')).map((f) =>
+        readFileSync(join(dir, 'siteorigin/collections/team/entries', f), 'utf8')
+      );
+    const files = entryFiles();
+
+    // Ana's text changes, then a block inside Ben's will not load: nothing lands, and Ben's text is never cut short.
+    world.children[pid(1)] = [block('a-1', 'paragraph', 'Ana designs timber houses.')];
+    world.failNested = true;
+    world.asked = 0;
+    expect(await syncSource(deps, 'people')).toMatchObject({ ok: false, code: 'network' });
+    expect(world.asked).toBe(4);
+    expect(s.state.collections.team.entries).toEqual(before);
+    expect(s.revision).toBe(revision);
+    expect(entryFiles()).toEqual(files);
+
+    // Loaded again, the new text lands, and only it.
+    world.failNested = false;
+    expect(await syncSource(deps, 'people')).toMatchObject({ ok: true, updated: 1, unchanged: 1 });
+    expect(bodies()).toEqual([
+      ['Ana', [{ type: 'p', spans: [{ text: 'Ana designs timber houses.' }] }]],
+      ['Ben', [{ type: 'ul', items: [[{ text: 'Ben builds\nwith timber.' }]] }]]
+    ]);
+    expect(await syncSource(deps, 'people')).toMatchObject({ ok: true, updated: 0, unchanged: 2 });
+  });
 });
