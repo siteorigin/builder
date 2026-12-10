@@ -496,20 +496,20 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
     // Only the first rows are drawn, and no folded place's items: the dialog stays a few hundred elements, not thousands.
     expect(await warnings().count()).toBe(20);
     expect(await items().count()).toBe(0);
-    const size = () => page.evaluate(() => document.querySelector('.modal')!.querySelectorAll('*').length);
+    const size = () => page.evaluate<number>(`document.querySelector('.modal').querySelectorAll('*').length`);
     expect(await size()).toBeLessThan(1500);
     const more = page.getByRole('button', { name: 'Show more warnings' });
     expect(await page.locator('[data-group="warnings"] .health-more-count').textContent()).toBe('20 of 62 shown');
     // Show more adds the next rows, and focus goes to the first of them.
     await more.press('Enter');
     await expect.poll(() => warnings().count()).toBe(40);
-    await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-item'))).toBe('finding:w:20');
+    await expect.poll(() => page.evaluate(`document.activeElement?.getAttribute('data-item')`)).toBe('finding:w:20');
     await more.click();
     await more.click();
     // The last of them: the button goes, and focus is on the first row it added.
     await expect.poll(() => warnings().count()).toBe(62);
     expect(await more.count()).toBe(0);
-    await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-item'))).toBe('finding:w:60');
+    await expect.poll(() => page.evaluate(`document.activeElement?.getAttribute('data-item')`)).toBe('finding:w:60');
     // A place opened lists its first items, and its others on request.
     const home = Number(await toggle('Home page').locator('.health-count').textContent());
     expect(home).toBeGreaterThan(20);
@@ -520,7 +520,7 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
       .getByRole('button', { name: /^Show more on the Home page/ })
       .click();
     await expect.poll(() => items().count()).toBe(Math.min(40, home));
-    await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains('health-row'))).toBe(true);
+    await expect.poll(() => page.evaluate(`document.activeElement?.classList.contains('health-row')`)).toBe(true);
     // Folded again, it draws none.
     await toggle('Home page').click();
     await expect.poll(() => items().count()).toBe(0);
