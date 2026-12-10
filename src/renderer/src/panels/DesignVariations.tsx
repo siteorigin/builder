@@ -282,24 +282,30 @@ export function DesignVariations() {
   // Taking a branch's design onto the canvas (#5177): all of it, or what the author picks of it.
   const [adopting, setAdopting] = useState<{ conversationId: string; title: string; opener: HTMLElement } | null>(null);
   const applyWhole = async (b: Board) => {
-    if (!opening || !onCanvas || !b.conversationId) return;
+    const into = onCanvas;
+    if (!opening || !into || !b.conversationId) return;
     const held = adoptHeld(getState());
     if (held) return toast(held, 'error');
     const sure = await confirmDialog({
       title: `Apply the design of “${b.title}”?`,
-      body: 'The design on the canvas becomes this branch’s whole design: its styles, pages, components and media library.',
+      body: 'The design on the canvas becomes this branch’s whole design: its styles, pages, collections, components and media library.',
       confirmLabel: 'Apply design',
       tone: 'caution',
       icon: 'replace',
       details: [
         { kind: 'keep', text: `“${b.title}” stays as it is, to compare and pick from again.` },
-        { kind: 'keep', text: 'The brief, to-do list and handover note stay as they are.' },
+        { kind: 'keep', text: 'Who can see the site, its password, the brief, the to-do list and the handover note stay as they are.' },
         { kind: 'undo', text: 'Undo takes it back in one step.' }
       ]
     });
     if (!sure || getState().snapshot?.workspaceKey !== opening) return;
+    // Asked again now it is answered: the chat may have opened another conversation, or the AI started, meanwhile.
+    if (getState().conversation?.id !== into)
+      return toast('Another conversation is open in the chat now, so nothing was applied.', 'error');
+    const heldNow = adoptHeld(getState());
+    if (heldNow) return toast(heldNow, 'error');
     try {
-      const review = await api.project.reviewVariation(b.conversationId, onCanvas, opening);
+      const review = await api.project.reviewVariation(b.conversationId, into, opening);
       if (!review.ok) return toast(review.message, 'error');
       const r = await api.project.adoptVariation(review.stamp, { whole: true }, b.title, opening);
       if (!r.ok) return toast(r.message ?? 'That design could not be applied.', 'error');

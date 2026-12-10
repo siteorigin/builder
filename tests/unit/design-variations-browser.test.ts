@@ -96,10 +96,13 @@ const BRIDGE = `
   };
   window.__reviews = [];
   window.__adopts = [];
+  window.__checks = [];
   const project = new Proxy({}, {
     get: (_, key) =>
       key === 'reviewVariation'
         ? async (...args) => (window.__reviews.push(args), window.__review)
+        : key === 'checkVariation'
+          ? async (stamp, selection) => (window.__checks.push(selection), typeof window.__checked === 'function' ? window.__checked(selection) : window.__checked)
         : key === 'adoptVariation'
           ? async (stamp, selection, title, opening) => (window.__adopts.push({ stamp, selection, title, opening }), window.__adopted)
           : key === 'prepareBranchPagePreview'
@@ -483,6 +486,10 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     };
     const adopted = { ok: true, revision: 2, entryId: 'e1', carried: { components: [], media: ['shore'], styles: [] } };
     await page.evaluate(`window.__review = ${JSON.stringify(review)}; window.__adopted = ${JSON.stringify(adopted)};`);
+    // What main says the ticks bring: the section's image.
+    await page.evaluate(
+      `window.__checked = (sel) => sel.sections ? { ok: true, revision: 1, carried: { components: [], media: ['shore'], styles: [] } } : { ok: true, revision: 1 }`
+    );
 
     // The branch on the canvas has nothing to take onto it.
     const use = (title: string) => page.getByRole('button', { name: `Use “${title}” on the canvas` });
@@ -501,6 +508,19 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     expect(await dialog.locator('[data-adopt-style] input:checked').count()).toBe(2);
     await dialog.getByRole('checkbox', { name: 'Pricing table' }).check();
     await expect.poll(() => apply.textContent()).toBe('Apply 3 changes');
+    // Before applying, the list says what the ticks bring that wasn't ticked.
+    const said = dialog.locator('[data-adopt-check]');
+    await expect.poll(() => said.textContent()).toContain('They also bring what they need: “shore” from the media library.');
+    // A pick main can't apply says why, and can't be applied.
+    await page.evaluate(`window.__checked = { ok: false, message: 'The “Promo” component is different here.' }`);
+    await dialog.getByRole('checkbox', { name: 'All colors' }).uncheck();
+    await expect.poll(() => said.textContent()).toContain('The “Promo” component is different here.');
+    expect(await apply.isDisabled()).toBe(true);
+    await page.evaluate(
+      `window.__checked = (sel) => sel.sections ? { ok: true, revision: 1, carried: { components: [], media: ['shore'], styles: [] } } : { ok: true, revision: 1 }`
+    );
+    await dialog.getByRole('checkbox', { name: 'All colors' }).check();
+    await expect.poll(() => said.textContent()).toContain('“shore” from the media library');
     await apply.click();
     await dialog.waitFor({ state: 'detached' });
     expect(await page.evaluate('window.__adopts')).toEqual([
@@ -528,5 +548,38 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     expect(await page.evaluate('window.__adopts[1].selection')).toEqual({ whole: true });
     // The stage stays open, every artboard with it.
     expect(await cards().count()).toBe(3);
+  });
+
+  it('holds back every style, the group’s own tick included, of a branch on another theme (#5177)', async () => {
+    await shown();
+    const review = {
+      ok: true,
+      otherTheme: true,
+      stamp: { conversationId: 'c_coastal', into: 'c_bold', head: 'b'.repeat(64), revision: 1 },
+      diff: {
+        tokens: {
+          color: [{ id: 'color.brand', label: 'Brand', group: 'color', before: '#123456', after: '#0b3d2e' }],
+          typography: [],
+          spacing: [],
+          shape: []
+        },
+        pages: [],
+        definitions: [],
+        counts: { color: 1, typography: 0, spacing: 0, shape: 0, pages: 0, sections: 0, components: 0 }
+      }
+    };
+    await page.evaluate(`window.__review = ${JSON.stringify(review)}; window.__checked = { ok: true, revision: 1 };`);
+    await page.getByRole('button', { name: 'Use “Coastal” on the canvas' }).click();
+    await page
+      .getByRole('menu', { name: 'Use “Coastal”' })
+      .getByRole('menuitem', { name: /Choose changes/ })
+      .click();
+    const dialog = page.getByRole('dialog', { name: 'Choose changes from “Coastal”' });
+    await dialog.getByText('is on another theme').waitFor();
+    // A legend's controls escape its fieldset's disabling: this one is disabled itself.
+    expect(await dialog.getByRole('checkbox', { name: 'All colors' }).isDisabled()).toBe(true);
+    expect(await dialog.locator('[data-adopt-style] input').isDisabled()).toBe(true);
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
   });
 });

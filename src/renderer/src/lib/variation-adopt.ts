@@ -43,25 +43,41 @@ export interface StyleGroup {
   colorScheme?: { before: string; after: string };
 }
 
-/** A page the list offers, and the sections changed on it that can be taken on their own. */
+/**
+ * A page the list offers, the sections changed on it that can be taken on their own, and those the branch removed,
+ * which go only with the whole page.
+ */
 export interface PageRow {
   page: PageChange;
   sections: SectionChange[];
+  removed: SectionChange[];
 }
 
 /** The changes of a review that can be picked, styles first. */
 export function adoptRows(diff: DesignDiff): { styles: StyleGroup[]; pages: PageRow[] } {
   const styles: StyleGroup[] = [];
+  // With a dark palette on one side only, the dark colours differ because of it: they come with the palettes.
+  const single = (mode: string) => mode === 'single';
+  const darkFromPalettes = !!diff.colorScheme && single(diff.colorScheme.before) !== single(diff.colorScheme.after);
   for (const domain of DESIGN_DOMAINS) {
-    const rows = pickableTokens(diff, domain).map((first) => ({
-      id: first.id,
-      label: first.label,
-      changes: diff.tokens[domain].filter((t) => t.id === first.id)
-    }));
+    const rows = pickableTokens(diff, domain)
+      .map((first) => ({
+        id: first.id,
+        label: first.label,
+        changes: diff.tokens[domain].filter((t) => t.id === first.id && !(darkFromPalettes && t.scheme === 'dark'))
+      }))
+      .filter((row) => row.changes.length > 0);
     const scheme = domain === 'color' && diff.colorScheme ? { colorScheme: diff.colorScheme } : {};
     if (rows.length || scheme.colorScheme) styles.push({ domain, label: DOMAIN_LABELS[domain], styles: rows, ...scheme });
   }
-  return { styles, pages: pickablePages(diff).map((page) => ({ page, sections: pickableSections(page) })) };
+  return {
+    styles,
+    pages: pickablePages(diff).map((page) => ({
+      page,
+      sections: pickableSections(page),
+      removed: page.change === 'modified' ? page.sections.filter((s) => s.change === 'removed') : []
+    }))
+  };
 }
 
 /** What the author has ticked: styles by ID, the palettes, pages by ID, and sections by sectionKey. */
@@ -149,13 +165,27 @@ function listed(names: string[]): string {
   return shown.length <= 1 ? (shown[0] ?? '') : `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}`;
 }
 
-/** What the editor says once changes from variation `title` are applied, naming what came with them. */
-export function appliedMessage(title: string, whole: boolean, carried?: VariationCarried): string {
-  if (whole) return `Applied the design of “${title}”.`;
-  const needs = [
+/** What came, or would come, with picked changes, as names in a sentence. */
+function needed(carried?: VariationCarried): string[] {
+  return [
     ...(carried?.components ?? []).map((n) => `the “${n}” component`),
     ...(carried?.media ?? []).map((n) => `“${n}” from the media library`),
     ...(carried?.styles ?? []).map((n) => `the “${n}” style`)
   ];
+}
+
+/** What the editor says once changes from variation `title` are applied, naming what came with them. */
+export function appliedMessage(title: string, whole: boolean, carried?: VariationCarried): string {
+  if (whole) return `Applied the design of “${title}”.`;
+  const needs = needed(carried);
   return needs.length ? `Applied changes from “${title}”, with what they need: ${listed(needs)}.` : `Applied changes from “${title}”.`;
+}
+
+/** What the list says, before they are applied, of what the ticked changes bring that wasn't ticked: null for nothing. */
+export function bringsMessage(carried?: VariationCarried): string | null {
+  const needs = needed(carried);
+  // Every name here, not a count: the author decides on them before applying.
+  return needs.length
+    ? `They also bring what they need: ${needs.length > 1 ? `${needs.slice(0, -1).join(', ')} and ${needs.at(-1)}` : needs[0]}.`
+    : null;
 }

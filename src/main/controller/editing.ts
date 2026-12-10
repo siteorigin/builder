@@ -739,6 +739,14 @@ export class EditingCoordinator {
     return s.reviewVariation(conversationId, into);
   }
 
+  /** Whether a reviewed variation's pick can be applied now, and what it would bring (#5177), in the opening `key` only. */
+  async checkVariation(stamp: VariationStamp, selection: VariationSelection, title: string, key: string): Promise<AdoptVariationResult> {
+    const s = this.peers.lifecycle.openedAs(key);
+    if (!s) return { ok: false, message: 'That project is no longer open.' };
+    if (this.context.aiBusy()) return { ok: false, message: 'Wait for the AI to finish, then try again.' };
+    return s.checkVariation(stamp, selection, title);
+  }
+
   /** Apply a reviewed variation's design, or what was picked of it (#5177), in the opening `key` only. */
   async adoptVariation(stamp: VariationStamp, selection: VariationSelection, title: string, key: string): Promise<AdoptVariationResult> {
     const s = this.peers.lifecycle.openedAs(key);

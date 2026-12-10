@@ -5591,7 +5591,7 @@ export const INTERACTIONS: Interaction[] = [
       'dialog:Choose changes › Apply changes'
     ],
     outcome:
-      'Design Variations opens between the sidebars with the chat beside it, one live artboard per branch (the one on the canvas ringed), at the width chosen and scrolled together; a follow-up sent from a branch’s artboard updates that artboard alone; a branch’s whole design, or the style groups, sections and pages ticked of it, apply to the canvas as one Undo step with the components and media they need, leaving every branch as it was; Escape goes back to the single canvas',
+      'Design Variations opens between the sidebars with the chat beside it, one live artboard per branch (the one on the canvas ringed), at the width chosen and scrolled together; a follow-up sent from a branch’s artboard updates that artboard alone; a branch’s whole design, or the style groups, sections and pages ticked of it, apply to the canvas as one Undo step with the components and media they need (named before they are applied), leaving the branches they came from as they were; Escape goes back to the single canvas',
     scenario: 'Business starter · scripted model server',
     proof: [
       {

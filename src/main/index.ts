@@ -42,7 +42,7 @@ import type {
   SourceSettingsDraft
 } from '@shared/api';
 import { POST_IMPORT_SETTING_KEYS } from '@shared/api';
-import { variationSelection } from './project/session-adopt';
+import { variationSelection, variationStamp } from './project/session-adopt';
 import type { ApplyResult } from '@shared/ops';
 import type { LibraryFontRef } from '@catalogue/font-library';
 import { findTheme } from '@catalogue/index';
@@ -2995,24 +2995,19 @@ function registerIpc() {
       ? controller.reviewVariation(conversationId, into, key)
       : { ok: false, message: 'That design is no longer in this project.' }
   );
-  handle('project:adoptVariation', (stamp: unknown, selection: unknown, title: unknown, key: unknown) => {
-    const st = stamp as Record<string, unknown> | null;
+  // A stamp a review issued and a selection of its rows, each as a request may hold them; a design applied or checked.
+  const adoptArgs = (stamp: unknown, selection: unknown, title: unknown, key: unknown) => {
+    const st = variationStamp(stamp);
     const picked = variationSelection(selection);
-    return st &&
-      typeof st.conversationId === 'string' &&
-      typeof st.into === 'string' &&
-      typeof st.head === 'string' &&
-      Number.isSafeInteger(st.revision) &&
-      picked &&
-      typeof title === 'string' &&
-      typeof key === 'string'
-      ? controller.adoptVariation(
-          { conversationId: st.conversationId, into: st.into, head: st.head, revision: st.revision as number },
-          picked,
-          title.slice(0, 200),
-          key
-        )
-      : { ok: false, message: 'That is not a design to apply.' };
+    return st && picked && typeof title === 'string' && typeof key === 'string' ? { st, picked, title: title.slice(0, 200), key } : null;
+  };
+  handle('project:checkVariation', (stamp: unknown, selection: unknown, title: unknown, key: unknown) => {
+    const a = adoptArgs(stamp, selection, title, key);
+    return a ? controller.checkVariation(a.st, a.picked, a.title, a.key) : { ok: false, message: 'That is not a design to apply.' };
+  });
+  handle('project:adoptVariation', (stamp: unknown, selection: unknown, title: unknown, key: unknown) => {
+    const a = adoptArgs(stamp, selection, title, key);
+    return a ? controller.adoptVariation(a.st, a.picked, a.title, a.key) : { ok: false, message: 'That is not a design to apply.' };
   });
   const paths = (v: unknown): v is string[] => Array.isArray(v) && v.every((f) => typeof f === 'string');
   handle('project:restoreVersion', (id: unknown, revision: unknown, reviewed: unknown, key: unknown) => {

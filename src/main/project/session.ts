@@ -3319,6 +3319,10 @@ export class ProjectSession extends EventEmitter {
   reviewVariation(conversationId: string, into: string): Promise<VariationReview> {
     return variationAdoption.reviewVariation(this.host, conversationId, into);
   }
+  /** Whether a reviewed variation's pick can be applied now, and what would come with it, writing nothing (#5177). */
+  checkVariation(stamp: VariationStamp, selection: VariationSelection, title: string): Promise<AdoptVariationResult> {
+    return variationAdoption.checkVariation(this.host, stamp, selection, title);
+  }
   /** Apply a reviewed variation's whole design, or what was picked of it, as one History step (#5177). */
   adoptVariation(stamp: VariationStamp, selection: VariationSelection, title: string): Promise<AdoptVariationResult> {
     return variationAdoption.adoptVariation(this.host, stamp, selection, title);

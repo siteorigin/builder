@@ -10,7 +10,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { CircleAlert } from 'lucide-react';
 import type { TokenChange } from '@shared/design-diff';
-import { otherThemeRefusal, type VariationReview } from '@shared/variation-adopt';
+import { otherThemeRefusal, type AdoptVariationResult, type VariationReview } from '@shared/variation-adopt';
 import { api, toast, undoAction, useStore } from '../store';
 import { Modal, Spinner } from '../components/ui';
 import {
@@ -18,6 +18,7 @@ import {
   PALETTE_LABELS,
   adoptRows,
   appliedMessage,
+  bringsMessage,
   groupState,
   keptPicks,
   pickOf,
@@ -65,6 +66,11 @@ export function AdoptVariation({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [asked, setAsked] = useState(0);
+  // The comparison the list shows answers this one: while a newer one is being made, Apply waits for it.
+  const wanted = `${revision ?? ''}:${asked}`;
+  const [reviewedFor, setReviewedFor] = useState<string | null>(null);
+  // What applying the ticked changes would bring, or why it can't, as main answers for exactly these ticks.
+  const [checked, setChecked] = useState<{ for: string; result: AdoptVariationResult } | null>(null);
 
   // Compared as it opens, and again as the canvas changes or a review turns out to have moved on.
   useEffect(() => {
@@ -73,21 +79,52 @@ export function AdoptVariation({
       (r) => {
         if (!live) return;
         setReview(r);
+        setReviewedFor(wanted);
         if (r.ok) setPicks((was) => keptPicks(was, adoptRows(r.diff)));
       },
-      (e: Error) => live && setReview({ ok: false, message: e.message || 'The designs could not be compared.' })
+      (e: Error) => {
+        if (!live) return;
+        setReview({ ok: false, message: e.message || 'The designs could not be compared.' });
+        setReviewedFor(wanted);
+      }
     );
     return () => {
       live = false;
     };
-  }, [conversationId, into, opening, revision, asked]);
+  }, [conversationId, into, opening, wanted]);
 
   const rows = useMemo(() => (review?.ok ? adoptRows(review.diff) : null), [review]);
   const count = pickedCount(picks);
   const stylesHeld = review?.ok && review.otherTheme ? otherThemeRefusal(title) : null;
+  const current = reviewedFor === wanted;
+  const pickKey = review?.ok && count ? JSON.stringify([review.stamp, pickOf(picks)]) : null;
+
+  // Checked a moment after the ticks settle, so the list says what they bring before they are applied.
+  useEffect(() => {
+    if (!pickKey || !review?.ok || !current || held) return;
+    let live = true;
+    const timer = setTimeout(() => {
+      void api.project.checkVariation(review.stamp, pickOf(picks), title, opening).then(
+        (result) => {
+          if (!live) return;
+          if (result.stale) setAsked((n) => n + 1);
+          else setChecked({ for: pickKey, result });
+        },
+        () => undefined
+      );
+    }, 250);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+    // pickKey stands for the stamp and the ticks.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickKey, current, held, title, opening]);
+  const check = checked && checked.for === pickKey ? checked.result : null;
+  const refused = check && !check.ok ? (check.message ?? null) : null;
 
   const apply = async () => {
-    if (!review?.ok || !count || held || busy) return;
+    if (!review?.ok || !count || held || busy || !current || refused) return;
     setBusy(true);
     setProblem(null);
     try {
@@ -113,6 +150,11 @@ export function AdoptVariation({
   };
 
   const nothing = !!rows && !rows.styles.length && !rows.pages.length;
+  const brings = check?.ok
+    ? check.unchanged
+      ? 'The design on the canvas already has those changes.'
+      : bringsMessage(check.carried)
+    : null;
   const footer = (
     <>
       {held && review?.ok && !nothing && <span className="adopt-held">{held}</span>}
@@ -122,7 +164,7 @@ export function AdoptVariation({
       <button
         type="button"
         className="btn btn-primary"
-        disabled={!review?.ok || !count || !!held || busy}
+        disabled={!review?.ok || !count || !!held || busy || !current || !!refused}
         onClick={() => void apply()}
         data-adopt-apply
       >
@@ -155,7 +197,8 @@ export function AdoptVariation({
           </p>
         ) : (
           rows && (
-            <>
+            // Held still while the ticked changes are applied, so what is ticked is what goes.
+            <fieldset className="adopt-fields" disabled={busy}>
               {rows.styles.length > 0 && (
                 <section className="adopt-section" aria-labelledby={`${uid}-styles`}>
                   <h3 id={`${uid}-styles`}>Styles</h3>
@@ -169,6 +212,8 @@ export function AdoptVariation({
                             <MixedCheckbox
                               checked={state === 'all'}
                               mixed={state === 'some'}
+                              // A legend's own controls are left out of its fieldset's disabling, so it says so itself.
+                              disabled={!!stylesHeld || busy}
                               onChange={() => setPicks((p) => toggleGroup(group, p))}
                             />
                             <span className="adopt-name">All {group.label.toLowerCase()}</span>
@@ -220,7 +265,7 @@ export function AdoptVariation({
                 <section className="adopt-section" aria-labelledby={`${uid}-pages`}>
                   <h3 id={`${uid}-pages`}>Pages</h3>
                   <ul className="adopt-pages">
-                    {rows.pages.map(({ page, sections }) => {
+                    {rows.pages.map(({ page, sections, removed }) => {
                       const whole = picks.pages.has(page.id);
                       return (
                         <li key={page.id}>
@@ -228,9 +273,26 @@ export function AdoptVariation({
                             <input type="checkbox" checked={whole} onChange={() => setPicks((p) => togglePage(p, page.id))} />
                             {page.change === 'added' && <span className="badge">New page</span>}
                             <span className="adopt-name">{page.title}</span>
-                            <span className="adopt-route mono">{page.route}</span>
+                            <span className="adopt-values">
+                              {page.renamed && (
+                                <span className="adopt-value">
+                                  {page.renamed.from}
+                                  <span aria-label="becomes"> → </span>
+                                  {page.renamed.to}
+                                </span>
+                              )}
+                              {page.rerouted ? (
+                                <span className="adopt-value mono">
+                                  {page.rerouted.from}
+                                  <span aria-label="becomes"> → </span>
+                                  {page.rerouted.to}
+                                </span>
+                              ) : (
+                                <span className="adopt-route mono">{page.route}</span>
+                              )}
+                            </span>
                           </label>
-                          {sections.length > 0 && (
+                          {(sections.length > 0 || removed.length > 0) && (
                             <ul className="adopt-sections" aria-label={`Sections of “${page.title}”`}>
                               {sections.map((sec) => (
                                 <li key={sec.id}>
@@ -247,6 +309,13 @@ export function AdoptVariation({
                                   </label>
                                 </li>
                               ))}
+                              {removed.map((sec) => (
+                                <li key={sec.id} className="adopt-row adopt-removed" data-adopt-removed={sec.id}>
+                                  <span className="badge">Removed</span>
+                                  <span className="adopt-name">{sec.label}</span>
+                                  <span className="adopt-note-inline">Goes only with the whole page</span>
+                                </li>
+                              ))}
                             </ul>
                           )}
                         </li>
@@ -255,8 +324,13 @@ export function AdoptVariation({
                   </ul>
                 </section>
               )}
-            </>
+            </fieldset>
           )
+        )}
+        {review?.ok && !problem && (refused || brings) && (
+          <p className={refused ? 'adopt-problem' : 'adopt-brings'} role="status" data-adopt-check>
+            {refused && <CircleAlert aria-hidden="true" />} {refused ?? brings}
+          </p>
         )}
         {problem && (
           <p className="adopt-problem" role="alert">
@@ -269,17 +343,30 @@ export function AdoptVariation({
 }
 
 /** A checkbox that also shows part of its group ticked. */
-function MixedCheckbox({ checked, mixed, onChange }: { checked: boolean; mixed: boolean; onChange: () => void }) {
+function MixedCheckbox({
+  checked,
+  mixed,
+  disabled,
+  onChange
+}: {
+  checked: boolean;
+  mixed: boolean;
+  disabled?: boolean;
+  onChange: () => void;
+}) {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (ref.current) ref.current.indeterminate = mixed;
   }, [mixed]);
-  return <input ref={ref} type="checkbox" checked={checked} aria-checked={mixed ? 'mixed' : checked} onChange={onChange} />;
+  return (
+    <input ref={ref} type="checkbox" checked={checked} aria-checked={mixed ? 'mixed' : checked} disabled={disabled} onChange={onChange} />
+  );
 }
 
 /** A style's value on the canvas and in the variation, a colour shown as a swatch beside its value. */
 function Values({ change }: { change: TokenChange }) {
-  // A font is named by its family, the rest by their value as CSS has it.
+  // A font is named by its family when that is what changed, the rest (and a font whose family stayed) by their value.
+  const families = change.family && change.family.before !== change.family.after ? change.family : undefined;
   const side = (v: string | null, family: string | null | undefined) =>
     v === null ? (
       <span className="adopt-none">none</span>
@@ -292,9 +379,9 @@ function Values({ change }: { change: TokenChange }) {
   return (
     <span className="adopt-value">
       {change.scheme === 'dark' && <span className="adopt-scheme">Dark:</span>}
-      {side(change.before, change.family?.before)}
+      {side(change.before, families?.before)}
       <span aria-label="becomes"> → </span>
-      {side(change.after, change.family?.after)}
+      {side(change.after, families?.after)}
     </span>
   );
 }

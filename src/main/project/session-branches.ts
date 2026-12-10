@@ -608,7 +608,7 @@ async function checkoutNow(session: BranchesHost, id: string, ask: CheckoutAsk):
  * what its entries need, a post crediting an author the directory lacks, or a component taken away that an API
  * endpoint left in place may import. Null when it can.
  */
-async function loadProblem(session: BranchesHost, next: ProjectState): Promise<string | null> {
+export async function loadProblem(session: Pick<BranchesHost, 'state' | 'coreOf' | 'dir'>, next: ProjectState): Promise<string | null> {
   const now = session.state;
   const fatal = (s: ProjectState) => session.coreOf(s).core.filter((d) => d.severity === 'error' && FATAL_CODES.has(d.code));
   const already = new Set(fatal(now).map((d) => d.message));

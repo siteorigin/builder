@@ -83,9 +83,16 @@ export function pickableTokens(diff: DesignDiff, domain: DesignDomain): TokenCha
   return out;
 }
 
-/** The sections of a changed page that can be picked on their own: those added, or changed inside. */
+/**
+ * The sections of a changed page that can be picked on their own: those added, or changed inside (one the branch also
+ * moved among the others included: picked, its changes apply where the section is here).
+ */
 export const pickableSections = (page: PageChange): SectionChange[] =>
-  page.change === 'modified' ? page.sections.filter((s) => s.change === 'added' || s.change === 'modified') : [];
+  page.change === 'modified'
+    ? page.sections.filter(
+        (s) => s.change === 'added' || s.change === 'modified' || (s.change === 'moved' && (s.edits > 0 || s.components.length > 0))
+      )
+    : [];
 
 /** The pages of a diff that can be picked: those the branch added or changed (one it removed is left as it is). */
 export const pickablePages = (diff: DesignDiff): PageChange[] => diff.pages.filter((p) => p.change !== 'removed');

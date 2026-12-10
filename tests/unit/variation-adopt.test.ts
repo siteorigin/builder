@@ -8,6 +8,7 @@ import {
   NO_PICKS,
   adoptRows,
   appliedMessage,
+  bringsMessage,
   groupState,
   keptPicks,
   pickOf,
@@ -49,7 +50,8 @@ const DIFF: DesignDiff = {
         { id: 'n_hero', label: 'Hero', change: 'modified', index: 0, components: [], edits: 2 },
         { id: 'n_new', label: 'Pricing', change: 'added', index: 1, components: [], edits: 0 },
         { id: 'n_moved', label: 'Footer note', change: 'moved', index: 2, components: [], edits: 0 },
-        { id: 'n_gone', label: 'Banner', change: 'removed', index: 3, components: [], edits: 0 }
+        { id: 'n_gone', label: 'Banner', change: 'removed', index: 3, components: [], edits: 0 },
+        { id: 'n_shifted', label: 'Testimonials', change: 'moved', index: 4, components: [], edits: 3 }
       ]
     },
     { id: 'p_faq', title: 'FAQ', route: '/faq/', change: 'added', sections: [] },
@@ -61,23 +63,45 @@ const DIFF: DesignDiff = {
 
 describe('choosing changes from a variation (#5177)', () => {
   it('lists each changed style once with its light and dark changes, and the pages and sections that can be taken', () => {
-    const rows = adoptRows(DIFF);
-    expect(rows.styles.map((g) => [g.label, g.styles.map((s) => [s.id, s.changes.length]), g.colorScheme])).toEqual([
+    // Both sides with a dark palette: a colour's dark change is its own.
+    const both = adoptRows({ ...DIFF, colorScheme: { before: 'toggle', after: 'system' } });
+    expect(both.styles.map((g) => [g.label, g.styles.map((s) => [s.id, s.changes.length]), g.colorScheme])).toEqual([
       [
         'Colors',
         [
           ['color.brand', 2],
           ['color.accent', 1]
         ],
-        { before: 'single', after: 'system' }
+        { before: 'toggle', after: 'system' }
       ],
       ['Typography', [['font.display', 1]], undefined]
     ]);
-    // A page the branch removed is left as it is; so is a section it removed or only moved.
-    expect(rows.pages.map((r) => [r.page.id, r.sections.map((s) => s.id)])).toEqual([
-      ['p_home', ['n_hero', 'n_new']],
-      ['p_faq', []]
+    // A page the branch removed is left as it is; so is a section it removed or only moved. One it moved and changed is
+    // offered, and one it removed is listed as going with the whole page alone.
+    const rows = adoptRows(DIFF);
+    expect(rows.pages.map((r) => [r.page.id, r.sections.map((s) => s.id), r.removed.map((s) => s.id)])).toEqual([
+      ['p_home', ['n_hero', 'n_new', 'n_shifted'], ['n_gone']],
+      ['p_faq', [], []]
     ]);
+  });
+
+  it('leaves the dark colours a palette turned on or off changes to the palettes, not to each colour', () => {
+    // One palette on the canvas, light and dark in the variation: Brand's dark change is the palettes'.
+    const colors = adoptRows(DIFF).styles[0];
+    expect(colors.styles.map((s) => [s.id, s.changes.map((c) => c.scheme ?? 'light')])).toEqual([
+      ['color.brand', ['light']],
+      ['color.accent', ['light']]
+    ]);
+    expect(colors.colorScheme).toEqual({ before: 'single', after: 'system' });
+    // A colour whose only change is its dark one is not offered on its own then.
+    const darkOnly: DesignDiff = {
+      ...DIFF,
+      tokens: {
+        ...DIFF.tokens,
+        color: [{ id: 'color.ink', label: 'Ink', group: 'color', scheme: 'dark', before: '#000000', after: '#eeeeee' }]
+      }
+    };
+    expect(adoptRows(darkOnly).styles[0].styles).toEqual([]);
   });
 
   it('ticks a kind of style whole, palettes included, and clears it when it was all ticked', () => {
@@ -113,6 +137,14 @@ describe('choosing changes from a variation (#5177)', () => {
     expect(pickOf(keptPicks({ ...picks, colorScheme: true }, adoptRows(smaller)))).toEqual({
       sections: [{ pageId: 'p_home', sectionId: 'n_new' }]
     });
+  });
+
+  it('says what the ticked changes bring before they are applied', () => {
+    expect(bringsMessage(undefined)).toBeNull();
+    expect(bringsMessage({ components: [], media: [], styles: [] })).toBeNull();
+    expect(bringsMessage({ components: ['Section'], media: ['shore', 'reef'], styles: ['Brand'] })).toBe(
+      'They also bring what they need: the “Section” component, “shore” from the media library, “reef” from the media library and the “Brand” style.'
+    );
   });
 
   it('says what came with the changes applied', () => {

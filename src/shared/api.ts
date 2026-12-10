@@ -4909,6 +4909,16 @@ export interface BuilderApi {
      */
     reviewVariation(conversationId: string, into: string, workspaceKey: string): Promise<VariationReview>;
     /**
+     * Whether what was picked of the variation a review stamped (#5177) can be applied now, and what would come with it:
+     * the answer adoptVariation would give, with nothing changed. Asked as the author ticks.
+     */
+    checkVariation(
+      stamp: VariationStamp,
+      selection: VariationSelection,
+      title: string,
+      workspaceKey: string
+    ): Promise<AdoptVariationResult>;
+    /**
      * Apply the whole design of the variation a review stamped (#5177), or what was picked of it (`title` names it in
      * History), to the site on the canvas as one Undo step of the open conversation's branch, with whatever the picked
      * items need. The branch it came from keeps its head. Anything moved on since the review is `stale`.

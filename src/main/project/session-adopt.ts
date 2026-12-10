@@ -30,7 +30,7 @@ import { getTheme, themePinProblem } from '@catalogue/index';
 import { CONTENT_MODE_UNLOCK, contentModeOn } from '@pipeline/content-mode';
 import { introducedDiagnostics, refusalText } from '@pipeline/validate';
 import { branchOf, CONVERSATION_ID, type Manifest } from './design-state';
-import { BRANCH_STATE_DAMAGED, BRANCH_STATE_GONE, designStateSite, type BranchesHost } from './session-branches';
+import { BRANCH_STATE_DAMAGED, BRANCH_STATE_GONE, designStateSite, loadProblem, type BranchesHost } from './session-branches';
 import type { SavedVersionsHost } from './session-saved-versions';
 import { DiskConflictError, LOCK_UNCHECKED } from './session-shared';
 import { stateToDocs } from './documents';
@@ -39,7 +39,7 @@ import { safeJoin, sha } from './fsutil';
 /** What adopting needs of the project session: ProjectSession itself, as its delegates hand it over. */
 export type AdoptHost = Pick<
   BranchesHost,
-  'dir' | 'history' | 'branchOwner' | 'branchWanted' | 'unsettled' | 'designManifest' | 'getBlob' | 'serialize'
+  'dir' | 'history' | 'branchOwner' | 'branchWanted' | 'unsettled' | 'designManifest' | 'getBlob' | 'serialize' | 'coreOf'
 > &
   Pick<
     SavedVersionsHost,
@@ -52,8 +52,12 @@ const STALE: AdoptVariationResult = { ok: false, stale: true, message: VARIATION
  * the other keeps it there), so nothing applied now would land on the open conversation's design.
  */
 export const CANVAS_ELSEWHERE = 'The canvas holds another conversation’s design while the AI works on it. Try again once it has finished.';
+/** Said when the chat has opened another conversation since the stage was drawn. */
+export const CHAT_MOVED = 'Another conversation is open in the chat now, so nothing was compared.';
 /** Whether the site holds conversation `id`'s design, and the chat has it open (#5170): saves go to its branch. */
 const holds = (session: AdoptHost, id: string) => session.branchOwner === id && session.branchWanted === id;
+/** A design state's reference: the SHA-256 of its manifest. */
+const STATE_REF = /^[0-9a-f]{64}$/;
 const quoted = (s: string) => `“${s}”`;
 const shortName = (name: string) => (name.length > 50 ? `${name.slice(0, 49).trimEnd()}…` : name);
 
@@ -99,12 +103,13 @@ export function reviewVariation(session: AdoptHost, conversationId: string, into
   return session.serialize(async (): Promise<VariationReview> => {
     if (!CONVERSATION_ID.test(conversationId) || !CONVERSATION_ID.test(into)) return { ok: false, message: BRANCH_STATE_GONE };
     if (conversationId === into) return { ok: false, message: 'That design is the one on the canvas.' };
+    if (session.branchWanted !== into) return { ok: false, message: CHAT_MOVED };
     if (!holds(session, into)) return { ok: false, message: CANVAS_ELSEWHERE };
     const head = branchOf(session.history, conversationId)?.head;
     if (!head) return { ok: false, message: BRANCH_STATE_GONE };
-    const read = await designStateSite(session, head);
+    const read = await branchDesign(session, head);
     if (!read.ok) return { ok: false, message: unreadable(read.message) };
-    const diff = diffDesign(sideOf(session.state), sideOf(read.state, await storedThemeTokens(session, read.manifest)));
+    const diff = diffDesign(sideOf(session.state), sideOf(read.state, read.themeTokens));
     return {
       ok: true,
       stamp: { conversationId, into, head, revision: session.revision },
@@ -112,6 +117,17 @@ export function reviewVariation(session: AdoptHost, conversationId: string, into
       ...(read.state.site.themeId !== session.state.site.themeId ? { otherTheme: true as const } : {})
     };
   }, false);
+}
+
+/** A stamp as a request may hold one: two conversations' IDs, a design state's reference and a revision. */
+export function variationStamp(raw: unknown): VariationStamp | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const { conversationId, into, head, revision } = raw as Record<string, unknown>;
+  if (typeof conversationId !== 'string' || !CONVERSATION_ID.test(conversationId)) return null;
+  if (typeof into !== 'string' || !CONVERSATION_ID.test(into) || into === conversationId) return null;
+  if (typeof head !== 'string' || !STATE_REF.test(head)) return null;
+  if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) return null;
+  return { conversationId, into, head, revision };
 }
 
 /** A selection as a request may hold one: the whole design, or IDs of each kind, none past MAX_PICKED. */
@@ -155,18 +171,21 @@ function libraryFiles(state: ProjectState, id: string): string[] {
 }
 
 /**
- * The first library item `next` brings, or has differently, whose file is not in the project folder now: a design
- * state holds documents, never media, so a file deleted since can't come back with it.
+ * The first library item `next` brings, has differently, or `used` names (one picked items use that the site had
+ * already), whose file is not in the project folder now as a file of its own: a design state holds documents, never
+ * media, so a file deleted since can't come back with it, and a link in its place is never exported.
  */
-async function missingMedium(dir: string, state: ProjectState, next: ProjectState): Promise<string | null> {
-  for (const [id, rec] of Object.entries(next.assets.assets)) {
-    if (sameValue(Object.hasOwn(state.assets.assets, id) ? state.assets.assets[id] : undefined, rec)) continue;
+async function missingMedium(dir: string, state: ProjectState, next: ProjectState, used: readonly string[] = []): Promise<string | null> {
+  const check = new Set(used.filter((id) => Object.hasOwn(next.assets.assets, id)));
+  for (const [id, rec] of Object.entries(next.assets.assets))
+    if (!sameValue(Object.hasOwn(state.assets.assets, id) ? state.assets.assets[id] : undefined, rec)) check.add(id);
+  for (const id of check) {
     for (const file of libraryFiles(next, id)) {
-      const found = await fs.stat(safeJoin(dir, file)).then(
+      const found = await fs.lstat(safeJoin(dir, file)).then(
         (st) => st.isFile(),
         () => false
       );
-      if (!found) return rec.name || file;
+      if (!found) return next.assets.assets[id].name || file;
     }
   }
   return null;
@@ -194,6 +213,108 @@ function carriedNames(next: ProjectState, source: ProjectState, ids: { component
 }
 
 /**
+ * A branch's design as the session last read it for a review, a check or an apply: read again once the head moves, or
+ * the project does (a theme installed since reads it otherwise).
+ */
+const lastRead = new WeakMap<AdoptHost, { key: string; read: BranchDesign }>();
+
+/** A branch's design read whole, with its theme's styles as it stored them (#5171), or why it can't be read. */
+type BranchDesign = { ok: true; state: ProjectState; themeTokens?: TokenDef[] } | { ok: false; message: string };
+
+/** The design of the branch whose head is `head`, from History's blob store: one state is never changed once stored. */
+async function branchDesign(session: AdoptHost, head: string): Promise<BranchDesign> {
+  const key = `${head}:${session.revision}`;
+  const was = lastRead.get(session);
+  if (was?.key === key) return was.read;
+  const site = await designStateSite(session, head);
+  if (!site.ok) return site;
+  const read: BranchDesign = { ok: true, state: site.state, themeTokens: await storedThemeTokens(session, site.manifest) };
+  lastRead.set(session, { key, read });
+  return read;
+}
+
+/** What applying would leave, checked, or the answer to give instead (a refusal, stale, or nothing to change). */
+type Plan = { next: ProjectState; carried?: VariationCarried; label: string } | AdoptVariationResult;
+
+/**
+ * What applying `selection` of the stamped variation, called `title`, would leave, and every check it must pass: the
+ * project writable now, the review not moved on from, nothing broken, every medium it uses in the project folder.
+ * Writes nothing. Run in the session's queue.
+ */
+async function planAdopt(session: AdoptHost, stamp: VariationStamp, selection: VariationSelection, title: string): Promise<Plan> {
+  const refuse = (message: string): AdoptVariationResult => ({ ok: false, message });
+  const blocked = await session.writeBlocked();
+  if (blocked) return refuse(blocked.error?.message ?? LOCK_UNCHECKED);
+  // The documents hold the AI's provisional work while it runs.
+  if (session.activeRun) return refuse('Wait for the AI to finish, then try again.');
+  const head = branchOf(session.history, stamp.conversationId)?.head;
+  if (stamp.conversationId === stamp.into) return refuse('That design is the one on the canvas.');
+  if (stamp.revision !== session.revision || !holds(session, stamp.into) || !head || head !== stamp.head) return STALE;
+  const name = shortName(title.trim() || 'that branch');
+  if (contentModeOn(session.state)) return refuse(`Applying ${quoted(name)} changes the site’s design. ${CONTENT_MODE_UNLOCK}`);
+  const read = await branchDesign(session, head);
+  if (!read.ok) return refuse(unreadable(read.message));
+  const state = session.state;
+  let next: ProjectState;
+  let carried: VariationCarried | undefined;
+  let used: string[] = [];
+  try {
+    if (selection.whole) next = adoptWhole(state, read.state);
+    else {
+      const r = adoptPicked(state, read.state, selection, name, { themeTokens: read.themeTokens });
+      next = r.state;
+      used = r.used;
+      carried = carriedNames(r.state, read.state, r.carried);
+    }
+  } catch (e) {
+    if (e instanceof EngineError) return refuse(e.message);
+    throw e;
+  }
+  if (sameDocs(state, next)) return { ok: true, unchanged: true, revision: session.revision };
+  const what = selection.whole ? `${quoted(name)}’s design` : `What was picked from ${quoted(name)}`;
+  const pin = themePinProblem(next);
+  if (pin) return refuse(pin);
+  // A post crediting an author the directory doesn't have: refused, as an edit is.
+  const unnamed = newAuthorReferencesProblem(state, next);
+  if (unnamed) return refuse(`${what} can’t be applied: ${unnamed}`);
+  // As a conversation's design put on the site is checked (#5170): a project that couldn't be opened again, a synced
+  // collection stranded, a component taken away that an API endpoint may import.
+  const load = await loadProblem(session, next);
+  if (load) return refuse(`${what} can’t be applied: ${load}`);
+  // What it brings must still make sense with the site as it is now: refused for anything it would break, as an edit is.
+  const introduced = introducedDiagnostics(session.savingProblems(state), session.savingProblems(next));
+  if (introduced.length) return refuse(`${what} can’t be applied: ${refusalText(next, introduced)}`);
+  const missing = await missingMedium(session.dir, state, next, used);
+  if (missing) return refuse(`${what} can’t be applied: ${quoted(missing)} is no longer in the project folder.`);
+  // Those checks read the project as loaded: a document changed on disk and not loaded yet makes them stale.
+  const unloaded = await session.unloadedEdit(new Set());
+  if (unloaded) return { ...STALE, message: `${unloaded} changed outside the app, so nothing was applied. Try again once it has loaded.` };
+  return {
+    next,
+    ...(carried ? { carried } : {}),
+    label: selection.whole ? `Apply ${quoted(name)} design` : `Apply changes from ${quoted(name)}`
+  };
+}
+
+/**
+ * Whether what `selection` names of the stamped variation can be applied now, and what would come with it (#5177): the
+ * answer applying would give, with nothing written. The dialog asks as the author ticks, so they see what a pick brings
+ * and why one can't be applied before they apply it.
+ */
+export function checkVariation(
+  session: AdoptHost,
+  stamp: VariationStamp,
+  selection: VariationSelection,
+  title: string
+): Promise<AdoptVariationResult> {
+  return session.serialize(async (): Promise<AdoptVariationResult> => {
+    const plan = await planAdopt(session, stamp, selection, title);
+    if (!('next' in plan)) return plan;
+    return { ok: true, revision: session.revision, ...(plan.carried ? { carried: plan.carried } : {}) };
+  }, false);
+}
+
+/**
  * Apply what `selection` names of the variation the review stamped `stamp` (#5177), called `title`, to the site on the
  * canvas, as one History step of conversation `stamp.into`'s. Refused, with nothing changed, when the project can't be
  * written now (an AI request at work, Content mode, read-only), when the branch, the site or the open conversation has
@@ -206,54 +327,18 @@ export function adoptVariation(
   title: string
 ): Promise<AdoptVariationResult> {
   return session.serialize(async (): Promise<AdoptVariationResult> => {
-    const refuse = (message: string): AdoptVariationResult => ({ ok: false, message });
-    const blocked = await session.writeBlocked();
-    if (blocked) return refuse(blocked.error?.message ?? LOCK_UNCHECKED);
-    // The documents hold the AI's provisional work while it runs.
-    if (session.activeRun) return refuse('Wait for the AI to finish, then try again.');
-    const head = branchOf(session.history, stamp.conversationId)?.head;
-    if (stamp.revision !== session.revision || !holds(session, stamp.into) || !head || head !== stamp.head) return STALE;
-    const name = shortName(title.trim() || 'that branch');
-    if (contentModeOn(session.state)) return refuse(`Applying ${quoted(name)} changes the site’s design. ${CONTENT_MODE_UNLOCK}`);
-    const read = await designStateSite(session, head);
-    if (!read.ok) return refuse(unreadable(read.message));
-    const state = session.state;
-    let next: ProjectState;
-    let carried: VariationCarried | undefined;
-    try {
-      if (selection.whole) next = adoptWhole(state, read.state);
-      else {
-        const r = adoptPicked(state, read.state, selection, name);
-        next = r.state;
-        carried = carriedNames(r.state, read.state, r.carried);
-      }
-    } catch (e) {
-      if (e instanceof EngineError) return refuse(e.message);
-      throw e;
-    }
-    if (sameDocs(state, next)) return { ok: true, unchanged: true, revision: session.revision };
-    const what = selection.whole ? `${quoted(name)}’s design` : `What was picked from ${quoted(name)}`;
-    const pin = themePinProblem(next);
-    if (pin) return refuse(pin);
-    // A post crediting an author the directory doesn't have: refused, as an edit is.
-    const unnamed = newAuthorReferencesProblem(state, next);
-    if (unnamed) return refuse(`${what} can’t be applied: ${unnamed}`);
-    // What it brings must still make sense with the site as it is now: refused for anything it would break, as an edit is.
-    const introduced = introducedDiagnostics(session.savingProblems(state), session.savingProblems(next));
-    if (introduced.length) return refuse(`${what} can’t be applied: ${refusalText(next, introduced)}`);
-    const missing = await missingMedium(session.dir, state, next);
-    if (missing) return refuse(`${what} can’t be applied: ${quoted(missing)} is no longer in the project folder.`);
-    // Those checks read the project as loaded: a document changed on disk and not loaded yet makes them stale.
-    const unloaded = await session.unloadedEdit(new Set());
-    if (unloaded)
-      return { ...STALE, message: `${unloaded} changed outside the app, so nothing was applied. Try again once it has loaded.` };
+    const plan = await planAdopt(session, stamp, selection, title);
+    if (!('next' in plan)) return plan;
     let entryId: string | undefined;
     try {
-      const ev = await session.persist(next, {
-        label: selection.whole ? `Apply ${quoted(name)} design` : `Apply changes from ${quoted(name)}`,
+      const ev = await session.persist(plan.next, {
+        label: plan.label,
         source: 'user',
         // Until it is written, so an edit made outside the app meanwhile still holds it up.
         wholeProject: true,
+        // A whole design is put on the site as a conversation's is (#5170): Undo and Redo bring back the synced
+        // collections it held, as they were.
+        ...(selection.whole ? { restore: true as const } : {}),
         // The open conversation's branch, as the review was made in: never the one adopted from.
         branch: stamp.into
       });
@@ -262,6 +347,6 @@ export function adoptVariation(
       if (e instanceof DiskConflictError && !session.unsettled) return { ...STALE, message: session.diskConflict(e).message };
       throw e;
     }
-    return { ok: true, revision: session.revision, ...(entryId ? { entryId } : {}), ...(carried ? { carried } : {}) };
+    return { ok: true, revision: session.revision, ...(entryId ? { entryId } : {}), ...(plan.carried ? { carried: plan.carried } : {}) };
   });
 }

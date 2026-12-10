@@ -1404,6 +1404,10 @@ export class Controller {
     return this.editing.reviewVariation(conversationId, into, key);
   }
 
+  checkVariation(stamp: VariationStamp, selection: VariationSelection, title: string, key: string): Promise<AdoptVariationResult> {
+    return this.editing.checkVariation(stamp, selection, title, key);
+  }
+
   adoptVariation(stamp: VariationStamp, selection: VariationSelection, title: string, key: string): Promise<AdoptVariationResult> {
     return this.editing.adoptVariation(stamp, selection, title, key);
   }

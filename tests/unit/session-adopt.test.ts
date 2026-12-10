@@ -12,7 +12,7 @@ import type { EditOperation } from '@shared/ops';
 import { VARIATION_STALE, type VariationReview } from '@shared/variation-adopt';
 import { createStarterState } from '@catalogue/starters';
 import { ProjectSession } from '../../src/main/project/session';
-import { CANVAS_ELSEWHERE } from '../../src/main/project/session-adopt';
+import { CANVAS_ELSEWHERE, CHAT_MOVED, variationStamp } from '../../src/main/project/session-adopt';
 
 const dirs: string[] = [];
 const open: ProjectSession[] = [];
@@ -198,11 +198,55 @@ describe('adopting a design variation (#5177)', () => {
     const before = { revision: s.revision, heads: heads(dir) };
     expect(await s.adoptVariation({ ...r.stamp, revision: r.stamp.revision - 1 }, { whole: true }, 'Bold')).toEqual(stale);
     expect(await s.adoptVariation({ ...r.stamp, head: '0'.repeat(64) }, { whole: true }, 'Bold')).toEqual(stale);
-    // The site holds another conversation's design now: nothing lands on c_a's, and nothing is compared with it.
+    // The chat has another conversation open now: nothing lands on c_a's design, and nothing is compared with it.
     await s.ownBranch('c_c');
     expect(await s.adoptVariation(r.stamp, { whole: true }, 'Bold')).toEqual(stale);
+    expect(await s.reviewVariation('c_b', 'c_a')).toEqual({ ok: false, message: CHAT_MOVED });
+    // c_a open in the chat while the site holds another's design (a request at work in it keeps it there, #5170).
+    await s.ownBranch('c_a');
+    const owner = s as unknown as { branchOwner: string | null };
+    owner.branchOwner = 'c_c';
+    expect(await s.adoptVariation(r.stamp, { whole: true }, 'Bold')).toEqual(stale);
     expect(await s.reviewVariation('c_b', 'c_a')).toEqual({ ok: false, message: CANVAS_ELSEWHERE });
+    owner.branchOwner = 'c_a';
+    // A stamp naming the open conversation as the one adopted from, which no review issues.
+    expect(
+      await s.adoptVariation({ ...r.stamp, conversationId: 'c_a', head: heads(dir).c_a.head! }, { tokens: ['color.brand'] }, 'A')
+    ).toEqual({
+      ok: false,
+      message: 'That design is the one on the canvas.'
+    });
     expect({ revision: s.revision, heads: heads(dir) }).toEqual(before);
+  });
+
+  it('takes from a request only a stamp a review could have issued', () => {
+    const stamp = { conversationId: 'c_b', into: 'c_a', head: 'a'.repeat(64), revision: 3 };
+    expect(variationStamp(stamp)).toEqual(stamp);
+    expect(variationStamp({ ...stamp, into: 'c_b' })).toBeNull();
+    expect(variationStamp({ ...stamp, head: 'not-a-state' })).toBeNull();
+    expect(variationStamp({ ...stamp, conversationId: '../c_b' })).toBeNull();
+    expect(variationStamp({ ...stamp, revision: -1 })).toBeNull();
+    expect(variationStamp(null)).toBeNull();
+  });
+
+  it('says what a pick would bring, or why it can’t be applied, writing nothing', async () => {
+    const { dir, s, home } = await variations();
+    const r = await review(s, 'c_c');
+    const before = { revision: s.revision, heads: heads(dir), entries: s.historyInfo().entries.length };
+    expect(await s.checkVariation(r.stamp, { sections: [{ pageId: home, sectionId: 'n_shore' }] }, 'Shore')).toEqual({
+      ok: true,
+      revision: s.revision,
+      carried: { components: ['Section'], media: ['shore'], styles: [] }
+    });
+    expect(await s.checkVariation(r.stamp, { sections: [{ pageId: home, sectionId: 'n_gone' }] }, 'Shore')).toEqual({
+      ok: false,
+      message: 'That section isn’t on “Home” in “Shore” now.'
+    });
+    expect(await s.checkVariation({ ...r.stamp, revision: r.stamp.revision - 1 }, { pages: [home] }, 'Shore')).toMatchObject({
+      stale: true
+    });
+    expect({ revision: s.revision, heads: heads(dir), entries: s.historyInfo().entries.length }).toEqual(before);
+    expect(s.state.assets.assets.a_shore).toBeUndefined();
   });
 
   it('refuses a section whose image is no longer in the project folder, changing nothing', async () => {
@@ -213,5 +257,14 @@ describe('adopting a design variation (#5177)', () => {
     expect(r).toEqual({ ok: false, message: 'What was picked from “Shore” can’t be applied: “shore” is no longer in the project folder.' });
     expect({ revision: s.revision, heads: heads(dir) }).toEqual(before);
     expect(s.state.assets.assets.a_shore).toBeUndefined();
+  });
+
+  it('refuses a section whose image the site has the same record of, but not the file', async () => {
+    const { dir, s, home } = await variations();
+    await ok(s.apply({ operations: [{ type: 'asset.add', asset: shore }] }, { label: 'Import shore' }));
+    rmSync(join(dir, 'static/assets', FILES[1]));
+    const r = await s.adoptVariation((await review(s, 'c_c')).stamp, { sections: [{ pageId: home, sectionId: 'n_shore' }] }, 'Shore');
+    expect(r).toEqual({ ok: false, message: 'What was picked from “Shore” can’t be applied: “shore” is no longer in the project folder.' });
+    expect(s.state.pages[home].rootIds).not.toContain('n_shore');
   });
 });
