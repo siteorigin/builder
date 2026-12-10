@@ -129,7 +129,7 @@ export function connectedList(
   const plan = opts.onDay && collection ? todayPlan(state, connection.query, here) : undefined;
   if (plan) {
     const entries = queriedEntries(state, plan.candidates, here);
-    const items = connectedItems(state, schema.fields, connection, collection, entries);
+    const items = connectedItems(state, schema.fields, connection, collection, entries, schema.titleField);
     const groups = most !== undefined && menuGroups(schema);
     const sel: DaySelection = {
       ops: plan.clauses.map((c) => c.op),
@@ -150,7 +150,7 @@ export function connectedList(
   }
   const found = collection ? queriedEntries(state, connection.query, here) : [];
   let entries = max === undefined ? found : found.slice(0, max);
-  let items = connectedItems(state, schema.fields, connection, collection, entries);
+  let items = connectedItems(state, schema.fields, connection, collection, entries, schema.titleField);
   // A menu shows no more entries at its top level than it takes there (#1931): the rows stop before the one too many.
   if (most !== undefined) {
     const under = menuGroups(schema) ? shownUnder(items) : items.map(() => false);

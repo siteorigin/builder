@@ -281,11 +281,15 @@ describe('a list property connected to a collection', () => {
       owner: home(s),
       nodeId: id,
       prop: 'items',
-      source: { query: { collectionId: 'projects' }, fields: { title: 'title', description: 'field.client' } }
+      source: { query: { collectionId: 'projects' }, fields: { description: 'field.client' } }
     });
     html = await serverHtml(generateProject(publishedState(s)), 'loops-services-client-');
     expect(html).toContain('Hart Family');
     expect(html).not.toContain(starter);
+    // The title left unmapped is each entry's own, never the starter "Service".
+    expect(html).toContain('The Old Mill');
+    expect(html).toContain('Dockside Offices');
+    expect(html).not.toMatch(/>\s*Service\s*</);
   });
 
   it('leaves an unmapped item field at its default unless that default is only sample copy (#5302)', () => {
@@ -319,6 +323,20 @@ describe('a list property connected to a collection', () => {
       Object.values(projects.entries)
     );
     expect(rich.map((it) => it.body)).toEqual(items.map(() => []));
+  });
+
+  it("names a menu's links by their entries' titles when the label is left unmapped, never with no words (#5302)", () => {
+    const s = studio();
+    const header = Object.values(s.components).find((d) => d.owner === 'theme' && d.componentId === 'shell.header')!;
+    const links = header.properties.links as ListProp;
+    expect(links.titleField).toBe('label');
+    expect(links.fields.label.sampleDefault).toBe(true);
+    const projects = s.collections.projects;
+    const entries = Object.values(projects.entries);
+    const items = connectedItems(s, links.fields, { fields: { link: 'entryLink' } }, projects, entries, links.titleField);
+    expect(items.map((it) => it.label)).toEqual(entries.map((e) => e.title));
+    expect(items.every((it) => typeof it.label === 'string' && it.label.length > 0)).toBe(true);
+    expect(items.some((it) => it.label === links.fields.label.default)).toBe(false);
   });
 
   it('keeps its own items while connected, and shows them again once disconnected', () => {
