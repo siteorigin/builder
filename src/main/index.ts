@@ -2512,10 +2512,10 @@ function registerIpc() {
   });
   handle('dialogs:chooseTokenFile', async () => {
     const r = await dialog.showOpenDialog(win!, {
-      title: 'Choose a design tokens file',
+      title: 'Choose a design tokens file or Figma variables export',
       buttonLabel: 'Read',
       properties: ['openFile'],
-      filters: [{ name: 'Design tokens (JSON)', extensions: ['json', 'tokens'] }]
+      filters: [{ name: 'Design tokens or Figma variables (JSON)', extensions: ['json', 'tokens'] }]
     });
     return r.canceled || !r.filePaths[0] ? { ok: false } : readTokenFile(r.filePaths[0]);
   });

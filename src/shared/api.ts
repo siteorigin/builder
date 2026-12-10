@@ -4161,8 +4161,11 @@ export interface SourceManifest {
 
 /** A file chosen for its rows: its name and text; or `ok: false`, with why it can't be read (none when nothing was chosen). */
 export type ChosenTableFile = { ok: true; name: string; text: string } | { ok: false; message?: string };
-/** A design tokens file chosen to import into Site styles (#5371): its name and text, or why it can't be read. */
-export type ChosenTokenFile = ChosenTableFile;
+/**
+ * A design tokens file (#5371) or Figma variables export (#5375) chosen to import into Site styles: its name, its text
+ * and its size on disk in bytes, or why it can't be read.
+ */
+export type ChosenTokenFile = { ok: true; name: string; text: string; bytes: number } | { ok: false; message?: string };
 
 /** Whether a Figma access token is saved on this computer (#5378), never the token itself; or why that can't be said. */
 export type FigmaTokenStatus = { ok: true; saved: boolean } | { ok: false; message: string };
@@ -4384,7 +4387,7 @@ export interface BuilderApi {
     chooseTableFile(): Promise<ChosenTableFile>;
     /** Choose a Figma node export (JSON) on this computer, for Insert to place as editable elements (#5377). */
     chooseFigmaFile(): Promise<ChosenTableFile>;
-    /** Choose a W3C design tokens (DTCG) file on this computer, to import into Site styles (#5371). */
+    /** Choose a W3C design tokens (DTCG) file or a saved Figma variables export on this computer, to import into Site styles (#5371, #5375). */
     chooseTokenFile(): Promise<ChosenTokenFile>;
     defaultProjectsFolder(): Promise<string>;
   };

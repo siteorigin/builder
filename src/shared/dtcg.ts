@@ -39,6 +39,8 @@ export interface DtcgSkip {
 /** A token of the file that comes in: the style it sets or adds. */
 export interface DtcgMapped {
   path: string;
+  /** What names it in its source, for pairing with another of its values: its DTCG path, or a Figma variable's ID. */
+  sourceId: string;
   id: string;
   group: TokenGroup;
   /** Whether it sets one of the theme's styles (else it is one of the author's own). */
@@ -487,8 +489,20 @@ const KIND_NAMES: Record<string, TokenGroup> = {
 const RADIUS_WORDS = /^(radius|radii|corner|corners|rounded|rounding|border-radius|corner-radius)$/;
 const SPACE_WORDS = /^(space|spaces|spacing|spacings|gap|gaps|gutter|gutters|padding|margin|margins|inset|stack|inline)$/;
 
-/** The kind of style a token of `type` at `steps` (as ID steps) makes, or why it makes none. */
-function groupOf(type: string, steps: string[], theme: ReadonlyMap<string, DtcgThemeToken>): { group: TokenGroup } | { reason: string } {
+/** Why a size is left out when nothing places it as spacing or a corner. */
+const UNPLACED_SIZE = 'Only spacing and corner sizes are imported: put this size in a group named spacing or radius.';
+
+/**
+ * The kind of style a token of `type` at `steps` (as ID steps) makes, or why it makes none. A size is spacing or a corner
+ * by the theme's style its path names, then by what its path calls it, then by `hint` (what its source says it is for).
+ */
+function groupOf(
+  type: string,
+  steps: string[],
+  theme: ReadonlyMap<string, DtcgThemeToken>,
+  hint?: 'space' | 'radius',
+  unplaced = UNPLACED_SIZE
+): { group: TokenGroup } | { reason: string } {
   if (type === 'color') return { group: 'color' };
   if (type === 'fontFamily') return { group: 'font' };
   if (type === 'typography') return { group: 'text' };
@@ -497,7 +511,8 @@ function groupOf(type: string, steps: string[], theme: ReadonlyMap<string, DtcgT
   if (named && (named.group === 'space' || named.group === 'radius')) return { group: named.group };
   if (steps.some((s) => RADIUS_WORDS.test(s))) return { group: 'radius' };
   if (steps.some((s) => SPACE_WORDS.test(s))) return { group: 'space' };
-  return { reason: 'Only spacing and corner sizes are imported: put this size in a group named spacing or radius.' };
+  if (hint) return { group: hint };
+  return { reason: unplaced };
 }
 
 /** The ID of a theme style the path would name: its first step read as `group` when it names that kind. */
@@ -512,7 +527,7 @@ function ownSteps(steps: string[], group: TokenGroup): string[] {
 }
 
 /** A style's name from its path: `palette.blue.500` is "Palette blue 500". */
-function labelOf(segments: string[], group: TokenGroup): string {
+function labelOf(segments: readonly string[], group: TokenGroup): string {
   const words = (KIND_NAMES[idStep(segments[0])] === group && segments.length > 1 ? segments.slice(1) : segments)
     .join(' ')
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
@@ -528,7 +543,7 @@ function labelOf(segments: string[], group: TokenGroup): string {
 // ---------------------------------------------------------------------------
 
 interface Candidate {
-  token: RawToken;
+  token: ImportEntry;
   group: TokenGroup;
   steps: string[];
   /** The value, aliases followed. */
@@ -549,69 +564,138 @@ function storable(id: string, group: TokenGroup, v: TokenValue, theme: boolean):
   return !!r && (theme ? Object.hasOwn(r.overrides, id) : r.custom.length === 1);
 }
 
-/** What a file's tokens come to before they are placed: each readable one, and each left out with why. */
-function readCandidates(
-  text: string,
-  themeById: ReadonlyMap<string, DtcgThemeToken>
-):
-  | { error: string }
-  | { candidates: Candidate[]; skipped: DtcgSkip[]; count: number; byPath: Map<string, RawToken>; resolve: (path: string) => Resolved } {
+/** A token, its aliases followed, as the import maps it onto Site styles: from a DTCG file, or a Figma variable. */
+export interface ImportEntry {
+  /** What names it in its source (`DtcgMapped.sourceId`). */
+  sourceId: string;
+  /** Its name as the review shows it. */
+  path: string;
+  /** The steps of the style it names. */
+  segments: readonly string[];
+  type: 'color' | 'fontFamily' | 'dimension' | 'typography';
+  value: unknown;
+  description?: string;
+  /** What its source says a size is for, when neither the theme nor its path says. */
+  hint?: 'space' | 'radius';
+}
+
+export interface MapOptions {
+  /** What was left out before mapping, said first. */
+  skipped?: DtcgSkip[];
+  /** A typography value as a text style; without it, typography is left out. */
+  typography?: (value: unknown) => { ok: true; value: TokenValue } | { ok: false; reason: string };
+  /** Why a size nothing places as spacing or a corner is left out. */
+  unplaced?: string;
+}
+
+/** A DTCG file's text parsed, or why it can't be. */
+function parseDtcg(text: string): { root: unknown } | { error: string } {
   if (text.length > DTCG_MAX_TEXT)
     return { error: `The file is larger than ${Math.round(DTCG_MAX_TEXT / 1_000_000)} MB, so it was not read.` };
-  let root: unknown;
   try {
-    root = JSON.parse(text);
+    return { root: JSON.parse(text) };
   } catch (e) {
     return { error: `The file is not JSON: ${(e as Error).message}` };
   }
+}
+
+/** What a parsed DTCG file's tokens come to before they are placed: each readable one, and each left out with why. */
+function rootCandidates(
+  root: unknown,
+  themeById: ReadonlyMap<string, DtcgThemeToken>
+): { error: string } | { candidates: Candidate[]; skipped: DtcgSkip[]; count: number } {
   if (!isRecord(root)) return { error: 'The file is not a design tokens file: it should hold groups of tokens.' };
   const skipped: DtcgSkip[] = [];
   const { tokens: raw, count } = collect(root, skipped);
   if (!raw.length && !skipped.length) return { error: 'The file holds no design tokens.' };
   const byPath = new Map(raw.map((t) => [t.path, t]));
   const resolve = resolver(byPath);
-
-  const candidates: Candidate[] = [];
+  const entries: (ImportEntry | DtcgSkip)[] = [];
   for (const t of raw) {
     const r = resolve(t.path);
-    if (!r.ok) {
-      skipped.push({ path: t.path, reason: r.reason });
+    if (!r.ok) entries.push({ path: t.path, reason: r.reason });
+    else if (!r.type) entries.push({ path: t.path, reason: 'It has no $type, on it or a group around it.' });
+    else if (!READ_TYPES.has(r.type))
+      entries.push({ path: t.path, reason: `${TYPE_NAMES[r.type] ?? `"${r.type.slice(0, 30)}" tokens`} are not imported. ${UNREAD}` });
+    else
+      entries.push({
+        sourceId: t.path,
+        path: t.path,
+        segments: t.segments,
+        type: r.type as ImportEntry['type'],
+        value: r.value,
+        ...(t.description ? { description: t.description } : {})
+      });
+  }
+  const { candidates } = candidatesOf(entries, themeById, { skipped, typography: (v) => typography(v, byPath, resolve) });
+  return { candidates, skipped, count };
+}
+
+/** What a DTCG file's text comes to before its tokens are placed. */
+function readCandidates(
+  text: string,
+  themeById: ReadonlyMap<string, DtcgThemeToken>
+): { error: string } | { candidates: Candidate[]; skipped: DtcgSkip[]; count: number } {
+  const parsed = parseDtcg(text);
+  return 'error' in parsed ? parsed : rootCandidates(parsed.root, themeById);
+}
+
+/** Each entry converted and given its kind of style, or left out with why (added to `options.skipped`, in order). */
+function candidatesOf(
+  entries: readonly (ImportEntry | DtcgSkip)[],
+  themeById: ReadonlyMap<string, DtcgThemeToken>,
+  options: MapOptions & { skipped: DtcgSkip[] }
+): { candidates: Candidate[] } {
+  const skipped = options.skipped;
+  const candidates: Candidate[] = [];
+  for (const e of entries) {
+    if (!('sourceId' in e)) {
+      skipped.push(e);
       continue;
     }
-    if (!r.type) {
-      skipped.push({ path: t.path, reason: 'It has no $type, on it or a group around it.' });
+    const steps = e.segments.map(idStep);
+    if (!steps.length || steps.some((x) => !x)) {
+      skipped.push({ path: e.path, reason: 'Its name has no letters or numbers to name a style by.' });
       continue;
     }
-    if (!READ_TYPES.has(r.type)) {
-      skipped.push({ path: t.path, reason: `${TYPE_NAMES[r.type] ?? `"${r.type.slice(0, 30)}" tokens`} are not imported. ${UNREAD}` });
-      continue;
-    }
-    const steps = t.segments.map(idStep);
-    if (steps.some((x) => !x)) {
-      skipped.push({ path: t.path, reason: 'Its name has no letters or numbers to name a style by.' });
-      continue;
-    }
-    const kind = groupOf(r.type, steps, themeById);
+    const kind = groupOf(e.type, steps, themeById, e.hint, options.unplaced);
     if ('reason' in kind) {
-      skipped.push({ path: t.path, reason: kind.reason });
+      skipped.push({ path: e.path, reason: kind.reason });
       continue;
     }
     const g = kind.group;
     const v =
       g === 'text'
-        ? typography(r.value, byPath, resolve)
+        ? (options.typography?.(e.value) ?? { ok: false as const, reason: `Typography is not imported. ${UNREAD}` })
         : g === 'color'
-          ? dtcgColor(r.value)
+          ? dtcgColor(e.value)
           : g === 'font'
-            ? dtcgFontFamily(r.value)
-            : dtcgDimension(r.value);
+            ? dtcgFontFamily(e.value)
+            : dtcgDimension(e.value);
     if (!v.ok) {
-      skipped.push({ path: t.path, reason: v.reason });
+      skipped.push({ path: e.path, reason: v.reason });
       continue;
     }
-    candidates.push({ token: t, group: g, steps, value: v.value });
+    candidates.push({ token: e, group: g, steps, value: v.value });
   }
-  return { candidates, skipped, count, byPath, resolve };
+  return { candidates };
+}
+
+/**
+ * Tokens of a file (`entries`, with what was left out on the way in their place) as saved styles for a site on a
+ * theme with styles `theme`: each converted, matched to a theme style its path names or added as the author's own,
+ * and checked as the saved-styles reader checks it. `count` is every token the file had.
+ */
+export function mapImportTokens(
+  entries: readonly (ImportEntry | DtcgSkip)[],
+  count: number,
+  theme: readonly DtcgThemeToken[],
+  options: MapOptions = {}
+): DtcgImport {
+  const themeById = new Map(theme.map((t) => [t.id, t]));
+  const skipped = [...(options.skipped ?? [])];
+  const { candidates } = candidatesOf(entries, themeById, { ...options, skipped });
+  return place(candidates, skipped, count, themeById);
 }
 
 /**
@@ -623,10 +707,31 @@ export function readDtcgTokens(
   theme: readonly DtcgThemeToken[],
   dark?: { text: string; mode: 'system' | 'toggle' }
 ): DtcgImport | { error: string } {
+  const parsed = parseDtcg(text);
+  return 'error' in parsed ? parsed : readDtcgRoot(parsed.root, theme, dark);
+}
+
+/** The tokens of a DTCG file already parsed (`root`, its JSON), as `readDtcgTokens` reads them. */
+export function readDtcgRoot(
+  root: unknown,
+  theme: readonly DtcgThemeToken[],
+  dark?: { text: string; mode: 'system' | 'toggle' }
+): DtcgImport | { error: string } {
   const themeById = new Map(theme.map((t) => [t.id, t]));
-  const read = readCandidates(text, themeById);
+  const read = rootCandidates(root, themeById);
   if ('error' in read) return read;
-  const { candidates, skipped, count } = read;
+  const out = place(read.candidates, read.skipped, read.count, themeById);
+  if (dark) out.dark = readDark(dark, out.mapped, out.styles);
+  return out;
+}
+
+/** Candidates placed: each sets the theme style its path names, or is added as the author's own, as styles hold them. */
+function place(
+  candidates: readonly Candidate[],
+  skipped: DtcgSkip[],
+  count: number,
+  themeById: ReadonlyMap<string, DtcgThemeToken>
+): DtcgImport {
   // Theme styles: a path naming one exactly (`color.brand`) comes before one naming it by another word for its kind
   // (`colors.brand`), whatever order the file has them in; a second path for the same style is added as the author's own.
   const themed = new Map<Candidate, DtcgThemeToken>();
@@ -687,11 +792,9 @@ export function readDtcgTokens(
         value,
         ...(c.token.description ? { description: c.token.description.slice(0, 200) } : {})
       });
-    mapped.push({ path: c.token.path, id, group: c.group, theme: !!match });
+    mapped.push({ path: c.token.path, sourceId: c.token.sourceId, id, group: c.group, theme: !!match });
   }
-  const out: DtcgImport = { styles, tokens: count, mapped, skipped };
-  if (dark) out.dark = readDark(dark, mapped, styles);
-  return out;
+  return { styles, tokens: count, mapped, skipped };
 }
 
 /** A typography token's value as a text style. */
