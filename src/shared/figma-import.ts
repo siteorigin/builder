@@ -118,8 +118,10 @@ function frameOrRefusal(node: FigmaNode): { ok: true; node: FigmaNode } | { ok: 
 export type FigmaNotes = {
   /** Layers left out: shapes and vectors, and freely positioned layers inside an Auto Layout frame. */
   skipped: Array<{ name: string; why: string }>;
-  /** Frames without Auto Layout (or with a grid), whose layers are stacked in their order instead. */
+  /** Frames without Auto Layout, whose layers are stacked in their order instead. */
   stacked: string[];
+  /** Grid Auto Layout frames, whose layers are stacked in their order until grids are mapped. */
+  grids: string[];
   /** Frames whose negative spacing (overlapping layers) became no gap. */
   overlap: string[];
   /** Layers whose fill Builder doesn't take yet (an image or a gradient), or whose fills beyond the first were left. */
@@ -173,7 +175,7 @@ export function figmaTextTag(node: FigmaNode): 'h1' | 'h2' | 'h3' | 'h4' | 'h5' 
 export function figmaImportOps(json: unknown, at: FigmaPlace): FigmaImport {
   const frame = figmaFrameOf(json);
   if (!frame.ok) return frame;
-  const notes: FigmaNotes = { skipped: [], stacked: [], overlap: [], fills: [], mixed: [] };
+  const notes: FigmaNotes = { skipped: [], stacked: [], grids: [], overlap: [], fills: [], mixed: [] };
   const ops: EditOperation[] = [];
   const { owner } = at;
   let layers = 0;
@@ -234,7 +236,7 @@ export function figmaImportOps(json: unknown, at: FigmaPlace): FigmaImport {
         const n = num(v);
         if (n !== undefined) style(id, property, px(n));
       }
-    } else if (kids.length > 1) notes.stacked.push(name || 'Unnamed frame');
+    } else if (kids.length > 1) (mode === 'GRID' ? notes.grids : notes.stacked).push(name || 'Unnamed frame');
     const fill = solidFill(node.fills);
     if (fill.color) style(id, 'background', fill.color);
     if (fill.left) notes.fills.push(name || 'Unnamed frame');
@@ -278,6 +280,10 @@ export function figmaFeedback(imp: Extract<FigmaImport, { ok: true }>): string {
   if (notes.stacked.length)
     lines.push(
       `${namesIn(notes.stacked)} ${notes.stacked.length === 1 ? 'has' : 'have'} no Auto Layout, so ${notes.stacked.length === 1 ? 'its' : 'their'} layers are stacked in order.`
+    );
+  if (notes.grids.length)
+    lines.push(
+      `${namesIn(notes.grids)} ${notes.grids.length === 1 ? 'is a grid' : 'are grids'}, so ${notes.grids.length === 1 ? 'its' : 'their'} layers are stacked in order.`
     );
   if (notes.overlap.length)
     lines.push(`${namesIn(notes.overlap)} overlapped ${notes.overlap.length === 1 ? 'its' : 'their'} layers, which now have no gap.`);

@@ -199,12 +199,28 @@ describe('inserting a Figma frame', () => {
       { name: 'Badge', why: 'positioned freely over the others' },
       { name: 'Dot', why: 'an ellipse' }
     ]);
-    expect(plan.notes).toMatchObject({ stacked: ['Card two'], overlap: ['Cards'], fills: ['Card two'], mixed: ['Body'] });
+    expect(plan.notes).toMatchObject({ stacked: ['Card two'], grids: [], overlap: ['Cards'], fills: ['Card two'], mixed: ['Body'] });
     expect(figmaFeedback(plan)).toBe(
       'Imported “Hero” from Figma. Left out 3 layers Builder can’t edit yet: “Logo” (a vector); “Badge” (positioned freely over the others); “Dot” (an ellipse). ' +
         '“Card two” has no Auto Layout, so its layers are stacked in order. “Cards” overlapped its layers, which now have no gap. ' +
         'Image, gradient and extra fills on “Card two” were left out. Mixed text styling in “Body” was left out.'
     );
+  });
+
+  it('stacks a grid frame’s layers in order, saying it is a grid', () => {
+    const grid: FigmaNode = {
+      type: 'FRAME',
+      name: 'Gallery',
+      layoutMode: 'GRID',
+      children: [
+        { type: 'TEXT', name: 'A', characters: 'One' },
+        { type: 'TEXT', name: 'B', characters: 'Two' }
+      ]
+    };
+    const { plan, state } = imported(grid);
+    expect(kids(state, home(state).nodes[plan.rootId]).map(textOf)).toEqual(['One', 'Two']);
+    expect(plan.notes).toMatchObject({ grids: ['Gallery'], stacked: [] });
+    expect(figmaFeedback(plan)).toBe('Imported “Gallery” from Figma. “Gallery” is a grid, so its layers are stacked in order.');
   });
 
   it('goes after the selected section, and into a component’s design without a section tag', () => {

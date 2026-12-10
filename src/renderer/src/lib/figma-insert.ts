@@ -45,7 +45,12 @@ export async function importFigma(): Promise<string | undefined> {
     if (!done?.ok) return;
     const now = getState();
     if (now.snapshot?.workspaceKey !== done.workspaceKey) return done.entryId;
-    toast(figmaFeedback(plan), 'info', undoAction(done), plan.notes.skipped.length + plan.notes.stacked.length > 0);
+    toast(
+      figmaFeedback(plan),
+      'info',
+      undoAction(done),
+      plan.notes.skipped.length + plan.notes.stacked.length + plan.notes.grids.length > 0
+    );
     // Selected while the author is still where it went and has chosen nothing else meanwhile.
     if (now.pageId !== from.pageId || now.templateMode !== from.templateMode || now.definitionMode !== from.definitionMode)
       return done.entryId;
