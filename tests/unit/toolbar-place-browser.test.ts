@@ -525,10 +525,13 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
       'Version history…',
       'Save version…',
       'Lock design (Content mode)',
+      'Author',
+      'Content mode',
+      'Copy editor',
       'Close project'
     ]);
-    // It opens on Home with its house (#3313), not on the name its trigger shows.
-    expect(await page.locator('[role="menu"] .menu-label').count()).toBe(0);
+    // It opens on Home with its house (#3313), not on the name its trigger shows: its one heading is View as's (#5206).
+    expect(await page.locator('[role="menu"] .menu-label').allInnerTexts()).toEqual([expect.stringContaining('View as')]);
     expect(await page.locator('[role="menu"] [role^="menuitem"]').first().locator('.lucide-house').count()).toBe(1);
     await closeMenu();
     expect(await openMenu(pageMenu())).toEqual([...pages, 'Add page…']);
@@ -783,10 +786,16 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
       'Version history…',
       'Save version…',
       'Lock design (Content mode)',
+      'Author',
+      'Content mode',
+      'Copy editor',
       'Close project'
     ]);
     // Under the project's name, so they don't read as the app's.
-    expect(await page.locator('[role="menu"] .menu-label').allInnerTexts()).toEqual([expect.stringContaining('Test Studio')]);
+    expect(await page.locator('[role="menu"] .menu-label').allInnerTexts()).toEqual([
+      expect.stringContaining('Test Studio'),
+      expect.stringContaining('View as')
+    ]);
     const first = page.locator('[role="menu"] .menu-label + [role="menuitem"]');
     expect(await first.innerText()).toBe('Home');
     // Heard with the project's name too, as the arrow keys pass the heading over.
@@ -978,6 +987,9 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
         'Version history…',
         'Save version…',
         'Lock design (Content mode)',
+        'Author',
+        'Content mode',
+        'Copy editor',
         'Close project'
       ]);
   });
