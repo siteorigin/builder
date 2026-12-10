@@ -148,7 +148,8 @@ describe('anchors, entrances and form tools in the selection tool (#2052)', () =
     page.nodes[text.id] = text;
     page.rootIds.push(text.id);
     const target = { owner: home(s), nodeId: text.id };
-    expect(Object.keys(params(s, target))).toEqual(['props', 'anchor']);
+    // Its anchor, and its own data attributes (#5390).
+    expect(Object.keys(params(s, target))).toEqual(['props', 'anchor', 'dataAttributes']);
     const { host, state } = hostFor(s, { kind: 'selection', owner: home(s), nodeId: text.id, label: 'the text' }, target);
     expect((await executeTool('update_selected_props', JSON.stringify({ anchor: 'news' }), host, 'c1')).ok).toBe(true);
     expect(state().pages[s.site.homePageId].nodes[text.id].anchor).toBe('news');
