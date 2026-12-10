@@ -684,12 +684,15 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await toggle('Brand refresh');
     await expect.poll(() => cards().count()).toBe(2);
     await settled();
-    expect(await select.inputValue()).toBe('p_about');
+    // Nothing gave way to Home: no board is asked for it.
+    expect((await asked()).length).toBe(7);
+    expect(await askedPages(6)).toEqual([about]);
     // It has the page now: the page chosen stays.
     await answer(6);
     await expect.poll(() => page.locator('.variations-card[data-variation="c_coastal"]').getAttribute('data-state')).toBe('ready');
+    await expect.poll(() => select.inputValue()).toBe('p_about');
     await settled();
-    expect(await select.inputValue()).toBe('p_about');
+    expect((await asked()).length).toBe(7);
   });
 
   it('applies what is ticked of a branch from its artboard, and its whole design once confirmed (#5177)', async () => {
