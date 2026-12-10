@@ -2938,13 +2938,15 @@ export async function handOffToParent(
 
 /**
  * Combine variations (#5178): the branches chosen on the Design Variations stage named in the open conversation's
- * message box, each once, after what the author had written, with the chat brought forward. True once written.
+ * message box, each once, after what the author had written, with the chat brought forward. The open conversation
+ * itself is never named: it cannot reference itself (#5401). True once written.
  */
 export function combineVariations(branches: readonly { id: string; title: string }[]): boolean {
   const s = getState();
   const open = s.conversation;
-  if (!open || !branches.length) return false;
-  const next = withChips(draftFor(s.chatDrafts, open.id), branches.map(conversationChip));
+  const others = branches.filter((b) => b.id !== open?.id);
+  if (!open || !others.length) return false;
+  const next = withChips(draftFor(s.chatDrafts, open.id), others.map(conversationChip));
   if (next === null) return (toast(TOO_MANY_MENTIONS, 'info'), false);
   setState({ chatDrafts: withDraft(s.chatDrafts, open.id, next), aiOpen: true });
   chipsShown();

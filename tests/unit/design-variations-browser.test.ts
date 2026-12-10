@@ -666,10 +666,8 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await shown();
     await page.evaluate(`window.setState({ chatDrafts: { c_bold: 'Take the best of ${chip('c_coastal', 'Coastal')} and' } })`);
     await page.getByRole('button', { name: 'Combine variations' }).click();
-    // In the stage's order, the one already named kept as it was, the one on the canvas named too.
-    expect(await draft('c_bold')).toBe(
-      `Take the best of ${chip('c_coastal', 'Coastal')} and ${chip('c_root', 'Brand refresh')} ${chip('c_bold', 'Bold')} `
-    );
+    // In the stage's order, the one already named kept as it was; the one on the canvas is the open chat, never named (#5401).
+    expect(await draft('c_bold')).toBe(`Take the best of ${chip('c_coastal', 'Coastal')} and ${chip('c_root', 'Brand refresh')} `);
     expect(await page.evaluate('window.__opened')).toEqual([]);
     expect(await page.evaluate('window.store.getState().aiOpen')).toBe(true);
   });
