@@ -57,7 +57,7 @@ const ENTRY = [
   '  }));',
   "  flushSync(() => createRoot(document.getElementById('root')).render(h(Chat)));",
   '};',
-  'window.so = { arm: () => useStore.setState((s) => ({ chatVariations: variationsKey(s) })), armed: () => useStore.getState().chatVariations !== null, draft: (text) => useStore.setState((s) => ({ chatDrafts: { ...s.chatDrafts, c_m: text } })), mode: (chatMode) => useStore.setState({ chatMode }), running: (conversationId) => useStore.setState({ runStatus: "running", activeRunId: "run_1", runConversationId: conversationId }), sendOnEnter: (on) => useStore.setState((s) => ({ settings: { ...s.settings, ai: { ...s.settings.ai, sendOnEnter: on } } })), modal: () => useStore.getState().modal, provider: () => useStore.getState().settings.ai.provider, toasts: () => useStore.getState().toasts.map((t) => t.text), providers: (list) => { window.bridge.providers = list; useStore.setState({ providers: list }); } };'
+  'window.so = { arm: () => useStore.setState((s) => ({ chatVariations: variationsKey(s) })), armed: () => useStore.getState().chatVariations !== null, draft: (text) => useStore.setState((s) => ({ chatDrafts: { ...s.chatDrafts, c_m: text } })), mode: (chatMode) => useStore.setState({ chatMode }), running: (conversationId) => useStore.setState({ runStatus: "running", activeRunId: "run_1", runConversationId: conversationId }), sendOnEnter: (on) => useStore.setState((s) => ({ settings: { ...s.settings, ai: { ...s.settings.ai, sendOnEnter: on } } })), modal: () => useStore.getState().modal, provider: () => useStore.getState().settings.ai.provider, variationsStage: () => useStore.getState().designVariations, toasts: () => useStore.getState().toasts.map((t) => t.text), providers: (list) => { window.bridge.providers = list; useStore.setState({ providers: list }); } };'
 ].join('\n');
 
 /**
@@ -80,7 +80,8 @@ const BRIDGE = `
     'ai.providers': () => b.providers,
     'ai.localModels': () => b.localModels,
     'ai.send': () => ({ ok: true, runId: 'run_1' }),
-    'ai.tryVariations': () => ({ ok: true })
+    'ai.tryVariations': () => b.tried ?? ({ ok: true }),
+    'ai.conversations': () => b.listed ?? { list: [] }
   };
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
@@ -217,6 +218,36 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
     // Unarmed, the button is off for a command.
     await expect.poll(() => trigger.isDisabled()).toBe(true);
     expect(await calls('ai.tryVariations')).toEqual([]);
+  });
+
+  it('opens Design Variations on the starting branch and all three variations, not the stage’s first three (#5399)', async () => {
+    await mount([hosted('openai', true)], 'openai');
+    await page.evaluate("so.mode('edit')");
+    const time = '2026-11-27T00:00:00.000Z';
+    const made = ['v1', 'v2', 'v3'];
+    await page.evaluate(
+      ([ids, t]) => {
+        const b = (globalThis as unknown as { bridge: Record<string, unknown> }).bridge;
+        const forks = (ids as string[]).map((id, i) => ({
+          id,
+          title: id,
+          createdAt: t,
+          updatedAt: `2026-11-27T00:00:0${i}.000Z`,
+          messages: [],
+          lineage: { rootId: 'c_m' }
+        }));
+        b.listed = { list: [{ id: 'c_m', title: 'Models', createdAt: t, messages: [] }, ...forks] };
+        b.tried = {
+          ok: true,
+          conversation: { id: 'c_m', title: 'Models', createdAt: t, messages: [] },
+          variations: (ids as string[]).map((conversationId) => ({ conversationId }))
+        };
+      },
+      [made, time] as unknown[]
+    );
+    await page.getByRole('button', { name: 'Try variations of this request', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Try 3 variations', exact: true }).click();
+    await expect.poll(() => page.evaluate('so.variationsStage()')).toMatchObject({ family: 'c_m', select: ['c_m', ...made] });
   });
 
   it('switches this chat’s model from the menu in two clicks, leaving the default model alone (#3393)', async () => {
