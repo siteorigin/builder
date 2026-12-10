@@ -156,6 +156,7 @@ import {
   duplicateLayers,
   leaveLayout,
   moveLayers,
+  noteContentChoice,
   openComponentStudio,
   openPost,
   openSeoView,
@@ -417,11 +418,23 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
     else if (s.workspace === 'site' && !openMenus.count && !openDialogs.length) leaveSiteSettings();
     // Content (#5233) is stepped out of the same way: an open entry's preview goes back to writing it, an open entry
     // closes to its collection's list once what it holds is saved (it stays open when that can't be), and with none
-    // open, Content is left for the page. Focus writing mode takes its own Escape first (Editor's key handler).
-    else if (s.workspace === 'posts' && !focusWritingShown(s) && !openMenus.count && !openDialogs.length) {
+    // open, Content is left for the page, as its Close does. Focus writing mode takes its own Escape first (Editor's key
+    // handler), and an entry still on its way holds what is typed ahead for it. Escape forwarded from the entry's
+    // preview (the frame has focus) is the visitor's: it closes the site's own lightbox or menu, and never also leaves.
+    else if (
+      s.workspace === 'posts' &&
+      !focusWritingShown(s) &&
+      !s.postOpening &&
+      document.activeElement?.tagName !== 'IFRAME' &&
+      !openMenus.count &&
+      !openDialogs.length
+    ) {
       if (s.postView === 'preview') setState({ postView: 'write', leftTab: 'posts' });
       else if (s.post) void closeOpenEntry();
-      else leaveContent();
+      else {
+        noteContentChoice();
+        leaveContent();
+      }
     }
     // Assets widened over the canvas goes back to the sidebar (#4637), keeping the page's selection under it.
     else if (assetsExpandedShown(s) && !openMenus.count && !openDialogs.length) {

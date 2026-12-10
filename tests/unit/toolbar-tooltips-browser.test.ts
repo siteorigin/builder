@@ -226,6 +226,21 @@ describe.skipIf(!browserInstalled)('Toolbar tooltips (#2967)', { timeout: 60_000
     await expect.poll(() => field.inputValue()).toBe(before);
   });
 
+  it('says Escape goes back to the page from the SEO view, and from Content with no entry open (#5233)', async () => {
+    await open(1440);
+    const place = () => toolbar().locator('span.toolbar-page');
+    const storeSet = (patch: Record<string, unknown>) =>
+      page.evaluate((p) => (globalThis as unknown as { storeSet: (p: unknown) => void }).storeSet(p), patch);
+    await storeSet({ leftTab: 'seo' });
+    expect((await hoverTip(page, place())).state).toBe('Esc goes back to the page');
+    const [collectionId, collection] = Object.entries(state.collections).find(([, c]) => Object.keys(c.entries).length)!;
+    await storeSet({ leftTab: 'posts', contentCollection: collectionId, post: null, postView: 'write' });
+    expect((await hoverTip(page, place())).state).toBe('Esc goes back to the page');
+    // An entry open in the writer is closed by Escape, not left for the page.
+    await storeSet({ post: { collectionId, entryId: Object.keys(collection.entries)[0] } });
+    expect((await hoverTip(page, place())).state).toBeNull();
+  });
+
   it.each([1440, 640])(
     "leaves no native title on a toolbar control at %ipx, and names Zoom's combined menu when the window is narrow",
     async (width) => {
