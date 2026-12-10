@@ -103,18 +103,29 @@ describe('the draft keeper (#5314)', () => {
     }
   });
 
-  it('counts a form in the shared footer, in a collection layout, and one placed by code', () => {
+  it('counts a form in the shared footer, in a collection layout an entry shows, and one placed by code', () => {
     const footer = fresh();
     placeIn(footer.site.shell.footer, footer.components[installComponent(footer, 'block.signup')]);
     expect(keepsDrafts(footer)).toBe(true);
 
-    let collection = fresh();
-    collection = applyOperations(collection, [
+    // A collection's entry layout counts once one of its entries has a page.
+    let collection = applyOperations(fresh(), [
       { type: 'collection.create', collectionId: 'posts', name: 'Posts', kind: 'editorial', route: '/posts/' } as EditOperation
     ]).state;
-    const template = collection.collections.posts.settings.template!;
-    placeIn(template, collection.components[installComponent(collection, 'contact.form')]);
+    placeIn(collection.collections.posts.settings.template!, collection.components[installComponent(collection, 'contact.form')]);
+    expect(keepsDrafts(collection)).toBe(false);
+    collection = applyOperations(collection, [
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_first',
+        title: 'First',
+        publishedAt: '2026-01-02',
+        draft: false
+      } as EditOperation
+    ]).state;
     expect(keepsDrafts(collection)).toBe(true);
+    expect(imported(layoutScript(generateProject(collection)), DRAFTS)).toEqual(['keepDrafts']);
 
     // Code of the author's own that imports the form's file renders it.
     const code = fresh();
@@ -194,6 +205,22 @@ describe('the search keeper (#1436, #5314)', () => {
     ]).state;
     expect(keepsSearches(browse)).toBe(true);
     expect(imported(layoutScript(generateProject(browse)), SEARCHES)).toEqual(['keptSearches']);
+  });
+
+  it('counts code that places collection browsing only once the code is placed', () => {
+    const s = fresh();
+    const wrapper: ComponentDefinition = {
+      ...structuredClone(s.components[installComponent(s, 'cta.banner')]),
+      id: 'cmp_browse',
+      componentId: 'project.browse',
+      name: 'Browse',
+      provenance: undefined,
+      source: `<script>\n\timport CollectionBrowse from '$lib/siteorigin/runtime/CollectionBrowse.svelte';\n</script>\n\n<CollectionBrowse />\n`
+    };
+    s.components[wrapper.id] = wrapper;
+    expect(keepsSearches(s)).toBe(false);
+    placeIn(home(s), wrapper);
+    expect(keepsSearches(s)).toBe(true);
   });
 
   it('loads neither keeper on an empty site', () => {

@@ -172,7 +172,7 @@ export function browsingCollections(state: ProjectState): string[] {
  * Whether a tree has a listing visitors may browse: a connected list or a collection query's loop with browsing on,
  * showing a collection whose browsing offers something (`owner` reads `$current` as a layout's own collection).
  */
-function treeBrowses(state: ProjectState, owner: { kind: string; id: string }, tree: NodeTree): boolean {
+export function treeBrowses(state: ProjectState, owner: { kind: string; id: string }, tree: NodeTree): boolean {
   const offers = (query: unknown) => {
     const q = normalizeCollectionQuery(query);
     const id =
