@@ -3929,7 +3929,7 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
     const place = publishedBoundary(all, target.history);
     // A change typed on after the publish was taken is above the mark, which says the publish fell inside it.
     if (place) return { at: place.at, label: place.partway ? `${when}, partway through the change above` : when };
-    // Its change has gone from History (undone, then replaced by a newer one): the publish is said, and placed nowhere.
+    // Its change has gone from History (trimmed away, or undone and replaced): the publish is said, and placed nowhere.
     return target.history !== undefined && all.length > 0
       ? { at: null, label: `${when}. The change it was published at is no longer in History.` }
       : null;

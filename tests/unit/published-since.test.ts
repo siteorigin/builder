@@ -35,6 +35,8 @@ describe('History’s mark at the last publish (#5310)', () => {
   it('stands over the change History was at as what was published was taken', () => {
     expect(publishedBoundary(entries, { id: 'b', revision: 2 })).toEqual({ at: 1 });
     expect(publishedBoundary(entries, { id: 'd', revision: 4 })).toEqual({ at: 3 });
+    // Found by the change, never by a revision another change shares.
+    expect(publishedBoundary([entry('x', 2), entry('b', 2), entry('y', 3)], { id: 'b', revision: 2 })).toEqual({ at: 1 });
     // Whatever has been undone since: the mark stays where the publish was.
     expect(
       publishedBoundary(
@@ -50,16 +52,28 @@ describe('History’s mark at the last publish (#5310)', () => {
     expect(publishedBoundary([entry('b', 6)], { id: 'b', revision: 2 })).toEqual({ at: -1, partway: true });
     // Typed on is newer than it was taken; the same revision is the change as published.
     expect(publishedBoundary(typedOn, { id: 'b', revision: 6 })).toEqual({ at: 1 });
+    // Only a later revision is typing on: an earlier one isn't partway.
+    expect(publishedBoundary(typedOn, { id: 'b', revision: 9 })).toEqual({ at: 1 });
   });
 
-  it('marks it under every change when none was applied, or the change it was at is older than History keeps', () => {
+  it('marks it under every change when none had been applied', () => {
     expect(publishedBoundary(entries, null)).toEqual({ at: -1 });
-    expect(publishedBoundary([entry('x', 40), entry('y', 41)], { id: 'gone', revision: 12 })).toEqual({ at: -1 });
+    // Whatever has been undone since.
+    expect(
+      publishedBoundary(
+        entries.map((e) => ({ ...e, applied: false })),
+        null
+      )
+    ).toEqual({ at: -1 });
   });
 
-  it('marks nothing when it can’t be said: nothing known, or its change dropped since by a newer one', () => {
+  it('marks nothing when it can’t be said: nothing known, or its change gone from History since', () => {
     expect(publishedBoundary(entries, undefined)).toBeNull();
     expect(publishedBoundary([entry('a', 1), entry('e', 9)], { id: 'c', revision: 3 })).toBeNull();
+    // Published after the first change, which was undone and replaced: not before the change that replaced it.
+    expect(publishedBoundary([entry('b', 3)], { id: 'a', revision: 1 })).toBeNull();
+    // Nor before what History still keeps once it was trimmed away: the two can't be told apart.
+    expect(publishedBoundary([entry('x', 40), entry('y', 41)], { id: 'gone', revision: 12 })).toBeNull();
     expect(publishedBoundary([], { id: 'c', revision: 3 })).toBeNull();
   });
 
@@ -73,6 +87,10 @@ describe('History’s mark at the last publish (#5310)', () => {
     expect(historyRuns(same, day, -1).map((r) => [r.from, r.to])).toEqual([[0, 3]]);
     // Nor midnight, with a mark or without.
     const nextDay = same.map((e, i) => (i >= 2 ? { ...e, time: '2026-12-02T10:00:00.000Z' } : e));
+    expect(historyRuns(nextDay, day).map((r) => [r.from, r.to])).toEqual([
+      [0, 1],
+      [2, 3]
+    ]);
     expect(historyRuns(nextDay, day, 0).map((r) => [r.from, r.to])).toEqual([
       [0, 0],
       [1, 1],
@@ -93,6 +111,7 @@ describe('what changed since the last publish, a line each (#5310)', () => {
         ],
         entries: [
           { id: 'e1', title: 'Hello', collectionId: 'blog' },
+          { id: 'e4', title: 'Launch', collectionId: 'blog', added: true },
           { id: 'e2', title: 'Deleted post', collectionId: 'blog', removed: true },
           { id: 'e3', title: 'Back to draft', collectionId: 'blog', removed: true }
         ],
@@ -115,6 +134,7 @@ describe('what changed since the last publish, a line each (#5310)', () => {
       // A draft again, still in the project: said so, and it still opens.
       ['Pricing', 'Page', 'draft', { kind: 'page', pageId: 'drafted' }],
       ['Hello', 'Post', null, { kind: 'entry', entryId: 'e1' }],
+      ['Launch', 'Post', 'new', { kind: 'entry', entryId: 'e4' }],
       ['Deleted post', 'Post', 'removed', null],
       ['Back to draft', 'Post', 'draft', { kind: 'entry', entryId: 'e3' }],
       ['Site settings', 'Settings', null, { kind: 'site' }],
@@ -166,6 +186,8 @@ describe('what changed since the last publish, a line each (#5310)', () => {
       changes,
       history: { id: 'h1', revision: 1 }
     });
+    // A Git repository with changes waiting lists them.
+    expect(shownPublishTarget({ ...git, state: 'changes', changes })).toMatchObject({ by: 'git', state: 'changes', changes });
     expect(shownPublishTarget(null)).toBeNull();
   });
 });

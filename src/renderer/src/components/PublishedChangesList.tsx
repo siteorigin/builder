@@ -4,7 +4,7 @@
  * own code. Something deleted since is said, and leads nowhere; something made a draft again still opens.
  */
 import './PublishedChangesList.css';
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { PublishedChanges } from '@shared/api';
 import { findEntry } from '@shared/collections';
 import { changedParts, type ChangedPartTarget } from '../lib/published-changes';
@@ -22,12 +22,16 @@ const SHOWN = 6;
  * A post waits for the one being written to be saved: one that can't be keeps the list where it is, and one opened once
  * something else has been asked for meanwhile (another dialog, another project) isn't.
  */
-async function openTarget(target: NonNullable<ChangedPartTarget>, onOpen: () => void): Promise<void> {
+async function openTarget(target: NonNullable<ChangedPartTarget>, onOpen: () => void, shown: () => boolean): Promise<void> {
   const asked = getState();
+  // The list clicked is still the one shown: not put away meanwhile (closed and opened again, or a publish begun).
   const still = () => {
     const now = getState();
     return (
-      now.snapshot?.workspaceKey === asked.snapshot?.workspaceKey && now.modal === asked.modal && now.publishOpen === asked.publishOpen
+      shown() &&
+      now.snapshot?.workspaceKey === asked.snapshot?.workspaceKey &&
+      now.modal === asked.modal &&
+      now.publishOpen === asked.publishOpen
     );
   };
   if (target.kind === 'entry' && asked.post?.entryId !== target.entryId && !(await flushOpenPost())) {
@@ -69,6 +73,13 @@ export function PublishedChangesList({
   className?: string;
 }) {
   const id = useId();
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   // A page or post off the website that the project still holds (a draft again) still opens.
   const state = useStore((s) => s.snapshot?.state);
   const parts = useMemo(
@@ -96,7 +107,11 @@ export function PublishedChangesList({
         {shown.map((p) => (
           <li key={p.key} className="published-changes-item" data-change={p.change} data-key={p.key}>
             {p.target ? (
-              <button type="button" className="link-btn published-changes-name" onClick={() => void openTarget(p.target!, onOpen)}>
+              <button
+                type="button"
+                className="link-btn published-changes-name"
+                onClick={() => void openTarget(p.target!, onOpen, () => mounted.current)}
+              >
                 {p.label}
               </button>
             ) : (

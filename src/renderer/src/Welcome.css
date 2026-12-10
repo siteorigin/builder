@@ -588,15 +588,13 @@
   .recent-head > strong,
   .recent-head > .recent-title {
     flex: 0 1 auto;
-    min-width: min(8em, 50%);
+    min-width: 0;
   }
-  /* Short of room (a narrow window at a high zoom), the badges give way before the name does. */
+  /* Short of room, the name gives way (its ellipsis) and every badge stays whole. */
   .recent-badges {
     display: flex;
-    flex: 0 1 auto;
+    flex: none;
     gap: 4px;
-    min-width: 0;
-    overflow: hidden;
   }
   /* No taller than the name's line, so a card is as tall with them as without. */
   .recent-badges .badge {

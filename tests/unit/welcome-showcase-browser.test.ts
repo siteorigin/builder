@@ -424,6 +424,11 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
       const height = (dir: string) =>
         page.evaluate<number>(`document.querySelector('.recent-card[data-dir="${dir}"]').getBoundingClientRect().height`);
       expect(await height(waiting.dir)).toBe(await height(project(3).dir));
+      // Every badge is whole, none clipped by the name beside it.
+      const clipped = await page.evaluate<number>(
+        `[...document.querySelectorAll('.recent-card[data-dir="${waiting.dir}"] .badge')].filter((b) => b.scrollWidth > b.clientWidth || b.getBoundingClientRect().width < 20).length`
+      );
+      expect(clipped).toBe(0);
       expect(await page.locator(`.recent-card[data-dir="${project(3).dir}"] [data-testid="recent-badges"]`).count()).toBe(0);
       expect(errors).toEqual([]);
     } finally {
