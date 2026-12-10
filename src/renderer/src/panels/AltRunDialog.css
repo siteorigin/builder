@@ -167,6 +167,12 @@
     height: 14px;
     flex: none;
   }
+  /* The icon and its words, a gap apart: the underline runs under the words alone. */
+  .alt-run-strip .link-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
   .alt-run-strip .link-btn svg {
     width: 14px;
     height: 14px;

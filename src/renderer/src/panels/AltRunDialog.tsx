@@ -474,9 +474,13 @@ export function AltRunStrip() {
   return (
     <div className="alt-run-strip">
       <button className="link-btn" onClick={open}>
-        <Sparkles aria-hidden="true" /> Write missing alt text with AI
+        <Sparkles aria-hidden="true" />
+        Write missing alt text with AI
       </button>
-      <span className="alt-run-count">{plural(missing, 'image', 'images')} without any</span>
+      {/* The run covers the whole project, whatever the list beside it is narrowed to. */}
+      <span className="alt-run-count">
+        {missing} in this project {missing === 1 ? 'has' : 'have'} no alt text
+      </span>
     </div>
   );
 }

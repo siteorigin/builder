@@ -139,23 +139,27 @@ export function AssetOrderControls({
   const id = useId();
   return (
     <div className="asset-order">
-      <label className="asset-order-label" htmlFor={`${id}-sort`}>
-        Sort
-      </label>
-      <select
-        id={`${id}-sort`}
-        className="select sm asset-order-sort"
-        value={sort}
-        onChange={(e) => isAssetSort(e.target.value) && setAssetSort(e.target.value)}
-      >
-        {ASSET_SORTS.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
+      {/* Each label with its menu: rows of one grid in the sidebar (the pair adds no box of its own there), and pairs
+          side by side on one line where Assets is widened (#5229). */}
+      <span className="asset-order-item">
+        <label className="asset-order-label" htmlFor={`${id}-sort`}>
+          Sort
+        </label>
+        <select
+          id={`${id}-sort`}
+          className="select sm asset-order-sort"
+          value={sort}
+          onChange={(e) => isAssetSort(e.target.value) && setAssetSort(e.target.value)}
+        >
+          {ASSET_SORTS.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      </span>
       {onFormat && (
-        <>
+        <span className="asset-order-item">
           <label className="asset-order-label" htmlFor={`${id}-format`}>
             Format
           </label>
@@ -171,10 +175,10 @@ export function AssetOrderControls({
               </option>
             ))}
           </select>
-        </>
+        </span>
       )}
       {groups.length > 0 && onGroup && (
-        <>
+        <span className="asset-order-item">
           <label className="asset-order-label" htmlFor={`${id}-group`}>
             Group
           </label>
@@ -196,10 +200,10 @@ export function AssetOrderControls({
               </optgroup>
             </select>
           </Tooltip>
-        </>
+        </span>
       )}
       {series.length > 0 && (
-        <>
+        <span className="asset-order-item">
           <label className="asset-order-label" htmlFor={`${id}-series`}>
             Series
           </label>
@@ -223,7 +227,7 @@ export function AssetOrderControls({
               </optgroup>
             </select>
           </Tooltip>
-        </>
+        </span>
       )}
     </div>
   );
