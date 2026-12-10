@@ -57,7 +57,8 @@ const ENTRY = [
   '    notice: g.notice, onRetry: g.retry, onInstallFile: () => void g.installFromFile(), installing: g.installing,',
   '    noneInstalled: g.noneInstalled, searchRef,',
   '    onOpen: (d) => { g.choose(d.theme.id, d.kit.id); setOpen(true); },',
-  "    onBlank: g.blankFrom ? () => { g.choose(g.blankFrom.id, 'blank'); setOpen(true); } : undefined",
+  "    onBlank: g.blankFrom ? () => { g.choose(g.blankFrom.id, 'blank'); setOpen(true); } : undefined,",
+  "    onShowcase: window.__showcase && g.blankFrom ? () => { g.choose(g.blankFrom.id, 'showcase'); setOpen(true); } : undefined",
   '  }));',
   '}',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(Host)));"
@@ -243,12 +244,19 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     expect(errors).toEqual([]);
   });
 
-  async function open(width: number, height = 800, view: ThemeCatalogueView = VIEW, count = kitNames.length + 2, hold = false) {
+  async function open(
+    width: number,
+    height = 800,
+    view: ThemeCatalogueView = VIEW,
+    count = kitNames.length + 2,
+    hold = false,
+    showcase = false
+  ) {
     context = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
-    const setup = `window.__view = ${json(view)}; window.__holdView = ${hold};`;
+    const setup = `window.__view = ${json(view)}; window.__holdView = ${hold}; window.__showcase = ${showcase};`;
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
@@ -531,5 +539,40 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     await page.getByRole('radiogroup', { name: 'Style' }).getByRole('radio', { name: 'Harbor default' }).click();
     await page.locator('.np-stage .kit-stage').waitFor();
     expect(await page.locator('.np-stage .np-specimen').count()).toBe(0);
+  });
+
+  it('never stretches a drawn sketch over the stage: an installed design in a style it has no covers in shows that style’s specimen (#5209)', async () => {
+    await open(1280, 800, VIEW, kitNames.length + 2, false, true);
+    const journal = foundation.siteKits!.find((k) => k.id === 'journal')!;
+    const night = foundation.styleVariations!.find((v) => v.id === 'night')!;
+    // The installed release drew Journal in its own style only.
+    expect(journal.covers?.some((c) => c.variation === night.id)).toBe(false);
+    await page.locator('.design-grid').getByRole('button', { name: journal.name, exact: true }).click();
+    await page.getByRole('heading', { name: journal.name }).waitFor();
+    await page.locator('.np-stage .kit-stage').waitFor();
+    await page.getByRole('radiogroup', { name: 'Style' }).getByRole('radio', { name: night.name }).click();
+    // Night is shown by what it is made of, as large as the stage fits it, not by a page sketched from thumbnails.
+    await page.locator('.np-stage').getByRole('group', { name: `${night.name} style` }).waitFor();
+    expect(await page.locator('.np-stage .starter-art').count()).toBe(0);
+    expect(await page.locator('.np-stage .sheet-shot').count()).toBe(0);
+    // Back in its own style, its covers again.
+    await page.getByRole('radiogroup', { name: 'Style' }).getByRole('radio').first().click();
+    await page.locator('.np-stage .kit-stage').waitFor();
+    expect(await page.locator('.np-stage .np-specimen').count()).toBe(0);
+    // The showcase is drawn from the theme's thumbnails: on the stage, never wider than they were drawn.
+    await page.getByRole('button', { name: 'Back to designs' }).click();
+    await page.getByRole('button', { name: 'Component showcase' }).click();
+    await page.getByRole('heading', { name: 'Component showcase' }).waitFor();
+    await page.locator('.np-stage .starter-art.showcase:not([data-loading]) .sheet-shot img').first().waitFor();
+    const shots = await page.evaluate<Array<{ shown: number; drawn: number }>>(`(async () => {
+      const imgs = [...document.querySelectorAll('.np-stage .sheet-shot img')];
+      await Promise.all(imgs.map((i) => i.decode().catch(() => {})));
+      return imgs.map((i) => ({ shown: i.getBoundingClientRect().width, drawn: i.naturalWidth }));
+    })()`);
+    expect(shots.length).toBeGreaterThan(0);
+    for (const s of shots) {
+      expect(s.drawn).toBeGreaterThan(0);
+      expect(s.shown).toBeLessThanOrEqual(s.drawn + 1);
+    }
   });
 });
