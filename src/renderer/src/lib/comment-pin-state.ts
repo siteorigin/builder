@@ -130,6 +130,10 @@ const withoutDraft = (p: CommentPin): CommentPin => {
 /** The pins without one. */
 export const withoutPin = (state: CommentPinsState, id: string): CommentPinsState => change(state, id, () => null);
 
+/** The pins with one put back as it was (a pin taken off to be saved as a note that was refused, #5313), in number order. */
+export const withPinRestored = (state: CommentPinsState, pin: CommentPin): CommentPinsState =>
+  state.pins.some((p) => p.id === pin.id) ? state : { ...state, pins: [...state.pins, pin].sort((a, b) => a.number - b.number) };
+
 /** The pins with one included in the next Send, or left out of it. */
 export const withPinIncluded = (state: CommentPinsState, id: string, included: boolean): CommentPinsState =>
   change(state, id, (p) => (p.sent || p.included === included ? p : { ...p, included }));

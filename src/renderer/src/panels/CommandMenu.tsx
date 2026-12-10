@@ -1,3 +1,4 @@
+import { openShareAt } from '../lib/share-mode';
 import { publishChanges, publishesInOneClick } from '../lib/publish-changes';
 import './CommandMenu.css';
 import type { ReactElement } from 'react';
@@ -1156,7 +1157,7 @@ export function CommandMenu() {
               action: 'Open Share',
               group: 'Project',
               icon: <Radio />,
-              run: () => void requestAnimationFrame(() => setState({ shareOpen: true }))
+              run: () => void requestAnimationFrame(() => openShareAt('live'))
             }
           ]),
       {

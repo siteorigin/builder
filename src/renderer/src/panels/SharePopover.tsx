@@ -31,6 +31,7 @@ import { quietFocus, Tooltip } from '../components/Tooltip';
 import { InfoTip, openMenus, Segmented, Spinner, SwitchRow, useDialogOpen, useMenu } from '../components/ui';
 import { cancelStart, copiedAtStart, copyInvite, liveCommand, onStartCopied, shownLive, startLive } from '../lib/live-host';
 import { selectPage } from '../lib/actions';
+import { shareMode, type ShareMode } from '../lib/share-mode';
 import { openContributors } from './ContributorsDialog';
 import { livePeers, peerColor } from '../lib/live-marks';
 import { presenceWhere } from '../lib/remote-view';
@@ -315,7 +316,7 @@ function SharePopover({
             ) : (
               <Radio aria-hidden="true" className="live-glyph" />
             ))}
-          {hasRoom(live) || live.phase === 'stopping' ? 'Live session' : 'Share'}
+          {live.phase === 'idle' ? 'Share' : 'Live session'}
         </h2>
         {/* The room's way back to requests scrolled out of sight sits here, in the fixed head, over nothing. */}
         <span className="share-head-slot" />
@@ -353,32 +354,85 @@ async function askFrom(button: HTMLElement | null, ask: () => Promise<boolean | 
   return ok;
 }
 
-/** The three ways to share a project, peers in the idle popover (#5313): each says what it is for and starts it. */
-type ShareMode = 'live' | 'review' | 'contributors';
-
-/** The way last chosen, shown again the next time Share opens in this run of the app. */
-let lastMode: ShareMode = 'live';
-
 const SHARE_MODES: Array<{ value: ShareMode; label: string; icon: ReactNode }> = [
   { value: 'live', label: 'Live session', icon: <Radio aria-hidden="true" /> },
   { value: 'review', label: 'Client review', icon: <FileImage aria-hidden="true" /> },
   { value: 'contributors', label: 'Contributors', icon: <PenLine aria-hidden="true" /> }
 ];
 
+/** The idle popover (#5313): the three ways to share as peers, a tab each, and the chosen one's words and action. */
 function StartView({ trigger }: { trigger: React.RefObject<HTMLButtonElement | null> }) {
-  const [mode, setMode] = useState<ShareMode>(lastMode);
-  // Kept here, so a length chosen stays chosen while another way to share is looked at.
+  const [mode, setMode] = useState<ShareMode>(shareMode.last);
+  // Kept here, so a length chosen stays chosen, and a start under way stays under way, while another way is looked at.
   const [duration, setDuration] = useState<SessionDuration>('2h');
+  const [starting, setStarting] = useState(false);
+  const failure = useStore((s) => s.shareStartFailure);
   const base = useId();
   const choose = (m: ShareMode) => {
-    lastMode = m;
+    shareMode.last = m;
     setMode(m);
   };
+  // A start that fails is said beside Start: Live session comes back to say it, whichever way was being looked at.
+  useEffect(() => {
+    if (!failure) return;
+    shareMode.last = 'live';
+    setMode('live');
+  }, [failure]);
   // Focus goes back to Share first, so the dialog a mode opens returns there when it closes, not to a button that is gone.
   const handOff = () => {
     if (trigger.current) quietFocus(trigger.current, { preventScroll: true });
     setState({ shareOpen: false });
   };
+  const panel = (m: ShareMode) =>
+    m === 'live' ? (
+      <LiveStart
+        duration={duration}
+        setDuration={setDuration}
+        starting={starting}
+        start={() => {
+          setStarting(true);
+          void startLive(duration).finally(() => setStarting(false));
+        }}
+      />
+    ) : m === 'review' ? (
+      <>
+        <p className="share-lead">
+          Show a client the site without a live session: save pictures of the pages you choose, at the widths you choose, as one file they
+          open in any browser.
+        </p>
+        <p className="share-hint">The file works on its own, so Builder needn’t stay open.</p>
+        <button
+          type="button"
+          className="btn btn-primary share-start"
+          data-autofocus
+          onClick={() => {
+            handOff();
+            setState({ modal: { kind: 'export', section: 'review' } });
+          }}
+        >
+          <FileImage aria-hidden="true" /> Choose review pages…
+        </button>
+      </>
+    ) : (
+      <>
+        <p className="share-lead">
+          Give writers a personal link to draft posts and pages in their browser. What they send comes to you to review, unless you trust
+          their link to apply it.
+        </p>
+        <p className="share-hint">While Builder is closed, what they send waits at the relay, encrypted, for up to 30 days.</p>
+        <button
+          type="button"
+          className="btn btn-primary share-start"
+          data-autofocus
+          onClick={() => {
+            handOff();
+            openContributors();
+          }}
+        >
+          <PenLine aria-hidden="true" /> Contributor links…
+        </button>
+      </>
+    );
   return (
     <div className="share-body">
       <Segmented
@@ -389,55 +443,35 @@ function StartView({ trigger }: { trigger: React.RefObject<HTMLButtonElement | n
         options={SHARE_MODES.map((m) => ({ ...m, controls: `${base}-${m.value}` }))}
         onChange={choose}
       />
-      <div className="share-mode" role="tabpanel" id={`${base}-${mode}`} aria-labelledby={`${base}-${mode}-tab`}>
-        {mode === 'live' ? (
-          <LiveStart duration={duration} setDuration={setDuration} />
-        ) : mode === 'review' ? (
-          <>
-            <p className="share-lead">
-              Show a client the site without a live session: save pictures of the pages you choose, at the widths you choose, as one file
-              they open in any browser.
-            </p>
-            <p className="share-hint">The file works on its own, so Builder needn’t stay open.</p>
-            <button
-              type="button"
-              className="btn btn-primary share-start"
-              data-autofocus
-              onClick={() => {
-                handOff();
-                setState({ modal: { kind: 'export', section: 'review' } });
-              }}
-            >
-              <FileImage aria-hidden="true" /> Choose review pages…
-            </button>
-          </>
-        ) : (
-          <>
-            <p className="share-lead">
-              Give writers a personal link to draft posts and pages in their browser. You review what they send before it goes on the site.
-            </p>
-            <p className="share-hint">While Builder is closed, what they send waits at the relay, encrypted, for up to 30 days.</p>
-            <button
-              type="button"
-              className="btn btn-primary share-start"
-              data-autofocus
-              onClick={() => {
-                handOff();
-                openContributors();
-              }}
-            >
-              <PenLine aria-hidden="true" /> Contributor links…
-            </button>
-          </>
-        )}
-      </div>
+      {/* A panel for every tab, so each tab's aria-controls names one; only the chosen one shows, and holds anything. */}
+      {SHARE_MODES.map(({ value }) => (
+        <div
+          key={value}
+          className="share-mode"
+          role="tabpanel"
+          id={`${base}-${value}`}
+          aria-labelledby={`${base}-${value}-tab`}
+          hidden={value !== mode}
+        >
+          {value === mode && panel(value)}
+        </div>
+      ))}
     </div>
   );
 }
 
 /** Live session's part of the idle popover: its length, and Start. */
-function LiveStart({ duration, setDuration }: { duration: SessionDuration; setDuration: (d: SessionDuration) => void }) {
-  const [starting, setStarting] = useState(false);
+function LiveStart({
+  duration,
+  setDuration,
+  starting,
+  start
+}: {
+  duration: SessionDuration;
+  setDuration: (d: SessionDuration) => void;
+  starting: boolean;
+  start: () => void;
+}) {
   const failure = useStore((s) => s.shareStartFailure);
   const labelId = useId();
   const hintId = useId();
@@ -473,16 +507,7 @@ function LiveStart({ duration, setDuration }: { duration: SessionDuration; setDu
             : `Ends at ${ends}. You can extend it while it runs.`}
         </span>
       </div>
-      <button
-        type="button"
-        className="btn btn-primary share-start"
-        data-autofocus
-        disabled={starting}
-        onClick={() => {
-          setStarting(true);
-          void startLive(duration).finally(() => setStarting(false));
-        }}
-      >
+      <button type="button" className="btn btn-primary share-start" data-autofocus disabled={starting} onClick={start}>
         <Radio aria-hidden="true" /> Start live session
       </button>
       {failure && (

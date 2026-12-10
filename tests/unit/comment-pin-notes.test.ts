@@ -38,8 +38,23 @@ describe('pinNoteDraft (#5313)', () => {
   });
 
   it('says each @ mention by its name, as the editor shows it', () => {
-    const token = mentionToken({ kind: 'page', pageId: 'pg_about', label: 'About us' });
-    expect(pinNoteDraft(pin({ text: `Link this to ${token} please` }))).toMatchObject({ text: 'Link this to @About us please' });
+    const about = mentionToken({ kind: 'page', pageId: 'pg_about', label: 'About us' });
+    const team = mentionToken({ kind: 'page', pageId: 'pg_team', label: 'Team' });
+    expect(pinNoteDraft(pin({ text: `Link ${about} and ${team} here` }))).toMatchObject({ text: 'Link @About us and @Team here' });
+  });
+
+  it('counts a comment’s characters as the note would keep them, spaces collapsed', () => {
+    const spaced = `${'a '.repeat(140)}${' '.repeat(50)}`;
+    expect(pinNoteDraft(pin({ text: spaced }))).toMatchObject({ text: 'a '.repeat(140).trim() });
+    expect(pinNoteDraft(pin({ text: `${'ab   '.repeat(94)}` }))).toEqual({
+      error: 'A note says up to 280 characters, and this comment has 281. Shorten it first.'
+    });
+  });
+
+  it('is on the page the pin was dropped on, for a pin on the shared header', () => {
+    const header: ElementRef = { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: 'nd_logo' };
+    const p: CommentPin = { ...pin({ text: 'Bigger logo' }), target: header };
+    expect(pinNoteDraft(p)).toMatchObject({ pageId: 'pg_home', target: header });
   });
 
   it('keeps a comment of exactly 280 characters (counted as characters, not UTF-16 units) and refuses one longer', () => {
@@ -55,13 +70,22 @@ describe('pinNoteDraft (#5313)', () => {
     expect(pinNoteDraft(pin({ text: 'See this', assetIds: ['as_one'] }))).toEqual({
       error: 'A note keeps words only. Remove the attached images first.'
     });
-    const sent: CommentPin = { ...pin({ text: 'Done already' }), sent: { conversationId: 'c1', runId: 'r1', status: 'done' } };
-    expect(pinNoteDraft(sent)).toEqual({ error: 'This pin was sent to the AI. Reopen it to save it as a note.' });
+    for (const status of ['working', 'done'] as const) {
+      const sent: CommentPin = { ...pin({ text: 'Sent already' }), sent: { conversationId: 'c1', runId: 'r1', status } };
+      expect(pinNoteDraft(sent)).toEqual({ error: 'This pin was sent to the AI. Reopen it to save it as a note.' });
+    }
+    // An image attached in the open editor counts, as well as one kept.
+    const p = pin({ text: 'Kept words' });
+    expect(pinNoteDraft({ ...p, draft: { text: 'Now with a picture', assetIds: ['as_new'], crop: null } })).toEqual({
+      error: 'A note keeps words only. Remove the attached images first.'
+    });
   });
 
   it('rounds the width, and leaves out one a note can’t keep', () => {
     expect(pinNoteDraft(pin({ text: 'Wide' }, { viewport: 1279.6 }))).toMatchObject({ viewportWidth: 1280 });
     expect(pinNoteDraft(pin({ text: 'Narrow' }, { viewport: 120 }))).not.toHaveProperty('viewportWidth');
+    expect(pinNoteDraft(pin({ text: 'Huge' }, { viewport: 9000 }))).not.toHaveProperty('viewportWidth');
+    expect(pinNoteDraft(pin({ text: 'Widest' }, { viewport: 8192 }))).toMatchObject({ viewportWidth: 8192 });
   });
 
   it('never shares the pin’s element with the note', () => {
@@ -69,5 +93,7 @@ describe('pinNoteDraft (#5313)', () => {
     const draft = pinNoteDraft(p);
     if ('error' in draft) throw new Error(draft.error);
     expect(draft.target).not.toBe(p.target);
+    expect(draft.target.owner).not.toBe(p.target.owner);
+    expect(draft.target.instancePath).not.toBe(p.target.instancePath);
   });
 });

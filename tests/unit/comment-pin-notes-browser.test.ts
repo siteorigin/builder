@@ -42,6 +42,8 @@ const BRIDGE = `
     apply: (_, __, args) => {
       if (path === 'notes.add') {
         window.__calls.push([path, ...args]);
+        // Held until the test lets main answer, as a slow write would be.
+        if (window.__hold) return new Promise((resolve) => (window.__release = (answer) => resolve(answer)));
         if (window.__refuse) return Promise.resolve({ ok: false, message: window.__refuse });
         const note = { id: 'n' + (window.__kept.length + 1), authorName: 'Host', authorRole: 'host', createdAt: Date.now(), resolved: false, ...args[1] };
         window.__kept = [note, ...window.__kept];
@@ -199,12 +201,20 @@ describe.skipIf(!browserInstalled)('a comment pin saved to Notes & tasks (#5313)
     expect(await p.evaluate('window.__calls.filter((c) => c[0] === "notes.add").length')).toBe(0);
     expect(await store<number>(p, 's.commentPins.pins.length')).toBe(1);
 
-    // Shortened, but main refuses it (the project's notes are full): the pin stays, its words with it.
+    // Shortened and saved: while main keeps the note the pin is off the page, so nothing changes it, sends it or saves it
+    // again meanwhile.
     await p.locator('.comment-pin-editor textarea').fill('Shorter');
-    await p.evaluate(`window.__refuse = 'A project keeps up to 200 notes.'`);
+    await p.evaluate('window.__hold = true');
     await save(p).click();
     await expect.poll(() => p.evaluate('window.__calls.filter((c) => c[0] === "notes.add").length')).toBe(1);
+    expect(await store<number>(p, 's.commentPins.pins.length')).toBe(0);
+    expect(await p.locator('.comment-pin-editor').count()).toBe(0);
+    expect(await p.locator('.comment-pin-bar').getByRole('button', { name: 'Send 0 to AI' }).count()).toBe(1);
+    // Main refuses it (the project's notes are full): the pin comes back as it was, its words and editor with it.
+    await p.evaluate(`window.__release({ ok: false, message: 'A project keeps up to 200 notes.' })`);
     await expect.poll(() => store(p, 's.toasts.some((t) => t.text === "A project keeps up to 200 notes.")')).toBe(true);
+    await p.locator('.comment-pin-editor').waitFor();
+    expect(await p.locator('.comment-pin-editor textarea').inputValue()).toBe('Shorter');
     expect(await store(p, 's.commentPins.pins.map((x) => (x.draft ?? x.saved).text)')).toEqual(['Shorter']);
     expect(await store(p, 's.openPin')).toBe('pin_aaaaaaaa');
   });

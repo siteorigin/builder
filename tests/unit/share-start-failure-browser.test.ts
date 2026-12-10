@@ -154,6 +154,26 @@ describe.skipIf(!browserInstalled)('a live session that fails to start (#4207)',
     expect(await toasts(p)).toEqual([]);
   });
 
+  it('keeps a start under way, and comes back to Live session to say it failed, when another way to share is looked at (#5313)', async () => {
+    const p = await open();
+    const tab = (name: string) => p.getByRole('tab', { name, exact: true });
+    await start(p).click();
+    await expect.poll(() => starts(p)).toBe(1);
+    // Looked away and back before main says it is starting: Start is still the start under way, not a second one.
+    await tab('Client review').click();
+    await tab('Live session').click();
+    expect(await start(p).isDisabled()).toBe(true);
+    // Looked away when it fails: Live session comes back, the failure beside Start.
+    await tab('Contributors').click();
+    await answer(p, { ok: false, message: MISMATCH });
+    await expect.poll(() => tab('Live session').getAttribute('aria-selected')).toBe('true');
+    await expect
+      .poll(() => p.locator('.share-popover [role="tabpanel"]:not([hidden]) .share-error[role="alert"]').innerText())
+      .toBe(MISMATCH);
+    await expect.poll(() => start(p).isEnabled()).toBe(true);
+    expect(await toasts(p)).toEqual([]);
+  });
+
   it('lets the failure go with Share, and says one that comes after Share has closed as a toast', async () => {
     const p = await open();
     await start(p).click();

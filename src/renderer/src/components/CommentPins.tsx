@@ -434,7 +434,6 @@ function PinEditor({ pin, marker }: { pin: CommentPin; marker: () => HTMLElement
   const st = useStore((s) => s.snapshot?.state);
   const cropping = useStore((s) => !!s.pinCrops[pin.id]);
   const noProvider = useStore((s) => aiUnconnected(s.providers, s.settings?.ai.provider));
-  const [saving, setSaving] = useState(false);
   const content = pin.draft ?? pin.saved;
   const asNote = pinNoteDraft(pin);
   const shown = shownDraft(content.text);
@@ -663,12 +662,8 @@ function PinEditor({ pin, marker }: { pin: CommentPin; marker: () => HTMLElement
           <button
             type="button"
             className={`btn btn-sm${noProvider ? ' btn-primary' : ''}`}
-            aria-disabled={'error' in asNote || saving || undefined}
-            onClick={() => {
-              if (saving) return;
-              setSaving(true);
-              void savePinAsNote(pin.id).finally(() => setSaving(false));
-            }}
+            aria-disabled={'error' in asNote || undefined}
+            onClick={() => void savePinAsNote(pin.id)}
           >
             <StickyNote aria-hidden="true" /> Save as note
           </button>

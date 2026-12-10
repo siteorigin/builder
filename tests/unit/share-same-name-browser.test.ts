@@ -217,13 +217,28 @@ describe.skipIf(!browserInstalled)('guests who share a name in Share (#1796)', {
     // Focus waits on the Share button, where the dialog it opens returns it.
     expect(await p.evaluate('document.activeElement?.classList.contains("share-btn")')).toBe(true);
 
-    // Opened again, it shows the way last chosen; the arrow keys move between them.
+    // Opened again, it shows the way last chosen, where the keyboard starts; the arrow keys move between them.
     await p.evaluate(`window.__store.setState({ modal: null, shareOpen: true })`);
     await dialog.waitFor();
     expect(await selected()).toBe('Client review');
-    await dialog.getByRole('tab', { name: 'Client review' }).focus();
+    const focused = () => p.evaluate('document.activeElement?.getAttribute("role") + ":" + document.activeElement?.textContent?.trim()');
+    await expect.poll(focused).toBe('tab:Client review');
     await p.keyboard.press('ArrowRight');
     expect(await selected()).toBe('Contributors');
+    expect(await focused()).toBe('tab:Contributors');
+    // Every tab names a panel that is there, the chosen one alone shown.
+    expect(
+      await dialog.evaluate((el) =>
+        [...el.querySelectorAll('[role="tab"]')].map((t) => {
+          const panel = document.getElementById(t.getAttribute('aria-controls') ?? '');
+          return [panel?.getAttribute('role'), panel?.hidden];
+        })
+      )
+    ).toEqual([
+      ['tabpanel', true],
+      ['tabpanel', true],
+      ['tabpanel', false]
+    ]);
     const writers = dialog.getByRole('tabpanel', { name: 'Contributors' });
     expect(await writers.innerText()).toContain('up to 30 days');
     await writers.getByRole('button', { name: 'Contributor links…' }).click();

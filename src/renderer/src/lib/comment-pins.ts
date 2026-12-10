@@ -53,6 +53,7 @@ import {
   withPinReopened,
   withoutDonePins,
   withoutPin,
+  withPinRestored,
   pinNoteDraft
 } from './comment-pin-state';
 
@@ -402,8 +403,9 @@ export const isSavingPinNote = (id: string): boolean => savingNotes.has(id);
 
 /**
  * Save a pin to Notes & tasks as a note on its element, at its width (lib/comment-pin-state pinNoteDraft), with or
- * without an AI to send it to. Once the note is kept the pin leaves the page, its crop with it, and Notes & tasks is
- * offered; a refusal (main's, or why the pin can't be a note yet) leaves it as it was, to change and save again.
+ * without an AI to send it to. The pin leaves the page as Save is pressed, its crop with it, so nothing changes it,
+ * sends it or saves it again while main keeps the note; once kept, Notes & tasks is offered. A refusal (main's, or why
+ * the pin can't be a note yet) leaves it, or puts it back, as it was, its editor open to change it and save again.
  */
 export async function savePinAsNote(id: string): Promise<boolean> {
   const s = getState();
@@ -418,15 +420,20 @@ export async function savePinAsNote(id: string): Promise<boolean> {
   const draft = pinNoteDraft(pin);
   if ('error' in draft) return (toast(draft.error, 'info'), false);
   savingNotes.add(id);
+  stopCrop(id);
+  setState({ commentPins: withoutPin(getState().commentPins, id), ...(getState().openPin === id ? { openPin: null } : {}) });
   try {
-    if (!(await addNoteAt(opening, draft))) return false;
+    if (await addNoteAt(opening, draft)) {
+      toast('Saved to Notes & tasks.', 'info', { label: 'Show notes', run: showProjectNotes, opening });
+      return true;
+    }
     const now = getState();
-    if (now.snapshot?.workspaceKey !== opening) return true;
-    stopCrop(id);
-    const pins = withoutPin(now.commentPins, id);
-    setState({ commentPins: pins, ...(now.openPin === id ? { openPin: null } : {}) });
-    toast('Saved to Notes & tasks.', 'info', { label: 'Show notes', run: showProjectNotes, opening });
-    return true;
+    if (now.snapshot?.workspaceKey === opening) {
+      setState({ commentPins: withPinRestored(now.commentPins, pin) });
+      // Its editor again, where its words can be changed, when it shows here.
+      if (commentModeOn(getState()) && shownPins(getState()).some((p) => p.id === id)) openPin(id);
+    }
+    return false;
   } finally {
     savingNotes.delete(id);
   }

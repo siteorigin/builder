@@ -316,6 +316,9 @@
     flex-direction: column;
     gap: 12px;
   }
+  .share-popover .share-mode[hidden] {
+    display: none;
+  }
   .share-popover .segmented.full button {
     flex: 1 1 0;
     padding: 0 4px;
