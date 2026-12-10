@@ -100,10 +100,16 @@ async function bundle(): Promise<{ script: string; css: string }> {
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('The settings dialog did not bundle');
-  const read = (n: string) => readFileSync(resolve(`src/renderer/src/${n}.css`), 'utf8');
-  const layers = /^@layer [\w, ]+;$/m.exec(read('styles/index'))?.[0];
+  // Named whole, so test:changed sees which stylesheets this reads.
+  const read = (f: string) => readFileSync(resolve(f), 'utf8');
+  const layers = /^@layer [\w, ]+;$/m.exec(read('src/renderer/src/styles/index.css'))?.[0];
   if (!layers) throw new Error('styles/index.css no longer declares the layer order');
-  const global = ['styles/tokens', 'styles/reset', 'styles/primitives', 'styles/layout'].map(read);
+  const global = [
+    'src/renderer/src/styles/tokens.css',
+    'src/renderer/src/styles/reset.css',
+    'src/renderer/src/styles/primitives.css',
+    'src/renderer/src/styles/layout.css'
+  ].map(read);
   return { script: chunk.code, css: [layers, ...global, ...sheets.map((f) => readFileSync(f, 'utf8'))].join('\n') };
 }
 
@@ -128,9 +134,9 @@ describe.skipIf(!browserInstalled)('Local model’s status when its setup opens 
     expect(errors).toEqual([]);
   });
 
-  const mount = async (viewed: 'local' | null, server: { baseURL: string; allowRemote: boolean }, delay = 0) => {
-    // A short window, so the setup, with its advanced options open, is taller than the panel it scrolls in.
-    context = await browser.newContext({ viewport: { width: 900, height: 560 } });
+  const mount = async (viewed: 'local' | null, server: { baseURL: string; allowRemote: boolean }, delay = 0, height = 560) => {
+    // A short window (or a zoomed app), so the setup, with its advanced options open, is taller than the panel it scrolls in.
+    context = await browser.newContext({ viewport: { width: 900, height } });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
@@ -153,7 +159,7 @@ describe.skipIf(!browserInstalled)('Local model’s status when its setup opens 
 
   /** How far the status and its Try again stand outside the panel's visible area, in pixels (0 when whole). */
   const clipped = () =>
-    page.evaluate(`(() => {
+    page.evaluate<{ status: number; action: number | null; tall: boolean }>(`(() => {
       const panel = document.querySelector('.settings-panel:not([hidden])');
       const status = document.querySelector('#settings-provider-local .settings-status');
       const action = [...status.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Try again');
@@ -164,7 +170,7 @@ describe.skipIf(!browserInstalled)('Local model’s status when its setup opens 
   const settled = async () => {
     await page.locator('#settings-connection').filter({ hasText: 'Can’t reach the server' }).waitFor();
     // The reveal runs after a render; two frames let it and any scroll it starts land.
-    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50)))));
+    await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))');
   };
 
   const SERVERS = [
@@ -185,11 +191,29 @@ describe.skipIf(!browserInstalled)('Local model’s status when its setup opens 
       await mount(null, server, 150);
       const toggle = page.locator('#settings-provider-local-toggle');
       // Scrolled to the end of the panel first, so the opened setup starts out of sight below or across its edges.
-      await page.evaluate(() => {
-        const panel = document.querySelector('.settings-panel:not([hidden])')!;
-        panel.scrollTop = panel.scrollHeight;
-      });
+      await page.evaluate(
+        "(() => { const panel = document.querySelector('.settings-panel:not([hidden])'); panel.scrollTop = panel.scrollHeight; })()"
+      );
       if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+      await settled();
+      const r = await clipped();
+      expect(r.tall).toBe(true);
+      expect(r).toMatchObject({ status: 0, action: 0 });
+    });
+    // Focused, then scrolled past with the wheel so the row sits above the panel's top, then opened with Enter: the
+    // setup opens across the panel's top edge, where its nearest edge is the bottom one.
+    it(`shows the status of ${name} when its row is opened from the keyboard while scrolled out of sight above`, async () => {
+      // Short enough for the panel to scroll the closed row out of sight above it.
+      await mount(null, server, 150, 420);
+      const above = await page.evaluate<boolean>(`(() => {
+        const panel = document.querySelector('.settings-panel:not([hidden])');
+        const toggle = document.getElementById('settings-provider-local-toggle');
+        toggle.focus();
+        panel.scrollTop += toggle.getBoundingClientRect().bottom - panel.getBoundingClientRect().top + 40;
+        return toggle.getBoundingClientRect().bottom < panel.getBoundingClientRect().top && document.activeElement === toggle;
+      })()`);
+      expect(above).toBe(true);
+      await page.keyboard.press('Enter');
       await settled();
       const r = await clipped();
       expect(r.tall).toBe(true);

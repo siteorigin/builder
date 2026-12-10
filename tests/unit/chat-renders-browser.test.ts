@@ -1827,16 +1827,28 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     // keeps a readable part of itself, and every control stays inside the box, rather than the name giving all its room.
     for (const width of [300, 360, 480])
       it(`keeps the model’s name readable beside Queue and Steer in a ${width}px column (#5304)`, async () => {
-        const read = (n: string) => readFileSync(resolve(`src/renderer/src/${n}.css`), 'utf8');
-        const layers = /^@layer [\w, ]+;$/m.exec(read('styles/index'))?.[0] ?? '';
-        await page.addStyleTag({
-          content: [layers, ...['styles/tokens', 'styles/reset', 'styles/primitives', 'styles/layout', 'panels/Chat'].map(read)].join('\n')
-        });
+        // Named whole, so test:changed sees which stylesheets this reads.
+        const sheets = [
+          'src/renderer/src/styles/tokens.css',
+          'src/renderer/src/styles/reset.css',
+          'src/renderer/src/styles/primitives.css',
+          'src/renderer/src/styles/layout.css',
+          'src/renderer/src/panels/Chat.css'
+        ].map((f) => readFileSync(resolve(f), 'utf8'));
+        const layers = /^@layer [\w, ]+;$/m.exec(readFileSync(resolve('src/renderer/src/styles/index.css'), 'utf8'))?.[0] ?? '';
+        await page.addStyleTag({ content: [layers, ...sheets].join('\n') });
         await page.addStyleTag({ content: `#root { width: ${width}px; }` });
         await box().fill('Now the footer');
         await page.getByRole('button', { name: 'Queue', exact: true }).waitFor();
         await page.getByRole('button', { name: 'Steer', exact: true }).waitFor();
-        const r = await page.evaluate<{ label: number; name: number; spill: number; overlap: boolean; dump: string }>(`(() => {
+        const r = await page.evaluate<{
+          label: number;
+          name: number;
+          spill: number;
+          overlap: boolean;
+          words: number[];
+          dump: string;
+        }>(`(() => {
           const foot = document.querySelector('.composer-foot');
           const label = foot.querySelector('.composer-model .label');
           const f = foot.getBoundingClientRect();
@@ -1850,12 +1862,29 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
           label.appendChild(probe);
           const name = probe.getBoundingClientRect().width;
           probe.remove();
-          return { label: label.getBoundingClientRect().width, name, spill, overlap, dump: [...foot.children].map((e) => e.className + ':' + Math.round(e.getBoundingClientRect().width)).join(' ') + ' foot:' + Math.round(f.width) };
+          const words = [...foot.querySelectorAll('.queue-btn-text')].map((w) => w.getBoundingClientRect().width);
+          return { label: label.getBoundingClientRect().width, name, spill, overlap, words, dump: [...foot.children].map((e) => e.className + ':' + Math.round(e.getBoundingClientRect().width)).join(' ') + ' foot:' + Math.round(f.width) };
         })()`);
         // 'test-model', the whole of it, or at least its first several letters.
         expect(r.label, r.dump).toBeGreaterThanOrEqual(Math.min(r.name, 40));
         expect(r.spill, r.dump).toBe(0);
         expect(r.overlap, r.dump).toBe(false);
+        // Icons alone below the breakpoint, words where there is room for them.
+        if (width < 400)
+          expect(
+            r.words.every((w) => w <= 1),
+            r.dump
+          ).toBe(true);
+        else
+          expect(
+            r.words.every((w) => w > 20),
+            r.dump
+          ).toBe(true);
+        if (width < 400) {
+          // The hidden word is the tooltip's name.
+          await page.getByRole('button', { name: 'Queue', exact: true }).hover();
+          await page.locator('.tip').filter({ hasText: 'Queue' }).waitFor();
+        }
       });
 
     it('queues the message with what goes with it, and sends it once the request has ended cleanly', async () => {
