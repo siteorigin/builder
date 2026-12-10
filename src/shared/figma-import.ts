@@ -12,7 +12,7 @@
 import type { EditOperation } from '@shared/ops';
 import type { OwnerRef } from '@shared/types';
 import { newId } from '@shared/ids';
-import { MAX_GRID_TRACKS } from '@shared/styles';
+import { MAX_GRID_TRACKS, MAX_ROW_SPAN, parseGridTemplate } from '@shared/styles';
 
 /** Where the frame goes: a page's top level (parentId null), or inside an element or one of a placement's slots. */
 export type FigmaPlace = { owner: OwnerRef; parentId: string | null; slot?: string; index?: number };
@@ -42,6 +42,11 @@ export type FigmaNode = {
   gridRowGap?: unknown;
   gridColumnSizes?: unknown;
   gridRowSizes?: unknown;
+  gridColumnsSizing?: unknown;
+  gridRowsSizing?: unknown;
+  gridColumnSpan?: unknown;
+  gridRowSpan?: unknown;
+  gridColumnAnchorIndex?: unknown;
   strokes?: unknown;
   strokeWeight?: unknown;
   individualStrokeWeights?: unknown;
@@ -184,12 +189,18 @@ function trackOf(v: unknown): string | null {
   const n = num(v.value);
   if (v.type === 'HUG') return 'auto';
   if (v.type === 'FIXED' && n !== undefined && n > 0) return px(n);
-  if (v.type === 'FLEX') return `${n !== undefined && n > 0 ? Math.round(Math.min(n, 100) * 100) / 100 : 1}fr`;
+  if (v.type === 'FLEX') return `${n !== undefined && n > 0 ? Math.max(0.01, Math.round(Math.min(n, 100) * 100) / 100) : 1}fr`;
   return null;
 }
 
 /** `count` tracks from a frame's saved sizes, or equal ones when it saved none that fit; null for rows left to the grid. */
-function tracksOf(count: number, sizes: unknown, equal: boolean): string | null {
+function tracksOf(count: number, sizes: unknown, sizing: unknown, axis: 'columns' | 'rows', equal: boolean): string | null {
+  // The REST API's own form: CSS track sizes in one string, used when Builder reads them as that many tracks.
+  if (typeof sizing === 'string' && sizing.trim()) {
+    const parsed = parseGridTemplate(sizing, axis);
+    if (typeof parsed !== 'string' && parsed.css !== 'none' && parsed.fr.length === count && !/auto-(fit|fill)/i.test(parsed.css))
+      return sizing.trim();
+  }
   const list = Array.isArray(sizes) && sizes.length === count ? sizes.map(trackOf) : [];
   if (list.length && list.every((t): t is string => t !== null)) return list.join(' ');
   return equal ? `repeat(${count}, 1fr)` : null;
@@ -265,6 +276,20 @@ export function figmaImportOps(json: unknown, at: FigmaPlace): FigmaImport {
     if (r !== undefined && r > 0) style(id, 'radius', px(r));
   };
 
+  /** Where a layer sits in its grid: its column and how many columns and rows it spans. */
+  const gridPlacement = (child: FigmaNode, id: string, columns: number) => {
+    const whole = (v: unknown, max: number) => {
+      const n = num(v);
+      return n !== undefined && Number.isInteger(n) && n >= 1 && n <= max ? n : undefined;
+    };
+    const start = whole((num(child.gridColumnAnchorIndex) ?? -1) + 1, MAX_GRID_TRACKS);
+    const colSpan = whole(child.gridColumnSpan, columns);
+    const rowSpan = whole(child.gridRowSpan, MAX_ROW_SPAN);
+    if (start) style(id, 'columnStart', String(start));
+    if (colSpan && colSpan > 1) style(id, 'columnSpan', String(colSpan));
+    if (rowSpan && rowSpan > 1) style(id, 'rowSpan', String(rowSpan));
+  };
+
   const walk = (node: FigmaNode, parent: FigmaPlace, depth: number): string | null => {
     if (refusal) return null;
     if (depth > MAX_FIGMA_DEPTH) {
@@ -314,10 +339,10 @@ export function figmaImportOps(json: unknown, at: FigmaPlace): FigmaImport {
     if (auto) {
       if (columns !== null) {
         const rows = num(node.gridRowCount);
-        style(id, 'gridTemplate', tracksOf(columns, node.gridColumnSizes, true)!);
+        style(id, 'gridTemplate', tracksOf(columns, node.gridColumnSizes, node.gridColumnsSizing, 'columns', true)!);
         const rowTracks =
           rows !== undefined && Number.isInteger(rows) && rows >= 1 && rows <= MAX_GRID_TRACKS
-            ? tracksOf(rows, node.gridRowSizes, false)
+            ? tracksOf(rows, node.gridRowSizes, node.gridRowsSizing, 'rows', false)
             : null;
         if (rowTracks && rowTracks !== Array(rows).fill('auto').join(' ')) style(id, 'gridTemplateRows', rowTracks);
         const [cg, rg] = [num(node.gridColumnGap) ?? 0, num(node.gridRowGap) ?? 0];
@@ -357,7 +382,8 @@ export function figmaImportOps(json: unknown, at: FigmaPlace): FigmaImport {
         notes.skipped.push({ name: nameOf(child) || 'Unnamed layer', why: 'positioned freely over the others' });
         continue;
       }
-      walk(child, { owner, parentId: id }, depth + 1);
+      const childId = walk(child, { owner, parentId: id }, depth + 1);
+      if (childId && columns !== null) gridPlacement(child, childId, columns);
     }
     return id;
   };

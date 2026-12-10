@@ -280,6 +280,21 @@ describe('inserting a Figma frame', () => {
       gridTemplate: 'repeat(3, 1fr)',
       gridTemplateRows: '50px auto'
     });
+    // The REST API's form: CSS track strings; a tiny flex share never becomes 0fr.
+    const rest = imported({ ...grid, gridColumnSizes: undefined, gridColumnsSizing: '200px 1fr 2fr', gridRowsSizing: '50px auto' });
+    expect((home(rest.state).nodes[rest.plan.rootId] as ElementNode).styles?.base).toMatchObject({
+      gridTemplate: '200px 1fr 2fr',
+      gridTemplateRows: '50px auto'
+    });
+    const tiny = imported({ ...grid, gridColumnSizes: [{ type: 'FLEX', value: 0.001 }, { type: 'FLEX' }, { type: 'HUG' }] });
+    expect((home(tiny.state).nodes[tiny.plan.rootId] as ElementNode).styles?.base?.gridTemplate).toBe('0.01fr 1fr auto');
+    // Where a layer sits: its column and spans.
+    const placed = imported({
+      ...grid,
+      children: [{ type: 'TEXT', name: 'A', characters: 'One', gridColumnAnchorIndex: 1, gridColumnSpan: 2, gridRowSpan: 2 }]
+    });
+    const [only] = kids(placed.state, home(placed.state).nodes[placed.plan.rootId]);
+    expect((only as ElementNode).styles?.base).toMatchObject({ columnStart: '2', columnSpan: '2', rowSpan: '2' });
     const tooWide = imported({ ...grid, gridColumnCount: 40 });
     expect(tooWide.plan.notes.grids).toEqual(['Gallery']);
   });
