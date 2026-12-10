@@ -633,13 +633,14 @@ export function HealthModal() {
         ],
         one ? `Update ${one.name}` : 'Update theme components'
       );
+      // Said as main answers, so a receipt given while the editor catches up (Keep it's, with its Undo) stays the newest.
+      setStatus(r?.ok ? `${capitalise(what)} updated.` : '');
       // Held until the editor shows what it made (main's reply comes before its snapshot): until then its row is still
-      // listed, and is not taken again.
-      if (r?.ok) await shownAt(r.revision, r.workspaceKey);
+      // listed, and is not taken again. A snapshot that slow means main is busy with more than this.
+      if (r?.ok) await shownAt(r.revision, r.workspaceKey, 15_000);
       // Refused, or the author has moved on while it saved: focus stays where it is.
       const now = document.activeElement;
       if (!r?.ok || (now && now !== pressed && now !== document.body && !now.closest('[data-item^="update:"]'))) settledAt.current = null;
-      setStatus(r?.ok ? `${capitalise(what)} updated.` : '');
     } catch (e) {
       settledAt.current = null;
       setStatus('');

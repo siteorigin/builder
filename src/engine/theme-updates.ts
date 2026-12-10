@@ -470,21 +470,28 @@ export function themeUpdates(state: ProjectState): ThemeUpdates {
       continue;
     }
     // What the newer version keeps and adds, read from a release whose settings a pack's manifest checks only in part:
-    // one Project health can't read is held, never taken unseen (#5358), and the rest are offered as ever.
+    // one Project health can't read is held, never taken unseen (#5358), and the rest are offered as ever. A reason
+    // found before that is said as it is.
+    const unreadable = 'What its theme’s newer version changes could not be read.';
     let conflicts: string[];
-    let changes: ThemeUpdatePreview;
     try {
       const plan = keptValues(state, def, next);
       const placed = new Map(plan.map((p) => [p.node, p.after]));
       conflicts = [...contractConflicts(state, def, next, (n) => placed.get(n) ?? n), ...placementConflicts(state, def, next, plan)];
       if (!conflicts.length) conflicts.push(...cardsLostTo(state, def, next, brokenNow));
-      changes = themeUpdatePreview(def, next);
     } catch {
-      keep('What its theme’s newer version changes could not be read.');
+      keep(unreadable);
       continue;
     }
     if (conflicts.length) {
       keep(conflicts.join(' '));
+      continue;
+    }
+    let changes: ThemeUpdatePreview;
+    try {
+      changes = themeUpdatePreview(def, next);
+    } catch {
+      keep(unreadable);
       continue;
     }
     out.available.push({ id: def.id, name: def.name, from, to: catalogueHash(next), changes });

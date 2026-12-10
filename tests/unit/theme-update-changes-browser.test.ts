@@ -44,8 +44,8 @@ const ENTRY = [
 ].join('\n');
 
 /**
- * The preload bridge: an edit is handed to the test (`__apply`, as main applies it), and the snapshot that follows it
- * reaches the store before its answer does; every other call answers nothing.
+ * The preload bridge: an edit is handed to the test (`__apply`, as main applies it) and answered, and the snapshot it
+ * made reaches the store after that, when the test lets it (`__shown`); every other call answers nothing.
  */
 const BRIDGE = `
   const any = (path) => new Proxy(function () {}, {
@@ -270,8 +270,13 @@ describe.skipIf(!browserInstalled)('what each theme component update changes (#5
     const updates = themeUpdates(project);
     const { applied, release, show, now } = await open(project, packs, updates);
     release();
+    const bulk = page.locator('[data-group="updates"]').getByRole('button', { name: 'Update 2 components', exact: true });
+    await bulk.click();
+    // Answered, and held until the editor shows it, whatever is pressed meanwhile.
+    await page.waitForFunction('window.__replied === 1');
+    expect(await bulk.getAttribute('class')).toContain('running');
+    await bulk.click({ force: true });
     show();
-    await page.locator('[data-group="updates"]').getByRole('button', { name: 'Update 2 components', exact: true }).click();
     await expect.poll(() => applied.length).toBe(1);
     const ids = updates.available.map((u) => u.id);
     expect(applied[0]).toEqual({
@@ -294,5 +299,6 @@ describe.skipIf(!browserInstalled)('what each theme component update changes (#5
     });
     await page.locator('[data-group="updates"]').waitFor({ state: 'detached' });
     await page.getByText('2 components updated.').waitFor();
+    expect(applied).toHaveLength(1);
   });
 });

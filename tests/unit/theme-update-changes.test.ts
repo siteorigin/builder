@@ -137,6 +137,10 @@ describe('what an update changes, by the labels the author sees', () => {
     const restyled = structuredClone(styled);
     restyled.parts.root.styleControls = ['color', 'fontSize', null] as never;
     expect(themeUpdatePreview(styled, restyled).adds).toEqual([{ kind: 'styles', part: styled.parts.root.label, controls: ['Text size'] }]);
+    // Nothing it can name, nothing said.
+    const unnamed = structuredClone(styled);
+    unnamed.parts.root.styleControls = ['color', null] as never;
+    expect(themeUpdatePreview(styled, unnamed).adds).toEqual([]);
   });
 
   it('says a new version changes how it looks when its code, design, variant styles or parts change, and not for its details', () => {
@@ -173,6 +177,9 @@ describe('what an update changes, by the labels the author sees', () => {
     const wider = structuredClone(split);
     wider.parts.root.variables!.split.default = 60;
     expect(themeUpdatePreview(split, wider).redesigned).toBe(true);
+    const narrower = structuredClone(split);
+    narrower.parts.root.variables!.split.min = 30;
+    expect(themeUpdatePreview(split, narrower).redesigned).toBe(true);
     const relabelledSplit = structuredClone(split);
     relabelledSplit.parts.root.variables!.split = {
       ...relabelledSplit.parts.root.variables!.split,
