@@ -2302,6 +2302,25 @@ describe('forking a conversation (#5166)', () => {
       expect((await env.orch.shownConversation())?.id).toBe(env.fork);
     });
 
+    it('shows an open whose design reached the site after a follow of History showed another, should a later open fail', async () => {
+      const env = await diverged();
+      expect((await env.orch.openConversation(env.fork)).checkout?.status).toBe('applied');
+      // Undo gives the site, and its saves, back to the parent while the chat still shows the fork.
+      expect((await env.session.undo()).ok).toBe(true);
+      const held = holdLanding(env);
+      const following = env.orch.followSite(env.session, env.parent);
+      const going = env.orch.openConversation(env.fork);
+      await held.reached;
+      // The chat followed the parent before the fork's design landed again.
+      expect((await following)?.id).toBe(env.parent);
+      const missing = env.orch.openConversation('c_missing');
+      held.release();
+      await expect(missing).rejects.toThrow();
+      expect((await going).checkout).toMatchObject({ status: 'applied' });
+      expect(env.session.branchNow()).toBe(env.fork);
+      expect(env.orch.conversation?.id).toBe(env.fork);
+    });
+
     it('never shows an open overtaken whose design and saves stayed off the site', async () => {
       const env = await diverged();
       const session = env.session as unknown as { checkoutBranch: (...a: unknown[]) => Promise<unknown> };

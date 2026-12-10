@@ -564,7 +564,7 @@ export abstract class ConversationStore {
     const opening = this.opening;
     // One deleted since holds the site as no conversation does (a Retry may put its design back).
     const id = given !== null && this.gone(given) ? null : given;
-    ++this.picks;
+    const pick = ++this.picks;
     const mine = { opening };
     // A message being sent in the conversation shown until now is not checked against the site meanwhile.
     this.following = mine;
@@ -584,7 +584,8 @@ export abstract class ConversationStore {
         return null;
       // Deleted meanwhile, or another conversation's design put on the site: the conversation shown is the site's.
       if (id !== null && (this.gone(id) || (session.branchNow && session.branchNow() !== id))) return null;
-      this.show(id === null ? c : this.read(c));
+      // Shown as the move it began as: an open asked for since, whose design reaches the site after it, still shows.
+      this.show(id === null ? c : this.read(c), pick);
       return c;
     } finally {
       if (this.following === mine) this.following = null;
