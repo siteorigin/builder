@@ -433,11 +433,12 @@ await app.evaluate(async ({ clipboard }) => {
         )
       ).filter(Boolean)
     );
+  // Electron 45's clipboard answers asynchronously. A snapshot that can't be taken leaves the text to put back.
   globalThis.__clipboardBefore = {
-    text: clipboard.readText(),
+    text: await clipboard.readText().catch(() => ''),
     items: await clipboard.read().then(
       (items) => Promise.all(items.map(kinds)),
-      () => []
+      () => null
     )
   };
 });
@@ -510,9 +511,10 @@ try {
 } finally {
   await app.evaluate(async ({ clipboard, ClipboardItem }) => {
     const { text, items } = globalThis.__clipboardBefore;
-    const kept = items.filter((kinds) => Object.keys(kinds).length);
-    if (!kept.length) return clipboard.clear();
-    await clipboard.write(kept.map((kinds) => new ClipboardItem(kinds))).catch(() => clipboard.writeText(text));
+    const kept = (items ?? []).filter((kinds) => Object.keys(kinds).length);
+    if (kept.length) await clipboard.write(kept.map((kinds) => new ClipboardItem(kinds))).catch(() => clipboard.writeText(text));
+    else if (text) await clipboard.writeText(text);
+    else if (items) await clipboard.clear();
   });
 }
 

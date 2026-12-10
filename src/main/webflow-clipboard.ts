@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { WebflowClipboard } from '@shared/api';
-import { looksLikeWebflow, WEBFLOW_LIMITS, WEBFLOW_TYPE } from '@engine/webflow-paste';
+import { looksLikeWebflow, WEBFLOW_LIMITS, WEBFLOW_TYPE, WEBFLOW_UNREAD } from '@engine/webflow-paste';
 
 /**
  * A section copied in Webflow's Designer, read from the system clipboard for the editor's ⌘V (#5387). Designer puts its
@@ -20,6 +20,8 @@ export interface ClipboardReader {
 
 /** Nothing of Webflow's on the clipboard. */
 const NONE: WebflowClipboard = { text: null, stamp: null };
+/** A clipboard that couldn't be read, or didn't answer in time: nothing to paste from, and nothing known of what it holds. */
+const UNREAD: WebflowClipboard = { text: null, stamp: WEBFLOW_UNREAD };
 
 /** The entry a web page's own types go in, by its name on macOS, Windows and Linux, as Electron lists a platform's kind. */
 const WEB_CUSTOM_DATA =
@@ -148,17 +150,19 @@ async function readBoard(board: ClipboardReader): Promise<WebflowClipboard> {
     }
   } catch {
     // A clipboard that can't be read holds nothing to paste from here.
+    return UNREAD;
   }
   return NONE;
 }
 
 /**
  * What of Webflow's the clipboard holds now: Designer's payload, or that it is too large to paste, with its stamp; or
- * nothing. Its JSON first, then its plain text. Nothing when the clipboard can't be read, or hasn't answered in `ms`.
+ * nothing. Its JSON first, then its plain text. Nothing, stamped as unread, when the clipboard can't be read or hasn't
+ * answered in `ms`.
  */
 export async function readWebflowClipboard(board: ClipboardReader, ms = READ_MS): Promise<WebflowClipboard> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<WebflowClipboard>((done) => (timer = setTimeout(() => done(NONE), ms)));
+  const late = new Promise<WebflowClipboard>((done) => (timer = setTimeout(() => done(UNREAD), ms)));
   try {
     return await Promise.race([readBoard(board), late]);
   } finally {

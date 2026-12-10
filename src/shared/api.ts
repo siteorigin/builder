@@ -1393,8 +1393,8 @@ export type ComponentCopy = Extract<HeldCopy, { kind: 'component' }>;
 /**
  * A section copied in Webflow's Designer on the system clipboard (#5387), as main reads it for the editor's ⌘V: its
  * payload, or null when there is none or it is too large to paste (`tooLarge`); and its stamp, the same for the same
- * payload left on the clipboard (null when there is none), which tells a Webflow copy made after a Copy in the editor
- * from the one already there.
+ * payload left on the clipboard (null when there is none, WEBFLOW_UNREAD when the clipboard couldn't be read), which
+ * tells a Webflow copy made after a Copy in the editor from the one already there.
  */
 export interface WebflowClipboard {
   text: string | null;
@@ -4410,7 +4410,10 @@ export interface BuilderApi {
     plainText(): Promise<string>;
     /** The section copied in Webflow's Designer on the system clipboard, for ⌘V on the canvas (#5387). */
     webflowClipboard(): Promise<WebflowClipboard>;
-    /** The stamp of the Webflow copy on the system clipboard now, null for none: taken by each Copy in the editor (#5387). */
+    /**
+     * The stamp of the Webflow copy on the system clipboard now, null for none (WEBFLOW_UNREAD when it couldn't be read):
+     * taken by each Copy in the editor (#5387).
+     */
     webflowStamp(): Promise<string | null>;
     /** The browser's own Paste and Match Style, in the focused field. */
     pasteAndMatchStyle(): Promise<void>;

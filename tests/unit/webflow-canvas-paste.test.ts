@@ -36,6 +36,7 @@ const opening = 'opening#webflow-canvas-paste';
 const dir = '/sites/gardens';
 let app: AppClipboard;
 const clipboardReads = vi.fn(() => readWebflowClipboard(board));
+const stampReads = vi.fn(() => readWebflowClipboard(board).then((c) => c.stamp));
 let pending: Promise<unknown> = Promise.resolve();
 const track = <T>(p: Promise<T>) => ((pending = p), p);
 const bridge = {
@@ -58,7 +59,7 @@ const bridge = {
   },
   // As main answers them (main/index.ts app:heldCopy, edit:webflowClipboard and edit:webflowStamp).
   app: { heldCopy: () => app.getStamped() },
-  edit: { webflowClipboard: clipboardReads, webflowStamp: () => readWebflowClipboard(board).then((c) => c.stamp) },
+  edit: { webflowClipboard: clipboardReads, webflowStamp: stampReads },
   ai: { stop: async () => {} },
   platform: 'darwin',
   on: () => () => {}
@@ -128,6 +129,7 @@ beforeEach(async () => {
   system = { 'text/plain': 'Nothing of Webflow’s' };
   app = new AppClipboard(() => readWebflowClipboard(board).then((c) => c.stamp));
   clipboardReads.mockClear();
+  stampReads.mockClear();
   await loadEditor();
   setState({
     toasts: [],
@@ -232,6 +234,24 @@ describe('⌘V with a section copied in Webflow’s Designer (#5387)', () => {
     expect(pastedWebflow()).toBe(false);
     expect(entries().at(-1)?.label).toMatch(/^Paste /);
     expect(session.state.pages[homeId()].nodes[roots()[1]]).toMatchObject({ kind: session.state.pages[homeId()].nodes[first].kind });
+  });
+
+  it.each([
+    ['couldn’t be read', () => stampReads.mockImplementationOnce(() => Promise.reject(new Error('The clipboard is busy.')))],
+    [
+      'didn’t answer in time',
+      () => stampReads.mockImplementationOnce(async () => (await readWebflowClipboard({ read: () => new Promise(() => {}) }, 5)).stamp)
+    ]
+  ])('pastes a Copy made here while the clipboard %s, not the Webflow copy already there', async (_, unread) => {
+    copyInWebflow();
+    unread();
+    await copySection();
+    const count = roots().length;
+    expect(pressPaste()).toBe(true);
+    await vi.waitFor(() => expect(roots()).toHaveLength(count + 1));
+    await pending;
+    expect(pastedWebflow()).toBe(false);
+    expect(entries().at(-1)?.label).toMatch(/^Paste /);
   });
 
   it('pastes a Webflow copy made after the latest Copy here, in its place', async () => {

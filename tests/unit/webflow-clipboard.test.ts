@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { HeldCopy } from '@shared/api';
-import { WEBFLOW_LIMITS } from '@engine/webflow-paste';
+import { WEBFLOW_LIMITS, WEBFLOW_UNREAD } from '@engine/webflow-paste';
 import { AppClipboard } from '../../src/main/app-clipboard';
 import { pickledValue, readWebflowClipboard, type ClipboardReader } from '../../src/main/webflow-clipboard';
 
@@ -141,7 +141,7 @@ describe('reading the clipboard for ⌘V', () => {
     expect(await readWebflowClipboard(board({ 'text/plain': DESIGNER }))).toMatchObject({ text: DESIGNER });
   });
 
-  it('holds nothing for other JSON, other text, a copied picture, or a clipboard it can’t read', async () => {
+  it('holds nothing for other JSON, other text, a copied picture, or a clipboard it can’t read (stamped unread)', async () => {
     const none = { text: null, stamp: null };
     expect(await readWebflowClipboard(board({ [MAC]: pickle([['application/json', '{"type":"@figma/node"}']]) }))).toEqual(none);
     expect(await readWebflowClipboard(board({ 'text/plain': 'Hello there' }))).toEqual(none);
@@ -156,12 +156,12 @@ describe('reading the clipboard for ⌘V', () => {
           throw new Error('The clipboard is busy.');
         }
       })
-    ).toEqual(none);
+    ).toEqual({ text: null, stamp: WEBFLOW_UNREAD });
   });
 
-  it('holds nothing when the clipboard hasn’t answered in time', async () => {
+  it('holds nothing, stamped unread, when the clipboard hasn’t answered in time', async () => {
     const started = Date.now();
-    expect(await readWebflowClipboard({ read: () => new Promise(() => {}) }, 20)).toEqual({ text: null, stamp: null });
+    expect(await readWebflowClipboard({ read: () => new Promise(() => {}) }, 20)).toEqual({ text: null, stamp: WEBFLOW_UNREAD });
     expect(Date.now() - started).toBeLessThan(1000);
   });
 
@@ -233,12 +233,12 @@ describe('the app’s clipboard stamps each Copy (#5387)', () => {
     expect(await clip.getStamped()).toEqual({ ...element, stamp: null });
   });
 
-  it('stamps nothing when the clipboard can’t be read, and still holds the copy', async () => {
+  it('stamps the copy unread when the clipboard can’t be read, and still holds it', async () => {
     const clip = new AppClipboard(() => Promise.reject(new Error('busy')));
     await clip.copy(
       () => ({ ok: true }),
       () => pricing
     );
-    expect(await clip.getStamped()).toEqual({ ...pricing, stamp: null });
+    expect(await clip.getStamped()).toEqual({ ...pricing, stamp: WEBFLOW_UNREAD });
   });
 });

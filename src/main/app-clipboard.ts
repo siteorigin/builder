@@ -6,6 +6,7 @@ import { originOf } from '@shared/component-lineage';
 import { catalogueRole, definitionRole } from '@engine/insert-role';
 import { catalogueDefinition } from '@engine/install';
 import { placementInline } from '@engine/semantic-tags';
+import { WEBFLOW_UNREAD } from '@engine/webflow-paste';
 import { newId } from '@shared/ids';
 import { definitionHash } from '@shared/definition-hash';
 import { findTheme } from '@catalogue/index';
@@ -49,7 +50,7 @@ export class AppClipboard {
     // As it is asked for, not once it is taken: a Webflow copy made meanwhile is newer than this Copy.
     const stamp = Promise.resolve()
       .then(this.stampNow)
-      .catch(() => null);
+      .catch(() => WEBFLOW_UNREAD);
     const answer = await run();
     const copy = toHold(answer);
     // One asked for after this one, and held already, stays.

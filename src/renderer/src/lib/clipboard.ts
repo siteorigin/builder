@@ -43,7 +43,7 @@ import type { InsertSpec } from '@shared/insert-search';
 import { refExists, refLabel, treeFor } from '@shared/model';
 import { newId } from '@shared/ids';
 import { findParent } from '@engine/tree';
-import { WEBFLOW_TOO_LARGE } from '@engine/webflow-paste';
+import { WEBFLOW_TOO_LARGE, WEBFLOW_UNREAD } from '@engine/webflow-paste';
 import { projectBlock } from './blocked';
 import { pasteWebflow } from './webflow-paste';
 
@@ -230,12 +230,13 @@ const openingNow = () => getState().snapshot?.workspaceKey || null;
 
 /**
  * The stamp of the Webflow copy on the system clipboard now (#5387), taken as a Copy is pressed: a Paste then tells a
- * section copied in Webflow's Designer after that Copy from one already there. Null for none, or when it can't be read.
+ * section copied in Webflow's Designer after that Copy from one already there. Null for none; unread when the clipboard
+ * couldn't be read.
  */
 const stampNow = (): Promise<string | null> =>
   Promise.resolve()
     .then(() => api.edit.webflowStamp())
-    .catch(() => null);
+    .catch(() => WEBFLOW_UNREAD);
 
 /** The Copies and Cuts asked for while the selection is a new element waiting for its save (actions' afterEarly), in
  *  the order asked: each copies once the project has the element (true), or not at all (false). A Paste asked for
@@ -471,11 +472,16 @@ export function pasteShortcut(): boolean {
   return pasteCopy(focusInLayers(), clip);
 }
 
-/** Whether `clip` holds a section copied in Webflow's Designer after `entry` was copied (or with no entry to paste). */
+/**
+ * Whether `clip` holds a section copied in Webflow's Designer after `entry` was copied (or with no entry to paste). An
+ * entry copied while the clipboard couldn't be read is taken as the newer copy, as ⌘V had it before.
+ */
 async function webflowNewer(clip: Promise<WebflowClipboard | null>, entry: Copied | null): Promise<boolean> {
   const c = await clip;
   if (!c || (!c.text && !c.tooLarge)) return false;
-  return !entry || c.stamp !== (await entry.stamp);
+  if (!entry) return true;
+  const was = await entry.stamp;
+  return was !== WEBFLOW_UNREAD && c.stamp !== was;
 }
 
 /** Paste the Webflow section `c` where Insert puts things now, only while the author is still where they were as `pressed`
@@ -529,7 +535,10 @@ function pasteNow(opening: string, follow: boolean, clip?: Promise<WebflowClipbo
   if (clip) {
     const pressed = getState();
     const owner = currentOwner();
-    void webflowNewer(clip, null).then((newer) => (newer ? clip.then((c) => pasteClipped(c, opening, pressed, owner)) : sayLeft(opening)));
+    void webflowNewer(clip, null).then((newer) => {
+      if (newer) return clip.then((c) => pasteClipped(c, opening, pressed, owner));
+      sayLeft(opening);
+    });
     return true;
   }
   return sayLeft(opening);

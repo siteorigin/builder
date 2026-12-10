@@ -50,6 +50,11 @@ export const WEBFLOW_LIMITS = {
 
 /** Why a payload larger than its characters allow isn't pasted. */
 export const WEBFLOW_TOO_LARGE = 'The copied Webflow content is too large to paste. Copy a smaller part of the page.';
+/**
+ * The stamp of a system clipboard that couldn't be read, or didn't answer in time, for ⌘V on the canvas (#5387): never a
+ * payload's stamp (those are hex). A Copy in the editor that took it stays the newer copy, as ⌘V had it before.
+ */
+export const WEBFLOW_UNREAD = 'unread';
 
 /** The base styles of an element's class that its kind takes, by Builder style ID (engine/webflow-styles). */
 type Styled = { styles?: Record<string, StyleValue> };
