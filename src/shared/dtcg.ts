@@ -5,10 +5,9 @@
  *
  * Read: sRGB colors (the 2025.10 object, or a hex string), font families (a name or a list of names), `px` and `rem`
  * dimensions under a spacing or corner-radius name, and typography made of those. Aliases (`{group.token}`) are
- * followed to their value, through any chain: one naming a token the file lacks, or going round in a loop, is left out
- * with the path it took. An alias to a token that becomes one of the author's own styles, of the same kind, stays a
- * link, so changing the one it follows changes it as well; applying leaves the alias out when that style is refused. An
- * alias to anything else takes the value: a theme style it named could be refused the file's value and keep its own.
+ * followed to their value, through any chain, as is a whole-token `$ref`: one naming a token the file lacks, or going
+ * round in a loop, is left out with the path it took. Each token comes in with its value: a link to another style could
+ * be refused where the value is not (a style that takes no link, a project at its limit of styles).
  *
  * Where each goes: a token whose path names one of the theme's styles of the same kind (`color.brand`, or
  * `spacing.md` for `space.md`) gives that style its value; the rest become the author's own styles, under their kind
@@ -16,8 +15,8 @@
  * is not read.
  */
 import type { TokenDef, TokenGroup, TokenValue } from './types';
-import type { PresetStyles } from './style-preset';
-import { fontStackEntry } from './fonts';
+import { readPresetStyles, type PresetStyles } from './style-preset';
+import { MAX_FONT_STACK, fontStackEntry } from './fonts';
 
 /** The longest file read, in characters. */
 export const DTCG_MAX_TEXT = 1_000_000;
@@ -55,7 +54,7 @@ export interface DtcgImport {
 }
 
 /** One of the theme's styles, as the import matches a path against it. */
-export type DtcgThemeToken = Pick<TokenDef, 'id' | 'group' | 'label'>;
+export type DtcgThemeToken = Pick<TokenDef, 'id' | 'group' | 'label'> & { value?: TokenValue };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -83,33 +82,53 @@ const UNREAD = 'Only colors, font families, spacing and corner sizes, and typogr
 // ---------------------------------------------------------------------------
 
 interface RawToken {
+  /** Its name in the file, dotted: a group's own token ends `.$root`, as aliases name it. */
   path: string;
+  /** The steps of the style it names: a `$root` token's are its group's. */
   segments: string[];
   value: unknown;
+  /** The path a whole-token `$ref` names, in place of a value. */
+  ref?: string;
+  /** Its own `$type`, which comes before the type of a token it follows. */
   type?: string;
+  /** The `$type` of the nearest group around it that has one, which comes after. */
+  inherited?: string;
   description?: string;
 }
 
 /** A name a token or group may have: no braces or dots (which aliases use), and not empty. */
 const goodName = (name: string) => !!name.trim() && !/[{}.]/.test(name);
 
+/** The token path a local JSON Pointer (`#/color/sea/$value`) names, or why it names none this import reads. */
+function pointerPath(ref: string): { path: string } | { reason: string } {
+  if (!ref.startsWith('#/')) return { reason: 'Its $ref points outside the file, which is not imported.' };
+  const steps = ref
+    .slice(2)
+    .split('/')
+    .map((x) => x.replace(/~1/g, '/').replace(/~0/g, '~'));
+  if (steps[steps.length - 1] === '$value') steps.pop();
+  if (!steps.length || steps.some((x) => !x || (x.startsWith('$') && x !== '$root') || /[{}.]/.test(x)))
+    return { reason: 'Its $ref points inside a value, or at no token: only a $ref to a whole token is imported.' };
+  return { path: steps.join('.') };
+}
+
 function collect(root: Record<string, unknown>, skipped: DtcgSkip[]): RawToken[] {
   const out: RawToken[] = [];
   let over = false;
   const walk = (group: Record<string, unknown>, segments: string[], type: string | undefined, depth: number) => {
     const here = segments.join('.');
-    if (Object.hasOwn(group, '$extends') || Object.hasOwn(group, '$ref')) {
-      skipped.push({ path: here || '(the file)', reason: 'A group that extends another ($extends or $ref) is not imported.' });
+    if (Object.hasOwn(group, '$extends')) {
+      skipped.push({ path: here || '(the file)', reason: 'A group that extends another ($extends) is not imported.' });
       return;
     }
-    const own = typeof group.$type === 'string' ? group.$type : type;
+    const inherited = typeof group.$type === 'string' ? group.$type : type;
     for (const key of Object.keys(group)) {
       if (over) return;
       const node = group[key];
-      // $root (2025.10) is the group's own token, at the group's path.
+      // $root (2025.10) is the group's own token: aliases name it `{group.$root}`, and it sets the group's style.
       const root = key === '$root';
       if (key.startsWith('$') && !root) continue;
-      const path = root ? here : [...segments, key].join('.');
+      const path = root ? `${here}.$root` : [...segments, key].join('.');
       if (!root && !goodName(key)) {
         skipped.push({ path, reason: 'Its name has a brace or a dot in it, which token names can’t have.' });
         continue;
@@ -118,7 +137,8 @@ function collect(root: Record<string, unknown>, skipped: DtcgSkip[]): RawToken[]
         skipped.push({ path, reason: 'It is neither a token (no $value) nor a group of tokens.' });
         continue;
       }
-      if (Object.hasOwn(node, '$value')) {
+      const ref = !Object.hasOwn(node, '$value') && typeof node.$ref === 'string' ? node.$ref : undefined;
+      if (Object.hasOwn(node, '$value') || ref !== undefined) {
         if (out.length >= DTCG_MAX_TOKENS) {
           over = true;
           skipped.push({ path, reason: `The file has more than ${DTCG_MAX_TOKENS} tokens: this one and the rest were not read.` });
@@ -128,18 +148,25 @@ function collect(root: Record<string, unknown>, skipped: DtcgSkip[]): RawToken[]
           skipped.push({ path: '$root', reason: 'A $root token needs a group around it to name it.' });
           continue;
         }
+        const target = ref === undefined ? null : pointerPath(ref);
+        if (target && 'reason' in target) {
+          skipped.push({ path, reason: target.reason });
+          continue;
+        }
         out.push({
           path,
           segments: root ? segments : [...segments, key],
           value: node.$value,
-          ...(typeof node.$type === 'string' ? { type: node.$type } : own ? { type: own } : {}),
+          ...(target ? { ref: target.path } : {}),
+          ...(typeof node.$type === 'string' ? { type: node.$type } : {}),
+          ...(inherited ? { inherited } : {}),
           ...(typeof node.$description === 'string' && node.$description.trim() ? { description: node.$description.trim() } : {})
         });
       } else if (root) {
-        skipped.push({ path: `${here}.$root`, reason: 'A $root entry must be a token, with a $value.' });
+        skipped.push({ path, reason: 'A $root entry must be a token, with a $value.' });
       } else if (depth >= MAX_DEPTH) {
         skipped.push({ path, reason: `Groups nest more than ${MAX_DEPTH} deep here, so what is inside was not read.` });
-      } else walk(node, [...segments, key], own, depth + 1);
+      } else walk(node, [...segments, key], inherited, depth + 1);
     }
   };
   walk(root, [], undefined, 0);
@@ -153,40 +180,85 @@ function collect(root: Record<string, unknown>, skipped: DtcgSkip[]): RawToken[]
 const ALIAS = /^\{([^{}]+)\}$/;
 /** The path an alias names, or null when `v` is not one. */
 const aliasOf = (v: unknown): string | null => (typeof v === 'string' ? (ALIAS.exec(v.trim())?.[1].trim() ?? null) : null);
+/** The path a token follows, by an alias or a whole-token `$ref`, or null when it has a value of its own. */
+const targetOf = (t: RawToken): string | null => t.ref ?? aliasOf(t.value);
 
-type Resolved = { ok: true; value: unknown; type?: string } | { ok: false; reason: string };
+type Resolved =
+  | { ok: true; value: unknown; type?: string }
+  /** `leads`: why a token following this one fails too, said shortly. */
+  | { ok: false; reason: string; leads: string };
 
-/** Follows aliases from `path` to a value, with the type the chain gives it. */
+/** The most steps of a loop a reason names. */
+const LOOP_SHOWN = 8;
+
+/**
+ * Follows aliases from a path to a value, with the type the chain gives it: a token's own `$type` first, then the type
+ * of the token it follows, then its group's. Each token is walked once whatever the file holds: every answer, a
+ * failure too, is kept, and a reason names a fixed number of steps.
+ */
 function resolver(tokens: ReadonlyMap<string, RawToken>) {
   const memo = new Map<string, Resolved>();
-  const resolve = (path: string, trail: string[]): Resolved => {
-    // Only a value is kept: why one fails is said from where the chain was entered.
-    const known = memo.get(path);
-    if (known) return known;
-    if (trail.includes(path)) {
-      const loop = [...trail.slice(trail.indexOf(path)), path].map((p) => `{${p}}`).join(' → ');
-      return { ok: false, reason: `It refers to itself in a loop: ${loop}.` };
+  return (start: string): Resolved => {
+    const walk: string[] = [];
+    const at = new Map<string, number>();
+    let cur = start;
+    for (;;) {
+      if (memo.has(cur)) break;
+      const seen = at.get(cur);
+      if (seen !== undefined) {
+        // A loop: each token on it says the loop from itself, and those leading into it come after.
+        const loop = walk.slice(seen);
+        loop.forEach((p, i) => {
+          const steps = [...loop.slice(i), ...loop.slice(0, i), p].map((x) => `{${x}}`);
+          const shown = steps.length > LOOP_SHOWN + 1 ? [...steps.slice(0, LOOP_SHOWN), '…'] : steps;
+          memo.set(p, {
+            ok: false,
+            reason: `It refers to itself in a loop: ${shown.join(' → ')}.`,
+            leads: `which leads into a loop through {${p}}`
+          });
+        });
+        walk.length = seen;
+        break;
+      }
+      const t = tokens.get(cur)!;
+      const target = targetOf(t);
+      if (target === null) {
+        memo.set(
+          cur,
+          isRecord(t.value) && Object.hasOwn(t.value, '$ref')
+            ? { ok: false, reason: 'A $ref inside a value is not imported.', leads: 'which has a $ref inside its value' }
+            : { ok: true, value: t.value, type: t.type ?? t.inherited }
+        );
+        break;
+      }
+      if (!tokens.has(target)) {
+        memo.set(cur, {
+          ok: false,
+          reason: `It follows {${target}}, which the file doesn’t have.`,
+          leads: `which leads to {${target}}, which the file doesn’t have`
+        });
+        break;
+      }
+      at.set(cur, walk.length);
+      walk.push(cur);
+      cur = target;
     }
-    const t = tokens.get(path)!;
-    const target = aliasOf(t.value);
-    let r: Resolved;
-    if (target === null) r = isRecord(t.value) && Object.hasOwn(t.value, '$ref') ? refused() : { ok: true, value: t.value, type: t.type };
-    else if (!tokens.has(target))
-      r = {
-        ok: false,
-        reason: trail.length ? `It follows {${t.path}}, which follows {${target}}, which the file doesn’t have.` : missing(target)
-      };
-    else {
-      const next = resolve(target, [...trail, path]);
-      r = next.ok ? { ok: true, value: next.value, type: t.type ?? next.type } : next;
+    // Each token walked follows the next: its answer is that one's.
+    for (let i = walk.length - 1; i >= 0; i--) {
+      const p = walk[i];
+      const t = tokens.get(p)!;
+      const next = memo.get(cur)!;
+      memo.set(
+        p,
+        next.ok
+          ? { ok: true, value: next.value, type: t.type ?? next.type ?? t.inherited }
+          : { ok: false, reason: `It follows {${cur}}, ${next.leads}.`, leads: next.leads }
+      );
+      cur = p;
     }
-    if (r.ok) memo.set(path, r);
-    return r;
+    return memo.get(start)!;
   };
-  return (path: string) => resolve(path, []);
 }
-const missing = (target: string) => `It follows {${target}}, which the file doesn’t have.`;
-const refused = (): Resolved => ({ ok: false, reason: 'A JSON Pointer reference ($ref) is not imported.' });
 
 // ---------------------------------------------------------------------------
 // Values
@@ -197,8 +269,9 @@ type Converted = { ok: true; value: string } | { ok: false; reason: string };
 /** A number as CSS writes it: never in exponent form, and no longer than it needs to be. */
 function cssNumber(n: number): string | null {
   if (!Number.isFinite(n)) return null;
-  const s = String(Math.round(n * 10000) / 10000);
-  return /e/i.test(s) ? null : s;
+  const r = Math.round(n * 10000) / 10000;
+  const s = String(r);
+  return Number.isFinite(r) && !/e/i.test(s) ? s : null;
 }
 
 const HEX = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
@@ -207,9 +280,10 @@ const HEX = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 export function dtcgColor(v: unknown): Converted {
   if (typeof v === 'string') {
     const s = v.trim();
-    return HEX.test(s)
-      ? { ok: true, value: s.toLowerCase() }
-      : { ok: false, reason: `"${s.slice(0, 40)}" is not a color the file format allows.` };
+    if (!HEX.test(s)) return { ok: false, reason: `"${s.slice(0, 40)}" is not a color the file format allows.` };
+    // In its long form, as the 2025.10 object comes out: the same color written either way is the same style.
+    const hex = s.length <= 5 ? `#${[...s.slice(1)].map((c) => c + c).join('')}` : s;
+    return { ok: true, value: hex.toLowerCase().replace(/^(#[0-9a-f]{6})ff$/, '$1') };
   }
   if (!isRecord(v)) return { ok: false, reason: 'Its value is not a color.' };
   const space = v.colorSpace;
@@ -245,9 +319,8 @@ export function dtcgColor(v: unknown): Converted {
 export function dtcgDimension(v: unknown): Converted {
   if (typeof v === 'string') {
     const m = /^(-?\d*\.?\d+)(px|rem)$/.exec(v.trim());
-    return m
-      ? { ok: true, value: `${cssNumber(parseFloat(m[1]))}${m[2]}` }
-      : { ok: false, reason: `"${v.trim().slice(0, 40)}" is not a px or rem size.` };
+    if (!m) return { ok: false, reason: `"${v.trim().slice(0, 40)}" is not a px or rem size.` };
+    return dtcgDimension({ value: parseFloat(m[1]), unit: m[2] });
   }
   if (!isRecord(v) || typeof v.value !== 'number') return { ok: false, reason: 'Its value is not a size.' };
   if (v.unit !== 'px' && v.unit !== 'rem')
@@ -271,7 +344,10 @@ export function dtcgFontFamily(v: unknown): Converted {
       };
     out.push(fontStackEntry(name));
   }
-  return { ok: true, value: out.join(', ') };
+  const stack = out.join(', ');
+  return stack.length > MAX_FONT_STACK
+    ? { ok: false, reason: `Its font list is longer than ${MAX_FONT_STACK} characters, more than a site style holds.` }
+    : { ok: true, value: stack };
 }
 
 /** Font weight names the format allows, as numbers. */
@@ -383,15 +459,17 @@ function labelOf(segments: string[], group: TokenGroup): string {
 interface Candidate {
   token: RawToken;
   group: TokenGroup;
-  id: string;
-  theme: boolean;
-  label: string;
-  /** The literal value, aliases followed. */
-  literal: TokenValue;
-  /** The path its own value names, when it is an alias. */
-  follows?: string;
-  /** A typography's font family alias. */
-  familyFollows?: string;
+  steps: string[];
+  /** The value, aliases followed. */
+  value: TokenValue;
+}
+
+/** Text style settings a DTCG typography has no field for: a theme style keeps its own. */
+const TEXT_EXTRAS = ['transform', 'features', 'variations'] as const;
+
+/** Whether `v` passes the saved-styles reader as a value of `group` (shared/style-preset.ts), so applying never fails whole. */
+function storable(id: string, group: TokenGroup, v: TokenValue): boolean {
+  return !!readPresetStyles({ overrides: {}, themeTokens: {}, custom: [{ id, label: 'x', group, value: v }] });
 }
 
 /**
@@ -416,7 +494,6 @@ export function readDtcgTokens(text: string, theme: readonly DtcgThemeToken[]): 
   const themeById = new Map(theme.map((t) => [t.id, t]));
 
   const candidates: Candidate[] = [];
-  const usedIds = new Set<string>();
   for (const t of raw) {
     const r = resolve(t.path);
     if (!r.ok) {
@@ -432,7 +509,7 @@ export function readDtcgTokens(text: string, theme: readonly DtcgThemeToken[]): 
       continue;
     }
     const steps = t.segments.map(idStep);
-    if (steps.some((s) => !s)) {
+    if (steps.some((x) => !x)) {
       skipped.push({ path: t.path, reason: 'Its name has no letters or numbers to name a style by.' });
       continue;
     }
@@ -442,133 +519,128 @@ export function readDtcgTokens(text: string, theme: readonly DtcgThemeToken[]): 
       continue;
     }
     const g = kind.group;
-    let literal: TokenValue;
-    let familyFollows: string | undefined;
-    if (g === 'text') {
-      const v = typography(r.value, byPath, resolve);
-      if (!v.ok) {
-        skipped.push({ path: t.path, reason: v.reason });
-        continue;
-      }
-      literal = v.value;
-      familyFollows = v.familyFollows;
-    } else {
-      const v = g === 'color' ? dtcgColor(r.value) : g === 'font' ? dtcgFontFamily(r.value) : dtcgDimension(r.value);
-      if (!v.ok) {
-        skipped.push({ path: t.path, reason: v.reason });
-        continue;
-      }
-      literal = v.value;
-    }
-    const match = themeById.get(themeId(steps, g));
-    let id: string;
-    let isTheme = false;
-    if (match && match.group === g && !usedIds.has(match.id)) {
-      id = match.id;
-      isTheme = true;
-    } else {
-      // Under a `custom-` step, as token.create names them, so a style a later theme adds never takes the name.
-      const base = `${g}.custom-${ownSteps(steps, g).join('-')}`;
-      id = base;
-      for (let n = 2; usedIds.has(id) || themeById.has(id); n++) id = `${base}-${n}`;
-    }
-    if (id.length > MAX_ID || !TOKEN_ID.test(id)) {
-      skipped.push({ path: t.path, reason: 'Its name is too long to name a style by.' });
+    const v =
+      g === 'text'
+        ? typography(r.value, byPath, resolve)
+        : g === 'color'
+          ? dtcgColor(r.value)
+          : g === 'font'
+            ? dtcgFontFamily(r.value)
+            : dtcgDimension(r.value);
+    if (!v.ok) {
+      skipped.push({ path: t.path, reason: v.reason });
       continue;
     }
-    usedIds.add(id);
-    candidates.push({
-      token: t,
-      group: g,
-      id,
-      theme: isTheme,
-      label: isTheme ? match!.label : labelOf(t.segments, g),
-      literal,
-      ...(aliasOf(t.value) !== null ? { follows: aliasOf(t.value)! } : {}),
-      ...(familyFollows ? { familyFollows } : {})
-    });
+    candidates.push({ token: t, group: g, steps, value: v.value });
   }
 
-  // The author's own styles a project can take; the rest are left out, in the file's order.
-  let custom = 0;
-  const kept = candidates.filter((c) => {
-    if (c.theme) return true;
-    if (custom < MAX_CUSTOM) return ++custom > 0;
-    skipped.push({ path: c.token.path, reason: `A project can have at most ${MAX_CUSTOM} of your own site styles.` });
-    return false;
-  });
-  const keptByPath = new Map(kept.map((c) => [c.token.path, c]));
-  /**
-   * The style an alias stays a link to: the author's own its target became, of the same kind. Applying refuses the
-   * alias when that one is refused, where a theme style refused the file's value would still give its own.
-   */
-  const linkTo = (follows: string | undefined, group: TokenGroup) => {
-    const target = follows ? keptByPath.get(follows) : undefined;
-    return target && !target.theme && target.group === group && group !== 'text' ? { token: target.id } : null;
-  };
+  // Theme styles: a path naming one exactly (`color.brand`) comes before one naming it by another word for its kind
+  // (`colors.brand`), whatever order the file has them in; a second path for the same style is added as the author's own.
+  const themed = new Map<Candidate, DtcgThemeToken>();
+  const claimed = new Set<string>();
+  for (const exact of [true, false])
+    for (const c of candidates) {
+      if (themed.has(c)) continue;
+      const id = exact ? c.steps.join('.') : themeId(c.steps, c.group);
+      const match = themeById.get(id);
+      if (match && match.group === c.group && !claimed.has(id)) {
+        themed.set(c, match);
+        claimed.add(id);
+      }
+    }
 
   const styles: PresetStyles = { overrides: {}, themeTokens: {}, custom: [] };
   const mapped: DtcgMapped[] = [];
-  for (const c of kept) {
-    let value: TokenValue = linkTo(c.follows, c.group) ?? c.literal;
-    if (c.group === 'text' && c.familyFollows) {
-      const family = linkTo(c.familyFollows, 'font');
-      if (family) value = { ...(c.literal as Exclude<TokenValue, string | { token: string }>), family } as TokenValue;
+  for (const c of candidates) {
+    const match = themed.get(c);
+    let id: string;
+    let value = c.value;
+    if (match) {
+      id = match.id;
+      // A theme text style keeps its casing and font settings: the file's typography can't say them.
+      const own = match.value;
+      if (c.group === 'text' && own && typeof own === 'object' && !('token' in own)) {
+        const extras = Object.fromEntries(TEXT_EXTRAS.filter((k) => own[k] !== undefined).map((k) => [k, own[k]]));
+        value = { ...(value as object), ...extras } as TokenValue;
+      }
+    } else {
+      // Under a `custom-` step, as token.create names them, so a style a later theme adds never takes the name; short
+      // enough for applying to add a number to it.
+      const base = `${c.group}.custom-${ownSteps(c.steps, c.group).join('-')}`;
+      if (base.length > MAX_ID - 4 || !TOKEN_ID.test(base)) {
+        skipped.push({ path: c.token.path, reason: 'Its name is too long to name a style by.' });
+        continue;
+      }
+      id = base;
+      for (let n = 2; claimed.has(id) || themeById.has(id); n++) id = `${base}-${n}`;
+      if (styles.custom.length >= MAX_CUSTOM) {
+        skipped.push({ path: c.token.path, reason: `A project can have at most ${MAX_CUSTOM} of your own site styles.` });
+        continue;
+      }
     }
-    if (c.theme) {
-      styles.overrides[c.id] = value;
-      styles.themeTokens[c.id] = { group: c.group, label: c.label };
+    if (!storable(id, c.group, value)) {
+      skipped.push({ path: c.token.path, reason: 'Its value is longer or larger than a site style holds.' });
+      continue;
+    }
+    claimed.add(id);
+    if (match) {
+      styles.overrides[id] = value;
+      styles.themeTokens[id] = { group: c.group, label: match.label };
     } else
       styles.custom.push({
-        id: c.id,
-        label: c.label,
+        id,
+        label: labelOf(c.token.segments, c.group),
         group: c.group,
         value,
         ...(c.token.description ? { description: c.token.description.slice(0, 200) } : {})
       });
-    mapped.push({ path: c.token.path, id: c.id, group: c.group, theme: c.theme });
+    mapped.push({ path: c.token.path, id, group: c.group, theme: !!match });
   }
   return { styles, tokens: raw.length, mapped, skipped };
 }
 
-/** A typography token's value as a text style, with the font family's alias when it names one. */
+/** A typography token's value as a text style. */
 function typography(
   v: unknown,
   byPath: ReadonlyMap<string, RawToken>,
   resolve: (path: string) => Resolved
-): { ok: true; value: TokenValue; familyFollows?: string } | { ok: false; reason: string } {
+): { ok: true; value: TokenValue } | { ok: false; reason: string } {
   if (!isRecord(v)) return { ok: false, reason: 'Its value is not a typography object.' };
-  const part = (key: string): Resolved => {
-    if (!Object.hasOwn(v, key)) return { ok: false, reason: `Its typography has no ${key}.` };
+  const part = (key: string, name: string): { ok: true; value: unknown } | { ok: false; reason: string } => {
+    if (!Object.hasOwn(v, key)) return { ok: false, reason: `Its typography has no ${name}.` };
     const target = aliasOf(v[key]);
     if (target === null) return { ok: true, value: v[key] };
-    if (!byPath.has(target)) return { ok: false, reason: `Its ${key} follows {${target}}, which the file doesn’t have.` };
+    if (!byPath.has(target)) return { ok: false, reason: `Its ${name} follows {${target}}, which the file doesn’t have.` };
     const r = resolve(target);
-    return r.ok ? r : { ok: false, reason: `Its ${key} follows {${target}}: ${r.reason}` };
+    return r.ok ? r : { ok: false, reason: `Its ${name} follows {${target}}, ${r.leads}.` };
   };
-  const family = part('fontFamily');
-  const size = part('fontSize');
-  const weight = part('fontWeight');
-  const lineHeight = part('lineHeight');
-  const tracking = part('letterSpacing');
-  for (const p of [family, size, weight, lineHeight, tracking]) if (!p.ok) return p;
-  const f = dtcgFontFamily((family as { value: unknown }).value);
+  const family = part('fontFamily', 'font family');
+  if (!family.ok) return family;
+  const f = dtcgFontFamily(family.value);
   if (!f.ok) return { ok: false, reason: `Its font family: ${f.reason}` };
-  const s = dtcgDimension((size as { value: unknown }).value);
+  const size = part('fontSize', 'font size');
+  if (!size.ok) return size;
+  const s = dtcgDimension(size.value);
   if (!s.ok) return { ok: false, reason: `Its font size: ${s.reason}` };
-  const t = dtcgDimension((tracking as { value: unknown }).value);
+  if (parseFloat(s.value) <= 0) return { ok: false, reason: 'Its font size must be larger than 0.' };
+  const tracking = part('letterSpacing', 'letter spacing');
+  if (!tracking.ok) return tracking;
+  const t = dtcgDimension(tracking.value);
   if (!t.ok) return { ok: false, reason: `Its letter spacing: ${t.reason}` };
-  const w = (weight as { value: unknown }).value;
+  const weight = part('fontWeight', 'font weight');
+  if (!weight.ok) return weight;
+  const w = weight.value;
   const weightNum = typeof w === 'number' ? w : typeof w === 'string' ? WEIGHTS[w.trim().toLowerCase()] : undefined;
-  if (weightNum === undefined || !Number.isFinite(weightNum) || weightNum < 1 || weightNum > 1000)
-    return { ok: false, reason: 'Its font weight is not a number from 1 to 1000 or a weight name such as bold.' };
-  const lh = (lineHeight as { value: unknown }).value;
-  const line = typeof lh === 'number' ? cssNumber(lh) : null;
-  if (line === null || (lh as number) <= 0) return { ok: false, reason: 'Its line height must be a number, such as 1.5.' };
-  const familyFollows = aliasOf(v.fontFamily) ?? undefined;
+  if (weightNum === undefined || !Number.isFinite(weightNum))
+    return { ok: false, reason: 'Its font weight is not a number or a weight name such as bold.' };
+  if (weightNum < 100 || weightNum > 900)
+    return { ok: false, reason: `Its font weight is ${weightNum}: text styles take weights from 100 to 900.` };
+  const lineHeight = part('lineHeight', 'line height');
+  if (!lineHeight.ok) return lineHeight;
+  const line = typeof lineHeight.value === 'number' ? cssNumber(lineHeight.value) : null;
+  if (line === null || parseFloat(line) <= 0) return { ok: false, reason: 'Its line height must be a number larger than 0, such as 1.5.' };
   return {
     ok: true,
-    value: { family: f.value, size: s.value, lineHeight: line, weight: weightNum, tracking: t.value } as unknown as TokenValue,
-    ...(familyFollows ? { familyFollows } : {})
+    value: { family: f.value, size: s.value, lineHeight: line, weight: weightNum, tracking: t.value } as unknown as TokenValue
   };
 }

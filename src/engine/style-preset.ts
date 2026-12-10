@@ -19,6 +19,7 @@ import { TEXT_VAR_SUFFIXES, tokenVar, tokenVarNames } from '@shared/styles';
 import { hasDarkPalette, colorSchemeMode } from '@shared/color-scheme';
 import { sameValue } from '@shared/same';
 import { getTheme } from '@catalogue/index';
+import { resolveFontStack } from '@catalogue/fonts';
 import { effectiveTokens } from './effective-tokens';
 import { declaredTokens, tokenLoopIn } from './tokens';
 import { EngineError } from './tree';
@@ -149,6 +150,21 @@ function linkOrder(custom: readonly TokenDef[], dark: Readonly<Record<string, un
 }
 
 /**
+ * `v` as setting it in `state` keeps it: a font named as the project spells it (resolveFontStack), so a style brought in
+ * again, from a tokens file that names a font plainly (#5371), is found to be the one already here.
+ */
+function asKept(state: ProjectState, group: TokenGroup, v: TokenValue): TokenValue {
+  const font = (x: string) => {
+    const r = resolveFontStack(state, x);
+    return 'stack' in r ? r.stack : x;
+  };
+  if (group === 'font' && typeof v === 'string') return font(v);
+  if (group === 'text' && v && typeof v === 'object' && !isLink(v) && typeof v.family === 'string' && v.family !== 'inherit')
+    return { ...v, family: font(v.family) };
+  return v;
+}
+
+/**
  * Where each of the saved style's own styles goes in `state`: its own ID while that is free, or the ID of a style there
  * already of the same kind and value, dark colour included when the saved style gives one (the same style, from an
  * earlier apply), or the next free `-N` of it. A free ID also writes a variable no style of the site writes. The label
@@ -201,7 +217,8 @@ function placeCustom(state: ProjectState, styles: PresetStyles) {
     const theirs =
       state.tokens.darkOverrides && Object.hasOwn(state.tokens.darkOverrides, cand) ? state.tokens.darkOverrides[cand] : undefined;
     return (
-      sameValue(mine.value, remapValue(t.value, here, groups)) && (raw === undefined || sameValue(theirs, remapValue(raw, here, groups)))
+      sameValue(mine.value, asKept(state, t.group, remapValue(t.value, here, groups))) &&
+      (raw === undefined || sameValue(theirs, remapValue(raw, here, groups)))
     );
   };
   // The site has them already, under the same IDs (an earlier apply): those that are the same as they are, reading only

@@ -25,7 +25,7 @@ function valueText(v: TokenValue | null): string | null {
     .split(',')[0]
     .replace(/["']/g, '')
     .trim();
-  return `${family || 'Inherited font'}, ${v.size}, weight ${v.weight}`;
+  return `${family || 'Inherited font'}, ${v.size}, weight ${v.weight}, line height ${v.lineHeight}, letter spacing ${v.tracking}`;
 }
 
 function Value({ v, color }: { v: TokenValue | null; color: boolean }) {
@@ -83,7 +83,18 @@ function settingRow(s: PresetSetting) {
  * author's own added, the site-wide choices, and what this site can't take and why. Saved styles and imported design
  * tokens (TokenImport.tsx) both show it. `children` come first.
  */
-export function PlanReview({ plan, testId, children }: { plan: PresetPlan; testId: string; children?: ReactNode }) {
+export function PlanReview({
+  plan,
+  testId,
+  pathOf,
+  children
+}: {
+  plan: PresetPlan;
+  testId: string;
+  /** Where a style came from, said beside it when it is left out: a tokens file's path for it. */
+  pathOf?: (id: string) => string | undefined;
+  children?: ReactNode;
+}) {
   const uid = useId();
   const changes = plan.changes;
   return (
@@ -151,6 +162,7 @@ export function PlanReview({ plan, testId, children }: { plan: PresetPlan; testI
                 <span className="ps-name">
                   {s.label}
                   {s.scheme === 'dark' && <span className="badge">Dark</span>}
+                  {pathOf?.(s.id) && <span className="ps-why mono">{pathOf(s.id)}</span>}
                 </span>
                 <span className="ps-why">{s.reason}</span>
               </li>
