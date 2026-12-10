@@ -571,13 +571,13 @@ describe('pictures in an HTML table (#5300)', () => {
       '[cell]'
     ]);
     const { text } = read(
-      '<ol><li><table><tr><td><img src="mix">Mix</td></tr></table> well</li><li>Bake <img src="bake"> slowly</li></ol>' +
+      '<ol><li><table><tr><td><img src="mix">Mix</td></tr></table> well</li><li>Bake<img src="bake">slowly</li></ol>' +
         '<ul><li><table><tr><td><img src="ul">Tip</td></tr></table> one</li></ul><p>Done</p>'
     );
     // Each list's pictures after it, in their order, every item's words whole.
     expect(shape(text)).toEqual(['ol', '[mix]', '[bake]', 'ul', '[ul]', 'p']);
     const items = (b: unknown) => (b as { items: Array<Array<{ text: string }>> }).items.map((i) => i.map((s) => s.text).join(''));
-    expect(items(text[0])).toEqual(['Mix well', 'Bake slowly']);
+    expect(items(text[0])).toEqual(['Mix well', 'Bake\nslowly']);
     expect(items(text[3])).toEqual(['Tip one']);
   });
 

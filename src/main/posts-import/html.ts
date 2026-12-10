@@ -1142,7 +1142,7 @@ function convert(
     if (list?.tablePictures) {
       const read = out.pop() as Exclude<RichDomNode, string>;
       const pictures: RichDomNode[] = [];
-      out.push(picturesOut(read, pictures));
+      out.push(withoutPictures([read], pictures)[0]);
       pushAll(out, pictures);
     }
   }
@@ -1158,16 +1158,6 @@ interface Within {
 /** Puts each of `items` at the end of `out`: a page can have more pictures than one call takes as arguments. */
 function pushAll(out: RichDomNode[], items: RichDomNode[]) {
   for (const n of items) out.push(n);
-}
-
-/** `node` with every picture within it taken out, each put in `pictures` in the order it was read. */
-function picturesOut(node: Exclude<RichDomNode, string>, pictures: RichDomNode[]): Exclude<RichDomNode, string> {
-  const children: RichDomNode[] = [];
-  for (const c of node.children) {
-    if (typeof c !== 'string' && c.image) pictures.push(c);
-    else children.push(typeof c === 'string' ? c : picturesOut(c, pictures));
-  }
-  return { ...node, children };
 }
 
 /** The tags convert makes that go on within a line; every other one starts lines of its own. */
