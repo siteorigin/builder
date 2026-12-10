@@ -3502,6 +3502,8 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const OTHER = 'abcdef0123456789abcdef0123456789abcdef01';
     await page.evaluate(`window.__publish = { ok: false, code: 'diverged', message: 'Refused.', actual: '${OTHER}' }`);
     await push.click();
+    // The push goes out only once the edits have settled: its refusal is said before the next answers are set.
+    await expect.poll(() => outcome.innerText()).toContain('holds history this project didn’t push');
     await page.evaluate(
       `window.__check = { ok: true, relation: 'diverged', tip: '${OTHER}', local: null }; window.__publish = { ok: false, code: 'unreachable', message: 'It stopped (over).' }`
     );
@@ -3537,6 +3539,8 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await expect.poll(focused).toBe('git-publish-refused');
     await section.getByRole('button', { name: 'Update access token' }).click();
     expect(await section.getByLabel('User name').inputValue()).toBe('publisher');
+    // The token field takes the focus a frame later, which would take the typing meant for the user name if it came first.
+    await expect.poll(() => section.getByLabel('New access token').evaluate((el) => el === document.activeElement)).toBe(true);
     await section.getByLabel('User name').fill('deploy-bot');
     await section.getByLabel('New access token').fill('tok_fedcba9876543210');
     await section.getByRole('button', { name: 'Test and connect' }).click();
@@ -5010,6 +5014,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await panel.getByRole('button', { name: 'Browse…' }).click();
     await panel.getByRole('button', { name: 'Use the home folder' }).click();
     expect(await panel.getByLabel('App folder', { exact: true }).inputValue()).toBe('.');
+    // Focus goes to the folder chosen a frame later, which would take the typing meant for the next field if it came first.
+    await expect.poll(() => panel.getByLabel('App folder', { exact: true }).evaluate((el) => el === document.activeElement)).toBe(true);
     await panel.getByLabel('Website address').fill('https://books.co.za/shop/');
     const draft = panel.getByTestId('web-server-app-setup-draft');
     await expect
@@ -5089,6 +5095,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       const where = page.getByTestId('publish-target').getByRole('button', { name: 'Change where it publishes', exact: true });
       if (await where.count()) await where.click();
       await panel.getByRole('button', { name: 'Change', exact: true }).click();
+      // Change focuses Server a frame later, which would take the typing meant for the field filled next.
+      await expect.poll(() => panel.getByLabel('Server', { exact: true }).evaluate((el) => el === document.activeElement)).toBe(true);
     };
     await reopen();
     await expect
