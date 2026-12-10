@@ -25,7 +25,7 @@ import type {
   SavedVersionPageInfo
 } from '@shared/api';
 import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '@shared/bridge';
-import { cleanTitle, TITLE_MAX } from '@shared/conversations';
+import { cleanTitle, NEW_CONVERSATION, TITLE_MAX } from '@shared/conversations';
 import { BOARD_SESSION_PREFIX } from '@shared/measuring-frame';
 import { presetForWidth } from '@shared/styles';
 import { api, confirmDialog, errorText, getState, openThread, setState, toast, undoAction, useStore, withdrawConfirm, type RunEnd } from '../store';
@@ -474,14 +474,26 @@ export function DesignVariations() {
     );
   };
 
-  // Taking a branch's design onto the canvas (#5177): all of it, or what the author picks of it.
+  // Taking a branch's design onto the canvas (#5177): all of it, or what the author picks of it. Either is a step of
+  // the branch the canvas holds and the chat has open, so both name it (#5407).
   const [adopting, setAdopting] = useState<{ conversationId: string; title: string; into: string; opener: HTMLElement } | null>(null);
+  const canvasTitle = canvasBranchTitle(adoptInto, family, conversation);
+  // The branch either is applied to, as it is when chosen: a Use menu opened before the chat moved on names the old one,
+  // so it closes as the chat does, and what it starts reads the chat as it is then.
+  const target = useRef({ id: adoptInto, title: canvasTitle });
+  target.current = { id: adoptInto, title: canvasTitle };
+  const closeMenu = menu.close;
+  useEffect(() => {
+    closeMenu();
+  }, [adoptInto, closeMenu]);
   // Choosing changes is for the conversation that had the chat, and the site's saves, as it began: done once either
   // moves on. Main's own check would let it through onto the site's owner after the chat opened one it couldn't put
-  // there (#5398).
+  // there (#5398). The chat moving on is the list's own to close and say (AdoptVariation), once an Apply under way has
+  // answered; the saves passing to another while the chat stays closes it here.
+  const savesMoved = !!adopting && conversation?.id === adopting.into && adopting.into !== adoptInto;
   useEffect(() => {
-    if (adopting && adopting.into !== adoptInto) setAdopting(null);
-  }, [adopting, adoptInto]);
+    if (savesMoved) setAdopting(null);
+  }, [savesMoved]);
   /** Why nothing can be applied onto conversation `into` now: the chat, or the canvas, has moved on from it. */
   const movedFrom = (into: string) => {
     const s = getState();
@@ -491,17 +503,18 @@ export function DesignVariations() {
     return null;
   };
   const applyWhole = async (b: Board) => {
-    const into = adoptInto;
+    const { id: into, title: intoTitle } = target.current;
     if (!opening || !into || !b.conversationId) return;
     const held = adoptHeld(getState());
     if (held) return toast(held, 'error');
     const sure = await confirmDialog({
       title: `Apply the design of “${b.title}”?`,
-      body: 'The design on the canvas becomes this branch’s whole design: its styles, pages, collections, components and media library.',
+      body: `This replaces the design of “${intoTitle}”, the branch open in the chat, with the whole design of “${b.title}”: its styles, pages, collections, components and media library.`,
       confirmLabel: 'Apply design',
       tone: 'caution',
       icon: 'replace',
       details: [
+        { kind: 'note', text: `To apply it to another branch instead, open that branch in the chat first.` },
         { kind: 'keep', text: `“${b.title}” stays as it is, to compare and pick from again.` },
         { kind: 'keep', text: 'Who can see the site, its password, the brief, the to-do list and the handover note stay as they are.' },
         { kind: 'undo', text: 'Undo takes it back in one step.' }
@@ -521,7 +534,7 @@ export function DesignVariations() {
       if (since) return toast(since, 'error');
       const r = await api.project.adoptVariation(review.stamp, { whole: true }, b.title, opening);
       if (!r.ok) return toast(r.message ?? 'That design could not be applied.', 'error');
-      if (r.unchanged) return toast('The design on the canvas is already this branch’s.');
+      if (r.unchanged) return toast(`“${intoTitle}” already has this branch’s design.`);
       toast(appliedMessage(b.title, true), 'info', undoAction({ entryId: r.entryId, revision: r.revision ?? 0, workspaceKey: opening }));
     } catch (e) {
       toast((e as Error).message || 'That design could not be applied.', 'error');
@@ -534,16 +547,19 @@ export function DesignVariations() {
       {
         id: 'whole',
         label: 'Apply whole design…',
-        description: held ?? 'Its styles, pages and components replace the canvas’s',
+        description: held ?? `Its styles, pages and components replace those of “${canvasTitle}”`,
         disabled: !!held,
         onSelect: () => void applyWhole(b)
       },
       {
         id: 'choose',
         label: 'Choose changes…',
-        description: 'Pick styles, pages or sections to apply',
-        onSelect: () =>
-          b.conversationId && adoptInto && setAdopting({ conversationId: b.conversationId, title: b.title, into: adoptInto, opener })
+        description: `Pick styles, pages or sections to apply to “${canvasTitle}”`,
+        onSelect: () => {
+          const into = target.current.id;
+          if (b.conversationId && into && into !== b.conversationId)
+            setAdopting({ conversationId: b.conversationId, title: b.title, into, opener });
+        }
       }
     ];
   };
@@ -920,11 +936,13 @@ export function DesignVariations() {
           onClose={() => setRenaming(null)}
         />
       )}
-      {adopting && opening && adopting.into === adoptInto && (
+      {adopting && opening && !savesMoved && (
         <AdoptVariation
           conversationId={adopting.conversationId}
           title={adopting.title}
           into={adopting.into}
+          intoTitle={adopting.into === adoptInto ? canvasTitle : canvasBranchTitle(adopting.into, family, null)}
+          canvas={conversation?.id ?? null}
           opening={opening}
           opener={adopting.opener}
           onClose={() => setAdopting(null)}
@@ -940,6 +958,19 @@ export function DesignVariations() {
  */
 const shownOnCanvas = (snap: { canvasBranch?: CanvasBranch | null } | null) =>
   snap?.canvasBranch?.known ? snap.canvasBranch.conversationId : null;
+
+/**
+ * The name of the branch on the canvas (#5407), the conversation the chat has open: as the stage's card for it says,
+ * else as the chat has it. Adopting a variation changes that branch, so what applies one names it.
+ */
+export function canvasBranchTitle(
+  onCanvas: string | null,
+  family: readonly Pick<FamilyMember, 'id' | 'title'>[],
+  conversation: { id: string; title?: string } | null
+): string {
+  const listed = onCanvas ? family.find((c) => c.id === onCanvas)?.title?.trim() : '';
+  return listed || (conversation && conversation.id === onCanvas ? conversation.title?.trim() : '') || NEW_CONVERSATION;
+}
 
 /** The conversations a reply of `api.ai.conversations` lists: none, where it lists nothing readable. */
 const listOf = (r: { list?: unknown } | null | undefined): FamilyMember[] => (Array.isArray(r?.list) ? (r.list as FamilyMember[]) : []);

@@ -5,7 +5,7 @@
  * to compare and pick from again.
  */
 import type { DesignDiff, PageChange, SectionChange, TokenChange } from './design-diff';
-import { tokenDomain, type DesignDomain } from './design-diff';
+import { DESIGN_DOMAINS, tokenDomain, type DesignDomain } from './design-diff';
 
 /** What the author picked of a variation, each kind by ID. A page picked brings its sections whole. */
 export interface VariationPick {
@@ -35,10 +35,39 @@ export interface VariationStamp {
 }
 
 /**
- * A variation's review: what applying it would change on the canvas (the site now compared with the branch's head), and
- * whether the branch is on another theme, whose styles can't be picked one at a time (otherThemeRefusal).
+ * What applying a variation's whole design changes that Choose changes can't, even with everything it offers ticked
+ * (#5407): the shared header or footer, the site's custom CSS, its theme, style settings no style row shows, component
+ * definitions changed or taken away, collections, the media library, settings of pages it doesn't list, the order of
+ * pages, pages it removed, and the site's settings, external sources and author profiles. `names`: the pages,
+ * components, collections or media it is about, as the author knows them.
  */
-export type VariationReview = { ok: true; stamp: VariationStamp; diff: DesignDiff; otherTheme?: true } | { ok: false; message: string };
+export type WholeOnlyKind =
+  | 'header'
+  | 'footer'
+  | 'globalCss'
+  | 'theme'
+  | 'styles'
+  | 'components'
+  | 'collections'
+  | 'media'
+  | 'pageSettings'
+  | 'pageOrder'
+  | 'removedPages'
+  | 'settings'
+  | 'sources'
+  | 'authors';
+export interface WholeOnlyChange {
+  kind: WholeOnlyKind;
+  names?: string[];
+}
+
+/**
+ * A variation's review: what applying it would change on the canvas (the site now compared with the branch's head),
+ * whether the branch is on another theme, whose styles can't be picked one at a time (otherThemeRefusal), and what only
+ * applying its whole design changes (`wholeOnly`, empty when picking can take it all).
+ */
+export type VariationReview =
+  { ok: true; stamp: VariationStamp; diff: DesignDiff; otherTheme?: true; wholeOnly: WholeOnlyChange[] } | { ok: false; message: string };
 
 /** Why styles can't be picked one at a time from variation `from`, on another theme than the site's. */
 export const otherThemeRefusal = (from: string) =>
@@ -96,6 +125,29 @@ export const pickableSections = (page: PageChange): SectionChange[] =>
 
 /** The pages of a diff that can be picked: those the branch added or changed (one it removed is left as it is). */
 export const pickablePages = (diff: DesignDiff): PageChange[] => diff.pages.filter((p) => p.change !== 'removed');
+
+/**
+ * Everything Choose changes offers of a review's `diff` ticked at once (#5407): each style with a change of its own (a
+ * dark colour that differs only because a dark palette is turned on or off comes with the palettes), the palettes, and
+ * every page added or changed. A branch on another theme offers no styles.
+ */
+export function offeredPick(diff: DesignDiff, otherTheme = false): VariationPick {
+  const out: VariationPick = {};
+  if (!otherTheme) {
+    const single = (mode: string) => mode === 'single';
+    const darkFromPalettes = !!diff.colorScheme && single(diff.colorScheme.before) !== single(diff.colorScheme.after);
+    const tokens = DESIGN_DOMAINS.flatMap((domain) =>
+      pickableTokens(diff, domain)
+        .filter((first) => diff.tokens[domain].some((t) => t.id === first.id && !(darkFromPalettes && t.scheme === 'dark')))
+        .map((t) => t.id)
+    );
+    if (tokens.length) out.tokens = tokens;
+    if (diff.colorScheme) out.colorScheme = true;
+  }
+  const pages = pickablePages(diff).map((p) => p.id);
+  if (pages.length) out.pages = pages;
+  return out;
+}
 
 /** Whether a pick names anything. */
 export const pickedAnything = (p: VariationPick): boolean => !!(p.tokens?.length || p.colorScheme || p.sections?.length || p.pages?.length);

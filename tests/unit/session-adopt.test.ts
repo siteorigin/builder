@@ -125,9 +125,27 @@ describe('adopting a design variation (#5177)', () => {
     expect(r.diff.tokens.color.map((t) => t.id).sort()).toEqual(expect.arrayContaining(['color.accent', 'color.brand']));
     expect(r.diff.pages).toEqual([]);
     expect(r.otherTheme).toBeUndefined();
+    // Picking can take all of it: the section's image comes with its page too (#5407).
+    expect(r.wholeOnly).toEqual([]);
+    expect((await review(s, 'c_c')).wholeOnly).toEqual([]);
     expect({ revision: s.revision, heads: heads(dir) }).toEqual(before);
     expect(await s.reviewVariation('c_a', 'c_a')).toEqual({ ok: false, message: 'That design is the one on the canvas.' });
     expect(await s.reviewVariation('c_nope', 'c_a')).toEqual({ ok: false, message: 'That design is no longer in this project.' });
+  });
+
+  it('names in the review what only the whole design changes, into the open branch, changing nothing (#5407)', async () => {
+    const { dir, s } = await variations();
+    await checkout(s, 'c_b');
+    await ok(
+      s.apply({ operations: [{ type: 'site.update', globalCss: '.so-button { border-radius: 0; }' }] }, { label: 'Square buttons' })
+    );
+    await checkout(s, 'c_a');
+    const before = { revision: s.revision, heads: heads(dir) };
+    const r = await review(s, 'c_b');
+    expect(r.stamp.into).toBe('c_a');
+    expect(r.diff.globalCss).toBe(true);
+    expect(r.wholeOnly).toEqual([{ kind: 'globalCss' }]);
+    expect({ revision: s.revision, heads: heads(dir) }).toEqual(before);
   });
 
   it('picks a colour from one branch, then a section from another with its image, each one step that leaves both branches as they were', async () => {

@@ -3,7 +3,7 @@
  * that can be picked, the ticks on them, the pick adopting is asked for, and what the editor says once it is applied.
  */
 import { describe, expect, it } from 'vitest';
-import type { DesignDiff } from '@shared/design-diff';
+import type { DesignDiff, SectionChange } from '@shared/design-diff';
 import {
   NO_PICKS,
   adoptRows,
@@ -13,10 +13,12 @@ import {
   keptPicks,
   pickOf,
   pickedCount,
+  sectionHint,
   toggleGroup,
   togglePage,
   toggleSection,
-  toggleStyle
+  toggleStyle,
+  wholeOnlyMessage
 } from '../../src/renderer/src/lib/variation-adopt';
 
 const DIFF: DesignDiff = {
@@ -175,6 +177,111 @@ describe('choosing changes from a variation (#5177)', () => {
     );
     expect(appliedMessage('Coastal', false, { components: ['A', 'B'], media: ['c'], styles: ['Brand'] })).toBe(
       'Applied changes from “Coastal”, with what they need: the “A” component, the “B” component and 2 more.'
+    );
+  });
+});
+
+describe('telling changed sections apart (#5407)', () => {
+  const section = (over: Partial<SectionChange>): SectionChange => ({
+    id: 'n_hero',
+    label: 'Hero',
+    change: 'modified',
+    index: 0,
+    components: [],
+    edits: 0,
+    ...over
+  });
+
+  it('says what of the placement a section is changed, by its properties’ names, never by its own name again', () => {
+    const own = { id: 'n_hero', label: 'Hero', definitionId: 'c_hero', change: 'modified' as const };
+    // One property: as it now reads, so two sections with the same change tell apart.
+    expect(sectionHint(section({ components: [{ ...own, props: [{ name: 'heading', before: '"Hi"', after: '"Hello"' }] }] }))).toBe(
+      'Heading now “Hello”'
+    );
+    expect(sectionHint(section({ components: [{ ...own, props: [{ name: 'columns', before: '2', after: '3' }] }] }))).toBe(
+      'Columns changed'
+    );
+    expect(
+      sectionHint(
+        section({ components: [{ ...own, props: [{ name: 'heading' }, { name: 'ctaLabel' }, { name: 'image' }], moreProps: 2 }] })
+      )
+    ).toBe('Heading, cta label and 3 more changed');
+    expect(sectionHint(section({ components: [{ ...own, variantChoices: [{ name: 'tone' }], variants: true }] }))).toBe('Tone changed');
+    expect(sectionHint(section({ components: [{ ...own, styles: true }] }))).toBe('Styles changed');
+    expect(sectionHint(section({ components: [{ ...own, settings: true }] }))).toBe('Settings changed');
+    // Its label is the section's own, whichever component it is now.
+    expect(sectionHint(section({ components: [{ ...own, replaced: { from: 'c_old' } }] }))).toBe('Component replaced');
+  });
+
+  it('names the components changed inside a section and counts its other edits', () => {
+    const inner = (id: string, label: string, change: 'added' | 'removed' | 'modified', more = {}) => ({
+      id,
+      label,
+      definitionId: `c_${id}`,
+      change,
+      ...more
+    });
+    expect(
+      sectionHint(
+        section({
+          components: [
+            inner('n_heading', 'Heading', 'modified', { props: [{ name: 'text' }] }),
+            inner('n_button', 'Button', 'modified', { styles: true }),
+            inner('n_gallery', 'Gallery', 'added'),
+            inner('n_card', 'Card', 'modified', { moved: true }),
+            inner('n_quote', 'Quote', 'removed')
+          ],
+          edits: 2
+        })
+      )
+    ).toBe('Gallery added, Heading and Button changed, Card moved here, Quote removed, 2 other edits');
+    expect(sectionHint(section({ edits: 1 }))).toBe('1 edit');
+    expect(sectionHint(section({ edits: 3 }))).toBe('3 edits');
+    // A move alone isn't said: picked on its own, a section's changes apply where it is here.
+    expect(sectionHint(section({ change: 'moved', edits: 0 }))).toBeNull();
+    expect(sectionHint(section({ change: 'moved', edits: 3 }))).toBe('3 edits');
+  });
+});
+
+describe('what only the whole design changes (#5407)', () => {
+  it('names it beside the changes the list offers, and points to applying the whole design to the open branch', () => {
+    expect(wholeOnlyMessage('Coastal', 'Bold', [], false)).toBeNull();
+    expect(
+      wholeOnlyMessage(
+        'Coastal',
+        'Bold',
+        [{ kind: 'header' }, { kind: 'footer' }, { kind: 'globalCss' }, { kind: 'removedPages', names: ['About'] }],
+        false
+      )
+    ).toBe(
+      '“Coastal” also changes the shared header and footer and the custom CSS, and removes the “About” page. Those changes can’t be picked here: to apply them to “Bold” with the rest, choose Apply whole design… in its Use menu.'
+    );
+    expect(wholeOnlyMessage('Coastal', 'Bold', [{ kind: 'footer' }, { kind: 'media' }, { kind: 'authors' }], false)).toBe(
+      '“Coastal” also changes the shared footer, the media library and author profiles. Those changes can’t be picked here: to apply them to “Bold” with the rest, choose Apply whole design… in its Use menu.'
+    );
+    expect(wholeOnlyMessage('Coastal', 'Bold', [{ kind: 'removedPages', names: ['About'] }], false)).toBe(
+      '“Coastal” also removes the “About” page. Those changes can’t be picked here: to apply them to “Bold” with the rest, choose Apply whole design… in its Use menu.'
+    );
+  });
+
+  it('says what only the whole design changes in place of a list with nothing to pick', () => {
+    expect(
+      wholeOnlyMessage(
+        'Coastal',
+        'Bold',
+        [
+          { kind: 'components', names: ['Promo', 'Card'] },
+          { kind: 'media', names: ['shore'] },
+          { kind: 'pageSettings', names: ['Home'] },
+          { kind: 'pageOrder' }
+        ],
+        true
+      )
+    ).toBe(
+      'Nothing here can be picked on its own: “Coastal” changes the “Promo” and “Card” components, “shore” in the media library, the settings of the “Home” page and the order of the pages. To apply those changes to “Bold”, choose Apply whole design… in its Use menu.'
+    );
+    expect(wholeOnlyMessage('Coastal', 'Bold', [{ kind: 'removedPages', names: ['About', 'Team'] }], true)).toBe(
+      'Nothing here can be picked on its own: “Coastal” removes the “About” and “Team” pages. To apply those changes to “Bold”, choose Apply whole design… in its Use menu.'
     );
   });
 });

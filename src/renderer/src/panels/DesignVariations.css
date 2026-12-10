@@ -467,9 +467,15 @@
   }
   .adopt-route,
   .adopt-note-inline,
+  .adopt-hint,
   .adopt-none,
   .adopt-scheme {
     color: var(--text-2);
+  }
+  .adopt-hint {
+    min-width: 0;
+    font-size: 12px;
+    overflow-wrap: anywhere;
   }
   .adopt-values {
     display: inline-flex;

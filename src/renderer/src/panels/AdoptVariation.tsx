@@ -23,11 +23,13 @@ import {
   keptPicks,
   pickOf,
   pickedCount,
+  sectionHint,
   sectionKey,
   toggleGroup,
   togglePage,
   toggleSection,
   toggleStyle,
+  wholeOnlyMessage,
   type Picks
 } from '../lib/variation-adopt';
 
@@ -45,6 +47,8 @@ export function AdoptVariation({
   conversationId,
   title,
   into,
+  intoTitle,
+  canvas,
   opening,
   opener,
   onClose
@@ -52,8 +56,12 @@ export function AdoptVariation({
   conversationId: string;
   /** The branch's conversation, as the stage names it. */
   title: string;
-  /** The conversation open in the chat, whose branch the changes are applied to. */
+  /** The conversation open in the chat as the list opened, whose branch the changes are applied to. */
   into: string;
+  /** That branch's name (#5407), which says where the changes go. */
+  intoTitle: string;
+  /** The conversation open in the chat now: once it is another, the list closes rather than apply anywhere else. */
+  canvas: string | null;
   opening: string;
   opener?: HTMLElement | null;
   onClose: () => void;
@@ -144,7 +152,7 @@ export function AdoptVariation({
     try {
       const r = await api.project.adoptVariation(review.stamp, pickOf(picks), title, opening);
       if (r.ok) {
-        if (r.unchanged) toast('The design on the canvas already has those changes.');
+        if (r.unchanged) toast(`“${intoTitle}” already has those changes.`);
         else
           toast(
             appliedMessage(title, false, r.carried),
@@ -163,12 +171,30 @@ export function AdoptVariation({
     }
   };
 
+  // The chat opened another conversation: closed, saying nothing was applied, unless Apply is under way, whose answer says
+  // what happened (main refuses one the chat has moved on from).
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const elsewhere = canvas !== into;
+  useEffect(() => {
+    if (!elsewhere || busy) return;
+    toast('Another conversation is open in the chat now, so nothing was applied.', 'error');
+    closeRef.current();
+  }, [elsewhere, busy]);
+
   const nothing = !!rows && !rows.styles.length && !rows.pages.length;
-  const brings = check?.ok
-    ? check.unchanged
-      ? 'The design on the canvas already has those changes.'
-      : bringsMessage(check.carried)
-    : null;
+  // What only the whole design changes (#5407): said beside what can be picked, or in place of it. A theme the styles'
+  // own note already names isn't named twice.
+  const wholeOnly =
+    review?.ok && rows
+      ? wholeOnlyMessage(
+          title,
+          intoTitle,
+          review.wholeOnly.filter((c) => !(stylesHeld && rows.styles.length && c.kind === 'theme')),
+          nothing
+        )
+      : null;
+  const brings = check?.ok ? (check.unchanged ? `“${intoTitle}” already has those changes.` : bringsMessage(check.carried)) : null;
   const footer = (
     <>
       {held && review?.ok && !nothing && <span className="adopt-held">{held}</span>}
@@ -189,7 +215,7 @@ export function AdoptVariation({
   return (
     <Modal
       title={`Choose changes from “${title}”`}
-      subtitle="Tick what to apply to the design on the canvas. The branch stays as it is."
+      subtitle={`Tick what to apply to “${intoTitle}”, the branch open in the chat. “${title}” stays as it is.`}
       onClose={onClose}
       busy={busy}
       opener={opener}
@@ -205,13 +231,18 @@ export function AdoptVariation({
             <CircleAlert aria-hidden="true" /> {review.message}
           </p>
         ) : nothing ? (
-          <p className="adopt-state" role="status">
-            Nothing to apply: the design on the canvas already has this branch’s styles and pages.
+          <p className="adopt-state" role="status" data-adopt-whole-only={wholeOnly ? '' : undefined}>
+            {wholeOnly ?? `Nothing to apply: “${intoTitle}” already has the design of “${title}”.`}
           </p>
         ) : (
           rows && (
             // Held still while the ticked changes are applied, so what is ticked is what goes.
             <fieldset className="adopt-fields" disabled={busy}>
+              {wholeOnly && (
+                <p className="adopt-note adopt-whole-only" data-adopt-whole-only>
+                  {wholeOnly}
+                </p>
+              )}
               {rows.styles.length > 0 && (
                 <section className="adopt-section" aria-labelledby={`${uid}-styles`}>
                   <h3 id={`${uid}-styles`}>Styles</h3>
@@ -278,7 +309,7 @@ export function AdoptVariation({
                 <section className="adopt-section" aria-labelledby={`${uid}-pages`}>
                   <h3 id={`${uid}-pages`}>Pages</h3>
                   <ul className="adopt-pages">
-                    {rows.pages.map(({ page, sections, removed }) => {
+                    {rows.pages.map(({ page, sections, removed }, pageAt) => {
                       const whole = picks.pages.has(page.id);
                       return (
                         <li key={page.id}>
@@ -307,21 +338,45 @@ export function AdoptVariation({
                           </label>
                           {(sections.length > 0 || removed.length > 0) && (
                             <ul className="adopt-sections" aria-label={`Sections of “${page.title}”`}>
-                              {sections.map((sec) => (
-                                <li key={sec.id}>
-                                  <label className="adopt-row" data-adopt-section={sec.id}>
-                                    <input
-                                      type="checkbox"
-                                      checked={whole || picks.sections.has(sectionKey(page.id, sec.id))}
-                                      disabled={whole}
-                                      onChange={() => setPicks((p) => toggleSection(p, page.id, sec.id))}
-                                    />
-                                    {sec.change === 'added' && <span className="badge">New</span>}
-                                    <span className="adopt-name">{sec.label}</span>
-                                    {whole && <span className="adopt-note-inline">Comes with the page</span>}
-                                  </label>
-                                </li>
-                              ))}
+                              {sections.map((sec, at) => {
+                                // Named by its badge and name, with what changed in it said after (#5407).
+                                const id = `${uid}-p${pageAt}-s${at}`;
+                                const hint = sec.change === 'added' ? null : sectionHint(sec);
+                                return (
+                                  <li key={sec.id}>
+                                    <label className="adopt-row" data-adopt-section={sec.id}>
+                                      <input
+                                        type="checkbox"
+                                        checked={whole || picks.sections.has(sectionKey(page.id, sec.id))}
+                                        disabled={whole}
+                                        aria-labelledby={sec.change === 'added' ? `${id}-new ${id}-name` : `${id}-name`}
+                                        aria-describedby={
+                                          [hint && `${id}-hint`, whole && `${id}-note`].filter(Boolean).join(' ') || undefined
+                                        }
+                                        onChange={() => setPicks((p) => toggleSection(p, page.id, sec.id))}
+                                      />
+                                      {sec.change === 'added' && (
+                                        <span className="badge" id={`${id}-new`}>
+                                          New
+                                        </span>
+                                      )}
+                                      <span className="adopt-name" id={`${id}-name`}>
+                                        {sec.label}
+                                      </span>
+                                      {hint && (
+                                        <span className="adopt-hint" id={`${id}-hint`} data-adopt-hint>
+                                          {hint}
+                                        </span>
+                                      )}
+                                      {whole && (
+                                        <span className="adopt-note-inline" id={`${id}-note`}>
+                                          Comes with the page
+                                        </span>
+                                      )}
+                                    </label>
+                                  </li>
+                                );
+                              })}
                               {removed.map((sec) => (
                                 <li key={sec.id} className="adopt-row adopt-removed" data-adopt-removed={sec.id}>
                                   <span className="badge">Removed</span>
