@@ -1231,6 +1231,8 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       await page.waitForFunction(
         () => (globalThis as unknown as PageGlobals).document.activeElement?.getAttribute('data-branch-row') === 'c_a'
       );
+      // Focus on the row opens its breakdown, the same words the pointer's tooltip says.
+      await page.locator('.tip').filter({ hasText: '2 colors changed, 1 type change. 1 font: Georgia' }).waitFor();
       await page.keyboard.press('ArrowRight');
       expect(await titles()).toEqual(['Renders', 'Coastal', 'Bold', 'Solo']);
       expect(await coastal.getAttribute('aria-expanded')).toBe('true');
