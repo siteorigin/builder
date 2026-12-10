@@ -63,6 +63,7 @@ import { isImeComposing } from '../lib/ime';
 import { plural } from '../lib/storage';
 import { fullWhen } from '../lib/when';
 import { HistoryNote } from './SavedVersions';
+import { branchesOf, lineageNote } from '../lib/branch-tree';
 import { BlockedNote, BlockedStatus, aiRunning } from '../components/BlockedNote';
 
 /** The conversations as main lists them, how the author organized them, and the revision that organization was read at. */
@@ -465,9 +466,13 @@ export function ConversationsModal({
       screenshotsFor(s.chatScreenshots, c.id).length > 0 ||
       !!queueFor(s.chatQueue, c.id);
     const first = c.prompts[0];
+    // Its branches (#5173), every one forked from it or from one of them: each stays, whole, with its own design.
+    const kids = branchesOf(items, c.id);
     const yes = await confirmDialog({
       title: 'Delete this conversation?',
-      body: 'Only this conversation is deleted. Your other conversations stay.',
+      body: kids.length
+        ? `Only this conversation is deleted. Its ${plural(kids.length, 'branch', 'branches')} and your other conversations stay.`
+        : 'Only this conversation is deleted. Your other conversations stay.',
       subject: shownTitle(c),
       subjectNote: `${plural(c.prompts.length, 'request', 'requests')}, last active ${activityPhrase(c.updatedAt)}`,
       details: [
@@ -476,6 +481,17 @@ export function ConversationsModal({
           ? [{ kind: 'note' as const, text: `It starts “${quoted(first)}”` }]
           : []),
         ...(unsent ? [{ kind: 'lose' as const, text: 'The message you haven’t sent in it goes too.' }] : []),
+        ...(kids.length
+          ? [
+              {
+                kind: 'keep' as const,
+                text:
+                  kids.length === 1
+                    ? `Its branch “${kids[0].title}” keeps its messages and its design, and says it was forked from this one.`
+                    : `Its ${kids.length} branches keep their messages and their designs, and say they were forked from this one.`
+              }
+            ]
+          : []),
         { kind: 'keep' as const, text: 'Changes the AI made to your site stay, and you can still undo them.' },
         { kind: 'final' as const, text: 'A deleted conversation can’t be brought back.' }
       ],
@@ -770,6 +786,8 @@ export function ConversationsModal({
     const thread = Object.values(runs).find((r) => r.conversationId === c.id);
     const run = thread ? runLabel(c.id, thread) : null;
     const dropHere = dragging && drop?.group === g.id && drop.before === c.id;
+    // Where it sits in its family of branches (#5173): forked from which conversation, and how many were forked from it.
+    const family = lineageNote(c, items);
     return (
       <li
         key={c.id}
@@ -864,6 +882,12 @@ export function ConversationsModal({
                   Archived
                 </span>
               )}
+              {family.branches > 0 && (
+                <span className="badge" data-testid="conversation-branches">
+                  {plural(family.branches, 'branch', 'branches')}
+                </span>
+              )}
+
               <span>
                 {plural(c.prompts.length, 'request', 'requests')}, last active{' '}
                 <Tooltip label={fullWhen(c.updatedAt)}>
@@ -871,6 +895,11 @@ export function ConversationsModal({
                 </Tooltip>
               </span>
             </span>
+            {family.from && (
+              <span className="conversation-lineage" data-testid="conversation-lineage">
+                {family.from}
+              </span>
+            )}
           </span>
         </span>
         <span className="conversation-actions">

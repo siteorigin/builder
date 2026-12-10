@@ -14,6 +14,7 @@ import { GeneratedFiles } from './GeneratedFiles';
 import { DeveloperModeOffer, Steps, HandledBy } from './TurnParts';
 import { putRequestBack } from './putBack';
 import { useFindOpens, useRevealOnOpen } from './layout';
+import { ForkFromHere } from './TurnFork';
 
 export function Reply({
   m,
@@ -80,6 +81,7 @@ export function Reply({
         )}
         {r.usage && devMode && <TokenCount usage={r.usage} />}
         {replyText.trim() && <CopyText text={replyText} what="reply" className="reply-copy" compact />}
+        <ForkFromHere m={m} />
       </div>
       {open && (
         <div id={detailsId} className="reply-details">

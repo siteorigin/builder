@@ -132,3 +132,31 @@ export function lineageOf(
 
 /** “reply 3”: which of its parent's settled replies a fork was taken from. */
 export const replyPhrase = (turnNumber: number): string => (turnNumber > 0 ? `reply ${turnNumber}` : 'its latest reply');
+
+/**
+ * Every conversation forked from `id`, or from one of its forks, at any depth (by `parentId` and `ancestorIds`, so a
+ * branch whose own parent was deleted still counts): what stays when `id` is deleted.
+ */
+export function branchesOf<C extends TreeConversation>(list: readonly C[], id: string): C[] {
+  return list.filter((c) => c.id !== id && !!c.lineage && (c.lineage.parentId === id || (c.lineage.ancestorIds ?? []).includes(id)));
+}
+
+/**
+ * How the conversation manager words a conversation's place in its family (#5173): which conversation it was forked
+ * from and at which reply (that one's name now, or its name when forked, said to be deleted), and how many branches
+ * were forked from it.
+ */
+export function lineageNote(
+  c: TreeConversation & { lineage?: { parentTitle?: string; turnNumber?: number } },
+  list: readonly TreeConversation[]
+): { from: string | null; branches: number } {
+  const branches = branchesOf(list, c.id).length;
+  const l = c.lineage;
+  if (!l) return { from: null, branches };
+  const parent = list.find((p) => p.id === l.parentId);
+  const at = replyPhrase(l.turnNumber ?? 0);
+  return {
+    from: parent ? `Forked from “${parent.title}” at ${at}` : `Forked from “${l.parentTitle ?? 'a conversation'}” at ${at}, since deleted`,
+    branches
+  };
+}

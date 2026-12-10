@@ -1,0 +1,629 @@
+/**
+ * The conversation and branch tree switcher (#5173): the chat's title, in its one-row head, is the way to every
+ * conversation of the project, each family of branches nested under the conversation it was forked from. It shows the
+ * open conversation's name (renamed in place), how many branches its family has, and whether a request works, waits
+ * or has something new elsewhere; it opens a popover holding the tree, with forking and starting a new conversation
+ * beside it. A fork open in the chat says where it came from in one slim line under the head (LineageBar).
+ */
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { ChevronDown, ChevronRight, CornerLeftUp, GitBranch, Pencil, Plus, Search } from 'lucide-react';
+import type { Conversation, ConversationSummary, RunState } from '@shared/api';
+import { cleanTitle, TITLE_MAX } from '@shared/conversations';
+import { changeCount, type DesignCounts, type DesignSwatches } from '@shared/design-diff';
+import { api, errorText, getState, setState, toast, useStore } from '../../store';
+import { Tooltip } from '../../components/Tooltip';
+import { openMenus, Spinner } from '../../components/ui';
+import { isImeComposing } from '../../lib/ime';
+import { runLabel } from '../../lib/conversations';
+import { branchForest, familyBranches, lineageOf, pathTo, replyPhrase, visibleRows, type BranchRow } from '../../lib/branch-tree';
+import { plural } from '../../lib/storage';
+
+/** No request going: one object, so the store's selector returns the same value each time it is asked. */
+const NO_RUNS: Record<string, RunState> = {};
+const EDGE = 8;
+const GAP = 4;
+/** How far each level of the tree is indented. */
+const INDENT = 14;
+
+/** Every request's thread and status, as a key: a change in any is a reason to read the list again. */
+const runsKey = (runs: Record<string, RunState>) =>
+  Object.values(runs)
+    .map((r) => `${r.conversationId}:${r.status}`)
+    .sort()
+    .join(',');
+
+/**
+ * The project's conversations as main lists them, for the head (its family's branch count, whether the open fork's
+ * parent is still there, whether Design Variations has branches to compare): read again as the open conversation, the
+ * list (a rename, a delete, a fork) or the requests going change. Null until read, and for another conversation's or
+ * opening's reading.
+ */
+export function useConversationList(conversation: { id: string } | null, opening: string | null): ConversationSummary[] | null {
+  const edited = useStore((s) => s.conversationsEdited);
+  const runs = useStore((s) => runsKey(s.aiRuns ?? NO_RUNS));
+  const key = conversation && opening ? `${opening}\n${conversation.id}` : null;
+  const [known, setKnown] = useState<{ key: string; list: ConversationSummary[] } | null>(null);
+  useEffect(() => {
+    if (!key) return;
+    let live = true;
+    void Promise.resolve()
+      .then(() => api.ai.conversations())
+      .then(
+        (r) => live && Array.isArray(r?.list) && setKnown({ key, list: r.list }),
+        () => undefined
+      );
+    return () => {
+      live = false;
+    };
+  }, [key, edited, runs]);
+  return key && known?.key === key ? known.list : null;
+}
+
+/** What a branch's design changed, in words for a narrow row: “2 colours, 1 font”. */
+export function countWords(c: DesignCounts): string[] {
+  const words: Array<[number, string, string]> = [
+    [c.color, 'colour', 'colours'],
+    [c.typography, 'type change', 'type changes'],
+    [c.spacing, 'spacing change', 'spacing changes'],
+    [c.shape, 'shape change', 'shape changes'],
+    [c.pages, 'page', 'pages'],
+    [c.sections, 'section', 'sections'],
+    [c.components, 'component', 'components']
+  ];
+  return words.filter(([n]) => n > 0).map(([n, one, many]) => plural(n, one, many));
+}
+
+/** A branch's design at a glance (#5171): the colours its head has, its fonts, and how much of each kind it changed. */
+function DesignGlance({ design }: { design: DesignSwatches }) {
+  const counts = changeCount(design.counts) ? countWords(design.counts) : [];
+  if (!design.colors.length && !design.fonts.length && !counts.length) return null;
+  return (
+    <span className="branch-design">
+      {design.colors.length > 0 && (
+        <span className="branch-swatches" role="img" aria-label={`Colours ${design.colors.map((c) => c.value).join(', ')}`}>
+          {design.colors.map((c) => (
+            <span key={c.id} className={`branch-swatch${c.changed ? ' changed' : ''}`} style={{ background: c.value }} />
+          ))}
+        </span>
+      )}
+      {design.fonts.slice(0, 2).map((f) => (
+        <span key={f} className="badge branch-font" style={{ fontFamily: f }}>
+          {f}
+        </span>
+      ))}
+      {counts.map((w) => (
+        <span key={w} className="badge branch-count">
+          {w}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** What a row says of a request filed in its conversation now (#5169), or of something new in it, from the store. */
+function liveBadge(id: string, run: RunState | undefined, unread: boolean, current: boolean): ReactNode {
+  const words = run ? runLabel(id, run) : null;
+  if (words)
+    return (
+      <span
+        className={`badge ${run?.status === 'awaiting-input' ? 'amber' : run?.status === 'queued' ? '' : 'accent'}`.trim()}
+        data-branch-run={run?.status}
+      >
+        {words}
+      </span>
+    );
+  return unread && !current ? (
+    <span className="badge accent" data-branch-unread>
+      Unread
+    </span>
+  ) : null;
+}
+
+/** The popover: every conversation as a tree, and forking, starting a new one and managing them beside it. */
+function SwitcherPopover({
+  anchor,
+  open,
+  opening,
+  forkBlocked,
+  newBlocked,
+  onPick,
+  onFork,
+  onNew,
+  onManage,
+  onClose
+}: {
+  anchor: HTMLElement | null;
+  open: Pick<Conversation, 'id' | 'title' | 'createdAt' | 'lineage'>;
+  opening: string;
+  forkBlocked: string | null;
+  newBlocked: string | null;
+  onPick: (id: string) => void;
+  onFork: () => void;
+  onNew: () => void;
+  onManage: () => void;
+  onClose: (back: boolean) => void;
+}) {
+  const id = useId();
+  const box = useRef<HTMLDivElement>(null);
+  const treeRef = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  const [listed, setListed] = useState<{ list: ConversationSummary[] } | { error: string } | null>(null);
+  const runs = useStore((s) => s.aiRuns ?? NO_RUNS);
+  const unread = useStore((s) => s.chatUnread);
+  const [pos, setPos] = useState<{ left: number; top: number; width: number; maxHeight: number } | null>(null);
+  // Read once as it opens, with each branch's design (#5171); a request ending meanwhile shows through the store.
+  useEffect(() => {
+    let live = true;
+    void Promise.resolve()
+      .then(() => api.ai.conversations({ design: true }))
+      .then(
+        (r) => live && getState().snapshot?.workspaceKey === opening && setListed({ list: Array.isArray(r?.list) ? r.list : [] }),
+        (e: unknown) => live && setListed({ error: errorText(e) || 'The conversations couldn’t be listed.' })
+      );
+    return () => {
+      live = false;
+    };
+  }, [opening]);
+  const list = listed && 'list' in listed ? listed.list : null;
+  // The open conversation as the tree knows it: listed, or, new and unsaved, as it is.
+  const openRow = useMemo(
+    () => ({ id: open.id, title: open.title, createdAt: open.createdAt, prompts: [], replies: [], changes: [], updatedAt: open.createdAt, ...(open.lineage ? { lineage: open.lineage } : {}) }) as ConversationSummary,
+    [open]
+  );
+  const forest = useMemo(() => (list ? branchForest(list, openRow) : []), [list, openRow]);
+  const [expanded, setExpanded] = useState<Set<string> | null>(null);
+  // The open conversation shows as the tree opens: every row above it expanded, and its own branches.
+  const shownExpanded = useMemo(() => expanded ?? new Set([...pathTo(forest, open.id), open.id]), [expanded, forest, open.id]);
+  const rows = useMemo(() => visibleRows(forest, shownExpanded), [forest, shownExpanded]);
+  const [focus, setFocus] = useState<string | null>(null);
+  const focused = rows.some((r) => r.node.c.id === focus) ? focus : (rows.find((r) => r.node.c.id === open.id)?.node.c.id ?? rows[0]?.node.c.id ?? null);
+  const byId = useMemo(() => new Map((list ?? []).map((c) => [c.id, c] as const)), [list]);
+
+  // Under the chat's head, as wide as the chat column, kept inside the window.
+  useLayoutEffect(() => {
+    if (!anchor) return;
+    const r = anchor.getBoundingClientRect();
+    const width = Math.max(240, Math.min(r.width - 2 * EDGE, 420));
+    const left = Math.max(EDGE, Math.min(r.left + EDGE, window.innerWidth - width - EDGE));
+    const top = r.bottom + GAP;
+    const maxHeight = Math.max(160, Math.min(440, window.innerHeight - top - EDGE));
+    setPos((p) => (p && p.left === left && p.top === top && p.width === width && p.maxHeight === maxHeight ? p : { left, top, width, maxHeight }));
+  });
+  useEffect(() => {
+    openMenus.count++;
+    const inside = (t: EventTarget | null) => t instanceof Node && (!!box.current?.contains(t) || !!anchor?.contains(t));
+    const press = (e: PointerEvent) => !inside(e.target) && close.current(false);
+    const away = () => close.current(false);
+    window.addEventListener('pointerdown', press, true);
+    window.addEventListener('resize', away);
+    window.addEventListener('blur', away);
+    return () => {
+      openMenus.count--;
+      window.removeEventListener('pointerdown', press, true);
+      window.removeEventListener('resize', away);
+      window.removeEventListener('blur', away);
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // The keyboard starts on the open conversation once the tree is read; until then, on the popover.
+  const placed = useRef(false);
+  useEffect(() => {
+    if (placed.current) return;
+    if (!listed) return void box.current?.focus();
+    placed.current = true;
+    const row = focused && treeRef.current?.querySelector<HTMLElement>(`[data-branch-row="${CSS.escape(focused)}"]`);
+    (row || box.current)?.focus();
+  }, [listed, focused]);
+
+  const toggle = (rowId: string, to?: boolean) =>
+    setExpanded(() => {
+      const next = new Set(shownExpanded);
+      if (to ?? !next.has(rowId)) next.add(rowId);
+      else next.delete(rowId);
+      return next;
+    });
+  const moveTo = (rowId: string | undefined) => {
+    if (!rowId) return;
+    setFocus(rowId);
+    requestAnimationFrame(() => treeRef.current?.querySelector<HTMLElement>(`[data-branch-row="${CSS.escape(rowId)}"]`)?.focus());
+  };
+  const treeKeys = (e: KeyboardEvent<HTMLDivElement>) => {
+    const at = rows.findIndex((r) => r.node.c.id === focused);
+    const row = rows[at];
+    if (!row) return;
+    const has = row.node.children.length > 0;
+    const handled = () => (e.preventDefault(), e.stopPropagation());
+    if (e.key === 'ArrowDown') return handled(), moveTo(rows[Math.min(rows.length - 1, at + 1)]?.node.c.id);
+    if (e.key === 'ArrowUp') return handled(), moveTo(rows[Math.max(0, at - 1)]?.node.c.id);
+    if (e.key === 'Home') return handled(), moveTo(rows[0]?.node.c.id);
+    if (e.key === 'End') return handled(), moveTo(rows.at(-1)?.node.c.id);
+    if (e.key === 'ArrowRight') {
+      handled();
+      if (has && !row.expanded) return toggle(row.node.c.id, true);
+      if (has) return moveTo(row.node.children[0].c.id);
+      return;
+    }
+    if (e.key === 'ArrowLeft') {
+      handled();
+      if (row.expanded) return toggle(row.node.c.id, false);
+      return moveTo(row.parent ?? undefined);
+    }
+    if (e.key === 'Enter' || e.key === ' ') return handled(), onPick(row.node.c.id);
+  };
+
+  const renderRow = (r: BranchRow<ConversationSummary>) => {
+    const c = r.node.c;
+    const listedC = byId.get(c.id);
+    const current = c.id === open.id;
+    const run = Object.values(runs).find((x) => x.conversationId === c.id);
+    const l = c.lineage;
+    // Under another conversation than the one it was forked from (deleted since): the tree says which it was.
+    const reparented = !!l && r.parent !== l.parentId;
+    const relation = l
+      ? reparented
+        ? `Forked from “${l.parentTitle}”, now deleted, at ${replyPhrase(l.turnNumber)}`
+        : `Forked at ${replyPhrase(l.turnNumber)}`
+      : null;
+    const has = r.node.children.length > 0;
+    return (
+      <div
+        key={c.id}
+        role="treeitem"
+        aria-level={r.depth + 1}
+        aria-expanded={has ? r.expanded : undefined}
+        aria-selected={current}
+        aria-current={current ? 'true' : undefined}
+        tabIndex={c.id === focused ? 0 : -1}
+        className={`branch-row${current ? ' current' : ''}`}
+        data-branch-row={c.id}
+        style={{ paddingInlineStart: 6 + r.depth * INDENT }}
+        onClick={() => onPick(c.id)}
+        onFocus={() => setFocus(c.id)}
+      >
+        {has ? (
+          <button
+            type="button"
+            className="branch-toggle"
+            tabIndex={-1}
+            aria-hidden="true"
+            onClick={(e) => {
+              e.stopPropagation();
+              toggle(c.id);
+            }}
+          >
+            {r.expanded ? <ChevronDown /> : <ChevronRight />}
+          </button>
+        ) : (
+          <span className="branch-toggle" aria-hidden="true" />
+        )}
+        <span className="branch-text">
+          <span className="branch-title-row">
+            <span className="branch-title">{c.title}</span>
+            {has && (
+              <span className="badge branch-kids" aria-label={plural(r.node.descendants, 'branch', 'branches')}>
+                <GitBranch aria-hidden="true" />
+                {r.node.descendants}
+              </span>
+            )}
+            {liveBadge(c.id, run, !!(unread[c.id] || listedC?.unread), current)}
+          </span>
+          {(relation || listedC?.design) && (
+            <span className="branch-about">
+              {relation && <span className="branch-relation">{relation}</span>}
+              {listedC?.design && <DesignGlance design={listedC.design} />}
+            </span>
+          )}
+        </span>
+      </div>
+    );
+  };
+
+  const action = (label: string, icon: ReactNode, why: string | null, run: () => void, testid: string) => (
+    <Tooltip label={why ? `${label}: ${why}` : undefined}>
+      <button
+        type="button"
+        className="menu-item branch-action"
+        aria-disabled={why ? true : undefined}
+        data-branch-action={testid}
+        onClick={() => (why ? toast(why, 'info') : run())}
+      >
+        {icon}
+        <span>{label}</span>
+      </button>
+    </Tooltip>
+  );
+
+  return createPortal(
+    <div
+      ref={box}
+      className="menu branch-switcher"
+      role="dialog"
+      aria-labelledby={`${id}-title`}
+      tabIndex={-1}
+      style={{
+        position: 'fixed',
+        left: pos?.left ?? 0,
+        top: pos?.top ?? 0,
+        width: pos?.width,
+        maxHeight: pos?.maxHeight,
+        opacity: pos ? undefined : 0
+      }}
+      onKeyDown={(e) => {
+        // Its keys stay in it: never the editor's shortcuts, nor the message's.
+        e.stopPropagation();
+        if (isImeComposing(e)) return;
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          close.current(true);
+        }
+      }}
+      onBlur={(e) => {
+        // Tabbing out of it puts it away, as leaving any popover does.
+        const to = e.relatedTarget;
+        if (to instanceof Node && !box.current?.contains(to) && to !== anchor && !anchor?.contains(to)) close.current(false);
+      }}
+    >
+      <h3 id={`${id}-title`} className="branch-switcher-head">
+        Conversations and branches
+      </h3>
+      {!listed ? (
+        <div className="branch-switcher-note">
+          <Spinner decorative /> Listing conversations…
+        </div>
+      ) : 'error' in listed ? (
+        <div className="branch-switcher-note" role="alert">
+          {listed.error}
+        </div>
+      ) : (
+        <div ref={treeRef} className="branch-tree" role="tree" aria-label="Conversations and branches" onKeyDown={treeKeys}>
+          {rows.map(renderRow)}
+        </div>
+      )}
+      <div className="branch-actions" role="group" aria-label="Conversation actions">
+        {action('Fork this conversation', <GitBranch aria-hidden="true" />, forkBlocked, onFork, 'fork')}
+        {action('New conversation', <Plus aria-hidden="true" />, newBlocked, onNew, 'new')}
+        {action('Find, rename or delete…', <Search aria-hidden="true" />, null, onManage, 'manage')}
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+/**
+ * The chat's head title: the switcher's trigger, its family's branch count and what is going on in other
+ * conversations, with Rename beside it, which edits the name in place.
+ */
+export function ConversationSwitcher({
+  conversation,
+  title,
+  opening,
+  list,
+  head,
+  renameBlocked,
+  forkBlocked,
+  newBlocked,
+  onPick,
+  onFork,
+  onNew,
+  onManage
+}: {
+  conversation: Conversation;
+  title: string;
+  opening: string;
+  /** The project's conversations as the head last read them (useConversationList), or null while unread. */
+  list: ConversationSummary[] | null;
+  /** The chat's head, which the popover hangs under. */
+  head: HTMLElement | null;
+  renameBlocked: string | null;
+  forkBlocked: string | null;
+  newBlocked: string | null;
+  onPick: (id: string) => void;
+  onFork: () => void;
+  onNew: () => void;
+  onManage: () => void;
+}) {
+  const [shown, setShown] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [renaming, setRenaming] = useState<{ id: string; text: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  const runs = useStore((s) => s.aiRuns ?? NO_RUNS);
+  const unread = useStore((s) => s.chatUnread);
+  // The switcher and Rename belong to the conversation and opening they were opened in.
+  useEffect(() => {
+    setShown(false);
+    setRenaming(null);
+  }, [conversation.id, opening]);
+  const branches = useMemo(() => (list ? familyBranches(branchForest(list, conversation as unknown as ConversationSummary), conversation.id) : 0), [list, conversation]);
+  // What goes on in the other conversations, most pressing first: a question waiting, a request working, one queued,
+  // something new to read.
+  const elsewhere = Object.values(runs).filter((r) => r.conversationId && r.conversationId !== conversation.id);
+  const status = elsewhere.some((r) => r.status === 'awaiting-input')
+    ? { kind: 'waiting', text: 'A request in another conversation is waiting for your answer' }
+    : elsewhere.some((r) => r.status !== 'queued')
+      ? { kind: 'running', text: 'The AI is working in another conversation' }
+      : elsewhere.length
+        ? { kind: 'queued', text: 'A request in another conversation is waiting its turn' }
+        : Object.keys(unread).some((k) => unread[k] && k !== conversation.id)
+          ? { kind: 'unread', text: 'Another conversation has a reply you haven’t read' }
+          : null;
+
+  const startRename = () => {
+    if (renameBlocked) return void toast(`Can’t rename this conversation: ${renameBlocked}`, 'info');
+    setShown(false);
+    setRenaming({ id: conversation.id, text: title });
+  };
+  const stopRename = (back = true) => {
+    setRenaming(null);
+    if (back) requestAnimationFrame(() => trigger.current?.focus());
+  };
+  const saveRename = async () => {
+    if (!renaming || saving) return;
+    const name = cleanTitle(renaming.text);
+    if (!name) return toast(`A conversation’s name needs some text, up to ${TITLE_MAX} characters.`, 'info');
+    if (name === title) return stopRename();
+    if (renameBlocked) return toast(`Can’t rename this conversation: ${renameBlocked}`, 'info');
+    setSaving(true);
+    const id = renaming.id;
+    const r = await api.ai.renameConversation(id, name, opening).then(
+      (v) => ({ ok: true as const, title: v.title }),
+      (e: unknown) => ({ ok: false as const, message: errorText(e) })
+    );
+    setSaving(false);
+    if (getState().snapshot?.workspaceKey !== opening) return;
+    if (!r.ok) {
+      toast(`“${title}” couldn’t be renamed. ${r.message || 'Try again.'}`, 'error');
+      return field.current?.focus();
+    }
+    const now = getState();
+    setState({
+      conversationsEdited: now.conversationsEdited + 1,
+      ...(now.conversation?.id === id ? { conversation: { ...now.conversation, title: r.title, named: true } } : {})
+    });
+    stopRename();
+  };
+
+  if (renaming && renaming.id === conversation.id)
+    return (
+      <form
+        className="chat-rename"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void saveRename();
+        }}
+      >
+        <input
+          ref={field}
+          className="input"
+          aria-label="Conversation name"
+          maxLength={TITLE_MAX * 2}
+          autoFocus
+          value={renaming.text}
+          disabled={saving}
+          onFocus={(e) => e.currentTarget.select()}
+          onChange={(e) => setRenaming({ ...renaming, text: e.target.value })}
+          onKeyDown={(e) => {
+            if (isImeComposing(e)) return;
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              e.stopPropagation();
+              stopRename();
+            }
+          }}
+          onBlur={() => {
+            // Away from the field, the name is kept as typed; unchanged, nothing is saved.
+            if (!saving) void saveRename();
+          }}
+        />
+      </form>
+    );
+
+  return (
+    <>
+      <Tooltip label={title} state="Switch conversations and branches">
+        <button
+          ref={trigger}
+          type="button"
+          className="chat-switcher"
+          aria-haspopup="dialog"
+          aria-expanded={shown}
+          aria-label={`${title}. Conversations and branches`}
+          data-conversation-switcher
+          onClick={() => setShown((s) => !s)}
+        >
+          <span className="chat-title">{title}</span>
+          {branches > 0 && (
+            <span className="chat-branches" data-branch-count={branches}>
+              <GitBranch aria-hidden="true" />
+              {branches}
+              <span className="sr-only"> {branches === 1 ? 'branch' : 'branches'}</span>
+            </span>
+          )}
+          {status && (
+            <span className={`chat-elsewhere ${status.kind}`} data-elsewhere={status.kind}>
+              <span className="sr-only">{status.text}</span>
+            </span>
+          )}
+          <ChevronDown className="caret" aria-hidden="true" />
+        </button>
+      </Tooltip>
+      <Tooltip label="Rename conversation" state={renameBlocked ? `Can’t rename now: ${renameBlocked}` : undefined}>
+        <button
+          type="button"
+          className="icon-btn sm chat-rename-btn"
+          aria-label="Rename conversation"
+          aria-disabled={renameBlocked ? true : undefined}
+          onClick={startRename}
+        >
+          <Pencil />
+        </button>
+      </Tooltip>
+      {shown && (
+        <SwitcherPopover
+          anchor={head}
+          open={conversation}
+          opening={opening}
+          forkBlocked={forkBlocked}
+          newBlocked={newBlocked}
+          onPick={(id) => {
+            setShown(false);
+            onPick(id);
+          }}
+          onFork={() => {
+            setShown(false);
+            onFork();
+          }}
+          onNew={() => {
+            setShown(false);
+            onNew();
+          }}
+          onManage={() => {
+            setShown(false);
+            onManage();
+          }}
+          onClose={(back) => {
+            setShown(false);
+            if (back) trigger.current?.focus();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+/**
+ * Where the fork open in the chat came from, in one line under the head: its parent, to go back to, at the reply it
+ * was forked from, or the parent's name as it was, said to be deleted.
+ */
+export function LineageBar({
+  conversation,
+  list,
+  onPick
+}: {
+  conversation: Pick<Conversation, 'id' | 'lineage'>;
+  list: ConversationSummary[] | null;
+  onPick: (id: string) => void;
+}) {
+  const from = lineageOf(conversation, list);
+  if (!from) return null;
+  return (
+    <div className="chat-lineage" data-lineage-parent={from.parentId}>
+      <CornerLeftUp aria-hidden="true" />
+      {from.deleted ? (
+        <span className="chat-lineage-text">
+          Forked at {replyPhrase(from.turnNumber)} from “{from.title}”, <span className="chat-lineage-gone">since deleted</span>
+        </span>
+      ) : (
+        <span className="chat-lineage-text">
+          Forked at {replyPhrase(from.turnNumber)} from{' '}
+          <Tooltip label={`Open “${from.title}”`}>
+            <button type="button" className="link-btn chat-lineage-parent" onClick={() => onPick(from.parentId)}>
+              {from.title}
+            </button>
+          </Tooltip>
+        </span>
+      )}
+    </div>
+  );
+}
