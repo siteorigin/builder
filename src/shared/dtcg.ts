@@ -51,6 +51,20 @@ export interface DtcgImport {
   tokens: number;
   mapped: DtcgMapped[];
   skipped: DtcgSkip[];
+  /** Present when a companion dark file was given: what of it matched the light file's colors. */
+  dark?: DtcgDark;
+}
+
+/** What a companion dark-mode file came to (#5372). */
+export interface DtcgDark {
+  /** Tokens found in the dark file. */
+  tokens: number;
+  /** Dark colors that set a color of the light file, by the light file's path. */
+  matched: { path: string; id: string }[];
+  /** Tokens of the dark file left out, and why: a path the light file has no color at is one. */
+  skipped: DtcgSkip[];
+  /** Set when the dark file could not be read at all. */
+  error?: string;
 }
 
 /**
@@ -535,11 +549,13 @@ function storable(id: string, group: TokenGroup, v: TokenValue, theme: boolean):
   return !!r && (theme ? Object.hasOwn(r.overrides, id) : r.custom.length === 1);
 }
 
-/**
- * The tokens of a DTCG file `text`, as saved styles for a site on a theme with styles `theme`, with what was left out;
- * or why the file can't be read at all.
- */
-export function readDtcgTokens(text: string, theme: readonly DtcgThemeToken[]): DtcgImport | { error: string } {
+/** What a file's tokens come to before they are placed: each readable one, and each left out with why. */
+function readCandidates(
+  text: string,
+  themeById: ReadonlyMap<string, DtcgThemeToken>
+):
+  | { error: string }
+  | { candidates: Candidate[]; skipped: DtcgSkip[]; count: number; byPath: Map<string, RawToken>; resolve: (path: string) => Resolved } {
   if (text.length > DTCG_MAX_TEXT)
     return { error: `The file is larger than ${Math.round(DTCG_MAX_TEXT / 1_000_000)} MB, so it was not read.` };
   let root: unknown;
@@ -554,7 +570,6 @@ export function readDtcgTokens(text: string, theme: readonly DtcgThemeToken[]): 
   if (!raw.length && !skipped.length) return { error: 'The file holds no design tokens.' };
   const byPath = new Map(raw.map((t) => [t.path, t]));
   const resolve = resolver(byPath);
-  const themeById = new Map(theme.map((t) => [t.id, t]));
 
   const candidates: Candidate[] = [];
   for (const t of raw) {
@@ -596,7 +611,22 @@ export function readDtcgTokens(text: string, theme: readonly DtcgThemeToken[]): 
     }
     candidates.push({ token: t, group: g, steps, value: v.value });
   }
+  return { candidates, skipped, count, byPath, resolve };
+}
 
+/**
+ * The tokens of a DTCG file `text`, as saved styles for a site on a theme with styles `theme`, with what was left out;
+ * or why the file can't be read at all.
+ */
+export function readDtcgTokens(
+  text: string,
+  theme: readonly DtcgThemeToken[],
+  dark?: { text: string; mode: 'system' | 'toggle' }
+): DtcgImport | { error: string } {
+  const themeById = new Map(theme.map((t) => [t.id, t]));
+  const read = readCandidates(text, themeById);
+  if ('error' in read) return read;
+  const { candidates, skipped, count } = read;
   // Theme styles: a path naming one exactly (`color.brand`) comes before one naming it by another word for its kind
   // (`colors.brand`), whatever order the file has them in; a second path for the same style is added as the author's own.
   const themed = new Map<Candidate, DtcgThemeToken>();
@@ -659,7 +689,9 @@ export function readDtcgTokens(text: string, theme: readonly DtcgThemeToken[]): 
       });
     mapped.push({ path: c.token.path, id, group: c.group, theme: !!match });
   }
-  return { styles, tokens: count, mapped, skipped };
+  const out: DtcgImport = { styles, tokens: count, mapped, skipped };
+  if (dark) out.dark = readDark(dark, mapped, styles);
+  return out;
 }
 
 /** A typography token's value as a text style. */
@@ -706,4 +738,45 @@ function typography(
     ok: true,
     value: { family: f.value, size: s.value, lineHeight: line, weight: weightNum, tracking: t.value } as unknown as TokenValue
   };
+}
+
+/**
+ * A companion dark-mode file's colors, matched by token path to the colors the light file brings (their IDs are the
+ * ones the plan assigned), written as the dark palette of `styles`. A dark color with no light color at its path is
+ * reported and the rest still go in; a file that can't be read leaves the light import as it was.
+ */
+function readDark(dark: { text: string; mode: 'system' | 'toggle' }, mapped: readonly DtcgMapped[], styles: PresetStyles): DtcgDark {
+  const read = readCandidates(dark.text, new Map());
+  if ('error' in read) return { tokens: 0, matched: [], skipped: [], error: read.error };
+  const light = new Map(mapped.filter((m) => m.group === 'color').map((m) => [m.path, m]));
+  const skipped = [...read.skipped];
+  const matched: DtcgDark['matched'] = [];
+  const darkOverrides: NonNullable<PresetStyles['darkOverrides']> = {};
+  const seen = new Set<string>();
+  for (const c of read.candidates) {
+    if (c.group !== 'color') {
+      skipped.push({ path: c.token.path, reason: 'Only colors are read from the dark file.' });
+      continue;
+    }
+    const to = light.get(c.token.path);
+    if (!to) {
+      skipped.push({ path: c.token.path, reason: 'The light file has no color at this path to give a dark color to.' });
+      continue;
+    }
+    if (seen.has(to.id) || !storable(to.id, 'color', c.value, to.theme)) {
+      skipped.push({
+        path: c.token.path,
+        reason: seen.has(to.id) ? 'Another dark color already sets this one.' : 'Its value is longer or larger than a site style holds.'
+      });
+      continue;
+    }
+    seen.add(to.id);
+    darkOverrides[to.id] = c.value as string;
+    matched.push({ path: c.token.path, id: to.id });
+  }
+  if (matched.length) {
+    styles.colorSchemeMode = dark.mode;
+    styles.darkOverrides = darkOverrides;
+  }
+  return { tokens: read.count, matched, skipped };
 }
