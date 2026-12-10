@@ -410,6 +410,8 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
   let errors: string[];
   const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c');
   const foundation = getTheme('foundation');
+  // The installed Foundation as a release that carries no covers of its own: pictured by the catalogue alone (#5301).
+  const coverless: ThemePack = { ...foundation, siteKits: foundation.siteKits?.map((k) => ({ ...k, covers: undefined })) };
 
   beforeAll(async () => {
     [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
@@ -815,10 +817,10 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
   });
 
   it('redraws an installed design’s pages in the style chosen from what the catalogue lists of its release, and shows a style without covers by its specimen (#5133, #5209)', async () => {
-    // The catalogue lists the installed Foundation's kits in their own style and in Night; none in its other styles. The
+    // The catalogue lists the installed Foundation's kits in their own style and in Night; none in its other styles. This
     // release carries no pictures of its own (kit-covers.ts): every one is the catalogue's.
     const night = foundation.styleVariations!.find((v) => v.id === 'night')!;
-    await open({ catalogue: view([HARBOR, foundationEntry(foundation, () => [undefined, night.id])]) });
+    await open({ installed: [coverless], catalogue: view([HARBOR, foundationEntry(foundation, () => [undefined, night.id])]) });
     const kit = foundation.siteKits![0];
     const homeKey = kit.pages.find((p) => p.route === '/')!.key;
     const shots = (page: string, variation?: string) =>
@@ -891,12 +893,22 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect(await page.locator('.np-summary-copy .kit-variation-name').innerText()).toBe(night.name);
   });
 
-  it('pictures nothing of an installed design the catalogue offers no release of: its kits carry no covers of their own', async () => {
+  it('pictures an installed design the catalogue offers no release of by its release’s own covers, and draws one whose release carries none (#5301)', async () => {
     await open();
     const kit = foundation.siteKits![0];
+    const home = kit.pages.find((p) => p.route === '/')!.key;
+    const own = kit.covers!.find((c) => c.page === home && c.viewport === 'desktop' && !c.variation)!.file;
     // The catalogue has been read: Harbor's Café, which it offers, is pictured by its cover.
     await expect.poll(() => card('Café').locator('.kit-cover img').count()).toBe(1);
-    // Foundation, which it doesn't offer, is drawn as its starter is, with no picture fetched or read for it.
+    // Foundation, which it doesn't offer, is pictured by the cover of Home its release carries, read from the release.
+    await expect.poll(() => card(kit.name).locator('.kit-cover img').count()).toBe(1);
+    expect(await card(kit.name).locator('.sheet').count()).toBe(0);
+    expect((await calls('app.packPreview')).map((c) => c[2])).toContain(own);
+    await context.close();
+    // A release that carries no covers, which the catalogue doesn't picture either, is drawn as its starter is, with no
+    // picture fetched or read for it.
+    await open({ installed: [coverless] });
+    await expect.poll(() => card('Café').locator('.kit-cover img').count()).toBe(1);
     expect(await card(kit.name).locator('.starter-art').count()).toBe(1);
     expect(await card(kit.name).locator('.kit-cover-card, .kit-cover').count()).toBe(0);
     expect((await calls('app.packPreview')).filter((c) => String(c[2]).startsWith('covers/'))).toEqual([]);

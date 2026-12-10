@@ -1,7 +1,7 @@
 /**
  * A site kit pictured by its covers (#4990, renderer/src/components/KitCoverPreview.tsx), in a real browser with its
  * styles: at a glance, an installed theme's Home desktop cover as the catalogue lists it for the release installed
- * (installedReleaseOffers: a release carries no pictures), in the style named beside it (#5133), the drawn starter in
+ * (installedReleaseOffers, for a release that carries no pictures of its own), in the style named beside it (#5133), the drawn starter in
  * its place when the catalogue offers none of the theme, and why in the card when its picture can't be had;
  * inspected, each page on a desktop and a phone, the pictures from the catalogue going from loading to offline to
  * failed to drawn as each is asked for again, and following the style chosen without showing another's under its name.
@@ -73,7 +73,7 @@ const ENTRY = [
 /**
  * The preload bridge. A catalogue picture naming its SHA-256 is answered with `window.__answers[sha256]`, taken in turn,
  * each ask recorded. An ask with no answer left waits until `window.__answer(sha256, answer)` gives it one. A read of
- * a release's own file is recorded too: no kit picture is ever read from a release.
+ * a release's own file is recorded too: no kit picture is read from a release that carries none.
  */
 const BRIDGE = `
   window.__releaseAsks = [];
@@ -323,7 +323,10 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
   let context: BrowserContext;
   let page: Page;
   let errors: string[];
-  const foundation = getTheme('foundation');
+  // The installed Foundation as a release that carries no covers of its own, so every kit here is pictured by the
+  // catalogue (a release's own covers come first, #5301: kit-covers.test.ts, design-gallery-browser.test.ts).
+  const release = getTheme('foundation');
+  const foundation: ThemePack = { ...release, siteKits: release.siteKits?.map((k) => ({ ...k, covers: undefined })) };
 
   beforeAll(async () => {
     [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
