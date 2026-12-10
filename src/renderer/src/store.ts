@@ -5221,6 +5221,14 @@ export function replaceThread(c: Conversation, extra?: Partial<State>) {
 }
 
 /**
+ * The opening whose follow (followSite) a newer move overtook before it showed: if that move is refused, nothing else
+ * shows what main moved to, so the follow asks main again.
+ */
+let followOwed: string | null = null;
+/** The claim of the latest follow's move (followSite), whose own refusal asks nothing again. */
+let followClaim: (() => boolean) | null = null;
+
+/**
  * Show the conversation `pick` opens in main (Earlier conversations, New conversation, the manager, or a way back to
  * the thread a request runs in) in opening `opening`, with what `extra(c)` gives then. Only the latest move shows: one
  * that answers after another was asked for, or after the project changed, shows nothing and fails silently. A thread
@@ -5236,10 +5244,17 @@ export async function openThread(
   // Given as a function, the pick is made under this move's claim: a second step it takes (Hand off to parent opening a
   // new conversation, #5178) can check the move is still the latest before asking main for it.
   const picked = await (typeof pick === 'function' ? pick(current) : pick).catch((e: unknown) => {
-    if (current()) throw e;
+    if (current()) {
+      // The latest move refused, over a follow it overtook (#5397): what main shows now is asked for again.
+      if (followOwed === opening && followClaim !== current)
+        queueMicrotask(() => followOwed === opening && followSite({ workspaceKey: opening }));
+      throw e;
+    }
     return null;
   });
   if (!picked || !current()) return false;
+  // Shown from main's answer after the follow: main's state as of then.
+  if (followOwed === opening) followOwed = null;
   // What opening it did to the site (#5170) is said once, never kept with the thread.
   const { checkout, ...c } = picked;
   if (checkout) designNotice(checkout, c.id, opening);
@@ -5258,7 +5273,12 @@ export async function openThread(
  */
 export function followSite({ workspaceKey }: { workspaceKey: string }) {
   if (getState().snapshot?.workspaceKey !== workspaceKey) return;
-  void openThread(api.ai.shownConversation(workspaceKey), workspaceKey).catch(() => undefined);
+  followOwed = workspaceKey;
+  const pick = (current: () => boolean) => {
+    followClaim = current;
+    return api.ai.shownConversation(workspaceKey);
+  };
+  void openThread(pick, workspaceKey).catch(() => undefined);
 }
 
 /**

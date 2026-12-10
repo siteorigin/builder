@@ -165,7 +165,7 @@ export abstract class ConversationStore {
   /** Set while the editor's chat follows a design History put on the site (followSite), in the opening it is for. */
   private following: { opening: object } | null = null;
   /** Moves between conversations under way (opens and follows): shownConversation answers once they are done. */
-  private moving = new Set<Promise<unknown>>();
+  private moving = new Map<Promise<unknown>, object>();
 
   constructor(protected deps: OrchestratorDeps) {}
 
@@ -467,7 +467,7 @@ export abstract class ConversationStore {
 
   /** `move`, counted among the moves under way until it is done (shownConversation). */
   private moved<T>(move: Promise<T>): Promise<T> {
-    this.moving.add(move);
+    this.moving.set(move, this.opening);
     const done = () => void this.moving.delete(move);
     move.then(done, done);
     return move;
@@ -478,7 +478,9 @@ export abstract class ConversationStore {
    * design History put on the site, #5397) is done: the editor asks for it to show what main shows, after them.
    */
   async shownConversation(): Promise<Conversation | null> {
-    while (this.moving.size) await Promise.allSettled([...this.moving]);
+    // Those of this opening: one an earlier opening left still reading is none of its business.
+    const going = () => [...this.moving].flatMap(([move, opening]) => (opening === this.opening ? [move] : []));
+    for (let now = going(); now.length; now = going()) await Promise.allSettled(now);
     return this.conversation && this.read(this.conversation);
   }
 
@@ -491,13 +493,11 @@ export abstract class ConversationStore {
     // request's is newer still (see runThread). A request elsewhere goes on in the background: it saves only its own.
     this.notClearing();
     const pick = ++this.picks;
+    // Restoring takes the site as it is only as it was asked for: the chat following History meanwhile (#5397) makes
+    // the open one asked for, and the restore an open as any other would put back the design History took away.
+    const adopting = !!opts.adopt && this.provisional;
     // Open already, with its design on the site (or none of its own): nothing to do.
-    if (
-      this.conversation?.id === id &&
-      !this.switches.size &&
-      this.hasSite(this.conversation, session) &&
-      !(opts.adopt && this.provisional)
-    )
+    if (this.conversation?.id === id && !this.switches.size && this.hasSite(this.conversation, session) && !adopting)
       return this.read(this.conversation);
     const shown = this.conversation?.id === id ? this.conversation : null;
     // Read in turn with the writes, renames and deletes queued before it, so it reads what they left (a request that
@@ -516,7 +516,7 @@ export abstract class ConversationStore {
           title: c.title,
           running: this.runningFor(id),
           drafting: () => this.draftingIn(id),
-          adopt: !!opts.adopt && this.provisional,
+          adopt: adopting,
           current
         })
       );
@@ -546,8 +546,10 @@ export abstract class ConversationStore {
   private async followNow(session: RunSession, given: string | null): Promise<Conversation | null> {
     if (this.deps.session() !== session) return null;
     const opening = this.opening;
-    // One deleted since holds the site as no conversation does (a Retry may put its design back).
-    const id = given !== null && this.gone(given) ? null : given;
+    // One deleted since holds the site as no conversation does (a Retry may put its design back): its saves go to none.
+    const deleted = given !== null && this.gone(given);
+    if (deleted) void session.ownBranch?.(null).catch(() => undefined);
+    const id = deleted ? null : given;
     ++this.picks;
     const mine = { opening };
     // A message being sent in the conversation shown until now is not checked against the site meanwhile.

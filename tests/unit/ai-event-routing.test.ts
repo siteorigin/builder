@@ -1047,8 +1047,16 @@ describe('the conversation main follows as History puts its design on the site (
     answer(a);
     await settle();
     expect(store.getState().conversation?.id).toBe('c_c');
+    // Overtaken by a move main refuses: main is asked again, and what it shows shows.
+    let calls = 0;
+    w().builder.ai = { shownConversation: vi.fn(async () => (++calls, a)) };
+    store.followSite({ workspaceKey: 'w1' });
+    await expect(store.openThread(Promise.reject(new Error('Unknown conversation.')), 'w1')).rejects.toThrow();
+    await settle();
+    expect([calls, store.getState().conversation?.id]).toEqual([2, 'c_a']);
     // A follow main can't answer (the project changed) shows nothing and says nothing.
     w().builder.ai = { shownConversation: vi.fn(() => Promise.reject(new Error('The project changed.'))) };
+    store.setState({ conversation: c } as Partial<ChatState>);
     store.followSite({ workspaceKey: 'w1' });
     await settle();
     expect(store.getState().conversation?.id).toBe('c_c');

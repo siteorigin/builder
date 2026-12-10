@@ -319,6 +319,7 @@ const AI_OPEN: ReadonlySet<string> = new Set([
   'localContext',
   'conversations',
   'readConversation',
+  'shownConversation',
   'forkPoints',
   'chooseTextFiles',
   'captureScreenshot',

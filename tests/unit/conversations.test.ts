@@ -2411,6 +2411,27 @@ describe('forking a conversation (#5166)', () => {
       const shown = await env.orch.followSite(env.session, env.fork);
       expect([shown?.id === other.id, shown?.messages]).toEqual([false, []]);
       expect(env.orch.conversation).toBe(shown);
+      // Its saves are no deleted conversation's.
+      await until(() => env.session.branchNow() === null, 'the saves to be no conversation’s');
+    });
+
+    it('restores the remembered conversation with the site as it is while the chat follows an Undo as the project opens', async () => {
+      const env = await diverged();
+      expect((await env.orch.openConversation(env.fork)).checkout?.status).toBe('applied');
+      const twin = await env.orch.forkConversation(env.fork);
+      // As the project opens again: the conversation continued most recently, the fork's own fork, is picked first.
+      const again = env.make();
+      expect((await again.loadConversations()).active.id).toBe(twin.id);
+      env.session.on('site-conversation', (id: string | null) => void again.followSite(env.session, id));
+      const release = hold(again);
+      // Undo puts the parent's design back, and the chat follows it while the editor restores the fork it remembers.
+      expect((await env.session.undo()).ok).toBe(true);
+      const revision = env.session.revision;
+      const restoring = again.openConversation(env.fork, { adopt: true });
+      release();
+      // Shown to be read, as a restore is: the design Undo put back stays, and nothing is written.
+      expect((await restoring).checkout).toBeUndefined();
+      expect([env.session.state.site.name, env.session.revision, env.session.branchNow()]).toEqual(['In the parent', revision, env.parent]);
     });
 
     it('lets a conversation opened while the chat follows an Undo show, with its design', async () => {
