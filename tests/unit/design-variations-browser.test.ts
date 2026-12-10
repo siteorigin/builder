@@ -82,16 +82,21 @@ const BRIDGE = `
   window.__released = [];
   window.__opened = [];
   window.__listeners = {};
-  window.__answer = (i, how = 'ok') => {
+  // How: 'ok', 'liar' (its page says another key), 'broken' (its page fails to mount the first time it is served),
+  // 'no-about', 'missing' or 'refused' (main could not prepare it). \`at\`: the key main answers with, else a new one.
+  window.__answer = (i, how = 'ok', at) => {
     const a = window.__asked[i];
+    a.done = true;
     const handle = a.request.handle ?? 'h' + i;
     const pageId = a.request.page?.pageId ?? 'p_home';
     const pages = [{ id: 'p_home', title: 'Home', route: '/' }, ...(how === 'no-about' ? [] : [{ id: 'p_about', title: 'About', route: '/about/' }])];
-    const key = 'k' + i + (how === 'liar' ? '-liar' : '');
+    const key = at ?? 'k' + i + (how === 'liar' ? '-liar' : how === 'broken' ? '-broken' : '');
     a.resolve(
       how === 'missing'
         ? { ok: false, reason: 'page-missing', message: 'No such page.', handle, stateRef: 's' + i, pages: [pages[0]] }
-        : { ok: true, handle, key, path: '/__siteorigin/isolated/' + key + '/', stateRef: 's' + i, pageId, pages }
+        : how === 'refused'
+          ? { ok: false, reason: 'prepare-failed', message: 'The page could not be prepared: the build stopped.' }
+          : { ok: true, handle, key, path: '/__siteorigin/isolated/' + key + '/', stateRef: 's' + i, pageId, pages }
     );
   };
   window.__reviews = [];
@@ -141,8 +146,11 @@ const BRIDGE = `
   });
 `;
 
-/** A page of the stand-in preview server: tall, says it is ready for its key, reports its scroll, follows the editor's. */
-const PREVIEW_PAGE = (key: string) => `<!doctype html><meta charset="utf-8"><title>${key}</title>
+/**
+ * A page of the stand-in preview server: tall, says it is ready for its key (or, `broken`, that it could not mount),
+ * reports its scroll, follows the editor's.
+ */
+const PREVIEW_PAGE = (key: string, broken = false) => `<!doctype html><meta charset="utf-8"><title>${key}</title>
 <style>body { margin: 0; } main { height: ${key === 'k2' ? 3000 : 5000}px; background: linear-gradient(white, #ccd); }</style>
 <body><main>${key}</main><script>
   const say = (type, payload) => parent.postMessage({ protocolVersion: ${PROTOCOL}, sessionId: window.name, navigationId: 'n1', revision: 0, type, payload }, '*');
@@ -162,7 +170,7 @@ const PREVIEW_PAGE = (key: string) => `<!doctype html><meta charset="utf-8"><tit
     if (followedTo !== null && scrollY !== followedTo) followedTo = null;
     say('rects', { viewport: { width: innerWidth, height: innerHeight, scrollY, ...(followedTo !== null ? { followed: true } : {}) } });
   });
-  say('ready', { preview: { key: ${JSON.stringify(key.replace(/-liar$/, '-other'))}, mounted: true } });
+  say('ready', { preview: { key: ${JSON.stringify(key.replace(/-liar$/, '-other'))}, ${broken ? "mounted: false, error: 'Home threw as it mounted.'" : 'mounted: true'} } });
 </script>`;
 
 async function bundle(): Promise<string> {
@@ -212,9 +220,13 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     page = await (await browser.newContext()).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
+    // A broken page fails to mount the first time it is served, and mounts once it is loaded again.
+    const served = new Set<string>();
     await page.route(`${PREVIEW}/**`, (route) => {
       const key = new URL(route.request().url()).pathname.split('/').at(-2) ?? '';
-      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: PREVIEW_PAGE(key) });
+      const broken = key.endsWith('-broken') && !served.has(key);
+      served.add(key);
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: PREVIEW_PAGE(key, broken) });
     });
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
@@ -231,8 +243,33 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
   type Asked = { request: { source: unknown; page: unknown; handle?: string }; opening: string };
   const asked = () => page.evaluate<Asked[]>('window.__asked.map(({ request, opening }) => ({ request, opening }))');
   const released = () => page.evaluate<string[]>('window.__released.slice().sort()');
-  const answer = (i: number, how = 'ok') => page.evaluate(`window.__answer(${i}, ${JSON.stringify(how)})`);
+  const answer = (i: number, how = 'ok', at?: string) =>
+    page.evaluate(`window.__answer(${i}, ${JSON.stringify(how)}${at ? `, ${JSON.stringify(at)}` : ''})`);
   const cards = () => page.locator('.variations-card');
+  const card = (id: string) => page.locator(`.variations-card[data-variation="${id}"]`);
+  /** Answers every preparation of branch `id` still waiting with key `key`: a head that hasn't moved keeps its key. */
+  const answerWaiting = async (id: string, key: string) => {
+    const waiting = await page.evaluate<number[]>(
+      `window.__asked.flatMap((a, i) => (!a.done && a.request.source.conversationId === ${JSON.stringify(id)} ? [i] : []))`
+    );
+    for (const i of waiting) await answer(i, 'ok', key);
+  };
+  /** A variation's request (#5176) filed in conversation `id`, going or waiting its turn, as the store tracks it. */
+  const startRun = (runId: string, id: string, status = 'running') =>
+    page.evaluate(
+      `window.setState({ aiRuns: { ${JSON.stringify(runId)}: { runId: ${JSON.stringify(runId)}, status: ${JSON.stringify(status)}, mode: 'edit', conversationId: ${JSON.stringify(id)}, target: 'draft' } } })`
+    );
+  /**
+   * Request `runId` ending as main tells it: the store lets go of it as its end is heard (the app's own listener, first),
+   * and then its turn's result is sent.
+   */
+  const endRun = (runId: string, id: string, status: string, summary: string) =>
+    page.evaluate(`
+      const tell = { runId: ${JSON.stringify(runId)}, conversationId: ${JSON.stringify(id)} };
+      window.setState({ aiRuns: {} });
+      window.__emit('ai:event', { ...tell, kind: 'status', status: ${JSON.stringify(status)}, mode: 'edit', target: 'draft' });
+      window.__emit('ai:event', { ...tell, kind: 'message', message: { id: 'm_' + tell.runId, role: 'assistant', text: '', time: '2026-12-10T00:00:00.000Z', runId: tell.runId, result: { status: ${JSON.stringify(status)}, summary: ${JSON.stringify(summary)}, changes: [], validation: [], canUndo: false } } });
+    `);
   /** Each artboard's frame: its address, width, transform and whether it is a measuring frame. */
   const frameFacts = () =>
     page.evaluate<Array<[string, string, string, boolean]>>(
@@ -750,5 +787,91 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     await apply.click();
     await dialog.waitFor({ state: 'detached' });
     expect(await page.evaluate('window.__adopts.at(-1).selection')).toEqual({ pages: ['p_faq'] });
+  });
+  it('says a variation’s request failed rather than that the AI finished with it, until another starts (#5402)', async () => {
+    await shown();
+    const coastal = card('c_coastal');
+    await startRun('r1', 'c_coastal');
+    await expect.poll(() => coastal.getAttribute('data-run')).toBe('running');
+    expect(await coastal.locator('.variations-working').textContent()).toBe('Being made. Updates when the AI finishes.');
+    await endRun('r1', 'c_coastal', 'failed', 'The design could not be kept, because this branch moved meanwhile.');
+    // Its page is prepared again (the head did not move), and the card says how the request ended, never that it is done.
+    await expect.poll(() => coastal.getAttribute('data-ended')).toBe('failed');
+    await answerWaiting('c_coastal', 'k1');
+    await page.waitForTimeout(300);
+    await answerWaiting('c_coastal', 'k1');
+    const status = coastal.getByRole('status').first();
+    await expect.poll(() => status.textContent()).toContain('“Coastal”: the AI’s request in this branch failed');
+    expect(await status.textContent()).not.toContain('has finished');
+    expect(await coastal.locator('.variations-card-badges .badge').allTextContents()).toContain('Failed');
+    expect(await coastal.locator('.variations-ended').textContent()).toContain(
+      'The design could not be kept, because this branch moved meanwhile.'
+    );
+    // Its chat says what happened and can send it again.
+    expect(await coastal.getByRole('button', { name: 'Open “Coastal” in chat' }).isVisible()).toBe(true);
+    expect(await coastal.getAttribute('data-state')).toBe('ready');
+    // Sent again, it is being made; once it is, the card says so.
+    await startRun('r2', 'c_coastal');
+    await expect.poll(() => coastal.getAttribute('data-run')).toBe('running');
+    expect(await coastal.getAttribute('data-ended')).toBeNull();
+    expect(await coastal.locator('.variations-ended').count()).toBe(0);
+    await endRun('r2', 'c_coastal', 'completed', 'Done.');
+    await answerWaiting('c_coastal', 'k9');
+    await page.waitForTimeout(300);
+    await answerWaiting('c_coastal', 'k9');
+    await expect.poll(() => status.textContent()).toBe('“Coastal”: the AI has finished with this branch, and its page shows it.');
+    expect(await coastal.getAttribute('data-ended')).toBeNull();
+    expect(await coastal.locator('.variations-card-badges .badge').allTextContents()).not.toContain('Failed');
+  });
+
+  it('says a variation’s request was stopped, one cancelled while it waited its turn included (#5402)', async () => {
+    await shown();
+    const root = card('c_root');
+    await startRun('r1', 'c_root', 'queued');
+    await expect.poll(() => root.getAttribute('data-run')).toBe('queued');
+    await endRun('r1', 'c_root', 'cancelled', 'Stopped before it started.');
+    await expect.poll(() => root.getAttribute('data-ended')).toBe('cancelled');
+    await answerWaiting('c_root', 'k0');
+    await page.waitForTimeout(300);
+    await answerWaiting('c_root', 'k0');
+    const status = root.getByRole('status').first();
+    await expect.poll(() => status.textContent()).toContain('“Brand refresh”: the AI’s request in this branch was stopped');
+    expect(await status.textContent()).not.toContain('has finished');
+    expect(await root.locator('.variations-card-badges .badge').allTextContents()).toContain('Stopped');
+  });
+
+  it('offers to try again on an artboard whose page could not be prepared or shown, and shows it once it is (#5402)', async () => {
+    await show();
+    await expect.poll(async () => (await asked()).length).toBe(3);
+    await answer(0);
+    await answer(1, 'refused');
+    await answer(2, 'broken');
+    const coastal = card('c_coastal');
+    const bold = card('c_bold');
+    // Main could not prepare it: asked again.
+    await expect.poll(() => coastal.getAttribute('data-state')).toBe('problem');
+    expect(await coastal.getByRole('alert').textContent()).toContain('The page could not be prepared: the build stopped.');
+    await coastal.getByRole('button', { name: 'Try again to show “Coastal”' }).click();
+    await expect.poll(async () => (await asked()).length).toBe(4);
+    expect((await asked())[3]!.request.source).toEqual({ conversationId: 'c_coastal', at: 'head' });
+    await expect.poll(() => coastal.getAttribute('data-state')).toBe('loading');
+    // Focus stays on the card, never falling to the page's body as the button goes.
+    expect(await page.evaluate(`document.activeElement?.closest('[data-variation]')?.getAttribute('data-variation') ?? null`)).toBe(
+      'c_coastal'
+    );
+    await answer(3);
+    await expect.poll(() => coastal.getAttribute('data-state')).toBe('ready');
+    // Prepared, but its page could not be shown: loaded again in a frame of its own, the same preview when main has
+    // nothing newer.
+    await expect.poll(() => bold.getAttribute('data-state')).toBe('problem');
+    expect(await bold.getByRole('alert').textContent()).toContain('Home threw as it mounted.');
+    const before = await bold.locator('iframe').getAttribute('name');
+    await bold.getByRole('button', { name: 'Try again to show “Bold”' }).click();
+    await expect.poll(async () => (await asked()).length).toBe(5);
+    await answer(4, 'ok', 'k2-broken');
+    await expect.poll(() => bold.getAttribute('data-state')).toBe('ready');
+    expect(await bold.locator('iframe').getAttribute('name')).not.toBe(before);
+    expect(await bold.locator('iframe').getAttribute('src')).toContain('/k2-broken/');
+    expect(await page.locator('.variations-card [role="alert"]').count()).toBe(0);
   });
 });
