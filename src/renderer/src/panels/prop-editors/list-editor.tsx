@@ -21,7 +21,7 @@ import {
   addLimitNote,
   topLevelFullNote,
   removeLimitNote,
-  topLevelCountText,
+  menuCountText,
   countText,
   topLevelCountLabel,
   countLabel
@@ -558,8 +558,9 @@ export function ListEditor({
         </span>
         <span className="insp-count">
           <span aria-hidden="true">
-            {room?.maxTopLevel !== undefined ? `${topLevelCountText(room.topLevel, room.maxTopLevel)}, ` : ''}
-            {countText(items.length, schema.max)}
+            {room?.maxTopLevel !== undefined
+              ? menuCountText(room.topLevel, room.maxTopLevel, items.length, schema.max)
+              : countText(items.length, schema.max)}
           </span>
           <span className="sr-only">
             {room?.maxTopLevel !== undefined ? `${topLevelCountLabel(room.topLevel, room.maxTopLevel)}, ` : ''}

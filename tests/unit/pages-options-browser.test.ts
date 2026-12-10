@@ -15,6 +15,7 @@ import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { shellMenus } from '@engine/tree';
+import { headerMenuPages } from '@engine/header-order';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://pages-options.test';
@@ -240,6 +241,27 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609, #2719)', { ti
       // With an ID of its own, which names its progress and its Cancel (#3691).
       await expect.poll(() => reads(page)).toEqual([['w1', PAGES, { choose: 'file' }, expect.stringMatching(/^post-read-/)]]);
     }));
+
+  it('marks each page in the header menu, and no page left out of it or on a header with no menu (#5218)', async () => {
+    const faq = applyOperations(state, [{ type: 'page.create', pageId: 'pg_faq', title: 'FAQ' }]).state;
+    const linked = headerMenuPages(faq)!;
+    expect(linked.size).toBeGreaterThan(0);
+    await withPanel(async (page) => {
+      for (const id of Object.keys(faq.pages)) {
+        expect(await row(page, id).locator('.page-in-menu').count(), id).toBe(linked.has(id) ? 1 : 0);
+        expect(await row(page, id).getAttribute('aria-label'), id).toEqual(
+          linked.has(id) ? expect.stringContaining('in the header menu') : expect.not.stringContaining('menu')
+        );
+      }
+      expect(await row(page, 'pg_faq').getAttribute('aria-label')).toBe('FAQ');
+      await row(page, state.site.homePageId).locator('.page-in-menu').hover();
+      await page.getByRole('tooltip').filter({ hasText: 'In the header menu' }).waitFor();
+    }, faq);
+    await withPanel(async (page) => {
+      await row(page, state.site.homePageId).waitFor();
+      expect(await page.locator('.page-in-menu').count()).toBe(0);
+    }, noHeaderMenu);
+  });
 
   it('marks no page’s language on a one-language site, and finds none by it (#4165)', () =>
     withPanel(async (page) => {

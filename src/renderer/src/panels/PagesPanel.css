@@ -255,6 +255,17 @@
     width: 11px;
     height: 11px;
   }
+  /* A page in the header menu (#5218): the menu glyph alone, quieter than the notes' count. */
+  .page-in-menu {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    color: var(--text-2);
+  }
+  .page-in-menu svg {
+    width: 12px;
+    height: 12px;
+  }
   .pages-list .page-fold.holds-current {
     color: var(--accent-text);
   }
@@ -599,6 +610,7 @@
   .pages-list .page-row.renaming .page-fold-count,
   .pages-list .page-row.renaming .page-language,
   .pages-list .page-row.renaming .page-notes,
+  .pages-list .page-row.renaming .page-in-menu,
   .pages-list .page-row.renaming .actions,
   .pages-list .page-row.dragging .actions,
   .pages-list .page-row.renaming .page-fold {

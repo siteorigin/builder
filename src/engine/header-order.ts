@@ -358,6 +358,23 @@ const linksPlainlyTo = (it: MenuItem, pageId: string): boolean => {
 };
 
 /**
+ * The pages the header menu of `language` links to plainly (a link straight to the page, at the top level or in a
+ * submenu), as pageHeaderMenu reads one page's link: the cue in Pages beside each page in it (#5218). Null when that
+ * header has no menu of its own links to read (none, or one filled from somewhere else), so no page shows the cue.
+ */
+export function headerMenuPages(state: ProjectState, language?: string): Set<string> | null {
+  const menu = shellMenu(state, 'header', language);
+  const items = menu && shellMenuRoom(state, 'header', language) ? menuItems(menu) : null;
+  if (!items) return null;
+  const pages = new Set<string>();
+  for (const it of items) {
+    const link = it?.link as LinkValue | undefined;
+    if (link && typeof link === 'object' && link.type === 'page' && linksPlainlyTo(it, link.target)) pages.add(link.target);
+  }
+  return pages;
+}
+
+/**
  * A page's place in the header menu of its own language (the one its pages show, shared/shell-languages.ts): whether
  * the menu has a plain link to it, and, when a link cannot be added, why. Only that menu is read: the footer's links
  * and other languages' menus are not the page's.

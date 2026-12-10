@@ -9,9 +9,9 @@ import type { EditOperation } from '@shared/ops';
 // What a repeatable list says about its limits and about an item that was just moved. Plain functions, so the
 // wording and the focus rule are tested without a renderer.
 
-/** The count shown beside a list's label: with a maximum it reads "3 / 8", otherwise just the count. */
+/** The count shown beside a list's label: with a maximum it reads "3 of 8", otherwise just the count. */
 export function countText(count: number, max?: number): string {
-  return max === undefined ? String(count) : `${count} / ${max}`;
+  return max === undefined ? String(count) : `${count} of ${max}`;
 }
 
 /** The count as a screen reader hears it. Without a maximum it keeps the earlier wording ("3 items", "1 card"). */
@@ -21,11 +21,16 @@ export function countLabel(count: number, itemLabel: string, max?: number): stri
 }
 
 /**
- * A menu's count of the links at its top level, shown before its whole count when it limits them apart (#1931): "4 / 10
- * top level", or as a screen reader hears it, "4 of 10 at the top level".
+ * A menu's count of the links at its top level, shown before its whole count when it limits them apart (#1931): "4 of 10
+ * top level", or as a screen reader hears it, "4 of 10 at the top level". The whole count after it says it is the whole
+ * ("5 of 40 in all", menuCountText), so neither number is left without a word.
  */
 export function topLevelCountText(count: number, max: number): string {
-  return `${count} / ${max} top level`;
+  return `${count} of ${max} top level`;
+}
+/** The visible counts of a menu that limits its top level apart: "4 of 10 top level, 5 of 40 in all". */
+export function menuCountText(topLevel: number, maxTopLevel: number, count: number, max?: number): string {
+  return `${topLevelCountText(topLevel, maxTopLevel)}, ${countText(count, max)} in all`;
 }
 export function topLevelCountLabel(count: number, max: number): string {
   return `${count} of ${max} at the top level`;

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { ListItem, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { pageHeaderMenu } from '@engine/header-order';
+import { headerMenuPages, pageHeaderMenu } from '@engine/header-order';
 import { headerMenu } from '@engine/tree';
 
 const fresh = () => createStarterState('business', 'Test Studio', false);
@@ -117,5 +117,43 @@ describe('page.setHeaderMenu', () => {
     const r = applyOperations(s, [{ type: 'page.setHeaderMenu', pageId: 'pg_team', inMenu: true }]);
     expect(r.results).toHaveLength(1);
     expect(r.results[0]).toMatchObject({ pageId: 'pg_team', inHeaderMenu: true });
+  });
+});
+
+describe('headerMenuPages (#5218)', () => {
+  it('lists the pages the menu links to plainly, in a submenu too, and leaves out a section link and a page not in it', () => {
+    let s = applyOperations(fresh(), [
+      { type: 'page.create', pageId: 'pg_lookbook', title: 'Lookbook', addToNavigation: true },
+      { type: 'page.create', pageId: 'pg_kitchens', title: 'Kitchens', route: '/lookbook/kitchens/' },
+      { type: 'page.create', pageId: 'pg_faq', title: 'FAQ' },
+      { type: 'page.create', pageId: 'pg_part', title: 'Part' }
+    ]).state;
+    s = set(s, 'pg_kitchens', true);
+    const menu = headerMenu(s)!;
+    menu.node.props.links = [
+      ...(menu.node.props.links as ListItem[]),
+      { id: 'part', label: 'Part', link: { type: 'page', target: 'pg_part', anchor: 'intro' } }
+    ] as never;
+    const pages = headerMenuPages(s)!;
+    for (const id of Object.keys(s.pages)) expect(pages.has(id), id).toBe(pageHeaderMenu(s, s.pages[id]).linked);
+    expect(pages.has('pg_lookbook')).toBe(true);
+    expect(pages.has('pg_kitchens')).toBe(true);
+    expect(pages.has('pg_faq')).toBe(false);
+    expect(pages.has('pg_part')).toBe(false);
+  });
+
+  it('reads no menu whose links come from somewhere else, and only the menu of the language asked for', () => {
+    let s = applyOperations(fresh(), [
+      { type: 'page.create', pageId: 'pg_team', title: 'Team', addToNavigation: true },
+      { type: 'page.create', pageId: 'pg_fr', title: 'Équipe', language: 'fr' },
+      { type: 'shell.localize', part: 'header', language: 'fr' }
+    ]).state;
+    s = set(s, 'pg_fr', true);
+    expect(headerMenuPages(s)!.has('pg_team')).toBe(true);
+    expect(headerMenuPages(s)!.has('pg_fr')).toBe(false);
+    expect(headerMenuPages(s, 'fr')!.has('pg_fr')).toBe(true);
+    expect(headerMenuPages(s, 'fr')!.has('pg_team')).toBe(false);
+    headerMenu(s)!.node.props.links = { $prop: 'links' } as never;
+    expect(headerMenuPages(s)).toBeNull();
   });
 });
