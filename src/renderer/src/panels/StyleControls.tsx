@@ -1251,7 +1251,7 @@ export function StyleControls({
       scope,
       state,
       canOpen: (layer) => !!traceInfo[layer]?.open,
-      textStyleRow: props.some((q) => q.id === 'textStyle'),
+      textStyleRow: rowShown('textStyle'),
       unset: traced[ownLayer]?.styles?.[at(scope)]?.[p.id] === undefined
     });
     // Hidden is written folded into the display every layout sets, which the trace does not follow: it is never offered.
@@ -1668,6 +1668,11 @@ export function StyleControls({
     setAnywhere: (id) => (isInsetSide(id) ? INSET_SIDES.some(setAnywhere) : setAnywhere(id)),
     gridChild
   });
+  // Whether a row is drawn: in its group's rows at rest, or among the rest once its group is opened.
+  const rowShown = (id: string) =>
+    groupList.some(
+      ({ g, rel, visible, hidden }) => visible.some((p) => p.id === id) || (hidden > 0 && open.has(g) && rel.some((p) => p.id === id))
+    );
   // Where the element is placed against a box (or the screen), the pins set all four offsets at once.
   const pinnable = reached('position').some((v) => v === 'absolute' || v === 'fixed');
   const insetBox = (sides: StylePropDef[]) => {

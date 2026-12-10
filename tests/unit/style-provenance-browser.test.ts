@@ -47,7 +47,15 @@ const ENTRY = [
   "  const allowed = ['textStyle', 'fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'color'];",
   '  return h(StyleControls, { styles, inherited: undefined, allowed, tokens: window.__theme.tokens, onSet: () => {}, measured: true });',
   '}',
-  "createRoot(document.getElementById('root')).render(h(location.hash === '#text' ? TextHost : Host));"
+  // A design edited everywhere whose Text style is as it was stored, and whose Font it started with a value for: in a
+  // long list, Font shows (it can be reset) while the Text style row stays tucked under its group's heading.
+  'function TuckedHost() {',
+  "  const stored = { base: { textStyle: { token: 'text.body' } } };",
+  "  const start = { phone: { fontFamily: 'serif' } };",
+  "  const allowed = ['marginBlockStart', 'marginBlockEnd', 'minHeight', 'textStyle', 'fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'textTransform', 'textAlign'];",
+  '  return h(StyleControls, { styles: {}, stored, start, designSizesWin: true, allowed, tokens: window.__theme.tokens, onSet: () => {}, measured: true });',
+  '}',
+  "createRoot(document.getElementById('root')).render(h(location.hash === '#text' ? TextHost : location.hash === '#tucked' ? TuckedHost : Host));"
 ].join('\n');
 
 const BRIDGE = `
@@ -117,7 +125,7 @@ describe.skipIf(!browserInstalled)('Style provenance popover (#4605)', { timeout
           })
     );
     await page.goto(`${SITE}/${hash}`);
-    await page.locator(`[data-prop="${hash ? 'fontSize' : 'opacity'}"] .style-control`).waitFor();
+    await page.locator(`[data-prop="${hash === '#text' ? 'fontSize' : hash ? 'fontFamily' : 'opacity'}"] .style-control`).waitFor();
   };
   const trigger = () => page.getByRole('button', { name: 'Provenance of Opacity' });
   const menu = () => page.getByRole('menu', { name: 'Provenance of Opacity' });
@@ -205,5 +213,11 @@ describe.skipIf(!browserInstalled)('Style provenance popover (#4605)', { timeout
     // Editing Desktop, the Text style comes from All sizes: each part offers the way there.
     await page.evaluate(`window.store.setState({ styleScope: 'desktop' })`);
     await expect.poll(indicators).toContain('Provenance of Text size');
+  });
+
+  it('offers the trace of a Text style part whose Text style row is tucked away', async () => {
+    await open('#tucked');
+    expect(await page.locator('[data-prop="textStyle"] .style-control').count()).toBe(0);
+    expect(await page.getByRole('button', { name: 'Provenance of Font' }).count()).toBe(1);
   });
 });
