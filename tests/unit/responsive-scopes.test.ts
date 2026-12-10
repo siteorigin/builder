@@ -32,6 +32,7 @@ describe('the screen sizes', () => {
       desktop: '(min-width: 1024px)'
     });
     expect(STYLES_MEDIA_QUERIES).toBe(MEDIA_QUERIES);
+    expect(stylesScopeForWidth).toBe(scopeForWidth);
     expect(TABLET_AND_UP).toEqual({ minWidth: 768, mediaQuery: '(min-width: 768px)', sizes: ['tablet', 'desktop'] });
   });
 

@@ -29,7 +29,7 @@ import {
 } from '@shared/styles';
 import { normalizeColorText } from '@shared/color-names';
 import { isVariableStyleKey, partVariable, variableValueProblem } from '@shared/part-variables';
-import { scopeAppliesAt, type ScreenSize } from '@shared/responsive-scopes';
+import { BUCKET_ORDER, scopeAppliesAt, type ScreenSize } from '@shared/responsive-scopes';
 import { codeImportantProps, codeTakesOverrides } from '@engine/tree';
 import { designCalled } from '@generator/index';
 import {
@@ -645,7 +645,8 @@ function comesAfter(o: Way, p: StylePick): boolean {
   if (!isContainerScope(o.scope) && !scopeAppliesAt(o.scope, p.size)) return false;
   if (o.inState || isContainerScope(o.scope)) return true;
   if (o.scope === p.scope) return o.property !== p.property;
-  return p.scope === 'base' && o.scope === p.size;
+  // Between two resting rules that both apply where the canvas is, the later block in the stylesheet.
+  return !isContainerScope(p.scope) && scopeAppliesAt(p.scope, p.size) && BUCKET_ORDER[o.scope] > BUCKET_ORDER[p.scope];
 }
 function awaited(p: StylePick): boolean {
   const way = wayOf(p);
