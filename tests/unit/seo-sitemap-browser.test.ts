@@ -5,9 +5,9 @@
  */
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { chromium, type Browser, type Page } from 'playwright';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { sitemapCoverage } from '@generator/sitemap';
@@ -111,9 +111,16 @@ describe.skipIf(!browserInstalled)('the SEO view’s Sitemap tab (#4550)', { tim
   afterAll(async () => {
     await browser?.close();
   }, 60_000);
+  // Each page's context is closed after its test, so the file's browser stays within the test memory ceiling.
+  const contexts: BrowserContext[] = [];
+  afterEach(async () => {
+    await Promise.all(contexts.splice(0).map((c) => c.close()));
+  });
 
   async function open(s: ProjectState, readOnly: { reason: string } | null = null): Promise<Page> {
-    const page = await (await browser.newContext({ viewport: { width: 1200, height: 900 } })).newPage();
+    const context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
+    contexts.push(context);
+    const page = await context.newPage();
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
