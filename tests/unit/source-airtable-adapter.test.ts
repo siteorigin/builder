@@ -348,16 +348,16 @@ describe('an Airtable record as a mapping reads it', () => {
 
 describe('an Airtable source’s settings', () => {
   it('names its base and table from their IDs, a table’s name, or the link Airtable shows', () => {
-    const link = `https://airtable.com/${BASE}/tblA1b2C3d4E5f6G7h/viwZzzzzzzzzzzzzz?blocks=hide`;
+    const link = `https://airtable.com/${BASE}/tblA1b2C3d4E5f6G7/viwZzzzzzzzzzzzzz?blocks=hide`;
     expect(airtableBaseId(BASE)).toBe(BASE);
     expect(airtableBaseId(` ${link} `)).toBe(BASE);
     expect(airtableBaseId('app123')).toBeNull();
-    expect(airtableTable(link)).toBe('tblA1b2C3d4E5f6G7h');
+    expect(airtableTable(link)).toBe('tblA1b2C3d4E5f6G7');
     expect(airtableTable(' Team members ')).toBe('Team members');
     expect(airtableTable('..')).toBeNull();
     expect(airtableTable('a‮b')).toBeNull();
     expect(airtableLink(`https://airtable.com/${BASE}`)).toEqual({ baseId: BASE });
-    expect(airtableLink('https://evil.example/appQ4rT9xLm2KdP7v/tblA1b2C3d4E5f6G7h')).toBeNull();
+    expect(airtableLink('https://evil.example/appQ4rT9xLm2KdP7v/tblA1b2C3d4E5f6G7')).toBeNull();
   });
 
   it('is a source the project keeps, shown as the base and table it reads', () => {

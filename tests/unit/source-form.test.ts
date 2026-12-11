@@ -365,7 +365,7 @@ describe('the Connect dialog’s settings', () => {
       token: 'airtable-token'
     };
     const base = 'appQ4rT9xLm2KdP7v';
-    const table = 'tblA1b2C3d4E5f6G7h';
+    const table = 'tblA1b2C3d4E5f6G7';
     const link = `https://airtable.com/${base}/${table}/viwZzzzzzzzzzzzzz?blocks=hide`;
     const draft = sourceDraft({ ...form, baseId: ` ${base} `, table: ' Team members ' }, 'team');
     expect(draft).toMatchObject({

@@ -523,7 +523,7 @@ describe('connecting a collection from chat', () => {
     const p = await project();
     const results: Record<string, any>[] = [];
     const base = 'appQ4rT9xLm2KdP7v';
-    const table = 'tblA1b2C3d4E5f6G7h';
+    const table = 'tblA1b2C3d4E5f6G7';
     const out = await run(
       p,
       'Connect my Airtable team table to Team',
