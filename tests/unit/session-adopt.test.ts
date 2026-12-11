@@ -12,6 +12,7 @@ import type { EditOperation } from '@shared/ops';
 import { VARIATION_STALE, type VariationReview } from '@shared/variation-adopt';
 import { createStarterState } from '@catalogue/starters';
 import { ProjectSession } from '../../src/main/project/session';
+import type { BranchState, HistoryFile } from '../../src/main/project/session-types';
 import { readProject } from '../../src/main/project/documents';
 import {
   CANVAS_ELSEWHERE,
@@ -488,16 +489,22 @@ describe('choosing changes made since two branches started (#5437)', () => {
     await checkout(s, 'c_a');
     const down = await review(s, 'c_f');
     expect(down.sides?.tokens).toEqual({ 'color.brand': 'source', 'color.text': 'destination' });
-    // One forked from c_b after c_b changed its colours may have started from another of c_a's designs than c_b's
-    // base: compared as they are now.
+    // One forked at c_b's head after c_b changed its colours started from a design that descends from c_b's base: compared
+    // with c_a from there, c_b's colours coming with it as its own, and still so once c_b has moved on.
     chatFile(dir, 'c_h');
     await s.forkRecord(await s.forkStart('c_b'), 'c_b', 'c_h', null, null);
-    expect(commonBase(history(), 'c_h', 'c_a')).toBeNull();
+    expect(heads(dir).c_h).toMatchObject({ parent: 'c_b', fromHead: true });
+    expect(commonBase(history(), 'c_h', 'c_a')).toBe(heads(dir).c_b.base);
     expect(commonBase(history(), 'c_h', 'c_b')).toBe(heads(dir).c_h.base);
-    // Still so once c_b has moved on from the design c_h was forked at.
     await edit(s, 'c_b', [{ type: 'token.set', tokenId: 'color.text', value: '#333333' }]);
-    expect(heads(dir).c_b.head).not.toBe(heads(dir).c_h.base);
-    expect(commonBase(history(), 'c_h', 'c_a')).toBeNull();
+    expect(commonBase(history(), 'c_h', 'c_a')).toBe(heads(dir).c_b.base);
+    await checkout(s, 'c_a');
+    const fromEdited = await review(s, 'c_h');
+    expect(fromEdited.sides?.tokens).toMatchObject({
+      'color.brand': 'source',
+      'color.accent': 'source',
+      'color.background': 'destination'
+    });
     await checkout(s, 'c_b');
     // A conversation never forked from either shares no starting design with them: compared as they are now.
     chatFile(dir, 'c_d');
@@ -507,6 +514,21 @@ describe('choosing changes made since two branches started (#5437)', () => {
     const direct = await review(s, 'c_d');
     expect(direct.diff.tokens.color.length).toBeGreaterThan(0);
     expect(direct.sides).toBeUndefined();
+  });
+
+  it('compares a fork of a fork through it only from a design that fork had made its own', () => {
+    // c_c forked from c_b at a reply c_b inherited from c_a, older than c_b's base: no base claimed with c_a.
+    const h = (c: object): HistoryFile =>
+      ({
+        branches: { c_a: { base: null, head: 'r_a' }, c_b: { base: 'r_1', head: 'r_2', parent: 'c_a' }, c_c: c as BranchState }
+      }) as HistoryFile;
+    expect(commonBase(h({ base: 'r_0', head: 'r_3', parent: 'c_b' }), 'c_c', 'c_a')).toBeNull();
+    expect(commonBase(h({ base: 'r_0', head: 'r_3', parent: 'c_b' }), 'c_a', 'c_c')).toBeNull();
+    // Forked at c_b's head, or at c_b's base before c_b changed anything: from where c_b was forked.
+    expect(commonBase(h({ base: 'r_2', head: 'r_3', parent: 'c_b', fromHead: true }), 'c_c', 'c_a')).toBe('r_1');
+    expect(commonBase(h({ base: 'r_1', head: 'r_3', parent: 'c_b' }), 'c_c', 'c_a')).toBe('r_1');
+    // With c_b, from where c_c was forked, whichever.
+    expect(commonBase(h({ base: 'r_0', head: 'r_3', parent: 'c_b' }), 'c_c', 'c_b')).toBe('r_0');
   });
 
   it('compares directly when the design both started from can’t be read', async () => {

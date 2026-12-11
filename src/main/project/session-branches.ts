@@ -68,6 +68,8 @@ export interface ForkStart extends DesignPin {
    * the app, say. A fork from it is never recorded as starting from the parent's own design.
    */
   unclaimed?: true;
+  /** `ref` is the parent's branch head as the fork started (#5437): a design of its own since its own fork. */
+  atHead?: true;
 }
 
 const SITE_DOC = 'siteorigin/site.json';
@@ -971,7 +973,8 @@ export function forkStart(session: BranchesHost, parentId: string): Promise<Fork
       checkouts: session.checkouts,
       ...(head ? {} : { fromSite: true as const }),
       ...(owns || head ? {} : { borrowed: true as const }),
-      ...(owns && held && held.head !== ref ? { unclaimed: true as const } : {})
+      ...(owns && held && held.head !== ref ? { unclaimed: true as const } : {}),
+      ...(held?.head === ref ? { atHead: true as const } : {})
     };
     if (owns && !branchOf(session.history, parentId)) {
       await installOrUndo(
@@ -1038,7 +1041,11 @@ export function forkRecord(
       // fork started (one changed outside the app, say), nor another conversation's design a parent with none of its
       // own borrowed, unless the parent takes that as its own here.
       const unclaimed = !!start.unclaimed && turn === null && 'ref' in at && at.ref === start.ref;
-      if ('ref' in at && !unclaimed && (!start.borrowed || branches[parentId]?.head === at.ref)) child.parent = parentId;
+      if ('ref' in at && !unclaimed && (!start.borrowed || branches[parentId]?.head === at.ref)) {
+        child.parent = parentId;
+        // Forked at the parent's head as it was then, not a reply it inherited: a fork of a fork compares through it.
+        if (start.atHead && turn === null && at.ref === start.ref) child.fromHead = true;
+      }
       await installOrUndo(session, withBranches(session.history, branches));
       if (enrolled) start.enrolled = enrolled;
       return 'ref' in at

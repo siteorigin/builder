@@ -215,10 +215,12 @@ export function usableDesignStates(h: HistoryFile): HistoryFile {
   const raw: unknown = h.branches;
   if (raw && typeof raw === 'object' && !Array.isArray(raw))
     for (const [id, b] of Object.entries(raw as Record<string, unknown>)) {
-      const { base, head, parent } = (b ?? {}) as Partial<BranchState>;
+      const { base, head, parent, fromHead } = (b ?? {}) as Partial<BranchState>;
       if (CONVERSATION_ID.test(id) && (base === null || ref(base)) && (head === null || ref(head)))
         branches[id] =
-          typeof parent === 'string' && CONVERSATION_ID.test(parent) && parent !== id ? { base, head, parent } : { base, head };
+          typeof parent === 'string' && CONVERSATION_ID.test(parent) && parent !== id
+            ? { base, head, parent, ...(fromHead === true ? { fromHead } : {}) }
+            : { base, head };
     }
   const turns = (Array.isArray(h.turnStates) ? (h.turnStates as unknown[]) : []).filter(
     (t): t is TurnState => !!t && typeof (t as TurnState).runId === 'string' && ref((t as TurnState).ref)
