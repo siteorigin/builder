@@ -1,3 +1,4 @@
+import type { BackupStatus } from './backup';
 import type { HostingDestinationChange, HostingDestinationsResult } from './hosting-destinations';
 import type { HostingDestinationPublishRequest } from './hosting';
 import type { EditorLanguage, EditorLocale } from './i18n/locales';
@@ -1156,6 +1157,11 @@ export interface ProjectSnapshot {
   workspaceKey: string;
   /** What this opening of the project exported, newest first. */
   recentExports: RecentExport[];
+  /**
+   * Whether the project has a copy off this computer, and its automatic backups (#5514): this computer's own, never a
+   * live session guest's. Absent until it is known.
+   */
+  backup?: BackupStatus;
   /** How each external source's last syncs in the editor went (#1859), by source ID: kept on this computer, never in the project. */
   sourceSyncStatus?: Record<string, SourceSyncStatus>;
   /**
@@ -2510,7 +2516,7 @@ export type SiteSettingsSection =
   | 'site-not-found';
 
 /** What Site settings' Project group holds, each reached by its own control there (#2897). */
-export type ProjectSettingsField = 'projectName' | 'description' | 'notes' | 'handover' | 'contentMode' | 'publishPostsLive';
+export type ProjectSettingsField = 'projectName' | 'description' | 'notes' | 'handover' | 'contentMode' | 'publishPostsLive' | 'backups';
 
 /** The site settings in Site settings' Site details group, each reached by its own control there. */
 export type SiteDetailsField =
@@ -4695,6 +4701,17 @@ export interface BuilderApi {
      * closing it, so saving goes on (#3840). `opening` is the snapshot's workspaceKey: any other refuses it.
      */
     retrySave(opening: string): Promise<RetrySaveResult>;
+    /**
+     * Ask for the folder the project open as `opening` is backed up to (#5514), and back it up there from now on, the
+     * first backup at once. `canceled` when the author closed the chooser.
+     */
+    chooseBackupFolder(opening: string): Promise<{ ok: true } | { ok: false; message?: string; canceled?: true }>;
+    /** How often the project is backed up, in hours (BACKUP_INTERVALS), and how many backups are kept. */
+    setBackupSchedule(opening: string, intervalHours: number, keep: number): Promise<{ ok: true } | { ok: false; message: string }>;
+    /** Stop the project's automatic backups. The backups already made stay where they are. */
+    turnOffBackups(opening: string): Promise<{ ok: true } | { ok: false; message: string }>;
+    /** Back the project up now, whatever the interval; resolves once the backup is in its folder, or failed. */
+    backUpNow(opening: string): Promise<{ ok: true } | { ok: false; message: string }>;
     /**
      * `opening` is the snapshot's workspaceKey of the project the change was made in: any other refuses it. `steps` saves
      * each operation as a History step of its own, in one save, with one key per operation that joins its step to the

@@ -3,6 +3,7 @@
  * snapshot and the change feed the editor is sent, the copy of the project guests are given, and the edits they make.
  */
 import { shownSyncStatus } from '../sources/sync-status';
+import type { BackupStatus } from '@shared/backup';
 import type { WebContents } from 'electron';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -229,6 +230,8 @@ export class SnapshotFeed {
       sourceSyncStatus: shownSyncStatus(this.peers.sources.sourceSyncStatus),
       performance: this.peers.exports.performanceStatus(),
       saveFailure: s.saveFailure,
+      // Whether the project has a copy off this computer, and its automatic backups (#5514): this computer's alone.
+      ...withBackup(this.peers.backups.status(s)),
       ...(this.peers.lifecycle.keptPage ? { keptPage: this.peers.lifecycle.keptPage } : {}),
       ...(starter?.session === s && starter.standIn.active
         ? { starterPage: { pageId: starter.standIn.pageId, route: starter.standIn.route } }
@@ -734,3 +737,6 @@ function accessProblem(
   if (now.role === 'copy-editor' && !access.operations) return `only the host can ${direction} “${label}”.`;
   return null;
 }
+
+/** The snapshot's backup status, when there is one to say (a project followed by ProjectBackups). */
+const withBackup = (backup: BackupStatus | undefined): { backup?: BackupStatus } => (backup ? { backup } : {});

@@ -109,6 +109,7 @@ import './panels/FindReplace.css';
 import './panels/PackagesDialog.css';
 import './panels/ExportModal.css';
 import { CommandMenu } from './panels/CommandMenu';
+import { BackupFailureNotice } from './panels/BackupSettings';
 import { DESIGN_TABS, LEFT_TABS, offeredTabs } from './panels/LeftTabs';
 import { RightRail } from './panels/RightRail';
 import { shownDockView } from './lib/right-rail';
@@ -2145,6 +2146,8 @@ export function Editor() {
       )}
       {modal?.kind === 'handover' && modal.opening === opening && <HandoverCard />}
       {modal?.kind === 'cmdk' && <CommandMenu />}
+      {/* An automatic backup that starts failing is said once, and editing goes on (#5514). */}
+      <BackupFailureNotice />
       <RegionCapture />
       <CanvasRecording />
       {modal?.kind === 'find' && <FindReplaceModal initial={modal.query} sample={modal.sample} replace={modal.replace} />}

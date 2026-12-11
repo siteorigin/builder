@@ -204,8 +204,10 @@ describe('a project opened from Welcome (#959)', () => {
     const opened = c.trustAndOpen(dir);
     await until(() => events.includes('publish'), 'the publication to start');
     // The editor had the documents before the publication began: nothing else was sent first but, once the preview was
-    // forked, Project health's advice of them (#4397).
-    expect([['snapshot'], ['snapshot', 'advice', 'snapshot']]).toContainEqual(events.slice(0, events.indexOf('publish')));
+    // forked, Project health's advice of them (#4397). Snapshots sent back to back count as one: the backup status
+    // (#5514) is told in its own once it has been looked at, whenever that is.
+    const sent = events.slice(0, events.indexOf('publish')).filter((e, i, all) => e !== 'snapshot' || all[i - 1] !== 'snapshot');
+    expect([['snapshot'], ['snapshot', 'advice', 'snapshot']]).toContainEqual(sent);
     const first = snapshots().find((s) => s.dir === dir)!;
     expect(Object.keys(first.state.pages).length).toBeGreaterThan(0);
     expect(existsSync(join(dir, route))).toBe(false);

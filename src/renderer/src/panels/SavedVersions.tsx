@@ -43,6 +43,7 @@ import { useCanvasBranch } from './CanvasBranchStatus';
 import { canvasMayBeBranch, restoringBranchNote, savingBranchNote } from '../lib/canvas-branch';
 import { isRemoteShell } from '../lib/remote-session';
 import { VersionDiffs } from './VersionDiffs';
+import { BackupStatusLine } from './BackupSettings';
 
 /** The longest version name the project accepts (src/main/project/versions.ts). */
 const NAME_MAX = 80;
@@ -756,6 +757,12 @@ export function SavedVersionsPanel({
               <HistoryNote id="version-save-branch" tone="info" icon={<GitBranch aria-hidden="true" />}>
                 <span data-testid="version-save-branch">{savingNote}</span>
               </HistoryNote>
+            )}
+            {/* Saved versions are kept in the project's folder: whether anything is kept off this computer (#5514). */}
+            {snap?.backup && !snap.backup.checking && (
+              <div className="history-backup">
+                <BackupStatusLine status={snap.backup} held={busy} onOpenSettings={() => setState({ modal: null })} />
+              </div>
             )}
             <form className="version-save" hidden={!!info?.problem} onSubmit={(e) => void save(e)}>
               <input

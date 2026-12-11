@@ -4026,6 +4026,8 @@ export class ExportCoordinator {
     warn: (...messages: string[]) => void,
     slot: PublishSlot = by
   ): Promise<void> {
+    // Published: an automatic backup follows once it is due (#5514).
+    this.peers.backups.published(s);
     const name = publishVersionName(label, delivered.url, by);
     // A delivery already recorded, with its version listed, is nothing new.
     let listed = false;
@@ -4114,6 +4116,7 @@ export class ExportCoordinator {
     sent: PublishCapture,
     warn: (...messages: string[]) => void
   ): Promise<void> {
+    this.peers.backups.published(s);
     const kept = await this.changePublishRecords(s, (records) => ({
       ...records,
       destinations: {

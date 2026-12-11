@@ -22,6 +22,7 @@ import { CONTENT_MODE_HINT } from '../lib/content-mode';
 import { handoverNote, handoverPublication } from '@shared/handover-note';
 import { markHandoverDocSeen } from '../lib/handover-seen';
 import { TurnedOffRulesCard } from './health/HealthRules';
+import { BackupSettingsCard } from './BackupSettings';
 import { canRenameProject, PROJECT_NAME_HINT, renameProject } from '../lib/project-name';
 import { MAX_COPY_NAME } from '@shared/project-name';
 
@@ -157,6 +158,8 @@ function ProjectFields() {
         </h3>
         <PublishPostsLiveSetting id="project-publish-posts-live" />
       </div>
+      {/* Where this computer backs the project up to (#5514): this computer's setting, kept out of the project. */}
+      <BackupSettingsCard />
       {/* The Project health checks this project has turned off (#4553), each turned on again here as in Project health. */}
       <TurnedOffRulesCard />
     </div>
