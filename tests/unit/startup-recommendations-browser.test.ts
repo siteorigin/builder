@@ -490,9 +490,12 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
 
   it('keeps Preview for a design a saved catalogue lists, and starts from it once Try again finds the catalogue', async () => {
     await open({ catalogue: SAVED });
-    await answer('Café fits.', [{ ...CAFE, availability: 'saved-only' }]);
+    await answer('Two designs fit.', [STUDIO, { ...CAFE, availability: 'saved-only' }]);
     const cafe = card('Café');
     await cafe.locator('[data-blocked]').waitFor();
+    // An installed design isn't held up by the catalogue.
+    expect(await card('Studio').locator('[data-blocked]').count()).toBe(0);
+    expect(await card('Studio').getByRole('button', { name: 'Start with this design' }).isEnabled()).toBe(true);
     expect(await cafe.locator('[data-blocked]').innerText()).toContain('Downloading the Harbor theme needs a connection');
     expect(await cafe.getByRole('button', { name: 'Preview' }).isEnabled()).toBe(true);
     expect(await cafe.getByRole('button', { name: 'Start with this design' }).isDisabled()).toBe(true);
@@ -502,11 +505,18 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     await themes.locator('[data-blocked]').waitFor();
     await themes.getByRole('button', { name: 'Close', exact: true }).first().click();
     await themes.waitFor({ state: 'detached' });
-    // Try again by keyboard: once the catalogue is found, the note goes and focus goes on to Start in the same card.
+    // Focus was in the other card, then nowhere (a click on the conversation's words): it is Café's Try again that went.
+    await card('Studio').getByRole('button', { name: 'Preview' }).focus();
+    await finder().locator('.msg-user').last().click();
+    // Try again by keyboard, held: once the catalogue is found, the note goes and focus goes on to Start in the same
+    // card, which the held key doesn't press.
     await page.evaluate(`window.__checked = ${json(view())}`);
     await cafe.getByRole('button', { name: 'Try again' }).focus();
-    await page.keyboard.press('Enter');
+    await page.keyboard.down('Enter');
     await expect.poll(() => cafe.locator('[data-blocked]').count()).toBe(0);
+    await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    expect(await newProject().count()).toBe(0);
     expect(await cafe.getByRole('button', { name: 'Start with this design' }).isEnabled()).toBe(true);
     await expect
       .poll(() =>

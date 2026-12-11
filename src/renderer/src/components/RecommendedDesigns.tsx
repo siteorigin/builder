@@ -9,7 +9,7 @@
  * with why it was recommended. A theme to download that can't be now (a saved copy of the catalogue) can still be
  * previewed, and says why it can't be started from yet, with Try again, as the gallery's preview does (#5137).
  */
-import { useEffect, useId, useMemo, useRef, type FocusEvent, type MouseEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, type KeyboardEvent, type MouseEvent } from 'react';
 import { Eye, Info } from 'lucide-react';
 import { findTheme } from '@catalogue/index';
 import type { RecommendedDesign } from '@shared/startup-chat';
@@ -20,6 +20,17 @@ import { useProjectThemes } from '../lib/project-themes';
 import { useRefusedStarters } from '../lib/starter-refusals';
 import { DesignName, DesignPicture, DownloadBlocked, StyleMini, ThemeLine, shownVariation } from './DesignGallery';
 import { Spinner } from './ui';
+
+/**
+ * The card keyboard focus was last in, by its ID: the one whose control, removed or disabled under the focus, hands it
+ * on to another control of the same card. Focus that went elsewhere since is somewhere else, and is left there.
+ */
+let focusedCard: string | null = null;
+
+/** A held key presses once: its repeats don't press the control that took the place of the one pressed. */
+const oncePerPress = (e: KeyboardEvent) => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.repeat) e.preventDefault();
+};
 
 /** What a card says of a recommended design that isn't on offer any more. */
 export const RECOMMENDATION_GONE = 'This design is no longer available.';
@@ -110,20 +121,15 @@ function RecommendedCard({
   const blocked = !!offered && !!theme && designDownloadsFirst(theme, (t) => !!findTheme(t)) && !offered.canDownload;
   const ready = !!theme && !!kit;
 
-  // Whether keyboard focus is in the card, or went nowhere from it (a control it was on removed or disabled).
   const ref = useRef<HTMLLIElement>(null);
-  const inside = useRef(false);
   const onFocus = () => {
-    inside.current = true;
+    focusedCard = id;
   };
-  const onBlur = (e: FocusEvent<HTMLLIElement>) => {
-    if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) inside.current = false;
-  };
-  // The catalogue found again (Try again gone), lost (Start disabled), or the design gone: focus left nowhere stays in
-  // the card, on Start when it can be pressed, else Preview, else the card itself.
+  // The catalogue found again (Try again gone), lost (Start disabled), or the design gone: focus left nowhere from this
+  // card stays in it, on Start when it can be pressed, else Preview, else the card itself.
   useEffect(() => {
     const card = ref.current;
-    if (!inside.current || disabled || !card) return;
+    if (focusedCard !== id || disabled || !card) return;
     const at = document.activeElement;
     if (at && at !== document.body) return;
     const target =
@@ -131,7 +137,7 @@ function RecommendedCard({
       card.querySelector<HTMLButtonElement>('.finder-rec-actions .btn:not(:disabled)') ??
       card;
     target.focus();
-  }, [blocked, ready, disabled]);
+  }, [blocked, ready, disabled, id]);
 
   if (!theme || !kit) {
     // Still being read, or gone: the card keeps what the answer said of it.
@@ -141,7 +147,6 @@ function RecommendedCard({
         ref={ref}
         tabIndex={-1}
         onFocus={onFocus}
-        onBlur={onBlur}
         className="finder-rec finder-rec-gone"
         aria-labelledby={nameId}
         aria-describedby={`${themeId} ${whyId}`}
@@ -185,7 +190,6 @@ function RecommendedCard({
       ref={ref}
       tabIndex={-1}
       onFocus={onFocus}
-      onBlur={onBlur}
       className="finder-rec"
       aria-labelledby={nameId}
       aria-describedby={described}
@@ -207,7 +211,14 @@ function RecommendedCard({
           </p>
         )}
         <div className="finder-rec-actions">
-          <button type="button" className="btn btn-sm" aria-describedby={nameId} disabled={disabled} onClick={preview}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            aria-describedby={nameId}
+            disabled={disabled}
+            onKeyDown={oncePerPress}
+            onClick={preview}
+          >
             <Eye aria-hidden="true" />
             Preview
           </button>
@@ -216,6 +227,8 @@ function RecommendedCard({
             className="btn btn-sm btn-primary"
             aria-describedby={nameId}
             disabled={disabled || blocked}
+            // Focus can land here from Try again under a held key: its repeats start nothing.
+            onKeyDown={oncePerPress}
             onClick={() => onStart(choice)}
           >
             Start with this design
