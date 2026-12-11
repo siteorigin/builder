@@ -18,6 +18,7 @@
  * without writing anything, so an edit to the brief, or an edit undone, changes nothing, and a picture replaced on
  * disk does.
  */
+import { todayDate } from '@shared/dates';
 import { holdingMode, passwordDeliveryStop, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
 import { namesSvgIcon } from '@shared/asset-icons';
 import { isShopifyConnection } from '@shared/shopify/connection';
@@ -31,7 +32,7 @@ import { redirectKey } from '@generator/checks';
 import { webMcpFormFile } from '@generator/index';
 import { publishedState } from '@engine/published-state';
 import { publicationState } from '@engine/publication-state';
-import { atScheduleMoment, nextScheduledTime, scheduleClock, scheduleNow, thisDay } from '@shared/generation-day';
+import { atScheduleMoment, inGenerationDay, nextScheduledTime, scheduleClock, scheduleNow, thisDay } from '@shared/generation-day';
 import { SCHEDULED_KEY, SCHEDULED_WORKFLOW, scheduledMoment, scheduledWorkflow, type ScheduledRecord } from '@shared/scheduled-publish';
 import { DRAFT_ASSETS_DIR } from './project/draft-assets';
 import { defFile } from '@shared/component-paths';
@@ -701,7 +702,9 @@ export async function projectPublication(
     const times: number[] = [];
     for (let t = nextScheduledTime(approved, at); t !== undefined; t = nextScheduledTime(approved, t)) times.push(t);
     const redirects = new Map((approved.site.redirects ?? []).map((r) => [r.from, r] as const));
-    for (const site of [projected, ...times.map((t) => atScheduleMoment(t, () => publicationState(state)))])
+    // Each on the day of its time, as a run then makes it (an archive of what's coming reads the day).
+    const onItsDay = (t: number) => inGenerationDay(todayDate(new Date(t)), () => publicationState(state), t);
+    for (const site of [projected, ...times.map(onItsDay)])
       for (const r of site.site.redirects ?? []) if (!redirects.has(r.from)) redirects.set(r.from, r);
     approved = { ...approved, site: { ...approved.site, ...(redirects.size ? { redirects: [...redirects.values()] } : {}) } };
   }
@@ -758,6 +761,15 @@ export async function projectPublication(
   if (approved) approved = await libraryAsShipped(dir, approved);
   await writePublicationDocs(dir, approved ?? projected);
   await leaveOutSyncScript(dir);
+  // A file a scheduled post uses that the project lacks would be missing from the website once the post is published.
+  if (approved) {
+    const originals = new Set(Object.values(approved.assets.assets).map((a) => a.file));
+    for (const rel of [...waiting].sort())
+      if (originals.has(rel) && !(await fs.lstat(join(dir, rel)).catch(() => null))?.isFile())
+        return stop(
+          `${rel}, which a scheduled post uses, is missing from the project. Put the file back, or take it out of the post, then push again.`
+        );
+  }
   const extra = approved ? await carryScheduled(dir, waiting, scheduled!, externalIdsOf(state, approved), at, day ?? thisDay()) : [];
   // The sample pictures' notice the library as shipped calls for (#3803), before the README that names it.
   await writeSamplePicturesNotice(dir, projected);

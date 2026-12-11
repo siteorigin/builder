@@ -17,7 +17,7 @@ import type { CloudHostingProviderId } from '@shared/hosting';
 import { api, confirmDialog, confirmRemembering, getState, useStore, withdrawConfirm } from '../store';
 import { Spinner, SwitchRow } from '../components/ui';
 import { nextScheduledTime } from '@shared/generation-day';
-import { DEPLOY_HOOK_SECRET, SCHEDULED_WORKFLOW, isGitHubRepository } from '@shared/scheduled-publish';
+import { DEPLOY_HOOK_SECRET, PUSH_TOKEN_SECRET, SCHEDULED_WORKFLOW, isGitHubRepository } from '@shared/scheduled-publish';
 import { settleEdits } from '../lib/leave';
 import { afterEditsSettle } from '../lib/pending';
 import { noteSiteOnline } from './FirstSteps';
@@ -1692,8 +1692,10 @@ export function GitPublish({
                     <>
                       GitHub runs the workflow from the repository’s default branch only. If that isn’t “{remote.branch}”, copy{' '}
                       <code>{SCHEDULED_WORKFLOW}</code> to the default branch. The access token needs permission to change workflows, and
-                      drafts are never pushed. A host that doesn’t deploy each push to the branch can be given a deploy hook: add its
-                      address as the repository secret <code>{DEPLOY_HOOK_SECRET}</code>.
+                      drafts are never pushed. A site deployed by its own GitHub Actions workflow or by GitHub Pages needs a token that can
+                      push, as the repository secret <code>{PUSH_TOKEN_SECRET}</code>; a host deployed by a deploy hook needs its address as
+                      the secret <code>{DEPLOY_HOOK_SECRET}</code>. On a public repository GitHub turns the schedule off after 60 days
+                      without activity: turn it on again in the repository’s Actions tab.
                     </>
                   }
                   infoLabel="About publishing scheduled posts"

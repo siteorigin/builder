@@ -61,6 +61,9 @@ export function isGitHubRepository(url: string): boolean {
   }
 }
 
+/** The repository secret holding a token the workflow pushes with, so its push starts the host's own workflows. */
+export const PUSH_TOKEN_SECRET = 'SITEORIGIN_PUSH_TOKEN';
+
 /** The repository secret holding a deploy hook's address, which the workflow calls after each push (#5510). */
 export const DEPLOY_HOOK_SECRET = 'SITEORIGIN_DEPLOY_HOOK';
 
@@ -97,9 +100,13 @@ export function scheduledWorkflow(branch: string): string {
 # default branch, copy this file to the same place on the default branch.
 #
 # Hosts that deploy from their own connection to the repository (Vercel, Netlify, Cloudflare Pages) see the push. A
-# push from a workflow starts no other GitHub Actions workflow, so for a host that deploys from one, or from a deploy
-# hook, add the hook's address as the repository secret ${DEPLOY_HOOK_SECRET}: each push then calls it, and so does
-# running this workflow by hand.
+# push made with the workflow's own token starts no other GitHub Actions workflow and no GitHub Pages build: for a site
+# deployed by one, add a token that can push to the repository as the repository secret ${PUSH_TOKEN_SECRET}, and the
+# workflow pushes with it. For a host deployed by a deploy hook, add the hook's address as the repository secret
+# ${DEPLOY_HOOK_SECRET}: each push then calls it, and so does running this workflow by hand.
+#
+# On a public repository GitHub turns scheduled workflows off after 60 days without activity in it: turn it on again
+# in the repository's Actions tab.
 name: Publish scheduled entries
 on:
   schedule:
@@ -121,6 +128,7 @@ jobs:
         with:
           ref: ${literal(`refs/heads/${branch}`)}
           fetch-depth: 1
+          token: \${{ secrets.${PUSH_TOKEN_SECRET} || github.token }}
       - uses: actions/setup-node@v5
         with:
           node-version: 22

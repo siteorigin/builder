@@ -183,7 +183,8 @@ async function project(at: number, on = true, later = false) {
       draft: false,
       publishedAt: new Date(at).toISOString().slice(0, 10),
       publishAt: new Date(at).toISOString(),
-      excerpt: 'The new kiln’s first firing.',
+      // A later post's picture's ID, spelled: no reason to put the picture on the website.
+      excerpt: later ? 'wheel' : 'The new kiln’s first firing.',
       featuredImage: 'kiln'
     },
     {
@@ -284,7 +285,12 @@ describe('the scheduled publishing workflow', () => {
     const [checkout, node, make, push] = job.steps;
     expect(node).toMatchObject({ uses: 'actions/setup-node@v5', with: { 'node-version': 22 } });
     // The branch by its full name, never a tag of the same name.
-    expect(checkout.with).toMatchObject({ ref: 'refs/heads/siteorigin-publish', 'fetch-depth': 1 });
+    // With the repository's push token when it has one, so the push starts the host's own workflows.
+    expect(checkout.with).toEqual({
+      ref: 'refs/heads/siteorigin-publish',
+      'fetch-depth': 1,
+      token: '${{ secrets.SITEORIGIN_PUSH_TOKEN || github.token }}'
+    });
     // Every file the run wrote, whatever the branch's ignore rules say.
     expect(push.run).toContain("git add -A --force -- . ':!.siteorigin'");
     expect(make.run).toContain('node scripts/sync-sources.mjs --due');
@@ -307,7 +313,9 @@ describe('the scheduled publishing workflow', () => {
     expect(push.env).toEqual({ DEPLOY_HOOK: '${{ secrets.SITEORIGIN_DEPLOY_HOOK }}' });
     expect(push.run).toMatch(/git push origin[^\n]*\n\s*pushed=1\n\s*fi\n/);
     expect(push.run).toContain('if [ -n "$DEPLOY_HOOK" ] && { [ -n "$pushed" ] || [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; }; then');
-    expect(push.run).toContain('curl -fsS --retry 5 --retry-all-errors --retry-delay 10 -X POST "$DEPLOY_HOOK"');
+    expect(push.run).toContain('curl -fsS --retry 5 --retry-all-errors --retry-delay 10 -X POST "$DEPLOY_HOOK" > /dev/null\n');
+    // A failure anywhere fails the run, where the author sees it.
+    expect(push.run).not.toContain('|| true');
   });
 
   it('names a branch GitHub would read as an expression literally', () => {
@@ -320,6 +328,7 @@ describe('the scheduled publishing workflow', () => {
     expect(wf.jobs.publish.steps[0].with.ref).toBe(`refs/heads/${escaped}`);
     // Only its comments, which GitHub never reads as expressions, name it as it is; the one expression is the deploy hook's.
     expect(text.split('\n').filter((l) => !l.startsWith('#') && l.includes('${{') && !l.includes("${{ '${{' }}"))).toEqual([
+      '          token: ${{ secrets.SITEORIGIN_PUSH_TOKEN || github.token }}',
       '          DEPLOY_HOOK: ${{ secrets.SITEORIGIN_DEPLOY_HOOK }}'
     ]);
   });
@@ -330,6 +339,7 @@ describe('where scheduled posts can be published from', () => {
     expect(isGitHubRepository('https://github.com/example/pottery.git')).toBe(true);
     expect(isGitHubRepository('https://GitHub.com/example/pottery')).toBe(true);
     expect(isGitHubRepository('https://gitlab.com/example/pottery.git')).toBe(false);
+    expect(isGitHubRepository('https://bitbucket.org/example/pottery.git')).toBe(false);
     expect(isGitHubRepository('https://github.com.example.net/pottery.git')).toBe(false);
     expect(isGitHubRepository('not a url')).toBe(false);
   });
@@ -424,7 +434,7 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
       expect(rel === KILN_FILE || rel === 'siteorigin/generated-manifest.json' || Object.hasOwn(manifestOf(site).files, rel), rel).toBe(
         true
       );
-    // The later post's picture stays held, though the published post's excerpt spells its ID.
+    // The later post's picture stays held, though the published posts' excerpts spell its ID.
     expect(existsSync(join(site, WHEEL_FILE))).toBe(false);
     expect(readFileSync(join(site, 'siteorigin/draft-assets/wheel-55555555.svg'), 'utf8')).toBe(WHEEL_SVG);
     expect(readFileSync(join(site, PAGE), 'utf8')).toContain(TITLE);
@@ -468,6 +478,8 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
     const state = (await readRemoteState(dir))!;
     await writeRemoteState(dir, { ...state, binding: { ...state.binding, url: 'https://gitlab.com/example/pottery.git' } });
     expect(await c.gitRemoteSetScheduled({ bindingId: BINDING, on: true })).toMatchObject({ ok: false, code: 'invalid' });
+    // Turning it off always works.
+    expect(await c.gitRemoteSetScheduled({ bindingId: BINDING, on: false })).toMatchObject({ ok: true });
     await writeRemoteState(dir, state);
     expect((await readRemoteState(dir))!.binding.scheduledRebuild).toBeUndefined();
     expect(await c.gitRemoteSetScheduled({ bindingId: BINDING, on: true })).toMatchObject({ ok: true, remote: { scheduledRebuild: true } });
@@ -497,6 +509,17 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
     } finally {
       setScheduledCli(async () => bundle);
     }
+  });
+
+  it('stops when a file a scheduled post uses is missing, rather than publish the post without it', async () => {
+    const dir = await project(Date.now() + 30 * 86_400_000);
+    rmSync(join(dir, KILN_FILE));
+    const { c, repo } = await open(dir);
+    await repo.init();
+    expect(await c.preparePublication()).toMatchObject({
+      ok: false,
+      message: expect.stringContaining(`${KILN_FILE}, which a scheduled post uses, is missing`)
+    });
   });
 
   it('carries nothing of it once no scheduled post is waiting for its time', async () => {

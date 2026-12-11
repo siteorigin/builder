@@ -22,6 +22,9 @@ import { generateProject } from '@generator/index';
 import { publishedState } from '@engine/published-state';
 import { scheduledSiteAt } from '@engine/publication-state';
 import { publishedGalleryFiles } from '@engine/published-files';
+import { isSvgIconAsset, namesSvgIcon } from '@shared/asset-icons';
+import { RUNTIME_DIR } from '@generator/primitives';
+import { SEARCH_INDEX_FILE } from '@generator/search';
 import { atScheduleMoment, inGenerationDay, scheduleClock } from '@shared/generation-day';
 import { instantMs, todayDate } from '@shared/dates';
 import { DUE_FLAG, SCHEDULED_KEY, scheduledMoment, type ScheduledRecord } from '@shared/scheduled-publish';
@@ -622,16 +625,23 @@ function recordOf(manifest: Record<string, unknown>): ScheduledRecord | null {
 
 /**
  * The library files held back in siteorigin/draft-assets/ for scheduled entries (#5510) that the website `live` now
- * uses, put back in static/assets/: those its generated files (`site`) name by address, and those a published entry's
- * gallery, recording or list field holds (publishedGalleryFiles), as the app judges a file the website uses. A held
- * file's name carries its hash, so no other text names it.
+ * uses, put back in static/assets/, as the app judges a file the website uses (namingText in main/export.ts): those
+ * its generated files (`site`) name by address, but for the search index, which names what its entries say, and the
+ * icon module's list of every SVG fit to be an icon; a library SVG a generated file shows as an icon (`asset:<id>`);
+ * and those a published entry's gallery, recording or list field holds (publishedGalleryFiles). A held file's name
+ * carries its hash, so no other text names it.
  */
 async function dueHeldFiles(dir: string, live: ProjectState, site: ReadonlyMap<string, string>): Promise<PlannedWrite[]> {
   const kept = publishedGalleryFiles(live);
-  const texts = [...site.values()];
+  const texts = [...site]
+    .filter(([rel]) => rel !== `${RUNTIME_DIR}/${SEARCH_INDEX_FILE}`)
+    .map(([rel, text]) => (rel === `${RUNTIME_DIR}/icons.js` ? text.replace(/export const ASSET_ICONS = [\s\S]*$/, '') : text));
+  const icons = new Set(
+    Object.values(live.assets.assets).flatMap((a) => (isSvgIconAsset(a) && texts.some((t) => namesSvgIcon(t, a.id)) ? [a.file] : []))
+  );
   const named = (file: string) => {
     const address = `assets/${file.slice('static/assets/'.length)}`;
-    return texts.some((t) => ['/', '"', "'", '`'].some((q) => t.includes(`${q}${address}`)));
+    return icons.has(file) || texts.some((t) => ['/', '"', "'", '`'].some((q) => t.includes(`${q}${address}`)));
   };
   const out: PlannedWrite[] = [];
   const seen = new Set<string>();

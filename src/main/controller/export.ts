@@ -3,6 +3,7 @@
  * a folder or ZIP file, the builds behind them and their page checks, review editions, the publication prepared for
  * a Git repository or host, and what the open project last published where.
  */
+import { isGitHubRepository } from '@shared/scheduled-publish';
 import { designMoved, DESIGN_MOVED, designSeen, onDesignAsked } from '../design-asked';
 import { app, dialog } from 'electron';
 import { hostRuleMessages } from '@generator/host-redirects';
@@ -594,7 +595,8 @@ const builtSyncCli = (): Promise<string | null> =>
  */
 async function scheduledPublication(dir: string): Promise<ScheduledPublication | null> {
   const remote = await readRemoteState(dir).catch(() => null);
-  if (!remote?.binding.scheduledRebuild) return null;
+  // A repository outside GitHub would run no workflow (isGitHubRepository), whatever the binding says.
+  if (!remote?.binding.scheduledRebuild || !isGitHubRepository(remote.binding.url)) return null;
   return { branch: remote.binding.branch, cli: await scheduledCli() };
 }
 
