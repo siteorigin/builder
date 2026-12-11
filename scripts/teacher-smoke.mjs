@@ -203,7 +203,7 @@ for (const r of requests) {
     r.request.tools.map((t) => t.name),
     'the student is offered the tools the teacher was'
   );
-  for (const k of ['wordsOpenedGroups', 'branchGroups', 'requestedGroups', 'initialMenu'])
+  for (const k of ['wordsOpenedGroups', 'branchGroups', 'viewGroups', 'requestedGroups', 'initialMenu'])
     assert.ok(Array.isArray(r.teacher?.[k]), `the teacher block records ${k}`);
   assert.deepEqual(r.teacher.wordsOpenedGroups, [], "a teacher's words open no group");
 }

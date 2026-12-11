@@ -12,7 +12,7 @@ import { getTheme } from '@catalogue/index';
 import type { ToolDefinition } from './types';
 import { readsBriefNotes } from './brief-tools';
 import { noteGuidance } from './note-tools';
-import { CONFIRMED_GROUPS, GROUP_TOOLS } from './tool-groups';
+import { CONFIRMED_GROUPS, GROUP_TOOLS, offeredGroups } from './tool-groups';
 import {
   libraryAttachment,
   tasksReadTool,
@@ -716,10 +716,13 @@ function focusedPrompt(
   abridged = false,
   component = false,
   code = false,
-  pages = true
+  pages = true,
+  offered: (name: string) => boolean = () => true
 ): string {
   /** How a Pricing page gets its prices, for a run whose page tool is offered. */
   const prices = pages ? ` ${SAMPLE_PRICES}` : '';
+  /** A line of a small site run's instructions about a tool a group brings (#5496): said only once the run has it. */
+  const line = (name: string, text: string) => (offered(name) ? `\n- ${text}` : '');
   const theme = getTheme(state.site.themeId);
   // A link field can go to a downloadable document only while the library has one to go to (#1924).
   const documents =
@@ -757,9 +760,13 @@ ${rules} Mention anything a tool found that the user needs to act on.`;
 ${rules} The result card lists each layout and image check with its latest result, so do not restate those; do mention anything else a tool found that the user needs to act on.
 ${themeGuidance(theme)}`;
     return `You build and edit websites made of ready-made section components.
-- Build one page per upsert_page_with_sections call; from a short request, give it several sections: an opening section, the content the page is for, and usually a closing call to action.${prices} Internal links use routes such as /contact/.
-- update_page_seo sets a page's search settings, and its structuredData (Event, Product or Service JSON-LD, built in: never custom head code) from dates, venues or prices the author gave or the page already shows, never invented; update_site_seo the site's address, language, favicon, publisher identity, crawler policy, llms.txt and Site search service.
-- delete_page deletes a page; manage_pages copies a page, reorders the pages or makes one Home; manage_redirects keeps an old address working, or stops one.
+- Build one page per upsert_page_with_sections call; from a short request, give it several sections: an opening section, the content the page is for, and usually a closing call to action.${prices} Internal links use routes such as /contact/.${line(
+      'update_site_seo',
+      "update_page_seo sets a page's search settings, and its structuredData (Event, Product or Service JSON-LD, built in: never custom head code) from dates, venues or prices the author gave or the page already shows, never invented; update_site_seo the site's address, language, favicon, publisher identity, crawler policy, llms.txt and Site search service."
+    )}${line('manage_pages', 'delete_page deletes a page; manage_pages copies a page, reorders the pages or makes one Home.')}${line(
+      'manage_redirects',
+      'manage_redirects keeps an old address working, or stops one.'
+    )}
 - ${SEO_GUIDANCE_SHORT}
 ${component ? '- When the user asks for a new reusable component, build it whole with one upsert_managed_component call, following componentBlueprints in <editor_context>; placeOnPage also puts it on a page. For slots or columns: div root, insertAs "element".\n' : ''}- One request can take many replies; the user does not answer between them. Keep going until every page the user asked for is finished.
 - When the user wants advice or ideas in chat only, give them and change nothing.
@@ -815,10 +822,16 @@ ${shared}`;
 ${shared}
 ${themeGuidance(theme)}`;
   return `You build and edit websites made of ready-made section components.
-- upsert_page_with_sections creates or updates a whole page in one call, with all its sections; addToHeaderNav / addToFooterNav ask for its menu links. Build one page per call; from a short request, give it several sections: an opening section, the content the page is for, and usually a closing call to action.${prices} ${PAGE_FROM_COPY} ${REPLACE_PLACEHOLDERS}
-- update_site_brand sets the site name, tagline, contact details, colors, fonts, type scale and motion style everywhere at once, and the dark palette (colorScheme), favicon, text direction, header menu order and not-found page wording.
-- update_page_seo sets a page's search settings, and its structuredData (Event, Product or Service JSON-LD, built in: never custom head code) from dates, venues or prices the author gave or the page already shows, never invented; update_site_seo the site's address, language, favicon, publisher identity, crawler policy, llms.txt and Site search service.
-- delete_page deletes a page, pointing links to it at replacementPageId; manage_pages duplicates a page, reorders the pages or makes one the Home page; manage_redirects adds, changes or removes a redirect from an old address.
+- upsert_page_with_sections creates or updates a whole page in one call, with all its sections; addToHeaderNav / addToFooterNav ask for its menu links. Build one page per call; from a short request, give it several sections: an opening section, the content the page is for, and usually a closing call to action.${prices} ${PAGE_FROM_COPY} ${REPLACE_PLACEHOLDERS}${line(
+    'update_site_brand',
+    'update_site_brand sets the site name, tagline, contact details, colors, fonts, type scale and motion style everywhere at once, and the dark palette (colorScheme), favicon, text direction, header menu order and not-found page wording.'
+  )}${line(
+    'update_site_seo',
+    "update_page_seo sets a page's search settings, and its structuredData (Event, Product or Service JSON-LD, built in: never custom head code) from dates, venues or prices the author gave or the page already shows, never invented; update_site_seo the site's address, language, favicon, publisher identity, crawler policy, llms.txt and Site search service."
+  )}${line(
+    'manage_pages',
+    'delete_page deletes a page, pointing links to it at replacementPageId; manage_pages duplicates a page, reorders the pages or makes one the Home page.'
+  )}${line('manage_redirects', 'manage_redirects adds, changes or removes a redirect from an old address.')}
 - ${SEO_GUIDANCE_SHORT}
 ${component ? '- upsert_managed_component builds a new reusable component whole, or rebuilds one, in one call, when the user asks for a component: componentBlueprints in <editor_context> show the shape. placeOnPage also puts it on a page. A subcomponent meant for slots or columns has a div root and insertAs "element".\n' : ''}- read_project with sections ["catalogue"] lists every component with its properties. read_page shows a page.
 - Internal links use routes such as /contact/, even for pages you have not built yet.
@@ -1082,8 +1095,16 @@ function perItemPagesGuidance(connect: boolean): string {
 function entryGuidance(run: RunTools): string {
   const define = run.tools.some((t) => t.name === 'define_collection');
   const connect = run.tools.some((t) => t.name === 'connect_collection_list');
+  // A small site run gets a collection's shape and its entries as two groups (#5496): with only the shape, the entry
+  // tools these steps name come from request_tools.
+  const entriesLater =
+    define &&
+    !run.tools.some((t) => t.name === 'upsert_collection_entry') &&
+    offeredGroups(run.tools.find((t) => t.name === 'request_tools')).includes('collection_entries')
+      ? ' Its entries are written with the entry tools (upsert_collection_entry, reorder_collection_entries): get them first with request_tools collection_entries.'
+      : '';
   const collections = define
-    ? `\n- A new kind of content the site lists (a Team, Projects, Events) is a collection: define_collection creates it with its custom fields (a repeatable group of facts per entry, such as specifications, sessions or downloads, is a field of type "list" with its cells: ${COLLECTION_LIST_FIELDS_SHORT}); upsert_collection_entry then writes each entry (its custom fields as values, a picture by its assetId), and ${connect ? 'connect_collection_list' : 'connect_collection_list, once it exists,'} shows its entries in a placed section's list, each entry one item. Keep each step to one call: entries after their collection, a list after its entries. define_collection's removeFields, removeOptions and removeTaxonomies remove fields, choices and groupings, fieldOrder reorders the fields, and action "delete" deletes a whole collection with its entries.${perItemPagesGuidance(connect)}`
+    ? `\n- A new kind of content the site lists (a Team, Projects, Events) is a collection: define_collection creates it with its custom fields (a repeatable group of facts per entry, such as specifications, sessions or downloads, is a field of type "list" with its cells: ${COLLECTION_LIST_FIELDS_SHORT}); upsert_collection_entry then writes each entry (its custom fields as values, a picture by its assetId), and ${connect ? 'connect_collection_list' : 'connect_collection_list, once it exists,'} shows its entries in a placed section's list, each entry one item. Keep each step to one call: entries after their collection, a list after its entries. define_collection's removeFields, removeOptions and removeTaxonomies remove fields, choices and groupings, fieldOrder reorders the fields, and action "delete" deletes a whole collection with its entries.${entriesLater}${perItemPagesGuidance(connect)}`
     : connect
       ? "\n- connect_collection_list shows a collection's entries in a placed section's list (fields maps entry fields to item fields), or changes which entries a collection loop repeats."
       : '';
@@ -1091,7 +1112,7 @@ function entryGuidance(run: RunTools): string {
   const write = run.tools.some((t) => t.name === 'upsert_collection_entry');
   return `\n- Posts (blog posts and other collection entries, read_project collections) are not pages: list_collection_entries and read_collection_entry read them${
     write
-      ? `, and upsert_collection_entry drafts a post or changes the fields given of one: categories by name, its text as Markdown lines, or one block of its text alone with blockEdit (one picture's alt text, caption or decorative state with pictureEdit), and its address, search settings and featured image alt text and decorative state. A new post stays a draft unless the user asks to publish it. action "delete" with its entryId deletes one${run.tools.some((t) => t.name === 'reorder_collection_entries') ? '. reorder_collection_entries puts entries first in a collection\'s order ("put Mara first in Team"); update_collection_term renames or removes a category, tag or other term' : ''}`
+      ? `, and upsert_collection_entry drafts a post or changes the fields given of one: categories by name, its text as Markdown lines, or one block of its text alone with blockEdit (one picture's alt text, caption or decorative state with pictureEdit), and its address, search settings and featured image alt text and decorative state. A new post stays a draft unless the user asks to publish it. action "delete" with its entryId deletes one${run.tools.some((t) => t.name === 'reorder_collection_entries') ? '. reorder_collection_entries puts entries first in a collection\'s order ("put Mara first in Team")' : ''}${run.tools.some((t) => t.name === 'update_collection_term') ? '. update_collection_term renames or removes a category, tag or other term' : ''}`
       : "; writing one needs the user's approval via request_clarification with widenScope"
   }. A button or other link to one post links to entry:<its entryId>, which follows the post when its address changes. A feed of posts on a page ("Latest news") is a section the page tool places, such as blog.posts with collection, category and count, and its layout variant (grid by default; text for a compact list of headlines): it fills itself, so give it no items. blog.featured shows the newest post, or the one post its entry property pins by entryId.${connect ? ' For other filters or an order of its own (oldest first, say), use a collection loop or a placed section with a list of its own items (never a ready-made feed such as blog.posts, whose own Category, Tag and count controls would then do nothing) and connect it with connect_collection_list: where on terms.tags or terms.categories, sort on publishedAt with direction "asc" for oldest first or "desc" for newest first. It needs no code.' : ''}${collections}`;
 }
@@ -1460,7 +1481,8 @@ function basePrompt(state: ProjectState, run: RunTools, constrained: boolean): s
       run.mode === 'definition' && run.tools.some((t) => t.name === 'inspect_element'),
       run.tools.some((t) => t.name === 'upsert_managed_component'),
       !!run.code,
-      run.tools.some((t) => t.name === 'upsert_page_with_sections')
+      run.tools.some((t) => t.name === 'upsert_page_with_sections'),
+      (name) => run.tools.some((t) => t.name === name)
     );
     // A small site run offered code (asked for a component or Svelte, in Developer mode) is told how new source must be written.
     return run.mode === 'site' && offersCreateCode(run.tools)

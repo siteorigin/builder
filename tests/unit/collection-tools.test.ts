@@ -122,7 +122,21 @@ const constrained = { toolCalling: 'constrained-json' as const, contextWindowTok
 describe('collection tools for every model', () => {
   it('offers closed, grammar-safe schemas wherever posts can be read or written, and nothing without a collection', () => {
     const state = blog();
-    const site = toolsForRun({ state, selection: null, capabilities: constrained, codeEnabled: false, definitionOps: false });
+    // A small model's site run writes posts once it opens collection_entries (#5496); until then it has none of their tools.
+    const closed = toolsForRun({ state, selection: null, capabilities: constrained, codeEnabled: false, definitionOps: false });
+    for (const n of ['upsert_collection_entry', 'list_collection_entries', 'read_collection_entry'])
+      expect(
+        closed.tools.map((t) => t.name),
+        n
+      ).not.toContain(n);
+    const site = toolsForRun({
+      state,
+      selection: null,
+      capabilities: constrained,
+      codeEnabled: false,
+      definitionOps: false,
+      collectionEntriesRequest: true
+    });
     const pinned = toolsForRun({
       state,
       selection: null,
@@ -1134,7 +1148,14 @@ describe('one block of an entry’s text (#1120)', () => {
   it('offers blockEdit as a closed object with every key required, in the site and the pinned schema', () => {
     const state = blog();
     for (const run of [
-      toolsForRun({ state, selection: null, capabilities: constrained, codeEnabled: false, definitionOps: false }),
+      toolsForRun({
+        state,
+        selection: null,
+        capabilities: constrained,
+        codeEnabled: false,
+        definitionOps: false,
+        collectionEntriesRequest: true
+      }),
       toolsForRun({
         state,
         selection: null,
@@ -1757,8 +1778,11 @@ describe('posts in an AI turn', () => {
 
   it('drafts a post from notes and puts a Latest news feed on Home in one turn, undone in one step, for a constrained local model too', async () => {
     for (const caps of [{}, { toolCalling: 'constrained-json' as const, contextWindowTokens: 16000, maxOutputTokens: 2000 }]) {
+      // A small model asks for the entries' tools first (#5496): they come in its next step.
+      const o = 'toolCalling' in caps ? 1 : 0;
       const env = await setup(
         [
+          ...(o ? [() => [call('t1', 'request_tools', { groups: ['collection_entries'] })]] : []),
           () => [
             call('c1', 'upsert_collection_entry', {
               collectionId: 'posts',
@@ -1784,13 +1808,14 @@ describe('posts in an AI turn', () => {
         'Draft a post from these notes: kiln opening night, April 1st, doors at 6pm, studio tours. File it under News and Events. Then add a Latest news section to the home page.',
         { scope: 'site' }
       );
-      const tools = env.adapter.requests[0].tools.map((t) => t.name);
+      if (o) expect(env.adapter.requests[0].tools.map((t) => t.name)).not.toContain('upsert_collection_entry');
+      const tools = env.adapter.requests[o].tools.map((t) => t.name);
       expect(tools).toEqual(
         expect.arrayContaining(['upsert_collection_entry', 'list_collection_entries', 'read_collection_entry', 'upsert_page_with_sections'])
       );
-      expect(env.adapter.requests[0].system).toMatch(/upsert_collection_entry drafts a post/);
-      expect(result(env.adapter.requests[1])).not.toMatch(/SCOPE_MISMATCH|VALIDATION_FAILED/);
-      expect(result(env.adapter.requests[2])).not.toMatch(/SCOPE_MISMATCH|VALIDATION_FAILED/);
+      expect(env.adapter.requests[o].system).toMatch(/upsert_collection_entry drafts a post/);
+      expect(result(env.adapter.requests[o + 1])).not.toMatch(/SCOPE_MISMATCH|VALIDATION_FAILED/);
+      expect(result(env.adapter.requests[o + 2])).not.toMatch(/SCOPE_MISMATCH|VALIDATION_FAILED/);
       const drafted = Object.values(env.session.state.collections.posts.entries).find((e) => e.title === 'Kiln opening night')!;
       expect(drafted).toMatchObject({
         publishedAt: '2027-04-01',
@@ -1996,6 +2021,9 @@ describe('posts in an AI turn', () => {
   it('asks to widen from an open post for a page listing posts oldest first, then is offered the tools that build it (#2816)', async () => {
     for (const caps of MODELS) {
       const label = caps.toolCalling ?? 'native';
+      // A small model, widened to the whole site from the post, has the post's entries (#5496): the list that shows them
+      // comes with the collection's shape, which it asks for.
+      const small = !!caps.toolCalling;
       const env = await setup(
         [
           () => [
@@ -2004,6 +2032,7 @@ describe('posts in an AI turn', () => {
               widenScope: true
             })
           ],
+          ...(small ? [() => [call('t1', 'request_tools', { groups: ['collection_schema'] })]] : []),
           () => finish('Allowed.')
         ],
         caps,
@@ -2032,9 +2061,26 @@ describe('posts in an AI turn', () => {
         env.events.some((e) => e.message?.questions?.length),
         label
       ).toBe(true);
-      expect(env.adapter.requests, label).toHaveLength(2);
+      expect(env.adapter.requests, label).toHaveLength(small ? 3 : 2);
+      const built = env.adapter.requests[small ? 2 : 1];
+      if (small) {
+        expect(
+          widened.tools.map((t) => t.name),
+          label
+        ).toEqual(expect.arrayContaining(['upsert_page_with_sections', 'upsert_collection_entry']));
+        expect(
+          widened.tools.map((t) => t.name),
+          label
+        ).not.toContain('connect_collection_list');
+        const menu = (
+          widened.tools.find((t) => t.name === 'request_tools')?.parameters.properties as
+            { groups: { items: { enum: string[] } } } | undefined
+        )?.groups.items.enum;
+        expect(menu, label).toContain('collection_schema');
+        expect(result(built), label).not.toMatch(/"isError":true/);
+      }
       expect(
-        widened.tools.map((t) => t.name),
+        built.tools.map((t) => t.name),
         label
       ).toEqual(expect.arrayContaining(['connect_collection_list', 'upsert_page_with_sections']));
       expect(result(widened), label).not.toMatch(/"isError":true/);

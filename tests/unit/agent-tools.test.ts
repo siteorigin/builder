@@ -1736,8 +1736,18 @@ describe('update_site_brand', () => {
         const small = !!caps.contextWindowTokens;
         const { session, adapter, run } = await setup(
           [
-            ...(small ? [() => [call('t1', 'request_tools', { groups: ['collections', 'components'] })]] : []),
-            () => [call('c1', 'define_collection', { action: 'create', collectionId: 'team', name: 'Team', kind: 'structured' })],
+            // The collection's shape, the component tool, the brand tool and the search settings (#5496); the entries come
+            // on the menu once define_collection may name the collection it makes, and are asked for beside it.
+            ...(small ? [() => [call('t1', 'request_tools', { groups: ['collection_schema', 'components', 'brand', 'seo'] })]] : []),
+            () =>
+              small
+                ? [
+                    calls(
+                      ['c1', 'define_collection', { action: 'create', collectionId: 'team', name: 'Team', kind: 'structured' }],
+                      ['t2', 'request_tools', { groups: ['collection_entries'] }]
+                    )
+                  ]
+                : [call('c1', 'define_collection', { action: 'create', collectionId: 'team', name: 'Team', kind: 'structured' })],
             () => [call('m1', 'upsert_managed_component', promo)],
             () => [call('b1', 'update_site_brand', { headingFont: 'Work Sans' })],
             () => finish()
@@ -1765,8 +1775,11 @@ describe('update_site_brand', () => {
           expect(opening.stableTools).toBe(first.stableTools);
           expect(JSON.stringify(first.tools.slice(0, opening.tools.length - 1))).toBe(JSON.stringify(opening.tools.slice(0, -1)));
           expect(names.slice(opening.tools.length - 1)).toEqual(
-            expect.arrayContaining(['upsert_managed_component', 'define_collection', 'upsert_collection_entry'])
+            expect.arrayContaining(['upsert_managed_component', 'define_collection'])
           );
+          // The entry tools come with collection_entries, which the small model opens in the step that defines the
+          // collection, so they are on the request after that one (#5496).
+          expect(requests[1].tools.map((t) => t.name)).toContain('upsert_collection_entry');
         } else
           expect(names.slice(0, first.stableTools)).toEqual(
             expect.arrayContaining(['upsert_managed_component', 'define_collection', 'upsert_collection_entry'])
@@ -2001,14 +2014,20 @@ describe('update_site_brand', () => {
     const small = { contextWindowTokens: 8000, maxOutputTokens: 2000, toolCalling: 'native' as const };
     // Test Mono comes with the second theme only: the rest of the call is worked out against the theme it switches to.
     const { session, adapter, run } = await setup(
-      [() => [call('t1', 'update_site_brand', { theme: 'modern', brandColor: '#0f766e', headingFont: 'Test Mono' })], () => finish()],
+      [
+        () => [call('rt', 'request_tools', { groups: ['brand'] })],
+        () => [call('t1', 'update_site_brand', { theme: 'modern', brandColor: '#0f766e', headingFont: 'Test Mono' })],
+        () => finish()
+      ],
       small
     );
     const before = structuredClone(session.state);
     const { result } = await run('Make the site look like a modern software product, in teal');
     // A small site run ends with its one macro call, at the context limit: kept, and partial.
     expect(result?.status).toBe('partial');
-    const schema = adapter.requests[0].tools.find((t) => t.name === 'update_site_brand')!.parameters as {
+    // A small site run asks for the brand tool first (#5496).
+    expect(adapter.requests[0].tools.some((t) => t.name === 'update_site_brand')).toBe(false);
+    const schema = adapter.requests[1].tools.find((t) => t.name === 'update_site_brand')!.parameters as {
       properties: Record<string, { enum?: string[]; description?: string }>;
     };
     // The shipped themes it can switch to, each described so the model can choose.
@@ -2036,7 +2055,11 @@ describe('update_site_brand', () => {
   it('re-colors the whole site from a brand color and a palette mood in one undoable call, every pair readable (#357)', async () => {
     const small = { contextWindowTokens: 8000, maxOutputTokens: 2000, toolCalling: 'native' as const };
     const { session, adapter, run } = await setup(
-      [() => [call('p1', 'update_site_brand', { brandColor: '#1e3a5f', paletteMood: 'tinted' })], () => finish()],
+      [
+        () => [call('rt', 'request_tools', { groups: ['brand'] })],
+        () => [call('p1', 'update_site_brand', { brandColor: '#1e3a5f', paletteMood: 'tinted' })],
+        () => finish()
+      ],
       small
     );
     const before = structuredClone(session.state.tokens);
@@ -2051,9 +2074,10 @@ describe('update_site_brand', () => {
     // after it at the context limit, as every small site run does, with the change kept and undoable.
     expect(result?.status).toBe('partial');
     expect(result).toMatchObject({ canUndo: true, error: 'context limit' });
-    expect(adapter.requests).toHaveLength(1);
+    // Its brand tool asked for first (#5496), then the one call.
+    expect(adapter.requests).toHaveLength(2);
     expect(session.revision).toBe(1);
-    const schema = adapter.requests[0].tools.find((t) => t.name === 'update_site_brand')!.parameters as {
+    const schema = adapter.requests[1].tools.find((t) => t.name === 'update_site_brand')!.parameters as {
       properties: Record<string, { enum?: string[]; description?: string }>;
     };
     expect(schema.properties.paletteMood.enum).toEqual([...PALETTE_MOODS]);
@@ -2264,18 +2288,22 @@ describe('update_site_brand', () => {
 
   it('turns on a dark palette with a header switch, made from the new colors sent in the same call (#1950)', async () => {
     const { session, adapter, run } = await setup(
-      [() => [call('d1', 'update_site_brand', { brandColor: '#1e3a5f', paletteMood: 'neutral', colorScheme: 'toggle' })], () => finish()],
+      [
+        () => [call('rt', 'request_tools', { groups: ['brand'] })],
+        () => [call('d1', 'update_site_brand', { brandColor: '#1e3a5f', paletteMood: 'neutral', colorScheme: 'toggle' })],
+        () => finish()
+      ],
       { contextWindowTokens: 8000, toolCalling: 'constrained-json', maxOutputTokens: 2000 }
     );
     expect(session.state.tokens.colorSchemeMode).toBeUndefined();
     const brandBefore = effectiveTokens(session.state).find((t) => t.id === 'color.brand')!.value;
     await run('Navy, with a dark mode switch');
-    expect(lastResult(adapter.requests[1])).toMatchObject({ ok: true });
+    expect(lastResult(adapter.requests[2])).toMatchObject({ ok: true });
     // The light colors changed, and the dark palette was made from them, not from the ones before.
     expect(effectiveTokens(session.state).find((t) => t.id === 'color.brand')!.value).not.toBe(brandBefore);
     expect(session.state.tokens.colorSchemeMode).toBe('toggle');
     expect(session.state.tokens.darkOverrides).toEqual(madeDark(session.state));
-    expect(lastResult(adapter.requests[1]).warnings ?? []).toEqual([]);
+    expect(lastResult(adapter.requests[2]).warnings ?? []).toEqual([]);
     // One step undoes the colors and the dark palette together.
     await session.undo();
     expect(session.state.tokens.colorSchemeMode).toBeUndefined();
@@ -2359,6 +2387,7 @@ describe('update_site_brand', () => {
     let set: ProjectState | null = null;
     const { session, adapter, run } = await setup(
       [
+        () => [call('rt', 'request_tools', { groups: ['brand'] })],
         () => [
           call('s1', 'update_site_brand', {
             favicon: icon,
@@ -2429,8 +2458,8 @@ describe('update_site_brand', () => {
       undefined
     ]);
     expect(ownVisitorTextFor(site, siteLanguage(site))).toEqual({});
-    expect(lastResult(adapter.requests[3])).toMatchObject({ ok: true, note: 'The brand already matches.' });
-    expect(lastResult(adapter.requests[4]).error.details.fields).toEqual([
+    expect(lastResult(adapter.requests[4])).toMatchObject({ ok: true, note: 'The brand already matches.' });
+    expect(lastResult(adapter.requests[5]).error.details.fields).toEqual([
       expect.objectContaining({ field: 'favicon', message: expect.stringContaining('no library image has the assetId "a_missing0"') })
     ]);
     expect(session.state.site.name).toBe('Test Studio');
@@ -2573,7 +2602,8 @@ describe('selection tools', () => {
       selection: null,
       capabilities: { toolCalling: 'constrained-json', contextWindowTokens: 8000 },
       codeEnabled: false,
-      definitionOps: false
+      definitionOps: false,
+      brandRequest: true
     });
     for (const name of ['upsert_page_with_sections', 'update_site_brand']) {
       const parameters = site.tools.find((t) => t.name === name)!.parameters;
@@ -2676,8 +2706,11 @@ describe('selection tools', () => {
     const cloudTools = names(toolsForRun({ ...base, selection: target, capabilities: cloud }).tools);
     expect(cloudTools).toEqual(expect.arrayContaining(['update_selected_props', 'apply_operations']));
     const localSite = names(toolsForRun({ ...base, selection: null, capabilities: local }).tools);
-    expect(localSite).toEqual(expect.arrayContaining(['upsert_page_with_sections', 'update_site_brand', 'read_page']));
+    expect(localSite).toEqual(expect.arrayContaining(['upsert_page_with_sections', 'read_page']));
     expect(localSite).not.toContain('apply_operations');
+    // The brand tool waits for the brand group (#5496).
+    expect(localSite).not.toContain('update_site_brand');
+    expect(names(toolsForRun({ ...base, selection: null, capabilities: local, brandRequest: true }).tools)).toContain('update_site_brand');
     expect(names(toolsForRun({ ...base, selection: null, capabilities: cloud }).tools)).toEqual(
       expect.arrayContaining(['upsert_page_with_sections', 'apply_operations'])
     );
@@ -6638,7 +6671,8 @@ describe('a run limited to one page (#513)', () => {
           codeEnabled: false,
           definitionOps: false,
           capabilities,
-          ...(page ? { page } : {})
+          // A small site run's search settings come with the seo group (#5496); a page run has its own from the start.
+          ...(page ? { page } : { seoRequest: true })
         }).tools;
         expect(props(tools.find((t) => t.name === 'update_page_seo'))).toHaveProperty('structuredData');
         expect(props(tools.find((t) => t.name === 'upsert_page_with_sections'))).toHaveProperty('structuredData');
@@ -7794,11 +7828,15 @@ describe('search settings on the page and brand tools (#598)', () => {
   });
 
   it('tells every page and site run how pages are found and quoted, and which tool sets what', async () => {
-    const firstRequest = async (caps: Partial<ModelCapabilities>, scope: 'page' | 'site') => {
-      const { session, adapter, run } = await setup([() => finish()], caps);
+    /** The request's first step, or, `seo`, the step after it asked for the search settings (#5496). */
+    const firstRequest = async (caps: Partial<ModelCapabilities>, scope: 'page' | 'site', seo = false) => {
+      const { session, adapter, run } = await setup(
+        seo ? [() => [call('t', 'request_tools', { groups: ['seo'] })], () => finish()] : [() => finish()],
+        caps
+      );
       const about = pageAt(session.state, '/about/')!;
       await run('Hello', null, { pageId: about.id, pageTitle: about.title, scope });
-      return adapter.requests[0];
+      return adapter.requests[seo ? 1 : 0];
     };
     const sizes = [
       { toolCalling: 'native' as const, contextWindowTokens: 400_000 },
@@ -7816,8 +7854,15 @@ describe('search settings on the page and brand tools (#598)', () => {
         expect(req.system, label).toMatch(/link text/i);
         expect(req.system, label).toMatch(/description on every page|every page gets a specific description/);
         expect(req.system, label).toMatch(/publisher identity (comes )?only from facts the user gave/);
-        expect(req.system, label).toContain('update_page_seo');
-        expect(req.system.includes('update_site_seo'), label).toBe(scope === 'site');
+        // A small site run names its search tools only once it has them, from the seo group (#5496).
+        const deferred = scope === 'site' && caps.contextWindowTokens < 96_000;
+        expect(req.system.includes('update_page_seo'), label).toBe(!deferred);
+        expect(req.system.includes('update_site_seo'), label).toBe(scope === 'site' && !deferred);
+        if (deferred) {
+          const opened = await firstRequest(caps, scope, true);
+          expect(opened.system, label).toContain('update_page_seo');
+          expect(opened.system, label).toContain('update_site_seo');
+        }
       }
   });
 });
@@ -7828,6 +7873,7 @@ describe('favicon and Site search in the site search tool (#1950)', () => {
     let set: ProjectState | null = null;
     const { session, adapter, run, answers } = await setup(
       [
+        () => [call('rt', 'request_tools', { groups: ['seo'] })],
         () => [
           call('s1', 'update_site_seo', {
             favicon: icon,
@@ -7869,21 +7915,21 @@ describe('favicon and Site search in the site search tool (#1950)', () => {
     answers.push('Allow this change');
     await run('Favicon and search');
     expect(answers).toHaveLength(0);
-    expect(lastResult(adapter.requests[1])).toMatchObject({ ok: true });
+    expect(lastResult(adapter.requests[2])).toMatchObject({ ok: true });
     expect(set!.site).toMatchObject({
       favicon: icon,
       search: { provider: 'searchsocket', endpoint: 'https://search.example.org/api/search', pathPrefix: '/docs/', scrollToText: false }
     });
     expect(session.state.site.favicon ?? null).toBeNull();
     expect(session.state.site.search).toBeUndefined();
-    expect(lastResult(adapter.requests[3])).toMatchObject({
+    expect(lastResult(adapter.requests[4])).toMatchObject({
       error: { code: 'VALIDATION_FAILED', message: expect.stringContaining('favicon: no library image has the assetId "a_missing0"') }
     });
-    expect(lastResult(adapter.requests[4])).toMatchObject({
+    expect(lastResult(adapter.requests[5])).toMatchObject({
       error: { code: 'VALIDATION_FAILED', message: expect.stringContaining('send at least one setting') }
     });
     // SearchSocket with nowhere to ask is refused, with the rest of the call.
-    expect(lastResult(adapter.requests[5])).toMatchObject({
+    expect(lastResult(adapter.requests[6])).toMatchObject({
       error: {
         code: 'VALIDATION_FAILED',
         message: expect.stringContaining('search.endpoint: Upstash search (SearchSocket) needs the public search address')

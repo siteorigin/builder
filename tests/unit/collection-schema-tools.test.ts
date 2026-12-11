@@ -178,7 +178,9 @@ describe('define_collection', () => {
         capabilities: constrained,
         codeEnabled: false,
         definitionOps: false,
-        collectionRequest: true
+        collectionEntriesRequest: true,
+        collectionSchemaRequest: true,
+        collectionLayoutRequest: true
       })
     ];
     for (const run of runs) {
@@ -258,7 +260,9 @@ describe('define_collection', () => {
         capabilities: constrained,
         codeEnabled: false,
         definitionOps: false,
-        collectionRequest: true
+        collectionEntriesRequest: true,
+        collectionSchemaRequest: true,
+        collectionLayoutRequest: true
       }).tools.filter((t) => downstream.includes(t.name));
     expect(populated(now())).toEqual(populated(s));
     expect(populated(team())).toEqual(populated(s));
@@ -1625,7 +1629,9 @@ describe('the schemas a grammar-constrained model is offered', () => {
         capabilities: constrained,
         codeEnabled: false,
         definitionOps: false,
-        collectionRequest: true
+        collectionEntriesRequest: true,
+        collectionSchemaRequest: true,
+        collectionLayoutRequest: true
       }),
       toolsForRun({
         state: s,
@@ -1634,7 +1640,7 @@ describe('the schemas a grammar-constrained model is offered', () => {
         codeEnabled: false,
         definitionOps: false,
         page: { route: '/' },
-        collectionRequest: true
+        collectionSchemaRequest: true
       }),
       toolsForRun({
         state: s,
@@ -2076,10 +2082,21 @@ describe("a whole-site request and a collection's own layouts (#1408)", () => {
       capabilities: constrained,
       codeEnabled: false,
       definitionOps: false,
-      collectionRequest: true
+      collectionLayoutRequest: true
     });
     expect(small.mode).toBe('site');
     expect(small.tools.map((t) => t.name)).toEqual(expect.arrayContaining(['read_layout', 'edit_collection_layout']));
+    // The collection's shape alone brings none of its layouts (#5496): they are a group of their own.
+    expect(
+      toolsForRun({
+        state: s,
+        selection: null,
+        capabilities: constrained,
+        codeEnabled: false,
+        definitionOps: false,
+        collectionSchemaRequest: true
+      }).tools.map((t) => t.name)
+    ).not.toContain('edit_collection_layout');
     expect((small.tools.find((t) => t.name === 'read_layout')!.parameters as { required?: string[] }).required).toContain('owner');
     expect(JSON.stringify(small.tools.find((t) => t.name === 'edit_collection_layout')!.parameters)).not.toContain('"node.wrap"');
     for (const compact of [false, true]) expect(findForbiddenShapes(envelopeSchema(small.tools, { compact }))).toEqual([]);
@@ -2863,15 +2880,21 @@ describe('in an AI turn', () => {
     await env.send('Add a Client field', { scope: 'site', template: { collectionId: 'team', entryId: 'en_ana', name: 'Team' } });
     expect(env.events.some((e) => e.message?.questions?.length)).toBe(false);
     expect(env.session.state.collections.team.settings.fields.client).toMatchObject({ type: 'string' });
-    // A small model sent from the layout gets the collection tools too, whatever the request's words.
+    // A small model sent from the layout gets the layout tools too, whatever the request's words (#5496): the collection's
+    // shape stays on the request_tools menu.
     const small = await setup(team(), [() => finish('Looked.')], { contextWindowTokens: 12_000, maxOutputTokens: 2000 });
     await small.send('Put the client under the name', {
       scope: 'site',
       template: { collectionId: 'team', entryId: 'en_ana', name: 'Team' }
     });
-    expect(small.adapter.requests[0].tools.map((t) => t.name)).toEqual(
-      expect.arrayContaining(['define_collection', 'edit_collection_layout'])
-    );
+    const first = small.adapter.requests[0].tools;
+    expect(first.map((t) => t.name)).toEqual(expect.arrayContaining(['read_layout', 'edit_collection_layout']));
+    expect(first.map((t) => t.name)).not.toContain('define_collection');
+    const menu = (
+      first.find((t) => t.name === 'request_tools')?.parameters.properties as { groups: { items: { enum: string[] } } } | undefined
+    )?.groups.items.enum;
+    expect(menu).toContain('collection_schema');
+    expect(menu).not.toContain('collection_layouts');
     // Its words alone would not have offered them.
     expect(asksForCollection('Put the client under the name', team())).toBe(false);
   });

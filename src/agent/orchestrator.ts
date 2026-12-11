@@ -112,6 +112,7 @@ import {
   GROUP_IMPLIES,
   GROUP_TOOLS,
   offeredGroups,
+  groupHint,
   requestToolsTool,
   SCHEMA_GROUPS,
   TOOL_GROUPS,
@@ -2877,7 +2878,12 @@ export class Orchestrator extends ConversationStore {
         // The domains a small model's set leaves out to keep its window, and endpoints and the shop for every model
         // (#3863): each only where the run could be given its tools. A guest's run reaches no source, endpoint, store,
         // preview, History or export measurement of the host's.
-        case 'collections':
+        case 'collection_entries':
+        case 'collection_schema':
+        case 'collection_layouts':
+        case 'brand':
+        case 'seo':
+        case 'page_manage':
         case 'section_blocks':
         case 'advanced_styles':
           return !ask;
@@ -2945,7 +2951,13 @@ export class Orchestrator extends ConversationStore {
       // A conversation about rebuilding a site goes on offering it: "now do the pricing page".
       import_images: asksToImportImages(masked) || authorTexts.some((t) => asksToImportImages(maskMentions(t))),
       // The domains (#3863), a step sooner for a larger model's plain English request (see smallRun).
-      collections: collectionAsked,
+      collection_entries: collectionAsked,
+      collection_schema: collectionAsked,
+      collection_layouts: collectionAsked,
+      // A larger model's site run always has these (#5496), and a small model's chooses them itself (smallRun).
+      brand: false,
+      seo: false,
+      page_manage: false,
       data_sources: sourceAsked,
       remove_source: sourceAsked && asksToRemoveSource(gateText, session.state),
       api_endpoints: endpointAsked,
@@ -2985,7 +2997,25 @@ export class Orchestrator extends ConversationStore {
         branchGroups = { from: branchSources.size, groups: new Set(groupsForBranches([...branchSources.values()].map((b) => b.diff))) };
       return branchGroups.groups.has(g);
     };
-    const groupOpen = (g: ToolGroup): boolean => groupPossible(g) && (wordsOpen(g) || requested.has(g) || branchOpen(g));
+    /**
+     * The group a whole-site request's editor view is directly about, open from its first step whatever its words
+     * (#5496): the SEO view's search settings, the open post's entries and the open collection layout's layouts. Read
+     * against the run's reach now, so a run the author lets reach the whole site part way through opens it then.
+     */
+    const viewOpen = (g: ToolGroup): boolean => {
+      if (authority.kind !== 'site') return false;
+      switch (g) {
+        case 'seo':
+          return !!userMsg.context?.seo;
+        case 'collection_entries':
+          return !!userMsg.context?.post;
+        case 'collection_layouts':
+          return !!shownLayout;
+        default:
+          return false;
+      }
+    };
+    const groupOpen = (g: ToolGroup): boolean => groupPossible(g) && (wordsOpen(g) || requested.has(g) || branchOpen(g) || viewOpen(g));
     /** A write opened only by the model's reading of the request asks the author first, each time (CONFIRMED_GROUPS). */
     const confirmsWrite = (g: ToolGroup): boolean => CONFIRMED_GROUPS.has(g) && requested.has(g) && !groupAsked[g];
     /**
@@ -3375,9 +3405,12 @@ export class Orchestrator extends ConversationStore {
                 // A small site run sent with a post or layout open, or a component's design, is about it, whatever its words (#1961).
                 ...(open('components') || (authority.kind === 'site' && !!userMsg.context?.component) ? { componentRequest: true } : {}),
                 ...(svelteAsked ? { svelteRequest: true } : {}),
-                ...(open('collections') || (authority.kind === 'site' && (!!shownLayout || !!userMsg.context?.post))
-                  ? { collectionRequest: true }
-                  : {}),
+                ...(open('collection_entries') ? { collectionEntriesRequest: true } : {}),
+                ...(open('collection_schema') ? { collectionSchemaRequest: true } : {}),
+                ...(open('collection_layouts') ? { collectionLayoutRequest: true } : {}),
+                ...(open('brand') ? { brandRequest: true } : {}),
+                ...(open('seo') ? { seoRequest: true } : {}),
+                ...(open('page_manage') ? { pageManageRequest: true } : {}),
                 ...(open('data_sources') ? { sourceRequest: true } : {}),
                 ...(open('remove_source') ? { sourceRemoval: true } : {}),
                 ...(open('performance') ? { performanceRequest: true } : {}),
@@ -3688,6 +3721,11 @@ export class Orchestrator extends ConversationStore {
         return { owner: r.owner, nodeId: r.nodeId, details: 'not shown here: inspect_element reads it' };
       });
     };
+    /**
+     * Whether the SEO view's note may name the post writer: a small site run has it only with its entries (#5496), and
+     * until then the note points to request_tools.
+     */
+    const seoPosts = () => !(current.focused && current.mode === 'site') || current.tools.some((t) => t.name === 'upsert_collection_entry');
     /** This request's own message: what a new conversation would still have to send. */
     const requestMessage = () =>
       `${userMsg.text}\n\n<editor_context>\n${JSON.stringify(
@@ -3716,7 +3754,9 @@ export class Orchestrator extends ConversationStore {
                 { currentLayout: layoutGlance(readState(), shownLayout.owner, shownLayout.label, layoutChars, indent) }
               : ctx?.seo
                 ? // The SEO view's Overview or an archive (#1962): no page is in front, so none is named as the one in view.
-                  { seoView: seoViewGlance(readState(), ctx.seo) }
+                  {
+                    seoView: seoViewGlance(readState(), ctx.seo, seoPosts())
+                  }
                 : {
                     currentPage:
                       glance ??
@@ -3835,9 +3875,12 @@ export class Orchestrator extends ConversationStore {
     const openedGroups = () =>
       requested.size +
       TOOL_GROUPS.filter((g) => groupPossible(g) && branchOpen(g) && !requested.has(g)).length +
+      // And the editor view's own group (#5496), which a run widened to the whole site part way through opens then.
+      TOOL_GROUPS.filter((g) => groupPossible(g) && viewOpen(g) && !requested.has(g) && !branchOpen(g)).length +
       // inspect_variation, which a message sent into the run brings when it names the first branch.
       (branchSources.size && !delegation ? 1 : 0);
     let contextGroups = openedGroups();
+    let seoPostsShown = seoPosts();
     let groupsTurn = 0;
     items.push(requestItem);
     /** A message the author sent into the run (#4540), as the model hears it, with the items it names as they are now. */
@@ -6118,8 +6161,11 @@ export class Orchestrator extends ConversationStore {
         if (opened) {
           contextGroups = openedGroups();
           const historyNow = !historyShown && current.tools.some((t) => t.name === 'step_history');
+          // The SEO view's note names the post writer once the entries' group brought it.
+          const postsNow = !!ctx?.seo && seoPosts() !== seoPostsShown;
           const [nextExamples, nextBlueprints] = [examplesNow(), blueprintsNow()];
-          if (historyNow || JSON.stringify([nextExamples, nextBlueprints]) !== JSON.stringify([examples, blueprints])) {
+          if (historyNow || postsNow || JSON.stringify([nextExamples, nextBlueprints]) !== JSON.stringify([examples, blueprints])) {
+            seoPostsShown = seoPosts();
             historyShown = current.tools.some((t) => t.name === 'step_history');
             [examples, blueprints] = [nextExamples, nextBlueprints];
             requestItem.text = requestMessage();
@@ -6287,6 +6333,7 @@ export class Orchestrator extends ConversationStore {
                 {
                   wordsOpenedGroups: TOOL_GROUPS.filter((g) => groupPossible(g) && wordsOpen(g)),
                   branchGroups: TOOL_GROUPS.filter((g) => groupPossible(g) && branchOpen(g)),
+                  viewGroups: TOOL_GROUPS.filter((g) => groupPossible(g) && viewOpen(g)),
                   requestedGroups: TOOL_GROUPS.filter((g) => groupPossible(g) && requested.has(g)),
                   initialMenu
                 },
@@ -7363,7 +7410,9 @@ export class Orchestrator extends ConversationStore {
                 : !offered
                   ? // A question is never offered a change, so none can be made in it; elsewhere one may be offered once the scope widens.
                     stamp(
-                      toolError('INVALID_ARGUMENT', `Unknown tool "${call.name}".`, { recoverable: !(ask && mutating) }),
+                      toolError('INVALID_ARGUMENT', `Unknown tool "${call.name}".${groupHint(tools, call.name)}`, {
+                        recoverable: !(ask && mutating)
+                      }),
                       readRevision()
                     )
                   : outside

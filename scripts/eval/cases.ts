@@ -787,6 +787,8 @@ export const EVAL_CASES: EvalCase[] = [
       ];
     },
     script: () => [
+      // A small model's site run asks for the brand tool first (#5496): its first step keeps to pages.
+      () => [call('request_tools', { groups: ['brand'] })],
       () => [
         call('update_site_brand', {
           siteName: 'Harbour Plumbing',
@@ -1359,6 +1361,8 @@ export const EVAL_CASES: EvalCase[] = [
       ];
     },
     script: () => [
+      // A small model's site run asks for the entry tools first (#5496).
+      () => [call('request_tools', { groups: ['collection_entries'] })],
       () => [
         call('upsert_collection_entry', {
           collectionId: 'posts',

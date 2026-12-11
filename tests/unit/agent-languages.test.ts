@@ -5,7 +5,8 @@ import { type AgentImages, type AgentLibrary, type RunDelegation } from '@agent/
 import type { AgentModelAdapter } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
 import { type EditOperation } from '@shared/ops';
-import type { AssetRecord, InstanceNode } from '@shared/types';
+import type { AssetRecord, InstanceNode, ProjectState } from '@shared/types';
+import { applyOperations } from '@pipeline/apply';
 import { STYLE_PROPS } from '@shared/styles';
 import { CORE_STYLE_PROPS, CORE_STYLE_VALUE, STYLE_VALUE } from '@agent/selection';
 import { setup, FakeAdapter, call, calls, finish, useTempDirs } from './helpers/agent-harness';
@@ -311,8 +312,14 @@ describe('the tools a small model chooses for itself, in any language (#3863)', 
     ]) {
       const env = await setup(
         [
-          () => [call('t', 'request_tools', { groups: ['collections'] })],
-          () => [call('c', 'define_collection', { action: 'create', collectionId: 'ateliers', name: 'Ateliers', kind: 'structured' })],
+          () => [call('t', 'request_tools', { groups: ['collection_schema'] })],
+          // Its entries come on the menu once define_collection may name the collection it makes (#5496).
+          () => [
+            calls(
+              ['c', 'define_collection', { action: 'create', collectionId: 'ateliers', name: 'Ateliers', kind: 'structured' }],
+              ['t2', 'request_tools', { groups: ['collection_entries'] }]
+            )
+          ],
           () => [call('e', 'upsert_collection_entry', { collectionId: 'ateliers', title: 'Tournage' })],
           () => finish('OK.')
         ],
@@ -320,15 +327,23 @@ describe('the tools a small model chooses for itself, in any language (#3863)', 
       );
       await env.run(request);
       // The same first step whatever the language: none of the collection tools, and the group on the menu.
-      for (const name of COLLECTION_TOOLS) expect(offered(env.adapter), `${request}: ${name}`).not.toContain(name);
-      expect(menu(env.adapter), request).toContain('collections');
+      for (const name of [...COLLECTION_TOOLS, 'upsert_collection_entry'])
+        expect(offered(env.adapter), `${request}: ${name}`).not.toContain(name);
+      expect(menu(env.adapter), request).toContain('collection_schema');
       expect(resultOf(env.adapter, 't'), request).toMatchObject({
         ok: true,
-        opened: ['collections'],
-        tools: expect.arrayContaining(['define_collection', 'upsert_collection_entry'])
+        opened: ['collection_schema'],
+        tools: expect.arrayContaining(['define_collection', 'connect_collection_list'])
       });
-      for (const name of COLLECTION_TOOLS) expect(offered(env.adapter, 1), `${request}: ${name}`).toContain(name);
-      expect(menu(env.adapter, 1), request).not.toContain('collections');
+      // The collection's shape alone: its entries and layouts are asked for on their own.
+      for (const name of ['define_collection', 'connect_collection_list'])
+        expect(offered(env.adapter, 1), `${request}: ${name}`).toContain(name);
+      for (const name of ['upsert_collection_entry', 'edit_collection_layout'])
+        expect(offered(env.adapter, 1), `${request}: ${name}`).not.toContain(name);
+      expect(menu(env.adapter, 1), request).not.toContain('collection_schema');
+      expect(menu(env.adapter, 1), request).toEqual(expect.arrayContaining(['collection_entries', 'collection_layouts']));
+      expect(resultOf(env.adapter, 't2'), request).toMatchObject({ ok: true, opened: ['collection_entries'] });
+      expect(offered(env.adapter, 2), request).toContain('upsert_collection_entry');
       expect(resultOf(env.adapter, 'c'), request).toMatchObject({ ok: true });
       expect(resultOf(env.adapter, 'e'), request).toMatchObject({ ok: true });
       expect(
@@ -364,7 +379,7 @@ describe('the tools a small model chooses for itself, in any language (#3863)', 
     });
     const env = await setup(
       [
-        () => [call('t', 'request_tools', { groups: ['collections', 'import_images'] })],
+        () => [call('t', 'request_tools', { groups: ['collection_schema', 'seo', 'import_images'] })],
         () => [
           calls(
             ['c', 'define_collection', { action: 'create', collectionId: 'workshops', name: 'Workshops', kind: 'structured' }],
@@ -385,15 +400,16 @@ describe('the tools a small model chooses for itself, in any language (#3863)', 
     // An address the author did not write in full is shown to them first, however the tool was reached.
     expect(env.orch.answer(r.runId!, asked()!.id!, 'Download this image')).toBe(true);
     await env.idle();
-    // The site's settings and the library's images are a small site run's from its first step; the rest is asked for.
-    for (const name of ['update_site_seo', 'update_site_brand', 'search_assets']) expect(offered(env.adapter), name).toContain(name);
-    expect(menu(env.adapter)).toEqual(expect.arrayContaining(['collections', 'import_images']));
-    expect(offered(env.adapter)).not.toContain('import_remote_image');
-    expect(resultOf(env.adapter, 't')).toMatchObject({ ok: true, opened: ['collections', 'import_images'] });
+    // The library's images are a small site run's from its first step; the site's settings and the rest are asked for (#5496).
+    expect(offered(env.adapter)).toContain('search_assets');
+    for (const name of ['update_site_seo', 'update_site_brand', 'import_remote_image'])
+      expect(offered(env.adapter), name).not.toContain(name);
+    expect(menu(env.adapter)).toEqual(expect.arrayContaining(['collection_schema', 'seo', 'brand', 'import_images']));
+    expect(resultOf(env.adapter, 't')).toMatchObject({ ok: true, opened: ['collection_schema', 'seo', 'import_images'] });
     expect(resultOf(env.adapter, 't').tools).toEqual(expect.arrayContaining(['define_collection', 'import_remote_image']));
     // Only what was asked for: no other domain's tools come with them.
     expect(offered(env.adapter, 1)).toEqual(expect.arrayContaining(['define_collection', 'import_remote_image', 'update_site_seo']));
-    for (const name of ['upsert_managed_component', 'search_site_content', 'set_preview'])
+    for (const name of ['upsert_managed_component', 'search_site_content', 'set_preview', 'update_site_brand', 'edit_collection_layout'])
       expect(offered(env.adapter, 1), name).not.toContain(name);
     expect(pageTool(env.adapter, 1)).toBe(pageTool(env.adapter, 0));
     expect(fetched).toEqual([LOGO]);
@@ -501,7 +517,7 @@ describe('the tools a small model chooses for itself, in any language (#3863)', 
   });
 
   it('offers a live-session guest’s request the domains it could be given, never the host’s preview, History, sources or speed', async () => {
-    const env = await setup([() => [call('t', 'request_tools', { groups: ['collections'] })], () => finish('OK.')], {
+    const env = await setup([() => [call('t', 'request_tools', { groups: ['collection_schema'] })], () => finish('OK.')], {
       capabilities: SMALL
     });
     const delegation: RunDelegation = { guestName: 'Sam', grantId: 'g_1', accept: () => null, check: () => null };
@@ -515,13 +531,145 @@ describe('the tools a small model chooses for itself, in any language (#3863)', 
       )
     ).toMatchObject({ ok: true });
     await env.idle();
-    expect(menu(env.adapter)).toEqual(expect.arrayContaining(['collections', 'find_replace']));
+    expect(menu(env.adapter)).toEqual(expect.arrayContaining(['collection_schema', 'brand', 'seo', 'page_manage', 'find_replace']));
     // Nor a component's design, which a guest never changes.
     for (const g of ['preview', 'undo_redo', 'data_sources', 'performance', 'api_endpoints', 'open_page', 'import_images', 'components'])
       expect(menu(env.adapter), g).not.toContain(g);
     // What it is offered, it gets.
-    expect(resultOf(env.adapter, 't')).toMatchObject({ ok: true, opened: ['collections'] });
+    expect(resultOf(env.adapter, 't')).toMatchObject({ ok: true, opened: ['collection_schema'] });
     expect(offered(env.adapter, 1)).toContain('define_collection');
+  });
+
+  describe('collections, the brand, search settings and page management, each a group of its own (#5496)', () => {
+    /** The business starter with a blog of one published post, whose posts have pages of their own. */
+    const blogged = (s: ProjectState) => {
+      Object.assign(
+        s,
+        applyOperations(s, [
+          { type: 'collection.create', collectionId: 'posts' },
+          {
+            type: 'entry.create',
+            collectionId: 'posts',
+            entryId: 'en_one',
+            title: 'Opening day',
+            publishedAt: '2027-01-02',
+            draft: false,
+            body: ['We open on Saturday.']
+          }
+        ] as EditOperation[]).state
+      );
+    };
+    const GROUPS: Record<string, string[]> = {
+      collection_entries: [
+        'list_collection_entries',
+        'read_collection_entry',
+        'upsert_collection_entry',
+        'reorder_collection_entries',
+        'read_site_authors',
+        'update_site_authors'
+      ],
+      collection_schema: ['define_collection', 'connect_collection_list', 'update_collection_term'],
+      collection_layouts: ['read_layout', 'edit_collection_layout'],
+      brand: ['update_site_brand'],
+      seo: ['update_site_seo', 'update_page_seo', 'update_archive_seo', 'audit_seo', 'manage_redirects'],
+      page_manage: ['manage_pages', 'delete_page']
+    };
+    const DEFERRED = Object.values(GROUPS).flat();
+
+    it('starts a small site run without any of their tools, each group on the menu', async () => {
+      const env = await setup([() => finish('OK.')], { capabilities: SMALL, prepare: blogged });
+      await env.run('Make the hero heading shorter', { scope: 'site' });
+      for (const name of DEFERRED) expect(offered(env.adapter), name).not.toContain(name);
+      expect(offered(env.adapter)).toContain('upsert_page_with_sections');
+      expect(menu(env.adapter)).toEqual(expect.arrayContaining(Object.keys(GROUPS)));
+      // A site with no collection has no entries or layouts to offer yet: the collection's shape comes first.
+      const plain = await setup([() => finish('OK.')], { capabilities: SMALL });
+      await plain.run('Make the hero heading shorter', { scope: 'site' });
+      expect(menu(plain.adapter)).toEqual(expect.arrayContaining(['collection_schema', 'brand', 'seo', 'page_manage']));
+      for (const g of ['collection_entries', 'collection_layouts']) expect(menu(plain.adapter), g).not.toContain(g);
+    });
+
+    it.each(Object.keys(GROUPS))('opens %s alone with request_tools, bringing exactly its own tools', async (group) => {
+      const env = await setup([() => [call('t', 'request_tools', { groups: [group] })], () => finish('OK.')], {
+        capabilities: SMALL,
+        prepare: blogged
+      });
+      await env.run('Do what the author asked', { scope: 'site' });
+      expect(resultOf(env.adapter, 't')).toMatchObject({ ok: true, opened: [group] });
+      const before = offered(env.adapter, 0);
+      const added = offered(env.adapter, 1).filter((n) => !before.includes(n));
+      expect(added.sort()).toEqual([...GROUPS[group]].sort());
+      expect(menu(env.adapter, 1)).not.toContain(group);
+      for (const other of Object.keys(GROUPS).filter((g) => g !== group)) expect(menu(env.adapter, 1), other).toContain(other);
+      // Never carried to the next request.
+      await env.run('And now the footer', { scope: 'site' });
+      expect(menu(env.adapter, 2)).toContain(group);
+      for (const name of GROUPS[group]) expect(offered(env.adapter, 2), name).not.toContain(name);
+    });
+
+    it('opens the group the editor view a whole-site request comes from is about, from its first step, and only it', async () => {
+      /** The deferred tools a step was sent, and the groups on its menu, of these six. */
+      const deferred = (adapter: FakeAdapter, i = 0) =>
+        offered(adapter, i)
+          .filter((n) => DEFERRED.includes(n))
+          .sort();
+      const closed = (adapter: FakeAdapter, i = 0) =>
+        menu(adapter, i)
+          .filter((g) => g in GROUPS)
+          .sort();
+      const others = (g: string) =>
+        Object.keys(GROUPS)
+          .filter((x) => x !== g)
+          .sort();
+      /** The editor context of the request the step sent. */
+      const sent = (adapter: FakeAdapter, i: number) =>
+        (adapter.requests[i].items.find((it) => it.kind === 'user' && it.text.includes('<editor_context>')) as { text: string }).text;
+      // The SEO view's Overview: its search settings.
+      const seo = await setup([() => [call('t', 'request_tools', { groups: ['collection_entries'] })], () => finish('OK.')], {
+        capabilities: SMALL,
+        prepare: blogged
+      });
+      await seo.run('Fix the findings', { scope: 'site', seo: { view: 'overview' } });
+      expect(deferred(seo.adapter)).toEqual([...GROUPS.seo].sort());
+      expect(closed(seo.adapter)).toEqual(others('seo'));
+      // Its note points to the group that brings the post writer, and names the writer once it has come.
+      expect(sent(seo.adapter, 0)).toContain('request_tools collection_entries');
+      expect(sent(seo.adapter, 0)).not.toContain('upsert_collection_entry a post');
+      expect(sent(seo.adapter, 1)).toContain('upsert_collection_entry a post');
+      expect(sent(seo.adapter, 1)).not.toContain('request_tools collection_entries');
+      // A post open in the Posts workspace, widened to the whole site: its entries, not the collection's shape.
+      const post = await setup([() => finish('OK.')], { capabilities: SMALL, prepare: blogged });
+      await post.run('Tidy this post', { scope: 'site', post: { collectionId: 'posts', entryId: 'en_one', title: 'Opening day' } });
+      expect(deferred(post.adapter)).toEqual([...GROUPS.collection_entries].sort());
+      expect(closed(post.adapter)).toEqual(others('collection_entries'));
+      // The posts' entry layout open on the canvas, widened to the whole site: its layouts.
+      const layout = await setup([() => finish('OK.')], { capabilities: SMALL, prepare: blogged });
+      await layout.run('Tighten the layout', {
+        scope: 'site',
+        template: { collectionId: 'posts', entryId: 'en_one', name: 'Posts' }
+      });
+      expect(deferred(layout.adapter)).toEqual([...GROUPS.collection_layouts].sort());
+      expect(closed(layout.adapter)).toEqual(others('collection_layouts'));
+    });
+
+    it('keeps a larger model’s site run as it was: every one of these tools from its first step', async () => {
+      const env = await setup([() => finish('OK.')], { prepare: blogged });
+      await env.run('Make the hero heading shorter', { scope: 'site' });
+      for (const name of [
+        'update_site_brand',
+        'update_site_seo',
+        'update_page_seo',
+        'update_archive_seo',
+        'audit_seo',
+        'define_collection',
+        'connect_collection_list',
+        'update_collection_term',
+        'upsert_collection_entry',
+        'edit_collection_layout'
+      ])
+        expect(offered(env.adapter), name).toContain(name);
+      for (const g of Object.keys(GROUPS)) expect(menu(env.adapter), g).not.toContain(g);
+    });
   });
 });
 

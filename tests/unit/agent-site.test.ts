@@ -763,6 +763,16 @@ describe('search and AI-agent settings (#598)', () => {
     it(`sets a page's search settings and the site's identity, crawler policy and llms.txt in one undoable change, for ${label}`, async () => {
       const env = await setup(
         [
+          // A small model's site run asks for the search settings first (#5496).
+          ...(label === 'a cloud model'
+            ? []
+            : [
+                (req: CanonicalModelRequest) => {
+                  const names = req.tools.map((t) => t.name);
+                  for (const name of ['update_page_seo', 'update_site_seo']) expect(names).not.toContain(name);
+                  return [call('rt', 'request_tools', { groups: ['seo'] })];
+                }
+              ]),
           (req) => {
             const names = req.tools.map((t) => t.name);
             expect(names).toEqual(expect.arrayContaining(['update_page_seo', 'update_site_seo']));
@@ -1223,7 +1233,13 @@ describe('search and AI-agent settings (#598)', () => {
       const ask = toolsForRun({ ...base, selection: null, ask: true });
       for (const r of [selection, ask])
         for (const n of ['update_page_seo', 'update_site_seo']) expect(names(r), `${r.mode} ${capabilities.toolCalling}`).not.toContain(n);
-      expect(names(toolsForRun({ ...base, selection: null }))).toEqual(expect.arrayContaining(['update_page_seo', 'update_site_seo']));
+      // A small site run has them once it opens the seo group (#5496); a larger one always.
+      const site = names(toolsForRun({ ...base, selection: null }));
+      if (capabilities === local) for (const n of ['update_page_seo', 'update_site_seo']) expect(site).not.toContain(n);
+      else expect(site).toEqual(expect.arrayContaining(['update_page_seo', 'update_site_seo']));
+      expect(names(toolsForRun({ ...base, selection: null, seoRequest: true }))).toEqual(
+        expect.arrayContaining(['update_page_seo', 'update_site_seo'])
+      );
       const page = names(toolsForRun({ ...base, selection: null, page: { route: '/about/' } }));
       expect(page).toContain('update_page_seo');
       expect(page).not.toContain('update_site_seo');
@@ -1247,7 +1263,8 @@ describe('search and AI-agent settings (#598)', () => {
   it('gives every SEO tool a schema a grammar compiles as it is, with no open values', () => {
     const state = createStarterState('business', 'Test', false);
     for (const capabilities of [{ toolCalling: 'native' as const, contextWindowTokens: 400_000 }, local]) {
-      const base = { state, selection: null, capabilities, codeEnabled: false, definitionOps: false };
+      // Offered as a small site run has them once it opens their groups (#5496).
+      const base = { state, selection: null, capabilities, codeEnabled: false, definitionOps: false, seoRequest: true, brandRequest: true };
       const offered = [...toolsForRun(base).tools, ...toolsForRun({ ...base, page: { route: '/about/' } }).tools].filter((t) =>
         ['update_page_seo', 'update_site_seo', 'upsert_page_with_sections', 'update_site_brand'].includes(t.name)
       );

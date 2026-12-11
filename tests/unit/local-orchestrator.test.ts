@@ -126,6 +126,9 @@ const setHeaderName = (header: string, name: string, revision = 0) => ({
   operations: [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header, prop: 'siteName', value: name }]
 });
 const rename = (siteName: string) => ({ siteName });
+/** A small site run's brand tool comes once it asks for it (#5496): the step before a rename. */
+const brandGroup = () => envelopeReply('request_tools', { groups: ['brand'] }, 'Getting the brand tool');
+const brandGroupCall = () => toolCallReply('request_tools', { groups: ['brand'] }, { id: 'call_brand' });
 const headerName = (session: ProjectSession, header: string) =>
   (session.state.site.shell.header.nodes[header] as { props: Record<string, unknown> }).props.siteName;
 const toolResults = () =>
@@ -154,6 +157,7 @@ describe('orchestrator with constrained JSON', () => {
     const before = headerName(session, header);
     server.script(
       envelopeReply('read_project', {}, 'Reading the project'),
+      brandGroup(),
       envelopeReply('update_site_brand', rename('Harbor Coffee'), 'Renaming the site'),
       envelopeReply('finish', { message: 'Renamed the site to Harbor Coffee.' })
     );
@@ -362,6 +366,7 @@ describe('orchestrator with constrained JSON', () => {
     const { session, run, header } = await setup();
     const before = headerName(session, header);
     server.script(
+      brandGroup(),
       envelopeReply('update_site_brand', { siteName: 'Nope', headingFont: 'Comic Sans' }),
       envelopeReply('finish', { message: 'That font is not available.' })
     );
@@ -383,6 +388,7 @@ describe('orchestrator with constrained JSON', () => {
     const { session, run, header } = await setup();
     const whole = JSON.stringify({ brief_status: 'Working', action: { tool: 'update_site_brand', args: rename('Cut off') } });
     server.script(
+      brandGroup(),
       textReply(whole.slice(0, whole.length - 20), { finish: 'length' }),
       envelopeReply('update_site_brand', rename('Whole')),
       envelopeReply('finish', { message: 'Renamed.' })
@@ -395,7 +401,11 @@ describe('orchestrator with constrained JSON', () => {
 
   it('validates arguments against the tool schema before anything changes', async () => {
     const { session, run } = await setup();
-    server.script(envelopeReply('update_site_brand', { siteName: 5 }), envelopeReply('finish', { message: 'Could not apply that.' }));
+    server.script(
+      brandGroup(),
+      envelopeReply('update_site_brand', { siteName: 5 }),
+      envelopeReply('finish', { message: 'Could not apply that.' })
+    );
     const { result } = await run('Rename the site');
     expect(result?.status).toBe('no-changes');
     expect(session.revision).toBe(0);
@@ -415,6 +425,7 @@ describe('orchestrator with constrained JSON', () => {
   it('applies nothing from a complete action that was still cut off', async () => {
     const { session, run, header } = await setup();
     server.script(
+      brandGroup(),
       envelopeReply('update_site_brand', rename('Cut off'), 'Working', { finish: 'length' }),
       envelopeReply('finish', { message: 'Stopped.' })
     );
@@ -437,7 +448,7 @@ describe('orchestrator with constrained JSON', () => {
   it('rolls an edit back when the model stalls later in the run', async () => {
     const { session, run, header } = await setup({}, { firstTokenTimeoutMs: 80, idleTimeoutMs: 80 });
     const before = headerName(session, header);
-    server.script(envelopeReply('update_site_brand', rename('Half done')), {
+    server.script(brandGroup(), envelopeReply('update_site_brand', rename('Half done')), {
       frames: [sseChunk({ role: 'assistant' }), sseChunk({ content: 'x' })],
       stallAfter: 1
     });
@@ -461,7 +472,7 @@ describe('orchestrator with constrained JSON', () => {
       const from = realNow();
       let asked: number | null = null;
       vi.spyOn(Date, 'now').mockImplementation(() => (asked === null ? from : realNow() - (asked - from)));
-      server.script(envelopeReply('update_site_brand', rename('Harbor Coffee'), 'Renaming the site'), () => {
+      server.script(brandGroup(), envelopeReply('update_site_brand', rename('Harbor Coffee'), 'Renaming the site'), () => {
         asked = realNow();
         return { frames: [sseChunk({ role: 'assistant' })], endless: { frame: sseChunk({ content: ' and more' }), everyMs: 20 } };
       });
@@ -471,7 +482,7 @@ describe('orchestrator with constrained JSON', () => {
       expect(headerName(session, header)).toBe('Harbor Coffee');
       // The cut reply's connection closes as the abort reaches the socket, which a loaded runner can take a moment over.
       await expect.poll(() => server.disconnects, { timeout: 10_000 }).toBe(1);
-      expect(server.requests.filter((r) => r.method === 'POST')).toHaveLength(2);
+      expect(server.requests.filter((r) => r.method === 'POST')).toHaveLength(3);
       expect((await session.undoGroup(runId)).ok).toBe(true);
       expect(headerName(session, header)).toBe(before);
     } finally {
@@ -503,6 +514,7 @@ describe('orchestrator with native tool calls', () => {
   it('applies each edit even when the server repeats its tool call ID', async () => {
     const { session, run, header } = await setup({ toolMode: 'native' });
     server.script(
+      brandGroupCall(),
       toolCallReply('update_site_brand', rename('First'), { id: 'call_0' }),
       toolCallReply('update_site_brand', rename('Second'), { id: 'call_0' }),
       textReply('Renamed twice.')
@@ -516,6 +528,7 @@ describe('orchestrator with native tool calls', () => {
   it('asks a strict chat template for smaller steps after a cut-off reply that followed a tool result', async () => {
     const { session, run, header } = await setup({ toolMode: 'native' });
     server.script(
+      brandGroupCall(),
       toolCallReply('update_site_brand', rename('Harbor Coffee')),
       textReply('Now the pages', { finish: 'length' }),
       textReply('Renamed the site.')
@@ -524,18 +537,28 @@ describe('orchestrator with native tool calls', () => {
     expect(result).toMatchObject({ status: 'completed', summary: 'Renamed the site.' });
     expect(headerName(session, header)).toBe('Harbor Coffee');
     const sent = server.requests.filter((r) => r.method === 'POST').map((r) => r.body.messages);
-    expect(sent).toHaveLength(3);
+    expect(sent).toHaveLength(4);
     for (const messages of sent) renderStrictTemplate(messages);
-    expect(sent[2].map((m: { role: string }) => m.role)).toEqual(['system', 'user', 'assistant', 'tool', 'assistant', 'user']);
+    expect(sent[3].map((m: { role: string }) => m.role)).toEqual([
+      'system',
+      'user',
+      'assistant',
+      'tool',
+      'assistant',
+      'tool',
+      'assistant',
+      'user'
+    ]);
     // The cut-off reply is never replayed: a short bridge stands between the result and the request for smaller steps.
-    expect(sent[2][4]).toEqual({ role: 'assistant', content: 'I have read the results.' });
-    expect(JSON.stringify(sent[2])).not.toContain('Now the pages');
-    expect(sent[2].at(-1).content).toMatch(/^Your last response reached the output limit.*smaller steps/s);
+    expect(sent[3][6]).toEqual({ role: 'assistant', content: 'I have read the results.' });
+    expect(JSON.stringify(sent[3])).not.toContain('Now the pages');
+    expect(sent[3].at(-1).content).toMatch(/^Your last response reached the output limit.*smaller steps/s);
   });
 
   it('recovers from malformed fragmented arguments', async () => {
     const { session, run, header } = await setup({ toolMode: 'native' });
     server.script(
+      brandGroupCall(),
       toolCallReply('update_site_brand', '{"siteName": "unterminated'),
       toolCallReply('update_site_brand', rename('Fixed')),
       textReply('Renamed.')
@@ -792,7 +815,7 @@ describe('the loaded context window', () => {
 
   it('keeps the valid work when the context fills up after a change', async () => {
     const { session, run, header } = await setup();
-    server.script(envelopeReply('update_site_brand', rename('Kept')), llamaOverflow(9000, 8192));
+    server.script(brandGroup(), envelopeReply('update_site_brand', rename('Kept')), llamaOverflow(9000, 8192));
     const { result } = await run('Rename the site');
     expect(result).toMatchObject({ status: 'partial', incomplete: true, canUndo: true });
     expect(headerName(session, header)).toBe('Kept');
@@ -1348,15 +1371,17 @@ describe('what a constrained local run sends first (#364)', () => {
 
   /**
    * The first request a constrained run of this kind sends, with the selection it was sent: made once for each kind,
-   * for the test of what it sends and the test of its budget.
+   * for the test of what it sends and the test of its budget. With `groups`, the one after it asks for them with
+   * request_tools (#5496).
    */
   const sentFirst = new Map<string, ReturnType<typeof sendFirst>>();
-  const firstRequest = (label: string, code: boolean) => {
-    const key = `${label}:${code}`;
-    if (!sentFirst.has(key)) sentFirst.set(key, sendFirst(label, code));
+  const firstRequest = (label: string, code: boolean, groups?: string[]) => {
+    const key = `${label}:${code}:${(groups ?? []).join(',')}`;
+    if (!sentFirst.has(key)) sentFirst.set(key, sendFirst(label, code, groups));
     return sentFirst.get(key)!;
   };
-  const sendFirst = async (label: string, code: boolean) => {
+  const sendFirst = async (label: string, code: boolean, groups?: string[]) => {
+    const sentBefore = server.requests.length;
     const { session, run } = await setup({ toolMode: 'constrained-json' }, {}, code);
     const home = session.state.pages[session.state.site.homePageId];
     const section = home.nodes[home.rootIds[0]] as { id: string; definitionId: string };
@@ -1368,7 +1393,10 @@ describe('what a constrained local run sends first (#364)', () => {
         : label === 'part'
           ? { owner: { kind: 'page', id: home.id }, instancePath: [section.id], nodeId: def.parts.heading.nodeId, partId: 'heading' }
           : null;
-    server.script(envelopeReply('finish', { message: 'Done.' }));
+    server.script(
+      ...(groups ? [envelopeReply('request_tools', { groups }, 'Getting the tools')] : []),
+      envelopeReply('finish', { message: 'Done.' })
+    );
     await run(
       'Hello',
       selection,
@@ -1377,7 +1405,7 @@ describe('what a constrained local run sends first (#364)', () => {
       undefined,
       label === 'page' ? 'page' : undefined
     );
-    const body = server.requests.find((r) => r.method === 'POST')!.body;
+    const body = server.requests.slice(sentBefore).filter((r) => r.method === 'POST')[groups ? 1 : 0]!.body;
     return { body, home, selection };
   };
 
@@ -1450,7 +1478,18 @@ describe('what a constrained local run sends first (#364)', () => {
     label: string,
     { code, audit, seo, background, theme, keep, palette, container, source, grid, start, effects }: (typeof BUDGETS)[keyof typeof BUDGETS]
   ) => {
-    const { body, home, selection } = await firstRequest(label, code);
+    const { body: first, home, selection } = await firstRequest(label, code);
+    // A small site run's first step offers none of the site's brand or search settings (#5496): they come once it asks
+    // for them, and their room is measured there.
+    const site = label.startsWith('site');
+    if (site)
+      for (const name of ['"audit_seo"', '"update_page_seo"', '"update_site_seo"', '"update_site_brand"'])
+        expect(JSON.stringify(first.response_format).includes(name), `${label}: ${name}`).toBe(false);
+    // The first step itself is still the strict grammar in its compact form.
+    expect(first.response_format.type).toBe('json_schema');
+    expect(JSON.stringify(first.response_format.json_schema.schema)).not.toContain('"type":"string","enum"');
+    expect(findForbiddenShapes(first.response_format.json_schema.schema)).toEqual([]);
+    const body = site ? (await firstRequest(label, code, ['brand', 'seo'])).body : first;
     // The room is made only where the tool is offered.
     expect(JSON.stringify(body.response_format).includes('"audit_seo"'), label).toBe(audit > 0);
     expect(JSON.stringify(body.response_format).includes('"backgroundImage"'), label).toBe(background > 0);
@@ -1485,7 +1524,7 @@ describe('what a constrained local run sends first (#364)', () => {
     expect(body.response_format.type).toBe('json_schema');
     expect(JSON.stringify(body.response_format.json_schema.schema)).not.toContain('"type":"string","enum"');
     expect(findForbiddenShapes(body.response_format.json_schema.schema)).toEqual([]);
-    const context = JSON.parse(/<editor_context>\n(\{.*\})\n<\/editor_context>/s.exec(body.messages.at(-1).content)![1]);
+    const context = JSON.parse(/<editor_context>\n(\{.*\})\n<\/editor_context>/s.exec(first.messages.at(-1).content)![1]);
     expect(context.selection === null, label).toBe(!selection);
     if (selection) expect(context.selection.currentProps ?? context.selection.node.props).toHaveProperty('heading');
     expect(context.allowedScope, label).toMatch(
@@ -1578,8 +1617,14 @@ describe('what a constrained local run sends first (#364)', () => {
       const { session, run } = await setup({ toolMode });
       server.script(
         ...(toolMode === 'native'
-          ? [toolCallReply('update_page_seo', pageArgs), toolCallReply('update_site_seo', siteArgs), textReply('Done.')]
+          ? [
+              toolCallReply('request_tools', { groups: ['seo'] }, { id: 'call_seo' }),
+              toolCallReply('update_page_seo', pageArgs),
+              toolCallReply('update_site_seo', siteArgs),
+              textReply('Done.')
+            ]
           : [
+              envelopeReply('request_tools', { groups: ['seo'] }, 'Getting the search settings tools'),
               envelopeReply('update_page_seo', pageArgs),
               envelopeReply('update_site_seo', siteArgs),
               envelopeReply('finish', { message: 'Done.' })
@@ -1587,8 +1632,9 @@ describe('what a constrained local run sends first (#364)', () => {
       );
       const { result } = await run('Make the site findable');
       expect(result?.status, toolMode).toBe('completed');
-      // Each reply is one the model could really have sent: it fits the grammar, or the tool's own schema, as sent.
-      const first = server.requests.slice(sentBefore).find((r) => r.method === 'POST')!.body;
+      // Each reply is one the model could really have sent: it fits the grammar, or the tool's own schema, as sent in the
+      // step after the run asked for the search settings' tools (#5496).
+      const first = server.requests.slice(sentBefore).filter((r) => r.method === 'POST')[1]!.body;
       for (const [tool, args] of [
         ['update_page_seo', pageArgs],
         ['update_site_seo', siteArgs]
@@ -1819,6 +1865,7 @@ describe('a request that fails on the local setup (#83)', () => {
     const { session, run, header } = await setup();
     const before = headerName(session, header);
     server.script(
+      brandGroup(),
       envelopeReply('update_site_brand', rename('Harbor Coffee'), 'Renaming the site'),
       rejected('the model crashed'),
       rejected('the model crashed')

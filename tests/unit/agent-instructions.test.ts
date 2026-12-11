@@ -392,13 +392,13 @@ describe('a page for each item of a list (#2536)', () => {
     ['a native model', undefined],
     ['a grammar-constrained model', 'constrained-json' as const]
   ])('tells %s to offer a collection or separate pages, and to publish the items it moves', async (_, toolCalling) => {
-    // A small model asks for the collection tools first (#3863).
+    // A small model asks for the collection's shape first (#3863, #5496).
     const req = await firstRequest(
       'hey, please add a page for each one of these',
       () => ({ scope: 'site' }),
       true,
       toolCalling,
-      toolCalling ? ['collections'] : []
+      toolCalling ? ['collection_schema'] : []
     );
     expect(req.tools.map((t) => t.name)).toEqual(
       expect.arrayContaining(['define_collection', 'connect_collection_list', 'request_clarification'])

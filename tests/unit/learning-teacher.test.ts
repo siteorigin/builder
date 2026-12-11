@@ -161,7 +161,7 @@ const requestTools = (tools: readonly ToolDefinition[]) => {
 };
 const userText = (req: CanonicalModelRequest) => (req.items.find((i) => i.kind === 'user') as { text: string }).text;
 
-const SCRIPT = (): Turn[] => [() => call('t', 'request_tools', { groups: ['collections'] }), () => finish('Done.')];
+const SCRIPT = (): Turn[] => [() => call('t', 'request_tools', { groups: ['collection_schema'] }), () => finish('Done.')];
 const REQUEST = 'Add a list of our workshops to the site.';
 const MINIMAL_START = "You are SiteOrigin Builder's assistant. The user's message ends with <editor_context>";
 
@@ -180,9 +180,9 @@ describe('teacher mode on a frontier model (#4919)', () => {
     expect(hosted).toHaveLength(2);
     expect(taught).toHaveLength(2);
     // request_tools opened the group between the two steps: its tools come only with the second.
-    expect(menu(hosted[0])).toContain('collections');
+    expect(menu(hosted[0])).toContain('collection_schema');
     expect(names(hosted[0])).not.toContain('define_collection');
-    expect(menu(hosted[1])).not.toContain('collections');
+    expect(menu(hosted[1])).not.toContain('collection_schema');
     expect(names(hosted[1])).toContain('define_collection');
     const records = lines(teacherDir).filter((r) => r.type === 'request');
     expect(records).toHaveLength(2);
@@ -214,11 +214,12 @@ describe('teacher mode on a frontier model (#4919)', () => {
         studentModel: 'siteorigin-qwen4-35b-a4b',
         toolMode: 'site',
         focused: true,
-        groups: i === 0 ? [] : ['collections'],
+        groups: i === 0 ? [] : ['collection_schema'],
         toolsDigest: toolsDigest(t.tools),
         wordsOpenedGroups: [],
         branchGroups: [],
-        requestedGroups: i === 0 ? [] : ['collections'],
+        viewGroups: [],
+        requestedGroups: i === 0 ? [] : ['collection_schema'],
         initialMenu: menu(hosted[0])
       });
       // The teacher is told what each group it may ask for is for; the student names them alone, in brief.
@@ -266,6 +267,27 @@ describe('teacher mode on a frontier model (#4919)', () => {
     expect(record.teacher).toMatchObject({ toolMode: 'ask', groups: [] });
   });
 
+  it('records the group the SEO view opens as the view’s, not the words’ or the run’s (#5496)', async () => {
+    const state = createStarterState('business', 'Test', false);
+    const dir = join(scratch('so-teacher-view'), 'learning');
+    const taught = (
+      await runOn(state, 'openai', FRONTIER, [() => finish('Done.')], 'Fix the findings.', {
+        learning: recorder(dir, 'siteorigin'),
+        context: { scope: 'site', seo: { view: 'overview' } }
+      })
+    ).requests;
+    expect(names(taught[0])).toContain('update_site_seo');
+    expect(menu(taught[0])).not.toContain('seo');
+    const [record] = lines(dir).filter((r) => r.type === 'request');
+    expect(record.teacher).toMatchObject({
+      groups: ['seo'],
+      wordsOpenedGroups: [],
+      branchGroups: [],
+      viewGroups: ['seo'],
+      requestedGroups: []
+    });
+  });
+
   it("opens no group for the author's words, which the teacher asks for itself, and records where each came from (#5498)", async () => {
     const state = createStarterState('business', 'Test', false);
     const dir = join(scratch('so-teacher-words'), 'learning');
@@ -295,6 +317,7 @@ describe('teacher mode on a frontier model (#4919)', () => {
       groups: [],
       wordsOpenedGroups: [],
       branchGroups: [],
+      viewGroups: [],
       requestedGroups: [],
       initialMenu: menu(taught[0])
     });
@@ -303,6 +326,7 @@ describe('teacher mode on a frontier model (#4919)', () => {
       groups: opened,
       wordsOpenedGroups: [],
       branchGroups: [],
+      viewGroups: [],
       requestedGroups: opened,
       initialMenu: menu(taught[0])
     });

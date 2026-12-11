@@ -359,7 +359,8 @@ describe('update_site_seo with no host to choose (#3101)', () => {
       selection: null,
       capabilities: { toolCalling: 'constrained-json', contextWindowTokens: 8000 },
       codeEnabled: false,
-      definitionOps: false
+      definitionOps: false,
+      seoRequest: true
     });
     expect(small.focused).toBe(true);
     expect(JSON.stringify(small.tools.find((t) => t.name === 'update_site_seo')!.parameters)).not.toContain('redirectHost');

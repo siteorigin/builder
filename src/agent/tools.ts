@@ -2276,10 +2276,15 @@ function entryWrite(state: ProjectState, open = false): ToolDefinition[] {
   };
   if (!hasCollections(state)) return [upsert];
   const companions = collectionCompanionSchemas(state, open);
+  return [upsert, { name: 'reorder_collection_entries', ...describe('reorder_collection_entries'), parameters: companions.reorder }];
+}
+
+/** The tool that renames or removes a collection's term (#1953), while the project has a collection whose terms already
+ *  exist: in a small run, with the collection's shape (collection_schema, #5496) rather than its entries. */
+function termTools(state: ProjectState, open = false): ToolDefinition[] {
+  if (!hasCollections(state)) return [];
   return [
-    upsert,
-    { name: 'reorder_collection_entries', ...describe('reorder_collection_entries'), parameters: companions.reorder },
-    { name: 'update_collection_term', ...describe('update_collection_term'), parameters: companions.term }
+    { name: 'update_collection_term', ...describe('update_collection_term'), parameters: collectionCompanionSchemas(state, open).term }
   ];
 }
 
@@ -2769,9 +2774,21 @@ function runTools(opts: {
   entry?: { collectionId: string; entryId: string } | null;
   /** The collection layout a run is limited to (sent while it was open on the canvas): it reads and writes only that layout. */
   layout?: { owner: LayoutOwner } | null;
-  /** The request typed into the chat asks for a collection (see asksForCollection): a small site run is offered the
-   *  collection tools, which it otherwise leaves out to keep its window for pages. */
-  collectionRequest?: boolean;
+  /** The run opened collection_entries (#5496): a small site run is offered the entry tools and the site's authors,
+   *  which it otherwise leaves out to keep its window for pages. */
+  collectionEntriesRequest?: boolean;
+  /** The run opened collection_schema: a small run is offered define_collection, update_collection_term and
+   *  connect_collection_list, and its entry and layout tools may name a collection it makes. */
+  collectionSchemaRequest?: boolean;
+  /** The run opened collection_layouts: a small site run is offered read_layout and edit_collection_layout. */
+  collectionLayoutRequest?: boolean;
+  /** The run opened brand (#5496): a small site run is offered update_site_brand. */
+  brandRequest?: boolean;
+  /** The run opened seo: a small site run is offered the site's, a page's and an archive's search settings, audit_seo
+   *  and manage_redirects. */
+  seoRequest?: boolean;
+  /** The run opened page_manage: a small site run is offered manage_pages and delete_page. */
+  pageManageRequest?: boolean;
   /** The request asks about an external source (see asksForSource): a small site run is offered the source tools, and
    *  every site run connect_external_source and, while the project has a source, sync_external_source (#1964). */
   sourceRequest?: boolean;
@@ -2996,7 +3013,7 @@ function runTools(opts: {
     // A feed of posts is placed with the page tool; the posts themselves can be read, and are changed once widened.
     const updates = pageId ? update({ kind: 'page', pageId, sectionsOnly: focused }) : [];
     // A list on the page shows a collection's entries through connect_collection_list, for this page's own sections.
-    const lists = pageId && (!focused || opts.collectionRequest) ? connectListTools(state, { kind: 'page', id: pageId }) : [];
+    const lists = pageId && (!focused || opts.collectionSchemaRequest) ? connectListTools(state, { kind: 'page', id: pageId }) : [];
     return {
       tools: [upsert, ...seo, ...own, ...content, ...updates, ...lists, ...entryReads(state)],
       mode: 'page',
@@ -3004,10 +3021,18 @@ function runTools(opts: {
       code: codeEnabled
     };
   }
-  const collections = !focused || !!opts.collectionRequest;
-  // Widened from a section that lists items (#2536), the run may be asked to move them into a collection: a small one
-  // gets the tools that make, fill and show one, and the collection's layouts only once the request asks about one.
-  const defines = collections || selectionHasList(state, opts.widened);
+  // A small model's collections come in three groups, each only once the run opens it (#5496): the entries and their
+  // authors, the collection's shape with its terms and lists, and its layouts. Widened from a section that lists items
+  // (#2536), the run may be asked to move them into a collection: a small one gets the tools that make, fill and show
+  // one, and the collection's layouts only once it asks for them.
+  const listed = selectionHasList(state, opts.widened);
+  const defines = !focused || !!opts.collectionSchemaRequest || listed;
+  const entries = !focused || !!opts.collectionEntriesRequest || listed;
+  const layouts = !focused || !!opts.collectionLayoutRequest;
+  // So are the site's brand, its search settings and the tools that delete, copy and arrange its pages (#5496), which
+  // a larger model always has.
+  const brand = !focused || !!opts.brandRequest;
+  const seo = !focused || !!opts.seoRequest;
   const macros: ToolDefinition[] = [
     {
       name: 'upsert_page_with_sections',
@@ -3016,38 +3041,49 @@ function runTools(opts: {
       parameters: upsertToolSchema(state, undefined, focused, !!opts.blockRequest, offerShop, compactPageTool(capabilities, 'site'))
     },
     // A focused run's site tools also set the site settings a large model sends as operations (#1950).
-    {
-      name: 'update_site_brand',
-      ...describe('update_site_brand'),
-      ...(focused ? { description: BRAND_FOCUSED_DESCRIPTION } : {}),
-      parameters: brandToolSchema(state, focused)
-    },
-    { name: 'update_page_seo', ...describe('update_page_seo'), parameters: pageSeoToolSchema() },
-    {
-      name: 'update_site_seo',
-      ...describe('update_site_seo'),
-      ...(focused ? { description: SITE_SEO_FOCUSED_DESCRIPTION } : {}),
-      parameters: siteSeoToolSchema(focused)
-    },
-    // A collection's index and its category and tag archives say what their collection and terms do (#1962).
-    ...(Object.keys(state.collections ?? {}).length
-      ? [{ name: 'update_archive_seo', ...describe('update_archive_seo'), parameters: archiveSeoToolSchema() }]
+    ...(brand
+      ? [
+          {
+            name: 'update_site_brand',
+            ...describe('update_site_brand'),
+            ...(focused ? { description: BRAND_FOCUSED_DESCRIPTION } : {}),
+            parameters: brandToolSchema(state, focused)
+          }
+        ]
+      : []),
+    ...(seo
+      ? [
+          { name: 'update_page_seo', ...describe('update_page_seo'), parameters: pageSeoToolSchema() },
+          {
+            name: 'update_site_seo',
+            ...describe('update_site_seo'),
+            ...(focused ? { description: SITE_SEO_FOCUSED_DESCRIPTION } : {}),
+            parameters: siteSeoToolSchema(focused)
+          },
+          // A collection's index and its category and tag archives say what their collection and terms do (#1962).
+          ...(Object.keys(state.collections ?? {}).length
+            ? [{ name: 'update_archive_seo', ...describe('update_archive_seo'), parameters: archiveSeoToolSchema() }]
+            : [])
+        ]
       : []),
     // Deleting, copying and arranging pages and their old addresses: a large model sends page.remove, page.duplicate,
     // page.reorder, page.setHome and redirect.* as operations, which a small model is never offered (#1909, #1950).
-    ...(focused ? (['delete_page', 'manage_pages', 'manage_redirects'] as const).map(plainTool) : []),
+    ...(focused && opts.pageManageRequest ? (['delete_page', 'manage_pages'] as const).map(plainTool) : []),
+    ...(focused && opts.seoRequest ? [plainTool('manage_redirects')] : []),
     ...(!focused || opts.componentRequest ? [managedComponentTool(focused)] : []),
     // A new kind of content (a Team, Projects) is a collection, made and shown with these: a small model gets them when
     // the request asks for one or names one the project has, so its window stays for pages otherwise.
     // Offered define_collection, the run fills, shows and lays out what it makes with the rest from its first step,
     // naming any collection (#1952): tools first offered once one exists read to a model as tools it never has.
     ...(defines ? [defineCollectionTool(), ...connectListTools(state, undefined, true)] : []),
-    // A collection's index and entry pages are its layouts', changed with their own tools (#1408).
-    ...(collections ? siteLayoutTools(state, focused, true) : []),
-    ...entryWrite(state, defines),
-    ...entryReads(state, defines),
+    // A collection's index and entry pages are its layouts', changed with their own tools (#1408): naming any collection
+    // only beside define_collection, which may make it.
+    ...(layouts ? siteLayoutTools(state, focused, defines) : []),
+    ...(entries ? entryWrite(state, defines) : []),
+    ...(defines ? termTools(state, true) : []),
+    ...(entries ? entryReads(state, defines) : []),
     // The site's authors (#4332), whom posts credit: read beside the posts, and changed only by the host's own run.
-    ...authorTools(state, !!opts.delegated),
+    ...(entries ? authorTools(state, !!opts.delegated) : []),
     // How a connected source's records become entries: a small model gets these when the request asks about a source.
     ...(hasSources(state) && (!focused || opts.sourceRequest) ? SOURCE_TOOLS.map(plainTool) : []),
     // Connecting a collection to a source, syncing it and removing one (#1964): only when the author's own request asks
@@ -3082,7 +3118,9 @@ function runTools(opts: {
       ...kept,
       ...code,
       ...update(focused ? { kind: 'sections' } : { kind: 'site' }),
-      ...(focused ? general.filter((t) => t.name !== 'apply_operations' && t.name !== COMPONENT_CHECK) : general)
+      ...(focused
+        ? general.filter((t) => t.name !== 'apply_operations' && t.name !== COMPONENT_CHECK && (seo || t.name !== 'audit_seo'))
+        : general)
     ],
     mode: 'site',
     focused

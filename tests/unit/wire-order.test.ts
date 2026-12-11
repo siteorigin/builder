@@ -15,7 +15,7 @@ describe('wireOrder', () => {
       tool('upsert_page_with_sections'),
       tool('read_project'),
       tool('apply_operations'),
-      requestToolsTool(['collections', 'performance', 'find_replace'])
+      requestToolsTool(['collection_schema', 'performance', 'find_replace'])
     ]);
     expect(names(first)).toEqual(['read_project', 'apply_operations', 'upsert_page_with_sections', 'request_tools']);
     expect(first.stableTools).toBe(2);
@@ -29,7 +29,7 @@ describe('wireOrder', () => {
         tool('read_project'),
         tool('apply_operations'),
         tool('audit_performance'),
-        requestToolsTool(['collections'])
+        requestToolsTool(['collection_schema'])
       ],
       names(first),
       ['performance', 'find_replace']

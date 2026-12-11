@@ -827,7 +827,33 @@ describe('define_collection sets a collection’s index and its terms’ descrip
 describe('where the new tools are offered', () => {
   it('a whole-site run gets them beside the post tool, with grammar-safe schemas; a page or a question does not', () => {
     const state = site();
-    const siteRun = toolsForRun({ state, selection: null, capabilities: constrained, codeEnabled: false, definitionOps: false });
+    // A small model's site run is offered them once it opens their groups (#5496): the entries' tools with
+    // collection_entries, a term's with collection_schema.
+    const closed = toolsForRun({ state, selection: null, capabilities: constrained, codeEnabled: false, definitionOps: false });
+    for (const n of ['upsert_collection_entry', 'reorder_collection_entries', 'update_collection_term'])
+      expect(
+        closed.tools.map((t) => t.name),
+        n
+      ).not.toContain(n);
+    const entriesOnly = toolsForRun({
+      state,
+      selection: null,
+      capabilities: constrained,
+      codeEnabled: false,
+      definitionOps: false,
+      collectionEntriesRequest: true
+    }).tools.map((t) => t.name);
+    expect(entriesOnly).toEqual(expect.arrayContaining(['upsert_collection_entry', 'reorder_collection_entries']));
+    expect(entriesOnly).not.toContain('update_collection_term');
+    const siteRun = toolsForRun({
+      state,
+      selection: null,
+      capabilities: constrained,
+      codeEnabled: false,
+      definitionOps: false,
+      collectionEntriesRequest: true,
+      collectionSchemaRequest: true
+    });
     const names = siteRun.tools.map((t) => t.name);
     expect(names).toEqual(expect.arrayContaining(['upsert_collection_entry', 'reorder_collection_entries', 'update_collection_term']));
     for (const t of siteRun.tools.filter((x) =>
@@ -836,7 +862,15 @@ describe('where the new tools are offered', () => {
       expect(findForbiddenShapes(toStrictSchema(t.parameters)), t.name).toEqual([]);
       expect(t.brief, t.name).toBeTruthy();
     }
-    const reorder = siteRun.tools.find((t) => t.name === 'reorder_collection_entries')!.parameters as {
+    // With entries alone, the run names only the collections there are.
+    const reorder = toolsForRun({
+      state,
+      selection: null,
+      capabilities: constrained,
+      codeEnabled: false,
+      definitionOps: false,
+      collectionEntriesRequest: true
+    }).tools.find((t) => t.name === 'reorder_collection_entries')!.parameters as {
       properties: Record<string, { enum?: string[] }>;
     };
     expect(reorder.properties.collectionId.enum).toEqual(['posts', 'team']);
@@ -1148,14 +1182,21 @@ describe('a request for a page for each item of a list (#2536)', () => {
     'offers %s define_collection and connect_collection_list for one, widened from the Team grid or not',
     (_, capabilities) => {
       const state = plain();
-      for (const opts of [{ collectionRequest: true }, { widened: target(state, about(state).grid) }]) {
+      for (const opts of [
+        { collectionSchemaRequest: true, collectionEntriesRequest: true },
+        { widened: target(state, about(state).grid) }
+      ]) {
         const offered = names({ capabilities, ...opts }, state);
         expect(offered, JSON.stringify(opts)).toEqual(
           expect.arrayContaining(['define_collection', 'connect_collection_list', 'upsert_collection_entry'])
         );
       }
       // Widened from the grid alone, its window keeps room: a collection's layouts wait for a request about one.
-      expect(names({ capabilities, collectionRequest: true }, state)).toContain('edit_collection_layout');
+      // The site has no collection yet: its layouts name the one it makes, beside define_collection (#5496).
+      expect(names({ capabilities, collectionSchemaRequest: true, collectionLayoutRequest: true }, state)).toContain(
+        'edit_collection_layout'
+      );
+      expect(names({ capabilities, collectionSchemaRequest: true }, state)).not.toContain('edit_collection_layout');
       expect(names({ capabilities, widened: target(state, about(state).grid) }, state)).not.toContain('edit_collection_layout');
       // Neither the words nor the section: a small run keeps its window for pages.
       expect(names({ capabilities }, state)).not.toContain('define_collection');
@@ -1197,7 +1238,10 @@ describe('a request for a page for each item of a list (#2536)', () => {
     const state = plain();
     const { grid, page } = about(state);
     for (const opts of [{ selection: target(state, grid) }, { page: { route: page.route } }]) {
-      const offered = names({ ...opts, collectionRequest: true }, state);
+      const offered = names(
+        { ...opts, collectionEntriesRequest: true, collectionSchemaRequest: true, collectionLayoutRequest: true },
+        state
+      );
       for (const name of ['define_collection', 'connect_collection_list', 'upsert_collection_entry'])
         expect(offered, `${Object.keys(opts)[0]} ${name}`).not.toContain(name);
     }

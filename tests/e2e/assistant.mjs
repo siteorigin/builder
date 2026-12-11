@@ -273,6 +273,8 @@ try {
   await script({
     steps: [
       { tool: 'request_wider_scope', args: { question: 'May I also rename the site?' }, status: 'Asking' },
+      // Allowed the whole site, a small model's run asks for the brand tool first (#5496).
+      { tool: 'request_tools', args: { groups: ['brand'] }, status: 'Getting the brand tool' },
       { tool: 'update_site_brand', args: { siteName: 'Harbour Light Studio' }, status: 'Renaming the site' },
       { tool: 'finish', args: { message: 'Renamed the site too.' } }
     ]

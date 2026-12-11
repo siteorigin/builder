@@ -154,6 +154,7 @@ export interface HostedExampleMeta {
   /** Where the request's open groups came from, and the groups request_tools offered on the run's first request. */
   wordsOpenedGroups: string[];
   branchGroups: string[];
+  viewGroups: string[];
   requestedGroups: string[];
   initialMenu: string[];
   /** How the run ended (`completed` or `no-changes`). */
@@ -270,7 +271,7 @@ function isCall(c: unknown): c is ToolCall {
 }
 
 /** The teacher block's record of where a request's groups came from (teacher.ts, GroupProvenance). */
-const PROVENANCE = ['wordsOpenedGroups', 'branchGroups', 'requestedGroups', 'initialMenu'] as const;
+const PROVENANCE = ['wordsOpenedGroups', 'branchGroups', 'viewGroups', 'requestedGroups', 'initialMenu'] as const;
 
 /**
  * The teacher's tools and the student's name the same tools in the same order, and request_tools offers both the same
@@ -838,6 +839,7 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
         teacherToolsDigest: str(teacher.toolsDigest) ?? '',
         wordsOpenedGroups: strings(teacher.wordsOpenedGroups),
         branchGroups: strings(teacher.branchGroups),
+        viewGroups: strings(teacher.viewGroups),
         requestedGroups: strings(teacher.requestedGroups),
         initialMenu: strings(teacher.initialMenu),
         outcome,

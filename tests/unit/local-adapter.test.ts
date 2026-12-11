@@ -2330,7 +2330,18 @@ describe('compact schemas on the wire (#364)', () => {
         definitionTarget: { definitionId: def.id }
       }).tools;
     };
-    const tools = (label: string) => (label === 'definition' ? definitionTools() : sets.find((s) => s.label === label)!.tools);
+    // A small site run with its search settings' tools, which come once it asks for them (#5496).
+    const seoTools = () =>
+      toolsForRun({
+        state: createStarterState('business', 'Test', false),
+        selection: null,
+        capabilities: { toolCalling: 'constrained-json' as const, contextWindowTokens: 32_000 },
+        codeEnabled: false,
+        definitionOps: false,
+        seoRequest: true
+      }).tools;
+    const tools = (label: string) =>
+      label === 'definition' ? definitionTools() : label === 'site seo' ? seoTools() : sets.find((s) => s.label === label)!.tools;
     // A call per kind of run, with nested objects, lists, nulls, tokens and an encoded open value.
     const calls: Array<[string, string, Record<string, unknown>, Record<string, unknown>]> = [
       [
@@ -2427,7 +2438,7 @@ describe('compact schemas on the wire (#364)', () => {
       // The SEO audit (#593), whole and narrowed, in a question and in each kind of edit run.
       ['ask', 'audit_seo', {}, {}],
       ['ask', 'audit_seo', { pageId: '/services/', pillar: 'content', offset: 40 }, {}],
-      ['site', 'audit_seo', { pillar: 'technical' }, {}],
+      ['site seo', 'audit_seo', { pillar: 'technical' }, {}],
       ['page', 'audit_seo', { pageId: 'pg_1', linkOffset: 100 }, {}],
       ['general', 'audit_seo', { pageId: '/about/' }, {}],
       [

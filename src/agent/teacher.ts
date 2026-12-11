@@ -74,6 +74,8 @@ export interface GroupProvenance {
   wordsOpenedGroups: string[];
   /** Opened by the design branches the request names (#5178). */
   branchGroups: string[];
+  /** Opened by the editor view a whole-site request comes from (#5496): the SEO view, an open post or collection layout. */
+  viewGroups: string[];
   /** Opened by the run's own request_tools calls, with the groups they bring. */
   requestedGroups: string[];
   /** The groups request_tools offered on the run's first recorded request, in its order (none when it offered no request_tools). */
@@ -127,6 +129,7 @@ export function teacherNote(
       toolsDigest: toolsDigest(tools),
       wordsOpenedGroups: sorted(provenance.wordsOpenedGroups),
       branchGroups: sorted(provenance.branchGroups),
+      viewGroups: sorted(provenance.viewGroups),
       requestedGroups: sorted(provenance.requestedGroups),
       initialMenu: [...provenance.initialMenu]
     }

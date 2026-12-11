@@ -204,6 +204,8 @@ interface Case {
   code: (typeof TOOL_ERROR_CODES)[number];
   /** A tool only a small model is offered: the run's model has a small window. */
   small?: boolean;
+  /** The groups a small run asks for with request_tools before its tool is offered (#5496). */
+  groups?: string[];
   /**
    * In a run, the failing call goes in the same step as the one that works, with these arguments when they differ: a
    * tool the success takes out of the next step's offer (the only update done, the scope widened) is still offered.
@@ -542,6 +544,7 @@ const CASES = {
   delete_page: {
     where: 'site',
     small: true,
+    groups: ['page_manage'],
     seed: (session) =>
       session.apply(
         { operations: [{ type: 'page.create', title: 'Old offer', route: '/old-offer/' }], expectedRevision: session.revision },
@@ -554,6 +557,7 @@ const CASES = {
   manage_pages: {
     where: 'site',
     small: true,
+    groups: ['page_manage'],
     ok: () => ({ action: 'duplicate', pageId: '/' }),
     fail: () => ({ action: 'duplicate', pageId: '/nothing-here/' }),
     code: 'VALIDATION_FAILED'
@@ -561,6 +565,7 @@ const CASES = {
   manage_redirects: {
     where: 'site',
     small: true,
+    groups: ['seo'],
     ok: () => ({ action: 'add', from: '/old-home/', to: '/' }),
     fail: () => ({ action: 'remove', from: '/never-kept/' }),
     code: 'INVALID_ARGUMENT'
@@ -1700,6 +1705,8 @@ describe('one result envelope for every tool (#744)', () => {
     const turns: Array<(req: CanonicalModelRequest) => ModelEvent[]> = [
       // The free tier's page run asks to change the whole site first, and the author lets it.
       ...(c.routed ? [() => [call('widen', 'request_clarification', { question: 'Change the whole site?', widenScope: true })]] : []),
+      // A small site run asks for the group that brings the tool first (#5496).
+      ...(c.groups ? [() => [call('groups', 'request_tools', { groups: c.groups })]] : []),
       (req) => {
         offered.push(req.tools.map((t) => t.name));
         const good: [string, string, unknown] = ['call_ok', name, c.ok(session.state, session.revision, ids)];

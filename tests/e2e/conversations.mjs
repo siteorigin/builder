@@ -89,6 +89,8 @@ try {
   await eventually(async () => assert.match(await page().locator('.composer .scope-chip').getAttribute('aria-label'), /Whole site/));
   await script({
     steps: [
+      // A small model's whole-site run asks for the brand tool first (#5496).
+      { tool: 'request_tools', args: { groups: ['brand'] }, status: 'Getting the brand tool' },
       { tool: 'update_site_brand', args: { siteName: 'Kiln and Clay Studio' }, status: 'Renaming the site' },
       { tool: 'finish', args: { message: 'Drafted the brief and renamed the site.' } }
     ]

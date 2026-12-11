@@ -91,6 +91,8 @@ const headerName = (session: ProjectSession, header: string) =>
 describe('the orchestrator on the free SiteOrigin AI tier (#3865)', () => {
   it('runs a streamed tool call, sends its result back under the service’s ID, and finishes', async () => {
     const { session, header, run, sent } = await setup([
+      // The hosted tier's small site run asks for the brand tool first (#5496).
+      toolCall('call_svc_0', 'request_tools', { groups: ['brand'] }),
       toolCall('call_svc_1', 'update_site_brand', { siteName: 'Harbor Coffee' }),
       text('Renamed the site.')
     ]);
@@ -98,11 +100,11 @@ describe('the orchestrator on the free SiteOrigin AI tier (#3865)', () => {
     expect(result).toMatchObject({ status: 'completed', summary: 'Renamed the site.' });
     expect(headerName(session, header)).toBe('Harbor Coffee');
     expect(turn).toMatchObject({ provider: 'siteorigin', id: SITEORIGIN_AI_MODEL.id, label: SITEORIGIN_AI_MODEL.label });
-    const [first, second] = sent();
+    const [first, , third] = sent();
     expect(first.model).toBe(SITEORIGIN_AI_MODEL.id);
-    const assistant = second.messages.find((m: { role: string }) => m.role === 'assistant');
+    const assistant = third.messages.filter((m: { role: string }) => m.role === 'assistant').at(-1);
     expect(assistant.tool_calls[0]).toMatchObject({ id: 'call_svc_1', function: { name: 'update_site_brand' } });
-    expect(second.messages.find((m: { role: string }) => m.role === 'tool')).toMatchObject({ tool_call_id: 'call_svc_1' });
+    expect(third.messages.filter((m: { role: string }) => m.role === 'tool').at(-1)).toMatchObject({ tool_call_id: 'call_svc_1' });
   });
 
   it('ends at a used-up allowance after one request, pointing at Settings rather than a billing page', async () => {
@@ -161,11 +163,12 @@ describe('the orchestrator on the free SiteOrigin AI tier (#3865)', () => {
   it('retries a short rate limit as it would any provider', async () => {
     const { session, header, run, fetch } = await setup([
       refusal(429, 'rate_limited', {}, { 'retry-after': '0' }),
+      toolCall('c0', 'request_tools', { groups: ['brand'] }),
       toolCall('c1', 'update_site_brand', { siteName: 'Harbor Coffee' }),
       text('Renamed.')
     ]);
     const { result } = await run('Rename the site to Harbor Coffee');
-    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(fetch).toHaveBeenCalledTimes(4);
     expect(result).toMatchObject({ status: 'completed' });
     expect(headerName(session, header)).toBe('Harbor Coffee');
   });
