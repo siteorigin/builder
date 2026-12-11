@@ -205,6 +205,7 @@ import {
   liveGroup
 } from '../lib/actions';
 import { selectionLock, structuralLockWhy } from '../lib/locks';
+import { shareCompareSelection } from '../lib/compare-pick';
 import { notePointerInput, openMenus, Spinner, useMenu } from '../components/ui';
 import { Tooltip, quietFocus } from '../components/Tooltip';
 import { PreviewStatus, stoppedAnnouncement, useSlowWait } from './PreviewStatus';
@@ -1726,7 +1727,9 @@ export function Canvas() {
   /** Start editing an element's text on the page (a double-click, or Edit text in its menu). A double-click passes
    *  its gesture id (`hit`) so the edit starts at the word clicked. Text a code placement's author marked (`code`) is
    *  edited where `desc` finds it, while `ref` (the placement, or its part) stays selected. `all` begins it with the
-   *  whole text selected, to type over; `fallback` is what to do should the page find nothing to edit (#4994).
+   *  whole text selected, to type over; `fallback` is what to do should the page find nothing to edit (#4994). `from`:
+   *  a double-click on one of Compare sizes' pages that asked for it (#5506), for the copy of the text and the word it
+   *  was on there (lib/compare-pick).
    *  Whether it was asked of the page: not while the page is about to show other text. */
   function beginTextEdit(
     ref: ElementRef,
@@ -1735,7 +1738,7 @@ export function Canvas() {
     code?: CodeTextTarget,
     within?: BridgeDesc,
     restore?: { id: string; seed: { text: string } | { rich: unknown } },
-    opts?: { all?: boolean; fallback?: (reason?: string) => void }
+    opts?: { all?: boolean; fallback?: (reason?: string) => void; from?: { nth?: number; place?: unknown } }
   ): boolean {
     // A Component Studio preview made before the project's latest change shows text that may be gone: typing over it
     // would put it back. The next preview is on its way.
@@ -1776,7 +1779,8 @@ export function Canvas() {
       ...(copyGrant(getState().snapshot) ? { copyOnly: true } : {}),
       ...(kept ? { keep: true } : {}),
       ...(restore ? { seed: restore.seed } : {}),
-      ...(opts?.all ? { all: true } : {})
+      ...(opts?.all ? { all: true } : {}),
+      ...(opts?.from ? { from: opts.from } : {})
     });
     return true;
   }
@@ -2626,6 +2630,12 @@ export function Canvas() {
   useEffect(() => {
     if (ready) syncTrack();
   }, [ready, selection, snapshot?.revision, stylesOpen, mode, peerMarksKey, framed, stylePartShown, pinsTracked, pinsWhere, reachV]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Compare sizes outlines the selection on each size's page as this page names it (#5506, lib/compare-pick), through a
+  // placement it was picked through while a component is edited everywhere.
+  useEffect(() => {
+    shareCompareSelection(descFor(selection));
+  }, [selection, snapshot?.revision, definitionMode]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => shareCompareSelection(null), []);
   // The hover changes many times a second, and the canvas is not drawn again for it (#3885): CanvasChrome draws it, and
   // what else follows it follows it here, once the update that changed it is done.
   const readyNow = useRef(ready);

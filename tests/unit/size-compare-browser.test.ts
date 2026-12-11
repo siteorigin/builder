@@ -2,7 +2,9 @@
  * Compare sizes (#5380), in a real browser: the canvas's page at Desktop, Tablet and Phone, each a passive measuring
  * frame at its own width beside the canvas; turned on and off without leaving a frame or a listener behind; edits
  * reaching the frames without loading them again; a run of page changes loading only the last page; a new server or
- * project never showing the last one's page; and the wheel, Show on canvas and a load that failed.
+ * project never showing the last one's page; and the wheel, Show on canvas and a load that failed. In Edit (#5506), a
+ * press on a size's page asks the page what is there and hands the canvas the pick (lib/compare-pick), every size
+ * outlines the canvas's selection, and the size the canvas shows is marked as the one being edited.
  *
  * The preview server is a stand-in: each page it serves says it is ready as the preview bridge does, at its own address,
  * and records what the editor sends it.
@@ -34,6 +36,11 @@ const ENTRY = [
   `import { sizeCompareShown } from ${renderer('lib/size-compare')};`,
   `import { toggleSizeCompare } from ${renderer('lib/canvas-commands')};`,
   `import { useStore } from ${renderer('store')};`,
+  `import { shareCompareSelection, takeComparePicks } from ${renderer('lib/compare-pick')};`,
+  // The canvas's side: every pick a size hands over is noted, and taken unless window.__refuse says otherwise.
+  'window.__picks = [];',
+  'takeComparePicks((p) => { window.__picks.push(p); return !window.__refuse; });',
+  'window.share = (desc) => flushSync(() => shareCompareSelection(desc));',
   "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', pageId: 'p_home', viewport: 1280, leftTab: 'pages', frameReady: true, runtime: { state: 'ready', url: window.__preview }, snapshot: { state: { manifest: {}, tokens: {} }, revision: 1, workspaceKey: 'w1', readOnly: null }, canvasAt: { opening: 'w1', url: window.__preview, path: '/' } }));",
   'const App = () => { const shown = useStore(sizeCompareShown); return shown ? h(SizeCompare, { width: 360 }) : null; };',
   "flushSync(() => createRoot(document.getElementById('root')).render(h('div', { style: { display: 'flex', height: '900px' } }, h(App))));",
@@ -79,7 +86,39 @@ const PREVIEW_PAGE = (path: string) => `<!doctype html><meta charset="utf-8"><ti
     window.__got.push(m.type === 'mode' ? 'mode:' + m.payload.mode : m.type === 'scrollBy' ? 'scrollBy:' + Math.round(m.payload.y) : m.type);
     // A measuring frame says where its page is after a scroll, as the bridge does (window.__atBottom: at its end).
     if (m.type === 'scrollBy') say('scrollEdges', { top: false, bottom: window.__atBottom === true });
+    // What is at a point: an element named for where it is, in the page's own pixels, as a pick there names it, with the
+    // copy it is and the marked text and word there. Held while window.__hold is set, until window.__release().
+    if (m.type === 'pointAt') {
+      const at = Math.round(m.payload.x) + ',' + Math.round(m.payload.y);
+      window.__got[window.__got.length - 1] = 'pointAt:' + at + (m.payload.parts ? ':parts' : '');
+      const node = { ctx: 'page', node: 'at-' + at };
+      const answer = () =>
+        say('pointed', {
+          requestId: m.payload.requestId,
+          chain: [node],
+          nths: [2],
+          bind: { ...node, bind: 'title' },
+          bindNth: 1,
+          place: { text: 'Same words', caret: 5, char: 5, within: [0], withinBind: 1 },
+          rect: null,
+          scroll: [0, 0]
+        });
+      if (window.__hold) (window.__held ??= []).push(answer);
+      else answer();
+    }
+    // The selection measured where this page shows it (window.__box: its box here; none where this width hides it).
+    if (m.type === 'track') {
+      window.__got[window.__got.length - 1] = 'track:' + JSON.stringify(m.payload.selected ?? null);
+      const box = window.__box === undefined ? { x: 10, y: 20, width: 200, height: 40 } : window.__box;
+      say('rects', { selected: m.payload.selected && box ? [box] : [], selectedDesc: m.payload.selected ?? null, viewport: { width: innerWidth } });
+    }
   });
+  window.__release = () => {
+    const held = window.__held ?? [];
+    window.__hold = false;
+    window.__held = [];
+    held.forEach((answer) => answer());
+  };
   // The preview server's update for a save, sent to every page of it that is open (as Vite's hot updates are).
   new BroadcastChannel('updates').onmessage = (e) => {
     document.querySelector('main').textContent = e.data.text;
@@ -420,6 +459,187 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     await page.mouse.wheel(0, -20);
     await poll(scrolled).toBeLessThan(60);
     expect((await insides())[0].got.filter((g) => g.startsWith('scrollBy'))).toHaveLength(2);
+  });
+
+  /** The picks the sizes handed the canvas: size, double-click, deep, and where on the page the element pressed is. */
+  const picks = () =>
+    page.evaluate<Array<{ size: string; double: boolean; deep: boolean; at: number[] }>>(
+      "window.__picks.map((p) => ({ size: p.size, double: p.double, deep: p.deep, at: p.chain[0].node.slice(3).split(',').map(Number) }))"
+    );
+  const pageBox = async (size: string) => (await page.locator(`.size-compare-card[data-size="${size}"] .size-compare-page`).boundingBox())!;
+  const scaleOf = async (size: string) => Number((await frames()).find((f) => f.size === size)!.transform.match(/scale\(([\d.]+)\)/)![1]);
+  /** Where on a size's page a point `dx`, `dy` into its card is, in the page's own pixels. */
+  const onPage = async (size: string, dx: number, dy: number) => {
+    const scale = await scaleOf(size);
+    return [expect.closeTo(dx / scale, 0), expect.closeTo(dy / scale, 0)];
+  };
+  const share = (desc: unknown) => page.evaluate(`window.share(${JSON.stringify(desc)})`);
+
+  it('hands the canvas a press on a size’s page in Edit, asked of the page at its own scale, the page taking no pointer (#5506)', async () => {
+    await open();
+    const tablet = await pageBox('tablet');
+    await page.mouse.click(tablet.x + 50, tablet.y + 30);
+    await poll(picks).toEqual([{ size: 'tablet', double: false, deep: false, at: await onPage('tablet', 50, 30) }]);
+    // Handed on as the page named it: which copy, the marked text and its copy, the word, and where focus was.
+    expect(
+      await page.evaluate(
+        '(({ nths, bind, bindNth, place, focus }) => ({ nths, bind: bind.bind, bindNth, place, focus: focus === document.body }))(window.__picks[0])'
+      )
+    ).toEqual({
+      nths: [2],
+      bind: 'title',
+      bindNth: 1,
+      place: { text: 'Same words', caret: 5, char: 5, within: [0], withinBind: 1 },
+      focus: true
+    });
+    // The page was asked as a click there names what it is on: its parts, slots and marked text too.
+    expect((await insides())[1].got).toEqual(['mode:preview', expect.stringMatching(/^pointAt:\d+,\d+:parts$/)]);
+    // Each press of a double-click, then the double-click, as the canvas's own page reports them.
+    const phone = await pageBox('phone');
+    await page.mouse.dblclick(phone.x + 20, phone.y + 24);
+    const at = await onPage('phone', 20, 24);
+    await poll(async () => (await picks()).length).toBe(4);
+    expect((await picks()).slice(1)).toEqual([
+      { size: 'phone', double: false, deep: false, at },
+      { size: 'phone', double: false, deep: false, at },
+      { size: 'phone', double: true, deep: false, at }
+    ]);
+    // Alt (or Cmd) goes deep, as on the canvas.
+    await page.keyboard.down('Alt');
+    await page.mouse.click(phone.x + 20, phone.y + 24);
+    await page.keyboard.up('Alt');
+    await poll(async () => (await picks()).at(-1)).toEqual({ size: 'phone', double: false, deep: true, at });
+    // The pages themselves take no pointer, and nothing reached the desktop's.
+    expect(
+      await page.evaluate("[...document.querySelectorAll('.size-compare iframe')].map((e) => getComputedStyle(e).pointerEvents)")
+    ).toEqual(Array(3).fill('none'));
+    expect((await insides())[0].got).toEqual(['mode:preview']);
+  });
+
+  it('asks nothing of a size’s page in Preview, while a comment pin is placed, or of a page kept while the next settles', async () => {
+    await open();
+    const box = await pageBox('desktop');
+    expect(await page.locator('.size-compare-page[data-pickable]').count()).toBe(3);
+    await set({ mode: 'preview' });
+    expect(await page.locator('.size-compare-page[data-pickable]').count()).toBe(0);
+    await page.mouse.click(box.x + 10, box.y + 10);
+    await set({ mode: 'edit', commentMode: { workspaceKey: 'w1' } });
+    expect(await page.locator('.size-compare-page[data-pickable]').count()).toBe(0);
+    await page.mouse.click(box.x + 10, box.y + 10);
+    await set({ commentMode: null });
+    // The canvas arrived at another page: the sizes keep the last one until the run of changes settles, and it is not
+    // the page the canvas shows, so a press there picks nothing.
+    await arrive('/next/');
+    expect(await page.locator('.size-compare-page[data-pickable]').count()).toBe(0);
+    await page.mouse.click(box.x + 10, box.y + 10);
+    // Nor while the canvas's own page is on its way.
+    await poll(async () => (await frames()).map((f) => f.src)).toEqual(Array(3).fill(`${PREVIEW}/next/`));
+    await ready(3);
+    await set({ frameReady: false });
+    expect(await page.locator('.size-compare-page[data-pickable]').count()).toBe(0);
+    await page.mouse.click(box.x + 10, box.y + 10);
+    await page.waitForTimeout(200);
+    expect(await picks()).toEqual([]);
+    for (const inside of await insides()) expect(inside.got.filter((g) => g.startsWith('pointAt'))).toEqual([]);
+    // The canvas there again: the new page's sizes take a press.
+    await set({ frameReady: true });
+    await page.mouse.click(box.x + 10, box.y + 10);
+    await poll(async () => (await picks()).map((p) => p.size)).toEqual(['desktop']);
+  });
+
+  it('lets an answer go that comes after a later press was answered, or after its page stopped taking presses', async () => {
+    await open();
+    const [, , phoneFrame] = await frames();
+    const phoneInside = page.frame({ name: phoneFrame.name })!;
+    const phone = await pageBox('phone');
+    const tablet = await pageBox('tablet');
+    // The phone's page is slow to answer; the tablet's answers the press made after it first.
+    await phoneInside.evaluate('window.__hold = true');
+    await page.mouse.click(phone.x + 20, phone.y + 24);
+    await poll(async () => (await insides())[2].got.some((g) => g.startsWith('pointAt'))).toBe(true);
+    await page.mouse.click(tablet.x + 50, tablet.y + 30);
+    await poll(async () => (await picks()).map((p) => p.size)).toEqual(['tablet']);
+    await phoneInside.evaluate('window.__release()');
+    await page.waitForTimeout(150);
+    expect((await picks()).map((p) => p.size)).toEqual(['tablet']);
+    // Where focus was is taken as the press is made: a field focused while the page answers is not it.
+    await phoneInside.evaluate('window.__hold = true');
+    await page.mouse.click(phone.x + 20, phone.y + 24);
+    await page.evaluate("(() => { const f = document.createElement('input'); f.id = 'meanwhile'; document.body.append(f); f.focus(); })()");
+    await phoneInside.evaluate('window.__release()');
+    await poll(async () => (await picks()).map((p) => p.size)).toEqual(['tablet', 'phone']);
+    expect(await page.evaluate("window.__picks.at(-1).focus === document.body && document.activeElement.id === 'meanwhile'")).toBe(true);
+    await page.evaluate("document.getElementById('meanwhile').remove()");
+    // Asked, then Preview and back to Edit before the answer: the press was made before, and is let go.
+    const asked = async () => (await insides())[2].got.filter((g) => g.startsWith('pointAt')).length;
+    const before = await asked();
+    await phoneInside.evaluate('window.__hold = true');
+    await page.mouse.click(phone.x + 20, phone.y + 24);
+    await poll(asked).toBe(before + 1);
+    await set({ mode: 'preview' });
+    await set({ mode: 'edit' });
+    await phoneInside.evaluate('window.__release()');
+    await page.waitForTimeout(150);
+    expect((await picks()).map((p) => p.size)).toEqual(['tablet', 'phone']);
+    // A press answered in its turn is handed on.
+    await page.mouse.click(phone.x + 20, phone.y + 24);
+    await poll(async () => (await picks()).map((p) => p.size)).toEqual(['tablet', 'phone', 'phone']);
+  });
+
+  it('outlines the canvas’s selection where each size shows it, at that size’s scale, and none where it is hidden', async () => {
+    await open();
+    const [, , phone] = await frames();
+    await page.frame({ name: phone.name })!.evaluate('window.__box = null');
+    const desc = { ctx: 'page', node: 'hero' };
+    await share(desc);
+    // Each size's page is asked to measure it.
+    await poll(async () => (await insides()).map((i) => i.got)).toEqual(Array(3).fill(['mode:preview', `track:${JSON.stringify(desc)}`]));
+    const outlines = (size: string) => page.locator(`.size-compare-card[data-size="${size}"] .size-compare-selected`);
+    await poll(() => outlines('desktop').count()).toBe(1);
+    await poll(() => outlines('tablet').count()).toBe(1);
+    // The phone's page hides it at that width: nothing is outlined there.
+    expect(await outlines('phone').count()).toBe(0);
+    for (const size of ['desktop', 'tablet']) {
+      const scale = await scaleOf(size);
+      const at = await page.evaluate(
+        `[...document.querySelectorAll('.size-compare-card[data-size="${size}"] .size-compare-selected')].map((e) => [e.style.left, e.style.top, e.style.width, e.style.height].map(parseFloat))`
+      );
+      expect(at).toEqual([[10, 20, 200, 40].map((n) => expect.closeTo(n * scale, 3))]);
+    }
+    // Nothing selected: the outlines go.
+    await share(null);
+    await poll(() => page.locator('.size-compare-selected').count()).toBe(0);
+    // In Preview the sizes outline nothing, as the canvas draws nothing of the editor's.
+    await share(desc);
+    await poll(() => page.locator('.size-compare-selected').count()).toBe(2);
+    await set({ mode: 'preview' });
+    await poll(() => page.locator('.size-compare-selected').count()).toBe(0);
+    // Back in Edit, and on a new page: each size's new page is told the selection as it says it is ready.
+    await set({ mode: 'edit' });
+    await arrive('/next/');
+    await poll(async () => (await frames()).map((f) => f.src)).toEqual(Array(3).fill(`${PREVIEW}/next/`));
+    await ready(3);
+    await poll(async () => (await insides()).map((i) => i.got)).toEqual(Array(3).fill(['mode:preview', `track:${JSON.stringify(desc)}`]));
+    await poll(() => page.locator('.size-compare-selected').count()).toBe(3);
+  });
+
+  it('marks the size the canvas shows as the one being edited: one at a time, none at a width of the author’s own or in Preview', async () => {
+    await open();
+    // The sizes marked, by their look and by what they tell assistive technology, each on its own.
+    const active = () =>
+      page.evaluate(
+        `({ look: [...document.querySelectorAll('.size-compare-card.active')].map((c) => c.dataset.size), current: [...document.querySelectorAll('.size-compare-card[aria-current]')].map((c) => [c.dataset.size, c.getAttribute('aria-current')]) })`
+      );
+    const marked = (size: string | null) => ({ look: size ? [size] : [], current: size ? [[size, 'true']] : [] });
+    expect(await active()).toEqual(marked('desktop'));
+    await set({ viewport: 390 });
+    expect(await active()).toEqual(marked('phone'));
+    await set({ viewport: 1000 });
+    expect(await active()).toEqual(marked(null));
+    await set({ viewport: 834, mode: 'preview' });
+    expect(await active()).toEqual(marked(null));
+    await set({ mode: 'edit' });
+    expect(await active()).toEqual(marked('tablet'));
   });
 
   it('says when a size’s page did not load, and only that size', async () => {

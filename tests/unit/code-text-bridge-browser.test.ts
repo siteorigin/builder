@@ -3,7 +3,9 @@
  * marks its text (#1074): its placement wrapped in an element carrying data-so-code, a heading, rich text and each
  * list item's title marked with data-so-text, and content placed in its slot. A double-click names the marked text
  * just inside its placement; the edit is of the occurrence double-clicked, as the property's kind of text; and an edit
- * of a row the page reuses for another item is handed back as text the update took away.
+ * of a row the page reuses for another item is handed back as text the update took away. A point asked about as a pick
+ * (a press in Compare sizes, #5506) is named as a click there names it, and an edit asked for from there begins on the
+ * copy and word named.
  */
 import { existsSync } from 'node:fs';
 import { chromium, type Browser, type Frame, type Page } from 'playwright';
@@ -54,6 +56,16 @@ const dblclick = async (id: string) => {
 };
 const lastOf = async (type: string) => (await messages()).filter((m) => m.type === type).at(-1)?.payload;
 const desc = (bind: string) => ({ ctx: 'page:p', node: 'svc', items: '', bind });
+/** The middle of the `nth` of a word's appearances in an element's text, where the page shows it. */
+const wordIn = (id: string, word: string, nth = 0) =>
+  frame.evaluate<{ x: number; y: number }>(
+    `(() => { const w = document.createTreeWalker(document.getElementById(${JSON.stringify(id)}), NodeFilter.SHOW_TEXT); let left = ${nth}; for (let n = w.nextNode(); n; n = w.nextNode()) for (let i = n.nodeValue.indexOf(${JSON.stringify(word)}); i >= 0; i = n.nodeValue.indexOf(${JSON.stringify(word)}, i + 1)) if (left-- === 0) { const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + ${word.length}); const b = r.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; } return null; })()`
+  );
+/** Whether the selection is a caret after all of an element's text. */
+const caretAtEnd = (id: string) =>
+  frame.evaluate<boolean>(
+    `(() => { const s = getSelection(); const el = document.getElementById(${JSON.stringify(id)}); const r = document.createRange(); r.selectNodeContents(el); r.setEnd(s.anchorNode, s.anchorOffset); return s.isCollapsed && r.toString() === el.textContent; })()`
+  );
 
 describe.skipIf(!browserInstalled)('marked text of a code component in the preview', () => {
   beforeAll(async () => {
@@ -307,6 +319,146 @@ describe.skipIf(!browserInstalled)('marked text of a code component in the previ
       await frame.evaluate(
         `document.getElementById('eyebrow')?.remove(); document.getElementById('pre')?.remove(); document.getElementById('dup2').removeAttribute('data-so-part')`
       );
+    }
+  });
+  it('names a point asked about as a pick as a click there names it, with which copy it is and the word under it (#5506)', async () => {
+    const b = await boxOf('dup2');
+    const x = b.x + 4;
+    const y = b.y + b.height / 2;
+    await page.mouse.click(x, y);
+    await expect.poll(() => lastOf('select')).toBeTruthy();
+    const click = (await lastOf('select'))!;
+    await post('pointAt', { requestId: 'q1', x, y, parts: true });
+    await expect.poll(() => lastOf('pointed').then((p) => p?.requestId)).toBe('q1');
+    const pointed = (await lastOf('pointed'))!;
+    // The same elements a click names, its part included, and the same marked text.
+    expect(pointed.chain).toEqual(click.chain);
+    expect((pointed.chain as Array<{ part?: string }>)[0].part).toBe('extra');
+    expect(pointed.bind).toEqual(desc('tagline'));
+    // The second copy of those words, and the first of the part and the placement it is in.
+    expect(pointed.bindNth).toBe(1);
+    expect(pointed.nths).toEqual([0, 0]);
+    // The words, and which of the text nodes holding them it is: the part's only one, the placement's second (the first
+    // is the other copy's), and the copy's only one.
+    expect(pointed.place).toEqual({
+      text: 'Same words',
+      caret: expect.any(Number),
+      char: expect.any(Number),
+      within: [0, 1],
+      withinBind: 0
+    });
+    // Asked without `parts`, as a drag over the page asks, it is named as before: the placement alone.
+    await post('pointAt', { requestId: 'q2', x, y });
+    await expect.poll(() => lastOf('pointed').then((p) => p?.requestId)).toBe('q2');
+    const plain = (await lastOf('pointed'))!;
+    expect((plain.chain as Array<{ node: string; part?: string }>).map((d) => [d.node, d.part ?? null])).toEqual([['svc', null]]);
+    expect(plain).not.toHaveProperty('bind');
+    expect(plain).not.toHaveProperty('nths');
+  });
+
+  it('begins an edit asked for from another frame of the page on the copy and word named there (#5506)', async () => {
+    const at = await wordIn('dup2', 'words');
+    await post('pointAt', { requestId: 'q3', ...at, parts: true });
+    await expect.poll(() => lastOf('pointed').then((p) => p?.requestId)).toBe('q3');
+    const pointed = (await lastOf('pointed'))!;
+    const place = pointed.place as { text: string; caret: number; char: number; withinBind: number };
+    expect(place.char).toBeGreaterThanOrEqual(5);
+    await post('beginTextEdit', {
+      desc: desc('tagline'),
+      editId: 'f1',
+      rich: false,
+      from: { nth: pointed.bindNth, place: { text: place.text, caret: place.caret, char: place.char, nth: place.withinBind } }
+    });
+    // The second copy, not the first that shows, with the word under the point selected as a double-click selects it.
+    await expect.poll(() => editable('dup2')).toBe('plaintext-only');
+    expect(await editable('dup1')).toBeNull();
+    expect(await frame.evaluate('getSelection().toString()')).toBe('words');
+    await page.keyboard.press('Escape');
+    // A word place whose character is out of its words: no word, and a caret at the end of the copy named.
+    await post('beginTextEdit', {
+      desc: desc('tagline'),
+      editId: 'f0',
+      rich: false,
+      from: { nth: 1, place: { text: 'Same words', caret: 6, char: 99 } }
+    });
+    await expect.poll(() => editable('dup2')).toBe('plaintext-only');
+    expect(await caretAtEnd('dup2')).toBe(true);
+    await page.keyboard.press('Escape');
+    // A copy this frame hides at its width: the first copy it shows instead, with a caret at its end.
+    await post('beginTextEdit', {
+      desc: desc('heading'),
+      editId: 'f2',
+      rich: false,
+      from: { nth: 0, place: { text: 'Our services', caret: 1, char: 1 } }
+    });
+    await expect.poll(() => editable('h')).toBe('plaintext-only');
+    expect(await editable('h0')).toBeNull();
+    expect(await frame.evaluate('getSelection().toString()')).toBe('Our');
+    await page.keyboard.press('Escape');
+    // A word named that this text does not have: the edit begins with a caret at its end. Nonsense is passed over.
+    await post('beginTextEdit', {
+      desc: desc('tagline'),
+      editId: 'f3',
+      rich: false,
+      from: { nth: 7, place: { text: 'Elsewhere', caret: 2, char: 2 } }
+    });
+    await expect.poll(() => editable('dup1')).toBe('plaintext-only');
+    expect(await caretAtEnd('dup1')).toBe(true);
+    await page.keyboard.press('Escape');
+    await post('beginTextEdit', {
+      desc: desc('tagline'),
+      editId: 'f4',
+      rich: false,
+      from: { nth: -1, place: { text: 'Same words', caret: 99, char: 0 } }
+    });
+    await expect.poll(() => editable('dup1')).toBe('plaintext-only');
+    expect(await frame.evaluate('getSelection().isCollapsed')).toBe(true);
+  });
+  it('names the innermost copy of marked text pressed, and the same words twice in one text by which they are (#5506)', async () => {
+    await frame.evaluate(
+      `document.getElementById('dup1').insertAdjacentHTML('beforebegin', '<p id="nest0" data-so-text="nest">Inner words</p><div id="outer" data-so-text="nest"><p id="inner" data-so-text="nest">Inner words</p></div><div id="twice" class="so-rich" data-so-text="twice"><p><b>Go</b> and <b>Go</b></p></div>')`
+    );
+    try {
+      // A copy inside another copy of the same text: the inner one, which the point is on, not the outer that holds it.
+      await post('pointAt', { requestId: 'n1', ...(await wordIn('inner', 'Inner')), parts: true });
+      await expect.poll(() => lastOf('pointed').then((p) => p?.requestId)).toBe('n1');
+      const nested = (await lastOf('pointed'))!;
+      expect(nested.bind).toEqual(desc('nest'));
+      expect(nested.bindNth).toBe(2);
+      // The second of two "Go"s: named as the second text node holding those words, and the edit selects that one.
+      await post('pointAt', { requestId: 'n2', ...(await wordIn('twice', 'Go', 1)), parts: true });
+      await expect.poll(() => lastOf('pointed').then((p) => p?.requestId)).toBe('n2');
+      const place = (await lastOf('pointed'))!.place as { text: string; caret: number; char: number; withinBind: number };
+      expect(place).toMatchObject({ text: 'Go', withinBind: 1 });
+      await post('beginTextEdit', {
+        desc: desc('twice'),
+        editId: 'n3',
+        rich: true,
+        from: { nth: 0, place: { text: place.text, caret: place.caret, char: place.char, nth: place.withinBind } }
+      });
+      await expect.poll(() => editable('twice')).toBeTruthy();
+      expect(
+        await frame.evaluate(
+          `(() => { const s = getSelection(); return [s.toString(), [...document.querySelectorAll('#twice b')].indexOf(s.anchorNode.parentElement)]; })()`
+        )
+      ).toEqual(['Go', 1]);
+      await page.keyboard.press('Escape');
+      // An ordinal past the text nodes this text has: the first holding the words.
+      await post('beginTextEdit', {
+        desc: desc('twice'),
+        editId: 'n4',
+        rich: true,
+        from: { nth: 0, place: { text: place.text, caret: place.caret, char: place.char, nth: 5 } }
+      });
+      await expect.poll(() => editable('twice')).toBeTruthy();
+      expect(
+        await frame.evaluate(
+          `(() => { const s = getSelection(); return [s.toString(), [...document.querySelectorAll('#twice b')].indexOf(s.anchorNode.parentElement)]; })()`
+        )
+      ).toEqual(['Go', 0]);
+      await page.keyboard.press('Escape');
+    } finally {
+      await frame.evaluate(`['nest0', 'outer', 'twice'].forEach((id) => document.getElementById(id)?.remove())`);
     }
   });
 });

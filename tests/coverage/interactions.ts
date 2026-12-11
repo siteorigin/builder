@@ -4373,13 +4373,29 @@ export const INTERACTIONS: Interaction[] = [
     start: 'Business site open in Edit',
     routes: ['item:Toolbar:Compare sizes', 'command:compare-sizes'],
     outcome:
-      'Compare sizes (Zoom’s menu or the Command Menu) shows the page on the canvas at Desktop, Tablet and Phone in a pane beside it, each at its real width scaled to fit, following the canvas to each page it settles on and each saved edit, with the canvas alone taking selection and edits; Show on canvas switches the canvas to a size; it gives way to Component Studio, Design Variations and workspaces over the canvas, and each opening starts with it off',
+      'Compare sizes (Zoom’s menu or the Command Menu) shows the page on the canvas at Desktop, Tablet and Phone in a pane beside it, each at its real width scaled to fit, following the canvas to each page it settles on and each saved edit; in Edit a press on a size’s page puts that size on the canvas, styles it and selects what was pressed, outlined in every size, a double-click on its text edits it on the canvas at that width from the word pressed, and the size the canvas shows is marked as the one being edited (#5506); Show on canvas switches the canvas to a size; it gives way to Component Studio, Design Variations and workspaces over the canvas, and each opening starts with it off',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/unit/size-compare.test.ts', kind: 'unit' },
       { test: 'tests/unit/size-compare-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/size-compare-canvas-browser.test.ts', kind: 'unit' },
-      { test: 'tests/unit/toolbar-zoom-browser.test.ts', kind: 'unit' }
+      { test: 'tests/unit/code-text-bridge-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/toolbar-zoom-browser.test.ts', kind: 'unit' },
+      {
+        test: 'tests/e2e/compare-sizes-edit.mjs',
+        kind: 'e2e',
+        step: 'a press on the hero’s heading in Phone: Phone on the canvas, styled, and the hero selected and outlined in every size'
+      },
+      {
+        test: 'tests/e2e/compare-sizes-edit.mjs',
+        kind: 'e2e',
+        step: 'a double-click on a word of the heading in Tablet edits it on the canvas at the tablet’s width, from that word'
+      },
+      {
+        test: 'tests/e2e/compare-sizes-edit.mjs',
+        kind: 'e2e',
+        step: 'Undo and Redo take the edit back and forth, on the canvas and in every size'
+      }
     ]
   },
   {

@@ -19,6 +19,7 @@ import {
   queryKey,
   setOverlay,
   setState,
+  previewSize,
   stylePartKey,
   toast,
   type OverlayState,
@@ -116,6 +117,9 @@ import { replayHolds, variantReply } from '../../lib/variant-preview';
 import { PAGE_FILE_DRAG } from '../../lib/window-drop';
 import { onColumnNumber } from '../../lib/column-grid';
 import { canvasArrival } from '../../lib/size-compare';
+import { takeComparePicks, type ComparePick } from '../../lib/compare-pick';
+import { commentModeOn } from '../../lib/comment-pins';
+import { VIEWPORT_PRESETS } from '@shared/styles';
 
 /** No text or pictures reported around the hovered element. */
 const NO_NEARBY: ReturnType<typeof rectList> = [];
@@ -239,7 +243,7 @@ export interface BridgeContext {
     code?: CodeTextTarget,
     within?: BridgeDesc,
     restore?: { id: string; seed: { text: string } | { rich: unknown } },
-    opts?: { all?: boolean; fallback?: (reason?: string) => void }
+    opts?: { all?: boolean; fallback?: (reason?: string) => void; from?: { nth?: number; place?: unknown } }
   ) => boolean;
   currentZoom: () => number;
   descFor: (ref: ElementRef | null, via?: ElementRef | null) => BridgeDesc | null;
@@ -289,6 +293,32 @@ export interface BridgeContext {
   columnGridMeasured: (p: Record<string, unknown>) => void;
 }
 
+/** How long a double-click in Compare sizes waits for the canvas to be laid out at that size before its edit is let go. */
+export const COMPARE_EDIT_MS = 2000;
+
+/** An edit a double-click in Compare sizes asked for, waiting for the canvas's page at `width` in `session`. */
+type CompareEdit = { session: string; width: number; begin: () => void; timer: ReturnType<typeof setTimeout> };
+
+function dropCompareEdit(edit: RefObject<CompareEdit | null>) {
+  if (edit.current) clearTimeout(edit.current.timer);
+  edit.current = null;
+}
+
+/** Which copy on the page an element of a pick's chain is (the bridge's `nths`), or none it says. */
+function nthOf(nths: unknown, i: number): number | undefined {
+  const n = Array.isArray(nths) ? nths[i] : undefined;
+  return typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < 10_000 ? n : undefined;
+}
+
+/** The word a Compare sizes press was on, for the edit it begins (`place`), with which of the text nodes holding its
+ *  words it is inside the element edited: the marked text's copy (`at` undefined) or the chain's element `at`. */
+function placeIn(place: unknown, at: number | undefined): Record<string, unknown> | undefined {
+  if (!place || typeof place !== 'object') return undefined;
+  const p = place as Record<string, unknown>;
+  const nth = at === undefined ? nthOf([p.withinBind], 0) : nthOf(p.within, at);
+  return { text: p.text, caret: p.caret, char: p.char, ...(nth !== undefined ? { nth } : {}) };
+}
+
 /**
  * Takes the preview frame's bridge messages for the canvas. The window's listener is attached once for the canvas's
  * life; what it hands each message to is bound again on every render of the canvas, as it commits, so it always reads
@@ -300,6 +330,19 @@ export function useBridgeMessages(ctx: BridgeContext): void {
     const onMsg = (e: MessageEvent) => onMessage.current?.(e);
     window.addEventListener('message', onMsg);
     return () => window.removeEventListener('message', onMsg);
+  }, []);
+  // Picks made in Compare sizes (#5506, lib/compare-pick), taken as this render's canvas takes them.
+  const onComparePick = useRef<((pick: ComparePick, held?: HeldPick) => boolean) | null>(null);
+  /** A double-click's edit asked for in Compare sizes, begun once the page here is laid out at that size's width. */
+  const compareEdit = useRef<CompareEdit | null>(null);
+  /** The width the canvas's page last said it is laid out at, in its session. */
+  const laidOut = useRef<{ session: string; width: number } | null>(null);
+  useEffect(() => {
+    const off = takeComparePicks((pick) => onComparePick.current?.(pick) ?? false);
+    return () => {
+      off();
+      dropCompareEdit(compareEdit);
+    };
   }, []);
   useLayoutEffect(() => {
     const {
@@ -471,6 +514,67 @@ export function useBridgeMessages(ctx: BridgeContext): void {
       const clicked = s.definitionMode?.studio ? studioClicked(chain, ref) : null;
       const desc = canInlineEdit(ref) ? (clicked ?? descFor(ref)) : null;
       return desc ? { ref, desc } : null;
+    };
+    /**
+     * A double-click on `ref` where the page shows nothing to type into (`marked`: text a code placement's author marked
+     * there, `code` what it shows): says where its words are changed instead, when they can be.
+     */
+    const nothingToType = (
+      s: ReturnType<typeof getState>,
+      st: NonNullable<NonNullable<ReturnType<typeof getState>['snapshot']>['state']>,
+      ref: ElementRef,
+      marked: BridgeDesc | null,
+      code: CodeTextTarget | null
+    ) => {
+      const r = resolveRef(st, ref);
+      const bound = r.node?.kind === 'text' ? r.node.text : r.node?.kind === 'link' ? r.node.label : undefined;
+      // Words shown for one entry of a collection: a connected list's card or a loop's row, a code component's included.
+      const sample = s.templateMode && !s.templateMode.archive ? s.templateMode.entryId : null;
+      // Text a code component marks in a connected list's item is that entry's too, with or without a part to select.
+      const shownEntry =
+        (r.node?.kind === 'text' || r.node?.kind === 'link' || (!r.node && !!ref.partId) ? entryAt(st, ref, sample) : null) ??
+        (marked && !s.definitionMode ? codeTextEntry(st, marked, sample) : null);
+      // A copy editor (#1318) types here only into a page's own text and the copy the host lets it change (#2191),
+      // and only while editing is not paused: a section's other words say where to go instead of doing nothing.
+      // A live session's viewer types nothing on the host's page (#2778): its role says so.
+      if (shellRole(s) === 'viewer') {
+        if (r.node?.kind === 'text' || r.node?.kind === 'link' || code || ref.instancePath.length || r.node?.kind === 'instance')
+          toast(s.snapshot?.readOnly?.reason ?? 'Only the host can change this text.', 'info');
+      } else if (shownEntry) {
+        // A card or row showing one entry of a collection shows that entry's words, changed only in Content's writer (#3018).
+        const title = entryTitle(shownEntry);
+        const synced = isReadOnlyCollection(shownEntry.collection);
+        toast(
+          `This shows “${title}” from ${shownEntry.collection.settings.name}${synced ? ', which is synced from its source' : ''}, so it is changed in the entry.`,
+          'info',
+          contentJumpsOffered(s)
+            ? {
+                label: `${synced ? 'View' : 'Edit'} ${title}`,
+                run: () => void openEntryFrom(shownEntry, { section: sectionOf(st, ref), item: ref })
+              }
+            : undefined
+        );
+      } else if (copyGrant(s.snapshot) && (r.node?.kind === 'text' || r.node?.kind === 'link' || code))
+        toast(
+          copyEditing(s.snapshot)
+            ? 'Only the host can change this text. What you can change here is in the Inspector.'
+            : s.snapshot!.readOnly!.reason,
+          'info'
+        );
+      // Words a section shows without marking them (a tab's label) are changed in the Inspector, when they may be.
+      else if (copyGrant(s.snapshot) && (ref.instancePath.length || r.node?.kind === 'instance'))
+        toast(copyEditing(s.snapshot) ? 'What you can change in this section is in the Inspector.' : s.snapshot!.readOnly!.reason, 'info');
+      // A computed list's card shows an entry's own words, changed in that entry.
+      else if (computedAt(st, ref, bound))
+        toast('This comes from an entry the list shows. Change it in that entry, under Content.', 'info');
+      else if (ref.owner.kind === 'template' && (r.node?.kind === 'text' || r.node?.kind === 'link'))
+        toast('This shows each entry’s own words, so it is edited in the entry. Choose what it shows in the Inspector.', 'info');
+      else if (r.node?.kind === 'text' || r.node?.kind === 'link')
+        toast(
+          s.definitionMode && inDefinition(ref, s.definitionMode.definitionId)
+            ? 'Each placement fills in this text. Change its default in the Inspector, or click Done editing to change it on a page.'
+            : 'This text is part of the component design. Use Edit everywhere or Make unique to change it.'
+        );
     };
     const handle = (m: BridgeMessage, unmeasured: boolean, held?: HeldPick) => {
       const s = getState();
@@ -893,6 +997,15 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             if (at?.broken !== true) keepScroll(m.navigationId, at?.scrollY, at?.width);
             // Another width while a note shows: the place kept at the last one is no place at this one.
             else brokenAtWidth(scrollMemory.current, documentOf(session, m.navigationId), at.width);
+            // Laid out at a size a double-click in Compare sizes put on the canvas: its edit begins now (#5506).
+            if (typeof at?.width === 'number') {
+              laidOut.current = { session, width: at.width };
+              const edit = compareEdit.current;
+              if (edit && edit.session === session && edit.width === at.width) {
+                dropCompareEdit(compareEdit);
+                edit.begin();
+              }
+            }
           }
           if (perfOn) {
             perfCount('canvas.rectReports');
@@ -1100,58 +1213,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           } else if (ref) {
             // Nothing here to type into: the double-click asks for the element's Inspector (lib/right-rail).
             selectOnPage(ref, doubleClickPanel(s));
-            const r = resolveRef(st, ref);
-            const bound = r.node?.kind === 'text' ? r.node.text : r.node?.kind === 'link' ? r.node.label : undefined;
-            // Words shown for one entry of a collection: a connected list's card or a loop's row, a code component's included.
-            const sample = s.templateMode && !s.templateMode.archive ? s.templateMode.entryId : null;
-            // Text a code component marks in a connected list's item is that entry's too, with or without a part to select.
-            const shownEntry =
-              (r.node?.kind === 'text' || r.node?.kind === 'link' || (!r.node && !!ref.partId) ? entryAt(st, ref, sample) : null) ??
-              (marked && !s.definitionMode ? codeTextEntry(st, marked, sample) : null);
-            // A copy editor (#1318) types here only into a page's own text and the copy the host lets it change (#2191),
-            // and only while editing is not paused: a section's other words say where to go instead of doing nothing.
-            // A live session's viewer types nothing on the host's page (#2778): its role says so.
-            if (shellRole(s) === 'viewer') {
-              if (r.node?.kind === 'text' || r.node?.kind === 'link' || code || ref.instancePath.length || r.node?.kind === 'instance')
-                toast(s.snapshot?.readOnly?.reason ?? 'Only the host can change this text.', 'info');
-            } else if (shownEntry) {
-              // A card or row showing one entry of a collection shows that entry's words, changed only in Content's writer (#3018).
-              const title = entryTitle(shownEntry);
-              const synced = isReadOnlyCollection(shownEntry.collection);
-              toast(
-                `This shows “${title}” from ${shownEntry.collection.settings.name}${synced ? ', which is synced from its source' : ''}, so it is changed in the entry.`,
-                'info',
-                contentJumpsOffered(s)
-                  ? {
-                      label: `${synced ? 'View' : 'Edit'} ${title}`,
-                      run: () => void openEntryFrom(shownEntry, { section: sectionOf(st, ref), item: ref })
-                    }
-                  : undefined
-              );
-            } else if (copyGrant(s.snapshot) && (r.node?.kind === 'text' || r.node?.kind === 'link' || code))
-              toast(
-                copyEditing(s.snapshot)
-                  ? 'Only the host can change this text. What you can change here is in the Inspector.'
-                  : s.snapshot!.readOnly!.reason,
-                'info'
-              );
-            // Words a section shows without marking them (a tab's label) are changed in the Inspector, when they may be.
-            else if (copyGrant(s.snapshot) && (ref.instancePath.length || r.node?.kind === 'instance'))
-              toast(
-                copyEditing(s.snapshot) ? 'What you can change in this section is in the Inspector.' : s.snapshot!.readOnly!.reason,
-                'info'
-              );
-            // A computed list's card shows an entry's own words, changed in that entry.
-            else if (computedAt(st, ref, bound))
-              toast('This comes from an entry the list shows. Change it in that entry, under Content.', 'info');
-            else if (ref.owner.kind === 'template' && (r.node?.kind === 'text' || r.node?.kind === 'link'))
-              toast('This shows each entry’s own words, so it is edited in the entry. Choose what it shows in the Inspector.', 'info');
-            else if (r.node?.kind === 'text' || r.node?.kind === 'link')
-              toast(
-                s.definitionMode && inDefinition(ref, s.definitionMode.definitionId)
-                  ? 'Each placement fills in this text. Change its default in the Inspector, or click Done editing to change it on a page.'
-                  : 'This text is part of the component design. Use Edit everywhere or Make unique to change it.'
-              );
+            nothingToType(s, st, ref, marked, code);
           }
           break;
         }
@@ -1532,6 +1594,89 @@ export function useBridgeMessages(ctx: BridgeContext): void {
         }
       }
     };
+    /**
+     * A press or double-click on one of Compare sizes' pages (#5506, lib/compare-pick), taken as the same on this page
+     * would be, at that size: the canvas shows the size (its width, and the Style section's scope with it, as choosing
+     * the size does: previewSize), selects what was pressed with its own pick, and shows it here; a double-click on text
+     * begins its edit here, on the copy and word pressed, once the page is laid out at that width, so it is the copy the
+     * size shows. Not taken (false) where a pick on this page would not be: Preview, a comment pin's place being chosen,
+     * Component Studio, a page not ready or being left, the canvas covered, or what was pressed gone from the project. A
+     * press made while a save is on its way waits for the page to show it, as one here does (`held`); a double-click
+     * then is let go.
+     */
+    const fromCompare = (made: ComparePick, held?: HeldPick): boolean => {
+      const s = getState();
+      const st = s.snapshot?.state;
+      if (!st || s.mode !== 'edit' || !s.frameReady || commentModeOn(s) || s.definitionMode?.studio) return false;
+      if (canvasCovered(activeWorkspace(s)) || leavingForPage()) return false;
+      if (held && (held.session !== session || held.scene !== sceneKey(s) || held.selection !== selectionKey(s))) return false;
+      const chain = chainOf(made.chain);
+      // A press on no element of the project's (the page's own margin) selects nothing, as on the canvas.
+      if (chain.length && !clickTargetIn(st, chain)) return false;
+      // Another press or double-click since: an edit still waiting for the canvas's width is not the one wanted now.
+      dropCompareEdit(compareEdit);
+      if (pageBehind()) {
+        if (made.double) return false;
+        const at: HeldPick = held ?? {
+          session,
+          scene: sceneKey(s),
+          selection: selectionKey(s),
+          right: rightSideKey(s),
+          madeAt: performance.now()
+        };
+        gate.current!.hold(() => setTimeout(() => onComparePick.current?.(made, at)));
+        return true;
+      }
+      pagePick();
+      const width = VIEWPORT_PRESETS[made.size];
+      previewSize(made.size);
+      // Shown here, also when it is selected already and has scrolled out of view (as a Layers row shows its layer).
+      const show = (ref: ElementRef | null, also: Parameters<typeof setState>[0] = {}) =>
+        setState({ ...also, selection: ref, ...(ref ? { showSelection: getState().showSelection + 1 } : {}) });
+      if (!made.double) {
+        const next = pick(chain, made.deep);
+        const before = JSON.stringify(s.selection ?? null);
+        // A press inside one item of a section's list opens that item's row in the list, as on the canvas (#4045).
+        const clicked = !s.definitionMode && next && JSON.stringify(next) !== before ? clickedListItem(st, chain, next) : null;
+        if (clicked && next) holdRevealedItem({ ref: next, list: clicked.list }, clicked.itemId);
+        show(next);
+        pointerPickOnPage({ changed: JSON.stringify(getState().selection ?? null) !== before, madeAt: held?.madeAt });
+        const now = getState();
+        const panel = next && (!held || held.right === rightSideKey(now)) ? clickPickPanel(now, false) : null;
+        if (panel) setState(panel);
+        return true;
+      }
+      const ref = pick(chain, true);
+      const marked = bindDescOf(made.bind);
+      const code = marked && ref && !s.definitionMode ? codeTextTarget(st, marked) : null;
+      const text = ref ? inlineTextAt(chain, made.bind, ref) : null;
+      if (!text) {
+        if (ref) {
+          show(ref, doubleClickPanel(s));
+          nothingToType(s, st, ref, marked, code);
+        }
+        return true;
+      }
+      show(text.ref);
+      // The copy pressed: of the marked text, or of the element whose text it is, and the word pressed inside it.
+      const edited = text.code ? undefined : chain.findIndex((d) => sameMeasured(d, text.desc));
+      const copy = edited === undefined ? nthOf([made.bindNth], 0) : nthOf(made.nths, edited);
+      const place = placeIn(made.place, edited);
+      const from = { ...(copy !== undefined ? { nth: copy } : {}), ...(place ? { place } : {}) };
+      // Where the keyboard was as the double-click was made: one taken elsewhere since (the Inspector) keeps it there.
+      const focusAt = made.focus !== undefined ? made.focus : document.activeElement;
+      const begin = () => {
+        const now = getState();
+        if (now.mode !== 'edit' || !now.frameReady || now.viewport !== width || !sameRef(now.selection, text.ref) || pageBehind()) return;
+        if (document.activeElement !== focusAt) return;
+        frameRef.current?.focus();
+        beginTextEdit(text.ref, text.desc, undefined, text.code, undefined, undefined, { from });
+      };
+      if (laidOut.current?.session === session && laidOut.current.width === width) begin();
+      else compareEdit.current = { session, width, begin, timer: setTimeout(() => dropCompareEdit(compareEdit), COMPARE_EDIT_MS) };
+      return true;
+    };
+    onComparePick.current = fromCompare;
     pageMessage.current = handle;
     const onMsg = (e: MessageEvent) => {
       const known = viewNow();
