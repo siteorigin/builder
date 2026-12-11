@@ -4379,7 +4379,7 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/size-compare.test.ts', kind: 'unit' },
       { test: 'tests/unit/size-compare-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/size-compare-canvas-browser.test.ts', kind: 'unit' },
-      { test: 'tests/unit/code-text-bridge.test.ts', kind: 'unit' },
+      { test: 'tests/unit/code-text-bridge-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/toolbar-zoom-browser.test.ts', kind: 'unit' },
       {
         test: 'tests/e2e/compare-sizes-edit.mjs',
