@@ -4,7 +4,7 @@
  */
 import * as fs from 'node:fs';
 import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import git from 'isomorphic-git';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -65,12 +65,13 @@ async function repoWith(
 }
 
 /** The documents a project can't open without. */
-const DOCUMENTS = ['site.json', 'tokens.json', 'assets.json'];
+const DOCUMENTS = ['site.json', 'tokens.json', 'assets.json', 'pages/home.json'];
 
 /** A project's manifest and documents at `dir`, as this computer has it. */
 function writeProject(dir: string) {
   mkdir(dir, 'siteorigin');
   writeFileSync(join(dir, 'siteorigin.project.json'), JSON.stringify({ projectId: 'p-storefront' }));
+  mkdir(dir, 'siteorigin', 'pages');
   for (const doc of DOCUMENTS) writeFileSync(join(dir, 'siteorigin', doc), '{}');
 }
 
@@ -98,6 +99,8 @@ describe('a Git remote elsewhere', () => {
     expect(remoteHost('https://192.168.1.20/site.git', self)).toBeNull();
     expect(remoteHost('ssh://git@[fe80::1]/site.git', self)).toBeNull();
     expect(remoteHost('git@nas.local:/volume1/site.git', self)).toBe('nas.local');
+    // By default, this computer's own name.
+    expect(remoteHost(`git@${hostname()}:/srv/git/site.git`)).toBeNull();
   });
 
   it('is read from the remotes in a Git config by name, not from other sections', () => {

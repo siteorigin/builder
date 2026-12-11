@@ -142,7 +142,8 @@ export async function sha256(file: string): Promise<string> {
 async function removeLocalState(root: string, rel = ''): Promise<void> {
   for (const e of await fs.readdir(join(root, rel), { withFileTypes: true })) {
     const inner = rel ? `${rel}/${e.name}` : e.name;
-    if (isLocalState(inner)) await fs.rm(join(root, inner), { recursive: true, force: true });
+    // Not stopped by a read-only folder of the project (copied as it is): what can't be removed, the ZIP leaves out.
+    if (isLocalState(inner)) await removeTree(join(root, inner));
     else if (e.isDirectory()) await removeLocalState(root, inner);
   }
 }
@@ -215,6 +216,7 @@ export async function writeBackup(opts: {
   const { folder, name, signal } = opts;
   const before = await folderProblem(folder);
   if (before) throw new Error(before);
+  await sweepLeftovers(opts.scratch ?? tmpdir(), opts.folder);
   const staging = await fs.mkdtemp(join(opts.scratch ?? tmpdir(), 'siteorigin-backup-'));
   try {
     const project = join(staging, 'project');
@@ -284,6 +286,25 @@ export async function writeBackup(opts: {
   }
 }
 
+/** A backup on its way into a folder (writeBackup), by the name it has there until it is checked. */
+const PARTIAL = /^\..+-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z-[0-9a-f]{6}\.zip\.[0-9a-f]{8}\.partial$/;
+/** How old a leftover must be to be taken for one: no backup takes that long to go in. */
+const LEFTOVER_MS = 24 * 3600 * 1000;
+
+/**
+ * Remove what a backup cut short (the app quit, the computer stopped) left behind: its staging folder here, and its
+ * unfinished file in the backup folder, each only by the name this app gives it and only once a day old.
+ */
+async function sweepLeftovers(scratch: string, folder: string): Promise<void> {
+  const old = async (at: string) => ((await fs.lstat(at).catch(() => null))?.mtimeMs ?? Date.now()) < Date.now() - LEFTOVER_MS;
+  for (const e of await fs.readdir(scratch, { withFileTypes: true }).catch(() => []))
+    if (e.isDirectory() && e.name.startsWith('siteorigin-backup-') && (await old(join(scratch, e.name))))
+      await removeTree(join(scratch, e.name));
+  for (const e of await fs.readdir(folder, { withFileTypes: true }).catch(() => []))
+    if (e.isFile() && PARTIAL.test(e.name) && (await old(join(folder, e.name))))
+      await fs.rm(join(folder, e.name), { force: true }).catch(() => undefined);
+}
+
 /** Remove a folder of this app's own, with any read-only folder the project's copy brought into it made writable first. */
 async function removeTree(dir: string): Promise<void> {
   if (
@@ -302,13 +323,6 @@ async function removeTree(dir: string): Promise<void> {
 }
 
 /**
- * Remove the oldest of the backups recorded in `folder` until `keep` are left, the others recorded (in other folders)
- * as they are. Only plain files named as written (no folder in the name), each still the size it was written with,
- * and, just before it goes, the very file it wrote (its SHA-256): one changed, moved or replaced since is no longer this
- * app's to remove, and is forgotten, not removed. Stops once `signal` aborts (backups turned off or moved meanwhile).
- * Returns every file still recorded, and why any couldn't be removed.
- */
-/**
  * Whether what is at a backup's name now is that backup as it was written: a file of its size, modified when it was (to
  * within the two seconds a FAT or exFAT drive rounds a time to). One changed in place since, or replaced, isn't.
  * (Reading each in whole every time would cost too much; its bytes are compared before it is removed.)
@@ -317,26 +331,44 @@ export function asWritten(st: { isFile(): boolean; size: number; mtimeMs: number
   return !!st && st.isFile() && st.size === f.size && Math.abs(st.mtimeMs - f.mtime) <= 2000;
 }
 
+/**
+ * Remove the oldest of the backups recorded in `folder` until `keep` are left, the others recorded (in other folders)
+ * as they are. Only plain files named as written (no folder in the name), each still as written (asWritten) and, just
+ * before it is kept or goes, the very file written (its SHA-256): one changed, moved or replaced since is no longer this
+ * app's, and is forgotten, not removed. `latest`, the backup just made, is always kept, whatever the clock said when
+ * the others were made; `keep` is asked before each removal, so a number raised meanwhile is kept to. Stops once
+ * `signal` aborts (backups turned off or moved meanwhile). Returns every file still recorded, and why any couldn't be
+ * removed.
+ */
 export async function pruneBackups(
   folder: string,
   files: readonly BackupFile[],
-  keep: number,
-  signal?: AbortSignal
+  keep: number | (() => number),
+  signal?: AbortSignal,
+  latest?: string
 ): Promise<{ files: BackupFile[]; problem: string | null }> {
+  const keeping = typeof keep === 'number' ? () => keep : keep;
   const others = files.filter((f) => f.folder !== folder);
+  const kept: BackupFile[] = [];
   const present: BackupFile[] = [];
   for (const f of files.filter((x) => x.folder === folder).sort((a, b) => a.at - b.at)) {
     if (basename(f.name) !== f.name || f.name.startsWith('.') || f.name.includes('\\')) continue;
-    const st = await fs.lstat(join(folder, f.name)).catch(() => null);
+    const st = await fs.lstat(join(folder, f.name)).then(
+      (x) => x,
+      (e: NodeJS.ErrnoException) => (e.code === 'ENOENT' || e.code === 'ENOTDIR' ? null : undefined)
+    );
+    // Couldn't be looked at now (a share that dropped for a moment): kept on the list, as it is.
+    if (st === undefined) kept.push(f);
     // Changed or replaced since: forgotten, neither kept as one of the newest nor removed (asWritten).
-    if (asWritten(st, f)) present.push(f);
+    else if (asWritten(st, f)) present.push(f);
   }
-  const kept: BackupFile[] = [];
+  // The one just made first, then newest first.
+  const order = [...present].reverse().sort((a, b) => Number(b.name === latest) - Number(a.name === latest));
   let failed = 0;
-  // Newest first: the newest `keep` that are still the very files written stay, so an older good backup is never
-  // removed to keep one damaged since; one changed or replaced since is forgotten and left where it is.
+  // The newest that are still the very files written stay, so an older good backup is never removed to keep one
+  // damaged since. An unreadable one stays on the list, but not as one of the good ones.
   let good = 0;
-  for (const f of [...present].reverse()) {
+  for (const f of order) {
     const file = join(folder, f.name);
     if (signal?.aborted) {
       kept.push(f);
@@ -346,12 +378,11 @@ export async function pruneBackups(
     try {
       same = await sameFile(file, f.sha256);
     } catch (e) {
-      // Gone since: forgotten. Unreadable now: kept on the list, but not as one of the good ones.
       if ((e as NodeJS.ErrnoException).code !== 'ENOENT') kept.push(f);
       continue;
     }
     if (!same) continue;
-    if (good < keep || signal?.aborted) {
+    if (good < keeping() || signal?.aborted) {
       good++;
       kept.push(f);
       continue;
@@ -368,7 +399,7 @@ export async function pruneBackups(
   return {
     files: [...others, ...kept].sort((a, b) => a.at - b.at),
     problem: failed
-      ? `${failed === 1 ? 'An older backup' : `${failed} older backups`} couldn’t be removed from ${folder}, so the folder holds more than ${keep}.`
+      ? `${failed === 1 ? 'An older backup' : `${failed} older backups`} couldn’t be removed from ${folder}, so the folder holds more than ${keeping()}.`
       : null
   };
 }

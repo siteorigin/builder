@@ -38,7 +38,8 @@ vi.mock('../../src/main/project/backup-archive', async (importOriginal) => {
       const mtime = stat(at(opts.folder, opts.name)).mtimeMs;
       return { folder: opts.folder, name: opts.name, size: 3, mtime, sha256: 'x', at: Date.now(), synced: archive.synced };
     },
-    pruneBackups: async (folder: string, files: Array<{ folder: string; name: string; at: number }>, keep: number) => {
+    pruneBackups: async (folder: string, files: Array<{ folder: string; name: string; at: number }>, keeping: number | (() => number)) => {
+      const keep = typeof keeping === 'number' ? keeping : keeping();
       const here = files.filter((f) => f.folder === folder).sort((a, b) => a.at - b.at);
       archive.pruned.push({ folder, keep, count: here.length });
       const gone = here.slice(0, Math.max(0, here.length - keep));
@@ -316,6 +317,36 @@ describe('automatic backups', () => {
     await vi.advanceTimersByTimeAsync(2000);
     await settle();
     expect(copies).toBe(4);
+  });
+
+  it('count only automatic copies raced in a row: one that lands starts again', async () => {
+    let race = 0;
+    const t = setUp({
+      capture: async () => {
+        if (race > 0) {
+          race--;
+          throw new BackupRaced();
+        }
+      }
+    });
+    await t.backups.attach(t.session, 'o1');
+    await t.backups.setFolder('o1', t.folder);
+    race = 2;
+    for (let i = 0; i < 3; i++) {
+      await vi.advanceTimersByTimeAsync(BACKUP_SETTLE_MS);
+      await settle();
+    }
+    expect(archive.writes).toHaveLength(1);
+    // Two more after that one landed: not three in a row, so nothing said.
+    await vi.advanceTimersByTimeAsync(24 * HOUR);
+    t.backups.changed(t.session);
+    race = 2;
+    for (let i = 0; i < 3; i++) {
+      await vi.advanceTimersByTimeAsync(BACKUP_SETTLE_MS);
+      await settle();
+    }
+    expect(archive.writes).toHaveLength(2);
+    expect(t.backups.status(t.session)!.automatic!.failure).toBeNull();
   });
 
   it('wait while the AI is at work or a save didn’t finish', async () => {

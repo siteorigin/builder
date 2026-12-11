@@ -227,7 +227,9 @@ async function remoteHolds(place: GitPlace, remote: string, path: string, projec
         break;
       }
     }
-    if (whole) return true;
+    // And its pages: a project opens with its Home page, so a commit without any can't be opened.
+    const pages = whole ? await git.readTree({ ...opts, oid, filepath: at('siteorigin/pages') }).catch(() => null) : null;
+    if (pages?.tree.some((e) => e.type === 'blob' && e.path.endsWith('.json'))) return true;
   }
   return false;
 }

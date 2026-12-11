@@ -518,7 +518,9 @@ export class ProjectBackups {
       if (ours(added) && !abort.signal.aborted && !synced)
         await this.deps.store.update(o.key, (x) => (x && x.folder === folder ? { ...x, pruneProblem: UNSYNCED(folder) } : x));
       if (ours(added) && !abort.signal.aborted && synced) {
-        const pruned = await pruneBackups(folder, added.files, added.keep, abort.signal);
+        // As many as are to be kept when each goes: a number raised meanwhile is kept to.
+        const keep = () => Math.max(added.keep, this.current === o && o.record?.folder === folder ? o.record.keep : 0);
+        const pruned = await pruneBackups(folder, added.files, keep, abort.signal, file.name);
         const gone = added.files.filter((f) => f.folder === folder && !pruned.files.includes(f));
         // Only what this pruning removed comes off the list, whatever was recorded or removed meanwhile.
         await this.deps.store.update(o.key, (x) =>
@@ -535,13 +537,15 @@ export class ProjectBackups {
     } catch (e) {
       if (abort.signal.aborted || this.current !== o || (e instanceof Error && e.message === CALLED_OFF))
         result = { ok: false, message: CALLED_OFF };
-      else if (e instanceof BackupRaced && ++o.races < RACES_SAID) {
+      else if (e instanceof BackupRaced && (asked || ++o.races < RACES_SAID)) {
         // Saved meanwhile: made again once saves settle, with nothing said.
         result = { ok: false, message: 'The project changed while it was being backed up. Back up again in a moment.' };
       } else {
         // Changed during every copy of a few in a row (another app writing to a file of it all the time): said, and
         // tried again as a failure is, not every few seconds.
         const message = e instanceof BackupRaced ? KEPT_CHANGING : e instanceof Error ? e.message : String(e);
+        // Counted again from here: only races in a row are said as one.
+        o.races = 0;
         await this.deps.store.update(o.key, (x) => (ours(x) ? { ...x, failure: { message, at: Date.now() } } : x)).catch(() => undefined);
         // Tried again later, whether or not the project is saved again.
         result = { ok: false, message };

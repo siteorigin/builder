@@ -4,7 +4,7 @@
  * file opened again as File › Open Project opens one.
  */
 import { EventEmitter } from 'node:events';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -89,6 +89,23 @@ async function makeProject(): Promise<string> {
   writeFileSync(join(dir, 'package.json'), '{"name":"site","type":"module"}');
   writeFileSync(join(dir, '.env'), 'SECRET=1\n');
   return dir;
+}
+
+/** The newest time anything in `dir` was written (its own folders and files, what a backup copies). */
+function newestWrite(dir: string): number {
+  let newest = lstatSync(dir).mtimeMs;
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    if (e.name === 'node_modules' || e.name === '.git') continue;
+    const at = join(dir, e.name);
+    newest = Math.max(newest, e.isDirectory() ? newestWrite(at) : lstatSync(at).mtimeMs);
+  }
+  return newest;
+}
+
+/** Once nothing in the project has been written for half a second: what an edit sets going (its website) is done. */
+async function quiet(dir: string): Promise<void> {
+  const end = Date.now() + 30_000;
+  while (Date.now() < end && Date.now() - newestWrite(dir) < 500) await new Promise((r) => setTimeout(r, 100));
 }
 
 function controller() {
@@ -193,6 +210,8 @@ describe('automatic backups of the open project', () => {
         true
       );
       expect(await c.flush()).toBe(true);
+      // The website the rename generates written too, however slow this computer is: the next copy has it all.
+      await quiet(project);
     };
     env.copies = 0;
     // Asked for: the copy the save landed during is thrown away, and made again with the change in it.

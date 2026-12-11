@@ -17,6 +17,7 @@ import {
   utimesSync,
   writeFileSync
 } from 'node:fs';
+import { promises as fsp } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -220,6 +221,44 @@ describe('a backup ZIP file', () => {
     }
   });
 
+  it('leaves out another Git in a read-only folder of the project', async () => {
+    const project = await makeProject();
+    const folder = temp('folder');
+    mkdirSync(join(project, 'vendored', '.git'), { recursive: true });
+    writeFileSync(join(project, 'vendored', '.git', 'HEAD'), 'ref: refs/heads/main');
+    writeFileSync(join(project, 'vendored', 'a.js'), 'export {}');
+    chmodSync(join(project, 'vendored'), 0o555);
+    try {
+      await expect(writeBackup({ folder, name: 'v.zip', scratch: temp('scratch'), capture: capture(project) })).resolves.toMatchObject({
+        name: 'v.zip'
+      });
+      const read = await readProjectZip(join(folder, 'v.zip'));
+      if (read.kind !== 'project') throw new Error('not a project');
+      expect(read.entries.some((e) => e.path.includes('vendored/.git'))).toBe(false);
+      expect(read.entries.some((e) => e.path.endsWith('vendored/a.js'))).toBe(true);
+    } finally {
+      chmodSync(join(project, 'vendored'), 0o755);
+    }
+  });
+
+  it('clears what a backup cut short a day ago left behind, and nothing newer', async () => {
+    const project = await makeProject();
+    const folder = temp('folder');
+    const scratch = temp('scratch');
+    const old = new Date(Date.now() - 2 * 24 * 3600 * 1000);
+    const stale = '.storefront-2026-01-01T00-00-00Z-abcdef.zip.0123abcd.partial';
+    const fresh = '.storefront-2026-01-02T00-00-00Z-abcdef.zip.4567abcd.partial';
+    const other = '.notes.partial';
+    for (const n of [stale, fresh, other]) writeFileSync(join(folder, n), 'x');
+    for (const n of [stale, other]) utimesSync(join(folder, n), old, old);
+    mkdirSync(join(scratch, 'siteorigin-backup-old', 'project'), { recursive: true });
+    utimesSync(join(scratch, 'siteorigin-backup-old'), old, old);
+    mkdirSync(join(scratch, 'siteorigin-backup-new'));
+    await writeBackup({ folder, name: 'w.zip', scratch, capture: capture(project) });
+    expect(readdirSync(folder).sort()).toEqual([fresh, other, 'w.zip'].sort());
+    expect(readdirSync(scratch)).toEqual(['siteorigin-backup-new']);
+  });
+
   it('is not kept when what was copied is no project at all', async () => {
     const folder = temp('folder');
     await expect(
@@ -331,6 +370,45 @@ describe('keeping the number of backups set', () => {
     const older = [put(folder, 'e1.zip', 1), put(folder, 'e2.zip', 2), put(folder, 'e3.zip', 3)];
     utimesSync(join(folder, 'e2.zip'), new Date(2020, 0, 1), new Date(2020, 0, 1));
     expect((await pruneBackups(folder, older, 2)).files.map((f) => f.name)).toEqual(['e1.zip', 'e3.zip']);
+  });
+
+  it('keeps the backup just made, whatever the clock said when the others were', async () => {
+    const folder = temp('folder');
+    // The clock was put back between them: the newest backup has the earlier time.
+    const before = put(folder, 'f1.zip', 2000);
+    const latest = put(folder, 'f2.zip', 1000);
+    const r = await pruneBackups(folder, [before, latest], 1, undefined, 'f2.zip');
+    expect(r.files.map((f) => f.name)).toEqual(['f2.zip']);
+    expect(readdirSync(folder)).toEqual(['f2.zip']);
+  });
+
+  it('keeps to a number of backups raised while it removes them', async () => {
+    const folder = temp('folder');
+    const files = [put(folder, 'g1.zip', 1), put(folder, 'g2.zip', 2), put(folder, 'g3.zip', 3)];
+    let asked = 0;
+    // One at first; five once the author raised it, as the first is looked at.
+    const r = await pruneBackups(folder, files, () => (asked++ === 0 ? 1 : 5));
+    expect(r.files.map((f) => f.name)).toEqual(['g1.zip', 'g2.zip', 'g3.zip']);
+    expect(readdirSync(folder).sort()).toEqual(['g1.zip', 'g2.zip', 'g3.zip']);
+  });
+
+  it('keeps on the list a backup that couldn’t be looked at for a moment', async () => {
+    const folder = temp('folder');
+    const files = [put(folder, 'h1.zip', 1), put(folder, 'h2.zip', 2)];
+    const real = fsp.lstat.bind(fsp);
+    const spy = vi
+      .spyOn(fsp, 'lstat')
+      .mockImplementation(((p: string, ...rest: unknown[]) =>
+        basename(p) === 'h1.zip'
+          ? Promise.reject(Object.assign(new Error('I/O error'), { code: 'EIO' }))
+          : (real as (...a: unknown[]) => Promise<unknown>)(p, ...rest)) as typeof fsp.lstat);
+    try {
+      const r = await pruneBackups(folder, files, 1);
+      expect(r.files.map((f) => f.name)).toEqual(['h1.zip', 'h2.zip']);
+      expect(readdirSync(folder).sort()).toEqual(['h1.zip', 'h2.zip']);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('takes a backup as written within the two seconds a FAT drive rounds its time to, and not past them', () => {
