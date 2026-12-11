@@ -49,7 +49,13 @@ const BRIDGE = `
   window.calls = [];
   const answers = {
     'ai.organizeConversations': (organization, revision) => ({ organization, revision: revision + 1 }),
-    'ai.openConversation': (id) => ({ id, title: 'Thread ' + id, createdAt: '2026-12-01T00:00:00.000Z', messages: [] }),
+    // One held (window.holdOpen) answers once window.release() is called, as a slow open would.
+    'ai.openConversation': (id) => {
+      const thread = { id, title: 'Thread ' + id, createdAt: '2026-12-01T00:00:00.000Z', messages: [] };
+      return id === window.holdOpen ? new Promise((r) => (window.release = () => r(thread))) : thread;
+    },
+    // What main shows once its moves are done: the conversation the page opened on.
+    'ai.shownConversation': () => ({ id: 'c_a', title: 'Thread c_a', createdAt: '2026-12-01T00:00:00.000Z', messages: [] }),
     // Thread a's own design is off the canvas, and no other conversation keeps it (#5429).
     'ai.designsLost': (id) => (id === 'c_a' ? ['c_a'] : [])
   };
@@ -422,18 +428,32 @@ describe.skipIf(!browserInstalled)('organizing conversations in the manager (#45
     // A narrowed list keeps Compare on a branch whose family is partly hidden.
     await page.getByRole('searchbox', { name: 'Find a conversation' }).fill('coastal');
     await expect.poll(async () => (await listed()).flatMap((g) => g.rows)).toEqual(['c_b']);
-    // The family on screen (Thread a's) is compared on the conversation shown, opened again as a move of its own (main
-    // leaves the site as it is), never on the branch the button was pressed on.
+    // The family on screen (Thread a's) is compared as main shows it: nothing is opened, so nothing goes on the canvas.
     await row('c_b').locator('[data-col="compare"]').click();
     const compared = () => page.evaluate(() => (globalThis as unknown as { compared: string[] }).compared);
     await expect.poll(compared).toEqual(['c_a']);
     const opened = () => page.evaluate("window.calls.filter((c) => c[0] === 'ai.openConversation').map((c) => c[1][0])");
-    await expect(opened()).resolves.toEqual(['c_a']);
+    await expect(opened()).resolves.toEqual([]);
     // Another family's conversation is opened first, as Open would, then compared.
     await page.getByRole('searchbox', { name: 'Find a conversation' }).fill('');
     await row('c_y').locator('[data-col="compare"]').click();
     await expect.poll(compared).toEqual(['c_a', 'c_y']);
-    await expect(opened()).resolves.toEqual(['c_a', 'c_y']);
+    await expect(opened()).resolves.toEqual(['c_y']);
+    await context.close();
+
+    // A Ctrl+Tab still on its way when Compare is pressed gives way to it: the family on screen is compared, and the
+    // conversation Ctrl+Tab asked for never shows over it.
+    await open(EMPTY, {}, list);
+    await page.evaluate("window.holdOpen = 'c_b'");
+    await page.getByRole('searchbox', { name: 'Find a conversation' }).focus();
+    await page.keyboard.press('Control+Tab');
+    await expect.poll(opened).toEqual(['c_b']);
+    await row('c_c').locator('[data-col="compare"]').click();
+    await expect.poll(compared).toEqual(['c_a']);
+    await page.evaluate('window.release()');
+    await expect.poll(() => page.evaluate("window.calls.filter((c) => c[0] === 'ai.openConversation').length")).toBe(1);
+    await page.waitForTimeout(100);
+    await expect(page.evaluate(() => (globalThis as unknown as { switched: string[] }).switched)).resolves.toEqual([]);
     await context.close();
 
     // A fork left alone in its family has nothing to compare, yet opening it still puts its design on the canvas.

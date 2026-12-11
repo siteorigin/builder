@@ -451,14 +451,29 @@ export function ConversationsModal({
 
   /**
    * Compare `c`'s family of branches in Design Variations (#5433), as a move of its own like Open, so a Ctrl+Tab still on
-   * its way gives way to it. The family the chat shows is compared on the conversation shown, opened again (main leaves
-   * the site as it is); another family's conversation is opened first (its edits settled, its design put on the canvas).
+   * its way gives way to it. The family the chat shows is compared as it is, nothing put on the canvas: the conversation
+   * main shows once its moves under way are done, should that still be of the family. Another family's conversation is
+   * opened first, as Open would (its edits settled, its design put on the canvas).
    */
-  const compare = (c: ConversationSummary) => {
+  const compare = async (c: ConversationSummary) => {
     if (busy || !onCompare) return;
     const shownNow = getState().conversation;
-    const here = shownNow && familyOf(shownNow) === familyOf(c) ? items.find((x) => x.id === shownNow.id) : undefined;
-    void open(here ?? c, 'compare');
+    if (!shownNow || familyOf(shownNow) !== familyOf(c)) return void open(c, 'compare');
+    setBusy({ id: c.id, what: 'compare' });
+    setError(null);
+    const claim = claimNavigation(opening);
+    const mine = ++cycles.current;
+    const onScreen = await Promise.resolve()
+      .then(() => api.ai.shownConversation(opening))
+      .catch(() => null);
+    // Put away meanwhile, or overtaken by a move asked for since: nothing is compared.
+    if (!shown.current) return;
+    setBusy(null);
+    if (!claim() || mine !== cycles.current) return;
+    // Its design is the family's own business on the stage: what the site has is not said again here.
+    if (onScreen && familyOf(onScreen) === familyOf(c)) return onCompare({ ...onScreen, checkout: undefined });
+    // Main moved on to another family meanwhile (a Ctrl+Tab that reached it first): this one is opened.
+    void open(c, 'compare');
   };
 
   /**
@@ -1013,7 +1028,7 @@ export function ConversationsModal({
                     onFocus={focused(c.id, 'compare')}
                     aria-label={`Compare the family of “${name}” in Design Variations`}
                     aria-describedby={describedBy(about, comparesHere(c) ? null : canvasNote)}
-                    onClick={() => compare(c)}
+                    onClick={() => void compare(c)}
                     disabled={!!busy}
                   >
                     {busy?.what === 'compare' && busy.id === c.id ? <Spinner decorative /> : null} Compare
