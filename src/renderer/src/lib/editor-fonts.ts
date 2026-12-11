@@ -271,21 +271,23 @@ async function loadThemeFace(key: string, at: string, family: string) {
 export function useThemeFontAliases(families: readonly string[]): (family: string) => string | null {
   useSyncExternalStore(subscribe, () => version);
   const at = useStore((s) => s.snapshot?.workspaceKey ?? null);
+  // The release too (#5351): a project that takes a newer release of its theme draws that release's faces.
+  const release = useStore((s) => s.snapshot?.state.themeLock?.theme?.digest ?? '');
   const themeId = useStore((s) => s.snapshot?.state.site.themeId ?? null);
-  const keyOfFamily = (family: string) => `${at}\n${themeId}\n${familyKey(family)}`;
+  const keyOfFamily = (family: string) => `${at}\n${themeId}\n${release}\n${familyKey(family)}`;
   const wanted = families.map(familyKey).sort().join('\n');
   useEffect(() => {
     if (!at || !themeId || at !== opening || typeof document === 'undefined' || !document.fonts) return;
     let added = false;
     for (const family of wanted ? wanted.split('\n') : []) {
-      const key = `${at}\n${themeId}\n${family}`;
+      const key = `${at}\n${themeId}\n${release}\n${family}`;
       if (themeFaces.has(key)) continue;
       themeFaces.set(key, { alias: `__so-theme-${++themeAliases}`, status: 'loading' });
       added = true;
       void loadThemeFace(key, at, family);
     }
     if (added) changed();
-  }, [at, themeId, wanted]);
+  }, [at, themeId, release, wanted]);
   return (family: string) => {
     const e = themeFaces.get(keyOfFamily(family));
     return e?.status === 'ready' ? e.alias : null;

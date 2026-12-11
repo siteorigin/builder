@@ -3,6 +3,7 @@
  * document's project-relative path and the SHA-256 of its text, every text stored in History's blob store. The manifest
  * is stored there too, under its own hash, which is the state's ref. Nothing here touches Saved versions.
  */
+import type { OnTheme } from '@catalogue/index';
 import { HISTORY_LIMIT } from '@shared/api';
 import type { DesignDiffResult } from '@shared/design-diff';
 import { sha } from './fsutil';
@@ -61,10 +62,10 @@ export interface CachedDiff {
   base: string;
   head: string;
   /**
-   * The theme packs installed now that its tokens were resolved against, by theme ID: only for a state stored without
-   * its theme's tokens. Filled once it is worked out.
+   * The theme packs installed now that its tokens were resolved against, by the side's theme (its ID and lock): only for
+   * a state stored without its theme's tokens. Filled once it is worked out.
    */
-  themes: Array<[string, object]>;
+  themes: Array<[OnTheme, object]>;
   result: Promise<DesignDiffResult>;
 }
 

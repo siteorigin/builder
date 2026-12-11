@@ -6,8 +6,8 @@
  */
 import type { ComponentDefinition, PageDoc, SiteDoc, ThemeLock, TokenDef, TokensDoc } from '@shared/types';
 import type { DesignDiffResult, DesignStateDocs, DesignSwatches } from '@shared/design-diff';
-import { getTheme } from '@catalogue/index';
-import { designSwatches, diffDesign, type DesignSide } from '@engine/design-diff';
+import { siteTheme } from '@catalogue/index';
+import { designSwatches, designTheme, diffDesign, type DesignSide } from '@engine/design-diff';
 import { branchOf, type CachedDiff, DIFF_CACHE, DOC_CACHE, type Manifest, STATE_REF } from './design-state';
 import type { BranchesHost } from './session-branches';
 
@@ -102,9 +102,8 @@ async function compare(session: DesignDiffHost, entry: CachedDiff): Promise<Desi
     if (e instanceof Unreadable) return { ok: false, unavailable: 'state-unreadable' };
     throw e;
   }
-  // Only a side stored without its theme's tokens depends on the pack installed now.
-  const themeId = (s: DesignSide) => (typeof s.site?.themeId === 'string' ? s.site.themeId : '');
-  entry.themes = [a, b].filter((s) => !s.themeTokens).map((s) => [themeId(s), getTheme(themeId(s))]);
+  // Only a side stored without its theme's tokens depends on the packs installed now: the release its lock names.
+  entry.themes = [a, b].filter((s) => !s.themeTokens).map((s) => [designTheme(s), siteTheme(designTheme(s))]);
   const diff = diffDesign(a, b);
   // Shared by every caller that asks for the pair: none can change what the next is given.
   return deepFreeze({ ok: true, diff, swatches: designSwatches(diff, b) });
@@ -130,7 +129,7 @@ export function compareDesignStates(session: DesignDiffHost, base: string, head:
   const key = `${base}:${head}`;
   const kept = cache.get(key);
   // A theme pack replaced since resolves the tokens differently: the pair is compared again.
-  if (kept && kept.themes.every(([id, pack]) => getTheme(id) === pack)) {
+  if (kept && kept.themes.every(([theme, pack]) => siteTheme(theme) === pack)) {
     touch(cache, key, kept, DIFF_CACHE);
     return kept.result;
   }
