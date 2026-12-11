@@ -4,6 +4,8 @@ import type { CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { SITEORIGIN_AI_MODEL, serviceOrigin, type ServiceCheck } from '@shared/siteorigin-ai';
 import { modelProfile, modelSees } from '@agent/models';
 import { readImage } from '@agent/read-image';
+import { estimateRequestTokens } from '@agent/budget';
+import { expandRepeats, wireSchema } from '@agent/wire-schema';
 
 const ORIGIN = 'http://127.0.0.1:9999';
 const enc = new TextEncoder();
@@ -66,11 +68,45 @@ describe('the SiteOrigin AI tier’s contract (#3865)', () => {
       toolSelection: 'intelligent',
       contextWindowTokens: SITEORIGIN_AI_MODEL.contextWindow,
       maxOutputTokens: SITEORIGIN_AI_MODEL.maxOutput,
-      contextWindowKnown: true
+      contextWindowKnown: true,
+      sharedSchemas: true
     });
     expect(modelProfile('openai')).toEqual({ prompt: 'full', toolSelection: 'all' });
     expect(modelSees('siteorigin', SITEORIGIN_AI_MODEL.id)).toBe(false);
     expect(modelSees('openai', 'gpt-6.2-sol')).toBe(true);
+  });
+
+  it('sends each tool schema with its repeats shared, byte for byte the same on every turn, as the budget counts it (#5497)', async () => {
+    const owner = {
+      type: 'object',
+      properties: { kind: { type: 'string', enum: ['page', 'section', 'component'] }, id: { type: 'string', minLength: 1 } },
+      required: ['kind', 'id'],
+      additionalProperties: false
+    };
+    const parameters = {
+      type: 'object',
+      properties: { from: owner, to: owner, also: { type: 'array', items: owner } },
+      required: ['from', 'to'],
+      additionalProperties: false
+    };
+    const tools = [{ name: 'move_item', description: 'Move an item.', parameters }];
+    const bodies: Array<{ tools: Array<{ function: { parameters: Record<string, unknown> } }> }> = [];
+    const fetch = vi.fn(async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
+      return sse([delta({ content: 'Done.' }), delta({}, 'stop'), 'data: [DONE]\n\n']);
+    });
+    const adapter = new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: fetch as unknown as typeof globalThis.fetch });
+    await run(adapter, request({ tools }));
+    await run(adapter, request({ tools: structuredClone(tools) }));
+    const sent = bodies[0].tools[0].function.parameters;
+    expect(sent.$defs).toBeDefined();
+    expect(sent).toEqual(wireSchema(parameters));
+    expect(expandRepeats(sent)).toEqual(parameters);
+    expect(JSON.stringify(bodies[1].tools)).toBe(JSON.stringify(bodies[0].tools));
+    const caps = adapter.capabilities();
+    expect(estimateRequestTokens('', tools, [], false, !!caps.sharedSchemas)).toBeLessThan(
+      estimateRequestTokens('', tools, [], false, false)
+    );
   });
 
   it('accepts only an https origin, or http on a loopback address, with nothing after it', () => {

@@ -21,6 +21,7 @@ import {
   type ToolCall,
   type ToolDefinition
 } from './types';
+import { wireSchema } from './wire-schema';
 
 /** The service is held to a first token within this, however long the prompt. */
 export const FIRST_TOKEN_TIMEOUT_MS = 60_000;
@@ -202,9 +203,16 @@ export function wireMessages(system: string, items: CanonicalItem[]): WireMessag
   return out;
 }
 
-/** The tools as the service reads them: OpenAI-style functions, in the order offered. */
+/**
+ * The tools as the service reads them: OpenAI-style functions, in the order offered, each schema with its repeated
+ * shapes written once under `$defs` as the cloud adapters send them (wire-schema.ts, #5497). A schema that changes
+ * nothing between turns goes out byte for byte the same, so the server's prefix cache reads it back.
+ */
 export function wireTools(tools: readonly ToolDefinition[]): WireTool[] {
-  return tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }));
+  return tools.map((t) => ({
+    type: 'function',
+    function: { name: t.name, description: t.description, parameters: wireSchema(t.parameters) }
+  }));
 }
 
 export type WireTool = { type: 'function'; function: { name: string; description: string; parameters: unknown } };
@@ -281,6 +289,8 @@ export function siteOriginCapabilities(): ModelCapabilities {
     maxOutputTokens: SITEORIGIN_AI_MODEL.maxOutput,
     contextWindowKnown: true,
     vision: false,
+    // Tool schemas go out shared (wireTools): the window is fitted to what is sent.
+    sharedSchemas: true,
     ...modelProfile('siteorigin')
   };
 }

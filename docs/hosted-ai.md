@@ -83,7 +83,9 @@ The request is OpenAI-compatible chat completions:
 }
 ```
 
-`tools` is left out when there are none. The connection test in Settings sends one user message, `Reply with the word OK.`, with no tools and nothing from a project.
+`tools` is left out when there are none. Each tool's `parameters` is a JSON Schema whose repeated subtrees are written once under `$defs` and referred to as `#/$defs/<name>` (`src/agent/wire-schema.ts`); the server's chat template and any guided decoding must follow those references. From a run's second request on, every tool the request before it sent keeps its place, byte for byte unless the project changed it, and the tools a step adds come after them, so the server's prefix cache reads back everything up to the first change (#5497).
+
+The connection test in Settings sends one user message, `Reply with the word OK.`, with no tools and nothing from a project.
 
 The answer is a server-sent event stream of `data:` frames in UTF-8, one choice each:
 

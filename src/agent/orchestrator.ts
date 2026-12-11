@@ -3144,12 +3144,18 @@ export class Orchestrator extends ConversationStore {
      */
     const minimal = capabilities.prompt === 'minimal';
     /**
-     * A run's tools as they go out (#2072): those that stay as they are first, for a provider's cache. A small model's
-     * keep their own order, which puts the tools it should reach for first.
+     * The tools the run's last request went out with, in their order (#5497): the next keeps them where they were and
+     * adds what is new after them, so a server's prefix cache reads back all it can. Set as a request is sent, and
+     * cleared when the run narrows to other tools before its first answer.
+     */
+    let sentOrder: string[] = [];
+    /**
+     * A run's tools as they go out (#2072): those that stay as they are first, for a provider's cache, a small model's
+     * too (#5497), then those made from the project; from the second request on, those already sent where they were.
      */
     const wireTools = (run: RunTools): { tools: ToolDefinition[]; stableTools?: number } => {
       const tools = minimal ? run.tools.map((t) => (t.brief ? { ...t, description: t.brief } : t)) : run.tools;
-      return run.focused ? { tools } : wireOrder(tools);
+      return wireOrder(tools, sentOrder, [...requested]);
     };
     /** Set on the first turn, before any call, when the model's window cannot hold the request beside the general tools. */
     let onlyFocused = false;
@@ -6207,6 +6213,7 @@ export class Orchestrator extends ConversationStore {
         // first call, so no call in the history names a tool that is no longer offered.
         if (budget.overflow && turns === 1 && caps.contextWindowKnown && narrowTools()) {
           current = runTools();
+          sentOrder = [];
           ({ tools, stableTools } = wireTools(current));
           // The list says where the rest are with the tools it now has.
           requestItem.text = requestMessage();
@@ -6319,6 +6326,7 @@ export class Orchestrator extends ConversationStore {
             const learnCall: CallContext = { call: 'turn', provider: ad.provider, requestIndex: ++requests, step: turns, attempt };
             // A teacher's request its target could not take is refused as the target's adapter refuses it.
             const refused = teacher ? teacherRefusal(teacher, request) : null;
+            if (!refused) sentOrder = tools.map((t) => t.name);
             const send = (note?: (n: AdapterNote) => void): AsyncIterable<ModelEvent> =>
               refused
                 ? (async function* () {
@@ -6466,6 +6474,8 @@ export class Orchestrator extends ConversationStore {
             if (beforeRefusals) restoreHistory(beforeRefusals);
             turns--;
             current = runTools();
+            // The refused request's order holds nothing a server kept: the small tools start their own.
+            sentOrder = [];
             requestItem.text = requestMessage();
             msg.text = finalText;
             this.emitText(run, msg);
