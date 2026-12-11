@@ -207,6 +207,9 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
           }
         }
       : {}),
+    ...(plan.brandTokens
+      ? { brandTokens: plan.brandTokens.rows.map((r) => ({ label: r.label, group: r.group, value: r.value, theme: r.theme })) }
+      : {}),
     archiveRedirects: archiveRedirects(skip),
     ...authors(skip),
     oldSiteLinks: skip.oldSiteLinks,

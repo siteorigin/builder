@@ -222,6 +222,66 @@ describe('importing a plain website’s folder through the controller (#4562)', 
   });
 });
 
+/** A one-page website whose stylesheet declares its colors and fonts (#5513), with one broken declaration beside them. */
+function brandedSite(): string {
+  const root = temp('branded');
+  write(
+    root,
+    'index.html',
+    '<!DOCTYPE html><html><head><title>Riverside Bakery</title><link rel="stylesheet" href="site.css"></head><body><main><h1>Fresh bread</h1><p>Baked daily.</p></main></body></html>'
+  );
+  write(
+    root,
+    'site.css',
+    ':root { --brand: #C0392B; --ink: #222222; }\nbody { color: var(--ink); background-color: #fffaf0; font-family: "Georgia", serif; }\nh1 { font-family: Arial, sans-serif; color: ; }\n.x { color: red'
+  );
+  return root;
+}
+
+describe('a website’s declared colors and fonts at its import (#5513)', { timeout: 60_000 }, () => {
+  const review = async () => {
+    const site = brandedSite();
+    const { c } = await open();
+    const key = c.snapshot()!.workspaceKey;
+    const r = await c.reviewContentImport(key, { collectionId: null, pages: true }, { path: site });
+    if (!r.ok || r.kind !== 'posts') throw new Error(JSON.stringify(r));
+    return { c, key, preview: r.preview };
+  };
+
+  it('offers them in the review, and leaves the site’s styles alone unless they are chosen', async () => {
+    const { c, key, preview } = await review();
+    expect(preview.brandTokens).toEqual([
+      { label: 'Primary text', group: 'color', value: '#222222', theme: true },
+      { label: 'Background', group: 'color', value: '#fffaf0', theme: true },
+      { label: 'Body font', group: 'font', value: expect.stringContaining('Georgia'), theme: true },
+      { label: 'Display font', group: 'font', value: expect.stringContaining('Arial'), theme: true },
+      { label: 'Brand', group: 'color', value: '#c0392b', theme: true }
+    ]);
+    const before = structuredClone(c.snapshot()!.state.tokens);
+    const done = await c.commitPostImport(preview.id, key, false);
+    expect(done).toMatchObject({ ok: true });
+    expect(c.snapshot()!.state.tokens).toEqual(before);
+  });
+
+  it('applies them with the import when chosen, and one Undo takes the styles and the pages back', async () => {
+    const { c, key, preview } = await review();
+    const before = structuredClone(c.snapshot()!.state.tokens);
+    const done = await c.commitPostImport(preview.id, key, false, 'skip', { brandTokens: true });
+    expect(done).toMatchObject({ ok: true });
+    const state = c.snapshot()!.state;
+    expect(state.tokens.overrides).toMatchObject({
+      'color.brand': '#c0392b',
+      'color.text': '#222222',
+      'color.background': '#fffaf0'
+    });
+    expect(state.tokens.overrides['font.body']).toContain('Georgia');
+    expect(state.tokens.overrides['font.display']).toContain('Arial');
+    expect((await c.session!.undo()).ok).toBe(true);
+    expect(c.snapshot()!.state.tokens).toEqual(before);
+    expect(Object.values(c.snapshot()!.state.pages).map((p) => p.title)).not.toContain('Riverside Bakery');
+  });
+});
+
 /** The folders website ZIP files were extracted into for reviews (#5391), in the reviews' folder under the app's data. */
 const extractedFolders = () => {
   try {

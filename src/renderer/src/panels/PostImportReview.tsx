@@ -561,6 +561,8 @@ export function PostImportReviewModal({
   const toHeader = useStore((s) => !!s.snapshot && indexMenuOffer(s.snapshot.state).header);
   const toFooter = useStore((s) => !!s.snapshot && indexMenuOffer(s.snapshot.state).footer);
   const [toMenu, setToMenu] = useState(true);
+  // The colors and fonts a website's stylesheets declare (#5513): offered, and applied only when ticked.
+  const [toStyles, setToStyles] = useState(false);
   // The old site's menus (#3706), each put in place of the header's or footer's links, or left out: the part its theme
   // location suggests until the author chooses, while it can go there. One menu goes in each part.
   const [menuChoice, setMenuChoice] = useState<Record<string, MenuPart | 'none'>>({});
@@ -803,9 +805,17 @@ export function PostImportReviewModal({
     let r: PostImportResult;
     try {
       // The menus chosen go with it; with none, nothing is said of menus.
+      const withStyles = !!preview.brandTokens?.length && toStyles;
       const withMenus =
-        headerMenu || footerMenu
-          ? [{ menus: { ...(headerMenu ? { header: headerMenu.id } : {}), ...(footerMenu ? { footer: footerMenu.id } : {}) } }]
+        headerMenu || footerMenu || withStyles
+          ? [
+              {
+                ...(headerMenu || footerMenu
+                  ? { menus: { ...(headerMenu ? { header: headerMenu.id } : {}), ...(footerMenu ? { footer: footerMenu.id } : {}) } }
+                  : {}),
+                ...(withStyles ? { brandTokens: true } : {})
+              }
+            ]
           : [];
       r = await api.project.commitPostImport(preview.id, opening, offersMenu && toMenu, existing, ...withMenus);
     } catch {
@@ -1826,6 +1836,34 @@ export function PostImportReviewModal({
             onKeyDown={(e) => enterToggles(e, () => setToMenu(!toMenu))}
           />{' '}
           {indexMenuLabel(offer)}
+        </label>
+      </div>
+    ),
+    !blocked && !!preview.brandTokens?.length && (
+      <div key="styles" className="post-import-choice" data-testid="post-import-brand-tokens">
+        <h4 className="post-import-choice-title">Colors and fonts</h4>
+        <p className="post-import-choice-note">
+          The site’s stylesheets declare these. The pages take the theme’s design unless they are applied to the site’s styles, which one
+          Undo puts back.
+        </p>
+        <ul className="import-summary-list">
+          {preview.brandTokens.map((t) => (
+            <li key={`${t.group}:${t.label}`}>
+              {t.group === 'color' && <span aria-hidden="true" className="post-import-swatch" style={{ background: t.value }} />}
+              {t.label}: <code>{t.value}</code>
+              {t.theme ? '' : ' (a new style)'}
+            </li>
+          ))}
+        </ul>
+        <label className="post-import-menu">
+          <input
+            type="checkbox"
+            checked={toStyles}
+            disabled={busy || reading}
+            onChange={(e) => setToStyles(e.target.checked)}
+            onKeyDown={(e) => enterToggles(e, () => setToStyles(!toStyles))}
+          />{' '}
+          Apply these colors and fonts to the site’s styles
         </label>
       </div>
     )

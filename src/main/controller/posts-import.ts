@@ -26,6 +26,7 @@ import type {
   PostReadProgressEvent
 } from '@shared/api';
 import type { AssetRecord, ProjectState } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
 import { ProjectSession } from '../project/session';
 import {
   importAssetBatch,
@@ -1386,7 +1387,7 @@ export class PostsImport {
   ): Promise<PostImportResult> {
     return timed(
       'controller.commitPostImport',
-      () => this.commitPostImportNow(id, opening, addToNavigation, existing, choices.menus ?? {}),
+      () => this.commitPostImportNow(id, opening, addToNavigation, existing, choices.menus ?? {}, choices.brandTokens === true),
       (r) => ({ ok: !!r?.ok, imported: r?.imported ?? 0, updated: r?.updated ?? 0 })
     )();
   }
@@ -1396,7 +1397,8 @@ export class PostsImport {
     opening: string,
     addToNavigation: boolean,
     existing: PostImportExisting,
-    menus: MenuChoice
+    menus: MenuChoice,
+    brandTokens: boolean
   ): Promise<PostImportResult> {
     const pending = this.postImport;
     if (!pending || pending.id !== id) return { ok: false, message: 'This import was already finished or canceled. Choose Import… again.' };
@@ -1411,7 +1413,7 @@ export class PostsImport {
     pending.password = undefined;
     const committing = (async () => {
       try {
-        return await this.commitPending(pending, opening, addToNavigation, existing, menus, password);
+        return await this.commitPending(pending, opening, addToNavigation, existing, menus, brandTokens, password);
       } finally {
         this.dropReview(pending.stored);
         this.letGoOf(pending, null);
@@ -1427,6 +1429,7 @@ export class PostsImport {
     addToNavigation: boolean,
     existing: PostImportExisting,
     menuChoice: MenuChoice,
+    brandTokens: boolean,
     password?: string
   ): Promise<PostImportResult> {
     const s = this.context.session;
@@ -1471,6 +1474,8 @@ export class PostsImport {
     } catch {
       return { ok: false, message: 'The review could not be read back, so nothing was imported. Choose Import… again.' };
     }
+    // The old site's declared colors and fonts, when the author chose to apply them (#5513): one `token.applyPreset` in the import's batch.
+    const withTokens = brandTokens && !!plan.brandTokens;
     // Every post and page was already in the project, and they are skipped: there is nothing to do, still for the review it was.
     const newPages = plan.pages.filter((p) => !p.existing).length;
     const updatedPages = plan.pages.length - newPages;
@@ -1485,7 +1490,7 @@ export class PostsImport {
           : { ok: true, imported: 0, updated: 0, importedPages: 0, updatedPages: 0, pages: [], pictureIssues: [], redirects: 0 };
     // Every picture a setting chose standing in for the one it would bring, by a name no asset has: whether anything
     // could come at all.
-    if (!withMenus && nothing(new Map(plan.media.map((m) => [m.key, `\0${m.key}`])))) return none();
+    if (!withMenus && !withTokens && nothing(new Map(plan.media.map((m) => [m.key, `\0${m.key}`])))) return none();
     // The pictures are written before their records exist, so the session holds off sweeping meanwhile.
     return this.peers.assets.serialImport(() =>
       s.withImport(async (): Promise<PostImportResult> => {
@@ -1668,12 +1673,14 @@ export class PostsImport {
           .join(' and ');
         // Settings alone (#3705), when no picture they would bring came in either: nothing changes, unless menus come.
         const menusAlone = nothing(assetIds) && !added.length;
-        if (menusAlone && !withMenus) return { ...none(), ...(notes.length ? { notes } : {}) };
+        if (menusAlone && !withMenus && !withTokens) return { ...none(), ...(notes.length ? { notes } : {}) };
         const menuWords = chosen.header && chosen.footer ? 'the WordPress menus' : 'the WordPress menu';
         const label =
           !brings && !updates
             ? menusAlone
-              ? `Import ${menuWords}`
+              ? withMenus
+                ? `Import ${menuWords}`
+                : 'Apply the site’s colors and fonts'
               : 'Import site settings'
             : !updates
               ? `Import ${brings}`
@@ -1686,7 +1693,8 @@ export class PostsImport {
         // superseded by it.
         const operations = [
           ...planOperations(plan, assetIds, added, { addToNavigation, site: s.state.site }),
-          ...menuOperations(s.state, chosen)
+          ...menuOperations(s.state, chosen),
+          ...(withTokens ? [{ type: 'token.applyPreset', styles: plan.brandTokens!.styles } as EditOperation] : [])
         ];
         // The redirects Site settings lists before the import, so the result counts those it added (#3779), a page's
         // published address it brought back included.

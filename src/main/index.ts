@@ -2038,7 +2038,12 @@ const DEV_URL = devServerUrl(app.isPackaged, process.env.ELECTRON_RENDERER_URL);
  */
 function postImportChoices(v: unknown): PostImportChoices {
   if (!v || typeof v !== 'object') return {};
-  const { settings, content, menus } = v as { settings?: unknown; content?: unknown; menus?: unknown };
+  const { settings, content, menus, brandTokens } = v as {
+    settings?: unknown;
+    content?: unknown;
+    menus?: unknown;
+    brandTokens?: unknown;
+  };
   const m = menus && typeof menus === 'object' ? (menus as Record<string, unknown>) : null;
   const id = (x: unknown) => (typeof x === 'string' && x.length <= 200 ? x : undefined);
   const header = m ? id(m.header) : undefined;
@@ -2046,6 +2051,7 @@ function postImportChoices(v: unknown): PostImportChoices {
   return {
     ...(Array.isArray(settings) ? { settings: POST_IMPORT_SETTING_KEYS.filter((k) => settings.includes(k)) } : {}),
     ...(typeof content === 'boolean' ? { content } : {}),
+    ...(typeof brandTokens === 'boolean' ? { brandTokens } : {}),
     ...(m ? { menus: { ...(header !== undefined ? { header } : {}), ...(footer !== undefined ? { footer } : {}) } } : {})
   };
 }

@@ -9,7 +9,7 @@
  *
  * Links between its pages go to the pages they become; pictures it shows and files it links to (a PDF menu, a
  * recording) come from the folder into Assets, as a Markdown folder's do. Its stylesheets are not applied (the pages
- * take the theme's design), but are kept in Assets in one ZIP file, and the fonts and pictures they use come into Assets
+ * take the theme's design, though the colors and fonts they declare outright are offered at the review, #5513), but are kept in Assets in one ZIP file, and the fonts and pictures they use come into Assets
  * on their own (plan.ts `siteFiles`). Scripts, forms and anything else are not converted. What was left out, and why, is
  * said in the review and once the import is done. Nothing in the folder is changed, and nothing outside it is read.
  */
@@ -23,6 +23,7 @@ import { MediaTable, segmentsWithin } from './media';
 import { readContained } from './files';
 import { folderLookup, SITE_ZIP_WORDING, type PictureLookup } from './pictures';
 import { linkedFileFormat, pathExtension } from './file-formats';
+import { brandTokenEntries, mergeCssDeclarations, readCssDeclarations, type CssDeclarations } from './css-tokens';
 import {
   MAX_EXPORT_BYTES,
   MAX_IMPORT_PAGES,
@@ -703,6 +704,7 @@ export async function readStaticSite(
   await media.resolve(progress);
 
   const siteFiles = await readSiteFiles(lookup, realRoot, stylesheetRefsOf, skipped, here);
+  const brandTokens = brandTokenEntries(mergeCssDeclarations(siteFiles.declared));
   if (scripts.size)
     skipped.push(
       `${plural(scripts.size, 'script', 'scripts')} (${named([...scripts])}): the pages are made in SiteOrigin Builder, so the old site’s scripts don’t come with them.`
@@ -731,6 +733,7 @@ export async function readStaticSite(
     pages: out,
     media: media.items,
     skipped,
+    ...(brandTokens.length ? { brandTokens } : {}),
     ...(siteFiles.stylesheets.length || siteFiles.fonts.length || siteFiles.pictures.length
       ? { siteFiles: { stylesheets: siteFiles.stylesheets, fonts: siteFiles.fonts, pictures: siteFiles.pictures } }
       : {})
@@ -751,8 +754,9 @@ async function readSiteFiles(
   linkedBy: Map<string, Set<string>>,
   skipped: string[],
   here: string
-): Promise<{ stylesheets: SiteFile[]; fonts: SiteFile[]; pictures: SiteFile[]; used: Set<string> }> {
+): Promise<{ stylesheets: SiteFile[]; fonts: SiteFile[]; pictures: SiteFile[]; used: Set<string>; declared: CssDeclarations[] }> {
   const stylesheets: SiteFile[] = [];
+  const declared: CssDeclarations[] = [];
   const fonts: SiteFile[] = [];
   const pictures: SiteFile[] = [];
   const missing: string[] = [];
@@ -791,6 +795,8 @@ async function readSiteFiles(
       continue;
     }
     const dir = file.rel.split('/').slice(0, -1);
+    // Its colors and fonts (#5513), read apart from what it uses: a sheet that can't be read for them still comes in.
+    declared.push(readCssDeclarations(css));
     const refs = stylesheetRefs(css);
     for (const r of refs.imports)
       if (isLocal(r)) {
@@ -831,5 +837,5 @@ async function readSiteFiles(
     skipped.push(
       `${plural(past.length, 'more stylesheet, font or picture', 'more stylesheets, fonts and pictures')} (${named(past)}): an import keeps at most ${MAX_SITE_FILES} of each.`
     );
-  return { stylesheets, fonts, pictures, used };
+  return { stylesheets, fonts, pictures, used, declared };
 }

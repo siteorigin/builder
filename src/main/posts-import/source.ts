@@ -6,6 +6,7 @@
 import { createHash } from 'node:crypto';
 import type { ImportSite, PostReadProgress } from '@shared/api';
 import type { RichText } from '@shared/types';
+import type { ImportEntry } from '@shared/dtcg';
 import type { SoSection } from './siteorigin';
 import type { SourceFields } from './wordpress-fields';
 
@@ -471,6 +472,11 @@ export interface ParsedSource {
    * fonts and pictures they use, added to Assets on their own.
    */
   siteFiles?: SourceSiteFiles;
+  /**
+   * The colors and fonts a plain website's stylesheets declare outright (#5513), as entries the saved styles import
+   * places (css-tokens.ts): offered at the review as defaults for the site's own styles.
+   */
+  brandTokens?: ImportEntry[];
 }
 
 /** A file of a plain website's folder (#4562), as the review found it: its path from the folder's top, and where it is. */

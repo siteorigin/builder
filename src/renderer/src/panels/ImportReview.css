@@ -420,6 +420,21 @@
     color: var(--text);
     overflow-wrap: anywhere;
   }
+  /* A color a website declares, shown beside its value (#5513). */
+  .post-import-swatch {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    margin-right: 6px;
+    vertical-align: -1px;
+    border: 1px solid var(--text);
+  }
+  .post-import-choice-note {
+    margin: 0;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text);
+  }
   .post-import-options {
     display: flex;
     flex-direction: column;

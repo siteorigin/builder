@@ -3551,6 +3551,12 @@ export interface PostImportPreview {
    */
   siteFiles?: { stylesheets: string[]; fonts: number; pictures: number };
   /**
+   * The colors and fonts a plain website's stylesheets declare outright (#5513), as the styles of the site they would
+   * set or add: offered with a choice, never applied unless the author asks (PostImportChoices.brandTokens), and then
+   * with the import as one change.
+   */
+  brandTokens?: Array<{ label: string; group: 'color' | 'font'; value: string; theme: boolean }>;
+  /**
    * The old site's addresses the posts and new pages still link to, each with how many posts (and pages) link to it,
    * most linked first. `to` is where the import keeps it working: an old category's or tag's archive (`pending` while
    * no published post is filed under it, so the archive is not there yet), or an imported post's new address (`post`;
@@ -3651,6 +3657,8 @@ export interface PostImportChoices {
   settings?: PostImportSettingKey[];
   content?: boolean;
   menus?: { header?: string; footer?: string };
+  /** Whether a plain website's declared colors and fonts (PostImportPreview.brandTokens) are applied to the site's styles with the import (#5513). */
+  brandTokens?: boolean;
 }
 
 /** A review of posts to import, or why there is none. Neither: the chooser was closed. */
