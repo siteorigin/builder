@@ -3954,7 +3954,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'assets',
     intent: 'Copy images from my current website into the project by their address',
     start: 'A project open, Assets showing',
-    routes: ['item:Assets:Import from URL…', 'dialog:Import from URL › Import images'],
+    routes: ['item:Assets:Import from URL…', 'dialog:Import from URL › Import images', 'command:import:picture-url'],
     outcome:
       'Each address is downloaded and goes through the ordinary import review; one that fails stays in the field with why, and the rest are added',
     scenario: 'Blank starter · none',
@@ -6597,6 +6597,11 @@ export const INTERACTIONS: Interaction[] = [
       'menu:File > New Project from Website Folder…',
       'welcome:Start from a website folder…',
       'command:import',
+      // Found by a platform's name, or a narrower tool's, from the command menu (#5458).
+      'command:import:*',
+      'command:import:figma',
+      'command:import:webflow-paste',
+      'command:import:tokens',
       'item:Toolbar:Import…'
     ],
     outcome:

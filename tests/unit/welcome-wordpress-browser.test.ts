@@ -211,10 +211,10 @@ describe.skipIf(!browserInstalled)('starting a new project from a WordPress site
   });
 
   it('names the kinds of file and where to get one before anything is chosen, and starts from the File menu (#4201)', async () => {
-    // The rail's row names the kinds in a line; its description (said by a screen reader, shown in its tooltip on
-    // hover and keyboard focus) names them in full and where to get one.
+    // The rail's row is one line, as the rail's commands are (#5458); its description (said by a screen reader, shown
+    // in its tooltip on hover and keyboard focus) names the kinds in full and where to get one.
     const text = (await entry().innerText()).replace(/\s+/g, ' ');
-    expect(text).toContain('Export, database dump or backup');
+    expect(text).toBe('WordPress site…');
     const described = (await entry().getAttribute('aria-description')) ?? '';
     expect(described).toContain('database dump (.sql or .sql.gz)');
     expect(described).toContain('Duplicator');
@@ -284,7 +284,9 @@ describe.skipIf(!browserInstalled)('starting a new project from a WordPress site
 
   it('offers Start from a website folder, which chooses a folder and opens New project from a website for it, as a drop does (#4562)', async () => {
     const start = page.getByRole('button', { name: /Website folder/ });
-    expect((await start.innerText()).replace(/\s+/g, ' ')).toContain('plain HTML site');
+    // One line, its kind of site in its description (#5458).
+    expect((await start.innerText()).replace(/\s+/g, ' ')).toBe('Website folder…');
+    expect(await start.getAttribute('aria-description')).toContain('plain HTML site');
     await start.click();
     await expect.poll(() => calls('chooseWebsiteFolder')).toHaveLength(1);
     expect(await start.isDisabled()).toBe(true);

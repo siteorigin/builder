@@ -230,7 +230,7 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     const names = await items('notices');
     // One Import, whatever the file: never one item for each format.
     expect(names.filter((t) => /^Import/.test(t))).toEqual([
-      'Import…A WordPress export, database dump or backup, or a folder of Markdown posts'
+      'Import…A one-time copy from a WordPress export, database dump or backup, or a folder of Markdown posts.'
     ]);
     // Articles are not records: no spreadsheet export.
     expect(names.some((t) => /spreadsheet/i.test(t))).toBe(false);
@@ -239,20 +239,16 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     await dialog.waitFor();
     expect(await dialog.getByText('Into Notices').count()).toBe(1);
     // Posts is the project's blog: an import into Notices leaves an export's pages out, and says where they come in (#4200).
-    expect(await dialog.locator('.import-dialog-formats li').first().textContent()).toContain(
-      'Its pages are left out here: File › Import… or Import… in Pages’ options brings them in as pages of the site, with its posts into Posts.'
+    expect(await dialog.getByTestId('import-takes').textContent()).toBe(
+      'A WordPress export, database dump or backup, or a folder of Markdown posts. An export’s pages are left out here: Import… for the whole site brings them in.'
     );
-    expect(await dialog.locator('.import-dialog-formats b').allTextContents()).toEqual([
-      'A WordPress export, database dump or backup',
-      'A folder of Markdown posts'
-    ]);
-    // A WordPress site's database dump is offered beside its export (#3701).
-    expect(await dialog.locator('.import-dialog-formats').textContent()).toContain(
-      'or the site’s database dump (.sql or .sql.gz) from its host or a backup plugin'
-    );
-    // A backup is chosen as an export is, and needs no uploads folder beside it: Duplicator's (#3704, #3707) or All-in-One WP
-    // Migration's (#3703).
-    expect(await dialog.locator('.import-dialog-formats li').first().textContent()).toContain(
+    // Where to get one is said under WordPress among the platforms beside it (#5458): a WordPress site's database dump
+    // beside its export (#3701), and a backup chosen as an export is, needing no uploads folder beside it: Duplicator's
+    // (#3704, #3707) or All-in-One WP Migration's (#3703).
+    await dialog.locator('[data-route="wordpress"] > [aria-expanded]').click();
+    const wordpress = await dialog.locator('[data-route="wordpress"] [data-route-detail]').textContent();
+    expect(wordpress).toContain('or the site’s database dump (.sql or .sql.gz) from its host or a backup plugin');
+    expect(wordpress).toContain(
       'or an export and its uploads in one ZIP file; or choose a backup that holds them instead: Duplicator’s (.zip or .daf) or All-in-One WP Migration’s (.wpress).'
     );
     // Nothing is read until a file or folder is chosen or dropped.
@@ -288,9 +284,9 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     const dialog = page.getByRole('dialog', { name: 'Import', exact: true });
     await dialog.waitFor();
     expect(await dialog.getByText('Into Journal').count()).toBe(1);
-    const wordpress = await dialog.locator('.import-dialog-formats li').first().textContent();
-    expect(wordpress).toContain('Its pages come in as pages of the site.');
-    expect(wordpress).not.toContain('left out');
+    // The blog takes an export's pages too: its destination says where they go, and nothing is left out (#5458).
+    expect(await dialog.getByText(/any WordPress pages into the site’s pages/).count()).toBe(1);
+    expect(await dialog.getByTestId('import-takes').textContent()).not.toContain('left out');
     await dialog.getByRole('button', { name: 'Choose a file…' }).click();
     await expect.poll(() => so('asked')).toEqual([['reviewContentImport', 'w', { collectionId: id }, { choose: 'file' }, READ]]);
   });
@@ -355,7 +351,7 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     await mount(site(), 'courses');
     const names = await items('courses');
     expect(names.some((t) => /WordPress|Markdown/.test(t))).toBe(false);
-    expect(names.filter((t) => /^Import/.test(t))).toEqual(['Import…A spreadsheet (.csv) or JSON file, a row for each entry']);
+    expect(names.filter((t) => /^Import/.test(t))).toEqual(['Import…A one-time copy from a spreadsheet (.csv) or JSON file.']);
     expect(names.some((t) => t.startsWith('Export as a spreadsheet (.csv)…'))).toBe(true);
     await so('answer', { exportCollectionCsv: { ok: true, path: '/Users/me/Documents/courses.csv', entries: 1 } });
     await (await options('courses')).getByRole('menuitem', { name: /Export as a spreadsheet/ }).click();
@@ -403,7 +399,7 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     await page.getByRole('button', { name: 'Import into Courses…' }).click();
     const dialog = page.getByRole('dialog', { name: 'Import', exact: true });
     await dialog.waitFor();
-    expect(await dialog.locator('.import-dialog-formats b').allTextContents()).toEqual(['A spreadsheet (.csv) or JSON file']);
+    expect(await dialog.getByTestId('import-takes').textContent()).toBe('A spreadsheet (.csv) or JSON file, a row for each entry.');
     await so('answer', {
       reviewContentImport: {
         ok: false,

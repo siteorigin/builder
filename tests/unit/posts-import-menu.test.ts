@@ -409,10 +409,11 @@ describe('Import tells what it is given from what it holds (#3695)', () => {
       collectionId: 'courses',
       table: { name: 'courses.csv', format: 'csv', columns: ['title', 'code'], rows: [['Botany', 'B-1']], rowNumbers: [2] }
     });
+    // Said with where it goes, which the dialog offers to open with the file (#5458).
     const elsewhere = {
       ok: false,
-      message:
-        '“courses.csv” looks like a spreadsheet of records. Records are imported into a collection of records: choose Import… in its options in Content.'
+      message: '“courses.csv” looks like a spreadsheet of records. Records are imported into a collection of records.',
+      elsewhere: { to: 'records', path: join(dir, 'courses.csv') }
     };
     expect(await c.reviewContentImport(opening, { collectionId: null }, { path: join(dir, 'courses.csv') })).toEqual(elsewhere);
     expect(await c.reviewContentImport(opening, { collectionId: null, pages: true }, { path: join(dir, 'courses.csv') })).toEqual(
