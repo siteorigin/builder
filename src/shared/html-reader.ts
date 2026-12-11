@@ -409,6 +409,8 @@ const VOID = new Set([
   'wbr',
   'keygen'
 ]);
+/** Elements whose text a dropped element's end tag written in it never ends. */
+const RAW_IN_DROP = new Set(['script', 'style', 'textarea', 'xmp', 'noscript', 'noembed', 'noframes', 'iframe']);
 /** Elements whose content is text up to their own end tag, never markup. */
 const RAW = new Set(['script', 'style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes', 'noscript', 'plaintext']);
 /** Elements dropped with everything inside them. */
@@ -527,7 +529,8 @@ function parseHtml(
   scan?: PostScan,
   post = false,
   players = false,
-  published?: ReadHtmlOptions['published']
+  published?: ReadHtmlOptions['published'],
+  markup?: MarkupRead
 ): HNode[] {
   const root: HElement = { tag: '#root', attrs: {}, children: [] };
   const stack: HElement[] = [root];
@@ -576,6 +579,8 @@ function parseHtml(
       noteEmbed(report, attrs.src ?? attrs.data ?? '');
   };
 
+  /** Raw elements with no end tag left in the markup. */
+  const noEnd = new Set<string>();
   let i = 0;
   const n = html.length;
   while (i < n) {
@@ -699,6 +704,17 @@ function parseHtml(
       continue;
     }
     if (dropping) {
+      // A script's or style's text inside it is skipped whole, an end tag written in it ending nothing; one left open
+      // or closed at once (an SVG's own `<title/>`) skips nothing.
+      if (RAW_IN_DROP.has(tag) && !selfClosing && !noEnd.has(tag)) {
+        const end = rawEnd(html, tag, i, false);
+        if (end >= 0) {
+          i = end;
+          continue;
+        }
+        // None after here is none after any later place either: never looked for again.
+        noEnd.add(tag);
+      }
       if (tag === dropping.tag && !VOID.has(tag) && !selfClosing) dropping.depth++;
       // A player's sources, and the link it offers a browser that plays none of them.
       else if (player && (tag === 'source' || tag === 'a') && (attrs.src ?? attrs.href)) {
@@ -708,10 +724,23 @@ function parseHtml(
       }
       continue;
     }
-    if (!closing && !dropping && !RAW.has(tag) && Object.keys(attrs).some((a) => a.startsWith('on'))) report.scripts++;
+    if (!closing && !dropping && !RAW.has(tag) && Object.keys(attrs).some((a) => a.startsWith('on'))) {
+      report.scripts++;
+      // A snippet's handlers are taken off here, never kept to be read.
+      if (markup)
+        for (const a of Object.keys(attrs))
+          if (a.startsWith('on')) {
+            delete attrs[a];
+            markup.handlers++;
+          }
+    }
     if (RAW.has(tag)) {
       // Its content is never markup: skip to its end tag.
       i = rawEnd(html, tag, i);
+      if (markup) {
+        markup.dropped.set(tag, (markup.dropped.get(tag) ?? 0) + 1);
+        continue;
+      }
       if (tag === 'script') report.scripts++;
       else if (tag === 'iframe') add({ tag: 'iframe', attrs: { src: attrs.src ?? '' }, children: [] });
       else if (tag === 'noscript' || tag === 'noembed' || tag === 'noframes') {
@@ -719,7 +748,8 @@ function parseHtml(
       }
       continue;
     }
-    if (DROP.has(tag)) {
+    if (DROP.has(tag) && !markup?.keep.has(tag)) {
+      if (markup) markup.dropped.set(tag, (markup.dropped.get(tag) ?? 0) + 1);
       if (players && (tag === 'audio' || tag === 'video')) {
         const el: HElement = { tag: 'span', attrs: {}, children: [] };
         add(el);
@@ -759,6 +789,32 @@ function parseHtml(
   // A player the markup left open still names its files.
   endPlayer();
   return root.children;
+}
+
+/** An element of markup read by parseMarkup: its tag in lower case, its attributes and what it holds. */
+export type MarkupElement = HElement;
+export type MarkupNode = HNode;
+
+/** How parseMarkup reads: the elements it keeps that a post's reading drops, and what it took out, by tag. */
+interface MarkupRead {
+  keep: ReadonlySet<string>;
+  dropped: Map<string, number>;
+  handlers: number;
+}
+
+/**
+ * `html` read into a tree as a post's is (#5512), what is left open closed as a browser closes it, with everything
+ * active taken out: scripts, styles, frames, objects, embeds, media and forms with what they hold, each counted in
+ * `dropped` by its tag, and every event handler attribute, counted in `handlers`. `keep` names elements read as any
+ * other rather than dropped: a pasted snippet's buttons. Throws when it holds too many elements to read.
+ */
+export function parseMarkup(
+  html: string,
+  keep: readonly string[] = []
+): { nodes: MarkupNode[]; dropped: Map<string, number>; handlers: number } {
+  const read: MarkupRead = { keep: new Set(keep), dropped: new Map(), handlers: 0 };
+  const nodes = parseHtml(html, emptyReport(), undefined, false, false, undefined, read);
+  return { nodes, dropped: read.dropped, handlers: read.handlers };
 }
 
 /**
@@ -814,12 +870,13 @@ export function displayOf(declarations: string): Display | null {
 }
 
 /** Where raw text started at `from` (a `<script>`'s, a `<textarea>`'s) ends: just past its end tag, or the input's end. */
-function rawEnd(html: string, tag: string, from: number): number {
+function rawEnd(html: string, tag: string, from: number, toEnd = true): number {
   const end = new RegExp(`</${tag}(?=[\\t\\n\\f\\r />])`, 'gi');
   end.lastIndex = from;
   const m = end.exec(html);
   const close = m ? html.indexOf('>', m.index) : -1;
-  return close < 0 ? html.length : close + 1;
+  // `toEnd`: one left open runs to the end of the markup; otherwise there is no end, -1.
+  return close < 0 ? (toEnd ? html.length : -1) : close + 1;
 }
 
 /** A picture as the reader is told of it: its address, its description, and the other addresses it names. */

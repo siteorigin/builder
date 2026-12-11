@@ -189,6 +189,44 @@ describe('reading the clipboard for ⌘V', () => {
   });
 });
 
+describe('an HTML snippet copied as text, for ⌘V (#5512)', () => {
+  const SNIPPET = '<section>\n  <h2>Our work</h2>\n  <p>Gardens that grow.</p>\n</section>';
+
+  it('reads markup copied as plain text as HTML, with a stamp, after Webflow’s own copy', async () => {
+    const r = await readWebflowClipboard(board({ 'text/plain': SNIPPET }));
+    expect(r).toEqual({ text: SNIPPET, kind: 'html', stamp: expect.stringMatching(/^[0-9a-f]{32}$/) });
+    expect((await readWebflowClipboard(board({ 'text/plain': SNIPPET }))).stamp).toBe(r.stamp);
+    // Designer's copy beside it is still Designer's.
+    expect(await readWebflowClipboard(board({ [MAC]: PICKLED, 'text/plain': SNIPPET }))).toMatchObject({ text: DESIGNER });
+    expect((await readWebflowClipboard(board({ [MAC]: PICKLED, 'text/plain': SNIPPET }))).kind).toBeUndefined();
+  });
+
+  it('reads Designer’s copy in a later entry before an HTML snippet in an earlier one', async () => {
+    const entry = (kinds: Record<string, Uint8Array | string>) => ({
+      types: Object.keys(kinds),
+      getType: async (type: string) => new Blob([kinds[type]] as ConstructorParameters<typeof Blob>[0])
+    });
+    const r = await readWebflowClipboard({ read: async () => [entry({ 'text/plain': SNIPPET }), entry({ [MAC]: PICKLED })] });
+    expect(r).toMatchObject({ text: DESIGNER });
+    expect(r.kind).toBeUndefined();
+  });
+
+  it('leaves ordinary text alone, and what a browser copies of a page it shows', async () => {
+    expect(await readWebflowClipboard(board({ 'text/plain': '<div is a generic container' }))).toEqual({ text: null, stamp: null });
+    const none = { text: null, stamp: null };
+    expect(await readWebflowClipboard(board({ 'text/plain': 'Gardens <b>that</b> grow' }))).toEqual(none);
+    expect(await readWebflowClipboard(board({ 'text/plain': 'Our work', 'text/html': '<meta charset="utf-8"><h2>Our work</h2>' }))).toEqual(
+      none
+    );
+  });
+
+  it('says a snippet too large to paste is too large', async () => {
+    const big = `<div>${'x'.repeat(WEBFLOW_LIMITS.chars)}</div>`;
+    expect(await readWebflowClipboard(board({ 'text/plain': big }))).toMatchObject({ text: null, tooLarge: true, kind: 'html' });
+    expect(await readWebflowClipboard(board({ 'text/plain': big.repeat(4) }))).toMatchObject({ text: null, tooLarge: true, kind: 'html' });
+  });
+});
+
 describe('the app’s clipboard stamps each Copy (#5387)', () => {
   const element: HeldCopy = { kind: 'element', dir: '/sites/a', projectId: 'p1' };
   const pricing: HeldCopy = {

@@ -14,12 +14,14 @@
  * paste (#5387) builds on the same reading.
  */
 import type { EditOperation } from '@shared/ops';
-import type { BackgroundImageLayer, ProjectState, StyleValue } from '@shared/types';
+import type { BackgroundImageLayer, ProjectState, RichText, StyleValue } from '@shared/types';
 import { newId } from '@shared/ids';
 import { insertOps, type InsertAt } from '@shared/insert-ops';
 import { TEXT_LIMITS } from '@shared/text-limits';
+import { linkFromTarget, type RichPages } from '@shared/richtext';
+import { blocksFromDom, type RichDomNode } from '@shared/richtext-tree';
 import { declaredTokens } from '@engine/tokens';
-import { insertsInList } from '@engine/semantic-tags';
+import { insertsInLandmark, insertsInList } from '@engine/semantic-tags';
 import { checkedStyleValue } from '@engine/apply-nodes';
 import {
   stylesFor,
@@ -68,7 +70,8 @@ export type WebflowBlock =
   | ({
       kind: 'container';
       primitive: 'stack' | 'row';
-      tag?: 'ul' | 'ol' | 'li';
+      /** A list or list item; or, pasted as HTML (#5512), the section it was. */
+      tag?: 'ul' | 'ol' | 'li' | 'section' | 'header' | 'footer' | 'nav' | 'figure' | 'blockquote';
       name?: string;
       children: WebflowBlock[];
       background?: WebflowBackground & { assetId?: string };
@@ -76,8 +79,22 @@ export type WebflowBlock =
       emptied?: true;
     } & Styled)
   | ({ kind: 'heading'; level: 1 | 2 | 3 | 4 | 5 | 6; text: string; name?: string } & Styled)
-  | ({ kind: 'paragraph'; text: string; tag?: 'blockquote'; name?: string } & Styled)
-  | ({ kind: 'image'; url: string; alt: string; decorative?: true; name?: string; assetId?: string } & Styled);
+  /** `rich` (pasted as HTML, #5512): its words with the links and marks they had, as rich text; `text`, its words alone. */
+  | ({ kind: 'paragraph'; text: string; tag?: 'blockquote' | 'figcaption'; rich?: RichDomNode[]; name?: string } & Styled)
+  /** An image with no `url` (pasted as HTML, #5512) comes in empty, for the author to pick its picture. */
+  | ({
+      kind: 'image';
+      url?: string;
+      /** Pasted as HTML: the address on this site it showed its picture at, which may be one of the project's own. */
+      src?: string;
+      alt: string;
+      decorative?: true;
+      name?: string;
+      assetId?: string;
+    } & Styled)
+  /** Pasted as HTML (#5512): a button, going to the address `href` names when it has one, and a rule. */
+  | ({ kind: 'button'; label: string; href?: string; newTab?: boolean; appearance?: 'link'; name?: string } & Styled)
+  | ({ kind: 'divider'; name?: string } & Styled);
 
 /** What was left out, by what the author would call it. */
 export type WebflowSkip = 'embed' | 'symbol' | 'interaction' | 'image' | 'link' | 'form' | 'other';
@@ -441,35 +458,38 @@ export function readWebflow(input: unknown): WebflowReading {
       `Nothing in the copied Webflow content can be added: only containers, headings, paragraphs and images come across.${left ? ` ${left}` : ''}`
     );
   }
-  const made = blocks.reduce((sum, b) => sum + count(b), 0);
+  const made = blocks.reduce((sum, b) => sum + blockCount(b), 0);
   // The operations it takes, with two more at most for what goes around it: a Stack around several blocks, and a new
   // Section around it on a page or the list item it becomes in a list.
-  if (blocks.reduce((sum, b) => sum + operations(b), 2) > WEBFLOW_LIMITS.operations)
+  if (blocks.reduce((sum, b) => sum + blockOperations(b), 2) > WEBFLOW_LIMITS.operations)
     return refuse('The copied Webflow content would make too many elements to paste at once. Copy a smaller part of the page.');
   return { ok: true, blocks, made, skipped };
 }
 
 /** How many Builder elements `b` makes, itself and everything inside it. */
-const count = (b: WebflowBlock): number => 1 + (b.kind === 'container' ? b.children.reduce((sum, c) => sum + count(c), 0) : 0);
+export const blockCount = (b: WebflowBlock): number =>
+  1 + (b.kind === 'container' ? b.children.reduce((sum, c) => sum + blockCount(c), 0) : 0);
 /**
- * How many operations `b` takes to insert: one each, one more for each tag or Layers name it carries, and one more for
- * an image's picture. Its styles go in with it.
+ * How many operations `b` takes to insert: one each, one more for each tag or Layers name it carries, one more for an
+ * image's picture, and one more for where a button goes. Its styles go in with it.
  */
-const operations = (b: WebflowBlock): number =>
+export const blockOperations = (b: WebflowBlock): number =>
   1 +
   (tagOps(b) ? 1 : 0) +
   (b.name ? 1 : 0) +
   (b.kind === 'image' ? 1 : 0) +
-  (b.kind === 'container' ? b.children.reduce((sum, c) => sum + operations(c), 0) : 0);
-/** The tag a block's node takes beyond how its kind starts: a heading of another level than h2, a list, a quote. */
+  (b.kind === 'button' ? (b.href ? 1 : 0) + (b.appearance ? 1 : 0) : 0) +
+  (b.kind === 'paragraph' && b.rich ? 1 : 0) +
+  (b.kind === 'container' ? b.children.reduce((sum, c) => sum + blockOperations(c), 0) : 0);
+/** The tag a block's node takes beyond how its kind starts: a heading of another level than h2, a list, a quote, a section. */
 const tagOps = (b: WebflowBlock): string | undefined =>
-  b.kind === 'heading' ? (b.level !== 2 ? `h${b.level}` : undefined) : b.kind === 'image' ? undefined : b.tag;
+  b.kind === 'heading' ? (b.level !== 2 ? `h${b.level}` : undefined) : b.kind === 'container' || b.kind === 'paragraph' ? b.tag : undefined;
 
 /** Every picture `blocks` show, images and backgrounds, by address: each once, in the order they come. */
 export function webflowImages(blocks: WebflowBlock[]): string[] {
   const out = new Set<string>();
   const walk = (b: WebflowBlock) => {
-    if (b.kind === 'image') out.add(b.url);
+    if (b.kind === 'image' && b.url) out.add(b.url);
     if (b.kind !== 'container') return;
     if (b.background) out.add(b.background.url);
     b.children.forEach(walk);
@@ -490,8 +510,10 @@ export function placeWebflowImages(
 ): { blocks: WebflowBlock[]; missing: number } {
   let missing = 0;
   const place = (b: WebflowBlock): WebflowBlock | null => {
+    // An empty image (pasted as HTML) stays empty.
+    if (b.kind === 'image' && !b.url) return b;
     if (b.kind === 'image') {
-      const assetId = assetOf(b.url);
+      const assetId = assetOf(b.url!);
       if (!assetId) return (missing++, null);
       return { ...b, assetId };
     }
@@ -554,6 +576,8 @@ export function webflowOps(state: ProjectState, at: InsertAt, blocks: WebflowBlo
   if (at.parentId && insertsInList(state, at.owner, at.parentId, at.slot) && root.kind === 'container')
     root = root.tag ? { kind: 'container', primitive: 'stack', tag: 'li', children: [root] } : { ...root, tag: 'li' };
   const owner = at.owner;
+  // The project's pages, which a button's address can name by their own.
+  const pages: RichPages = Object.fromEntries(Object.values(state.pages).map((p) => [p.id, { id: p.id, route: p.route }]));
   // A text style the site declares as one, which a heading can start in.
   const declared = new Set(
     declaredTokens(state)
@@ -588,6 +612,16 @@ export function webflowOps(state: ProjectState, at: InsertAt, blocks: WebflowBlo
     };
     return { backgroundImage: { layers: [layer] } };
   };
+  /** A rich paragraph's words with their links and marks (a link the project can't take keeps its words), once each. */
+  const richOf = new Map<WebflowBlock, RichText | null>();
+  const rich = (b: WebflowBlock): RichText | null => {
+    if (b.kind !== 'paragraph' || !b.rich) return null;
+    if (!richOf.has(b)) {
+      const read = blocksFromDom(b.rich, pages).blocks;
+      richOf.set(b, read.length ? read : null);
+    }
+    return richOf.get(b)!;
+  };
   /** How a block's node starts: its kind, its text, and its styles (a heading's level's text style first). */
   const start = (b: WebflowBlock) => {
     const own = b.kind === 'container' ? { ...b.styles, ...layerOf(b) } : { ...b.styles };
@@ -595,14 +629,27 @@ export function webflowOps(state: ProjectState, at: InsertAt, blocks: WebflowBlo
     const base = checked({ ...(level && declared.has(level) ? { textStyle: { token: level } } : {}), ...own });
     const startStyles = Object.keys(base).length ? { startStyles: { base } } : {};
     if (b.kind === 'container') return { primitive: b.primitive, ...startStyles };
+    // Rich text starts empty and takes its words as they were read: its words alone would be read as Markdown.
+    if (b.kind === 'paragraph' && rich(b)) return { primitive: 'richtext' as const, text: '', ...startStyles };
     if (b.kind === 'paragraph') return { primitive: 'paragraph' as const, text: b.text, ...startStyles };
     if (b.kind === 'image') return { primitive: 'image' as const, ...startStyles };
+    if (b.kind === 'button') return { primitive: 'button' as const, text: b.label, ...startStyles };
+    if (b.kind === 'divider') return { primitive: 'divider' as const, ...startStyles };
     return { primitive: 'heading' as const, text: b.text, ...startStyles };
   };
-  /** The tag, picture and Layers name a block's node takes beyond how its kind starts. */
-  const finish = (b: WebflowBlock, id: string): EditOperation[] => {
-    const tag = tagOps(b);
+  /**
+   * The tag, picture, destination, look and Layers name a block's node takes beyond how its kind starts. `landmark`: it
+   * goes inside a header or footer, so a header or footer of its own is a plain container.
+   */
+  const finish = (b: WebflowBlock, id: string, landmark: boolean): EditOperation[] => {
+    const own = tagOps(b);
+    const tag = landmark && (own === 'header' || own === 'footer') ? undefined : own;
+    const link = b.kind === 'button' && b.href ? linkFromTarget(b.href, pages, b.newTab) : null;
+    const text = rich(b);
+    // A picture pasted as HTML is the library's own when the paste found it there; otherwise it comes in empty.
+    const picture = b.kind === 'image' ? (b.url ? b.assetId! : isImage(b.assetId) ? b.assetId : null) : null;
     return [
+      ...(text ? [{ type: 'node.setContent' as const, owner, nodeId: id, field: 'text' as const, value: text }] : []),
       ...(tag ? [{ type: 'node.setContent' as const, owner, nodeId: id, field: 'tag' as const, value: tag }] : []),
       ...(b.kind === 'image'
         ? [
@@ -611,25 +658,43 @@ export function webflowOps(state: ProjectState, at: InsertAt, blocks: WebflowBlo
               owner,
               nodeId: id,
               field: 'image' as const,
-              value: { assetId: b.assetId!, alt: b.alt, ...(b.decorative ? { decorative: true } : {}) }
+              value: { assetId: picture, alt: b.alt, ...(b.decorative ? { decorative: true } : {}) }
             }
           ]
+        : []),
+      // A destination the project can't take (another site's relative address) leaves the button going nowhere.
+      ...(link ? [{ type: 'node.setContent' as const, owner, nodeId: id, field: 'link' as const, value: link }] : []),
+      ...(b.kind === 'button' && b.appearance
+        ? [{ type: 'node.setContent' as const, owner, nodeId: id, field: 'appearance' as const, value: b.appearance }]
         : []),
       ...(b.name ? [{ type: 'node.rename' as const, owner, nodeId: id, name: b.name }] : [])
     ];
   };
-  const inside = (b: WebflowBlock, id: string): EditOperation[] =>
+  const isLandmark = (b: WebflowBlock) => b.kind === 'container' && (b.tag === 'header' || b.tag === 'footer');
+  const inside = (b: WebflowBlock, id: string, landmark: boolean): EditOperation[] =>
     b.kind !== 'container'
       ? []
       : b.children.flatMap((c) => {
-          // An image whose picture isn't in the library (not brought in, or gone since) is left out.
-          if (c.kind === 'image' && !isImage(c.assetId)) return [];
+          // An image whose picture isn't in the library (not brought in, or gone since) is left out; one pasted as HTML
+          // names no picture, and comes in empty.
+          if (c.kind === 'image' && c.url && !isImage(c.assetId)) return [];
           const cid = newId('n');
-          return [{ type: 'node.insert' as const, newNodeId: cid, owner, parentId: id, ...start(c) }, ...finish(c, cid), ...inside(c, cid)];
+          return [
+            { type: 'node.insert' as const, newNodeId: cid, owner, parentId: id, ...start(c) },
+            ...finish(c, cid, landmark),
+            ...inside(c, cid, landmark || isLandmark(c))
+          ];
         });
+  // Whether it goes inside a header or footer already, as the nesting rules read where it goes.
+  let landmark = false;
+  try {
+    landmark = !!at.parentId && insertsInLandmark(state, owner, at.parentId, at.slot);
+  } catch {
+    // Where it goes is checked again as it is inserted.
+  }
   const { startStyles, ...spec } = start(root) as ReturnType<typeof start> & { startStyles?: Record<string, Record<string, StyleValue>> };
   const first = insertOps(at, spec, 'element', rootId).map((op) =>
     op.type === 'node.insert' && op.newNodeId === rootId && startStyles ? { ...op, startStyles } : op
   );
-  return [...first, ...finish(root, rootId), ...inside(root, rootId)];
+  return [...first, ...finish(root, rootId, landmark), ...inside(root, rootId, landmark || isLandmark(root))];
 }

@@ -45,7 +45,8 @@ import { newId } from '@shared/ids';
 import { findParent } from '@engine/tree';
 import { WEBFLOW_TOO_LARGE, WEBFLOW_UNREAD } from '@engine/webflow-paste';
 import { projectBlock } from './blocked';
-import { pasteWebflow } from './webflow-paste';
+import { pasteHtml, pasteWebflow } from './webflow-paste';
+import { HTML_TOO_LARGE } from '@engine/html-paste';
 import { plural } from './storage';
 
 /** What Cmd+C last copied: a section or element on a page, or several side by side selected together in Layers.
@@ -459,9 +460,9 @@ export function copyComponent(definitionId: string): boolean {
 }
 
 /**
- * ⌘V on the canvas, or on the page in the preview frame (#5387): a section copied in Webflow's Designer since the copy
- * a Paste would paste (or with none to paste) goes in where Insert puts things now, as Insert's Paste from Webflow adds
- * it. Anything else is pasteCopy's. The clipboard is read as the key is pressed. Where the author can't add to the page's
+ * ⌘V on the canvas, or on the page in the preview frame (#5387): a section copied in Webflow's Designer, or an HTML
+ * snippet copied as text (#5512), since the copy a Paste would paste (or with none to paste) goes in where Insert puts
+ * things now, as Insert's Paste from Webflow or Paste HTML adds it. Anything else is pasteCopy's. The clipboard is read as the key is pressed. Where the author can't add to the page's
  * structure (a live session's viewer or copy editor, Content mode), the key is pasteCopy's alone.
  */
 export function pasteShortcut(): boolean {
@@ -488,14 +489,19 @@ async function webflowNewer(clip: Promise<WebflowClipboard | null>, entry: Copie
 /** The opening a ⌘V paste of a Webflow section is under way in, while its pictures download (#5389). */
 let clipping: string | null = null;
 
-/** Paste the Webflow section `c` where Insert puts things now, only while the author is still where they were as `pressed`
+/** Paste the Webflow section or HTML snippet `c` where Insert puts things now, only while the author is still where they were as `pressed`
  *  had it (in `opening`, on `owner`): what holds it, or why it can't go in, is said. */
 async function pasteClipped(c: WebflowClipboard | null, opening: string, pressed: State, owner: InsertAt['owner'] | null): Promise<void> {
   if (!c || !unmovedSince(pressed, owner, opening)) return;
   const s = getState();
   const held = projectBlock(s.snapshot, 'paste it', s.runStatus);
   if (held) return void toast(held.text, 'info');
-  if (!c.text) return void toast(WEBFLOW_TOO_LARGE, 'error');
+  if (!c.text) return void toast(c.kind === 'html' ? HTML_TOO_LARGE : WEBFLOW_TOO_LARGE, 'error');
+  // An HTML snippet (#5512) goes in as Insert's Paste HTML adds it, with nothing to download.
+  if (c.kind === 'html') {
+    const r = await pasteHtml(c.text);
+    return void (!r.added && r.error && toast(r.error, 'error'));
+  }
   // One at a time: a second one's pictures couldn't download beside the first's, and it would go in without them.
   if (clipping === opening) return;
   clipping = opening;

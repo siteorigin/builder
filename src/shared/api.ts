@@ -1429,14 +1429,16 @@ export type HeldCopy =
 export type ComponentCopy = Extract<HeldCopy, { kind: 'component' }>;
 
 /**
- * A section copied in Webflow's Designer on the system clipboard (#5387), as main reads it for the editor's ⌘V: its
- * payload, or null when there is none or it is too large to paste (`tooLarge`); and its stamp, the same for the same
- * payload left on the clipboard (null when there is none, WEBFLOW_UNREAD when the clipboard couldn't be read), which
- * tells a Webflow copy made after a Copy in the editor from the one already there.
+ * A section copied in Webflow's Designer on the system clipboard (#5387), or an HTML snippet copied as text (`kind:
+ * 'html'`, #5512), as main reads it for the editor's ⌘V: its payload, or null when there is none or it is too large to
+ * paste (`tooLarge`); and its stamp, the same for the same payload left on the clipboard (null when there is none,
+ * WEBFLOW_UNREAD when the clipboard couldn't be read), which tells a copy made after a Copy in the editor from the one
+ * already there.
  */
 export interface WebflowClipboard {
   text: string | null;
   tooLarge?: true;
+  kind?: 'html';
   stamp: string | null;
 }
 

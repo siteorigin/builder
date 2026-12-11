@@ -309,8 +309,8 @@ export type Modal =
       opening?: string;
     }
   | { kind: 'new-code'; /** The dialog's opener, when Create component hands over to it. */ opener?: HTMLElement | null }
-  // Insert's paste target for a section copied in Webflow's Designer (#5385).
-  | { kind: 'webflow-paste'; /** What opened it, which focus goes back to. */ opener?: HTMLElement | null }
+  // Insert's paste target for a section copied in Webflow's Designer (#5385), or for an HTML snippet (`source: 'html'`, #5512).
+  | { kind: 'webflow-paste'; source?: 'html'; /** What opened it, which focus goes back to. */ opener?: HTMLElement | null }
   | {
       kind: 'new-component';
       /** Asked to build one with the AI (the Components tab, #3469): Build with AI is its main action. */ build?: true;
