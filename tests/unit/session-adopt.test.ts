@@ -717,7 +717,7 @@ describe('choosing changes made since two branches started (#5437)', () => {
     const refused = await s.checkVariation(r.stamp, { tokens: ['color.accent'] }, 'Bold');
     expect(refused.ok).toBe(false);
     expect(refused.message).toMatch(
-      /needs the “[^”]+” style as “Bold” has it, .* Tick “Palettes” as well to take “Bold”’s dark colours, “[^”]+”’s among them, or leave out what needs it\.$/
+      /needs the “[^”]+” style as “Bold” has it, .* Tick “Palettes” as well to take “Bold”’s dark colors, “[^”]+”’s among them, or leave out what needs it\.$/
     );
     // With the palettes ticked, their dark colours are the choice made.
     expect(await s.adoptVariation(r.stamp, { tokens: ['color.accent'], colorScheme: true }, 'Bold')).toMatchObject({ ok: true });

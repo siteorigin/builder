@@ -466,7 +466,7 @@ function overwrittenStyle(source: ProjectState, current: ProjectState, id: strin
   const take = listedStyleChanges(diffDesign(sideOf(current), sideOf(source)), id).length
     ? `Tick ${quoted(label)} as well to take it anyway, or leave out what needs it.`
     : byPalettes
-      ? `Tick “Palettes” as well to take ${quoted(from)}’s dark colours, ${quoted(label)}’s among them, or leave out what needs it.`
+      ? `Tick “Palettes” as well to take ${quoted(from)}’s dark colors, ${quoted(label)}’s among them, or leave out what needs it.`
       : `${quoted(label)} has no change listed to tick, so leave out what needs it.`;
   return `What was picked needs the ${quoted(label)} style as ${quoted(from)} has it, which would undo a change made to it here since the two branched. ${take}`;
 }
