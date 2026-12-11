@@ -1407,6 +1407,11 @@ describe('planSplit: column dividers', () => {
       wide: { columns: 2 }
     };
     expect(planSplit(s, insert, 'base', 'tablet', grid([300, 300]), EDGES)).toMatchObject({ shares: [1, 1] });
+    // As many as fit, Desktop's count is not known, so nothing is offered; laid out as a row, its columns don't count.
+    insert.styles = { base: { layout: 'grid', columns: 1 }, tablet: { columns: 2 }, desktop: { gridTemplate: 'auto-fit-md' } };
+    expect(planSplit(s, insert, 'base', 'tablet', grid([300, 300]), EDGES)).toBeNull();
+    insert.styles.desktop = { layout: 'row', gridTemplate: 'auto-fit-md' };
+    expect(planSplit(s, insert, 'base', 'tablet', grid([300, 300]), EDGES)).toMatchObject({ shares: [1, 1] });
     // On a Wide screen Desktop's own column sizes, written after the ones for All sizes, keep its columns.
     insert.styles = { base: { layout: 'grid', columns: 1 }, tablet: { columns: 2 }, desktop: { gridTemplate: '1fr 1fr' } };
     expect(planSplit(s, insert, 'base', 'wide', grid([488, 488]), EDGES)).toBeNull();

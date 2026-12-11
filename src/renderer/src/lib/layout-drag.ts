@@ -1033,6 +1033,8 @@ export function planSplit(
     for (const other of TABLET_AND_UP.sizes) {
       if (other === shown) continue;
       const at = cascaded[other] ?? {};
+      // Laid out as a row or a stack there, column sizes have no effect.
+      if (at.layout !== undefined && at.layout !== 'grid') continue;
       const before = columnCount(at);
       if (before === undefined) continue;
       const kept = reachingOwn(other);
