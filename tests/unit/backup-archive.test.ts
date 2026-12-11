@@ -68,6 +68,8 @@ async function makeProject(): Promise<string> {
   writeFileSync(join(dir, '.env (Ana’s conflicted copy 2026-12-11)'), 'TOKEN');
   writeFileSync(join(dir, '.npmrc 2'), 'TOKEN');
   writeFileSync(join(dir, '.sync-conflict-20261211-103005-ABCDEFG.env'), 'SECRET=1\n');
+  writeFileSync(join(dir, 'keys', 'deploy.sync-conflict-20261211-103005-ABCDEFG.key'), 'KEY');
+  writeFileSync(join(dir, 'api-keys.sync-conflict-20261211-103005-ABCDEFG.json'), '{}');
   // A signed-in browser's cookies, in a folder duplicated in Finder.
   mkdirSync(join(dir, 'playwright', '.auth copy'), { recursive: true });
   writeFileSync(join(dir, 'playwright', '.auth copy', 'user.json'), '{"cookies":[]}');
@@ -148,6 +150,8 @@ describe('a backup ZIP file', () => {
       '.env (Ana’s conflicted copy 2026-12-11)',
       '.npmrc 2',
       '.sync-conflict-20261211-103005-ABCDEFG.env',
+      'keys/deploy.sync-conflict-20261211-103005-ABCDEFG.key',
+      'api-keys.sync-conflict-20261211-103005-ABCDEFG.json',
       '.netrc.save.1',
       '.npmrc___jb_old___'
     ])
@@ -276,6 +280,27 @@ describe('a backup ZIP file', () => {
     } finally {
       chmodSync(join(project, 'vendor'), 0o755);
       chmodSync(join(project, 'vendor', 'lib'), 0o755);
+    }
+  });
+
+  it('makes no backup when a private file’s copy can’t be left out', async () => {
+    const project = await makeProject();
+    const folder = temp('folder');
+    // Something holding the staging copy's `.env~` (a scanner on Windows): it can't be removed.
+    const real = fsp.rm.bind(fsp);
+    const spy = vi
+      .spyOn(fsp, 'rm')
+      .mockImplementation(((p: string, ...rest: unknown[]) =>
+        basename(p) === '.env~'
+          ? Promise.reject(Object.assign(new Error('busy'), { code: 'EBUSY' }))
+          : (real as (...a: unknown[]) => Promise<unknown>)(p, ...rest)) as typeof fsp.rm);
+    try {
+      await expect(writeBackup({ folder, name: 'p.zip', scratch: temp('scratch'), capture: capture(project) })).rejects.toThrow(
+        /\.env~ couldn’t be left out of the backup/
+      );
+      expect(readdirSync(folder)).toEqual([]);
+    } finally {
+      spy.mockRestore();
     }
   });
 

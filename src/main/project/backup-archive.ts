@@ -184,6 +184,14 @@ async function removeLocalState(root: string, rel = ''): Promise<void> {
       // In a read-only folder of the project (this app's copy of it, as it is): made writable first, so it goes.
       await fs.chmod(join(root, rel), 0o700).catch(() => undefined);
       await removeTree(join(root, inner));
+      // Still there (a scanner holding it open on Windows): no backup, rather than one with it in.
+      if (
+        await fs.lstat(join(root, inner)).then(
+          () => true,
+          () => false
+        )
+      )
+        throw new Error(`${inner} couldn’t be left out of the backup, so none was made. The next backup tries again.`);
     } else if (e.isDirectory()) await removeLocalState(root, inner);
   }
 }
