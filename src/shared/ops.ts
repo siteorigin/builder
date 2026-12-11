@@ -1329,7 +1329,7 @@ export const OPERATION_SCHEMAS = {
         .boolean()
         .optional()
         .describe(
-          "true asks visitors for the site's password before they see this page, while the rest of the site stays public: it is left out of search engines, the sitemap, feeds and site search, and a site exported as a Node.js server checks the password (a static website can't). The password itself is set by the author under Site visibility, never by the AI. false makes the page public. The Home page can't be protected."
+          "true: visitors must give the site's password to see this page (not Home), and it is left out of search engines, the sitemap, feeds and site search. Only a Node.js server export checks it. The author sets the password in Site visibility. false: public."
         ),
       preferStaticHtml: z
         .boolean()
@@ -3197,7 +3197,7 @@ export const OPERATION_SCHEMAS = {
       .boolean()
       .optional()
       .describe(
-        "true asks visitors for the site's password before they see the collection's entries, index and archives, while the rest of the site stays public: they are left out of search engines, the sitemap, feeds and site search, and lists on public pages leave its entries out. A site exported as a Node.js server checks the password (a static website can't). The password itself is set by the author under Site visibility, never by the AI. false makes them public."
+        "true: visitors must give the site's password to see this collection's entries, index and archives, which are left out of search engines, the sitemap, feeds, site search and public pages' lists. Only a Node.js server export checks it. The author sets the password in Site visibility. false: public."
       ),
     termSearch: z
       .object({
