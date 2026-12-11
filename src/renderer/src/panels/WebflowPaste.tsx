@@ -97,9 +97,9 @@ export function WebflowPasteModal({ opener, source }: { opener?: HTMLElement | n
         ) : (
           <p id={`${uid}-lead`} className="confirm-lead">
             In Webflow’s Designer, select a section or element and copy it, then paste it here. Its containers, headings, paragraphs and
-            images come across as elements you can edit, with the layout, spacing, type, color, background, border and corner styles of their
-            classes. Its images are downloaded into Assets. Embeds, symbols, interactions and the styles of combo classes and breakpoints are
-            left out.
+            images come across as elements you can edit, with the layout, spacing, type, color, background, border and corner styles of
+            their classes. Its images are downloaded into Assets. Embeds, symbols, interactions and the styles of combo classes and
+            breakpoints are left out.
           </p>
         )}
         <Field label={html ? 'Paste HTML' : 'Paste from Webflow’s Designer'} error={problem || undefined}>
