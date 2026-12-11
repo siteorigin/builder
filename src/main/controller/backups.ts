@@ -36,6 +36,11 @@ export interface BackupSession {
 }
 
 /** The project changed while its files were being copied: the copy is thrown away and made again, nothing failed. */
+/** Copies in a row the project changed during before that is said as a failure. */
+const RACES_SAID = 3;
+const KEPT_CHANGING =
+  'The project kept changing while it was being copied, so it wasn’t backed up. Another app may be writing to a file in the project all the time.';
+
 /** Why older backups were kept: the folder couldn't say the newest one's name is on its drive. */
 const UNSYNCED = (folder: string) =>
   `Older backups in ${folder} were kept: the drive couldn’t confirm the newest one was saved, so the folder may hold more than you chose.`;
@@ -103,6 +108,8 @@ interface Opening {
   checked: boolean;
   /** Counts each look at the folder (BackupFolder.look): only the newest one's findings are kept. */
   looks: number;
+  /** Automatic copies in a row the project changed during (RACES_SAID). */
+  races: number;
 }
 
 export class ProjectBackups {
@@ -135,7 +142,8 @@ export class ProjectBackups {
       recheck: null,
       running: null,
       checked: false,
-      looks: 0
+      looks: 0,
+      races: 0
     };
     this.current = o;
     await this.refresh(o);
@@ -505,6 +513,7 @@ export class ProjectBackups {
         // Taken in this app run whether or not it could be written (BackupStore.update), so it isn't made again.
         .catch(() => this.deps.store.get(o.key));
       recorded = true;
+      o.races = 0;
       // Older backups go only once this one's name is known to last (its folder synced); kept, they are said to be.
       if (ours(added) && !abort.signal.aborted && !synced)
         await this.deps.store.update(o.key, (x) => (x && x.folder === folder ? { ...x, pruneProblem: UNSYNCED(folder) } : x));
@@ -526,10 +535,13 @@ export class ProjectBackups {
     } catch (e) {
       if (abort.signal.aborted || this.current !== o || (e instanceof Error && e.message === CALLED_OFF))
         result = { ok: false, message: CALLED_OFF };
-      else if (e instanceof BackupRaced) {
+      else if (e instanceof BackupRaced && ++o.races < RACES_SAID) {
         // Saved meanwhile: made again once saves settle, with nothing said.
         result = { ok: false, message: 'The project changed while it was being backed up. Back up again in a moment.' };
       } else {
+        // Changed during every copy of a few in a row (another app writing to a file of it all the time): said, and
+        // tried again as a failure is, not every few seconds.
+        if (e instanceof BackupRaced) e = new Error(KEPT_CHANGING);
         const message = e instanceof Error ? e.message : String(e);
         await this.deps.store.update(o.key, (x) => (ours(x) ? { ...x, failure: { message, at: Date.now() } } : x)).catch(() => undefined);
         // Tried again later, whether or not the project is saved again.

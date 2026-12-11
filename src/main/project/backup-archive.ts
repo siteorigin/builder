@@ -280,8 +280,25 @@ export async function writeBackup(opts: {
     const st = await fs.stat(final);
     return { folder, name, size: st.size, mtime: st.mtimeMs, sha256: digest, at: Date.now(), synced };
   } finally {
-    await fs.rm(staging, { recursive: true, force: true }).catch(() => undefined);
+    await removeTree(staging);
   }
+}
+
+/** Remove a folder of this app's own, with any read-only folder the project's copy brought into it made writable first. */
+async function removeTree(dir: string): Promise<void> {
+  if (
+    await fs.rm(dir, { recursive: true, force: true }).then(
+      () => true,
+      () => false
+    )
+  )
+    return;
+  const writable = async (at: string): Promise<void> => {
+    await fs.chmod(at, 0o700).catch(() => undefined);
+    for (const e of await fs.readdir(at, { withFileTypes: true }).catch(() => [])) if (e.isDirectory()) await writable(join(at, e.name));
+  };
+  await writable(dir);
+  await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
 }
 
 /**
@@ -316,20 +333,30 @@ export async function pruneBackups(
   }
   const kept: BackupFile[] = [];
   let failed = 0;
-  const over = Math.max(0, present.length - keep);
-  for (const [i, f] of present.entries()) {
-    if (i >= over || signal?.aborted) {
+  // Newest first: the newest `keep` that are still the very files written stay, so an older good backup is never
+  // removed to keep one damaged since; one changed or replaced since is forgotten and left where it is.
+  let good = 0;
+  for (const f of [...present].reverse()) {
+    const file = join(folder, f.name);
+    if (signal?.aborted) {
       kept.push(f);
       continue;
     }
-    const file = join(folder, f.name);
+    let same: boolean;
     try {
-      // Replaced by another file since, however alike: not this app's.
-      if (!(await sameFile(file, f.sha256))) continue;
-      if (signal?.aborted) {
-        kept.push(f);
-        continue;
-      }
+      same = await sameFile(file, f.sha256);
+    } catch (e) {
+      // Gone since: forgotten. Unreadable now: kept on the list, but not as one of the good ones.
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') kept.push(f);
+      continue;
+    }
+    if (!same) continue;
+    if (good < keep || signal?.aborted) {
+      good++;
+      kept.push(f);
+      continue;
+    }
+    try {
       await fs.rm(file);
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'ENOENT') {

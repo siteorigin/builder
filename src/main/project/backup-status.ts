@@ -12,6 +12,7 @@
 import * as nodeFs from 'node:fs';
 import { promises as fs } from 'node:fs';
 import git from 'isomorphic-git';
+import { hostname, networkInterfaces } from 'node:os';
 import { dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import type { OffMachineCopy } from '@shared/backup';
 
@@ -98,7 +99,17 @@ export async function syncedProvider(path: string, m: Machine = thisMachine()): 
 }
 
 /** Whether a remote's address reaches another computer: not a folder on this one, nor this computer by its own name. */
-export function remoteHost(url: string): string | null {
+/** The names and addresses this computer answers to, so a Git server on it isn't taken for one elsewhere. */
+function thisComputer(): { names: string[]; addresses: string[] } {
+  const name = hostname().toLowerCase();
+  const addresses = Object.values(networkInterfaces())
+    .flat()
+    .map((a) => a?.address.toLowerCase().replace(/%.*$/, ''))
+    .filter((a): a is string => !!a);
+  return { names: [name, name.replace(/\.local$/, ''), `${name.replace(/\.local$/, '')}.local`], addresses };
+}
+
+export function remoteHost(url: string, self: { names: string[]; addresses: string[] } = thisComputer()): string | null {
   const u = url.trim();
   if (!u || u.startsWith('/') || u.startsWith('.') || u.startsWith('~') || /^file:/i.test(u) || /^[a-z]:/i.test(u) || u.startsWith('\\\\'))
     return null;
@@ -113,6 +124,8 @@ export function remoteHost(url: string): string | null {
   if (!host) return null;
   const h = host.toLowerCase().replace(/^\[|\]$/g, '');
   if (h === 'localhost' || h.endsWith('.localhost') || h === '::1' || h === '0.0.0.0' || /^127\./.test(h)) return null;
+  // This computer by its own name or address on the network: a copy there is no copy off it.
+  if (self.names.includes(h) || self.addresses.includes(h)) return null;
   return h;
 }
 

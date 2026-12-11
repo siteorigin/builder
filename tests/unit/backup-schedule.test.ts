@@ -293,6 +293,31 @@ describe('automatic backups', () => {
     expect(archive.writes).toHaveLength(1);
   });
 
+  it('say, and try again only now and then, a project that changes during every copy', async () => {
+    let copies = 0;
+    const t = setUp({
+      capture: async () => {
+        copies++;
+        throw new BackupRaced();
+      }
+    });
+    await t.backups.attach(t.session, 'o1');
+    await t.backups.setFolder('o1', t.folder);
+    for (let i = 0; i < 3; i++) {
+      await vi.advanceTimersByTimeAsync(BACKUP_SETTLE_MS);
+      await settle();
+    }
+    expect(copies).toBe(3);
+    expect(t.backups.status(t.session)!.automatic!.failure?.message).toMatch(/kept changing while it was being copied/);
+    // Not every few seconds after that: once the retry is due.
+    await vi.advanceTimersByTimeAsync(BACKUP_RETRY_MS - 1000);
+    await settle();
+    expect(copies).toBe(3);
+    await vi.advanceTimersByTimeAsync(2000);
+    await settle();
+    expect(copies).toBe(4);
+  });
+
   it('wait while the AI is at work or a save didn’t finish', async () => {
     let wait: string | null = 'Wait for the AI to finish, then back up again.';
     const t = setUp({ waitReason: () => wait });

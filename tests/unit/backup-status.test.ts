@@ -91,6 +91,13 @@ describe('a Git remote elsewhere', () => {
     expect(remoteHost('http://127.0.0.1/site.git')).toBeNull();
     expect(remoteHost('ssh://git@[::1]/site.git')).toBeNull();
     expect(remoteHost('')).toBeNull();
+    // This computer by its own name or network address: a Git server on it is no copy elsewhere.
+    const self = { names: ['studio-mac.local', 'studio-mac'], addresses: ['192.168.1.20', 'fe80::1'] };
+    expect(remoteHost('git@studio-mac.local:/srv/git/site.git', self)).toBeNull();
+    expect(remoteHost('ssh://git@Studio-Mac/srv/git/site.git', self)).toBeNull();
+    expect(remoteHost('https://192.168.1.20/site.git', self)).toBeNull();
+    expect(remoteHost('ssh://git@[fe80::1]/site.git', self)).toBeNull();
+    expect(remoteHost('git@nas.local:/volume1/site.git', self)).toBe('nas.local');
   });
 
   it('is read from the remotes in a Git config by name, not from other sections', () => {

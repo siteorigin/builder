@@ -158,6 +158,14 @@ describe('a backup ZIP file', () => {
         /generated-manifest\.json is damaged/
       );
     }
+    // Files a publication was writing, each in the project: kept.
+    writeFileSync(
+      join(project, 'siteorigin', 'generated-manifest.json'),
+      '{"generator":"x","files":{"src/routes/+page.svelte":"abc"},"pending":{"src/routes/about/+page.svelte":"abc"}}'
+    );
+    await expect(writeBackup({ folder, name: 'p.zip', scratch: temp('scratch'), capture: capture(project) })).resolves.toMatchObject({
+      name: 'p.zip'
+    });
     // Empty, opening starts from none: kept.
     writeFileSync(join(project, 'siteorigin', 'generated-manifest.json'), '');
     await expect(writeBackup({ folder, name: 'y.zip', scratch: temp('scratch'), capture: capture(project) })).resolves.toMatchObject({
@@ -193,6 +201,23 @@ describe('a backup ZIP file', () => {
       })
     ).rejects.toThrow('Choose a folder outside the project.');
     expect(readdirSync(folder)).toEqual([]);
+  });
+
+  it('leaves nothing behind when the project has a read-only folder', async () => {
+    const project = await makeProject();
+    const folder = temp('folder');
+    const scratch = temp('scratch');
+    mkdirSync(join(project, 'vendor', 'lib'), { recursive: true });
+    writeFileSync(join(project, 'vendor', 'lib', 'a.js'), 'export {}');
+    chmodSync(join(project, 'vendor', 'lib'), 0o555);
+    chmodSync(join(project, 'vendor'), 0o555);
+    try {
+      await expect(writeBackup({ folder, name: 'r.zip', scratch, capture: capture(project) })).resolves.toMatchObject({ name: 'r.zip' });
+      expect(readdirSync(scratch)).toEqual([]);
+    } finally {
+      chmodSync(join(project, 'vendor'), 0o755);
+      chmodSync(join(project, 'vendor', 'lib'), 0o755);
+    }
   });
 
   it('is not kept when what was copied is no project at all', async () => {
@@ -290,6 +315,22 @@ describe('keeping the number of backups set', () => {
     // c1 and c3 are the two kept; c2 is forgotten and left where it is.
     expect(r.files.map((f) => f.name)).toEqual(['c1.zip', 'c3.zip']);
     expect(readdirSync(folder).sort()).toEqual(['c1.zip', 'c2.zip', 'c3.zip']);
+  });
+
+  it('never keeps a backup damaged since in place of an older good one, though its size and time are the same', async () => {
+    const folder = temp('folder');
+    const files = [put(folder, 'd1.zip', 1), put(folder, 'd2.zip', 2), put(folder, 'd3.zip', 3)];
+    // d2's bytes damaged on the drive, its size and time as they were.
+    const was = statSync(join(folder, 'd2.zip'));
+    writeFileSync(join(folder, 'd2.zip'), 'dX.zip');
+    utimesSync(join(folder, 'd2.zip'), was.atime, was.mtime);
+    // And one older or later than written, past what a drive rounds a time to.
+    const r = await pruneBackups(folder, files, 2);
+    expect(r.files.map((f) => f.name)).toEqual(['d1.zip', 'd3.zip']);
+    expect(readdirSync(folder).sort()).toEqual(['d1.zip', 'd2.zip', 'd3.zip']);
+    const older = [put(folder, 'e1.zip', 1), put(folder, 'e2.zip', 2), put(folder, 'e3.zip', 3)];
+    utimesSync(join(folder, 'e2.zip'), new Date(2020, 0, 1), new Date(2020, 0, 1));
+    expect((await pruneBackups(folder, older, 2)).files.map((f) => f.name)).toEqual(['e1.zip', 'e3.zip']);
   });
 
   it('takes a backup as written within the two seconds a FAT drive rounds its time to, and not past them', () => {
