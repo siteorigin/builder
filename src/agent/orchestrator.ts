@@ -2853,7 +2853,12 @@ export class Orchestrator extends ConversationStore {
         // The domains a small model's set leaves out to keep its window, and endpoints and the shop for every model
         // (#3863): each only where the run could be given its tools. A guest's run reaches no source, endpoint, store,
         // preview, History or export measurement of the host's.
-        case 'collections':
+        case 'collection_entries':
+        case 'collection_schema':
+        case 'collection_layouts':
+        case 'brand':
+        case 'seo':
+        case 'page_manage':
         case 'section_blocks':
         case 'advanced_styles':
           return !ask;
@@ -2921,7 +2926,13 @@ export class Orchestrator extends ConversationStore {
       // A conversation about rebuilding a site goes on offering it: "now do the pricing page".
       import_images: asksToImportImages(masked) || authorTexts.some((t) => asksToImportImages(maskMentions(t))),
       // The domains (#3863), a step sooner for a larger model's plain English request (see smallRun).
-      collections: collectionAsked,
+      collection_entries: collectionAsked,
+      collection_schema: collectionAsked,
+      collection_layouts: collectionAsked,
+      // A larger model's site run always has these (#5496), and a small model's chooses them itself (smallRun).
+      brand: false,
+      seo: false,
+      page_manage: false,
       data_sources: sourceAsked,
       remove_source: sourceAsked && asksToRemoveSource(gateText, session.state),
       api_endpoints: endpointAsked,
@@ -2961,7 +2972,25 @@ export class Orchestrator extends ConversationStore {
         branchGroups = { from: branchSources.size, groups: new Set(groupsForBranches([...branchSources.values()].map((b) => b.diff))) };
       return branchGroups.groups.has(g);
     };
-    const groupOpen = (g: ToolGroup): boolean => groupPossible(g) && (wordsOpen(g) || requested.has(g) || branchOpen(g));
+    /**
+     * The group a whole-site request's editor view is directly about, open from its first step whatever its words
+     * (#5496): the SEO view's search settings, the open post's entries and the open collection layout's layouts. Read
+     * against the run's reach now, so a run the author lets reach the whole site part way through opens it then.
+     */
+    const viewOpen = (g: ToolGroup): boolean => {
+      if (authority.kind !== 'site') return false;
+      switch (g) {
+        case 'seo':
+          return !!userMsg.context?.seo;
+        case 'collection_entries':
+          return !!userMsg.context?.post;
+        case 'collection_layouts':
+          return !!shownLayout;
+        default:
+          return false;
+      }
+    };
+    const groupOpen = (g: ToolGroup): boolean => groupPossible(g) && (wordsOpen(g) || requested.has(g) || branchOpen(g) || viewOpen(g));
     /** A write opened only by the model's reading of the request asks the author first, each time (CONFIRMED_GROUPS). */
     const confirmsWrite = (g: ToolGroup): boolean => CONFIRMED_GROUPS.has(g) && requested.has(g) && !groupAsked[g];
     /**
@@ -3351,9 +3380,12 @@ export class Orchestrator extends ConversationStore {
                 // A small site run sent with a post or layout open, or a component's design, is about it, whatever its words (#1961).
                 ...(open('components') || (authority.kind === 'site' && !!userMsg.context?.component) ? { componentRequest: true } : {}),
                 ...(svelteAsked ? { svelteRequest: true } : {}),
-                ...(open('collections') || (authority.kind === 'site' && (!!shownLayout || !!userMsg.context?.post))
-                  ? { collectionRequest: true }
-                  : {}),
+                ...(open('collection_entries') ? { collectionEntriesRequest: true } : {}),
+                ...(open('collection_schema') ? { collectionSchemaRequest: true } : {}),
+                ...(open('collection_layouts') ? { collectionLayoutRequest: true } : {}),
+                ...(open('brand') ? { brandRequest: true } : {}),
+                ...(open('seo') ? { seoRequest: true } : {}),
+                ...(open('page_manage') ? { pageManageRequest: true } : {}),
                 ...(open('data_sources') ? { sourceRequest: true } : {}),
                 ...(open('remove_source') ? { sourceRemoval: true } : {}),
                 ...(open('performance') ? { performanceRequest: true } : {}),
@@ -3692,7 +3724,13 @@ export class Orchestrator extends ConversationStore {
                 { currentLayout: layoutGlance(readState(), shownLayout.owner, shownLayout.label, layoutChars, indent) }
               : ctx?.seo
                 ? // The SEO view's Overview or an archive (#1962): no page is in front, so none is named as the one in view.
-                  { seoView: seoViewGlance(readState(), ctx.seo) }
+                  {
+                    seoView: seoViewGlance(
+                      readState(),
+                      ctx.seo,
+                      !(current.focused && current.mode === 'site') || current.tools.some((t) => t.name === 'upsert_collection_entry')
+                    )
+                  }
                 : {
                     currentPage:
                       glance ??

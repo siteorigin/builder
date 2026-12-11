@@ -23,11 +23,15 @@ export function seoArchive(state: ProjectState, collectionId: string, term: Arch
 
 const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 
-export function seoViewGlance(state: ProjectState, view: ChatSeoView): Record<string, unknown> {
+/**
+ * `posts`: the run has upsert_collection_entry. A small site run opens the search settings' tools from the SEO view, and
+ * a post's writer only with its entries (#5496): until then the note points to the group that brings it.
+ */
+export function seoViewGlance(state: ProjectState, view: ChatSeoView, posts = true): Record<string, unknown> {
   if (view.view !== 'archive')
     return {
       open: 'Overview',
-      note: "The author has the SEO view open on its Overview, which lists every page, post, collection index and term archive with what keeps it from being found or shared. Requests here are usually about those findings: audit_seo lists the site's; an index's or archive's search title and description are judged by their length, as for a page, and a collection index's description also by whether another page shows the same words. A page with no description of its own, a post with neither one nor an excerpt, and an index with none show the site's; such a document is the one to give a description when another shows the same words, never Home, whose description the site's is. update_page_seo changes a page, upsert_collection_entry a post, update_archive_seo an index or archive, and update_site_seo the site (its public URL, publisher and crawler settings, search engine verification codes)."
+      note: `The author has the SEO view open on its Overview, which lists every page, post, collection index and term archive with what keeps it from being found or shared. Requests here are usually about those findings: audit_seo lists the site's; an index's or archive's search title and description are judged by their length, as for a page, and a collection index's description also by whether another page shows the same words. A page with no description of its own, a post with neither one nor an excerpt, and an index with none show the site's; such a document is the one to give a description when another shows the same words, never Home, whose description the site's is. update_page_seo changes a page, ${posts ? 'upsert_collection_entry a post' : 'a post its entry tools (request_tools collection_entries)'}, update_archive_seo an index or archive, and update_site_seo the site (its public URL, publisher and crawler settings, search engine verification codes).`
     };
   const term = view.term;
   const found = seoArchive(state, view.collectionId, term);

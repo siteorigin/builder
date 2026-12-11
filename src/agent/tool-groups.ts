@@ -4,9 +4,10 @@ import type { ToolDefinition } from './types';
 /**
  * Tools a run is offered only when the author's request needs them (#2342): going to a page or an editor view, saved
  * versions, client review editions, a file to save and the personal library; and the domains a small model's set leaves
- * out to keep its window (#3863): collections, external sources, the site's API endpoints, the shop, the preview,
- * Undo and Redo, components, speed, words across the site, blocks in a section's slots and the advanced style properties
- * (#5306). The model chooses them:
+ * out to keep its window (#3863): collections' entries, their shape and their layouts, the site's brand, search settings
+ * and page management (#5496), external sources, the site's API endpoints, the shop, the preview, Undo and Redo,
+ * components, speed, words across the site, blocks in a section's slots and the advanced style properties (#5306). The
+ * model chooses them:
  * request_tools, which it calls once it reads that the author asked for one, in any language or words, opens a group
  * from its next step. The app also recognises some plain English requests by their words, which only opens a group a
  * step sooner: no group depends on them. The menu lists only the groups the run could be given and has not been, so a
@@ -25,7 +26,12 @@ export const TOOL_GROUPS = [
   'save_to_library',
   'use_library',
   'import_images',
-  'collections',
+  'collection_entries',
+  'collection_schema',
+  'collection_layouts',
+  'brand',
+  'seo',
+  'page_manage',
   'data_sources',
   'remove_source',
   'api_endpoints',
@@ -45,7 +51,12 @@ export type ToolGroup = (typeof TOOL_GROUPS)[number];
  * every model. A live-session guest's run may be offered those it could be given at all.
  */
 export const DOMAIN_GROUPS: ReadonlySet<ToolGroup> = new Set<ToolGroup>([
-  'collections',
+  'collection_entries',
+  'collection_schema',
+  'collection_layouts',
+  'brand',
+  'seo',
+  'page_manage',
   'data_sources',
   'remove_source',
   'api_endpoints',
@@ -73,20 +84,23 @@ export const GROUP_TOOLS: Record<ToolGroup, readonly string[]> = {
   save_to_library: ['save_component_to_library'],
   use_library: ['insert_saved_component'],
   import_images: ['import_remote_image'],
-  // Collections' tools, and the open schemas of the entry tools a run already has for the collections it holds.
-  collections: [
-    'define_collection',
-    'connect_collection_list',
-    'read_layout',
-    'edit_collection_layout',
+  // A small site run's collections, in three parts so one never brings the others' schemas (#5496): the entries and the
+  // authors they credit; making a collection, its terms and the lists that show it, with the open schemas of the entry
+  // and layout tools, which may then name the one it makes; and its index and entry layouts.
+  collection_entries: [
     'list_collection_entries',
     'read_collection_entry',
     'upsert_collection_entry',
     'reorder_collection_entries',
-    'update_collection_term',
     'read_site_authors',
     'update_site_authors'
   ],
+  collection_schema: ['define_collection', 'connect_collection_list', 'update_collection_term'],
+  collection_layouts: ['read_layout', 'edit_collection_layout'],
+  // The site's settings a small site run sets with its own tools, offered only when the request needs them (#5496).
+  brand: ['update_site_brand'],
+  seo: ['update_site_seo', 'update_page_seo', 'update_archive_seo', 'audit_seo', 'manage_redirects'],
+  page_manage: ['manage_pages', 'delete_page'],
   // A source's tools, and open_in_editor's source settings and import views.
   data_sources: ['inspect_source_sample', 'write_source_converter', 'connect_external_source', 'sync_external_source', 'open_in_editor'],
   remove_source: ['remove_external_source'],
@@ -127,7 +141,9 @@ export const GROUP_TOOLS: Record<ToolGroup, readonly string[]> = {
  */
 export const SCHEMA_GROUPS: ReadonlySet<ToolGroup> = new Set<ToolGroup>([
   'import_posts',
-  'collections',
+  'collection_entries',
+  'collection_schema',
+  'collection_layouts',
   'data_sources',
   'shop',
   'section_blocks',
@@ -171,7 +187,12 @@ const GROUP_TEXT: Record<ToolGroup, string> = {
   save_to_library: 'save a component to the personal library',
   use_library: 'insert a component from the personal library',
   import_images: 'bring images from the web into the library by their address',
-  collections: 'make a collection (blog, team, projects…), write its entries, list them on a page or change its layouts',
+  collection_entries: 'list, read, write or reorder posts and other collection entries, or the site’s authors',
+  collection_schema: 'make or change a collection (blog, team, projects…), rename or remove its terms, or list it on a page',
+  collection_layouts: 'change the layout of a collection’s index or entry pages',
+  brand: 'the site’s name, tagline, contact details, colors, fonts, type scale or motion',
+  seo: 'search and sharing settings of the site, a page or an archive, an SEO audit, or redirects',
+  page_manage: 'delete, copy or reorder pages, or choose the Home page',
   data_sources: 'connect, read, map or sync an external data source',
   remove_source: 'remove an external data source',
   api_endpoints: 'the site’s own API endpoints, their code and variables',

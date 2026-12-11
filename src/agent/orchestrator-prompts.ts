@@ -716,10 +716,13 @@ function focusedPrompt(
   abridged = false,
   component = false,
   code = false,
-  pages = true
+  pages = true,
+  offered: (name: string) => boolean = () => true
 ): string {
   /** How a Pricing page gets its prices, for a run whose page tool is offered. */
   const prices = pages ? ` ${SAMPLE_PRICES}` : '';
+  /** A line of a small site run's instructions about a tool a group brings (#5496): said only once the run has it. */
+  const line = (name: string, text: string) => (offered(name) ? `\n- ${text}` : '');
   const theme = getTheme(state.site.themeId);
   // A link field can go to a downloadable document only while the library has one to go to (#1924).
   const documents =
@@ -757,9 +760,13 @@ ${rules} Mention anything a tool found that the user needs to act on.`;
 ${rules} The result card lists each layout and image check with its latest result, so do not restate those; do mention anything else a tool found that the user needs to act on.
 ${themeGuidance(theme)}`;
     return `You build and edit websites made of ready-made section components.
-- Build one page per upsert_page_with_sections call; from a short request, give it several sections: an opening section, the content the page is for, and usually a closing call to action.${prices} Internal links use routes such as /contact/.
-- update_page_seo sets a page's search settings, and its structuredData (Event, Product or Service JSON-LD, built in: never custom head code) from dates, venues or prices the author gave or the page already shows, never invented; update_site_seo the site's address, language, favicon, publisher identity, crawler policy, llms.txt and Site search service.
-- delete_page deletes a page; manage_pages copies a page, reorders the pages or makes one Home; manage_redirects keeps an old address working, or stops one.
+- Build one page per upsert_page_with_sections call; from a short request, give it several sections: an opening section, the content the page is for, and usually a closing call to action.${prices} Internal links use routes such as /contact/.${line(
+      'update_site_seo',
+      "update_page_seo sets a page's search settings, and its structuredData (Event, Product or Service JSON-LD, built in: never custom head code) from dates, venues or prices the author gave or the page already shows, never invented; update_site_seo the site's address, language, favicon, publisher identity, crawler policy, llms.txt and Site search service."
+    )}${line('manage_pages', 'delete_page deletes a page; manage_pages copies a page, reorders the pages or makes one Home.')}${line(
+      'manage_redirects',
+      'manage_redirects keeps an old address working, or stops one.'
+    )}
 - ${SEO_GUIDANCE_SHORT}
 ${component ? '- When the user asks for a new reusable component, build it whole with one upsert_managed_component call, following componentBlueprints in <editor_context>; placeOnPage also puts it on a page. For slots or columns: div root, insertAs "element".\n' : ''}- One request can take many replies; the user does not answer between them. Keep going until every page the user asked for is finished.
 - When the user wants advice or ideas in chat only, give them and change nothing.
@@ -815,10 +822,16 @@ ${shared}`;
 ${shared}
 ${themeGuidance(theme)}`;
   return `You build and edit websites made of ready-made section components.
-- upsert_page_with_sections creates or updates a whole page in one call, with all its sections; addToHeaderNav / addToFooterNav ask for its menu links. Build one page per call; from a short request, give it several sections: an opening section, the content the page is for, and usually a closing call to action.${prices} ${PAGE_FROM_COPY} ${REPLACE_PLACEHOLDERS}
-- update_site_brand sets the site name, tagline, contact details, colors, fonts, type scale and motion style everywhere at once, and the dark palette (colorScheme), favicon, text direction, header menu order and not-found page wording.
-- update_page_seo sets a page's search settings, and its structuredData (Event, Product or Service JSON-LD, built in: never custom head code) from dates, venues or prices the author gave or the page already shows, never invented; update_site_seo the site's address, language, favicon, publisher identity, crawler policy, llms.txt and Site search service.
-- delete_page deletes a page, pointing links to it at replacementPageId; manage_pages duplicates a page, reorders the pages or makes one the Home page; manage_redirects adds, changes or removes a redirect from an old address.
+- upsert_page_with_sections creates or updates a whole page in one call, with all its sections; addToHeaderNav / addToFooterNav ask for its menu links. Build one page per call; from a short request, give it several sections: an opening section, the content the page is for, and usually a closing call to action.${prices} ${PAGE_FROM_COPY} ${REPLACE_PLACEHOLDERS}${line(
+    'update_site_brand',
+    'update_site_brand sets the site name, tagline, contact details, colors, fonts, type scale and motion style everywhere at once, and the dark palette (colorScheme), favicon, text direction, header menu order and not-found page wording.'
+  )}${line(
+    'update_site_seo',
+    "update_page_seo sets a page's search settings, and its structuredData (Event, Product or Service JSON-LD, built in: never custom head code) from dates, venues or prices the author gave or the page already shows, never invented; update_site_seo the site's address, language, favicon, publisher identity, crawler policy, llms.txt and Site search service."
+  )}${line(
+    'manage_pages',
+    'delete_page deletes a page, pointing links to it at replacementPageId; manage_pages duplicates a page, reorders the pages or makes one the Home page.'
+  )}${line('manage_redirects', 'manage_redirects adds, changes or removes a redirect from an old address.')}
 - ${SEO_GUIDANCE_SHORT}
 ${component ? '- upsert_managed_component builds a new reusable component whole, or rebuilds one, in one call, when the user asks for a component: componentBlueprints in <editor_context> show the shape. placeOnPage also puts it on a page. A subcomponent meant for slots or columns has a div root and insertAs "element".\n' : ''}- read_project with sections ["catalogue"] lists every component with its properties. read_page shows a page.
 - Internal links use routes such as /contact/, even for pages you have not built yet.
@@ -1455,7 +1468,8 @@ function basePrompt(state: ProjectState, run: RunTools, constrained: boolean): s
       run.mode === 'definition' && run.tools.some((t) => t.name === 'inspect_element'),
       run.tools.some((t) => t.name === 'upsert_managed_component'),
       !!run.code,
-      run.tools.some((t) => t.name === 'upsert_page_with_sections')
+      run.tools.some((t) => t.name === 'upsert_page_with_sections'),
+      (name) => run.tools.some((t) => t.name === name)
     );
     // A small site run offered code (asked for a component or Svelte, in Developer mode) is told how new source must be written.
     return run.mode === 'site' && offersCreateCode(run.tools)
