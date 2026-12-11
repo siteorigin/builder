@@ -489,7 +489,9 @@ const link = z.object({
     .string()
     .max(40)
     .optional()
-    .describe('payment only: what checkout costs, shown after the button\'s words ("USD 50", "From €120"). The provider decides what is charged.')
+    .describe(
+      'payment only: what checkout costs, shown after the button\'s words ("USD 50", "From €120"). The provider decides what is charged.'
+    )
 });
 
 /**

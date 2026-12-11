@@ -44,7 +44,8 @@ export type PaymentLinkCheck =
 export const paymentLinkUsable = (c: PaymentLinkCheck): boolean => c.status === 'ok' || c.status === 'test' || c.status === 'placeholder';
 
 // Words that stand in for the real link's identifier: a whole path segment, never part of an opaque ID.
-const STAND_IN = /^(?:x{2,}|0{3,}|todo|tbd|tba|example|sample|placeholder|changeme|change[-_]me|replace[-_]?me|your[-_].*|link[-_]?id|id|\.{2,}|…)$/i;
+const STAND_IN =
+  /^(?:x{2,}|0{3,}|todo|tbd|tba|example|sample|placeholder|changeme|change[-_]me|replace[-_]?me|your[-_].*|link[-_]?id|id|\.{2,}|…)$/i;
 // Template braces or angle brackets someone forgot to fill in: `{LINK_ID}`, `<your-link>`, `%7Bid%7D`.
 const TEMPLATE = /[{}<>]|%7B|%7D|%3C|%3E/i;
 
@@ -91,7 +92,8 @@ function providerOf(host: string, path: string[]): { provider: PaymentProvider; 
   if (host === 'paypal.me' || host === 'www.paypal.me') return first ? { provider: 'paypal', ids: [first] } : null;
   // Square: a payment link (square.link/u/<id>), its long form on checkout.square.site, or an invoice.
   if (host === 'square.link') return lower[0] === 'u' && second ? { provider: 'square', ids: [second] } : null;
-  if (host === 'checkout.square.site') return lower[0] === 'merchant' && path.length >= 4 ? { provider: 'square', ids: path.slice(1) } : null;
+  if (host === 'checkout.square.site')
+    return lower[0] === 'merchant' && path.length >= 4 ? { provider: 'square', ids: path.slice(1) } : null;
   if (host === 'squareup.com' || host === 'app.squareup.com')
     return lower[0] === 'pay-invoice' && second ? { provider: 'square', ids: [second] } : null;
   if (host === 'squareupsandbox.com' || host === 'app.squareupsandbox.com')

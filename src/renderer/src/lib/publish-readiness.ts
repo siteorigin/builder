@@ -261,7 +261,7 @@ export function storeFacts(
 /** What the content facts are read from: the website's own readiness, and the sources whose last sync failed. */
 export type ReadinessContent = Pick<
   WebsiteReadiness,
-    | 'held'
+  | 'held'
   | 'draftsStopWebsite'
   | 'formNotes'
   | 'searchNote'
@@ -281,10 +281,23 @@ export type ReadinessContent = Pick<
 export function contentFacts(
   r: ReadinessContent,
   kept: readonly string[]
-): Pick<ReadinessFacts, 'draftsStopWebsite' | 'forms' | 'search' | 'localUrls' | 'apiActions' | 'paymentLinks' | 'samples' | 'notices' | 'sourceSyncs'> {
+): Pick<
+  ReadinessFacts,
+  'draftsStopWebsite' | 'forms' | 'search' | 'localUrls' | 'apiActions' | 'paymentLinks' | 'samples' | 'notices' | 'sourceSyncs'
+> {
   const samples = r.samples.filter((g) => !kept.includes(g.value)).length;
   if (r.held)
-    return { draftsStopWebsite: false, forms: 0, search: false, localUrls: 0, apiActions: 0, paymentLinks: 0, samples, notices: 0, sourceSyncs: 0 };
+    return {
+      draftsStopWebsite: false,
+      forms: 0,
+      search: false,
+      localUrls: 0,
+      apiActions: 0,
+      paymentLinks: 0,
+      samples,
+      notices: 0,
+      sourceSyncs: 0
+    };
   return {
     draftsStopWebsite: r.draftsStopWebsite,
     forms: r.formNotes.length,

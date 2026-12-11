@@ -175,18 +175,7 @@ export type StyleProps = Record<string, StyleValue>;
 export type ResponsiveStyles = Partial<Record<StyleScopeKey, StyleProps>>;
 
 export type LinkType =
-  | 'none'
-  | 'page'
-  | 'url'
-  | 'email'
-  | 'tel'
-  | 'anchor'
-  | 'document'
-  | 'entry'
-  | 'collection'
-  | 'feed'
-  | 'storefront'
-  | 'payment';
+  'none' | 'page' | 'url' | 'email' | 'tel' | 'anchor' | 'document' | 'entry' | 'collection' | 'feed' | 'storefront' | 'payment';
 /** The relationships an author can declare on a link to another site, in the order they are stored and written. */
 export const LINK_RELS = ['nofollow', 'sponsored', 'ugc'] as const;
 export type LinkRel = (typeof LINK_RELS)[number];

@@ -252,10 +252,10 @@ export function LinkEditor({
                 : type === 'payment'
                   ? 'Checkout'
                   : type === 'anchor'
-                  ? 'Section'
-                  : type === 'tel'
-                    ? 'Number'
-                    : 'Address';
+                    ? 'Section'
+                    : type === 'tel'
+                      ? 'Number'
+                      : 'Address';
   const destMissing = !pending && v.type === 'collection' && !indexes.some((x) => x.id === v.target);
   // An entry link whose entry is gone, or has no page of its own any more.
   const linkedEntry = v.type === 'entry' ? findEntry(state, v.target) : undefined;
@@ -486,10 +486,10 @@ export function LinkEditor({
                       : type === 'payment'
                         ? 'Checkout link'
                         : type === 'url'
-                        ? 'Web address'
-                        : type === 'email'
-                          ? 'Email address'
-                          : 'Phone number'
+                          ? 'Web address'
+                          : type === 'email'
+                            ? 'Email address'
+                            : 'Phone number'
                   )}
                   placeholder={
                     type === 'storefront'
@@ -497,10 +497,10 @@ export function LinkEditor({
                       : type === 'payment'
                         ? 'https://buy.stripe.com/…'
                         : type === 'url'
-                        ? 'https://example.com'
-                        : type === 'email'
-                          ? 'hello@example.com'
-                          : '+1 555 0100'
+                          ? 'https://example.com'
+                          : type === 'email'
+                            ? 'hello@example.com'
+                            : '+1 555 0100'
                   }
                   onCommit={(t) => {
                     if (!t.trim()) return;
@@ -533,11 +533,7 @@ export function LinkEditor({
                     : 'The site is no longer connected to a Shopify store, so the link shows its words alone.'}
                 </div>
               )}
-              {type === 'payment' && !problem && (
-                <div className="field-hint">
-                  {paymentHint(v)}
-                </div>
-              )}
+              {type === 'payment' && !problem && <div className="field-hint">{paymentHint(v)}</div>}
               {/* Mounted with a page link, so the note a page change leaves is announced. */}
               {type === 'page' && (
                 <div className="field-hint insp-link-status" role="status">

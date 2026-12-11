@@ -674,9 +674,7 @@ export function publishChecksText(c: PublishChecks): {
     c.apiActions
       ? `${c.apiActions === 1 ? '1 button calls' : `${c.apiActions} buttons call`} the site’s API, which needs a site with its server`
       : '',
-    c.paymentLinks
-      ? `${c.paymentLinks === 1 ? '1 payment link has' : `${c.paymentLinks} payment links have`} no real checkout yet`
-      : ''
+    c.paymentLinks ? `${c.paymentLinks === 1 ? '1 payment link has' : `${c.paymentLinks} payment links have`} no real checkout yet` : ''
   ].filter(Boolean);
   const rest = [
     c.sourceSyncs ? count(c.sourceSyncs, 'failed source sync') : '',
