@@ -409,6 +409,8 @@ const VOID = new Set([
   'wbr',
   'keygen'
 ]);
+/** Elements whose text a dropped element's end tag written in it never ends. */
+const RAW_IN_DROP = new Set(['script', 'style', 'xmp', 'noscript', 'noembed', 'noframes', 'iframe']);
 /** Elements whose content is text up to their own end tag, never markup. */
 const RAW = new Set(['script', 'style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes', 'noscript', 'plaintext']);
 /** Elements dropped with everything inside them. */
@@ -577,6 +579,8 @@ function parseHtml(
       noteEmbed(report, attrs.src ?? attrs.data ?? '');
   };
 
+  /** Raw elements with no end tag left in the markup. */
+  const noEnd = new Set<string>();
   let i = 0;
   const n = html.length;
   while (i < n) {
@@ -700,10 +704,16 @@ function parseHtml(
       continue;
     }
     if (dropping) {
-      // Text that is never markup inside it (a script's) is skipped whole: an end tag written in it ends nothing.
-      if (RAW.has(tag) && dropping.tag !== tag) {
-        i = rawEnd(html, tag, i);
-        continue;
+      // A script's or style's text inside it is skipped whole, an end tag written in it ending nothing; one left open
+      // or closed at once (an SVG's own `<title/>`) skips nothing.
+      if (RAW_IN_DROP.has(tag) && !selfClosing && !noEnd.has(tag)) {
+        const end = rawEnd(html, tag, i, false);
+        if (end >= 0) {
+          i = end;
+          continue;
+        }
+        // None after here is none after any later place either: never looked for again.
+        noEnd.add(tag);
       }
       if (tag === dropping.tag && !VOID.has(tag) && !selfClosing) dropping.depth++;
       // A player's sources, and the link it offers a browser that plays none of them.
@@ -860,12 +870,13 @@ export function displayOf(declarations: string): Display | null {
 }
 
 /** Where raw text started at `from` (a `<script>`'s, a `<textarea>`'s) ends: just past its end tag, or the input's end. */
-function rawEnd(html: string, tag: string, from: number): number {
+function rawEnd(html: string, tag: string, from: number, toEnd = true): number {
   const end = new RegExp(`</${tag}(?=[\\t\\n\\f\\r />])`, 'gi');
   end.lastIndex = from;
   const m = end.exec(html);
   const close = m ? html.indexOf('>', m.index) : -1;
-  return close < 0 ? html.length : close + 1;
+  // `toEnd`: one left open runs to the end of the markup; otherwise there is no end, -1.
+  return close < 0 ? (toEnd ? html.length : -1) : close + 1;
 }
 
 /** A picture as the reader is told of it: its address, its description, and the other addresses it names. */

@@ -175,6 +175,13 @@ describe('reading an HTML snippet', () => {
     ]);
   });
 
+  it('drops a header’s or footer’s tag in a component’s slot, whose outside this page doesn’t say', () => {
+    const { state, owner } = homePage();
+    const section = state.pages[owner.id].rootIds[0];
+    const ops = webflowOps(state, { owner, parentId: section, slot: 'content' }, readOk('<footer><p>Small print</p></footer>'), 'n_slot');
+    expect(ops.some((op) => op.type === 'node.setContent' && op.field === 'tag' && op.value === 'footer')).toBe(false);
+  });
+
   it('drops a header’s or footer’s tag where it would sit inside another one', () => {
     const { state, owner } = homePage();
     const made = applyOperations(state, webflowOps(state, { owner, parentId: null }, readOk('<header><p>Top</p></header>'), 'n_top'));
@@ -256,6 +263,16 @@ describe('reading an HTML snippet', () => {
     if (!r.ok) throw new Error(r.error);
     expect(JSON.stringify(r.blocks)).not.toContain('Leaked');
     expect(r.blocks).toEqual([{ kind: 'paragraph', text: 'Keep' }]);
+  });
+
+  it('keeps what follows an SVG whose title closes itself, and reads markup that leaves its end tags out', () => {
+    expect(readHtmlSnippet('<div><svg><title/><path d="M0"/></svg><p>After</p></div>')).toMatchObject({
+      ok: true,
+      blocks: [{ kind: 'container', children: [{ kind: 'paragraph', text: 'After' }] }]
+    });
+    expect(looksLikeHtml('<p>One<p>Two')).toBe(true);
+    expect(looksLikeHtml('<ul><li>One<li>Two')).toBe(true);
+    expect(looksLikeHtml('<div> is a generic container')).toBe(false);
   });
 
   it('refuses links whose addresses would be written past what a paste carries, and reads a long style quickly', () => {

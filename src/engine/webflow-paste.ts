@@ -686,14 +686,16 @@ export function webflowOps(state: ProjectState, at: InsertAt, blocks: WebflowBlo
             ...inside(c, cid, landmark || isLandmark(c))
           ];
         });
-  // Whether it goes inside a header or footer already.
-  let landmark = false;
+  // Whether it goes inside a header or footer already, or may: in a component's slot or the site's header, footer or a
+  // component's design, whose outside renders somewhere this tree doesn't say.
+  let landmark = !!at.slot || (owner.kind !== 'page' && owner.kind !== 'template' && owner.kind !== 'archive');
   try {
     const tree = getTree(state, owner);
-    for (let id = at.parentId ?? null, n = 0; id && n < WEBFLOW_LIMITS.depth * 4; n++) {
+    const seen = new Set<string>();
+    for (let id = at.parentId ?? null; id && !landmark && !seen.has(id); id = findParent(tree, id)?.parentId ?? null) {
+      seen.add(id);
       const node = Object.hasOwn(tree.nodes, id) ? tree.nodes[id] : undefined;
-      if (node?.kind === 'element' && (node.tag === 'header' || node.tag === 'footer')) landmark = true;
-      id = findParent(tree, id)?.parentId ?? null;
+      if (node?.kind === 'instance' || (node?.kind === 'element' && (node.tag === 'header' || node.tag === 'footer'))) landmark = true;
     }
   } catch {
     // Where it goes is checked again as it is inserted.

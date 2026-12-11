@@ -108,7 +108,9 @@ export function looksLikeHtml(text: string, partial = false): boolean {
   if (looksLikeWebflow(head)) return false;
   const bare = head.replace(/<!--[\s\S]*?(?:-->|$)/g, '').trimStart();
   if (!OPENS.test(bare) || !MARKUP.test(bare)) return false;
-  return partial || CLOSED.test(bare) || (text.length > 65_536 && CLOSED.test(text.slice(-4096)));
+  // Paragraphs and list items may leave their end tags out (`<p>One<p>Two`): two whole tags are markup too.
+  const tags = bare.match(new RegExp(MARKUP.source, 'gi'))?.length ?? 0;
+  return partial || tags > 1 || CLOSED.test(bare) || (text.length > 65_536 && CLOSED.test(text.slice(-4096)));
 }
 
 /** The longest address a link keeps: past it, the words stay and the link doesn't. */
@@ -217,7 +219,8 @@ export function readHtmlSnippet(html: string): HtmlReading {
       if (!isEl(n)) return n;
       const href = n.tag === 'a' ? pastedHref(n.attrs.href) : undefined;
       // Each run inside it carries its address.
-      if (href) linkWeight += href.length * (1 + elementsIn(n.children));
+      // Each run inside it carries its address, as UTF-8: a marked element can leave a run before and after it.
+      if (href) linkWeight += new TextEncoder().encode(href).length * (1 + 2 * elementsIn(n.children));
       return {
         tag: n.tag,
         ...(href ? { href, ...(n.attrs.target === '_blank' ? { newTab: true } : {}) } : {}),
