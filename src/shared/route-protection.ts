@@ -16,6 +16,13 @@ import { siteVisibility } from './site-visibility';
 const own = <T>(record: Record<string, T> | undefined, key: unknown): T | undefined =>
   record && typeof record === 'object' && typeof key === 'string' && Object.hasOwn(record, key) ? record[key] : undefined;
 
+/**
+ * Why a publication to a Git repository stops while pages are password protected (#5515): the host builds the website
+ * from its source, which carries those pages with no check, as it does a Password protected site's (#2618).
+ */
+export const PAGE_PASSWORD_GIT_STOP =
+  'Some pages are password protected, but a host that builds the site from its repository can’t check a password, so it wasn’t published. Export the site as a Node.js server, or turn off Require a password on those pages and collections.';
+
 /** Why a Node.js server export with password protected pages stops while no password is set (#5515). */
 export const PAGE_PASSWORD_MISSING =
   'Some pages are password protected, but no password is set, so the site wasn’t exported. Set one under Site visibility, then export again.';

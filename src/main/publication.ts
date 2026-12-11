@@ -20,6 +20,7 @@
  */
 import { todayDate } from '@shared/dates';
 import { holdingMode, passwordDeliveryStop, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
+import { PAGE_PASSWORD_GIT_STOP, protectsAnyRoute } from '@shared/route-protection';
 import { namesSvgIcon } from '@shared/asset-icons';
 import { isShopifyConnection } from '@shared/shopify/connection';
 import { createHash } from 'node:crypto';
@@ -688,6 +689,8 @@ export async function projectPublication(
   // Password protected (#2618): a host that builds the source would put the whole website live with no password.
   const locked = passwordDeliveryStop(state.site, 'git');
   if (locked) return stop(locked);
+  // Password protected pages (#5515) likewise: the source carries them, and the host's build checks no password.
+  if (protectsAnyRoute(state)) return stop(PAGE_PASSWORD_GIT_STOP);
   const staged = await stagedFiles(dir);
   const input = await buildInputProblem(dir, staged);
   if (input) return stop(input);

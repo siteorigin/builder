@@ -2544,7 +2544,10 @@ export function protectedPageDiagnostics(state: ProjectState, host?: HostingProv
       out.push({
         severity: 'warning',
         code: PAGE_PASSWORD_CODE,
-        message: `The “${settings.name || settings.id}” collection asks for a password, but its version in another language, the “${o.name || o.id}” collection, doesn’t, so anyone can read its entries. Turn on Require a password for it too.`,
+        message:
+          hasDetailPages(o) || hasArchivePages(o)
+            ? `The “${settings.name || settings.id}” collection asks for a password, but its version in another language, the “${o.name || o.id}” collection, doesn’t, so anyone can read its entries. Turn on Require a password for it too.`
+            : `The “${settings.name || settings.id}” collection asks for a password, but its version in another language, the “${o.name || o.id}” collection, has no pages of its own, so public pages that list its entries show them to anyone.`,
         owner: { kind: 'collection', id: o.id }
       });
     }
