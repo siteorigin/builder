@@ -522,7 +522,9 @@ export const TOOL_ARGS = {
       .min(1)
       .max(8)
       .optional()
-      .describe('Several components at once, up to 8: each contract in one result, an unknown ID reported beside the others. Alone: no structure.'),
+      .describe(
+        'Several components at once, up to 8: each contract in one result, an unknown ID reported beside the others. Alone: no structure.'
+      ),
     packId: z
       .string()
       .min(1)
@@ -1109,7 +1111,7 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   search_components:
     "Theme, project and the author's saved components by keywords, with their IDs (a saved one's savedId and digest, for insert_saved_component).",
   read_component:
-    "A component's property schema, parts, variants, slots and examples. Read it before using an unfamiliar component. structure: how its design is built (theme code: markup and CSS, read-only).",
+    "A component's property schema, parts, variants, slots and examples. Read it before using an unfamiliar component. componentIds: up to 8 contracts in one call. structure: how its design is built (theme code: markup and CSS, read-only).",
   import_remote_image:
     'Bring an image from the web into the library by its exact address, as the author or their page gives it; returns its assetId.',
   search_assets:
@@ -4170,9 +4172,7 @@ function readComponentTool(state: ProjectState, host: ToolHost, a: z.infer<(type
   const read = readComponent(state, host, a, pack);
   // An installed copy of another theme's component, read by its definitionId, is named by its theme too.
   const named =
-    a.definitionId && Object.hasOwn(state.components, a.definitionId)
-      ? foreignTheme(state, state.components[a.definitionId])
-      : undefined;
+    a.definitionId && Object.hasOwn(state.components, a.definitionId) ? foreignTheme(state, state.components[a.definitionId]) : undefined;
   const from = pack ?? named;
   if (!from || !read.ok) return read;
   // From the component read: a componentId sent beside a definitionId names nothing of it.
@@ -4192,7 +4192,10 @@ const MAX_BATCH_COMPONENTS = 8;
 function readComponents(state: ProjectState, host: ToolHost, a: z.infer<(typeof TOOL_ARGS)['read_component']>): ToolOutcome {
   const ids = a.componentIds ?? [];
   if (a.componentId !== undefined || a.definitionId !== undefined)
-    return toolError('INVALID_ARGUMENT', 'componentIds goes alone: name one component with componentId or definitionId, or several with componentIds.');
+    return toolError(
+      'INVALID_ARGUMENT',
+      'componentIds goes alone: name one component with componentId or definitionId, or several with componentIds.'
+    );
   if (a.structure !== undefined || a.section !== undefined || a.offset !== undefined || a.placement !== undefined)
     return toolError('INVALID_ARGUMENT', "componentIds reads contracts alone: read a design's structure one component at a time.");
   const room = MAX_RESULT_CHARS - 1500;

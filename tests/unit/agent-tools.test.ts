@@ -3864,7 +3864,7 @@ describe('context budget', () => {
     });
 
     it('treats a batched read_component as its own read: superseded by the same IDs, named in its tombstone', () => {
-      const contracts = (ids: string[]) => JSON.stringify({ components: ids.map((componentId) => ({ componentId, pad })) });
+      const contracts = (ids: string[]) => JSON.stringify({ components: ids.map((componentId) => ({ componentId, pad: pad.repeat(3) })) });
       const items: CanonicalItem[] = [
         ...read('b1', { componentIds: ['hero.split', 'features.grid'] }, contracts(['hero.split', 'features.grid']), 'read_component'),
         ...read('one', { componentId: 'hero.split' }, JSON.stringify({ definitionId: 'hero.split', pad }), 'read_component'),
@@ -5347,7 +5347,8 @@ describe('read_component and installed theme components', () => {
       const single = await run({ componentId: 'features.grid' });
       const { components } = batch.content as { components: Entry[] };
       expect(components.map((c) => c.componentId)).toEqual(['hero.centered', 'features.grid']);
-      expect(components[1]).toEqual({ componentId: 'features.grid', ...single.content });
+      const { ok: _ok, revision: _revision, ...contract } = single.content as Record<string, unknown>;
+      expect(components[1]).toEqual({ componentId: 'features.grid', ...contract });
       expect(components[0].properties).toBeDefined();
     });
 
@@ -5372,7 +5373,14 @@ describe('read_component and installed theme components', () => {
 
     it('is refused beside a single read or a structure read, and over eight IDs', async () => {
       const { run } = await setupBatch();
-      for (const extra of [{ componentId: 'hero.centered' }, { definitionId: 'x' }, { structure: true }, { section: 'css' }, { offset: 1 }, { placement: 'n' }]) {
+      for (const extra of [
+        { componentId: 'hero.centered' },
+        { definitionId: 'x' },
+        { structure: true },
+        { section: 'css' },
+        { offset: 1 },
+        { placement: 'n' }
+      ]) {
         const r = await run({ componentIds: ['hero.centered'], ...extra });
         expect(r.ok, JSON.stringify(extra)).toBe(false);
       }
