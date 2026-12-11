@@ -433,15 +433,18 @@ describe('moving a project onto a newer release of its theme (#5353)', () => {
         ...state,
         components: { ...state.components, [edited.id]: { ...edited, source: `${edited.source}\n${source}` } }
       });
-      const mentions = held(`<!-- set in ${lora} once -->\n<style>/* font-family: '${lora}'; */</style>`);
+      const mentions = held(`<!-- set in ${lora} once -->\n<p>${lora}</p>\n<style>/* font-family: '${lora}'; */</style>`);
       expect(themeUpdates(mentions).release!.kept.map((k) => k.id)).toContain(edited.id);
       expect(themeUpdates(mentions).release!.blocked).toEqual([]);
-      // Through the shorthand, or a variable its rules read, it does.
-      for (const css of [
-        `.so-x { font: italic 1rem '${lora}', serif; }`,
-        `.so-x { --title: '${lora}', serif; font-family: var(--title); }`
+      // Through the shorthand, a variable its rules read, a rule after a string holding a comment's opener, or an
+      // element's own style, it does.
+      for (const code of [
+        `<style>.so-x { font: italic 1rem '${lora}', serif; }</style>`,
+        `<style>.so-x { --title: '${lora}', serif; font-family: var(--title); }</style>`,
+        `<style>.so-x { --open: "/*"; font-family: '${lora}'; --close: "*/"; }</style>`,
+        `<p style="font-family: '${lora}', serif">Set in it</p>`
       ])
-        expect(themeUpdates(held(`<style>${css}</style>`)).release!.blocked, css).toHaveLength(1);
+        expect(themeUpdates(held(code)).release!.blocked, code).toHaveLength(1);
     });
   });
 

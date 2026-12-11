@@ -716,8 +716,8 @@ const andList = (names: readonly string[]) =>
   names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : (names[0] ?? '');
 
 /**
- * Whether a definition uses `family` itself: as an element's font, or anywhere its code names it outside a comment (a
- * declaration, the shorthand, a variable), as a project code component's is read.
+ * Whether a definition uses `family` itself: as an element's font, or where its code's CSS names it outside a comment
+ * (a declaration, the shorthand, a variable). Text it shows that happens to be the font's name is not a use.
  */
 function definitionUsesFamily(d: ComponentDefinition, family: string): boolean {
   let found = false;
