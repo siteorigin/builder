@@ -367,7 +367,13 @@ describe.skipIf(!browserInstalled)('organizing conversations in the manager (#45
       { ...row0('c_e', 'Bakery', ['Make a bakery site'], 3), inherited: 1, lineage: lineage('c_a', 'c_a', 'Bakery') },
       row0('c_x', 'Florist', ['Make a florist site'], 4),
       { ...row0('c_y', 'Florist', ['Make a florist site', 'Softer'], 5), inherited: 1, lineage: lineage('c_x', 'c_x', 'Florist') },
-      row0('c_s', 'Solo', ['Just one'], 6)
+      row0('c_s', 'Solo', ['Just one'], 6),
+      // A fork whose parent was deleted, alone in its family: nothing to compare, but a design of its own.
+      {
+        ...row0('c_l', 'Leftover', ['Old plan', 'Kept going'], 7),
+        inherited: 1,
+        lineage: { ...lineage('c_gone', 'c_gone', 'Old plan'), parentDeleted: true }
+      }
     ];
     await open(EMPTY, {}, list);
     // Each branch shows the first request it was asked after it was forked, never the one it took from its parent.
@@ -394,18 +400,25 @@ describe.skipIf(!browserInstalled)('organizing conversations in the manager (#45
     const noteId = await note.getAttribute('id');
     await expect(page.getByRole('button', { name: 'Open “Bakery”' }).first().getAttribute('aria-describedby')).resolves.toContain(noteId);
     await expect(page.getByRole('button', { name: 'Open “Solo”' }).getAttribute('aria-describedby')).resolves.not.toContain(noteId);
+    await expect(page.getByRole('button', { name: 'Open “Leftover”' }).getAttribute('aria-describedby')).resolves.toContain(noteId);
     // Compare on every row of a family with branches, and on none other.
     await expect(row('c_s').locator('[data-col="compare"]').count()).resolves.toBe(0);
+    await expect(row('c_l').locator('[data-col="compare"]').count()).resolves.toBe(0);
     for (const id of ['c_a', 'c_b', 'c_c', 'c_e', 'c_x', 'c_y'])
       await expect(row(id).locator('[data-col="compare"]').count()).resolves.toBe(1);
     // After Open on the keyboard's way along the row.
     await row('c_b').locator('[data-col="open"]').focus();
     await page.keyboard.press('ArrowRight');
     await expect(page.evaluate<string | null>("document.activeElement?.getAttribute('data-col') ?? null")).resolves.toBe('compare');
+    // The list's one Tab stop moves with it.
+    await expect(row('c_b').locator('[data-col="compare"]').getAttribute('tabindex')).resolves.toBe('0');
+    await expect(row('c_b').locator('[data-col="open"]').getAttribute('tabindex')).resolves.toBe('-1');
 
     // Search still reads the whole transcript: the request every branch took from its parent finds them all.
-    await page.getByRole('searchbox', { name: 'Find a conversation' }).fill('bakery');
+    await page.getByRole('searchbox', { name: 'Find a conversation' }).fill('make a bakery');
     await expect.poll(async () => (await listed()).flatMap((g) => g.rows)).toEqual(['c_a', 'c_b', 'c_c', 'c_e']);
+    // Where it was found is shown: the request a branch took from its parent, not a title.
+    await expect(row('c_e').getByTestId('conversation-match').textContent()).resolves.toBe('Make a bakery site');
     // A narrowed list keeps Compare on a branch whose family is partly hidden.
     await page.getByRole('searchbox', { name: 'Find a conversation' }).fill('coastal');
     await expect.poll(async () => (await listed()).flatMap((g) => g.rows)).toEqual(['c_b']);

@@ -284,21 +284,29 @@ export function ConversationsModal({
   const runIds = Object.keys(runs).sort().join(' ');
   const wasRunning = useRef(runIds);
   const listRead = useRef(0);
+  // A read still out, which a rename or delete made here since it was asked for overtakes (#5433).
+  const reading = useRef(false);
+  /** Read the conversations again, each with its design: only the latest read is shown. */
+  const readAgain = () => {
+    // An older one answering last never puts back what a newer one dropped, or a name or row changed here since.
+    const read = ++listRead.current;
+    reading.current = true;
+    void api.ai.conversations({ design: true }).then(
+      (r) => {
+        if (!stillOpen() || read !== listRead.current) return;
+        reading.current = false;
+        setItems(r.list);
+        // What main says has something new to read, a request whose end this window never heard included.
+        noteUnread(r.list);
+      },
+      () => void (read === listRead.current && (reading.current = false))
+    );
+  };
+  /** After a rename or delete here: a read still out was asked for before it, so it is asked for again. */
+  const changedHere = () => reading.current && readAgain();
   useEffect(() => {
     const now = new Set(runIds ? runIds.split(' ') : []);
-    if (wasRunning.current && wasRunning.current.split(' ').some((id) => !now.has(id))) {
-      // Only the latest read is shown: an older one answering last never puts back what a newer one dropped.
-      const read = ++listRead.current;
-      void api.ai.conversations({ design: true }).then(
-        (r) => {
-          if (!stillOpen() || read !== listRead.current) return;
-          setItems(r.list);
-          // What main says has something new to read, a request whose end this window never heard included.
-          noteUnread(r.list);
-        },
-        () => undefined
-      );
-    }
+    if (wasRunning.current && wasRunning.current.split(' ').some((id) => !now.has(id))) readAgain();
     wasRunning.current = runIds;
   }, [runIds]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -333,9 +341,14 @@ export function ConversationsModal({
   // The Tab stop stays on a row that is listed: the one last used, else the open conversation, else the first.
   const rowIds = [...shownGroups.flatMap((g) => (g.id ? [g.id] : [])), ...rows.map((r) => r.c.id)];
   const firstStop = shownGroups[0]?.id ? { id: shownGroups[0].id, col: 'fold' as Col } : null;
+  // Compare goes from a row whose family has no branches left (#5433): its Tab stop goes back to Open.
+  const stopHolds = (st: { id: string; col: Col }) =>
+    st.col !== 'compare' || branchedFamilies.has(familyOf(items.find((c) => c.id === st.id) ?? { id: st.id }));
   const tabStop =
     stop && rowIds.includes(stop.id)
-      ? stop
+      ? stopHolds(stop)
+        ? stop
+        : { id: stop.id, col: 'open' as Col }
       : rows.some((r) => r.c.id === openId)
         ? { id: openId!, col: 'open' as Col }
         : rows.length
@@ -443,8 +456,9 @@ export function ConversationsModal({
   const compare = (c: ConversationSummary) => {
     if (busy || !onCompare) return;
     const shownNow = getState().conversation;
-    // A conversation still on its way from Ctrl+Tab is no family shown yet: this one is opened over it.
-    if (!cursor.current && shownNow && familyOf(shownNow) === familyOf(c)) return onCompare(null);
+    // A conversation still on its way from Ctrl+Tab to another one is no family shown yet: this one is opened over it.
+    const settled = cursor.current === null || cursor.current === shownNow?.id;
+    if (settled && shownNow && familyOf(shownNow) === familyOf(c)) return onCompare(null);
     void open(c, 'compare');
   };
 
@@ -515,6 +529,7 @@ export function ConversationsModal({
       return focusField(id);
     }
     setItems((all) => all.map((c) => (c.id === id ? { ...c, title: r.title, named: true } : c)));
+    changedHere();
     setRenaming(null);
     // The conversation on screen shows its new name at once, with whatever messages it has now.
     renamedConversation(id, r.title);
@@ -542,6 +557,7 @@ export function ConversationsModal({
       return focusAction(c.id, 'delete');
     }
     setItems((all) => all.filter((x) => x.id !== c.id));
+    changedHere();
     if (renaming?.id === c.id) setRenaming(null);
     // Its unsent message and images go with it, images still being added included; the one on screen gives way to the
     // conversation main left open.
@@ -801,6 +817,8 @@ export function ConversationsModal({
     const glance = c.design ? designSummary(c.design) : null;
     // Opening a conversation of a family with branches puts its design on the canvas; Compare shows the family.
     const branched = branchedFamilies.has(familyOf(c));
+    // A fork left alone in its family still has a design of its own to put on the canvas.
+    const switchesCanvas = branched || fork;
     // A search's match when it is in a request, reply or change; otherwise the first request, when the title doesn't
     // already say all of it. A title cut from that request gives way to the request itself.
     const shown = match && match.in !== 'title' ? matchExcerpt(match) : null;
@@ -815,7 +833,7 @@ export function ConversationsModal({
     // While it is renamed, the whole request stays in sight to name it by. A fork shows its own first request instead,
     // or says it has none yet.
     const showFirst = !shown && !fork && first && flat(first) !== c.title && (editing || titleText === c.title);
-    const ownFirst = !shown && fork && own[0] && flat(own[0]) !== c.title ? own[0] : null;
+    const ownFirst = !shown && fork && own[0] && (editing || flat(own[0]) !== c.title) ? own[0] : null;
     const noneOwn = !shown && fork && !own.length;
     // The row's controls are described by what tells it apart: its request and when it was last used.
     const about = `${ids}-${index}`;
@@ -980,7 +998,7 @@ export function ConversationsModal({
                 tabIndex={tab(c.id, 'open')}
                 onFocus={focused(c.id, 'open')}
                 aria-label={`Open “${name}”`}
-                aria-describedby={describedBy(about, branched ? canvasNote : null)}
+                aria-describedby={describedBy(about, switchesCanvas ? canvasNote : null)}
                 onClick={() => void open(c)}
                 disabled={!!busy}
               >
@@ -1253,9 +1271,9 @@ export function ConversationsModal({
           <p className="muted conversation-moves-off">Clear the search and filters to move conversations.</p>
         )}
         {/* What opening a branch does beyond the chat (#5433), said before it is done, by Open or by Ctrl+Tab. */}
-        {branchedFamilies.size > 0 && (
+        {(branchedFamilies.size > 0 || items.some((c) => !!c.lineage)) && (
           <p className="muted conversation-canvas-note" id={canvasNote} data-testid="conversation-canvas-note">
-            Opening a conversation that has branches, or moving to it with {shortcutLabel('⌃⇥', api.platform)}, puts its design on the
+            Opening a branch or a conversation with branches, here or with {shortcutLabel('⌃⇥', api.platform)}, puts its design on the
             canvas.
           </p>
         )}

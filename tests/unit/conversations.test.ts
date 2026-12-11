@@ -285,6 +285,7 @@ describe('finding a conversation', () => {
         { id: 'm_1', role: 'user', text: 'Make a bakery site', time: at(1) },
         { id: 'm_2', role: 'assistant', text: 'Done', time: at(2) },
         { id: 'm_3', role: 'user', text: ' ', time: at(3) },
+        { id: 'm_3b', role: 'user', text: 'Warmer colours', time: at(3) },
         { id: 'm_4', role: 'assistant', text: 'Done again', time: at(4) },
         // Its own.
         { id: 'm_5', role: 'user', text: 'Try a coastal palette', time: at(5) },
@@ -292,13 +293,15 @@ describe('finding a conversation', () => {
       ]
     };
     const s = summarize(fork);
-    expect(s.prompts).toEqual(['Make a bakery site', 'Try a coastal palette']);
-    expect(s.inherited).toBe(1);
+    expect(s.prompts).toEqual(['Make a bakery site', 'Warmer colours', 'Try a coastal palette']);
+    expect(s.inherited).toBe(2);
     expect(s.prompts.slice(s.inherited)).toEqual(['Try a coastal palette']);
     // What it took from its parent is still found.
     expect(matchConversation(s, 'bakery site')?.in).toBe('prompt');
     // Fresh from its parent: every request is its parent's.
-    expect(summarize({ ...fork, messages: fork.messages.slice(0, 4) }).inherited).toBe(1);
+    const fresh = summarize({ ...fork, messages: fork.messages.slice(0, 5) });
+    expect(fresh.inherited).toBe(fresh.prompts.length);
+    expect(fresh.inherited).toBe(2);
     // A reply it no longer holds (a damaged record) takes nothing for inherited; one never forked has none.
     expect(summarize({ ...fork, lineage: { ...lineage, throughMessageId: 'm_gone' } }).inherited).toBeUndefined();
     expect(summarize({ ...fork, lineage: undefined }).inherited).toBeUndefined();
