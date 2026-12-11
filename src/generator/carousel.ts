@@ -13,7 +13,8 @@ export const CAROUSEL_JS = String.raw`/**
 
 /**
  * The list as it is laid out now: where each slide starts and how wide it is, how far the list has scrolled (at),
- * how much of it shows (size) and how far it can scroll (max), all in the list's own units, as it scrolls.
+ * how much of it shows (size) and how far it can scroll (max), all in the list's own units, as it scrolls, and where
+ * it shows as its slides are measured (shows), which is what view() counts against.
  */
 export function measure(list) {
 	const f = frame(list);
@@ -22,7 +23,15 @@ export function measure(list) {
 		const r = el.getBoundingClientRect();
 		if (r.width > 0) slides.push(along(f, r));
 	}
-	return { rtl: f.rtl, at: f.at, size: list.clientWidth, max: Math.max(0, list.scrollWidth - list.clientWidth), slides };
+	return {
+		rtl: f.rtl,
+		at: f.at,
+		size: list.clientWidth,
+		max: Math.max(0, list.scrollWidth - list.clientWidth),
+		// Scaled, the list is measured as it is laid out, which is where it shows.
+		shows: f.k === 1 ? along(f, f.drawn) : { start: f.at, size: list.clientWidth },
+		slides
+	};
 }
 
 /** Where an element inside the list is along it, as measure() places a slide: where it starts and how wide it is. */
@@ -39,8 +48,13 @@ function frame(list) {
 	const k = scale > 0 && Math.abs(scale - 1) >= 0.01 ? scale : 1;
 	const left = box.left + list.clientLeft * k;
 	const right = left + list.clientWidth * k;
+	// The list's edges as drawn. Unscaled, its slides are measured as drawn and its edges as laid out, which is where
+	// they stop, but a slide that shows whole is only measured whole against these.
+	const d = scale > 0 ? scale : 1;
+	const dl = box.left + list.clientLeft * d;
+	const drawn = { left: dl, right: dl + list.clientWidth * d, width: list.clientWidth * d };
 	// A right-to-left list scrolls to negative positions.
-	return { rtl, k, left, right, at: Math.abs(list.scrollLeft) };
+	return { rtl, k, left, right, drawn, at: Math.abs(list.scrollLeft) };
 }
 
 function along(f, r) {
@@ -48,17 +62,21 @@ function along(f, r) {
 }
 
 /**
- * Which slides show: each one at least half in view (or filling at least half of it), and whether the list can
- * scroll back or forward. A pixel either way is rounding, not a slide.
+ * Which slides show: each one wholly in view (or, wider than the list, filling all of it), or else the one that shows
+ * most, and whether the list can scroll back or forward. A slide that only peeks in at the end of the row, so the
+ * reader can see there is more, is not counted. A pixel either way is rounding, not a slide.
  */
 export function view(m) {
-	const end = m.at + m.size;
+	// Where the list shows as its slides are measured (measure()), or, left out, from where it has scrolled to.
+	const from = m.shows ? m.shows.start : m.at;
+	const width = m.shows ? m.shows.size : m.size;
+	const end = from + width;
 	const shown = [];
 	let best = -1;
 	let most = -Infinity;
 	m.slides.forEach((s, i) => {
-		const seen = Math.min(s.start + s.size, end) - Math.max(s.start, m.at);
-		if (seen >= Math.min(s.size, m.size) / 2 - 1) shown.push(i);
+		const seen = Math.min(s.start + s.size, end) - Math.max(s.start, from);
+		if (seen >= Math.min(s.size, width) - 1) shown.push(i);
 		if (seen > most) {
 			most = seen;
 			best = i;
