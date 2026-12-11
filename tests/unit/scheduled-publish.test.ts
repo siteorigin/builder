@@ -612,6 +612,42 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
     expect(await c.preparePublication()).toMatchObject({ ok: true });
   });
 
+  it('holds a download a waiting post links to by its address alone, and never a file a record places outside the library', async () => {
+    const at = Date.now() + 30 * 86_400_000;
+    const dir = await project(at, true, true);
+    const GUIDE = 'static/assets/guide-88888888.pdf';
+    const ESCAPE = 'static/assets/../escape/kiln-99999999.svg';
+    const assets = JSON.parse(readFileSync(join(dir, 'siteorigin/assets.json'), 'utf8'));
+    assets.assets.guide = { ...image('guide', 'Guide', GUIDE, '%PDF-1.4'), mime: 'application/pdf', kind: 'document' };
+    // A record edited by hand to a path that leads out of static/assets/, named by a later scheduled post.
+    assets.assets.escape = image('escape', 'Escape', ESCAPE, KILN_SVG);
+    writeFileSync(join(dir, 'siteorigin/assets.json'), JSON.stringify(assets, null, 2));
+    writeFileSync(join(dir, GUIDE), '%PDF-1.4');
+    mkdirSync(join(dir, 'static/escape'), { recursive: true });
+    writeFileSync(join(dir, 'static/escape/kiln-99999999.svg'), KILN_SVG);
+    const entry = (id: string) => join(dir, `siteorigin/collections/posts/entries/${id}.json`);
+    const set = (id: string, excerpt: string) =>
+      writeFileSync(entry(id), JSON.stringify({ ...JSON.parse(readFileSync(entry(id), 'utf8')), excerpt }, null, 2));
+    set('en_kiln', 'Read /assets/guide-88888888.pdf before you come.');
+    set('en_wheel', 'escape');
+    const { c, repo } = await open(dir);
+    await repo.init();
+    expect(await c.preparePublication()).toMatchObject({ ok: true });
+    const site = await checkout(repo);
+    expect(existsSync(join(site, GUIDE))).toBe(false);
+    expect(readFileSync(join(site, 'siteorigin/draft-assets/guide-88888888.pdf'), 'utf8')).toBe('%PDF-1.4');
+    // It stays where it is, and nothing is moved anywhere a path like it leads.
+    expect([...tree(site).keys()].filter((rel) => rel.includes('kiln-99999999'))).toEqual(['static/escape/kiln-99999999.svg']);
+    const synced = await readSyncFile(site);
+    registerSyncPacks(synced.themes, synced.kept);
+    try {
+      await publishDue(site, { now: at });
+    } finally {
+      registerPacks(listThemes());
+    }
+    expect(readFileSync(join(site, GUIDE), 'utf8')).toBe('%PDF-1.4');
+  });
+
   it('carries nothing of it once no scheduled post is waiting for its time', async () => {
     // Its time has come already: the website shows it, and there is nothing for a workflow to do.
     const dir = await project(Date.now() - 60_000);

@@ -25,6 +25,7 @@ import { isShopifyConnection } from '@shared/shopify/connection';
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { basename, dirname, join, sep } from 'node:path';
+import { NameMatcher } from '@shared/name-matcher';
 import type { ComponentDefinition, NodeTree, ProjectState } from '@shared/types';
 import { MIN_SECRET_LENGTH } from '@shared/sources';
 import { siteTheme } from '@catalogue/index';
@@ -507,18 +508,33 @@ export interface ScheduledPublication {
   cli: string | null;
 }
 
+/** A library file's path in static/assets/ by plain names: one held back goes to the same path below draft-assets/. */
+const heldLibraryPath = (f: unknown): f is string =>
+  typeof f === 'string' &&
+  f.startsWith('static/assets/') &&
+  f.split('/').every((p) => p !== '' && p !== '.' && p !== '..' && !/[\\:\0]/.test(p));
+
 /**
  * The library files in static/assets/ (originals and copies) that the scheduled entries `approved` keeps call for and
  * the website now makes no use of (`used`, its portraits among them): those of every record its documents name by ID
- * or as an icon, as libraryAsShipped keeps one, and the portraits of the authors they credit.
+ * or as an icon, as libraryAsShipped keeps one, or by a file's name (a download an entry links to by its address), and
+ * the portraits of the authors they credit.
  */
 function waitingFiles(approved: ProjectState, used: ReadonlySet<string>): Set<string> {
   const text = namingDocsText(approved);
   const out = new Set(portraitFiles(approved));
+  const filesOf = (a: ProjectState['assets']['assets'][string]) => [a.file, ...(a.variants ?? []).map((v) => v.file)];
+  const spelled = new NameMatcher(
+    Object.values(approved.assets.assets)
+      .flatMap(filesOf)
+      .filter((f): f is string => typeof f === 'string')
+      .map((f) => basename(f))
+  );
+  spelled.scan(text);
   for (const [id, a] of Object.entries(approved.assets.assets))
-    if (text.includes(JSON.stringify(id)) || namesSvgIcon(text, id))
-      for (const f of [a.file, ...(a.variants ?? []).map((v) => v.file)]) out.add(f);
-  return new Set([...out].filter((f) => typeof f === 'string' && f.startsWith('static/assets/') && !used.has(f)));
+    if (text.includes(JSON.stringify(id)) || namesSvgIcon(text, id)) for (const f of filesOf(a)) out.add(f);
+    else for (const f of filesOf(a)) if (typeof f === 'string' && spelled.file(basename(f))) out.add(f);
+  return new Set([...out].filter((f) => heldLibraryPath(f) && !used.has(f)));
 }
 
 /** The ID each synced entry of `state` that `approved` keeps has in its source, by entry ID: what a template can show of it. */

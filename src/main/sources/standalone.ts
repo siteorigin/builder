@@ -626,7 +626,7 @@ function recordOf(manifest: Record<string, unknown>): ScheduledRecord | null {
  * is neither there nor held stops the run before it writes anything: the entry would go out without it.
  */
 async function dueHeldFiles(dir: string, live: ProjectState, site: ReadonlyMap<string, string>): Promise<PlannedWrite[]> {
-  const { named, kept } = libraryFilesUsed(live, site);
+  const { named, kept } = libraryFilesUsed(live, site, await heldFiles(dir));
   const out: PlannedWrite[] = [];
   const missing = (file: string) =>
     new SyncCliError(
@@ -640,12 +640,13 @@ async function dueHeldFiles(dir: string, live: ProjectState, site: ReadonlyMap<s
       return null;
     });
     if (at === null) continue;
-    const there = await fs.lstat(at).catch(() => null);
-    // Something else in its place: the website can't load it, and only a file it needs stops the run.
-    if (there) {
-      if (!there.isFile() && named.has(file)) throw missing(file);
-      continue;
-    }
+    // Something else in its place, or on the way to it: the website can't load it, and only a file it needs stops the run.
+    const there = await fs.lstat(at).then(
+      (st) => (st.isFile() ? 'file' : 'other'),
+      (e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? 'none' : 'other')
+    );
+    if (there === 'other' && named.has(file)) throw missing(file);
+    if (there !== 'none') continue;
     const bytes = await readHeld(dir, file);
     if (bytes) out.push({ rel: file, data: bytes });
     else if (named.has(file)) throw missing(file);
@@ -883,6 +884,17 @@ async function hashOnDisk(dir: string, rel: string): Promise<string | null> {
   if (!st) return null;
   if (!st.isFile()) throw new SyncCliError(`${rel} is not a file, so nothing was synced.`);
   return sha(await fs.readFile(abs));
+}
+
+/** The library files held in siteorigin/draft-assets/, as the paths in static/assets/ they go back to: plain files only. */
+async function heldFiles(dir: string): Promise<string[]> {
+  const root = join(dir, DRAFT_ASSETS_DIR);
+  const entries = await fs.readdir(root, { recursive: true, withFileTypes: true }).catch(() => []);
+  return entries
+    .filter((e) => e.isFile())
+    .map((e) => `${ASSETS_DIR}/${relative(root, join(e.parentPath, e.name)).split(sep).join('/')}`)
+    .filter(isLibraryPath)
+    .sort();
 }
 
 /**
