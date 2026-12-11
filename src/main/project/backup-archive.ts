@@ -11,8 +11,8 @@
  * backup fails, saying so, and the backups already there are untouched.
  *
  * Older backups are removed only once a new one is in place, and only the ones this computer wrote for this project
- * to that folder and recorded (BackupRecord.files), each still the very file it wrote (its SHA-256, checked just
- * before it goes): anything else in the folder is never touched.
+ * to that folder and recorded (BackupRecord.files), each still as it wrote it (its size and modification time, read
+ * without opening it, so a cloud drive's online-only copy stays online): anything else in the folder is never touched.
  *
  * No electron import: the record's file is passed in, so this is tested on its own.
  */
@@ -30,7 +30,7 @@ import { atomicWrite, safeJoin, syncDir } from './fsutil';
 import { isPrivateFileName } from './private-files';
 import { FATAL_CODES } from './session-shared';
 
-/** One backup this computer wrote and recorded: the folder it went to, its name there, its size and its SHA-256. */
+/** One backup this computer wrote and recorded: the folder it went to, its name there, its size, time and SHA-256. */
 export interface BackupFile {
   folder: string;
   name: string;
@@ -130,10 +130,11 @@ const EDITOR_SUFFIX = /(\.~\d+~|\.un~|~|#|___jb_(tmp|old)___|\.kate-swp|\.save(\
 
 /**
  * The private files known by their whole name (PRIVATE_FILE), not by an extension, and what a sync tool or a file
- * manager adds to one's name for its copy: a space or a bracket (`.env (Ana's conflicted copy)`, `.npmrc 2`,
- * `.auth copy`). A name going on with anything else is another file (`.npmrc.template`, `.environment.ts`).
+ * manager adds to one's name for its copy: a space or a bracket, then no extension (`.env (Ana's conflicted copy
+ * 2026-12-11)`, `.npmrc 2`, `.auth copy`). A name going on otherwise is another file (`.npmrc.template`,
+ * `.environment.ts`, `.npmrc (example).txt`).
  */
-const NAMED_PRIVATE = /^(\.env|\.envrc|\.auth|\.dev\.vars|\.npmrc|\.netrc|\.git-credentials|id_(rsa|ed25519|ecdsa|dsa))(?=$|[\s(])/i;
+const NAMED_PRIVATE = /^(\.env|\.envrc|\.auth|\.dev\.vars|\.npmrc|\.netrc|\.git-credentials|id_(rsa|ed25519|ecdsa|dsa))(?=$|[\s(][^.]*$)/i;
 
 /** What Syncthing puts in a conflicting copy's name, before its extension (`.sync-conflict-20261211-103005-ABCDEFG.env`). */
 const SYNC_CONFLICT = /\.sync-conflict-\d{8}-\d{6}-[a-z0-9]{7}/i;
@@ -379,9 +380,9 @@ export function asWritten(st: { isFile(): boolean; size: number; mtimeMs: number
 
 /**
  * Remove the oldest of the backups recorded in `folder` until `keep` are left, the others recorded (in other folders)
- * as they are. Only plain files named as written (no folder in the name), each still as written (asWritten) and, just
- * before it is kept or goes, the very file written (its SHA-256): one changed, moved or replaced since is no longer this
- * app's, and is forgotten, not removed. Newest is last recorded, whatever the clock said; `keep` is asked before each
+ * as they are. Only plain files named as written (no folder in the name), each still as written (asWritten), none of
+ * them read: one changed, moved or replaced since is no longer this app's, and is forgotten, not removed; one not there
+ * (a drive taken out) stays recorded. Newest is last recorded, whatever the clock said; `keep` is asked before each
  * removal, so a number raised meanwhile is kept to. Stops once
  * `signal` aborts (backups turned off or moved meanwhile). Returns every file still recorded, and why any couldn't be
  * removed.

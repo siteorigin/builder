@@ -79,6 +79,7 @@ async function makeProject(): Promise<string> {
   writeFileSync(join(dir, '.npmrc___jb_old___'), 'TOKEN');
   // A file of the site's own, named like none of them.
   mkdirSync(join(dir, 'src', 'lib'), { recursive: true });
+  writeFileSync(join(dir, 'src', 'lib', '.npmrc (example).txt'), 'registry=https://registry.example.com/');
   writeFileSync(join(dir, 'src', 'lib', '.environment.ts'), 'export {};');
   writeFileSync(join(dir, '.npmrc.~12~'), 'TOKEN');
   writeFileSync(join(dir, '.npmrc.save'), 'TOKEN');
@@ -159,6 +160,7 @@ describe('a backup ZIP file', () => {
     expect(paths).toContain('src/lib/data/example-api-keys.json');
     expect(paths).toContain('src/lib/.environment.ts');
     expect(paths).toContain('.npmrc.template');
+    expect(paths).toContain('src/lib/.npmrc (example).txt');
     expect(paths.some((p) => p.startsWith('playwright/.auth copy'))).toBe(false);
 
     // File › Open Project's own unpacking, then the project read from it.
