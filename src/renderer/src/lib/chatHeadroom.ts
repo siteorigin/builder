@@ -211,7 +211,7 @@ export function headroomWarning(input: HeadroomInput): HeadroomWarning | null {
  * call the site's API in the content edit and component designs (#5392), and to 36_032 (36_008 measured) with linking style
  * presets to an element (#5388), and to 36_096 with the entrance content takes as its UI state shows it, in the design tools
  * (#5376), and to 36_160 (36_100 measured) with a code component's part variables in the style edit, and to 36_224 with an element's own data
- * attributes in its edit and its design's (#5390), and to 36_288 (36_249 measured) with the password switches of pages and
+ * attributes in its edit and its design's (#5390), and to 36_352 (36_314 measured) with the password switches of pages and
  * collections (#5515).
  */
 export const FULL_OVERHEAD_TOKENS = 36_352;
