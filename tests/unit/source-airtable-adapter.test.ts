@@ -15,7 +15,7 @@ import { recordHash } from '../../src/main/sources/hash';
 import { mapRecord } from '../../src/main/sources/mapping';
 import {
   PATH_SIGNED_STAND_IN,
-  holdsPathSigned,
+  namesPathSignedHost,
   unsignedText,
   withoutSignedUrls,
   withoutTextSignatures
@@ -215,7 +215,7 @@ describe('an Airtable table', () => {
     expect(await run(one.origin, { mapping: { ...MAPPING, externalId: 'fields.Photo[1].url' } })).toMatchObject({
       ok: false,
       code: 'invalid',
-      detail: expect.stringContaining('signs anew on every read')
+      detail: expect.stringContaining('names Airtable’s attachment host')
     });
   });
 
@@ -319,47 +319,44 @@ describe('an Airtable table', () => {
     expect(unsignedText(`https://img.example/fit?url=${encodeURIComponent(signed)}&w=200`)).toBe(
       `https://img.example/fit?url=${encodeURIComponent(PATH_SIGNED_STAND_IN)}&w=200`
     );
-    // As it is, at its port, and among other values, which stay as they were; and a sentence's end stays its own.
-    expect(unsignedText(`https://img.example/fit?url=${signed}&w=200`)).toBe(
-      `https://img.example/fit?url=${encodeURIComponent(PATH_SIGNED_STAND_IN)}&w=200`
-    );
-    const ported = signed.replace('.com/', '.com:443/');
-    expect(unsignedText(`see https://img.example/fit?w=1&url=${encodeURIComponent(ported)}!`)).toBe(
-      `see https://img.example/fit?w=1&url=${encodeURIComponent(PATH_SIGNED_STAND_IN)}!`
-    );
-    expect(unsignedText(`See ${signed}!`)).toBe(`See ${PATH_SIGNED_STAND_IN}!`);
-    const twice = (u: string) => encodeURIComponent(encodeURIComponent(u));
-    expect(unsignedText(`https://img.example/fit?u=${twice(signed)}&w=1`)).toBe(
-      `https://img.example/fit?u=${twice(PATH_SIGNED_STAND_IN)}&w=1`
-    );
     const enc = encodeURIComponent;
-    // In a fragment read as a query, after a space, and two addresses deep.
-    expect(unsignedText(`https://preview.example/#/image?url=${enc(signed)}`)).toBe(
-      `https://preview.example/#/image?url=${enc(PATH_SIGNED_STAND_IN)}`
-    );
-    expect(unsignedText(`https://img.example/?u=+${enc(signed)}&w=1`)).toBe(`https://img.example/?u=${enc(PATH_SIGNED_STAND_IN)}&w=1`);
-    expect(unsignedText(`https://a.example/?u=${enc(`https://b.example/?v=${enc(signed)}`)}`)).toBe(
-      `https://a.example/?u=${enc(`https://b.example/?v=${enc(PATH_SIGNED_STAND_IN)}`)}`
-    );
-    // Airtable's bare origin names no file, and an address glued into a path is part of it.
-    for (const own of [
-      'https://docs.example/?origin=https%3A%2F%2Fairtableusercontent.com',
-      'https://example.com/archive(2026)//airtableusercontent.com/ref?x=1'
+    const twice = (u: string) => enc(enc(u));
+    const S = PATH_SIGNED_STAND_IN;
+    // Wherever it is written, as it is or encoded once or twice, to its own end: what follows it stays as written.
+    for (const [text, hidden] of [
+      [`https://img.example/fit?url=${signed}&w=200`, `https://img.example/fit?url=${S}&w=200`],
+      [
+        `see https://img.example/fit?w=1&url=${enc(signed.replace('.com/', '.com:443/'))}!`,
+        `see https://img.example/fit?w=1&url=${enc(S)}!`
+      ],
+      [`See ${signed}!.`, `See ${S}!.`],
+      [`https://img.example/fit?u=${twice(signed)}%26w%3D1&h=2`, `https://img.example/fit?u=${twice(S)}%26w%3D1&h=2`],
+      [`https://img.example/fit?u=${enc(signed)}%26w%3D1`, `https://img.example/fit?u=${enc(S)}%26w%3D1`],
+      [`https://preview.example/#/image?url=${enc(signed)}`, `https://preview.example/#/image?url=${enc(S)}`],
+      [`https://preview.example/#url=${enc(signed)}&label=what?x=1`, `https://preview.example/#url=${enc(S)}&label=what?x=1`],
+      [`https://img.example/?u=+${enc(signed)}&w=1`, `https://img.example/?u=+${enc(S)}&w=1`],
+      [
+        `https://a.example/?u=${enc(`https://b.example/?v=${enc(signed)}`)}`,
+        `https://a.example/?u=${enc(`https://b.example/?v=`)}${twice(S)}`
+      ],
+      [`https://example.com/help,${signed}`, `https://example.com/help,${S}`],
+      [`~~${signed.slice(6)}~~`, `~~${S}~~`],
+      [`file=${enc(signed)}`, `file=${enc(S)}`],
+      [signed.replace(/\//g, '\\').replace('https:\\\\', 'https://'), S]
     ]) {
-      expect(unsignedText(own)).toBe(own);
-      expect(holdsPathSigned(own)).toBe(false);
+      expect(unsignedText(text), text).toBe(hidden);
+      expect(namesPathSignedHost(text), text).toBe(true);
     }
-    // An address that only names Airtable's host in its path is its own.
-    const plain = 'https://example.com/archive//airtableusercontent.com/ref?x=1';
+    // Text naming no Airtable host is as it was, a query signature aside.
+    const plain = `https://img.example/fit?url=${enc('https://public.example/p.png')}&w=1#top`;
     expect(unsignedText(plain)).toBe(plain);
+    expect(namesPathSignedHost(plain)).toBe(false);
     // A picture's own ID keeps its address, so two are never one.
     expect(unsignedText(signed, false)).toBe(signed);
-    expect([signed, `https://img.example/fit?url=${encodeURIComponent(signed)}`, plain, 'recAirtable'].map(holdsPathSigned)).toEqual([
-      true,
-      true,
-      false,
-      false
-    ]);
+    // An ID naming the host in any spelling is refused; one naming another host is an ID.
+    expect(
+      [`https://cdn.%61irtableusercontent.com/v3/x`, 'recAirtable', 'https://airtable.com/app/tbl/rec'].map(namesPathSignedHost)
+    ).toEqual([true, false, false]);
     // Each thumbnail's address is the stand-in in what Airtable sent.
     const raw = (withoutSignedUrls(reply) as { raw?: Array<{ fields: { Photo: Array<{ thumbnails: Record<string, { url: string }> }> } }> })
       .raw!;
