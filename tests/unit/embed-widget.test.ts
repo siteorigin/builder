@@ -95,6 +95,8 @@ describe('a widget snippet', () => {
     expect(div.children.map((c) => c.tag)).toEqual(['a', 'img', 'br']);
     expect(div.children[0].attrs).toContainEqual(['rel', 'nofollow']);
     expect(source?.widget?.hosts).toEqual(['w.example', 'img.example']);
+    // A label that names an address is words, not a setting.
+    expect(checkEmbedUrl('<div aria-label="http://w.example"></div><script src="https://w.example/a.js"></script>').status).toBe('ok');
     expect(source?.host).toBe('w.example');
   });
 
@@ -172,8 +174,13 @@ describe('a widget snippet', () => {
     ['an attribute widgets can’t have', '<div formaction="x"></div><script src="https://w.example/a.js"></script>', /formaction attribute/],
     ['five scripts', `<div></div>${'<script src="https://w.example/a.js"></script>'.repeat(5)}`, /more than 4 scripts/],
     ['a script that never ends', '<div></div><script src="https://w.example/a.js">', /never ends/],
-    ['markup never closed', '<div><span></span><script src="https://w.example/a.js"></script>', /never closes its <div>/],
+    ['markup never closed', '<script src="https://w.example/a.js"></script><div><span></span>', /never closes its <div>/],
     ['an http setting', '<div data-url="http://w.example/book"></div><script src="https://w.example/a.js"></script>', /data-url .* https/],
+    [
+      'an http setting with a tab in it',
+      '<div data-url="ht&#9;tp://w.example/book"></div><script src="https://w.example/a.js"></script>',
+      /data-url .* https/
+    ],
     ['a scheme-less setting', '<div data-url="//w.example/book"></div><script src="https://w.example/a.js"></script>', /data-url .* https/],
     [
       'an http setting on the script',
@@ -326,6 +333,11 @@ describe('a batch that adds a widget', () => {
     expect(guestStepProblem('undo', { before: onAbout.state, after: guestRemoved })).toBeNull();
     // A Redo of the removal takes the widget away again, which a guest may.
     expect(guestStepProblem('redo', { before: onAbout.state, after: guestRemoved })).toBeNull();
+    // A guest's Undo of its own copy of the host's widget takes it away, even once the host has removed theirs.
+    const copied = withEmbed(start, CALENDLY).state;
+    expect(guestStepProblem('undo', { before: start, after: copied })).toBeNull();
+    // Its Redo puts the widget back where the site no longer has it: only the host may.
+    expect(guestStepProblem('redo', { before: start, after: copied })).toBe(GUEST_WIDGET);
   });
 
   it('is asked about in the app’s words, naming every script', () => {

@@ -208,7 +208,7 @@ const WIDGET_STYLE_VALUE = /^(?:\d{1,5}(?:\.\d{1,3})?(?:px|%|em|rem|vh|vw)?|auto
 /** A value that would run script or load something of its own if a widget's code took it for an address. */
 const SCRIPT_SCHEME = /^(?:javascript|vbscript|data):/i;
 /** A setting that is an address but not an HTTPS one: plain http, or one that takes the page's own scheme. */
-const INSECURE_ADDRESS = /^\s*(?:http:|\/\/)/i;
+const INSECURE_ADDRESS = /^(?:http:|\/\/)/i;
 /** A tag that closes as it opens (`<br />`): its last `/` stands apart from any value, which can end in one itself. */
 const SELF_CLOSING = /(?:^|[\s"'])\/\s*$/;
 /** An attribute's name as a widget may write one: a letter, then letters, digits, hyphens, dots and underscores. */
@@ -267,10 +267,11 @@ function widgetAttribute(tag: string, name: string, value: string): { value: str
   if (!WIDGET_ATTRS.has(name) && !name.startsWith('aria-') && !name.startsWith('data-') && !own?.has(name))
     return { error: `The <${tag}> in this code has a ${name} attribute, which widgets can’t have.` };
   if (/^data-/.test(name) || name.startsWith('aria-')) {
-    if (SCRIPT_SCHEME.test(value.replace(/[\s\u0000-\u001f]+/g, '')))
+    const bare = value.replace(/[\s\u0000-\u001f]+/g, '');
+    if (SCRIPT_SCHEME.test(bare))
       return { error: `The ${name} of the <${tag}> in this code is a script or data address. Widgets can’t have one.` };
     // A setting that is an address (a scheduler's page, say) is an HTTPS one, as the widget's own addresses are.
-    if (INSECURE_ADDRESS.test(value))
+    if (name.startsWith('data-') && INSECURE_ADDRESS.test(bare))
       return { error: `The ${name} of the <${tag}> in this code is an address that doesn’t start with https://.` };
     return { value };
   }
@@ -336,7 +337,7 @@ function widgetScript(attrs: Array<[string, string]>): WidgetScript | string {
       return 'A <script> in this code has a referrer policy browsers don’t know.';
     if (name.startsWith('data-') && SCRIPT_SCHEME.test(v.replace(/[\s\u0000-\u001f]+/g, '')))
       return `The ${name} of a <script> in this code is a script or data address. Widgets can’t have one.`;
-    if (name.startsWith('data-') && INSECURE_ADDRESS.test(v))
+    if (name.startsWith('data-') && INSECURE_ADDRESS.test(v.replace(/[\s\u0000-\u001f]+/g, '')))
       return `The ${name} of a <script> in this code is an address that doesn’t start with https://.`;
     out.push([name, name === 'type' || name === 'charset' || name === 'crossorigin' ? v.toLowerCase() : value]);
   }
