@@ -1108,6 +1108,18 @@ describe('which branch made each change since both started (#5437)', () => {
     const on = apply(start, [{ type: 'token.setColorScheme', mode: 'system' }]);
     const source = apply(on, [{ type: 'token.set', tokenId: mist, scheme: 'dark', value: '#223344' }]);
     expect(sides(start, source, on).tokens[mist]).toBe('source');
+    // Made only where none shows: one showing a dark palette with none kept shows its light colours, as it is.
+    const bare = structuredClone(on);
+    delete bare.tokens.darkOverrides;
+    expect(withDarkPalette(bare)).toBe(bare);
+    // Colours staged for a first one stay over what it would make.
+    const staged = structuredClone(start);
+    staged.tokens.darkOverrides = { [mist]: '#445566' };
+    staged.tokens.darkPending = true;
+    const made = withDarkPalette(staged);
+    expect(made.tokens.darkOverrides?.[mist]).toBe('#445566');
+    expect(Object.keys(made.tokens.darkOverrides ?? {}).length).toBeGreaterThan(1);
+    expect(made.tokens.darkPending).toBeUndefined();
   });
 
   it('counts a dark colour a style follows through a link, changed here, against the style', () => {

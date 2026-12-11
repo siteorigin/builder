@@ -408,7 +408,8 @@ const darkOn = (s: ProjectState) => s.tokens.colorSchemeMode === 'system' || s.t
 export function withDarkPalette(state: ProjectState): ProjectState {
   const t = state.tokens;
   const kept = record(t.darkOverrides) ? t.darkOverrides : null;
-  if (kept && !t.darkPending) return state;
+  // One showing a dark palette shows what it keeps (its light colours, with none kept): never one it never made.
+  if ((kept && !t.darkPending) || darkOn(state)) return state;
   const made = { ...madeDarkPalette(state), ...kept };
   const tokens = { ...t, darkOverrides: made };
   delete tokens.darkPending;

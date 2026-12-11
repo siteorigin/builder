@@ -974,9 +974,12 @@ export function forkStart(session: BranchesHost, parentId: string): Promise<Fork
     // A parent the site doesn't hold now (another conversation's design is on it, its own read beside it, #5173) forks
     // from its own branch's head: the design it has, never the one on the site.
     const head = owns ? null : (branchOf(session.history, parentId)?.head ?? null);
-    const ref = head ?? (await session.designStateOf(session.committedDocs()));
     const held = branchOf(session.history, parentId);
-    const atHead = await isHead(session, held?.head, ref, owns);
+    const site = head ?? (await session.designStateOf(session.committedDocs()));
+    const atHead = await isHead(session, held?.head, site, owns);
+    // At its parent's head as a design, it starts from that state itself, so forks of one design share one ref (an
+    // export since changes only the site's record of what was published, which a checkout keeps as it is).
+    const ref = atHead && held?.head ? held.head : site;
     const start: ForkStart = {
       ref,
       enrolled: null,
@@ -1314,9 +1317,11 @@ export function variationSeed(session: BranchesHost, parentId: string, runId: st
       if (!(await session.designManifest(branch.head).catch(() => null))) throw new Error(BRANCH_STATE_DAMAGED);
       ref = branch.head;
     }
+    // At its head as a design, from that state itself: variations of one design share one ref (see forkStart).
+    const atHead = await isHead(session, branch?.head, ref, owns);
+    if (atHead && branch?.head) ref = branch.head;
     const branches = enrolled ? { ...session.history.branches, [parentId]: { base: null, head: enrolled } } : session.history.branches;
     await installOrUndo(session, withTurnState(withBranches(session.history, branches ?? {}), runId, ref));
-    const atHead = await isHead(session, branch?.head, ref, owns);
     const start: ForkStart = { ref, enrolled, checkouts: session.checkouts, ...(atHead ? { atHead: true as const } : {}) };
     session.designPins.add(start);
     return start;

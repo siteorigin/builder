@@ -191,8 +191,13 @@ function sidesOf(
   const [b, s, c] = [base.state, read.state, current].map(withDarkPalette);
   const sides = variationSides(sideOf(b, base.themeTokens), sideOf(s, read.themeTokens), sideOf(c), diff);
   if (otherTheme) return sides;
+  // Only a style the variation sets by naming another (a link, or a CSS variable) can bring one along: each other is
+  // never picked again here, as the project is copied for each.
+  const theme = read.themeTokens ?? getTheme(read.state.site.themeId).tokens;
+  const names = (id: string) =>
+    /"token"|var\(\s*--so-/i.test(JSON.stringify([tokenSet(read.state, id), theme.find((t) => t.id === id)?.value]) ?? '');
   for (const [id, side] of Object.entries(sides.tokens)) {
-    if (side !== 'source') continue;
+    if (side !== 'source' || !names(id)) continue;
     try {
       const r = adoptPicked(current, read.state, { tokens: [id] }, 'that branch', { themeTokens: read.themeTokens });
       if (carriedOverEdits(b, c, s, r.carried.tokens).length) sides.tokens[id] = 'both';
@@ -201,6 +206,13 @@ function sidesOf(
     }
   }
   return sides;
+}
+
+/** What a state's styles document sets for style `id`: its own definition, its override and its dark colour. */
+function tokenSet(s: ProjectState, id: string) {
+  const t = s.tokens;
+  const of = (r: unknown) => (r && typeof r === 'object' && Object.hasOwn(r, id) ? (r as Record<string, unknown>)[id] : undefined);
+  return { custom: t.custom.find((d) => d.id === id), override: of(t.overrides), dark: of(t.darkOverrides) };
 }
 
 /** A stamp as a request may hold one: two conversations' IDs, a design state's reference and a revision. */

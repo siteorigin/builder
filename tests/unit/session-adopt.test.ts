@@ -504,7 +504,12 @@ describe('choosing changes made since two branches started (#5437)', () => {
     expect(await s.recordPublished(s.state)).toBeNull();
     chatFile(dir, 'c_p');
     await s.forkRecord(await s.forkStart('c_b'), 'c_b', 'c_p', null, null);
-    expect(heads(dir).c_p).toMatchObject({ parent: 'c_b', fromHead: true });
+    expect(heads(dir).c_p).toMatchObject({ base: heads(dir).c_b.head, parent: 'c_b', fromHead: true });
+    // Another fork of that design after it starts from the same state, so the two share it.
+    chatFile(dir, 'c_p2');
+    await s.forkRecord(await s.forkStart('c_b'), 'c_b', 'c_p2', null, null);
+    expect(heads(dir).c_p2.base).toBe(heads(dir).c_p.base);
+    expect(commonBase(history(), 'c_p', 'c_p2')).toBe(heads(dir).c_p.base);
     expect(commonBase(history(), 'c_p', 'c_a')).toBe(heads(dir).c_b.base);
     // A design direction from c_b's latest reply starts at its head; a second from that reply after c_b changed again
     // starts where the first did, and so from c_b's head as it was then.
@@ -655,7 +660,13 @@ describe('choosing changes made since two branches started (#5437)', () => {
     await checkout(s, 'c_a');
     chatFile(dir, 'c_x');
     await s.forkRecord(await s.forkStart('c_a'), 'c_a', 'c_x', null, null);
-    await edit(s, 'c_x', [{ type: 'token.set', tokenId: 'color.accent', value: '#e07a1f' }]);
+    await edit(s, 'c_x', [
+      { type: 'token.set', tokenId: 'color.accent', value: '#e07a1f' },
+      { type: 'token.set', tokenId: 'color.brand', scheme: 'dark', value: '#556677' }
+    ]);
+    // The brand it brings, changed only in c_x, undoes nothing here: the accent is c_x's own.
+    await checkout(s, 'c_a');
+    expect((await review(s, 'c_x')).sides?.tokens['color.accent']).toBe('source');
     await edit(s, 'c_a', [{ type: 'token.set', tokenId: 'color.brand', scheme: 'dark', value: '#334455' }]);
     const r = await review(s, 'c_x');
     expect(r.sides?.tokens['color.accent']).toBe('both');
