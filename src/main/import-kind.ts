@@ -45,9 +45,10 @@ export type ImportKind =
   /**
    * Something Import takes none of. `looks`: a sentence saying what it looks like (“notes.pdf” looks like a PDF.);
    * `instead`: what to do with it instead, when something else takes it. `damaged`: a ZIP file, backup or dump that is
-   * damaged or cut short, told before anything is made for it (#4106).
+   * damaged or cut short, told before anything is made for it (#4106). `page`: one web page, whose site's folder or
+   * published address is what Import reads (#5458).
    */
-  | { kind: 'other'; looks: string; instead?: string; damaged?: true };
+  | { kind: 'other'; looks: string; instead?: string; damaged?: true; page?: true };
 
 /** How much of a file is read to tell what it is. A WordPress export says so in its first lines. */
 export const SNIFF_BYTES = 256 * 1024;
@@ -675,10 +676,15 @@ function textKind(path: string, bytes: Buffer): ImportKind {
     const markup = start.slice(0, SNIFF_BYTES);
     // Its markup is only looked at, never parsed: the export's reader checks it whole, and says what is wrong with it.
     if (isWordPressExport(markup)) return { kind: 'wordpress' };
-    if (/<!doctype\s+html\b|<html\b/i.test(markup)) return { kind: 'other', looks: `${name} looks like a web page (HTML).` };
+    if (/<!doctype\s+html\b|<html\b/i.test(markup)) return { kind: 'other', looks: `${name} looks like a web page (HTML).`, page: true };
     if (/<svg\b/i.test(markup)) return { kind: 'other', looks: `${name} looks like a picture.`, instead: 'Pictures are added in Assets.' };
     if (/<rss\b|<feed\b/i.test(markup))
-      return { kind: 'other', looks: `${name} looks like a news feed, not a WordPress export.`, instead: WORDPRESS_EXPORT };
+      return {
+        kind: 'other',
+        looks: `${name} looks like a news feed, not a WordPress export.`,
+        // A feed is read from its address, as a collection's connected source (#5458): never from a saved copy.
+        instead: 'A feed is connected rather than imported: connect an empty collection to its address, from the collection’s options in Content.'
+      };
     return { kind: 'other', looks: `${name} looks like an XML file, but not a WordPress export.`, instead: WORDPRESS_EXPORT };
   }
   if (JSON_START.test(start)) {

@@ -525,6 +525,9 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
     if (opening && (await openSaved()) && openImport({ collectionId: id }, opening, opener)) importedFrom.current = true;
   };
   const sourceName = source?.name;
+  const canImportHere = !sidebarAdding && offersEmptyImport(state, collection, { guest: role !== null, readOnlyProject });
+  const canConnectHere =
+    !sidebarAdding && role === null && !readOnlyProject && !source && collection.settings.sourceId === undefined && !!opening;
   // A failure is old news while a sync is trying again.
   const shownFailure = syncingHere ? undefined : failure;
   const emptyNote = shownFailure
@@ -772,19 +775,42 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
             )}
             {/* Its first action, in the form's place while its own form shows; beside another collection's. */}
             {!adding && newButton(firstEntryLabel(collection), !needsFields)}
-            {!sidebarAdding && offersEmptyImport(state, collection, { guest: role !== null, readOnlyProject }) && (
-              <Tooltip state={importHint(collection)}>
-                <button
-                  type="button"
-                  className="btn"
-                  data-testid="entry-list-import"
-                  aria-haspopup="dialog"
-                  aria-label={`Import into ${collection.settings.name}…`}
-                  onClick={() => void startImport()}
-                >
-                  <FileDown aria-hidden="true" /> Import…
-                </button>
-              </Tooltip>
+            {(canImportHere || canConnectHere) && (
+              // A one-time copy and a collection kept in sync, side by side (#5458): an empty collection is the one a
+              // source can be connected to, so the choice is offered where it is made.
+              <div className="entry-list-empty-ways">
+                {canImportHere && (
+                  <Tooltip state={importHint(collection)}>
+                    <button
+                      type="button"
+                      className="btn"
+                      data-testid="entry-list-import"
+                      aria-haspopup="dialog"
+                      aria-label={`Import into ${collection.settings.name}…`}
+                      onClick={() => void startImport()}
+                    >
+                      <FileDown aria-hidden="true" /> Import…
+                    </button>
+                  </Tooltip>
+                )}
+                {canConnectHere && (
+                  <Tooltip state="Keep it in sync with a CMS, sheet, feed or API">
+                    <button
+                      type="button"
+                      className="btn"
+                      data-testid="entry-list-connect"
+                      aria-haspopup="dialog"
+                      onClick={() =>
+                        void openSaved().then(
+                          (ok) => ok && opening && setState({ modal: { kind: 'source-settings', collectionId: id, opening } })
+                        )
+                      }
+                    >
+                      <Plug aria-hidden="true" /> Connect external source…
+                    </button>
+                  </Tooltip>
+                )}
+              </div>
             )}
             {syncButton(true)}
           </div>

@@ -238,7 +238,7 @@ import {
 import { refusedUnderDialog } from './lib/menu-dialogs';
 import { registerLinkOpener } from './lib/deep-links';
 import { openProjectSettings } from './lib/site-settings';
-import { useWordPressStart } from './lib/wordpress-start';
+import { usePlatformStart, useWordPressStart } from './lib/wordpress-start';
 import { useEditorDirection } from './lib/i18n';
 
 /** The dialogs a View as preview (#5206) holds for Author view: Publish, and History with its saved versions. */
@@ -888,6 +888,7 @@ function Seam({ side, width, max, at, restore }: { side: SeamSide; width: number
 export function Editor() {
   // A project made from a WordPress site on Welcome opens on its import review (#3698), once the editor is here.
   useWordPressStart();
+  usePlatformStart();
   // Another computer's project, as a guest in its live session (#766): only what a guest may do there is offered,
   // and the views and dialogs that are the host's alone are never mounted.
   const remoteShell = useStore(isRemoteShell);
@@ -2208,6 +2209,9 @@ export function Editor() {
           target={modal.target}
           opener={modal.opener}
           password={modal.password}
+          platform={modal.platform}
+          way={modal.way}
+          first={modal.first}
         />
       )}
       {/* A review, or a network backup's choice of site (#3710), that takes Import's place gives focus back to what opened Import, without an entrance of its own. */}

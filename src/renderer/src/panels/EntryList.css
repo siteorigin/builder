@@ -410,6 +410,13 @@
     padding: 44px 24px 48px;
     text-align: center;
   }
+  /* Import and Connect a source side by side under the first entry's button (#5458). */
+  .entry-list-empty-ways {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+  }
   .entry-list-empty-ico {
     width: 44px;
     height: 44px;

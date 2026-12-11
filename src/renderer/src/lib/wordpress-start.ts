@@ -154,3 +154,22 @@ export function useWordPressStart(): void {
     void read(reading);
   }, [start, opening, readOnly, blocked, dialog]);
 }
+
+/**
+ * Open Import at the platform a project was made for from Welcome's guide (#5458), once that project's editor is free:
+ * the platform's ways in shown and focused, for the whole site. A project that opened read-only is never offered it.
+ */
+export function usePlatformStart(): void {
+  const start = useStore((s) => s.platformStart);
+  const opening = useStore((s) => s.snapshot?.workspaceKey ?? null);
+  const readOnly = useStore((s) => !!s.snapshot?.readOnly);
+  const blocked = useStore((s) => !!s.modal || s.leaving);
+  const dialog = useDialogOpen();
+  useEffect(() => {
+    if (!start || opening !== start.opening) return;
+    if (readOnly) return void setState({ platformStart: null });
+    if (blocked || dialog || !free(opening)) return;
+    setState({ platformStart: null });
+    openImport(WORDPRESS_START_TARGET, opening, null, undefined, start.platform);
+  }, [start, opening, readOnly, blocked, dialog]);
+}

@@ -199,5 +199,5 @@ export function offersEmptyImport(
 /** What Import takes into a collection (#3695), as its button and menu item say: articles' formats, or records'. */
 export const importHint = (c: Collection | null | undefined) =>
   collectionKind(c?.settings) === 'structured'
-    ? 'A spreadsheet (.csv) or JSON file, a row for each entry'
-    : 'A WordPress export, database dump or backup, or a folder of Markdown posts';
+    ? 'A one-time copy from a spreadsheet (.csv) or JSON file.'
+    : 'A one-time copy from a WordPress export, database dump or backup, or a folder of Markdown posts.';

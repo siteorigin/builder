@@ -1,5 +1,68 @@
 @layer components {
-  /* Import (#3695): where what it reads goes, a place to drop a file or folder with the choosers in it, then what it takes. */
+  /* Import (#3695): where what it reads goes, a place to drop a file or folder with the choosers in it and what it reads,
+     a published page's address, and the narrower tools; beside them, every platform's ways in (#5458). Two columns
+     while the dialog has the room, one under the other in a narrow window, the drop area first. */
+  .import-dialog-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'main' 'routes' 'tools';
+    gap: 20px;
+  }
+  .import-dialog-main {
+    grid-area: main;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .import-dialog-routes {
+    grid-area: routes;
+  }
+  .import-tools {
+    grid-area: tools;
+  }
+  /* Two columns: the drop area and the tools on the left, the platforms beside them, set off by a full-height rule,
+     not a card. */
+  .modal.wide .import-dialog-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+    grid-template-rows: auto 1fr;
+    grid-template-areas: 'main routes' 'tools routes';
+    gap: 0;
+  }
+  .modal.wide :is(.import-dialog-main, .import-tools) {
+    padding-inline-end: 20px;
+  }
+  .modal.wide .import-dialog-routes {
+    padding-inline-start: 20px;
+    border-inline-start: 1px solid var(--border);
+  }
+  /* One column in a narrow window: the platforms straight after the drop area, the tools last. */
+  @media (max-width: 820px) {
+    .modal.wide .import-dialog-grid {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: none;
+      grid-template-areas: 'main' 'routes' 'tools';
+      gap: 20px;
+    }
+    .modal.wide :is(.import-dialog-main, .import-tools) {
+      padding-inline-end: 0;
+    }
+    .modal.wide .import-tools {
+      padding-top: 0;
+    }
+    .modal.wide .import-dialog-routes {
+      padding-inline-start: 0;
+      padding-top: 16px;
+      border-inline-start: 0;
+      border-top: 1px solid var(--border);
+    }
+  }
+  /* More below, in a short window: a soft shade over the body's foot while it scrolls on, which the end of what it holds
+     covers once it is reached (a background kept with the content, over one kept with the box). */
+  .modal-body:has(> .import-dialog-grid) {
+    background:
+      linear-gradient(var(--panel), var(--panel)) bottom / 100% 16px no-repeat local,
+      radial-gradient(farthest-side at 50% 100%, rgb(0 0 0 / 0.16), transparent) bottom / 100% 12px no-repeat scroll;
+  }
   /* Where what it reads goes: the first thing read, in reading ink. A place to start reading, not a control: no ring. */
   .import-dialog-where {
     margin: 0 0 12px;
@@ -18,7 +81,7 @@
     flex-direction: column;
     align-items: center;
     gap: 12px;
-    padding: 28px 16px;
+    padding: 20px 16px;
     border: 1px dashed var(--border-control);
     border-radius: var(--r-sm);
     background: var(--panel-2);
@@ -39,6 +102,23 @@
     margin: 0;
     font-size: 13px;
     color: var(--text);
+  }
+  .import-drop-text {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-width: 44ch;
+  }
+  .import-drop-text .import-drop-lead {
+    justify-content: center;
+  }
+  /* What it reads, in a sentence: the quiet ink, under the lead. */
+  .import-drop-takes {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+    text-wrap: pretty;
   }
   /* How far a read of posts has got (#3691), under the line that says it is reading. */
   .import-drop-progress {
@@ -111,46 +191,87 @@
   .import-dialog-message {
     margin: 10px 0 0;
   }
+  /* Where it is imported instead, under what the message says. */
+  .import-dialog-recover {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+  }
   .import-dialog-note {
     margin: 10px 0 0;
     font-size: 12px;
     color: var(--text-2);
   }
 
-  /* What it takes: each format's name, and where to get one, at reading size. */
-  .import-dialog-takes {
-    margin: 16px 0 6px;
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--text-2);
+  /* The narrower tools (#5458): rows, each its name and where it lives, opening it there. */
+  .import-tools {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 20px;
   }
-  .import-dialog-formats {
+  .import-section-title {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 18px;
+    color: var(--text);
+  }
+  .import-tools-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
     margin: 0;
     padding: 0;
     list-style: none;
   }
-  .import-dialog-formats li {
+  .import-tool {
     display: flex;
-    flex-direction: column;
-    gap: 2px;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 32px;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--text);
+    font: inherit;
     font-size: 13px;
-    line-height: 19px;
+    line-height: 18px;
+    text-align: left;
+    cursor: pointer;
   }
-  .import-dialog-formats li + li {
-    margin-top: 12px;
+  .import-tool:hover:not(:disabled) {
+    background: var(--hover);
   }
-  .import-dialog-formats b {
-    font-weight: 600;
+  .import-tool:focus-visible {
+    outline-offset: -2px;
   }
-  .import-dialog-formats span + span {
-    margin-top: 4px;
+  .import-tool:disabled {
+    cursor: default;
+    color: var(--disabled-ink);
   }
-  /* Each thing to know about a format on its own line: where to get it, then how its pictures come. */
-  .import-dialog-formats span {
-    font-size: 12px;
-    line-height: 1.45;
+  .import-tool svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
     color: var(--text-2);
-    text-wrap: pretty;
+  }
+  .import-tool-name {
+    flex: none;
+  }
+  /* Where it lives, as a path: the quiet ink, at the row's end, cut short rather than wrapped. */
+  .import-tool-where {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-2);
+    font-size: 12px;
+    text-align: end;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   /* Choose a site (#3710): a network's sites, each a card with its name and address, the one chosen edged in the accent. */

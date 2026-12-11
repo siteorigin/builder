@@ -1554,7 +1554,7 @@ export function PostsPanel() {
         icon: <Plug />,
         description: Object.keys(c.entries).length
           ? 'Only an empty collection can be connected: its first sync brings in every entry.'
-          : 'Sync its entries from a CMS or an API.',
+          : 'Keep it in sync with a CMS, sheet, feed or API.',
         disabled: Object.keys(c.entries).length > 0,
         onSelect: () => setConnecting(collectionId)
       }
@@ -1997,7 +1997,40 @@ export function PostsPanel() {
   const openOptions = (el: HTMLElement) => {
     if (!collection) return;
     const id = collection.settings.id;
-    // Its settings and layout first (the host's, never a guest's), then how the list is shown.
+    // Synced from a source, or once was (its source gone): its source's own group, at the end.
+    const linked = !!sourceOfCollection(state, id) || collection.settings.sourceId !== undefined;
+    // What comes in and goes out, after its settings and before how the list is shown (#5458): a one-time copy and a
+    // collection kept in step sit together, to be chosen between. The host's, never a guest's.
+    const bringIn: MenuItem[] = guest
+      ? []
+      : [
+          // One Import for every kind of file (#3695): a collection that can take none says why.
+          ...(canImport
+            ? [
+                {
+                  label: 'Import…',
+                  icon: <FileDown />,
+                  description: offer?.note ?? importHint(collection),
+                  disabled: !!offer?.refused,
+                  onSelect: () => void startImport()
+                }
+              ]
+            : []),
+          ...(linked ? [] : sourceItems(id)),
+          ...(!dated
+            ? [
+                {
+                  label: 'Export as a spreadsheet (.csv)…',
+                  icon: <FileUp />,
+                  description: readOnly
+                    ? `Every ${noun}, to read in a spreadsheet.`
+                    : `Every ${noun}, to edit in a spreadsheet and import again.`,
+                  onSelect: () => void exportRecords(id)
+                }
+              ]
+            : [])
+        ];
+    // Its settings and layout first (the host's, never a guest's), then what comes in, then how the list is shown.
     const items: MenuItem[] = [
       ...(guest
         ? []
@@ -2025,6 +2058,7 @@ export function PostsPanel() {
             },
             { separator: true }
           ] as MenuItem[])),
+      ...(bringIn.length ? [...bringIn, { separator: true } as MenuItem] : []),
       { heading: 'Sort' },
       ...POST_SORTS.map((s) => ({ label: s.label, checked: sort === s.id, onSelect: () => setSort(s.id) })),
       { separator: true },
@@ -2036,8 +2070,8 @@ export function PostsPanel() {
         onSelect: () => setFullTitles(!fullTitles)
       }
     ];
-    if (!guest)
-      items.push(
+    if (!guest) {
+      const more: MenuItem[] = [
         ...(!readOnly && rows.length > 1
           ? [
               {
@@ -2048,7 +2082,6 @@ export function PostsPanel() {
               }
             ]
           : []),
-        { separator: true },
         ...(groupings.length > 0 && !readOnly
           ? [
               {
@@ -2058,34 +2091,12 @@ export function PostsPanel() {
                 onSelect: () => setManaging(true)
               }
             ]
-          : []),
-        // One Import for every kind of file (#3695): a collection that can take none says why.
-        ...(canImport
-          ? [
-              {
-                label: 'Import…',
-                icon: <FileDown />,
-                description: offer?.note ?? importHint(collection),
-                disabled: !!offer?.refused,
-                onSelect: () => void startImport()
-              }
-            ]
-          : []),
-        ...(!dated
-          ? [
-              {
-                label: 'Export as a spreadsheet (.csv)…',
-                icon: <FileUp />,
-                description: readOnly
-                  ? `Every ${noun}, to read in a spreadsheet.`
-                  : `Every ${noun}, to edit in a spreadsheet and import again.`,
-                onSelect: () => void exportRecords(id)
-              }
-            ]
-          : []),
-        { separator: true },
-        ...sourceItems(id)
-      );
+          : [])
+      ];
+      if (more.length) items.push({ separator: true }, ...more);
+      const source = linked ? sourceItems(id) : [];
+      if (source.length) items.push({ separator: true }, ...source);
+    }
     menu.openAt(el, items, `${heading} options`);
   };
 
@@ -2779,6 +2790,20 @@ export function PostsPanel() {
                   onClick={() => void startImport()}
                 >
                   <FileDown aria-hidden="true" /> Import…
+                </button>
+              </Tooltip>
+            )}
+            {/* An empty collection is the one a source can be connected to (#5458): offered beside Import, so a one-time
+                copy and a collection kept in sync are chosen between where the choice is made. */}
+            {!guest && !snap.readOnly && !connectedUnsynced && collection.settings.sourceId === undefined && (
+              <Tooltip state="Keep it in sync with a CMS, sheet, feed or API">
+                <button
+                  className="btn btn-sm"
+                  data-testid="posts-connect-empty"
+                  aria-haspopup="dialog"
+                  onClick={() => setConnecting(collection.settings.id)}
+                >
+                  <Plug aria-hidden="true" /> Connect external source…
                 </button>
               </Tooltip>
             )}

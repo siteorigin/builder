@@ -1756,7 +1756,7 @@ export function PagesPanel() {
           id: 'import',
           label: 'Import…',
           icon: <FileDown />,
-          description: `A WordPress export’s pages, or a website folder’s, come in as pages of the site; an export’s posts go into ${importBlogName(snap.state)}`,
+          description: `A one-time copy of another site’s pages, from its export, folder or ZIP file, or a published page’s address. An export’s posts go into ${importBlogName(snap.state)}.`,
           onSelect: () => void importPages()
         }
       ]

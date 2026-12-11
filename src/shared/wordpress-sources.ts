@@ -1,12 +1,9 @@
 /**
- * What counts as a WordPress site, in the words every surface that takes one uses (#4201): Import's dialog, Welcome's
- * Start from a WordPress site…, its chooser, its refusals and its drop cue. One place, so they never drift apart.
+ * What counts as a WordPress site, in the words every surface that takes one uses (#4201): Import's list of platforms
+ * (shared/import-routes), Welcome's WordPress site…, its chooser, its refusals and its drop cue. One place, so they
+ * never drift apart.
  */
 
-/** The kinds of file, as a name. */
-export const WORDPRESS_SOURCE_NAME = 'A WordPress export, database dump or backup';
-/** The kinds of file, as few words as a row under its name has room for (Welcome's Import). */
-export const WORDPRESS_SOURCE_SHORT = 'Export, database dump or backup';
 /** The kinds of file, in a sentence's middle. */
 export const WORDPRESS_SOURCE_KINDS =
   'a WordPress export, a database dump (.sql or .sql.gz), or a Duplicator (.zip or .daf) or All-in-One WP Migration (.wpress) backup';
