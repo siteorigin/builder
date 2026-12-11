@@ -572,6 +572,7 @@ export class Controller {
   private projectBackups(): ProjectBackups {
     return new ProjectBackups({
       store: new BackupStore(() => join(app.getPath('userData'), 'project-backups.json')),
+      scratch: join(app.getPath('userData'), 'backup-staging'),
       isOpen: (s) => this.session === s && !this.lifecycle.closing,
       waitReason: (s) => {
         const session = s as ProjectSession;

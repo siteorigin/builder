@@ -19,6 +19,7 @@ import { DEFAULT_BACKUP_INTERVAL, DEFAULT_BACKUP_KEEP, isBackupInterval, isBacku
 import {
   asWritten,
   backupKey,
+  clearStaging,
   backupName,
   filesIn,
   pruneBackups,
@@ -68,7 +69,10 @@ export interface BackupDeps {
   copies(dir: string): Promise<OffMachineCopy[]>;
   /** The cloud drive a folder is synced by, and whether it is on the same disk as the project (null: can't tell). */
   folderFacts(folder: string, dir: string): Promise<{ provider: string | null; sameDisk: boolean | null }>;
-  /** Where a ZIP is made and checked before it goes to the backup folder (tests); the system's temporary folder otherwise. */
+  /**
+   * A folder of this app's own where a ZIP is made and checked before it goes to the backup folder, cleared as the app
+   * starts (what a backup the app quit during left); the system's temporary folder when there is none.
+   */
   scratch?: string;
   platform?: NodeJS.Platform;
 }
@@ -120,7 +124,13 @@ export class ProjectBackups {
    */
   private closed: { session: WeakRef<BackupSession>; key: string } | null = null;
 
-  constructor(private readonly deps: BackupDeps) {}
+  constructor(private readonly deps: BackupDeps) {
+    // What backups the app quit during left in its own staging folder, cleared before any backup starts.
+    if (deps.scratch) this.ready = clearStaging(deps.scratch).catch(() => undefined);
+  }
+
+  /** Once the staging folder is cleared: every backup waits for it. */
+  private ready: Promise<void> = Promise.resolve();
 
   private get platform() {
     return this.deps.platform ?? process.platform;
@@ -448,6 +458,7 @@ export class ProjectBackups {
   private async write(o: Opening, folder: string, signal: AbortSignal, beforeWrite: () => Promise<void>, tries: number) {
     for (let attempt = 1; ; attempt++) {
       try {
+        await this.ready;
         return await writeBackup({
           folder,
           name: backupName(o.session.state.site.name, new Date()),

@@ -32,7 +32,7 @@ const { createStarterState } = await import('@catalogue/starters');
 const { copyProjectSource } = await import('../../src/main/export');
 const { readProjectZip, unpackProject } = await import('../../src/main/unzip');
 const { readProject } = await import('../../src/main/project/documents');
-const { BackupStore, asWritten, backupKey, backupName, changedDuringCopy, folderProblem, pruneBackups, writeBackup } =
+const { BackupStore, asWritten, backupKey, backupName, changedDuringCopy, clearStaging, folderProblem, pruneBackups, writeBackup } =
   await import('../../src/main/project/backup-archive');
 
 const dirs: string[] = [];
@@ -228,7 +228,12 @@ describe('a backup ZIP file', () => {
     mkdirSync(join(project, 'vendored'), { recursive: true });
     writeFileSync(join(project, 'vendored', '.git'), 'gitdir: /Users/someone/secret-repo/.git/modules/vendored');
     writeFileSync(join(project, 'vendored', 'a.js'), 'export {}');
+    // And a nested checkout's own Git folder.
+    mkdirSync(join(project, 'vendored-too', '.git'), { recursive: true });
+    writeFileSync(join(project, 'vendored-too', '.git', 'HEAD'), 'ref: refs/heads/main');
+    writeFileSync(join(project, 'vendored-too', 'b.js'), 'export {}');
     chmodSync(join(project, 'vendored'), 0o555);
+    chmodSync(join(project, 'vendored-too'), 0o555);
     try {
       await expect(writeBackup({ folder, name: 'v.zip', scratch: temp('scratch'), capture: capture(project) })).resolves.toMatchObject({
         name: 'v.zip'
@@ -237,8 +242,11 @@ describe('a backup ZIP file', () => {
       const bytes = readFileSync(join(folder, 'v.zip'));
       expect(bytes.includes('vendored/.git')).toBe(false);
       expect(bytes.includes('vendored/a.js')).toBe(true);
+      expect(bytes.includes('vendored-too/.git')).toBe(false);
+      expect(bytes.includes('vendored-too/b.js')).toBe(true);
     } finally {
       chmodSync(join(project, 'vendored'), 0o755);
+      chmodSync(join(project, 'vendored-too'), 0o755);
     }
   });
 
@@ -374,14 +382,37 @@ describe('keeping the number of backups set', () => {
     expect((await pruneBackups(folder, older, 2)).files.map((f) => f.name)).toEqual(['e1.zip', 'e3.zip']);
   });
 
-  it('takes the last recorded as the newest, whatever the clock said when each was made', async () => {
+  it('takes the last recorded as the newest, whatever the clock or its name says', async () => {
     const folder = temp('folder');
-    // The clock was put back between them: the newest backup has the earlier time.
-    const before = put(folder, 'f1.zip', 2000);
-    const latest = put(folder, 'f2.zip', 1000);
+    // The clock was put back between them: the newest backup has the earlier time, and a name that sorts first.
+    const before = put(folder, 'f9.zip', 2000);
+    const latest = put(folder, 'f1.zip', 1000);
     const r = await pruneBackups(folder, [before, latest], 1);
-    expect(r.files.map((f) => f.name)).toEqual(['f2.zip']);
-    expect(readdirSync(folder)).toEqual(['f2.zip']);
+    expect(r.files.map((f) => f.name)).toEqual(['f1.zip']);
+    expect(readdirSync(folder)).toEqual(['f1.zip']);
+  });
+
+  it('forgets nothing when the folder itself is gone (a drive unplugged as it prunes)', async () => {
+    const parent = temp('drive');
+    const folder = join(parent, 'Backups');
+    mkdirSync(folder);
+    const files = [put(folder, 'u1.zip', 1), put(folder, 'u2.zip', 2), put(folder, 'u3.zip', 3)];
+    rmSync(folder, { recursive: true });
+    const r = await pruneBackups(folder, files, 1);
+    expect(r.files).toEqual(files);
+    expect(r.problem).toBeNull();
+  });
+
+  it('clears the staging copies a backup the app quit during left in its own folder, and nothing else', async () => {
+    const scratch = temp('scratch');
+    mkdirSync(join(scratch, 'siteorigin-backup-abc123', 'project'), { recursive: true });
+    writeFileSync(join(scratch, 'siteorigin-backup-abc123', 'project', 'a.txt'), 'x');
+    mkdirSync(join(scratch, 'something-else'));
+    writeFileSync(join(scratch, 'siteorigin-backup-file'), 'x');
+    await clearStaging(scratch);
+    expect(readdirSync(scratch).sort()).toEqual(['siteorigin-backup-file', 'something-else']);
+    // A folder that isn't there yet: nothing to do.
+    await clearStaging(join(scratch, 'missing'));
   });
 
   it('keeps to a number of backups raised while it removes them', async () => {

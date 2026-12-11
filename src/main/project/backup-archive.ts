@@ -219,6 +219,7 @@ export async function writeBackup(opts: {
   const before = await folderProblem(folder);
   if (before) throw new Error(before);
   await sweepUnfinished(opts.folder, opts.name);
+  if (opts.scratch) await fs.mkdir(opts.scratch, { recursive: true });
   const staging = await fs.mkdtemp(join(opts.scratch ?? tmpdir(), 'siteorigin-backup-'));
   try {
     const project = join(staging, 'project');
@@ -294,7 +295,7 @@ const LEFTOVER_MS = 24 * 3600 * 1000;
 /**
  * Remove what a backup of this project cut short (the app quit, the computer stopped) left in `folder`: its unfinished
  * file, by the exact name writeBackup gives one (the project's backup name, then `.zip.`, 8 hex digits and `.partial`,
- * behind a dot), and only once a day old. (Its staging copy is in the system's temporary folder, which the system clears.)
+ * behind a dot), and only once a day old. (Its staging copy is cleared by clearStaging when the app starts.)
  */
 async function sweepUnfinished(folder: string, name: string): Promise<void> {
   const prefix = name.replace(/\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z-[0-9a-f]{6}\.zip$/, '');
@@ -306,6 +307,15 @@ async function sweepUnfinished(folder: string, name: string): Promise<void> {
     const st = await fs.lstat(join(folder, e.name)).catch(() => null);
     if (st && st.mtimeMs < Date.now() - LEFTOVER_MS) await fs.rm(join(folder, e.name), { force: true }).catch(() => undefined);
   }
+}
+
+/**
+ * Clear the staging copies left in `scratch`, a folder of this app's own, by backups the app quit during. Called as the
+ * app starts, before any backup: nothing else is ever there.
+ */
+export async function clearStaging(scratch: string): Promise<void> {
+  for (const e of await fs.readdir(scratch, { withFileTypes: true }).catch(() => []))
+    if (e.isDirectory() && e.name.startsWith('siteorigin-backup-')) await removeTree(join(scratch, e.name));
 }
 
 /** Remove a folder of this app's own, with any read-only folder the project's copy brought into it made writable first. */
@@ -323,6 +333,11 @@ async function removeTree(dir: string): Promise<void> {
   };
   await writable(dir);
   await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+}
+
+/** Whether `folder` is there to be looked in now: a drive unplugged, or a share dropped, has none. */
+async function folderThere(folder: string): Promise<boolean> {
+  return !!(await fs.stat(folder).catch(() => null))?.isDirectory();
 }
 
 /**
@@ -361,6 +376,8 @@ export async function pruneBackups(
     );
     // Couldn't be looked at now (a share that dropped for a moment): kept on the list, as it is.
     if (st === undefined) kept.push(f);
+    // Not there: forgotten, unless the folder itself is gone (a drive unplugged), which leaves every record as it is.
+    else if (st === null && !(await folderThere(folder))) return { files: [...files], problem: null };
     // Changed or replaced since: forgotten, neither kept as one of the newest nor removed (asWritten).
     else if (asWritten(st, f)) present.push(f);
   }
