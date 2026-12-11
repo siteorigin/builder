@@ -136,8 +136,11 @@ function wordRange(el, node, at) {
  * double-click in another frame of the same page (Compare sizes, #5506), with no double-click of this page's to answer:
  * which copy of the text it was (`nth`, as findAll lists them), while that copy shows here, and the word to begin on,
  * named by its words as textAt names one, with which of the text nodes holding those words it is in (`place`).
+ * `report`: the start of the edit says what the element showed as it began (its words, or rich text's copy), for an
+ * editor that checks the page showed the text it holds now before anything typed over it is taken (the Posts writer's
+ * Live writing, #5505).
  */
-export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, keep, seed, selectAll, from) {
+export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, keep, seed, selectAll, from, report) {
   // An answer to an older double-click leaves the newer one waiting for its own answer. A press (clickHit) is answered
   // the same way: a later press has moved on from it.
   const hit = !hitId
@@ -223,6 +226,8 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
     raw: el.textContent,
     keep: !!keep,
     composing: false,
+    // Asked to be handed back once a composition open as it was asked ends (commitTextEdit's afterComposition).
+    commitAfter: false,
     // The page shows this text once, as the only copy of it: an edit carries on through an update that renders it again
     // only then (carriable), where which copy is which cannot be mistaken.
     single: findAll(desc).length === 1 && findAll(desc)[0] === el,
@@ -271,7 +276,11 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
   noteCaret();
   document.addEventListener('selectionchange', noteCaret);
   if (rich && !copyOnly) openToolbar();
-  send('textEditStarted', { desc, editId });
+  send('textEditStarted', {
+    desc,
+    editId,
+    ...(report ? (rich ? { shown: richCopy(el) } : { shown: plainText(el).replace(/\s+/g, ' ').trim() }) : {})
+  });
   // Text put back is kept again at once, under this edit, and differs from what the page saved (#3768).
   if (seeded) {
     keepTyped();
@@ -503,8 +512,17 @@ const CHECKPOINT_MS = 750;
 let checkpointTimer = 0;
 let checkpointAt = 0;
 export function scheduleCheckpoint(e) {
-  // Typing outside a composition while one is thought open: its end was never heard, and it is over.
-  if (bridge.editing && bridge.editing.composing && e && e.type === 'input' && e.isComposing === false) bridge.editing.composing = false;
+  // Typing outside a composition while one is thought open: its end was never heard, and it is over, as is a hand-back
+  // that waited for it. Handed back once what made the input is done with it (the link field sets the link's other
+  // attributes after its createLink), never inside it.
+  if (bridge.editing && bridge.editing.composing && e && e.type === 'input' && e.isComposing === false) {
+    const editing = bridge.editing;
+    editing.composing = false;
+    if (editing.commitAfter)
+      return void setTimeout(() => {
+        if (bridge.editing === editing && !editing.composing) commitEdit();
+      });
+  }
   if (!bridge.editing || !bridge.editing.keep || checkpointTimer) return;
   checkpointTimer = setTimeout(sendCheckpoint, Math.max(0, checkpointAt + CHECKPOINT_MS - Date.now()));
 }
@@ -534,6 +552,7 @@ function onEditCompositionStart() {
 function onEditCompositionEnd() {
   if (!bridge.editing) return;
   bridge.editing.composing = false;
+  if (bridge.editing.commitAfter) return void commitEdit();
   scheduleCheckpoint();
 }
 /** Space left between the text being edited and what covers the top of the frame, or the frame's edge. */

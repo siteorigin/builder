@@ -117,7 +117,7 @@
     background: var(--panel);
     flex: none;
   }
-  .post-bar > .badge {
+  .post-bar > :is(.badge, .post-live-btn) {
     flex: none;
   }
   /* The post's status against the website, in the toolbar's marks for the site's (#2649): live in green, going out
@@ -135,11 +135,13 @@
   /* Where the writer is in Content: Content › the collection › the open entry. The ways up are quiet links at the bar's
      text size; the place itself is the strongest of the three and gives way first when the bar is narrow. A rule
      sets the path apart from the entry's status after it. */
+  /* The crumb gives way before the actions do (the bar's comment above): shrunk in proportion to their widths, the
+     actions lost the room their buttons need and wrapped while the crumb still had words to spare. */
   .post-crumbs {
     display: flex;
     min-width: 0;
     max-width: 100%;
-    flex: 0 1 auto;
+    flex: 0 50 auto;
   }
   .post-crumbs ol {
     display: flex;
@@ -315,6 +317,49 @@
     overflow-y: auto;
     scrollbar-gutter: stable;
     scroll-padding-top: 60px;
+  }
+  /* Live writing (#5505): the post's own page, as the site shows it, in the writer's place. The page draws itself; the
+     frame fills what the bar and any band above it leave. */
+  .post-live-page {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    background: var(--canvas);
+  }
+  .post-live-page[hidden] {
+    display: none;
+  }
+  .post-live-page > iframe {
+    flex: 1;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    background: #fff;
+  }
+  .post-live-wait {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    color: var(--text-2);
+    background: var(--canvas);
+  }
+  /* What the page leaves off while it is empty, said in a band as a problem is, so it never covers the page. */
+  .post-live-note.scope-note {
+    flex: none;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 8px 10px;
+    padding: 10px 16px;
+    border-radius: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .post-live-note > p {
+    flex: 1 1 260px;
+    margin: 0;
   }
   /* The paper keeps a gutter of the canvas on both sides, however narrow the writer, so it always reads as a page. */
   .post-page {

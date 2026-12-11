@@ -81,6 +81,7 @@ import {
   applyOps,
   applyWith,
   claimRefusals,
+  commitDraft,
   commitIfUnchanged,
   commitOps,
   confirmDialog,
@@ -94,6 +95,7 @@ import {
   historyInterruptions,
   setState,
   toast,
+  copyTextAction,
   toggleFocusWriting,
   useStore,
   type CheckedOutcome,
@@ -128,6 +130,8 @@ import {
   updateLiveAfterPublish
 } from '../lib/publish-posts-live';
 import { copyEditableField } from '@shared/live/copy-editor';
+import { PostLiveFrame, type LiveHandle, type LiveWriting } from './PostLiveFrame';
+import { LIVE_FIELD_NAMES, liveBodyProblem, liveExcerptProblem, liveHiddenFields, liveUnavailable, type LiveField } from '../lib/post-live';
 import { RevisionDateField } from '../components/SeoFields';
 import { seoSlugUnsaved } from '../lib/post-seo';
 import { LinkRelControls } from '../components/LinkRelControls';
@@ -841,6 +845,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const runtime = useStore((s) => s.runtime);
   const aiBusy = useStore((s) => !!s.snapshot?.aiBusy);
   const reveal = useStore((s) => s.postReveal);
+  /** The reveal last shown in Write (each asked for anew is a new one, whatever its `seq`). */
+  const revealShown = useRef<typeof reveal>(null);
   const state = snap.state;
   const live = postAt(state, post);
   /** The post as last seen in the project, shown while it is gone and the writer still holds its unsaved text. */
@@ -1087,6 +1093,29 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       }),
     [] // eslint-disable-line react-hooks/exhaustive-deps
   );
+  /**
+   * Live writing (#5505): the post written on its own page, where its collection's layout shows it (PostLiveFrame), or in the
+   * writer's own page (Write). Each post opens in Write. Both are the same draft: Live's text goes into the writer's
+   * own article as the page hands it back, so whatever is unsaved in one is there in the other.
+   */
+  const [surface, setSurface] = useState<'write' | 'live'>('write');
+  const liveRef = useRef<LiveHandle>(null);
+  /** The field being typed in on the page, its edit still open there. */
+  const [liveTyping, setLiveTyping] = useState<LiveField | null>(null);
+  /**
+   * Text typed on the page goes into the writer's article as it is typed (unsaved), saved once its edit there ends: a
+   * save would show the page again under the caret. Held meanwhile as a composition is (lib/post-draft), so it is
+   * neither saved nor shown again from the project until the page hands it back.
+   */
+  const liveHolding = useRef(false);
+  /** Ask the page to hand back the text being typed there: true once it has, or nothing was open. */
+  const handBackLive = () => liveRef.current?.handBack() ?? Promise.resolve(true);
+  /** The text typed on the page is the writer's now (handed back, or let go): saved as any text is again. */
+  const releaseLive = () => {
+    if (!liveHolding.current) return;
+    liveHolding.current = false;
+    draft.compositionEnd();
+  };
 
   /**
    * What a save is checked against: the project as it is now, with the post's text as the writer and the project last
@@ -1204,7 +1233,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     [draftKey, status.dirty, status.problem]
   ); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    const offFlush = registerFlush(() => draft.flush());
+    // Text the page never handed back is not saved: said as a flush that could not save everything is.
+    const offFlush = registerFlush(() => handBackLive().then(async (back) => (await draft.flush()) && back));
     // A live session the host ends reads the text the host never had, to offer it back (#1462): one the writer could not
     // save (the host published the post meanwhile, #4323) as well as one waiting to be. Named and worded as its saves
     // are, with no key of its own, so the same text on its way is counted once (sameUnsent).
@@ -1223,7 +1253,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       return { label, text };
     });
     const offOpen = setOpenWriter(
-      () => draft.flush(),
+      // Text being typed on the page in Live is handed back first, so it is saved with the rest.
+      () => handBackLive().then(async (back) => (await draft.flush()) && back),
       () => saveAllRef.current(),
       { collectionId: post.collectionId, entryId: post.entryId },
       // A change to the post's fields made in the SEO view is followed as one of the writer's own.
@@ -1232,7 +1263,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     );
     const offHistory = setWriterHistory(
       (action, repeat) => void history(action, repeat),
-      () => draft.dirty
+      () => draft.dirty || !!liveRef.current?.editing()
     );
     return () => {
       offFlush();
@@ -1251,7 +1282,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   useEffect(() => {
     if (!hidden) return;
     putAway.current++;
-    void draft.flush();
+    void handBackLive().then(() => draft.flush());
   }, [hidden]); // eslint-disable-line react-hooks/exhaustive-deps
   // Text held back while the AI worked is saved once it stops.
   useEffect(() => {
@@ -1260,6 +1291,13 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // Show in Assets: the picture asked for, in view. A Find and Replace match: its words, selected and in view.
   useEffect(() => {
     if (!reveal || reveal.entryId !== post.entryId || hidden) return;
+    // Shown in Write: Live's page is handed back first, and the reveal follows once Write shows. Once: a picture's
+    // reveal stays asked for after it flashes, and choosing Live again afterwards stays in Live.
+    if (surface === 'live') {
+      if (revealShown.current !== reveal) void chooseSurface('write');
+      return;
+    }
+    revealShown.current = reveal;
     if (reveal.text) {
       const el = root.current;
       if (!el) return;
@@ -1290,7 +1328,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     fig.classList.add('flash');
     const t = setTimeout(() => fig.classList.remove('flash'), 1600);
     return () => clearTimeout(t);
-  }, [reveal?.seq, hidden]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [reveal?.seq, hidden, surface]); // eslint-disable-line react-hooks/exhaustive-deps
   // The toolbar follows the caret.
   const showPressed = () => {
     const el = root.current;
@@ -1420,6 +1458,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
 
   /** Undo or Redo the project, with what was typed saved first as its own step. `repeat` as projectHistory's. */
   async function history(action: 'undo' | 'redo', repeat = false) {
+    // Text being typed on the page in Live is handed back first: then it is typing like any other, saved as its own step.
+    if (liveRef.current?.editing() && !(await handBackLive())) return;
     // Saving typed text makes it the newest step, which ends what Redo could bring back.
     if (draft.isComposing || (action === 'redo' && draft.dirty)) return;
     const el = root.current;
@@ -2142,6 +2182,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
    * it loses focus. False, said beside the field or above the text, when any of it could not be.
    */
   const saveAll = async (): Promise<boolean> => {
+    // Text being typed on the page in Live is handed back first, to be saved with the rest.
+    if (!(await handBackLive())) return false;
     // A synced entry holds nothing typed here: a saved value its controls mark (a link to a section gone) is not unsaved.
     if (isReadOnlyCollection(getState().snapshot?.state.collections[post.collectionId] ?? collection)) return draft.flush();
     // Nor does one the host published while a guest wrote it (#4323), whose fields no longer take anything: text one of
@@ -2528,6 +2570,184 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const pluralLower = entriesInSentence(collection);
   // Names the form's groups and what describes their fields.
   const groupId = useId();
+
+  // Live writing (#5505): offered while the post has a page of its own made from a layout that shows a field Live writes.
+  const liveOff = liveUnavailable(collection, entry);
+  const liveRoute = entryRoute(collection, entry);
+  // The collection no longer gives the post such a page: Write again, with whatever the page last handed back.
+  useEffect(() => {
+    if (liveOff && surface === 'live') setSurface('write');
+  }, [!!liveOff]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Why nothing of the post can be changed here now, in its own words, or null. */
+  const liveLocked = (): string | null => {
+    if (gone) return `This ${nounLower} is no longer in the project.`;
+    if (synced) return `This ${nounLower} is synced from an external source, so it is changed there.`;
+    if (hostsOwn) return `This ${nounLower} is published, so only the host can change it.`;
+    if (readOnly || projectLocked) return getState().snapshot?.readOnly?.reason ?? `This ${nounLower} can’t be changed now.`;
+    return null;
+  };
+  /** Why a field cannot be written on the page, though the post can be changed: it is written in Write instead. */
+  const liveFieldProblem = (field: LiveField): string | null => {
+    if (field === 'body') {
+      if (!bodyOn) return `This collection’s ${entriesInSentence(collection)} have no text of their own`;
+      if (unreadable) return unreadable;
+      if (status.problem) return `The ${nounLower}’s text has something to settle first, shown in Write`;
+      const why = liveBodyProblem(agreed.current);
+      if (why) return `The ${nounLower}’s text can’t be written on the page because ${why}`;
+    }
+    if (field === 'excerpt') {
+      const why = liveExcerptProblem(entry.excerpt);
+      if (why) return `The excerpt can’t be written on the page because ${why}`;
+    }
+    return null;
+  };
+  const liveWriting: LiveWriting = {
+    refuse: (field) => liveLocked() ?? liveFieldProblem(field),
+    refused: (field, reason) =>
+      toast(
+        `${reason.replace(/[.]$/, '')}.`,
+        'info',
+        // Written in Write instead, where it can be: not while nothing of the post can be changed, nor text it has none of.
+        liveLocked() || (field === 'body' && !bodyOn)
+          ? undefined
+          : { label: `Write the ${LIVE_FIELD_NAMES[field]}`, run: () => void chooseSurface('write') }
+      ),
+    // The text's last change is still on its way: an edit begun now would be checked against text it replaces.
+    busy: (field) => field === 'body' && draft.dirty && !liveHolding.current,
+    typing: (field, value) => {
+      setLiveTyping(field);
+      const el = root.current;
+      if (field !== 'body' || !el) return;
+      if (!liveHolding.current) {
+        // One undo step of its own, as coming back to the text in Write starts one.
+        draft.newStep();
+        draft.compositionStart();
+        liveHolding.current = true;
+      }
+      // Words alone (too long to copy whole) or typed back to as it was: the article keeps what it had last.
+      if (value === null) return;
+      renderArticle(el, value as RichText, getState().snapshot?.state ?? state, devUrl);
+      draft.input();
+    },
+    commit: (field, value, before, start, base, control) => {
+      setLiveTyping(null);
+      if (field === 'title' || field === 'excerpt') {
+        const v = (value as string).trim();
+        const now = field === 'title' ? entry.title : (entry.excerpt ?? '');
+        // Not saved: the page puts the saved text back, and what was typed there is offered to copy.
+        const keptBack = (text: string) =>
+          void toast(text, 'error', copyTextAction(v, field === 'title' ? `Rename ${nounLower}` : `Change ${nounLower} excerpt`), true);
+        // Changed somewhere else (Details, a collaborator, the AI) while it was typed on the page: that change is kept.
+        if (start !== null && now.trim() !== start.trim()) {
+          keptBack(`The ${LIVE_FIELD_NAMES[field]} was changed somewhere else while you typed it on the page, so that change is kept.`);
+          return false;
+        }
+        if (v === now.trim()) return false;
+        if (field === 'title') {
+          if (!v) {
+            toast(`Every ${nounLower} needs a title, so the saved one is kept.`, 'error');
+            return false;
+          }
+          if (v.length > MAX_POST_TITLE) {
+            keptBack(`A title can be up to ${MAX_POST_TITLE} characters, so the saved one is kept.`);
+            return false;
+          }
+          // Checked against the project as the edit began, as a title typed in Write is: a change made since is asked about.
+          return commitDraft(base, () => update({ title: v }, `Rename ${nounLower}`), v, { control }).then((r) => !!r);
+        }
+        if (v.length > MAX_EXCERPT) {
+          keptBack(`An excerpt can be up to ${MAX_EXCERPT} characters, so the saved one is kept.`);
+          return false;
+        }
+        return commitDraft(base, () => update({ excerpt: v || null }, `Change ${nounLower} excerpt`), v, { control }).then((r) => !!r);
+      }
+      const el = root.current;
+      const held = liveHolding.current;
+      if (!el || (!held && sameRichText(value as RichText, before))) {
+        if (held) liveWriting.ended('body');
+        return false;
+      }
+      renderArticle(el, value as RichText, getState().snapshot?.state ?? state, devUrl);
+      // Checked against the text the edit began on: text saved somewhere else meanwhile is asked about, never written over.
+      agreed.current = before;
+      if (!held) draft.newStep();
+      draft.input();
+      releaseLive();
+      void draft.flush();
+      return true;
+    },
+    ended: (field, reason, before) => {
+      setLiveTyping(null);
+      if (field !== 'body' || !liveHolding.current) return;
+      const el = root.current;
+      if (reason) {
+        // Checked against the text the edit began on, as a commit is: text saved somewhere else since is asked about.
+        if (before) agreed.current = before;
+        // The page put back its text (too much to hand back) or loaded anew, but the article still holds what was typed
+        // up to its last report: kept, and saved as text typed in Write is. Too long for the page, it is written on in Write.
+        releaseLive();
+        void draft.flush();
+        if (reason === 'too-large') setSurface('write');
+        return;
+      }
+      // Nothing to save (Escape, or typed back to as it was): the article shows the saved text again, as the page does.
+      if (el) renderArticle(el, agreed.current, getState().snapshot?.state ?? state, devUrl);
+      releaseLive();
+      draft.reset();
+    },
+    picture: () => {
+      const locked = liveLocked() ?? (pictureLocked ? `The featured image is the host’s to change.` : null);
+      if (locked) return void toast(locked, 'info');
+      showInInspector((meta) => meta.querySelector<HTMLElement>('[data-entry-field="featuredImage"] button:not([disabled])'), revealHeld);
+    }
+  };
+  /**
+   * Write or Live. Into Live, the text typed in Write is saved first (the page shows what is saved), or stays in Write
+   * with its note; out of it, the text typed on the page is handed back first. Nothing typed is left behind either way.
+   */
+  const chooseSurface = async (to: 'write' | 'live') => {
+    if (to === surface) return;
+    if (to === 'write') {
+      if (!(await handBackLive())) {
+        toast('The page hasn’t handed back what you typed there yet. Try again in a moment.', 'error');
+        return;
+      }
+      releaseLive();
+      setSurface('write');
+      return;
+    }
+    if (liveOff) return void toast(liveOff, 'info');
+    if (draft.isComposing) return;
+    if (!(await saveAll())) return notSaved(`Part of the ${nounLower} is not saved yet, so its page would not show it.`);
+    setSurface('live');
+  };
+  // The fields the layout leaves off the page while they are empty, and where each is written instead.
+  const liveMissing = surface === 'live' ? liveHiddenFields(collection, entry) : [];
+  const detailsMissing = liveMissing.filter((f) => f === 'excerpt' || f === 'featuredImage');
+  const liveNote =
+    liveMissing.length > 0 ? (
+      <div className="post-live-note scope-note" role="note" data-testid="post-live-note">
+        <p>
+          {detailsMissing.length > 0 &&
+            `The page shows the ${detailsMissing.map((f) => LIVE_FIELD_NAMES[f]).join(' and ')} once ${
+              detailsMissing.length > 1 ? 'they have' : 'it has'
+            } one: add ${detailsMissing.length > 1 ? 'them' : 'it'} in Details. `}
+          {liveMissing.includes('body') && `The text shows on the page once there is some: start it in Write.`}
+        </p>
+        <div className="post-problem-actions">
+          {detailsMissing.length > 0 && (
+            <button type="button" className="btn btn-sm" onClick={revealDetails}>
+              Show Details
+            </button>
+          )}
+          {liveMissing.includes('body') && (
+            <button type="button" className="btn btn-sm" onClick={() => void chooseSurface('write')}>
+              Write
+            </button>
+          )}
+        </div>
+      </div>
+    ) : null;
   // The name emptied while it is being typed: never saved (left empty, the saved one comes back), said under it until
   // it has text again or is left. Not an error: a rename that starts by clearing the name is not a mistake.
   const [titleBlank, setTitleBlank] = useState(false);
@@ -3250,6 +3470,30 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             What only this entry has to say (read only) shows here. */}
         {readOnly && !synced && <span className="post-save-state quiet">Read-only</span>}
         <span className="grow" />
+        {/* Live (#5505): the post written on its own page as the site shows it, beside Preview in site, which only
+            shows it. Pressed again, the writer's own page (Write) is back. An icon toggle as Focus writing is, and one
+            of the bar's own rather than the actions', so the crumb gives way for it and the actions keep their room: the
+            bar keeps its one row at the widths it always had one (#4950). */}
+        {paged && !liveOff && !gone && (
+          <Tooltip
+            label="Live writing"
+            state={
+              surface === 'live'
+                ? `Write the ${nounLower} on its own again, with every formatting tool`
+                : `Write the ${nounLower} on its page, in the layout and type the site shows it with`
+            }
+          >
+            <button
+              type="button"
+              className="icon-btn post-live-btn"
+              aria-label="Live writing"
+              aria-pressed={surface === 'live'}
+              onClick={() => void chooseSurface(surface === 'live' ? 'write' : 'live')}
+            >
+              <LayoutTemplate aria-hidden="true" />
+            </button>
+          </Tooltip>
+        )}
         {!gone && (
           <div className="post-bar-actions">
             {/* Focus writing (#3028), a toggle for the article writer only (a record's form has no body to write): an icon in
@@ -3416,7 +3660,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           <p>{unreadable}</p>
         </div>
       )}
-      <div className="post-scroll">
+      <div className="post-scroll" hidden={surface === 'live'}>
         <article
           className="post-page"
           ref={pageRef}
@@ -3655,6 +3899,25 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           </AutosaveFields>
         </article>
       </div>
+      {surface === 'live' && liveRoute !== undefined && (
+        <>
+          {liveNote}
+          <PostLiveFrame
+            ref={liveRef}
+            collection={collection}
+            entry={entry}
+            route={liveRoute}
+            devUrl={devUrl}
+            title={entry.title || `Untitled ${nounLower}`}
+            hidden={hidden}
+            writing={liveWriting}
+          />
+          {/* What is being typed on the page is not saved until it is left: said where a screen reader hears it. */}
+          <span className="sr-only" role="status">
+            {liveTyping ? `Typing in the ${LIVE_FIELD_NAMES[liveTyping]}. It is saved as you leave it.` : ''}
+          </span>
+        </>
+      )}
       {reviewing && problem?.kind === 'changed' && (
         <SavedTextDialog
           noun={nounLower}
