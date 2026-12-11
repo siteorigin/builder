@@ -1,6 +1,6 @@
 import type { EditOperation } from './ops';
 import type { GraphNode, LinkValue, ProjectState } from './types';
-import { isUntouchedStarterPart, type StarterPart } from './starter-parts';
+import { isUntouchedStarterPart, starterPartKey, type StarterPart } from './starter-parts';
 
 /**
  * Personalize with AI (#4996): a quick brief on a new starter, answered by the model bundled with the app on this
@@ -369,9 +369,15 @@ export function personalizeSitePlan(
   const byPage = new Map<string, number>();
   let header = false;
   let footer = false;
+  // A part asked for in several requests (a long section, the footer's placements) is one part, changed or not.
+  const changed = new Set<string>();
+  const counted = new Set<string>();
   for (const d of draft.sections) {
     if (!d.fields.length) continue;
+    const key = starterPartKey(d.part);
+    if (changed.has(key)) continue;
     if (!isUntouchedStarterPart(state, d.part)) {
+      changed.add(key);
       skipped.edited++;
       continue;
     }
@@ -389,7 +395,8 @@ export function personalizeSitePlan(
     if (d.part.kind === 'shell') {
       if (d.part.part === 'header') header = true;
       else footer = true;
-    } else byPage.set(d.part.pageId, (byPage.get(d.part.pageId) ?? 0) + 1);
+    } else if (!counted.has(key)) byPage.set(d.part.pageId, (byPage.get(d.part.pageId) ?? 0) + 1);
+    counted.add(key);
   }
   let seo = 0;
   for (const d of draft.seo) {

@@ -305,6 +305,23 @@ describe('writing a whole-site draft', () => {
     expect(personalizeSitePlan(s, draft)).toBeNull();
   });
 
+  it('counts a section asked for in several requests once, written or changed', () => {
+    const s = studio();
+    const draft = draftOf(s);
+    const long = draft.sections.find((d, i) => draft.sections.findIndex((x) => x.nodeId === d.nodeId) !== i)!;
+    expect(long).toBeDefined();
+    const pageId = long.part.kind === 'section' ? long.part.pageId : '';
+    const page = s.pages[pageId];
+    const written = personalizeSitePlan(s, draft)!.summary.pages.find((p) => p.title === page.title)!.sections;
+    expect(written).toBe(
+      new Set(draft.sections.filter((d) => d.part.kind === 'section' && d.part.pageId === pageId).map((d) => d.nodeId)).size
+    );
+    (page.nodes[long.nodeId] as InstanceNode).props.heading = 'Ours';
+    const plan = personalizeSitePlan(s, draft)!;
+    expect(plan.summary.skipped.edited).toBe(1);
+    expect(plan.summary.pages.find((p) => p.title === page.title)!.sections).toBe(written - 1);
+  });
+
   it('says what it changed and what it left, concisely', () => {
     expect(
       siteSummaryText({
