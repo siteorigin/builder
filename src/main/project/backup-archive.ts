@@ -20,6 +20,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream, promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import { BACKUP_KEEP_MAX } from '@shared/backup';
 import { slugify } from '@shared/routes';
 import { zipDirectory } from '../zip';
 import { extractEntries, isLocalState, readProjectZip } from '../unzip';
@@ -290,6 +291,12 @@ export async function writeBackup(opts: {
 }
 
 /** How old an unfinished backup must be to be taken for one cut short: no backup takes that long to go in. */
+/**
+ * How many backups recorded in a folder but not there now stay on the list: more than the most kept on each of a few
+ * drives taken in turn at the same path, few enough that backups removed by hand don't add up for ever.
+ */
+const MISSING_KEPT = 4 * BACKUP_KEEP_MAX;
+
 const LEFTOVER_MS = 24 * 3600 * 1000;
 
 /**
@@ -335,11 +342,6 @@ async function removeTree(dir: string): Promise<void> {
   await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
 }
 
-/** Whether `folder` is there to be looked in now: a drive unplugged, or a share dropped, has none. */
-async function folderThere(folder: string): Promise<boolean> {
-  return !!(await fs.stat(folder).catch(() => null))?.isDirectory();
-}
-
 /**
  * Whether what is at a backup's name now is that backup as it was written: a file of its size, modified when it was (to
  * within the two seconds a FAT or exFAT drive rounds a time to). One changed in place since, or replaced, isn't.
@@ -367,6 +369,7 @@ export async function pruneBackups(
   const keeping = typeof keep === 'number' ? () => keep : keep;
   const kept: BackupFile[] = [];
   const present: BackupFile[] = [];
+  const missing: BackupFile[] = [];
   // Oldest first as recorded (the order they were made in), whatever the clock said when each was.
   for (const f of files.filter((x) => x.folder === folder)) {
     if (basename(f.name) !== f.name || f.name.startsWith('.') || f.name.includes('\\')) continue;
@@ -376,8 +379,9 @@ export async function pruneBackups(
     );
     // Couldn't be looked at now (a share that dropped for a moment): kept on the list, as it is.
     if (st === undefined) kept.push(f);
-    // Not there: forgotten, unless the folder itself is gone (a drive unplugged), which leaves every record as it is.
-    else if (st === null && !(await folderThere(folder))) return { files: [...files], problem: null };
+    // Not there: kept on the list but not counted. The drive may be unplugged, or another one is at the same path
+    // (backup drives taken in turn), and its backups are counted and kept to the number again when it is back.
+    else if (st === null) missing.push(f);
     // Changed or replaced since: forgotten, neither kept as one of the newest nor removed (asWritten).
     else if (asWritten(st, f)) present.push(f);
   }
@@ -396,9 +400,9 @@ export async function pruneBackups(
     try {
       same = await sameFile(file, f.sha256);
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') kept.push(f);
-      // Gone as it was read: forgotten, unless the folder went with it (a drive unplugged), as above.
-      else if (!(await folderThere(folder))) return { files: [...files], problem: null };
+      // Gone as it was read (a drive unplugged): missing, as above.
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') missing.push(f);
+      else kept.push(f);
       continue;
     }
     if (!same) continue;
@@ -416,6 +420,8 @@ export async function pruneBackups(
       }
     }
   }
+  // Only the newest of those not there stay on the list, so backups removed by hand don't add up for ever.
+  kept.push(...files.filter((f) => missing.includes(f)).slice(-MISSING_KEPT));
   return {
     // In the order they were recorded.
     files: files.filter((f) => f.folder !== folder || kept.includes(f)),

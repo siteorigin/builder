@@ -12,6 +12,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   utimesSync,
@@ -21,6 +22,7 @@ import { promises as fsp } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { BACKUP_KEEP_MAX } from '@shared/backup';
 
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => tmpdir(), getVersion: () => '0.0.0', getAppPath: () => process.cwd() }
@@ -341,7 +343,7 @@ describe('keeping the number of backups set', () => {
     expect(readdirSync(other)).toEqual(['b0.zip']);
   });
 
-  it('forgets a backup replaced or removed since, without removing it, whatever its size', async () => {
+  it('forgets a backup replaced since without removing it, whatever its size, and keeps one removed on the list', async () => {
     const folder = temp('folder');
     const files = [put(folder, 'b1.zip', 1, 'aaaa'), put(folder, 'b2.zip', 2), put(folder, 'b3.zip', 3), put(folder, 'b4.zip', 4)];
     // b1 was replaced by another file of the same size; b2 by one of another size; b3 was deleted.
@@ -349,7 +351,8 @@ describe('keeping the number of backups set', () => {
     writeFileSync(join(folder, 'b2.zip'), 'something else entirely');
     rmSync(join(folder, 'b3.zip'));
     const r = await pruneBackups(folder, files, 0);
-    expect(r.files).toEqual([]);
+    // b3 may be on a drive that isn't plugged in: kept on the list, not counted.
+    expect(r.files.map((f) => f.name)).toEqual(['b3.zip']);
     expect(readdirSync(folder).sort()).toEqual(['b1.zip', 'b2.zip']);
     expect(readFileSync(join(folder, 'b1.zip'), 'utf8')).toBe('bbbb');
   });
@@ -392,26 +395,49 @@ describe('keeping the number of backups set', () => {
     expect(readdirSync(folder)).toEqual(['f1.zip']);
   });
 
-  it('forgets nothing when the folder itself is gone (a drive unplugged as it prunes)', async () => {
-    const parent = temp('drive');
-    const folder = join(parent, 'Backups');
-    mkdirSync(folder);
-    const files = [put(folder, 'u1.zip', 1), put(folder, 'u2.zip', 2), put(folder, 'u3.zip', 3)];
-    rmSync(folder, { recursive: true });
-    const r = await pruneBackups(folder, files, 1);
-    expect(r.files).toEqual(files);
-    expect(r.problem).toBeNull();
-    // Or unplugged after they were looked at, as each is read.
-    mkdirSync(folder);
-    const again = [put(folder, 'v1.zip', 1), put(folder, 'v2.zip', 2), put(folder, 'v3.zip', 3)];
+  it('keeps the backups of a drive taken out, at the same path as another, and their number once it is back', async () => {
+    const folder = temp('folder');
+    const elsewhere = temp('drive-a');
+    // Drive A, at the folder's path, holds two backups; then drive B is put there in its place.
+    const onA = [put(folder, 'a1.zip', 1), put(folder, 'a2.zip', 2)];
+    for (const f of onA) renameSync(join(folder, f.name), join(elsewhere, f.name));
+    const onB = put(folder, 'b1.zip', 3);
+    const r = await pruneBackups(folder, [...onA, onB], 1);
+    expect(r.files.map((f) => f.name)).toEqual(['a1.zip', 'a2.zip', 'b1.zip']);
+    expect(readdirSync(folder)).toEqual(['b1.zip']);
+    // Drive A back, with a backup made on it: the oldest on it go, B's stays on the list.
+    for (const f of onA) renameSync(join(elsewhere, f.name), join(folder, f.name));
+    rmSync(join(folder, 'b1.zip'));
+    const a3 = put(folder, 'a3.zip', 4);
+    const again = await pruneBackups(folder, [...r.files, a3], 1);
+    expect(again.files.map((f) => f.name)).toEqual(['b1.zip', 'a3.zip']);
+    expect(readdirSync(folder)).toEqual(['a3.zip']);
+  });
+
+  it('keeps only so many backups not there on the list, the newest, so those removed by hand don’t add up', async () => {
+    const folder = temp('folder');
+    const gone = Array.from({ length: 4 * BACKUP_KEEP_MAX + 3 }, (_, i) => {
+      const f = put(folder, `g${i}.zip`, i);
+      rmSync(join(folder, f.name));
+      return f;
+    });
+    const r = await pruneBackups(folder, gone, 1);
+    expect(r.files).toEqual(gone.slice(3));
+  });
+
+  it('keeps a backup on the list that goes as it is read (a drive unplugged as it prunes)', async () => {
+    const folder = temp('folder');
+    const files = [put(folder, 'v1.zip', 1), put(folder, 'v2.zip', 2), put(folder, 'v3.zip', 3)];
     const real = fsp.open.bind(fsp);
     const spy = vi.spyOn(fsp, 'open').mockImplementation(((p: string, ...rest: unknown[]) => {
       if (basename(p) !== 'v2.zip') return (real as (...a: unknown[]) => Promise<unknown>)(p, ...rest);
-      rmSync(folder, { recursive: true });
       return Promise.reject(Object.assign(new Error('gone'), { code: 'ENOENT' }));
     }) as typeof fsp.open);
     try {
-      expect((await pruneBackups(folder, again, 1)).files).toEqual(again);
+      const r = await pruneBackups(folder, files, 1);
+      // v3 is the one kept; v2 couldn't be read, so stays listed; v1 is removed as one past the number.
+      expect(r.files.map((f) => f.name)).toEqual(['v2.zip', 'v3.zip']);
+      expect(readdirSync(folder).sort()).toEqual(['v2.zip', 'v3.zip']);
     } finally {
       spy.mockRestore();
     }
