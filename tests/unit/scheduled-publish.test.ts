@@ -46,10 +46,12 @@ const { PUBLISH_EMAIL } = await import('../../src/main/git/protocol');
 const { PUBLISH_BRANCH } = await import('../../src/main/publication');
 const { setScheduledCli } = await import('../../src/main/controller/export');
 const { readRemoteState, writeRemoteState } = await import('../../src/main/remote/binding');
-const { publishDue, readSyncFile, registerSyncPacks } = await import('../../src/main/sources/standalone');
+const { cli: runScript, publishDue, readSyncFile, registerSyncPacks } = await import('../../src/main/sources/standalone');
+const cli = runScript;
 const { buildSyncCli } = await import('../../scripts/sync-cli');
 const { listThemes, registerPacks } = await import('@catalogue/index');
-const { DUE_COMMITTER, SCHEDULED_KEY, SCHEDULED_WORKFLOW, scheduledWorkflow } = await import('@shared/scheduled-publish');
+const { DUE_COMMITTER, DUE_FLAG, SCHEDULED_KEY, SCHEDULED_WORKFLOW, scheduledWorkflow } = await import('@shared/scheduled-publish');
+const { scheduledSiteAt } = await import('@engine/publication-state');
 type GitRepository = import('../../src/main/git/protocol').GitRepository;
 type GitWorkerHandle = import('../../src/main/git/client').GitWorkerHandle;
 
@@ -74,10 +76,10 @@ const temp = (name: string) => {
   dirs.push(d);
   return d;
 };
-let cli = '';
+let bundle = '';
 beforeAll(async () => {
-  cli = await buildSyncCli();
-  setScheduledCli(async () => cli);
+  bundle = await buildSyncCli();
+  setScheduledCli(async () => bundle);
 }, 120_000);
 afterAll(() => {
   setScheduledCli(null);
@@ -264,14 +266,32 @@ describe('the scheduled publishing workflow', () => {
   });
 
   it('names a branch GitHub would read as an expression literally', () => {
-    const odd = 'release/${{github.token}}';
+    const odd = 'release/${{github.token}}/${{secrets.x}}';
     const text = scheduledWorkflow(odd);
     const wf = (load as (t: string) => any)(text);
     // GitHub reads `${{ '${{' }}` as the characters `${{`, so the value is the branch's name as it is.
-    expect(wf.jobs.publish.env.PUBLISH_BRANCH).toBe("release/${{ '${{' }}github.token}}");
-    expect(wf.jobs.publish.steps[0].with.ref).toBe("release/${{ '${{' }}github.token}}");
+    const escaped = "release/${{ '${{' }}github.token}}/${{ '${{' }}secrets.x}}";
+    expect(wf.jobs.publish.env.PUBLISH_BRANCH).toBe(escaped);
+    expect(wf.jobs.publish.steps[0].with.ref).toBe(escaped);
     // Only its comments, which GitHub never reads as expressions, name it as it is.
     expect(text.split('\n').filter((l) => !l.startsWith('#') && l.includes('${{') && !l.includes("${{ '${{' }}"))).toEqual([]);
+  });
+});
+
+describe('the website a scheduled publication shows', () => {
+  it('gives each synced entry back the ID its source has, which the documents carry no source for', () => {
+    let s = createStarterState('business', 'Pottery', false);
+    s = applyOperations(s, [
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_open', title: 'Open day', draft: false },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_later', title: 'Later', draft: false, publishAt: '2030-01-01T00:00:00Z' }
+    ]).state;
+    const now = Date.parse('2029-01-01T00:00:00Z');
+    const site = scheduledSiteAt(s, now, { en_open: 'rec_42', en_later: 'rec_43' });
+    expect(site.collections.posts.entries.en_open.source?.externalId).toBe('rec_42');
+    // The entry still waiting is not on the website yet.
+    expect(site.collections.posts.entries.en_later).toBeUndefined();
+    expect(scheduledSiteAt(s, Date.parse('2030-01-01T00:00:00Z')).collections.posts.entries.en_later).toBeDefined();
   });
 });
 
@@ -295,9 +315,14 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
     expect([...tree(site).keys()].filter((rel) => rel.includes('glaze-44444444'))).toEqual([]);
     // What runs it, recorded as showing no scheduled entry yet.
     expect(readFileSync(join(site, SCHEDULED_WORKFLOW), 'utf8')).toBe(scheduledWorkflow('main'));
-    expect(readFileSync(join(site, 'scripts/sync-sources.mjs'), 'utf8')).toBe(cli);
+    expect(readFileSync(join(site, 'scripts/sync-sources.mjs'), 'utf8')).toBe(bundle);
     expect(existsSync(join(site, 'scripts/sync-theme.json'))).toBe(true);
-    expect(manifestOf(site)[SCHEDULED_KEY]).toEqual({ live: [] });
+    const record = manifestOf(site)[SCHEDULED_KEY];
+    expect(record.live).toEqual([]);
+    // With what the generator made of the documents, file by file, for the next run to compare with.
+    expect(Object.keys(record.generated)).toEqual(expect.arrayContaining(['src/routes/blog/+page.svelte', 'static/sitemap.xml']));
+    expect(Object.keys(record.generated)).not.toContain(PAGE);
+    expect(record.externalIds).toBeUndefined();
     // Nothing else of the project's own setup goes with it: no `npm run sync`, no sources.
     expect(JSON.parse(readFileSync(join(site, 'package.json'), 'utf8')).scripts?.sync).toBeUndefined();
     expect(existsSync(join(site, 'siteorigin/sources'))).toBe(false);
@@ -315,20 +340,34 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
     expect(run.out).toContain('1 scheduled entry is waiting');
     expect(tree(site)).toEqual(untouched);
 
-    // At its time, every surface shows it in one run, its picture put in place, and the draft still nowhere.
-    registerSyncPacks((await readSyncFile(site)).themes, (await readSyncFile(site)).kept);
-    expect(await publishDue(site, { now: at - 1 })).toMatchObject({ published: [], waiting: 1, next: at });
-    expect(tree(site)).toEqual(untouched);
-    const due = await publishDue(site, { now: at });
-    expect(due).toMatchObject({ published: [{ id: 'en_kiln', title: TITLE }], waiting: 0 });
+    // At its time, the script's own entry (which reads the theme beside it) shows it on every surface in one run, its
+    // picture put in place, and the draft still nowhere.
+    registerPacks(listThemes().filter((t) => t.id !== 'foundation'));
+    const said: string[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation((line: string) => void said.push(line));
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(at - 1);
+      expect(await cli([DUE_FLAG, site], join(site, 'scripts/sync-sources.mjs'))).toBe(0);
+      expect(tree(site)).toEqual(untouched);
+      vi.setSystemTime(at);
+      expect(await cli([DUE_FLAG, site], join(site, 'scripts/sync-sources.mjs'))).toBe(0);
+    } finally {
+      vi.useRealTimers();
+      log.mockRestore();
+      registerPacks(listThemes());
+    }
+    expect(said).toContain(`Published “${TITLE}”.`);
     expect(readFileSync(join(site, PAGE), 'utf8')).toContain(TITLE);
     for (const rel of ['src/routes/blog/+page.svelte', 'static/sitemap.xml', 'static/rss.xml', 'static/llms.txt', SEARCH])
       expect(readFileSync(join(site, rel), 'utf8'), rel).toContain(rel === 'static/sitemap.xml' ? SLUG : TITLE);
     expect(readFileSync(join(site, KILN_FILE), 'utf8')).toBe(KILN_SVG);
-    expect(manifestOf(site)[SCHEDULED_KEY]).toEqual({ live: ['en_kiln'] });
+    expect(manifestOf(site)[SCHEDULED_KEY]).toMatchObject({ live: ['en_kiln'], generated: { [PAGE]: expect.any(String) } });
     expect(manifestOf(site).files[PAGE]).toBeDefined();
     expect(saying(site, DRAFT_PHRASE)).toEqual([]);
     // Run again, or later, it has nothing more to do.
+    const synced = await readSyncFile(site);
+    registerSyncPacks(synced.themes, synced.kept);
     const published = tree(site);
     expect(await publishDue(site, { now: at + 3_600_000 })).toMatchObject({ published: [], waiting: 0 });
     expect(tree(site)).toEqual(published);
@@ -352,6 +391,8 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
 
     // Turned on through the editor's request, the next publication carries them.
     expect(await c.gitRemoteSetScheduled({ bindingId: 'rb_ffffffffffffffffffffffff', on: true })).toMatchObject({ ok: false });
+    expect(await c.gitRemoteSetScheduled({ bindingId: BINDING, on: 'true' })).toMatchObject({ ok: false, code: 'invalid' });
+    expect((await readRemoteState(dir))!.binding.scheduledRebuild).toBeUndefined();
     expect(await c.gitRemoteSetScheduled({ bindingId: BINDING, on: true })).toMatchObject({ ok: true, remote: { scheduledRebuild: true } });
     expect((await readRemoteState(dir))!.binding.scheduledRebuild).toBe(true);
     expect(await c.preparePublication()).toMatchObject({ ok: true, changed: true });

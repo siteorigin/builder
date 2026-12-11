@@ -1057,19 +1057,12 @@ const namesAsset = (named: NameMatcher, rel: string) =>
  * documents still name, #2140).
  */
 export async function pruneWebsiteAssets(project: string, state: ProjectState, keep?: ReadonlySet<string>): Promise<AssetRecord[]> {
-  const site = await websiteFiles(project, state);
-  const candidates = site.files.filter(site.candidate);
+  const { candidates, used } = await websiteUse(project, state);
   if (!candidates.length) return [];
-  const named = await websiteNames(
-    project,
-    site,
-    candidates.map((rel) => basename(rel))
-  );
-  const photos = keptFiles(publishedGalleryFiles(state), candidates, libraryAssetFiles(state));
   const shipped = new Set<string>();
   const removed = new Set<string>();
   for (const rel of candidates) {
-    if (namesAsset(named, rel) || photos.has(rel) || keep?.has(rel)) shipped.add(rel);
+    if (used.has(rel) || keep?.has(rel)) shipped.add(rel);
     else {
       await fs.rm(join(project, rel));
       removed.add(rel);
@@ -1079,6 +1072,23 @@ export async function pruneWebsiteAssets(project: string, state: ProjectState, k
     const own = [a.file, ...(a.variants ?? []).map((v) => v.file)];
     return own.some((f) => removed.has(f)) && !own.some((f) => shipped.has(f));
   });
+}
+
+/**
+ * The files in static/ of the staged copy `project` that pruneWebsiteAssets could take away (`candidates`), and those
+ * of them the website of `state` uses (`used`): named by its files, or a published gallery's.
+ */
+export async function websiteUse(project: string, state: ProjectState): Promise<{ candidates: string[]; used: Set<string> }> {
+  const site = await websiteFiles(project, state);
+  const candidates = site.files.filter(site.candidate);
+  if (!candidates.length) return { candidates, used: new Set() };
+  const named = await websiteNames(
+    project,
+    site,
+    candidates.map((rel) => basename(rel))
+  );
+  const photos = keptFiles(publishedGalleryFiles(state), candidates, libraryAssetFiles(state));
+  return { candidates, used: new Set(candidates.filter((rel) => namesAsset(named, rel) || photos.has(rel))) };
 }
 
 /** The files of the library images the author directory shows as portraits (#4325): each one's original and its copies. */

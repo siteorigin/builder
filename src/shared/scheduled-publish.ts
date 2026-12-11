@@ -15,11 +15,19 @@ export const DUE_FLAG = '--due';
 /** The script the workflow runs (the export's sync script, SYNC_SCRIPT in main/export.ts). */
 export const DUE_SCRIPT = 'scripts/sync-sources.mjs';
 
-/**
- * Where such a publication records, in its generated-manifest.json, the scheduled entries its website's files show:
- * `{ live: [entry IDs] }`, scheduleClock's as the files were made, so a run knows which have come since.
- */
+/** Where such a publication records, in its generated-manifest.json, what its website's files show (ScheduledRecord). */
 export const SCHEDULED_KEY = 'scheduled';
+
+/**
+ * What SCHEDULED_KEY records: the scheduled entries on the website (`live`, by ID), the hash of each file the generator
+ * made of the documents for that website (`generated`, by path), so a run writes exactly the files that differ for the
+ * next, and the ID its source gives each synced entry (`externalIds`), which the documents carry no source for.
+ */
+export interface ScheduledRecord {
+  live: string[];
+  generated: Record<string, string>;
+  externalIds?: Record<string, string>;
+}
 
 /** Who the workflow's commits are by as Git records who made them: the app's marker, so the app knows them as publications. */
 export const DUE_COMMITTER = { name: 'SiteOrigin Builder', email: 'publish@siteorigin.invalid' } as const;

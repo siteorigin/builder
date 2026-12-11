@@ -6,6 +6,7 @@ import type { ProjectState } from '@shared/types';
 import { keptPublishedAddresses } from '@shared/collections';
 import { withoutShopSamples } from '@shared/shop-samples';
 import { creditedAuthorsOnly, publishedState } from './published-state';
+import { atScheduleMoment } from '@shared/generation-day';
 
 /**
  * The project as it is published: the published pages and entries alone (publishedState), every collection detached
@@ -84,4 +85,32 @@ export function publicationState(state: ProjectState): ProjectState {
   void _sources;
   void _published;
   return { ...rest, manifest, site, collections };
+}
+
+/**
+ * The website a publication that publishes its scheduled entries itself (#5510) shows at `at`, worked out from its own
+ * documents `docs` (publicationState's, the scheduled entries kept) as the app and the publication's script both make
+ * it: publicationState with the scheduled entries whose time has come by then, each synced entry given back the ID its
+ * source has for it (`externalIds`, by entry ID), which a template can show though the documents carry no source.
+ */
+export function scheduledSiteAt(docs: ProjectState, at: number, externalIds: Readonly<Record<string, string>> = {}): ProjectState {
+  const site = atScheduleMoment(at, () => publicationState(docs));
+  if (!Object.keys(externalIds).length) return site;
+  const collections = Object.fromEntries(
+    Object.entries(site.collections ?? {}).map(([id, c]) => [
+      id,
+      {
+        ...c,
+        entries: Object.fromEntries(
+          Object.entries(c.entries).map(([eid, e]) => [
+            eid,
+            Object.hasOwn(externalIds, eid)
+              ? { ...e, source: { sourceId: '', externalId: externalIds[eid], syncedAt: '', contentHash: '' } }
+              : e
+          ])
+        )
+      }
+    ])
+  );
+  return { ...site, collections };
 }

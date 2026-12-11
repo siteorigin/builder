@@ -16,6 +16,13 @@ const SVG_FILE = /^static\/assets\/[a-z0-9][a-z0-9-]*\.svg$/;
 /** The icon value naming library asset `assetId`. */
 export const assetIconValue = (assetId: string): string => `${ASSET_ICON_PREFIX}${assetId}`;
 
+/**
+ * Whether a text names library asset `id` as an icon (#2112): `asset:<id>` as a whole string, in any quotes (code writes
+ * it in any), its closing quote escaped too where code sits inside a document's JSON.
+ */
+export const namesSvgIcon = (text: string, id: string): boolean =>
+  ['"', "'", '`'].some((q) => text.includes(`${q}${assetIconValue(id)}${q}`) || text.includes(`${q}${assetIconValue(id)}\\${q}`));
+
 /** The asset ID an icon value names, when it is one in the `asset:<assetId>` form; whether that asset is fit to be one is isSvgIconAsset's. */
 export function parseAssetIcon(value: unknown): string | undefined {
   if (typeof value !== 'string' || !value.startsWith(ASSET_ICON_PREFIX)) return undefined;
