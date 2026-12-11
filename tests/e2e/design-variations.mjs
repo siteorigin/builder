@@ -324,10 +324,15 @@ try {
   assert.equal((await snapshot()).state.assets.assets.a_e2eshore, undefined);
   const kept = heads();
 
-  // Coastal's colors, every one of them.
+  // Coastal's colors, every one of them. Bold changed its brand too since the two branched, so that change is marked as
+  // made in both, and ticking all colors leaves it out (#5437): each is ticked on its own.
   await use(coastalId, /Choose changes/);
   const dialog = page().getByRole('dialog', { name: /^Choose changes from/ });
-  await dialog.getByRole('checkbox', { name: 'All colors' }).check();
+  await dialog.getByRole('button', { name: 'Show colors changes' }).click();
+  const brandRow = dialog.locator('[data-adopt-style="color.brand"]');
+  assert.equal(await brandRow.getAttribute('data-adopt-side'), 'both');
+  assert.equal(await brandRow.locator('.badge').textContent(), 'Changed in both');
+  for (const row of await dialog.locator('[data-adopt-group="color"] [data-adopt-style] input').all()) await row.check();
   await dialog.locator('[data-adopt-apply]').click();
   await dialog.waitFor({ state: 'detached' });
   await eventually(async () => assert.equal(await canvasHas(CORAL), true));
