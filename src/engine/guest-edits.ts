@@ -137,6 +137,15 @@ export function guestEditProblem(before: ProjectState, after: ProjectState): str
   return guestEntryChange(before, after) ?? guestDestinationChange(before, after) ?? (widgetChange(before, after) ? GUEST_WIDGET : null);
 }
 
+/**
+ * Why a guest may not take back (`undo`) or put back (`redo`) an edit of its own, made again over the project as it is
+ * now (`edit`: without it and with it), or null: what guestEditProblem refuses, and an Undo that brings back an embedded
+ * widget's code the site no longer holds (the host removed the rest of it since, say), which adds it again.
+ */
+export function guestStepProblem(direction: 'undo' | 'redo', edit: { before: ProjectState; after: ProjectState }): string | null {
+  return guestEditProblem(edit.before, edit.after) ?? (direction === 'undo' && widgetChange(edit.after, edit.before) ? GUEST_WIDGET : null);
+}
+
 const own = <T>(record: Record<string, T> | undefined, key: string): T | undefined =>
   record && typeof record === 'object' && Object.hasOwn(record, key) ? record[key] : undefined;
 

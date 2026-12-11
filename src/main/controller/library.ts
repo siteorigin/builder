@@ -936,7 +936,7 @@ export class LibraryCoordinator {
               if (review)
                 return {
                   ok: false,
-                  message: `“${name}” would ${review.widgets && !review.changes.length ? 'add an embedded widget’s scripts to the site' : 'change where a contact form sends its messages'}, which only the author decides. Ask them to insert it from Insert, where their saved components are listed.`
+                  message: `“${name}” would ${[review.changes.length ? 'change where a contact form sends its messages' : '', review.widgets ? 'add an embedded widget’s scripts to the site' : ''].filter(Boolean).join(' and ') || 'change where a contact form sends its messages'}, which only the author decides. Ask them to insert it from Insert, where their saved components are listed.`
                 };
               // Refused for what it is or where it goes; a conflict with the files on disk is no fault of the place.
               const rejected = r.error?.code === 'VALIDATION_FAILED' || r.error?.code === 'INVALID_ARGUMENT';

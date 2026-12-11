@@ -184,9 +184,11 @@ function FormRoutingList({ prompt }: { prompt: FormRoutingPrompt }) {
           aria-label={`Embedded widget from ${w.hosts.join(', ')}`}
         >
           <h3 className="confirm-routing-title">Embedded widget from {w.hosts.join(', ')}</h3>
-          <ul className="confirm-consent-loads">
+          <ul className="confirm-consent-loads confirm-widget-scripts">
             {w.scripts.map((src, j) => (
-              <li key={j}>{markup(src)}</li>
+              <li key={j} className="confirm-routing-value">
+                {markup(src)}
+              </li>
             ))}
           </ul>
           <p className="confirm-routing-note">These scripts run in every visitor’s browser on the published website.</p>

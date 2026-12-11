@@ -21,7 +21,7 @@ const { createStarterState } = await import('@catalogue/starters');
 const { applyOperations } = await import('@pipeline/apply');
 const { checkEmbedUrl, embedFieldNotes, parseEmbedUrl, parseWidget } = await import('@shared/embed');
 const { siteWidgets, widgetChange, GUEST_WIDGET } = await import('@engine/widgets');
-const { guestEditProblem } = await import('@engine/guest-edits');
+const { guestEditProblem, guestStepProblem } = await import('@engine/guest-edits');
 const { formRoutingPrompt, formRoutingQuestion, formRoutingRefusal, formRoutingReview } = await import('@engine/form-routing');
 const { consentChange } = await import('@pipeline/consent-review');
 const { consentPolicy, showsConsent, widgetHosts } = await import('@generator/privacy-consent');
@@ -272,17 +272,62 @@ describe('a batch that adds a widget', () => {
     expect(guestEditProblem(before, after)).toBe(GUEST_WIDGET);
     expect(guestEditProblem(after, withEmbed(after, CALENDLY).state)).toBeNull();
     expect(guestEditProblem(after, before)).toBeNull();
+    // Another widget beside one the host placed is still new.
+    expect(guestEditProblem(after, withEmbed(after, ELFSIGHT).state)).toBe(GUEST_WIDGET);
+  });
+
+  it('is refused for a guest’s Undo that brings back a widget the host has since removed everywhere else', () => {
+    // The host's widget on Home and About; the guest removed Home's copy, then the host removed About's.
+    const start = blank();
+    const aboutId = 'pg_about';
+    const about = applyOperations(start, [{ type: 'page.create', pageId: aboutId, title: 'About', route: '/about/' }]);
+    const both = withEmbed(about.state, CALENDLY);
+    const onAbout = applyOperations(both.state, [
+      {
+        type: 'node.insert',
+        owner: { kind: 'page', id: aboutId },
+        parentId: null,
+        componentId: 'block.embed',
+        props: { url: CALENDLY, title: 'Book' }
+      }
+    ]);
+    const aboutNode = onAbout.results[0].nodeId as string;
+    const removeHome = { type: 'node.remove', owner: home(start), nodeId: both.nodeId } as const;
+    const guestRemoved = applyOperations(onAbout.state, [removeHome]).state;
+    const hostRemoved = applyOperations(guestRemoved, [
+      { type: 'node.remove', owner: { kind: 'page', id: aboutId }, nodeId: aboutNode }
+    ]).state;
+    // The guest's Undo of its removal, over each project: `before` is the project as the Undo would leave it.
+    expect(guestStepProblem('undo', { before: withEmbed(hostRemoved, CALENDLY).state, after: hostRemoved })).toBe(GUEST_WIDGET);
+    // While the host's copy on About is there, bringing Home's back adds nothing new.
+    expect(guestStepProblem('undo', { before: onAbout.state, after: guestRemoved })).toBeNull();
+    // A Redo of the removal takes the widget away again, which a guest may.
+    expect(guestStepProblem('redo', { before: onAbout.state, after: guestRemoved })).toBeNull();
   });
 
   it('is asked about in the app’s words, naming every script', () => {
     const change = widgetChange(blank(), withEmbed(blank(), CALENDLY).state)!;
     expect(formRoutingQuestion([], { widgets: change }).text).toBe(
-      'Let the assistant change which scripts your embedded widgets load? An embedded widget is added. Its scripts load from assets.calendly.com and run in every visitor’s browser on the published website.'
+      'Let the assistant change which scripts your embedded widgets load? An embedded widget is added. Its script (https://assets.calendly.com/assets/external/widget.js) runs in every visitor’s browser on the published website.'
     );
     expect(formRoutingRefusal([], { widgets: change })).toBe(
       'Only the user can allow an embedded widget to be added or its code changed: its scripts, from assets.calendly.com, would run in every visitor’s browser. Nothing in this batch was applied.'
     );
     expect(formRoutingPrompt([], { widgets: change }).widgets).toEqual({ added: change.added });
+    // Every script of every widget, in full, in the question a typed yes answers; several widgets are several changes.
+    const two =
+      '<div id="w"></div><script src="https://cdn.example/a.js?v=1"></script><script src="https://cdn.example/b.js" defer></script>';
+    const both = widgetChange(blank(), withEmbed(withEmbed(blank(), CALENDLY).state, two).state)!;
+    expect(both.added).toHaveLength(2);
+    const asked = formRoutingQuestion([], { widgets: both });
+    expect(asked.text).toContain(
+      'Their scripts (https://assets.calendly.com/assets/external/widget.js, https://cdn.example/a.js?v=1, https://cdn.example/b.js) run'
+    );
+    expect(asked.allow).toBe('Allow these changes');
+    expect(formRoutingPrompt([], { widgets: both }).widgets?.added.map((w) => w.scripts)).toEqual([
+      ['https://assets.calendly.com/assets/external/widget.js'],
+      ['https://cdn.example/a.js?v=1', 'https://cdn.example/b.js']
+    ]);
     // A review that carries anything but strings for its scripts is no review.
     const review = { id: 'r', operations: 'o', changes: [], widgets: { added: change.added } };
     expect(formRoutingReview({ code: 'SCOPE_MISMATCH', details: { formRouting: review } })?.widgets).toEqual({ added: change.added });
@@ -329,7 +374,15 @@ describe('an AI batch that adds a widget', () => {
     });
     expect(s.revision).toBe(0);
     expect(siteWidgets(s.state).size).toBe(0);
-    const allowed = await s.apply({ operations: ops }, { ...AI, formRouting: s.grantFormRouting(review.id)! });
+    // A grant for this widget allows no other, and is used up by trying.
+    const grant = s.grantFormRouting(review.id)!;
+    const other: EditOperation[] = [
+      { type: 'node.insert', owner: home(start), parentId: null, componentId: 'block.embed', props: { url: ELFSIGHT, title: 'Reviews' } }
+    ];
+    expect((await s.apply({ operations: other }, { ...AI, formRouting: grant })).error?.code).toBe('SCOPE_MISMATCH');
+    expect(siteWidgets(s.state).size).toBe(0);
+    const again = formRoutingReview((await s.apply({ operations: ops }, AI)).error)!;
+    const allowed = await s.apply({ operations: ops }, { ...AI, formRouting: s.grantFormRouting(again.id)! });
     expect(allowed.error).toBeUndefined();
     expect([...siteWidgets(s.state).keys()]).toEqual([CALENDLY.trim()]);
     await s.close();

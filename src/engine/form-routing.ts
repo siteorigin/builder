@@ -632,7 +632,7 @@ export function formRoutingQuestion(
   for (const c of changes) counts.set(describe(c), (counts.get(describe(c)) ?? 0) + 1);
   const lines = [...counts].map(([text, n]) => (n > 1 ? `${text.slice(0, -1)}, on ${n} forms.` : text));
   const manyForms = lines.length > 1 || [...counts.values()].some((n) => n > 1);
-  const many = manyForms || lines.length + (headCode ? 1 : 0) + (search ? 1 : 0) + (consent ? 1 : 0) + (widgets ? 1 : 0) > 1;
+  const many = manyForms || lines.length + (headCode ? 1 : 0) + (search ? 1 : 0) + (consent ? 1 : 0) + (widgets?.added.length ?? 0) > 1;
   const allow = many ? 'Allow these changes' : 'Allow this change';
   const forms = lines.length ? `where your contact ${manyForms ? 'forms send' : 'form sends'} visitors’ messages` : '';
   const what = listed(

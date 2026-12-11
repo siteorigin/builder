@@ -25,7 +25,7 @@ import {
   type LiveProjectSnapshot,
   type LiveSnapshotSource
 } from '@shared/live/snapshot';
-import { guestEditProblem, reroutedForm } from '@engine/guest-edits';
+import { guestEditProblem, guestStepProblem, reroutedForm } from '@engine/guest-edits';
 import { frozen } from '@engine/draft';
 import { narrower, type GuestRole } from '@shared/live/limits';
 import { NO_LIVE_HISTORY, type LiveHistoryOffer, type LiveHistoryState } from '@shared/live/messages';
@@ -684,9 +684,8 @@ export class SnapshotFeed {
     const reason = (why: string) => `Nothing was ${verb}: ${why.charAt(0).toLowerCase()}${why.slice(1)}`;
     const access = accessProblem(entry.guestAccess, guest, label, direction);
     if (access) return denied(`Nothing was ${verb}: ${access}`);
-    const problem = guestEditProblem(edit.before, edit.after);
+    const problem = guestStepProblem(direction, edit);
     if (problem) return denied(reason(problem));
-    // An Undo's `before` is the project as it would leave it, `after` the project now.
     const form = then && reroutedForm(edit.after, edit.before, then);
     if (form)
       return denied(

@@ -290,9 +290,9 @@ const namesTemplate = (v: unknown, depth = 0): boolean =>
 const EARLY_SAVE_WAITS = 'Your edit can be saved once the AI request ends.';
 /** Why a change that is not an AI request's own is refused in a variation's draft (#5176). */
 const DRAFT_REFUSED = 'That change can’t be made in a variation’s draft.';
-/** Why a variation's draft never changes what only the author may allow (#1128, #2048, #2269, #3615), on the site itself. */
+/** Why a variation's draft never changes what only the author may allow (#1128, #2048, #2269, #3615, #5511), on the site itself. */
 const DRAFT_FORM_ROUTING =
-  'A variation can’t change where a contact form sends, the site’s head code, where Site search sends searches or how the site asks visitors for consent: only the author can allow that, on the site they are working on. Leave it as it is in this variation.';
+  'A variation can’t change where a contact form sends, the site’s head code, where Site search sends searches, how the site asks visitors for consent or which embedded widgets it runs: only the author can allow that, on the site they are working on. Leave it as it is in this variation.';
 
 /**
  * Why the author's held edit (`ops`, made where each field it writes held `base`) cannot be saved while the AI waits

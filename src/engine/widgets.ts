@@ -67,12 +67,16 @@ export function widgetChange(before: ProjectState, after: ProjectState): WidgetC
   };
 }
 
-/** What a review says of new widgets, in the app's words and never the model's. */
+/**
+ * What a review says of new widgets, in the app's words and never the model's: every script address whole, since a
+ * typed yes allows what the question says without the dialog that lists them.
+ */
 export function widgetText(change: Pick<WidgetChange, 'added'>): string {
-  const hosts = [...new Set(change.added.flatMap((w) => w.hosts))];
+  const scripts = [...new Set(change.added.flatMap((w) => w.scripts))];
   const many = change.added.length > 1;
-  return `${many ? 'Embedded widgets are' : 'An embedded widget is'} added. ${many ? 'Their' : 'Its'} scripts load from ${hosts.join(', ')} and run in every visitor’s browser on the published website.`;
+  const plural = scripts.length > 1;
+  return `${many ? 'Embedded widgets are' : 'An embedded widget is'} added. ${many ? 'Their' : 'Its'} ${plural ? 'scripts' : 'script'} (${scripts.join(', ')}) ${plural ? 'run' : 'runs'} in every visitor’s browser on the published website.`;
 }
 
 /** Why a live session's guest may not make a batch that leaves new widget snippets (widgetChange). */
-export const GUEST_WIDGET = 'Only the host can add an embedded widget or change one’s code.';
+export const GUEST_WIDGET = 'Only the host can add an embedded widget or change one’s code. Ask them to add it.';

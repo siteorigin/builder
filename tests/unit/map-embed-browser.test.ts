@@ -128,7 +128,7 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
     hosts: string[];
   }
 
-  async function open(props: Record<string, unknown>, opts: { editor?: boolean } = {}): Promise<Opened> {
+  async function open(props: Record<string, unknown>, opts: { editor?: boolean; before?: string } = {}): Promise<Opened> {
     const page = await browser.newPage();
     const hosts: string[] = [];
     const site = `<!doctype html><html><head></head><body><div id="app"></div></body></html>`;
@@ -146,6 +146,9 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
         });
       }
       hosts.push(route.request().url());
+      // A widget's script says it ran; anything else is a provider's page.
+      if (url.pathname.endsWith('.js'))
+        return route.fulfill({ contentType: 'text/javascript', body: 'window.__widgetRan = (window.__widgetRan || 0) + 1;' });
       return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Provider</title><button>Inside</button>' });
     });
     await page.goto(`${ORIGIN}/`);
@@ -157,6 +160,7 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
     }
     await frame.addScriptTag({ url: '/app.js', type: 'module' });
     await frame.waitForFunction('typeof window.mountFrame === "function"');
+    if (opts.before) await frame.evaluate(opts.before);
     await frame.evaluate(`window.mountFrame(${JSON.stringify(props)})`);
     if (opts.editor) {
       await frame.addScriptTag({ url: '/bridge.js', type: 'module' });
@@ -317,11 +321,24 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
         expect(await mount.getAttribute('style')).toBe('min-width: 320px; height: 700px');
         expect(await site.locator('.so-embed__widget script').getAttribute('src')).toBe(WIDGET_SCRIPT);
         await expect.poll(() => hosts).toEqual([WIDGET_SCRIPT]);
+        await expect.poll(() => site.evaluate('window.__widgetRan')).toBe(1);
         if (clickToLoad)
           await expect.poll(() => site.evaluate(`!!document.activeElement?.classList.contains('so-embed__widget')`)).toBe(true);
       } finally {
         await page.close();
       }
+    }
+    // A visitor who accepted on an earlier page gets the widget at once, with no banner in its place.
+    const accepted = await open(
+      { kind: 'embed', url: WIDGET, title: 'Book a call', clickToLoad: false },
+      { before: `document.documentElement.setAttribute('data-so-consent-choice', 'accept')` }
+    );
+    try {
+      await expect.poll(() => accepted.site.locator('.so-embed__widget .calendly-inline-widget').count()).toBe(1);
+      expect(await accepted.site.locator('[data-so-consent="open"]').count()).toBe(0);
+      await expect.poll(() => accepted.site.evaluate('window.__widgetRan')).toBe(1);
+    } finally {
+      await accepted.page.close();
     }
     // The editor's frame says where the widget's scripts load from, and runs none of them.
     const { page, site, hosts } = await open({ kind: 'embed', variant: 'dev', url: WIDGET, title: 'Book a call', clickToLoad: false });
