@@ -364,7 +364,12 @@ describe('an Airtable table', () => {
       ].map(namesPathSignedHost)
     ).toEqual([true, true, true, false, false]);
     // A host that only begins with Airtable's is another's.
-    for (const other of ['https://airtableusercontent.com.example.org/docs?lang=en', 'https://airtableusercontent.com@example.org/docs'])
+    for (const other of [
+      'https://airtableusercontent.com.example.org/docs?lang=en',
+      'https://airtableusercontent.com@example.org/docs',
+      `u=${enc('https://airtableusercontent.com@example.org/docs')}`,
+      `u=${twice('https://airtableusercontent.com@example.org/docs')}`
+    ])
       expect(unsignedText(other)).toBe(other);
     // Encoded once, though its file's name holds an escape.
     expect(unsignedText(`u=${enc(`${signed}?label=100%`)}`)).toBe(`u=${enc(S)}`);
