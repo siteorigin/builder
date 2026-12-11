@@ -56,6 +56,11 @@ async function makeProject(): Promise<string> {
     JSON.stringify({ schemaVersion: SCHEMA_VERSION, description: 'The shop', notes: 'Client: Ana' })
   );
   writeFileSync(join(dir, '.env'), 'SECRET=1\n');
+  // What an editor leaves of private files.
+  writeFileSync(join(dir, '.env~'), 'SECRET=1\n');
+  mkdirSync(join(dir, 'keys'), { recursive: true });
+  writeFileSync(join(dir, 'keys', 'client.pem~'), 'KEY');
+  writeFileSync(join(dir, 'keys', '#.npmrc#'), 'TOKEN');
   mkdirSync(join(dir, 'node_modules', 'x'), { recursive: true });
   writeFileSync(join(dir, 'node_modules', 'x', 'index.js'), '');
   // A vendored checkout with its own Git history and remotes.
@@ -100,6 +105,7 @@ describe('a backup ZIP file', () => {
     expect(paths.some((p) => p.startsWith('node_modules/'))).toBe(false);
     expect(paths.some((p) => p.split('/').includes('.git'))).toBe(false);
     expect(paths).not.toContain('.env');
+    for (const copy of ['.env~', 'keys/client.pem~', 'keys/#.npmrc#']) expect(paths).not.toContain(copy);
 
     // File › Open Project's own unpacking, then the project read from it.
     const opened = await unpackProject(join(folder, name), read, temp('restore'), 'storefront');

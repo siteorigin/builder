@@ -160,7 +160,7 @@ const NAMED_AFTER_CREDENTIALS = new RegExp(`(${CREDENTIAL_STEMS.join('|')}).*\\.
  * snapshot keeps what it holds for good, so a public file named after them stays out too. A file's name only: a
  * folder's is never stripped, and a canonical document is never one.
  */
-function copyOfPrivate(folded: string): boolean {
+export function copyOfPrivate(folded: string): boolean {
   const bare = folded.replace(EDITOR_SUFFIX, '').replace(/^\.?#/, '');
   if (bare && bare !== folded && isPrivateFileName(bare)) return true;
   return NAMED_AFTER_CREDENTIALS.test(folded);

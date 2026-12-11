@@ -25,9 +25,10 @@ import { slugify } from '@shared/routes';
 import { zipDirectory } from '../zip';
 import { extractEntries, isLocalState, readProjectZip } from '../unzip';
 import { coreValidation } from '../../pipeline/validate';
-import { readProject } from './documents';
+import { isCanonicalPath, readProject } from './documents';
 import { atomicWrite, safeJoin, syncDir } from './fsutil';
 import { FATAL_CODES } from './session-shared';
+import { copyOfPrivate, foldName } from './snapshot-inventory';
 
 /** One backup this computer wrote and recorded: the folder it went to, its name there, its size and its SHA-256. */
 export interface BackupFile {
@@ -139,11 +140,15 @@ export async function sha256(file: string): Promise<string> {
   return h.digest('hex');
 }
 
-/** Remove, at any depth, what opening a project ZIP file leaves out as another computer's own (isLocalState). */
+/**
+ * Remove, at any depth, what opening a project ZIP file leaves out as another computer's own (isLocalState), and the
+ * copies an editor leaves of a private file (`.env~`, `client.pem~`, `#.npmrc#`), which the project copy keeps: a
+ * backup goes to a folder others may read, a cloud drive's shared one among them.
+ */
 async function removeLocalState(root: string, rel = ''): Promise<void> {
   for (const e of await fs.readdir(join(root, rel), { withFileTypes: true })) {
     const inner = rel ? `${rel}/${e.name}` : e.name;
-    if (isLocalState(inner)) {
+    if (isLocalState(inner) || (!e.isDirectory() && copyOfPrivate(foldName(e.name)) && !isCanonicalPath(inner))) {
       // In a read-only folder of the project (this app's copy of it, as it is): made writable first, so it goes.
       await fs.chmod(join(root, rel), 0o700).catch(() => undefined);
       await removeTree(join(root, inner));
