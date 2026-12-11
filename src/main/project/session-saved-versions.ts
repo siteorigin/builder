@@ -799,9 +799,9 @@ function ownerMoved(session: SavedVersionsHost, named: string | null | undefined
   return named !== undefined && named !== session.designOwner;
 }
 
-/** What a restore says when another conversation's design branch took the canvas after Restore was pressed (#5438). */
+/** What a restore says when another conversation's design branch holds the canvas than the review named (#5438). */
 export const RESTORE_OWNER_MOVED =
-  'The design branch on the canvas changed after you pressed Restore, so nothing was restored. Check the review, then restore again.';
+  'The design branch on the canvas changed before this version could be restored, so nothing was restored. Check the review, then restore again.';
 
 /**
  * Save a named version for the AI request `runId`, which the author asked for (#1406). Only a run that has changed
