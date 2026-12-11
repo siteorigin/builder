@@ -18,7 +18,7 @@ import {
   Upload
 } from 'lucide-react';
 import { describeDraftLink, expiredHeaderNotices, publicUrlNote, publicationIds, type DraftLink } from '@generator/checks';
-import { placesBuiltinForms } from '@generator/builtin-forms';
+import { publishesBuiltinForms } from '@generator/builtin-forms';
 import type { PageDoc, ProjectState, SiteDoc } from '@shared/types';
 import {
   BUILD_FAILED_UNPLACED,
@@ -1106,7 +1106,7 @@ function withBuiltinForms<T extends ServerCode>(code: T | null, forms: boolean):
 /** Whether the project as it is now places a form that sends with the site's built-in form handler. */
 function builtinFormsNow(): boolean {
   const state = getState().snapshot?.state;
-  return !!state && placesBuiltinForms(state);
+  return !!state && publishesBuiltinForms(state);
 }
 
 function useStaticExportEndpoints(opening: string | undefined): {
@@ -1410,7 +1410,7 @@ export function ExportModal() {
   } = useStaticExportEndpoints(workspaceKey);
   // A form that sends with the site's built-in form handler (#5503) needs a server as the site's own code does: the
   // pick reads it from the project as it is, beside the scan of its code.
-  const builtinForms = useMemo(() => !!state && placesBuiltinForms(state), [state]);
+  const builtinForms = useMemo(() => !!state && publishesBuiltinForms(state), [state]);
   const serverCode = useMemo(() => withBuiltinForms(scannedCode, builtinForms), [scannedCode, builtinForms]);
   // The export's warning is a static website's alone: a Node.js server answers the endpoints.
   const serverEndpoints = node ? NO_ROUTES : staticRoutes;

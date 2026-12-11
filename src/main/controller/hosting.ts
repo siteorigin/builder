@@ -14,8 +14,7 @@ import type { HandoverPublication, ProjectState } from '@shared/types';
 import type { WebServerHostReport } from '@shared/web-server-app';
 import { formPrint, formTestPage, formTestPages, websiteForms } from '@pipeline/website-forms';
 import { isHoldingWebsite } from '@generator/holding';
-import { placesBuiltinForms } from '@generator/builtin-forms';
-import { publishedState } from '@engine/published-state';
+import { publishesBuiltinForms } from '@generator/builtin-forms';
 import { PUBLISH_HISTORY_FILE, publishSlot, readPublishRecords, type PublishSlot } from '../publish-status';
 import { NODE_SERVER_MIN_VERSION, publishDeployTarget, runsOnNode } from '@shared/deploy-target';
 import {
@@ -3359,7 +3358,7 @@ export class HostingPublishing {
       if (mode === 'static') {
         const hook = s.ownServerHook();
         // A form that sends with the built-in form handler needs a server as the site's own code does (#5503).
-        const forms = placesBuiltinForms(publishedState(s.state));
+        const forms = publishesBuiltinForms(s.state);
         if (
           (hook || forms) &&
           publishDeployTarget(
@@ -3895,7 +3894,7 @@ export class HostingPublishing {
       if (mode === 'static') {
         const hook = s.ownServerHook();
         // A form that sends with the built-in form handler needs a server as the site's own code does (#5503).
-        const forms = placesBuiltinForms(publishedState(s.state));
+        const forms = publishesBuiltinForms(s.state);
         if (
           (hook || forms) &&
           publishDeployTarget(

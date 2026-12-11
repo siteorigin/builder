@@ -36,7 +36,13 @@ import {
 import { pickedDeployTarget } from '@shared/deploy-target';
 import { installComponent, makeInstance } from '@engine/install';
 import { generateProject, RUNTIME_DIR } from '@generator/index';
-import { BUILTIN_FORM_ENDPOINT_FILE, builtinFormEnvNames, builtinForms, placesBuiltinForms } from '@generator/builtin-forms';
+import {
+  BUILTIN_FORM_ENDPOINT_FILE,
+  builtinFormEnvNames,
+  builtinForms,
+  placesBuiltinForms,
+  publishesBuiltinForms
+} from '@generator/builtin-forms';
 import { formServiceHostWarning, hostFormNotes, sendsNowhereOn } from '@pipeline/website-forms';
 
 const SITE_KEY_BEFORE = `	const siteKey = $derived(connected && /^https:\\/\\//i.test(action ?? '') ? String(turnstileSiteKey ?? '').trim() : '');`;
@@ -215,7 +221,7 @@ describe('the endpoint a site is generated with', () => {
 
   it('asks every message for a token where every built-in form has the check', () => {
     const s = siteWith({ provider: 'builtin', fields: FIELDS, turnstileSiteKey: '0x4AAAAAAA' }, 'node');
-    expect(builtinForms(s)).toEqual({ placed: true, someChecked: true, allChecked: true });
+    expect(builtinForms(s)).toEqual({ placed: true, someChecked: true, shown: true, allChecked: true });
     expect(generateProject(s).get(BUILTIN_FORM_ENDPOINT_FILE)).toContain('const EVERY_FORM_CHECKED = true;');
     expect(builtinFormEnvNames(s)).toContain('SITEORIGIN_TURNSTILE_SECRET_KEY');
     // One without it, anywhere, leaves it to each message's own form.
@@ -224,7 +230,32 @@ describe('the endpoint a site is generated with', () => {
     const other = makeInstance(def, { provider: 'builtin', fields: FIELDS });
     page.nodes[other.id] = other;
     page.rootIds.push(other.id);
-    expect(builtinForms(s)).toEqual({ placed: true, someChecked: true, allChecked: false });
+    expect(builtinForms(s)).toEqual({ placed: true, someChecked: true, shown: true, allChecked: false });
+  });
+
+  it('asks for a token by what the website shows: a form in a design nothing places, or on a draft, doesn’t count', () => {
+    const s = siteWith({ provider: 'builtin', fields: FIELDS, turnstileSiteKey: '0x4AAAAAAA' }, 'node');
+    const def = Object.values(s.components).find((d) => sendsToBuiltIn(d))!;
+    const unchecked = makeInstance(def, { provider: 'builtin' });
+    s.components.unused = {
+      ...def,
+      id: 'unused',
+      kind: 'managed',
+      source: undefined,
+      tree: { rootIds: [unchecked.id], nodes: { [unchecked.id]: unchecked } }
+    } as ComponentDefinition;
+    expect(builtinForms(s)).toMatchObject({ placed: true, shown: true, allChecked: true });
+    // A site key bound from outside may be empty, so its form may show no check.
+    const bound = siteWith({ provider: 'builtin', turnstileSiteKey: { $prop: 'siteKey' } }, 'node');
+    expect(builtinForms(bound)).toMatchObject({ shown: true, someChecked: true, allChecked: false });
+  });
+
+  it('publishes with a server only for what the website shows', () => {
+    const s = siteWith({ provider: 'builtin', fields: FIELDS });
+    expect(publishesBuiltinForms(s)).toBe(true);
+    // Coming soon: visitors get the holding page alone, which has no forms.
+    s.site.visibility = 'coming-soon';
+    expect(publishesBuiltinForms(s)).toBe(false);
   });
 
   it('finds a form however it is placed: inside a design too', () => {
@@ -282,15 +313,18 @@ describe('the endpoint with a message', () => {
   type Post = (event: unknown) => Promise<Response>;
 
   /** The endpoint as SvelteKit would load it, with `env` as the server's environment. Each call loads a fresh copy. */
-  async function endpoint(env: Record<string, string>, props: Record<string, unknown> = {}): Promise<Post> {
+  async function endpoint(env: Record<string, string>, props: Record<string, unknown> = {}, paths = 'absolute'): Promise<Post> {
     const s = siteWith({ provider: 'builtin', formName: 'contact', fields: FIELDS, ...props }, 'node');
     const source = generateProject(s).get(BUILTIN_FORM_ENDPOINT_FILE)!;
     mkdirSync(resolve('.tmp'), { recursive: true });
     const dir = mkdtempSync(join(resolve('.tmp'), 'builtin-forms-'));
     roots.push(dir);
     writeFileSync(join(dir, 'env.js'), `export const env = ${JSON.stringify(env)};\n`);
-    // Published under /studio.
-    writeFileSync(join(dir, 'paths.js'), `export const resolve = (path) => '/studio' + path;\n`);
+    // Published under /studio, as SvelteKit resolves an address there: whole, or (relative paths) from the endpoint's.
+    writeFileSync(
+      join(dir, 'paths.js'),
+      paths === 'absolute' ? `export const resolve = (path) => '/studio' + path;\n` : `export const resolve = (path) => '../..' + path;\n`
+    );
     writeFileSync(
       join(dir, 'endpoint.mjs'),
       source.replace("from '$env/dynamic/private'", "from './env.js'").replace("from '$app/paths'", "from './paths.js'")
@@ -382,7 +416,7 @@ describe('the endpoint with a message', () => {
   it('drops a message whose honeypot is filled in, telling the sender nothing', async () => {
     const POST = await endpoint(EMAIL);
     const calls = outbound();
-    const response = await POST(post(Object.entries({ ...good }).concat([['_gotcha', 'http://spam.example']])));
+    const response = await POST(post([['_gotcha', 'http://spam.example'], ...Object.entries(good)]));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });
     expect(calls).toHaveLength(0);
@@ -397,9 +431,21 @@ describe('the endpoint with a message', () => {
       ok: false,
       error: { code: 'required_fields', message: 'Fill in the required fields.', fields: ['name', 'email'] }
     });
+    const group = specOf('g', [{ name: 'rooms', type: 'checkboxes', required: true }]);
+    const second = await POST(
+      post(
+        [
+          ['form-name', group],
+          ['rooms', ''],
+          ['rooms', 'Hall']
+        ],
+        { from: '3' }
+      )
+    );
+    expect(second.status).toBe(200);
     const onlyName = await POST(post({ 'form-name': SPEC, email: 'ana@example.com' }, { from: '2' }));
     expect(((await onlyName.json()) as { error: { fields: string[] } }).error.fields).toEqual(['name']);
-    expect(calls).toHaveLength(0);
+    expect(calls).toHaveLength(1);
   });
 
   it('limits how often one visitor sends', async () => {
@@ -409,6 +455,7 @@ describe('the endpoint with a message', () => {
     const limited = await POST(post(good));
     expect(limited.status).toBe(429);
     expect(Number(limited.headers.get('retry-after'))).toBeGreaterThan(55);
+    expect(Number(limited.headers.get('retry-after'))).toBeLessThanOrEqual(60);
     // Another visitor sends all the same.
     expect((await POST(post(good, { from: '198.51.100.7' }))).status).toBe(200);
   });
@@ -429,6 +476,12 @@ describe('the endpoint with a message', () => {
     const at = post(good);
     const json = new Request(at.request.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
     for (let i = 0; i < 6; i++) expect((await POST({ ...at, request: json.clone() })).status).toBe(415);
+    const declared = new Request(at.request.url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', 'content-length': '70000' },
+      body: 'x=1'
+    });
+    for (let i = 0; i < 6; i++) expect((await POST({ ...at, request: declared.clone() })).status).toBe(413);
     // None of them counted against the visitor.
     expect((await POST(post(good))).status).toBe(200);
     expect(calls).toHaveLength(1);
@@ -442,21 +495,28 @@ describe('the endpoint with a message', () => {
     expect(await unknown('contact')).toBe('unknown_form');
     expect(await unknown(JSON.stringify({ name: 'x', fields: [['_gotcha', 'Trap', 'text', false]] }))).toBe('unknown_form');
     expect(await unknown(JSON.stringify({ name: 'x', fields: [['a'], ['a']] }))).toBe('unknown_form');
-    const long = await POST(post({ ...good, message: 'x'.repeat(70000) }, { from: '1' }));
-    expect(long.status).toBe(413);
+    expect(await unknown(JSON.stringify({ name: 'x', fields: Array.from({ length: 101 }, (_, i) => [`f${i}`]) }))).toBe('unknown_form');
+    // A long name the editor allows is a field like any other.
+    const key = 'k'.repeat(300);
+    const long = await POST(post({ 'form-name': specOf('x', [{ name: key, required: true }]), [key]: 'yes' }, { from: 'long-key' }));
+    expect(long.status).toBe(200);
+    const huge = await POST(post({ ...good, message: 'x'.repeat(70000) }, { from: '1' }));
+    expect(huge.status).toBe(413);
     const file = await POST(post([...Object.entries(good), ['cv', new File(['hello'], 'cv.txt')]], { from: '2' }));
     expect(file.status).toBe(415);
     const twice = await POST(post([...Object.entries(good), ['email', 'other@example.com']], { from: '3' }));
     expect(twice.status).toBe(400);
-    expect(calls).toHaveLength(0);
+    expect(calls).toHaveLength(1);
   });
 
   it('says when the server has nowhere to deliver to, naming no value', async () => {
-    for (const env of [
+    const envs: Array<Record<string, string>> = [
       { SITEORIGIN_FORM_WEBHOOK_URL: 'http://hooks.example.com/forms' },
       { SITEORIGIN_FORM_WEBHOOK_URL: 'https://user:secret@hooks.example.com/forms' },
+      { SITEORIGIN_FORM_WEBHOOK_URL: 'https://secret@hooks.example.com/forms' },
       { SITEORIGIN_FORM_EMAIL_TO: 'owner@example.com', SITEORIGIN_FORM_RESEND_API_KEY: 're_test' }
-    ]) {
+    ];
+    for (const env of envs) {
       const POST = await endpoint(env);
       const calls = outbound();
       const error = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -494,9 +554,14 @@ describe('the endpoint with a message', () => {
     expect((await POST(post(checked, { from: '2' }))).status).toBe(403);
     verdict = () => new Response('down', { status: 500 });
     expect((await POST(post(checked, { from: '3' }))).status).toBe(503);
+    verdict = () => Response.json({ success: false, 'error-codes': ['internal-error'] });
+    expect((await POST(post(checked, { from: '5' }))).status).toBe(503);
     verdict = () => Response.json({ success: true });
+    // A token longer than any Turnstile gives is never sent on.
+    expect((await POST(post({ ...checked, 'cf-turnstile-response': 'x'.repeat(2049) }, { from: '6' }))).status).toBe(403);
     expect((await POST(post(checked, { from: '4' }))).status).toBe(200);
     expect(calls.filter((c) => c.url.includes('resend'))).toHaveLength(1);
+    expect(calls.filter((c) => c.url.includes('siteverify'))).toHaveLength(4);
     const asked = calls.find((c) => c.url.includes('siteverify'))!.body as URLSearchParams;
     expect(String(asked)).toBe('secret=secret&response=token&remoteip=2');
   });
@@ -509,29 +574,45 @@ describe('the endpoint with a message', () => {
     expect(calls.filter((c) => c.url.includes('siteverify'))).toHaveLength(0);
   });
 
-  it('answers a browser without JavaScript with a page, or the site’s page after sending', async () => {
-    const POST = await endpoint(EMAIL);
-    outbound();
-    const page = await POST(post(good, { json: false }));
-    expect(page.status).toBe(200);
-    expect(page.headers.get('content-type')).toContain('text/html');
-    const html = await page.text();
-    expect(html).toContain('Your message was sent.');
-    expect(html).toContain('href="https://example.com/studio/contact/"');
-    const on = await POST(post({ ...good, redirect: '/studio/thanks/' }, { json: false, from: '2' }));
-    expect(on.status).toBe(303);
-    expect(on.headers.get('location')).toBe('https://example.com/studio/thanks/');
-    // Never to another site, nor out of the site's own address.
-    for (const [i, away] of ['//evil.example/', '/studio/../..//evil.example/', '/elsewhere/', 'https://evil.example/'].entries()) {
-      const r = await POST(post({ ...good, redirect: away }, { json: false, from: `away-${i}` }));
-      expect(r.status, away).toBe(200);
+  it.each(['absolute', 'relative'])(
+    'answers a browser without JavaScript with a page, or the site’s page after sending (%s paths)',
+    async (paths) => {
+      const POST = await endpoint(EMAIL, {}, paths);
+      outbound();
+      const page = await POST(post(good, { json: false }));
+      expect(page.status).toBe(200);
+      expect(page.headers.get('content-type')).toContain('text/html');
+      const html = await page.text();
+      expect(html).toContain('Your message was sent.');
+      expect(html).toContain('href="https://example.com/studio/contact/"');
+      const on = await POST(post({ ...good, redirect: '/studio/thanks/' }, { json: false, from: '2' }));
+      expect(on.status).toBe(303);
+      expect(on.headers.get('location')).toBe('https://example.com/studio/thanks/');
+      // Never to another site, nor out of the site's own address.
+      for (const [i, away] of [
+        '//evil.example/',
+        '/studio/../..//evil.example/',
+        '/elsewhere/',
+        '/studiox/',
+        'https://evil.example/'
+      ].entries()) {
+        const r = await POST(post({ ...good, redirect: away }, { json: false, from: `away-${i}` }));
+        expect(r.status, away).toBe(200);
+      }
+      // The site's own address, slash or none.
+      const home = await POST(post({ ...good, redirect: '/studio' }, { json: false, from: '5' }));
+      expect(home.headers.get('location')).toBe('https://example.com/studio');
+      // Sent from another site, the way back is the site's home page.
+      const elsewhere = post(good, { json: false, from: '6' });
+      elsewhere.request.headers.set('referer', 'https://evil.example/');
+      expect(await (await POST(elsewhere)).text()).toContain('href="https://example.com/studio/"');
+      // The form's own code reads JSON, and goes on by itself.
+      expect((await POST(post({ ...good, redirect: '/studio/thanks/' }, { from: '3' }))).status).toBe(200);
+      const refused = await POST(post({ 'form-name': SPEC }, { json: false, from: '4' }));
+      expect(refused.status).toBe(422);
+      expect(await refused.text()).toContain('Fill in the required fields.');
     }
-    // The form's own code reads JSON, and goes on by itself.
-    expect((await POST(post({ ...good, redirect: '/studio/thanks/' }, { from: '3' }))).status).toBe(200);
-    const refused = await POST(post({ 'form-name': SPEC }, { json: false, from: '4' }));
-    expect(refused.status).toBe(422);
-    expect(await refused.text()).toContain('Fill in the required fields.');
-  });
+  );
 });
 
 describe('publishing a site with a built-in form', () => {

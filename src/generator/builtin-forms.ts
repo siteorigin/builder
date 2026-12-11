@@ -2,7 +2,9 @@ import type { ComponentDefinition, ProjectState } from '@shared/types';
 import { isBinding } from '@shared/types';
 import { runsOnNode } from '@shared/deploy-target';
 import { BUILTIN_FORM_ROUTE, BUILTIN_FORM_RUNTIME_FILE, readsFormServices, sendsToBuiltIn, TURNSTILE_PROP } from '@shared/form-contract';
+import { holdingMode } from '@shared/site-visibility';
 import { allTrees } from '@engine/tree';
+import { siteShowsCode } from './checks';
 import { derived } from './cache';
 
 /**
@@ -33,11 +35,19 @@ export const BUILTIN_FORM_ENV = {
 
 /** The site's built-in forms, as far as the handler needs them. */
 export interface BuiltinForms {
-  /** Whether a form anywhere in the project sends with the handler (or may, its service bound from outside). */
+  /**
+   * Whether a form anywhere in the project sends with the handler (or may, its service bound from outside): a page or
+   * a draft, which the editor's preview shows, the header and footer, a collection's layouts, a design.
+   */
   placed: boolean;
   /** Whether some of them ask for Turnstile's check (or may). */
   someChecked: boolean;
-  /** Whether every one of them asks for it: every message then needs a token. */
+  /** Whether the published website shows one. */
+  shown: boolean;
+  /**
+   * Whether every one the published website shows asks for Turnstile's check: every message then needs a token,
+   * whatever it says of itself. One whose site key is bound from outside may show none, so it doesn't count as asking.
+   */
   allChecked: boolean;
 }
 
@@ -46,38 +56,57 @@ function valueOf(def: ComponentDefinition, props: Record<string, unknown>, key: 
   return Object.hasOwn(def.properties, key) ? (props[key] ?? def.properties[key].default) : undefined;
 }
 
-/**
- * Every placement of a form that sends with the handler, wherever it is placed and whatever decides whether it shows:
- * a page (a draft too, which the editor's preview shows), the header and footer, a collection's layouts, a design.
- * A service or site key bound from outside may be either.
- */
+/** Whether a placement sends with the handler, or may: null when it doesn't, else whether it asks for Turnstile's check ('maybe' when bound). */
+function placement(def: ComponentDefinition, props: Record<string, unknown>): null | boolean | 'maybe' {
+  if (!sendsToBuiltIn(def) || !readsFormServices(def)) return null;
+  const provider = valueOf(def, props, 'provider');
+  if (provider !== 'builtin' && !isBinding(provider)) return null;
+  const key = valueOf(def, props, TURNSTILE_PROP);
+  return isBinding(key) ? 'maybe' : typeof key === 'string' && !!key.trim();
+}
+
 function findBuiltinForms(state: ProjectState): BuiltinForms {
   let placed = false;
   let someChecked = false;
-  let allChecked = true;
   for (const { tree } of allTrees(state))
     for (const node of Object.values(tree?.nodes ?? {})) {
       if (node?.kind !== 'instance' || !Object.hasOwn(state.components, node.definitionId)) continue;
-      const def = state.components[node.definitionId];
-      if (!sendsToBuiltIn(def) || !readsFormServices(def)) continue;
-      const props = (node.props ?? {}) as Record<string, unknown>;
-      const provider = valueOf(def, props, 'provider');
-      if (provider !== 'builtin' && !isBinding(provider)) continue;
+      const checked = placement(state.components[node.definitionId], (node.props ?? {}) as Record<string, unknown>);
+      if (checked === null) continue;
       placed = true;
-      const key = valueOf(def, props, TURNSTILE_PROP);
-      const bound = isBinding(key);
-      const checked = !bound && typeof key === 'string' && !!key.trim();
-      if (checked || bound) someChecked = true;
-      if (!checked) allChecked = false;
+      if (checked) someChecked = true;
     }
-  return { placed, someChecked, allChecked: placed && allChecked };
+  let shown = false;
+  let allChecked = true;
+  if (placed)
+    siteShowsCode(
+      state,
+      (def, props) => {
+        // Asked without values: whether a placement of it could be one, so the walk looks.
+        if (!props) return sendsToBuiltIn(def);
+        const checked = placement(def, props);
+        if (checked === null) return false;
+        shown = true;
+        if (checked !== true) allChecked = false;
+        // Never found: the walk goes on to every form.
+        return false;
+      },
+      { everyState: true }
+    );
+  return { placed, someChecked, shown, allChecked: shown && allChecked };
 }
 
 /** The site's built-in forms, worked out once per state of a cached run. */
 export const builtinForms = (state: ProjectState): BuiltinForms => derived(state, 'builtin-forms', findBuiltinForms);
 
-/** Whether the project places a form that sends with the built-in handler, which needs a server to run it. */
+/** Whether the project places a form that sends with the built-in handler, so a site with a server runs it. */
 export const placesBuiltinForms = (state: ProjectState): boolean => builtinForms(state).placed;
+
+/**
+ * Whether the website as published shows a form that sends with the built-in handler, which needs a server to run it:
+ * none while it is Coming soon or in Maintenance, whose holding page has no forms.
+ */
+export const publishesBuiltinForms = (state: ProjectState): boolean => !holdingMode(state.site) && builtinForms(state).shown;
 
 /** Whether the website runs the built-in handler: a site with a server that places a form sending with it. */
 export const servesBuiltinForms = (state: ProjectState): boolean => runsOnNode(state.site) && placesBuiltinForms(state);
@@ -137,7 +166,7 @@ import { resolve } from '$app/paths';
 export const prerender = false;
 export const trailingSlash = 'never';
 
-/** Whether every built-in form of the site asks for Turnstile's check, so every message needs a token. */
+/** Whether every built-in form the site shows asks for Turnstile's check, so every message needs a token. */
 const EVERY_FORM_CHECKED = ${builtinForms(state).allChecked};
 /** The largest message, in bytes. */
 const MAX_BODY = 65536;
@@ -148,7 +177,7 @@ const LIMIT = 5;
 const WINDOW = 60000;
 /** How many visitors' counts are kept at once: past it, a new visitor waits until the oldest count runs out. */
 const MAX_VISITORS = 4096;
-/** The most fields a form may have, and the longest name, key or label. */
+/** The most fields a form may have, and the longest name or label kept. */
 const MAX_FIELDS = 100;
 const MAX_TEXT = 200;
 /** The form's own fields: what it is, the honeypot, Turnstile's token and the page to go to after sending. */
@@ -183,13 +212,19 @@ function admit(visitor, now) {
 
 const escape = (text) => String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
+/**
+ * The address the site is published at, as a full address: resolve() may give it relative to the page asked for, as
+ * SvelteKit does with relative paths, so it is read from the request's own address.
+ */
+const rootOf = (url) => new URL(resolve('/'), url);
+
 /** A page of this site, under the address it is published at, as a full address: null for anything else. */
 function onSite(path, url) {
 	if (typeof path !== 'string' || !path.startsWith('/')) return null;
 	try {
 		const to = new URL(path, url.origin);
-		const root = new URL(resolve('/'), url.origin);
-		return to.origin === url.origin && to.pathname.startsWith(root.pathname) ? to.href : null;
+		const root = rootOf(url);
+		return to.origin === url.origin && (to.pathname.startsWith(root.pathname) || to.pathname + '/' === root.pathname) ? to.href : null;
 	} catch {
 		return null;
 	}
@@ -199,11 +234,11 @@ function onSite(path, url) {
 function backTo(request, url) {
 	try {
 		const from = new URL(request.headers.get('referer') ?? '');
-		if (from.origin === url.origin) return onSite(from.pathname + from.search, url) ?? new URL(resolve('/'), url.origin).href;
+		if (from.origin === url.origin) return onSite(from.pathname + from.search, url) ?? rootOf(url).href;
 	} catch {
 		// No page to go back to.
 	}
-	return new URL(resolve('/'), url.origin).href;
+	return rootOf(url).href;
 }
 
 const wantsJson = (request) => (request.headers.get('accept') ?? '').includes('application/json');
@@ -250,24 +285,29 @@ const refuse = (request, url, status, code, message, more = {}, headers = {}) =>
 async function body(request, signal) {
 	if (!request.body) return new Uint8Array();
 	const reader = request.body.getReader();
-	const late = new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('late')), { once: true }));
-	late.catch(() => {});
+	// Past the deadline the reader is let go, which ends the read waiting on it.
+	const stop = () => {
+		try {
+			reader.releaseLock();
+		} catch {
+			// Already let go.
+		}
+	};
+	if (signal.aborted) stop();
+	else signal.addEventListener('abort', stop, { once: true });
 	const chunks = [];
 	let size = 0;
 	try {
 		for (;;) {
-			const { done, value } = await Promise.race([reader.read(), late]);
+			const { done, value } = await reader.read();
 			if (done) break;
 			size += value.byteLength;
 			if (size > MAX_BODY) return null;
 			chunks.push(value);
 		}
 	} finally {
-		try {
-			reader.releaseLock();
-		} catch {
-			// A read still waiting keeps it: the request ends with the response all the same.
-		}
+		signal.removeEventListener('abort', stop);
+		stop();
 	}
 	const all = new Uint8Array(size);
 	let at = 0;
@@ -292,7 +332,7 @@ function formOf(values) {
 	for (const field of spec.fields) {
 		if (!Array.isArray(field)) return null;
 		const [key, label, type, required] = field;
-		if (typeof key !== 'string' || !key || key.length > MAX_TEXT || OWN.includes(key) || fields.some((f) => f.key === key)) return null;
+		if (typeof key !== 'string' || !key || OWN.includes(key) || fields.some((f) => f.key === key)) return null;
 		fields.push({
 			key,
 			label: typeof label === 'string' && label.trim() ? label.trim().slice(0, MAX_TEXT) : key,
@@ -389,7 +429,9 @@ async function challenge(token, visitor, signal) {
 			return 'unknown';
 		}
 		const result = await response.json();
-		return result?.success === true ? 'pass' : 'fail';
+		if (result?.success === true) return 'pass';
+		// Cloudflare's own failure says nothing of the visitor.
+		return Array.isArray(result?.['error-codes']) && result['error-codes'].includes('internal-error') ? 'unknown' : 'fail';
 	} catch {
 		return 'unknown';
 	}

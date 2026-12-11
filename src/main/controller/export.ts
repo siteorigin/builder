@@ -90,7 +90,7 @@ import { placeholderImageCount, publicUrlNote } from '@generator/checks';
 import { isRuleOff } from '@shared/health-rules';
 import { otherHostsFiles, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
 import { publishDeployTarget, runsOnNode } from '@shared/deploy-target';
-import { builtinFormEnvNames, placesBuiltinForms } from '@generator/builtin-forms';
+import { builtinFormEnvNames, publishesBuiltinForms } from '@generator/builtin-forms';
 import { ownServerHook } from '../project/server-hook';
 import type { BuildFailureContext } from '../build-failure';
 import { zipDirectory } from '../zip';
@@ -2322,7 +2322,7 @@ export class ExportCoordinator {
     if (opts.deploy?.mode === 'static') {
       const hook = stagedServerHook(project);
       // A form that sends with the built-in form handler needs a server as the site's own code does (#5503).
-      const forms = placesBuiltinForms(live);
+      const forms = publishesBuiltinForms(live);
       if (
         (hook || forms) &&
         publishDeployTarget(
