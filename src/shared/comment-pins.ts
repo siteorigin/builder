@@ -8,6 +8,7 @@
 import type { ElementRef } from './types';
 import { readScreenshot, type ChatScreenshot } from './chat-screenshots';
 import { scopeForWidth } from './styles';
+import { SCOPE_LABELS } from './responsive-scopes';
 
 /** The site's breakpoint at the width a pin was dropped at. */
 export type PinBreakpoint = ReturnType<typeof scopeForWidth>;
@@ -289,7 +290,7 @@ export function readSentPins(raw: unknown): SentCommentPin[] | null {
   return out.sort((a, b) => a.number - b.number);
 }
 
-const BREAKPOINT: Record<PinBreakpoint, string> = { desktop: 'Desktop', tablet: 'Tablet', phone: 'Phone' };
+const BREAKPOINT: Readonly<Record<PinBreakpoint, string>> = SCOPE_LABELS;
 
 /** Where a pin shows, for the author: "Desktop (1280 px)". */
 export const pinWidthLabel = (viewport: number): string => `${BREAKPOINT[scopeForWidth(viewport)]} (${Math.round(viewport)} px)`;

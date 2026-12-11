@@ -51,6 +51,7 @@ import {
   customDisplay,
   displayWinner,
   resolveVisibility,
+  hideKeptToBand,
   styleDeclOrder,
   COLUMN_START_DECL,
   styleFallbackCss,
@@ -114,7 +115,15 @@ import { effectiveTokens } from '@engine/effective-tokens';
 import { nodeClass, variantClass, overrideClass, pageNodeClass } from '@shared/component-names';
 import { naturalDisplay, designHasMedia, keepWeakerHides } from '@engine/design-styles';
 import { linkedPresets, presetRules } from '@shared/element-presets';
-import { RESPONSIVE_SCOPES, SCREEN_SIZES, TABLET_AND_UP, responsiveScopesAt, type ScreenSize } from '@shared/responsive-scopes';
+import {
+  BAND_QUERIES,
+  RESPONSIVE_SCOPES,
+  SCREEN_SIZES,
+  TABLET_AND_UP,
+  responsiveScopesAt,
+  scopeAppliesAt,
+  type ScreenSize
+} from '@shared/responsive-scopes';
 
 /**
  * `tabletAndUp` holds the rules for All sizes kept off phones (see `wideOnlyStyle`), written for every screen from
@@ -127,6 +136,7 @@ type RuleSet = {
   phone: string[];
   tablet: string[];
   desktop: string[];
+  wide: string[];
   /** Rules for each width range of the query container around the element, written after every screen size's. */
   container: Record<ContainerScope, string[]>;
   reduced: string[];
@@ -141,7 +151,7 @@ type RuleSet = {
   editor: boolean;
 };
 const containerLists = (): Record<ContainerScope, string[]> => ({ 'cq-narrow': [], 'cq-medium': [], 'cq-wide': [] });
-const sizeLists = (): Record<StyleScope, string[]> => ({ base: [], phone: [], tablet: [], desktop: [], ...containerLists() });
+const sizeLists = (): Record<StyleScope, string[]> => ({ base: [], phone: [], tablet: [], desktop: [], wide: [], ...containerLists() });
 const copyLists = () => ({ phone: [] as string[], tablet: [] as string[] });
 const newRules = (editor = false): RuleSet => ({
   editor,
@@ -150,6 +160,7 @@ const newRules = (editor = false): RuleSet => ({
   phone: [],
   tablet: [],
   desktop: [],
+  wide: [],
   container: containerLists(),
   reduced: [],
   states: {
@@ -349,6 +360,14 @@ function unhider(
   };
 }
 
+/** The visibility one layer's own rules give a screen size: the last of the scopes reaching it that sets one. */
+function hiddenAt(styles: ResponsiveStyles, size: ScreenSize, withBase = true): boolean | undefined {
+  let hidden: boolean | undefined;
+  for (const scope of responsiveScopesAt(size))
+    if ((withBase || scope !== 'base') && styles[scope]?.hidden !== undefined) hidden = styles[scope]!.hidden;
+  return hidden;
+}
+
 /** The marker a placement of converted code `def` sets where it shows a part again (see `shownGate`). */
 const shownMark = (def: Pick<ComponentDefinition, 'id'>) => `so-shown--${defKey(def.id)}`;
 
@@ -360,7 +379,8 @@ export function shownClasses(def: ComponentDefinition, override: ResponsiveStyle
   const mark = shownMark(def);
   if (!override || def.kind !== 'code' || !def.source?.includes(mark)) return '';
   const out = override.base?.hidden === false ? [` ${mark}`] : [];
-  for (const size of SCREEN_SIZES) if (override[size]?.hidden === false) out.push(` ${mark}--${size}`);
+  // Marked at each size the override's own sizes show it: Desktop's show reaches a Wide screen unless Wide hides it.
+  for (const size of SCREEN_SIZES) if (hiddenAt(override, size, false) === false) out.push(` ${mark}--${size}`);
   return out.join('');
 }
 
@@ -593,8 +613,15 @@ function addRules(rules: RuleSet, raw: string, given: ResponsiveStyles | undefin
     // Composite text styles first so explicit typography wins; visibility last so it can override display.
     const keys = Object.keys(props).sort((a, b) => ORDER(a) - ORDER(b) || a.localeCompare(b));
     const gated = !!opts.gateHides && props.hidden === true;
+    // A hide whose wider sizes are shown again is written for its own band only (Desktop's, under Wide).
+    const bandOnly = hideKeptToBand(styles, scope);
+    const bandHide: string[] = [];
     for (const k of keys) {
       if (gated && k === 'hidden') continue;
+      if (bandOnly && k === 'hidden') {
+        bandHide.push(...editorDecls(rules, k, handInk(opts, restingDecls(opts.frame, opts.link, k, props[k]))).filter(safeDecl));
+        continue;
+      }
       if (k === 'backgroundImage') {
         if (media) addBackgroundImage(rules, selector, props[k], scope, null, media, decls, opts.important, opts.frame === 'box');
         continue;
@@ -620,6 +647,8 @@ function addRules(rules: RuleSet, raw: string, given: ResponsiveStyles | undefin
           .join('\n')}\n}`
       );
     if (decls.length) rules[scope].push(rule(oneStartLine(oneTranslate(decls))));
+    if (bandHide.length && scope !== 'base')
+      rules[scope].push(`@media ${BAND_QUERIES[scope]} {\n${rule(bandHide).replace(/^/gm, '\t')}\n}`);
     if (items.length) rules[scope].push(itemsRule(items));
     const edge =
       (opts.link || opts.edge) && decls.length ? themeHoverRules((hover) => wrap(`${raw}${hover}`), decls, opts.important) : null;
@@ -628,8 +657,19 @@ function addRules(rules: RuleSet, raw: string, given: ResponsiveStyles | undefin
     // The hide right after the rule it came from, per size, so it keeps its place in the cascade.
     if (gated && scope === 'base')
       for (const size of SCREEN_SIZES)
-        rules.base.push(`@media ${MEDIA_QUERIES[size]} {\n\t${wrap(shownGate(raw, size, opts.gateHides!))} {\n\t\tdisplay: none;\n\t}\n}`);
-    else if (gated && scope !== 'base') rules[scope].push(`${wrap(shownGate(raw, scope, opts.gateHides!))} {\n\tdisplay: none;\n}`);
+        rules.base.push(`@media ${BAND_QUERIES[size]} {\n\t${wrap(shownGate(raw, size, opts.gateHides!))} {\n\t\tdisplay: none;\n\t}\n}`);
+    else if (gated && scope !== 'base') {
+      // A size whose rules reach a wider one (Desktop's reach Wide) is gated on each band's own marker, and not
+      // written where the element's own rules show it again.
+      const reach = bandOnly ? [scope] : SCREEN_SIZES.filter((size) => scopeAppliesAt(scope, size));
+      if (reach.length === 1 && SCREEN_SIZES.filter((size) => scopeAppliesAt(scope, size)).length === 1)
+        rules[scope].push(`${wrap(shownGate(raw, scope, opts.gateHides!))} {\n\tdisplay: none;\n}`);
+      else
+        for (const size of reach)
+          rules[scope].push(
+            `@media ${BAND_QUERIES[size]} {\n\t${wrap(shownGate(raw, size, opts.gateHides!))} {\n\t\tdisplay: none;\n\t}\n}`
+          );
+    }
     // At every size: a transition set for one size is turned off wherever the element is. Against important styles
     // (a code component's placement) it takes their own selector, and wins by coming last.
     if (reduced.length)
@@ -641,7 +681,9 @@ function addRules(rules: RuleSet, raw: string, given: ResponsiveStyles | undefin
     // Shown at all sizes: each range where it is hidden gets the display its own layout gives it.
     if (scope === 'base' && input.base?.hidden === false && opts.unhide)
       for (const r of SCREEN_SIZES) {
-        const d = input[r]?.hidden === undefined ? opts.unhide(r) : null;
+        // Not where a size's own visibility reaches (a Desktop hide holds on a Wide screen too).
+        const own = responsiveScopesAt(r).some((s) => s !== 'base' && input[s]?.hidden !== undefined);
+        const d = own ? null : opts.unhide(r);
         if (d) rules[r].push(rule([`display: ${d}`]));
       }
     // Custom CSS has the last word from tablet up too, where these values land after the base rule.
@@ -741,8 +783,7 @@ function addContainerRules(rules: RuleSet, raw: string, styles: ResponsiveStyles
       const hidden = SCREEN_SIZES.filter((size) => displayWinner([input], size) === 'none');
       const hide = (size: ScreenSize) => (opts.gateHides ? wrap(shownGate(raw, size, opts.gateHides)) : selector);
       if (hidden.length === SCREEN_SIZES.length && !opts.gateHides) list.push(`${selector} {\n\t${mark('display: none')};\n}`);
-      else
-        for (const size of hidden) list.push(`@media ${MEDIA_QUERIES[size]} {\n\t${hide(size)} {\n\t\t${mark('display: none')};\n\t}\n}`);
+      else for (const size of hidden) list.push(`@media ${BAND_QUERIES[size]} {\n\t${hide(size)} {\n\t\t${mark('display: none')};\n\t}\n}`);
     }
   }
   restoreContainerLayouts(rules, selector, input, opts);
@@ -756,10 +797,7 @@ function addContainerRules(rules: RuleSet, raw: string, styles: ResponsiveStyles
 function restoreContainerLayouts(rules: RuleSet, selector: string, styles: ResponsiveStyles, opts: RuleOpts) {
   const unhide = opts.unhide;
   if (!unhide || !opts.under?.length) return;
-  const shown = SCREEN_SIZES.filter(
-    (size) =>
-      (styles[size]?.hidden === false || (styles.base?.hidden === false && styles[size]?.hidden === undefined)) && unhide(size) !== null
-  );
+  const shown = SCREEN_SIZES.filter((size) => hiddenAt(styles, size) === false && unhide(size) !== null);
   if (!shown.length) return;
   const mark = (d: string) => (opts.important ? important(d) : d);
   for (const scope of CONTAINER_SCOPES) {
@@ -771,7 +809,7 @@ function restoreContainerLayouts(rules: RuleSet, selector: string, styles: Respo
     if (!display) continue;
     const rule = `${selector} {\n\t${mark(`display: ${display}`)};\n}`;
     if (shown.length === SCREEN_SIZES.length) rules.container[scope].push(rule);
-    else for (const size of shown) rules.container[scope].push(`@media ${MEDIA_QUERIES[size]} {\n${rule.replace(/^/gm, '\t')}\n}`);
+    else for (const size of shown) rules.container[scope].push(`@media ${BAND_QUERIES[size]} {\n${rule.replace(/^/gm, '\t')}\n}`);
   }
 }
 
@@ -875,7 +913,7 @@ export function emitRules(rules: RuleSet): string {
   const block = (query: string, list: string[]) => `@media ${query} {\n${list.map((r) => r.replace(/^/gm, '\t')).join('\n')}\n}`;
   if (rules.tabletAndUp.length) out.push(block(TABLET_AND_UP.mediaQuery, rules.tabletAndUp));
   for (const scope of SCREEN_SIZES) {
-    const list = scope === 'desktop' ? rules[scope] : [...rules.copies.rest[scope], ...rules[scope]];
+    const list = scope === 'phone' || scope === 'tablet' ? [...rules.copies.rest[scope], ...rules[scope]] : rules[scope];
     if (!list.length) continue;
     out.push(block(MEDIA_QUERIES[scope], list));
   }

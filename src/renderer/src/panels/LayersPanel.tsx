@@ -43,7 +43,7 @@ import {
 } from 'lucide-react';
 import type { EditOperation } from '@shared/ops';
 import type { ElementRef, GraphNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
-import { refKey, sameRef, slotChildren, slotFallback } from '@shared/types';
+import { SCREEN_SIZES, refKey, sameRef, slotChildren, slotFallback } from '@shared/types';
 import { scopeForWidth } from '@shared/styles';
 import { canvasCommandKey } from '@shared/shortcuts';
 import { resolveEntrance } from '@engine/entrance';
@@ -2714,7 +2714,7 @@ function LayerRowBody({
   const alsoBy = vis.hiddenHere ? hiddenAncestor(state, tree, id, size) : null;
   const alsoNote = alsoBy ? ` ${alsoBy.name} also hides it on ${size}.` : '';
   // The sizes it hides itself at, when that is not every size: "Phone", "Tablet, Desktop".
-  const sizesTag = vis.own.hiddenAt.length && vis.own.hiddenAt.length < 3 ? sizesTagText(vis.own.hiddenAt) : '';
+  const sizesTag = vis.own.hiddenAt.length && vis.own.hiddenAt.length < SCREEN_SIZES.length ? sizesTagText(vis.own.hiddenAt) : '';
   // Hidden here by its own size setting: the pressed eye carries the sizes, and no separate tag repeats it.
   const eyeTag = !!eye?.pressed && !!sizesTag && !vis.hiddenBy;
   const startRename = () => {
@@ -3311,7 +3311,7 @@ function PartRowBody({
   // A part hidden in this preview by this placement's settings, or by the placement or a layer above it.
   const pvis = rowVisibility(state, tree, n, size, pid);
   // A part hidden at every size shows the closed eye alone, as a layer does; at some sizes, the eye and their names.
-  const ptag = pvis.own.hiddenAt.length && pvis.own.hiddenAt.length < 3 ? sizesTagText(pvis.own.hiddenAt) : '';
+  const ptag = pvis.own.hiddenAt.length && pvis.own.hiddenAt.length < SCREEN_SIZES.length ? sizesTagText(pvis.own.hiddenAt) : '';
   const where = `Part of ${path.join(' › ')}`;
   // The part's own style values (#4083), shared or one item's.
   const ownStyles = nodeOwnStyles(state, owner, n)

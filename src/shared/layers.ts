@@ -16,7 +16,8 @@ import { propBindingSchema, propBindingValue } from '@shared/bindings';
 import { codePartTextProps } from '@shared/code-text';
 import { placementValue } from '@shared/prop-rules';
 import { isBinding, refKey } from '@shared/types';
-import { SCREEN_SIZES, type ScreenSize } from '@shared/responsive-scopes';
+import { SCREEN_SIZES, responsiveScopesAt, type ScreenSize } from '@shared/responsive-scopes';
+import { hideKeptToBand, resolveVisibility } from '@shared/styles';
 import { richTextToPlain, toRichText } from '@shared/richtext';
 import { sectionHeading } from '@shared/section-heading';
 import { selectedVariantStyles } from '@shared/variants';
@@ -370,15 +371,21 @@ function displaysAt(layers: Layer[], size: Size): Decl[] {
   for (const l of layers) {
     const input = l.styles;
     if (!input) continue;
-    const weakerHides = !!l.weaker?.some((w) => w.base?.hidden === true || w[size]?.hidden === true);
+    // The sizes whose rules reach this one, narrowest first: Desktop's reach a Wide screen, before Wide's own.
+    const reaching = responsiveScopesAt(size).filter((s): s is Size => s !== 'base');
+    const weakerHides = !!l.weaker?.some((w) => responsiveScopesAt(size).some((s) => w[s]?.hidden === true));
     const split = SIZES.some((z) => input[z]?.hidden === false);
+    const folded = resolveVisibility(input);
     for (const shown of otherDisplays(input.base)) add(l, false, shown, 'base');
     if (input.base?.hidden === true && !split) add(l, false, false, 'base');
-    if (input.base?.hidden === false && input[size]?.hidden === undefined && weakerHides) add(l, true, true, 'base');
-    if (input[size]?.hidden === false && weakerHides) add(l, true, true, 'size');
-    for (const shown of otherDisplays(input[size])) add(l, true, shown, 'size');
-    if (input[size]?.hidden === true) add(l, true, false, 'size');
-    else if (split && input.base?.hidden === true && input[size]?.hidden !== false) add(l, true, false, 'base');
+    if (input.base?.hidden === false && reaching.every((s) => input[s]?.hidden === undefined) && weakerHides) add(l, true, true, 'base');
+    for (const s of reaching) {
+      if (input[s]?.hidden === false && weakerHides) add(l, true, true, 'size');
+      for (const shown of otherDisplays(input[s])) add(l, true, shown, 'size');
+      // The hide the stylesheet writes here, folded: a narrower size's own stops short of a wider size shown again.
+      if (folded[s]?.hidden === true && (s === size || !hideKeptToBand(folded, s)))
+        add(l, true, false, input[s]?.hidden === true ? 'size' : 'base');
+    }
   }
   return out;
 }
@@ -485,6 +492,9 @@ function plan(
   const ownSizes = (l: Layer) => (set: Set, edits: VisibilityEdit[]) => {
     const now = after(edits);
     for (const z of sizes) if (now.includes(z) !== hide) set(l, z, hide);
+    // A size's own setting reaches the wider sizes after it (Desktop's, Wide): each of those that moved is kept as it was.
+    const moved = after(edits);
+    for (const z of SIZES) if (!sizes.includes(z) && moved.includes(z) !== before.includes(z)) set(l, z, before.includes(z));
   };
   const order = [main, ...writable.filter((l) => l !== main).reverse()];
   const candidates = [

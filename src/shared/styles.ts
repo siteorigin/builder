@@ -3689,20 +3689,40 @@ export function withColumnSizes(styles: ResponsiveStyles): ResponsiveStyles {
 /**
  * "Hidden at all sizes" plus "visible on phone" is expressed by hiding only in the other ranges,
  * so the element keeps whatever display mode its own styles give it.
+ *
+ * A size whose rules reach a wider one (Desktop's reach Wide) writes its hide there too, so where the wider size is
+ * shown again its `hidden: false` stays: the stylesheet then writes the narrower size's hide for its own band only
+ * (see `hideKeptToBand`).
  */
 export function resolveVisibility(styles: ResponsiveStyles): ResponsiveStyles {
   const ranges = SCREEN_SIZES;
   if (!ranges.some((r) => styles[r]?.hidden === false)) return styles;
   const out: ResponsiveStyles = structuredClone(styles);
-  const hiddenBase = out.base?.hidden === true;
   if (out.base) delete out.base.hidden;
+  // What the element's own rules settle at a size: its sizes reaching it, the wider last, over All sizes.
+  const hiddenAt = (r: ScreenSize) =>
+    responsiveScopesAt(r).reduce<boolean | undefined>((h, s) => (styles[s]?.hidden !== undefined ? styles[s]!.hidden : h), undefined) ===
+    true;
+  const hidden = new Map(ranges.map((r) => [r, hiddenAt(r)]));
+  for (const r of ranges) if (out[r]) delete out[r]!.hidden;
   for (const r of ranges) {
-    const visible = out[r]?.hidden === false;
-    const hidden = out[r]?.hidden === true;
-    if (out[r]) delete out[r]!.hidden;
-    if (hidden || (hiddenBase && !visible)) out[r] = { ...(out[r] ?? {}), hidden: true };
+    const reached = ranges.some((s) => s !== r && scopeAppliesAt(s, r) && out[s]?.hidden === true);
+    if (hidden.get(r) && !reached) out[r] = { ...(out[r] ?? {}), hidden: true };
+    else if (!hidden.get(r) && reached) out[r] = { ...(out[r] ?? {}), hidden: false };
   }
   return out;
+}
+
+/**
+ * Whether the hide folded styles write at `scope` is written for that size's own band only: a wider size it reaches is
+ * shown again (see resolveVisibility).
+ */
+export function hideKeptToBand(folded: ResponsiveStyles, scope: ResponsiveScope): boolean {
+  return (
+    scope !== 'base' &&
+    folded[scope]?.hidden === true &&
+    SCREEN_SIZES.some((s) => s !== scope && scopeAppliesAt(scope, s) && folded[s]?.hidden === false)
+  );
 }
 
 /** One layer of style rules on an element. Layers are given weakest first, in the order the stylesheet writes them. */
@@ -3791,14 +3811,15 @@ function cascadeOf(layers: StyleLayer[], { inertShows = true, range }: { inertSh
     const push = (prop: string, value: StyleValue, bucket: Bucket) =>
       decls.push({ prop, value, bucket, strength: layer.strength, block: range ? (layer.block ?? 0) : 0, index, seq: decls.length });
     // Where a weaker rule hides the element, so a `hidden: false` here writes a display that shows it again.
-    const weakerHides = (size: Size) => !!layer.unhides?.some((l) => l?.base?.hidden === true || l?.[size]?.hidden === true);
+    const weakerHides = (size: Size) => !!layer.unhides?.some((l) => responsiveScopesAt(size).some((s) => l?.[s]?.hidden === true));
     // Visibility is folded the way the stylesheet writes it: a hide with sizes shown again hides in the others.
     const folded = resolveVisibility(withColumnSizes(raw));
     for (const scope of RESPONSIVE_SCOPES) {
       for (const [prop, value] of Object.entries(folded[scope] ?? {})) {
         if (value === undefined) continue;
-        // A `hidden: false` that undoes no weaker hide writes nothing: it decides nothing in the stylesheet.
-        if (!inertShows && prop === 'hidden' && value === false && !layer.marks) continue;
+        // A `hidden: false` that undoes no weaker hide writes nothing: it decides nothing in the stylesheet. One left at a
+        // size by the folding stops a narrower size's own hide reaching it (see resolveVisibility), so it shows it.
+        if (!inertShows && prop === 'hidden' && value === false && !layer.marks && scope === 'base') continue;
         push(prop, value, scope === 'base' && wideOnlyStyle(prop, value, layer.wideColumns) ? 'tabletAndUp' : scope);
       }
       // A size shown again (the folding removed the value): a display that undoes a weaker hide there.
@@ -3807,7 +3828,8 @@ function cascadeOf(layers: StyleLayer[], { inertShows = true, range }: { inertSh
     // Shown at every size: in each size it does not set itself, a display that undoes a weaker hide there.
     if (raw.base?.hidden === false)
       for (const size of CASCADE_SIZES)
-        if (raw[size]?.hidden === undefined && (weakerHides(size) || layer.marks)) push('hidden', false, size);
+        if (responsiveScopesAt(size).every((s) => s === 'base' || raw[s]?.hidden === undefined) && (weakerHides(size) || layer.marks))
+          push('hidden', false, size);
     // A container width range in play: its rules, written after every screen size of the same stylesheet. They never
     // hide or show (see containerStyleError).
     if (range)
@@ -4648,7 +4670,12 @@ function packSizes(bySize: Record<Size, StyleProps>, wideColumns: boolean): Resp
       continue;
     }
     set('base', prop, common);
-    CASCADE_SIZES.forEach((s, i) => key(vals[i]) !== key(common) && set(s, prop, vals[i]!));
+    // Each size against what already reaches it: Desktop's value carries to a Wide screen, so Wide writes the common
+    // value again where it differs from Desktop's.
+    CASCADE_SIZES.forEach((s, i) => {
+      const reaching = responsiveScopesAt(s).reduce<StyleValue | undefined>((v, scope) => out[scope]?.[prop] ?? v, undefined);
+      if (key(vals[i]) !== key(reaching)) set(s, prop, vals[i]!);
+    });
   }
   return out;
 }

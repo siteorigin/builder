@@ -72,6 +72,7 @@ const SCOPE_WORDS: Record<StyleScope, string> = {
   phone: ' on phones',
   tablet: ' on tablets',
   desktop: ' on desktops',
+  wide: ' on wide screens',
   'cq-narrow': ' in a narrow container',
   'cq-medium': ' in a medium container',
   'cq-wide': ' in a wide container'
