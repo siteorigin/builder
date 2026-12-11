@@ -55,7 +55,7 @@ import {
   type StylePropDef
 } from '@shared/styles';
 import { addressSlug, normalizeRoute } from '@shared/routes';
-import { COMPACT_PAGE_TOOL_WINDOW_TOKENS, FOCUSED_WINDOW_TOKENS } from '@shared/tokens';
+import { compactPageTool, FOCUSED_WINDOW_TOKENS } from '@shared/tokens';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { catalogueComponent, findTheme, listThemes, searchCatalogue, type CatalogueEntry, type ThemePack } from '@catalogue/index';
 import { ICONS } from '@shared/icons';
@@ -2735,7 +2735,7 @@ function withEditorTools(run: RunTools, editor: EditorTools | undefined, ask: bo
 function runTools(opts: {
   state: ProjectState;
   selection: SelectionTarget | null;
-  capabilities: Pick<ModelCapabilities, 'toolCalling' | 'contextWindowTokens'>;
+  capabilities: Pick<ModelCapabilities, 'toolCalling' | 'contextWindowTokens' | 'prompt'>;
   codeEnabled: boolean;
   definitionOps: boolean;
   /** The run is about a component's own design (edited everywhere): the general tools for a larger model, and for any
@@ -2981,12 +2981,12 @@ function runTools(opts: {
       definitionOps: false,
       operations: focused ? FOCUSED_PAGE_OPERATIONS : PAGE_OPERATIONS
     }).filter((t) => t.name !== 'apply_source_patch' && t.name !== COMPONENT_CHECK);
-    // A native call in a small window gets the compact form, which leaves room for the reply (#3862).
-    const compact = capabilities.toolCalling === 'native' && capabilities.contextWindowTokens <= COMPACT_PAGE_TOOL_WINDOW_TOKENS;
+    // A fine-tuned native model, or a native call in a small window, gets the compact form, which leaves room for the
+    // reply (#3862, #5494).
     const upsert: ToolDefinition = {
       name: 'upsert_page_with_sections',
       ...describeUpsert(!!opts.blockRequest),
-      parameters: upsertToolSchema(state, opts.page.route, focused, !!opts.blockRequest, offerShop, compact)
+      parameters: upsertToolSchema(state, opts.page.route, focused, !!opts.blockRequest, offerShop, compactPageTool(capabilities, 'page'))
     };
     // Its own search settings, by its ID alone; the site's are the whole site's, so they wait for a wider scope.
     const pageId = pageIdFor(state, opts.page.route);
@@ -3012,7 +3012,8 @@ function runTools(opts: {
     {
       name: 'upsert_page_with_sections',
       ...describeUpsert(!!opts.blockRequest),
-      parameters: upsertToolSchema(state, undefined, focused, !!opts.blockRequest, offerShop)
+      // A fine-tuned native model's takes the compact form here too (#5494).
+      parameters: upsertToolSchema(state, undefined, focused, !!opts.blockRequest, offerShop, compactPageTool(capabilities, 'site'))
     },
     // A focused run's site tools also set the site settings a large model sends as operations (#1950).
     {

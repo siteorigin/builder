@@ -13,7 +13,9 @@ export const SITEORIGIN_AI_MODEL = {
   label: 'Qwen 4 35B-A4B',
   note: 'Free, fine-tuned for SiteOrigin Builder',
   contextWindow: 65_536,
-  maxOutput: 4_096
+  maxOutput: 4_096,
+  /** Fine-tuned for Builder: the short system message and the compact page tool (PromptProfile, #3862, #5494). */
+  prompt: 'minimal'
 } as const;
 
 /** What leaves this computer when the tier answers, said wherever it can be chosen. */

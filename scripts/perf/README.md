@@ -1266,9 +1266,10 @@ A first turn the app refuses because it cannot fit the window fails the case, wi
 
 - `local-lean`: a model fine-tuned for Builder, on the minimal system message (#3862), calling tools through
   grammar-constrained JSON as the bundled Qwen3.5 profiles do, in a 12,288-token window.
-- `local-lean-native`: the same model calling tools natively in a 16,384-token window, the largest that gets the page
-  tool's compact form; on `page`, `selection`, `ask` and `grant` only, since a whole-site request's native tool
-  schemas do not fit that window.
+- `local-lean-native`: the same model calling tools natively in a 16,384-token window, with the page tool's compact
+  form in a page and a whole-site request alike (#5494); on every scenario, the whole-site ones (`site` and `state`)
+  on the small fixture only, since on the large one the collection entry tool and the editor context still take the
+  first request to about 17,000 tokens.
 - `local-json`: a general model on the full prompt with grammar-constrained JSON, in 12,288 tokens.
 - `local-json-32k`: the same, at the default local window of 32,768 tokens.
 

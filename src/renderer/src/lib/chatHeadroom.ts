@@ -2,7 +2,8 @@ import type { ProviderId, ProviderStatus } from '@shared/api';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { getTree } from '@engine/tree';
 import { localContextWindow, type LocalToolMode } from '@shared/local';
-import { localModelProfile, localWindow } from '@shared/local-models';
+import { localModelProfile, localWindow, type PromptProfile } from '@shared/local-models';
+import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import { COMPACT_PAGE_TOOL_WINDOW_TOKENS, estimateTokens, FOCUSED_WINDOW_TOKENS } from '@shared/tokens';
 import { replayedWords } from '@shared/earlier-summary';
 
@@ -22,6 +23,15 @@ import { replayedWords } from '@shared/earlier-summary';
  * small native set in a window of COMPACT_PAGE_TOOL_WINDOW_TOKENS or less, whose page tool takes its compact form (#3862).
  */
 export const LOCAL_OVERHEAD_TOKENS = { constrained: 4608, focused: 11_264, compactPage: 9216 } as const;
+/**
+ * The same for a model fine-tuned for Builder (the `minimal` prompt profile) calling tools natively, as the free
+ * SiteOrigin tier and a tuned local model do: its short system message and short tool descriptions, with the page tool's
+ * compact form in a This page request (`page`) and a Whole site one (`site`) alike (#5494). Under FOCUSED_WINDOW_TOKENS
+ * with the small native set, measured as LOCAL_OVERHEAD_TOKENS are and rounded up (6,907 and 9,714 measured); from there
+ * up with the larger set, measured as FULL_OVERHEAD_TOKENS is (18,865 and 68,794 measured). The site ones with nothing
+ * selected (tests/unit/chat-headroom.test.ts).
+ */
+export const MINIMAL_OVERHEAD_TOKENS = { page: 7168, site: 9984, widePage: 19_456, wideSite: 69_632 } as const;
 /**
  * About what a request without the page tools takes before its message: a component's, a post's, a layout's or a
  * question's, and a selection's with the full style tool (a native model's from FOCUSED_WINDOW_TOKENS up).
@@ -46,6 +56,15 @@ export const NARROW_OVERHEAD_TOKENS = 4741;
  * native tools, and rounded up (3106 measured).
  */
 export const SMALL_OVERHEAD_TOKENS = 3120;
+/**
+ * What a request with the page tools is charged with the small native set (a window under FOCUSED_WINDOW_TOKENS): a
+ * fine-tuned model's page or site request its own reserve, and a general model's This page request in a small window the
+ * compact page tool's.
+ */
+function smallPageOverhead(windowTokens: number, pageOnly: boolean, site: boolean, prompt: PromptProfile): number {
+  if (prompt === 'minimal' && (pageOnly || site)) return site ? MINIMAL_OVERHEAD_TOKENS.site : MINIMAL_OVERHEAD_TOKENS.page;
+  return pageOnly && windowTokens <= COMPACT_PAGE_TOOL_WINDOW_TOKENS ? LOCAL_OVERHEAD_TOKENS.compactPage : LOCAL_OVERHEAD_TOKENS.focused;
+}
 /** What a request without the page tools is charged: a small model's covered selection less than the others. */
 function narrowOverhead(windowTokens: number, toolMode: LocalToolMode, selection: boolean): number {
   const small = toolMode !== 'native' || windowTokens < FOCUSED_WINDOW_TOKENS;
@@ -68,6 +87,8 @@ export interface HeadroomInput {
   pageOnly?: boolean;
   /** Without the page tools, it is about one selected element the small selection tools cover (smallToolsCover). */
   selection?: boolean;
+  /** The request may change the whole site (Whole site): a fine-tuned model's takes the compact page tool too (#5494). */
+  site?: boolean;
   /** The context size set in Settings, or null to read it from the server. */
   contextWindow: number | null;
   /** The model the message would go to, or '' while that is not known. */
@@ -94,16 +115,22 @@ export interface HeadroomWarning {
  * The share of the window the messages may take: half, or less where the instructions and tools leave less. A request
  * about a selection, a component or a question carries far smaller tools than one that may build pages.
  */
-export function messageRoom(windowTokens: number, toolMode: LocalToolMode, pageTools = true, pageOnly = false, selection = false): number {
+export function messageRoom(
+  windowTokens: number,
+  toolMode: LocalToolMode,
+  pageTools = true,
+  pageOnly = false,
+  selection = false,
+  site = false,
+  prompt: PromptProfile = 'full'
+): number {
   const half = Math.floor(windowTokens / 2);
-  const small =
-    pageOnly && windowTokens <= COMPACT_PAGE_TOOL_WINDOW_TOKENS ? LOCAL_OVERHEAD_TOKENS.compactPage : LOCAL_OVERHEAD_TOKENS.focused;
   const overhead = !pageTools
     ? narrowOverhead(windowTokens, toolMode, selection)
     : toolMode !== 'native'
       ? LOCAL_OVERHEAD_TOKENS.constrained
       : windowTokens < FOCUSED_WINDOW_TOKENS
-        ? small
+        ? smallPageOverhead(windowTokens, pageOnly, site, prompt)
         : 0;
   return Math.max(0, Math.min(half, windowTokens - overhead - REPLY_TOKENS));
 }
@@ -145,7 +172,9 @@ export function headroomWarning(input: HeadroomInput): HeadroomWarning | null {
     input.toolMode === 'auto' ? profile.toolCalling : input.toolMode,
     input.pageTools,
     input.pageOnly,
-    !!input.selection
+    !!input.selection,
+    !!input.site,
+    profile.prompt
   );
   const draftTokens = estimateTokens(input.draft);
   const historyTokens = input.history.reduce((sum, m) => sum + estimateTokens(m), 0);
@@ -194,12 +223,18 @@ export function requestOverhead(
   pageTools = true,
   pageOnly = false,
   site = false,
-  selection = false
+  selection = false,
+  prompt: PromptProfile = 'full'
 ): number {
   if (!pageTools) return narrowOverhead(windowTokens, toolMode, selection);
   if (toolMode !== 'native') return LOCAL_OVERHEAD_TOKENS.constrained;
-  if (windowTokens >= FOCUSED_WINDOW_TOKENS) return site ? SITE_OVERHEAD_TOKENS : FULL_OVERHEAD_TOKENS;
-  return pageOnly && windowTokens <= COMPACT_PAGE_TOOL_WINDOW_TOKENS ? LOCAL_OVERHEAD_TOKENS.compactPage : LOCAL_OVERHEAD_TOKENS.focused;
+  if (windowTokens >= FOCUSED_WINDOW_TOKENS) {
+    // A fine-tuned model's page and site requests take the compact page tool and short descriptions (#5494).
+    if (prompt === 'minimal' && site) return MINIMAL_OVERHEAD_TOKENS.wideSite;
+    if (prompt === 'minimal' && pageOnly) return MINIMAL_OVERHEAD_TOKENS.widePage;
+    return site ? SITE_OVERHEAD_TOKENS : FULL_OVERHEAD_TOKENS;
+  }
+  return smallPageOverhead(windowTokens, pageOnly, site, prompt);
 }
 
 /** The context window the composer's ring measures against (#4543), and the tools the next request would get. */
@@ -208,6 +243,8 @@ export interface MeterWindow {
   /** No size is known for the model: its profile's, or a hosted custom model's usual one, is assumed. */
   assumed: boolean;
   toolMode: 'native' | 'constrained-json';
+  /** The system message and tools the model is asked with: `minimal` for one fine-tuned for Builder (#3862, #5494). */
+  prompt: PromptProfile;
 }
 
 /** A hosted model the app does not list is taken to have this window, as the assistant takes it (agent/models.ts). */
@@ -228,13 +265,15 @@ export function meterWindow(
   if (next.provider === 'local') {
     const profile = localModelProfile(next.id ?? '');
     const { tokens, known } = localWindow(localContextWindow(local.contextWindow), reportedWindow, profile);
-    return { tokens, assumed: !known, toolMode: local.toolMode === 'auto' ? profile.toolCalling : local.toolMode };
+    return { tokens, assumed: !known, toolMode: local.toolMode === 'auto' ? profile.toolCalling : local.toolMode, prompt: profile.prompt };
   }
+  // The free SiteOrigin tier is fine-tuned for Builder; every other hosted provider takes the full prompt (agent/models.ts).
+  const prompt: PromptProfile = next.provider === 'siteorigin' ? SITEORIGIN_AI_MODEL.prompt : 'full';
   const listed = provider?.models.find((m) => m.id === next.id) ?? (next.id === null ? provider?.models[0] : undefined);
   const tokens = listed?.contextWindow;
   return typeof tokens === 'number' && tokens > 0
-    ? { tokens, assumed: next.id === null, toolMode: 'native' }
-    : { tokens: UNLISTED_MODEL_WINDOW, assumed: true, toolMode: 'native' };
+    ? { tokens, assumed: next.id === null, toolMode: 'native', prompt }
+    : { tokens: UNLISTED_MODEL_WINDOW, assumed: true, toolMode: 'native', prompt };
 }
 
 /** About the tokens the next request would take before its reply: what comes before the messages, the replay and the draft. */
@@ -250,7 +289,15 @@ export function estimatedContext(input: {
   draft: string;
 }): number {
   return (
-    requestOverhead(input.window.tokens, input.window.toolMode, input.pageTools, input.pageOnly, input.site, input.selection) +
+    requestOverhead(
+      input.window.tokens,
+      input.window.toolMode,
+      input.pageTools,
+      input.pageOnly,
+      input.site,
+      input.selection,
+      input.window.prompt
+    ) +
     input.history.reduce((sum, m) => sum + estimateTokens(m), 0) +
     estimateTokens(input.draft)
   );
