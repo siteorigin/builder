@@ -99,6 +99,13 @@ const touchesDisplay = (props: ResponsiveStyles['base']) =>
   !!props && (props.hidden !== undefined || props.layout !== undefined || props.customCss !== undefined);
 
 /**
+ * Whether a size's own rule writes a display of its own: a show, an arrangement, or custom CSS naming display. Other
+ * custom CSS (a colour) leaves a narrower size's hide reaching it in force.
+ */
+const setsDisplay = (props: ResponsiveStyles['base']) =>
+  !!props && (props.hidden !== undefined || props.layout !== undefined || /display/i.test(String(props.customCss ?? '')));
+
+/**
  * Whether a layer's own styles certainly hide it at every size, in the two ways the generated CSS leaves no doubt:
  * each size hides it in its own rule (the size rules come last, and the hide is each rule's last word), or the
  * every-size rule hides it ("Hide at every size") and nothing after that rule says anything about its display. Any
@@ -109,7 +116,7 @@ export function hiddenEverywhere(styles: ResponsiveStyles | undefined): boolean 
   // Each size hidden by the last of its sizes' rules to say anything of its display (Desktop's reach a Wide screen).
   const sizeHides = (size: (typeof SIZES)[number]) =>
     responsiveScopesAt(size).reduce<boolean | undefined>(
-      (h, s) => (s === 'base' ? h : styles[s]?.hidden === true ? true : touchesDisplay(styles[s]) ? false : h),
+      (h, s) => (s === 'base' ? h : styles[s]?.hidden === true ? true : setsDisplay(styles[s]) ? false : h),
       undefined
     ) === true;
   if (SIZES.every(sizeHides)) return true;

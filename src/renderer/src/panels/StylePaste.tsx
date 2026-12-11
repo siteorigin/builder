@@ -16,7 +16,14 @@ import {
 import type { ProjectSnapshot } from '@shared/api';
 import type { ElementRef, StyleValue, TokenDef } from '@shared/types';
 import { STYLE_PROP_MAP, cssRivals } from '@shared/styles';
-import { RESPONSIVE_SCOPES, SCOPE_LABELS, SCREEN_SIZES, scopeAppliesAt, type ResponsiveScope } from '@shared/responsive-scopes';
+import {
+  RESPONSIVE_SCOPES,
+  SCOPE_LABELS,
+  SCREEN_SIZES,
+  responsiveScopesAt,
+  scopeAppliesAt,
+  type ResponsiveScope
+} from '@shared/responsive-scopes';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { ChoiceField, Modal, type MenuItem } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
@@ -59,6 +66,10 @@ export function copyStyle(ref: ElementRef) {
   const what = parts.length ? `${copy.label} and its ${listJoin(parts)}` : copy.label;
   toast(`Copied the style of ${what}. Select another section, part or element and choose Paste style.`, 'info');
 }
+
+/** The narrower sizes whose rules reach a size: Desktop's, at Wide. */
+const narrowerReaching = (size: ResponsiveScope) =>
+  size === 'base' || isContainerScope(size) ? [] : responsiveScopesAt(size).filter((s) => s !== 'base' && s !== size);
 
 const listJoin = (items: string[]) =>
   items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
@@ -420,6 +431,8 @@ export function PasteStyleModal({ targets, label, opening }: { targets: ElementR
       const now = (sz: PasteRow['changes'][number]['scope'], property = r.property) => at?.styles?.[styleScopeKey(sz, state)]?.[property];
       const all = now('base');
       if (all === undefined || CONTAINER_SCOPES.some((c) => now(c) !== undefined)) return undefined;
+      // A narrower size's own value reaching this one (Desktop's, on a Wide screen) shows there instead.
+      if (narrowerReaching(size).some((s) => now(s) !== undefined)) return undefined;
       return cssRivals(r.property).some((rv) => now(size, rv) !== undefined) ||
         !allSizesReach(r.property, all, size, at?.partId !== undefined)
         ? undefined
@@ -431,6 +444,7 @@ export function PasteStyleModal({ targets, label, opening }: { targets: ElementR
       // over All sizes wherever it holds.
       if (isContainerScope(size)) return false;
       if (CONTAINER_SCOPES.some((c) => valueAfter(r, r.property, c, state) !== undefined)) return false;
+      if (narrowerReaching(size).some((s) => valueAfter(r, r.property, s, state) !== undefined)) return false;
       const at = targetOf(r);
       const rivalHere = cssRivals(r.property).some((rv) => valueAfter(r, rv, size, state) !== undefined);
       return !rivalHere && allSizesReach(r.property, allSizesAfter(r, state), size, at?.partId !== undefined);

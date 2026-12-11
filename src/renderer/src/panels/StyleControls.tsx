@@ -49,7 +49,7 @@ import type {
   TokenDef
 } from '@shared/types';
 import { CONTAINER_SCOPES, isContainerScope, isGroupStyleState, parseStyleScopeKey, styleScopeKey } from '@shared/types';
-import { SCOPE_LABELS, SCREEN_SIZES, scopeAppliesAt, scopeForWidth } from '@shared/responsive-scopes';
+import { SCOPE_LABELS, SCREEN_SIZES, responsiveScopesAt, scopeAppliesAt, scopeForWidth } from '@shared/responsive-scopes';
 import { WideMonitor } from '../components/WideMonitor';
 import type { PartVariable } from '@shared/types';
 import { VariableField } from './VariableField';
@@ -329,6 +329,19 @@ const unitText = (def: StylePropDef) => (def.unit === 'deg' ? '°' : def.id === 
  * How a value reads in the panel: a site style by name (with its size when short), an option by its label, a component
  * property it follows by the property's label (from `properties`, else its name).
  */
+/**
+ * An element's own styles under the scope being edited: All sizes', and at a size the narrower sizes' reaching it
+ * (Desktop's, at Wide). A container width keeps All sizes' alone.
+ */
+function ownUnder(own: ResponsiveStyles | undefined, scope: StyleScope): ResponsiveStyles {
+  if (isContainerScope(scope) || scope === 'base') return { base: own?.base };
+  return Object.fromEntries(
+    responsiveScopesAt(scope)
+      .filter((s) => s !== scope)
+      .map((s) => [s, own?.[s]])
+  );
+}
+
 export function describeStyleValue(
   def: StylePropDef,
   raw: StyleValue | undefined,
@@ -1649,8 +1662,8 @@ export function StyleControls({
       const v = inRange(z, 'aspectRatio');
       return parseRatio(v !== undefined && readable(v) ? v : cascadedStyle(tiers, z, 'aspectRatio', readable));
     };
-    // The rules that can reach a size: in a container width, that width's too.
-    const reach = (z: Size): StyleScope[] => (range ? [z, 'base', range] : [z, 'base']);
+    // The rules that can reach a size (Desktop's, at Wide): in a container width, that width's too.
+    const reach = (z: Size): StyleScope[] => [...responsiveScopesAt(z), ...(range ? [range] : [])];
     const has = (z: Size, keys: string[]) =>
       tiers.some((t) => t.some((l) => reach(z).some((sc) => keys.some((k) => l?.[sc]?.[k] !== undefined))));
     // Among the sizes it reaches, one its ratio crops, so the pad has a crop to show.
@@ -1683,7 +1696,7 @@ export function StyleControls({
     const under =
       (current !== undefined && validFocus(current) ? current : undefined) ??
       rangeUnderFocus ??
-      cascadedStyle([[scope === 'base' ? undefined : { base: own?.base }], ...below], size, p.id, validFocus);
+      cascadedStyle([[scope === 'base' ? undefined : ownUnder(own, scope)], ...below], size, p.id, validFocus);
     return (
       <FocusEditor
         label={label}

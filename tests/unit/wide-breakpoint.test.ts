@@ -10,7 +10,10 @@ import { pageNodeClass } from '@shared/component-names';
 import { hideHereEdits, ownVisibility, showHereEdits } from '@shared/layers';
 import { cascadeStyles, displayWinner, flattenStyles, hideKeptToBand, resolveVisibility } from '@shared/styles';
 import type { ElementNode, ElementRef, ProjectState, ResponsiveStyles } from '@shared/types';
+import { hiddenEverywhere } from '@generator/search';
+import { visibleReach } from '@agent/preview-check';
 import { captureStyle, planStylePaste } from '../../src/renderer/src/lib/style-copy';
+import { styleUnder } from '../../src/renderer/src/lib/style-source';
 
 function site(styles: Record<string, ResponsiveStyles>): ProjectState {
   const s = createStarterState('business', 'Wide', false);
@@ -121,5 +124,41 @@ describe('Wide in operations and style paste', () => {
     expect(styles?.desktop?.opacity).toBe(0.8);
     expect(styles?.wide?.opacity).toBeUndefined();
     expect(cascadeStyles([{ styles, strength: 1 }]).wide?.opacity).toBe(0.8);
+  });
+});
+
+describe('Wide where other features read sizes', () => {
+  it('names no Desktop value under Wide when Wide sets a property writing the same CSS', () => {
+    const inherited: ResponsiveStyles = { base: { layout: 'grid' }, desktop: { gridTemplate: '1fr 2fr' }, wide: { columns: 4 } };
+    expect(styleUnder({ prop: 'gridTemplate', scope: 'wide', styles: {}, inherited, designSizesWin: true })).toEqual({
+      value: undefined,
+      from: undefined
+    });
+    // Without its own, Wide shows Desktop's, and says so.
+    expect(
+      styleUnder({
+        prop: 'gridTemplate',
+        scope: 'wide',
+        styles: {},
+        inherited: { desktop: { gridTemplate: '1fr 2fr' } },
+        designSizesWin: true
+      })
+    ).toEqual({ value: '1fr 2fr', from: 'size', fromScope: 'desktop' });
+  });
+
+  it('keeps text hidden at every size out of search when Wide only colours it', () => {
+    const hidden = { phone: { hidden: true }, tablet: { hidden: true }, desktop: { hidden: true } };
+    expect(hiddenEverywhere({ ...hidden, wide: { customCss: 'color: red' } })).toBe(true);
+    expect(hiddenEverywhere({ ...hidden, wide: { customCss: 'display: block' } })).toBe(false);
+    expect(hiddenEverywhere({ ...hidden, wide: { hidden: false } })).toBe(false);
+  });
+
+  it('has the AI measure Wide desktop after a change to Wide alone', () => {
+    const s = site({ n_x: {} });
+    const op = (scope: string) =>
+      ({ type: 'node.setStyle', owner: owner(s), nodeId: 'n_x', scope, property: 'opacity', value: 0.5 }) as EditOperation;
+    expect(visibleReach([op('wide')], s).wide).toBe(true);
+    expect(visibleReach([op('desktop')], s).wide).toBe(false);
+    expect(visibleReach([op('base')], s).wide).toBe(false);
   });
 });

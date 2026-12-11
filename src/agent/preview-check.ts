@@ -269,19 +269,21 @@ export interface Reach {
   lists: boolean;
   /** Whether it set or reset styles for phone screens that show somewhere. */
   phone: boolean;
+  /** Whether it set or reset styles for wide screens alone (1440px and over), which no other width shows. */
+  wide: boolean;
   /** Placed components whose design, contract or code it changed: where they are placed is where that shows. */
   components: Set<string>;
   /** What it changed that no page check can measure. */
   unreachable: Set<Unreachable>;
 }
 
-/** Whether a style change is for phone screens: a scope, or a style map keyed by size ("phone", "phone:hover"). */
-function phoneStyles(v: unknown, depth = 0): boolean {
+/** Whether a style change is for one screen size: a scope, or a style map keyed by size ("phone", "phone:hover"). */
+function sizeStyles(v: unknown, size: 'phone' | 'wide', depth = 0): boolean {
   if (!v || typeof v !== 'object' || depth > 16) return false;
-  if (Array.isArray(v)) return v.some((x) => phoneStyles(x, depth + 1));
+  if (Array.isArray(v)) return v.some((x) => sizeStyles(x, size, depth + 1));
   for (const [k, x] of Object.entries(v)) {
-    if (k === 'phone' || k.startsWith('phone:') || (k === 'scope' && x === 'phone')) return true;
-    if (phoneStyles(x, depth + 1)) return true;
+    if (k === size || k.startsWith(`${size}:`) || (k === 'scope' && x === size)) return true;
+    if (sizeStyles(x, size, depth + 1)) return true;
   }
   return false;
 }
@@ -292,7 +294,13 @@ const isPhoneScoped = (op: EditOperation) =>
     ? op.scope === 'phone'
     : op.type === 'node.resetStyles'
       ? op.scope === 'phone' || op.scope === undefined
-      : op.type.startsWith('component.') && LOOK[op.type] !== 'none' && phoneStyles(op);
+      : op.type.startsWith('component.') && LOOK[op.type] !== 'none' && sizeStyles(op, 'phone');
+
+/** Styles set or reset for Wide alone: what they change shows at Wide desktop and no other preset width. */
+const isWideScoped = (op: EditOperation) =>
+  op.type === 'node.setStyle' || op.type === 'node.resetStyles'
+    ? op.scope === 'wide'
+    : op.type.startsWith('component.') && LOOK[op.type] !== 'none' && sizeStyles(op, 'wide');
 
 /** Whether the shared header's or footer's menu has a link to a collection's index. */
 function shellLinksIndex(state: ProjectState, collectionId: string): boolean {
@@ -327,6 +335,7 @@ export function visibleReach(ops: EditOperation[], before: ProjectState, after?:
     everywhere: false,
     lists: false,
     phone: false,
+    wide: false,
     components: new Set(),
     unreachable: new Set()
   };
@@ -343,6 +352,8 @@ export function visibleReach(ops: EditOperation[], before: ProjectState, after?:
   for (const op of ops) {
     // Phone styles count wherever they are written: a component styled for phones may be placed later in the run.
     if (isPhoneScoped(op)) reach.phone = true;
+    // So do Wide's own, measured at Wide desktop.
+    if (isWideScoped(op)) reach.wide = true;
     // A collection's index given its own layout, in place of the ready-made cards, is changed like an edit of it (#1408).
     // So is another ready-made layout for it, and a collection made with either. Its index is measured for it (#2850).
     if (
@@ -536,12 +547,13 @@ function fieldsReach(op: EditOperation, reach: Reach, before: ProjectState, chan
 const PHONE_REQUEST =
   /\b(?:(?:mobile|phone|cell ?phone|smart ?phone)s?(?!\s*(?:numbers?|no\b|calls?|lines?))|iphones?|android|small(?:er)? screens?)\b/i;
 const TABLET_REQUEST = /\b(?:tablets?|ipads?)\b/i;
-const DESKTOP_REQUEST = /\b(?:desktops?|laptops?|(?:large|larger|big|wide) screens?|widescreens?)\b/i;
+const DESKTOP_REQUEST = /\b(?:desktops?|laptops?|(?:large|larger|big) screens?)\b/i;
 /**
- * The toolbar's Wide desktop preset (#4730), by its name, as the other widths are named: not Desktop's 1280px too. A
- * number is no width asked about: "1920px" is as often a width being set or a price.
+ * The toolbar's Wide desktop preset (#4730), by its name, as the other widths are named, and the Wide screen size
+ * (#5384, 1440px and over): not Desktop's 1280px too. A number is no width asked about: "1920px" is as often a width
+ * being set or a price.
  */
-const WIDE_REQUEST = /\bwide[\s-]+desktops?\b/gi;
+const WIDE_REQUEST = /\b(?:wide[\s-]+(?:desktops?|screens?)|widescreens?)\b/gi;
 
 /** The widths a request asks about by name: a mention of mobile or phones asks for phone width. */
 export function requestedWidths(request: string): Set<Viewport> {
@@ -801,6 +813,7 @@ export class PreviewCheck {
   /** Whether what it shared reaches past the placed components it changed (Reach.everywhere). */
   private everywhere = false;
   private phone = false;
+  private wide = false;
   /** Placed components the run changed, whose placements show the change. */
   private components = new Set<string>();
   /** Pages sampled for a change every page shows, kept in the sample once picked: they were measured before it. */
@@ -829,11 +842,15 @@ export class PreviewCheck {
     return this.shared || this.edited.length > 0;
   }
 
-  /** The widths this run's checks cover: those the request names, else the preview's, and phone once phone styles changed. */
-  widths(phone = this.phone): Viewport[] {
+  /**
+   * The widths this run's checks cover: those the request names, else the preview's, phone once phone styles changed,
+   * and Wide desktop once Wide's own did.
+   */
+  widths(phone = this.phone, wide = this.wide): Viewport[] {
     const out = new Set(this.asked);
     if (!out.size) out.add(this.fallback);
     if (phone) out.add('phone');
+    if (wide) out.add('wide');
     return WIDTH_ORDER.filter((w) => out.has(w));
   }
 
@@ -868,7 +885,7 @@ export class PreviewCheck {
       for (const p of this.sampled(state, [...this.edited, ...reach.pages], new Set([...this.components, ...reach.components])))
         pages.add(p);
     // Every page at the widths the run needs first, so a slow preview spends the time left on them; phone last.
-    const needed = this.widths(this.phone || reach.phone);
+    const needed = this.widths(this.phone || reach.phone, this.wide || reach.wide);
     const order = [...needed, ...(needed.includes('phone') ? [] : (['phone'] as const))];
     const todo: CheckTarget[] = [];
     // Each palette the site has now; a dark palette the batch turns on has nothing to measure yet, and is compared with
@@ -926,6 +943,7 @@ export class PreviewCheck {
     if (reach.shared) this.shared = true;
     if (reach.everywhere) this.everywhere = true;
     if (reach.phone) this.phone = true;
+    if (reach.wide) this.wide = true;
     for (const d of reach.components) this.components.add(d);
     for (const u of reach.unreachable) this.unreachable.add(u);
     return reach;

@@ -567,13 +567,27 @@ function sharedShown(
   const at = parseStyleScopeKey(sc)!;
   const base = styleScopeKey('base', at.state);
   if (!t.itemId || isContainerScope(at.scope) || (at.scope !== 'base' && own(base) !== undefined)) return undefined;
+  // The sizes reaching this one besides All sizes, widest first: Desktop's, at Wide.
+  const sized =
+    at.scope === 'base'
+      ? []
+      : responsiveScopesAt(at.scope)
+          .filter((s) => s !== 'base')
+          .reverse();
+  // A card's own value for a narrower size reaching this one shows here, over the shared style.
+  if (sized.some((s) => s !== at.scope && own(styleScopeKey(s, at.state)) !== undefined)) return undefined;
   if (
     CONTAINER_SCOPES.some(
       (c) => own(styleScopeKey(c, at.state)) !== undefined || t.shared?.[styleScopeKey(c, at.state)]?.[property] !== undefined
     )
   )
     return undefined;
-  return t.shared?.[sc]?.[property] ?? (at.scope === 'base' ? undefined : t.shared?.[base]?.[property]);
+  if (at.scope === 'base') return t.shared?.[sc]?.[property];
+  for (const s of sized) {
+    const v = t.shared?.[styleScopeKey(s, at.state)]?.[property];
+    if (v !== undefined) return v;
+  }
+  return t.shared?.[base]?.[property];
 }
 
 /**

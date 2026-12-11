@@ -60,7 +60,7 @@ import {
 import { INTERACTION_GROUP_CLASS, isInteractionGroup } from '@shared/interaction-groups';
 import { hasConditionalDefaults, propRuleState, UNKNOWN, type PropRuleState } from '@shared/prop-rules';
 import { gridTemplateShares, wideOnlyStyle, withColumnSizes, stylePropVar, STYLE_BINDING_KINDS, INSET_SIDES } from '@shared/styles';
-import { responsiveScopesAt, screenBucketAppliesAt, type ScreenSize } from '@shared/responsive-scopes';
+import { SCREEN_SIZES, responsiveScopesAt, screenBucketAppliesAt, type ScreenSize } from '@shared/responsive-scopes';
 import { ICONS } from '@shared/icons';
 import { resolveAssetIcon } from '@shared/asset-icons';
 import { pickImagesField } from '@shared/image-lists';
@@ -1939,13 +1939,15 @@ function boxStyle(box: SizingBox, prop: string, range: SizeRange): unknown {
     // The sizes whose rules reach this range, the wider last: Desktop's reach Wide, whose own win there.
     const sized = responsiveScopesAt(range).filter((s) => s !== 'base' && styles[s]?.[prop] !== undefined);
     if (sized.length) {
-      block = 2;
-      value = styles[sized[sized.length - 1]]![prop];
+      // Each size's block comes after the narrower ones', in every layer: a Wide rule beats a later layer's Desktop one.
+      const at = sized[sized.length - 1] as ScreenSize;
+      block = 2 + SCREEN_SIZES.indexOf(at);
+      value = styles[at]![prop];
     } else if (styles.base?.[prop] !== undefined) {
       value = styles.base[prop];
       block = wideOnlyStyle(prop, value, tier > 0) ? (screenBucketAppliesAt('tabletAndUp', range) ? 1 : -1) : 0;
     }
-    const r = block < 0 ? -1 : (tier * 3 + block) * 1000 + order;
+    const r = block < 0 ? -1 : (tier * 10 + block) * 1000 + order;
     if (r > rank) [rank, best] = [r, value];
   });
   return best;

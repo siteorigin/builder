@@ -702,7 +702,8 @@ describe('the preview check before a changed run finishes (#742)', () => {
     expect(requestedWidths('Fix the hero on wide desktop.')).toEqual(new Set(['wide']));
     expect(requestedWidths('Check Wide-Desktops and phones')).toEqual(new Set(['phone', 'wide']));
     expect(requestedWidths('Compare wide desktop with desktop')).toEqual(new Set(['wide', 'desktop']));
-    expect(requestedWidths('It looks off on wide screens')).toEqual(new Set(['desktop']));
+    expect(requestedWidths('It looks off on wide screens')).toEqual(new Set(['wide']));
+    expect(requestedWidths('Make the hero wider on widescreens and large screens')).toEqual(new Set(['wide', 'desktop']));
     // A number is a width being set, or a price, as often as a screen.
     expect(requestedWidths('Make the container 1920px wide')).toEqual(new Set());
     expect(requestedWidths('Set the price to $1920')).toEqual(new Set());

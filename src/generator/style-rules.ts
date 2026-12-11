@@ -360,6 +360,11 @@ function unhider(
   };
 }
 
+/** The scope whose visibility setting decides a screen size in one layer's own rules: the last reaching it to set one. */
+function visibilityScope(styles: ResponsiveStyles, size: ScreenSize): ResponsiveScope | undefined {
+  return responsiveScopesAt(size).findLast((s) => styles[s]?.hidden !== undefined);
+}
+
 /** The visibility one layer's own rules give a screen size: the last of the scopes reaching it that sets one. */
 function hiddenAt(styles: ResponsiveStyles, size: ScreenSize, withBase = true): boolean | undefined {
   let hidden: boolean | undefined;
@@ -600,8 +605,17 @@ function addRules(rules: RuleSet, raw: string, given: ResponsiveStyles | undefin
   for (const scope of RESPONSIVE_SCOPES) {
     // Showing a part a weaker layer hides needs an explicit display value, decided before visibility folding, and
     // only in the ranges where it is hidden: anywhere else the weaker layer's own layout must keep applying.
-    const shown = scope !== 'base' && input[scope]?.hidden === false && opts.unhide ? opts.unhide(scope) : null;
-    const props = styles[scope] ?? (shown ? {} : undefined);
+    // A show reaching more than its own size (Desktop's, on a Wide screen too, unless Wide sets its own) undoes the
+    // weaker hide in each: one display for all of them when they agree, else each in its own band.
+    const unhide = opts.unhide;
+    const bands =
+      scope !== 'base' && input[scope]?.hidden === false && unhide
+        ? SCREEN_SIZES.filter((r) => visibilityScope(input, r) === scope).map((r) => [r, unhide(r)] as const)
+        : [];
+    const agreed = bands.every(([, v]) => v === bands[0][1]);
+    const shown = agreed ? (bands[0]?.[1] ?? null) : null;
+    const bandShows = agreed ? [] : bands.filter(([, v]) => v !== null);
+    const props = styles[scope] ?? (shown || bandShows.length ? {} : undefined);
     if (!props) continue;
     const decls: string[] = shown ? [`display: ${shown}`] : [];
     const tabletAndUp: string[] = [];
@@ -646,6 +660,8 @@ function addRules(rules: RuleSet, raw: string, given: ResponsiveStyles | undefin
           .map((d) => `\t${d};`)
           .join('\n')}\n}`
       );
+    // Before the size's own rule, so its own layout still wins there.
+    for (const [r, v] of bandShows) rules[scope].push(`@media ${BAND_QUERIES[r]} {\n${rule([`display: ${v}`]).replace(/^/gm, '\t')}\n}`);
     if (decls.length) rules[scope].push(rule(oneStartLine(oneTranslate(decls))));
     if (bandHide.length && scope !== 'base')
       rules[scope].push(`@media ${BAND_QUERIES[scope]} {\n${rule(bandHide).replace(/^/gm, '\t')}\n}`);

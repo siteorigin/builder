@@ -78,13 +78,17 @@ export function keepWeakerHides(def: ComponentDefinition, inst: InstanceNode, pa
   )
     return own;
   let out = own;
+  const wrote = new Set<string>();
   for (const range of SCREEN_SIZES) {
     // The item's own visibility reaching this size (All sizes', or Desktop's on a Wide screen) decides it instead.
-    if (!hiddenAt(range) || responsiveScopesAt(range).some((s) => own[s]?.hidden !== undefined)) continue;
-    // A narrower size's hide written here already reaches it (Desktop's, a Wide screen).
-    if (responsiveScopesAt(range).some((s) => s !== 'base' && s !== range && out[s]?.hidden === true)) continue;
+    if (responsiveScopesAt(range).some((s) => own[s]?.hidden !== undefined)) continue;
+    // A hide written for a narrower size reaches this one (Desktop's, a Wide screen): it is kept there, or stopped
+    // where the weaker rules show the part.
+    const reached = responsiveScopesAt(range).some((s) => wrote.has(s));
+    if (hiddenAt(range) === reached) continue;
     if (out === own) out = structuredClone(own);
-    out[range] = { ...(out[range] ?? {}), hidden: true };
+    out[range] = { ...(out[range] ?? {}), hidden: !reached };
+    if (!reached) wrote.add(range);
   }
   return out;
 }

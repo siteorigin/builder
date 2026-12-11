@@ -716,6 +716,40 @@ describe('the stylesheet', () => {
     });
   });
 
+  it('keeps a weaker Desktop hide off Wide screens, where the weaker rules show the part again (#5384)', () => {
+    const site = containerSite();
+    const def = site.s.components[site.card.id];
+    def.tree!.nodes.media.styles = { desktop: { hidden: true }, wide: { hidden: false } };
+    def.parts.media = { nodeId: 'media', label: 'Media', styleControls: ['layout', 'background'] };
+    const inst = home(site.s).nodes[site.columns.sideCard.id] as InstanceNode;
+    inst.overrides = {};
+    expect(keepWeakerHides(def, inst, 'media', { base: { layout: 'grid' } })).toEqual({
+      base: { layout: 'grid' },
+      desktop: { hidden: true },
+      wide: { hidden: false }
+    });
+  });
+
+  it('shows a part again in each band a Desktop show reaches, with the display each one needs (#5384)', () => {
+    const site = containerSite();
+    const def = site.s.components[site.card.id];
+    def.parts.media = { nodeId: 'media', label: 'Media', styleControls: ['layout', 'background'] };
+    const inst = home(site.s).nodes[site.columns.sideCard.id] as InstanceNode;
+    inst.overrides = { media: { desktop: { hidden: false } } };
+    const band = (query: string, display: string) =>
+      new RegExp(`@media ${query.replace(/[().]/g, '\\$&')} \\{\\s*[^{}]+\\{\\s*display: ${display};\\s*\\}\\s*\\}`);
+    // Hidden on Desktop and laid out as a grid on Wide by the design: the show keeps that grid on Wide.
+    def.tree!.nodes.media.styles = { desktop: { hidden: true }, wide: { hidden: false, layout: 'grid' } };
+    let css = generateSiteCss(site.s);
+    expect(css).toMatch(band('(min-width: 1024px) and (max-width: 1439.98px)', '[a-z-]+'));
+    expect(css).toMatch(band('(min-width: 1440px)', 'grid'));
+    // Hidden on Wide alone by the design: the Desktop show reaches it there.
+    def.tree!.nodes.media.styles = { wide: { hidden: true } };
+    css = generateSiteCss(site.s);
+    expect(css).toMatch(band('(min-width: 1440px)', '[a-z-]+'));
+    expect(css).not.toMatch(band('(min-width: 1024px) and (max-width: 1439.98px)', '[a-z-]+'));
+  });
+
   it('leaves image sizes to the default when a container rule changes how wide a box on the way is', () => {
     const s0 = containerSite().s;
     const owner0 = owner(s0);

@@ -64,6 +64,11 @@ describe('a preview size chosen as a size', () => {
   });
 
   it('styles Wide alone from Wide desktop, as Phone and Tablet style theirs (#5384)', () => {
+    // From All sizes at Desktop's width, as from another size.
+    previewSize('desktop');
+    expect(getState().styleScope).toBe('base');
+    previewSize('wide');
+    expect(getState()).toMatchObject({ viewport: 1920, styleScope: 'wide' });
     previewSize('tablet');
     previewSize('wide');
     expect(getState()).toMatchObject({ viewport: 1920, styleScope: 'wide' });

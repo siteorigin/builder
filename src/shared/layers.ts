@@ -344,7 +344,9 @@ function visibilityStyles(state: ProjectState, n: GraphNode, partId?: string): L
 }
 
 /** A display the generated CSS gives the layer at one size: `none`, or one that shows it. */
-type Decl = { tier: number; media: boolean; order: number; shown: boolean; by: 'base' | 'size' };
+/** `media`: the block a rule is written in, 0 for all sizes and then each size's, narrowest first: a Wide rule comes
+ *  after every Desktop one, whatever layer either is from. */
+type Decl = { tier: number; media: number; order: number; shown: boolean; by: 'base' | 'size' };
 
 /**
  * The displays a rule's other values write, in the order the rule writes them (an arrangement, then custom
@@ -367,7 +369,8 @@ function otherDisplays(props: ResponsiveStyles['base']): boolean[] {
 function displaysAt(layers: Layer[], size: Size): Decl[] {
   const out: Decl[] = [];
   let order = 0;
-  const add = (l: Layer, media: boolean, shown: boolean, by: Decl['by']) => out.push({ tier: l.tier, media, order: order++, shown, by });
+  const add = (l: Layer, at: Size | null, shown: boolean, by: Decl['by']) =>
+    out.push({ tier: l.tier, media: at === null ? 0 : 1 + SIZES.indexOf(at), order: order++, shown, by });
   for (const l of layers) {
     const input = l.styles;
     if (!input) continue;
@@ -376,15 +379,15 @@ function displaysAt(layers: Layer[], size: Size): Decl[] {
     const weakerHides = !!l.weaker?.some((w) => responsiveScopesAt(size).some((s) => w[s]?.hidden === true));
     const split = SIZES.some((z) => input[z]?.hidden === false);
     const folded = resolveVisibility(input);
-    for (const shown of otherDisplays(input.base)) add(l, false, shown, 'base');
-    if (input.base?.hidden === true && !split) add(l, false, false, 'base');
-    if (input.base?.hidden === false && reaching.every((s) => input[s]?.hidden === undefined) && weakerHides) add(l, true, true, 'base');
+    for (const shown of otherDisplays(input.base)) add(l, null, shown, 'base');
+    if (input.base?.hidden === true && !split) add(l, null, false, 'base');
+    if (input.base?.hidden === false && reaching.every((s) => input[s]?.hidden === undefined) && weakerHides) add(l, size, true, 'base');
     for (const s of reaching) {
-      if (input[s]?.hidden === false && weakerHides) add(l, true, true, 'size');
-      for (const shown of otherDisplays(input[s])) add(l, true, shown, 'size');
+      if (input[s]?.hidden === false && weakerHides) add(l, s, true, 'size');
+      for (const shown of otherDisplays(input[s])) add(l, s, shown, 'size');
       // The hide the stylesheet writes here, folded: a narrower size's own stops short of a wider size shown again.
       if (folded[s]?.hidden === true && (s === size || !hideKeptToBand(folded, s)))
-        add(l, true, false, input[s]?.hidden === true ? 'size' : 'base');
+        add(l, s, false, input[s]?.hidden === true ? 'size' : 'base');
     }
   }
   return out;

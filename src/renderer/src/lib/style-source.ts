@@ -105,6 +105,8 @@ export function styleUnder({ prop, scope, styles, inherited, designSizesWin, wid
   if (designSizesWin && designHere === undefined && scope !== 'base') {
     const merged = Object.fromEntries(responsiveScopesAt(scope).map((s) => [s, { ...inherited?.[s], ...styles?.[s] }])) as ResponsiveStyles;
     const size = narrower(merged);
+    // A property writing the same CSS at this size itself (Wide's column count, under Desktop's column sizes) wins.
+    if (size && cssRivals(prop).some((r) => merged[scope]?.[r] !== undefined)) return { value: undefined, from: undefined };
     if (size) return { value: merged[size]![prop], from: 'size', fromScope: size };
   }
   const own = styles?.base?.[prop];

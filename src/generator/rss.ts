@@ -272,8 +272,9 @@ function hiddenAt(styles: ResponsiveStyles | undefined, size: Size): boolean {
   if (!styles) return false;
   // The sizes whose rules reach this one, the wider last (Desktop's reach a Wide screen): the last to say anything of
   // the display decides it.
+  // Custom CSS that names no display (a colour) leaves a narrower size's hide reaching it in force.
   const says = (own: ResponsiveStyles['base']) =>
-    !!own && (own.hidden !== undefined || own.layout !== undefined || own.customCss !== undefined);
+    !!own && (own.hidden !== undefined || own.layout !== undefined || /display/i.test(String(own.customCss ?? '')));
   const own = responsiveScopesAt(size).reduce<boolean | undefined>(
     (h, s) => (s === 'base' ? h : styles[s]?.hidden === true ? true : says(styles[s]) ? false : h),
     undefined
