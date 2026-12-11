@@ -79,7 +79,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${b}
+          ref: ${literal(`refs/heads/${branch}`)}
           fetch-depth: 1
       - uses: actions/setup-node@v5
         with:
@@ -97,7 +97,7 @@ jobs:
             echo "Nothing was pushed."
             exit 0
           fi
-          git add -A
+          git add -A --force -- . ':!.siteorigin'
           GIT_AUTHOR_NAME="$(git log -1 --format=%an)" GIT_AUTHOR_EMAIL="$(git log -1 --format=%ae)" \\
             GIT_COMMITTER_NAME=${literal(DUE_COMMITTER.name)} GIT_COMMITTER_EMAIL=${literal(DUE_COMMITTER.email)} \\
             git commit -q -m "Publish scheduled entries"

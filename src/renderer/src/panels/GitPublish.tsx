@@ -1137,7 +1137,7 @@ export function GitPublish({
         say({
           tone: 'info',
           message: on
-            ? 'The next push includes the scheduled posts and the workflow that publishes them.'
+            ? `The next push includes the scheduled posts and the GitHub Actions workflow that publishes them. GitHub runs it from the repository’s default branch only: if that isn’t “${remote.branch}”, copy ${SCHEDULED_WORKFLOW} there.`
             : 'The next push leaves the scheduled posts and their workflow out.'
         });
       } else say({ tone: 'danger', message: r.message });

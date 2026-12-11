@@ -1002,9 +1002,10 @@ export function importSpecifiers(text: string, opts: { runtime?: boolean } = {})
  * the hooks, hand-written source), each component file one of them imports is taken in, with its declared dependencies
  * and the design converted code was made from, and what it imports in turn, until nothing new is imported. Only an
  * import counts, so a comment or a word that mentions a component's file keeps nothing. A component with no file in
- * the copy is imported by nothing.
+ * the copy is imported by nothing. `placed` are taken in too, with what they import: the components a publication keeps
+ * for its scheduled entries (#5510), which no page imports yet.
  */
-export async function unusedComponents(project: string, state: ProjectState): Promise<string[]> {
+export async function unusedComponents(project: string, state: ProjectState, placed: Iterable<string> = []): Promise<string[]> {
   const forms = webMcpOn(state.site);
   const owner = new Map<string, string>();
   for (const def of Object.values(state.components)) {
@@ -1035,6 +1036,7 @@ export async function unusedComponents(project: string, state: ProjectState): Pr
     else seeds.push(text);
   }
   pending.push(...seeds);
+  for (const id of placed) take(id);
   while (pending.length) {
     const text = pending.pop()!;
     for (const spec of importSpecifiers(text)) for (const rel of byName.get(basename(spec)) ?? []) take(owner.get(rel)!);

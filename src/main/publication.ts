@@ -499,7 +499,7 @@ async function draftAddressFileStop(
 
 /**
  * A publication that publishes its scheduled entries itself (#5510): pushed to `branch`, with `cli` the sync script it
- * runs to (scripts/sync-cli.ts); none in a build that has no script, which then publishes no scheduled entry.
+ * runs (scripts/sync-cli.ts); none in a build that has no script, which then stops a publication with entries waiting.
  */
 export interface ScheduledPublication {
   branch: string;
@@ -686,8 +686,13 @@ export async function projectPublication(
   // entries out of drafts, each whatever its time (one that can't be read still kept back), while its files show the
   // website as it is now. Only while one of them is still waiting for its time, with the script to publish it.
   const at = scheduleNow();
-  let approved: ProjectState | null = scheduled?.cli ? atScheduleMoment(Infinity, () => publicationState(state)) : null;
+  let approved: ProjectState | null = scheduled ? atScheduleMoment(Infinity, () => publicationState(state)) : null;
   if (approved && nextScheduledTime(approved, at) === undefined) approved = null;
+  // Never quietly without it: the publication would take the workflow off the branch while the switch still says it publishes them.
+  if (approved && !scheduled?.cli)
+    return stop(
+      'The script that publishes scheduled posts from the repository is missing from this copy of SiteOrigin Builder. Reinstall it, or turn off publishing scheduled posts while the app is closed, then push again.'
+    );
   // An old address the website keeps now that an entry still waiting would take over stays among them, for the script to
   // let go of once that entry is published.
   if (approved) {
@@ -696,7 +701,7 @@ export async function projectPublication(
     approved = { ...approved, site: { ...approved.site, ...(redirects.length ? { redirects } : {}) } };
   }
   const placed = placedComponents(approved ?? projected);
-  const dropped = new Set((await unusedComponents(dir, live)).filter((id) => !placed.has(id)));
+  const dropped = new Set((await unusedComponents(dir, live, approved ? placed : [])).filter((id) => !placed.has(id)));
   // Their files go before anything reads the copy for what the website uses: a picture only their code named goes too.
   for (const id of dropped)
     for (const rel of new Set([defFile(live.components[id]), webMcpFormFile(live.components[id])]))

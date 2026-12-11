@@ -251,7 +251,10 @@ describe('the scheduled publishing workflow', () => {
     const job = wf.jobs.publish;
     expect(job.env.PUBLISH_BRANCH).toBe('siteorigin-publish');
     const [checkout, , make, push] = job.steps;
-    expect(checkout.with).toMatchObject({ ref: 'siteorigin-publish', 'fetch-depth': 1 });
+    // The branch by its full name, never a tag of the same name.
+    expect(checkout.with).toMatchObject({ ref: 'refs/heads/siteorigin-publish', 'fetch-depth': 1 });
+    // Every file the run wrote, whatever the branch's ignore rules say.
+    expect(push.run).toContain("git add -A --force -- . ':!.siteorigin'");
     expect(make.run).toContain('node scripts/sync-sources.mjs --due');
     // A branch without the workflow or the script any more (turned off, nothing scheduled) does nothing.
     expect(make.run).toMatch(
@@ -260,7 +263,9 @@ describe('the scheduled publishing workflow', () => {
     // Nothing changed is nothing pushed; one commit after the tip it read, never forced, by the app's marker.
     expect(push.run).toMatch(/if \[ -z "\$\(git status --porcelain\)" \]; then[\s\S]*exit 0/);
     expect(push.run).toContain('git push origin "HEAD:refs/heads/$PUBLISH_BRANCH"');
-    expect(push.run).not.toMatch(/--force|\+HEAD/);
+    expect(push.run.split('\n').filter((l: string) => l.includes('git push'))).toEqual([
+      'git push origin "HEAD:refs/heads/$PUBLISH_BRANCH"'
+    ]);
     expect(push.run).toContain(`GIT_COMMITTER_EMAIL="${PUBLISH_EMAIL}"`);
     expect(DUE_COMMITTER.email).toBe(PUBLISH_EMAIL);
   });
@@ -272,7 +277,7 @@ describe('the scheduled publishing workflow', () => {
     // GitHub reads `${{ '${{' }}` as the characters `${{`, so the value is the branch's name as it is.
     const escaped = "release/${{ '${{' }}github.token}}/${{ '${{' }}secrets.x}}";
     expect(wf.jobs.publish.env.PUBLISH_BRANCH).toBe(escaped);
-    expect(wf.jobs.publish.steps[0].with.ref).toBe(escaped);
+    expect(wf.jobs.publish.steps[0].with.ref).toBe(`refs/heads/${escaped}`);
     // Only its comments, which GitHub never reads as expressions, name it as it is.
     expect(text.split('\n').filter((l) => !l.startsWith('#') && l.includes('${{') && !l.includes("${{ '${{' }}"))).toEqual([]);
   });
@@ -405,6 +410,21 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
     expect((await readRemoteState(dir))!.binding.scheduledRebuild).toBeUndefined();
     expect(await c.preparePublication()).toMatchObject({ ok: true, changed: true });
     expect(existsSync(join(await checkout(repo), SCHEDULED_WORKFLOW))).toBe(false);
+  });
+
+  it('stops, rather than leave the workflow out, when this build has no script to carry', async () => {
+    const dir = await project(Date.now() + 30 * 86_400_000);
+    const { c, repo } = await open(dir);
+    await repo.init();
+    setScheduledCli(async () => null);
+    try {
+      expect(await c.preparePublication()).toMatchObject({
+        ok: false,
+        message: expect.stringContaining('script that publishes scheduled posts')
+      });
+    } finally {
+      setScheduledCli(async () => bundle);
+    }
   });
 
   it('carries nothing of it once no scheduled post is waiting for its time', async () => {
