@@ -12,7 +12,7 @@ import { getTheme } from '@catalogue/index';
 import type { ToolDefinition } from './types';
 import { readsBriefNotes } from './brief-tools';
 import { noteGuidance } from './note-tools';
-import { CONFIRMED_GROUPS, GROUP_TOOLS } from './tool-groups';
+import { CONFIRMED_GROUPS, GROUP_TOOLS, offeredGroups } from './tool-groups';
 import {
   libraryAttachment,
   tasksReadTool,
@@ -1095,8 +1095,16 @@ function perItemPagesGuidance(connect: boolean): string {
 function entryGuidance(run: RunTools): string {
   const define = run.tools.some((t) => t.name === 'define_collection');
   const connect = run.tools.some((t) => t.name === 'connect_collection_list');
+  // A small site run gets a collection's shape and its entries as two groups (#5496): with only the shape, the entry
+  // tools these steps name come from request_tools.
+  const entriesLater =
+    define &&
+    !run.tools.some((t) => t.name === 'upsert_collection_entry') &&
+    offeredGroups(run.tools.find((t) => t.name === 'request_tools')).includes('collection_entries')
+      ? ' Its entries are written with the entry tools (upsert_collection_entry, reorder_collection_entries): get them first with request_tools collection_entries.'
+      : '';
   const collections = define
-    ? `\n- A new kind of content the site lists (a Team, Projects, Events) is a collection: define_collection creates it with its custom fields (a repeatable group of facts per entry, such as specifications, sessions or downloads, is a field of type "list" with its cells: ${COLLECTION_LIST_FIELDS_SHORT}); upsert_collection_entry then writes each entry (its custom fields as values, a picture by its assetId), and ${connect ? 'connect_collection_list' : 'connect_collection_list, once it exists,'} shows its entries in a placed section's list, each entry one item. Keep each step to one call: entries after their collection, a list after its entries. define_collection's removeFields, removeOptions and removeTaxonomies remove fields, choices and groupings, fieldOrder reorders the fields, and action "delete" deletes a whole collection with its entries.${perItemPagesGuidance(connect)}`
+    ? `\n- A new kind of content the site lists (a Team, Projects, Events) is a collection: define_collection creates it with its custom fields (a repeatable group of facts per entry, such as specifications, sessions or downloads, is a field of type "list" with its cells: ${COLLECTION_LIST_FIELDS_SHORT}); upsert_collection_entry then writes each entry (its custom fields as values, a picture by its assetId), and ${connect ? 'connect_collection_list' : 'connect_collection_list, once it exists,'} shows its entries in a placed section's list, each entry one item. Keep each step to one call: entries after their collection, a list after its entries. define_collection's removeFields, removeOptions and removeTaxonomies remove fields, choices and groupings, fieldOrder reorders the fields, and action "delete" deletes a whole collection with its entries.${entriesLater}${perItemPagesGuidance(connect)}`
     : connect
       ? "\n- connect_collection_list shows a collection's entries in a placed section's list (fields maps entry fields to item fields), or changes which entries a collection loop repeats."
       : '';
@@ -1104,7 +1112,7 @@ function entryGuidance(run: RunTools): string {
   const write = run.tools.some((t) => t.name === 'upsert_collection_entry');
   return `\n- Posts (blog posts and other collection entries, read_project collections) are not pages: list_collection_entries and read_collection_entry read them${
     write
-      ? `, and upsert_collection_entry drafts a post or changes the fields given of one: categories by name, its text as Markdown lines, or one block of its text alone with blockEdit (one picture's alt text, caption or decorative state with pictureEdit), and its address, search settings and featured image alt text and decorative state. A new post stays a draft unless the user asks to publish it. action "delete" with its entryId deletes one${run.tools.some((t) => t.name === 'reorder_collection_entries') ? '. reorder_collection_entries puts entries first in a collection\'s order ("put Mara first in Team"); update_collection_term renames or removes a category, tag or other term' : ''}`
+      ? `, and upsert_collection_entry drafts a post or changes the fields given of one: categories by name, its text as Markdown lines, or one block of its text alone with blockEdit (one picture's alt text, caption or decorative state with pictureEdit), and its address, search settings and featured image alt text and decorative state. A new post stays a draft unless the user asks to publish it. action "delete" with its entryId deletes one${run.tools.some((t) => t.name === 'reorder_collection_entries') ? '. reorder_collection_entries puts entries first in a collection\'s order ("put Mara first in Team")' : ''}${run.tools.some((t) => t.name === 'update_collection_term') ? '. update_collection_term renames or removes a category, tag or other term' : ''}`
       : "; writing one needs the user's approval via request_clarification with widenScope"
   }. A button or other link to one post links to entry:<its entryId>, which follows the post when its address changes. A feed of posts on a page ("Latest news") is a section the page tool places, such as blog.posts with collection, category and count, and its layout variant (grid by default; text for a compact list of headlines): it fills itself, so give it no items. blog.featured shows the newest post, or the one post its entry property pins by entryId.${connect ? ' For other filters or an order of its own (oldest first, say), use a collection loop or a placed section with a list of its own items (never a ready-made feed such as blog.posts, whose own Category, Tag and count controls would then do nothing) and connect it with connect_collection_list: where on terms.tags or terms.categories, sort on publishedAt with direction "asc" for oldest first or "desc" for newest first. It needs no code.' : ''}${collections}`;
 }

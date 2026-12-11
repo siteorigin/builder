@@ -9,6 +9,7 @@ import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { toolsForRun } from '@agent/tools';
+import { systemPrompt } from '@agent/orchestrator-prompts';
 import { DOMAIN_GROUPS, GROUP_TOOLS, SCHEMA_GROUPS, TOOL_GROUPS, requestToolsTool, offeredGroups } from '@agent/tool-groups';
 
 type Opts = Partial<Parameters<typeof toolsForRun>[0]>;
@@ -150,5 +151,32 @@ describe('the groups a small model’s whole-site run opens (#5496)', () => {
     expect(page).toContain('update_page_seo');
     expect(page).not.toContain('connect_collection_list');
     expect(names(capabilities, { page: { route: home.route }, collectionSchemaRequest: true }, state)).toContain('connect_collection_list');
+  });
+
+  it.each(SMALL)('tells %s only of the tools its groups have brought', (_, capabilities) => {
+    const constrained = capabilities.toolCalling === 'constrained-json';
+    const prompt = (opts: Opts, state = blog()) => {
+      const r = run(capabilities, opts, state);
+      // The menu the orchestrator appends, of every group still closed.
+      const menu = requestToolsTool(['collection_entries', 'collection_schema', 'brand', 'seo', 'page_manage'], true);
+      return systemPrompt(state, { ...r, tools: [...r.tools, menu] }, 'the cloud', constrained);
+    };
+    const first = prompt({});
+    for (const name of ['update_site_seo', 'update_page_seo', 'manage_pages', 'delete_page', 'manage_redirects', 'update_collection_term'])
+      expect(first, name).not.toContain(name);
+    if (!constrained) expect(first).not.toContain('update_site_brand');
+    const opened = prompt({ brandRequest: true, seoRequest: true, pageManageRequest: true });
+    for (const name of ['update_site_seo', 'update_page_seo', 'manage_pages', 'delete_page', 'manage_redirects'])
+      expect(opened, name).toContain(name);
+    if (!constrained) expect(opened).toContain('update_site_brand');
+    // Entries alone: reordering, never the term tool their group does not bring.
+    const entries = prompt({ collectionEntriesRequest: true });
+    expect(entries).toContain('reorder_collection_entries puts entries first');
+    expect(entries).not.toContain('update_collection_term');
+    // The shape alone: where its entries' tools come from.
+    expect(prompt({ collectionSchemaRequest: true }, blank())).toContain('request_tools collection_entries');
+    expect(prompt({ collectionSchemaRequest: true, collectionEntriesRequest: true }, blank())).not.toContain(
+      'request_tools collection_entries'
+    );
   });
 });
