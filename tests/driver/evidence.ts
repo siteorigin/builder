@@ -10,7 +10,7 @@
  * checkout and the home folder, or hidden.
  */
 import { homedir, tmpdir } from 'node:os';
-import type { OpKind, XY } from './protocol.ts';
+import type { OpKind, StartProject, XY } from './protocol.ts';
 import { REDACTED, scrubber } from './snapshot.ts';
 import type { Scope } from './snapshot.ts';
 
@@ -417,8 +417,11 @@ export interface ReplayRecord {
     git: { head: string; dirty: boolean } | null;
   } | null;
   platform: { os: string; arch: string; electron: string | null; chrome: string | null };
-  /** How the session started: the fixture project and the AI provider's scenario (a configured provider's run is not replayed). */
-  scenario: { fixture: string; provider: 'scripted' | 'none' | 'configured' };
+  /**
+   * How the session started: the fixture project (or the new project made from a theme) and the AI provider's scenario
+   * (a configured provider's run is not replayed).
+   */
+  scenario: { fixture: string; project?: StartProject; provider: 'scripted' | 'none' | 'configured' };
   /** Every request the journal still holds, in order. */
   steps: JournalEntry[];
   /** Entries the journal let go for space: a replay of a record that lost its first steps starts mid-run. */

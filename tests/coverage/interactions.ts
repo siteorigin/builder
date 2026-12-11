@@ -2621,6 +2621,22 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'styles.dev-themes',
+    area: 'styles',
+    intent: 'Try a theme I am making, from its build folder, before it is released',
+    start: 'A theme built in builder-themes, its folder named in SITEORIGIN_DEV_PACKS at launch',
+    routes: ['status:Development themes', 'dialog:New project', 'panel:App settings › Themes › Reload development themes'],
+    outcome:
+      'The theme loads from the folder as a development theme (unsigned, its own code trusted for that launch); a project made from each of its site kits in the kit’s own style, and from its default kit in each style variation, shows in the preview, exports as a website, and the exported pages (up to 40 a website) load at desktop and phone widths with no page error or failed request for the export’s own files (#3781)',
+    scenario: 'a development theme folder · none',
+    proof: [
+      { test: 'tests/e2e/theme-check.mjs', kind: 'e2e', step: 'the themes the app loaded from the development folders' },
+      { test: 'tests/unit/driver-theme-start.test.ts', kind: 'unit' },
+      { test: 'tests/unit/theme-packs.test.ts', kind: 'unit' }
+    ],
+    gaps: [{ missing: 'Reload development themes after a rebuild is not driven end to end', owner: 'styles' }]
+  },
+  {
     id: 'styles.library',
     area: 'styles',
     intent: 'Save this site’s styles to my library and apply them to another site',

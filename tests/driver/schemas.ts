@@ -181,6 +181,27 @@ export const INPUT_SCHEMAS: Record<OpName, JsonSchema> = {
       enum: ['welcome', 'business-v1'],
       description: 'The state the app opens in: the Welcome screen (default) or a named, reproducible project.'
     },
+    project: object(
+      {
+        theme: {
+          type: 'string',
+          pattern: '^[a-z0-9][a-z0-9._-]{0,99}$',
+          description: 'A loaded theme\'s ID, such as "foundation" (session.describe lists them).'
+        },
+        starter: {
+          type: 'string',
+          pattern: '^[a-z0-9][a-z0-9._-]{0,99}$',
+          description: 'One of its site kits\' IDs, "blank", or "showcase" (every component placed once).'
+        },
+        variation: {
+          type: 'string',
+          pattern: '^[a-z0-9][a-z0-9._-]{0,99}$',
+          description: "One of its style variations' IDs, over the kit's own style (not with \"showcase\"). Left out: the kit's own style."
+        },
+        sampleImages: { type: 'boolean', description: 'Fill the kit with its sample pictures (default false).' }
+      },
+      ['theme', 'starter']
+    ),
     provider: {
       type: 'string',
       enum: ['scripted', 'none', 'configured'],

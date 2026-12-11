@@ -833,6 +833,11 @@ Theme authors see a theme they are making in the editor by naming builder-themes
   what the editor shows from the catalogue (tokens, Insert and Components, thumbnails, previews and live-session
   guests' shipped-copy checks). The reload waits for the open project's edit in progress, so a theme switch landing
   meanwhile is seen.
+- `tests/e2e/theme-check.mjs` checks a development theme end to end (CONTRIBUTING.md, "Theme releases"): a project from
+  each kit in its own style and the default kit in each style variation, exported, and the exported pages opened and
+  screenshotted at two widths. The test
+  driver reaches development folders only from `SITEORIGIN_DRIVER_DEV_PACKS` in its own environment, and its
+  `session.start` makes a project from a loaded theme (`project`), for an agent driving the app.
 - A project's theme lock records no digest for a development release, which is rebuilt under one version: a project
   made with development Foundation opens for editing only while a development release of it is loaded (or, in an
   automated launch, the committed one): with an installed one in its place, the lock names no copy to check it

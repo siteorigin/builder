@@ -18,7 +18,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { constants, existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { lstat, mkdir, mkdtemp, open, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright';
 import type { ElectronApplication, ElementHandle, Page } from 'playwright';
@@ -95,12 +95,15 @@ import type {
   CloseResult,
   FixtureName,
   KeepArtifacts,
+  LoadedTheme,
   LocateArgs,
   Reply,
   ReplyContext,
   Request,
   SessionEvent,
+  SessionThemes,
   StartArgs,
+  StartProject,
   WindowRef
 } from './protocol.ts';
 import { DEFAULT_STARTUP_MS, OPERATIONS, capabilities } from './operations.ts';
@@ -470,6 +473,28 @@ export interface SessionPaths {
   artifacts: string;
 }
 
+/**
+ * The variable in the driver's own environment naming development theme folders for its sessions (#3781): folders as
+ * SITEORIGIN_DEV_PACKS takes them, each holding release folders (builder-themes' `npm run builder:check` names its
+ * build). Set by whoever starts the driver, never by a request, as SITEORIGIN_DRIVER_LIVE is: a development release
+ * brings code of its own, which runs unsigned.
+ */
+export const DEV_PACKS_OPT_IN = 'SITEORIGIN_DRIVER_DEV_PACKS';
+
+/**
+ * The development theme folders the driver's environment names (DEV_PACKS_OPT_IN), as absolute paths read from the
+ * driver's own folder (the app is started in the checkout's), or none.
+ */
+export function driverDevPacks(base: NodeJS.ProcessEnv, cwd = process.cwd(), platform: NodeJS.Platform = process.platform): string[] {
+  // Split and resolved by the rules of the platform the app runs on, as the app itself reads the list.
+  const path = platform === 'win32' ? win32 : posix;
+  return (base[DEV_PACKS_OPT_IN] ?? '')
+    .split(path.delimiter)
+    .map((d) => d.trim())
+    .filter(Boolean)
+    .map((d) => path.resolve(cwd, d));
+}
+
 /** The environment a session's app runs with: an allowlist of the caller's, then the session's own folders. */
 export function sessionEnv(
   paths: SessionPaths,
@@ -503,6 +528,12 @@ export function sessionEnv(
   else env.SITEORIGIN_HEADLESS = '1';
   // Developer mode locked off for a session an external model drives (scripts/model-smoke.mjs): only that value passes.
   if (base.SITEORIGIN_DEVELOPER_MODE === 'locked-off') env.SITEORIGIN_DEVELOPER_MODE = 'locked-off';
+  // Development themes only from the driver's own opt-in: a caller's SITEORIGIN_DEV_PACKS never reaches the app.
+  const devPacks = driverDevPacks(base, process.cwd(), platform);
+  if (devPacks.length) {
+    env.SITEORIGIN_DEV_PACKS = devPacks.join(platform === 'win32' ? win32.delimiter : posix.delimiter);
+    env.SITEORIGIN_ALLOW_DEV_PACKS = '1';
+  }
   return env;
 }
 
@@ -817,7 +848,11 @@ export interface Description {
     root: string | null;
     paths: SessionPaths | null;
     fixture: FixtureName | null;
+    /** The new project session.start was asked to make from a theme (StartArgs.project), or null. */
+    startProject: StartProject | null;
     project: string | null;
+    /** The themes the app loaded when the session started, those it refused, and its development folders. */
+    themes: SessionThemes | null;
     provider:
       | { kind: 'scripted'; baseURL: string }
       | { kind: 'none' }
@@ -842,7 +877,7 @@ const KEEP: KeepArtifacts[] = ['always', 'on-failure', 'never'];
 export function parseStartArgs(args: Record<string, unknown> | undefined, contained = false): StartArgs {
   const a = args ?? {};
   const out: StartArgs = {};
-  const known = new Set(['fixture', 'provider', 'live', 'keepArtifacts', 'artifactsDir', 'headed']);
+  const known = new Set(['fixture', 'project', 'provider', 'live', 'keepArtifacts', 'artifactsDir', 'headed']);
   for (const key of Object.keys(a)) if (!known.has(key)) throw new DriverError('BAD_REQUEST', `session.start does not take "${key}".`);
   for (const key of ['headed', 'artifactsDir'])
     if (contained && a[key] !== undefined)
@@ -854,6 +889,11 @@ export function parseStartArgs(args: Record<string, unknown> | undefined, contai
     if (a.fixture !== 'welcome' && !(typeof a.fixture === 'string' && Object.hasOwn(FIXTURES, a.fixture)))
       throw new DriverError('BAD_REQUEST', `Unknown fixture "${String(a.fixture)}": use welcome or ${Object.keys(FIXTURES).join(', ')}.`);
     out.fixture = a.fixture as FixtureName;
+  }
+  if (a.project !== undefined) {
+    if (out.fixture && out.fixture !== 'welcome')
+      throw new DriverError('BAD_REQUEST', 'A session starts with a fixture or a new "project", not both.');
+    out.project = parseStartProject(a.project);
   }
   if (a.provider !== undefined) {
     if (a.provider !== 'scripted' && a.provider !== 'none' && a.provider !== 'configured')
@@ -878,6 +918,93 @@ export function parseStartArgs(args: Record<string, unknown> | undefined, contai
     out.headed = a.headed;
   }
   return out;
+}
+
+/** A theme, starter or variation ID: what a pack's IDs are (schemas.ts gives MCP clients the same pattern). */
+export const START_ID_PATTERN = '^[a-z0-9][a-z0-9._-]{0,99}$';
+const START_ID = new RegExp(START_ID_PATTERN);
+
+function parseStartProject(v: unknown): StartProject {
+  if (!v || typeof v !== 'object' || Array.isArray(v))
+    throw new DriverError('BAD_REQUEST', '"project" is an object: { theme, starter, variation?, sampleImages? }.');
+  const p = v as Record<string, unknown>;
+  for (const key of Object.keys(p))
+    if (!['theme', 'starter', 'variation', 'sampleImages'].includes(key))
+      throw new DriverError('BAD_REQUEST', `"project" does not take "${key}".`);
+  const id = (key: string, required: boolean) => {
+    if (p[key] === undefined && !required) return undefined;
+    if (typeof p[key] !== 'string' || !START_ID.test(p[key] as string))
+      throw new DriverError('BAD_REQUEST', `"project.${key}" is an ID, such as "foundation" or "business".`);
+    return p[key] as string;
+  };
+  const out: StartProject = { theme: id('theme', true)!, starter: id('starter', true)! };
+  const variation = id('variation', false);
+  if (variation) out.variation = variation;
+  if (p.sampleImages !== undefined) {
+    if (typeof p.sampleImages !== 'boolean') throw new DriverError('BAD_REQUEST', '"project.sampleImages" is true or false.');
+    out.sampleImages = p.sampleImages;
+  }
+  return out;
+}
+
+/**
+ * The themes a catalogue (window.builder.app.catalogue()) loaded, as a session reports them: each theme's starters
+ * (its site kits, its default first, then `blank` and `showcase`) and style variations, and what it refused.
+ */
+export function sessionThemes(catalogue: {
+  packs: {
+    id: string;
+    name: string;
+    version: string;
+    source?: string;
+    devOnly?: boolean;
+    siteKits?: { id: string; name: string; pages?: { key: string }[] }[];
+    styleVariations?: { id: string; name: string }[];
+    defaults?: { siteKit?: string };
+  }[];
+  refused?: { dir: string; packId?: string; reason: string; dev?: boolean }[];
+  devDirs?: string[];
+}): SessionThemes {
+  const loaded: LoadedTheme[] = catalogue.packs.map((p) => {
+    const kits = [...(p.siteKits ?? [])].sort((a, b) => Number(b.id === p.defaults?.siteKit) - Number(a.id === p.defaults?.siteKit));
+    return {
+      id: p.id,
+      name: p.name,
+      version: p.version,
+      source: p.source ?? null,
+      devOnly: !!p.devOnly,
+      starters: [
+        ...kits.map((k) => ({ id: k.id, name: k.name, pages: (k.pages ?? []).map((page) => page.key) })),
+        { id: 'blank', name: 'Blank', pages: [] },
+        { id: 'showcase', name: 'Showcase', pages: [] }
+      ],
+      variations: (p.styleVariations ?? []).map((v) => ({ id: v.id, name: v.name }))
+    };
+  });
+  return {
+    loaded,
+    refused: (catalogue.refused ?? []).map((r) => ({ dir: r.dir, packId: r.packId ?? null, reason: r.reason, dev: !!r.dev })),
+    devDirs: catalogue.devDirs ?? []
+  };
+}
+
+/** Why `project` cannot be made from the themes loaded, or null: an unknown theme, starter or variation, and what there is. */
+export function startProjectProblem(project: StartProject, themes: SessionThemes): string | null {
+  const theme = themes.loaded.find((t) => t.id === project.theme);
+  if (!theme) {
+    // A release refused before its ID was read is found by its folder's name, which the build gives the theme's ID.
+    const refused = themes.refused.find((r) => (r.packId ?? basename(r.dir)) === project.theme);
+    if (refused) return `The theme "${project.theme}" was refused: ${refused.reason}`;
+    return `No theme "${project.theme}" is loaded. Loaded: ${themes.loaded.map((t) => t.id).join(', ') || 'none'}.`;
+  }
+  if (theme.devOnly) return `${theme.name} is a development fixture: no project starts with it.`;
+  if (!theme.starters.some((s) => s.id === project.starter))
+    return `${theme.name} has no starter "${project.starter}". Its starters: ${theme.starters.map((s) => s.id).join(', ')}.`;
+  if (project.variation && project.starter === 'showcase')
+    return 'The showcase is drawn in the theme’s own style: leave "variation" out, or start a site kit in it.';
+  if (project.variation && !theme.variations.some((v) => v.id === project.variation))
+    return `${theme.name} has no style variation "${project.variation}". Its variations: ${theme.variations.map((v) => v.id).join(', ') || 'none'}.`;
+  return null;
 }
 
 export function parseCloseArgs(args: Record<string, unknown> | undefined): CloseArgs {
@@ -1001,6 +1128,8 @@ export class Session {
   private build: BuildIdentity | null = null;
   private appIdentity: AppIdentity | null = null;
   private fixtureProject: string | null = null;
+  /** The themes the app loaded, read once it reached Welcome. */
+  private themes: SessionThemes | null = null;
   /** The app's stdout and stderr, bounded; written to the artifacts as app.log when they are kept. */
   private readonly appLog = new LogKeeper();
   private readonly created = Date.now();
@@ -2236,7 +2365,12 @@ export class Session {
         electron: this.appIdentity?.electron ?? null,
         chrome: this.appIdentity?.chrome ?? null
       },
-      scenario: { fixture: this.args.fixture ?? 'welcome', provider: this.args.provider ?? 'scripted' },
+      scenario: {
+        // A project session did not start at Welcome: its record says so, and never passes for a fresh Welcome start.
+        fixture: this.args.project ? 'project' : (this.args.fixture ?? 'welcome'),
+        ...(this.args.project ? { project: this.args.project } : {}),
+        provider: this.args.provider ?? 'scripted'
+      },
       steps: this.presentEntries(this.journal.entries()),
       dropped: this.journal.dropped,
       complete: this.journal.dropped === 0,
@@ -2743,8 +2877,21 @@ export class Session {
     if (this.mock) await this.useScriptedProvider(page, this.mock.baseURL, left);
     if (this.live) await this.useLiveProvider(page, this.live, left);
     await reach('provider.settings');
+    this.themes = sessionThemes(await page.evaluate(() => (globalThis as any).builder.app.catalogue()));
     const fixture = this.args.fixture ?? 'welcome';
-    if (fixture !== 'welcome') await this.createFixture(page, fixture, left, reach);
+    if (this.args.project) {
+      const problem = startProjectProblem(this.args.project, this.themes);
+      if (problem) throw new DriverError('LAUNCH_FAILED', problem, { details: { phase: 'fixture.created', themes: this.themes } });
+      const { theme, starter, variation, sampleImages } = this.args.project;
+      await this.createFixture(
+        page,
+        `${theme}/${starter}`,
+        // No variation given is the kit's own style: null would ask for none, over the style the kit names.
+        { name: 'Theme Check', starter, themeId: theme, ...(variation ? { variation } : {}), sampleImages: sampleImages ?? false },
+        left,
+        reach
+      );
+    } else if (fixture !== 'welcome') await this.createFixture(page, fixture, FIXTURES[fixture], left, reach);
     // A live session's time runs from here, kept by the app: past it nothing reaches a provider, and the app stops
     // what is running.
     if (this.live)
@@ -2829,7 +2976,7 @@ export class Session {
     const provider = this.live ? this.live.provider : (this.args.provider ?? 'scripted');
     return {
       'driver-session': this.id,
-      fixture: this.args.fixture ?? 'welcome',
+      fixture: this.args.project ? `${this.args.project.theme}/${this.args.project.starter}` : (this.args.fixture ?? 'welcome'),
       provider,
       ...(this.live?.model ? { model: value(this.live.model) } : {})
     };
@@ -2863,11 +3010,11 @@ export class Session {
 
   private async createFixture(
     page: Page,
-    name: Exclude<FixtureName, 'welcome'>,
+    name: string,
+    spec: { name: string; starter: string; sampleImages: boolean; themeId?: string; variation?: string | null },
     left: () => number,
     reach: (p: StartPhase) => Promise<void>
   ) {
-    const spec = FIXTURES[name];
     const parentDir = this.paths!.projects;
     const res = (await page.evaluate((o) => (globalThis as any).builder.projects.create(o), { ...spec, parentDir })) as {
       ok: boolean;
@@ -2883,7 +3030,7 @@ export class Session {
     await reach('fixture.created');
     const frame = page.frameLocator('.frame-box iframe');
     await frame
-      .locator(spec.starter === 'blank' ? 'body *' : 'h1')
+      .locator(spec.starter === 'business' && !spec.themeId ? 'h1' : 'body *')
       .first()
       .waitFor({ timeout: left() });
     // The selection bridge loads after hydration; until then the preview is not ready to work with.
@@ -2967,8 +3114,10 @@ export class Session {
         state: this.state,
         root: this.paths?.root ?? null,
         paths: this.paths,
-        fixture: this.state === 'new' ? null : (this.args.fixture ?? 'welcome'),
+        fixture: this.state === 'new' || this.args.project ? null : (this.args.fixture ?? 'welcome'),
+        startProject: this.args.project ?? null,
         project: this.fixtureProject,
+        themes: this.themes,
         provider,
         headless: !this.args.headed,
         keepArtifacts: this.args.keepArtifacts ?? 'on-failure',
