@@ -31,6 +31,8 @@ interface Measured {
   at: number;
   size: number;
   max: number;
+  /** Where the list shows as its slides are measured; view() takes at and size when it is left out. */
+  shows?: { start: number; size: number };
   slides: { start: number; size: number }[];
 }
 interface Shown {
@@ -114,6 +116,9 @@ describe('where a carousel is', () => {
     // Just short of a stop, the next step goes on to the one after it rather than nowhere.
     expect(g.step(laidOut(5, 384, 24, 1200, 407.5), 1)).toBe(816);
     expect(g.view(laidOut(5, 384, 24, 1200, 815.4))).toMatchObject({ forward: false, last: 4 });
+    expect(g.view(laidOut(5, 384, 24, 1200, 0.95))).toMatchObject({ first: 0, last: 2 });
+    // A slide cut off by a pixel and a half no longer shows whole.
+    expect(g.view(laidOut(5, 384, 24, 1200, 1.5))).toMatchObject({ first: 1, last: 2 });
   });
 
   it('stops at each slide’s own start when the slides differ in width', () => {
@@ -125,7 +130,24 @@ describe('where a carousel is', () => {
     expect(g.step(m(320), 1)).toBe(840);
     expect(g.step(m(840), -1)).toBe(320);
     expect(say(g.view(m(320)))).toBe('Slide 2 of 5');
-    expect(say(g.view(m(840)))).toBe('Slides 3–4 of 5');
+    // The fourth shows 380 of its 400px: only the third shows whole.
+    expect(say(g.view(m(840)))).toBe('Slide 3 of 5');
+  });
+
+  it('leaves out a slide that only peeks in at the end of the row (#5490)', () => {
+    // 1280px showing pictures at their own widths with 24px between them, as Broadsheet's carousel does: a landscape one
+    // 996px wide, then a portrait one 450px wide that shows 260px, then a landscape one 900px wide.
+    const widths = [996, 450, 900, 700, 450, 996, 600, 800];
+    const slides = widths.map((size, i) => ({ start: widths.slice(0, i).reduce((a, w) => a + w + 24, 0), size }));
+    const total = slides[slides.length - 1].start + slides[slides.length - 1].size;
+    const m = (at: number) => ({ rtl: false, at, size: 1280, max: total - 1280, slides });
+    expect(say(g.view(m(0)))).toBe('Slide 1 of 8');
+    // After Next the third shows 806 of its 900px.
+    expect(g.step(m(0), 1)).toBe(1020);
+    expect(say(g.view(m(1020)))).toBe('Slide 2 of 8');
+    // Slides that all show whole still count together.
+    expect(say(g.view(m(1494)))).toBe('Slide 3 of 8');
+    expect(say(g.view(m(2418)))).toBe('Slides 4–5 of 8');
   });
 
   it('jumps to the start and the end', () => {
@@ -204,7 +226,7 @@ describe('where a carousel is', () => {
     expect(say(g.view(laidOut(4, 290.7, 24, 342)), 'ar')).toBe('الشريحة 1 من 4');
   });
 
-  it('counts the slide that shows most when none shows by half, as one wider than the list', () => {
+  it('counts the slide that shows most when none shows whole, as one wider than the list', () => {
     const wide = (at: number) => ({
       rtl: false,
       at,
@@ -216,7 +238,7 @@ describe('where a carousel is', () => {
       ]
     });
     expect(g.view(wide(300))).toMatchObject({ first: 0, last: 0 });
-    // 50px of the first and 350px of the second: neither half shows, the second shows most.
+    // 50px of the first and 350px of the second: neither fills the list, the second shows most.
     expect(g.view(wide(950))).toMatchObject({ first: 1, last: 1 });
   });
 
@@ -284,12 +306,43 @@ describe('where a carousel is', () => {
       at: 100,
       size: 600,
       max: 40,
+      shows: { start: 100, size: 600 },
       slides: [
         { start: 0, size: 200 },
         { start: 220, size: 200 },
         { start: 440, size: 200 }
       ]
     });
+  });
+
+  it('counts the slides that show whole in a list drawn a little larger or smaller than it is laid out (#5490)', () => {
+    // Laid out 1000px wide at x 0 with 330px slides, drawn at a scale too close to 1 to be taken as one (an ancestor's,
+    // part way through an animation): the slides are measured as drawn, and so is where the list shows.
+    const drawnList = (direction: 'ltr' | 'rtl', k: number, starts: number[]) => {
+      vi.stubGlobal('getComputedStyle', () => ({ direction }));
+      const slide = (start: number) => {
+        const [from, w] = [start * k, 330 * k];
+        const r = direction === 'ltr' ? { left: from, right: from + w } : { left: 1000 * k - from - w, right: 1000 * k - from };
+        return { getBoundingClientRect: () => ({ ...r, width: w }) };
+      };
+      return {
+        clientLeft: 0,
+        clientWidth: 1000,
+        scrollWidth: Math.max(1000, starts[starts.length - 1] + 330),
+        scrollLeft: 0,
+        offsetWidth: 1000,
+        getBoundingClientRect: () => ({ left: 0, right: 1000 * k, width: 1000 * k }),
+        children: starts.map(slide)
+      };
+    };
+    for (const direction of ['ltr', 'rtl'] as const) {
+      // Half a percent larger, three slides 5px apart fill the list: the last one's end (or, right to left, the first
+      // one's start) is drawn 5px past where the list is laid out to end, yet all three show whole.
+      expect(say(g.view(g.measure(drawnList(direction, 1.005, [0, 335, 670])))), direction).toBe('Slides 1–3 of 3');
+      // Half a percent smaller, a third slide laid out 3px past the list's end is drawn inside where the list is laid
+      // out to end, yet past where it is drawn to: it peeks in.
+      expect(say(g.view(g.measure(drawnList(direction, 0.995, [0, 335, 673])))), direction).toBe('Slides 1–2 of 3');
+    }
   });
 
   it('measures from the side a list starts on, left to right or right to left', () => {
@@ -302,6 +355,7 @@ describe('where a carousel is', () => {
       expect(m.at, direction).toBe(23);
       expect(m.max, direction).toBe(40);
       expect(m.size, direction).toBe(600);
+      expect(m.shows, direction).toEqual({ start: 23, size: 600 });
       // A slide with no width is not counted.
       expect(m.slides, direction).toEqual([
         { start: 0, size: 200 },
