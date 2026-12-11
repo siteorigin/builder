@@ -4,7 +4,7 @@ import type { AssetRecord, ComponentDefinition, GraphNode, InstanceNode, Project
 import { createStarterState } from '@catalogue/starters';
 import { installComponent, makeInstance } from '@engine/install';
 import { validateState } from '@pipeline/validate';
-import { MEDIA_QUERIES, validateStyleValue } from '@shared/styles';
+import { validateStyleValue } from '@shared/styles';
 import { BAND_QUERIES, SCREEN_SIZES, type ScreenSize } from '@shared/responsive-scopes';
 import { applyOperations } from '@pipeline/apply';
 import {
