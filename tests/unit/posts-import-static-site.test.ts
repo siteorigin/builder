@@ -408,9 +408,9 @@ describe('a website’s declared colors and fonts (#5513)', () => {
     expect(by).toEqual({ 'color.text': '#222222', 'color.background': '#eeeeee', 'color.brand': '#123456' });
     expect(
       stylesheetRefs(
-        '@import "a.css" print; @import url("a.css"); @import "b.css" layer(x) supports(selector(:is(a, b))); @import "c.css" print; @import "d.css" supports(selector([x="("])) print;'
+        '@import "a.css" print; @import url("a.css"); @import "b.css" layer(x) supports(selector(:is(a, b))); @import "c.css" print; @import "d.css" supports(selector([x="("])) print; @import "e.css" supports(selector([x=")\\"("])) print;'
       ).conditional
-    ).toEqual(['c.css', 'd.css']);
+    ).toEqual(['c.css', 'd.css', 'e.css']);
     // Diamonds of imports are put in order once each, the last a sheet is reached counting.
     const diamond = Object.fromEntries(
       Array.from({ length: 24 }, (_, i) => [

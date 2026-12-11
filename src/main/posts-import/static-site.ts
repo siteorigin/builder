@@ -440,7 +440,7 @@ export function stylesheetRefs(css: string): { imports: string[]; urls: string[]
         .slice(0, semi < 0 ? tail.length : semi)
         .replace(/^["']?\s*\)?/, '')
         // A string is no parenthesis or media query: its characters are not read.
-        .replace(/"[^"]*"|'[^']*'/g, '""'),
+        .replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '""'),
       /\b(?:layer|supports)\b/gi
     ).trim();
     (rest ? conditional : always).add(m[1]);
@@ -844,13 +844,14 @@ async function readSiteFiles(
     declared.set(file.rel, { css: readCssDeclarations(css), imports: imported });
     if (seeds.has(rel)) linked.push(file.rel);
     const refs = stylesheetRefs(css);
+    const conditionally = new Set(refs.conditional);
     for (const r of refs.imports)
       if (isLocal(r)) {
         const segs = segmentsWithin(dir, splitHref(r).path);
         if (segs) {
           queue.push(segs.join('/'));
           // A sheet imported only for a media query is kept, but its colors and fonts are not the site's.
-          if (!refs.conditional.includes(r)) imported.push(segs.join('/'));
+          if (!conditionally.has(r)) imported.push(segs.join('/'));
         }
       }
     for (const r of refs.urls) {
