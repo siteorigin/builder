@@ -40,7 +40,7 @@ import { perf } from '../perf';
 import { packsGeneration } from '@catalogue/index';
 import { outsideExportDay } from '../export-day';
 import { todayDate } from '@shared/dates';
-import { nextScheduledTime } from '@shared/generation-day';
+import { nextScheduledTime, scheduleClock } from '@shared/generation-day';
 import type { ControllerContext, Coordinators } from './context';
 import { VersionMatch } from './version-match';
 
@@ -426,6 +426,9 @@ export class SnapshotFeed {
    * is sent the project, whose publish status and due notice then count it, with nothing edited meanwhile.
    */
   private followSchedule(s: ProjectSession) {
+    // A time come since the files were made (a snapshot sent just after it, before its timer ran, or files made just
+    // before it): made again now. Nothing when they are already for now's entries; a change it makes is sent itself.
+    if (s.filesAt !== undefined && scheduleClock(s.state, s.filesAt) !== scheduleClock(s.state)) void s.followToday().catch(() => false);
     const at = nextScheduledTime(s.state);
     if (this.scheduleWait?.session === s && this.scheduleWait.at === at) return;
     this.dropSchedule();

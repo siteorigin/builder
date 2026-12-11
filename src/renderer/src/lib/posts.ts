@@ -135,8 +135,15 @@ export function dueEntries(
   const host = via === 'git' ? undefined : status?.hostTarget;
   const top = via === 'git' && status?.by !== 'git' ? undefined : status;
   const last = Date.parse((host ? host.publishedAt : top?.publishedAt) ?? '');
-  // Missing there: new to the host's next build (one changed since is there already), or added since the last publish.
-  const missing = (id: string) => (host ? host.entries?.[id] === 'new' : !!top?.changes?.entries.some((e) => e.id === id && e.added));
+  // The target's record of what it lacks decides where there is one: new to the host's next build (one changed since,
+  // or rescheduled and come round again, is there already), or added since the last publish to Git. Without one, the
+  // time does: a publish after the entry's time has it.
+  const missing = (id: string, at: number) =>
+    host?.entries
+      ? host.entries[id] === 'new'
+      : !host && top?.changes
+        ? top.changes.entries.some((e) => e.id === id && e.added)
+        : !(Number.isFinite(last) && last > at);
   const out: DueEntry[] = [];
   for (const [collectionId, c] of Object.entries(state.collections ?? {})) {
     if (!c?.entries || typeof c.entries !== 'object') continue;
@@ -144,7 +151,7 @@ export function dueEntries(
       if (!e || typeof e !== 'object' || e.draft !== false || e.publishAt === undefined) continue;
       const at = instantMs(e.publishAt);
       if (at === undefined || at > now) continue;
-      if (Number.isFinite(last) && last > at && !missing(e.id)) continue;
+      if (!missing(e.id, at)) continue;
       out.push({ collectionId, entryId: e.id, title: typeof e.title === 'string' && e.title.trim() ? e.title : 'Untitled' });
     }
   }

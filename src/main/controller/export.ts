@@ -331,7 +331,7 @@ import {
 } from './shared';
 import type { GitPublishing } from './git-publishing';
 import { HostingPublishing } from './hosting';
-import { deployBaseline, printDigest, type DeployBaseline } from '../editorial/deploy';
+import { deployBaseline, printDigest, type JudgedBaseline } from '../editorial/deploy';
 import type { PublishedAttest } from '../editorial/keys';
 import { figmaTokens } from '../figma';
 
@@ -2292,7 +2292,11 @@ export class ExportCoordinator {
     const holding = !opts.review && holdingMode(state.site) !== null;
     // The snapshot may differ from what the export was started on (the folder picker gives the project time to
     // change): check its links to drafts again, and that it publishes the pages the author was shown.
-    const draftStop = holding ? null : (draftLinksStop(state) ?? publishedChanged(state, shown));
+    // Built for another moment than now, with other scheduled entries on the website (#5504, a preview published live
+    // after one's time came): the pages shown were worked out now, and the preview's own digest holds it to what it was.
+    const otherMoment =
+      opts.deploy?.buildAt !== undefined && scheduleClock(state, opts.deploy.buildAt) !== scheduleClock(state, Date.now());
+    const draftStop = holding ? null : (draftLinksStop(state) ?? (otherMoment ? null : publishedChanged(state, shown)));
     if (draftStop) return { ok: false, ...draftStop };
     // The published pages and the old addresses that lead to them, whose drafts are kept back.
     const published = publishedState(state);
@@ -3942,8 +3946,10 @@ export class ExportCoordinator {
     s: ProjectSession,
     bindingId: string,
     published: { host?: PublishedAttest; hostFull?: PublishedAttest }
-  ): Promise<(DeployBaseline & { revision: number }) | { reason: string }> {
+  ): Promise<JudgedBaseline | { reason: string }> {
     const revision = s.revision;
+    // The print and the scheduled entries it shows, read at one moment (#5504).
+    const clock = scheduleClock(s.state);
     const mode = runsOnNode(s.state.site) ? 'full' : 'static';
     const slot = publishSlot('host', mode) as 'host' | 'hostFull';
     const host = await this.hosting.hostingBinding(mode).then(
@@ -3975,7 +3981,7 @@ export class ExportCoordinator {
       print,
       authored
     });
-    return 'reason' in found ? found : { ...found, revision };
+    return 'reason' in found ? found : { ...found, revision, clock };
   }
 
   /** Files of the open project may have changed: look at its publishing state, and its endpoints, once they have settled. */

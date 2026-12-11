@@ -34,6 +34,7 @@ import {
 import { entryListField, listBindingItems, listBindingMap, listBindingProblem, storedListMap } from '@shared/entry-list-binding';
 import { collectionLanguage } from '@shared/languages';
 import { eachStateClock, isDraftEntry, siteEntries } from '@shared/collections';
+import { scheduleNow } from '@shared/generation-day';
 import { collectionHasBody } from '@shared/collections';
 import { derived } from './cache';
 
@@ -72,14 +73,15 @@ function pairsByEntry(state: ProjectState, collectionId: string): Record<string,
  * those the site has a page for. Worked out in one pass per state and collection, however many entries ask, and again
  * once a scheduled entry's time has come (#5504), for a check that reads them outside a generator run.
  */
-const pairs = eachStateClock<Map<string, Map<string, Pair>>>();
+const pairs = eachStateClock<{ at: number; byCollection: Map<string, Map<string, Pair>> }>();
 function collectionPairs(state: ProjectState, collectionId: string): Map<string, Pair> {
-  const byCollection = pairs(state, () => new Map());
+  // Each collection's worked out when first asked for, as of the moment the set was kept for.
+  const { at, byCollection } = pairs(state, () => ({ at: scheduleNow(), byCollection: new Map() }));
   let out = byCollection.get(collectionId);
   if (out) return out;
   const order = siteEntries(state)
     .filter((e) => e.collection.settings.id === collectionId)
-    .map((e) => ({ id: e.entry.id, draft: isDraftEntry(e.entry) }));
+    .map((e) => ({ id: e.entry.id, draft: isDraftEntry(e.entry, at) }));
   out = new Map();
   let before: string | null = null;
   for (const e of order) {

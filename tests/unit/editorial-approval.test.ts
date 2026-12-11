@@ -314,7 +314,8 @@ describe('an unattended approval', () => {
     authored: 'hand',
     print: 'P'.repeat(43),
     target: { provider: 'netlify', accountId: 'team', kind: 'site', siteId: 'site-1', mode: 'static' as const },
-    revision: 6
+    revision: 6,
+    clock: ''
   };
   const deps = (extra: Partial<ApprovalDeps> = {}): ApprovalDeps & { calls: string[] } => {
     const calls: string[] = [];

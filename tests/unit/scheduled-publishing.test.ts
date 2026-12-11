@@ -193,9 +193,8 @@ describe('the website around a scheduled time', () => {
     const warm = generateProject(s, { at: AFTER }, cache);
     expect(warm.get(RSS_PATH)).toContain(TITLE);
     expect(warm).toEqual(generateProject(s, { at: AFTER }));
-    // The cache made it again rather than keeping the files from before: the post's neighbour links follow it too.
-    expect(warm.get(PAGE)).toBeDefined();
-    expect(generateProject(s, { at: BEFORE }, cache).get(PAGE)).toBeUndefined();
+    // Asked for the earlier moment again, the cache makes that one again rather than keeping the later files.
+    expect(generateProject(s, { at: BEFORE }, cache).get(RSS_PATH)).not.toContain(TITLE);
   });
 
   it('stages the files made before the time as they are at the export’s moment', async () => {
@@ -272,7 +271,10 @@ describe('the Posts workspace', () => {
       create('en_later', 'Wheel class', { draft: true, publishedAt: '2027-04-01' })
     );
     const plan = bulkStatusOps(s, 'posts', ['en_draft', 'en_later'], false, '2027-03-09');
-    expect(plan.ops).toHaveLength(2);
+    expect(plan.ops).toEqual([
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_draft', draft: false },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_later', draft: false }
+    ]);
     expect(plan.future.map((f) => f.id)).toEqual(['en_later']);
     expect(plan.scheduled).toBe(1);
     expect(bulkStatusOps(s, 'posts', ['en_kiln'], true, '2027-03-09').scheduled).toBe(0);
@@ -322,9 +324,14 @@ describe('the Posts workspace', () => {
     // Published before its time: due.
     const before = new Date(BEFORE).toISOString();
     expect(dueEntries(s, { publishedAt: before }, AFTER)).toEqual(due);
-    expect(dueEntries(s, { hostTarget: { publishedAt: before, entries: {} } }, AFTER)).toEqual(due);
-    // Published exactly at its time: a publish begun before it may have left it out.
-    expect(dueEntries(s, { hostTarget: { publishedAt: AT, entries: {} } }, AFTER)).toEqual(due);
+    expect(dueEntries(s, { hostTarget: { publishedAt: before } }, AFTER)).toEqual(due);
+    // The host's record of its next build decides where it has one: new there, it is due, whenever it last published.
+    expect(dueEntries(s, { hostTarget: { publishedAt: before, entries: { en_kiln: 'new' } } }, AFTER)).toEqual(due);
+    // Not listed, the host has it already (a live post rescheduled, whose time came round again).
+    expect(dueEntries(s, { hostTarget: { publishedAt: before, entries: {} } }, AFTER)).toEqual([]);
+    // Published exactly at its time, with no record of what it held: a publish begun before it may have left it out.
+    expect(dueEntries(s, { hostTarget: { publishedAt: AT } }, AFTER)).toEqual(due);
+    expect(dueEntries(s, { publishedAt: AT }, AFTER)).toEqual(due);
     // Published after its time, with the host's record of it: carried, and changed since is still there.
     const after = new Date(AFTER).toISOString();
     expect(dueEntries(s, { hostTarget: { publishedAt: after, entries: {} } }, AFTER + 1)).toEqual([]);
@@ -333,6 +340,9 @@ describe('the Posts workspace', () => {
     const both = { by: 'host' as const, publishedAt: after, hostTarget: { publishedAt: after, entries: {} } };
     expect(dueEntries(s, both, AFTER + 1)).toEqual([]);
     expect(dueEntries(s, both, AFTER + 1, 'git')).toEqual(due);
+    expect(dueEntries(s, { ...both, hostTarget: { publishedAt: after, entries: { en_kiln: 'new' as const } } }, AFTER + 1, 'host')).toEqual(
+      due
+    );
     expect(dueEntries(s, { ...both, by: 'git' as const }, AFTER + 1, 'git')).toEqual([]);
     // A publish begun before its time and heard to finish after it left it out: the record says it is new there.
     expect(dueEntries(s, { hostTarget: { publishedAt: after, entries: { en_kiln: 'new' } } }, AFTER + 1)).toEqual(due);

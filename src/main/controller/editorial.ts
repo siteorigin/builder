@@ -71,7 +71,8 @@ import { startMailboxSync, type MailboxSync } from '../editorial/sync';
 import type { EditorialSyncGrant } from '@engine/editorial-sync';
 import type { AssetRecord } from '@shared/types';
 import type { HostingPublishOutcome, HostingPublishRequest } from '@shared/hosting';
-import { printDigest, type DeployBaseline, type EditorialDeployGuard } from '../editorial/deploy';
+import { printDigest, type EditorialDeployGuard, type JudgedBaseline } from '../editorial/deploy';
+import { scheduleClock } from '@shared/collections';
 
 export interface EditorialHost {
   /** The app's data folder. */
@@ -92,7 +93,7 @@ export interface EditorialHost {
     s: ProjectSession,
     bindingId: string,
     published: { host?: PublishedAttest; hostFull?: PublishedAttest }
-  ): Promise<(DeployBaseline & { revision: number }) | { reason: string }>;
+  ): Promise<JudgedBaseline | { reason: string }>;
   publishEditorial(request: HostingPublishRequest & { intent?: undefined }, guard: EditorialDeployGuard): Promise<HostingPublishOutcome>;
   /** The relay contributor mailboxes are made at (#4344): the one the app uses (resolveRelayUrl). */
   relay(): Promise<ResolvedRelayUrl>;
@@ -828,6 +829,9 @@ export class EditorialService {
         // The approval's own save, the very next after the baseline was judged: nothing else saved between goes with it.
         if (revision !== baseline.revision + 1)
           return { result: 'next-publish', reason: 'The project changed while the approval was being saved.' };
+        // Nor a scheduled entry whose time came since (#5504): it goes out with the author's next publish.
+        if (scheduleClock(s.state) !== baseline.clock)
+          return { result: 'next-publish', reason: 'A scheduled entry’s time came while the approval was being saved.' };
         const print = websitePrint(s.state);
         if ((await printDigest(print)) === baseline.print)
           return { result: 'unchanged', reason: 'The approval changed nothing the website shows.' };

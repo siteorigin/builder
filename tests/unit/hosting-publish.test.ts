@@ -131,7 +131,7 @@ const { hostRulesStop } = await import('../../src/main/export');
 const { websitePrint } = await import('../../src/main/later-edits');
 const { printDigest } = await import('../../src/main/editorial/deploy');
 type EditorialDeployGuard = import('../../src/main/editorial/deploy').EditorialDeployGuard;
-type DeployBaseline = import('../../src/main/editorial/deploy').DeployBaseline;
+type JudgedBaseline = import('../../src/main/editorial/deploy').JudgedBaseline;
 type PublishedAttest = import('../../src/main/editorial/keys').PublishedAttest;
 /** What a Cloudflare sign-in allows in these tests: publishing either way (#2637). */
 const CF_SCOPES = ['account-settings.read', 'offline_access', 'page.write', 'workers-scripts.write'];
@@ -2056,7 +2056,7 @@ describe('publishing a website the host already serves (#2651)', () => {
 });
 
 describe('a contributor’s approval deployed unattended (#4341)', () => {
-  type Baseline = (DeployBaseline & { revision: number }) | { reason: string };
+  type Baseline = JudgedBaseline | { reason: string };
   type Attested = { host?: PublishedAttest; hostFull?: PublishedAttest };
   /**
    * Published once from here, then changed as an approval changes it: the controller, the bound target, the fake host,
@@ -2091,7 +2091,8 @@ describe('a contributor’s approval deployed unattended (#4341)', () => {
         siteId: at.binding.siteId,
         mode: 'static'
       },
-      revision: session().revision
+      revision: session().revision,
+      clock: ''
     });
     if ('reason' in before) throw new Error(before.reason);
     expect((await at.c.apply({ operations: [{ type: 'site.update', name: 'Bookshop & Café' }] })).ok).toBe(true);

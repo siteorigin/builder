@@ -1265,6 +1265,7 @@ describe('the project’s deployment target', () => {
       { ...binding, preview: { ...preview, day: undefined } },
       { ...binding, preview: { ...preview, at: undefined } },
       { ...binding, preview: { ...preview, at: 1.5 } },
+      { ...binding, preview: { ...preview, at: -1 } },
       { ...binding, preview: { ...preview, createdAt: 'yesterday' } },
       { ...binding, preview: { ...preview, deployId: '' } },
       { ...binding, preview: null },

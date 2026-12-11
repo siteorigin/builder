@@ -59,7 +59,8 @@ import {
 } from '@shared/collections';
 import { collectionLanguage, entryTranslationMembers, languageKey, translationGroup } from '@shared/languages';
 import { languageName } from './VisitorText';
-import { formatCalendarDate, isCalendarDate, todayDate } from '@shared/dates';
+import { formatCalendarDate, instantMs, isCalendarDate, todayDate } from '@shared/dates';
+import { useTickAt } from '../lib/schedule-tick';
 import { linkRoutes } from '@shared/archives';
 import {
   AUTHOR_LINK_FOLDER,
@@ -2306,8 +2307,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   };
   const publish = async (draftOn: boolean) => {
     const noun = entryNounLower(collection);
-    // Pressed as Schedule (#5504): nothing is published now, even once its time has come while the post was saved.
-    const scheduling = !draftOn && waitsForTime;
+    // Pressed as Schedule (#5504), or saved with a time still ahead (its field landing with the click) and reviewed so:
+    // nothing is published now, even once that time has come meanwhile.
+    let scheduling = !draftOn && waitsForTime;
     // The project it is published in: a reply landing once another is open says nothing there, nor offers its site.
     const opening = getState().snapshot?.workspaceKey;
     // The site the bar said its action would publish too, as it was clicked (#3069): only that one is published after it.
@@ -2341,6 +2343,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       const from = now && Object.hasOwn(now.state.collections, post.collectionId) ? now.state.collections[post.collectionId] : undefined;
       if (!now || !saved || !from || saved.draft === false) return;
       revision = now.revision;
+      if (isScheduledEntry({ draft: false, publishAt: saved.publishAt })) scheduling = true;
       const question = publishReview(
         now.state,
         from,
@@ -2610,7 +2613,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // A publish under way carries the post as it was when it started: edited since (added, changed, moved to drafts), it
   // waits for the next one, and says so rather than Publishing….
   const carried = useStore((s) => carriedByRun(s, post.collectionId, post.entryId, entry));
-  // Out of drafts but scheduled for later (#5504): left out of the website until its time, and said so.
+  // Out of drafts but scheduled for later (#5504): left out of the website until its time, and said so. Drawn again
+  // once that time comes, a draft's too, whose action then publishes rather than schedules.
+  useTickAt(instantMs(entry.publishAt));
   const scheduled = isScheduledEntry(entry);
   // A draft whose time is still ahead: taking it out of drafts schedules it.
   const waitsForTime = entry.draft !== false && isScheduledEntry({ draft: false, publishAt: entry.publishAt });
