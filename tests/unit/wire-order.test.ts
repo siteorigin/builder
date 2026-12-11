@@ -44,6 +44,20 @@ describe('wireOrder', () => {
       'request_tools'
     ]);
     expect(second.stableTools).toBe(2);
+    // Opened the other way round, they come the other way round.
+    const reversed = wireOrder(
+      [
+        tool('search_site_content'),
+        tool('replace_site_text'),
+        tool('read_project'),
+        tool('apply_operations'),
+        tool('audit_performance'),
+        tool('upsert_page_with_sections')
+      ],
+      names(first),
+      ['find_replace', 'performance']
+    );
+    expect(names(reversed).slice(3)).toEqual(['search_site_content', 'replace_site_text', 'audit_performance']);
     // A tool no longer offered leaves its place; one offered again joins the end.
     const third = wireOrder(
       [tool('read_project'), tool('apply_operations'), tool('audit_performance')],
@@ -52,15 +66,24 @@ describe('wireOrder', () => {
     expect(names(third)).toEqual(['read_project', 'audit_performance', 'apply_operations']);
   });
 
-  it('sends a tool a group still on offer would widen after those that stay as they are (#5497)', () => {
+  it('sends a tool a group still on offer would change after those that stay as they are (#5497)', () => {
     const tool = (name: string) => ({ name, description: '', parameters: {} });
     const names = (r: { tools: Array<{ name: string }> }) => r.tools.map((t) => t.name);
-    const offered = wireOrder([tool('style_selected_element'), tool('update_selected_props'), requestToolsTool(['advanced_styles'])]);
-    expect(names(offered)).toEqual(['update_selected_props', 'style_selected_element', 'request_tools']);
+    const offered = wireOrder(
+      [tool('style_selected_element'), tool('update_selected_props'), tool('request_clarification'), requestToolsTool(['advanced_styles'])],
+      [],
+      [],
+      ['style_selected_element', 'request_clarification']
+    );
+    expect(names(offered)).toEqual(['update_selected_props', 'style_selected_element', 'request_clarification', 'request_tools']);
     expect(offered.stableTools).toBe(1);
-    // Opened, it stays where it went: the request before it is read back up to the tool that changed.
-    const opened = wireOrder([tool('style_selected_element'), tool('update_selected_props')], names(offered), ['advanced_styles']);
-    expect(names(opened)).toEqual(['update_selected_props', 'style_selected_element']);
-    expect(opened.stableTools).toBe(2);
+    // Opened, they stay where they went: the request before it is read back up to the first tool that changed.
+    const opened = wireOrder(
+      [tool('request_clarification'), tool('style_selected_element'), tool('update_selected_props')],
+      names(offered),
+      ['advanced_styles']
+    );
+    expect(names(opened)).toEqual(['update_selected_props', 'style_selected_element', 'request_clarification']);
+    expect(opened.stableTools).toBe(3);
   });
 });

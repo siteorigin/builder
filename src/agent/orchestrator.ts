@@ -3155,7 +3155,7 @@ export class Orchestrator extends ConversationStore {
      */
     const wireTools = (run: RunTools): { tools: ToolDefinition[]; stableTools?: number } => {
       const tools = minimal ? run.tools.map((t) => (t.brief ? { ...t, description: t.brief } : t)) : run.tools;
-      return wireOrder(tools, sentOrder, [...requested]);
+      return wireOrder(tools, sentOrder, [...requested], run.widenable);
     };
     /** Set on the first turn, before any call, when the model's window cannot hold the request beside the general tools. */
     let onlyFocused = false;
@@ -3407,13 +3407,13 @@ export class Orchestrator extends ConversationStore {
      * The groups this step could be given and has not been (#2342): those whose tools the run would have with every group
      * it may be given open, and does not have now, or has with other parameters (SCHEMA_GROUPS, #3863).
      */
-    const groupMenu = (actual: RunTools): ToolGroup[] => {
+    const groupMenu = (actual: RunTools): { menu: ToolGroup[]; probe?: RunTools } => {
       const closed = TOOL_GROUPS.filter((g) => groupPossible(g) && !groupOpen(g));
-      if (!closed.length) return [];
+      if (!closed.length) return { menu: [] };
       const probe = buildTools(groupPossible);
       // A group that changes a tool the run has (its schema, as the page tool's blocks or open_in_editor's import views)
       // is told by that tool's parameters, with that group alone opened: another group may change the same tool.
-      return closed.filter((g) => {
+      const menu = closed.filter((g) => {
         if (!changesTools(actual, probe, GROUP_TOOLS[g])) return false;
         if (!SCHEMA_GROUPS.has(g)) return addsTools(actual, probe, GROUP_TOOLS[g]);
         const alone = new Set<ToolGroup>([g, ...(GROUP_IMPLIES[g] ?? [])]);
@@ -3423,6 +3423,7 @@ export class Orchestrator extends ConversationStore {
           GROUP_TOOLS[g]
         );
       });
+      return { menu, probe };
     };
     /** Re-chosen each turn, because the user can widen a selection run to the whole site part way through, and the model can ask for more. */
     const runTools = (): RunTools => {
@@ -3433,8 +3434,17 @@ export class Orchestrator extends ConversationStore {
         const { describer: _describer, ...kept } = actual;
         return { ...kept, tools: actual.tools.filter((t) => REBUILD_TOOLS.includes(t.name as ToolName)), rebuild };
       }
-      const menu = groupMenu(actual);
-      return menu.length ? { ...actual, tools: [...actual.tools, requestToolsTool(menu, !!actual.focused || constrainedJson)] } : actual;
+      const { menu, probe } = groupMenu(actual);
+      if (!menu.length || !probe) return actual;
+      // The tools the run has that a group on the menu would change, directly or through what it brings (#5497): they go
+      // out after those that stay as they are, so opening it changes the request only from there.
+      const opened = new Map(probe.tools.map((t) => [t.name, JSON.stringify(t)]));
+      const widenable = actual.tools.filter((t) => opened.has(t.name) && opened.get(t.name) !== JSON.stringify(t)).map((t) => t.name);
+      return {
+        ...actual,
+        tools: [...actual.tools, requestToolsTool(menu, !!actual.focused || constrainedJson)],
+        ...(widenable.length ? { widenable } : {})
+      };
     };
     let current = runTools();
     const macros = newMacroMemory();

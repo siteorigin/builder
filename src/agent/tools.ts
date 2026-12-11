@@ -306,15 +306,7 @@ import {
   type DefinitionToolName
 } from './definition';
 import { examplesFor, exampleSection } from './examples';
-import {
-  GROUP_TOOLS,
-  offeredGroups,
-  REQUEST_TOOLS_BRIEF,
-  REQUEST_TOOLS_DESCRIPTION,
-  SCHEMA_GROUPS,
-  TOOL_GROUPS,
-  type ToolGroup
-} from './tool-groups';
+import { GROUP_TOOLS, REQUEST_TOOLS_BRIEF, REQUEST_TOOLS_DESCRIPTION, TOOL_GROUPS, type ToolGroup } from './tool-groups';
 import {
   LIST_VERSIONS_ARGS,
   LIST_VERSIONS_BRIEF,
@@ -1641,19 +1633,9 @@ const LIVE_TOOLS = new Set<string>([
 ]);
 
 /**
- * The tools a group request_tools still offers would give other parameters (SCHEMA_GROUPS: open_in_editor's import and
- * source views, the entry tools' open schemas, the selection style tool's every property): they change when the model
- * opens that group, so they go out with the tools made from the project (#5497).
- */
-function widenable(tools: readonly ToolDefinition[]): Set<string> {
-  const menu = offeredGroups(tools.find((t) => t.name === 'request_tools'));
-  return new Set(menu.filter((g) => SCHEMA_GROUPS.has(g)).flatMap((g) => GROUP_TOOLS[g]));
-}
-
-/**
  * A run's tools in the order a provider is sent them, with how many lead them unchanged for the whole run (#2072): the
- * tools that stay as they are first, in their own order, then those made from the project now, or that a group still
- * on offer would widen, in theirs. A provider caches the first ones apart (anthropic.ts), and reads them back when a new
+ * tools that stay as they are first, in their own order, then those made from the project now, or that a group
+ * request_tools still offers would change (`widenable`, RunTools), in theirs. A provider caches the first ones apart (anthropic.ts), and reads them back when a new
  * component or font changes the rest.
  *
  * `previous` names the tools the run's last request went out with, in its order (#5497). Every model turn sends every
@@ -1665,10 +1647,10 @@ function widenable(tools: readonly ToolDefinition[]): Set<string> {
 export function wireOrder(
   tools: ToolDefinition[],
   previous: readonly string[] = [],
-  opened: readonly ToolGroup[] = []
+  opened: readonly ToolGroup[] = [],
+  widenable: readonly string[] = []
 ): { tools: ToolDefinition[]; stableTools: number } {
-  const widened = widenable(tools);
-  const live = (t: ToolDefinition) => LIVE_TOOLS.has(t.name) || widened.has(t.name);
+  const live = (t: ToolDefinition) => LIVE_TOOLS.has(t.name) || widenable.includes(t.name);
   const menu = tools.filter((t) => t.name === 'request_tools');
   const rest = tools.filter((t) => t.name !== 'request_tools');
   const byName = new Map(rest.map((t) => [t.name, t]));
@@ -1919,6 +1901,11 @@ export interface RunTools {
   describer?: string;
   /** The frontier model write_component_code hands code to (#4923), when it is offered: the prompts name it. */
   codeWriter?: string;
+  /**
+   * The tools the run has that a group request_tools offers would change, opened (#5497): their schema (the selection
+   * style tool's every property) or one a tool it brings asks for. wireOrder sends them after the tools that stay as they are.
+   */
+  widenable?: string[];
 }
 
 /**

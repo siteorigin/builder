@@ -176,8 +176,8 @@ describe('the hosted tier’s prefix cache (#5497)', () => {
   const names = (body: { tools: WireTool[] }) => body.tools.map((t) => t.function.name);
 
   it('keeps every tool it sent where it was when request_tools opens groups, adding theirs after in the order asked', async () => {
-    const { run, sent } = await setup([toolCall('call_g', 'request_tools', { groups: ['performance', 'find_replace'] }), text('Ready.')]);
-    await run('Check the speed, then find the old phone number everywhere');
+    const { run, sent } = await setup([toolCall('call_g', 'request_tools', { groups: ['find_replace', 'performance'] }), text('Ready.')]);
+    await run('Find the old phone number everywhere, then check the speed');
     const [first, second] = sent() as Array<{ tools: WireTool[] }>;
     const before = names(first);
     expect(before.at(-1)).toBe('request_tools');
@@ -185,9 +185,15 @@ describe('the hosted tier’s prefix cache (#5497)', () => {
     // Nothing in the project changed, so everything the first request sent but the menu goes out again byte for byte,
     // first, and the menu stays last.
     expect(JSON.stringify(second.tools.slice(0, kept.length))).toBe(JSON.stringify(kept));
+    // Their tools come after, in the order the model asked for the groups, not the order the run builds them in.
     const added = names(second).slice(kept.length);
-    expect(added.slice(0, 3)).toEqual(['audit_performance', 'search_site_content', 'replace_site_text']);
+    expect(added.slice(0, 3)).toEqual(['search_site_content', 'replace_site_text', 'audit_performance']);
+    // The menu, last, no longer offers what it opened.
+    const menu = (body: { tools: WireTool[] }) => JSON.stringify(body.tools.at(-1)!.function.parameters);
     expect(names(second).at(-1)).toBe('request_tools');
+    expect(menu(first)).toContain('"find_replace"');
+    expect(menu(second)).not.toContain('"find_replace"');
+    expect(menu(second)).not.toContain('"performance"');
     // The page tool, typed with the site's components, goes after the tools that stay as they are, not first.
     expect(before.indexOf('upsert_page_with_sections')).toBeGreaterThan(before.indexOf('read_project'));
     // Its schema goes out with its repeated shapes shared.

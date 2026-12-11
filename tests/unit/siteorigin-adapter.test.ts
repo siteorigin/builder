@@ -83,11 +83,13 @@ describe('the SiteOrigin AI tier’s contract (#3865)', () => {
       required: ['kind', 'id'],
       additionalProperties: false
     };
+    // A schema with definitions of its own already (the page tool's) still has its repeats shared.
     const parameters = {
       type: 'object',
-      properties: { from: owner, to: owner, also: { type: 'array', items: owner } },
+      properties: { from: owner, to: owner, also: { type: 'array', items: owner }, note: { $ref: '#/$defs/note' } },
       required: ['from', 'to'],
-      additionalProperties: false
+      additionalProperties: false,
+      $defs: { note: { type: 'string', maxLength: 200 } }
     };
     const tools = [{ name: 'move_item', description: 'Move an item.', parameters }];
     const bodies: Array<{ tools: Array<{ function: { parameters: Record<string, unknown> } }> }> = [];
@@ -99,9 +101,10 @@ describe('the SiteOrigin AI tier’s contract (#3865)', () => {
     await run(adapter, request({ tools }));
     await run(adapter, request({ tools: structuredClone(tools) }));
     const sent = bodies[0].tools[0].function.parameters;
-    expect(sent.$defs).toBeDefined();
+    expect(Object.keys(sent.$defs as object).length).toBeGreaterThan(1);
+    expect(JSON.stringify(sent).length).toBeLessThan(JSON.stringify(parameters).length);
     expect(sent).toEqual(wireSchema(parameters));
-    expect(expandRepeats(sent)).toEqual(parameters);
+    expect(expandRepeats(sent)).toEqual(expandRepeats(parameters));
     expect(JSON.stringify(bodies[1].tools)).toBe(JSON.stringify(bodies[0].tools));
     const caps = adapter.capabilities();
     expect(estimateRequestTokens('', tools, [], false, !!caps.sharedSchemas)).toBeLessThan(
