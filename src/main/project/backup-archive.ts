@@ -372,7 +372,7 @@ async function removeTree(dir: string): Promise<void> {
 /**
  * Whether what is at a backup's name now is that backup as it was written: a file of its size, modified when it was (to
  * within the two seconds a FAT or exFAT drive rounds a time to). One changed in place since, or replaced, isn't.
- * (Reading each in whole every time would cost too much; its bytes are compared before it is removed.)
+ * None is read: a cloud drive may hold it online only, and reading it would download it again.
  */
 export function asWritten(st: { isFile(): boolean; size: number; mtimeMs: number } | null, f: BackupFile): boolean {
   return !!st && st.isFile() && st.size === f.size && Math.abs(st.mtimeMs - f.mtime) <= 2000;
