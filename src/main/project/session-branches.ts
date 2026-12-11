@@ -194,7 +194,9 @@ export async function designStateOf(session: BranchesHost, docs: ReadonlyMap<str
     }
   // The theme's own tokens as the release the site is on gives them (#5171, #5351): a state compared later resolves its
   // tokens as the site showed them, whatever release is installed by then. One blob per release, written once.
-  const pack = siteTheme(designTheme({ site: { themeId: cache.themeOf(docs.get(SITE_DOC)) }, themeLock: parsedLock(docs.get(THEME_LOCK_DOC)) }));
+  const pack = siteTheme(
+    designTheme({ site: { themeId: cache.themeOf(docs.get(SITE_DOC)) }, themeLock: parsedLock(docs.get(THEME_LOCK_DOC)) })
+  );
   let theme = cache.themeTokens.get(pack);
   if (!theme) {
     const text = JSON.stringify(pack.tokens);
