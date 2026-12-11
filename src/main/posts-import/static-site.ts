@@ -436,7 +436,11 @@ export function stylesheetRefs(css: string): { imports: string[]; urls: string[]
     const tail = text.slice(end, end + 300);
     const semi = tail.indexOf(';');
     const rest = withoutFunctions(
-      tail.slice(0, semi < 0 ? tail.length : semi).replace(/^["']?\s*\)?/, ''),
+      tail
+        .slice(0, semi < 0 ? tail.length : semi)
+        .replace(/^["']?\s*\)?/, '')
+        // A string is no parenthesis or media query: its characters are not read.
+        .replace(/"[^"]*"|'[^']*'/g, '""'),
       /\b(?:layer|supports)\b/gi
     ).trim();
     (rest ? conditional : always).add(m[1]);
@@ -884,18 +888,16 @@ async function readSiteFiles(
       `${plural(past.length, 'more stylesheet, font or picture', 'more stylesheets, fonts and pictures')} (${named(past)}): an import keeps at most ${MAX_SITE_FILES} of each.`
     );
   // In the order a page applies them: what a stylesheet imports before the stylesheet itself.
-  // One that is reached again (linked by a page after another that imports it) counts where it was last reached.
-  const lastOnly = (rels: string[]) => rels.filter((rel, i) => rels.lastIndexOf(rel) === i);
-  const flats = new Map<string, string[]>();
-  /** `rel` as a page applies it: what it imports first, each in turn, then itself; a loop is followed once. */
-  const flat = (rel: string): string[] => {
-    const known = flats.get(rel);
-    if (known) return known;
-    flats.set(rel, []);
-    const rels = lastOnly([...(declared.get(rel)?.imports ?? []).filter((i) => declared.has(i)).flatMap(flat), rel]);
-    flats.set(rel, rels);
-    return rels;
+  // Each once, where it is first reached.
+  const ordered: CssDeclarations[] = [];
+  const placed = new Set<string>();
+  const place = (rel: string) => {
+    const sheet = declared.get(rel);
+    if (!sheet || placed.has(rel)) return;
+    placed.add(rel);
+    for (const i of sheet.imports) place(i);
+    ordered.push(sheet.css);
   };
-  const ordered = lastOnly(linked.filter((r) => declared.has(r)).flatMap(flat)).map((rel) => declared.get(rel)!.css);
+  for (const rel of linked) place(rel);
   return { stylesheets, fonts, pictures, used, declared: ordered };
 }

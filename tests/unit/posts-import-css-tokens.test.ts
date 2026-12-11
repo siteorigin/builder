@@ -142,12 +142,14 @@ describe('reading a stylesheet’s declared colors and fonts (#5513)', () => {
     expect(Date.now() - started).toBeLessThan(5000);
   });
 
-  it('gives the same answer to a long chain of custom properties whichever end it is reached from', () => {
-    const chain = Array.from({ length: 30 }, (_, i) => `--v${i}: var(--v${i + 1});`).join(' ');
+  it('follows each custom property once, so a long chain, repeated declarations and a deep one cost no more than their length', () => {
+    const chain = Array.from({ length: 30 }, (_, i) => `--v${i}: var(--v${i + 1}); --v${i}: var(--v${i + 1});`).join(' ');
     const css = `:root { ${chain} --v30: #123456; --brand: var(--v0) } body { color: var(--v0) }`;
+    const started = Date.now();
     expect(byId(css)).toMatchObject({ 'color.text': '#123456', 'color.brand': '#123456' });
     const deep = Array.from({ length: 4000 }, (_, i) => `--w${i}: var(--w${i + 1});`).join(' ');
     expect(() => byId(`:root { ${deep} --w4000: #fff } body { color: var(--w0) }`)).not.toThrow();
+    expect(Date.now() - started).toBeLessThan(5000);
   });
 
   it('leaves sizes and weights out of the fonts, and a number out of a family', () => {

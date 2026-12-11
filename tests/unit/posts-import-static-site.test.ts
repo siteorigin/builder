@@ -383,7 +383,7 @@ describe('a website’s declared colors and fonts (#5513)', () => {
     expect(source.siteFiles?.stylesheets.map((f) => f.rel)).toEqual(['css/site.css', 'css/base.css']);
   });
 
-  it('lets a stylesheet a page links after another that imports it count last', async () => {
+  it('takes a stylesheet once, where it is first reached: before the one importing it', async () => {
     const root = tempSite({
       'index.html':
         '<html><head><title>Home</title><link rel="stylesheet" href="a.css"><link rel="stylesheet" href="b.css"></head><body><h1>Hi</h1></body></html>',
@@ -391,10 +391,10 @@ describe('a website’s declared colors and fonts (#5513)', () => {
       'b.css': 'body { color: #222 }'
     });
     const by = Object.fromEntries(((await readStaticSite(root, {})).brandTokens ?? []).map((e) => [e.segments.join('.'), e.value]));
-    expect(by['color.text']).toBe('#222222');
+    expect(by['color.text']).toBe('#111111');
   });
 
-  it('leaves a sheet imported for a media query out, and counts a sheet imported again after an override last', async () => {
+  it('leaves a sheet imported for a media query out, and takes each sheet once where it is first reached', async () => {
     const root = tempSite({
       'index.html': page.replace('css/site.css', 'a.css'),
       'a.css':
@@ -405,12 +405,12 @@ describe('a website’s declared colors and fonts (#5513)', () => {
       'layered.css': ':root { --brand: #123456 }'
     });
     const by = Object.fromEntries(((await readStaticSite(root, {})).brandTokens ?? []).map((e) => [e.segments.join('.'), e.value]));
-    expect(by).toEqual({ 'color.text': '#111111', 'color.background': '#eeeeee', 'color.brand': '#123456' });
+    expect(by).toEqual({ 'color.text': '#222222', 'color.background': '#eeeeee', 'color.brand': '#123456' });
     expect(
       stylesheetRefs(
-        '@import "a.css" print; @import url("a.css"); @import "b.css" layer(x) supports(selector(:is(a, b))); @import "c.css" print;'
+        '@import "a.css" print; @import url("a.css"); @import "b.css" layer(x) supports(selector(:is(a, b))); @import "c.css" print; @import "d.css" supports(selector([x="("])) print;'
       ).conditional
-    ).toEqual(['c.css']);
+    ).toEqual(['c.css', 'd.css']);
     // Diamonds of imports are put in order once each, the last a sheet is reached counting.
     const diamond = Object.fromEntries(
       Array.from({ length: 24 }, (_, i) => [
