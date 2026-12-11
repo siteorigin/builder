@@ -5421,6 +5421,8 @@ describe('read_component and installed theme components', () => {
       expect(JSON.stringify(content).length).toBeLessThan(MAX_RESULT_CHARS);
       expect(content.components.length + (content.notRead?.count ?? 0)).toBe(new Set(ids).size);
       expect(content.components.length).toBeGreaterThan(0);
+      // The starter's eight contracts are well over what one batch returns, so the rest are counted, not cut.
+      expect(content.notRead?.count).toBeGreaterThan(0);
     });
   });
 });

@@ -482,6 +482,8 @@ const openBrief = (sources: boolean) =>
 
 /** The most components one batched read_component names. */
 const MAX_BATCH_COMPONENTS = 8;
+/** The most characters of contracts one batched read_component returns, beyond the first. */
+const BATCH_ROOM = 12_000;
 
 export const TOOL_ARGS = {
   read_project: z.object({
@@ -4203,7 +4205,6 @@ function readComponents(state: ProjectState, host: ToolHost, a: z.infer<(typeof 
   if (a.structure !== undefined || a.section !== undefined || a.offset !== undefined || a.placement !== undefined)
     return toolError('INVALID_ARGUMENT', "componentIds reads contracts alone: read a design's structure one component at a time.");
   // What is left out is named by a count: the IDs are the ones the call sent, and the components returned say which were read.
-  const room = MAX_RESULT_CHARS - 1500;
   const components: Record<string, unknown>[] = [];
   let left = 0;
   let used = 0;
@@ -4217,8 +4218,9 @@ function readComponents(state: ProjectState, host: ToolHost, a: z.infer<(typeof 
           error: ((one.content as { error?: { message?: string } }).error?.message ?? 'Component not found.').slice(0, 400)
         };
     const size = JSON.stringify(entry).length;
-    // The first entry always goes in: a single read fits one result by itself.
-    if (components.length && used + size > room) {
+    // A batch stays well under a result, so a small context window still has room for the model's next step; one large
+    // contract may fill the result alone, when the note of what is left out still fits beside it.
+    if (used + size > BATCH_ROOM && (components.length || size > MAX_RESULT_CHARS - 600)) {
       left++;
       continue;
     }
