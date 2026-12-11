@@ -234,7 +234,6 @@ describe('a payment link as the project keeps it', () => {
         type: 'component.upsert',
         name: 'Deposit',
         properties: {},
-        properties: {},
         parts: {},
         nodes: [{ kind: 'link', id: 'pay', link: { type: 'payment', target: STRIPE, price: 'x'.repeat(41) }, label: 'Pay' }]
       }).ok
