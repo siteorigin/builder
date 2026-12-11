@@ -288,23 +288,45 @@
     outline-offset: -2px;
   }
   .kit-stage-sheet {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: 8px;
     inline-size: min(100cqi, var(--shot-w) * 1px);
     flex: none;
   }
-  /* A cover standing in for the whole page is no wider than its pixels fill on this screen either: centred in the
-     sheet, or side by side leaning toward the other screen, as the sheet does. */
+  /* A cover standing in for the whole page is drawn where the whole page will be, at its width and with its square
+     edges, so the pixels the two share hold still as one takes the other's place (#5519). */
   .kit-stage-sheet > .kit-cover {
-    max-inline-size: var(--shot-max, none);
-    margin-inline: auto;
+    border-radius: 0;
+    box-shadow: none;
   }
-  .kit-stage-layer[data-device='both'] > .kit-stage-pane[data-viewport='desktop'] .kit-stage-sheet > .kit-cover {
-    margin-inline-end: 0;
+  /* The whole page on its way: loaded and decoded out of sight over its cover, held to the cover's frame so it adds
+     nothing to the scroll until it is shown. */
+  .kit-stage-coming {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    opacity: 0;
+    pointer-events: none;
   }
-  .kit-stage-layer[data-device='both'] > .kit-stage-pane[data-viewport='phone'] .kit-stage-sheet > .kit-cover {
-    margin-inline-start: 0;
+  /* Shown: its cover held over its top, which it matches, while the rest of the page fades in below (never with less
+     motion: FullPage then takes the cover away as the page is shown). */
+  .kit-stage-sheet[data-fading] > .kit-cover {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline: 0;
+    z-index: 1;
+  }
+  .kit-stage-sheet[data-fading] > .kit-stage-full {
+    animation: kit-stage-arrive 240ms ease-out both;
+  }
+  @keyframes kit-stage-arrive {
+    from {
+      opacity: 0;
+    }
   }
   .kit-stage-full {
     display: block;
@@ -336,6 +358,10 @@
   @media (forced-colors: active) {
     .kit-cover {
       border: 1px solid CanvasText;
+    }
+    /* Standing in for the whole page, the pane's edge is its frame: no border to inset it from the page it matches. */
+    .kit-stage-sheet > .kit-cover {
+      border: 0;
     }
   }
 }
