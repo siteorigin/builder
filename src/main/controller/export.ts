@@ -90,6 +90,7 @@ import { placeholderImageCount, publicUrlNote } from '@generator/checks';
 import { isRuleOff } from '@shared/health-rules';
 import { otherHostsFiles, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
 import { publishDeployTarget, runsOnNode } from '@shared/deploy-target';
+import { builtinFormEnvNames } from '@generator/builtin-forms';
 import { ownServerHook } from '../project/server-hook';
 import type { BuildFailureContext } from '../build-failure';
 import { zipDirectory } from '../zip';
@@ -2429,7 +2430,11 @@ export class ExportCoordinator {
     // The variables the site's endpoints declare (#3055), read before the build can touch the staged copy: a Node.js
     // server names them in its README, its .env.example and the note on how to start it. Names only, never .env. Held,
     // it has no endpoints of the author's own to read them.
-    const envNames = runsOnNode(live.site) && !opts.deploy && !holding ? await nodeServerEnvNames(project) : [];
+    // With them, those the site's built-in form handler reads (#5503).
+    const envNames =
+      runsOnNode(live.site) && !opts.deploy && !holding
+        ? [...new Set([...(await nodeServerEnvNames(project)), ...builtinFormEnvNames(live)])]
+        : [];
     // A static website has its public variables built in (#3041): those the copy's declarations name (src/env-names.json)
     // with the values .env on this computer gives them, read from the project, as the copy has no .env. Only public ones:
     // no private value ever reaches the build this way. A site with a server, a Node.js server's included, reads them

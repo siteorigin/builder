@@ -36,7 +36,7 @@ import {
 import { pickedDeployTarget } from '@shared/deploy-target';
 import { installComponent, makeInstance } from '@engine/install';
 import { generateProject, RUNTIME_DIR } from '@generator/index';
-import { BUILTIN_FORM_ENDPOINT_FILE, builtinFormSpec, builtinForms, placesBuiltinForms } from '@generator/builtin-forms';
+import { BUILTIN_FORM_ENDPOINT_FILE, builtinFormEnvNames, builtinFormSpec, builtinForms, placesBuiltinForms } from '@generator/builtin-forms';
 import { formServiceHostWarning, hostFormNotes, sendsNowhereOn } from '@pipeline/website-forms';
 import { pickedModeText } from '../../src/renderer/src/panels/PublishPanel';
 
@@ -187,6 +187,15 @@ describe('the endpoint a site is generated with', () => {
     expect(endpoint).not.toMatch(/siteorigin\/(?:bridge|cache)/);
     // The editor's preview runs it too.
     expect(generateProject(s, { instrument: true }).get(BUILTIN_FORM_ENDPOINT_FILE)).toBe(endpoint);
+    // An export as a Node.js server names what to set where it runs.
+    expect(builtinFormEnvNames(s)).toEqual([
+      'SITEORIGIN_FORM_EMAIL_TO',
+      'SITEORIGIN_FORM_EMAIL_FROM',
+      'SITEORIGIN_FORM_RESEND_API_KEY',
+      'SITEORIGIN_FORM_WEBHOOK_URL'
+    ]);
+    const checked = siteWith({ provider: 'builtin', fields: FIELDS, turnstileSiteKey: '0x4AAAAAAA' }, 'node');
+    expect(builtinFormEnvNames(checked)).toContain('SITEORIGIN_TURNSTILE_SECRET_KEY');
   });
 
   it('knows each form once, and two forms that differ apart', () => {
@@ -214,6 +223,7 @@ describe('the endpoint a site is generated with', () => {
     expect(files.has(BUILTIN_FORM_ENDPOINT_FILE)).toBe(false);
     expect(files.get(`${RUNTIME_DIR}/${BUILTIN_FORM_RUNTIME_FILE}`)).toContain("builtinFormAction = ''");
     expect(placesBuiltinForms(s)).toBe(true);
+    expect(builtinFormEnvNames(s)).toEqual([]);
   });
 
   it('is not made where no form sends with it', () => {

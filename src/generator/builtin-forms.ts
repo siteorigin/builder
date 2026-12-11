@@ -124,6 +124,16 @@ export const placesBuiltinForms = (state: ProjectState): boolean => builtinForms
 /** Whether the website runs the built-in handler: a site with a server that places a form sending with it. */
 export const servesBuiltinForms = (state: ProjectState): boolean => runsOnNode(state.site) && placesBuiltinForms(state);
 
+/**
+ * The variables of the server's environment the handler reads on this site, for whoever runs it to set: the email's
+ * and the webhook's (either will do), and Turnstile's secret where a form has the check. None on a site without it.
+ */
+export function builtinFormEnvNames(state: ProjectState): string[] {
+  if (!servesBuiltinForms(state)) return [];
+  const E = BUILTIN_FORM_ENV;
+  return [E.emailTo, E.emailFrom, E.resendKey, E.webhook, ...(builtinForms(state).forms.some((f) => f.turnstile) ? [E.turnstileSecret] : [])];
+}
+
 /** Whether a component of the site reads the handler's address, so the website needs the module that holds it. */
 export const readsBuiltinAction = (state: ProjectState): boolean =>
   Object.values(state.components).some((def) => !!def && sendsToBuiltIn(def));
