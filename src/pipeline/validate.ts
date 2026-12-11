@@ -1484,8 +1484,9 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
           ? n.link
           : n?.kind === 'instance' && b.link && !b.link.itemId && !b.link.field
             ? // The placement's own value, else (left out) the component's default, as the button shows it.
-              (n.props[b.link.prop] ??
-              (state.components[n.definitionId]?.properties[b.link.prop] as { default?: unknown } | undefined)?.default)
+              Object.hasOwn(n.props, b.link.prop)
+              ? n.props[b.link.prop]
+              : (state.components[n.definitionId]?.properties[b.link.prop] as { default?: unknown } | undefined)?.default
             : undefined;
       return !!v && typeof v === 'object' && (v as LinkValue).type === 'payment';
     };
