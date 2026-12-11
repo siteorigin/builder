@@ -1097,6 +1097,44 @@ describe('which branch made each change since both started (#5437)', () => {
     for (const [id, side] of Object.entries(r.pages[home].sections)) if (id !== 'n_new') expect(side).toBe('source');
   });
 
+  it('counts a dark colour of a style the variation takes away, which goes with it', () => {
+    const base = apply(site(), [{ type: 'token.create', group: 'color', label: 'Mist', value: '#ccddee' }]);
+    const mist = base.tokens.custom.find((t) => t.label === 'Mist')!.id;
+    // The canvas gave Mist a dark colour while its dark palette was on; the variation, with one palette, removes Mist.
+    const destination = apply(base, [
+      { type: 'token.setColorScheme', mode: 'system' },
+      { type: 'token.set', tokenId: mist, scheme: 'dark', value: '#112233' },
+      { type: 'token.setColorScheme', mode: 'single' }
+    ]);
+    const source = apply(base, [{ type: 'token.remove', tokenId: mist }]);
+    expect(sides(base, source, destination).tokens[mist]).toBe('both');
+    expect(carriedOverEdits(base, destination, source, [mist])).toEqual([mist]);
+    expect(sides(base, source, base).tokens[mist]).toBe('source');
+  });
+
+  it('counts an element a picked section brings that the canvas changed or removed since, wherever it was', () => {
+    const start = site();
+    const base = apply(start, [
+      { type: 'node.insert', owner: owner(start), parentId: 'n_alpha', slot: 'content', newNodeId: 'n_pic', primitive: 'image' }
+    ]);
+    const home = base.site.homePageId;
+    // The variation moves the picture from Alpha to Omega; the canvas removed it.
+    const source = apply(base, [
+      { type: 'node.move', owner: owner(base), nodeId: 'n_pic', parentId: 'n_omega', slot: 'content', index: 0 }
+    ]);
+    const destination = apply(base, [{ type: 'node.remove', owner: owner(base), nodeId: 'n_pic' }]);
+    expect(sides(base, source, destination).pages[home].sections.n_omega).toBe('both');
+    expect(sides(base, source, base).pages[home].sections.n_omega).toBe('source');
+  });
+
+  it('counts a page taking over an address the canvas redirected since as a change of the canvas too', () => {
+    const base = site();
+    const source = apply(base, [{ type: 'page.create', pageId: 'pg_sale', title: 'Sale', route: '/sale/' }]);
+    const destination = apply(base, [{ type: 'redirect.add', from: '/sale/', to: '/' }]);
+    expect(sides(base, source, destination).pages.pg_sale.side).toBe('both');
+    expect(sides(base, source, base).pages.pg_sale.side).toBe('source');
+  });
+
   it('finds a style a pick would bring that the site changed since, its dark colour only where the variation shows one', () => {
     const base = site();
     const current = apply(base, [

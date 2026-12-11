@@ -8,6 +8,7 @@ import type { VariationSide, VariationSides } from '@shared/variation-adopt';
 import type { PageDoc, TokensDoc } from '@shared/types';
 import { diffDesign, type DesignSide } from './design-diff';
 import { sameValue } from './restore';
+import { subtreeIds } from './tree';
 
 /** `source`'s changes, `destination`'s, or both, as one side. A change neither made (a style that resolves otherwise) is the variation's, as a comparison without a base takes it. */
 const sideOf = (source: boolean, destination: boolean): VariationSide =>
@@ -28,6 +29,15 @@ function entry(t: TokensDoc | null, id: string, dark: boolean) {
   const of = (r: unknown) => (record(r) && Object.hasOwn(r, id) ? r[id] : undefined);
   return { custom, override: of(t?.overrides), dark: dark ? of(t?.darkOverrides) : undefined };
 }
+
+/** Whether a side's styles document defines style `id` as one of the site's own. */
+const defines = (side: DesignSide, id: string) => Array.isArray(side.tokens?.custom) && side.tokens.custom.some((d) => d.id === id);
+
+/** The site's redirects from `route` on a side, as the website keeps them (a folder's address in any case). */
+const redirectsAt = (side: DesignSide, route: string) => {
+  const folded = route.endsWith('/') ? route.toLowerCase() : route;
+  return (side.site?.redirects ?? []).filter((r) => (r.from.endsWith('/') ? r.from.toLowerCase() : r.from) === folded);
+};
 
 /** Whether a side shows visitors a dark palette. */
 const darkOn = (side: DesignSide) => side.tokens?.colorSchemeMode === 'system' || side.tokens?.colorSchemeMode === 'toggle';
@@ -59,7 +69,9 @@ export function variationSides(base: DesignSide, source: DesignSide, destination
   const tokensD = tokenIds(byDestination);
   const tokens: VariationSides['tokens'] = {};
   const withDark = darkOn(source);
-  const set = (side: DesignSide, id: string) => !sameValue(entry(base.tokens, id, withDark), entry(side.tokens, id, withDark));
+  // A style taken from a variation that doesn't define it, where the site does, goes with its dark colour too.
+  const takesDark = (id: string) => withDark || (!defines(source, id) && defines(destination, id));
+  const set = (side: DesignSide, id: string) => !sameValue(entry(base.tokens, id, takesDark(id)), entry(side.tokens, id, takesDark(id)));
   for (const id of tokenIds(diff)) tokens[id] = sideOf(tokensS.has(id) || set(source, id), tokensD.has(id) || set(destination, id));
   // Ticking the palettes turns a dark palette on here with the variation's whole dark palette, so then one changed while
   // it was off counts too, on either side. Otherwise the site keeps its own dark colours, and only the mode counts.
@@ -69,14 +81,31 @@ export function variationSides(base: DesignSide, source: DesignSide, destination
   const sectionsS = sectionKeys(bySource);
   const sectionsD = sectionKeys(byDestination);
   const pageChanged = (side: DesignSide, id: string) => !sameValue(settled(own(base.pages, id)), settled(own(side.pages, id)));
+  // A page taken where the site keeps an old address working takes that address over: one the canvas redirected since
+  // counts as its change too.
+  const redirected = (id: string) => {
+    const route = own(source.pages, id)?.route;
+    return typeof route === 'string' && !sameValue(redirectsAt(base, route), redirectsAt(destination, route));
+  };
+  // A section taken brings every element the variation has in it: one the canvas changed or removed since, wherever
+  // it was in the design both started from (another section, before the variation moved it), counts as its change too.
+  const elementsChanged = (pageId: string, sectionId: string) => {
+    const from = own(source.pages, pageId);
+    const was = own(base.pages, pageId);
+    const now = own(destination.pages, pageId);
+    if (!from || !was) return false;
+    return subtreeIds(from, sectionId).some(
+      (id) => Object.hasOwn(was.nodes, id) && !sameValue(was.nodes[id], now && Object.hasOwn(now.nodes, id) ? now.nodes[id] : undefined)
+    );
+  };
   const pages: VariationSides['pages'] = {};
   for (const p of diff.pages) {
     const sections: Record<string, VariationSide> = {};
     for (const s of p.sections) {
       const key = `${p.id}\n${s.id}`;
-      sections[s.id] = sideOf(sectionsS.has(key), sectionsD.has(key));
+      sections[s.id] = sideOf(sectionsS.has(key), sectionsD.has(key) || elementsChanged(p.id, s.id));
     }
-    pages[p.id] = { side: sideOf(pageChanged(source, p.id), pageChanged(destination, p.id)), sections };
+    pages[p.id] = { side: sideOf(pageChanged(source, p.id), pageChanged(destination, p.id) || redirected(p.id)), sections };
   }
   return {
     tokens,

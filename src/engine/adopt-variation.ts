@@ -399,12 +399,14 @@ const darkOn = (s: ProjectState) => s.tokens.colorSchemeMode === 'system' || s.t
 /**
  * Of the styles `carried` (brought along unpicked when picking from `source`), those `current` sets otherwise than
  * `base`, the design both started from (#5437): taking one would undo a change made on `current`'s branch since. Its
- * dark colour counts only where `source` shows a dark palette, as only then is it taken.
+ * dark colour counts only where it is taken: `source` shows a dark palette, or takes the style away.
  */
 export function carriedOverEdits(base: ProjectState, current: ProjectState, source: ProjectState, carried: readonly string[]): string[] {
+  // A style the variation doesn't define, where the site does, is taken away with its dark colour too (takeToken).
+  const takesDark = (id: string) => darkOn(source) || (!tokenEntry(source.tokens, id).custom && !!tokenEntry(current.tokens, id).custom);
   const entry = (s: ProjectState, id: string) => {
     const e = tokenEntry(s.tokens, id);
-    return darkOn(source) ? e : { ...e, dark: undefined };
+    return takesDark(id) ? e : { ...e, dark: undefined };
   };
   return carried.filter((id) => !sameJson(entry(base, id), entry(current, id)));
 }
