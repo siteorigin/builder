@@ -350,6 +350,13 @@ let plainSheet = null;
  * (a payment link's price, marked `data-so-aside`) is left out of them.
  */
 export function plainText(el) {
+  // An element no longer in the page (one an update replaced mid-edit) is read as its text, which no style sheet
+  // reaches: what the site shows beside its words is taken out of a copy first.
+  if (!el.isConnected && el.querySelector && el.querySelector('[data-so-aside]')) {
+    const copy = el.cloneNode(true);
+    for (const aside of copy.querySelectorAll('[data-so-aside]')) aside.remove();
+    return copy.textContent || '';
+  }
   const doc = el.ownerDocument;
   try {
     plainSheet ??= new CSSStyleSheet();

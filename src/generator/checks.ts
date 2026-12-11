@@ -1614,8 +1614,6 @@ export function unlinkedButtons(state: ProjectState, tree: NodeTree): UnlinkedBu
         !BUTTONS.has(appearance) ||
         !label ||
         resolveLink(link, { state }) ||
-        // A payment link that goes nowhere is Project health's payment check's to report (PAYMENT_LINK, #5508).
-        link?.type === 'payment' ||
         stateActionWorks(def, n.stateAction, n.id) ||
         workingClickAction(n)
       )

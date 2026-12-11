@@ -963,7 +963,7 @@ function savedDestination(v: LinkValue, state: ProjectState, sectionGone: boolea
   if (v.type === 'payment') {
     const c = checkPaymentLink(v.target);
     // As the site renders it: a stand-in that is no https:// address (`TODO`) goes nowhere.
-    if (!/^https:\/\//i.test(v.target.trim())) return 'goes nowhere';
+    if (typeof v.target !== 'string' || !/^https:\/\//i.test(v.target.trim())) return 'goes nowhere';
     return c.status === 'ok'
       ? `goes to the ${PAYMENT_PROVIDERS[c.provider]} checkout`
       : c.status === 'test'
@@ -986,7 +986,7 @@ function savedDestination(v: LinkValue, state: ProjectState, sectionGone: boolea
  * checks out with, and a stand-in or test-mode link's caution, which Project health repeats before publishing.
  */
 function paymentHint(v: LinkValue): string {
-  if (v.type !== 'payment' || !v.target) return `A checkout link from ${providerList()}.`;
+  if (v.type !== 'payment' || typeof v.target !== 'string' || !v.target) return `A checkout link from ${providerList()}.`;
   const caution = paymentLinkCaution(v.target);
   if (caution) return caution;
   const c = checkPaymentLink(v.target);

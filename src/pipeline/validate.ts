@@ -1475,15 +1475,28 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
       }
     }
   if (owner.kind !== 'component') {
+    // A payment button that goes nowhere is the payment check's to report in Project health (PAYMENT_LINK, #5508),
+    // which says why; the Inspector and the export's receipt still name it a button with no link.
+    const payment = (b: { nodeId: string; link?: ContentField }) => {
+      const n = Object.hasOwn(tree.nodes, b.nodeId) ? tree.nodes[b.nodeId] : undefined;
+      const v =
+        n?.kind === 'link'
+          ? n.link
+          : n?.kind === 'instance' && b.link && !b.link.itemId && !b.link.field
+            ? n.props[b.link.prop]
+            : undefined;
+      return !!v && typeof v === 'object' && (v as LinkValue).type === 'payment';
+    };
     for (const b of unlinkedButtons(state, tree))
-      out.push({
-        severity: 'warning',
-        code: 'BUTTON_UNLINKED',
-        message: `${label}: the “${b.label}” button has no link, so visitors won’t see it. Choose where it goes, or hide the button.`,
-        owner,
-        nodeId: b.nodeId,
-        ...withField(b.link ?? (tree.nodes[b.nodeId]?.kind === 'link' ? { prop: 'link' } : undefined))
-      });
+      if (!payment(b))
+        out.push({
+          severity: 'warning',
+          code: 'BUTTON_UNLINKED',
+          message: `${label}: the “${b.label}” button has no link, so visitors won’t see it. Choose where it goes, or hide the button.`,
+          owner,
+          nodeId: b.nodeId,
+          ...withField(b.link ?? (tree.nodes[b.nodeId]?.kind === 'link' ? { prop: 'link' } : undefined))
+        });
     for (const m of unlinkedMenuLinks(state, tree))
       out.push({
         severity: 'warning',
@@ -2329,21 +2342,23 @@ export function paymentLinkDiagnostics(state: ProjectState): Diagnostic[] {
   for (const { owner, tree, label } of websiteTrees(live))
     for (const l of paymentLinksIn(live, owner, tree))
       found.push({ owner, label, link: l.link, words: l.label, nodeId: l.nodeId, key: l.key, ...(l.at ? { at: l.at } : {}) });
-  // And each published entry's own link fields and list rows, which its layout's buttons and the site's lists of
-  // entries take their checkout from: the layout alone holds no address.
-  for (const { entry, collection } of siteEntries(live)) {
-    if (isDraftEntry(entry)) continue;
-    const label = `${entry.title} (${collection.settings.name})`;
-    const visit = (v: unknown, path: string, depth: number): void => {
-      if (!v || typeof v !== 'object' || depth > 6) return;
-      if ((v as LinkValue).type === 'payment' && typeof (v as LinkValue).target === 'string') {
-        found.push({ owner: { kind: 'entry', id: entry.id }, label, link: v as LinkValue, words: '', key: path });
-        return;
-      }
-      for (const [k, x] of Object.entries(v)) visit(x, `${path}:${k}`, depth + 1);
-    };
-    for (const [field, v] of Object.entries(entry.values ?? {})) visit(v, field, 0);
-  }
+  // And each published entry's own link fields and list rows, in every collection (one with no pages of its own feeds
+  // the site's lists too), which its layout's buttons and the site's lists of entries take their checkout from: the
+  // layout alone holds no address.
+  for (const collection of Object.values(live.collections ?? {}))
+    for (const entry of Object.values(collection.entries ?? {})) {
+      if (isDraftEntry(entry)) continue;
+      const label = `${entry.title} (${collection.settings.name})`;
+      const visit = (v: unknown, path: string, depth: number): void => {
+        if (!v || typeof v !== 'object' || depth > 6) return;
+        if ((v as LinkValue).type === 'payment' && typeof (v as LinkValue).target === 'string') {
+          found.push({ owner: { kind: 'entry', id: entry.id }, label, link: v as LinkValue, words: '', key: path });
+          return;
+        }
+        for (const [k, x] of Object.entries(v)) visit(x, `${path}:${k}`, depth + 1);
+      };
+      for (const [field, v] of Object.entries(entry.values ?? {})) visit(v, field, 0);
+    }
   for (const l of found) {
     const c = checkPaymentLink(l.link.target);
     const what = l.words ? `the “${l.words}” payment link` : 'a payment link';

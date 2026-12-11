@@ -16,6 +16,7 @@ import { applyOperations } from '@pipeline/apply';
 import { PAYMENT_LINK_CODE, paymentLinkDiagnostics, validateState } from '@pipeline/validate';
 import { generateProject, pageFile } from '@generator/index';
 import { linkSvelte } from '@generator/runtime-files';
+import { unlinkedButtons } from '@generator/checks';
 import { resolveLink } from '@generator/resolve';
 import { normalizeLink, normalizeRichText } from '@engine/values';
 import { checkPaymentLink, paymentLinkCaution, paymentLinkProblem } from '@shared/payment-links';
@@ -69,6 +70,7 @@ describe('which addresses are checkout links', () => {
     ['paypal', 'https://www.paypal.com/invoice/payerView/details/INV2-ABCD-EFGH'],
     ['paypal', 'https://www.paypal.com/donate/?hosted_button_id=AB12CD34EF56G'],
     ['paypal', 'https://www.paypal.com/cgi-bin/webscr?cmd=_s-xclick&hosted_button_id=AB12CD34EF56G'],
+    ['paypal', 'https://www.paypal.com/cgi-bin/webscr?cmd=_donations&business=studio%40riverside.test&currency_code=USD'],
     ['square', 'https://square.link/u/AbCdEf12'],
     ['square', 'https://checkout.square.site/merchant/ML123/checkout/ABC123'],
     ['square', 'https://squareup.com/pay-invoice/inv_0123abc'],
@@ -127,6 +129,7 @@ describe('which addresses are checkout links', () => {
     'https://www.paypal.com/donate/',
     'https://www.paypal.com/cgi-bin/webscr',
     'https://www.paypal.com/invoice/p/',
+    'https://www.paypal.com/invoice#overview',
     'https://www.paypal.com/ncp/payment/',
     'https://square.link/x/AbCdEf12',
     'https://checkout.square.site/merchant/ML123',
@@ -141,6 +144,8 @@ describe('which addresses are checkout links', () => {
       'https://buy.stripe.com/TODO',
       'https://buy.stripe.com/xxxx',
       'https://buy.stripe.com/YOUR_LINK_ID',
+      'https://buy.stripe.com/YOUR_STRIPE_LINK',
+      'https://www.paypal.com/invoice/payerView/details/TODO#overview',
       'https://buy.stripe.com/%7BLINK_ID%7D',
       'https://square.link/u/placeholder',
       'https://example.com/pay',
@@ -346,11 +351,16 @@ describe('payment links before publishing', () => {
       const said = paymentLinkDiagnostics(broken);
       expect(said, target).toHaveLength(1);
       expect(said[0].message, target).toMatch(target ? /isn’t a checkout link from Stripe/ : /has no checkout link yet/);
-      // The payment check owns a broken payment button: it isn't also a button with no link.
+      // The payment check owns a broken payment button in Project health: it isn't also a button with no link there,
+      // while the Inspector and the export's receipt (unlinkedButtons) still say it shows nowhere.
       expect(
         validateState(broken).filter((d) => d.code === 'BUTTON_UNLINKED' && d.nodeId === 'n_pay'),
         target
       ).toEqual([]);
+      expect(
+        unlinkedButtons(broken, broken.pages[broken.site.homePageId]).map((b) => b.nodeId),
+        target
+      ).toContain('n_pay');
     }
 
     // The publish dialog lists it to review, leading to the button's link field.

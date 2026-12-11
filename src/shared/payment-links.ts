@@ -45,7 +45,7 @@ export const paymentLinkUsable = (c: PaymentLinkCheck): boolean => c.status === 
 
 // Words that stand in for the real link's identifier: a whole path segment, never part of an opaque ID.
 const STAND_IN =
-  /^(?:x{2,}|0{3,}|todo|tbd|tba|example|sample|placeholder|changeme|change[-_]me|replace[-_]?me|your[-_]?(?:link|checkout|product|button|invoice|store|handle|url)?[-_]?(?:id|code|slug)?|link[-_]?id|id|\.{2,}|…)$/i;
+  /^(?:x{2,}|0{3,}|todo|tbd|tba|example|sample|placeholder|changeme|change[-_]me|replace[-_]?me|your|your[-_]?(?:link|checkout|button|invoice|url|id|code|slug|handle)|your[-_][a-z0-9_-]*[-_](?:link|checkout|button|invoice|url|id|code|slug|handle)|link[-_]?id|id|\.{2,}|…)$/i;
 // Template braces or angle brackets someone forgot to fill in: `{LINK_ID}`, `<your-link>`, `%7Bid%7D`.
 const TEMPLATE = /[{}<>]|%7B|%7D|%3C|%3E/i;
 
@@ -86,14 +86,20 @@ function providerOf(url: URL, path: string[]): { provider: PaymentProvider; ids:
   if (host === 'paypal.com' || host === 'www.paypal.com' || sandbox) {
     const test = sandbox;
     if (lower[0] === 'ncp' && lower[1] === 'payment') return third ? { provider: 'paypal', ids: [third], test } : null;
+    // An invoice's ID is the fragment of /invoice/p/#<id>, or the last part of a longer path; never both read as one.
     if (lower[0] === 'invoice') {
-      const id = url.hash.replace(/^#/, '') || (path.length >= 3 ? path[path.length - 1] : '');
+      const id = lower[1] === 'p' && path.length === 2 ? url.hash.replace(/^#/, '') : path.length >= 3 ? path[path.length - 1] : '';
       return id ? { provider: 'paypal', ids: [id], test } : null;
     }
     if (lower[0] === 'paypalme') return second ? { provider: 'paypal', ids: [second], test } : null;
+    // A hosted button by its ID, or (the older form) a donation or Buy Now link naming the account it pays.
     const button = url.searchParams.get('hosted_button_id') ?? '';
-    if ((lower.join('/') === 'donate' || lower.join('/') === 'cgi-bin/webscr') && button)
-      return { provider: 'paypal', ids: [button], test };
+    const page = lower.join('/');
+    if ((page === 'donate' || page === 'cgi-bin/webscr') && button) return { provider: 'paypal', ids: [button], test };
+    const business = url.searchParams.get('business') ?? '';
+    const cmd = url.searchParams.get('cmd') ?? '';
+    if (page === 'cgi-bin/webscr' && business && (cmd === '_donations' || cmd === '_xclick'))
+      return { provider: 'paypal', ids: [business], test };
     return null;
   }
   if (host === 'paypal.me' || host === 'www.paypal.me') return first ? { provider: 'paypal', ids: [first] } : null;
