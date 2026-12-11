@@ -380,9 +380,9 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     expect(await cafe.locator('.finder-rec-style-name').innerText()).toBe('In its Night style');
     // The style's own colours: its surface behind the type, its ink for it.
     expect(
-      await cafe
-        .locator('.finder-rec-swatch')
-        .evaluate('(el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color].join(" ")')
+      await page.evaluate<string>(
+        `(() => { const s = getComputedStyle(document.querySelector('[data-design="harbor/cafe"] .finder-rec-swatch')); return s.backgroundColor + ' ' + s.color; })()`
+      )
     ).toBe('rgb(16, 16, 16) rgb(250, 250, 250)');
     expect(await cafe.locator('.finder-rec-why').innerText()).toBe(CAFE.rationale);
     // Its cover in the style recommended: the night picture of its Home, fetched from the catalogue.
