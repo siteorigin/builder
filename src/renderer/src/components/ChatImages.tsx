@@ -533,6 +533,16 @@ export function StartupBriefChip({ brief, onRemove }: { brief: StartupBrief; onR
             <span className="image-chip-text">
               <span className="ellipsis">Site brief</span>
               <span className="image-chip-id">From the design finder</span>
+              {/* What it says, for a screen reader, which can't reach the tooltip. */}
+              <span className="sr-only">
+                {[
+                  `What it’s for: ${brief.purpose}`,
+                  brief.audience && `Who it’s for: ${brief.audience}`,
+                  brief.visitorGoal && `What visitors should do: ${brief.visitorGoal}`
+                ]
+                  .filter(Boolean)
+                  .join('. ')}
+              </span>
             </span>
           </span>
         </Tooltip>

@@ -483,6 +483,43 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
       });
     });
 
+    it('keeps answers the author changed, and none they only passed through, and stays while they write', async () => {
+      await show(null, state, { startupBrief });
+      await model({ state: 'ready' });
+      await expect.poll(() => brief().count()).toBe(1);
+      // Tabbed through as the brief gave them: nothing is kept, so a later opening offers nothing on their account.
+      await doingBox().focus();
+      await nextBox().focus();
+      await draftButton().focus();
+      await page.waitForTimeout(50);
+      expect((await t()).saved).toEqual([]);
+      // Changed: the author's own, kept as they leave the field, and the card stays though the site changes meanwhile.
+      await nextBox().fill('Order beans online');
+      const edited = structuredClone(state);
+      edited.site.name = 'Renamed meanwhile';
+      await page.evaluate(
+        (s) => {
+          const store = (globalThis as unknown as { useStore: { getState(): { snapshot: object }; setState(p: unknown): void } }).useStore;
+          store.setState({ snapshot: { ...store.getState().snapshot, state: s } });
+        },
+        edited as unknown as ProjectState
+      );
+      await page.waitForTimeout(100);
+      expect(await brief().count()).toBe(1);
+      await doingBox().focus();
+      await expect
+        .poll(async () => (await t()).saved.at(-1)?.state.personalize)
+        .toEqual({ doing: 'A coffee roaster in Kestrelmouth\nAudience: Home brewers', next: 'Order beans online' });
+    });
+
+    it('says the model isn’t ready when it stops before a draft is asked for', async () => {
+      await show(null, state, { startupBrief });
+      await model({ state: 'ready' });
+      await expect.poll(() => brief().count()).toBe(1);
+      await model({ state: 'unavailable' });
+      await expect.poll(() => line(/getting ready/)).toBe(1);
+    });
+
     it('leaves a goal it doesn’t give for the author to answer', async () => {
       await show(null, state, { startupBrief: { purpose: 'A coffee roaster' } });
       await model({ state: 'ready' });

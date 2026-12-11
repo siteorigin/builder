@@ -265,9 +265,11 @@ export function PersonalizeCard() {
       <X aria-hidden="true" />
     </button>
   );
+  // The questions answered from the startup brief, shown before Start: said, and told what stops a draft, as the open brief.
+  const shownPhase: Phase = phase.kind === 'offer' && prefill ? { kind: 'brief' } : phase;
   const said = (
     <span className="sr-only" role="status" aria-atomic="true">
-      {phaseSaid(phase, ready)}
+      {phaseSaid(shownPhase, ready)}
     </span>
   );
 
@@ -340,7 +342,19 @@ export function PersonalizeCard() {
 
   const drafting = phase.kind === 'drafting';
   const busy = drafting || phase.kind === 'saving';
-  const problem = phase.kind === 'brief' ? briefProblem(phase, ready) : undefined;
+  const problem = shownPhase.kind === 'brief' ? briefProblem(shownPhase, ready) : undefined;
+  // Answers changed from the brief's are the author's: the first change takes the card up, so it stays while they write
+  // (whatever happens to the site meanwhile), and a blur keeps them. Answers left as the brief gave them are not kept,
+  // so a later opening offers nothing on their account alone.
+  const edit = (set: (v: string) => void) => (v: string) => {
+    set(v);
+    if (phase.kind === 'offer') setPhase({ kind: 'brief' });
+  };
+  const keepTyped = () => {
+    if (getState().personalize?.closed) return;
+    if (prefill && doing === prefill.doing && next === prefill.next) return;
+    keep({ doing, next });
+  };
   return wrap(
     <form
       className="personalize-card"
@@ -369,8 +383,8 @@ export function PersonalizeCard() {
             maxLength={PERSONALIZE_ANSWER_MAX}
             readOnly={busy}
             value={doing}
-            onChange={(e) => setDoing(e.target.value)}
-            onBlur={() => !getState().personalize?.closed && keep({ doing, next })}
+            onChange={(e) => edit(setDoing)(e.target.value)}
+            onBlur={keepTyped}
           />
         </label>
         <label className="personalize-question">
@@ -381,8 +395,8 @@ export function PersonalizeCard() {
             maxLength={PERSONALIZE_ANSWER_MAX}
             readOnly={busy}
             value={next}
-            onChange={(e) => setNext(e.target.value)}
-            onBlur={() => !getState().personalize?.closed && keep({ doing, next })}
+            onChange={(e) => edit(setNext)(e.target.value)}
+            onBlur={keepTyped}
           />
         </label>
       </div>

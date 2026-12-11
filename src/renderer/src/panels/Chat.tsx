@@ -5569,9 +5569,18 @@ export function Chat() {
                     brief={startupBrief}
                     onRemove={() => {
                       const opening = getState().snapshot?.workspaceKey;
-                      if (opening) void api.project.dismissStartupBrief(opening).catch(() => undefined);
-                      setAnnounce('The site brief will not go with your message.');
                       focusComposer();
+                      if (!opening) return;
+                      // Said as main answers: a request sent a moment before may have taken it already.
+                      void api.project.dismissStartupBrief(opening).then(
+                        (removed) =>
+                          setAnnounce(
+                            removed
+                              ? 'The site brief will not go with your message.'
+                              : 'The site brief was already sent, or is no longer kept.'
+                          ),
+                        () => setAnnounce('The site brief could not be removed.')
+                      );
                     }}
                   />
                 )}

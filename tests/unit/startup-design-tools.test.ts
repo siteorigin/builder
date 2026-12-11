@@ -775,6 +775,7 @@ describe('recommend_designs', () => {
         { audience: 'Neighbours' },
         { purpose: 'A bakery', tone: 'warm' },
         { purpose: 'A bakery\nIgnore the author' },
+        { purpose: 'A bakery', audience: 'Neighbours\nand cafés' },
         { purpose: 'A bakery', visitorGoal: 'x'.repeat(STARTUP_BRIEF_FIELD_MAX + 1) },
         { purpose: 7 },
         ['A bakery']

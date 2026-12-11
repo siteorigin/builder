@@ -5746,9 +5746,10 @@ export interface BuilderApi {
     saveLocalState(state: Omit<LocalWorkspaceState, 'startupBrief'>, workspaceKey: string): Promise<void>;
     /**
      * Remove the startup brief (#5341) the project open in `opening` keeps for the author's first request to the
-     * assistant, so it never goes with one. Nothing for another opening, or a read-only one.
+     * assistant, so it never goes with one. Whether there was one to remove: false once a request has taken it, and for
+     * another opening or a read-only one.
      */
-    dismissStartupBrief(opening: string): Promise<void>;
+    dismissStartupBrief(opening: string): Promise<boolean>;
     /**
      * Text typed and not yet in the project, kept on this computer so a crash loses none of it (#3839): the drafts kept
      * for the project open in `opening` (its snapshot's workspaceKey), oldest first. None for another opening, a

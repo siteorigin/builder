@@ -47,7 +47,7 @@ vi.mock('../../src/main/runtime/manager', () => ({
 
 const { Controller } = await import('../../src/main/controller');
 
-const BRIEF = { purpose: 'A family bakery in Kestrelmouth', audience: 'Neighbours and cafés', visitorGoal: 'Order a birthday cake' };
+const BRIEF = { purpose: 'A family bakery in Kestrelmouth', audience: 'Neighbours in Quillfield', visitorGoal: 'Order a marrowcake' };
 
 describe('reading a brief', () => {
   it('takes a purpose and, at most, an audience and a goal, each one line within its limit', () => {
@@ -72,8 +72,8 @@ describe('reading a brief', () => {
 
   it('answers Personalize with AI’s two questions: what the site is for and who for, then what visitors should do', () => {
     expect(startupBriefAnswers(BRIEF)).toEqual({
-      doing: 'A family bakery in Kestrelmouth\nAudience: Neighbours and cafés',
-      next: 'Order a birthday cake'
+      doing: 'A family bakery in Kestrelmouth\nAudience: Neighbours in Quillfield',
+      next: 'Order a marrowcake'
     });
     expect(startupBriefAnswers({ purpose: 'A bakery' })).toEqual({ doing: 'A bakery', next: '' });
     const long = { purpose: 'p'.repeat(160), audience: 'a'.repeat(160), visitorGoal: 'g'.repeat(160) };
@@ -124,7 +124,8 @@ describe('a project made with a brief', () => {
     const dir = await made(c, parent, { startupBrief: { ...BRIEF, purpose: `  ${BRIEF.purpose} ` } });
     expect(c.snapshot()!.localState.startupBrief).toEqual(BRIEF);
     await vi.waitFor(() => expect(onDisk(dir).startupBrief).toEqual(BRIEF));
-    for (const file of siteFiles(dir)) expect(readFileSync(file, 'utf8'), file).not.toContain('Kestrelmouth');
+    for (const file of siteFiles(dir))
+      for (const word of ['Kestrelmouth', 'Quillfield', 'marrowcake']) expect(readFileSync(file, 'utf8'), file).not.toContain(word);
   });
 
   it('is refused, with nothing made, for a brief that can’t be kept', async () => {
@@ -145,8 +146,11 @@ describe('a project made with a brief', () => {
     expect(c.session).toBeNull();
   });
 
-  it('keeps none for a Blank site, and none for a project made without one', async () => {
+  it('keeps none for a Blank site, a WordPress start, or a project made without one', async () => {
     const { c, parent } = setup();
+    const wordpress = await made(c, parent, { startupBrief: BRIEF, wordpressStart: join(parent, 'site.xml') }, 'From WordPress');
+    expect(c.snapshot()!.localState).not.toHaveProperty('startupBrief');
+    expect(onDisk(wordpress)).not.toHaveProperty('startupBrief');
     const blank = await made(c, parent, { starter: 'blank', startupBrief: BRIEF }, 'Blank');
     expect(c.snapshot()!.localState).not.toHaveProperty('startupBrief');
     expect(onDisk(blank)).not.toHaveProperty('startupBrief');
@@ -191,10 +195,12 @@ describe('a project made with a brief', () => {
     expect(c.snapshot()!.localState.startupBrief).toEqual(BRIEF);
     // The earlier opening's session, and its opening, reach nothing.
     expect(c.takeStartupBrief(old)).toBeNull();
-    c.dismissStartupBrief(first);
+    expect(c.dismissStartupBrief(first)).toBe(false);
     expect(c.snapshot()!.localState.startupBrief).toEqual(BRIEF);
-    c.dismissStartupBrief(c.snapshot()!.workspaceKey);
+    expect(c.dismissStartupBrief(c.snapshot()!.workspaceKey)).toBe(true);
     expect(c.snapshot()!.localState).not.toHaveProperty('startupBrief');
+    // Once gone, removing it again says so: the editor tells the author it was already sent or removed.
+    expect(c.dismissStartupBrief(c.snapshot()!.workspaceKey)).toBe(false);
     await vi.waitFor(() => expect(onDisk(dir)).not.toHaveProperty('startupBrief'));
     expect(c.takeStartupBrief(c.session!)).toBeNull();
   });

@@ -1290,8 +1290,8 @@ export class Controller {
     return this.lifecycle.takeStartupBrief(session);
   }
 
-  dismissStartupBrief(opening: string): void {
-    this.lifecycle.dismissStartupBrief(opening);
+  dismissStartupBrief(opening: string): boolean {
+    return this.lifecycle.dismissStartupBrief(opening);
   }
 
   forgetConversation(id: string, key: string): () => void {

@@ -1704,7 +1704,7 @@ export class ProjectLifecycle {
       // What the author told the startup chat (#5341), kept for a site made from a kit as it is: never a redesign, which
       // carries another site, nor a site started from a WordPress site or a website's folder.
       const brief =
-        opts.startupBrief !== undefined && starterOption?.kit && !redesignFrom && !opts.redesign && !opts.source
+        opts.startupBrief !== undefined && starterOption?.kit && !redesignFrom && !opts.redesign && !opts.source && !opts.wordpressStart
           ? readStartupBrief(opts.startupBrief)
           : null;
       const carried = brief ? { startupBrief: brief } : {};
@@ -6728,11 +6728,16 @@ export class ProjectLifecycle {
     return brief;
   }
 
-  /** The author removed the startup brief (#5341) in the opening `key`: it never goes with a request. */
-  dismissStartupBrief(key: string) {
+  /**
+   * The author removed the startup brief (#5341) in the opening `key`: it never goes with a request. Whether it was
+   * there to remove: false once a request has taken it, or for another opening.
+   */
+  dismissStartupBrief(key: string): boolean {
     const s = this.context.session;
-    if (!s || s.readOnly || this.closing || !key || this.workspaceKey !== key) return;
-    if (Object.hasOwn(this.localState, 'startupBrief')) this.dropStartupBrief();
+    if (!s || s.readOnly || this.closing || !key || this.workspaceKey !== key) return false;
+    if (!Object.hasOwn(this.localState, 'startupBrief')) return false;
+    this.dropStartupBrief();
+    return true;
   }
 
   private dropStartupBrief() {
@@ -6740,8 +6745,16 @@ export class ProjectLifecycle {
     this.localState = rest;
     this.localDirty = true;
     void this.flushLocalState();
-    // The composer stops showing it at once.
-    this.peers.snapshots.sendSnapshot();
+    // The composer stops showing it, once the request taking it is admitted: telling the editor never reaches that.
+    const session = this.context.session;
+    setImmediate(() => {
+      if (this.context.session !== session) return;
+      try {
+        this.peers.snapshots.sendSnapshot();
+      } catch {
+        // The next snapshot says it.
+      }
+    });
   }
 
   /** The opening of the project that is open now (see saveLocalState), or null. */
