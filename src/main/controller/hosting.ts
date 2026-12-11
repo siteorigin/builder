@@ -3472,7 +3472,8 @@ export class HostingPublishing {
         browserCheck: checkedBuilt,
         checkPages,
         sent,
-        netlifyForms
+        netlifyForms,
+        pagesForms
       }) => {
         let browserCheck = checkedBuilt;
         let brokenPages: BrokenPagesStop | null = null;
@@ -3577,6 +3578,7 @@ export class HostingPublishing {
             : {}),
           // Its own Netlify site's form detection is its own to turn on; an alias leaves Production's site as it is.
           ...(netlifyForms && t.via === 'site' ? { netlifyForms: true, warn: (message: string) => warn(message) } : {}),
+          ...(pagesForms ? { pagesForms: true } : {}),
           ...pagesChecked,
           uploadToken: async () => {
             const renewed = await this.hostingAccess(t.provider, {
@@ -4178,7 +4180,8 @@ export class HostingPublishing {
         browserCheck: checkedBuilt,
         checkPages,
         sent,
-        netlifyForms
+        netlifyForms,
+        pagesForms
       }) => {
         // Unattended (#4341), only a website built from exactly the approved capture: what the project's documents make
         // of it, and its hand-written files as they were when it was last published. Anything else waits for the author.
@@ -4283,6 +4286,7 @@ export class HostingPublishing {
             // As a publish to the live site packages it, so publishing the preview live builds the same digest.
             packaging: app.getVersion(),
             preview: true,
+            ...(pagesForms ? { pagesForms: true } : {}),
             ...pagesChecked,
             ...renewed,
             // Still this app's open project, still bound to the same site, and still not Password protected.
@@ -4394,6 +4398,7 @@ export class HostingPublishing {
           // A preview published live (#3882): only as the very website it was.
           ...(promoted ? { expectDigest: promoted.digest } : {}),
           ...(locked ? { passwordGate: true } : {}),
+          ...(pagesForms ? { pagesForms: true } : {}),
           // A page with a form for Netlify Forms (#2991): Netlify's adapter turns the site's form detection on before the
           // deployment, and says so only when it could not.
           ...(netlifyForms ? { netlifyForms: true, warn: (message: string) => warn(message) } : {}),

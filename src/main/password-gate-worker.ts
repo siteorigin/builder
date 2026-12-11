@@ -32,6 +32,7 @@ import {
   SESSION_SECONDS,
   UNLOCK_PATH
 } from './password-gate';
+import { pagesFormRouteJs } from '@generator/builtin-forms';
 
 /** The file at the root of a static website that Cloudflare Pages runs in front of it. */
 export const PAGES_GATE_FILE = '_worker.js';
@@ -77,6 +78,11 @@ export interface WorkerGateOptions {
   binding: string;
   /** The site's own Worker module, imported to answer a visitor with a session; null on Pages (the files answer). */
   site: string | null;
+  /**
+   * On Pages, the site's built-in form handler (generator/builtin-forms.ts pagesFormRouteJs, #5509): it answers its own
+   * address for a visitor with a session, and a visitor without one is refused before anything they send is read.
+   */
+  forms?: string;
 }
 
 /** The check a Cloudflare site runs in front of everything (see the top of this file). */
@@ -105,7 +111,7 @@ const PRIVATE = 'private, no-cache';
 const PRIVATE_PAGE = 'private, no-store';
 // The longest form the unlock address reads.
 const FORM_MAX = 8192;
-
+${o.forms ?? ''}
 const encoder = new TextEncoder();
 const bytes = (value) => {
 	const b64 = value.replace(/-/g, '+').replace(/_/g, '/');
@@ -214,7 +220,28 @@ const unlock = async (request) => {
 	return new Response(null, { status: 303, headers: { location: next, 'set-cookie': await sessionCookie(request), 'cache-control': 'no-store' } });
 };
 
-// What the site answered, kept private: it may say it can be cached, but not past the password.
+${
+  o.forms
+    ? `// A message to the form handler without a session: refused, as JSON to the form's own code (which asks for it).
+const lockedForm = (request) => {
+	if ((request.headers.get('accept') ?? '').includes('application/json'))
+		return new Response(JSON.stringify({ ok: false, error: { code: 'locked', message: 'This site asks for its password first. Reload the page, then send the message again.' } }), {
+			status: 401,
+			headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' }
+		});
+	let back = \`\${BASE}/\`;
+	try {
+		const from = new URL(request.headers.get('referer') ?? '');
+		if (from.origin === new URL(request.url).origin) back = within(from.pathname + from.search);
+	} catch {
+		// No page to go back to.
+	}
+	return lockPage(request, back, false);
+};
+
+`
+    : ''
+}// What the site answered, kept private: it may say it can be cached, but not past the password.
 const privately = (response) => {
 	// A connection the site took over (a WebSocket) is passed on as it is: it carries nothing to cache.
 	if (response.status === 101 || response.webSocket) return response;
@@ -245,14 +272,21 @@ export default {
 					const file = await env[BINDING].fetch(request);
 					if (file.ok || file.status === 304) return file;
 				}
-				return lockPage(request, within(url.pathname + url.search), false);
+${
+  o.forms
+    ? `				// A message to the site's form handler, sent without a session: read no further. The form's own code is told
+				// why; a browser that posted the form itself gets the lock page, which leads back to the page it was sent from.
+				if (url.pathname === FORM_PATH) return lockedForm(request);
+`
+    : ''
+}				return lockPage(request, within(url.pathname + url.search), false);
 			}
 		} catch (e) {
 			// Anything that goes wrong in the check keeps the visitor out.
 			console.error(\`The password check failed, so the visitor was shown the lock page: \${e instanceof Error ? e.message : e}\`);
 			return lockPage(request, \`\${BASE}/\`, false);
 		}
-		return privately(await ${o.site ? 'site.fetch(request, env, ctx)' : 'env[BINDING].fetch(request)'});
+		return privately(await ${o.site ? 'site.fetch(request, env, ctx)' : `${o.forms ? '(url.pathname === FORM_PATH ? formRoute(request, env) : env[BINDING].fetch(request))' : 'env[BINDING].fetch(request)'}`});
 	}
 };
 `;
@@ -272,10 +306,17 @@ async function notFoundPage(pagesRoot: string, fail: () => Error): Promise<strin
 
 /**
  * Put the password check in front of the static website built in `out` (its pages at its root) for Cloudflare Pages:
- * PAGES_GATE_FILE beside them. Throws PasswordBuildError when the website already has a file Pages would run or route
- * by in its place. Returns the session key, for the export's own checks.
+ * PAGES_GATE_FILE beside them, with the site's built-in form handler past it while `forms` (#5509). Throws
+ * PasswordBuildError when the website already has a file Pages would run or route by in its place. Returns the session
+ * key, for the export's own checks.
  */
-export async function protectPagesSite(out: string, base: string, state: ProjectState, password: SitePassword): Promise<{ key: string }> {
+export async function protectPagesSite(
+  out: string,
+  base: string,
+  state: ProjectState,
+  password: SitePassword,
+  forms = false
+): Promise<{ key: string }> {
   for (const name of PAGES_SERVER_FILES)
     if (await fs.lstat(join(out, name)).catch(() => null))
       throw new PasswordBuildError(
@@ -287,7 +328,19 @@ export async function protectPagesSite(out: string, base: string, state: Project
   const lock = lockPageHtml(state, base, await notFoundPage(out, fail));
   const files = await lockPageFiles([out], base, lock, fail);
   const key = randomBytes(32).toString('base64url');
-  await fs.writeFile(join(out, PAGES_GATE_FILE), workerPasswordModule({ lock, files, base, password, key, binding: 'ASSETS', site: null }));
+  await fs.writeFile(
+    join(out, PAGES_GATE_FILE),
+    workerPasswordModule({
+      lock,
+      files,
+      base,
+      password,
+      key,
+      binding: 'ASSETS',
+      site: null,
+      ...(forms ? { forms: pagesFormRouteJs(base) } : {})
+    })
+  );
   return { key };
 }
 

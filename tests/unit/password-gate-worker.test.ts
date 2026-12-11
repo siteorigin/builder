@@ -7,7 +7,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from 'node:os';
 import { dirname, extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { isPagesFormWorker } from '@generator/builtin-forms';
 import type { ProjectState } from '@shared/types';
 import { hashSitePassword, type SitePassword } from '@shared/site-visibility';
 import { BASELINE_SECURITY_HEADERS } from '@generator/host-redirects';
@@ -381,6 +382,96 @@ export default { async fetch(request, env, ctx) { (globalThis.__siteWorkerAnswer
   const assets = assetsOf(join(client, 'shop'), '/shop');
   return { worker, key, assets, env: { STATIC: assets }, entry: await load(join(worker, 'index.js')) };
 }
+
+describe('the check with the site’s built-in forms past it on Cloudflare Pages (#5509)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const FORM = `${SITE}/shop/api/siteorigin/forms`;
+  const HOOK = 'https://hooks.example.com/forms';
+  /** A message from the contact page, as the form's code sends it (JSON asked for) or a browser posts it itself. */
+  const message = (o: { cookie?: string; origin?: string; json?: boolean } = {}) => {
+    const body = new FormData();
+    body.append('form-name', JSON.stringify({ name: 'contact', checked: false, fields: [['name', 'Name', 'text', true]] }));
+    body.append('name', 'Ana');
+    return new Request(FORM, {
+      method: 'POST',
+      headers: {
+        origin: o.origin ?? SITE,
+        referer: `${SITE}/shop/about/?tab=1`,
+        ...(o.json === false ? {} : { accept: 'application/json' }),
+        ...(o.cookie ? { cookie: o.cookie } : {})
+      },
+      body
+    });
+  };
+  /** What the worker sent on: nothing at all unless a message got past every check. */
+  const outbound = () => {
+    const sent: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => (sent.push(String(url)), Response.json({ ok: true })))
+    );
+    return sent;
+  };
+  async function site() {
+    const out = join(temp(), 'build');
+    siteFiles(out);
+    await protectPagesSite(out, '/shop', state(), await record(), true);
+    const assets = assetsOf(out, '/shop');
+    return { out, assets, env: { ASSETS: assets, SITEORIGIN_FORM_WEBHOOK_URL: HOOK }, worker: await load(join(out, PAGES_GATE_FILE)) };
+  }
+
+  it('is still the one check, which imports nothing, with the handler inside it', async () => {
+    const { out } = await site();
+    const text = readFileSync(join(out, PAGES_GATE_FILE), 'utf8');
+    expect(isWorkerGate(text)).toBe(true);
+    expect(isPagesFormWorker(text)).toBe(false);
+    expect(text).not.toMatch(/^\s*import\b/m);
+    expect(text).toContain('const FORM_PATH = "/shop/api/siteorigin/forms";');
+    expect(text).not.toContain(PASSWORD);
+    // Every request runs the check: there are no routes to send any around it.
+    expect(existsSync(join(out, '_routes.json'))).toBe(false);
+    // Without forms, the check is as it was.
+    const plain = join(temp(), 'build');
+    siteFiles(plain);
+    await protectPagesSite(plain, '/shop', state(), await record());
+    expect(readFileSync(join(plain, PAGES_GATE_FILE), 'utf8')).not.toContain('FORM_PATH');
+  });
+
+  it('refuses a message without a session before reading it, telling the form’s code as JSON', async () => {
+    const { worker, env, assets } = await site();
+    const sent = outbound();
+    const refused = await worker.fetch(message(), env);
+    expect(refused.status).toBe(401);
+    expect(refused.headers.get('cache-control')).toBe('no-store');
+    expect(await refused.json()).toEqual({ ok: false, error: { code: 'locked', message: expect.stringContaining('password') } });
+    // A browser posting the form itself gets the lock page, which leads back to the page it was sent from.
+    const native = await worker.fetch(message({ json: false }), env);
+    expect(await lockAnswerProblem(native, () => native.clone().text())).toBeNull();
+    expect(await native.text()).toContain('name="next" value="/shop/about/?tab=1"');
+    // Nor does any other way of asking reach the handler, or a session for another site.
+    expect((await worker.fetch(new Request(FORM), env)).status).toBe(401);
+    expect((await worker.fetch(message({ cookie: `${SESSION_COOKIE}=v1.9999999999.${'A'.repeat(43)}` }), env)).status).toBe(401);
+    expect(sent).toEqual([]);
+    expect(assets.asked).toEqual([]);
+  });
+
+  it('takes a message with a session, from the site’s own pages alone, and keeps the answer private', async () => {
+    const { worker, env } = await site();
+    const sent = outbound();
+    const cookie = cookieOf(await unlock(worker, env, PASSWORD));
+    const foreign = await worker.fetch(message({ cookie, origin: 'https://evil.example' }), env);
+    expect(foreign.status).toBe(403);
+    expect(sent).toEqual([]);
+    const taken = await worker.fetch(message({ cookie }), env);
+    expect(taken.status).toBe(200);
+    expect(await taken.json()).toEqual({ ok: true });
+    expect(taken.headers.get('cache-control')).toMatch(/^private/);
+    expect(sent).toEqual([HOOK]);
+    // A GET there is the handler's to refuse, past the check; every other address is still the files'.
+    expect((await worker.fetch(withCookie('/shop/api/siteorigin/forms', cookie), env)).status).toBe(405);
+    expect(await (await worker.fetch(withCookie('/shop/about/', cookie), env)).text()).toBe('<p>About us</p>');
+  });
+});
 
 describe('the check a full site’s Cloudflare Worker runs first', () => {
   it('keeps the site’s own Worker beside it, and runs before the static assets', async () => {

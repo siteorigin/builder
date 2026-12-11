@@ -81,6 +81,8 @@ import { cloudflareDomains } from './cloudflare-domains';
 import { CLOUDFLARE_OAUTH, createCloudflareOAuth } from './cloudflare-oauth';
 import { cloudflareWorkers, type WorkerScript } from './cloudflare-workers';
 import { isWorkerGate, PAGES_GATE_FILE } from '../password-gate-worker';
+import { PAGES_ROUTES_FILE } from '../pages-form-worker';
+import { isPagesFormWorker, pagesFormRoutesFit, pagesGateRunsForms } from '@generator/builtin-forms';
 
 /** Cloudflare lists at most this many Pages projects to a page, and refuses to be asked for more. */
 const PROJECTS_PER_PAGE = 10;
@@ -118,6 +120,9 @@ const NO_WORKER_ROLLBACK = 'Rolling back a Cloudflare Worker isn’t offered: ea
 /** Password protected (#2619): a website that must go up with its password check, built without one. */
 const NO_GATE =
   'Password protected is on, but the website was built without its password check for Cloudflare Pages, so nothing was published. Publish again.';
+/** Built-in forms (#5509): a website that must go up with its form handler, built without it. */
+const NO_FORMS_WORKER =
+  'The website’s forms send to its form handler, but the website was built without it for Cloudflare Pages, so nothing was published. Publish again.';
 /** Password protected (#2619): a project that would serve its files without the check once the account's requests run out. */
 const FAIL_CLOSED_NEEDED =
   'Password protected is on, but Cloudflare didn’t let SiteOrigin Builder set the Pages project to fail closed, so once the account’s free Workers requests ran out it would show the site without asking for the password. Nothing was published. Set the project to Fail closed in its settings at Cloudflare, then publish again.';
@@ -524,8 +529,12 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     const assets: { file: DeployFile; key: string }[] = [];
     /** Files never sent (SKIPPED_RE): counted as done from the start. */
     let skipped = 0;
-    /** Password protected (#2619): the password check, sent as a part of its own and never as a file. */
+    /**
+     * Password protected (#2619): the password check, sent as a part of its own and never as a file; or the handler of
+     * the site's built-in forms (#5509), with its routes, the same way.
+     */
     let gate: DeployFile | null = null;
+    let routes: DeployFile | null = null;
     let project: PagesProject;
     try {
       // 1. The project, for its address.
@@ -557,9 +566,18 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
       for (const file of files) {
         if (signal.aborted) throw new Stopped();
         if (SERVER_FILE_RE.test(file.path)) {
-          // The password check Builder wrote, and only that, is what Pages runs in front of a protected website.
-          if (request.passwordGate && file.path === PAGES_GATE_FILE && isWorkerGate((await bytesOf(file)).toString('utf8'))) {
-            gate = file;
+          // What Builder wrote for Pages, and only that, is what Pages runs: the password check in front of a protected
+          // website (with its form handler inside, #5509), or the form handler alone, with the routes that send only
+          // its address to it.
+          if (file.path === PAGES_GATE_FILE && (request.passwordGate || request.pagesForms)) {
+            const text = (await bytesOf(file)).toString('utf8');
+            if (request.passwordGate ? isWorkerGate(text) : isPagesFormWorker(text)) {
+              gate = file;
+              continue;
+            }
+          }
+          if (file.path === PAGES_ROUTES_FILE && request.pagesForms && !request.passwordGate) {
+            routes = file;
             continue;
           }
           throw new HostingError(
@@ -592,6 +610,17 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
         owner.set(key, { sha256: file.sha256, ext });
         assets.push({ file, key });
       }
+      // The form handler's routes name its address, and nothing else: one that sent any other address to it, or none,
+      // is no file Builder wrote.
+      if (routes && (!gate || !pagesFormRoutesFit((await bytesOf(gate)).toString('utf8'), (await bytesOf(routes)).toString('utf8'))))
+        throw new HostingError(
+          'unsupported-target',
+          `The built website has ${PAGES_ROUTES_FILE}, which Cloudflare Pages would route by. Remove it to publish the website as a static site.`
+        );
+      if (request.pagesForms && !request.passwordGate && (!gate || !routes)) throw new HostingError('failed', NO_FORMS_WORKER);
+      // Behind the password, the check carries the handler itself, for the address the website's forms send to.
+      if (request.pagesForms && request.passwordGate && gate && !pagesGateRunsForms((await bytesOf(gate)).toString('utf8')))
+        throw new HostingError('failed', NO_FORMS_WORKER);
       if (request.passwordGate) {
         if (!gate) throw new HostingError('failed', NO_GATE);
         // Once the account's free requests run out, a project that fails open serves its files without running the
@@ -728,8 +757,11 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
       }
       // The password check as `wrangler pages deploy` sends a `_worker.js` (with or without bundling): a Worker upload of
       // its own (its metadata naming the module, and the module) in the `_worker.bundle` part. Pages runs it in front of
-      // every request (there is no `_routes.json` to send any around it) and never serves it.
+      // every request (there is no `_routes.json` to send any around it) and never serves it. So it sends the form
+      // handler (#5509).
       if (gate) form.append('_worker.bundle', new Blob([await workerBundle(await bytesOf(gate))]), '_worker.bundle');
+      // Its routes as wrangler sends them: a part of their own, so Pages runs the form handler for its address alone.
+      if (routes) form.append(PAGES_ROUTES_FILE, new Blob([new Uint8Array(await bytesOf(routes))]), PAGES_ROUTES_FILE);
     } catch (e) {
       throw uploading(e);
     }

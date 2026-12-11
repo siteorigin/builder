@@ -76,7 +76,7 @@ import {
   websiteFormProblems,
   websiteTrees
 } from '@pipeline/validate';
-import { hostFormNotes, withHostFormNotes } from '@pipeline/website-forms';
+import { hostFormNotes, pagesRunsForms, withHostFormNotes } from '@pipeline/website-forms';
 import { publishedState } from '@engine/published-state';
 import { holdingStatus, isPasswordHost, passwordProtected, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
 import { destinationLabel, entryTextDestination } from '../lib/destinations';
@@ -1099,6 +1099,27 @@ function fixLabel(d: EditorDestination, s: State): string {
  * site set to run as a server too, as Publish to web says why Static site is unavailable for it (#2525). Empty until
  * the answer comes.
  */
+/**
+ * The words of Export files' switch for Cloudflare Pages: what the files get there, for a Password protected website
+ * (`gated`, #3101), one with built-in forms (`forms`, #5509), or both.
+ */
+export function pagesSwitchWords(gated: boolean, forms: boolean): { label: string; hint: string } {
+  if (gated && forms)
+    return {
+      label: 'Check the password and run the forms on Cloudflare Pages',
+      hint: 'Adds _worker.js, which asks for the password on Cloudflare Pages and runs the handler the site’s forms send to. It holds the password’s hash, so upload these files only there. Without it, the files check no password and the forms send nowhere: turn on your host’s own protection, or choose a form service.'
+    };
+  if (forms)
+    return {
+      label: 'Run the forms on Cloudflare Pages',
+      hint: 'Adds _worker.js and _routes.json, which run the handler the site’s forms send to on Cloudflare Pages. Without them, the forms send nowhere: export the site as a Node.js server, or choose a form service.'
+    };
+  return {
+    label: 'Check the password on Cloudflare Pages',
+    hint: 'Adds _worker.js, which asks for the password on Cloudflare Pages. It holds the password’s hash, so upload these files only there. Without it, the files check no password: turn on your host’s own protection.'
+  };
+}
+
 /** The site's server code with its built-in forms (#5503), which need a server too: the scan's, as it is, without any. */
 function withBuiltinForms<T extends ServerCode>(code: T | null, forms: boolean): T | null {
   return code && forms ? { ...code, forms: true } : code;
@@ -1255,8 +1276,12 @@ export function ExportModal() {
     return target?.state === 'changes' ? (target.changes ?? null) : null;
   }, [publishStatus]);
   const state = useStore((s) => s.snapshot?.state);
-  // A Password protected static website, which may be exported with Cloudflare Pages' check (#3101).
-  const pagesGateOffer = !node && passwordProtected(state?.site);
+  // A Password protected static website, which may be exported with Cloudflare Pages' check (#3101); and one that
+  // places a built-in form, which may be exported with its handler for Cloudflare Pages (#5509). Either is offered the
+  // files for Pages.
+  const pagesGated = !node && passwordProtected(state?.site);
+  const pagesForms = useMemo(() => !node && !!state && publishesBuiltinForms(state), [node, state]);
+  const pagesGateOffer = pagesGated || pagesForms;
   // What stops the website or should be seen to before it goes out, worked out as Publish changes works it out (#2650).
   // The header notices shown past their end date are those on this computer's today (#2136).
   const today = todayDate();
@@ -1447,7 +1472,8 @@ export function ExportModal() {
   // A Password protected static website exported with the check Cloudflare Pages runs (#3101), asked for each time:
   // never carried over to another project, or past the site leaving Password protected or becoming a Node.js server.
   const [forPages, setForPages] = useState(false);
-  useLayoutEffect(() => setForPages(false), [workspaceKey, pagesGateOffer]);
+  // Offered again, or for more (the password check besides the forms, or no longer), it starts off once more.
+  useLayoutEffect(() => setForPages(false), [workspaceKey, pagesGateOffer, pagesGated, pagesForms]);
   const assetUsage = useStore((s) => s.snapshot?.assetUsage);
   // What the complete editable project carries beyond the website, said on its card before it goes.
   const extrasText = useMemo(() => (state ? editableExtrasText(state, assetUsage) : null), [state, assetUsage]);
@@ -1607,7 +1633,14 @@ export function ExportModal() {
   // on Publish to web, which goes there. Files exported go wherever the author puts them.
   const boundHost = tab === 'publish' ? hosting.binding?.provider : undefined;
   const hostNotes = useMemo(() => (state ? hostFormNotes(state, boundHost) : []), [state, boundHost]);
-  const visitorForms = useMemo(() => withHostFormNotes(formNotes, hostNotes), [formNotes, hostNotes]);
+  // Going to Cloudflare Pages, a static website's built-in forms send to the handler it runs there (#5509): published to
+  // a Pages project, or exported for one.
+  const pagesFormsRun = !!state && (tab === 'publish' ? pagesRunsForms(boundHost, state.site) : pagesForms && forPages);
+  const pagesFormNotes = useMemo(
+    () => (state && pagesFormsRun ? websiteFormNotes(state, { ruled: true, pagesForms: true }) : null),
+    [state, pagesFormsRun]
+  );
+  const visitorForms = useMemo(() => withHostFormNotes(pagesFormNotes ?? formNotes, hostNotes), [pagesFormNotes, formNotes, hostNotes]);
   const tabsId = useId();
   // Another tab chosen: an item Publish changes asked for and not yet shown is the author's to find now.
   const chooseTab = (next: PublishTab) => void (!locked && ((focusAsked.current = null), setTab(next)));
@@ -2081,7 +2114,7 @@ export function ExportModal() {
   const statusLine =
     passwordHost && tab === 'publish' && mode === 'full'
       ? `Password protected is on: published to ${HOSTING_PROVIDER_LABELS[passwordHost]}, only ${HOSTING_PROVIDER_LABELS[passwordHost]}’s own protection checks a password.`
-      : pagesGateOffer && tab === 'files' && !forPages
+      : pagesGated && tab === 'files' && !forPages
         ? 'Password protected is on, but the website’s files check no password unless they are exported for Cloudflare Pages: anywhere else, only the host’s own protection checks one.'
         : holdingStatus(state?.site);
   /**
@@ -2535,14 +2568,14 @@ export function ExportModal() {
         </button>
         {plan && pagesText?.long && !held && <PageLists published={plan.published} drafts={plan.drafts} />}
         {/* Password protected (#3101): the website's files leave the password to the host unless they carry the check
-          Cloudflare Pages runs, which holds the password's hash, so they go only there. */}
+          Cloudflare Pages runs, which holds the password's hash, so they go only there. Built-in forms (#5509) send only
+          where their handler runs: Cloudflare Pages runs it from the files. */}
         {pagesGateOffer && (
           <div className="export-pages-gate" data-testid="export-pages-gate">
             <SwitchRow
               checked={forPages}
               onChange={setForPages}
-              label="Check the password on Cloudflare Pages"
-              hint="Adds _worker.js, which asks for the password on Cloudflare Pages. It holds the password’s hash, so upload these files only there. Without it, the files check no password: turn on your host’s own protection."
+              {...pagesSwitchWords(pagesGated, pagesForms)}
               disabled={!!busy || sideBusy || blocked}
             />
           </div>

@@ -90,7 +90,16 @@ import { placeholderImageCount, publicUrlNote } from '@generator/checks';
 import { isRuleOff } from '@shared/health-rules';
 import { otherHostsFiles, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
 import { publishDeployTarget, runsOnNode } from '@shared/deploy-target';
-import { builtinFormEnvNames, publishesBuiltinForms } from '@generator/builtin-forms';
+import {
+  builtinFormEnvNames,
+  builtinFormRuntimeJs,
+  pagesFormNote,
+  placesBuiltinForms,
+  publishesBuiltinForms
+} from '@generator/builtin-forms';
+import { BUILTIN_FORM_RUNTIME_FILE } from '@shared/form-contract';
+import { RUNTIME_DIR } from '@generator/primitives';
+import { addPagesForms, checkPagesFormsAddress, PAGES_ROUTES_FILE, PagesFormsBuildError } from '../pages-form-worker';
 import { ownServerHook } from '../project/server-hook';
 import type { BuildFailureContext } from '../build-failure';
 import { zipDirectory } from '../zip';
@@ -244,7 +253,8 @@ import {
   writeNodeServerFiles,
   variantCredits,
   writeExportedNotes,
-  writeExportedSources
+  writeExportedSources,
+  restageGenerated
 } from '../export';
 import { ProjectSession, type ExportedVersion } from '../project/session';
 import { sourceStores } from '../sources/process';
@@ -1126,12 +1136,17 @@ export class ExportCoordinator {
           `${name} has ${one ? 'something' : 'things'} SiteOrigin Builder didn’t export, or that changed since it did, where the website puts its own files: ${namesList(plan.conflicts)}. Move or delete ${one ? 'it' : 'them'}, then export again; nothing in the folder was changed.`
         );
       }
-      // The only _worker.js an export delivers is the password check for Cloudflare Pages, which holds the password's
-      // hash and the session key: one changed since, which an update for any host would keep, could go out to a host
-      // that serves it as a public file (#3101).
+      // The only _worker.js an export delivers is for Cloudflare Pages: the password check, which holds the password's
+      // hash and the session key, or the site's form handler (#5509). One changed since, which an update for any host
+      // would keep, could go out to a host that serves it as a public file (#3101), or run on Pages as no export made it.
       if (plan.kept.includes(PAGES_GATE_FILE))
         return refused(
-          `${name} still holds the password check exported for Cloudflare Pages (${PAGES_GATE_FILE}), changed since, with the password’s hash in it. Delete it, or export for Cloudflare Pages again; nothing in the folder was changed.`
+          `${name} still holds the ${PAGES_GATE_FILE} exported for Cloudflare Pages, changed since, which may have the password’s hash in it. Delete it, or export for Cloudflare Pages again; nothing in the folder was changed.`
+        );
+      // Nor the routes exported with the form handler, which Pages would route the website by with no handler to run.
+      if (plan.kept.includes(PAGES_ROUTES_FILE))
+        return refused(
+          `${name} still holds the ${PAGES_ROUTES_FILE} exported for Cloudflare Pages, changed since, which Pages would route the website by. Delete it, or export for Cloudflare Pages again; nothing in the folder was changed.`
         );
       // The folder's earlier proofs (by identity, whatever the path was spelled as), found before the last check.
       const earlier: RecentExport[] = [];
@@ -2476,6 +2491,16 @@ export class ExportCoordinator {
           };
       }
     }
+    // A static website for Cloudflare Pages runs the handler of its built-in forms there (#5509): published to a Pages
+    // project, or exported for one, it is built with its forms sending to the handler's address (the module a server's
+    // build has), and the handler goes in front of that address once its pages are checked, below.
+    const pagesForms =
+      !opts.review &&
+      !holding &&
+      !runsOnNode(live.site) &&
+      (opts.deploy ? opts.deploy.provider === 'cloudflare' && opts.deploy.mode === 'static' : opts.cloudflarePages === true) &&
+      placesBuiltinForms(live);
+    if (pagesForms) await restageGenerated(project, `${RUNTIME_DIR}/${BUILTIN_FORM_RUNTIME_FILE}`, builtinFormRuntimeJs(true));
     job?.stage({ phase: 'build' });
     // A full site (#2522, #2524) is built with the host's own SvelteKit adapter (hostingServerBuilder) in place of
     // adapter-node, then checked below as every website is, in the folders that adapter writes, and handed over with
@@ -2889,7 +2914,9 @@ export class ExportCoordinator {
     // Held, the website has neither (#2616).
     const searchFails = holding ? null : searchSocketNote(state);
     notes.unshift(
-      ...(holding ? [] : withHostFormNotes(websiteFormNotes(state, { ruled: true }), hostFormNotes(state, opts.deploy?.provider))),
+      ...(holding
+        ? []
+        : withHostFormNotes(websiteFormNotes(state, { ruled: true, pagesForms }), hostFormNotes(state, opts.deploy?.provider))),
       ...(searchFails ? [searchFails] : [])
     );
     const noPublicUrl = publicUrlNote(state);
@@ -2978,19 +3005,36 @@ export class ExportCoordinator {
       if (opened.checks) measured = await this.measuredPerformance(out, live, revision, opened.checks, opts.deploy?.provider);
     }
     // Password protected on Cloudflare Pages (#2619): the check Pages runs in front of the static website, written once
-    // its pages have been checked as they are, before anything is handed over or put in place.
+    // its pages have been checked as they are, before anything is handed over or put in place. The handler of its
+    // built-in forms goes in it, past the check (#5509).
     if (locked && !node && !hostBuild) {
       try {
-        await protectPagesSite(out, basePath(state), live, sitePassword(state.site)!);
+        if (pagesForms) await checkPagesFormsAddress(out);
+        await protectPagesSite(out, basePath(state), live, sitePassword(state.site)!, pagesForms);
       } catch (e) {
-        if (e instanceof PasswordBuildError) return { ok: false, message: e.message, warnings: warnings() };
+        if (e instanceof PasswordBuildError || e instanceof PagesFormsBuildError)
+          return { ok: false, message: e.message, warnings: warnings() };
         throw e;
       }
       if (!opts.deploy)
         notes.push({
           message: `Password protected is on: the website’s _worker.js asks for the password on Cloudflare Pages, and nowhere else. Upload the whole folder to a Pages project (by Direct Upload or wrangler pages deploy), and set the project to Fail closed in its settings, so it stays locked once the account’s free requests run out. ${CLOUDFLARE_PASSWORD_COST}`
         });
+    } else if (pagesForms) {
+      // Otherwise the handler alone, which Pages runs for its address and nothing else (#5509).
+      try {
+        await addPagesForms(out, basePath(state));
+      } catch (e) {
+        if (e instanceof PagesFormsBuildError) return { ok: false, message: e.message, warnings: warnings() };
+        throw e;
+      }
+      if (!opts.deploy)
+        notes.push({
+          message: `The website’s forms send to its form handler, which its _worker.js and _routes.json run on Cloudflare Pages, and nowhere else: upload the whole folder to a Pages project (by Direct Upload or wrangler pages deploy).`
+        });
     }
+    // Where the built-in forms' messages go is the Pages project's to say (#5509): its variables, set at Cloudflare.
+    if (pagesForms) notes.push({ message: pagesFormNote(live) });
     // Published straight to a host (#2492): the checked build is handed over from the staging copy, and nothing of a
     // local export (a folder, a preview, Recent exports) is made.
     if (opts.deploy) {
@@ -3018,7 +3062,8 @@ export class ExportCoordinator {
           sent,
           ...(browserCheck ? { browserCheck } : {}),
           ...(pagesLater ? { checkPages } : {}),
-          ...(netlifyForms && opts.deploy.provider === 'netlify' ? { netlifyForms: true as const } : {})
+          ...(netlifyForms && opts.deploy.provider === 'netlify' ? { netlifyForms: true as const } : {}),
+          ...(pagesForms ? { pagesForms: true as const } : {})
         });
       } finally {
         if (toolsThroughHandoff) await keepTools();
@@ -3055,16 +3100,18 @@ export class ExportCoordinator {
     // A folder that held a static website may still be sent as it is by a web server, and a Node.js server already
     // running from one that asked no password keeps sending its files until it restarts: either way the new pages would
     // go out with no password asked. Only a folder that already holds a Password protected server is updated in place.
-    // Nor is a folder for Cloudflare Pages that holds a file Pages would route by or run in place of the check, which an
-    // update in place would keep (#2619).
+    // Nor is a folder for Cloudflare Pages that holds a file Pages would route by or run in place of the check, or of
+    // the site's form handler, which an update in place would keep (#2619, #5509): the website writes its own.
     const strayServerFile =
-      locked && !node && opts.update
-        ? PAGES_SERVER_FILES.find((name) => name !== PAGES_GATE_FILE && existsSync(join(dest, name)))
+      (locked || pagesForms) && !node && opts.update
+        ? PAGES_SERVER_FILES.find((name) => existsSync(join(dest, name)) && !existsSync(join(out, name)))
         : undefined;
     if (strayServerFile)
       return {
         ok: false,
-        message: `Password protected is on, and this folder holds ${strayServerFile}, which Cloudflare Pages would run or route by in place of the password check. Choose a new folder for the website, or remove the file, then export again.`,
+        message: locked
+          ? `Password protected is on, and this folder holds ${strayServerFile}, which Cloudflare Pages would run or route by in place of the password check. Choose a new folder for the website, or remove the file, then export again.`
+          : `This folder holds ${strayServerFile}, which Cloudflare Pages would run or route by in place of the site’s form handler. Choose a new folder for the website, or remove the file, then export again.`,
         warnings: warnings()
       };
     // Nor a _redirects of the folder's own that the website has none to replace, with a rule that would show another

@@ -3,14 +3,15 @@
  * a server is generated with, what that endpoint does with a message, and what publishing says of a form that sends
  * with it. The theme's forms adopt the contract in builder-themes, so the form here is Foundation's with its snippets.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { compile } from 'svelte/compiler';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
+import { withBuiltin } from './helpers/builtin-form';
 import { getTheme } from '@catalogue/index';
 import {
   BUILTIN_FORM_ROUTE,
@@ -22,7 +23,6 @@ import {
   BUILTIN_SPEC_SOURCE,
   FORM_PROVIDERS,
   FORM_SERVICES,
-  PROJECT_SERVICE_SOURCE,
   formConnectionProblem,
   formFieldKey,
   formServiceSetup,
@@ -40,39 +40,18 @@ import {
   BUILTIN_FORM_ENDPOINT_FILE,
   builtinFormEnvNames,
   builtinForms,
+  isPagesFormRoutes,
+  isPagesFormWorker,
+  PAGES_FORM_WORKER_NOTE,
+  pagesFormRoutesFit,
+  pagesFormRoutesJson,
+  pagesFormWorkerJs,
   placesBuiltinForms,
   publishesBuiltinForms
 } from '@generator/builtin-forms';
-import { formServiceHostWarning, hostFormNotes, sendsNowhereOn } from '@pipeline/website-forms';
-
-const SITE_KEY_BEFORE = `	const siteKey = $derived(connected && /^https:\\/\\//i.test(action ?? '') ? String(turnstileSiteKey ?? '').trim() : '');`;
-const NETLIFY_NAME_INPUT = `{#if provider === 'netlify'}<input type="hidden" name="form-name" value={netlifyName} />{/if}`;
-
-/** A theme form as builder-themes will write it: Foundation's, taking part in the built-in handler's contract. */
-function withBuiltin(def: ComponentDefinition): ComponentDefinition {
-  const source = def
-    .source!.replace(PROJECT_SERVICE_SOURCE, BUILTIN_SERVICE_SOURCE)
-    .replace(SITE_KEY_BEFORE, BUILTIN_SITE_KEY_SOURCE)
-    .replace(
-      `\timport SoTurnstile from '../runtime/Turnstile.svelte';`,
-      `\timport SoTurnstile from '../runtime/Turnstile.svelte';\n\t${BUILTIN_IMPORT}`
-    )
-    .replace('\tasync function submit(event) {', `${BUILTIN_SPEC_SOURCE}\n\n\tasync function submit(event) {`)
-    .replace(
-      NETLIFY_NAME_INPUT,
-      `${NETLIFY_NAME_INPUT}{#if provider === 'builtin'}<input type="hidden" name="form-name" value={builtinFormSpec(netlifyName, fields, names, !!siteKey)} />{/if}`
-    );
-  const provider = def.properties.provider;
-  if (provider.type !== 'enum') throw new Error('no provider');
-  return {
-    ...def,
-    source,
-    properties: {
-      ...def.properties,
-      provider: { ...provider, options: [...provider.options, { value: 'builtin', label: 'Built-in (the site’s own server)' }] }
-    }
-  };
-}
+import { addPagesForms, PAGES_ROUTES_FILE, PagesFormsBuildError } from '../../src/main/pages-form-worker';
+import { formPrint, formServiceHostWarning, formTestPages, hostFormNotes, sendsNowhereOn, websiteForms } from '@pipeline/website-forms';
+import { websiteFormNotes } from '@pipeline/validate';
 
 const foundation = (id: string) => getTheme('foundation').components.find((c) => c.componentId === id)!;
 const contactForm = withBuiltin(foundation('contact.form'));
@@ -175,6 +154,23 @@ describe('the built-in form handler’s contract', () => {
     expect(formUnsendable(contactForm, props, STATIC)).toBe('it is not connected to a form service yet');
     // A form whose code takes no part in it can't send with it, wherever it runs.
     expect(formConnectionProblem(foundation('contact.form'), props, NODE)).toBe(BUILTIN_FORM_WORDS.unsupported);
+  });
+
+  it('connects a form on a static website going to Cloudflare Pages, which runs the handler (#5509)', () => {
+    const props = { provider: 'builtin', fields: FIELDS };
+    const pages = { pagesForms: true };
+    expect(formConnectionProblem(contactForm, props, pages)).toBeUndefined();
+    expect(formUnsendable(contactForm, props, pages)).toBeUndefined();
+    // Said of a static website alone: a site with a server runs it anyway, and other services are as they were.
+    expect(formConnectionProblem(contactForm, props, { ...NODE, ...pages })).toBeUndefined();
+    expect(formConnectionProblem(foundation('contact.form'), props, pages)).toBe(BUILTIN_FORM_WORDS.unsupported);
+    expect(formConnectionProblem(contactForm, { ...props, provider: 'endpoint', endpoint: '/api/contact' }, pages)).toBeDefined();
+    // So the notes a publish to Pages says leave the form out, and one anywhere else still names it.
+    const s = siteWith(props, 'static');
+    expect(websiteFormNotes(s, { pagesForms: true })).toEqual([]);
+    expect(websiteFormNotes(s).map((n) => n.message)).toEqual([expect.stringContaining('not connected to a form service')]);
+    expect(FORM_SERVICES.builtin.missing).toContain('Cloudflare Pages');
+    expect(FORM_SERVICES.builtin.setup).toContain('Variables and Secrets');
   });
 
   it('says a form that asks for a file can’t send with it', () => {
@@ -655,7 +651,18 @@ describe('publishing a site with a built-in form', () => {
     // Netlify too, which takes Netlify Forms but runs no handler on a static website.
     expect(hostFormNotes(s, 'netlify').map((n) => n.message)).toEqual([expect.stringContaining('publishes to Netlify as a static site')]);
     const def = Object.values(s.components).find((d) => sendsToBuiltIn(d))!;
-    expect(formServiceHostWarning({ def, props: { provider: 'builtin' } }, 'cloudflare', s.site)).toContain('as a static site');
+    expect(formServiceHostWarning({ def, props: { provider: 'builtin' } }, 'vercel', s.site)).toContain('as a static site');
+    // Cloudflare's static websites go to Pages, which runs the handler for them (#5509).
+    expect(hostFormNotes(s, 'cloudflare')).toEqual([]);
+    expect(formServiceHostWarning({ def, props: { provider: 'builtin' } }, 'cloudflare', s.site)).toBeUndefined();
+  });
+
+  it('asks for a test from a static website’s built-in form once it is live on Cloudflare Pages, and nowhere else static (#5509)', () => {
+    const s = siteWith({ provider: 'builtin', fields: FIELDS }, 'static');
+    const now = websiteForms(s).map((form) => ({ form, print: formPrint(form) }));
+    expect(now).toHaveLength(1);
+    expect(formTestPages(now, null, 'cloudflare', s.site)).toEqual([{ page: expect.anything(), form: 'contact' }]);
+    expect(formTestPages(now, null, 'vercel', s.site)).toEqual([]);
   });
 
   it('says nothing of it on a site with a server, and still says Netlify Forms works only on Netlify', () => {
@@ -667,5 +674,228 @@ describe('publishing a site with a built-in form', () => {
     const netlify = siteWith({ provider: 'netlify', formName: 'enquiries', fields: FIELDS }, 'static');
     expect(hostFormNotes(netlify, 'netlify')).toEqual([]);
     expect(hostFormNotes(netlify, 'vercel').map((n) => n.message)).toEqual([expect.stringContaining('sends to Netlify Forms')]);
+  });
+});
+
+describe('the worker a static website runs on Cloudflare Pages (#5509)', () => {
+  const roots: string[] = [];
+  afterAll(() => roots.forEach((r) => rmSync(r, { recursive: true, force: true })));
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+  const temp = () => {
+    mkdirSync(resolve('.tmp'), { recursive: true });
+    const dir = mkdtempSync(join(resolve('.tmp'), 'pages-forms-'));
+    roots.push(dir);
+    return dir;
+  };
+
+  type Worker = { fetch: (request: Request, env: Record<string, unknown>) => Promise<Response> };
+  /** The worker as Pages runs it, for a website published under `base`: each call loads a fresh copy. */
+  async function worker(base = '/studio'): Promise<Worker> {
+    const file = join(temp(), 'worker.mjs');
+    writeFileSync(file, pagesFormWorkerJs(base));
+    return ((await import(/* @vite-ignore */ pathToFileURL(file).href)) as { default: Worker }).default;
+  }
+  /** The files' binding, which answers every address it is asked for. */
+  const files = () => {
+    const asked: string[] = [];
+    return { asked, fetch: async (r: Request) => (asked.push(new URL(r.url).pathname), new Response('a file')) };
+  };
+  const HOOK = { SITEORIGIN_FORM_WEBHOOK_URL: 'https://hooks.example.com/forms' };
+  const SITE = 'https://studio.pages.dev';
+  const good = { 'form-name': specOf('contact', FIELDS), name: 'Ana', email: 'ana@example.com', message: 'Hello', _gotcha: '' };
+
+  /** A message from the site's own page, as the form's code sends it, from the visitor at `ip`. */
+  function post(answers: Record<string, string>, o: { origin?: string | null; ip?: string; path?: string; method?: string } = {}) {
+    const body = new FormData();
+    for (const [k, v] of Object.entries(answers)) body.append(k, v);
+    const headers: Record<string, string> = { accept: 'application/json', referer: `${SITE}/studio/contact/` };
+    if (o.origin !== null) headers.origin = o.origin ?? SITE;
+    if (o.ip) headers['cf-connecting-ip'] = o.ip;
+    return new Request(`${SITE}${o.path ?? '/studio/api/siteorigin/forms'}`, { method: o.method ?? 'POST', headers, body });
+  }
+  function outbound() {
+    const calls: Array<{ url: string; body: unknown }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string | URL, init: RequestInit) => {
+        const text = String(init.body);
+        calls.push({ url: String(url), body: text.startsWith('{') ? JSON.parse(text) : text });
+        return Response.json({ id: 'sent' });
+      })
+    );
+    return calls;
+  }
+
+  it('is one module that imports nothing, with routes that send only the handler’s address to it', () => {
+    const text = pagesFormWorkerJs('/studio');
+    expect(isPagesFormWorker(text)).toBe(true);
+    expect(text.startsWith(PAGES_FORM_WORKER_NOTE)).toBe(true);
+    expect(text).not.toMatch(/^\s*import\b/m);
+    expect(text).toMatch(/^export default \{/m);
+    expect(text).toContain('Variables and Secrets');
+    const routes = pagesFormRoutesJson('/studio');
+    expect(JSON.parse(routes)).toEqual({ version: 1, include: ['/studio/api/siteorigin/forms'], exclude: [] });
+    expect(JSON.parse(pagesFormRoutesJson(''))).toEqual({ version: 1, include: [BUILTIN_FORM_ROUTE], exclude: [] });
+    expect(isPagesFormRoutes(routes)).toBe(true);
+    expect(pagesFormRoutesFit(text, routes)).toBe(true);
+    // Routes for another address than the handler answers at, or any others, are no file Builder wrote.
+    expect(pagesFormRoutesFit(text, pagesFormRoutesJson('/other'))).toBe(false);
+    expect(pagesFormRoutesFit(text, pagesFormRoutesJson(''))).toBe(false);
+    for (const other of [
+      '{"version":1,"include":["/*"],"exclude":[]}',
+      '{"version":1,"include":["/studio/api/siteorigin/forms"],"exclude":["/studio/"]}',
+      '{"version":1,"include":["/studio/api/siteorigin/forms","/*"],"exclude":[]}',
+      '{"version":1,"include":["/*/api/siteorigin/forms"],"exclude":[]}',
+      JSON.stringify({ version: 1, include: ['/studio/api/siteorigin/forms'], exclude: [] }),
+      'not json'
+    ])
+      expect([other, isPagesFormRoutes(other)]).toEqual([other, false]);
+    // The password check is no form worker.
+    expect(isPagesFormWorker(`// Written by SiteOrigin Builder: Password protected is on\n${text}`)).toBe(false);
+  });
+
+  it('takes a message at its address, and sends every other request to the files', async () => {
+    const pages = await worker();
+    const calls = outbound();
+    const assets = files();
+    const sent = await pages.fetch(post(good, { ip: '203.0.113.1' }), { ASSETS: assets, ...HOOK });
+    expect(sent.status).toBe(200);
+    expect(await sent.json()).toEqual({ ok: true });
+    expect(sent.headers.get('cache-control')).toBe('no-store');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ url: HOOK.SITEORIGIN_FORM_WEBHOOK_URL, body: { form: 'contact' } });
+    expect(assets.asked).toEqual([]);
+    for (const path of ['/studio/', '/studio/api/siteorigin/forms/', '/api/siteorigin/forms', '/studio/contact/'])
+      expect(await (await pages.fetch(new Request(`${SITE}${path}`), { ASSETS: assets })).text()).toBe('a file');
+    expect(assets.asked).toEqual(['/studio/', '/studio/api/siteorigin/forms/', '/api/siteorigin/forms', '/studio/contact/']);
+    // A browser without JavaScript goes on to the site's page after sending.
+    const native = post({ ...good, redirect: '/studio/thanks/' }, { ip: '203.0.113.2' });
+    native.headers.delete('accept');
+    const on = await pages.fetch(native, { ASSETS: assets, ...HOOK });
+    expect(on.status).toBe(303);
+    expect(on.headers.get('location')).toBe(`${SITE}/studio/thanks/`);
+  });
+
+  it('takes only POST, and only from the site’s own pages, before reading anything', async () => {
+    const pages = await worker();
+    const calls = outbound();
+    const env = { ASSETS: files(), ...HOOK };
+    for (const method of ['GET', 'HEAD', 'OPTIONS', 'PUT']) {
+      const r = await pages.fetch(new Request(`${SITE}/studio/api/siteorigin/forms`, { method }), env);
+      expect([method, r.status, r.headers.get('allow')]).toEqual([method, 405, 'POST']);
+    }
+    for (const origin of ['https://evil.example', 'https://studio.pages.dev.evil.example', null]) {
+      const r = await pages.fetch(post(good, { origin }), env);
+      expect([origin, r.status]).toEqual([origin, 403]);
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it('checks the message as a server’s handler does: the honeypot, the required fields, how often a visitor sends', async () => {
+    const pages = await worker();
+    const calls = outbound();
+    const env = { ASSETS: files(), ...HOOK };
+    expect((await pages.fetch(post({ ...good, _gotcha: 'bot' }, { ip: '1' }), env)).status).toBe(200);
+    const missing = await pages.fetch(post({ 'form-name': good['form-name'] }, { ip: '1' }), env);
+    expect(missing.status).toBe(422);
+    expect(calls).toEqual([]);
+    // Visitors are told apart by the address Cloudflare says they connect from.
+    for (let i = 0; i < 5; i++) expect((await pages.fetch(post(good, { ip: '198.51.100.7' }), env)).status).toBe(200);
+    const sixth = await pages.fetch(post(good, { ip: '198.51.100.7' }), env);
+    expect(sixth.status).toBe(429);
+    expect(sixth.headers.get('retry-after')).toMatch(/^\d+$/);
+    expect((await pages.fetch(post(good, { ip: '198.51.100.8' }), env)).status).toBe(200);
+    expect(calls).toHaveLength(6);
+  });
+
+  it('reads where messages go, and Turnstile’s secret, from the Pages project’s variables', async () => {
+    const pages = await worker('');
+    const calls = outbound();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const nowhere = await pages.fetch(post(good, { path: BUILTIN_FORM_ROUTE }), { ASSETS: files() });
+    expect(nowhere.status).toBe(503);
+    expect(error.mock.calls[0][0]).toContain('SITEORIGIN_FORM_WEBHOOK_URL');
+    const checked = { ASSETS: files(), ...HOOK, SITEORIGIN_TURNSTILE_SECRET_KEY: 'secret' };
+    const refused = await pages.fetch(post(good, { path: BUILTIN_FORM_ROUTE, ip: '2' }), checked);
+    expect(refused.status).toBe(403);
+    expect(calls).toEqual([]);
+  });
+
+  it('is written beside the built website, and never over a file of its own or at an address one takes', async () => {
+    const out = temp();
+    await addPagesForms(out, '/studio');
+    expect(readFileSync(join(out, '_worker.js'), 'utf8')).toBe(pagesFormWorkerJs('/studio'));
+    expect(readFileSync(join(out, PAGES_ROUTES_FILE), 'utf8')).toBe(pagesFormRoutesJson('/studio'));
+    // Again, over what it wrote, is refused too: the build writes it once, into a website of its own.
+    await expect(addPagesForms(out, '/studio')).rejects.toThrow(PagesFormsBuildError);
+    for (const own of ['_worker.js', '_worker.bundle', '_routes.json']) {
+      const site = temp();
+      mkdirSync(join(site, own));
+      await expect(addPagesForms(site, '')).rejects.toThrow(`its own ${own}`);
+      expect(existsSync(join(site, PAGES_ROUTES_FILE))).toBe(own === '_routes.json');
+    }
+    for (const page of ['api/siteorigin/forms.html', 'api/siteorigin/forms/index.html', 'api/siteorigin/forms']) {
+      const site = temp();
+      mkdirSync(dirname(join(site, page)), { recursive: true });
+      writeFileSync(join(site, page), 'x');
+      await expect(addPagesForms(site, '')).rejects.toThrow(`at ${BUILTIN_FORM_ROUTE}`);
+      expect(existsSync(join(site, '_worker.js'))).toBe(false);
+    }
+    await expect(addPagesForms(temp(), `/${'a'.repeat(80)}`)).rejects.toThrow('too long for Cloudflare Pages');
+    // A folder there with files of its own below it, and no page, takes nothing from the handler.
+    const below = temp();
+    mkdirSync(join(below, 'api/siteorigin/forms'), { recursive: true });
+    writeFileSync(join(below, 'api/siteorigin/forms/schema.json'), '{}');
+    await addPagesForms(below, '');
+    expect(readFileSync(join(below, '_worker.js'), 'utf8')).toBe(pagesFormWorkerJs(''));
+  });
+
+  it('stops reading a message past its deadline where a reader can’t be let go while it waits, as on Cloudflare', async () => {
+    const pages = await worker('');
+    const calls = outbound();
+    // Cloudflare's reader refuses to be let go while a read waits on it; cancelling the body ends that read.
+    let ended = false;
+    // The deadline passes once the first read is waiting.
+    const late = {
+      aborted: false,
+      reason: new DOMException('late', 'TimeoutError'),
+      passed: () => undefined as void,
+      addEventListener(_: string, f: () => void) {
+        this.passed = f;
+      },
+      removeEventListener() {}
+    };
+    const reader = {
+      waiting: null as ((r: { done: boolean; value?: Uint8Array }) => void) | null,
+      read() {
+        setTimeout(() => ((late.aborted = true), late.passed()), 10);
+        return new Promise<{ done: boolean; value?: Uint8Array }>((r) => (this.waiting = r));
+      },
+      releaseLock() {
+        if (this.waiting) throw new TypeError('Cannot release a reader with pending reads.');
+      },
+      async cancel() {
+        ended = true;
+        this.waiting?.({ done: true });
+        this.waiting = null;
+      }
+    };
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValue(late as unknown as AbortSignal);
+    const request = {
+      method: 'POST',
+      url: `${SITE}${BUILTIN_FORM_ROUTE}`,
+      headers: new Headers({ origin: SITE, accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }),
+      body: { getReader: () => reader }
+    } as unknown as Request;
+    const res = await Promise.race([
+      pages.fetch(request, { ASSETS: files(), ...HOOK }),
+      new Promise<'stuck'>((r) => setTimeout(() => r('stuck'), 2000))
+    ]);
+    expect(res).not.toBe('stuck');
+    expect([(res as Response).status, ended]).toEqual([400, true]);
+    expect(calls).toEqual([]);
   });
 });

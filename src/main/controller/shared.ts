@@ -64,6 +64,8 @@ export type DeployHandoff = (built: {
    */
   checkPages?: () => Promise<{ stop: BrokenPagesStop } | { browserCheck?: ExportBrowserCheck }>;
   netlifyForms?: true;
+  /** A static website for Cloudflare Pages that carries the handler of its built-in forms in its `_worker.js` (#5509). */
+  pagesForms?: true;
 }) => Promise<ExportResult>;
 
 /** Why a website set to run as a server is not published as a static site (#2492, #2522). */

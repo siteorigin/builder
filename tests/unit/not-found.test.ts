@@ -1067,6 +1067,16 @@ describe('exporting the not-found page', () => {
     );
   });
 
+  it('#5509: under a sub-path, says the Pages worker goes to the root, with its routes or where no routes are', () => {
+    // The form handler goes up with the routes that run it; a password check must have none there, or it would run only at theirs.
+    expect(notFoundHostNote('/harbour', [], ['_worker.js', '_routes.json'])).toContain(
+      'Cloudflare Pages runs _worker.js, the site’s form handler, by _routes.json, and reads both only from the root of what it publishes, and only one of each: when the website goes into /harbour/ there, move them up to that root, where no other _worker.js or _routes.json may be.'
+    );
+    expect(notFoundHostNote('/harbour', [], ['_worker.js'])).toContain(
+      'Cloudflare Pages runs _worker.js, the password check, only from the root of what it publishes, and only one: when the website goes into /harbour/ there, move it up to that root, where no other _worker.js may be, nor a _routes.json, which would have Pages run the check at its addresses alone.'
+    );
+  });
+
   it('#2291: under a sub-path, says the host rules and robots.txt work only at a root', () => {
     const all = ['_headers', '_redirects', 'vercel.json', 'robots.txt'];
     const robots =

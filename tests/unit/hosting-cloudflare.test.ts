@@ -29,6 +29,7 @@ import { publicHttpsUrl } from '../../src/main/hosting/binding';
 import { HOSTING_CANCELLED, pagesProjectName } from '@shared/hosting';
 import { envelope, fakeCloudflare, refusal, type FakeRequest } from './fake-cloudflare';
 import { WORKER_GATE_NOTE } from '../../src/main/password-gate-worker';
+import { pagesFormRouteJs, pagesFormRoutesJson, pagesFormWorkerJs } from '@generator/builtin-forms';
 import { createThreadPool, spawnThread, ThreadTaskError, type ThreadPool } from '../../src/main/thread-pool';
 
 const TOKEN = 'cfut_Q7m2Xv9Lk4Rb8Nw3Hc6Tz1Jp5Fd0Gs8Ya';
@@ -798,6 +799,93 @@ describe('publishing a website by Direct Upload', () => {
       });
       expect(cf.requests.some((r) => r.path.startsWith('/pages/assets/'))).toBe(false);
       expect(cf.deployments).toEqual([]);
+    });
+  });
+
+  describe('a static website with built-in forms (#5509)', () => {
+    const WORKER = pagesFormWorkerJs('/studio');
+    const ROUTES = pagesFormRoutesJson('/studio');
+    const withForms = () => [...website(), file('_worker.js', WORKER), file('_routes.json', ROUTES)];
+
+    it('sends the form handler as a part of its own, and its routes beside it, never as files', async () => {
+      const { cf, adapter } = setup();
+      await deploy(adapter, withForms(), { pagesForms: true }).run;
+      const [made] = cf.deployments;
+      expect(made.fields).toEqual(['manifest', '_headers', '_redirects', '_worker.bundle', '_routes.json']);
+      expect(made.worker).toEqual({
+        metadata: { main_module: '_worker.js' },
+        modules: { '_worker.js': { type: 'application/javascript+module', text: WORKER } }
+      });
+      expect(made.parts['_routes.json']).toBe(ROUTES);
+      expect(Object.keys(made.manifest)).not.toContain('/_worker.js');
+      expect(Object.keys(made.manifest)).not.toContain('/_routes.json');
+      expect(Object.keys(made.manifest)).toContain('/index.html');
+      // Only a protected website's project is set to fail closed: the handler's address alone runs the worker.
+      expect(cf.requests.some((r) => r.method === 'PATCH')).toBe(false);
+    });
+
+    it('refuses any other server file, a handler without its routes, and routes for another address', async () => {
+      const { cf, adapter } = setup();
+      const refused = async (files: DeployFile[], opts: Partial<DeployRequest>, code: string, says: string) =>
+        expect(await failure(deploy(adapter, files, opts).run)).toMatchObject({ code, message: expect.stringContaining(says) });
+      // Not said to carry the handler: what it wrote is server code like any other.
+      await refused(withForms(), {}, 'unsupported-target', '_worker.js');
+      // Another _worker.js, the password check without Password protected, or the handler for a protected website.
+      await refused(
+        [...website(), file('_worker.js', 'export default {}'), file('_routes.json', ROUTES)],
+        { pagesForms: true },
+        'unsupported-target',
+        '_worker.js'
+      );
+      await refused(
+        [...website(), file('_worker.js', `${WORKER_GATE_NOTE}export default {}`), file('_routes.json', ROUTES)],
+        { pagesForms: true },
+        'unsupported-target',
+        '_worker.js'
+      );
+      await refused(withForms(), { pagesForms: true, passwordGate: true }, 'unsupported-target', '_worker.js');
+      // Routes that send any address but the handler's to it, or another site's.
+      for (const routes of ['{"version":1,"include":["/*"],"exclude":[]}', pagesFormRoutesJson(''), pagesFormRoutesJson('/other')])
+        await refused(
+          [...website(), file('_worker.js', WORKER), file('_routes.json', routes)],
+          { pagesForms: true },
+          'unsupported-target',
+          '_routes.json'
+        );
+      // The handler without its routes.
+      await refused([...website(), file('_worker.js', WORKER)], { pagesForms: true }, 'failed', 'built without it');
+      // Routes with no handler to route to are no file Builder wrote.
+      await refused([...website(), file('_routes.json', ROUTES)], { pagesForms: true }, 'unsupported-target', '_routes.json');
+      // And a protected website's check never goes with routes around it.
+      await refused(
+        [...website(), file('_worker.js', `${WORKER_GATE_NOTE}export default {}`), file('_routes.json', ROUTES)],
+        { pagesForms: true, passwordGate: true },
+        'unsupported-target',
+        '_routes.json'
+      );
+      expect(cf.requests.some((r) => r.method === 'PATCH' || r.path.startsWith('/pages/assets/'))).toBe(false);
+      expect(cf.deployments).toEqual([]);
+    });
+
+    it('sends a protected website’s check, with the handler inside it, as the check alone', async () => {
+      const { cf, adapter } = setup();
+      const GATE = `${WORKER_GATE_NOTE}${pagesFormRouteJs('/studio')}export default { fetch(request, env) { const url = new URL(request.url); return url.pathname === FORM_PATH ? formRoute(request, env) : new Response('locked', { status: 401 }); } };\n`;
+      await deploy(adapter, [...website(), file('_worker.js', GATE)], { pagesForms: true, passwordGate: true }).run;
+      const [made] = cf.deployments;
+      expect(made.fields).toEqual(['manifest', '_headers', '_redirects', '_worker.bundle']);
+      expect(made.worker?.modules['_worker.js'].text).toBe(GATE);
+      // A check built without the handler, or with it and never sending a message to it, is not the website its forms
+      // send to: nothing goes up.
+      const { cf: bare, adapter: other } = setup();
+      const LOCKED = `export default { fetch() { return new Response('locked', { status: 401 }); } };\n`;
+      for (const worker of [`${WORKER_GATE_NOTE}${LOCKED}`, `${WORKER_GATE_NOTE}${pagesFormRouteJs('/studio')}${LOCKED}`])
+        expect(
+          await failure(deploy(other, [...website(), file('_worker.js', worker)], { pagesForms: true, passwordGate: true }).run)
+        ).toMatchObject({
+          code: 'failed',
+          message: expect.stringContaining('built without it for Cloudflare Pages')
+        });
+      expect(bare.deployments).toEqual([]);
     });
   });
 

@@ -186,6 +186,7 @@ import { productGridHiddenProps } from '@shared/product-grid';
 import { verificationProblems } from '@shared/site-verification';
 import {
   formConnectionProblem,
+  type FormSite,
   formNoun,
   isFormDefinition,
   readsFormServices,
@@ -2238,7 +2239,13 @@ export function formNameDiagnostics(state: ProjectState, parts?: CheckParts): Di
  * the component is placed, so a component owner has none. Its service and setting are never an entry's (#1127,
  * engine/collection-sources.ts), so a layout's form is judged once, by its own settings.
  */
-export function formConnectionDiagnostic(state: ProjectState, owner: OwnerRef, label: string, node: GraphNode): Diagnostic | undefined {
+export function formConnectionDiagnostic(
+  state: ProjectState,
+  owner: OwnerRef,
+  label: string,
+  node: GraphNode,
+  site: FormSite = state.site
+): Diagnostic | undefined {
   if (owner.kind === 'component' || node.kind !== 'instance') return undefined;
   const def = state.components[node.definitionId];
   if (!def || !readsFormServices(def)) return undefined;
@@ -2256,7 +2263,7 @@ export function formConnectionDiagnostic(state: ProjectState, owner: OwnerRef, l
   // A setting written by hand that cannot be read as text is not this check's to report, and must not stop the others.
   const problemOf = (props: () => Record<string, unknown>) => {
     try {
-      return formConnectionProblem(def, props(), state.site);
+      return formConnectionProblem(def, props(), site);
     } catch {
       return undefined;
     }
@@ -2293,11 +2300,13 @@ export function websiteTrees(live: ProjectState): Array<{ owner: OwnerRef; tree:
  * The contact forms the website publishes that visitors cannot send, each as Project health reports it, in the order
  * of websiteTrees. Drafts are left out, as the website leaves them out.
  */
-export function websiteFormProblems(state: ProjectState): Diagnostic[] {
+export function websiteFormProblems(state: ProjectState, { pagesForms = false }: { pagesForms?: boolean } = {}): Diagnostic[] {
   const live = publishedState(state);
+  // Going to Cloudflare Pages, a static website's built-in forms send to the handler it runs there (#5509).
+  const site: FormSite = pagesForms ? { ...live.site, pagesForms: true } : live.site;
   return websiteTrees(live).flatMap(({ owner, tree, label }) =>
     Object.values(tree?.nodes ?? {}).flatMap((n) =>
-      [formConnectionDiagnostic(live, owner, label, n), turnstileKeyDiagnostic(live, owner, label, n)].filter((d) => !!d)
+      [formConnectionDiagnostic(live, owner, label, n, site), turnstileKeyDiagnostic(live, owner, label, n)].filter((d) => !!d)
     )
   );
 }
@@ -2536,8 +2545,11 @@ function localLinkHost(value: unknown): string | null {
  * `ruled` leaves out a check the project turned off in Project health (#4553), for a note being made now; an earlier
  * export's receipt reads them all, so a note turned off since is not taken for one fixed.
  */
-export function websiteFormNotes(state: ProjectState, { ruled = false }: { ruled?: boolean } = {}): ExportNote[] {
-  const problems = websiteFormProblems(state);
+export function websiteFormNotes(
+  state: ProjectState,
+  { ruled = false, pagesForms = false }: { ruled?: boolean; pagesForms?: boolean } = {}
+): ExportNote[] {
+  const problems = websiteFormProblems(state, { pagesForms });
   return (ruled ? withoutTurnedOff(problems, healthRulesOf(state.manifest)) : problems).flatMap((d): ExportNote[] =>
     d.owner && d.nodeId
       ? [
