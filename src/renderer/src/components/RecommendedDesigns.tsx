@@ -148,7 +148,7 @@ function RecommendedCard({
     const at = document.activeElement;
     if (at && at !== document.body) return;
     const target =
-      card.querySelector<HTMLButtonElement>('.finder-rec-actions .btn-primary:not(:disabled)') ??
+      card.querySelector<HTMLButtonElement>('.finder-rec-actions .finder-rec-start:not(:disabled)') ??
       card.querySelector<HTMLButtonElement>('.finder-rec-actions .btn:not(:disabled)') ??
       card;
     target.focus();
@@ -242,7 +242,7 @@ function RecommendedCard({
           <button
             type="button"
             // Not filled: Welcome keeps one primary action, and the card's two actions are choices of the same weight.
-            className="btn btn-sm"
+            className="btn btn-sm finder-rec-start"
             disabled={disabled || blocked}
             // Focus can land here from Try again under a held key: its repeats start nothing.
             onKeyDown={oncePerPress}

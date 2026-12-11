@@ -743,7 +743,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   // field that has focus or leave a list filtered with no way to clear it.
   if (recents && recents.length > FILTER_FROM) filterSeen.current = true;
   const showFilter = !!recents && recents.length > 0 && (filterSeen.current || filter !== '');
-  const firstRunMax = perRow * useFirstRunRows(recents?.length === 0 && hasShowcase);
+  // Measured afresh each time Home comes back: Themes takes Home's place in the pane, and the hero with it.
+  const firstRunMax = perRow * useFirstRunRows(recents?.length === 0 && hasShowcase && !designsOpen);
   const clearFilter = () => {
     setFilter('');
     setCleared(true);
