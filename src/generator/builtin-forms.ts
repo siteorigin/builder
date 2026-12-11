@@ -1,16 +1,8 @@
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 import { isBinding } from '@shared/types';
 import { runsOnNode } from '@shared/deploy-target';
-import {
-  BUILTIN_FORM_ROUTE,
-  builtinFormId,
-  formFieldKey,
-  formFieldsAsSent,
-  readsFormServices,
-  sendsToBuiltIn,
-  TURNSTILE_PROP
-} from '@shared/form-contract';
-import { siteShowsCode } from './checks';
+import { BUILTIN_FORM_ROUTE, BUILTIN_FORM_RUNTIME_FILE, readsFormServices, sendsToBuiltIn, TURNSTILE_PROP } from '@shared/form-contract';
+import { allTrees } from '@engine/tree';
 import { derived } from './cache';
 
 /**
@@ -19,6 +11,10 @@ import { derived } from './cache';
  * required fields, Cloudflare Turnstile's token and how often the same visitor sends) and delivers it by email through
  * Resend or to a webhook, as the server's environment says. Plain SvelteKit: nothing of SiteOrigin Builder runs there,
  * and no secret is written into the website: every address and key is read from the environment as a message arrives.
+ *
+ * Each message says which form it is from, and what that form asks (BUILTIN_SPEC_SOURCE): the handler needs no list
+ * of the site's forms, so a form wherever it is placed (a list's rows, an entry's layout, a design, code) sends with it
+ * alike. The site decides only what a sender could gain from lying about: whether every message needs a Turnstile token.
  *
  * The forms send to it through a module of the website's runtime that holds its address, "" on a site without it.
  */
@@ -35,27 +31,14 @@ export const BUILTIN_FORM_ENV = {
   turnstileSecret: 'SITEORIGIN_TURNSTILE_SECRET_KEY'
 } as const;
 
-/** One field of a built-in form as the handler checks it: the key its answer is sent under, its label and type, and whether it must be answered. */
-export interface BuiltinFormField {
-  key: string;
-  label: string;
-  type: string;
-  required: boolean;
-}
-
-/** One of the site's built-in forms as the handler knows it, by the ID it sends itself under (builtinFormId). */
-export interface BuiltinFormSpec {
-  id: string;
-  name: string;
-  /** Whether a message must come with a Turnstile token, which the handler verifies. */
-  turnstile: boolean;
-  fields: BuiltinFormField[];
-}
-
-/** The site's built-in forms: whether any is placed, and each one the handler can know, once however often it shows. */
+/** The site's built-in forms, as far as the handler needs them. */
 export interface BuiltinForms {
+  /** Whether a form anywhere in the project sends with the handler (or may, its service bound from outside). */
   placed: boolean;
-  forms: BuiltinFormSpec[];
+  /** Whether some of them ask for Turnstile's check (or may). */
+  someChecked: boolean;
+  /** Whether every one of them asks for it: every message then needs a token. */
+  allChecked: boolean;
 }
 
 /** A placed form's value for a setting: its own, else the schema default. */
@@ -63,62 +46,37 @@ function valueOf(def: ComponentDefinition, props: Record<string, unknown>, key: 
   return Object.hasOwn(def.properties, key) ? (props[key] ?? def.properties[key].default) : undefined;
 }
 
-const plain = (v: unknown): string => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
-
 /**
- * The form a placement sends to the handler, as its own code works it out (BUILTIN_ID_SOURCE), or null when a setting
- * that decides it is bound from outside, so only the page knows it.
+ * Every placement of a form that sends with the handler, wherever it is placed and whatever decides whether it shows:
+ * a page (a draft too, which the editor's preview shows), the header and footer, a collection's layouts, a design.
+ * A service or site key bound from outside may be either.
  */
-export function builtinFormSpec(def: ComponentDefinition, props: Record<string, unknown>): BuiltinFormSpec | null {
-  const name = valueOf(def, props, 'formName');
-  const key = valueOf(def, props, TURNSTILE_PROP);
-  const value = valueOf(def, props, 'fields');
-  if (isBinding(name) || isBinding(key) || isBinding(value)) return null;
-  const fields = formFieldsAsSent(def, value);
-  const names = fields.map((f, i) => formFieldKey(f, i));
-  const turnstile = !!plain(key).trim();
-  return {
-    id: builtinFormId(plain(name), fields, names, turnstile),
-    name: plain(name).trim(),
-    turnstile,
-    fields: fields.map((f, i) => ({
-      key: names[i],
-      label: plain(f.label).trim() || names[i],
-      type: plain(f.type) || 'text',
-      required: f.type !== 'hidden' && !!f.required
-    }))
-  };
-}
-
-/** Whether a placed form sends with the built-in handler: its code takes part in it and the service is chosen. */
-const sendsBuiltIn = (def: ComponentDefinition, props: Record<string, unknown>): boolean =>
-  sendsToBuiltIn(def) && readsFormServices(def) && valueOf(def, props, 'provider') === 'builtin';
-
-/** The built-in forms the website shows, in any state a page can come to. */
 function findBuiltinForms(state: ProjectState): BuiltinForms {
-  const forms = new Map<string, BuiltinFormSpec>();
   let placed = false;
-  siteShowsCode(
-    state,
-    (def, props) => {
-      // Asked without values: whether a placement of it could be one, so the walk looks.
-      if (!props) return sendsToBuiltIn(def);
-      if (!sendsBuiltIn(def, props)) return false;
+  let someChecked = false;
+  let allChecked = true;
+  for (const { tree } of allTrees(state))
+    for (const node of Object.values(tree?.nodes ?? {})) {
+      if (node?.kind !== 'instance' || !Object.hasOwn(state.components, node.definitionId)) continue;
+      const def = state.components[node.definitionId];
+      if (!sendsToBuiltIn(def) || !readsFormServices(def)) continue;
+      const props = (node.props ?? {}) as Record<string, unknown>;
+      const provider = valueOf(def, props, 'provider');
+      if (provider !== 'builtin' && !isBinding(provider)) continue;
       placed = true;
-      const spec = builtinFormSpec(def, props);
-      if (spec && !forms.has(spec.id)) forms.set(spec.id, spec);
-      // Never found: the walk goes on to every form.
-      return false;
-    },
-    { everyState: true }
-  );
-  return { placed, forms: [...forms.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)) };
+      const key = valueOf(def, props, TURNSTILE_PROP);
+      const bound = isBinding(key);
+      const checked = !bound && typeof key === 'string' && !!key.trim();
+      if (checked || bound) someChecked = true;
+      if (!checked) allChecked = false;
+    }
+  return { placed, someChecked, allChecked: placed && allChecked };
 }
 
 /** The site's built-in forms, worked out once per state of a cached run. */
 export const builtinForms = (state: ProjectState): BuiltinForms => derived(state, 'builtin-forms', findBuiltinForms);
 
-/** Whether the website places a form that sends with the built-in handler, which needs a server to run it. */
+/** Whether the project places a form that sends with the built-in handler, which needs a server to run it. */
 export const placesBuiltinForms = (state: ProjectState): boolean => builtinForms(state).placed;
 
 /** Whether the website runs the built-in handler: a site with a server that places a form sending with it. */
@@ -131,18 +89,17 @@ export const servesBuiltinForms = (state: ProjectState): boolean => runsOnNode(s
 export function builtinFormEnvNames(state: ProjectState): string[] {
   if (!servesBuiltinForms(state)) return [];
   const E = BUILTIN_FORM_ENV;
-  return [
-    E.emailTo,
-    E.emailFrom,
-    E.resendKey,
-    E.webhook,
-    ...(builtinForms(state).forms.some((f) => f.turnstile) ? [E.turnstileSecret] : [])
-  ];
+  return [E.emailTo, E.emailFrom, E.resendKey, E.webhook, ...(builtinForms(state).someChecked ? [E.turnstileSecret] : [])];
 }
+
+/** How a component's code reads the handler's address, however a copy of the form changed the rest of it. */
+const READS_ACTION = new RegExp(`/runtime/${BUILTIN_FORM_RUNTIME_FILE.replace('.', '\\.')}['"]`);
 
 /** Whether a component of the site reads the handler's address, so the website needs the module that holds it. */
 export const readsBuiltinAction = (state: ProjectState): boolean =>
-  Object.values(state.components).some((def) => !!def && sendsToBuiltIn(def));
+  Object.values(state.components).some(
+    (def) => !!def && def.kind === 'code' && typeof def.source === 'string' && READS_ACTION.test(def.source)
+  );
 
 /** The runtime module holding the handler's address: the endpoint, through resolve() for a site under a sub-path, or "". */
 export function builtinFormRuntimeJs(serves: boolean): string {
@@ -159,11 +116,8 @@ export const builtinFormAction = '';
 `;
 }
 
-/** The handler's endpoint, knowing the site's built-in forms. */
+/** The handler's endpoint. */
 export function builtinFormEndpointJs(state: ProjectState): string {
-  const forms = Object.fromEntries(
-    builtinForms(state).forms.map((f) => [f.id, { name: f.name, turnstile: f.turnstile, fields: f.fields }])
-  );
   const E = BUILTIN_FORM_ENV;
   return `// Generated by SiteOrigin Builder. Do not edit: changes are overwritten.
 // The site's built-in form handler: takes a message from one of the site's built-in forms, checks it, and delivers it
@@ -183,11 +137,8 @@ import { resolve } from '$app/paths';
 export const prerender = false;
 export const trailingSlash = 'never';
 
-/**
- * The site's built-in forms, by the ID each sends itself under (its hidden form-name field): its name, whether a
- * message must come with a Turnstile token, and its fields.
- */
-const FORMS = ${JSON.stringify(forms, null, '\t')};
+/** Whether every built-in form of the site asks for Turnstile's check, so every message needs a token. */
+const EVERY_FORM_CHECKED = ${builtinForms(state).allChecked};
 /** The largest message, in bytes. */
 const MAX_BODY = 65536;
 /** How long a message may take, from its arrival to its delivery. */
@@ -197,9 +148,15 @@ const LIMIT = 5;
 const WINDOW = 60000;
 /** How many visitors' counts are kept at once: past it, a new visitor waits until the oldest count runs out. */
 const MAX_VISITORS = 4096;
-const ID = 'form-name';
+/** The most fields a form may have, and the longest name, key or label. */
+const MAX_FIELDS = 100;
+const MAX_TEXT = 200;
+/** The form's own fields: what it is, the honeypot, Turnstile's token and the page to go to after sending. */
+const SPEC = 'form-name';
 const HONEYPOT = '_gotcha';
 const TOKEN = 'cf-turnstile-response';
+const REDIRECT = 'redirect';
+const OWN = [SPEC, HONEYPOT, TOKEN, REDIRECT];
 const SITEVERIFY = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 const RESEND = 'https://api.resend.com/emails';
 const HEADERS = { 'cache-control': 'no-store' };
@@ -226,27 +183,49 @@ function admit(visitor, now) {
 
 const escape = (text) => String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
+/** A page of this site, under the address it is published at, as a full address: null for anything else. */
+function onSite(path, url) {
+	if (typeof path !== 'string' || !path.startsWith('/')) return null;
+	try {
+		const to = new URL(path, url.origin);
+		const root = new URL(resolve('/'), url.origin);
+		return to.origin === url.origin && to.pathname.startsWith(root.pathname) ? to.href : null;
+	} catch {
+		return null;
+	}
+}
+
 /** Where a visitor without JavaScript goes back to: the page they sent from, on this site, else its home page. */
 function backTo(request, url) {
 	try {
 		const from = new URL(request.headers.get('referer') ?? '');
-		if (from.origin === url.origin) return from.pathname + from.search;
+		if (from.origin === url.origin) return onSite(from.pathname + from.search, url) ?? new URL(resolve('/'), url.origin).href;
 	} catch {
 		// No page to go back to.
 	}
-	return resolve('/');
+	return new URL(resolve('/'), url.origin).href;
 }
+
+const wantsJson = (request) => (request.headers.get('accept') ?? '').includes('application/json');
 
 /**
  * The answer: JSON for the form's own code, which asks for it, and a short page for a browser that posted the form
  * itself, with the way back.
  */
 function answer(request, url, status, result, headers = {}) {
-	if ((request.headers.get('accept') ?? '').includes('application/json'))
-		return new Response(JSON.stringify(result), { status, headers: { 'content-type': 'application/json', ...HEADERS, ...headers } });
+	if (wantsJson(request)) return new Response(JSON.stringify(result), { status, headers: { 'content-type': 'application/json', ...HEADERS, ...headers } });
 	const title = result.ok ? 'Message sent' : 'Message not sent';
 	const said = result.ok ? 'Thank you. Your message was sent.' : result.error.message;
-	const page = \`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>\${title}</title></head><body><main><h1>\${title}</h1><p>\${escape(said)}</p><p><a href="\${escape(backTo(request, url))}">Go back</a></p></main></body></html>\`;
+	const page =
+		'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>' +
+		title +
+		'</title></head><body><main><h1>' +
+		title +
+		'</h1><p>' +
+		escape(said) +
+		'</p><p><a href="' +
+		escape(backTo(request, url)) +
+		'">Go back</a></p></main></body></html>';
 	return new Response(page, { status, headers: { 'content-type': 'text/html; charset=utf-8', ...HEADERS, ...headers } });
 }
 
@@ -255,41 +234,41 @@ function answer(request, url, status, result, headers = {}) {
  * the one after sending (its redirect field), and never anywhere else.
  */
 function success(request, url, data) {
-	const to = data.getAll('redirect');
-	if (!(request.headers.get('accept') ?? '').includes('application/json') && to.length === 1 && typeof to[0] === 'string' && /^\\/(?![\\/\\\\])/.test(to[0])) {
-		const next = new URL(to[0], url);
-		if (next.origin === url.origin) return new Response(null, { status: 303, headers: { location: next.pathname + next.search + next.hash, ...HEADERS } });
-	}
+	const to = data.getAll(REDIRECT);
+	const next = !wantsJson(request) && to.length === 1 ? onSite(to[0], url) : null;
+	if (next) return new Response(null, { status: 303, headers: { location: next, ...HEADERS } });
 	return answer(request, url, 200, { ok: true });
 }
 
 const refuse = (request, url, status, code, message, more = {}, headers = {}) =>
 	answer(request, url, status, { ok: false, error: { code, message, ...more } }, headers);
 
-/** The request's body, read no further than MAX_BODY bytes (null when it is longer), and no later than \`signal\` allows. */
+/**
+ * The request's body, read no further than MAX_BODY bytes (null when it is longer), and no later than \`signal\` allows.
+ * Reading stops without tearing the request down, so the visitor still hears why.
+ */
 async function body(request, signal) {
-	if (Number(request.headers.get('content-length')) > MAX_BODY) return null;
 	if (!request.body) return new Uint8Array();
 	const reader = request.body.getReader();
-	const stop = () => reader.cancel().catch(() => {});
-	signal.addEventListener('abort', stop, { once: true });
+	const late = new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('late')), { once: true }));
+	late.catch(() => {});
 	const chunks = [];
 	let size = 0;
 	try {
 		for (;;) {
-			const { done, value } = await reader.read();
+			const { done, value } = await Promise.race([reader.read(), late]);
 			if (done) break;
 			size += value.byteLength;
-			if (size > MAX_BODY) {
-				stop();
-				return null;
-			}
+			if (size > MAX_BODY) return null;
 			chunks.push(value);
 		}
 	} finally {
-		signal.removeEventListener('abort', stop);
+		try {
+			reader.releaseLock();
+		} catch {
+			// A read still waiting keeps it: the request ends with the response all the same.
+		}
 	}
-	if (signal.aborted) throw new Error('The message did not arrive in time.');
 	const all = new Uint8Array(size);
 	let at = 0;
 	for (const chunk of chunks) {
@@ -299,63 +278,128 @@ async function body(request, signal) {
 	return all;
 }
 
-/** Whether Turnstile says the token is good. */
-async function verified(token, visitor, signal) {
-	const form = new URLSearchParams({ secret: env.${E.turnstileSecret}, response: token });
-	if (visitor !== 'unknown') form.set('remoteip', visitor);
-	const response = await fetch(SITEVERIFY, { method: 'POST', body: form, signal });
-	const result = await response.json().catch(() => null);
-	return response.ok && result?.success === true;
+/** What the form says it is (its form-name field): its name, whether it shows Turnstile's check, and its fields. Null when it can't be read. */
+function formOf(values) {
+	if (values.length !== 1 || typeof values[0] !== 'string') return null;
+	let spec;
+	try {
+		spec = JSON.parse(values[0]);
+	} catch {
+		return null;
+	}
+	if (!spec || typeof spec !== 'object' || !Array.isArray(spec.fields) || spec.fields.length > MAX_FIELDS) return null;
+	const fields = [];
+	for (const field of spec.fields) {
+		if (!Array.isArray(field)) return null;
+		const [key, label, type, required] = field;
+		if (typeof key !== 'string' || !key || key.length > MAX_TEXT || OWN.includes(key) || fields.some((f) => f.key === key)) return null;
+		fields.push({
+			key,
+			label: typeof label === 'string' && label.trim() ? label.trim().slice(0, MAX_TEXT) : key,
+			type: typeof type === 'string' ? type.slice(0, 40) : 'text',
+			required: required === true
+		});
+	}
+	return { name: typeof spec.name === 'string' ? spec.name.trim().slice(0, MAX_TEXT) : '', checked: spec.checked === true, fields };
 }
 
-/** An address a webhook may be at: https://, or http:// on this computer. */
+/** An address a webhook may be at: https://, or http:// on this computer, with no user name or password in it. */
 function webhookAddress(value) {
 	try {
 		const url = new URL(value);
+		if (url.username || url.password) return null;
 		return url.protocol === 'https:' || (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) ? url.href : null;
 	} catch {
 		return null;
 	}
 }
 
+/** A single email address, near enough to give as the one to reply to. */
+function emailAddress(value) {
+	const at = value.indexOf('@');
+	return at > 0 && at === value.lastIndexOf('@') && at < value.length - 1 && !/[\\s<>,;]/.test(value) ? value : undefined;
+}
+
 /** The message as text: each answer under its field's label. */
 const messageText = (form, answers) =>
-	\`New message from the \${form.name ? \`“\${form.name}” form\` : 'form'} on your website.\\n\\n\` +
-	answers.map((a) => \`\${a.label}:\\n\${a.value}\`).join('\\n\\n') +
+	'New message from the ' +
+	(form.name ? '“' + form.name + '” form' : 'form') +
+	' on your website.\\n\\n' +
+	answers.map((a) => a.label + ':\\n' + a.values.join(', ')).join('\\n\\n') +
 	'\\n';
 
+/** Whether a delivery was taken: said in the server's log by where it went and how it answered, never by what was in it. */
+async function delivered(channel, send) {
+	try {
+		const response = await send();
+		// Only the status is needed: the rest is let go, so the connection is free again.
+		response.body?.cancel().catch(() => {});
+		if (response.ok) return true;
+		console.error('The form handler could not deliver a message by ' + channel + ': it answered ' + response.status + '.');
+	} catch {
+		console.error('The form handler could not deliver a message by ' + channel + ': it could not be reached in time.');
+	}
+	return false;
+}
+
 /** Sends the message by email through Resend. */
-async function email(form, answers, signal) {
-	const replyTo = answers.find((a) => a.type === 'email' && /^[^\\s@<>]+@[^\\s@<>]+$/.test(a.value))?.value;
-	const response = await fetch(RESEND, {
+function email(form, answers, signal) {
+	const replyTo = answers.find((a) => a.type === 'email' && a.values.length === 1 && emailAddress(a.values[0]));
+	return fetch(RESEND, {
 		method: 'POST',
-		headers: { authorization: \`Bearer \${env.${E.resendKey}}\`, 'content-type': 'application/json' },
+		headers: { authorization: 'Bearer ' + env.${E.resendKey}, 'content-type': 'application/json' },
 		body: JSON.stringify({
 			from: env.${E.emailFrom},
-			to: env.${E.emailTo}.split(',').map((to) => to.trim()).filter(Boolean),
-			subject: \`New message from \${form.name ? \`the “\${form.name}” form\` : 'your website'}\`,
+			to: env.${E.emailTo}
+				.split(',')
+				.map((to) => to.trim())
+				.filter(Boolean),
+			subject: 'New message from ' + (form.name ? 'the “' + form.name + '” form' : 'your website'),
 			text: messageText(form, answers),
-			...(replyTo ? { reply_to: replyTo } : {})
+			...(replyTo ? { reply_to: replyTo.values[0] } : {})
 		}),
 		redirect: 'manual',
 		signal
 	});
-	if (!response.ok) throw new Error(\`Resend answered \${response.status}.\`);
 }
 
-/** Posts the message to the webhook, as JSON. */
-async function webhook(address, form, answers, signal) {
-	const response = await fetch(address, {
+/** Posts the message to the webhook, as JSON: each answer's values as a list, and as one line. */
+function webhook(address, form, answers, signal) {
+	return fetch(address, {
 		method: 'POST',
 		headers: { 'content-type': 'application/json' },
-		body: JSON.stringify({ form: form.name, sentAt: new Date().toISOString(), fields: answers.map(({ key, label, value }) => ({ key, label, value })) }),
+		body: JSON.stringify({
+			form: form.name,
+			sentAt: new Date().toISOString(),
+			fields: answers.map((a) => ({ key: a.key, label: a.label, values: a.values, value: a.values.join(', ') }))
+		}),
 		redirect: 'manual',
 		signal
 	});
-	if (!response.ok) throw new Error(\`The webhook answered \${response.status}.\`);
+}
+
+/** What Turnstile says of the token: 'pass', 'fail', or 'unknown' when it could not be asked or could not answer. */
+async function challenge(token, visitor, signal) {
+	try {
+		const form = new URLSearchParams({ secret: env.${E.turnstileSecret}, response: token });
+		if (visitor !== 'unknown') form.set('remoteip', visitor);
+		const response = await fetch(SITEVERIFY, { method: 'POST', body: form, signal });
+		if (!response.ok) {
+			response.body?.cancel().catch(() => {});
+			return 'unknown';
+		}
+		const result = await response.json();
+		return result?.success === true ? 'pass' : 'fail';
+	} catch {
+		return 'unknown';
+	}
 }
 
 export async function POST({ request, url, getClientAddress }) {
+	const type = (request.headers.get('content-type') ?? '').toLowerCase();
+	if (!type.startsWith('multipart/form-data') && !type.startsWith('application/x-www-form-urlencoded'))
+		return refuse(request, url, 415, 'unsupported', 'Send the form’s answers as a form.');
+	if (Number(request.headers.get('content-length')) > MAX_BODY) return refuse(request, url, 413, 'too_large', 'The message is too long to send.');
 	let visitor = 'unknown';
 	try {
 		visitor = getClientAddress() || 'unknown';
@@ -364,9 +408,6 @@ export async function POST({ request, url, getClientAddress }) {
 	}
 	const wait = admit(visitor, Date.now());
 	if (wait) return refuse(request, url, 429, 'too_many', 'Too many messages were sent from here. Try again in a minute.', {}, { 'retry-after': String(wait) });
-	const type = (request.headers.get('content-type') ?? '').toLowerCase();
-	if (!type.startsWith('multipart/form-data') && !type.startsWith('application/x-www-form-urlencoded'))
-		return refuse(request, url, 415, 'unsupported', 'Send the form’s answers as a form.');
 	const signal = AbortSignal.timeout(DEADLINE);
 	let data;
 	try {
@@ -376,42 +417,41 @@ export async function POST({ request, url, getClientAddress }) {
 	} catch {
 		return refuse(request, url, 400, 'unreadable', 'The message could not be read. Try sending it again.');
 	}
-	const ids = data.getAll(ID);
-	const form = ids.length === 1 && typeof ids[0] === 'string' && Object.hasOwn(FORMS, ids[0]) ? FORMS[ids[0]] : null;
-	if (!form) return refuse(request, url, 400, 'unknown_form', 'This form is not one of the site’s. Reload the page and send it again.');
+	const form = formOf(data.getAll(SPEC));
+	if (!form) return refuse(request, url, 400, 'unknown_form', 'The message did not say which form it is from. Reload the page and send it again.');
 	// Bots fill in every field; people never see this one. The message is dropped, and the sender told nothing.
 	if (data.getAll(HONEYPOT).some((value) => value !== '')) return success(request, url, data);
-	if ([...data.values()].some((value) => typeof value !== 'string'))
-		return refuse(request, url, 415, 'files', 'This form can’t send files.');
+	if ([...data.values()].some((value) => typeof value !== 'string')) return refuse(request, url, 415, 'files', 'This form can’t send files.');
+	// A question with several answers is a group of checkboxes; any other field has one.
+	if (form.fields.some((f) => f.type !== 'checkboxes' && data.getAll(f.key).length > 1))
+		return refuse(request, url, 400, 'unreadable', 'The message could not be read. Try sending it again.');
 	const missing = form.fields.filter((f) => f.required && !data.getAll(f.key).some((value) => value.trim())).map((f) => f.key);
 	if (missing.length) return refuse(request, url, 422, 'required_fields', 'Fill in the required fields.', { fields: missing });
 	const mail = !!(env.${E.emailTo} && env.${E.emailFrom} && env.${E.resendKey});
 	const hookAt = env.${E.webhook} ? webhookAddress(env.${E.webhook}) : null;
-	if ((!mail && !hookAt) || (form.turnstile && !env.${E.turnstileSecret})) {
+	const checked = EVERY_FORM_CHECKED || form.checked;
+	if ((!mail && !hookAt) || (checked && !env.${E.turnstileSecret})) {
 		console.error(
-			'The form handler has nowhere to deliver this message: set ${E.emailTo}, ${E.emailFrom} and ${E.resendKey}, or ${E.webhook} (an https:// address), and for a form with Turnstile\\'s check ${E.turnstileSecret}, where the site runs.'
+			'The form handler has nowhere to deliver messages: set ${E.emailTo}, ${E.emailFrom} and ${E.resendKey}, or ${E.webhook} (an https:// address), and for a form with Turnstile’s check ${E.turnstileSecret}, where the site runs.'
 		);
 		return refuse(request, url, 503, 'not_configured', 'The site can’t take messages yet. Try again later.');
 	}
-	try {
-		if (form.turnstile) {
-			const tokens = data.getAll(TOKEN);
-			if (tokens.length !== 1 || !tokens[0] || !(await verified(tokens[0], visitor, signal)))
-				return refuse(request, url, 403, 'challenge', 'The check that you are not a robot did not pass. Try it again.');
-		}
-	} catch {
-		return refuse(request, url, 503, 'challenge_unavailable', 'The check that you are not a robot could not be made. Try again later.');
+	if (checked) {
+		const tokens = data.getAll(TOKEN);
+		const said = tokens.length === 1 && tokens[0] && tokens[0].length <= 2048 ? await challenge(tokens[0], visitor, signal) : 'fail';
+		if (said === 'unknown') return refuse(request, url, 503, 'challenge_unavailable', 'The check that you are not a robot could not be made. Try again later.');
+		if (said !== 'pass') return refuse(request, url, 403, 'challenge', 'The check that you are not a robot did not pass. Try it again.');
 	}
 	const answers = form.fields.flatMap((f) => {
 		const values = data.getAll(f.key).filter((value) => value !== '');
-		return values.length ? [{ key: f.key, label: f.label, type: f.type, value: values.join(', ') }] : [];
+		return values.length ? [{ key: f.key, label: f.label, type: f.type, values }] : [];
 	});
-	try {
-		await Promise.all([...(mail ? [email(form, answers, signal)] : []), ...(hookAt ? [webhook(hookAt, form, answers, signal)] : [])]);
-	} catch (e) {
-		console.error(\`The form handler could not deliver a message: \${e instanceof Error ? e.message : 'it failed'}\`);
-		return refuse(request, url, 502, 'delivery_failed', 'The message could not be sent. Try again later.');
-	}
+	// Taken by either is sent: sending again would only repeat it there.
+	const taken = await Promise.all([
+		...(mail ? [delivered('email', () => email(form, answers, signal))] : []),
+		...(hookAt ? [delivered('webhook', () => webhook(hookAt, form, answers, signal))] : [])
+	]);
+	if (!taken.some(Boolean)) return refuse(request, url, 502, 'delivery_failed', 'The message could not be sent. Try again later.');
 	return success(request, url, data);
 }
 `;

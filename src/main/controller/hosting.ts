@@ -14,6 +14,8 @@ import type { HandoverPublication, ProjectState } from '@shared/types';
 import type { WebServerHostReport } from '@shared/web-server-app';
 import { formPrint, formTestPage, formTestPages, websiteForms } from '@pipeline/website-forms';
 import { isHoldingWebsite } from '@generator/holding';
+import { placesBuiltinForms } from '@generator/builtin-forms';
+import { publishedState } from '@engine/published-state';
 import { PUBLISH_HISTORY_FILE, publishSlot, readPublishRecords, type PublishSlot } from '../publish-status';
 import { NODE_SERVER_MIN_VERSION, publishDeployTarget, runsOnNode } from '@shared/deploy-target';
 import {
@@ -278,6 +280,7 @@ import {
   HOSTING_WANTS_FULL,
   HOSTING_WANTS_STATIC,
   hostingHookNeedsServer,
+  HOSTING_FORMS_NEED_SERVER,
   hostingModeMismatch,
   untilCalledOff,
   sameBinding,
@@ -3355,11 +3358,17 @@ export class HostingPublishing {
       if ((runsOnNode(s.state.site) ? 'full' : 'static') !== mode) return fail('unsupported-target', hostingModeMismatch(mode));
       if (mode === 'static') {
         const hook = s.ownServerHook();
+        // A form that sends with the built-in form handler needs a server as the site's own code does (#5503).
+        const forms = placesBuiltinForms(publishedState(s.state));
         if (
-          hook &&
-          publishDeployTarget(s.state.site, { routes: [], hook }, (await loadSettings()).settings.developerMode === true) === 'node'
+          (hook || forms) &&
+          publishDeployTarget(
+            s.state.site,
+            { routes: [], ...(hook ? { hook } : {}), forms },
+            (await loadSettings()).settings.developerMode === true
+          ) === 'node'
         )
-          return fail('unsupported-target', hostingHookNeedsServer(hook));
+          return fail('unsupported-target', hook ? hostingHookNeedsServer(hook) : HOSTING_FORMS_NEED_SERVER);
       }
       // A destination is no place for a website that asks for a password: nothing it is published with checks one.
       if (passwordProtected(s.state.site)) return fail('unsupported-target', DESTINATION_PROTECTED);
@@ -3885,11 +3894,17 @@ export class HostingPublishing {
       // without it running, so it goes nowhere until Publish to web has followed the pick and said so.
       if (mode === 'static') {
         const hook = s.ownServerHook();
+        // A form that sends with the built-in form handler needs a server as the site's own code does (#5503).
+        const forms = placesBuiltinForms(publishedState(s.state));
         if (
-          hook &&
-          publishDeployTarget(s.state.site, { routes: [], hook }, (await loadSettings()).settings.developerMode === true) === 'node'
+          (hook || forms) &&
+          publishDeployTarget(
+            s.state.site,
+            { routes: [], ...(hook ? { hook } : {}), forms },
+            (await loadSettings()).settings.developerMode === true
+          ) === 'node'
         )
-          return fail('unsupported-target', hostingHookNeedsServer(hook));
+          return fail('unsupported-target', hook ? hostingHookNeedsServer(hook) : HOSTING_FORMS_NEED_SERVER);
       }
       const owner = this.deployOwner(s);
       let binding: HostingBinding | null;

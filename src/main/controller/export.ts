@@ -90,7 +90,7 @@ import { placeholderImageCount, publicUrlNote } from '@generator/checks';
 import { isRuleOff } from '@shared/health-rules';
 import { otherHostsFiles, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
 import { publishDeployTarget, runsOnNode } from '@shared/deploy-target';
-import { builtinFormEnvNames } from '@generator/builtin-forms';
+import { builtinFormEnvNames, placesBuiltinForms } from '@generator/builtin-forms';
 import { ownServerHook } from '../project/server-hook';
 import type { BuildFailureContext } from '../build-failure';
 import { zipDirectory } from '../zip';
@@ -318,6 +318,7 @@ import {
   READ_ONLY,
   STOPPED,
   hostingHookNeedsServer,
+  HOSTING_FORMS_NEED_SERVER,
   hostingModeMismatch,
   untilCalledOff,
   configHash,
@@ -2320,8 +2321,17 @@ export class ExportCoordinator {
     // is found in the project when the request is checked.
     if (opts.deploy?.mode === 'static') {
       const hook = stagedServerHook(project);
-      if (hook && publishDeployTarget(live.site, { routes: [], hook }, (await loadSettings()).settings.developerMode === true) === 'node')
-        return { ok: false, message: hostingHookNeedsServer(hook), warnings: [] };
+      // A form that sends with the built-in form handler needs a server as the site's own code does (#5503).
+      const forms = placesBuiltinForms(live);
+      if (
+        (hook || forms) &&
+        publishDeployTarget(
+          live.site,
+          { routes: [], ...(hook ? { hook } : {}), forms },
+          (await loadSettings()).settings.developerMode === true
+        ) === 'node'
+      )
+        return { ok: false, message: hook ? hostingHookNeedsServer(hook) : HOSTING_FORMS_NEED_SERVER, warnings: [] };
     }
     // Built with the Public URL the author saw as they asked (#2641): a file changed outside the editor meanwhile stops it.
     if (opts.deploy?.publicUrl !== undefined && (state.site.baseUrl ?? '') !== opts.deploy.publicUrl)

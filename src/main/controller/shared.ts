@@ -78,6 +78,10 @@ export const HOSTING_WANTS_STATIC =
 export const hostingHookNeedsServer = (hook: string): string =>
   `Your site has its own server hook, ${hook}, which runs only on a site with a server, so nothing was published. Check where it publishes now, then publish again.`;
 
+/** Why a static website with a form that sends with the site's built-in form handler (#5503) is not published. */
+export const HOSTING_FORMS_NEED_SERVER =
+  'Your site has a form that sends with the built-in form handler, which runs only on a site with a server, so nothing was published. Check where it publishes now, then publish again.';
+
 /** What a website set one way and published the other is told. */
 export const hostingModeMismatch = (asked: HostingPublishMode): string => (asked === 'full' ? HOSTING_WANTS_STATIC : HOSTING_WANTS_FULL);
 

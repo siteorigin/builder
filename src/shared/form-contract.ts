@@ -98,10 +98,11 @@ export const CONNECTED_SOURCE = `provider === 'netlify' ? !!netlifyName : provid
  *   is not connected there;
  * - BUILTIN_SERVICE_SOURCE: the action, which is that address for the built-in service;
  * - BUILTIN_SITE_KEY_SOURCE: a built-in form takes Cloudflare Turnstile's check, which the handler verifies;
- * - BUILTIN_ID_SOURCE: the form's ID, which it sends as its hidden `form-name` field (a name no field can take): the
- *   handler knows each of the site's built-in forms by it, and with it which fields are required, what each is
- *   called and whether a Turnstile token must come with the message. `builtinFormId` below is the same rule for the
- *   editor.
+ * - BUILTIN_SPEC_SOURCE: what the form is, which it sends as its hidden `form-name` field (a name no field can
+ *   take): its name, whether it shows Turnstile's check, and each field's key, label, type and whether it must be
+ *   answered. The handler checks the message against it, and heads and labels what it delivers with it. A sender can
+ *   say what it likes of itself, so the site decides what matters (generator/builtin-forms.ts): where every built-in
+ *   form of the site has the check, every message needs a token, whatever the message says.
  *
  * The form also marks a built-in form as sending to one of the site's own endpoints (`data-project-endpoint`), so the
  * editor's preview practises its sends as it does for those; and for a visitor without JavaScript it sends the page of
@@ -115,15 +116,8 @@ export const BUILTIN_IMPORT = `import { builtinFormAction } from '../runtime/${B
 export const BUILTIN_SERVICE_SOURCE = `${SETTINGS_SOURCE}
 	const action = $derived(provider === 'web3forms' ? 'https://api.web3forms.com/submit' : provider === 'endpoint' ? endpointAction(endpoint) : provider === 'builtin' ? builtinFormAction || undefined : undefined);`;
 export const BUILTIN_SITE_KEY_SOURCE = `	const siteKey = $derived(connected && (provider === 'builtin' || /^https:\\/\\//i.test(action ?? '')) ? String(turnstileSiteKey ?? '').trim() : '');`;
-export const BUILTIN_ID_SOURCE = `	function builtinFormId(name, fields, names, checked) {
-		const spec = JSON.stringify([String(name ?? '').trim(), !!checked, (fields ?? []).map((field, i) => [names[i], String(field?.type || 'text'), field?.type !== 'hidden' && !!field?.required, String(field?.label ?? '').trim()])]);
-		let a = 5381;
-		let b = 2166136261;
-		for (let i = 0; i < spec.length; i++) {
-			a = (Math.imul(a, 33) ^ spec.charCodeAt(i)) >>> 0;
-			b = Math.imul(b ^ spec.charCodeAt(i), 16777619) >>> 0;
-		}
-		return 'f' + a.toString(36) + '-' + b.toString(36);
+export const BUILTIN_SPEC_SOURCE = `	function builtinFormSpec(name, fields, names, checked) {
+		return JSON.stringify({ name: String(name ?? '').trim(), checked: !!checked, fields: (fields ?? []).map((field, i) => [names[i], String(field?.label ?? '').trim(), String(field?.type || 'text'), field?.type !== 'hidden' && !!field?.required]) });
 	}`;
 
 /**
@@ -145,32 +139,7 @@ export function sendsToBuiltIn(def: Pick<ComponentDefinition, 'kind' | 'source' 
   if (!def || def.kind !== 'code' || typeof def.source !== 'string') return false;
   const provider = def.properties.provider;
   if (provider?.type !== 'enum' || !provider.options.some((o) => o.value === 'builtin')) return false;
-  return [BUILTIN_IMPORT, BUILTIN_SERVICE_SOURCE, BUILTIN_SITE_KEY_SOURCE, BUILTIN_ID_SOURCE].every((part) => def.source!.includes(part));
-}
-
-/**
- * The ID a built-in form sends itself under: the form's `builtinFormId`, exactly, from its name, its fields (as it sends
- * them, formFieldsAsSent), the key each is sent under and whether it asks for Turnstile's check. Two forms that would
- * be checked alike share one; any difference the handler checks makes another.
- */
-export function builtinFormId(name: unknown, fields: readonly FormField[], names: readonly string[], checked: boolean): string {
-  const spec = JSON.stringify([
-    text(name ?? '').trim(),
-    !!checked,
-    fields.map((field, i) => [
-      names[i],
-      text(field?.type || 'text'),
-      field?.type !== 'hidden' && !!field?.required,
-      text(field?.label ?? '').trim()
-    ])
-  ]);
-  let a = 5381;
-  let b = 2166136261;
-  for (let i = 0; i < spec.length; i++) {
-    a = (Math.imul(a, 33) ^ spec.charCodeAt(i)) >>> 0;
-    b = Math.imul(b ^ spec.charCodeAt(i), 16777619) >>> 0;
-  }
-  return 'f' + a.toString(36) + '-' + b.toString(36);
+  return [BUILTIN_IMPORT, BUILTIN_SERVICE_SOURCE, BUILTIN_SITE_KEY_SOURCE, BUILTIN_SPEC_SOURCE].every((part) => def.source!.includes(part));
 }
 
 /**
@@ -799,7 +768,6 @@ export function formFieldsAsSent(def: ComponentDefinition, value: unknown): Form
     label: it?.label ?? f.label?.default,
     type: it?.type ?? f.type?.default,
     options: it?.options ?? f.options?.default,
-    required: it?.required ?? f.required?.default,
     ...(it?.[PLACEHOLDER_NAME] === true ? { [PLACEHOLDER_NAME]: true } : {})
   }));
 }
