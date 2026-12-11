@@ -89,7 +89,6 @@ describe('the startup brief with the first request (#5341)', () => {
   });
 });
 
-
 describe('the project brief as standing context (#519)', () => {
   const DESCRIPTION = 'A brochure site for a family-run pottery studio in Hobart, for first-time students.';
   const NOTES = 'Audience: adults new to clay. Tone: warm and plain, never salesy. Goal: bookings for the Saturday class.';

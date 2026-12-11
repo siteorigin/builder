@@ -1774,9 +1774,7 @@ describe('update_site_brand', () => {
           const opening = adapter.requests[0];
           expect(opening.stableTools).toBe(first.stableTools);
           expect(JSON.stringify(first.tools.slice(0, opening.tools.length - 1))).toBe(JSON.stringify(opening.tools.slice(0, -1)));
-          expect(names.slice(opening.tools.length - 1)).toEqual(
-            expect.arrayContaining(['upsert_managed_component', 'define_collection'])
-          );
+          expect(names.slice(opening.tools.length - 1)).toEqual(expect.arrayContaining(['upsert_managed_component', 'define_collection']));
           // The entry tools come with collection_entries, which the small model opens in the step that defines the
           // collection, so they are on the request after that one (#5496).
           expect(requests[1].tools.map((t) => t.name)).toContain('upsert_collection_entry');
