@@ -22,7 +22,9 @@ const siteTools = (): ToolDefinition[] =>
     capabilities: { toolCalling: 'native', contextWindowTokens: 400_000 },
     codeEnabled: false,
     definitionOps: false,
-    collectionRequest: true,
+    collectionEntriesRequest: true,
+    collectionSchemaRequest: true,
+    collectionLayoutRequest: true,
     componentRequest: true
   }).tools;
 
