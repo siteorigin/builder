@@ -111,6 +111,7 @@ import './panels/PackagesDialog.css';
 import './panels/ExportModal.css';
 import { CommandMenu } from './panels/CommandMenu';
 import { BackupFailureNotice } from './panels/BackupSettings';
+import { ThemeReleaseNotice } from './components/ThemeReleaseNotice';
 import { DESIGN_TABS, LEFT_TABS, offeredTabs } from './panels/LeftTabs';
 import { RightRail } from './panels/RightRail';
 import { shownDockView } from './lib/right-rail';
@@ -1902,6 +1903,8 @@ export function Editor() {
         {modeAnnouncement}
       </span>
       {!guestRules && <GetStartedStatus />}
+      {/* A newer release of the project's theme, said quietly until it is taken or dismissed (#5460). */}
+      <ThemeReleaseNotice />
       <div className={`workspace${focusing ? ' focus-writing' : ''}`}>
         <Rail tabs={leftTabs} />
         {/* Each view is built the first time it shows, and stays mounted while hidden from then on, so a search,
