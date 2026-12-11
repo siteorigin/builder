@@ -18,6 +18,8 @@ import {
   pickableTokens,
   type VariationCarried,
   type VariationPick,
+  type VariationSide,
+  type VariationSides,
   type WholeOnlyChange,
   type WholeOnlyKind
 } from '@shared/variation-adopt';
@@ -37,11 +39,15 @@ export const PALETTE_LABELS: Record<string, string> = {
   toggle: 'Light and dark, by a header switch'
 };
 
-/** A style the list offers: its changes in the light palette and, for a colour, the dark one. */
+/**
+ * A style the list offers: its changes in the light palette and, for a colour, the dark one. `side` (#5437): which
+ * branch made the change, when the review could tell.
+ */
 export interface StyleRow {
   id: string;
   label: string;
   changes: TokenChange[];
+  side?: VariationSide;
 }
 
 /** One kind of style the variation changed, with which palettes visitors get when that is a change too. */
@@ -49,43 +55,63 @@ export interface StyleGroup {
   domain: DesignDomain;
   label: string;
   styles: StyleRow[];
-  colorScheme?: { before: string; after: string };
+  colorScheme?: { before: string; after: string; side?: VariationSide };
 }
 
 /**
  * A page the list offers, the sections changed on it that can be taken on their own, and those the branch removed,
- * which go only with the whole page.
+ * which go only with the whole page. `side` and `sides` (#5437): which branch changed the page, and each of its
+ * sections by ID, when the review could tell.
  */
 export interface PageRow {
   page: PageChange;
   sections: SectionChange[];
   removed: SectionChange[];
+  side?: VariationSide;
+  sides?: Record<string, VariationSide>;
 }
 
-/** The changes of a review that can be picked, styles first. */
-export function adoptRows(diff: DesignDiff): { styles: StyleGroup[]; pages: PageRow[] } {
+/**
+ * Whether a change is the variation's own (#5437): one a kind of style ticked whole takes. A change made on the branch
+ * open in the chat, alone or as well, is ticked only on its own, so ticking a whole kind never undoes it. Every change
+ * is, when the review couldn't tell.
+ */
+export const fromVariation = (side: VariationSide | undefined) => !side || side === 'source';
+
+/**
+ * The changes of a review that can be picked, styles first, each with which branch made it when `sides` says (#5437).
+ */
+export function adoptRows(diff: DesignDiff, sides?: VariationSides): { styles: StyleGroup[]; pages: PageRow[] } {
   const styles: StyleGroup[] = [];
   // With a dark palette on one side only, the dark colours differ because of it: they come with the palettes.
   const single = (mode: string) => mode === 'single';
   const darkFromPalettes = !!diff.colorScheme && single(diff.colorScheme.before) !== single(diff.colorScheme.after);
   for (const domain of DESIGN_DOMAINS) {
     const rows = pickableTokens(diff, domain)
-      .map((first) => ({
+      .map((first): StyleRow => ({
         id: first.id,
         label: first.label,
-        changes: diff.tokens[domain].filter((t) => t.id === first.id && !(darkFromPalettes && t.scheme === 'dark'))
+        changes: diff.tokens[domain].filter((t) => t.id === first.id && !(darkFromPalettes && t.scheme === 'dark')),
+        ...(sides && Object.hasOwn(sides.tokens, first.id) ? { side: sides.tokens[first.id] } : {})
       }))
       .filter((row) => row.changes.length > 0);
-    const scheme = domain === 'color' && diff.colorScheme ? { colorScheme: diff.colorScheme } : {};
+    const scheme =
+      domain === 'color' && diff.colorScheme
+        ? { colorScheme: { ...diff.colorScheme, ...(sides?.colorScheme ? { side: sides.colorScheme } : {}) } }
+        : {};
     if (rows.length || scheme.colorScheme) styles.push({ domain, label: DOMAIN_LABELS[domain], styles: rows, ...scheme });
   }
   return {
     styles,
-    pages: pickablePages(diff).map((page) => ({
-      page,
-      sections: pickableSections(page),
-      removed: page.change === 'modified' ? page.sections.filter((s) => s.change === 'removed') : []
-    }))
+    pages: pickablePages(diff).map((page) => {
+      const of = sides && Object.hasOwn(sides.pages, page.id) ? sides.pages[page.id] : undefined;
+      return {
+        page,
+        sections: pickableSections(page),
+        removed: page.change === 'modified' ? page.sections.filter((s) => s.change === 'removed') : [],
+        ...(of ? { side: of.side, sides: of.sections } : {})
+      };
+    })
   };
 }
 
@@ -216,11 +242,33 @@ export const NO_PICKS: Picks = { tokens: new Set(), colorScheme: false, pages: n
 /** A section's key among the picks. */
 export const sectionKey = (pageId: string, sectionId: string) => `${pageId}\n${sectionId}`;
 
-/** How much of a kind of style is ticked. */
+/**
+ * The changes of a kind of style that ticking it whole takes (#5437): the variation's own. Each made on the branch open
+ * in the chat is left to be ticked on its own.
+ */
+function groupParts(group: StyleGroup): { styles: StyleRow[]; colorScheme: boolean } {
+  return {
+    styles: group.styles.filter((s) => fromVariation(s.side)),
+    colorScheme: !!group.colorScheme && fromVariation(group.colorScheme.side)
+  };
+}
+
+/** Whether ticking a kind of style whole would take anything (#5437): none of its changes may be the variation's own. */
+export const groupTickable = (group: StyleGroup) => {
+  const parts = groupParts(group);
+  return parts.styles.length > 0 || parts.colorScheme;
+};
+
+/**
+ * How much of a kind of style is ticked: all of what ticking it whole takes, none of its changes, or some (#5437: one
+ * ticked on its own counts as some).
+ */
 export function groupState(group: StyleGroup, picks: Picks): 'all' | 'some' | 'none' {
-  const parts = [...group.styles.map((s) => picks.tokens.has(s.id)), ...(group.colorScheme ? [picks.colorScheme] : [])];
-  const on = parts.filter(Boolean).length;
-  return on === 0 ? 'none' : on === parts.length ? 'all' : 'some';
+  const all = [...group.styles.map((s) => picks.tokens.has(s.id)), ...(group.colorScheme ? [picks.colorScheme] : [])];
+  if (!all.some(Boolean)) return 'none';
+  const parts = groupParts(group);
+  const whole = [...parts.styles.map((s) => picks.tokens.has(s.id)), ...(parts.colorScheme ? [picks.colorScheme] : [])];
+  return whole.length && whole.every(Boolean) ? 'all' : 'some';
 }
 
 /** How many of a kind of style's changes are ticked, of how many it has: what its collapsed row says. */
@@ -229,15 +277,19 @@ export function groupCount(group: StyleGroup, picks: Picks): { on: number; total
   return { on: parts.filter(Boolean).length, total: parts.length };
 }
 
-/** A kind of style ticked whole, or cleared when it was all ticked already. */
+/**
+ * A kind of style ticked whole, or cleared when it was all ticked already: only the variation's own changes (#5437),
+ * so one made on the branch open in the chat, alone or as well, stays as the author ticked it.
+ */
 export function toggleGroup(group: StyleGroup, picks: Picks): Picks {
   const on = groupState(group, picks) !== 'all';
+  const parts = groupParts(group);
   const tokens = new Set(picks.tokens);
-  for (const s of group.styles) {
+  for (const s of parts.styles) {
     if (on) tokens.add(s.id);
     else tokens.delete(s.id);
   }
-  return { ...picks, tokens, ...(group.colorScheme ? { colorScheme: on } : {}) };
+  return { ...picks, tokens, ...(parts.colorScheme ? { colorScheme: on } : {}) };
 }
 
 const toggled = (set: ReadonlySet<string>, key: string) => {
@@ -275,18 +327,78 @@ export function pickedCount(picks: Picks): number {
   return (p.tokens?.length ?? 0) + (p.colorScheme ? 1 : 0) + (p.pages?.length ?? 0) + (p.sections?.length ?? 0);
 }
 
-/** Only what the review still lists: a tick on something it no longer offers is let go. */
-export function keptPicks(picks: Picks, rows: { styles: StyleGroup[]; pages: PageRow[] }, otherTheme = false): Picks {
-  // A branch on another theme offers no styles to pick: one ticked before it changed theme can't stay ticked.
-  const tokens = new Set(otherTheme ? [] : rows.styles.flatMap((g) => g.styles.map((s) => s.id)));
-  const pages = new Set(rows.pages.map((r) => r.page.id));
-  const sections = new Set(rows.pages.flatMap((r) => r.sections.map((s) => sectionKey(r.page.id, s.id))));
+type Rows = { styles: StyleGroup[]; pages: PageRow[] };
+
+/** Each change of `rows` by its key among the picks, with which branch made it. */
+function sidesOf(rows: Rows) {
+  const tokens = new Map(rows.styles.flatMap((g) => g.styles.map((s) => [s.id, s.side] as const)));
+  const scheme = rows.styles.find((g) => !!g.colorScheme)?.colorScheme;
+  const pages = new Map(rows.pages.map((r) => [r.page.id, r.side] as const));
+  const sections = new Map(rows.pages.flatMap((r) => r.sections.map((s) => [sectionKey(r.page.id, s.id), r.sides?.[s.id]] as const)));
+  return { tokens, scheme, pages, sections };
+}
+
+/**
+ * Only what the review still lists: a tick on something it no longer offers is let go, and so is one on a change that
+ * was the variation's own in the review before (`was`) and is now one made on the branch open in the chat as well
+ * (#5437), so a tick never undoes an edit made after it was ticked.
+ */
+export function keptPicks(picks: Picks, rows: Rows, otherTheme = false, was?: Rows): Picks {
+  const now = sidesOf(rows);
+  const before = was ? sidesOf(was) : null;
+  // Listed now, and not turned from the variation's own change into one made here too.
+  const keeps = <K>(
+    map: ReadonlyMap<K, VariationSide | undefined>,
+    beforeMap: ReadonlyMap<K, VariationSide | undefined> | undefined,
+    key: K
+  ) => map.has(key) && !(beforeMap?.has(key) && fromVariation(beforeMap.get(key)) && !fromVariation(map.get(key)));
   return {
-    tokens: new Set([...picks.tokens].filter((id) => tokens.has(id))),
-    colorScheme: picks.colorScheme && !otherTheme && rows.styles.some((g) => !!g.colorScheme),
-    pages: new Set([...picks.pages].filter((id) => pages.has(id))),
-    sections: new Set([...picks.sections].filter((k) => sections.has(k)))
+    // A branch on another theme offers no styles to pick: one ticked before it changed theme can't stay ticked.
+    tokens: new Set(otherTheme ? [] : [...picks.tokens].filter((id) => keeps(now.tokens, before?.tokens, id))),
+    colorScheme:
+      picks.colorScheme &&
+      !otherTheme &&
+      !!now.scheme &&
+      !(before?.scheme && fromVariation(before.scheme.side) && !fromVariation(now.scheme.side)),
+    pages: new Set([...picks.pages].filter((id) => keeps(now.pages, before?.pages, id))),
+    sections: new Set([...picks.sections].filter((k) => keeps(now.sections, before?.sections, k)))
   };
+}
+
+/**
+ * What the list says beside a change made on the branch open in the chat, `into` (#5437): alone, ticking it puts back
+ * the design both branches started from; made in both, ticking it replaces that branch's change. Null for the
+ * variation's own.
+ */
+export function sideHint(side: VariationSide | undefined, into: string, what: 'change' | 'page' = 'change'): string | null {
+  if (side === 'destination')
+    return what === 'page'
+      ? `Changed only in “${into}”. Ticked, the page goes back to how both started.`
+      : `Changed only in “${into}”. Ticked, it goes back to how both started.`;
+  if (side === 'both')
+    return what === 'page'
+      ? `Changed in “${into}” too. Ticked, this version of the page replaces those changes.`
+      : `Changed in “${into}” too. Ticked, this version replaces that change.`;
+  return null;
+}
+
+/**
+ * What the list says first of how it compared variation `from` with `into` (#5437): that it compares their designs as
+ * they are now when it couldn't tell which branch made each change; that every change listed was made in `into` when
+ * the variation made none; or that those made there are marked. Null when there is nothing to say.
+ */
+export function comparisonNote(from: string, into: string, rows: Rows, sides: VariationSides | undefined): string | null {
+  if (!rows.styles.length && !rows.pages.length) return null;
+  if (!sides)
+    return `“${from}” and “${into}” have no starting design on record that both share, so this compares their designs as they are now. A change listed may be one made in “${into}”, which ticking it would undo.`;
+  const all = [
+    ...rows.styles.flatMap((g) => [...g.styles.map((s) => s.side), ...(g.colorScheme ? [g.colorScheme.side] : [])]),
+    ...rows.pages.flatMap((r) => [r.side, ...r.sections.map((s) => r.sides?.[s.id])])
+  ];
+  if (all.every((side) => side === 'destination'))
+    return `“${from}” hasn’t changed any of this since the two branched: each change listed was made in “${into}”, and ticking it puts back how both started.`;
+  if (all.every(fromVariation)) return null;
+  return `Changes made in “${into}” since the two branched are marked. Ticking a whole kind of style leaves them out, so they stay unless ticked one at a time.`;
 }
 
 /** Names in a sentence: `A`, `A and B`, `A, B and C`, past three `A, B and 2 more`. */

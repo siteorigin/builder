@@ -831,7 +831,7 @@ export async function advanceBranch(
   if (!branch && !live && !(await chatSaved(session, owner))) return null;
   const head = await session.designStateOf(docs);
   if (branch?.head === head) return null;
-  return withBranches(h, { ...h.branches, [owner]: { base: branch ? branch.base : null, head } });
+  return withBranches(h, { ...h.branches, [owner]: branch ? { ...branch, head } : { base: null, head } });
 }
 
 /**
@@ -1026,6 +1026,9 @@ export function forkRecord(
         enrolled = own && 'ref' in own ? own.ref : start.ref;
         branches[parentId] = { base: null, head: enrolled };
       }
+      // Its base is its parent's own design as it was then (#5437): never another conversation's a parent with no design
+      // of its own borrowed from the site, unless the parent takes that design as its own here.
+      if ('ref' in at && (!start.borrowed || branches[parentId]?.head === at.ref)) child.parent = parentId;
       await installOrUndo(session, withBranches(session.history, branches));
       if (enrolled) start.enrolled = enrolled;
       return 'ref' in at

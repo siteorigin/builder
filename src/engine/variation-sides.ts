@@ -1,0 +1,63 @@
+/**
+ * Which branch made each change Choose changes lists (#5437): with the design both branches started from (`base`),
+ * every difference between the site on the canvas (`destination`) and a variation (`source`) is the variation's own
+ * change, one made only on the canvas's branch since, or one made on both. Pure, and worked out from the designs alone.
+ */
+import { DESIGN_DOMAINS, type DesignDiff, type SectionChange } from '@shared/design-diff';
+import type { VariationSide, VariationSides } from '@shared/variation-adopt';
+import type { PageDoc } from '@shared/types';
+import { diffDesign, type DesignSide } from './design-diff';
+import { sameValue } from './restore';
+
+/** `source`'s changes, `destination`'s, or both, as one side. A change neither made (a style that resolves otherwise) is the variation's, as a comparison without a base takes it. */
+const sideOf = (source: boolean, destination: boolean): VariationSide =>
+  source && destination ? 'both' : destination ? 'destination' : 'source';
+
+/** The IDs of the styles a diff changes, in either palette. */
+const tokenIds = (diff: DesignDiff) => new Set(DESIGN_DOMAINS.flatMap((d) => diff.tokens[d].map((t) => t.id)));
+
+/** A section that changed inside, was added or was removed: one only moved among the others keeps what it holds. */
+const touched = (s: SectionChange) => s.change !== 'moved' || s.edits > 0 || s.components.length > 0;
+
+/** The sections a diff changes, by page and section. */
+function sectionKeys(diff: DesignDiff): Set<string> {
+  const out = new Set<string>();
+  for (const p of diff.pages) for (const s of p.sections) if (touched(s)) out.add(`${p.id}\n${s.id}`);
+  return out;
+}
+
+/** A page as a pick takes it whole: its translation review is settled where it lands, so never counts. */
+const settled = (p: PageDoc | undefined) => (p ? { ...p, translationReview: undefined } : null);
+const own = <T>(r: Readonly<Record<string, T>>, id: string) => (Object.hasOwn(r, id) ? r[id] : undefined);
+
+/**
+ * Which branch made each change of `diff`, the comparison of `destination` with `source`: its styles by ID (one tick
+ * takes a style's light and dark colours together), the palettes, and its pages and their sections by ID. A page
+ * counts as changed on a side when anything of it differs from the base there, its settings included, since a page
+ * ticked whole takes all of it.
+ */
+export function variationSides(base: DesignSide, source: DesignSide, destination: DesignSide, diff: DesignDiff): VariationSides {
+  const bySource = diffDesign(base, source);
+  const byDestination = diffDesign(base, destination);
+  const tokensS = tokenIds(bySource);
+  const tokensD = tokenIds(byDestination);
+  const tokens: VariationSides['tokens'] = {};
+  for (const id of tokenIds(diff)) tokens[id] = sideOf(tokensS.has(id), tokensD.has(id));
+  const sectionsS = sectionKeys(bySource);
+  const sectionsD = sectionKeys(byDestination);
+  const pageChanged = (side: DesignSide, id: string) => !sameValue(settled(own(base.pages, id)), settled(own(side.pages, id)));
+  const pages: VariationSides['pages'] = {};
+  for (const p of diff.pages) {
+    const sections: Record<string, VariationSide> = {};
+    for (const s of p.sections) {
+      const key = `${p.id}\n${s.id}`;
+      sections[s.id] = sideOf(sectionsS.has(key), sectionsD.has(key));
+    }
+    pages[p.id] = { side: sideOf(pageChanged(source, p.id), pageChanged(destination, p.id)), sections };
+  }
+  return {
+    tokens,
+    ...(diff.colorScheme ? { colorScheme: sideOf(!!bySource.colorScheme, !!byDestination.colorScheme) } : {}),
+    pages
+  };
+}

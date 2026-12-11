@@ -502,6 +502,11 @@
     font-size: 12px;
     overflow-wrap: anywhere;
   }
+  /* What ticking a change made on the open branch would do (#5437): on its own line, under the row's name. */
+  .adopt-side {
+    flex-basis: 100%;
+    padding-inline-start: 21px;
+  }
   .adopt-values {
     display: inline-flex;
     flex-wrap: wrap;

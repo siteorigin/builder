@@ -396,6 +396,19 @@ interface Ctx {
 /** Whether a site shows its visitors a dark palette. */
 const darkOn = (s: ProjectState) => s.tokens.colorSchemeMode === 'system' || s.tokens.colorSchemeMode === 'toggle';
 
+/**
+ * Of the styles `carried` (brought along unpicked when picking from `source`), those `current` sets otherwise than
+ * `base`, the design both started from (#5437): taking one would undo a change made on `current`'s branch since. Its
+ * dark colour counts only where `source` shows a dark palette, as only then is it taken.
+ */
+export function carriedOverEdits(base: ProjectState, current: ProjectState, source: ProjectState, carried: readonly string[]): string[] {
+  const entry = (s: ProjectState, id: string) => {
+    const e = tokenEntry(s.tokens, id);
+    return darkOn(source) ? e : { ...e, dark: undefined };
+  };
+  return carried.filter((id) => !sameJson(entry(base, id), entry(current, id)));
+}
+
 /** What a site's documents say of one style: its own definition, its override of the theme's, and its dark colour. */
 function tokenEntry(t: TokensDoc, id: string) {
   const custom = Array.isArray(t.custom) ? t.custom.find((d) => d.id === id) : undefined;
