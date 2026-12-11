@@ -99,25 +99,6 @@ export function reachProblem(folder: string, e: unknown): string {
 }
 
 /**
- * Whether `file` holds the bytes recorded (by SHA-256) and is still the file they were read from: read through one open
- * file, then the name checked to lead to that same file, so a file put in its place meanwhile is never taken for it.
- */
-async function sameFile(file: string, digest: string): Promise<boolean> {
-  const handle = await fs.open(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
-  try {
-    const opened = await handle.stat();
-    if (!opened.isFile()) return false;
-    const h = createHash('sha256');
-    for await (const chunk of handle.createReadStream({ autoClose: false })) h.update(chunk as Buffer);
-    if (h.digest('hex') !== digest) return false;
-    const now = await fs.lstat(file);
-    return now.isFile() && now.dev === opened.dev && now.ino === opened.ino && now.size === opened.size;
-  } finally {
-    await handle.close();
-  }
-}
-
-/**
  * Whether anything of the project at `source` changed since `since` (ms since the epoch), as far as the copy of it at
  * `copy` shows: a file or folder the copy holds that the project no longer has, or one written since. A file a writer
  * changed while the copy was being made has a later time, whichever writer it was.
@@ -430,27 +411,12 @@ export async function pruneBackups(
     // Changed or replaced since: forgotten, neither kept as one of the newest nor removed (asWritten).
     else if (asWritten(st, f)) present.push(f);
   }
-  const order = [...present].reverse();
   let failed = 0;
-  // The newest that are still the very files written stay, so an older good backup is never removed to keep one
-  // damaged since. An unreadable one stays on the list, but not as one of the good ones.
+  // The newest still as they were written stay. None is read: a cloud drive may hold the older ones online only, and
+  // reading them would download them all again.
   let good = 0;
-  for (const f of order) {
+  for (const f of [...present].reverse()) {
     const file = join(folder, f.name);
-    if (signal?.aborted) {
-      kept.push(f);
-      continue;
-    }
-    let same: boolean;
-    try {
-      same = await sameFile(file, f.sha256);
-    } catch (e) {
-      // Gone as it was read (a drive unplugged): missing, as above.
-      if ((e as NodeJS.ErrnoException).code === 'ENOENT') missing.push(f);
-      else kept.push(f);
-      continue;
-    }
-    if (!same) continue;
     if (good < keeping() || signal?.aborted) {
       good++;
       kept.push(f);

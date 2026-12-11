@@ -429,6 +429,9 @@ describe('keeping the number of backups set', () => {
     const files = [put(folder, 'b1.zip', 1, 'aaaa'), put(folder, 'b2.zip', 2), put(folder, 'b3.zip', 3), put(folder, 'b4.zip', 4)];
     // b1 was replaced by another file of the same size; b2 by one of another size; b3 was deleted.
     writeFileSync(join(folder, 'b1.zip'), 'bbbb');
+    // Replaced later than it was written.
+    const later = new Date(Date.now() + 60_000);
+    utimesSync(join(folder, 'b1.zip'), later, later);
     writeFileSync(join(folder, 'b2.zip'), 'something else entirely');
     rmSync(join(folder, 'b3.zip'));
     const r = await pruneBackups(folder, files, 0);
@@ -450,22 +453,6 @@ describe('keeping the number of backups set', () => {
     expect(readdirSync(folder).sort()).toEqual(['c1.zip', 'c2.zip', 'c3.zip']);
   });
 
-  it('never keeps a backup damaged since in place of an older good one, though its size and time are the same', async () => {
-    const folder = temp('folder');
-    const files = [put(folder, 'd1.zip', 1), put(folder, 'd2.zip', 2), put(folder, 'd3.zip', 3)];
-    // d2's bytes damaged on the drive, its size and time as they were.
-    const was = statSync(join(folder, 'd2.zip'));
-    writeFileSync(join(folder, 'd2.zip'), 'dX.zip');
-    utimesSync(join(folder, 'd2.zip'), was.atime, was.mtime);
-    // And one older or later than written, past what a drive rounds a time to.
-    const r = await pruneBackups(folder, files, 2);
-    expect(r.files.map((f) => f.name)).toEqual(['d1.zip', 'd3.zip']);
-    expect(readdirSync(folder).sort()).toEqual(['d1.zip', 'd2.zip', 'd3.zip']);
-    const older = [put(folder, 'e1.zip', 1), put(folder, 'e2.zip', 2), put(folder, 'e3.zip', 3)];
-    utimesSync(join(folder, 'e2.zip'), new Date(2020, 0, 1), new Date(2020, 0, 1));
-    expect((await pruneBackups(folder, older, 2)).files.map((f) => f.name)).toEqual(['e1.zip', 'e3.zip']);
-  });
-
   it('takes the last recorded as the newest, whatever the clock or its name says', async () => {
     const folder = temp('folder');
     // The clock was put back between them: the newest backup has the earlier time, and a name that sorts first.
@@ -474,6 +461,23 @@ describe('keeping the number of backups set', () => {
     const r = await pruneBackups(folder, [before, latest], 1);
     expect(r.files.map((f) => f.name)).toEqual(['f1.zip']);
     expect(readdirSync(folder)).toEqual(['f1.zip']);
+  });
+
+  it('reads none of the backups it keeps or removes, which a cloud drive may hold online only', async () => {
+    const folder = temp('folder');
+    const files = [put(folder, 'o1.zip', 1), put(folder, 'o2.zip', 2), put(folder, 'o3.zip', 3)];
+    const open = vi.spyOn(fsp, 'open');
+    const read = vi.spyOn(fsp, 'readFile');
+    try {
+      const r = await pruneBackups(folder, files, 2);
+      expect(r.files.map((f) => f.name)).toEqual(['o2.zip', 'o3.zip']);
+      expect(readdirSync(folder).sort()).toEqual(['o2.zip', 'o3.zip']);
+      expect(open).not.toHaveBeenCalled();
+      expect(read).not.toHaveBeenCalled();
+    } finally {
+      open.mockRestore();
+      read.mockRestore();
+    }
   });
 
   it('keeps the backups of a drive taken out, at the same path as another, and their number once it is back', async () => {
@@ -504,24 +508,6 @@ describe('keeping the number of backups set', () => {
     });
     const r = await pruneBackups(folder, gone, 1);
     expect(r.files).toEqual(gone.slice(3));
-  });
-
-  it('keeps a backup on the list that goes as it is read (a drive unplugged as it prunes)', async () => {
-    const folder = temp('folder');
-    const files = [put(folder, 'v1.zip', 1), put(folder, 'v2.zip', 2), put(folder, 'v3.zip', 3)];
-    const real = fsp.open.bind(fsp);
-    const spy = vi.spyOn(fsp, 'open').mockImplementation(((p: string, ...rest: unknown[]) => {
-      if (basename(p) !== 'v2.zip') return (real as (...a: unknown[]) => Promise<unknown>)(p, ...rest);
-      return Promise.reject(Object.assign(new Error('gone'), { code: 'ENOENT' }));
-    }) as typeof fsp.open);
-    try {
-      const r = await pruneBackups(folder, files, 1);
-      // v3 is the one kept; v2 couldn't be read, so stays listed; v1 is removed as one past the number.
-      expect(r.files.map((f) => f.name)).toEqual(['v2.zip', 'v3.zip']);
-      expect(readdirSync(folder).sort()).toEqual(['v2.zip', 'v3.zip']);
-    } finally {
-      spy.mockRestore();
-    }
   });
 
   it('clears the staging copies a backup the app quit during left in its own folder, and nothing else', async () => {
