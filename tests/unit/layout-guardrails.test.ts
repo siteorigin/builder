@@ -299,7 +299,7 @@ describe('a grid child spanning more columns than its grid has', () => {
   it('counts the columns column sizes make', () => {
     const at = (gridTemplate: string, columnSpan: string) =>
       guardrails(bento({ base: { columnSpan } }, { base: { layout: 'grid', gridTemplate } }), SPAN).map((d) =>
-        d.message.match(/: (on [a-z ]+, )?“Feature” spans \d+ columns, but its grid has only (\d+)/)?.slice(1)
+        d.message.match(/: (on [a-z, ]+?, )?“Feature” spans \d+ columns, but its grid has only (\d+)/)?.slice(1)
       );
     // Column sizes for all sizes apply from tablet up, like the span; phones keep their own (here, none).
     expect(at('16rem 1fr 14rem', '4')).toEqual([['on tablets, desktops and wide screens, ', '3']]);
@@ -572,7 +572,7 @@ describe('an absolutely positioned element with nothing positioned around it', (
     // Hidden on phones, it is placed nowhere there.
     let s = loose({ base: { layout: 'stack' }, tablet: { position: 'relative' } });
     s = setStyle(s, 'n_badge', 'phone', 'hidden', true);
-    expect(guardrails(s)[0].message).toMatch(/: on desktops, “Badge” is positioned absolutely/);
+    expect(guardrails(s)[0].message).toMatch(/: on desktops and wide screens, “Badge” is positioned absolutely/);
   });
 
   it('is anchored by a shift, scale, turn or blur on a container, even one that changes nothing', () => {

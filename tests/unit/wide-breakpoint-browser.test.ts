@@ -10,12 +10,14 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { generateSiteCss } from '@generator/index';
-import { validateOperation } from '@shared/ops';
+import { validateOperation, type EditOperation } from '@shared/ops';
 import { pageNodeClass } from '@shared/component-names';
 import { applyOperations } from '@pipeline/apply';
-import type { EditOperation, ElementNode, ProjectState } from '@shared/types';
+import type { ElementNode, ProjectState } from '@shared/types';
 
 const browserInstalled = existsSync(chromium.executablePath());
+/** Evaluated in the page, as a string: this test project's types have no DOM. */
+const HOVER_OPACITY = `getComputedStyle(document.getElementById('hover')).opacity`;
 
 const box = (id: string, children: string[] = []): ElementNode => ({ id, kind: 'element', tag: 'div', children }) as ElementNode;
 
@@ -84,7 +86,11 @@ describe.skipIf(!browserInstalled)('Wide (1440px and over) as a styleable screen
     const out: string[] = [];
     for (const width of widths) {
       await page.setViewportSize({ width, height: 800 });
-      out.push(await page.evaluate(([el, p]) => getComputedStyle(document.getElementById(el)!).getPropertyValue(p), [id, prop]));
+      out.push(
+        await page.evaluate<string>(
+          `getComputedStyle(document.getElementById(${JSON.stringify(id)})).getPropertyValue(${JSON.stringify(prop)})`
+        )
+      );
     }
     return out;
   }
@@ -122,9 +128,9 @@ describe.skipIf(!browserInstalled)('Wide (1440px and over) as a styleable screen
     expect(await at(s, 'inner', 'opacity', [1920])).toEqual(['0.6']);
     expect(await at(s, 'hover', 'opacity', [1439, 1920])).toEqual(['0.8', '0.3']);
     await page.hover('#hover');
-    expect(await page.evaluate(() => getComputedStyle(document.getElementById('hover')!).opacity)).toBe('0.9');
+    expect(await page.evaluate(HOVER_OPACITY)).toBe('0.9');
     await page.setViewportSize({ width: 1439, height: 800 });
     await page.hover('#hover');
-    expect(await page.evaluate(() => getComputedStyle(document.getElementById('hover')!).opacity)).toBe('0.8');
+    expect(await page.evaluate(HOVER_OPACITY)).toBe('0.8');
   });
 });

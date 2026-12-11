@@ -5,11 +5,11 @@ import { describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { generateSiteCss } from '@generator/index';
 import { applyOperations } from '@pipeline/apply';
-import { validateOperation } from '@shared/ops';
+import { validateOperation, type EditOperation } from '@shared/ops';
 import { pageNodeClass } from '@shared/component-names';
 import { hideHereEdits, ownVisibility, showHereEdits } from '@shared/layers';
 import { cascadeStyles, displayWinner, flattenStyles, hideKeptToBand, resolveVisibility } from '@shared/styles';
-import type { EditOperation, ElementNode, ElementRef, ProjectState, ResponsiveStyles } from '@shared/types';
+import type { ElementNode, ElementRef, ProjectState, ResponsiveStyles } from '@shared/types';
 import { captureStyle, planStylePaste } from '../../src/renderer/src/lib/style-copy';
 
 function site(styles: Record<string, ResponsiveStyles>): ProjectState {
