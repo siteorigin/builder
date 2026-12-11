@@ -63,6 +63,8 @@ async function makeProject(): Promise<string> {
   writeFileSync(join(dir, 'keys', '#.npmrc#'), 'TOKEN');
   writeFileSync(join(dir, '..env.swp'), 'SECRET=1\n');
   writeFileSync(join(dir, 'keys', '.client.pem.swo'), 'KEY');
+  writeFileSync(join(dir, 'keys', '.client.pem.swn'), 'KEY');
+  writeFileSync(join(dir, '.npmrc.~1~'), 'TOKEN');
   // A file of the site's own, only named like the app's credential files.
   mkdirSync(join(dir, 'src', 'lib', 'data'), { recursive: true });
   writeFileSync(join(dir, 'src', 'lib', 'data', 'example-api-keys.json'), '[]');
@@ -110,7 +112,15 @@ describe('a backup ZIP file', () => {
     expect(paths.some((p) => p.startsWith('node_modules/'))).toBe(false);
     expect(paths.some((p) => p.split('/').includes('.git'))).toBe(false);
     expect(paths).not.toContain('.env');
-    for (const copy of ['.env~', 'keys/client.pem~', 'keys/#.npmrc#', '..env.swp', 'keys/.client.pem.swo'])
+    for (const copy of [
+      '.env~',
+      'keys/client.pem~',
+      'keys/#.npmrc#',
+      '..env.swp',
+      'keys/.client.pem.swo',
+      'keys/.client.pem.swn',
+      '.npmrc.~1~'
+    ])
       expect(paths).not.toContain(copy);
     expect(paths).toContain('src/lib/data/example-api-keys.json');
 
