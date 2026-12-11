@@ -50,7 +50,7 @@ describe('the import corpus', () => {
       let want = JSON.parse(readFileSync(join(dir, 'json', name.replace(/\.csv$/, '.json')), 'utf8'));
       // The suite's own answer for this file is wrong: a phone number the file doesn't have, and an object for a list.
       if (name === 'location_coordinates.csv') want = [{ ...want, 'Contact Phone Number': '2095257564' }];
-      // A line break inside a cell is read as a newline alone, whichever way the file ends its lines.
+      // The suite's file lost its CRLF line endings upstream, so its cell has a newline alone where the answer has CRLF.
       if (name === 'newlines_crlf.csv') want = JSON.parse(JSON.stringify(want).replaceAll('\\r\\n', '\\n'));
       expect(read, name).toEqual(want);
     }
