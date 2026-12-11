@@ -3125,7 +3125,7 @@ export class ExportCoordinator {
     // packages its server code imports, and their lockfile) are checked as published ones are, for an address with a
     // password or token in it.
     if (node) {
-      const problem = await writeNodeServerFiles(out, live, project, locked, envNames);
+      const problem = await writeNodeServerFiles(out, live, project, locked || (pagesGuarded ? 'pages' : false), envNames);
       if (problem) return { ok: false, message: problem, warnings: warnings() };
       for (const name of ['package.json', 'package-lock.json']) {
         const file = join(out, name);
@@ -3188,6 +3188,20 @@ export class ExportCoordinator {
           'Password protected is on, and this folder holds a website that doesn’t ask for the password, which may still be sending its pages as they are. Choose a new folder for the Node.js server.',
         warnings: warnings()
       };
+    // Password protected pages (#5515): a server already running in the folder may be sending a page protected since
+    // as it is, so an update goes only to a folder whose server already asks for the password.
+    if (
+      pagesGuarded &&
+      node &&
+      opts.update &&
+      !['adapter-node.js', 'server', 'prerendered', 'client', PASSWORD_CONFIG_FILE].every((name) => existsSync(join(dest, name)))
+    )
+      return {
+        ok: false,
+        message:
+          'Some pages are password protected, and this folder holds a website that doesn’t ask for a password, which may still be sending them as they are. Choose a new folder for the Node.js server.',
+        warnings: warnings()
+      };
     if (opts.update && delivered?.others.length)
       return {
         ok: false,
@@ -3221,7 +3235,7 @@ export class ExportCoordinator {
     // How the host shows the not-found page, or how a Node.js server starts, is guidance, not a warning: it goes beside
     // the notes, never among them.
     const hosting = node
-      ? nodeServerHostNote(locked, envNames)
+      ? nodeServerHostNote(locked || (pagesGuarded ? 'pages' : false), envNames)
       : notFoundHostNote(
           basePath(state),
           (holding ? [] : notFoundLanguageSections(state)).map((section) => section.route),
