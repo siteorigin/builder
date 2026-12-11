@@ -464,7 +464,7 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
   // #5341: a project made from a startup chat recommendation keeps what the author told it.
   describe('with the startup brief', () => {
     const startupBrief = { purpose: 'A coffee roaster in Kestrelmouth', audience: 'Home brewers', visitorGoal: 'Order a bag of beans' };
-    const doingBox = () => page.getByRole('textbox', { name: 'What do you do, and for whom?' });
+    const doingBox = () => page.getByRole('textbox', { name: 'What do you do, for whom, and where?' });
     const nextBox = () => page.getByRole('textbox', { name: 'What should visitors do next?' });
 
     it('opens on its questions answered from the brief, once the model is ready, and sends nothing until Draft', async () => {
