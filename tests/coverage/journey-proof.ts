@@ -18,7 +18,7 @@ import type { JournalEntry } from '../driver/evidence.ts';
 
 /** The part of a replay record the proof reads. */
 export interface JourneyRecord {
-  scenario: { fixture: string; provider: string };
+  scenario: { fixture: string; project?: { theme: string }; provider: string };
   complete: boolean;
   steps: JournalEntry[];
 }
