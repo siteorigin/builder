@@ -31,9 +31,9 @@ function homePage(): { state: ProjectState; owner: OwnerRef; at: InsertAt } {
 function outline(nodes: Record<string, GraphNode>, id: string): unknown {
   const n = nodes[id];
   if (n.kind === 'text') return `${n.rich ? 'rich' : n.tag}: ${typeof n.text === 'string' ? n.text : richTextToPlain(n.text as RichText)}`;
-  if (n.kind === 'element') return { [n.tag]: n.children.map((c) => outline(nodes, c)) };
+  if (n.kind === 'element') return { [n.tag as string]: n.children.map((c) => outline(nodes, c)) };
   if (n.kind === 'link') return `button: ${n.label as string}`;
-  if (n.kind === 'image') return `img: ${n.image.alt}`;
+  if (n.kind === 'image') return `img: ${(n.image as { alt: string }).alt}`;
   return n.kind;
 }
 
