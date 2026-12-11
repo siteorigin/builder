@@ -153,9 +153,30 @@ export function nextScheduledTime(state: ProjectState, now: number = Date.now())
  * while no entry out of drafts is scheduled, so a project that schedules nothing never sees it change.
  */
 export function scheduleClock(state: ProjectState, now: number = scheduleNow()): string {
-  return scheduled(state)
-    .filter((e) => !isScheduledEntry(e, now))
-    .map((e) => e.id)
-    .sort()
-    .join(',');
+  const collections = state.collections;
+  const kept = collections && typeof collections === 'object' ? clocks.get(collections) : undefined;
+  if (kept && kept.from <= now && now < kept.until) return kept.clock;
+  // Worked out with the span it holds for, from the last time passed to the next one ahead, so a memo asking at every
+  // lookup (eachStateDay, eachStateClock) never walks the entries again until a time comes.
+  let from = -Infinity;
+  let until = Infinity;
+  const come: string[] = [];
+  for (const e of scheduled(state)) {
+    const at = instantMs(e.publishAt!);
+    if (at === undefined) continue;
+    if (at > now) until = Math.min(until, at);
+    else {
+      from = Math.max(from, at);
+      come.push(e.id);
+    }
+  }
+  const clock = come.sort().join(',');
+  if (collections && typeof collections === 'object') clocks.set(collections, { from, until, clock });
+  return clock;
 }
+
+/**
+ * Each project's clock (scheduleClock) with the span of moments it holds for, by its collections, as what is worked out
+ * for a state is kept while the state is the same object: a run's copy for a moment (generator/moment.ts) shares it.
+ */
+const clocks = new WeakMap<object, { from: number; until: number; clock: string }>();

@@ -123,6 +123,38 @@ describe('a scheduled time', () => {
     expect(nextScheduledTime(two, AFTER + 60_000)).toBeUndefined();
   });
 
+  it('keeps a clock for the span it holds, across moments either way, without walking the entries again', () => {
+    const two = run(scheduledSite(), create('en_glaze', 'Glaze notes', { publishAt: new Date(AFTER + 60_000).toISOString() }));
+    // Each collection's entries counted as they are read.
+    let reads = 0;
+    const collections = Object.fromEntries(
+      Object.entries(two.collections).map(([id, c]) => {
+        const copy = { ...c };
+        Object.defineProperty(copy, 'entries', { enumerable: true, get: () => (reads++, c.entries) });
+        return [id, copy];
+      })
+    );
+    const s = { ...two, collections } as ProjectState;
+    // Moments out of order: later, earlier, at each time exactly, and back.
+    const asked: Array<[number, string]> = [
+      [AFTER + 120_000, 'en_glaze,en_kiln'],
+      [BEFORE, ''],
+      [TIME, 'en_kiln'],
+      [AFTER + 60_000, 'en_glaze,en_kiln'],
+      [AFTER, 'en_kiln'],
+      [TIME - 1, '']
+    ];
+    for (const [at, clock] of asked) expect(scheduleClock(s, at), String(at)).toBe(clock);
+    // Inside the span the last answer holds for (from TIME up to the glaze's time), nothing is read again.
+    scheduleClock(s, TIME);
+    const before = reads;
+    for (let at = TIME; at < AFTER + 60_000; at += 1_000) expect(scheduleClock(s, at)).toBe('en_kiln');
+    expect(reads).toBe(before);
+    // Past it, the entries are read again.
+    expect(scheduleClock(s, AFTER + 60_000)).toBe('en_glaze,en_kiln');
+    expect(reads).toBeGreaterThan(before);
+  });
+
   it('holds back an entry whose stored time names no moment, with a warning', () => {
     const s = structuredClone(scheduledSite());
     s.collections.posts.entries.en_kiln.publishAt = 'next Tuesday';
