@@ -65,6 +65,13 @@ async function makeProject(): Promise<string> {
   writeFileSync(join(dir, 'keys', '.client.pem.swo'), 'KEY');
   writeFileSync(join(dir, 'keys', '.client.pem.swn'), 'KEY');
   writeFileSync(join(dir, '.npmrc.~1~'), 'TOKEN');
+  writeFileSync(join(dir, '.env (Ana’s conflicted copy 2026-12-11)'), 'TOKEN');
+  writeFileSync(join(dir, '.npmrc 2'), 'TOKEN');
+  writeFileSync(join(dir, '.netrc.save.1'), 'TOKEN');
+  writeFileSync(join(dir, '.npmrc___jb_old___'), 'TOKEN');
+  // A file of the site's own, named like none of them.
+  mkdirSync(join(dir, 'src', 'lib'), { recursive: true });
+  writeFileSync(join(dir, 'src', 'lib', '.environment.ts'), 'export {};');
   writeFileSync(join(dir, '.npmrc.~12~'), 'TOKEN');
   writeFileSync(join(dir, '.npmrc.save'), 'TOKEN');
   writeFileSync(join(dir, '.npmrc.save.1'), 'TOKEN');
@@ -131,10 +138,15 @@ describe('a backup ZIP file', () => {
       '.npmrc.save.1',
       '..npmrc.un~',
       '.npmrc.kate-swp',
-      '.npmrc___jb_tmp___'
+      '.npmrc___jb_tmp___',
+      '.env (Ana’s conflicted copy 2026-12-11)',
+      '.npmrc 2',
+      '.netrc.save.1',
+      '.npmrc___jb_old___'
     ])
       expect(paths).not.toContain(copy);
     expect(paths).toContain('src/lib/data/example-api-keys.json');
+    expect(paths).toContain('src/lib/.environment.ts');
 
     // File › Open Project's own unpacking, then the project read from it.
     const opened = await unpackProject(join(folder, name), read, temp('restore'), 'storefront');

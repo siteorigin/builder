@@ -148,14 +148,22 @@ export async function sha256(file: string): Promise<string> {
 const EDITOR_SUFFIX = /(\.~\d+~|\.un~|~|#|___jb_(tmp|old)___|\.kate-swp|\.save(\.\d+)?|\.(bak|old|orig|sw[a-p]|tmp|sav))+$/i;
 
 /**
- * Whether `name` is what an editor leaves of a private file (isPrivateFileName): `.env~`, `client.pem.bak`, Emacs's
- * `#.npmrc#` and `.#id_rsa`, Vim's `..env.swp` (and the private files themselves, which the project copy has left out
- * already). Only what an editor changes of a name: a file merely named like one (`example-api-keys.json`) is the project's.
+ * The private files known by their whole name (PRIVATE_FILE), not by an extension: a name that begins with one, then
+ * anything but more of a word, is a copy of it, whatever an editor or a sync tool added (`.env (Ana's conflicted copy)`,
+ * `.npmrc 2`, `.netrc.save.1`), while `.environment.ts` is not.
  */
-function editorCopyOfPrivate(name: string): boolean {
+const NAMED_PRIVATE = /^(\.env|\.envrc|\.auth|\.dev\.vars|\.npmrc|\.netrc|\.git-credentials|id_(rsa|ed25519|ecdsa|dsa))(?![\w-])/i;
+
+/**
+ * Whether `name` is a copy an editor or a sync tool left of a private file (isPrivateFileName), which the project copy
+ * keeps: `.env~`, `.env (Ana's conflicted copy)`, `client.pem.bak`, Emacs's `#.npmrc#` and `.#id_rsa`, Vim's
+ * `..env.swp`. Only a copy: a file merely named like one (`example-api-keys.json`, `primary.key.ts`) is the project's.
+ */
+function copyOfPrivate(name: string): boolean {
   const bare = name.replace(EDITOR_SUFFIX, '');
-  const names = [bare, bare.replace(/^\.?#/, ''), ...(bare !== name ? [bare.replace(/^\./, '')] : [])];
-  return names.some((n) => n && isPrivateFileName(n));
+  // Emacs's `#…#` and `.#…`, and Vim's swap and undo files, a dot before the name.
+  const names = [name, bare, bare.replace(/^\.?#/, ''), ...(bare !== name ? [bare.replace(/^\./, '')] : [])];
+  return names.some((n) => n && (isPrivateFileName(n) || NAMED_PRIVATE.test(n)));
 }
 
 /**
@@ -166,7 +174,7 @@ function editorCopyOfPrivate(name: string): boolean {
 async function removeLocalState(root: string, rel = ''): Promise<void> {
   for (const e of await fs.readdir(join(root, rel), { withFileTypes: true })) {
     const inner = rel ? `${rel}/${e.name}` : e.name;
-    if (isLocalState(inner) || (!e.isDirectory() && editorCopyOfPrivate(e.name))) {
+    if (isLocalState(inner) || (!e.isDirectory() && copyOfPrivate(e.name))) {
       // In a read-only folder of the project (this app's copy of it, as it is): made writable first, so it goes.
       await fs.chmod(join(root, rel), 0o700).catch(() => undefined);
       await removeTree(join(root, inner));
