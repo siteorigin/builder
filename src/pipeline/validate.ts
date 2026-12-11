@@ -28,6 +28,7 @@ import type {
   GraphNode,
   ImageValue,
   InstanceNode,
+  LinkValue,
   NodeTree,
   OwnerRef,
   PageDoc,
@@ -2315,31 +2316,57 @@ export const PAYMENT_LINK_CODE = 'PAYMENT_LINK';
 export function paymentLinkDiagnostics(state: ProjectState): Diagnostic[] {
   const live = publishedState(state);
   const out: Diagnostic[] = [];
-  for (const { owner, tree, label } of websiteTrees(live)) {
-    for (const l of paymentLinksIn(live, owner, tree)) {
-      const c = checkPaymentLink(l.link.target);
-      const what = l.label ? `the “${l.label}” payment link` : 'a payment link';
-      const problem =
-        c.status === 'missing'
-          ? 'has no checkout link yet, so it takes no one to checkout. Paste the checkout link from your payment provider.'
-          : c.status === 'unsafe' || c.status === 'unsupported'
-            ? `isn’t a checkout link from ${providerList()}, so it shows its words alone. Paste the checkout link from your payment provider.`
-            : c.status === 'placeholder'
-              ? 'is a placeholder, not a real checkout link. Replace it with your payment provider’s checkout link before publishing.'
-              : c.status === 'test'
-                ? `is a ${PAYMENT_PROVIDERS[c.provider]} test-mode link, which takes no real payment. Replace it with the live link before publishing.`
-                : null;
-      if (!problem) continue;
-      out.push({
-        severity: 'warning',
-        code: PAYMENT_LINK_CODE,
-        message: `${label}: ${what} ${problem}`,
-        owner,
-        nodeId: l.nodeId,
-        site: JSON.stringify([l.nodeId, l.key, c.status]),
-        ...(l.at ? { at: l.at } : {})
-      });
-    }
+  // Each finding: where it is, the link and its words, and what the warning is keyed and led by.
+  const found: Array<{
+    owner: OwnerRef | { kind: 'entry'; id: string };
+    label: string;
+    link: LinkValue;
+    words: string;
+    nodeId?: string;
+    key: string;
+    at?: ContentField;
+  }> = [];
+  for (const { owner, tree, label } of websiteTrees(live))
+    for (const l of paymentLinksIn(live, owner, tree))
+      found.push({ owner, label, link: l.link, words: l.label, nodeId: l.nodeId, key: l.key, ...(l.at ? { at: l.at } : {}) });
+  // And each published entry's own link fields and list rows, which its layout's buttons and the site's lists of
+  // entries take their checkout from: the layout alone holds no address.
+  for (const { entry, collection } of siteEntries(live)) {
+    if (isDraftEntry(entry)) continue;
+    const label = `${entry.title} (${collection.settings.name})`;
+    const visit = (v: unknown, path: string, depth: number): void => {
+      if (!v || typeof v !== 'object' || depth > 6) return;
+      if ((v as LinkValue).type === 'payment' && typeof (v as LinkValue).target === 'string') {
+        found.push({ owner: { kind: 'entry', id: entry.id }, label, link: v as LinkValue, words: '', key: path });
+        return;
+      }
+      for (const [k, x] of Object.entries(v)) visit(x, `${path}:${k}`, depth + 1);
+    };
+    for (const [field, v] of Object.entries(entry.values ?? {})) visit(v, field, 0);
+  }
+  for (const l of found) {
+    const c = checkPaymentLink(l.link.target);
+    const what = l.words ? `the “${l.words}” payment link` : 'a payment link';
+    const problem =
+      c.status === 'missing'
+        ? 'has no checkout link yet, so it takes no one to checkout. Paste the checkout link from your payment provider.'
+        : c.status === 'unsafe' || c.status === 'unsupported'
+          ? `isn’t a checkout link from ${providerList()}, so it shows its words alone. Paste the checkout link from your payment provider.`
+          : c.status === 'placeholder'
+            ? 'is a placeholder, not a real checkout link. Replace it with your payment provider’s checkout link before publishing.'
+            : c.status === 'test'
+              ? `is a ${PAYMENT_PROVIDERS[c.provider]} test-mode link, which takes no real payment. Replace it with the live link before publishing.`
+              : null;
+    if (!problem) continue;
+    out.push({
+      severity: 'warning',
+      code: PAYMENT_LINK_CODE,
+      message: `${l.label}: ${what} ${problem}`,
+      owner: l.owner,
+      ...(l.nodeId ? { nodeId: l.nodeId } : {}),
+      site: JSON.stringify([l.nodeId ?? null, l.key, c.status]),
+      ...(l.at ? { at: l.at } : {})
+    });
   }
   return out;
 }

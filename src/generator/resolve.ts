@@ -221,7 +221,8 @@ export function resolveLink(link: LinkValue | null | undefined, ctx: ResolveCont
       // without an edit: anything but an https:// checkout address of a provider's shows the words alone. It always
       // carries `noopener noreferrer`, so the checkout page can neither reach back into the site nor learn which page
       // sent the visitor, in this tab or a new one.
-      if (!paymentLinkUsable(checkPaymentLink(link.target))) return null;
+      // A bare stand-in (`TODO`) is no address at all: its words alone, as Markdown and the site both show it.
+      if (!paymentLinkUsable(checkPaymentLink(link.target)) || !/^https:\/\//i.test(link.target.trim())) return null;
       const price = priceText(link.price).slice(0, PAYMENT_PRICE_MAX);
       return {
         href: link.target.trim(),

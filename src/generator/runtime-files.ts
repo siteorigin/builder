@@ -20,6 +20,8 @@ export function linkSvelte(instrument = false): string {
   const unlinked = instrument
     ? `<span class={[kind, className]} data-so-unlinked="" title="No link yet. Visitors won’t see this button until it goes somewhere." {...rest}>{@render children?.()}</span>`
     : '{#if rest.id}<span id={rest.id}></span>{/if}';
+  // In the editor's preview the price is no part of the words: editing the button's words on the canvas leaves it out.
+  const priceMark = instrument ? ' data-so-aside="" contenteditable="false"' : '';
   return `<script>
 	/**
 	 * Renders a resolved link. Site-relative links go through SvelteKit's resolve(), so the site also
@@ -73,7 +75,7 @@ export function linkSvelte(instrument = false): string {
 			target={link?.newTab ? '_blank' : undefined}
 			{rel}
 			data-siteorigin-event={event}
-			{...rest}>{@render children?.()}{#if price}{' '}<span class="so-link-price">({price})</span>{/if}</a
+			{...rest}>{@render children?.()}{#if price}{' '}<span class="so-link-price"${priceMark}>({price})</span>{/if}</a
 		>
 	{:else}
 		{@render children?.()}
@@ -86,7 +88,7 @@ export function linkSvelte(instrument = false): string {
 		target={link?.newTab ? '_blank' : undefined}
 		{rel}
 		data-siteorigin-event={event}
-		{...rest}>{@render children?.()}{#if price}{' '}<span class="so-link-price">({price})</span>{/if}</a
+		{...rest}>{@render children?.()}{#if price}{' '}<span class="so-link-price"${priceMark}>({price})</span>{/if}</a
 	>
 {:else if (button || so_control) && typeof rest.onclick === 'function'}
 	<button class={[kind, className]} {...rest} type={['submit', 'reset'].includes(String(rest.type ?? '').toLowerCase()) ? rest.type : 'button'}>{@render children?.()}</button>

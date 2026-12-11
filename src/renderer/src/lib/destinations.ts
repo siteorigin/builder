@@ -105,6 +105,11 @@ export function destinationForDiagnostic(state: ProjectState, d: Diagnostic): Ed
   // the Inspector.
   const field = fieldDestination(state, d);
   if (field) return field;
+  // A payment link no field of its node holds (a layout's button, say): the element, where it is (#5508).
+  if (d.code === PAYMENT_LINK_CODE) {
+    const target = diagnosticTarget(state, d);
+    return target ? { kind: 'element', owner: target.owner, nodeId: target.nodeId } : null;
+  }
   // A verification code the website cannot use is corrected in Search engine verification.
   if (!d.owner && d.code === 'VERIFICATION_INVALID') return { kind: 'site', field: 'verification' };
   // An old address that sends visitors nowhere, or not straight there, is fixed in its row of Redirects.

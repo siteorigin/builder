@@ -45,7 +45,7 @@ export const paymentLinkUsable = (c: PaymentLinkCheck): boolean => c.status === 
 
 // Words that stand in for the real link's identifier: a whole path segment, never part of an opaque ID.
 const STAND_IN =
-  /^(?:x{2,}|0{3,}|todo|tbd|tba|example|sample|placeholder|changeme|change[-_]me|replace[-_]?me|your[-_].*|link[-_]?id|id|\.{2,}|…)$/i;
+  /^(?:x{2,}|0{3,}|todo|tbd|tba|example|sample|placeholder|changeme|change[-_]me|replace[-_]?me|your[-_]?(?:link|checkout|product|button|invoice|store|handle|url)?[-_]?(?:id|code|slug)?|link[-_]?id|id|\.{2,}|…)$/i;
 // Template braces or angle brackets someone forgot to fill in: `{LINK_ID}`, `<your-link>`, `%7Bid%7D`.
 const TEMPLATE = /[{}<>]|%7B|%7D|%3C|%3E/i;
 
@@ -72,26 +72,34 @@ const subdomainOf = (host: string, domain: string): string | null => {
  * The provider whose checkout `host` and `path` are, the identifying path segments it reads, and whether it is a test
  * checkout; null when it is no provider's checkout page.
  */
-function providerOf(host: string, path: string[]): { provider: PaymentProvider; ids: string[]; test?: boolean } | null {
+function providerOf(url: URL, path: string[]): { provider: PaymentProvider; ids: string[]; test?: boolean } | null {
+  const host = url.hostname.toLowerCase().replace(/\.$/, '');
   const [first = '', second = '', third = ''] = path;
   const lower = path.map((s) => s.toLowerCase());
   // Stripe Payment Links (buy.), their booking and donation forms: one link token, `test_…` in test mode.
   if (host === 'buy.stripe.com' || host === 'donate.stripe.com' || host === 'book.stripe.com')
     return path.length >= 1 ? { provider: 'stripe', ids: [first], test: /^test_/i.test(first) } : null;
   // PayPal: a payment link (/ncp/payment/<id>), an invoice (/invoice/p/#<id>, /invoice/payerView/details/<id>), a
-  // donation or hosted button, or a PayPal.Me page (/paypalme/<handle> or paypal.me/<handle>).
+  // hosted donation or payment button (by its hosted_button_id), or a PayPal.Me page (/paypalme/<handle> or
+  // paypal.me/<handle>). PayPal's other pages (its button setup page, a sign-in) take no payment.
   const sandbox = host === 'www.sandbox.paypal.com' || host === 'sandbox.paypal.com';
   if (host === 'paypal.com' || host === 'www.paypal.com' || sandbox) {
     const test = sandbox;
     if (lower[0] === 'ncp' && lower[1] === 'payment') return third ? { provider: 'paypal', ids: [third], test } : null;
-    if (lower[0] === 'invoice') return path.length >= 2 ? { provider: 'paypal', ids: path.slice(1), test } : null;
+    if (lower[0] === 'invoice') {
+      const id = url.hash.replace(/^#/, '') || (path.length >= 3 ? path[path.length - 1] : '');
+      return id ? { provider: 'paypal', ids: [id], test } : null;
+    }
     if (lower[0] === 'paypalme') return second ? { provider: 'paypal', ids: [second], test } : null;
-    if (lower[0] === 'donate' || (lower[0] === 'cgi-bin' && lower[1] === 'webscr')) return { provider: 'paypal', ids: [], test };
+    const button = url.searchParams.get('hosted_button_id') ?? '';
+    if ((lower.join('/') === 'donate' || lower.join('/') === 'cgi-bin/webscr') && button)
+      return { provider: 'paypal', ids: [button], test };
     return null;
   }
   if (host === 'paypal.me' || host === 'www.paypal.me') return first ? { provider: 'paypal', ids: [first] } : null;
   // Square: a payment link (square.link/u/<id>), its long form on checkout.square.site, or an invoice.
-  if (host === 'square.link') return lower[0] === 'u' && second ? { provider: 'square', ids: [second] } : null;
+  if (host === 'square.link' || host === 'sandbox.square.link')
+    return lower[0] === 'u' && second ? { provider: 'square', ids: [second], test: host === 'sandbox.square.link' } : null;
   if (host === 'checkout.square.site')
     return lower[0] === 'merchant' && path.length >= 4 ? { provider: 'square', ids: path.slice(1) } : null;
   if (host === 'squareup.com' || host === 'app.squareup.com')
@@ -130,10 +138,10 @@ export function checkPaymentLink(address: unknown): PaymentLinkCheck {
     return { status: 'unsafe' };
   }
   if (url.protocol !== 'https:' || url.username || url.password || url.port) return { status: 'unsafe' };
-  if (placeholderHost(text)) return { status: 'placeholder' };
-  const host = url.hostname.toLowerCase().replace(/\.$/, '');
-  const path = segmentsOf(url.pathname);
-  const found = providerOf(host, path);
+  // This computer is no checkout any visitor can reach; a reserved example host is a stand-in for one.
+  const stand = placeholderHost(text);
+  if (stand) return stand.kind === 'local' ? { status: 'unsafe' } : { status: 'placeholder' };
+  const found = providerOf(url, segmentsOf(url.pathname));
   if (!found) return { status: 'unsupported' };
   // A stand-in for the link's own identifier, or a template left unfilled anywhere in it.
   if (found.ids.some((id) => STAND_IN.test(id) || TEMPLATE.test(id)) || TEMPLATE.test(url.pathname + url.hash))

@@ -1614,6 +1614,8 @@ export function unlinkedButtons(state: ProjectState, tree: NodeTree): UnlinkedBu
         !BUTTONS.has(appearance) ||
         !label ||
         resolveLink(link, { state }) ||
+        // A payment link that goes nowhere is Project health's payment check's to report (PAYMENT_LINK, #5508).
+        link?.type === 'payment' ||
         stateActionWorks(def, n.stateAction, n.id) ||
         workingClickAction(n)
       )
@@ -5072,7 +5074,7 @@ export interface RenderedPaymentLink {
   nodeId: string;
   /** Tells apart links of the same node: its list item and field. */
   key: string;
-  /** The content field of its node that holds it, on a page or the shared header or footer, when one does. */
+  /** The content field of its node that holds it, when one does. */
   at?: ContentField;
 }
 
@@ -5088,8 +5090,8 @@ export function paymentLinksIn(state: ProjectState, owner: OwnerRef, tree: NodeT
     const id = JSON.stringify([r.reportId, r.key]);
     if (seen.has(id)) continue;
     seen.add(id);
-    // On a page or a shared part, the field holding it, found by the link itself: a code placement's by its own key.
-    const node = owner.kind === 'page' || owner.kind === 'shell' ? tree.nodes[r.reportId] : undefined;
+    // The field holding it, found by the link itself (a code placement's by its own key), on the node the tree has.
+    const node = Object.hasOwn(tree.nodes, r.reportId) ? tree.nodes[r.reportId] : undefined;
     const keyed = node?.kind === 'instance' && state.components[node.definitionId]?.kind === 'code';
     const fields = contentFieldsHolding(state, node, (x) => sameLink(x, r.link));
     const at = keyed ? linkField(fields, r.key) : fields[0];

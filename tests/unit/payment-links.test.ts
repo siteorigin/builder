@@ -66,6 +66,9 @@ describe('which addresses are checkout links', () => {
     ['paypal', 'https://www.paypal.com/invoice/p/#INV2-ABCD-EFGH-IJKL-MNOP'],
     ['paypal', 'https://paypal.me/riversidestudio/50USD'],
     ['paypal', 'https://www.paypal.com/paypalme/riversidestudio'],
+    ['paypal', 'https://www.paypal.com/invoice/payerView/details/INV2-ABCD-EFGH'],
+    ['paypal', 'https://www.paypal.com/donate/?hosted_button_id=AB12CD34EF56G'],
+    ['paypal', 'https://www.paypal.com/cgi-bin/webscr?cmd=_s-xclick&hosted_button_id=AB12CD34EF56G'],
     ['square', 'https://square.link/u/AbCdEf12'],
     ['square', 'https://checkout.square.site/merchant/ML123/checkout/ABC123'],
     ['square', 'https://squareup.com/pay-invoice/inv_0123abc'],
@@ -73,7 +76,9 @@ describe('which addresses are checkout links', () => {
     ['lemonsqueezy', 'https://riverside.lemonsqueezy.com/buy/0c6f8a1e'],
     ['gumroad', 'https://riverside.gumroad.com/l/field-guide?wanted=true'],
     ['gumroad', 'https://gumroad.com/l/field-guide'],
-    ['gumroad', 'https://gum.co/fieldguide']
+    ['gumroad', 'https://gum.co/fieldguide'],
+    ['gumroad', 'https://riverside.gumroad.com/l/your-guide'],
+    ['stripe', 'HTTPS://BUY.STRIPE.COM/9AQ5mN1gH2']
   ])('a %s checkout: %s', (provider, address) => {
     expect(checkPaymentLink(address)).toEqual({ status: 'ok', provider });
     expect(paymentLinkProblem(address)).toBeNull();
@@ -91,7 +96,13 @@ describe('which addresses are checkout links', () => {
     'https://user:pass@buy.stripe.com/9AQ5mN1gH2',
     'https://buy.stripe.com:8443/9AQ5mN1gH2',
     'https://buy.stripe.com/9AQ5 mN1gH2',
-    'https:\\\\buy.stripe.com\\9AQ5mN1gH2'
+    'https:\\\\buy.stripe.com\\9AQ5mN1gH2',
+    'https://buy.stripe.com/9AQ5\\mN1gH2',
+    'https://user@buy.stripe.com/9AQ5mN1gH2',
+    'https://:pass@buy.stripe.com/9AQ5mN1gH2',
+    'https://[bad/9AQ5',
+    'https://localhost/pay',
+    'https://127.0.0.1/checkout'
   ])('refuses an unsafe address: %s', (address) => {
     expect(checkPaymentLink(address)).toEqual({ status: 'unsafe' });
     expect(paymentLinkProblem(address)).toMatch(/full https:\/\/ checkout link/);
@@ -111,6 +122,14 @@ describe('which addresses are checkout links', () => {
     'https://lemonsqueezy.com.evil.io/checkout/buy/abc',
     'https://riverside.lemonsqueezy.com/checkout',
     'https://gumroad.com/discover',
+    'https://gumroad.com/discover/product',
+    'https://www.paypal.com/donate/buttons',
+    'https://www.paypal.com/donate/',
+    'https://www.paypal.com/cgi-bin/webscr',
+    'https://www.paypal.com/invoice/p/',
+    'https://www.paypal.com/ncp/payment/',
+    'https://square.link/x/AbCdEf12',
+    'https://checkout.square.site/merchant/ML123',
     'https://shop.riverside.com/checkout'
   ])('refuses an address that is no provider’s checkout: %s', (address) => {
     expect(checkPaymentLink(address)).toEqual({ status: 'unsupported' });
@@ -133,7 +152,15 @@ describe('which addresses are checkout links', () => {
     }
     expect(checkPaymentLink('https://buy.stripe.com/test_9AQ5mN1gH2')).toEqual({ status: 'test', provider: 'stripe' });
     expect(checkPaymentLink('https://www.sandbox.paypal.com/ncp/payment/ABCD1234')).toEqual({ status: 'test', provider: 'paypal' });
+    expect(checkPaymentLink('https://sandbox.square.link/u/d1Nflwbe')).toEqual({ status: 'test', provider: 'square' });
+    expect(checkPaymentLink('https://www.paypal.com/donate/?hosted_button_id=YOUR_LINK_ID')).toEqual({
+      status: 'placeholder',
+      provider: 'paypal'
+    });
+    for (const test of ['https://buy.stripe.com/test_9AQ5mN1gH2', 'https://www.sandbox.paypal.com/ncp/payment/ABCD1234'])
+      expect(paymentLinkProblem(test), test).toBeNull();
     expect(paymentLinkCaution('https://buy.stripe.com/test_9AQ5mN1gH2')).toMatch(/Stripe test-mode link/);
+    expect(paymentLinkCaution('https://www.sandbox.paypal.com/ncp/payment/ABCD1234')).toMatch(/PayPal test-mode link/);
     // An identifier merely containing a stand-in's letters is a real one.
     expect(checkPaymentLink('https://buy.stripe.com/todo9AQ5mN1')).toEqual({ status: 'ok', provider: 'stripe' });
     expect(checkPaymentLink('')).toEqual({ status: 'missing' });
@@ -152,6 +179,14 @@ describe('a payment link as the project keeps it', () => {
       )
     ).toEqual({ type: 'payment', target: STRIPE, price: 'USD 50', newTab: true });
     expect(normalizeLink({ type: 'payment', target: STRIPE, price: '   ' }, s, 'Link')).toEqual({ type: 'payment', target: STRIPE });
+    expect(normalizeLink({ type: 'payment', target: 'https://square.link/u/Zz9', price: 'From €120', newTab: false }, s, 'Link')).toEqual({
+      type: 'payment',
+      target: 'https://square.link/u/Zz9',
+      price: 'From €120'
+    });
+    expect(normalizeLink({ type: 'payment', target: STRIPE, price: ` ${'y'.repeat(40)} ` }, s, 'Link').price).toBe('y'.repeat(40));
+    // A test or stand-in link is kept, for Project health to flag before publishing.
+    expect(normalizeLink({ type: 'payment', target: 'https://buy.stripe.com/TODO' }, s, 'Link').target).toBe('https://buy.stripe.com/TODO');
   });
 
   it('refuses an unsafe or unknown address, and a price too long or not text', () => {
@@ -165,12 +200,14 @@ describe('a payment link as the project keeps it', () => {
 
   it('keeps an ordinary web address to a provider a web address link', () => {
     expect(normalizeLink(STRIPE, s, 'Link')).toEqual({ type: 'url', target: STRIPE });
+    expect(normalizeLink({ type: 'url', target: STRIPE, price: 'USD 50' }, s, 'Link')).toEqual({ type: 'url', target: STRIPE });
   });
 
   it('is a button’s, never words in text, which can’t write its kind or price', () => {
     expect(() =>
       normalizeRichText([{ type: 'p', spans: [{ text: 'Pay', link: { type: 'payment', target: STRIPE } }] }], s, 'Text')
     ).toThrow(/not on words in text/);
+    expect(normalizeRichText([{ type: 'p', spans: [{ text: 'Pay', link: { type: 'url', target: STRIPE } }] }], s, 'Text')).toBeTruthy();
   });
 
   it('is set on a button through an edit, which the operation schema takes with its price', () => {
@@ -181,13 +218,33 @@ describe('a payment link as the project keeps it', () => {
       field: 'link',
       value: { type: 'payment', target: STRIPE, price: 'USD 50' }
     };
-    expect(() => validateOperation(op)).not.toThrow();
+    expect(validateOperation(op).ok).toBe(true);
+    // A design's button takes one in the typed link schema, price and all.
+    const upsert = validateOperation({
+      type: 'component.upsert',
+      name: 'Deposit',
+      properties: {},
+      parts: {},
+      nodes: [{ kind: 'link', id: 'pay', link: { type: 'payment', target: STRIPE, price: 'USD 50' }, label: 'Pay deposit' }]
+    });
+    expect(upsert.ok).toBe(true);
+    if (upsert.ok) expect(JSON.stringify(upsert.op)).toContain('"price":"USD 50"');
+    expect(
+      validateOperation({
+        type: 'component.upsert',
+        name: 'Deposit',
+        properties: {},
+        properties: {},
+        parts: {},
+        nodes: [{ kind: 'link', id: 'pay', link: { type: 'payment', target: STRIPE, price: 'x'.repeat(41) }, label: 'Pay' }]
+      }).ok
+    ).toBe(false);
     expect(button(withButton({ type: 'payment', target: STRIPE, price: 'USD 50' })).link).toEqual({
       type: 'payment',
       target: STRIPE,
       price: 'USD 50'
     });
-    expect(() => withButton({ type: 'payment', target: 'data:text/html,hi' })).toThrow();
+    expect(() => withButton({ type: 'payment', target: 'data:text/html,hi' })).toThrow(/full https:\/\//);
   });
 });
 
@@ -208,8 +265,9 @@ describe('a payment link on the website', () => {
     expect(resolveLink({ type: 'payment', target: 'https://buy.stripe.com/test_abc' }, { state: s })?.href).toBe(
       'https://buy.stripe.com/test_abc'
     );
-    // A hand edit's unsafe or unknown address goes nowhere: the words alone.
-    for (const target of ['javascript:alert(1)', 'data:text/html,hi', 'http://buy.stripe.com/abc', 'https://evil.io/pay'])
+    expect(resolveLink({ type: 'payment', target: 'https://buy.stripe.com/TODO' }, { state: s })?.href).toBe('https://buy.stripe.com/TODO');
+    // A hand edit's unsafe or unknown address, or a bare stand-in, goes nowhere: the words alone.
+    for (const target of ['javascript:alert(1)', 'data:text/html,hi', 'http://buy.stripe.com/abc', 'https://evil.io/pay', 'TODO'])
       expect(resolveLink({ type: 'payment', target } as LinkValue, { state: s }), target).toBeNull();
   });
 
@@ -237,14 +295,21 @@ describe('a payment link on the website', () => {
     );
     // A button with nowhere to go is left out, price and all.
     expect(html({ appearance: 'primary', link: null })).toBe('');
+    // A linked heading's words show it too.
+    expect(html({ inline: true, link: { href: STRIPE, rel: 'noopener noreferrer', price: 'USD 50' } })).toBe(
+      `<a href="${STRIPE}" rel="noopener noreferrer"><span>Pay deposit</span> <span class="so-link-price">(USD 50)</span></a>`
+    );
+  });
+
+  it('keeps the price out of the words the editor’s canvas edits', () => {
+    expect(linkSvelte(true)).toContain('<span class="so-link-price" data-so-aside="" contenteditable="false">');
+    expect(linkSvelte()).not.toContain('data-so-aside');
   });
 
   it('is plain Link markup in the generated page, with no script of its own', () => {
     const s = withButton({ type: 'payment', target: STRIPE, price: 'USD 50', newTab: true });
     const home = generateProject(s).get(pageFile(s.pages[s.site.homePageId]))!;
-    expect(home).toContain(`"href":"${STRIPE}"`);
-    expect(home).toContain('"rel":"noopener noreferrer"');
-    expect(home).toContain('"price":"USD 50"');
+    expect(home).toContain(JSON.stringify({ href: STRIPE, newTab: true, rel: 'noopener noreferrer', price: 'USD 50' }));
     expect(home).not.toMatch(/stripe\.js|js\.stripe\.com/);
   });
 });
@@ -254,6 +319,8 @@ describe('payment links before publishing', () => {
     const s = withButton({ type: 'payment', target: STRIPE });
     expect(paymentLinkDiagnostics(s)).toEqual([]);
     expect(validateState(s).filter((d) => d.code === PAYMENT_LINK_CODE)).toEqual([]);
+    // The same button with a test link is flagged, so the empty list above is the live link's.
+    expect(paymentLinkDiagnostics(handEdited(s, { type: 'payment', target: 'https://buy.stripe.com/test_abc' }))).toHaveLength(1);
   });
 
   it('flags a stand-in, a test-mode link and a broken one, leading to the button’s link, and leaves the address out', async () => {
@@ -275,10 +342,17 @@ describe('payment links before publishing', () => {
     const test = withButton({ type: 'payment', target: 'https://buy.stripe.com/test_9AQ5mN1gH2' });
     expect(paymentLinkDiagnostics(test)[0].message).toMatch(/Stripe test-mode link, which takes no real payment/);
 
-    for (const target of ['javascript:alert(1)', 'https://shop.riverside.com/pay', ''])
-      expect(paymentLinkDiagnostics(handEdited(placeholder, { type: 'payment', target }))[0]?.message, target).toMatch(
-        target ? /isn’t a checkout link from Stripe/ : /has no checkout link yet/
-      );
+    for (const target of ['javascript:alert(1)', 'https://shop.riverside.com/pay', '']) {
+      const broken = handEdited(placeholder, { type: 'payment', target });
+      const said = paymentLinkDiagnostics(broken);
+      expect(said, target).toHaveLength(1);
+      expect(said[0].message, target).toMatch(target ? /isn’t a checkout link from Stripe/ : /has no checkout link yet/);
+      // The payment check owns a broken payment button: it isn't also a button with no link.
+      expect(
+        validateState(broken).filter((d) => d.code === 'BUTTON_UNLINKED' && d.nodeId === 'n_pay'),
+        target
+      ).toEqual([]);
+    }
 
     // The publish dialog lists it to review, leading to the button's link field.
     const { contentFacts, publishStops, websiteReadiness } = await load('../../src/renderer/src/lib/publish-readiness');
@@ -330,5 +404,46 @@ describe('payment links before publishing', () => {
       } as EditOperation
     );
     expect(paymentLinkDiagnostics(s)).toEqual([]);
+    // Published, the same page's link is flagged.
+    s = run(s, { type: 'page.update', pageId: 'pg_draft', draft: false } as EditOperation);
+    expect(paymentLinkDiagnostics(s)).toEqual([expect.objectContaining({ code: PAYMENT_LINK_CODE, nodeId: 'n_pay' })]);
+  });
+});
+
+describe('payment links an entry holds', () => {
+  it('flags a published entry’s link field holding a test checkout, which its layout’s buttons take, and not a draft’s', () => {
+    const entry = (draft: boolean) =>
+      run(
+        fresh(),
+        { type: 'collection.create', collectionId: 'services' } as EditOperation,
+        {
+          type: 'collection.update',
+          collectionId: 'services',
+          fields: { checkout: { type: 'link', label: 'Checkout' } }
+        } as EditOperation,
+        {
+          type: 'entry.create',
+          collectionId: 'services',
+          entryId: 'en_session',
+          title: 'Coaching session',
+          publishedAt: '2026-01-01',
+          draft,
+          values: { checkout: { type: 'payment', target: 'https://buy.stripe.com/test_9AQ5', price: 'USD 90' } }
+        } as EditOperation
+      );
+    const s = entry(false);
+    expect(s.collections.services.entries.en_session.values.checkout).toEqual({
+      type: 'payment',
+      target: 'https://buy.stripe.com/test_9AQ5',
+      price: 'USD 90'
+    });
+    expect(paymentLinkDiagnostics(s)).toEqual([
+      expect.objectContaining({
+        code: PAYMENT_LINK_CODE,
+        owner: { kind: 'entry', id: 'en_session' },
+        message: expect.stringMatching(/^Coaching session \(.+\): a payment link is a Stripe test-mode link/)
+      })
+    ]);
+    expect(paymentLinkDiagnostics(entry(true))).toEqual([]);
   });
 });

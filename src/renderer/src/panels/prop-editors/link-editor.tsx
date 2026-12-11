@@ -962,9 +962,15 @@ function savedDestination(v: LinkValue, state: ProjectState, sectionGone: boolea
   if (v.type === 'storefront') return hasStorefront(state.site) ? `goes to ${storefrontPath(v.target) ?? v.target}` : 'goes nowhere';
   if (v.type === 'payment') {
     const c = checkPaymentLink(v.target);
-    return c.status === 'ok' || c.status === 'test' || c.status === 'placeholder'
-      ? `goes to ${c.status === 'placeholder' || !c.provider ? 'a placeholder' : PAYMENT_PROVIDERS[c.provider]} checkout`
-      : 'goes nowhere';
+    // As the site renders it: a stand-in that is no https:// address (`TODO`) goes nowhere.
+    if (!/^https:\/\//i.test(v.target.trim())) return 'goes nowhere';
+    return c.status === 'ok'
+      ? `goes to the ${PAYMENT_PROVIDERS[c.provider]} checkout`
+      : c.status === 'test'
+        ? `goes to the ${PAYMENT_PROVIDERS[c.provider]} checkout in test mode`
+        : c.status === 'placeholder'
+          ? 'goes to a placeholder checkout'
+          : 'goes nowhere';
   }
   if (v.type === 'email') return `emails ${v.target}`;
   if (v.type === 'tel') return `calls ${v.target}`;
