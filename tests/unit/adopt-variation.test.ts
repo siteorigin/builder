@@ -1152,6 +1152,14 @@ describe('which branch made each change since both started (#5437)', () => {
     const draftMoved = apply(draftThere, [{ type: 'page.update', pageId: 'pg_sale', route: '/sale/' }]);
     const draftMarked = apply(draftThere, [{ type: 'redirect.add', from: '/sale/', to: '/' }]);
     expect(sides(draftThere, draftMoved, draftMarked).pages.pg_sale.side).toBe('source');
+    // A draft published where it is takes over an address the site kept working there, which the canvas changed.
+    const draftHere = apply(base, [
+      { type: 'redirect.add', from: '/sale/', to: '/' },
+      { type: 'page.create', pageId: 'pg_sale', title: 'Sale', route: '/sale/', draft: true }
+    ]);
+    const published = apply(draftHere, [{ type: 'page.update', pageId: 'pg_sale', title: 'Sale now', draft: false }]);
+    const redirectedHere = apply(draftHere, [{ type: 'redirect.update', from: '/sale/', to: '/about/' }]);
+    expect(sides(draftHere, published, redirectedHere).pages.pg_sale.side).toBe('both');
     const drafted = apply(base, [{ type: 'page.create', pageId: 'pg_sale', title: 'Sale', route: '/sale/', draft: true }]);
     expect(sides(base, drafted, destination).pages.pg_sale.side).toBe('source');
   });

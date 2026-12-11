@@ -494,6 +494,10 @@ describe('choosing changes made since two branches started (#5437)', () => {
     await s.forkRecord(await s.forkStart('c_b'), 'c_b', 'c_h', null, null);
     expect(commonBase(history(), 'c_h', 'c_a')).toBeNull();
     expect(commonBase(history(), 'c_h', 'c_b')).toBe(heads(dir).c_h.base);
+    // Still so once c_b has moved on from the design c_h was forked at.
+    await edit(s, 'c_b', [{ type: 'token.set', tokenId: 'color.text', value: '#333333' }]);
+    expect(heads(dir).c_b.head).not.toBe(heads(dir).c_h.base);
+    expect(commonBase(history(), 'c_h', 'c_a')).toBeNull();
     await checkout(s, 'c_b');
     // A conversation never forked from either shares no starting design with them: compared as they are now.
     chatFile(dir, 'c_d');
