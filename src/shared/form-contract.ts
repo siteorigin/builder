@@ -114,7 +114,7 @@ export const BUILTIN_FORM_RUNTIME_FILE = 'builtin-form.js';
 export const BUILTIN_IMPORT = `import { builtinFormAction } from '../runtime/${BUILTIN_FORM_RUNTIME_FILE}';`;
 export const BUILTIN_SERVICE_SOURCE = `${SETTINGS_SOURCE}
 	const action = $derived(provider === 'web3forms' ? 'https://api.web3forms.com/submit' : provider === 'endpoint' ? endpointAction(endpoint) : provider === 'builtin' ? builtinFormAction || undefined : undefined);`;
-export const BUILTIN_SITE_KEY_SOURCE = `	const siteKey = $derived(connected && (provider === 'builtin' || /^https:\/\//i.test(action ?? '')) ? String(turnstileSiteKey ?? '').trim() : '');`;
+export const BUILTIN_SITE_KEY_SOURCE = `	const siteKey = $derived(connected && (provider === 'builtin' || /^https:\\/\\//i.test(action ?? '')) ? String(turnstileSiteKey ?? '').trim() : '');`;
 export const BUILTIN_ID_SOURCE = `	function builtinFormId(name, fields, names, checked) {
 		const spec = JSON.stringify([String(name ?? '').trim(), !!checked, (fields ?? []).map((field, i) => [names[i], String(field?.type || 'text'), field?.type !== 'hidden' && !!field?.required, String(field?.label ?? '').trim()])]);
 		let a = 5381;

@@ -419,8 +419,8 @@ describe('publishing a site with a built-in form', () => {
     expect(pickedModeText({ routes: [], forms: true })).toBe(
       'Your site has a form that sends with the built-in form handler, so it publishes with a server.'
     );
-    expect(pickedModeText({ routes: ['/api/a'], hook: 'src/hooks.server.ts', forms: true })).toContain(
-      'its own server hook, src/hooks.server.ts and a form that sends with the built-in form handler'
+    expect(pickedModeText({ routes: ['/api/a'], hook: 'src/hooks.server.ts', forms: true })).toBe(
+      'Your site has 1 API endpoint, /api/a, its own server hook, src/hooks.server.ts, and a form that sends with the built-in form handler, so it publishes with a server.'
     );
   });
 

@@ -240,7 +240,7 @@ function answer(request, url, status, result, headers = {}) {
  */
 function success(request, url, data) {
 	const to = data.getAll('redirect');
-	if (!(request.headers.get('accept') ?? '').includes('application/json') && to.length === 1 && typeof to[0] === 'string' && /^\/(?![\/\\])/.test(to[0])) {
+	if (!(request.headers.get('accept') ?? '').includes('application/json') && to.length === 1 && typeof to[0] === 'string' && /^\\/(?![\\/\\\\])/.test(to[0])) {
 		const next = new URL(to[0], url);
 		if (next.origin === url.origin) return new Response(null, { status: 303, headers: { location: next.pathname + next.search + next.hash, ...HEADERS } });
 	}
