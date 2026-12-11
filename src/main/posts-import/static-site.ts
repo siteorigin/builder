@@ -402,10 +402,22 @@ function within(dir: string[], ref: string): string[] | null {
 const isLocal = (ref: string) => !!ref && !/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(ref.trim());
 
 /** What a stylesheet uses: the stylesheets it imports, and the files its `url()`s name, as written. */
-export function stylesheetRefs(css: string): { imports: string[]; urls: string[] } {
+export function stylesheetRefs(css: string): { imports: string[]; urls: string[]; conditional: string[] } {
   const text = css.replace(/\/\*[^]*?(?:\*\/|$)/g, '');
   const imports: string[] = [];
-  for (const m of text.matchAll(/@import\s+(?:url\(\s*)?["']?([^"')\s;]+)/gi)) imports.push(m[1]);
+  /** The imports that carry a media query (`@import "print.css" print;`): applied only where it matches. */
+  const conditional: string[] = [];
+  for (const m of text.matchAll(/@import\s+(?:url\(\s*)?["']?([^"')\s;]+)/gi)) {
+    imports.push(m[1]);
+    const end = m.index + m[0].length;
+    const semi = text.indexOf(';', end);
+    const rest = text
+      .slice(end, semi < 0 ? Math.min(text.length, end + 300) : Math.min(semi, end + 300))
+      .replace(/^["']?\s*\)?/, '')
+      .replace(/\blayer(?:\([^)]*\))?|\bsupports\((?:[^()]|\([^()]*\))*\)/gi, '')
+      .trim();
+    if (rest) conditional.push(m[1]);
+  }
   const urls: string[] = [];
   // An address unquoted holds no `(`, and the spaces after one are read once: `url(url(url(` and `url(` before a run of
   // spaces take no longer to read than their length.
@@ -413,7 +425,7 @@ export function stylesheetRefs(css: string): { imports: string[]; urls: string[]
     const ref = (m[1] ?? m[2] ?? m[3] ?? '').trim();
     if (ref && !imports.includes(ref)) urls.push(ref);
   }
-  return { imports, urls };
+  return { imports, urls, conditional };
 }
 
 /** A page found in the folder: where it is from the top, as segments and as a path. */
@@ -809,7 +821,8 @@ async function readSiteFiles(
         const segs = segmentsWithin(dir, splitHref(r).path);
         if (segs) {
           queue.push(segs.join('/'));
-          imported.push(segs.join('/'));
+          // A sheet imported only for a media query is kept, but its colors and fonts are not the site's.
+          if (!refs.conditional.includes(r)) imported.push(segs.join('/'));
         }
       }
     for (const r of refs.urls) {
@@ -850,11 +863,12 @@ async function readSiteFiles(
   // One that is reached again (linked by a page after another that imports it) counts where it was last reached.
   const sequence: string[] = [];
   for (const root of linked) {
-    const visited = new Set<string>();
+    const stack = new Set<string>();
     const place = (rel: string) => {
-      if (!declared.has(rel) || visited.has(rel)) return;
-      visited.add(rel);
+      if (!declared.has(rel) || stack.has(rel) || sequence.length >= MAX_SITE_FILES * 10) return;
+      stack.add(rel);
       for (const i of declared.get(rel)!.imports) place(i);
+      stack.delete(rel);
       sequence.push(rel);
     };
     place(root);

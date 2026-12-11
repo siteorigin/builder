@@ -96,8 +96,11 @@ function parenEnd(text: string, from: number): number {
   for (let i = from + 1; i < stop; i++) {
     if (++parenWork > MAX_PAREN_WORK) return from + 1;
     const c = text[i];
-    if (c === '"' || c === "'") i = stringEnd(text, i) - 1;
-    else if (c === '\\') i++;
+    if (c === '"' || c === "'") {
+      const end = stringEnd(text, i);
+      parenWork += end - i;
+      i = end - 1;
+    } else if (c === '\\') i++;
     else if (c === '(') depth++;
     else if (c === ')' && --depth === 0) return i + 1;
   }
@@ -290,15 +293,27 @@ function varParts(value: string): { name: string; fallback?: string } | null {
 type Vars = ReadonlyMap<string, readonly string[]>;
 
 /** `value` followed through the root's custom properties to a literal (a `var()` that is the whole value, its fallback used when it leads nowhere), or null. */
-function resolveVar(value: string, vars: Vars, depth = 0): string | null {
+function resolveVar(value: string, vars: Vars, memo: Map<string, string | null>, depth = 0): string | null {
   const parts = varParts(value);
   if (!parts) return /\b(?:var|env|attr|calc)\(/i.test(value) ? null : value.trim();
   if (depth >= MAX_VAR_DEPTH) return null;
-  for (const candidate of (vars.get(parts.name) ?? []).slice(0, MAX_CANDIDATES)) {
-    const lit = resolveVar(candidate, vars, depth + 1);
-    if (lit !== null && !/^(?:initial|inherit|unset|revert(?:-layer)?)$/i.test(lit)) return lit;
+  // Each custom property is followed once: a loop leads nowhere (its entry is null while it is being followed), and many
+  // properties naming the same one share its answer.
+  let got = memo.get(parts.name);
+  if (got === undefined) {
+    memo.set(parts.name, null);
+    got = null;
+    for (const candidate of (vars.get(parts.name) ?? []).slice(0, MAX_CANDIDATES)) {
+      const lit = resolveVar(candidate, vars, memo, depth + 1);
+      if (lit !== null && !/^(?:initial|inherit|unset|revert(?:-layer)?)$/i.test(lit)) {
+        got = lit;
+        break;
+      }
+    }
+    memo.set(parts.name, got);
   }
-  return parts.fallback !== undefined ? resolveVar(parts.fallback, vars, depth + 1) : null;
+  if (got !== null) return got;
+  return parts.fallback !== undefined ? resolveVar(parts.fallback, vars, memo, depth + 1) : null;
 }
 
 /** A CSS color as `#rrggbb`, or null for one with see-through or one that isn't a color the parser reads. */
@@ -364,6 +379,7 @@ export function brandTokenEntries(decls: CssDeclarations): ImportEntry[] {
     [...all].flatMap(([key, values]) => (key.startsWith('root:0:--') ? [[key.slice('root:0:'.length), values] as const] : []))
   );
   const seen = new Set<string>();
+  const memo = new Map<string, string | null>();
   const out: ImportEntry[] = [];
   const add = (id: string, path: string, type: 'color' | 'fontFamily', value: unknown, steps: string[]) => {
     if (seen.has(id)) return;
@@ -372,7 +388,7 @@ export function brandTokenEntries(decls: CssDeclarations): ImportEntry[] {
   };
   const color = (values: readonly string[] | undefined): string | null => {
     for (const v of (values ?? []).slice(0, MAX_CANDIDATES)) {
-      const lit = resolveVar(v, vars);
+      const lit = resolveVar(v, vars, memo);
       const hex = lit === null ? null : hexOf(lit);
       if (hex) return hex;
     }
@@ -380,7 +396,7 @@ export function brandTokenEntries(decls: CssDeclarations): ImportEntry[] {
   };
   const font = (values: readonly string[] | undefined): string[] | null => {
     for (const v of (values ?? []).slice(0, MAX_CANDIDATES)) {
-      const lit = resolveVar(v, vars);
+      const lit = resolveVar(v, vars, memo);
       const names = lit === null ? null : fontNames(lit);
       if (names) return names;
     }

@@ -394,6 +394,23 @@ describe('a website’s declared colors and fonts (#5513)', () => {
     expect(by['color.text']).toBe('#222222');
   });
 
+  it('leaves a sheet imported for a media query out, and counts a sheet imported again after an override last', async () => {
+    const root = tempSite({
+      'index.html': page.replace('css/site.css', 'a.css'),
+      'a.css':
+        '@import "base.css";\n@import "override.css";\n@import url(print.css) print;\n@import "base.css";\n@import "layered.css" layer(x) supports(display: grid);',
+      'base.css': 'body { color: #111 }',
+      'override.css': 'body { color: #222; background-color: #eee }',
+      'print.css': 'body { background-color: #000 }',
+      'layered.css': ':root { --brand: #123456 }'
+    });
+    const by = Object.fromEntries(((await readStaticSite(root, {})).brandTokens ?? []).map((e) => [e.segments.join('.'), e.value]));
+    expect(by).toEqual({ 'color.text': '#111111', 'color.background': '#eeeeee', 'color.brand': '#123456' });
+    expect(stylesheetRefs('@import "a.css" print; @import url("b.css") screen and (min-width: 1px); @import "c.css";').conditional).toEqual(
+      ['a.css', 'b.css']
+    );
+  });
+
   it('offers them in the plan and the preview, and sets them with one token.applyPreset only when applied', async () => {
     const root = tempSite({
       'index.html': page,

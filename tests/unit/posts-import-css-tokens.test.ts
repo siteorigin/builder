@@ -133,6 +133,15 @@ describe('reading a stylesheet’s declared colors and fonts (#5513)', () => {
     expect(Date.now() - started).toBeLessThan(5000);
   });
 
+  it('follows each custom property once, however many name a loop, and charges a long string against its budget', () => {
+    const loop = ':root { --a: var(--b); --a: var(--b); --a: var(--b); --b: var(--a); --b: var(--a); --b: var(--a) }';
+    const aliases = Array.from({ length: 3000 }, (_, i) => `--x${i}: var(--a);`).join(' ');
+    const started = Date.now();
+    expect(byId(`${loop} :root { ${aliases} } body { color: var(--x1) }`)).toEqual({});
+    expect(byId(`${'("'.repeat(2000)}${'x'.repeat(100_000)}" body { color: #fff }`)).toEqual({});
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
+
   it('leaves sizes and weights out of the fonts, and a number out of a family', () => {
     expect(byId(':root { --font-size-lg: 18px; --font-weight-bold: 700; --font-body: Georgia } body { font-family: 123 }')).toEqual({
       'font.body': ['Georgia']
