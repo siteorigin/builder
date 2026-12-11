@@ -103,12 +103,16 @@ export function deletedBranchNote(
 export const DESIGN_CHANGED =
   'The design on the canvas changed before publishing started, so nothing was published. Check it, then publish again.';
 
+/** The branch as a note names it: “the design branch “Coastal””, or “an untitled design branch” while it has no title. */
+const theBranch = (b: Pick<CanvasBranch, 'title'>): string =>
+  b.title.trim() ? `the design branch ${branchName(b)}` : 'an untitled design branch';
+
 /**
  * What Saved versions says above its form of the design a version saved now holds (#5438): the branch on the canvas,
  * or that the design there may be one's (canvasMayBeBranch). Null for the main design, which needs no word.
  */
 export function savingBranchNote(branch: Pick<CanvasBranch, 'title'> | null, maybe: boolean): string | null {
-  if (branch) return `A version saved now holds the design branch ${branchName(branch)}, which the canvas shows.`;
+  if (branch) return `A version saved now holds ${theBranch(branch)}, which the canvas shows.`;
   return maybe ? 'A version saved now holds the design on the canvas, which may be a design branch’s.' : null;
 }
 
@@ -117,7 +121,6 @@ export function savingBranchNote(branch: Pick<CanvasBranch, 'title'> | null, may
  * with the chat left on the conversation it has open. Null for the main design.
  */
 export function restoringBranchNote(branch: Pick<CanvasBranch, 'title'> | null, maybe: boolean): string | null {
-  if (branch)
-    return `Restoring it changes the design branch ${branchName(branch)}, which the canvas shows, without switching conversations.`;
+  if (branch) return `Restoring it changes ${theBranch(branch)}, which the canvas shows, without switching conversations.`;
   return maybe ? 'Restoring it changes the design on the canvas, which may be a design branch’s, without switching conversations.' : null;
 }

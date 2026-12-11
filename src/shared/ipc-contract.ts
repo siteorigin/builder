@@ -760,7 +760,7 @@ export const IPC = {
     'project.restoreVersionItem',
     str,
     int,
-    shape({ path: str, current: nullable(str), replace: opt(bool) }),
+    shape({ path: str, current: nullable(str), replace: opt(bool), designOwner: opt(nullable(str)) }),
     str
   ),
   'project:renameVersion': ch('project.renameVersion', str, str, str),

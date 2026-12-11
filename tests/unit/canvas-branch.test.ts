@@ -147,7 +147,10 @@ describe('savingBranchNote and restoringBranchNote (#5438)', () => {
     expect(restoringBranchNote({ title: 'Coastal' }, true)).toBe(
       'Restoring it changes the design branch “Coastal”, which the canvas shows, without switching conversations.'
     );
-    expect(savingBranchNote({ title: '  ' }, true)).toContain('an untitled branch');
+    expect(savingBranchNote({ title: '  ' }, true)).toBe('A version saved now holds an untitled design branch, which the canvas shows.');
+    expect(restoringBranchNote({ title: '' }, false)).toBe(
+      'Restoring it changes an untitled design branch, which the canvas shows, without switching conversations.'
+    );
   });
 
   it('say the design may be a branch’s while whose it is isn’t known, and nothing for the main design', () => {

@@ -40,7 +40,8 @@ const BRIDGE = `
   window.saves = [];
   const project = {
     reviewVersion: async () => ({ ok: true, review: { ...window.review, revision: window.reviewAt ?? 1 } }),
-    saveVersion: async (...args) => (window.saves.push(args), { ok: true, id: 'v2' })
+    saveVersion: async (...args) => (window.saves.push(args), { ok: true, id: 'v2' }),
+    restoreVersion: async (...args) => (window.saves.push(['restore', ...args]), { ok: true, revision: 2 })
   };
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) =>
@@ -170,6 +171,8 @@ describe.skipIf(!browserInstalled)('Saved versions names the design branch on th
     expect(await saving().textContent()).toBe('A version saved now holds the design branch “Coastal”, which the canvas shows.');
     // The Save button is described by it, so the branch is said as it is pressed.
     expect(await page.getByRole('button', { name: 'Save version' }).getAttribute('aria-describedby')).toBe('version-save-branch');
+    // And the name field, from which Enter saves.
+    expect(await page.getByRole('textbox', { name: 'Version name' }).getAttribute('aria-describedby')).toBe('version-save-branch');
 
     await reviewV1();
     expect(await restoring().textContent()).toBe(
@@ -186,6 +189,15 @@ describe.skipIf(!browserInstalled)('Saved versions names the design branch on th
     await page.getByRole('textbox', { name: 'Version name' }).fill('Coastal draft');
     await page.getByRole('button', { name: 'Save version' }).click();
     await expect.poll(() => page.evaluate('window.saves')).toEqual([['Coastal draft', 'w1', 4]]);
+  });
+
+  it('restores into the branch it named: Restore sends whose design the canvas showed as it was pressed', async () => {
+    await open({ designOwner: 'c_fork' });
+    await reviewV1();
+    await page.getByTestId('restore-version').click();
+    await expect
+      .poll(() => page.evaluate('window.saves'))
+      .toEqual([['restore', 'v1', 1, { files: [], replaced: [], others: [], designOwner: 'c_fork' }, 'w1']]);
   });
 
   it('follows a switch’s Undo and Redo while a review is open', async () => {
@@ -226,6 +238,16 @@ describe.skipIf(!browserInstalled)('Saved versions names the design branch on th
     expect(await saving().count()).toBe(0);
     expect(await page.getByRole('button', { name: 'Save version' }).getAttribute('aria-describedby')).toBeNull();
     await reviewV1();
+    expect(await restoring().count()).toBe(0);
+    expect(await page.locator('.version-review h3').getAttribute('aria-describedby')).toBe('version-review-when');
+    expect(await page.getByTestId('restore-version').getAttribute('aria-describedby')).toBeNull();
+  });
+
+  it('says nothing of what restoring changes once the site already matches the version', async () => {
+    await open({ designOwner: 'c_fork' });
+    await page.evaluate('window.review = { ...window.review, unchanged: true }');
+    await page.locator('li[data-version="v1"] [data-row-action="restore"]').click();
+    await page.getByText('Your site already matches this version.').waitFor();
     expect(await restoring().count()).toBe(0);
     expect(await page.locator('.version-review h3').getAttribute('aria-describedby')).toBe('version-review-when');
   });

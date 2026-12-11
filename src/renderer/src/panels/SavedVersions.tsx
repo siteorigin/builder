@@ -117,8 +117,11 @@ export function SavedVersionsPanel({
   // switch's Undo or Redo, or a switch held up while the chat shows another conversation, names the right one.
   const branch = useCanvasBranch();
   const maybeBranch = useStore((s) => !isRemoteShell(s) && canvasMayBeBranch(s));
-  const savingNote = savingBranchNote(branch, maybeBranch);
+  // Said only where it is shown: the form is hidden while the versions can't be read.
+  const savingNote = info?.problem ? null : savingBranchNote(branch, maybeBranch);
   const restoringNote = restoringBranchNote(branch, maybeBranch);
+  // The conversation whose design the notes name, sent with a restore: main restores nothing once another holds the site.
+  const canvasOwner = snap?.designOwner ?? null;
   const [name, setName] = useState('');
   const [busy, setBusyState] = useState(false);
   const setBusy = (b: boolean) => (setBusyState(b), onBusy(b));
@@ -264,6 +267,8 @@ export function SavedVersionsPanel({
     const key = getState().snapshot?.workspaceKey;
     if (!key || !open?.review || busy || blocked) return;
     const { version, review: seen } = open;
+    // The branch the review named as Restore was pressed (#5438).
+    const designOwner = canvasOwner;
     setBusy(true);
     setError(null);
     const problem = await settled();
@@ -271,7 +276,7 @@ export function SavedVersionsPanel({
     const r = problem
       ? { ok: false, message: problem }
       : await api.project
-          .restoreVersion(version.id, seen.revision, { files: seen.files, replaced: seen.replaced, others: seen.others }, key)
+          .restoreVersion(version.id, seen.revision, { files: seen.files, replaced: seen.replaced, others: seen.others, designOwner }, key)
           .catch((err: Error) => ({ ok: false, message: err.message }));
     setBusy(false);
     if (getState().snapshot?.workspaceKey !== key) return;
@@ -309,6 +314,8 @@ export function SavedVersionsPanel({
     const key = getState().snapshot?.workspaceKey;
     if (!key || !open?.review || busy || blocked || restoringNow.current) return;
     const { version, review: seen } = open;
+    // The branch the review named as Restore was pressed, before any question about a file (#5438).
+    const designOwner = canvasOwner;
     // Still this project, with this version's review shown: the author may have gone back, or on to another review,
     // while asked or while it ran (brought up to date in place, it is still the one; the restore says if it changed).
     const here = () => getState().snapshot?.workspaceKey === key && shownNow.current?.version.id === version.id;
@@ -343,7 +350,12 @@ export function SavedVersionsPanel({
       const r: RestoreVersionItemResult = problem
         ? { ok: false, message: problem }
         : await api.project
-            .restoreVersionItem(version.id, seen.revision, { path: item.path, current: item.current, ...(replace ? { replace } : {}) }, key)
+            .restoreVersionItem(
+              version.id,
+              seen.revision,
+              { path: item.path, current: item.current, ...(replace ? { replace } : {}), designOwner },
+              key
+            )
             .catch((err: Error) => ({ ok: false, message: err.message }));
       if (!here()) return;
       // The item changed since the review (a field still being typed in landed, say): show what restoring does now.
@@ -581,7 +593,7 @@ export function SavedVersionsPanel({
       <button
         className="btn btn-primary"
         data-testid="restore-version"
-        aria-describedby={restoringNote ? 'version-review-branch' : undefined}
+        aria-describedby={restoringNote && !r?.unchanged ? 'version-review-branch' : undefined}
         onClick={() => void restore()}
         disabled={!canRestore}
       >
@@ -637,7 +649,7 @@ export function SavedVersionsPanel({
           <h3
             ref={heading}
             tabIndex={-1}
-            aria-describedby={restoringNote ? 'version-review-when version-review-branch' : 'version-review-when'}
+            aria-describedby={restoringNote && !r?.unchanged ? 'version-review-when version-review-branch' : 'version-review-when'}
           >
             {open.version.auto ? <ArchiveRestore aria-hidden="true" /> : <Bookmark aria-hidden="true" />}
             <span>{open.version.name}</span>
@@ -649,7 +661,8 @@ export function SavedVersionsPanel({
               {reviewTwin && ` (${reviewTwin.precise}, ${reviewTwin.place})`}
             </p>
           </Tooltip>
-          {restoringNote && (
+          {/* Nothing to say of what restoring changes once the site already matches the version. */}
+          {restoringNote && !r?.unchanged && (
             <HistoryNote id="version-review-branch" tone="info" icon={<GitBranch aria-hidden="true" />}>
               <span data-testid="version-review-branch">{restoringNote}</span>
             </HistoryNote>
@@ -739,7 +752,7 @@ export function SavedVersionsPanel({
                 {movedOn && ' No saved version holds it as it is now.'}
               </p>
             )}
-            {!info?.problem && savingNote && (
+            {savingNote && (
               <HistoryNote id="version-save-branch" tone="info" icon={<GitBranch aria-hidden="true" />}>
                 <span data-testid="version-save-branch">{savingNote}</span>
               </HistoryNote>
@@ -749,6 +762,8 @@ export function SavedVersionsPanel({
                 ref={nameField}
                 className="input"
                 aria-label="Version name"
+                // Enter saves from here: the branch it saves is said with the field, as with the button.
+                aria-describedby={savingNote ? 'version-save-branch' : undefined}
                 data-autofocus={blocked || !openedHere ? undefined : true}
                 placeholder="Name, such as “Approved by client”"
                 maxLength={NAME_MAX}

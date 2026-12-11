@@ -48,6 +48,7 @@ import type {
   ProjectSnapshot,
   RecheckExportResult,
   RestoreVersionItemResult,
+  RestoreReviewed,
   RestoreVersionResult,
   RetrySaveResult,
   StorageInfo,
@@ -1413,12 +1414,7 @@ export class Controller {
     return this.editing.cancelVersionDiffs(key);
   }
 
-  restoreVersion(
-    id: string,
-    revision: number,
-    reviewed: { files: string[]; replaced: string[]; others?: string[] },
-    key: string
-  ): Promise<RestoreVersionResult> {
+  restoreVersion(id: string, revision: number, reviewed: RestoreReviewed, key: string): Promise<RestoreVersionResult> {
     return this.editing.restoreVersion(id, revision, reviewed, key);
   }
 

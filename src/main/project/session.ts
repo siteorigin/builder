@@ -25,6 +25,7 @@ import type {
   MissingAssetFiles,
   PackageUsage,
   RestoreVersionItemResult,
+  RestoreReviewed,
   RestoreVersionResult,
   RetrySaveResult,
   SavedCopy,
@@ -3886,11 +3887,7 @@ export class ProjectSession extends EventEmitter {
   matchingVersions(hashes: Map<string, { text: string; hash: string }>, stop: () => boolean): Promise<string[] | null> {
     return savedVersions.matchingVersions(this.host, hashes, stop);
   }
-  restoreVersion(
-    id: string,
-    expectedRevision: number,
-    reviewed?: { files: string[]; replaced: string[]; others?: string[] }
-  ): Promise<RestoreVersionResult> {
+  restoreVersion(id: string, expectedRevision: number, reviewed?: RestoreReviewed): Promise<RestoreVersionResult> {
     return savedVersions.restoreVersion(this.host, id, expectedRevision, reviewed);
   }
   restoreVersionForRun(

@@ -868,6 +868,20 @@ export interface VersionItemTarget {
   current: string | null;
   /** The author agreed to replace the media file there now with the version's. */
   replace?: boolean;
+  /** RestoreReviewed.designOwner. */
+  designOwner?: string | null;
+}
+
+/** What a saved version's review saw, which a restore of the whole version holds to. */
+export interface RestoreReviewed {
+  files: string[];
+  replaced: string[];
+  others?: string[];
+  /**
+   * The conversation whose design the editor named as the one restoring changes (ProjectSnapshot.designOwner, null for
+   * none), as Restore was pressed (#5438): another taking the site since, even with the same documents, is `stale`.
+   */
+  designOwner?: string | null;
 }
 
 export interface RestoreVersionItemResult {
@@ -5293,12 +5307,7 @@ export interface BuilderApi {
      * Restore saved version `id` as reviewed at `revision`, putting back the files the review listed: one Undo step for
      * the documents, after saving the work it replaces as a version. Anything else changed since is `stale`.
      */
-    restoreVersion(
-      id: string,
-      revision: number,
-      reviewed: { files: string[]; replaced: string[]; others?: string[] },
-      workspaceKey: string
-    ): Promise<RestoreVersionResult>;
+    restoreVersion(id: string, revision: number, reviewed: RestoreReviewed, workspaceKey: string): Promise<RestoreVersionResult>;
     /**
      * Put back one page, collection entry or media file of saved version `id` as reviewed at `revision` (#4619), leaving
      * the rest of the site as it is: a page or entry as one Undo step, a media file after saving the one it replaces as

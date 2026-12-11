@@ -10,6 +10,7 @@ import type {
   SavedInsertPlace,
   SavedInsertResult,
   RestoreVersionItemResult,
+  RestoreReviewed,
   RestoreVersionResult,
   StorageInfo,
   VersionDiff,
@@ -760,12 +761,7 @@ export class EditingCoordinator {
   }
 
   /** Restore saved version `id` as reviewed at `revision` with the `reviewed` files to put back, in the opening `key` only. */
-  async restoreVersion(
-    id: string,
-    revision: number,
-    reviewed: { files: string[]; replaced: string[]; others?: string[] },
-    key: string
-  ): Promise<RestoreVersionResult> {
+  async restoreVersion(id: string, revision: number, reviewed: RestoreReviewed, key: string): Promise<RestoreVersionResult> {
     const s = this.peers.lifecycle.openedAs(key);
     if (!s) return { ok: false, message: 'That project is no longer open.' };
     if (this.context.aiBusy()) return { ok: false, message: 'Wait for the AI to finish, then try again.' };
