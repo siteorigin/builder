@@ -27,7 +27,7 @@ import { basename, dirname, join, sep } from 'node:path';
 import type { ComponentDefinition, NodeTree, ProjectState } from '@shared/types';
 import { MIN_SECRET_LENGTH } from '@shared/sources';
 import { keptPublishedAddresses } from '@shared/collections';
-import { getTheme } from '@catalogue/index';
+import { siteTheme } from '@catalogue/index';
 import { redirectKey } from '@generator/checks';
 import { webMcpFormFile } from '@generator/index';
 import { creditedAuthorsOnly, publishedState } from '@engine/published-state';
@@ -722,7 +722,7 @@ export async function projectPublication(dir: string, state: ProjectState, day?:
       projectReadme(
         projected.site.name,
         false,
-        themeNotice(getTheme(projected.site.themeId), noticeFilesIn(dir), componentThemesNotice(projected)),
+        themeNotice(siteTheme(projected), noticeFilesIn(dir), componentThemesNotice(projected)),
         false,
         false,
         null,

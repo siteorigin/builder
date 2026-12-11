@@ -26,7 +26,7 @@
  * box's colour, as it would without the default.
  */
 import type { ElementDefault, ProjectState } from '@shared/types';
-import { getTheme } from '@catalogue/index';
+import { siteTheme } from '@catalogue/index';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { elementDefaults, OWN_INK, PLACED_LINK_CLASS, siteTypeVar } from '@shared/element-defaults';
 import { styleToCss, tokenVar } from '@shared/styles';
@@ -129,7 +129,7 @@ function elementDefaultsCss(state: ProjectState): string {
  * export and the component pictures (which compare it with the preview's) all read this one.
  */
 export function themeCss(state: ProjectState): string {
-  const theme = getTheme(state.site.themeId);
+  const theme = siteTheme(state);
   const base = theme.baseCss ?? '';
   const own = elementDefaultsCss(state);
   if (!own) return base;

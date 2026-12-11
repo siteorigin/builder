@@ -21,7 +21,7 @@ import {
 import { axesOf } from '@shared/variants';
 import { hasConditionalDefaults } from '@shared/prop-rules';
 import { pageDirection, pageLanguage, siteDirection, siteLanguage } from '@shared/languages';
-import { catalogueComponent, getTheme } from '@catalogue/index';
+import { catalogueComponent, siteTheme } from '@catalogue/index';
 import { namesFormFields } from '@shared/form-contract';
 import { defaultProps, installComponent } from '@engine/install';
 import { isFrozenThrough } from '@engine/draft';
@@ -123,7 +123,7 @@ function componentPreview(state: ProjectState, spec: ComponentPreviewSpec, opts:
     def = Object.hasOwn(state.components, spec.definitionId) ? state.components[spec.definitionId] : undefined;
     if (!def) return { error: `The project has no component "${spec.definitionId}".` };
   } else {
-    const source = catalogueComponent(state.site.themeId, spec.componentId!);
+    const source = catalogueComponent(state, spec.componentId!);
     if (!source) return { error: `The theme has no component "${spec.componentId}".` };
     // A catalogue component the project does not have yet is shown as adding it would make it: copied, with what it
     // depends on, into a copy of the documents that holds only the new components beside the project's own.
@@ -436,7 +436,7 @@ function previewMaker(shown: ProjectState): FileMaker {
   return (key, make) => {
     // Kept by key: the editor's styles (components.css#dev) differ from the site's.
     if (!key.startsWith('components.css') || !isFrozenThrough(shown)) return make(shown);
-    const theme = getTheme(shown.site.themeId);
+    const theme = siteTheme(shown);
     let known = componentStyles.get(shown);
     if (!known || known.theme !== theme) componentStyles.set(shown, (known = { theme, css: new Map() }));
     const kept = known.css.get(key);

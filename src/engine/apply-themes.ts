@@ -3,7 +3,7 @@ import { type ProjectState, type InstanceNode, type ComponentDefinition } from '
 import { collectionKind } from '@shared/collections';
 import { isDefaultLayout, defaultLayout, installLayoutComponents } from './collection-layouts';
 import { projectFontFamilies, siteChoosesFamily } from '@shared/fonts';
-import { listThemes, getTheme, themeLockEntry } from '@catalogue/index';
+import { listThemes, themeLockEntry, siteTheme } from '@catalogue/index';
 import { EngineError, fail, allTrees, instancesOf } from './tree';
 import { clone, componentLockEntry, definitionHash } from './install';
 import { dependentsOf } from './definitions';
@@ -22,7 +22,7 @@ export function themeApply(state: ProjectState, themeId: string, ctx: ApplyConte
   if (state.site.themeId === themeId) return {};
   // Only themes made as one family (the same component contracts, another look) take each other's place in a project.
   // Any other theme is a different design: a redesign starts a new project from it, carrying the content over.
-  const current = getTheme(state.site.themeId);
+  const current = siteTheme(state);
   if (!current.switchFamily || current.switchFamily !== theme.switchFamily)
     throw new EngineError(
       'CONFLICT',

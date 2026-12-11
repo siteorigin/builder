@@ -54,7 +54,7 @@ export function insertChoices(state: ProjectState, developerMode: boolean): Inse
       keywords: basicHay(b),
       spec: basicSpec(b)
     })),
-    ...catalogueEntries(state.site.themeId).map((e): InsertChoice => ({
+    ...catalogueEntries(state).map((e): InsertChoice => ({
       id: `ins:${e.componentId}`,
       name: e.name,
       kind: catalogueRole(state, e.componentId) === 'element' ? 'Block' : 'Section',

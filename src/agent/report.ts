@@ -924,7 +924,7 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         const was = motionSoFar ?? { entrance: 'none', speed: 'standard' };
         const fades = op.motion?.pageTransition === 'cross-fade';
         const turned = fades !== (was.pageTransition === 'cross-fade');
-        const theme = themeMotion(after.site.themeId);
+        const theme = themeMotion(after);
         motionSoFar = op.motion ? siteMotion({ motion: op.motion }) : theme;
         const sentence = !op.motion
           ? theme
@@ -1081,7 +1081,7 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
             ? componentName(res.definitionId)
             : op.definitionId
               ? componentName(op.definitionId)
-              : (catalogueComponent(after.site.themeId, op.componentId ?? '')?.name ?? 'another design');
+              : (catalogueComponent(after, op.componentId ?? '')?.name ?? 'another design');
         const lost = Array.isArray(res.dropped) ? res.dropped.filter((d): d is string => typeof d === 'string') : [];
         return plain(
           op,

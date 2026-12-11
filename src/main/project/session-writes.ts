@@ -1188,7 +1188,7 @@ export async function publishGeneratedNow(session: WritesHost, initial: boolean,
     const disk = await readBytesIfExists(safeJoin(session.dir, c.path));
     const h = disk === null ? null : sha(disk);
     if (h === null) nextFiles[c.path] = prev[c.path] ?? inflight[c.path];
-    else if (ours(c.path, h) && h === packFileInfo(c.pack, c.file)?.sha256) nextFiles[c.path] = h;
+    else if (ours(c.path, h) && h === packFileInfo(c.pack, c.file, c.digest)?.sha256) nextFiles[c.path] = h;
   };
   for (const c of fonts) {
     // Published last time from bytes that hash to what the pack lists for it now: the pack's validated bytes, held
@@ -1196,13 +1196,13 @@ export async function publishGeneratedNow(session: WritesHost, initial: boolean,
     // again; a copy that is anything else is decided only once the pack has been read and checked, as ever.
     // Named as the check below names it (safeJoinLooking): `resolve` is what it comes to for any path it accepts.
     const was = session.contentHashes.get(resolvePath(session.dir, c.path));
-    if (was?.content !== undefined && was.hash === packFileInfo(c.pack, c.file)?.sha256) {
+    if (was?.content !== undefined && was.hash === packFileInfo(c.pack, c.file, c.digest)?.sha256) {
       copies.set(c.path, was.content);
       held.set(c.path, c);
       continue;
     }
     try {
-      copies.set(c.path, await readPackFile(c.pack, c.file));
+      copies.set(c.path, await readPackFile(c.pack, c.file, c.digest));
     } catch (e) {
       await uncopied(c, e);
     }
@@ -1289,7 +1289,7 @@ export async function publishGeneratedNow(session: WritesHost, initial: boolean,
     // read and checked first, and one that cannot supply it now leaves the copy as a failed read of it would.
     const copy = held.get(path);
     if (copy) {
-      const failed = await readPackFile(copy.pack, copy.file).then(
+      const failed = await readPackFile(copy.pack, copy.file, copy.digest).then(
         () => null,
         (e: unknown) => ({ e })
       );

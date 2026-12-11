@@ -25,7 +25,7 @@ import { newId, stableHash } from '@shared/ids';
 import { fillSiteName } from '@shared/site-name';
 import { recordedVariation } from '@shared/style-variation';
 import { withStartTree } from '@shared/start-styles';
-import { findTheme, getTheme } from '@catalogue/index';
+import { findTheme, siteTheme } from '@catalogue/index';
 import type { ThemePack } from '@catalogue/pack';
 import {
   CONTENT_REF_RE,
@@ -297,7 +297,7 @@ export function placeTreeIds(
 
 /** The installed theme a piece of content comes from: the site's theme unless another is named. */
 export function contentPack(state: ProjectState, packId?: string): ThemePack {
-  if (!packId || packId === state.site.themeId) return getTheme(state.site.themeId);
+  if (!packId || packId === state.site.themeId) return siteTheme(state);
   return findTheme(packId) ?? fail(`The theme "${packId}" is not installed.`);
 }
 

@@ -7,7 +7,7 @@ import {
   type ProjectState,
   type SiteMotion
 } from '@shared/types';
-import { findTheme } from '@catalogue/index';
+import { findSiteTheme } from '@catalogue/index';
 import { resolveSiteMotion, themeMotion } from '@catalogue/motion';
 import type { ReactNode } from 'react';
 import { commitOps, getState, shownAt, toast } from '../store';
@@ -76,8 +76,8 @@ export type MotionReset = (props: { label: string; theme: string; onReset: () =>
 export function SiteMotionControls({ state, reset }: { state: ProjectState; reset: MotionReset }) {
   const resolved = resolveSiteMotion(state);
   const motion = resolved?.motion ?? UNSET;
-  const theme = themeMotion(state.site.themeId);
-  const themeName = findTheme(state.site.themeId)?.name ?? 'the theme';
+  const theme = themeMotion(state);
+  const themeName = findSiteTheme(state)?.name ?? 'the theme';
   return (
     // A row to Site styles' reset: once the reset mark goes, focus moves to the entrance's select.
     <div className="ss-group ss-motion" data-ss-row>

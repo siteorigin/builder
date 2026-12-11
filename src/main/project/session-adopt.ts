@@ -30,7 +30,7 @@ import {
   type VariationStamp
 } from '@shared/variation-adopt';
 import type { DesignDiff } from '@shared/design-diff';
-import { getTheme, themePinProblem } from '@catalogue/index';
+import { themePinProblem, siteTheme } from '@catalogue/index';
 import { presetById } from '@shared/element-presets';
 import { CONTENT_MODE_UNLOCK, contentModeOn } from '@pipeline/content-mode';
 import { introducedDiagnostics, refusalText } from '@pipeline/validate';
@@ -477,7 +477,7 @@ function carriedNames(
   source: ProjectState,
   ids: { components: string[]; assets: string[]; tokens: string[]; presets?: string[] }
 ) {
-  const theme = getTheme(source.site.themeId).tokens;
+  const theme = siteTheme(source).tokens;
   const tokenLabel = (id: string) => source.tokens.custom.find((t) => t.id === id)?.label ?? theme.find((t) => t.id === id)?.label ?? id;
   const out: VariationCarried = {
     components: ids.components.map((id) => next.components[id]?.name ?? id),

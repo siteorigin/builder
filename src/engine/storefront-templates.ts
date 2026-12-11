@@ -12,7 +12,7 @@
  */
 import type { ComponentDefinition, InstanceNode, ProjectState, PropSchema, SiteDoc } from '@shared/types';
 import { SCHEMA_VERSION } from '@shared/types';
-import { defaultTheme, findTheme, packsGeneration, type ThemePack } from '@catalogue/index';
+import { defaultTheme, findSiteTheme, packsGeneration, type ThemePack } from '@catalogue/index';
 import { installComponent } from './install';
 import { isShopifyConnection } from '@shared/shopify/connection';
 import type { CatalogueKind } from '@shared/storefront/routes';
@@ -151,7 +151,10 @@ const takesPageProduct = (def: ComponentDefinition | undefined): def is Componen
  * else the default theme's (a site may place any installed theme's components), else none, and the template shows the
  * product without buying it. Null for the Collection template, which has none.
  */
-function buyControls(state: Pick<ProjectState, 'site'>, kind: CatalogueKind): { pack: ThemePack; def: ComponentDefinition } | null {
+function buyControls(
+  state: Pick<ProjectState, 'site'> & Partial<Pick<ProjectState, 'themeLock'>>,
+  kind: CatalogueKind
+): { pack: ThemePack; def: ComponentDefinition } | null {
   if (kind !== 'product') return null;
   let fallback: ThemePack | undefined;
   try {
@@ -159,7 +162,8 @@ function buyControls(state: Pick<ProjectState, 'site'>, kind: CatalogueKind): { 
   } catch {
     // No packs are loaded: there is nothing to place.
   }
-  for (const pack of [findTheme(state.site.themeId), fallback]) {
+  // The site's own theme's from the release the project adopted (#5351).
+  for (const pack of [findSiteTheme(state), fallback]) {
     const def = pack?.components.find((c) => c.componentId === BUY_CONTROLS);
     if (pack && takesPageProduct(def)) return { pack, def };
   }

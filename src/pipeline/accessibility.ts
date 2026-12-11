@@ -4,7 +4,7 @@
  * no words, a link or button with no name, a video with no title or none its player can play). Warnings only: they
  * never stop a save or an export.
  */
-import { getTheme } from '@catalogue/index';
+import { siteTheme } from '@catalogue/index';
 import { evaluatePairs, formatRatio, isFailing } from '@shared/contrast';
 import { ELEMENT_PAIR_PREFIX, elementContrastPairs } from '@shared/element-defaults';
 import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
@@ -51,7 +51,7 @@ export function contrastPlaceOf(site: string | undefined): { scheme: PaletteSche
  */
 export function paletteContrastDiagnostics(state: ProjectState): Diagnostic[] {
   // The theme's pairs, and those the site's element defaults make (#5386).
-  const themePairs = getTheme(state.site.themeId).contrastPairs ?? [];
+  const themePairs = siteTheme(state).contrastPairs ?? [];
   const pairs = [...themePairs, ...elementContrastPairs(state.tokens, effectiveTokens(state), themePairs)];
   if (!pairs.length) return [];
   const dual = hasDarkPalette(state.tokens);

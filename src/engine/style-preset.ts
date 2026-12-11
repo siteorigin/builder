@@ -20,7 +20,7 @@ import type { PresetStyles } from '@shared/style-preset';
 import { TEXT_VAR_SUFFIXES, tokenVar, tokenVarNames } from '@shared/styles';
 import { hasDarkPalette, colorSchemeMode } from '@shared/color-scheme';
 import { sameValue } from '@shared/same';
-import { getTheme } from '@catalogue/index';
+import { siteTheme } from '@catalogue/index';
 import { resolveFontStack } from '@catalogue/fonts';
 import { effectiveTokens } from './effective-tokens';
 import { declaredTokens, tokenLoopIn } from './tokens';
@@ -198,7 +198,7 @@ function placeCustom(state: ProjectState, styles: PresetStyles) {
   const reads = (t: TokenDef) => refsOf([t.value, darkOf(t)], ownVars).filter((r) => r !== t.id && groups.has(r));
   // One reading, in either palette, a theme style this theme lacks or has as another kind is left out, never placed: a
   // copy would take links from the site's own, and a style here under its ID would be another style.
-  const theme = getTheme(state.site.themeId);
+  const theme = siteTheme(state);
   const themeById = new Map(theme.tokens.map((x) => [x.id, x]));
   const savedVars = varsOf([...styles.custom, ...Object.entries(styles.themeTokens).map(([id, x]) => ({ id, group: x.group }))]);
   const misfit = (t: TokenDef): string | null => {
@@ -335,7 +335,7 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
   const beforeTokens = structuredClone(state.tokens);
   const beforeLight = resolvedValues(state, 'light');
   const beforeDark = hasDarkPalette(state.tokens) ? resolvedValues(state, 'dark') : null;
-  const theme = getTheme(state.site.themeId);
+  const theme = siteTheme(state);
   const themeTokens = new Map(theme.tokens.map((t) => [t.id, t]));
   const { ids, reused, label: newLabel, groups, unfit } = placeCustom(state, styles);
   const remap = <T>(v: T): T => remapValue(v, ids, groups);
@@ -701,7 +701,7 @@ export function previewStylePreset(state: ProjectState, styles: PresetStyles): P
 
 /** A site's styles as a saved style keeps them (see shared/style-preset.ts). */
 export function captureStylePreset(state: ProjectState): PresetStyles {
-  const theme = getTheme(state.site.themeId).tokens;
+  const theme = siteTheme(state).tokens;
   const byId = new Map(theme.map((t) => [t.id, t]));
   const t = state.tokens;
   const overrides: Record<string, TokenValue> = {};

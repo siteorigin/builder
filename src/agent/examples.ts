@@ -1,6 +1,6 @@
 /** Keyword retrieval over the theme's worked examples (ai-profile), checked against the real catalogue. */
 import type { ComponentDefinition, ProjectState } from '@shared/types';
-import { catalogueComponent, getTheme } from '@catalogue/index';
+import { catalogueComponent, siteTheme } from '@catalogue/index';
 import type { AiExample } from '@catalogue/pack';
 import { declaredTokens } from '@engine/tokens';
 import { checkProps, chooseVariants, focusedListing, shopComponentOffered, type FieldIssue } from './macros';
@@ -12,7 +12,7 @@ import { hasCollections, listsEntries } from '@shared/entry-feed';
  * copy when it has one (it may predate the theme's current version), otherwise the theme's.
  */
 export function checkExample(state: ProjectState, ex: AiExample, focused = false): FieldIssue[] {
-  const themed: ComponentDefinition | undefined = catalogueComponent(state.site.themeId, ex.componentId);
+  const themed: ComponentDefinition | undefined = catalogueComponent(state, ex.componentId);
   const installed = themed && Object.hasOwn(state.components, themed.id) ? state.components[themed.id] : themed;
   // A small model's page tool may leave the section, or the option the example picks, out (focusedListing).
   const def = installed && focused ? focusedListing(state, installed) : installed;
@@ -31,18 +31,17 @@ const words = (text: string) => new Set(text.toLowerCase().match(/[a-z0-9]+/g) ?
 export function retrieveExamples(state: ProjectState, request: string, limit = 3, focused = false, offerShop = true): AiExample[] {
   const asked = words(request);
   return (
-    (getTheme(state.site.themeId).aiProfile.examples ?? [])
+    (siteTheme(state).aiProfile.examples ?? [])
       .map((ex, order) => ({ ex, order, score: ex.keywords.reduce((n, k) => n + (asked.has(k) ? 1 : 0), 0) }))
       .filter((x) => x.score > 0)
       .sort((a, b) => b.score - a.score || a.order - b.order)
       .filter((x, i, all) => all.findIndex((y) => y.ex.componentId === x.ex.componentId) === i)
       .filter(
         (x) =>
-          shopComponentOffered(state, catalogueComponent(state.site.themeId, x.ex.componentId), offerShop) &&
-          !checkExample(state, x.ex, focused).length
+          shopComponentOffered(state, catalogueComponent(state, x.ex.componentId), offerShop) && !checkExample(state, x.ex, focused).length
       )
       // A section that lists posts is suggested once the project has a collection, as the page tool offers it.
-      .filter((x) => hasCollections(state) || !listsEntries(catalogueComponent(state.site.themeId, x.ex.componentId) ?? { properties: {} }))
+      .filter((x) => hasCollections(state) || !listsEntries(catalogueComponent(state, x.ex.componentId) ?? { properties: {} }))
       .slice(0, limit)
       .map((x) => x.ex)
   );
@@ -51,9 +50,7 @@ export function retrieveExamples(state: ProjectState, request: string, limit = 3
 /** The examples of one component, for its read_component result. */
 export function examplesFor(state: ProjectState, componentId: string | undefined): AiExample[] {
   if (!componentId) return [];
-  return (getTheme(state.site.themeId).aiProfile.examples ?? []).filter(
-    (ex) => ex.componentId === componentId && !checkExample(state, ex).length
-  );
+  return (siteTheme(state).aiProfile.examples ?? []).filter((ex) => ex.componentId === componentId && !checkExample(state, ex).length);
 }
 
 /** The compact form shown to the model: a ready-to-send section. */
@@ -430,7 +427,7 @@ function blocksPlaceable(state: ProjectState, b: ComponentBlueprint): boolean {
   const own = new Map((b.args.properties ?? []).map((p) => [p.name, p.type]));
   return (b.args.nodes ?? []).every((n) => {
     if (n.kind !== 'instance' || n.componentId === undefined) return true;
-    const themed = catalogueComponent(state.site.themeId, n.componentId);
+    const themed = catalogueComponent(state, n.componentId);
     const def = themed && Object.hasOwn(state.components, themed.id) ? state.components[themed.id] : themed;
     return (
       !!def &&

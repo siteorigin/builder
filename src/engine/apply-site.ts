@@ -55,7 +55,7 @@ import { hasCode, headCodeProblem, codeProblemText, globalCssProblem } from '@sh
 import { isIntegrationId, integration, integrationFieldProblem } from '@shared/integrations';
 import { VERIFICATION_SERVICES, readVerification, verificationService } from '@shared/site-verification';
 import { collectionIndexRoutes } from '@shared/archives';
-import { getTheme } from '@catalogue/index';
+import { siteTheme } from '@catalogue/index';
 import { installedFonts, resolveFontStack } from '@catalogue/fonts';
 import { DEFAULT_FONT_DISPLAY, FONT_DISPLAYS, MAX_FONT_STACK, fontDisplayKey, isFontDisplay, projectFontFamilies } from '@shared/fonts';
 import { isDraftPage } from './published-state';
@@ -204,7 +204,7 @@ export function tokenSetDark(state: ProjectState, op: Op<'token.set'>): OpResult
 
 /** A dark palette made from the light one as it stands. */
 export function madeDarkPalette(state: ProjectState) {
-  const theme = getTheme(state.site.themeId);
+  const theme = siteTheme(state);
   return deriveDarkPalette(effectiveTokens(state), theme.tokens, theme.contrastPairs ?? []);
 }
 
@@ -216,7 +216,7 @@ export function madeDarkPalette(state: ProjectState) {
  * too, so it shows its theme's again (catalogue/motion.ts).
  */
 export function tokenResetAll(state: ProjectState): OpResult {
-  for (const t of getTheme(state.site.themeId).tokens) delete state.tokens.overrides[t.id];
+  for (const t of siteTheme(state).tokens) delete state.tokens.overrides[t.id];
   delete state.tokens.motion;
   delete state.tokens.fontDisplay;
   delete state.tokens.elementDefaults;
@@ -360,7 +360,7 @@ function tokenSetLiteral(state: ProjectState, tdef: TokenDef, v: unknown, carrie
     if (!v || typeof v !== 'object' || Array.isArray(v)) fail('Text styles need { family, size, lineHeight, weight, tracking }.');
     // A text style saved as a link to another (hand-edited, or from an older version) starts from what it is
     // written out with: the text style it follows, or the theme's own metrics when the link leads nowhere.
-    const declared = getTheme(state.site.themeId).tokens.find((t) => t.id === id)?.value;
+    const declared = siteTheme(state).tokens.find((t) => t.id === id)?.value;
     const cur = textStyleValue(effectiveTokens(state), id, declared) ?? undefined;
     // Only the text-style keys are kept, so nothing else can change how the style is written out.
     const merged: Record<string, unknown> = Object.fromEntries(
@@ -458,7 +458,7 @@ function tokenSetLiteral(state: ProjectState, tdef: TokenDef, v: unknown, carrie
 export function customToken(state: ProjectState, tokenId: string): TokenDef {
   const t = state.tokens.custom.find((x) => x.id === tokenId);
   if (t) return t;
-  if (getTheme(state.site.themeId).tokens.some((x) => x.id === tokenId))
+  if (siteTheme(state).tokens.some((x) => x.id === tokenId))
     fail(`"${tokenId}" belongs to the theme. Only your own site styles can be renamed or removed.`);
   fail(`Token "${tokenId}" does not exist.`);
 }
@@ -545,7 +545,7 @@ export function tokenRemove(state: ProjectState, op: Op<'token.remove'>): OpResu
       );
     const darkMap = state.tokens.darkOverrides;
     // A dark palette never made yet makes the theme's own colours when it is first turned on: none is kept for them.
-    const theme = state.tokens.darkPending ? new Set(getTheme(state.site.themeId).tokens.map((x) => x.id)) : null;
+    const theme = state.tokens.darkPending ? new Set(siteTheme(state).tokens.map((x) => x.id)) : null;
     forEachTokenRef(state, (id, site) => {
       if (id !== t.id) return;
       // A colour whose light value followed it, and has no dark value of its own, followed it in the dark palette too.

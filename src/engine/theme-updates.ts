@@ -14,7 +14,7 @@ import type { ComponentDefinition, GraphNode, InstanceNode, NodeTree, OwnerRef, 
 import { conditionRef, repeatProp, isBinding, isBindingRef, sameValueType, slotChildren, slotFallback } from '@shared/types';
 import type { Op } from '@shared/ops';
 import type { ApplyContext } from './apply-types';
-import { findTheme, getTheme, themeLockEntry } from '@catalogue/index';
+import { findTheme, getTheme, themeLockEntry, findSiteTheme } from '@catalogue/index';
 import { PACK_VERSION_RE, comparePackVersions, type ThemePack } from '@catalogue/pack';
 import { definitionHash } from '@shared/definition-hash';
 import { variantOptions } from '@shared/variants';
@@ -645,8 +645,12 @@ export function themeRefresh(
     state.components[id] = clone(next);
     state.themeLock.components[id] = componentLockEntry(pack, next);
   }
-  // The lock's pack version says the whole installed set is current, so it moves only once nothing is left behind.
+  // The lock's pack version says the whole installed set is current, so it moves only once nothing is left behind. And
+  // never off a release the project adopted that is still here (#5351): the lock names the release the whole site is
+  // styled with, which taking its components' updates doesn't change.
   const left = themeUpdates(state, codeNames);
-  if (!left.available.length && !left.kept.length) state.themeLock.theme = themeLockEntry(theme, state.themeLock.theme);
+  const adopted = findSiteTheme(state);
+  if (!left.available.length && !left.kept.length && (!adopted || adopted === theme))
+    state.themeLock.theme = themeLockEntry(theme, state.themeLock.theme);
   return { updated: targets, kept: updates.kept };
 }

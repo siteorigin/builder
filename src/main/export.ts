@@ -31,7 +31,7 @@ import { declaredDirection, declaredLanguage, pageDirection, pageLanguage, sameL
 import { HOST_TOOL_VERSIONS, type HostToolsHost } from '@shared/starter-packages';
 import { publicUrl } from '@shared/public-url';
 import { BUNDLED_SAMPLE_LICENSE } from '@catalogue/content';
-import { adoptedRelease, findTheme, getTheme, installedThemeRequirement, listThemes, type ThemePack } from '@catalogue/index';
+import { findSiteTheme, findTheme, installedThemeRequirement, listThemes, type ThemePack, siteTheme } from '@catalogue/index';
 import { shippedReleases } from '@engine/shipped-copy';
 import { codeNeeds } from '@engine/definitions';
 import {
@@ -2776,7 +2776,9 @@ async function writeSyncTheme(dest: string, state: ProjectState | null): Promise
   }
   // A file of the author's own at that name stays theirs: the sync then has no theme, and says so.
   if (there !== null && note !== SYNC_THEME_NOTE) return false;
-  const pack = state?.site ? findTheme(state.site.themeId) : undefined;
+  // The release the project adopted (#5351), so the sync makes its pages as the app does, and the file stays the same
+  // when a newer release of its theme installs.
+  const pack = state?.site ? findSiteTheme(state) : undefined;
   if (pack) {
     // How the theme was installed on this computer is no part of it: the file stays the same whichever way it came.
     const data = ({ previews: _previews, installOrigin: _origin, ...theme }: ThemePack) => (void [_previews, _origin], theme);
@@ -2787,20 +2789,15 @@ async function writeSyncTheme(dest: string, state: ProjectState | null): Promise
       .sort()
       .flatMap((id) => findTheme(id) ?? [])
       .map((t) => ({ ...data(t), components: t.components.filter((c) => used.some((d) => d.id === c.id)) }));
-    // The release the project adopted, when a newer one of its theme is the one the pages are made with (#5350): what
-    // the sync checks the project's theme lock against.
-    const adopted = adoptedRelease(state!);
-    // Every other release kept beside a newer one that a section of the project is exactly from (#5352), of only the
-    // sections the project uses, so the sync reads them against their own release as the app does: their outlines and
-    // plain-HTML pages. One whose theme's newer release didn't load this time too.
+    // Every other release that a section of the project is exactly from (#5352), of only the sections the project uses,
+    // so the sync reads them against their own release as the app does: their outlines and plain-HTML pages. One kept
+    // beside a newer release, one whose theme's newer release didn't load this time, and a newer release of the site's
+    // own theme a section was updated to while the site stays on the release it adopted.
     const sectionReleases = [...new Set(used.flatMap((d) => shippedReleases(d)))]
-      .filter((t) => t !== adopted && !!t.digest && findTheme(t.id) !== t)
+      .filter((t) => !!t.digest && t !== (t.id === pack.id ? pack : findTheme(t.id)))
       .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : a.digest! < b.digest! ? -1 : 1))
       .map((t) => ({ ...data(t), components: t.components.filter((c) => used.some((d) => d.id === c.id)) }));
-    const kept = {
-      ...(adopted && adopted !== pack ? { adopted: data(adopted) } : {}),
-      ...(sectionReleases.length ? { kept: sectionReleases } : {})
-    };
+    const kept = sectionReleases.length ? { kept: sectionReleases } : {};
     await fs.writeFile(file, toJson({ note: SYNC_THEME_NOTE, theme: data(pack), ...(others.length ? { others } : {}), ...kept }));
     return true;
   }
@@ -2957,7 +2954,7 @@ export async function finishExportedSource(
       projectReadme(
         state.site.name,
         publicationPlan(state).drafts.length > 0,
-        themeNotice(getTheme(state.site.themeId), noticeFilesIn(dest), componentThemesNotice(state)),
+        themeNotice(siteTheme(state), noticeFilesIn(dest), componentThemesNotice(state)),
         siteEntries(state).some((e) => isDraftEntry(e.entry)),
         syncs,
         installedThemeRequirement(state),
@@ -3345,7 +3342,7 @@ const COMPONENT_THEMES_TAIL = " A component's own license is in its `license` fi
  * notice already names.
  */
 export function componentThemesNotice(state: ProjectState): string {
-  const site = getTheme(state.site.themeId);
+  const site = siteTheme(state);
   const found = new Map<string, string>();
   for (const def of Object.values(state.components)) {
     const pack = def.provenance?.pack;

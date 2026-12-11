@@ -13,7 +13,7 @@ import {
   tokenVar,
   validateStyleValue
 } from '@shared/styles';
-import { getTheme } from '@catalogue/index';
+import { siteTheme, packFileDigest } from '@catalogue/index';
 import { normalSettings } from '@shared/font-features';
 import { fontFamilies, usedPackFonts } from '@catalogue/fonts';
 import { fontDisplayFor, fontFaceCss, fontLicenseNotice, fontsInUse, fontUnicodeRange, projectFontFamilies } from '@shared/fonts';
@@ -34,7 +34,7 @@ export const inComment = (text: string) => text.replace(/\*\//g, '* /');
 /** The theme's font tokens, which name the families a site's text is set in without being called font.*. */
 const themeFontTokens = (state: ProjectState) =>
   new Set(
-    getTheme(state.site.themeId)
+    siteTheme(state)
       .tokens.filter((t) => t.group === 'font')
       .map((t) => t.id)
   );
@@ -61,6 +61,8 @@ export interface PackFileCopy {
   path: string;
   pack: string;
   file: string;
+  /** The release the file is read from, when the project adopted one by its digest (#5351): never a newer release's file. */
+  digest?: string;
 }
 
 /**
@@ -69,9 +71,18 @@ export interface PackFileCopy {
  * very state used, the fonts it worked out for the state are taken as they are, rather than worked out again.
  */
 export function packFileCopies(state: ProjectState, cache?: GenerationCache): PackFileCopy[] {
-  const pack = getTheme(state.site.themeId).id;
+  const theme = siteTheme(state);
+  const pack = theme.id;
+  const digest = packFileDigest(theme);
   const fonts = cache?.derivedFor<ReturnType<typeof usedFonts>>(websiteState(state), USED_FONTS) ?? usedFonts(state);
-  return fonts.flatMap((f) => f.faces.map((face) => ({ path: `${FONTS_DIR}/${face.file.slice('fonts/'.length)}`, pack, file: face.file })));
+  return fonts.flatMap((f) =>
+    f.faces.map((face) => ({
+      path: `${FONTS_DIR}/${face.file.slice('fonts/'.length)}`,
+      pack,
+      file: face.file,
+      ...(digest ? { digest } : {})
+    }))
+  );
 }
 
 /** @font-face rules for the theme fonts the site uses, served from the copies under FONTS_DIR. */
@@ -85,7 +96,7 @@ function packFontFaceCss(state: ProjectState): string {
         `@font-face {\n\tfont-family: '${f.family}';\n\tfont-style: ${face.style};\n\tfont-display: ${display};\n\tfont-weight: ${face.weight};\n\tsrc: url('../fonts/${face.file.slice('fonts/'.length)}') format('${face.format}');${face.unicodeRange ? `\n\tunicode-range: ${face.unicodeRange};` : ''}\n}`
     );
   });
-  return `/* Fonts from the ${inComment(getTheme(state.site.themeId).name)} theme. Licences: ../fonts/NOTICE.txt */\n${rules.join('\n')}\n\n`;
+  return `/* Fonts from the ${inComment(siteTheme(state).name)} theme. Licences: ../fonts/NOTICE.txt */\n${rules.join('\n')}\n\n`;
 }
 
 /**
@@ -147,7 +158,7 @@ const familyKey = (family: string) => family.replace(/\s+/g, ' ').toLowerCase();
  */
 function firstViewFaces(state: ProjectState, faceFor: (stack: string, weight: number) => string | undefined): string[] {
   const tokens = effectiveTokens(state);
-  const theme = getTheme(state.site.themeId);
+  const theme = siteTheme(state);
   const headings = HEADING_STYLES.map((id) => {
     const metrics = textMetrics(tokens, id, theme.tokens.find((t) => t.id === id)?.value);
     if (!metrics) return undefined;
@@ -195,7 +206,7 @@ function themeFontSections(state: ProjectState): string | null {
 /** The licence notices of the theme fonts the site ships, beside their files in the source. */
 export function generateFontNotice(state: ProjectState): string | null {
   const sections = themeFontSections(state);
-  return sections && `Fonts in this folder come with the ${getTheme(state.site.themeId).name} theme.\n\n${sections}`;
+  return sections && `Fonts in this folder come with the ${siteTheme(state).name} theme.\n\n${sections}`;
 }
 
 /**
@@ -207,8 +218,7 @@ export function generateFontLicenses(state: ProjectState): string | null {
   const theme = themeFontSections(state);
   const library = fontLicenseNotice(state, themeFontTokens(state));
   const parts = [
-    theme &&
-      `Fonts this site serves that come with the ${getTheme(state.site.themeId).name} theme, with the license each comes with.\n\n${theme}`,
+    theme && `Fonts this site serves that come with the ${siteTheme(state).name} theme, with the license each comes with.\n\n${theme}`,
     library
   ];
   return parts.filter((p): p is string => !!p).join('\n') || null;
@@ -233,7 +243,7 @@ export function tokenDeclarations(state: ProjectState): {
     if (safeDecl(`${name}: ${value}`)) root.push([name, value]);
   };
   const tokens = effectiveTokens(state);
-  const theme = getTheme(state.site.themeId);
+  const theme = siteTheme(state);
   for (const t of tokens) {
     const name = tokenVar(t.id);
     let value = t.value;

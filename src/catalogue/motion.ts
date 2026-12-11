@@ -6,7 +6,7 @@
  */
 import { siteMotion } from '@shared/motion';
 import type { ProjectState, SiteMotion } from '@shared/types';
-import { findTheme } from './index';
+import { findSiteTheme } from './index';
 
 export interface ResolvedSiteMotion {
   motion: SiteMotion;
@@ -14,18 +14,24 @@ export interface ResolvedSiteMotion {
   source: 'site' | 'theme';
 }
 
-/** The motion style the theme with this ID declares, when it is installed and declares one the editor knows. */
-export function themeMotion(themeId: string): SiteMotion | undefined {
-  return siteMotion({ motion: findTheme(themeId)?.defaults?.motion });
+/** A site, as far as which release of its theme it is on (findSiteTheme). */
+type OnTheme = Pick<ProjectState, 'site'> & Partial<Pick<ProjectState, 'themeLock'>>;
+
+/**
+ * The motion style the site's theme declares, when it is installed and declares one the editor knows: the release the
+ * project adopted's (#5351), not a newer one installed since.
+ */
+export function themeMotion(state: OnTheme): SiteMotion | undefined {
+  return siteMotion({ motion: findSiteTheme(state)?.defaults?.motion });
 }
 
 /** The site's motion style and where it comes from, or undefined when neither the site nor its theme has one. */
-export function resolveSiteMotion(state: Pick<ProjectState, 'site' | 'tokens'>): ResolvedSiteMotion | undefined {
+export function resolveSiteMotion(state: OnTheme & Pick<ProjectState, 'tokens'>): ResolvedSiteMotion | undefined {
   const own = siteMotion(state.tokens);
   if (own) return { motion: own, source: 'site' };
-  const theme = themeMotion(state.site.themeId);
+  const theme = themeMotion(state);
   return theme ? { motion: theme, source: 'theme' } : undefined;
 }
 
 /** The motion style the site shows, its own or its theme's. */
-export const effectiveMotion = (state: Pick<ProjectState, 'site' | 'tokens'>): SiteMotion | undefined => resolveSiteMotion(state)?.motion;
+export const effectiveMotion = (state: OnTheme & Pick<ProjectState, 'tokens'>): SiteMotion | undefined => resolveSiteMotion(state)?.motion;

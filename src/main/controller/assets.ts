@@ -63,7 +63,7 @@ import { createHash } from 'node:crypto';
 import { readAtMost } from '../regular-file';
 import { FONT_FAMILY_RE, isValidFontAsset } from '@shared/fonts';
 import { themeFontSampleFace } from '@catalogue/fonts';
-import { getTheme } from '@catalogue/index';
+import { siteTheme, packFileDigest } from '@catalogue/index';
 import { readPackFile } from '../packs/files';
 import { LibraryImageReader } from '../project/library-image';
 import { perf, timed } from '../perf';
@@ -787,11 +787,11 @@ export class AssetCoordinator {
       const bytes = await readProjectFont(s.dir, a);
       face({ ...a.font!, unicodeRange: a.fontSource?.unicodeRange }, bytes && (await typographyOf(bytes)));
     }
-    const theme = getTheme(s.state.site.themeId);
+    const theme = siteTheme(s.state);
     for (const f of installedFonts(s.state)) {
       if (familyKey(f.family) !== key && familyKey(f.name) !== key) continue;
       for (const pf of f.faces) {
-        const bytes = await readPackFile(theme.id, pf.file).catch(() => null);
+        const bytes = await readPackFile(theme.id, pf.file, packFileDigest(theme)).catch(() => null);
         face(pf, bytes && (await typographyOf(bytes)));
       }
     }
@@ -807,13 +807,13 @@ export class AssetCoordinator {
   async themeFontFace(family: string, opening: string): Promise<{ bytes: Uint8Array; weight: string } | null> {
     const s = this.context.session;
     if (!s || opening !== this.peers.lifecycle.workspaceKey) return null;
-    const theme = getTheme(s.state.site.themeId);
+    const theme = siteTheme(s.state);
     const key = family.trim().toLowerCase();
     const font = theme.fonts.find((f) => f.family.toLowerCase() === key);
     const face = font && themeFontSampleFace(font);
     if (!face) return null;
     try {
-      return { bytes: await readPackFile(theme.id, face.file), weight: face.weight };
+      return { bytes: await readPackFile(theme.id, face.file, packFileDigest(theme)), weight: face.weight };
     } catch {
       return null;
     }

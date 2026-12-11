@@ -95,7 +95,7 @@ import { isVariableStyleKey, partVariable, partVariables, variableValueProblem }
 import { videoAssetId } from '@shared/video';
 import { audioAssetId } from '@shared/audio';
 import { resolveFontStack } from '@catalogue/fonts';
-import { findTheme } from '@catalogue/index';
+import { findSiteTheme, findTheme } from '@catalogue/index';
 import { effectiveTokens } from './effective-tokens';
 import { elementTextStyle } from '@shared/element-defaults';
 import { isCarouselTrack } from '@engine/card-links';
@@ -521,7 +521,7 @@ export function nodeInsert(state: ProjectState, op: Op<'node.insert'>): OpResult
     let def: ComponentDefinition;
     if (op.definitionId) def = state.components[op.definitionId] ?? fail(`Component definition "${op.definitionId}" is not installed.`);
     else if (op.packId !== undefined)
-      def = state.components[installComponent(state, themeComponent(op.packId, op.componentId!), op.packId)];
+      def = state.components[installComponent(state, themeComponent(state, op.packId, op.componentId!), op.packId)];
     else if (op.componentId) {
       // Always the active theme's implementation (older theme definitions may be retained for existing uses).
       def = state.components[installComponent(state, op.componentId)];
@@ -599,8 +599,10 @@ export function nodeInsert(state: ProjectState, op: Op<'node.insert'>): OpResult
  * The component an installed theme names `componentId`, by that ID, for a placement that names the theme (#3796): two
  * themes may each ship their own design under one component ID. Refused when the theme isn't installed or lacks it.
  */
-function themeComponent(packId: string, componentId: string): string {
-  const pack = findTheme(packId) ?? fail(`The theme "${packId}" is not installed.`);
+function themeComponent(state: ProjectState, packId: string, componentId: string): string {
+  // The site's own theme names the release the project adopted (#5351), as installComponent places it from.
+  const pack =
+    (packId === state.site.themeId ? findSiteTheme(state) : findTheme(packId)) ?? fail(`The theme "${packId}" is not installed.`);
   if (!pack.components.some((c) => c.componentId === componentId)) fail(`${pack.name} has no component "${componentId}".`);
   return componentId;
 }

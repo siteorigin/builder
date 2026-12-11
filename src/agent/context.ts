@@ -41,7 +41,7 @@ import { effectiveTokens } from '@engine/effective-tokens';
 import { staticHtmlReason, staticHtmlVerdict } from '@generator/static-pages';
 import { hasDarkPalette } from '@shared/color-scheme';
 import { familyUses, projectFontFamilies } from '@shared/fonts';
-import { catalogueEntries, findTheme, getTheme } from '@catalogue/index';
+import { catalogueEntries, findTheme, siteTheme, type OnTheme } from '@catalogue/index';
 import { hasCollections } from '@shared/entry-feed';
 import {
   collectionHasBody,
@@ -593,7 +593,7 @@ export function projectFontsSummary(state: ProjectState) {
   const families = projectFontFamilies(state);
   if (!families.length) return {};
   const fontTokens = new Set(
-    getTheme(state.site.themeId)
+    siteTheme(state)
       .tokens.filter((t) => t.group === 'font')
       .map((t) => t.id)
   );
@@ -614,7 +614,7 @@ export function projectFontsSummary(state: ProjectState) {
 }
 
 export function projectSummary(state: ProjectState, revision: number) {
-  const theme = getTheme(state.site.themeId);
+  const theme = siteTheme(state);
   // The page each page is inside, by route (see shared/page-tree.ts).
   const parents = pageParents(Object.values(state.pages));
   const motion = resolveSiteMotion(state);
@@ -1649,7 +1649,7 @@ export function componentStructure(state: ProjectState, def: ComponentDefinition
   // A design read from the catalogue places other theme components the project may not have installed yet: from the
   // theme the design comes from first, which may be another installed theme than the site's (#3800).
   const own = def.provenance?.pack && def.provenance.pack !== state.site.themeId ? (findTheme(def.provenance.pack)?.components ?? []) : [];
-  const theme = getTheme(state.site.themeId).components;
+  const theme = siteTheme(state).components;
   const nested = (id: string) =>
     Object.hasOwn(state.components, id) ? state.components[id] : (own.find((c) => c.id === id) ?? theme.find((c) => c.id === id));
   // The first read also says what holds for the whole design, and its nodes share what room that leaves.
@@ -1760,9 +1760,9 @@ function propType(s: PropSchema): string {
  * The theme catalogue with compact property signatures, style parts and variants, so the model can plan a
  * whole page from one read instead of calling read_component for every component.
  */
-export function catalogueIndex(themeId: string) {
-  const defs = new Map(getTheme(themeId).components.map((c) => [c.componentId, c]));
-  return catalogueEntries(themeId).map((e) => {
+export function catalogueIndex(state: OnTheme) {
+  const defs = new Map(siteTheme(state).components.map((c) => [c.componentId, c]));
+  return catalogueEntries(state).map((e) => {
     const def = defs.get(e.componentId);
     return {
       componentId: e.componentId,

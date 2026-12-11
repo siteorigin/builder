@@ -1,7 +1,7 @@
 import type { ComponentDefinition, InstanceNode, OwnerRef, ProjectState } from '@shared/types';
 import { selectedVariants } from '@shared/variants';
 import { generateTokensCss } from '@generator/index';
-import { findTheme, getTheme } from '@catalogue/index';
+import { findTheme, siteTheme } from '@catalogue/index';
 import { PACK_VERSION_RE, comparePackVersions } from '@catalogue/pack';
 import { agentProps, inheritedProps } from './context';
 
@@ -40,7 +40,7 @@ export function releasedSource(
 ): { source: string; differs: boolean; newer?: boolean } | null {
   if (!def || def.kind !== 'code' || def.owner !== 'theme') return null;
   // From the theme it came with: a pattern of another installed theme places its components in this site too.
-  const packs = [def.provenance?.pack ? findTheme(def.provenance.pack) : undefined, getTheme(state.site.themeId)];
+  const packs = [def.provenance?.pack ? findTheme(def.provenance.pack) : undefined, siteTheme(state)];
   const pack = packs.find((p) => p?.components.some((c) => c.id === def.id));
   const released = pack?.components.find((c) => c.id === def.id);
   if (!released || released.kind !== 'code' || released.owner !== 'theme' || typeof released.source !== 'string') return null;
@@ -159,7 +159,7 @@ export function declaredVars(css: string): { name: string; value: string; where:
  * takes (on :root) first, as `--name: value`, then those rules of their own set (a language, the dark palette), in them.
  */
 export function referencedTokens(state: ProjectState, css: string): string[] {
-  const declared = [...declaredVars(generateTokensCss(state)), ...declaredVars(getTheme(state.site.themeId).baseCss ?? '')];
+  const declared = [...declaredVars(generateTokensCss(state)), ...declaredVars(siteTheme(state).baseCss ?? '')];
   const byName = new Map<string, { value: string; where: string[] }[]>();
   for (const d of declared) byName.set(d.name, [...(byName.get(d.name) ?? []), d]);
   const seen = new Set<string>();

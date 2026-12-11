@@ -945,7 +945,7 @@ async function compileAndApply(raw: unknown, host: ToolHost, callId: string, mem
       rootNodeId: made.rootNodeId,
       ...(placed && place ? { placed: { pageId: place.owner.id, nodeId: placed.nodeId ?? place.newNodeId } } : {}),
       note: `Change it again with this tool and definitionId "${definitionId}", which replaces the whole design.`,
-      ...(unshown.length ? { repairHint: tableRepairHint(unshown, !!catalogueComponent(after.site.themeId, 'block.table')) } : {})
+      ...(unshown.length ? { repairHint: tableRepairHint(unshown, !!catalogueComponent(after, 'block.table')) } : {})
     }
   };
 }
@@ -1428,7 +1428,7 @@ function placedComponent(
     return;
   }
   // A theme component is the copy the site has when it has one, which is the one the engine places, else the theme's.
-  const theme = n.componentId !== undefined ? catalogueComponent(state.site.themeId, n.componentId) : undefined;
+  const theme = n.componentId !== undefined ? catalogueComponent(state, n.componentId) : undefined;
   const id = n.definitionId ?? theme?.id;
   const ref = n.definitionId !== undefined ? `${at}.definitionId` : `${at}.componentId`;
   const found = id !== undefined && Object.hasOwn(state.components, id) ? state.components[id] : theme;

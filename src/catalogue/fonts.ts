@@ -7,7 +7,7 @@
 import type { ProjectState } from '@shared/types';
 import { FAMILY_KEYWORDS, projectFontFamilies, projectFontStack } from '@shared/fonts';
 import { isFrozenThrough } from '@engine/draft';
-import { getTheme, listThemes } from './index';
+import { listThemes, siteTheme } from './index';
 import type { PackFont } from './pack';
 
 /** A font a theme ships. */
@@ -16,9 +16,12 @@ export type BundledFont = PackFont;
 /** The template version new projects are created from. */
 export const TEMPLATE_VERSION = '0.3.0';
 
-/** The fonts this site's theme ships, which every project can use whatever template it was created from. */
-export function installedFonts(state: Pick<ProjectState, 'site'>): BundledFont[] {
-  return getTheme(state.site.themeId).fonts;
+/**
+ * The fonts this site's theme ships, which every project can use whatever template it was created from: those of the
+ * release the project adopted (#5351).
+ */
+export function installedFonts(state: Pick<ProjectState, 'site'> & Partial<Pick<ProjectState, 'themeLock'>>): BundledFont[] {
+  return siteTheme(state).fonts;
 }
 
 /** Does a face's weight (`400`, or a variable range such as `100 900`) draw the normal weight? */

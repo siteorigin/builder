@@ -3132,7 +3132,7 @@ function withoutContent(source: ParsedSource): ParsedSource {
  * Null when Home can't: the design has no Posts section.
  */
 function homeShowsPosts(state: ProjectState, collectionId: string): boolean | null {
-  const def = catalogueComponent(state.site.themeId, POSTS_COMPONENT_ID);
+  const def = catalogueComponent(state, POSTS_COMPONENT_ID);
   const home = state.pages[state.site.homePageId];
   if (!def || !home) return null;
   // A section naming no collection lists Posts'; one kept to a category or tag lists only some of them.
@@ -3478,7 +3478,7 @@ function pageRelinker(pageIds: Map<string, string>, notes: string[]): (spans: Ri
  * empty: the page's title is in its introduction), or null when the design has no such section to hold text.
  */
 function pageTextProps(state: ProjectState): Record<string, unknown> | null {
-  const def = catalogueComponent(state.site.themeId, PAGE_TEXT_SECTION);
+  const def = catalogueComponent(state, PAGE_TEXT_SECTION);
   const props = def ? (state.components[def.id] ?? def).properties : undefined;
   if (!props || props.body?.type !== 'richtext') return null;
   return Object.fromEntries(
@@ -3488,21 +3488,21 @@ function pageTextProps(state: ProjectState): Record<string, unknown> | null {
 
 /** The most characters the heading of the text section an imported page's text goes in takes; null when it has none. */
 function pageTextHeadingMax(state: ProjectState): number | null {
-  const def = catalogueComponent(state.site.themeId, PAGE_TEXT_SECTION);
+  const def = catalogueComponent(state, PAGE_TEXT_SECTION);
   const heading = def ? (state.components[def.id] ?? def).properties.heading : undefined;
   return heading?.type === 'string' ? (heading.maxLength ?? DEFAULT_TEXT_MAX) : null;
 }
 
 /** Whether section `componentId` of the site's design can head a page: its heading's level can be the page's own, h1. */
 function takesPageHeading(state: ProjectState, componentId: string): boolean {
-  const def = catalogueComponent(state.site.themeId, componentId);
+  const def = catalogueComponent(state, componentId);
   const level = def ? (state.components[def.id] ?? def).properties.headingLevel : undefined;
   return level?.type === 'enum' && level.options.some((o) => o.value === 'h1');
 }
 
 /** The introduction a new page takes, headed by `title`, as the site's design has it; nothing when it has none. */
 function pageIntro(state: ProjectState, title: string): { intro?: Record<string, string> } {
-  const def = catalogueComponent(state.site.themeId, PAGE_INTRO_SECTION);
+  const def = catalogueComponent(state, PAGE_INTRO_SECTION);
   const props = def ? (state.components[def.id] ?? def).properties : undefined;
   if (props?.heading?.type !== 'string') return {};
   return {
@@ -3545,7 +3545,7 @@ function inMenuOrder(state: ProjectState, source: SourcePage[], planned: Planned
  * for none, #3654); or null when the design has no gallery.
  */
 function pageGalleryProps(state: ProjectState): (NonNullable<PostImportPlan['pageGallery']> & { max: number; headingMax: number }) | null {
-  const def = catalogueComponent(state.site.themeId, PAGE_GALLERY_SECTION);
+  const def = catalogueComponent(state, PAGE_GALLERY_SECTION);
   const props = def ? (state.components[def.id] ?? def).properties : undefined;
   const images = props?.images;
   // A gallery that fills itself, or takes no pictures of its own, has no room for the page's.
@@ -3589,7 +3589,7 @@ function widgetPlacer(
 ): WidgetPlacer {
   const left = new Set<string>();
   const definition = (componentId: string) => {
-    const def = catalogueComponent(state.site.themeId, componentId);
+    const def = catalogueComponent(state, componentId);
     return def ? (state.components[def.id] ?? def) : undefined;
   };
   const place = (w: SourceWidget, record: boolean) => {

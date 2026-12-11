@@ -134,7 +134,7 @@ export function changedFromDesign(styles: ResponsiveStyles | undefined, original
  * shows its rules against (inspector/definition-node).
  */
 export function originalDesign(state: ProjectState, def: ComponentDefinition | undefined): ComponentDefinition | undefined {
-  return def?.componentId ? catalogueComponent(state.site.themeId, def.componentId) : undefined;
+  return def?.componentId ? catalogueComponent(state, def.componentId) : undefined;
 }
 
 /** The theme's own rules for a node of a project design copied from one, when the theme still has that node. */

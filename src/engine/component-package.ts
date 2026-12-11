@@ -48,7 +48,7 @@ import { codeAxisProblems } from '@shared/variants';
 import { publishedProblem } from '@shared/table-cells';
 import { effectiveTokens } from './effective-tokens';
 import { CUSTOM_DIR, defFile, defKey } from '@shared/component-paths';
-import { getTheme } from '@catalogue/index';
+import { siteTheme } from '@catalogue/index';
 import { directDependencies, nameKey, numberedName } from './definitions';
 import { codeImports } from './code-imports';
 import { childLists, fail, getTree, instancesOf } from './tree';
@@ -241,7 +241,7 @@ const cssStrings = (v: unknown): string[] =>
 
 /** A definition in the project, or one of its theme's that a theme component it has would install. */
 function findDefinition(state: ProjectState, id: string): ComponentDefinition | undefined {
-  return own(state.components, id) ?? getTheme(state.site.themeId).components.find((d) => d.id === id);
+  return own(state.components, id) ?? siteTheme(state).components.find((d) => d.id === id);
 }
 
 /**
@@ -839,7 +839,7 @@ export function packagedDefinitions(defs: readonly ComponentDefinition[]): Packa
  * own must land as a copy as well, or it would show this theme's version instead of the one it was packaged with.
  */
 function reusedFromTheme(state: ProjectState, defs: readonly PackagedDefinition[]): Set<string> {
-  const theme = getTheme(state.site.themeId);
+  const theme = siteTheme(state);
   const reused = new Set(
     defs
       .filter((def) => {

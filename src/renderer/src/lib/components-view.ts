@@ -4,7 +4,7 @@
  * as the longest), each card's one badge and reach line, and the search and filters that narrow them.
  */
 import type { ComponentDefinition, ProjectState } from '@shared/types';
-import { CATEGORY_LABELS, findTheme } from '@catalogue/index';
+import { CATEGORY_LABELS, findSiteTheme } from '@catalogue/index';
 import { matchesWords } from './page-switch';
 import { forkFamilies, type LibraryEntry, type LibraryRow } from './component-library';
 import { mixesThemes, themeToName } from './theme-source';
@@ -247,7 +247,7 @@ function themeSections(rows: readonly LibraryRow[], named?: (e: LibraryEntry) =>
  * description, tags or category, each part in the group's own order (a family moves with its original).
  */
 export function componentsView(library: readonly LibraryEntry[], st: ProjectState, q: ComponentsQuery): ComponentsGroup[] {
-  const siteTheme = findTheme(st.site.themeId)?.name ?? '';
+  const siteTheme = findSiteTheme(st)?.name ?? '';
   const themeWords = (e: LibraryEntry) => themeNote(e, st) ?? (e.source === 'theme' || e.source === 'catalog' ? siteTheme : '');
   const kept = library.filter(
     (e) => passesFilter(e, q.filter, q.developerMode) && matchesWords(q.query, `${searchText(e)} ${themeWords(e)}`)

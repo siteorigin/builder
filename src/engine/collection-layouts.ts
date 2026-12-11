@@ -18,7 +18,7 @@ import { conditionRef, isEntryBinding } from '@shared/types';
 import { collectionHasBody, collectionKind } from '@shared/collections';
 import { newId } from '@shared/ids';
 import { withStartTree } from '@shared/start-styles';
-import { entryLayoutFor, catalogueComponent, getTheme } from '@catalogue/index';
+import { entryLayoutFor, catalogueComponent, siteTheme } from '@catalogue/index';
 import { placeTree } from './theme-content';
 import { declaredTokens } from './tokens';
 import { bindingSlots } from './schema';
@@ -36,7 +36,7 @@ const HAIRLINE = '1px solid color-mix(in srgb, currentColor 14%, transparent)';
  * collections' layouts never share a style rule), keeping only the site styles the site has.
  */
 export function themeArticleTemplate(state: ProjectState): NodeTree {
-  const source = entryLayoutFor(state.site.themeId);
+  const source = entryLayoutFor(state);
   if (!source) return { rootIds: [], nodes: {} };
   const tokens = new Set(declaredTokens(state).map((t) => t.id));
   // Placed as any theme content is: new IDs, and the components it places installed from the theme that ships it.
@@ -573,9 +573,9 @@ function groupingsToShow(tree: NodeTree, taxonomies: CollectionDoc['taxonomies']
 }
 
 /** The theme's Gallery, which a record's layout shows a gallery field with; undefined in a theme without one. */
-const themeGallery = (state: ProjectState): ComponentDefinition | undefined => catalogueComponent(state.site.themeId, 'media.gallery');
+const themeGallery = (state: ProjectState): ComponentDefinition | undefined => catalogueComponent(state, 'media.gallery');
 /** The theme's compact audio player, which a record's layout plays a recording field with; undefined in a theme without one. */
-const themePlayer = (state: ProjectState): ComponentDefinition | undefined => catalogueComponent(state.site.themeId, 'block.audio');
+const themePlayer = (state: ProjectState): ComponentDefinition | undefined => catalogueComponent(state, 'block.audio');
 
 /**
  * Puts in the project every theme component a collection's layout places that it does not have yet: a default layout
@@ -583,7 +583,7 @@ const themePlayer = (state: ProjectState): ComponentDefinition | undefined => ca
  * writes one into a collection installs what it places.
  */
 export function installLayoutComponents(state: ProjectState, tree: NodeTree) {
-  const theme = getTheme(state.site.themeId);
+  const theme = siteTheme(state);
   for (const n of Object.values(tree.nodes)) {
     if (n.kind !== 'instance' || Object.hasOwn(state.components, n.definitionId)) continue;
     const def = theme.components.find((c) => c.id === n.definitionId);

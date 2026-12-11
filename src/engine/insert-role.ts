@@ -5,7 +5,7 @@
  */
 import type { ComponentDefinition, OwnerRef, ProjectState } from '@shared/types';
 import type { InsertRole } from '@shared/insert-ops';
-import { catalogueComponent, findTheme, getTheme } from '@catalogue/index';
+import { catalogueComponent, findTheme, siteTheme } from '@catalogue/index';
 import { allTrees, findParent } from './tree';
 
 export type { InsertRole };
@@ -16,7 +16,7 @@ export type { InsertRole };
  * or lacks it.
  */
 export function themeCatalogueComponent(state: ProjectState, componentId: string, packId?: string) {
-  if (packId === undefined || packId === state.site.themeId) return catalogueComponent(state.site.themeId, componentId);
+  if (packId === undefined || packId === state.site.themeId) return catalogueComponent(state, componentId);
   return findTheme(packId)?.components.find((c) => c.componentId === componentId);
 }
 
@@ -25,7 +25,7 @@ export function themeCatalogueComponent(state: ProjectState, componentId: string
  * places in turn, however deep, from the same theme, that the project does not have yet.
  */
 export function themeCatalogueDependencies(state: ProjectState, componentId: string, packId?: string): ComponentDefinition[] {
-  const pack = packId === undefined || packId === state.site.themeId ? getTheme(state.site.themeId) : findTheme(packId);
+  const pack = packId === undefined || packId === state.site.themeId ? siteTheme(state) : findTheme(packId);
   const found = new Map<string, ComponentDefinition>();
   const visit = (def: ComponentDefinition | undefined) => {
     for (const dep of def?.dependencies ?? []) {

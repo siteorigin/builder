@@ -31,7 +31,7 @@ import { isAudioMime, audioFormat } from '@shared/audio-files';
 import { listCellDefaults, listFieldCells } from '@shared/list-field';
 import { authorAvatarIds } from '@shared/authors';
 import { GALLERY_ITEM_ID } from '@shared/gallery-field';
-import { getTheme } from '@catalogue/index';
+import { siteTheme } from '@catalogue/index';
 import { resolveFontStack } from '@catalogue/fonts';
 import { variantBackgrounds, iconTokenPlaces, definitionIconTokens, isBackgroundPath } from './image-uses';
 import type { CheckParts } from './validation-cache';
@@ -437,7 +437,7 @@ export function removeUsedFontFace(
 /** The theme's font tokens, which may be named other than font.*: a site's choice in one is a use of its family. */
 const themeFontTokens = (state: ProjectState) =>
   new Set(
-    getTheme(state.site.themeId)
+    siteTheme(state)
       .tokens.filter((t) => t.group === 'font')
       .map((t) => t.id)
   );

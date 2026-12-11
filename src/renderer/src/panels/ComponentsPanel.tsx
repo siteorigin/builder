@@ -58,7 +58,7 @@ import {
   X
 } from 'lucide-react';
 import type { ComponentDefinition, ProjectState } from '@shared/types';
-import { findTheme } from '@catalogue/index';
+import { findTheme, findSiteTheme } from '@catalogue/index';
 import { definitionPack } from '@engine/install';
 import { placesOf } from '@engine/tree';
 import { dependentsOf } from '@engine/definitions';
@@ -470,7 +470,7 @@ export function ComponentsPanel() {
   const readOnly = !!snap.readOnly;
   // A live session's guest browses the host's components and changes none of them.
   const guest = !definitionActionsOffered(snap);
-  const theme = findTheme(st.site.themeId);
+  const theme = findSiteTheme(st);
   const updateCount = updates?.available.length ?? 0;
   const matched = groups.reduce((n, g) => n + g.rows.length, 0);
   const filterLabel = (f: ComponentsFilter) => [...filters, ...kinds].find((x) => x.id === f)?.label ?? '';
