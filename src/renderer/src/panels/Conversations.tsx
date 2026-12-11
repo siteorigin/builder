@@ -153,10 +153,10 @@ export function ConversationsModal({
   opening: string;
   onOpened: (c: Conversation) => void;
   /**
-   * Compare a family of branches in Design Variations (#5433), the manager put away: the conversation opened for it
-   * (its family's, when the chat showed another), or null to compare the family the chat shows now.
+   * Compare a family of branches in Design Variations (#5433), the manager put away: the conversation opened for it,
+   * the one the chat shows when that is of the family, else the family's row Compare was pressed on.
    */
-  onCompare?: (c: Conversation | null) => void;
+  onCompare?: (c: Conversation) => void;
   /** A conversation opened with Ctrl+Tab: shown behind the manager, which stays open. */
   onSwitched: (c: Conversation) => void;
   onClose: () => void;
@@ -450,15 +450,15 @@ export function ConversationsModal({
   };
 
   /**
-   * Compare `c`'s family of branches in Design Variations (#5433). The family the chat shows is compared as it is;
-   * another one's conversation is opened first, as Open would (its edits settled, its design put on the canvas).
+   * Compare `c`'s family of branches in Design Variations (#5433), as a move of its own like Open, so a Ctrl+Tab still on
+   * its way gives way to it. The family the chat shows is compared on the conversation shown, opened again (main leaves
+   * the site as it is); another family's conversation is opened first (its edits settled, its design put on the canvas).
    */
   const compare = (c: ConversationSummary) => {
     if (busy || !onCompare) return;
     const shownNow = getState().conversation;
-    // While a Ctrl+Tab move is still on its way, no family is settled on screen: this one is opened over it.
-    if (!cyclesOut.current && shownNow && familyOf(shownNow) === familyOf(c)) return onCompare(null);
-    void open(c, 'compare');
+    const here = shownNow && familyOf(shownNow) === familyOf(c) ? items.find((x) => x.id === shownNow.id) : undefined;
+    void open(here ?? c, 'compare');
   };
 
   /**
@@ -467,8 +467,6 @@ export function ConversationsModal({
    */
   const cursor = useRef<string | null>(null);
   const cycles = useRef(0);
-  // Ctrl+Tab moves not yet settled, shown or given way (#5433): while any is, no family is settled on screen.
-  const cyclesOut = useRef(0);
   useEffect(() => {
     if (cursor.current === openId) cursor.current = null;
   }, [openId]);
@@ -485,21 +483,18 @@ export function ConversationsModal({
     cursor.current = to;
     setStop({ id: to, col: 'open' });
     focusAction(to, 'open', true);
-    cyclesOut.current++;
-    void openConversationAfterEdits(to, latest)
-      .then(
-        (conv) => latest() && onSwitched(conv),
-        (err: unknown) => {
-          // Overtaken by a later press: that one shows.
-          if (!latest()) return;
-          recoverOpened(opening, latest);
-          cursor.current = null;
-          const message = errorText(err);
-          if (!(err instanceof EditsNotSaved) && missingFile(message)) return gone(c, 'opened');
-          setError(`“${shownTitle(c)}” couldn’t be opened. ${message || 'Try again.'}`);
-        }
-      )
-      .finally(() => cyclesOut.current--);
+    void openConversationAfterEdits(to, latest).then(
+      (conv) => latest() && onSwitched(conv),
+      (err: unknown) => {
+        // Overtaken by a later press: that one shows.
+        if (!latest()) return;
+        recoverOpened(opening, latest);
+        cursor.current = null;
+        const message = errorText(err);
+        if (!(err instanceof EditsNotSaved) && missingFile(message)) return gone(c, 'opened');
+        setError(`“${shownTitle(c)}” couldn’t be opened. ${message || 'Try again.'}`);
+      }
+    );
   };
 
   const cancelRename = () => {

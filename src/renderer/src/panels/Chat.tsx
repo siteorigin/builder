@@ -4435,15 +4435,11 @@ export function Chat() {
           // go on the canvas is shown with the notice saying why, and nothing is compared.
           onCompare={(c) => {
             setManaging(null);
-            // A move asked for after this one shows instead, whatever the list read meanwhile says.
-            if (!c) {
-              const mark = navigationMark();
-              return void openDesignVariations({ current: () => navigationMark() === mark });
-            }
             const kept = c.checkout && c.checkout.status !== 'applied' && !!c.checkout.message;
             void openThread(Promise.resolve(c), opening).then(
               (shown) => {
                 if (!shown || kept || !stillOpen()) return;
+                // A move asked for after this one shows instead, whatever the list read meanwhile says.
                 const mark = navigationMark();
                 void openDesignVariations({ current: () => navigationMark() === mark });
               },

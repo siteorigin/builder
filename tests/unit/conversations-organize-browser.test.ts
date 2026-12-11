@@ -40,7 +40,7 @@ const ENTRY = [
   // Unread once the project shows: a project's opening starts with none.
   '  flushSync(() => useStore.setState({ chatUnread: unread || {} }));',
   '  const onSwitched = (c) => (window.switched.push(c.id), useStore.setState({ conversation: c }));',
-  '  const onCompare = (c) => window.compared.push(c ? c.id : null);',
+  '  const onCompare = (c) => window.compared.push(c.id);',
   "  flushSync(() => createRoot(document.getElementById('root')).render(h(ConversationsModal, { listing, opening: 'w', onOpened: () => {}, onSwitched, onCompare, onClose: () => {} })));",
   '};'
 ].join('\n');
@@ -422,18 +422,18 @@ describe.skipIf(!browserInstalled)('organizing conversations in the manager (#45
     // A narrowed list keeps Compare on a branch whose family is partly hidden.
     await page.getByRole('searchbox', { name: 'Find a conversation' }).fill('coastal');
     await expect.poll(async () => (await listed()).flatMap((g) => g.rows)).toEqual(['c_b']);
-    // The family on screen (Thread a's) is compared as it is: nothing is opened first.
+    // The family on screen (Thread a's) is compared on the conversation shown, opened again as a move of its own (main
+    // leaves the site as it is), never on the branch the button was pressed on.
     await row('c_b').locator('[data-col="compare"]').click();
-    await expect.poll(() => page.evaluate(() => (globalThis as unknown as { compared: Array<string | null> }).compared)).toEqual([null]);
+    const compared = () => page.evaluate(() => (globalThis as unknown as { compared: string[] }).compared);
+    await expect.poll(compared).toEqual(['c_a']);
     const opened = () => page.evaluate("window.calls.filter((c) => c[0] === 'ai.openConversation').map((c) => c[1][0])");
-    await expect(opened()).resolves.toEqual([]);
+    await expect(opened()).resolves.toEqual(['c_a']);
     // Another family's conversation is opened first, as Open would, then compared.
     await page.getByRole('searchbox', { name: 'Find a conversation' }).fill('');
     await row('c_y').locator('[data-col="compare"]').click();
-    await expect
-      .poll(() => page.evaluate(() => (globalThis as unknown as { compared: Array<string | null> }).compared))
-      .toEqual([null, 'c_y']);
-    await expect(opened()).resolves.toEqual(['c_y']);
+    await expect.poll(compared).toEqual(['c_a', 'c_y']);
+    await expect(opened()).resolves.toEqual(['c_a', 'c_y']);
     await context.close();
 
     // A fork left alone in its family has nothing to compare, yet opening it still puts its design on the canvas.
