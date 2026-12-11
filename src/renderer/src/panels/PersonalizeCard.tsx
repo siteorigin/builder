@@ -351,8 +351,13 @@ export function PersonalizeCard() {
     if (phase.kind === 'offer') setPhase({ kind: 'brief' });
   };
   const keepTyped = () => {
-    if (getState().personalize?.closed) return;
-    if (prefill && doing === prefill.doing && next === prefill.next) return;
+    const kept = getState().personalize;
+    if (kept?.closed) return;
+    // Back to the brief's own words: answers kept from an earlier change go, so they offer nothing later either.
+    if (prefill && doing === prefill.doing && next === prefill.next) {
+      if (kept?.doing !== undefined || kept?.next !== undefined) keep({});
+      return;
+    }
     keep({ doing, next });
   };
   return wrap(

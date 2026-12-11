@@ -510,6 +510,10 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
       await expect
         .poll(async () => (await t()).saved.at(-1)?.state.personalize)
         .toEqual({ doing: 'A coffee roaster in Kestrelmouth\nAudience: Home brewers', next: 'Order beans online' });
+      // Put back as the brief gave it: what was kept of the change goes.
+      await nextBox().fill('Order a bag of beans');
+      await doingBox().focus();
+      await expect.poll(async () => (await t()).saved.at(-1)?.state.personalize).toEqual({});
     });
 
     it('says the model isn’t ready when it stops before a draft is asked for', async () => {
