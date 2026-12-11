@@ -12,10 +12,17 @@ import { runSync } from '../../src/main/sources/run';
 import { ADAPTERS } from '../../src/main/sources/adapters';
 import { airtableFieldKey, airtableView } from '../../src/main/sources/airtable';
 import { recordHash } from '../../src/main/sources/hash';
-import { PATH_SIGNED_STAND_IN, unsignedText, withoutSignedUrls, withoutTextSignatures } from '../../src/main/sources/protocol';
+import { mapRecord } from '../../src/main/sources/mapping';
+import {
+  PATH_SIGNED_STAND_IN,
+  pathSignedIn,
+  unsignedText,
+  withoutSignedUrls,
+  withoutTextSignatures
+} from '../../src/main/sources/protocol';
 import type { NormalizedRecord, SyncReply, SyncRequest } from '../../src/main/sources/protocol';
 import { AdapterError } from '../../src/main/sources/registry';
-import { airtableBaseId, airtableLink, airtableTable } from '@shared/airtable-source';
+import { airtableBaseId, airtableLink, airtableSettings, airtableTable } from '@shared/airtable-source';
 import { effectiveMapping, sourceDocProblem, sourceEndpoint } from '@shared/sources';
 import type { SourceMapping } from '@shared/types';
 
@@ -98,7 +105,9 @@ const record = (n: number, read = 1, fields: Record<string, unknown> = {}) => ({
     Name: `Person ${n}`,
     Role: n === 2 ? undefined : 'Architect',
     'Price.USD': n * 10,
-    ...(n === 2 ? {} : { Featured: true, Photo: [attachment(90 + n, read, 'application/pdf'), attachment(n, read)] }),
+    ...(n === 2
+      ? {}
+      : { Featured: true, Photo: [attachment(90 + n, read, 'application/pdf'), attachment(n, read), attachment(80 + n, read)] }),
     ...fields
   }
 });
@@ -149,10 +158,10 @@ describe('an Airtable table', () => {
   it('reads its records page after page by the offset each reply gives, with the token, keyed by record ID', async () => {
     const blank = { id: recId(9), createdTime: '2026-03-01T08:00:00.000Z', fields: {} };
     // Out of order, and a row nobody filled in among them.
-    const api = await airtableApi(() => [record(3), record(1), blank, record(2)]);
+    const api = await airtableApi(() => [record(3), record(1), blank, record(2), record(4)]);
     const reply = await run(api.origin);
     const records = recordsOf(reply);
-    expect(api.seen).toHaveLength(2);
+    expect(api.seen).toHaveLength(3);
     for (const r of api.seen) {
       expect(r.method).toBe('GET');
       expect(r.headers.authorization).toBe(`Bearer ${SECRET}`);
@@ -162,19 +171,28 @@ describe('an Airtable table', () => {
     }
     // The offset sent back exactly as Airtable gave it, and none on the first request.
     expect(api.seen[0].url.searchParams.has('offset')).toBe(false);
-    expect(api.seen[1].url.searchParams.get('offset')).toBe('itrZ9yX8w/rec00000000000002');
+    expect(api.seen.map((r) => r.url.searchParams.get('offset'))).toEqual([
+      null,
+      'itrZ9yX8w/rec00000000000002',
+      'itrZ9yX8w/rec00000000000004'
+    ]);
     // Oldest first, keyed by record ID, the blank row left out.
     expect(records.map((r) => [r.externalId, r.title, r.publishedAt])).toEqual([
       [recId(1), 'Person 1', '2026-03-01'],
       [recId(2), 'Person 2', '2026-03-02'],
-      [recId(3), 'Person 3', '2026-03-03']
+      [recId(3), 'Person 3', '2026-03-03'],
+      [recId(4), 'Person 4', '2026-03-04']
     ]);
     // A field it leaves out is nothing, and a checkbox it leaves out is not ticked, whatever the field's default.
     expect(records.map((r) => r.values)).toEqual([
       { role: 'Architect', usd: 10, featured: true },
       { usd: 20, featured: false },
-      { role: 'Architect', usd: 30, featured: true }
+      { role: 'Architect', usd: 30, featured: true },
+      { role: 'Architect', usd: 40, featured: true }
     ]);
+    // Only a field of its own says a checkbox: a path into another field's value that reads nothing is nothing.
+    const nested = recordsOf(await run(api.origin, { mapping: { ...MAPPING, values: { featured: 'fields.Photo[0].ticked' } } }));
+    expect(nested.map((r) => r.values)).toEqual([undefined, undefined, undefined, undefined]);
   });
 
   it('reads an attachment field as its first picture, known by its attachment ID and named by its file', async () => {
@@ -192,6 +210,31 @@ describe('an Airtable table', () => {
     // Read by its first item, as before.
     const byIndex = recordsOf(await run(api.origin, { mapping: { ...MAPPING, featuredImageUrl: 'fields.Photo[1]' } }));
     expect(byIndex[0].featuredImage!.$image.id).toBe(pic.id);
+    // An ID read from an address Airtable signs anew is no ID.
+    expect(await run(api.origin, { mapping: { ...MAPPING, externalId: 'fields.Photo[1].url' } })).toMatchObject({
+      ok: false,
+      code: 'invalid',
+      detail: expect.stringContaining('signs anew on every read')
+    });
+  });
+
+  it('reads a list like an attachment field only from Airtable, and pictures named by signed addresses as distinct', () => {
+    // Another kind of source's list is read as it always was: no picture's web address.
+    const list = [attachment(1, 1, 'application/pdf'), attachment(2, 1)];
+    expect(() => mapRecord({ id: '1', name: 'A', img: list }, { externalId: 'id', title: 'name', featuredImageUrl: 'img' }, {}, 0)).toThrow(
+      /featured image/
+    );
+    // Two pictures whose IDs are addresses Airtable signs are two pictures, never one stand-in.
+    const ids = [1, 2].map(
+      (n) =>
+        mapRecord(
+          { id: '1', name: 'A', img: { id: attachment(n, 1).url, url: attachment(n, 1).url, size: 1 } },
+          { externalId: 'id', title: 'name', featuredImageUrl: 'img' },
+          {},
+          0
+        ).featuredImage!.$image.id
+    );
+    expect(ids[0]).not.toBe(ids[1]);
   });
 
   it('reads an attachment field holding no picture the library takes as no picture, and one it cannot fetch as wrong', async () => {
@@ -271,9 +314,29 @@ describe('an Airtable table', () => {
     const ref = { externalId: recId(1), title: 'A', featuredImage: { $image: { url: attachment(1, 1).url, id: 'file:x' } } };
     expect(withoutTextSignatures(ref).featuredImage!.$image.url).toBe(attachment(1, 1).url);
     // Given whole inside another address, encoded, it goes too.
-    expect(unsignedText(`https://img.example/fit?url=${encodeURIComponent(attachment(1, 1).url)}&w=200`)).toBe(
+    const signed = attachment(1, 1).url;
+    expect(unsignedText(`https://img.example/fit?url=${encodeURIComponent(signed)}&w=200`)).toBe(
       `https://img.example/fit?url=${encodeURIComponent(PATH_SIGNED_STAND_IN)}&w=200`
     );
+    // As it is, encoded twice, and encoded with no address around it.
+    expect(unsignedText(`https://img.example/fit?url=${signed}&w=200`)).toBe(`https://img.example/fit?url=${PATH_SIGNED_STAND_IN}&w=200`);
+    const twice = encodeURIComponent(encodeURIComponent(signed));
+    expect(unsignedText(`https://img.example/fit?u=${twice}&w=1`)).toBe(
+      `https://img.example/fit?u=${encodeURIComponent(encodeURIComponent(PATH_SIGNED_STAND_IN))}&w=1`
+    );
+    expect(unsignedText(`file=${encodeURIComponent(signed)}`)).toBe(`file=${encodeURIComponent(PATH_SIGNED_STAND_IN)}`);
+    // A picture's own ID keeps its address, so two are never one.
+    expect(unsignedText(signed, false)).toBe(signed);
+    expect([signed, encodeURIComponent(signed), 'https://x.airtableusercontent.com', 'recAirtable'].map(pathSignedIn)).toEqual([
+      true,
+      true,
+      true,
+      false
+    ]);
+    // Each thumbnail's address is the stand-in in what Airtable sent.
+    const raw = (withoutSignedUrls(reply) as { raw?: Array<{ fields: { Photo: Array<{ thumbnails: Record<string, { url: string }> }> } }> })
+      .raw!;
+    expect(Object.values(raw[0].fields.Photo[1].thumbnails).map((t) => t.url)).toEqual([PATH_SIGNED_STAND_IN, PATH_SIGNED_STAND_IN]);
   });
 
   it('says a token refused, a table not found and a page that would not load in its own words', async () => {
@@ -286,6 +349,18 @@ describe('an Airtable table', () => {
       code: 'failed',
       detail: expect.stringContaining('no table by that ID or name')
     });
+    // A table gone, or the token's access to it, part way through.
+    for (const [status, code, words] of [
+      [404, 'failed', 'stopped finding the table'],
+      [403, 'auth', 'stopped letting the token read']
+    ] as const) {
+      const gone = await airtableApi(
+        () => [record(1), record(2), record(3)],
+        2,
+        (at, _req, res) => at > 0 && (send(res, { error: 'NOT_FOUND' }, status), true)
+      );
+      expect(await run(gone.origin)).toMatchObject({ ok: false, code, detail: expect.stringContaining(words) });
+    }
     const forbidden = await server((_req, res) => send(res, { error: { type: 'INVALID_PERMISSIONS_OR_MODEL_NOT_FOUND' } }, 403));
     expect(await run(forbidden.origin)).toMatchObject({ ok: false, code: 'auth', detail: expect.stringContaining('data.records:read') });
     // An offset that ran out between pages.
@@ -319,8 +394,21 @@ describe('an Airtable table', () => {
       send(res, { records: [record(1)], ...(req.url.searchParams.has('offset') ? {} : { offset: 'itrA/rec1' }) })
     );
     expect(await run(twice.origin)).toMatchObject({ ok: false, code: 'failed', detail: expect.stringContaining('changed while') });
-    const odd = await server((_req, res) => send(res, { records: [{ id: 'nope', fields: {} }] }));
-    expect(await run(odd.origin)).toMatchObject({ ok: false, code: 'invalid' });
+    for (const bad of [
+      { id: 'nope', createdTime: '2026-03-01T09:00:00.000Z', fields: {} },
+      { id: recId(1), createdTime: '2026-03-01T09:00:00.000Z', fields: [] },
+      { id: recId(1), fields: { Name: 'A' } }
+    ]) {
+      const odd = await server((_req, res) => send(res, { records: [bad] }));
+      expect(await run(odd.origin), JSON.stringify(bad)).toMatchObject({
+        ok: false,
+        code: 'invalid',
+        detail: expect.stringContaining('a record')
+      });
+    }
+    // An offset given as nothing is not the last page.
+    const unsaid = await server((_req, res) => send(res, { records: [record(1)], offset: null }));
+    expect(await run(unsaid.origin)).toMatchObject({ ok: false, code: 'invalid', detail: expect.stringContaining('next page') });
     const none = await server((_req, res) => send(res, { rows: [] }));
     expect(await run(none.origin)).toMatchObject({ ok: false, code: 'invalid', detail: expect.stringContaining('no list of records') });
   });
@@ -338,6 +426,8 @@ describe('an Airtable record as a mapping reads it', () => {
     expect(airtableFieldKey('Release date')).toBe('Release date');
     expect(airtableFieldKey('Price.USD')).toBe('Price%2EUSD');
     expect(airtableFieldKey('2026')).toBe('%32026');
+    // A % of its own is written too, so no two names read as one.
+    expect(airtableFieldKey('Price%2EUSD')).toBe('Price%252EUSD');
     const view = airtableView({ id: recId(1), createdTime: 'x', fields: { __proto__: 'own', 'a[0]': 1 } as never });
     expect(Object.hasOwn(view.fields as object, '__proto__')).toBe(false);
     expect(view.fields).toEqual({ 'a%5B0%5D': 1 });
@@ -358,6 +448,24 @@ describe('an Airtable source’s settings', () => {
     expect(airtableTable('a‮b')).toBeNull();
     expect(airtableLink(`https://airtable.com/${BASE}`)).toEqual({ baseId: BASE });
     expect(airtableLink('https://evil.example/appQ4rT9xLm2KdP7v/tblA1b2C3d4E5f6G7')).toBeNull();
+    expect(airtableLink(`http://airtable.com/${BASE}/tblA1b2C3d4E5f6G7`)).toBeNull();
+    // A table's name that would hide what it names, or no name at all.
+    for (const name of ['a\u061cb', 'a\ud800b', 'https://airtable.com/x']) expect(airtableTable(name), name).toBeNull();
+  });
+
+  it('takes a base and a table together, a link in either naming both, and two that disagree as neither', () => {
+    const table = 'tblA1b2C3d4E5f6G7';
+    const link = `https://airtable.com/${BASE}/${table}`;
+    const other = `https://airtable.com/appOtherBase00000/${table}`;
+    expect(airtableSettings(BASE, 'Team')).toEqual({ baseId: BASE, table: 'Team' });
+    expect(airtableSettings(link, undefined)).toEqual({ baseId: BASE, table });
+    expect(airtableSettings(link, 'Team')).toEqual({ baseId: BASE, table: 'Team' });
+    expect(airtableSettings(undefined, link)).toEqual({ baseId: BASE, table });
+    expect(airtableSettings(undefined, 'Team')).toEqual({ table: 'Team' });
+    expect(airtableSettings(BASE, other)).toEqual({ problem: 'conflict' });
+    expect(airtableSettings(link, other)).toEqual({ problem: 'conflict' });
+    expect(airtableSettings('app1', 'Team')).toEqual({ problem: 'base' });
+    expect(airtableSettings(BASE, `https://airtable.com/${BASE}`)).toEqual({ problem: 'table' });
   });
 
   it('is a source the project keeps, shown as the base and table it reads', () => {

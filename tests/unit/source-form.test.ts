@@ -385,13 +385,19 @@ describe('the Connect dialog’s settings', () => {
     // A link pasted into either field fills in both, so the dialog has both to test with.
     expect(textChange(form, 'baseId', link)).toEqual({ baseId: base, table });
     expect(textChange({ ...form, table: 'Old' }, 'table', link)).toEqual({ baseId: base, table });
-    expect(textChange({ ...form, table: 'Kept' }, 'baseId', `https://airtable.com/${base}`)).toEqual({ baseId: base, table: 'Kept' });
+    // A link to no table, or one typed letter by letter, stays as it is typed.
+    expect(textChange({ ...form, table: 'Kept' }, 'baseId', `https://airtable.com/${base}`)).toEqual({
+      baseId: `https://airtable.com/${base}`
+    });
+    expect(textChange({ ...form, baseId: link.slice(0, -1) }, 'baseId', link)).toEqual({ baseId: link });
     expect(textChange(form, 'baseId', 'app')).toEqual({ baseId: 'app' });
     // Another kind's fields are its own.
     expect(textChange({ ...form, adapter: 'rest' }, 'url', link)).toEqual({ url: link });
     // Saved as the IDs the link names, however it reaches the draft.
     expect(sourceDraft({ ...form, baseId: link, table: '' }, 'team')).toMatchObject({ config: { baseId: base, table } });
     expect(sourceDraft({ ...form, baseId: base, table: link }, 'team')).toMatchObject({ config: { baseId: base, table } });
+    expect(sourceDraft({ ...form, baseId: '', table: link }, 'team')).toMatchObject({ config: { baseId: base, table } });
+    expect(sourceDraft({ ...form, baseId: link, table: 'Team' }, 'team')).toMatchObject({ config: { baseId: base, table: 'Team' } });
     expect(sourceDraft({ ...form, baseId: 'appOtherBase00000', table: link }, 'team')).toMatch(
       /^The table’s link is to a table in another base/
     );

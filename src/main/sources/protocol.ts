@@ -505,10 +505,21 @@ export function pathSigned(url: string): boolean {
 export const PATH_SIGNED_STAND_IN = 'https://airtableusercontent.com/';
 
 /**
- * An Airtable-signed address given whole as a parameter of another (a picture service's `?url=`), percent-encoded: up
- * to the parameter's end.
+ * An Airtable-signed address given whole inside another (a picture service's `?url=`), as it is: up to the parameter's
+ * end. The stand-in matches too, and is written as itself.
  */
-const ENCODED_PATH_SIGNED = /(?:https?%3A)?%2F%2F(?:[A-Za-z0-9-]+\.)*airtableusercontent\.com(?:%2F|\/)[^&#\s"'<>()[\]{}\\`]*/gi;
+const NESTED_PATH_SIGNED = /(?:https?:)?\/\/(?:[A-Za-z0-9-]+\.)*airtableusercontent\.com\/[^&#\s"'<>()[\]{}\\`]*/gi;
+/** The same, percent-encoded once or twice: up to the parameter's end. */
+const ENCODED_PATH_SIGNED =
+  /(?:https?(?:%3A|%253A))?(?:%2F|%252F){2}(?:[A-Za-z0-9-]+\.)*airtableusercontent\.com(?:%2F|%252F|\/)[^&#\s"'<>()[\]{}\\`]*/gi;
+/** Text that may hold an encoded address: two encoded slashes, encoded once or twice. */
+const ENCODED_SLASHES = /%(?:25)?2F%(?:25)?2F/i;
+
+/**
+ * Whether text holds an address Airtable signs in its path (pathSigned), anywhere in it and however it is written:
+ * what no record's ID may be, its stand-in being every such address's.
+ */
+export const pathSignedIn = (text: string): boolean => /(?:\/\/|%2F|\.)airtableusercontent\.com(?:[/:?#]|%2F|%3A|$)/i.test(text);
 
 /** Half a UTF-16 pair with no other half, which encodeURIComponent refuses: written back as the replacement character. */
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
@@ -580,20 +591,27 @@ const WHOLE_ADDRESS = /^(\$image:(?:id:[^:]*:)?)?((?:https?:)?\/\/\S+)$/i;
  * `text` with each signed web address in it without its signature (unsignedUrl), or in its stand-in when Airtable signs
  * it in its path (PATH_SIGNED_STAND_IN), and what ends a sentence after one left after it. Text that is one address (WHOLE_ADDRESS) loses its signature whole first, then any address inside it.
  */
-export function unsignedText(text: string): string {
-  if (!text.includes('//')) return text;
+export function unsignedText(text: string, paths = true): string {
+  if (!text.includes('//') && !(paths && ENCODED_SLASHES.test(text))) return text;
   const whole = WHOLE_ADDRESS.exec(text);
-  // An address Airtable signs in its path has no signature to take out: all of it goes (PATH_SIGNED_STAND_IN).
-  const unsigned = whole ? `${whole[1] ?? ''}${pathSigned(whole[2]) ? PATH_SIGNED_STAND_IN : (unsignedUrl(whole[2]) ?? whole[2])}` : text;
-  return unsigned
-    .replace(URL_IN_TEXT, (found) => {
-      // The punctuation that ends a sentence after an address is the sentence's, never the address's: read from the end.
-      let cut = found.length;
-      while (cut > 0 && '.,;:!?'.includes(found[cut - 1])) cut--;
-      const u = found.slice(0, cut);
-      return `${pathSigned(u) ? PATH_SIGNED_STAND_IN : (unsignedUrl(u) ?? u)}${found.slice(cut)}`;
-    })
-    .replace(ENCODED_PATH_SIGNED, encodeURIComponent(PATH_SIGNED_STAND_IN));
+  // An address Airtable signs in its path has no signature to take out: all of it goes (PATH_SIGNED_STAND_IN), unless
+  // `paths` is false (a picture's own ID, which the stand-in would make every such picture's).
+  const standIn = (u: string) => paths && pathSigned(u);
+  const unsigned = whole ? `${whole[1] ?? ''}${standIn(whole[2]) ? PATH_SIGNED_STAND_IN : (unsignedUrl(whole[2]) ?? whole[2])}` : text;
+  const out = unsigned.replace(URL_IN_TEXT, (found) => {
+    // The punctuation that ends a sentence after an address is the sentence's, never the address's: read from the end.
+    let cut = found.length;
+    while (cut > 0 && '.,;:!?'.includes(found[cut - 1])) cut--;
+    const u = found.slice(0, cut);
+    return `${standIn(u) ? PATH_SIGNED_STAND_IN : (unsignedUrl(u) ?? u)}${found.slice(cut)}`;
+  });
+  if (!paths) return out;
+  // One given inside another address, as it is or encoded once or twice, goes as well.
+  return out
+    .replace(NESTED_PATH_SIGNED, PATH_SIGNED_STAND_IN)
+    .replace(ENCODED_PATH_SIGNED, (m) =>
+      /%25/i.test(m) ? encodeURIComponent(encodeURIComponent(PATH_SIGNED_STAND_IN)) : encodeURIComponent(PATH_SIGNED_STAND_IN)
+    );
 }
 
 /**

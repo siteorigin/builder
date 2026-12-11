@@ -8,7 +8,7 @@
  */
 import { FEED_ITEMS } from '@shared/feed-source';
 import { notionDataSourceId } from '@shared/notion-source';
-import { airtableBaseId, airtableLinkTable, airtableTable } from '@shared/airtable-source';
+import { airtableSettings } from '@shared/airtable-source';
 import { z } from 'zod';
 import {
   MAX_LIST_FIELD_CELLS,
@@ -372,7 +372,7 @@ export const CONNECT_SOURCE_ARGS = z
         slugFrom: z.enum(['link', 'guid', 'title']).optional().describe('feed: what new addresses come from. Default link.'),
         dataSourceId: short.optional().describe("notion: the data source's ID."),
         baseId: short.optional().describe("airtable: the base's ID (app…), or a link to the table, which names both."),
-        table: z.string().min(1).max(255).optional().describe("airtable: the table's ID (tbl…) or its name.")
+        table: z.string().min(1).max(255).optional().describe("airtable: the table's ID (tbl…) or its name, or a link to it.")
       })
       .strict()
       .optional()
@@ -667,13 +667,14 @@ function connectChange(args: ConnectSourceArgs, issues: SourceToolIssue[]): Sour
   const config: NonNullable<SourceConnectChange['config']> = { ...rest };
   // A Notion data source's ID as Notion's API takes it, however it was written (without hyphens, as Notion copies it).
   if (typeof rest.dataSourceId === 'string') config.dataSourceId = notionDataSourceId(rest.dataSourceId) ?? rest.dataSourceId;
-  // An Airtable base and table as its API takes them, from their IDs or a link to the table given as the base (#5365).
-  if (typeof rest.baseId === 'string') {
-    config.baseId = airtableBaseId(rest.baseId) ?? rest.baseId;
-    const linked = airtableLinkTable(rest.baseId);
-    if (linked && rest.table === undefined) config.table = linked;
+  // An Airtable base and table as its API takes them, from their IDs, a table's name, or a link to the table given as
+  // either (#5365): two that name different bases are said, never one of them kept.
+  if (typeof rest.baseId === 'string' || typeof rest.table === 'string') {
+    const got = airtableSettings(rest.baseId, rest.table);
+    if (!('problem' in got)) Object.assign(config, got);
+    else if (got.problem === 'conflict')
+      issues.push({ stage: 'settings', message: 'settings.table links to a table in another base than settings.baseId names' });
   }
-  if (typeof rest.table === 'string') config.table = airtableTable(rest.table) ?? rest.table;
   if (headers) config.headers = pairsOf(headers, 'headers', true, issues);
   if (query) config.query = pairsOf(query, 'query', false, issues);
   if (pagination) config.pagination = pagination as SourceConfig['pagination'];

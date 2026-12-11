@@ -20,7 +20,7 @@ import { collectionHasBody } from '@shared/collections';
 import { csvLink, type SourceTable } from '@shared/csv-source';
 import { FEED_ITEMS, type FeedSlugFrom } from '@shared/feed-source';
 import { notionDataSourceId } from '@shared/notion-source';
-import { airtableBaseId, airtableLink, airtableLinkTable, airtableTable } from '@shared/airtable-source';
+import { airtableLink, airtableSettings } from '@shared/airtable-source';
 import {
   BODY_FORMATS,
   CONVERTER_FORBIDDEN_NAMES,
@@ -459,14 +459,16 @@ const kept = (rows: PairRow[]) => Object.fromEntries(rows.filter((r) => r.name.t
 const some = <T extends object>(o: T) => (Object.keys(o).length ? o : undefined);
 
 /**
- * The form's change for what is typed or pasted into one of its text fields: an Airtable link (#5365), pasted into its
- * base ID or its table, fills in both from it, as Airtable's API names them.
+ * The form's change for what is typed or pasted into one of its text fields: an Airtable link to a table (#5365), pasted
+ * into its base ID or its table, fills in both from it, as Airtable's API names them.
  */
 export function textChange(f: SourceForm, k: keyof SourceForm, value: string): Partial<SourceForm> {
   if (f.adapter !== 'airtable' || (k !== 'baseId' && k !== 'table')) return { [k]: value } as Partial<SourceForm>;
-  const link = airtableLink(value);
-  if (!link) return { [k]: value } as Partial<SourceForm>;
-  return { baseId: link.baseId, table: link.table ?? (k === 'table' ? '' : f.table) };
+  // Only a whole link to a table, put in at once (pasted, not typed letter by letter), so nothing changes under the
+  // author's hands while they type.
+  const link = value.length - String(f[k] ?? '').length > 1 ? airtableLink(value) : null;
+  if (!link?.table) return { [k]: value } as Partial<SourceForm>;
+  return { baseId: link.baseId, table: link.table };
 }
 
 /**
@@ -631,20 +633,16 @@ export function sourceDraft(f: SourceForm, collectionId: string): SourceSettings
       break;
     }
     case 'airtable': {
-      // Saved as Airtable's API takes them, from the IDs or a link to the table pasted into either.
-      if (f.baseId.trim()) {
-        const id = airtableBaseId(f.baseId);
-        if (!id) return 'The base ID is not one Airtable gives: it starts with app, and is in the table’s address after airtable.com/.';
-        config.baseId = id;
-      }
-      const table = f.table.trim() ? airtableTable(f.table) : airtableLinkTable(f.baseId);
-      if (f.table.trim() && !table)
-        return 'The table is not a table’s ID or name: its ID starts with tbl, and is in the table’s address after the base’s.';
-      // A link to a table in another base than the one named would read neither.
-      const linked = airtableLink(f.table);
-      if (linked && config.baseId !== undefined && linked.baseId !== config.baseId)
-        return 'The table’s link is to a table in another base than the base ID: paste the one link into both, or give its base’s ID.';
-      if (table) config.table = table;
+      // Saved as Airtable's API names them, from the IDs, a table's name, or a link to the table pasted into either.
+      const got = airtableSettings(f.baseId, f.table);
+      if ('problem' in got)
+        return got.problem === 'base'
+          ? 'The base ID is not one Airtable gives: it starts with app, and is in the table’s address after airtable.com/.'
+          : got.problem === 'table'
+            ? 'The table is not a table’s ID or name: its ID starts with tbl, and is in the table’s address after the base’s.'
+            : 'The table’s link is to a table in another base than the base ID: paste the one link into both, or give its base’s ID.';
+      if (got.baseId !== undefined) config.baseId = got.baseId;
+      if (got.table !== undefined) config.table = got.table;
       break;
     }
     case 'feed': {

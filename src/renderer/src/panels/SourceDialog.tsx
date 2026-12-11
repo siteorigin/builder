@@ -2708,9 +2708,9 @@ export function SourceDialog({
                 'tblXXXXXXXXXXXXXX',
                 <>
                   Its ID, starting with tbl, or its name. Each field is read at <code>fields.</code> and its name, such as{' '}
-                  <code>fields.Tags</code>, with a dot in a name written <code>%2E</code> (<code>fields.Price%2EUSD</code>); a field a
-                  record leaves empty is read as nothing. An attachment field is read as a picture by its first image, such as{' '}
-                  <code>fields.Photo</code>, and brought into Assets on each sync.
+                  <code>fields.Tags</code>, with a dot in a name written <code>%2E</code> (<code>fields.Price%2EUSD</code>). Airtable leaves
+                  out a field a record has empty, which is read as nothing, and a checkbox not ticked, read as false. An attachment field is
+                  read as a picture by its first image, such as <code>fields.Photo</code>, and synced pictures are saved in Assets.
                 </>
               )}
             </>

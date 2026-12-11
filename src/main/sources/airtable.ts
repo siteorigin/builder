@@ -10,6 +10,7 @@ import type { SourceConfig } from '@shared/types';
 import { columnPath } from '@shared/csv-source';
 import { AdapterError, type AdapterEnv, type SourceAdapter } from './registry';
 import { MAX_RECORDS } from './protocol';
+import { AIRTABLE_ATTACHMENTS } from './mapping';
 import { pause } from './notion';
 
 const AIRTABLE = 'https://api.airtable.com';
@@ -17,9 +18,10 @@ const AIRTABLE = 'https://api.airtable.com';
 const PAGE_SIZE = 100;
 /**
  * Airtable answers five requests a second for each base before it asks a reader to wait thirty seconds (429), which
- * would end the read: each request after the first starts at least this long after the one before it.
+ * would end the read: each request after the first starts at least this long after the one before it, four a second,
+ * so a read started as another ends (a Test, then the one Save makes) stays within it.
  */
-const PACE_MS = 220;
+const PACE_MS = 250;
 
 const isPlain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -61,6 +63,11 @@ function errorType(body: unknown): string {
 function refused(status: number, body: unknown, later: boolean): AdapterError {
   const type = errorType(body);
   if (status === 401) return new AdapterError('auth', 'Airtable did not accept the personal access token: check the secret it is saved as');
+  if (status === 403 && later)
+    return new AdapterError(
+      'auth',
+      'Airtable stopped letting the token read the table part way through the read: check the token’s access to the base'
+    );
   if (status === 403 || status === 404)
     return later
       ? new AdapterError('failed', 'Airtable stopped finding the table part way through the read: check it is still there, then sync again')
@@ -80,9 +87,22 @@ function refused(status: number, body: unknown, later: boolean): AdapterError {
  */
 export function airtableView(r: Record<string, unknown>): Record<string, unknown> {
   // Own keys whatever they are named: a "__proto__" field stays one of the record's.
-  const fields = Object.fromEntries(Object.entries(r.fields as Record<string, unknown>).map(([name, v]) => [airtableFieldKey(name), v]));
+  const fields = Object.fromEntries(
+    Object.entries(r.fields as Record<string, unknown>).map(([name, v]) => {
+      // An attachment field's list, marked so a mapping reads it as one picture (mapping.ts): every item an attachment.
+      if (Array.isArray(v) && v.length && v.every(isAttachment)) AIRTABLE_ATTACHMENTS.add(v);
+      return [airtableFieldKey(name), v];
+    })
+  );
   return { id: r.id, createdTime: r.createdTime, fields };
 }
+
+/** An attachment as Airtable gives one: its ID, and the address it is fetched from. */
+const isAttachment = (x: unknown): boolean =>
+  isPlain(x) && typeof x.id === 'string' && /^att[A-Za-z0-9]{14}$/.test(x.id) && typeof x.url === 'string';
+
+/** When a record was made, as Airtable writes it: an ISO date and time. */
+const CREATED = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
 
 /** What a record is ordered by: when it was made, then its ID, so records made together keep one order from sync to sync. */
 const byCreation = (a: Record<string, unknown>, b: Record<string, unknown>) =>
@@ -127,7 +147,14 @@ export const airtable: SourceAdapter = {
       if (!isPlain(body) || !Array.isArray(body.records))
         throw new AdapterError('invalid', 'Airtable’s reply has no list of records', later ? undefined : body);
       for (const x of body.records) {
-        if (!isPlain(x) || typeof x.id !== 'string' || !RECORD_ID.test(x.id) || !isPlain(x.fields))
+        if (
+          !isPlain(x) ||
+          typeof x.id !== 'string' ||
+          !RECORD_ID.test(x.id) ||
+          !isPlain(x.fields) ||
+          typeof x.createdTime !== 'string' ||
+          !CREATED.test(x.createdTime)
+        )
           throw new AdapterError('invalid', 'Airtable sent a record that cannot be read');
         // A record read twice means records came or went between pages.
         if (ids.has(x.id)) throw new AdapterError('failed', 'Airtable’s records changed while they were read. Sync again');
@@ -135,8 +162,9 @@ export const airtable: SourceAdapter = {
         records.push(x);
       }
       if (records.length > MAX_RECORDS) throw new AdapterError('too-large', `it has more than ${MAX_RECORDS} records`);
+      // Only a reply that gives no offset at all is the last page.
       const next = body.offset;
-      if (next === undefined || next === null) break;
+      if (next === undefined) break;
       if (typeof next !== 'string' || !next) throw new AdapterError('invalid', 'Airtable gave no place to read the next page from');
       if (offsets.has(next)) throw new AdapterError('invalid', 'its pages go round in a circle');
       offsets.add(next);

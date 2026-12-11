@@ -6,7 +6,7 @@
  */
 import { createHash } from 'node:crypto';
 import type { LinkValue, RichText, SourceListMapping, SourceMapping } from '@shared/types';
-import { ITEM_PATH, readItemPath, readPath } from '@shared/source-paths';
+import { ITEM_PATH, pathSteps, readItemPath, readPath } from '@shared/source-paths';
 import { isListMapping } from '@shared/sources';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { isCalendarDate, isDateFieldValue } from '@shared/dates';
@@ -42,6 +42,7 @@ import {
   signedImageId,
   textWithoutSignatures,
   pathSigned,
+  pathSignedIn,
   unsignedText,
   unsignedUrl,
   type SourceImageRef,
@@ -109,7 +110,6 @@ const absent = (v: unknown): boolean => v === undefined || v === null || (typeof
  * holds none, as a detail with none holds none. Checked only once `v` is read as no picture or file.
  */
 const noAsset = (v: unknown): boolean => {
-  if (noAirtablePicture(v)) return true;
   if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
   const o = v as Record<string, unknown>;
   // A Storyblok asset field with no file chosen (#5366): `{ id: null, filename: "" }`, or null where it never had one.
@@ -117,21 +117,17 @@ const noAsset = (v: unknown): boolean => {
   return typeof o._type === 'string' && absent(o.asset) && !['url', 'src', 'source_url', 'file', 'fields'].some((k) => Object.hasOwn(o, k));
 };
 
-/** An Airtable attachment's ID (#5365). */
-const AIRTABLE_ATTACHMENT = /^att[A-Za-z0-9]{14}$/;
+/**
+ * The attachment fields' lists an Airtable table's reader gave (#5365, airtable.ts), each read as one picture: a list
+ * of another kind of source, however like one it looks, is read as it always was.
+ */
+export const AIRTABLE_ATTACHMENTS = new WeakSet<object>();
 /** The kinds of picture a sync brings into the library, as an attachment's `type` names them. */
 const RASTER = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif']);
 
 /** An Airtable attachment field's value (#5365): a list of attachments, each with its ID. Undefined for anything else. */
 function airtableAttachments(v: unknown): Record<string, unknown>[] | undefined {
-  if (!Array.isArray(v) || !v.length) return undefined;
-  const isAttachment = (x: unknown): x is Record<string, unknown> =>
-    !!x &&
-    typeof x === 'object' &&
-    !Array.isArray(x) &&
-    typeof (x as { id?: unknown }).id === 'string' &&
-    AIRTABLE_ATTACHMENT.test((x as { id: string }).id);
-  return v.every(isAttachment) ? v : undefined;
+  return Array.isArray(v) && AIRTABLE_ATTACHMENTS.has(v) ? (v as Record<string, unknown>[]) : undefined;
 }
 
 /**
@@ -142,10 +138,13 @@ function airtablePicture(list: readonly Record<string, unknown>[]): Record<strin
   return list.find((a) => typeof a.type === 'string' && RASTER.has(a.type.split(';')[0].trim().toLowerCase()));
 }
 
-/** Whether `v` is an Airtable attachment field holding no picture the library takes (only documents, say): no picture. */
+/**
+ * Whether `v` is an Airtable attachment field holding no picture the library takes (only documents, say): no picture.
+ * One whose attachments do not all say their kind is not known to hold none.
+ */
 const noAirtablePicture = (v: unknown): boolean => {
   const list = airtableAttachments(v);
-  return !!list && !airtablePicture(list);
+  return !!list && list.every((a) => typeof a.type === 'string') && !airtablePicture(list);
 };
 
 /** The places an object describing a picture says where its file is, each CMS in its own way. */
@@ -244,7 +243,9 @@ function stableImageId(v: unknown, url: string): string | undefined {
   const holder = o && imageHolder(o);
   // Both, when the object giving the address and the one describing the picture each name the file in their own way.
   // An ID given as a signed address is known by it without its signature, as every address is.
-  const ids = [...new Set([ownId(holder), ownId(o)].filter((x): x is string => x !== undefined).map(unsignedText))];
+  // Without a query's signature only: a whole address Airtable signs in its path stays itself, never its stand-in, which
+  // every such address shares.
+  const ids = [...new Set([ownId(holder), ownId(o)].filter((x): x is string => x !== undefined).map((x) => unsignedText(x, false)))];
   const id = ids.length ? ids : undefined;
   const signals = holder && o ? [...replacedBy(holder), ...(holder === o ? [] : replacedBy(o))] : [];
   if (id !== undefined || signals.length) {
@@ -673,6 +674,11 @@ export function mapRecord(
     mapping[k] !== undefined ? readPath(item, mapping[k]!) : undefined;
   const id = text(at('externalId'));
   if (!id?.trim()) throw new MappingError(`${where} has no ID at ${mapping.externalId ?? 'the path its ID is read from'}`);
+  // An address Airtable signs anew on every read is no record's ID: each read would be other records.
+  if (pathSignedIn(id))
+    throw new MappingError(
+      `${where}’s ID at ${mapping.externalId ?? 'the path its ID is read from'} is an address Airtable signs anew on every read: read its ID from id`
+    );
   const title = text(at('title'));
   if (!title?.trim()) throw new MappingError(`${where} has no title at ${mapping.title ?? 'the path its title is read from'}`);
   // An ID is never cut short: two records whose IDs began alike would be one entry.
@@ -703,7 +709,7 @@ export function mapRecord(
     const alt = text(at('featuredImageAlt'));
     const ref = imageRef(image, alt?.trim() ? oneLine(alt, TEXT_LIMITS.imageAlt) : undefined);
     // An address there that is not a picture's on the web is said, never cleared from the entry.
-    if (!ref && !noAsset(image))
+    if (!ref && !noAsset(image) && !noAirtablePicture(image))
       throw new MappingError(`${where}’s featured image at ${mapping.featuredImageUrl!.slice(0, 60)} is not a picture’s web address`);
     if (ref) r.featuredImage = ref;
   }
@@ -771,11 +777,19 @@ export function mapRecord(
     }
     const kind = kindOf(fields[field]);
     const raw = readPath(item, m);
-    // A source that leaves out a checkbox not ticked (omitsFalse) says false by leaving it out, never "the field's default".
-    const v = omitsFalse && kind === 'boolean' && raw === undefined ? false : fieldValue(raw, kind, read);
+    // A source that leaves out a checkbox not ticked (omitsFalse) says false by leaving one of its fields out, never "the
+    // field's default". A path into a field's value (fields.Photo[0].x) says nothing of a checkbox.
+    const steps = omitsFalse && kind === 'boolean' && raw === undefined ? pathSteps(m) : null;
+    const v = steps?.length === 2 && steps[0] === 'fields' && typeof steps[1] === 'string' ? false : fieldValue(raw, kind, read);
     // A value there that is not one its field holds is said, never cleared from the entry: a picture or recording whose
-    // asset was taken out is none.
-    if (v === undefined && raw !== undefined && raw !== null && !((kind === 'image' || kind === 'audio') && noAsset(raw)))
+    // asset was taken out is none, and so is an Airtable attachment field holding no picture.
+    if (
+      v === undefined &&
+      raw !== undefined &&
+      raw !== null &&
+      !((kind === 'image' || kind === 'audio') && noAsset(raw)) &&
+      !(kind === 'image' && noAirtablePicture(raw))
+    )
       throw new MappingError(`${where}’s ${field.slice(0, 60)} at ${m.slice(0, 60)} is not ${KIND_WORDS[kind ?? ''] ?? 'text'}`);
     if (v !== undefined) values[field] = v;
   }
