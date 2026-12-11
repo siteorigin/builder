@@ -27,6 +27,7 @@
  * The feed is plain XML with a fixed order, and its build date is its posts' newest day rather than the clock's: the
  * same project always gives the same bytes.
  */
+import { SCREEN_SIZES, responsiveScopesAt, type ScreenSize } from '@shared/responsive-scopes';
 import { entryCreditNames } from '@shared/authors';
 import type { Collection, EntryDoc, NodeTree, ProjectState, ResponsiveStyles } from '@shared/types';
 import { isCalendarDate } from '@shared/dates';
@@ -259,8 +260,8 @@ export function feedCollectionIds(state: ProjectState): string[] {
   return isTracked(state) ? derived(state, 'rss-collections', ids) : perRun(state, 'rss-collections', ids);
 }
 
-const SIZES = ['phone', 'tablet', 'desktop'] as const;
-type Size = (typeof SIZES)[number];
+const SIZES = SCREEN_SIZES;
+type Size = ScreenSize;
 
 /**
  * Whether a layer's own styles certainly hide it at one size: that size's rule hides it, or the every-size rule does
@@ -269,14 +270,16 @@ type Size = (typeof SIZES)[number];
  */
 function hiddenAt(styles: ResponsiveStyles | undefined, size: Size): boolean {
   if (!styles) return false;
-  if (styles[size]?.hidden === true) return true;
-  const own = styles[size];
-  const baseCss = styles.base?.customCss;
-  return (
-    styles.base?.hidden === true &&
-    !(typeof baseCss === 'string' && /display/i.test(baseCss)) &&
-    !(own && (own.hidden !== undefined || own.layout !== undefined || own.customCss !== undefined))
+  // The sizes whose rules reach this one, the wider last (Desktop's reach a Wide screen): the last to say anything of
+  // the display decides it.
+  const says = (own: ResponsiveStyles['base']) => !!own && (own.hidden !== undefined || own.layout !== undefined || own.customCss !== undefined);
+  const own = responsiveScopesAt(size).reduce<boolean | undefined>(
+    (h, s) => (s === 'base' ? h : styles[s]?.hidden === true ? true : says(styles[s]) ? false : h),
+    undefined
   );
+  if (own !== undefined) return own;
+  const baseCss = styles.base?.customCss;
+  return styles.base?.hidden === true && !(typeof baseCss === 'string' && /display/i.test(baseCss));
 }
 
 /**

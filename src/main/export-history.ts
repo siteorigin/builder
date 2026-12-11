@@ -1,4 +1,5 @@
 import { promises as fs } from 'node:fs';
+import { RESPONSIVE_SCOPES } from '@shared/responsive-scopes';
 import { dirname } from 'node:path';
 import { z } from 'zod';
 import type { ExportFormat, ExportNote, RecentExport } from '@shared/api';
@@ -83,7 +84,7 @@ const DESTINATION = z.discriminatedUnion('kind', [
       nodeId: ID,
       partId: ID.optional(),
       prop: z.enum(['color', 'background']).optional(),
-      scope: z.enum(['base', 'phone', 'tablet', 'desktop']).optional()
+      scope: z.enum(RESPONSIVE_SCOPES).optional()
     })
     .strict()
 ]);

@@ -11,6 +11,7 @@
  * editor decide things from them (a layout's markup, what is hidden, what moves), so nothing else has to read through a
  * preset.
  */
+import { RESPONSIVE_SCOPES, responsiveScopesAt } from './responsive-scopes';
 import { isVariableStyleKey } from './part-variables';
 import type {
   GraphNode,
@@ -167,7 +168,7 @@ export function presetsShown(
     for (const scope of scopes) drop(out, own[scope]);
     return out;
   };
-  return { base: at(['base']), phone: at(['base', 'phone']), tablet: at(['base', 'tablet']), desktop: at(['base', 'desktop']) };
+  return Object.fromEntries(RESPONSIVE_SCOPES.map((scope) => [scope, at(scope === 'base' ? ['base'] : responsiveScopesAt(scope))])) as ResponsiveStyles;
 }
 
 /** One element linked to a preset. */

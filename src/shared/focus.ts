@@ -4,6 +4,7 @@
  * style list offers or "X% Y%" across and down the picture, and reaches the exported site as `object-position`.
  */
 
+import { responsiveScopesAt, type ScreenSize } from './responsive-scopes';
 import type { ResponsiveStyles, StyleValue } from './types';
 
 export interface FocalPoint {
@@ -135,13 +136,14 @@ export function describeFocus(p: FocalPoint): string {
  */
 export function cascadedStyle(
   tiers: Array<Array<ResponsiveStyles | undefined>>,
-  size: 'phone' | 'tablet' | 'desktop',
+  size: ScreenSize,
   prop: string,
   /** Values the export writes; anything else is skipped there, so it is skipped here too. */
   valid: (v: StyleValue) => boolean = () => true
 ): StyleValue | undefined {
   for (const tier of tiers) {
-    for (const scope of [size, 'base'] as const) {
+    // The sizes whose rules reach this one, the wider first (Wide's own over Desktop's), then All sizes.
+    for (const scope of responsiveScopesAt(size).reverse()) {
       for (let i = tier.length - 1; i >= 0; i--) {
         const v = tier[i]?.[scope]?.[prop];
         if (v !== undefined && valid(v)) return v;

@@ -15,6 +15,7 @@
  * health measures what the site shows. An overlay that follows a site colour (Fade to the page background) is the
  * palette's to decide, light in one and dark in the other, so it leaves the tone alone, as does a lightening one.
  */
+import { SCREEN_SIZES } from '@shared/responsive-scopes';
 import type { AssetRecord, ComponentDefinition, InstanceNode, ProjectState, StyleValue } from '@shared/types';
 import { CONTAINER_SCOPES, parseStyleScopeKey } from '@shared/types';
 import { cascadeStyles, scrimStops, scrimVars } from '@shared/styles';
@@ -168,7 +169,7 @@ export function photoVariants(
       return node.variants;
   }
   const sizes = cascadeStyles([{ styles: root, strength: 1 }]);
-  if (!(['phone', 'tablet', 'desktop'] as const).every((size) => darkened(sizes[size]?.backgroundImage, assets))) return node.variants;
+  if (!SCREEN_SIZES.every((size) => darkened(sizes[size]?.backgroundImage, assets))) return node.variants;
   // Only where the Dark tone's words are light, in every palette visitors see.
   const schemes = hasDarkPalette(state.tokens) ? (['light', 'dark'] as const) : (['light'] as const);
   const light = schemes.every((scheme) => {
