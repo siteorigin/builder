@@ -102,15 +102,33 @@ async function storedThemeTokens(session: AdoptHost, manifest: Manifest): Promis
 }
 
 /**
+ * The design of `to` that branch `from` descends from (#5437), when `from` was forked from `to`'s own design, directly or
+ * through forks of forks: the state the fork nearest `to` started from, which every design since on either side
+ * descends from.
+ */
+function ancestorBase(h: HistoryFile, from: string, to: string): string | null {
+  const seen = new Set<string>();
+  for (let id = from; !seen.has(id);) {
+    seen.add(id);
+    const b = branchOf(h, id);
+    if (!b?.base || !b.parent) return null;
+    if (b.parent === to) return b.base;
+    id = b.parent;
+  }
+  return null;
+}
+
+/**
  * The design branches `source` and `into` both started from (#5437), when History records one: the state one was forked
- * at from the other's own design, or the one both were forked at from the same parent. Null otherwise (two branches
- * forked from one parent at different times, say), when only their designs as they are now can be compared.
+ * at from the other's own design (ancestorBase), or the one both were forked at from the same parent. Null otherwise
+ * (two branches forked from one parent at different times, say), when only their designs as they are now can be
+ * compared.
  */
 export function commonBase(h: HistoryFile, source: string, into: string): string | null {
+  const up = ancestorBase(h, source, into) ?? ancestorBase(h, into, source);
+  if (up) return up;
   const s = branchOf(h, source);
   const d = branchOf(h, into);
-  if (s?.base && s.parent === into) return s.base;
-  if (d?.base && d.parent === source) return d.base;
   if (s?.base && s.parent && s.parent === d?.parent && s.base === d.base) return s.base;
   return null;
 }

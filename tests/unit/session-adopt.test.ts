@@ -473,6 +473,18 @@ describe('choosing changes made since two branches started (#5437)', () => {
     const apart = await s.reviewVariation('c_e', 'c_b');
     if (!apart.ok) throw new Error(apart.message);
     expect(apart.sides).toBeUndefined();
+    // A fork of c_b, compared with c_a: from where c_b was forked, so c_b's colours are the variation's, as they come
+    // with it, and c_a's background c_a's.
+    chatFile(dir, 'c_f');
+    const nested = await s.forkStart('c_b');
+    await s.forkRecord(nested, 'c_b', 'c_f', null, null);
+    const history = () => JSON.parse(readFileSync(join(dir, '.siteorigin', 'history', 'history.json'), 'utf8'));
+    expect(commonBase(history(), 'c_f', 'c_a')).toBe(heads(dir).c_b.base);
+    expect(commonBase(history(), 'c_a', 'c_f')).toBe(heads(dir).c_b.base);
+    await checkout(s, 'c_a');
+    const down = await review(s, 'c_f');
+    expect(down.sides?.tokens).toEqual({ 'color.brand': 'source', 'color.accent': 'source', 'color.background': 'destination' });
+    await checkout(s, 'c_b');
     // A conversation never forked from either shares no starting design with them: compared as they are now.
     chatFile(dir, 'c_d');
     await s.ownBranch('c_d');

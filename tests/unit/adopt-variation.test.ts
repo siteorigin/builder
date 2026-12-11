@@ -1110,6 +1110,10 @@ describe('which branch made each change since both started (#5437)', () => {
     expect(sides(base, source, destination).tokens[mist]).toBe('both');
     expect(carriedOverEdits(base, destination, source, [mist])).toEqual([mist]);
     expect(sides(base, source, base).tokens[mist]).toBe('source');
+    // Kept and recoloured in the variation, Mist leaves the site's dark colour where it is: only the light one counts.
+    const recoloured = apply(base, [{ type: 'token.set', tokenId: mist, value: '#aabbcc' }]);
+    expect(sides(base, recoloured, destination).tokens[mist]).toBe('source');
+    expect(carriedOverEdits(base, destination, recoloured, [mist])).toEqual([]);
   });
 
   it('counts an element a picked section brings that the canvas changed or removed since, wherever it was', () => {
@@ -1125,6 +1129,9 @@ describe('which branch made each change since both started (#5437)', () => {
     const destination = apply(base, [{ type: 'node.remove', owner: owner(base), nodeId: 'n_pic' }]);
     expect(sides(base, source, destination).pages[home].sections.n_omega).toBe('both');
     expect(sides(base, source, base).pages[home].sections.n_omega).toBe('source');
+    // One the canvas kept but changed counts as well.
+    const changed = apply(base, [{ type: 'node.setLocked', owner: owner(base), nodeId: 'n_pic', locked: true }]);
+    expect(sides(base, source, changed).pages[home].sections.n_omega).toBe('both');
   });
 
   it('counts a page taking over an address the canvas redirected since as a change of the canvas too', () => {
@@ -1133,6 +1140,12 @@ describe('which branch made each change since both started (#5437)', () => {
     const destination = apply(base, [{ type: 'redirect.add', from: '/sale/', to: '/' }]);
     expect(sides(base, source, destination).pages.pg_sale.side).toBe('both');
     expect(sides(base, source, base).pages.pg_sale.side).toBe('source');
+    // One that changed where the address leads counts too.
+    const elsewhere = apply(destination, [{ type: 'redirect.update', from: '/sale/', to: '/about/' }]);
+    expect(sides(destination, source, elsewhere).pages.pg_sale.side).toBe('both');
+    // A draft leaves the address to the redirect, so the canvas's redirect is no change of the page's.
+    const drafted = apply(base, [{ type: 'page.create', pageId: 'pg_sale', title: 'Sale', route: '/sale/', draft: true }]);
+    expect(sides(base, drafted, destination).pages.pg_sale.side).toBe('source');
   });
 
   it('finds a style a pick would bring that the site changed since, its dark colour only where the variation shows one', () => {
