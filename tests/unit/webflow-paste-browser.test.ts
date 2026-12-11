@@ -27,11 +27,11 @@ const ENTRY = [
   "const snapshot = (state, revision) => ({ workspaceKey: 'w', dir: '/project', state, revision, history: { canUndo: false, canRedo: false, entries: [] }, diagnostics: [], recoveryNotes: [], aiBusy: false, assetUsage: {}, missingAssets: [], conflicts: [], localState: {}, recentExports: [], runtime: { state: 'stopped' } });",
   'function Host() {',
   '  const modal = useStore((s) => s.modal);',
-  "  return modal?.kind === 'webflow-paste' ? h(WebflowPasteModal, {}) : null;",
+  "  return modal?.kind === 'webflow-paste' ? h(WebflowPasteModal, { source: modal.source }) : null;",
   '}',
   'window.so = {',
-  '  mount: (state) => {',
-  "    flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', snapshot: snapshot(state, 1), pageId: state.site.homePageId, modal: { kind: 'webflow-paste' } }));",
+  '  mount: (state, source) => {',
+  "    flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', snapshot: snapshot(state, 1), pageId: state.site.homePageId, modal: { kind: 'webflow-paste', source } }));",
   "    const root = createRoot(document.getElementById('root'));",
   '    flushSync(() => root.render(h(Host)));',
   '  },',
@@ -62,7 +62,7 @@ const ENTRY = [
   '  paste: (types) => {',
   '    const data = new DataTransfer();',
   '    for (const [type, value] of Object.entries(types)) data.setData(type, value);',
-  "    const field = document.querySelector('[data-testid=webflow-paste-target]');",
+  "    const field = document.querySelector('[data-testid$=paste-target]');",
   "    return field.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));",
   '  },',
   '};'
@@ -196,8 +196,11 @@ describe.skipIf(!browserInstalled)('pasting a Webflow section through Insert (#5
     expect(errors).toEqual([]);
   });
 
-  const mount = (s: ProjectState) =>
-    page.evaluate((x) => (globalThis as unknown as { so: { mount(s: unknown): void } }).so.mount(x), s as unknown);
+  const mount = (s: ProjectState, source?: 'html') =>
+    page.evaluate(([x, src]) => (globalThis as unknown as { so: { mount(s: unknown, src?: string): void } }).so.mount(x, src), [
+      s as unknown,
+      source
+    ] as const);
   /** Pastes into the field; resolves to whether the browser would still insert the text itself (false once handled). */
   const paste = (types: Record<string, string>) =>
     page.evaluate((t) => (globalThis as unknown as { so: { paste(t: Record<string, string>): boolean } }).so.paste(t), types);
@@ -396,5 +399,46 @@ describe.skipIf(!browserInstalled)('pasting a Webflow section through Insert (#5
     const [ops] = await applied();
     expect(ops.some((op) => op.type === 'node.insert' && op.primitive === 'image')).toBe(false);
     await expect.poll(async () => (await toasts()).join(' ')).toMatch(/An image couldn’t be added to Assets, so it was left out\./);
+  });
+
+  describe('Paste HTML (#5512)', () => {
+    const htmlField = () => dialog().getByRole('textbox', { name: 'Paste HTML' });
+
+    it('reads markup copied as text, adds its elements as one change, fetches nothing, and closes', async () => {
+      await mount(createStarterState('blank', 'Paste', false), 'html');
+      await htmlField().waitFor();
+      expect(await page.evaluate<string | undefined>('document.activeElement?.dataset.testid')).toBe('html-paste-target');
+      expect(
+        await paste({
+          'text/plain': '<section><h2>From the source</h2><img src="https://example.com/a.jpg" alt="A"><script>x()</script></section>',
+          'text/html': '<p>What a browser copied</p>'
+        })
+      ).toBe(false);
+      await expect.poll(async () => (await applied()).length).toBe(1);
+      const [ops] = await applied();
+      expect(ops.filter((op) => op.type === 'node.insert' && op.text === 'From the source')).toHaveLength(1);
+      expect(ops.some((op) => op.type === 'node.insert' && op.text === 'What a browser copied')).toBe(false);
+      expect(await page.evaluate<unknown[]>('window.downloads')).toEqual([]);
+      await expect.poll(modal).toBe(null);
+      await expect.poll(() => page.evaluate<string[]>('window.so.toasts()')).toContainEqual(expect.stringContaining('Removed 1 script.'));
+    });
+
+    it('takes what a browser copied of a page when the plain text isn’t markup', async () => {
+      await mount(createStarterState('blank', 'Paste', false), 'html');
+      await htmlField().waitFor();
+      await paste({ 'text/plain': 'Copied words', 'text/html': '<meta charset="utf-8"><h3>Copied words</h3>' });
+      await expect.poll(async () => (await applied()).length).toBe(1);
+      const [ops] = await applied();
+      expect(ops.filter((op) => op.type === 'node.insert' && op.text === 'Copied words')).toHaveLength(1);
+    });
+
+    it('says why in the field, and sends nothing, for markup with nothing that can be added', async () => {
+      await mount(createStarterState('blank', 'Paste', false), 'html');
+      await htmlField().waitFor();
+      await paste({ 'text/plain': '<iframe src="https://evil.example/"></iframe><script>x()</script>' });
+      await dialog().getByText('Nothing in the copied HTML can be added. Removed 1 script and 1 frame.').first().waitFor();
+      expect(await applied()).toEqual([]);
+      expect(await modal()).toMatchObject({ kind: 'webflow-paste', source: 'html' });
+    });
   });
 });

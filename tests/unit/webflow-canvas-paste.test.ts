@@ -459,7 +459,11 @@ describe('⌘V with an HTML snippet copied as text (#5512)', () => {
     expect(entries()).toHaveLength(before + 1);
     expect(entries().at(-1)?.label).toMatch(/^Insert HTML snippet/);
     await vi.waitFor(() => expect(lastToast()?.text).toMatch(/^Added HTML snippet/));
-    expect(getState().toasts.map((t) => t.text).join(' ')).toContain('Removed 1 script, 1 event handler and 1 frame.');
+    expect(
+      getState()
+        .toasts.map((t) => t.text)
+        .join(' ')
+    ).toContain('Removed 1 script, 1 event handler and 1 frame.');
     expect(roots()).toEqual([first, expect.any(String), ...was.slice(1)]);
     expect(texts()).toContain('Pasted words');
     expect(JSON.stringify(session.state.pages[homeId()])).not.toMatch(/steal|alert|evil\.example/);

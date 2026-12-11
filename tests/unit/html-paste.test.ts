@@ -170,7 +170,8 @@ describe('reading an HTML snippet', () => {
     expect(all).toContain('Safe heading');
     // Nothing of the snippet's active markup: the site's own code says these words as often as it did before.
     const times = (text: string, word: string) => text.split(word).length;
-    for (const bad of ['alert(', 'steal', 'evil.example', 'onclick', 'x.swf', 'javascript:']) expect(times(all, bad)).toBe(times(before, bad));
+    for (const bad of ['alert(', 'steal', 'evil.example', 'onclick', 'x.swf', 'javascript:'])
+      expect(times(all, bad)).toBe(times(before, bad));
   });
 
   it('refuses a snippet with nothing to add, saying what it removed, and one too large or deep to paste', () => {
@@ -212,7 +213,9 @@ describe('reading an HTML snippet', () => {
   });
 
   it('reads a whole page’s body, closing what the markup left open', () => {
-    const { tree } = paste('<!doctype html><html><head><title>T</title><style>p{}</style></head><body><h2>Title</h2><p>One<p>Two</body></html>');
+    const { tree } = paste(
+      '<!doctype html><html><head><title>T</title><style>p{}</style></head><body><h2>Title</h2><p>One<p>Two</body></html>'
+    );
     expect(outline(tree.nodes, 'n_htmlroot')).toEqual({ div: ['h2: Title', 'p: One', 'p: Two'] });
   });
 
