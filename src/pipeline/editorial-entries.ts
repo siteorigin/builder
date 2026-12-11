@@ -958,7 +958,8 @@ export async function planEntryProposal(state: ProjectState, input: EntryProposa
     const target: EntryTarget = { kind: 'entry', collectionId: c.settings.id, entryId, mode: 'update' };
     const e = own(c.entries, entryId);
     if (!e) return refused('The entry the proposal was accepted into is no longer there.');
-    if (decision === 'accept-draft' || !isDraftEntry(e) || input.publish === false) return { status: 'unchanged', target };
+    // The author's own draft flag (#5504): one out of drafts and scheduled is published already, and waits for its time.
+    if (decision === 'accept-draft' || e.draft === false || input.publish === false) return { status: 'unchanged', target };
     const op: Op<'entry.update'> = { type: 'entry.update', collectionId: c.settings.id, entryId, draft: false };
     const tried = attempt(op, []);
     if ('reason' in tried) return refused(tried.reason);
@@ -1014,7 +1015,7 @@ export async function planEntryProposal(state: ProjectState, input: EntryProposa
   if (input.strict && input.accepted) return refused('The submission was accepted as a draft before.');
   // Approving a draft puts all of it on the website, the owner's own unpublished work in it beside the writer's: never
   // unattended.
-  if (input.strict && decision === 'approve' && isDraftEntry(entry))
+  if (input.strict && decision === 'approve' && entry.draft !== false)
     return refused('The entry is a draft, so putting it on the website is left to the owner.');
   if (input.accepted && !asBriefed) return publishAsIs(entry.id);
   // A taxonomy the proposal leaves out stays as the entry has it.
@@ -1051,7 +1052,7 @@ export async function planEntryProposal(state: ProjectState, input: EntryProposa
   const schema = schemaDrift(changed);
   if (schema) return refused(schema);
   const drifted = !asBriefed;
-  const publish = decision === 'approve' && isDraftEntry(entry) && input.publish !== false;
+  const publish = decision === 'approve' && entry.draft !== false && input.publish !== false;
   const op = entryOperation(target, brief, draft, changed, entry, publish ? false : undefined, assetOf);
   const tried = attempt(op, placed(changed));
   if ('reason' in tried) return refused(tried.reason);
@@ -1101,7 +1102,8 @@ export async function planEntryProposal(state: ProjectState, input: EntryProposa
   return {
     status: 'apply',
     target,
-    published: !isDraftEntry(entry),
+    // Out of drafts, scheduled or not (#5504): what goes in reaches the website without the owner taking it out of drafts.
+    published: entry.draft === false,
     // Publishing what the entry holds already writes none of the proposal.
     content: effective.length > 0,
     attachments,

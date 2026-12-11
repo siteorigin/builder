@@ -12,6 +12,7 @@ import { isArticleCollection, isReadOnlyCollection, pluralNoun } from '@shared/c
 import { entryFieldValue, entryTermLabels, type EntryReadContext } from '@shared/entry-fields';
 import { entryByline } from '@shared/authors';
 import { isCalendarDate, isDateFieldValue } from '@shared/dates';
+import { isScheduledEntry } from '@shared/generation-day';
 import { copyEditableField } from '@shared/live/copy-editor';
 import { richTextToPlain } from '@shared/richtext';
 import type { RichText } from '@shared/types';
@@ -167,7 +168,7 @@ const sameValue = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON
 /** What a cell says: the value as the entry's page shows it, a passage's text, or how many photos or rows a field holds. */
 export function cellText(state: ProjectState, collection: Collection, entry: EntryDoc, column: EntryColumn): string {
   if (column.kind === 'title') return typeof entry.title === 'string' && entry.title ? entry.title : 'Untitled';
-  if (column.kind === 'status') return entry.draft !== false ? 'Draft' : 'Published';
+  if (column.kind === 'status') return entry.draft !== false ? 'Draft' : isScheduledEntry(entry) ? 'Scheduled' : 'Published';
   if (column.kind === 'author') return entryByline(state, entry);
   if (column.kind === 'terms') return entryTermLabels(collection, entry, column.taxonomy!).join(', ');
   const ctx: EntryReadContext = { state, collection, entry, neighbours: {} };

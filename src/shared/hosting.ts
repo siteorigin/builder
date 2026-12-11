@@ -955,6 +955,11 @@ export interface HostingPreview {
    * of: publishing it live builds for the same day, so the website goes live as it was previewed.
    */
   day: string;
+  /**
+   * The moment (ms since the epoch) it was built for, which scheduled entries are published as of (#5504): publishing
+   * it live builds for the same moment, so an entry whose time came since stays out of it, as previewed.
+   */
+  at: number;
 }
 
 /**

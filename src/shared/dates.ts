@@ -37,6 +37,27 @@ export function calendarDayOf(s: string): string {
   return isCalendarDateTime(s) ? s.slice(0, 10) : s;
 }
 
+/**
+ * The moment an ISO 8601 time names, in milliseconds, or undefined when it names none: a real calendar day and time of
+ * day (YYYY-MM-DDTHH:MM, with seconds and their fractions if given) and its offset from UTC (`Z` or ±HH:MM), as a
+ * scheduled entry stores when it goes on the website (#5504). A time without an offset names no one moment, so it is
+ * none; `Date.parse` alone would read it in this computer's time zone, and move an impossible day on to a real one.
+ */
+export function instantMs(s: unknown): number | undefined {
+  if (typeof s !== 'string') return undefined;
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(Z|[+-](\d{2}):(\d{2}))$/.exec(s);
+  if (!m || !isCalendarDate(m[1])) return undefined;
+  if (Number(m[2]) > 23 || Number(m[3]) > 59 || Number(m[4] ?? 0) > 59) return undefined;
+  if (m[5] !== 'Z' && (Number(m[6]) > 23 || Number(m[7]) > 59)) return undefined;
+  const ms = Date.parse(s);
+  return Number.isFinite(ms) ? ms : undefined;
+}
+
+/** A moment as an entry stores it: ISO 8601 in UTC (`2027-03-01T09:00:00.000Z`). */
+export function instantText(ms: number): string {
+  return new Date(ms).toISOString();
+}
+
 /** Today's date on this computer, as YYYY-MM-DD: what a new post is dated unless another date is given. */
 export function todayDate(now = new Date()): string {
   const p = (n: number, w = 2) => String(n).padStart(w, '0');

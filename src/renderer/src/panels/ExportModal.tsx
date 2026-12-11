@@ -145,6 +145,7 @@ import { branchName, canvasMayBeBranch, DESIGN_CHANGED } from '../lib/canvas-bra
 import { Tooltip } from '../components/Tooltip';
 import './ExportModal.css';
 import { PublishedChangesList } from '../components/PublishedChangesList';
+import { useScheduleTick } from '../lib/schedule-tick';
 
 type ExportKind = 'static' | 'source';
 
@@ -1259,7 +1260,9 @@ export function ExportModal() {
   // What stops the website or should be seen to before it goes out, worked out as Publish changes works it out (#2650).
   // The header notices shown past their end date are those on this computer's today (#2136).
   const today = todayDate();
-  const readiness = useMemo(() => (state ? websiteReadiness(state, today) : null), [state, today]);
+  // And again once a scheduled entry's time comes (#5504): the website publishes it then.
+  const scheduleTick = useScheduleTick();
+  const readiness = useMemo(() => (state ? websiteReadiness(state, today) : null), [state, today, scheduleTick]);
   // The sources whose last sync failed (#2812), kept on this computer: a sync that succeeds since clears its note here.
   const syncStatus = useStore((s) => s.snapshot?.sourceSyncStatus);
   const sourceSyncs = useMemo(() => (state ? failedSourceSyncs(state, syncStatus) : NO_SYNCS), [state, syncStatus]);

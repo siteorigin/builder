@@ -187,6 +187,7 @@ import { ReopenMemo } from './reopen-record';
 import type { CommandsHost } from './session-commands';
 import type { HistoryHost } from './session-history';
 import type { Keeper } from '@engine/validation-cache';
+import { scheduleClock } from '@shared/collections';
 
 export { statTrusted };
 
@@ -771,6 +772,11 @@ export class ProjectSession extends EventEmitter {
    * memory (a check of the code) leaves it as it is.
    */
   filesDay: string | undefined;
+  /**
+   * The moment the website's files on disk publish scheduled entries as of (#5504), set with `filesDay`: once another
+   * of the project's scheduled entries has come since, they are made again (followToday).
+   */
+  filesAt: number | undefined;
   /** A publication found a generated file someone else's only as it was about to replace it (checkGeneratedFiles). */
   private lateConflict = false;
   /** While the open's publication runs after the project is shown: the conflicts as they were before it (shownConflicts). */
@@ -1734,14 +1740,14 @@ export class ProjectSession extends EventEmitter {
   draftModules(source: string, definitionId?: string): (path: string) => boolean {
     return canonicalWrites.draftModules(this.host, source, definitionId);
   }
-  private generate(state: ProjectState, instrument: boolean, today?: string): Map<string, string> {
-    return canonicalWrites.generate(this.host, state, instrument, today);
+  private generate(state: ProjectState, instrument: boolean, today?: string, at?: number): Map<string, string> {
+    return canonicalWrites.generate(this.host, state, instrument, today, at);
   }
   websiteFiles(): Map<string, string> {
     return canonicalWrites.websiteFiles(this.host);
   }
-  private generateTimed(state: ProjectState, instrument: boolean, today?: string): Map<string, string> {
-    return canonicalWrites.generateTimed(this.host, state, instrument, today);
+  private generateTimed(state: ProjectState, instrument: boolean, today?: string, at?: number): Map<string, string> {
+    return canonicalWrites.generateTimed(this.host, state, instrument, today, at);
   }
   private seenHash(abs: string, looked?: Looked): Promise<string | undefined> {
     return canonicalWrites.seenHash(this.host, abs, looked);
@@ -2036,12 +2042,16 @@ export class ProjectSession extends EventEmitter {
   /**
    * The website's files made again when the day they were last made on has passed (#4227), as an export or publication
    * made now needs them: an index listing only entries dated today or later (or only those before), and its pages, term
-   * archives and sitemap, follow today's date. Nothing of the project changes. False when they were made today, or when
-   * nothing can be written now (open read-only, another app holds it, a conflict or an unfinished save): the files stay
-   * as they are until the next change that can be saved.
+   * archives and sitemap, follow today's date. So too once a scheduled entry's time has come since (#5504): its page,
+   * the lists and feeds that show it. Nothing of the project changes. False when they were made today with the same
+   * scheduled entries on the website, or when nothing can be written now (open read-only, another app holds it, a
+   * conflict or an unfinished save): the files stay as they are until the next change that can be saved.
    */
   followToday(): Promise<boolean> {
-    const stale = () => this.filesDay !== undefined && this.filesDay !== todayDate();
+    const stale = () =>
+      this.filesDay !== undefined &&
+      (this.filesDay !== todayDate() ||
+        (this.filesAt !== undefined && scheduleClock(this.state, this.filesAt) !== scheduleClock(this.state)));
     if (!stale()) return Promise.resolve(false);
     return this.serialize(async () => {
       if (!stale() || (await this.writeBlocked())) return false;
@@ -4272,6 +4282,7 @@ type SessionSees = {
   generateTimed: ProjectSession['generateTimed'];
   generation: ProjectSession['generation'];
   filesDay: ProjectSession['filesDay'];
+  filesAt: ProjectSession['filesAt'];
   getBlob: ProjectSession['getBlob'];
   handoverContents: ProjectSession['handoverContents'];
   heartbeat: ProjectSession['heartbeat'];

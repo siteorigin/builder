@@ -13,7 +13,8 @@ import { Marked, found, fold, shortDate } from '../components/ListText';
 import { Picture } from '../components/AssetPicture';
 import { SourceStaleBadge, syncAgainLabel, SyncTime } from './SourceSyncNote';
 import { isImeComposing } from '../lib/ime';
-import { POST_STATUSES, listedCollection, postSummarizer, type PostRow, type PostStatus, type PostSummary } from '../lib/posts';
+import { postStatuses, listedCollection, postSummarizer, type PostRow, type PostStatus, type PostSummary } from '../lib/posts';
+import { useScheduleTick } from '../lib/schedule-tick';
 import { entryNounLower, isArticleCollection, isReadOnlyCollection, pluralNoun } from '@shared/content';
 import {
   emptyCollectionNote,
@@ -238,9 +239,11 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   );
   const collections = state?.collections;
   const authors = state?.authors;
+  // Made again once a scheduled entry's time comes (#5504): it leaves Scheduled for Published.
+  const scheduleTick = useScheduleTick();
   const view = useMemo(
     () => entryListView(collection, query, status, collections, { authors }),
-    [collection, query, status, collections, authors]
+    [collection, query, status, collections, authors, scheduleTick]
   );
   const columns = useMemo(() => entryColumns(collection), [collection]);
   /** The rows as shown: the list's, or in the Table view, in its sort's order. */
@@ -423,7 +426,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   const lock = synced ? 'Read-only' : !canAdd ? (role !== null ? 'View only' : 'Read-only') : null;
   /** Who may change the Table view's cells in place (lib/entry-table). */
   const access = tableAccess({ role, readOnly: lockedProject, paused, fromSource });
-  const hasStatus = view.totals.drafts > 0;
+  const hasStatus = view.totals.drafts > 0 || view.totals.scheduled > 0;
   const total = view.totals.all;
   const needle = fold(query.trim());
   const words = needle ? [needle] : [];
@@ -613,7 +616,9 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
     ) : (
       (why?.node ?? own)
     );
-    const spoken = [r.draft ? 'draft' : 'published', when && `${when.label.toLowerCase()}${when.text}`].filter(Boolean).join(', ');
+    const spoken = [r.draft ? 'draft' : r.scheduled ? 'scheduled' : 'published', when && `${when.label.toLowerCase()}${when.text}`]
+      .filter(Boolean)
+      .join(', ');
     return (
       <div
         key={r.id}
@@ -673,9 +678,14 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
           <span className="entry-list-meta">
             {hasStatus && (
               <span className="entry-list-status">
-                <span className={`badge amber${r.draft ? '' : ' held'}`} aria-hidden={r.draft ? undefined : true}>
-                  Draft
-                </span>
+                {r.scheduled ? (
+                  // Out of drafts, but left out of the website until its time (#5504).
+                  <span className="badge">Scheduled</span>
+                ) : (
+                  <span className={`badge amber${r.draft ? '' : ' held'}`} aria-hidden={r.draft ? undefined : true}>
+                    Draft
+                  </span>
+                )}
               </span>
             )}
             {datedRows && (
@@ -855,7 +865,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
                   label={`Show ${plural}`}
                   value={status}
                   onChange={setStatus}
-                  options={POST_STATUSES.map((s) => ({
+                  options={postStatuses(view.totals, status).map((s) => ({
                     value: s.id,
                     name: `${s.label}, ${view.counts[s.id]}`,
                     label: (

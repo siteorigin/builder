@@ -20,9 +20,12 @@ import {
 } from 'react';
 import { formTestLine } from '../lib/form-tests';
 import { PublishLinks } from './PublishLinks';
+import { dueEntries, dueEntriesNotice } from '../lib/posts';
+import { useScheduleTick } from '../lib/schedule-tick';
 import {
   CircleAlert,
   CircleCheck,
+  Clock,
   Copy,
   ExternalLink,
   GitBranch,
@@ -1309,6 +1312,13 @@ export function PublishPanel({
   const [revealDomain, setRevealDomain] = useState<(() => void) | null>(null);
   const onRevealDomain = useCallback((reveal: (() => void) | null) => setRevealDomain(() => reveal), []);
   const hostTarget = useStore((s) => s.snapshot?.publishStatus?.hostTarget);
+  // Scheduled entries whose time has come and the last publish can't have carried (#5504), said beside Publish.
+  // As the destination shown knows them: the host's, or Git's; and again once another scheduled entry's time comes.
+  const dueVia = gitChosen ? 'git' : 'host';
+  useScheduleTick();
+  const dueNotice = useStore((s) =>
+    s.snapshot ? dueEntriesNotice(dueEntries(s.snapshot.state, s.snapshot.publishStatus, Date.now(), dueVia)) : null
+  );
   // Password protected makes no preview (#3882).
   const siteSettings = useStore((s) => s.snapshot?.state.site);
   // Publish steps aside while it publishes (the card shows how far it is): focus it held goes to Cancel publish.
@@ -2031,6 +2041,12 @@ export function PublishPanel({
       {problem && (
         <p className="scope-note danger publish-problem" role="alert">
           <CircleAlert aria-hidden /> <span>{problem}</span>
+        </p>
+      )}
+      {/* Scheduled entries whose time has come since the last publish (#5504): this publish puts them on the website. */}
+      {dueNotice && (
+        <p className="scope-note publish-due" role="status" data-testid="publish-due">
+          <Clock aria-hidden /> <span>{dueNotice}</span>
         </p>
       )}
       {binding && (

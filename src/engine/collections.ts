@@ -67,7 +67,7 @@ import {
   underArchiveFolder,
   type RouteOwner
 } from '@shared/collections';
-import { isCalendarDate, isCalendarDateTime, isDateFieldValue, todayDate } from '@shared/dates';
+import { instantMs, instantText, isCalendarDate, isCalendarDateTime, isDateFieldValue, todayDate } from '@shared/dates';
 import { archivePages, archivePathTail, archiveRoute, authorArchiveRoute, authorArchiveTail, type ArchivePage } from '@shared/archives';
 import { publishedArchiveAt, publishedOwnerAt } from '@shared/published';
 import { customFieldName, entryFieldLabel, entryFieldSchema, linkedTermsGrouping } from '@shared/entry-fields';
@@ -1943,6 +1943,7 @@ type EntryFields = Partial<
     | 'publishedAt'
     | 'updatedAt'
     | 'draft'
+    | 'publishAt'
     | 'authors'
     | 'excerpt'
     | 'featuredImage'
@@ -1986,6 +1987,13 @@ function applyEntryFields(
   if (op.updatedAt === null) delete entry.updatedAt;
   else if (op.updatedAt !== undefined) entry.updatedAt = date(op.updatedAt, 'The revision date');
   if (op.draft !== undefined) entry.draft = op.draft;
+  // Stored as the moment it names, in UTC, whatever offset it was given with (#5504).
+  if (op.publishAt === null) delete entry.publishAt;
+  else if (op.publishAt !== undefined) {
+    const at = instantMs(op.publishAt);
+    if (at === undefined) fail(`The scheduled time "${op.publishAt}" is not an ISO 8601 time with its offset from UTC.`);
+    entry.publishAt = instantText(at);
+  }
   // Its credits are replaced whole, in the order given; whether each author is in the directory is checked once the
   // batch is done (applyOperations), so one batch can remove an author and credit their posts to another in any order.
   if (op.authors === null) delete entry.authors;
@@ -2691,6 +2699,15 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
           message: `${what}: its revision date is not a calendar date written YYYY-MM-DD.`,
           owner: eo,
           site: 'updatedAt'
+        });
+      // Held back from the website until it is set again (isDraftEntry): a time that names no moment never arrives.
+      if (e.publishAt !== undefined && instantMs(e.publishAt) === undefined)
+        out.push({
+          severity: 'warning',
+          code: 'ENTRY_DATE_INVALID',
+          message: `${what}: its scheduled time is not an ISO 8601 time with its offset from UTC, so it is left out of the website until it is scheduled again.`,
+          owner: eo,
+          site: 'publishAt'
         });
       if (e.featuredImage !== undefined) {
         const a = typeof e.featuredImage === 'string' ? own(assets, e.featuredImage) : undefined;

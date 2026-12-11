@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { MAX_COPY_NAME, ownProjectName } from '@shared/project-name';
 import type { ComponentDefinition, ProjectState, PublishedDoc } from '@shared/types';
 import { PUBLISHED_FILE, withPublished } from '@shared/published';
-import { deliveredEntries } from '@shared/collections';
+import { deliveredEntries, scheduleClock } from '@shared/collections';
 import { deliveredArchives } from '@shared/archives';
 import type { ApplyResult, EditOperation } from '@shared/ops';
 import type { MissingAssetFiles } from '@shared/api';
@@ -567,7 +567,8 @@ export function checksOf(session: CommandsHost, state: ProjectState) {
   // Worked out under the packs as they were: once they are loaded again (a theme installed, or a development release
   // reloaded, #3781), the theme's components and what is checked against them may have changed. Likewise on another
   // day archives are listed on, when an index listing entries by date (#4227) has other archive pages.
-  const day = generationDay(state);
+  // And once a scheduled entry's time has come (#5504): its page, and the lists that show it, are checked then.
+  const day = `${generationDay(state)} ${scheduleClock(state)}`;
   if (checks?.packs !== packsGeneration() || checks.day !== day) session.derived.set(state, (checks = { packs: packsGeneration(), day }));
   return checks;
 }

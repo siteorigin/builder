@@ -40,6 +40,7 @@ import { perf } from '../perf';
 import { packsGeneration } from '@catalogue/index';
 import { outsideExportDay } from '../export-day';
 import { todayDate } from '@shared/dates';
+import { nextScheduledTime, scheduleClock } from '@shared/generation-day';
 import type { ControllerContext, Coordinators } from './context';
 import { VersionMatch } from './version-match';
 
@@ -129,6 +130,9 @@ interface AdviceHold {
 }
 
 const matching = (ids: string[] | undefined): Pick<ProjectSnapshot, 'matchingVersions'> => (ids ? { matchingVersions: ids } : {});
+
+/** The longest a timer waits at once (#5504): one further off is armed again when it fires. */
+const SCHEDULE_WAIT_MAX_MS = 24 * 60 * 60 * 1000;
 
 /** The open project as the editor and a live session's guests see it. */
 export class SnapshotFeed {
@@ -387,6 +391,7 @@ export class SnapshotFeed {
   private sendSnapshotNow(): boolean {
     const snap = this.snapshot(true);
     if (!snap) return false;
+    if (this.context.session) this.followSchedule(this.context.session);
     const w = this.context.getWindow();
     const to = w && !w.isDestroyed() ? w.webContents : null;
     if (this.feedTo !== to) {
@@ -409,6 +414,69 @@ export class SnapshotFeed {
     this.feed.reset();
     this.forgetAdvice();
     this.dropHold();
+    this.dropSchedule();
+  }
+
+  /** The timer for the next scheduled entry's time while the project sits open (followSchedule), and that time. */
+  private scheduleWait: { session: ProjectSession; at: number; timer: NodeJS.Timeout } | null = null;
+
+  /**
+   * Follow the time the next of `s`'s scheduled entries goes on the website (#5504), as the editor is sent the project:
+   * once it comes, the working files are made again (the preview shows the entry, in its lists and feeds) and the editor
+   * is sent the project, whose publish status and due notice then count it, with nothing edited meanwhile.
+   */
+  private followSchedule(s: ProjectSession) {
+    const now = Date.now();
+    // Its time come before its timer ran (this snapshot sent first, worked out as of before it): followed now, once.
+    const expired = this.scheduleWait?.session === s && this.scheduleWait.at <= now;
+    if (expired) {
+      this.dropSchedule();
+      this.catchUp(s, true);
+    }
+    // Or files made just before a time that has come since, whatever the timer waits for: made again, a change it
+    // makes sent itself.
+    else if (s.filesAt !== undefined && scheduleClock(s.state, s.filesAt) !== scheduleClock(s.state, now)) this.catchUp(s, false);
+    const at = nextScheduledTime(s.state, now);
+    if (this.scheduleWait?.session === s && this.scheduleWait.at === at) return;
+    this.dropSchedule();
+    if (at === undefined) return;
+    const timer = setTimeout(
+      () => {
+        this.scheduleWait = null;
+        if (this.context.session !== s) return;
+        // Armed for at most a day at once: one further off waits again.
+        if (Date.now() < at) return this.followSchedule(s);
+        this.catchUp(s, true);
+      },
+      Math.min(Math.max(at - now, 0) + 1, SCHEDULE_WAIT_MAX_MS)
+    );
+    timer.unref?.();
+    this.scheduleWait = { session: s, at, timer };
+  }
+
+  /** The session whose files are being made again for a time come (catchUp), so it is asked once at a time. */
+  private catchingUp: ProjectSession | null = null;
+
+  /**
+   * Make `s`'s working files again for a scheduled time come (#5504), once at a time. `tell`: then send the editor the
+   * project, whose publish status counts the entry, even when no file changed or none could be written (a change that
+   * is written is sent itself). Only a timer's own time asks that, so a session that can't write never loops.
+   */
+  private catchUp(s: ProjectSession, tell: boolean) {
+    if (this.catchingUp === s && !tell) return;
+    this.catchingUp = s;
+    void s
+      .followToday()
+      .catch(() => false)
+      .then(() => {
+        if (this.catchingUp === s) this.catchingUp = null;
+        if (tell && this.context.session === s) this.broadcast();
+      });
+  }
+
+  private dropSchedule() {
+    if (this.scheduleWait) clearTimeout(this.scheduleWait.timer);
+    this.scheduleWait = null;
   }
 
   /**

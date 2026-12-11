@@ -101,14 +101,14 @@ describe('a draft dated ahead (#2808)', () => {
 
   it('says the date does not publish it and that it stays a draft until added to the next publish, naming the collection’s noun', () => {
     expect(note('2026-11-28', true)).toBe(
-      'This event stays a draft until you add it to the next publish. A future date doesn’t schedule publishing.'
+      'This event stays a draft until you add it to the next publish. The date alone holds nothing back: to have it wait, set Publish at.'
     );
     // An entry that says nothing about being a draft is one.
     expect(note('2035-01-15', undefined)).toBe(
-      'This event stays a draft until you add it to the next publish. A future date doesn’t schedule publishing.'
+      'This event stays a draft until you add it to the next publish. The date alone holds nothing back: to have it wait, set Publish at.'
     );
     expect(futureDraftNote({ publishedAt: '2035-01-15', draft: true }, 'case study', today)).toBe(
-      'This case study stays a draft until you add it to the next publish. A future date doesn’t schedule publishing.'
+      'This case study stays a draft until you add it to the next publish. The date alone holds nothing back: to have it wait, set Publish at.'
     );
   });
 
@@ -134,7 +134,7 @@ describe('what Content says a change reaches, with a host bound or not (#3068)',
       at: 'the next time you publish the site',
       inNext: 'in the next site publish',
       lands: 'is included the next time you publish the site',
-      schedule: 'A future date doesn’t schedule publishing.'
+      schedule: 'The date alone holds nothing back: to keep it off the website until a time, set Publish at.'
     });
     expect(websiteUpdate('')).toEqual(websiteUpdate(undefined));
     expect(websiteUpdate('bookshop.netlify.app')).toEqual({
@@ -142,7 +142,7 @@ describe('what Content says a change reaches, with a host bound or not (#3068)',
       at: 'the next time you publish to bookshop.netlify.app',
       inNext: 'in the next publish to bookshop.netlify.app',
       lands: 'goes live the next time you publish to bookshop.netlify.app',
-      schedule: 'A future date doesn’t schedule publishing.'
+      schedule: 'The date alone holds nothing back: to keep it off the website until a time, set Publish at.'
     });
   });
 

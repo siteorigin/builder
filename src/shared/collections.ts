@@ -7,6 +7,9 @@
 import type { Collection, CollectionKind, EntryDoc, ProjectState, SiteRedirect } from './types';
 import { isDeviceName, numberedSlug, slugify, validateRoute, validateSegment } from './routes';
 import { addressesLeft } from './published';
+import { atScheduleMoment, isScheduledEntry, scheduleClock, scheduleNow } from './generation-day';
+
+export { isScheduledEntry, scheduleClock, schedulesEntries } from './generation-day';
 
 /** A collection's ID and folder name: a lowercase slug ("posts", "case-studies"). */
 export const COLLECTION_ID_RE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
@@ -306,9 +309,29 @@ export function siteEntries(state: ProjectState): SiteEntry[] {
   return out;
 }
 
-/** Is the entry a draft, left out of the website? */
-export function isDraftEntry(entry: EntryDoc): boolean {
-  return entry.draft !== false;
+/**
+ * Is the entry left out of the website: a draft, or out of drafts but scheduled for a time still ahead of `now`
+ * (#5504)? A scheduled one is left out as a draft is everywhere the website is worked out, its address kept. `now` is
+ * the generator run's or export's moment when one is in progress (scheduleNow), so all of it agrees.
+ */
+export function isDraftEntry(entry: EntryDoc, now: number = scheduleNow()): boolean {
+  return entry.draft !== false || isScheduledEntry(entry, now);
+}
+
+/**
+ * One value for each state, worked out again once which of its scheduled entries are on the website changes (#5504,
+ * scheduleClock): for what reads the website a state builds, kept while the state stays the same object.
+ */
+export function eachStateClock<V>(): (state: ProjectState, compute: () => V) => V {
+  const known = new WeakMap<ProjectState, { clock: string; value: V }>();
+  return (state, compute) => {
+    // One moment for the key and the value, so one worked out as a time passes is never kept for the set before it.
+    const now = scheduleNow();
+    const clock = scheduleClock(state, now);
+    let hit = known.get(state);
+    if (hit?.clock !== clock) known.set(state, (hit = { clock, value: atScheduleMoment(now, compute) }));
+    return hit.value;
+  };
 }
 
 /** Something that holds an address of the site. */

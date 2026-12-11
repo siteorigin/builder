@@ -48,10 +48,19 @@ import {
 import type { Collection, EntryDoc, ImageValue, LinkCount, LinkRel, LinkValue, ProjectState, RichText } from '@shared/types';
 import { copiesWrong, type ProjectSnapshot } from '@shared/api';
 import type { SeoSubject } from '@shared/seo';
-import { collectionHasBody, collectionKind, entryRoute, hasDetailPages, isSyncedCollection, orderedEntries } from '@shared/collections';
+import {
+  collectionHasBody,
+  collectionKind,
+  entryRoute,
+  hasDetailPages,
+  isScheduledEntry,
+  isSyncedCollection,
+  orderedEntries
+} from '@shared/collections';
 import { collectionLanguage, entryTranslationMembers, languageKey, translationGroup } from '@shared/languages';
 import { languageName } from './VisitorText';
-import { formatCalendarDate, isCalendarDate, todayDate } from '@shared/dates';
+import { formatCalendarDate, instantMs, isCalendarDate, todayDate } from '@shared/dates';
+import { useTickAt } from '../lib/schedule-tick';
 import { linkRoutes } from '@shared/archives';
 import {
   AUTHOR_LINK_FOLDER,
@@ -117,6 +126,7 @@ import {
   Section,
   Spinner,
   SwitchRow,
+  useLockedFields,
   useMenu,
   type MenuItem
 } from '../components/ui';
@@ -204,11 +214,14 @@ import {
   futureDateWarning,
   futureDraftNote,
   futurePublishChoice,
+  formatScheduledTime,
   listedCollection,
+  localTimeValue,
   postAt,
   postLive,
   postLiveDetail,
   publishReview,
+  scheduledTimeOf,
   websiteUpdate,
   type PostLive
 } from '../lib/posts';
@@ -252,6 +265,53 @@ const REFUSAL_WINDOW_MS = 1500;
 
 /** A checked write's outcome, as the draft hears it. */
 /** "Nov 12, 2026": a date short enough to keep its room in a closed section's one-line summary. */
+/**
+ * When a post goes on the website (#5504, `publishAt`): a date and time on this computer's clock, stored as the moment
+ * it names. Cleared, the post is on the website as soon as it is out of drafts.
+ */
+function PublishAtField({
+  value,
+  hint,
+  onSet,
+  onClear,
+  refuse
+}: {
+  value: string | undefined;
+  hint: string;
+  onSet: (publishAt: string) => unknown;
+  onClear: () => unknown;
+  refuse: () => unknown;
+}) {
+  const id = useId();
+  const locked = useLockedFields();
+  const shown = localTimeValue(value);
+  return (
+    <Field label="Publish at" hint={hint} controlId={id}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <DraftInput
+          id={id}
+          type="datetime-local"
+          className={shown ? 'input' : 'input date-empty'}
+          aria-describedby={`${id}-note`}
+          data-testid="post-publish-at"
+          value={shown}
+          onCommit={(v) => {
+            if (!v) return value ? onClear() : undefined;
+            const at = scheduledTimeOf(v);
+            if (!at) return refuse();
+            return v !== shown ? onSet(at) : undefined;
+          }}
+        />
+        {value && !locked && (
+          <button type="button" className="link-btn" aria-label="Clear publish at" onClick={() => void onClear()}>
+            Clear
+          </button>
+        )}
+      </div>
+    </Field>
+  );
+}
+
 function shortDate(date: string, language: string | undefined): string {
   if (!isCalendarDate(date)) return date;
   try {
@@ -2247,6 +2307,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   };
   const publish = async (draftOn: boolean) => {
     const noun = entryNounLower(collection);
+    // Pressed as Schedule (#5504), or saved with a time still ahead (its field landing with the click) and reviewed so:
+    // nothing is published now, even once that time has come meanwhile.
+    let scheduling = !draftOn && waitsForTime;
     // The project it is published in: a reply landing once another is open says nothing there, nor offers its site.
     const opening = getState().snapshot?.workspaceKey;
     // The site the bar said its action would publish too, as it was clicked (#3069): only that one is published after it.
@@ -2280,6 +2343,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       const from = now && Object.hasOwn(now.state.collections, post.collectionId) ? now.state.collections[post.collectionId] : undefined;
       if (!now || !saved || !from || saved.draft === false) return;
       revision = now.revision;
+      if (isScheduledEntry({ draft: false, publishAt: saved.publishAt })) scheduling = true;
       const question = publishReview(
         now.state,
         from,
@@ -2324,10 +2388,20 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       });
       if (ok !== true || getState().snapshot?.workspaceKey !== opening) return;
     }
+    // Taken out of drafts for a time still ahead (#5504), it is scheduled: nothing goes on the website now, so the live
+    // setting publishes nothing for it either.
+    const atNow = getState().snapshot;
+    const savedNow = atNow ? postAt(atNow.state, post) : undefined;
+    const waits = scheduling || (!draftOn && !!savedNow && isScheduledEntry({ draft: false, publishAt: savedNow.publishAt }));
     // Tracked so Save and leaving wait for it, but not counted as a field's refusal: a stale revision says so itself.
     const op = { type: 'entry.update', collectionId: post.collectionId, entryId: post.entryId, draft: draftOn } as never;
     const r = await track(
-      commitOps([op], draftOn ? `Move ${noun} to drafts` : bound ? `Publish ${noun}` : `Add ${noun} to next publish`, undefined, revision)
+      commitOps(
+        [op],
+        draftOn ? `Move ${noun} to drafts` : waits ? `Schedule ${noun}` : bound ? `Publish ${noun}` : `Add ${noun} to next publish`,
+        undefined,
+        revision
+      )
     );
     if (!r) return;
     if (fromButton)
@@ -2337,6 +2411,13 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       });
     // The project's setting on (#3069): the site is published at once, its progress, any blocker and the result in the
     // toolbar's popover as for Publish changes. The entry's change is saved whatever that publish comes to.
+    if (waits && opening && r.workspaceKey === opening) {
+      const when = formatScheduledTime(savedNow?.publishAt, getState().snapshot?.state.site.language);
+      return sayWebsiteChange(
+        `Scheduled for ${when}: the website leaves it out until then, and the first publish after that includes it.`,
+        opening
+      );
+    }
     if (bound && opening && r.workspaceKey === opening) {
       const site = getState().snapshot?.publishStatus?.hostTarget?.site || 'the live site';
       const went = await updateLiveAfterPublish(opening, bound, r.revision, clicked.snapshot?.designPuts);
@@ -2532,7 +2613,14 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // A publish under way carries the post as it was when it started: edited since (added, changed, moved to drafts), it
   // waits for the next one, and says so rather than Publishing….
   const carried = useStore((s) => carriedByRun(s, post.collectionId, post.entryId, entry));
-  const standing = postLive(entry.id, entry.draft !== false, publishStatus, unexported, carried);
+  // Out of drafts but scheduled for later (#5504): left out of the website until its time, and said so. Drawn again
+  // once that time comes, a draft's too, whose action then publishes rather than schedules.
+  useTickAt(instantMs(entry.publishAt));
+  const scheduled = isScheduledEntry(entry);
+  // A draft whose time is still ahead: taking it out of drafts schedules it.
+  const waitsForTime = entry.draft !== false && isScheduledEntry({ draft: false, publishAt: entry.publishAt });
+  const scheduledFor = formatScheduledTime(entry.publishAt, state.site.language);
+  const standing = postLive(entry.id, entry.draft !== false, publishStatus, unexported, carried, scheduled);
   // Said to a screen reader when it changes for the post open (not when another is opened): added, going out, live.
   const [liveSaid, setLiveSaid] = useState('');
   const liveWas = useRef<{ id: string; at: PostLive } | null>(null);
@@ -2543,8 +2631,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     // Said once when it changes; kept (not cleared) while nothing about the post's standing does.
     if (was && was.id !== entry.id) setLiveSaid('');
     else if (was && was.at !== standing)
-      setLiveSaid(`${POST_LIVE_WORDS[standing]}. ${postLiveDetail(standing, nounWord, site, !!liveSite)}`);
-  }, [entry.id, standing, nounWord, site, liveSite]);
+      setLiveSaid(`${POST_LIVE_WORDS[standing]}. ${postLiveDetail(standing, nounWord, site, !!liveSite, scheduledFor)}`);
+  }, [entry.id, standing, nounWord, site, liveSite, scheduledFor]);
   // The bar's own filled action, to take before the site's (Add to next publish on a draft, reviewing text saved
   // elsewhere, or copying the text of a post deleted meanwhile): the toolbar's Publish shows outlined meanwhile, so one
   // action is filled at a time. A draft the live site still shows was just moved there: publishing the site is the next
@@ -2775,6 +2863,14 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // A published entry dated ahead is still on the website: said under its date, and in the bar, which shows with the
   // details closed. Read from the saved entry, so it follows a change made anywhere (#1317).
   const futureDate = futureDateWarning(entry, nounLower, state.site.language, todayDate(), site);
+  // What Publish at means for this post now (#5504): unset, set for later, or come (the next publish includes it).
+  const publishAtHint = !entry.publishAt
+    ? `Empty: on the website as soon as it is out of drafts.`
+    : !scheduledFor
+      ? 'This time can’t be read, so the website leaves it out. Set it again, or clear it.'
+      : scheduled || entry.draft !== false
+        ? `Left out of the website until ${scheduledFor} (your computer’s time), then in the first publish after that${entry.draft !== false ? ', once it is out of drafts' : ''}.`
+        : 'Its time has come, so the website includes it.';
   // A draft dated ahead stays a draft: the date schedules nothing, said under it in place of the backdating note (#2808).
   const futureDraft = futureDraftNote(entry, nounLower, todayDate());
   // What cards and entry pages are made of: in a record's own form, in view (#2745), and in an article's details.
@@ -3046,6 +3142,16 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
               value={entry.updatedAt}
               onSet={(v) => update({ updatedAt: v }, `Change ${nounLower} revision date`)}
               onClear={() => update({ updatedAt: null }, `Clear ${nounLower} revision date`)}
+              refuse={refuse}
+            />
+          </div>
+          {/* When it goes on the website (#5504): until then, out of drafts, it is left out as a draft is. */}
+          <div data-entry-field="publishAt" style={{ display: 'contents' }}>
+            <PublishAtField
+              value={entry.publishAt}
+              hint={publishAtHint}
+              onSet={(v) => update({ publishAt: v }, `Schedule ${nounLower}`)}
+              onClear={() => update({ publishAt: null }, `Clear ${nounLower} schedule`)}
               refuse={refuse}
             />
           </div>
@@ -3438,11 +3544,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             in the next publish, live with changes waiting, going out, or live. A deleted entry is none: the band says
             what it is. Hovering it, and a screen reader, says what it means and what makes it live. */}
         {!gone && (
-          <Tooltip state={postLiveDetail(standing, nounLower, site, !!liveSite)}>
+          <Tooltip state={postLiveDetail(standing, nounLower, site, !!liveSite, scheduledFor)}>
             <span className="badge post-live" data-live={standing} data-testid="post-live">
               <PostLiveMark at={standing} />
               {POST_LIVE_WORDS[standing]}
-              <span className="sr-only">. {postLiveDetail(standing, nounLower, site, !!liveSite)}</span>
+              <span className="sr-only">. {postLiveDetail(standing, nounLower, site, !!liveSite, scheduledFor)}</span>
             </span>
           </Tooltip>
         )}
@@ -3552,9 +3658,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
               // too, and says so, with the site's own glyph.
               <Tooltip
                 state={
-                  liveSite
-                    ? `Publishes the site to ${liveSite} now, with this ${nounLower} and every other saved change`
-                    : `Takes the ${nounLower} out of drafts. It ${websiteUpdate(site).lands}, with every other saved change${offerSetting ? `. ${PUBLISH_POSTS_LIVE_CUE}` : ''}`
+                  waitsForTime
+                    ? `Takes the ${nounLower} out of drafts, scheduled: the website leaves it out until ${scheduledFor}, and the first publish after that includes it`
+                    : liveSite
+                      ? `Publishes the site to ${liveSite} now, with this ${nounLower} and every other saved change`
+                      : `Takes the ${nounLower} out of drafts. It ${websiteUpdate(site).lands}, with every other saved change${offerSetting ? `. ${PUBLISH_POSTS_LIVE_CUE}` : ''}`
                 }
               >
                 <button
@@ -3563,8 +3671,14 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                   disabled={held}
                   onClick={() => void publish(false)}
                 >
-                  {liveSite ? <Upload aria-hidden="true" /> : <FileCheck aria-hidden="true" />}{' '}
-                  {liveSite ? `Publish ${nounLower} and site` : 'Add to next publish'}
+                  {waitsForTime ? (
+                    <Clock aria-hidden="true" />
+                  ) : liveSite ? (
+                    <Upload aria-hidden="true" />
+                  ) : (
+                    <FileCheck aria-hidden="true" />
+                  )}{' '}
+                  {waitsForTime ? 'Schedule' : liveSite ? `Publish ${nounLower} and site` : 'Add to next publish'}
                 </button>
               </Tooltip>
             )}

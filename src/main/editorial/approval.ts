@@ -22,7 +22,7 @@
 import { toBase64Url } from '@shared/editorial/bytes';
 import { sealDecision } from '@shared/editorial/envelope';
 import type { DecisionBody } from '@shared/editorial/briefs';
-import type { DeployBaseline } from './deploy';
+import type { JudgedBaseline } from './deploy';
 import type { ProjectState } from '@shared/types';
 import { editorialEntryId, type EntryDecisionResult } from './entries';
 import { acceptedPageId, type PageApplyResult } from './apply-pages';
@@ -132,12 +132,12 @@ export interface ApprovalDeps {
    * Before the approval: whether the site at `bindingId` is exactly the project now (deployBaseline), with the revision
    * that was judged at.
    */
-  baseline(bindingId: string): Promise<(DeployBaseline & { revision: number }) | { reason: string }>;
+  baseline(bindingId: string): Promise<JudgedBaseline | { reason: string }>;
   /**
    * Once it landed at `revision`: deploy it, held to the baseline (HostingPublishing.publishEditorial), only while
    * `still()`.
    */
-  deploy(bindingId: string, baseline: DeployBaseline & { revision: number }, revision: number, still: () => boolean): Promise<DeployResult>;
+  deploy(bindingId: string, baseline: JudgedBaseline, revision: number, still: () => boolean): Promise<DeployResult>;
   /** A reply was kept to be sent: the sync sends it. */
   replied(): void;
   now?: () => number;

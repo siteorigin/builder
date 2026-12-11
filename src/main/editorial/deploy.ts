@@ -59,6 +59,12 @@ export interface DeployBaseline {
   target: DeployTarget;
 }
 
+/**
+ * A baseline as it was judged (#4341): the revision it was judged at, and which scheduled entries were on the website
+ * then (#5504, scheduleClock), so an entry whose time comes meanwhile never goes out with an approval unattended.
+ */
+export type JudgedBaseline = DeployBaseline & { revision: number; clock: string };
+
 export interface BaselineInput {
   /** This app's record of the last publish to the bound target, the way the project publishes now (keys.ts). */
   attested: PublishedAttest | undefined;
