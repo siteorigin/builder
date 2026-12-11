@@ -338,7 +338,9 @@ export function readsFormServices(def: ComponentDefinition | undefined): def is 
   if (!isFormContract(def.componentId) && !isFormContract(def.provenance?.componentId)) return false;
   if (SERVICE_SETTINGS.some((p) => def.properties[p]?.type !== 'string')) return false;
   return (
-    (!!def.source?.includes(SERVICE_SOURCE) || !!def.source?.includes(PROJECT_SERVICE_SOURCE) || !!def.source?.includes(BUILTIN_SERVICE_SOURCE)) &&
+    (!!def.source?.includes(SERVICE_SOURCE) ||
+      !!def.source?.includes(PROJECT_SERVICE_SOURCE) ||
+      !!def.source?.includes(BUILTIN_SERVICE_SOURCE)) &&
     def.source.includes(CONNECTED_SOURCE)
   );
 }

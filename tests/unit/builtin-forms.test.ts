@@ -6,6 +6,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import { compile } from 'svelte/compiler';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentDefinition, ProjectState } from '@shared/types';
@@ -36,7 +37,13 @@ import {
 import { pickedDeployTarget } from '@shared/deploy-target';
 import { installComponent, makeInstance } from '@engine/install';
 import { generateProject, RUNTIME_DIR } from '@generator/index';
-import { BUILTIN_FORM_ENDPOINT_FILE, builtinFormEnvNames, builtinFormSpec, builtinForms, placesBuiltinForms } from '@generator/builtin-forms';
+import {
+  BUILTIN_FORM_ENDPOINT_FILE,
+  builtinFormEnvNames,
+  builtinFormSpec,
+  builtinForms,
+  placesBuiltinForms
+} from '@generator/builtin-forms';
 import { formServiceHostWarning, hostFormNotes, sendsNowhereOn } from '@pipeline/website-forms';
 import { pickedModeText } from '../../src/renderer/src/panels/PublishPanel';
 
@@ -47,7 +54,10 @@ function withBuiltin(def: ComponentDefinition): ComponentDefinition {
   const source = def
     .source!.replace(PROJECT_SERVICE_SOURCE, BUILTIN_SERVICE_SOURCE)
     .replace(SITE_KEY_BEFORE, BUILTIN_SITE_KEY_SOURCE)
-    .replace(`\timport SoTurnstile from '../runtime/Turnstile.svelte';`, `\timport SoTurnstile from '../runtime/Turnstile.svelte';\n\t${BUILTIN_IMPORT}`)
+    .replace(
+      `\timport SoTurnstile from '../runtime/Turnstile.svelte';`,
+      `\timport SoTurnstile from '../runtime/Turnstile.svelte';\n\t${BUILTIN_IMPORT}`
+    )
     .replace('\tasync function submit(event) {', `${BUILTIN_ID_SOURCE}\n\n\tasync function submit(event) {`);
   const provider = def.properties.provider;
   if (provider.type !== 'enum') throw new Error('no provider');
@@ -91,7 +101,12 @@ describe('the built-in form handler’s contract', () => {
     expect(FORM_PROVIDERS.map(([v]) => v)).toContain('builtin');
     expect(FORM_SERVICES.builtin.prop).toBe('formName');
     // Where its messages go is the host's to say: each variable is named.
-    for (const name of ['SITEORIGIN_FORM_EMAIL_TO', 'SITEORIGIN_FORM_EMAIL_FROM', 'SITEORIGIN_FORM_RESEND_API_KEY', 'SITEORIGIN_FORM_WEBHOOK_URL'])
+    for (const name of [
+      'SITEORIGIN_FORM_EMAIL_TO',
+      'SITEORIGIN_FORM_EMAIL_FROM',
+      'SITEORIGIN_FORM_RESEND_API_KEY',
+      'SITEORIGIN_FORM_WEBHOOK_URL'
+    ])
       expect(FORM_SERVICES.builtin.setup).toContain(name);
     expect(FORM_SERVICES.builtin.setup).not.toMatch(/[·•]/);
   });
@@ -146,13 +161,20 @@ describe('the built-in form handler’s contract', () => {
   });
 
   it('works out a form’s ID exactly as the form’s own code does', () => {
-    const own = new Function(`${BUILTIN_ID_SOURCE}\nreturn builtinFormId;`)() as (...args: unknown[]) => string;
+    const own = runInNewContext(`${BUILTIN_ID_SOURCE}\nbuiltinFormId;`) as (...args: unknown[]) => string;
     const cases: Array<{ name: unknown; fields: FormField[]; checked: boolean }> = [
       { name: 'contact', fields: FIELDS, checked: false },
       { name: ' contact ', fields: FIELDS, checked: true },
       { name: '', fields: [], checked: false },
       { name: 'Anfrage', fields: [{ label: 'E-Mail-Adresse', type: 'email', required: true }, { label: 'お名前' }], checked: false },
-      { name: 'x', fields: [{ label: 'Kept', type: 'hidden', required: true }, { name: 'rooms', type: 'checkboxes', required: true }], checked: true }
+      {
+        name: 'x',
+        fields: [
+          { label: 'Kept', type: 'hidden', required: true },
+          { name: 'rooms', type: 'checkboxes', required: true }
+        ],
+        checked: true
+      }
     ];
     for (const { name, fields, checked } of cases) {
       const names = fields.map((f, i) => formFieldKey(f, i));
@@ -261,7 +283,11 @@ describe('the endpoint with a message', () => {
     return { POST: module.POST, id: builtinForms(s).forms[0].id };
   }
 
-  const EMAIL = { SITEORIGIN_FORM_EMAIL_TO: 'owner@example.com', SITEORIGIN_FORM_EMAIL_FROM: 'site@example.com', SITEORIGIN_FORM_RESEND_API_KEY: 're_test' };
+  const EMAIL = {
+    SITEORIGIN_FORM_EMAIL_TO: 'owner@example.com',
+    SITEORIGIN_FORM_EMAIL_FROM: 'site@example.com',
+    SITEORIGIN_FORM_RESEND_API_KEY: 're_test'
+  };
 
   /** A message from the form, as its code sends it (JSON asked for) or as a browser posts it without JavaScript. */
   function post(answers: Record<string, string>, opts: { json?: boolean; from?: string; headers?: Record<string, string> } = {}) {
@@ -269,7 +295,11 @@ describe('the endpoint with a message', () => {
     for (const [k, v] of Object.entries(answers)) body.append(k, v);
     const request = new Request('https://example.com/studio/api/siteorigin/forms', {
       method: 'POST',
-      headers: { ...(opts.json === false ? {} : { accept: 'application/json' }), referer: 'https://example.com/studio/contact/', ...opts.headers },
+      headers: {
+        ...(opts.json === false ? {} : { accept: 'application/json' }),
+        referer: 'https://example.com/studio/contact/',
+        ...opts.headers
+      },
       body
     });
     return { request, url: new URL(request.url), getClientAddress: () => opts.from ?? '203.0.113.1' };
@@ -361,7 +391,8 @@ describe('the endpoint with a message', () => {
     for (const [k, v] of Object.entries(good(id))) body.append(k, v);
     body.append('cv', new File(['hello'], 'cv.txt'));
     expect(
-      (await POST({ ...files, request: new Request(files.request.url, { method: 'POST', headers: { accept: 'application/json' }, body }) })).status
+      (await POST({ ...files, request: new Request(files.request.url, { method: 'POST', headers: { accept: 'application/json' }, body }) }))
+        .status
     ).toBe(415);
     const json = new Request(files.request.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
     expect((await POST({ ...files, request: json })).status).toBe(415);
@@ -438,7 +469,9 @@ describe('publishing a site with a built-in form', () => {
     const s = siteWith({ provider: 'builtin', fields: FIELDS }, 'static');
     const notes = hostFormNotes(s, 'vercel');
     expect(notes).toHaveLength(1);
-    expect(notes[0].message).toContain('sends with the site’s built-in form handler, which runs on a server, and this site publishes to Vercel as a static site');
+    expect(notes[0].message).toContain(
+      'sends with the site’s built-in form handler, which runs on a server, and this site publishes to Vercel as a static site'
+    );
     expect(notes[0].destination).toMatchObject({ kind: 'form', setting: 'service' });
     // Netlify too, which takes Netlify Forms but runs no handler on a static website.
     expect(hostFormNotes(s, 'netlify')).toHaveLength(1);

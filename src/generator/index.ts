@@ -47,7 +47,13 @@ import { FONT_LICENSES_FILE } from '@shared/fonts';
 import { entryRoute, siteEntries } from '@shared/collections';
 import { TODAY_FILE, TODAY_JS } from './today';
 import { SITE_ADDRESS_FILE, siteAddressJs } from './site-address';
-import { BUILTIN_FORM_ENDPOINT_FILE, builtinFormEndpointJs, builtinFormRuntimeJs, readsBuiltinAction, servesBuiltinForms } from './builtin-forms';
+import {
+  BUILTIN_FORM_ENDPOINT_FILE,
+  builtinFormEndpointJs,
+  builtinFormRuntimeJs,
+  readsBuiltinAction,
+  servesBuiltinForms
+} from './builtin-forms';
 import { BUILTIN_FORM_RUNTIME_FILE } from '@shared/form-contract';
 import { archiveFile, generateArchive } from './archive';
 import { archivePages, hasArchiveLayout } from '@shared/archives';

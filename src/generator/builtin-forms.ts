@@ -131,7 +131,13 @@ export const servesBuiltinForms = (state: ProjectState): boolean => runsOnNode(s
 export function builtinFormEnvNames(state: ProjectState): string[] {
   if (!servesBuiltinForms(state)) return [];
   const E = BUILTIN_FORM_ENV;
-  return [E.emailTo, E.emailFrom, E.resendKey, E.webhook, ...(builtinForms(state).forms.some((f) => f.turnstile) ? [E.turnstileSecret] : [])];
+  return [
+    E.emailTo,
+    E.emailFrom,
+    E.resendKey,
+    E.webhook,
+    ...(builtinForms(state).forms.some((f) => f.turnstile) ? [E.turnstileSecret] : [])
+  ];
 }
 
 /** Whether a component of the site reads the handler's address, so the website needs the module that holds it. */
