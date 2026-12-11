@@ -238,10 +238,10 @@ describe('the readout', () => {
   it('names each part’s share in the order they stand on the page, and the preset a value is', () => {
     expect(splitText(5, 12, SPLIT)).toBe('5 : 7');
     expect(splitText(6, 12, SPLIT)).toBe('6 : 6, Even');
-    expect(splitText(5, 12, SPLIT, 1, ['Copy', 'Picture'])).toBe('Copy 5 · Picture 7');
+    expect(splitText(5, 12, SPLIT, 1, ['Copy', 'Picture'])).toBe('Copy 5 and Picture 7');
     // The picture on the left: it is read first.
-    expect(splitText(5, 12, SPLIT, -1, ['Copy', 'Picture'])).toBe('Picture 7 · Copy 5');
-    expect(splitText(4, 12, SPLIT, -1, ['Copy', 'Picture'])).toBe('Picture 8 · Copy 4, Wide picture');
+    expect(splitText(5, 12, SPLIT, -1, ['Copy', 'Picture'])).toBe('Picture 7 and Copy 5');
+    expect(splitText(4, 12, SPLIT, -1, ['Copy', 'Picture'])).toBe('Picture 8 and Copy 4, Wide picture');
   });
 });
 

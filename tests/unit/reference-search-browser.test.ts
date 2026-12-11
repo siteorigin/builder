@@ -152,7 +152,7 @@ describe.skipIf(!browserInstalled)('searching a reference field (#1521)', { time
   it('steps through the entries with the arrows without choosing them', async () => {
     await mount(site(5));
     await page.locator('.post-terms-choose').click();
-    await page.getByRole('radio').first().focus();
+    await expect.poll(() => page.evaluate(`document.activeElement === document.querySelector('input[type="radio"]')`)).toBe(true);
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');
     expect(await sets()).toEqual([]);

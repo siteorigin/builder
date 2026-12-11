@@ -143,7 +143,7 @@ await detailsHeading.click();
 await eventually(async () =>
   assert.match(
     await detailsHeading.locator('.scope').textContent(),
-    /Studio news · Tags: (Glaze, Firing|Firing, Glaze)$/,
+    /Studio news, Tags: (Glaze, Firing|Firing, Glaze)$/,
     'the collapsed details name its category and its tags'
   )
 );

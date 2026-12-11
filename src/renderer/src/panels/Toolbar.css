@@ -158,6 +158,13 @@
     width: 124px;
     min-width: min-content;
   }
+  /* In a full toolbar whose other groups crowd the names, use the quiet status's spare room first. */
+  @container chrome-start (max-width: 460px) {
+    .toolbar[data-tier='full'] .save-slot:has(.save-state:is(.saved, .pending)) {
+      width: 80px;
+      flex-shrink: 1000;
+    }
+  }
   /* A state that needs the author is wider than the reserve: the slot takes its width. */
   .save-slot:has(.save-state:is(.ask, .wait, .error)) {
     width: auto;

@@ -135,7 +135,7 @@ const seo = health.getByTestId('health-seo');
 const seoHeading = seo.getByRole('heading', { level: 3 });
 const rows = seo.locator('.health-row');
 const row = (text) => seo.locator('.health-row', { hasText: text });
-const seoCount = async () => Number((await seo.locator('h3 .health-count').innerText()).trim());
+const seoCount = async () => Number(/^\s*(\d+)\s+to fix\s*$/.exec(await seo.locator('h3 .health-count').innerText())?.[1]);
 // Each area's rows, as their tone and the finding's words (after what screen readers hear of its severity): the list of
 // what needs fixing, and the optional notes folded below it.
 const pillarRows = (places) =>
@@ -157,7 +157,7 @@ const pillarRows = (places) =>
 // The section counts what needs fixing (the seven warnings); all eleven findings are listed.
 await eventually(async () => assert.equal(await seoCount(), 7, 'the site’s seven warnings are counted'));
 const total = 11;
-assert.match(await seoHeading.innerText(), /^Search & AI readiness\s+7$/);
+assert.match(await seoHeading.innerText(), /^Search & AI readiness\s+7\s+to fix$/);
 assert.equal(await rows.count(), total, 'every finding has its row');
 const expected = {
   technical: [/^warning: No public site URL is set\.$/, /^warning: The Home page asks search engines not to list it\.$/],
@@ -398,7 +398,8 @@ await eventually(async () =>
 assert.doesNotMatch(await modal.innerText(), /won’t stop the export/);
 // The findings themselves, and their ways to the fix, are in Project health.
 assert.equal(await modal.getByText('No public site URL is set.').count(), 0, 'no finding is listed in the dialog');
-assert.equal(await modal.getByRole('button', { name: 'Go to Public URL' }).count(), 0, 'no finding leads anywhere from the dialog');
+assert.equal(await preflight.getByRole('button', { name: 'Go to Public URL' }).count(), 0, 'the summary sends findings to Project health');
+assert.equal(await modal.getByRole('button', { name: 'Go to Public URL' }).count(), 1, 'the Public URL checklist offers its own shortcut');
 const siteCard = modal.getByRole('button', { name: /Website files, ready to upload/ });
 assert.equal(await siteCard.getAttribute('aria-disabled'), null, 'the website export is still available');
 await modal.screenshot({ path: join(SHOTS, 'seo-preflight.png') });

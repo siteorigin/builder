@@ -33,7 +33,6 @@ import type { ScreenSize as Size } from '@shared/responsive-scopes';
 import type { FrameHandlePart, FrameRect, FrameTrack } from './payload';
 import type { SpacingTarget } from './spacing-drag';
 
-
 /** A split the selection offers now: the handle, its variable, where a drag writes, and the value the page shows. */
 export interface VariableSplitPlan {
   handle: SplitHandle;
@@ -307,7 +306,7 @@ export function splitValues(spec: PartVariable): number[] {
 
 /**
  * The readout for a value: each part's share, named, in the order they stand on the page, left to right (`dir` -1 where
- * the first is on the right), and the preset it is, if it is one ("Copy 5 · Picture 7, Balanced"). Without names, the
+ * the first is on the right), and the preset it is, if it is one ("Copy 5 and Picture 7, Balanced"). Without names, the
  * shares alone ("5 : 7").
  */
 export function splitText(value: number, of: number, spec: PartVariable, dir: 1 | -1 = 1, names?: [string, string]): string {
@@ -317,6 +316,6 @@ export function splitText(value: number, of: number, spec: PartVariable, dir: 1 
     [names?.[1], of - value]
   ];
   if (dir === -1) shares.reverse();
-  const said = names ? shares.map(([n, v]) => `${n} ${v}`).join(' · ') : shares.map(([, v]) => v).join(' : ');
+  const said = names ? shares.map(([n, v]) => `${n} ${v}`).join(' and ') : shares.map(([, v]) => v).join(' : ');
   return `${said}${preset ? `, ${preset.label}` : ''}`;
 }

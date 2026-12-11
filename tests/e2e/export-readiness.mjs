@@ -119,8 +119,9 @@ assert.match(await result.innerText(), /^Exported \d+ pages/, `the website expor
 const out = join(exportsDir, 'lookbook-studio-site');
 assert.match(readFileSync(join(out, 'lookbook', 'index.html'), 'utf8'), /<form[\s>]/, 'the Lookbook page was exported with its form');
 assert.equal(existsSync(join(out, 'sitemap.xml')), false, 'no sitemap without a public URL');
-const latest = modal.getByRole('region', { name: 'Recent exports' }).getByRole('listitem').first();
-const toggle = latest.getByRole('button', { name: /Review \d+ export notes/ });
+const latest = modal.locator('.export-outcome-notes');
+await latest.waitFor();
+const toggle = latest.getByRole('button', { name: /\d+ notes about this export/ });
 if (await toggle.count()) await toggle.click();
 const formNote = latest.locator('.export-note-line', { hasText: 'Lookbook: the contact form is not connected' });
 const urlNote = latest.locator('.export-note-line', { hasText: 'No public site URL is set' });

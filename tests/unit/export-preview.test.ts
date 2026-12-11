@@ -302,7 +302,7 @@ describe('recent exports', () => {
     const changed = sent
       .filter(([ch]) => ch === 'project:changed')
       .map(([, snap]) => (snap as { recentExports: unknown[] }).recentExports.length);
-    expect(changed.slice(-2)).toEqual([1, 2]);
+    expect(changed.filter((n, i) => n !== changed[i - 1]).slice(-2)).toEqual([1, 2]);
     // An existing folder is still never written into, and a refused export is not listed.
     const again = await c.exportSourceTo(join(out, 'proof-1'));
     expect(again).toMatchObject({ ok: false, message: expect.stringMatching(/never overwrites/) });

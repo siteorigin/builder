@@ -2,15 +2,15 @@
 // removed from the Inspector, a refused amount stays in its field and reaches nothing, a hover turns the filter off
 // and a keyboard focus ring is drawn, and the site's stylesheet holds what the fields say.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createProject, eventually, launch, openInspector, scratch, step } from './harness.mjs';
+import { pageStyles, createProject, eventually, launch, openInspector, scratch, step } from './harness.mjs';
 
 const { WORK, SHOTS: OUT, cleanup } = scratch('style-effects');
 const { app, win, errors } = await launch(WORK);
 const frame = await createProject(win, { name: 'Effect Studio', parentDir: join(WORK, 'sites'), starter: 'business' });
 const dir = join(WORK, 'sites', 'effect-studio');
-const siteCss = () => readFileSync(join(dir, 'src/lib/siteorigin/styles/site.css'), 'utf8');
+const homeId = await win.evaluate(async () => (await window.builder.project.snapshot()).state.site.homePageId);
+const siteCss = () => pageStyles(dir, homeId);
 
 step('a paragraph of its own, selected from Layers');
 const made = await win.evaluate(async () => {

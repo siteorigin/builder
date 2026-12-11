@@ -31,6 +31,14 @@ const openCmdk = async (q) => {
   await win.keyboard.press(`${MOD}+K`);
   await win.locator('.cmdk').waitFor();
   if (q) await win.keyboard.type(q);
+  await win.locator('.cmdk [role="listbox"][aria-busy="false"]').waitFor();
+};
+const closeCmdk = async () => {
+  await win
+    .locator('.overlay-backdrop.light')
+    .filter({ has: win.getByRole('dialog', { name: 'Command menu' }) })
+    .click({ position: { x: 4, y: 4 } });
+  await win.locator('.cmdk').waitFor({ state: 'detached' });
 };
 const options = async () =>
   (await win.locator('.cmdk [role="option"]').evaluateAll((els) => els.map((e) => ({ name: e.innerText })))).map((o) => ({
@@ -69,8 +77,7 @@ assert.equal(
   2,
   'both pages are listed under Pages'
 );
-await win.keyboard.press('Escape');
-await win.locator('.cmdk').waitFor({ state: 'detached' });
+await closeCmdk();
 await openCmdk('/lookbook/');
 opts = await options();
 assert.deepEqual(
@@ -118,8 +125,7 @@ assert.deepEqual(
   (await options()).map((o) => o.name),
   ['Go to Lookbook /looks/']
 );
-await win.keyboard.press('Escape');
-await win.locator('.cmdk').waitFor({ state: 'detached' });
+await closeCmdk();
 
 step('a partial command name leads with the command, not a search of the content');
 await openCmdk('proj health');

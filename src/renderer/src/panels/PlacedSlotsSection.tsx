@@ -136,7 +136,19 @@ function SlotRows({ rows, state, owner, node, selection, onSelect }: Omit<Props,
     setAdding(null);
     // Back in the Inspector, so focus follows to the new element's name once it takes the selection.
     a.trigger.focus({ preventScroll: true });
-    void insertHere(it.spec, it.name, 'element', at, snap).finally(() => (choosing.current = false));
+    void insertHere(it.spec, it.name, 'element', at, snap)
+      .then((added) => {
+        const selected = getState().selection;
+        if (!added || !selected || selected === s.selection) return;
+        // The inserted element's Inspector may replace the Add button before focus recovery can see it.
+        requestAnimationFrame(() => {
+          const now = getState();
+          if (now.snapshot?.workspaceKey !== snap.workspaceKey || now.selection !== selected) return;
+          if (document.activeElement !== document.body && document.activeElement !== a.trigger) return;
+          document.querySelector<HTMLElement>('#dock-panel-inspect .insp-name h3')?.focus({ preventScroll: true });
+        });
+      })
+      .finally(() => (choosing.current = false));
   };
 
   return (

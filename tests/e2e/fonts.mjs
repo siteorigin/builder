@@ -147,12 +147,14 @@ await win.locator('[data-token-id="font.display"] .ss-font-sample').waitFor();
 await paintedWith(win, '[data-token-id="font.display"] .ss-font-sample', IN_LORA, 'the heading font’s “Aa”');
 await paintedWith(win, '[data-token-id="font.body"] .ss-font-sample', IN_SANS, 'the body font’s “Aa”');
 await paintedWith(win, '#dock-panel-styles .ss-look-type', IN_LORA, 'the overview’s “Aa”');
+await win.locator('#dock-panel-styles').getByRole('tab', { name: 'Text', exact: true }).click();
 await paintedWith(
   win,
   '#dock-panel-styles [data-token-id^="text."] .ss-specimen',
   face('(?:Lora|Plus-?Jakarta-?Sans)'),
   'the first text style’s specimen'
 );
+await win.locator('#dock-panel-styles').getByRole('tab', { name: 'Basics', exact: true }).click();
 // The editor's own text keeps its font: the imported families are loaded under names of the editor's own.
 const chrome = await painted(win, '#dock-panel-styles [data-token-id="font.display"] label');
 assert.ok(chrome.length > 0 && chrome.reduce((n, f) => n + f.glyphCount, 0) > 0, 'the label was painted');

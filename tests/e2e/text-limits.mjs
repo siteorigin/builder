@@ -72,14 +72,15 @@ const savedAlt = heroAlt(homeId);
 const long = sentence(342);
 const longAlt = sentence(328);
 
-step('the page description shows its limit on focus, before anything is typed');
+step('the page description shows its search length meter before anything is typed');
 await openPage('About', '/about/');
 // Search & sharing starts collapsed (#3764).
 await inspector().locator('button.section-head', { hasText: 'Search & sharing' }).first().click();
 await description().waitFor();
-assert.equal(await countOf(description()).isVisible(), false, 'the quiet count stays hidden until the field is focused');
+assert.equal(await countOf(description()).isVisible(), false, 'the hard limit stays out of the way until it is near');
 await description().focus();
-assert.equal(await countOf(description()).innerText(), `${savedAbout.length} / 320`, 'the count is there before typing');
+assert.equal(await countOf(description()).isVisible(), false, 'focusing still keeps only the length meter in view');
+await inspector().locator('[data-meter="description"]').waitFor();
 
 step('a pasted 342-character description stays whole, refused beside the field, and nothing is saved');
 await paste(description(), long);

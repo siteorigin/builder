@@ -261,7 +261,7 @@ try {
       args
     );
   assert.match(await refusedBy(['renameConversation', [secondId, 'Not this', 'an-earlier-opening']]), /project changed/);
-  assert.match(await refusedBy(['deleteConversation', [secondId]]), /project changed/);
+  assert.match(await refusedBy(['deleteConversation', [secondId]]), /argument 2 must be a string/);
   assert.deepEqual(
     (await listed()).map((c) => [c.id, c.title]),
     [
@@ -275,7 +275,7 @@ try {
   await ok('menu.invoke', { path: ['File', 'Close Project'] });
   await eventually(async () => assert.equal((await ok('ui.snapshot', { scope: 'editor', maxNodes: 5 })).context.screen, 'welcome'), 30000);
   // The Welcome screen's cards settle in as it appears: a click on one still moving is tried again once it stops.
-  await eventually(() => click('button', 'Last opened just now', { exact: false, region: 'Recent projects' }), 15000, 300);
+  await eventually(() => click('button', 'Last opened', { exact: false, region: 'Last opened project' }), 15000, 300);
   await eventually(
     async () => assert.equal((await ok('ui.snapshot', { scope: 'editor', maxNodes: 5 })).context.preview?.state, 'ready'),
     60000

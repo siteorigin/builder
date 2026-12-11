@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { shortPath } from '../../src/renderer/src/lib/recent-places.ts';
+import { shortPath } from '../../src/shared/recent-places.ts';
 import { answerChoosers, choosersShown, createProject, desktopCursor, eventually, launch, scratch, step } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('pinned-projects');
@@ -23,6 +23,10 @@ const recentCards = () => win.getByRole('list', { name: 'Recent projects' }).loc
 const latestCard = () => win.getByRole('list', { name: 'Last opened project' }).locator('.recent-card');
 /** The folders of a group's cards, in the order shown. */
 const folders = (cards) => cards.evaluateAll((els) => els.map((e) => e.querySelector('.where .sr-only')?.textContent));
+async function showAllProjects() {
+  const more = win.getByRole('button', { name: /^Show all \d+ projects$/ });
+  if (await more.count()) await more.click();
+}
 const filterInput = () => win.locator('.recent-filter input');
 const filterStatus = () => win.locator('.welcome-main p.sr-only[role="status"]');
 
@@ -96,6 +100,7 @@ file.recents = [
 ];
 writeFileSync(settingsFile, JSON.stringify(file, null, 2));
 await launchAgain();
+await showAllProjects();
 assert.deepEqual(await folders(pinnedCards()), [longstanding, gone], 'both pinned projects are listed');
 assert.deepEqual(await folders(latestCard()), [seeded[0].dir], 'the newest leads');
 assert.deepEqual(
@@ -144,6 +149,7 @@ step('one more client is created: the oldest unpinned project rotates off, the p
 const beforeRotation = await folders(recentCards());
 await createProject(win, { name: 'Client 21', parentDir: clients, starter: 'blank', sampleImages: false });
 await closeProject();
+await showAllProjects();
 const client21 = realpathSync(join(clients, 'client-21'));
 await eventually(async () => assert.deepEqual(await folders(latestCard()), [client21]));
 assert.deepEqual(await folders(recentCards()), [seeded[0].dir, ...beforeRotation.slice(0, 18)], 'the oldest unpinned one rotated off');
@@ -166,6 +172,7 @@ assert.deepEqual(
 );
 assert.equal(await win.evaluate(() => window.builder.project.snapshot().then((s) => s?.dir ?? null)), longstanding);
 await closeProject();
+await showAllProjects();
 await eventually(async () => assert.deepEqual(await folders(latestCard()), [longstanding]));
 assert.deepEqual(await folders(pinnedCards()), [gone], 'the other pinned project keeps its place');
 assert.deepEqual(await folders(recentCards()), beforeReopen, 'every other client is still listed, in the same order');

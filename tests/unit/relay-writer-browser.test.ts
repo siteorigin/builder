@@ -152,6 +152,21 @@ async function collectLatest(owner: Owner, world: World) {
 /** How many submissions the owner's mailbox holds. */
 const inboxSize = async (owner: Owner) => (await owner.as('inbox/list', { after: 0 })).body.items.length;
 
+// Chromium's line-end shortcut varies with the host desktop. Put the caret at the block boundary explicitly
+// so the test exercises what Enter does there.
+const atEdge = async (block: ReturnType<Page['locator']>, end: boolean) => {
+  await block.focus();
+  await block.evaluate((el, end) => {
+    const pageWindow = globalThis as unknown as {
+      getSelection(): { selectAllChildren(node: unknown): void; collapseToEnd(): void; collapseToStart(): void } | null;
+    };
+    const selection = pageWindow.getSelection();
+    selection?.selectAllChildren(el);
+    if (end) selection?.collapseToEnd();
+    else selection?.collapseToStart();
+  }, end);
+};
+
 const saved = (page: Page) => page.locator('.save-state[data-state="saved"]', { hasText: 'Saved in this browser' }).waitFor();
 
 describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, () => {
@@ -412,7 +427,7 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
       await page.locator('.rt-body .rt-text').first().click();
       await page.keyboard.type('Who we are');
       await page.getByLabel('Block style').selectOption('h2');
-      await page.keyboard.press('End');
+      await atEdge(page.locator('h2.rt-text', { hasText: 'Who we are' }), true);
       await page.keyboard.press('Enter');
       await page.keyboard.type('We keep little.');
       await page.locator('summary', { hasText: 'Search engines' }).click();
@@ -635,7 +650,7 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
       await page.keyboard.press('Shift+Enter');
       expect(await quote.textContent()).toBe('Fresh daily');
       expect(await page.locator('.field[data-field="intro"] [data-path="3"]').count()).toBe(0);
-      await page.keyboard.press('End');
+      await atEdge(quote, true);
       await page.keyboard.press('Enter');
       expect(await page.locator('.field[data-field="intro"] p[data-path="3"]').count()).toBe(1);
       expect(await quote.textContent()).toBe('Fresh daily');
@@ -657,8 +672,7 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
 
       await page.getByLabel('Heading', { exact: true }).fill('Hello there');
       await page.getByLabel('Prices: column Price', { exact: true }).fill('Cost');
-      await page.getByRole('textbox', { name: 'Prices: row 1, Dish' }).click();
-      await page.keyboard.press('Home');
+      await atEdge(page.getByRole('textbox', { name: 'Prices: row 1, Dish' }), false);
       await page.keyboard.type('Hot ');
       await page.getByLabel('Search description', { exact: true }).fill('Our place, by the sea');
       // The picture is replaced by a photo attached here, described.

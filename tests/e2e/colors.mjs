@@ -239,21 +239,14 @@ await typeInPicker('#336699');
 await eventually(async () => assert.equal(await saved(), '#336699', 'a pick replaces the mix with a plain color'));
 await eventually(async () => assert.equal(await text().inputValue(), '#336699', 'the editor shows that pick before the next draft'));
 
-step('a color the picker cannot read keeps its text, paints nothing, and a pick replaces it');
+step('a color that follows the surrounding text shows its link and can be given its own color');
 await paste('currentcolor');
-await eventually(async () =>
-  assert.equal(await row().locator('.color-pick').getAttribute('class'), 'color-pick unpainted', 'the swatch shows it has nothing to paint')
-);
-assert.equal(await swatch(), 'rgba(0, 0, 0, 0)', 'nothing is painted for it');
-await openPicker();
-assert.match(
-  await pop.locator('.color-pop-note').innerText(),
-  /can’t show currentcolor/,
-  'the picker still opens, and says it cannot show the color'
-);
-assert.equal(await pop.locator('.color-pop-thumb').count(), 0, 'with no thumb claiming a color');
-await closePicker();
-assert.equal(await text().inputValue(), 'currentcolor', 'the text value is still editable');
+await eventually(async () => assert.equal(await saved(), 'currentcolor'));
+await row().locator('.color-pick.linked').waitFor();
+await row().getByText('Same as the text around it').waitFor();
+assert.equal(await swatch(), 'rgba(0, 0, 0, 0)', 'the linked color has no swatch of its own');
+await row().getByRole('button', { name: 'Use its own color' }).click();
+await eventually(async () => assert.notEqual(await saved(), 'currentcolor', 'the color is independent again'));
 await typeInPicker('#336699');
 await eventually(async () => assert.equal(await saved(), '#336699', 'a pick replaces it with a plain color'));
 await eventually(async () => assert.equal(await text().inputValue(), '#336699', 'the editor shows the replacement before the next draft'));

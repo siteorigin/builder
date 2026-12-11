@@ -1238,6 +1238,8 @@ describe('reading a conversation by its ID (#1123)', () => {
   it('refuses a read the project’s close overtook, and never reads a run of an earlier opening as live', async () => {
     const env = await setup();
     const first = await env.ask('Write an About page');
+    // Wait for the queue, including its in-memory entry, to settle before holding a file read.
+    await env.orch.loadConversations();
     await env.orch.newConversation();
     // The read of its file waits behind a queued change; the project closes and opens again before its turn comes.
     const release = hold(env.orch);

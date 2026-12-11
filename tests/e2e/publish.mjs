@@ -307,7 +307,8 @@ try {
   const made = readdirSync(exportsDir);
   assert.equal(made.length, 1, `one export folder: ${made.join(', ')}`);
   assert.ok(existsSync(join(exportsDir, made[0], 'index.html')), 'the website has its home page');
-  assert.match(await dialog.locator('.export-history').innerText(), /Website/, 'Recent exports lists it');
+  assert.ok((await result.innerText()).includes(join(exportsDir, made[0])), 'the result gives the exported folder');
+  await result.getByRole('button', { name: 'Show in folder' }).waitFor();
   await win.locator('.modal-foot').getByRole('button', { name: 'Close' }).click();
   await dialog.waitFor({ state: 'hidden' });
 
@@ -444,7 +445,7 @@ try {
   assert.equal(await envRow('HOST_KEY').getAttribute('data-place'), 'host');
   assert.match(await envRow('HOST_KEY').innerText(), /Set on Netlify/);
   assert.equal(await envRow('LOCAL_KEY').getAttribute('data-place'), 'local');
-  assert.match(await envRow('LOCAL_KEY').innerText(), /Not on Netlify yet · in \.env/);
+  assert.match(await envRow('LOCAL_KEY').innerText(), /Not on Netlify yet and in \.env/);
   assert.match(await envRow('MISSING_A').innerText(), /Not set anywhere/);
   assert.deepEqual(await app.evaluate(() => globalThis.__fakeNetlify.envSets), [], 'nothing is sent to the host on opening');
   await envRow('MISSING_A').getByRole('button', { name: 'Set value MISSING_A' }).click();

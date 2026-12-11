@@ -100,6 +100,9 @@ try {
   await eventually(async () => assert.ok((await boxOf(gridId)).height >= 72, 'back in Edit the frame shows again'));
 
   step('an empty Section shows its placeholder only while editing');
+  await win.mouse.move(2, 2);
+  await win.locator('.tip').first().waitFor({ state: 'hidden' });
+  await win.locator('.canvas').focus();
   await win.keyboard.press('Escape');
   await eventually(async () => assert.equal(await selected(), null));
   // With nothing selected, a section goes at the end of the page.

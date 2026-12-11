@@ -242,13 +242,11 @@ const libraryBefore = Object.keys((await snapshot()).components).sort();
 
 step('Detach component is offered in the Inspector, Canvas and Layers menus for the placement');
 await openRail('Layers');
-const row = (name) => win.locator('.list-item', { hasText: name }).first();
+const sectionRow = win.locator(`[role="treeitem"][data-node="${section}"]`);
+const pricingRow = win.locator(`[role="treeitem"][data-node="${pricing}"]`);
 // Pricing sits in the section's slot: its row shows once the section's branch is open.
-const expand = async (name) => {
-  if ((await row(name).getAttribute('aria-expanded')) === 'false') await row(name).locator('.tree-toggle').click();
-};
-await expand('Section');
-await row('Pricing').click();
+if ((await sectionRow.getAttribute('aria-expanded')) === 'false') await sectionRow.locator('.tree-toggle').click();
+await pricingRow.click();
 await openInspector(win);
 await win.locator('#dock-panel-inspect .insp-name h3', { hasText: 'Pricing' }).waitFor();
 await win
@@ -260,12 +258,12 @@ await win.keyboard.press('Escape');
 await win.locator('.ov-chip').getByRole('button', { name: 'More actions' }).click();
 await menu.getByRole('menuitem', { name: /Detach component/ }).waitFor();
 await win.keyboard.press('Escape');
-await row('Pricing').click({ button: 'right' });
+await pricingRow.click({ button: 'right' });
 await menu.getByRole('menuitem', { name: /Detach component/ }).waitFor();
 await win.keyboard.press('Escape');
 
 step('detaching Pricing from Layers puts its elements in the section’s slot and selects them');
-await row('Pricing').click({ button: 'right' });
+await pricingRow.click({ button: 'right' });
 await menu.getByRole('menuitem', { name: /Detach component/ }).click();
 await eventually(async () => {
   const st = await snapshot();
@@ -285,11 +283,11 @@ await eventually(async () =>
 assert.deepEqual(Object.keys((await snapshot()).components).sort(), libraryBefore, 'no component was added or removed');
 
 step('the Canvas menu detaches the call to action, and the section (with its slot content) from the Inspector');
-await row('Call to action').click();
+await win.locator(`[role="treeitem"][data-node="${cta}"]`).click();
 await win.locator('.ov-chip').getByRole('button', { name: 'More actions' }).click();
 await menu.getByRole('menuitem', { name: /Detach component/ }).click();
 await eventually(async () => assert.equal((await snapshot()).pages[pageId].nodes[cta], undefined, 'the call to action is detached'));
-await row('Section').click();
+await sectionRow.click();
 await win
   .locator('#dock-panel-inspect')
   .getByRole('button', { name: /^More actions for / })

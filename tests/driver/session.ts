@@ -402,7 +402,7 @@ export { OPERATIONS, capabilities };
 export function isEditorUrl(url: string): boolean {
   try {
     const u = new URL(url);
-    return u.protocol === 'app:' && u.host === 'editor';
+    return u.protocol === 'app:' && u.host === 'editor' && u.pathname === '/index.html';
   } catch {
     return false;
   }
@@ -680,7 +680,7 @@ export async function launchApp(opts: LaunchOptions): Promise<LaunchedApp> {
   let app: ElectronApplication | null = null;
   // An unpackaged build given a dev server's address loads the editor from there instead.
   const devUrl = opts.env.ELECTRON_RENDERER_URL;
-  const isEditor = (url: string) => isEditorUrl(url) || (!!devUrl && sameOrigin(url, devUrl));
+  const isEditor = (url: string) => isEditorUrl(url) || (!!devUrl && sameDocument(url, devUrl));
   try {
     app = await startElectron({
       env: opts.env,
@@ -709,9 +709,11 @@ export async function launchApp(opts: LaunchOptions): Promise<LaunchedApp> {
   }
 }
 
-function sameOrigin(a: string, b: string): boolean {
+function sameDocument(a: string, b: string): boolean {
   try {
-    return new URL(a).origin === new URL(b).origin;
+    const first = new URL(a);
+    const second = new URL(b);
+    return first.origin === second.origin && first.pathname === second.pathname;
   } catch {
     return false;
   }

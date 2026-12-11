@@ -11,8 +11,14 @@ import { serve } from '../driver/host.ts';
 import type { HostedSession } from '../driver/host.ts';
 import { MAX_TIMEOUT_MS } from '../driver/protocol.ts';
 import type { Failure, Reply, Success } from '../driver/protocol.ts';
-import { OPERATIONS, Session, buildIdentity, isInside, sessionEnv } from '../driver/session.ts';
+import { OPERATIONS, Session, buildIdentity, isEditorUrl, isInside, sessionEnv } from '../driver/session.ts';
 import type { StartPhase } from '../driver/session.ts';
+
+it('only binds the editor document, even when a measurement window uses the same origin', () => {
+  expect(isEditorUrl('app://editor/index.html')).toBe(true);
+  expect(isEditorUrl('app://editor/index.html#page')).toBe(true);
+  expect(isEditorUrl('app://editor/measure.html')).toBe(false);
+});
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'driver-host-')));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));

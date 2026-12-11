@@ -16,7 +16,7 @@
 import type { EditOperation } from '@shared/ops';
 import type { BackgroundImageLayer, ProjectState, StyleValue } from '@shared/types';
 import { newId } from '@shared/ids';
-import { insertOps, type InsertAt } from '@shared/insert-at';
+import { insertOps, type InsertAt } from '@shared/insert-ops';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { declaredTokens } from '@engine/tokens';
 import { insertsInList } from '@engine/semantic-tags';

@@ -234,10 +234,11 @@ for (const label of ['50%', '75%', '125%', 'This computer’s setting', 'Light c
 }
 // 100% names its key (#4198), as Zoom in and Zoom out do.
 assert.equal(await menu.getByRole('menuitemradio', { name: /^100%/ }).count(), 1, '100%');
-const steps = (await menu.getByRole('menuitem').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
-assert.equal(steps.length, 2, 'the zoom steps are the menu’s only actions: App settings stay in App');
-assert.match(steps[0], /^Zoom in (⇧⌘9|Ctrl\+Shift\+9)$/);
-assert.match(steps[1], /^Zoom out (⇧⌘8|Ctrl\+Shift\+8)$/);
+const stepLabel = async (name) => (await menu.getByRole('menuitem', { name }).innerText()).replace(/\s+/g, ' ').trim();
+assert.match(await stepLabel(/^Zoom in/), /^Zoom in (⇧⌘9|Ctrl\+Shift\+9)$/);
+assert.match(await stepLabel(/^Zoom out/), /^Zoom out (⇧⌘8|Ctrl\+Shift\+8)$/);
+assert.equal(await menu.getByRole('menuitem', { name: /^Column grid settings/ }).count(), 1);
+assert.equal(await menu.getByRole('menuitem', { name: /^App settings/ }).count(), 0, 'App settings stay in App');
 await menu.getByRole('menuitemradio', { name: '125%' }).click();
 await eventually(async () => assert.equal((await layout()).frame.width, 1600, 'choosing 125% zooms the preview'));
 await combinedZoom.click();

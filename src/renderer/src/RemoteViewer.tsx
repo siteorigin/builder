@@ -183,7 +183,11 @@ function ViewerPreview({ follow, onPath }: { follow: boolean; onPath: (path: str
   // link is never loaded a second time (or loses what its address holds beyond the path).
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const src = useMemo(() => (base ? viewerAddress(base, path.current) : null), [session, base]);
+  // The first frame already loads the current preview, including any reload sent before this view opened.
+  const seenReload = useRef(reloadSeq);
   useEffect(() => {
+    if (seenReload.current === reloadSeq) return;
+    seenReload.current = reloadSeq;
     if (reloadSeq) setSession(newSession());
   }, [reloadSeq]);
   // The host moved to another page (or following was turned back on): the frame goes there.

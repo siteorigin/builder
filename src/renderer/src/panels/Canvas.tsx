@@ -1649,7 +1649,11 @@ export function Canvas() {
     remoteReloadOwed.current = false;
     reloadFrame();
   };
+  // The first frame already loads the current preview, including any reload sent before this view opened.
+  const seenReload = useRef(remoteReloadSeq);
   useEffect(() => {
+    if (seenReload.current === remoteReloadSeq) return;
+    seenReload.current = remoteReloadSeq;
     if (remoteReloadSeq) reloadRemoteFrame();
   }, [remoteReloadSeq]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -3282,13 +3286,18 @@ export function Canvas() {
 
   /** Which way the siblings of `ref` sit on the page at the size being previewed; null when it has none to move among. */
   async function measureAxisFor(ref: ElementRef, requests: string[]): Promise<MoveAxis | null> {
-    // A page still showing an older version of the project would answer for the old layout.
-    for (let i = 0; i < 6 && shownRevision.current < (getState().snapshot?.revision ?? 0); i++)
+    const opening = getState().snapshot?.workspaceKey;
+    if (!opening) return null;
+    // Wait for the preview of this project, letting a close or a different opening end the measurement.
+    for (let i = 0; i < 6; i++) {
+      const snap = getState().snapshot;
+      if (snap?.workspaceKey !== opening || shownRevision.current >= snap.revision) break;
       await new Promise((resolve) => setTimeout(resolve, 400));
-    const s = getState();
-    const st = s.snapshot?.state;
-    const t = structuralTarget(ref);
-    const tree = st && t ? treeFor(st, t.owner) : null;
+    }
+    const snap = getState().snapshot;
+    if (snap?.workspaceKey !== opening) return null;
+    const t = structuralTarget(ref, { state: snap.state });
+    const tree = t ? treeFor(snap.state, t.owner) : null;
     const info = tree && t ? findParent(tree, t.nodeId) : null;
     if (!t || !info || info.list.length < 2) return null;
     const itemPath = ref.itemPath;

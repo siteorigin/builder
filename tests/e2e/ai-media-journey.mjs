@@ -369,7 +369,7 @@ try {
   assert.equal(await switcher.locator('[role="treeitem"]').count(), 1, 'no Kloof conversation is listed');
   assert.equal(await switcher.locator('[role="treeitem"][aria-current="true"]').count(), 1, 'only the one open now');
   assert.equal(await switcher.locator('[data-unsent-draft]').count(), 0, 'no Kloof draft is listed');
-  await press('Escape');
+  await win.keyboard.press('Escape');
   await switcher.waitFor({ state: 'detached' });
 
   step('Lighthouse imports its own hero.jpg and asks about it: the model hears nothing of Kloof');

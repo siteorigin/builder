@@ -156,13 +156,19 @@ await win.waitForTimeout(4500);
 await headingField.focus();
 await headingField.press(`${MOD}+a`);
 await headingField.pressSequentially('recieve confirmation', { delay: 20 });
-await headingField.press('Home');
-await settle();
-const fieldBox = await headingField.boundingBox();
-const fieldMenu = await nextWritingMenu(async () => {
-  // Inside the first word: the field's padding is narrower than this, and the word is wider.
-  await win.mouse.click(fieldBox.x + 24, fieldBox.y + fieldBox.height / 2, { button: 'right' });
+await headingField.evaluate((field) => {
+  field.setSelectionRange(0, 0);
+  field.scrollLeft = 0;
 });
+const fieldMenu = await eventually(
+  async () => {
+    const menu = await nextWritingMenu(() => headingField.click({ position: { x: 24, y: 10 }, button: 'right' }));
+    assert.equal(menu.word, 'recieve', 'the spellcheck result has reached the inspector field');
+    return menu;
+  },
+  6000,
+  250
+);
 assertWritingMenu(fieldMenu, 'inspector field');
 assert.equal(fieldMenu.inPreview, false, 'the right-click came from the editor, not the preview');
 assert.equal(await openMenus(), 0, 'the editor opens no menu of its own');

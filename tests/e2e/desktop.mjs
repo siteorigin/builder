@@ -268,12 +268,13 @@ try {
       'and the imported image'
     );
   } else console.log('(no unzip here: the ZIP file’s contents are not listed)');
+  const receipt = modal.locator('.export-result');
   const history = modal.getByRole('region', { name: 'Recent exports' });
-  assert.ok((await history.getByRole('listitem').first().innerText()).includes(zip), 'the dialog lists where it went');
+  assert.ok((await receipt.innerText()).includes(zip), 'the result lists where it went');
 
   step('Show in folder is recorded as the reveal the app asked for, and Finder never opens');
   mark = await cursor();
-  await history.getByRole('listitem').first().getByRole('button', { name: 'Show in folder' }).click();
+  await receipt.getByRole('button', { name: 'Show in folder' }).click();
   const revealed = await eventually(async () => {
     const intent = (await eventsAfter(mark)).find((e) => e.type === 'intent');
     assert.ok(intent, 'a reveal was asked for');
@@ -305,7 +306,10 @@ try {
   const replaced = await nextChooser(mark);
   assert.deepEqual([replaced.outcome, replaced.answer, replaced.result.path], ['chosen', replace.ids[0], zip]);
   assert.ok(statSync(zip).mtimeMs > writtenAt, 'the ZIP file was written again');
-  // One row per destination: the export that replaced it takes its place.
+  // After reopening, one row per destination: the export that replaced it takes its place.
+  await closeExport();
+  await ok('menu.invoke', { path: ['File', 'Export…'] });
+  await history.waitFor();
   assert.equal(await history.getByRole('listitem').count(), 1, 'the destination is listed once');
   assert.ok((await history.getByRole('listitem').first().innerText()).includes(zip), 'for the ZIP file');
   assert.deepEqual(

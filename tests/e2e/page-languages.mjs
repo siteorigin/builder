@@ -163,7 +163,7 @@ try {
     'French address and title'
   );
   await pageSettings('À propos');
-  const language = win.getByLabel('Page language');
+  const language = win.getByRole('combobox', { name: 'Page language', exact: true });
   assert.equal(await language.getAttribute('placeholder'), 'English', 'an empty language shows, by name, the site language it uses');
   const languageSection = win.locator('#dock-panel-inspect .section', { has: win.locator('[aria-label="Page language"]') });
   // Still in the site language like every other page, the copy has nothing to link yet, and says why in place of the button.

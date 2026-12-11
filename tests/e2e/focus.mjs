@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { createProject, eventually, launch, openInspector, sampleAsset, scratch, step, withTimeout } from './harness.mjs';
+import { pageStyles, createProject, eventually, launch, openInspector, sampleAsset, scratch, step, withTimeout } from './harness.mjs';
 
 const { WORK, SHOTS: OUT, cleanup } = scratch('focus');
 const { app, win, errors } = await launch(WORK);
@@ -48,7 +48,8 @@ await win.evaluate(
   ]
 );
 const dir = join(WORK, 'sites', 'focus-studio');
-const siteCss = () => readFileSync(join(dir, 'src/lib/siteorigin/styles/site.css'), 'utf8');
+const homeId = await win.evaluate(async () => (await window.builder.project.snapshot()).state.site.homePageId);
+const siteCss = () => pageStyles(dir, homeId);
 const block = (css, media) => (media ? (css.split(`@media ${media}`)[1] ?? '').split('@media')[0] : css.split('@media')[0]);
 const PHONE = '(max-width: 767.98px)';
 const positions = (css) => [...css.matchAll(/object-position: ([\d.]+)% ([\d.]+)%/g)].map((m) => [Number(m[1]), Number(m[2])]);
@@ -274,7 +275,11 @@ assert.match(
   new RegExp(`@media \\((?:width\\s*<=\\s*|max-width:\\s*)767\\.98px\\)\\{[^@]*${rule(ids.hero)}object-position:\\s*20% 75%`),
   'the exported hero carries its phone focal point'
 );
-assert.match(exportedCss, new RegExp(`(?:^|\\})${rule(ids.media)}object-position:\\s*20% 50%`), 'and the square photo its all-sizes one');
+assert.match(
+  exportedCss,
+  new RegExp(`(?:^|[\\}\\n])${rule(ids.media)}object-position:\\s*20% 50%`),
+  'and the square photo its all-sizes one'
+);
 
 step('Center');
 await win.getByRole('button', { name: 'Center', exact: true }).click();

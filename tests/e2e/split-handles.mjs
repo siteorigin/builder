@@ -99,7 +99,7 @@ try {
   await section.click({ position: { x: 8, y: 8 } });
   await divider.waitFor({ timeout: 15000 });
   assert.equal(await divider.getAttribute('role'), 'separator');
-  assert.equal(await divider.getAttribute('aria-valuetext'), 'Copy 5 · Image container 7');
+  assert.equal(await divider.getAttribute('aria-valuetext'), 'Copy 5 and Image container 7');
   assert.equal(await divider.getAttribute('aria-label'), 'Copy and picture, between copy and image container');
   const copyAt5 = await width('content');
   const pictureAt5 = await width('figure');
@@ -124,7 +124,7 @@ try {
   await win.mouse.down();
   await win.mouse.move(at.x + column * z, at.y, { steps: 5 });
   await win.mouse.move(at.x + 2 * column * z, at.y, { steps: 5 });
-  await eventually(async () => assert.match(await hud.innerText(), /Copy and picture\s*Copy 7 · Image container 5/));
+  await eventually(async () => assert.match(await hud.innerText(), /Copy and picture\s*Copy 7 and Image container 5/));
   await eventually(async () => assert.ok((await width('content')) > copyAt5 + column, 'the page shows the wider copy'));
   // The divider goes with the shares it shows: two columns on.
   const moved = await divider.boundingBox();
@@ -143,7 +143,7 @@ try {
   await win.mouse.move(from.x, from.y);
   await win.mouse.down();
   await win.mouse.move(from.x + 2 * column * z, from.y, { steps: 8 });
-  await eventually(async () => assert.match(await hud.innerText(), /Copy 7 · Image container 5/));
+  await eventually(async () => assert.match(await hud.innerText(), /Copy 7 and Image container 5/));
   await win.mouse.up();
   const saved = await landed(before, (s) => assert.equal(split(s), 7));
   // That one write, and no other.
@@ -166,7 +166,7 @@ try {
   const atRest = await snap();
   await divider.focus();
   await win.keyboard.press('ArrowLeft');
-  await eventually(async () => assert.match(await hud.innerText(), /Copy 4 · Image container 8, Wide picture/));
+  await eventually(async () => assert.match(await hud.innerText(), /Copy 4 and Image container 8, Wide picture/));
   await eventually(async () => assert.ok((await width('content')) < copyAt5 - column / 2, 'the page shows the narrower copy'));
   await win.keyboard.press('Enter');
   await landed(atRest, (s) => assert.equal(split(s), 4));
@@ -192,7 +192,7 @@ try {
   const preset = await snap();
   await field.getByRole('button', { name: 'Even' }).click();
   await landed(preset, (s) => assert.equal(split(s), 6));
-  await eventually(async () => assert.equal(await divider.getAttribute('aria-valuetext'), 'Copy 6 · Image container 6, Even'));
+  await eventually(async () => assert.equal(await divider.getAttribute('aria-valuetext'), 'Copy 6 and Image container 6, Even'));
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('\nsplit-handles: ok');

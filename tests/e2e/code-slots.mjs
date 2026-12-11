@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { createProject, eventually, launch, scratch, step, withTimeout, clickPreview } from './harness.mjs';
+import { pageStyles, createProject, eventually, launch, scratch, step, withTimeout, clickPreview } from './harness.mjs';
 
 const { WORK, SHOTS: OUT, cleanup } = scratch('code-slots');
 const { app, win, errors } = await launch(WORK);
@@ -168,7 +168,7 @@ try {
     [{ type: 'node.setStyle', owner, nodeId: calc, partId: 'total', scope: 'base', state: 'hover', property: 'opacity', value: 0.5 }],
     'Hover style'
   );
-  const siteCss = () => readFileSync(join(projectDir, 'src/lib/siteorigin/styles/site.css'), 'utf8');
+  const siteCss = () => pageStyles(projectDir, homeId);
   await eventually(() =>
     assert.match(
       siteCss(),

@@ -19,7 +19,8 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { WebServerPanel } from ${src('renderer/src/panels/WebServerPanel')};`,
-  "window.panel = (binding, extra) => flushSync(() => createRoot(document.getElementById('root')).render(h(WebServerPanel, { binding, bindings: { static: binding, full: null }, mode: 'static', disabled: false, refresh: async () => {}, hold: () => () => {}, setWorking: () => {}, ...extra })));"
+  "const root = createRoot(document.getElementById('root')); let opening = 0;",
+  "window.panel = (binding, extra) => flushSync(() => root.render(h(WebServerPanel, { key: ++opening, binding, bindings: { static: binding, full: null }, mode: 'static', disabled: false, refresh: async () => {}, hold: () => () => {}, setWorking: () => {}, ...extra })));"
 ].join('\n');
 
 const BRIDGE = `

@@ -80,7 +80,7 @@ await catalogueCard.click();
 await themes.getByRole('heading', { name: catalogueName, level: 3 }).waitFor();
 assert.equal(await win.locator('.themes-view').getAttribute('data-step'), 'preview');
 assert.equal(
-  await themes.getByText(/theme downloads when you create your site/).count(),
+  await themes.getByText(/Not installed yet: it downloads.*when you create your site/).count(),
   1,
   'it says its theme is downloaded when a site is made'
 );
@@ -100,9 +100,13 @@ const pane = onShow.locator('.kit-stage-pane');
 // The whole of Home, fetched from the catalogue and checked against its index, drawn as wide as the room allows.
 await onShow.locator('.kit-stage-full').waitFor({ timeout: 30000 });
 assert.equal(await pane.getAttribute('data-mode'), 'scroll', 'the page scrolls in its pane');
-const whole = await pane.evaluate((el) => ({ scrolls: el.scrollHeight > el.clientHeight, width: el.getBoundingClientRect().width }));
+const whole = await pane.evaluate((el) => ({
+  scrolls: el.scrollHeight > el.clientHeight,
+  width: el.getBoundingClientRect().width,
+  stageWidth: el.closest('.kit-stage-layer').getBoundingClientRect().width
+}));
 assert.ok(whole.scrolls, 'the whole page is taller than the window');
-assert.ok(whole.width > size.width * 0.8, 'the page takes the window’s width');
+assert.ok(whole.width > whole.stageWidth * 0.8, 'the page takes the stage’s width beside the design details');
 await win.screenshot({ path: join(SHOTS, 'themes-view-stage.png') });
 await pane.evaluate((el) => el.scrollTo(0, el.scrollHeight));
 await eventually(async () => assert.ok((await pane.evaluate((el) => el.scrollTop)) > 0, 'scrolled to its foot'));

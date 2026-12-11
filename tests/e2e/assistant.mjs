@@ -228,7 +228,7 @@ try {
   await previewHas('heading', HERO);
   await eventually(async () => {
     const reply = (await shown()).messages.find((m) => m.runId === edit.runId);
-    assert.match(reply.result.heading, /^Undone/, 'the turn reads as undone');
+    assert.match(reply.result.heading, /^Changes undone$/, 'the turn reads as undone');
   });
   assert.equal(await applied(), historyBeforeEdit);
   assert.equal(await homeProp('hero', 'lead'), originalLead, 'the lead is back too');
@@ -464,7 +464,7 @@ try {
     [headings[ask.runId], headings[decline.runId], headings[approve.runId]],
     ['Answered, site unchanged', 'Completed', 'Completed']
   );
-  assert.match(headings[edit.runId], /^Undone/, 'the undone turn still reads undone');
+  assert.match(headings[edit.runId], /^Changes undone$/, 'the undone turn still reads undone');
   assert.deepEqual(
     again.messages.filter((m) => m.role === 'user').map((m) => m.text),
     [

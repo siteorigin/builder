@@ -122,6 +122,8 @@ assert.equal(await crumbs.count(), 0, 'no path in the status bar leads to the se
 await noWindowShown('opening the view');
 
 step('the list: pages in the site’s page order, then posts by collection, drafts included');
+await panel.getByRole('list', { name: 'Pages', exact: true }).waitFor();
+await panel.getByRole('list', { name: 'Posts', exact: true }).waitFor();
 const groups = await panel.locator('.seo-list').evaluateAll((els) =>
   els.map((g) => ({
     head: document.getElementById(g.getAttribute('aria-labelledby'))?.textContent,
@@ -211,7 +213,7 @@ for (const shown of ['Meet the designers behind Riverside Studio', 'Site image',
   assert.ok(aboutText.includes(shown), `About’s row shows “${shown}”: ${aboutText}`);
 assert.match(
   await ovRow('entry:posts:en_winter').innerText(),
-  /Kept out of search until published/,
+  /After publishing/,
   'the draft says it is kept out of search until it is published'
 );
 rows = await ovRows();
@@ -647,10 +649,12 @@ const drawn = () =>
   view.evaluate((el) => {
     const page = el.querySelector('.serp-page');
     const result = page.querySelector('.serp');
-    const fit = el.querySelector('.serp-fit').getBoundingClientRect();
+    const preview = el.querySelector('.serp-fit');
+    const fit = preview.getBoundingClientRect();
     const slot = el.querySelector('.serp-slot').getBoundingClientRect();
     const box = el.querySelector('.serp-scaled').getBoundingClientRect();
     return {
+      compact: preview.dataset.compact === 'true',
       theme: page.dataset.serpTheme,
       background: getComputedStyle(page).backgroundColor,
       width: page.offsetWidth,
@@ -954,14 +958,26 @@ for (const [name, count, column] of [
   });
 }
 await screen('Computer').click();
-// A window too narrow for a computer's results at their real size scales them down rather than scrolling them.
+const scaledComputerResult = () =>
+  eventually(async () => {
+    const result = await drawn();
+    assert.ok(result.scale < 1, 'the page is scaled down');
+    assert.equal(result.width, 640, 'and still laid out at its real width');
+    await noSidewaysScroll('a narrow window');
+  });
+await scaledComputerResult();
+// When there is too little room to read the complete sample, the view shows the site's result at a readable size.
 await win.setViewportSize({ width: 1060, height: 800 });
 await eventually(async () => {
-  assert.ok((await drawn()).scale < 1, 'the page is scaled down');
-  assert.equal((await drawn()).width, 640, 'and still laid out at its real width');
-  await noSidewaysScroll('a narrow window');
+  const result = await drawn();
+  assert.equal(result.compact, true, 'the result uses the compact layout');
+  assert.deepEqual(result.order, ['document'], 'only the site’s result is needed');
+  await noSidewaysScroll('a compact window');
 });
 await win.screenshot({ path: join(SHOTS, 'seo-view-narrow.png') });
+await win.setViewportSize({ width: 1280, height: 800 });
+if (!(await dockShown())) await win.keyboard.press(`${MOD}+Shift+Backslash`);
+await scaledComputerResult();
 // A line the browser sets wider than it was measured (here, letters pushed apart) is narrowed to its column: still one
 // line each, and let go again once it fits. (Pressing the dark toggle draws the page again.)
 const squeezed = () =>
@@ -1079,7 +1095,11 @@ assert.equal(await win.locator('.post-writer-holder .post-page').count(), 0, 'no
 await row('Spring open studio').click();
 await eventually(async () => assert.equal(await view.locator('.seo-title').innerText(), 'Spring open studio'));
 await eventually(async () => assert.equal(await surfaceShown('Search result'), true));
-assert.equal(await settings.getByRole('heading').innerText(), 'Search & sharing', 'the post’s settings are under its previews');
+assert.deepEqual(
+  await settings.getByRole('heading', { level: 3 }).allTextContents(),
+  ['Search result', 'Sharing', 'Search visibility', 'Structured data'],
+  'the post’s settings are grouped under their own headings'
+);
 const titleBox = viewField('Search title');
 assert.equal(await titleBox.inputValue(), 'Spring open studio at Riverside', 'the title field shows the saved title');
 // Each keystroke reaches the result and the meter; nothing is saved while it is typed.
@@ -1161,7 +1181,7 @@ await eventually(async () => assert.equal((await entryNow('en_spring')).seo.cano
 await lastStep('Clear post canonical URL');
 // The sharing image, chosen and put back to the default.
 const sharing = settings.locator('[data-seo-field="socialImage"]');
-await sharing.getByRole('button', { name: /Change…|Choose image…/ }).click();
+await sharing.getByRole('button', { name: /^(?:Change|Choose image|Choose for this post)…$/ }).click();
 await win.locator('.insp-image-pop').getByRole('listbox', { name: 'Your images' }).getByRole('option').first().click();
 const picture = await eventually(async () => {
   const id = (await entryNow('en_spring')).seo.socialImage;
@@ -1179,7 +1199,13 @@ await apply(
   'A tall post image'
 );
 await eventually(async () => assert.equal(await sharing.getByText(CROPPED).count(), 1, 'the post field says its tall picture is cropped'));
-assert.equal(await sharing.evaluate((el) => document.getElementById(el.getAttribute('aria-describedby'))?.textContent), CROPPED);
+assert.equal(
+  await sharing
+    .getByRole('group', { name: /^Sharing image:/ })
+    .evaluate((el) => document.getElementById(el.getAttribute('aria-describedby'))?.textContent),
+  CROPPED,
+  'the image group is described by the crop warning'
+);
 await apply([{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', socialImage: null }], 'The default again');
 await eventually(async () => assert.equal(await sharing.getByText(CROPPED).count(), 0, 'and nothing once it shows the wide default'));
 // Both visibility switches, which the structured data's status follows.
@@ -1979,12 +2005,15 @@ await eventually(async () =>
 );
 assert.match(await status('sitemap').innerText(), /canonical URL names another address/, 'a copy leaves the sitemap to the original');
 assert.equal(await status('structured').innerText(), 'Written into its page', 'and still carries its structured data');
-assert.equal((await webPage()).url, 'https://riverside.example/kitchens/', 'its graph names the page by its own address');
+await eventually(async () =>
+  assert.equal((await webPage()).url, 'https://journal.example/kitchens/', 'the graph uses the canonical URL being typed')
+);
 assert.equal((await kitchensSeo()).canonical, undefined, 'nothing is saved while it is typed');
 await canonical.press('Escape');
-await eventually(async () =>
-  assert.equal(await status('canonical').innerText(), 'https://riverside.example/kitchens/', 'Escape puts the page’s own address back')
-);
+await eventually(async () => {
+  assert.equal(await status('canonical').innerText(), 'https://riverside.example/kitchens/', 'Escape puts the page’s own address back');
+  assert.equal((await webPage()).url, 'https://riverside.example/kitchens/', 'the graph follows the restored address');
+});
 // Text that is no address is never previewed as one: the status keeps the saved address.
 await canonical.fill('journal.example/kitchens');
 await win.waitForTimeout(500);

@@ -26,7 +26,7 @@ async function edit(value) {
 
 async function save() {
   await panel.getByRole('button', { name: 'Save', exact: true }).click();
-  await panel.getByRole('button', { name: 'Saved', exact: true }).waitFor();
+  await panel.locator('.ep-save-state', { hasText: /^Saved$/ }).waitFor();
 }
 
 async function openGeneralSettings() {

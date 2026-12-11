@@ -34,7 +34,7 @@ const ok = async (op, args, extra) => {
 const find = async (query) => (await ok('ui.locate', query)).node;
 const click = async (query) => ok('ui.click', { target: { ref: (await find(query)).ref } });
 const fill = async (query, text) => ok('ui.fill', { target: { ref: (await find(query)).ref }, text });
-const press = (key) => ok('ui.press', { key });
+const press = (key, ref) => ok('ui.press', { key, ...(ref ? { target: { ref } } : {}) });
 const menu = (...path) => ok('menu.invoke', { path });
 /** A named condition the app must reach: recorded, so a replay waits for it too. */
 const until = (condition, params = {}, timeoutMs = 30000) => ok('wait.for', { condition, ...params }, { timeoutMs });
@@ -95,13 +95,17 @@ try {
   assert.equal((await summary()).screen, 'welcome', 'no project is open');
 
   step('principal journey: a new site from Welcome, through the New project dialog');
-  await click(editor('button', 'New project'));
+  await click(editor('button', 'New project…'));
   await until('ui.context', { dialog: 'New project' });
-  // The design first, from the gallery and its preview; then the name.
-  await ok('ui.waitFor', editor('button', 'Business'), { timeoutMs: 30000 });
-  await click(editor('button', 'Business'));
-  await ok('ui.waitFor', editor('button', 'Use this design'));
-  await click(editor('button', 'Use this design'));
+  // The Welcome showcase also has a Business card, so choose the New project dialog's design.
+  const region = 'dialog "New project"';
+  const business = editor('button', 'Business', { region });
+  await ok('ui.waitFor', business, { timeoutMs: 30000 });
+  // The gallery reflows while its designs load. Activate the two buttons using their keyboard targets.
+  await press('Enter', (await find(business)).ref);
+  const useDesign = editor('button', 'Use this design', { region });
+  await ok('ui.waitFor', useDesign);
+  await press('Enter', (await find(useDesign)).ref);
   await ok('ui.waitFor', editor('textbox', 'Project name'));
   await fill(editor('textbox', 'Project name'), PROJECT);
   await click(editor('button', 'Create project'));

@@ -2,7 +2,19 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { MOD, createProject, defKey, eventually, launch, sampleAsset, scratch, step, showRightPanel, clickPreview } from './harness.mjs';
+import {
+  pageStyles,
+  MOD,
+  createProject,
+  defKey,
+  eventually,
+  launch,
+  sampleAsset,
+  scratch,
+  step,
+  showRightPanel,
+  clickPreview
+} from './harness.mjs';
 
 const READING = sampleAsset('reading');
 
@@ -393,7 +405,8 @@ await win.screenshot({ path: join(OUT, '11-inserted.png') });
 
 step('phone-only padding override on selected section');
 const phoneRule = /@media \(max-width: 767\.98px\)[\s\S]*padding-block: var\(--so-space-lg\)/;
-const siteCss = () => read('src/lib/siteorigin/styles/site.css');
+const homeId = (await projectSnapshot()).state.site.homePageId;
+const siteCss = () => pageStyles(dir, homeId);
 assert.doesNotMatch(siteCss(), phoneRule, 'no phone padding rule before the edit');
 await win.getByRole('radio', { name: 'Phone', exact: true }).first().click();
 await eventually(async () => assert.ok(await frame.locator('body').evaluate(() => innerWidth < 768), 'the phone layout is showing'));
@@ -423,12 +436,14 @@ step('narrow container padding from the Inspector (#2339)');
   const section = frame.locator('section', { has: frame.getByRole('heading', { name: 'Clear packages, fixed fees' }) }).first();
   const padding = () => section.evaluate((el) => getComputedStyle(el).paddingTop);
   const before = await padding();
-  const scopes = win.getByRole('radiogroup', { name: 'Edit styles for' }).first();
-  await scopes.getByRole('radio', { name: /^Narrow container/ }).click();
+  await win.getByRole('button', { name: 'More style options', exact: true }).click();
+  await win.getByRole('menuitem', { name: /^Style by container width/ }).click();
+  await win.getByRole('button', { name: /^Container width,/ }).click();
+  await win.getByRole('menuitemradio', { name: /^Narrow container,/ }).click();
   await eventually(async () =>
     assert.match(
       (await win.locator('.style-scope-note').first().innerText()).replace(/\s+/g, ' '),
-      /Narrow container only, under 480px wide\s*, inside a query container, at every screen size/,
+      /Narrow container only, no query container here/,
       'the scope says where a narrow container value applies'
     )
   );
@@ -736,6 +751,13 @@ assert.equal(
   'true',
   'the tree says several can be selected'
 );
+// Escape first dismisses the focused Layers row’s expanded label when it is shown.
+const layerName = win.locator('.layers-peek');
+if (await layerName.isVisible()) {
+  await win.keyboard.press('Escape');
+  await layerName.waitFor({ state: 'hidden' });
+  assert.deepEqual(await selectedNames(), ['Gallery', 'Testimonials'], 'closing the row label keeps the range');
+}
 // Escape keeps just the selection; Cmd/Ctrl+↑ moves focus alone; Space adds the focused layer again.
 await win.keyboard.press('Escape');
 await eventually(async () => assert.deepEqual(await selectedNames(), ['Testimonials'], 'Escape keeps only Testimonials'));
@@ -1055,10 +1077,14 @@ const SETTINGS = ['Form endpoint URL', 'Web3Forms access key', 'Form name'];
 const ALWAYS = 'Form name';
 const noteOf = (control) =>
   control.evaluate((el) => {
-    const note = document.getElementById(el.getAttribute('aria-describedby') ?? '');
+    const field = el.closest('.field');
+    const note = (el.getAttribute('aria-describedby') ?? '')
+      .split(/\s+/)
+      .map((id) => document.getElementById(id))
+      .find((item) => item?.checkVisibility() && field?.contains(item));
     return {
       text: note?.textContent ?? '',
-      visible: !!note && note.checkVisibility() && !!el.closest('.field')?.contains(note),
+      visible: !!note,
       warnings: [...(note?.querySelectorAll('.field-warning') ?? [])].map((w) => w.textContent)
     };
   });
@@ -1113,7 +1139,7 @@ const ENDPOINT_SETUP = ['paste the address the service gives that form', 'https:
 const WEB3_SETUP = ['at Web3Forms', 'emails you an access key'];
 const NETLIFY_SETUP = ['hosted on Netlify', 'form detection', 'then deploy'];
 await showsOnly('Form endpoint URL', ENDPOINT_SETUP, 'Add the address your form service gives this form (its HTTPS endpoint).');
-assert.equal(await service.getAttribute('aria-describedby'), null, 'the service list carries none of the setting’s note');
+assert.equal((await noteOf(service)).visible, false, 'the service list carries none of the setting’s note');
 await service.selectOption('web3forms');
 await showsOnly('Web3Forms access key', WEB3_SETUP, 'Add your Web3Forms access key.');
 await setting('Web3Forms access key').fill('e2e-test-key');

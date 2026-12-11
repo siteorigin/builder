@@ -83,7 +83,7 @@ try {
   step('Welcome: a dialog opens from its button, keeps the focus, and Escape closes it with nothing made');
   const welcome = await snapshot({ scope: 'editor' });
   assert.equal(welcome.context.screen, 'welcome');
-  const newProject = await find({ role: 'button', name: 'New project', scope: 'editor' });
+  const newProject = await find({ role: 'button', name: 'New project…', scope: 'editor' });
   const opened = await click(newProject.ref);
   assert.equal(opened.dispatched, 'complete');
   assert.equal(opened.target.ref, newProject.ref, 'the reply says what was clicked');
@@ -91,20 +91,19 @@ try {
   const dialog = await eventually(async () => {
     const c = (await snapshot({ scope: 'editor', maxNodes: 20 })).context;
     assert.equal(c.dialog?.name, 'New project');
-    // Foundation's three designs, too few to search (#5146): the focus starts on the first.
-    assert.equal(c.focus?.name, 'Business', 'the dialog puts the focus on its gallery’s first design');
+    assert.equal(c.focus?.name, 'Search designs', 'the dialog puts the focus on the design search');
     return c.dialog;
   });
   const workspaceBefore = readdirSync(session.paths.workspace).sort();
   await press('Shift+Tab');
   const back = (await snapshot({ scope: 'editor', maxNodes: 5 })).context;
-  assert.notEqual(back.focus?.name, 'Business', 'Shift+Tab moved the focus');
+  assert.notEqual(back.focus?.name, 'Search designs', 'Shift+Tab moved the focus');
   assert.equal(back.dialog?.name, 'New project', 'and it stayed in the dialog');
   await press('Tab');
   assert.equal(
     (await snapshot({ scope: 'editor', maxNodes: 5 })).context.focus?.name,
-    'Business',
-    'Tab brought it back to the first design'
+    'Search designs',
+    'Tab brought it back to the design search'
   );
   await press('Escape');
   await eventually(async () => {
@@ -130,10 +129,9 @@ try {
     assert.ok(await find({ role: 'heading', name: 'Blank site', within: form.ref }), 'the blank site is previewed')
   );
   await click((await find({ role: 'button', name: 'Back to designs', within: form.ref })).ref);
-  const business = await eventually(async () => find({ role: 'button', name: 'Business', within: form.ref }));
-  await click(business.ref);
+  await eventually(async () => click((await find({ role: 'button', name: 'Business', within: form.ref })).ref));
   await eventually(async () => assert.ok(await find({ role: 'heading', name: 'Business', within: form.ref }), 'Business is previewed'));
-  await click((await find({ role: 'button', name: 'Use this design', within: form.ref })).ref);
+  await eventually(async () => click((await find({ role: 'button', name: 'Use this design', within: form.ref })).ref));
   // Fill replaces what a field holds; typing into it adds at the caret.
   const nameField = await eventually(async () => find({ role: 'textbox', name: 'Project name', within: form.ref }));
   await act('ui.fill', { target: { ref: nameField.ref }, text: 'A placeholder name' });
@@ -166,12 +164,24 @@ try {
   assert.deepEqual((await pageOrder()).slice(0, 3), ['Split hero', 'Logo strip', 'Services grid']);
 
   step('inline text: the code section selected, its heading edited after a double click, typed over and committed');
-  const heading = await settled({ role: 'heading', name: HEADING, scope: 'preview' });
-  const firstClick = await eventually(async () => click((await find({ role: 'heading', name: HEADING, scope: 'preview' })).ref), 30000);
+  const headingQuery = { role: 'heading', name: HEADING, scope: 'preview' };
+  const heading = await settled(headingQuery);
+  const firstClick = await eventually(async () => click((await find(headingQuery)).ref), 30000);
   assert.equal(firstClick.target.surface, 'preview');
   assert.ok(firstClick.target.at && firstClick.target.point, 'a preview hit says where it was in the page and in the window');
+  // The first press on the new site's main heading starts editing. Cancel it before exercising normal selection.
+  await eventually(() => find({ role: 'toolbar', name: 'Editing heading', scope: 'editor' }));
+  await press('Escape');
+  const canvas = await find({ role: 'main', name: 'Website preview', scope: 'editor' });
+  for (let i = 0; i < 3 && (await snapshot({ maxNodes: 20 })).context.selection; i++) await press('Escape', canvas.ref);
+  await eventually(async () => assert.equal((await snapshot({ maxNodes: 20 })).context.selection, null));
+  await click((await settled(headingQuery)).ref);
   await eventually(async () =>
-    assert.equal((await snapshot({ maxNodes: 20 })).context.selection?.toolbar, 'Split hero actions', 'the first click selects the section')
+    assert.equal(
+      (await snapshot({ maxNodes: 20 })).context.selection?.toolbar,
+      'Split hero actions',
+      'the first click from no selection selects the section'
+    )
   );
   await new Promise((r) => setTimeout(r, 700)); // Clear of a double click.
   const headingAfterFirst = await settled({ role: 'heading', name: HEADING, scope: 'preview' });
@@ -206,8 +216,8 @@ try {
   failed(await call('ui.click', { target: { ref: heading.ref } }), 'STALE_REF', 'the heading’s old ref (its name changed)');
 
   step('the Inspector shows the committed text');
-  // A project opens with the Inspector showing (#2964), its right rail button pressed (#2965): pressing it would hide it.
-  await find({ role: 'button', name: 'Inspector', region: 'Right panels' });
+  const inspector = await find({ role: 'button', name: 'Inspector', region: 'Right panels' });
+  if (!inspector.pressed) await click(inspector.ref);
   await click((await find({ role: 'button', name: 'Layers', scope: 'editor' })).ref);
   await click((await findLayer('Split hero')).ref);
   const field = await eventually(async () => {

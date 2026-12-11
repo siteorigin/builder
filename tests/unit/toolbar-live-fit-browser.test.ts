@@ -457,7 +457,7 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
         `[...document.querySelectorAll('.toolbar-project .site, .toolbar-page .ellipsis')].map((el) => [el.textContent, el.scrollWidth > el.clientWidth + 0.5])`
       );
       if (macFonts)
-        expect(cut).toEqual([
+        expect(cut, `Toolbar at ${width}px`).toEqual([
           ['Harbour Lane Studios', false],
           ['Twenty Char Page Nam', false]
         ]);

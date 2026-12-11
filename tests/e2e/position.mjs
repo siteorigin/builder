@@ -2,15 +2,15 @@
 // the arrow keys, it holds its place in the canvas frame while the page scrolls without covering the editor, and the
 // site's stylesheet holds what the box says. Float wraps the text after it.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createProject, eventually, launch, openInspector, scratch, step } from './harness.mjs';
+import { pageStyles, createProject, eventually, launch, openInspector, scratch, step } from './harness.mjs';
 
 const { WORK, SHOTS: OUT, cleanup } = scratch('position');
 const { app, win, errors } = await launch(WORK);
 const frame = await createProject(win, { name: 'Pin Studio', parentDir: join(WORK, 'sites'), starter: 'business' });
 const dir = join(WORK, 'sites', 'pin-studio');
-const siteCss = () => readFileSync(join(dir, 'src/lib/siteorigin/styles/site.css'), 'utf8');
+const homeId = await win.evaluate(async () => (await window.builder.project.snapshot()).state.site.homePageId);
+const siteCss = () => pageStyles(dir, homeId);
 
 step('a paragraph of its own, selected from Layers');
 const made = await win.evaluate(async () => {

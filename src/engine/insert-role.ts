@@ -4,10 +4,11 @@
  * component is saved so a project that has never seen the component places it the same way.
  */
 import type { ComponentDefinition, OwnerRef, ProjectState } from '@shared/types';
+import type { InsertRole } from '@shared/insert-ops';
 import { catalogueComponent, findTheme, getTheme } from '@catalogue/index';
 import { allTrees, findParent } from './tree';
 
-export type InsertRole = 'section' | 'element';
+export type { InsertRole };
 
 /**
  * The catalogue definition a placement of `componentId` would install: the site theme's for a bare ID (or the site

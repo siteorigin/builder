@@ -103,8 +103,23 @@ try {
   const cropFile = join(folder, `${cropId}.png`);
   assert.ok(existsSync(cropFile), 'the crop is in .siteorigin/sessions/chat/screenshots');
   const meta = await sharp(cropFile).metadata();
-  const heading = await frame.locator('h1').first().boundingBox();
-  assert.ok(meta.width >= heading.width * 0.9, `the crop takes in the heading (${meta.width} for ${Math.round(heading.width)} px)`);
+  const heading = await frame
+    .locator('h1')
+    .first()
+    .evaluate((el) => {
+      const { left, right } = el.getBoundingClientRect();
+      return { left, right, viewportWidth: innerWidth };
+    });
+  const preview = await win.locator('.frame-box iframe').boundingBox();
+  const view = await win.locator('.canvas-scroll').boundingBox();
+  const cropZoom = preview.width / heading.viewportWidth;
+  const left = preview.x + heading.left * cropZoom;
+  const right = preview.x + heading.right * cropZoom;
+  const visibleWidth = Math.min(right, view.x + view.width) - Math.max(left, view.x);
+  assert.ok(
+    visibleWidth > 0 && meta.width >= visibleWidth * 0.9,
+    `the crop takes in the visible heading (${meta.width} for ${Math.round(visibleWidth)} px)`
+  );
   const snap = await win.evaluate(() => window.builder.project.snapshot());
   assert.equal(Object.keys(snap.state.assets.assets).length, assetsBefore, 'nothing was added to Assets');
   await win.screenshot({ path: join(SHOTS, 'comment-pins-editor.png') });

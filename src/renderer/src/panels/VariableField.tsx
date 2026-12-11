@@ -182,7 +182,9 @@ export function VariableField({
             !set ? (takes(under) ? (underFrom ?? 'From another size') : 'The component’s default') : ''
           ]
             .filter(Boolean)
-            .join(' · ')}
+            .map((line) => (
+              <div key={line}>{line}</div>
+            ))}
         </div>
       )}
     </div>

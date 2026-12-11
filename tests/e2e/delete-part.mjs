@@ -4,7 +4,7 @@
 // says why.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { clickPreview, createProject, eventually, launch, scratch, step } from './harness.mjs';
+import { clickPreview, createProject, eventually, launch, openInspector, scratch, step } from './harness.mjs';
 
 const { WORK, SHOTS, cleanup } = scratch('delete-part');
 const { app, win, errors } = await launch(WORK);
@@ -56,6 +56,7 @@ await menu.getByRole('menuitem', { name: /^Delete/ }).click();
 await eventually(async () => assert.equal((await props('n_hero')).eyebrow, '', 'the eyebrow is empty'));
 await eventually(async () => assert.equal(await frame.locator('.hero__eyebrow').count(), 0, 'and its element is off the page'));
 await toastFor('Deleted Eyebrow').waitFor();
+await openInspector(win);
 // The section is selected, and its empty field is there to fill in again.
 await eventually(async () =>
   assert.equal(

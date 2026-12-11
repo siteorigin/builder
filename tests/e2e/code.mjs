@@ -26,9 +26,10 @@ step('turn on Developer mode');
 await openAppSettings(win);
 await assertTabsResolve(win, 'settings, as opened');
 await win.locator('.modal [role="tab"][aria-selected="true"]').press('End');
-await win.getByRole('tab', { name: 'AI assistant', selected: true }).waitFor();
-await assertTabsResolve(win, 'settings, AI assistant');
-await win.getByRole('tab', { name: 'AI assistant' }).press('Home');
+const hostingTab = win.getByRole('tab', { name: 'Hosting', selected: true });
+await hostingTab.waitFor();
+await assertTabsResolve(win, 'settings, Hosting');
+await hostingTab.press('Home');
 await win.getByRole('tab', { name: 'General', selected: true }).waitFor();
 await assertTabsResolve(win, 'settings, general');
 await win.getByRole('switch', { name: 'Developer mode' }).click();
@@ -314,9 +315,14 @@ const counter = async () => {
   const s = await win.evaluate(() => window.builder.project.snapshot());
   return { s, saved: Object.values(s.state.components).find((d) => d.name === 'Counter') };
 };
+const openProperty = async (key) => {
+  const toggle = win.getByRole('button', { name: new RegExp(`code name ${key}$`) });
+  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
+};
+await openProperty('heading');
 // Renaming a property keeps what placements hold for it. Save is ready while the name still has focus, and
 // clicking it commits the name being typed.
-await win.getByLabel('heading name').fill('title');
+await win.getByRole('textbox', { name: /heading code name$/ }).fill('title');
 assert.equal(await saveButton.isDisabled(), false, 'typing a name enables Save before the field is left');
 await saveButton.click();
 await eventually(async () => {
@@ -326,6 +332,7 @@ await eventually(async () => {
   assert.equal(placed(s).node.props.heading, undefined, 'nothing is left under the old name');
 }, 15000);
 await eventually(async () => assert.equal(await saveButton.isDisabled(), true, 'nothing is left unsaved after the rename'));
+await openProperty('prop1');
 const label = win.getByLabel('prop1 label');
 const savedLabel = await label.inputValue();
 await label.fill('Abandoned');
@@ -377,7 +384,7 @@ assert.equal((await win.evaluate(() => window.builder.project.undo())).ok, true,
 await eventually(async () => assert.deepEqual(await order(), stored, 'one Undo puts the whole move back'));
 await eventually(async () => assert.equal(await toneFirst(), false, 'and the Inspector with it'));
 // Undo reloads the properties with every row closed: the one the next step edits is opened again.
-await win.getByRole('button', { name: /code name prop1$/ }).click();
+await openProperty('prop1');
 
 step('a schema that changes under unsaved rows is not overwritten by them (#103)');
 const storedLabel = async () =>
@@ -397,6 +404,7 @@ assert.ok(await stale.isVisible(), 'saving is refused, with the notice still sho
 assert.notEqual(await storedLabel(), 'Mood', 'the newer schema is kept');
 await win.getByRole('button', { name: 'Reload properties' }).click();
 await stale.waitFor({ state: 'detached' });
+await openProperty('prop1');
 assert.equal(await label.inputValue(), await storedLabel(), 'the rows show the stored schema again');
 await eventually(async () =>
   assert.equal(await win.getByRole('button', { name: 'Save' }).isDisabled(), true, 'nothing is left unsaved after reloading')
@@ -410,21 +418,26 @@ assert.equal(await label.inputValue(), 'Mood again', 'the label being typed is k
 assert.equal(await storedLabel(), 'Tone', 'the redone schema is stored');
 await win.getByRole('button', { name: 'Reload properties' }).click();
 await stale.waitFor({ state: 'detached' });
+await openProperty('prop1');
 assert.equal(await label.inputValue(), 'Tone', 'reloading shows the stored label');
 // Undo the redone schema edit again: clean rows follow it.
 assert.equal((await win.evaluate(() => window.builder.project.undo())).ok, true);
+await openProperty('prop1');
 await eventually(async () => assert.equal(await label.inputValue(), await storedLabel(), 'clean rows follow the undo'));
 await eventually(async () =>
   assert.equal(await win.getByRole('button', { name: 'Save' }).isDisabled(), true, 'nothing is left unsaved after the undo')
 );
 // Redo it again, so the steps below start from the saved label as before; clean rows follow the redo too.
 assert.equal((await win.evaluate(() => window.builder.project.redo())).ok, true);
+await openProperty('prop1');
 await eventually(async () => assert.equal(await label.inputValue(), 'Tone', 'clean rows follow the redo'));
 
 step('a rename is saved only onto the project it was made against');
 // One changed meanwhile refuses it, and nothing moves.
-await win.getByLabel('text name').fill('body');
-await win.getByLabel('text name').press('Enter');
+await openProperty('text');
+const textCodeName = win.getByRole('textbox', { name: /text code name$/ });
+await textCodeName.fill('body');
+await textCodeName.press('Enter');
 await win.evaluate(
   ([pageId, nodeId]) =>
     window.builder.project.apply(
@@ -445,6 +458,7 @@ await win.getByRole('button', { name: 'Revert' }).click();
 await win.getByRole('button', { name: 'Revert changes' }).click();
 await eventually(async () => assert.equal(await saveButton.isDisabled(), true, 'Revert starts again from the saved properties'));
 // One Escape ends the edit in a field and keeps the dialog; the next, with no field being edited, closes it.
+await openProperty('prop1');
 await label.fill('Abandoned again');
 await label.press('Escape');
 assert.equal(await win.locator('.modal').count(), 1, 'the first Escape leaves the dialog open');

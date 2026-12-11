@@ -141,7 +141,9 @@ try {
   assert.ok(canvasAt('/team/staff/sofia/'));
   const last = await snapshot();
   assert.equal(last.revision, before.revision, 'no request changed the site');
-  assert.deepEqual(last.history, before.history);
+  const { turnStates: _beforeDesigns, ...beforeEdits } = before.history;
+  const { turnStates: _afterDesigns, ...afterEdits } = last.history;
+  assert.deepEqual(afterEdits, beforeEdits, 'the requests leave the project’s edit history unchanged');
 
   assert.deepEqual(errors, [], 'no page errors');
   passed = true;

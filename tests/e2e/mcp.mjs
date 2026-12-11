@@ -116,7 +116,7 @@ try {
   const workspace = await workspaceTree();
 
   step('open New project, fill its name and read it back');
-  const newProject = (await ok('ui_locate', { role: 'button', name: 'New project', scope: 'editor' })).node;
+  const newProject = (await ok('ui_locate', { role: 'button', name: 'New project…', scope: 'editor' })).node;
   const clicked = await ok('ui_click', { target: { ref: newProject.ref } });
   assert.equal(clicked.dispatched, 'complete');
   const dialog = (await ok('ui_waitFor', { role: 'dialog', name: 'New project', scope: 'editor' })).node;
@@ -129,11 +129,15 @@ try {
   assert.equal(notYet.details.phase, 'ui.waitFor');
   assert.equal(notYet.details.sessionState, 'ready');
   assert.ok(notYet.details.checks >= 2, `it looked more than once (${notYet.details.checks})`);
-  // The dialog opens on its gallery (#4988), whose few designs offer no search (#5146): a design taken on to the naming
-  // step gives a field to fill and read back like any other.
+  // The gallery's layout can settle after its first cards are visible. A click that dispatched nothing is retried.
+  const choose = (name, within) =>
+    eventually(async () => {
+      const target = (await ok('ui_waitFor', { role: 'button', name, within })).node.ref;
+      await ok('ui_click', { target: { ref: target } });
+    });
   const namingStep = async (within) => {
-    await ok('ui_click', { target: { ref: (await ok('ui_waitFor', { role: 'button', name: 'Business', within })).node.ref } });
-    await ok('ui_click', { target: { ref: (await ok('ui_waitFor', { role: 'button', name: 'Use this design', within })).node.ref } });
+    await choose('Business', within);
+    await choose('Use this design', within);
     return (await ok('ui_waitFor', { role: 'textbox', name: 'Project name', within })).node;
   };
   const field = await namingStep(dialog.ref);
@@ -175,7 +179,7 @@ try {
   assert.equal(stale.details.ref, field.ref, 'it names the ref');
   assert.equal(stale.details.reason, 'gone', 'the field went with its dialog');
   assert.match(stale.details.hint, /observ|snapshot|locate/i, 'and says to look again');
-  await ok('ui_click', { target: { ref: (await ok('ui_locate', { role: 'button', name: 'New project', scope: 'editor' })).node.ref } });
+  await ok('ui_click', { target: { ref: (await ok('ui_locate', { role: 'button', name: 'New project…', scope: 'editor' })).node.ref } });
   const again = (await ok('ui_waitFor', { role: 'dialog', name: 'New project', scope: 'editor' })).node;
   const fresh = await namingStep(again.ref);
   assert.notEqual(fresh.ref, field.ref, 'the field in the reopened dialog has a ref of its own');

@@ -2,7 +2,7 @@
 // shortcut modifier and polling assertions.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { desktopInMain, findMenuNode, invokeMenuInMain, menuTreeInMain } from '../driver/desktop.ts';
@@ -28,6 +28,16 @@ export function defKey(id) {
   let n = 1n;
   for (const b of new TextEncoder().encode(id)) n = n * 256n + BigInt(b);
   return `x-_${n.toString(36)}`;
+}
+
+/** Generated page styles can go away when Undo removes the page's last rule. */
+export function pageStyles(dir, pageId) {
+  try {
+    return readFileSync(join(dir, 'src/lib/siteorigin/styles', `route-page-${pageId}.css`), 'utf8');
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    return '';
+  }
 }
 
 export function scratch(name) {

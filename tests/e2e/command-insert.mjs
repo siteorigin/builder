@@ -61,6 +61,7 @@ const group = (name) => cmdk.getByRole('group', { name, exact: true });
 const rows = async (name) => (await group(name).getByRole('option').allInnerTexts()).map(text);
 /** Moves the highlight to `option` with the arrow keys. */
 const highlight = async (option) => {
+  await cmdk.locator('[aria-busy="false"]').waitFor();
   const at = Number(await option.getAttribute('data-index'));
   const now = Number(await cmdk.locator('[role="option"][aria-selected="true"]').getAttribute('data-index'));
   for (let i = now; i !== at; i += at > now ? 1 : -1) await win.keyboard.press(at > now ? 'ArrowDown' : 'ArrowUp');

@@ -3,7 +3,7 @@
  * since some of it reads code guests are never sent, and nothing it found on its own disk.
  */
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { partOf } from './controller-parts';
@@ -122,7 +122,7 @@ describe('a page’s title as a guest’s AI request names it (#4296)', () => {
       c,
       'snapshots'
     );
-    const renamed = await c.apply({ operations: [{ type: 'page.update', pageId: home, title: `Notes in ${session.dir}` }] });
+    const renamed = await c.apply({ operations: [{ type: 'page.update', pageId: home, title: `Notes in ${homedir()}` }] });
     expect(renamed.ok, renamed.error?.message).toBe(true);
     const made = vi.spyOn(feed, 'guestSnapshot');
     const title = feed.guestPageTitle(opening, home);
@@ -130,7 +130,7 @@ describe('a page’s title as a guest’s AI request names it (#4296)', () => {
     made.mockRestore();
     // The very title guests are sent, with this computer's paths taken out of it, and the one the live session reads.
     expect(title).toBe(c.guestSnapshot(opening)!.state.pages[home].title);
-    expect(title).not.toContain(session.dir);
+    expect(title).toBe('Notes in …');
     const live = (c.live as unknown as { ctx: { guestPageTitle?(opening: string, pageId: string): string } }).ctx;
     expect(live.guestPageTitle?.(opening, home)).toBe(title);
     // Another opening, a page that is not there, or a name every object has: no title.

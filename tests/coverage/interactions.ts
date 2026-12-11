@@ -6189,9 +6189,20 @@ export const INTERACTIONS: Interaction[] = [
       'item:StartupFinder:Default model and providers…'
     ],
     outcome:
-      'The conversation streams its answer and steps beside Welcome, which stays usable; the finder’s own model goes with its next message and leaves Settings alone; with no model set up it offers the ways to set one up, and with AI features off there is no way in',
-    scenario: 'Welcome · fake bridge',
+      'The conversation streams its answer beside Welcome. A recommended design can be previewed in its suggested style and used to create a project with the suggested name. The finder’s model choice leaves Settings alone. With no model set up it offers setup, and the finder is hidden when AI features are off.',
+    scenario: 'Welcome · scripted model server and fake bridge',
     proof: [
+      { test: 'tests/e2e/startup-recommendations.mjs', kind: 'e2e', step: 'the assistant recommends a design, shown as a card' },
+      {
+        test: 'tests/e2e/startup-recommendations.mjs',
+        kind: 'e2e',
+        step: 'Preview opens it in the Themes view in its style, and Start with this design there names the site as suggested'
+      },
+      {
+        test: 'tests/e2e/startup-recommendations.mjs',
+        kind: 'e2e',
+        step: 'the card’s Start with this design names the site, and Create opens the project in the editor'
+      },
       {
         test: 'tests/unit/welcome-startup-chat-browser.test.ts',
         kind: 'unit',
@@ -6217,8 +6228,7 @@ export const INTERACTIONS: Interaction[] = [
         kind: 'unit',
         step: 'asks before messages answered on this computer go to a model elsewhere, and sends there once agreed'
       }
-    ],
-    gaps: [{ missing: 'No e2e script drives the finder in the built app', owner: 'assistant' }]
+    ]
   },
   {
     id: 'assistant.component',
