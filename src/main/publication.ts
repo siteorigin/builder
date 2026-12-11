@@ -95,7 +95,6 @@ import {
   unusedComponents,
   variantCredits,
   websiteUse,
-  namedByWebsite,
   withheldRoutes,
   withheldStaticFiles,
   writeScheduledScript
@@ -552,7 +551,6 @@ async function carryScheduled(
   dir: string,
   waiting: ReadonlySet<string>,
   used: ReadonlySet<string>,
-  loaded: (rels: readonly string[]) => Promise<ReadonlySet<string>>,
   scheduled: ScheduledPublication,
   externalIds: Record<string, string>,
   at: number,
@@ -561,8 +559,8 @@ async function carryScheduled(
   const extra: string[] = [];
   // Every file below static/ by its own spelling on the disk. A path that reaches a file under another spelling (a disk
   // that ignores case or Unicode form) may be one file with another path: a waiting one can't be held back safely, and a
-  // used one a page loads (`loaded`) would go out under the disk's spelling alone, so the page would ask for it by a
-  // name the host doesn't have. Either stops the publication before anything moves; a copy no page loads doesn't.
+  // used one would go out under the disk's spelling alone, so the website would ask for it by a name the host doesn't
+  // have. Either stops the publication before anything moves.
   const spelled = new Set(
     (await fs.readdir(join(dir, 'static'), { recursive: true, withFileTypes: true }).catch(() => []))
       .filter((e) => e.isFile())
@@ -575,12 +573,8 @@ async function carryScheduled(
       if (rel.normalize('NFKC').toLowerCase().startsWith('static/') && !spelled.has(rel) && (await reaches(rel))) out.push(rel);
     return out;
   };
-  const [aliasWaiting] = await otherwise(waiting);
-  if (aliasWaiting !== undefined) return { taken: aliasWaiting };
-  const aliasUsed = await otherwise([...used].filter((rel) => !waiting.has(rel)));
-  const loadedAlias = await loaded(aliasUsed);
-  const taken = aliasUsed.find((rel) => loadedAlias.has(rel));
-  if (taken !== undefined) return { taken };
+  const [alias] = await otherwise(new Set([...waiting, ...used]));
+  if (alias !== undefined) return { taken: alias };
   for (const rel of [...waiting].sort()) {
     const from = join(dir, rel);
     const st = await fs.lstat(from).catch(() => null);
@@ -793,16 +787,7 @@ export async function projectPublication(
   await writePublicationDocs(dir, approved ?? projected);
   await leaveOutSyncScript(dir);
   const scheduledFiles = approved
-    ? await carryScheduled(
-        dir,
-        waiting,
-        used,
-        (rels) => namedByWebsite(dir, projected, rels),
-        scheduled!,
-        externalIdsOf(state, approved),
-        at,
-        day ?? thisDay()
-      )
+    ? await carryScheduled(dir, waiting, used, scheduled!, externalIdsOf(state, approved), at, day ?? thisDay())
     : { extra: [] };
   if ('taken' in scheduledFiles)
     return stop(
