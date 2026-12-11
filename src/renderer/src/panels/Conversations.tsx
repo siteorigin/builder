@@ -456,9 +456,8 @@ export function ConversationsModal({
   const compare = (c: ConversationSummary) => {
     if (busy || !onCompare) return;
     const shownNow = getState().conversation;
-    // A conversation still on its way from Ctrl+Tab to another one is no family shown yet: this one is opened over it.
-    const settled = cursor.current === null || cursor.current === shownNow?.id;
-    if (settled && shownNow && familyOf(shownNow) === familyOf(c)) return onCompare(null);
+    // While a Ctrl+Tab move is still on its way, no family is settled on screen: this one is opened over it.
+    if (!cyclesOut.current && shownNow && familyOf(shownNow) === familyOf(c)) return onCompare(null);
     void open(c, 'compare');
   };
 
@@ -468,6 +467,8 @@ export function ConversationsModal({
    */
   const cursor = useRef<string | null>(null);
   const cycles = useRef(0);
+  // Ctrl+Tab moves not yet settled, shown or given way (#5433): while any is, no family is settled on screen.
+  const cyclesOut = useRef(0);
   useEffect(() => {
     if (cursor.current === openId) cursor.current = null;
   }, [openId]);
@@ -484,18 +485,21 @@ export function ConversationsModal({
     cursor.current = to;
     setStop({ id: to, col: 'open' });
     focusAction(to, 'open', true);
-    void openConversationAfterEdits(to, latest).then(
-      (conv) => latest() && onSwitched(conv),
-      (err: unknown) => {
-        // Overtaken by a later press: that one shows.
-        if (!latest()) return;
-        recoverOpened(opening, latest);
-        cursor.current = null;
-        const message = errorText(err);
-        if (!(err instanceof EditsNotSaved) && missingFile(message)) return gone(c, 'opened');
-        setError(`“${shownTitle(c)}” couldn’t be opened. ${message || 'Try again.'}`);
-      }
-    );
+    cyclesOut.current++;
+    void openConversationAfterEdits(to, latest)
+      .then(
+        (conv) => latest() && onSwitched(conv),
+        (err: unknown) => {
+          // Overtaken by a later press: that one shows.
+          if (!latest()) return;
+          recoverOpened(opening, latest);
+          cursor.current = null;
+          const message = errorText(err);
+          if (!(err instanceof EditsNotSaved) && missingFile(message)) return gone(c, 'opened');
+          setError(`“${shownTitle(c)}” couldn’t be opened. ${message || 'Try again.'}`);
+        }
+      )
+      .finally(() => cyclesOut.current--);
   };
 
   const cancelRename = () => {

@@ -434,5 +434,11 @@ describe.skipIf(!browserInstalled)('organizing conversations in the manager (#45
       .poll(() => page.evaluate(() => (globalThis as unknown as { compared: Array<string | null> }).compared))
       .toEqual([null, 'c_y']);
     await expect(opened()).resolves.toEqual(['c_y']);
+    await context.close();
+
+    // A fork left alone in its family has nothing to compare, yet opening it still puts its design on the canvas.
+    await open(EMPTY, {}, [list[6], list[7]]);
+    await expect(page.getByTestId('conversation-canvas-note').count()).resolves.toBe(1);
+    await expect(page.locator('[data-col="compare"]').count()).resolves.toBe(0);
   });
 });

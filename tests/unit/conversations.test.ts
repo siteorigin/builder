@@ -271,7 +271,8 @@ describe('finding a conversation', () => {
       parentId: 'c_mid',
       parentTitle: 'Bakery',
       throughMessageId: 'm_4',
-      turnNumber: 2,
+      // Not the count of requests it took: a reply's number says nothing of the requests before it.
+      turnNumber: 5,
       ancestorIds: ['c_root']
     };
     const at = (n: number) => `2026-11-20T08:00:0${n}.000Z`;
