@@ -666,7 +666,7 @@ describe('the Posts list', () => {
     expect(ids({ grouping: cat('craft') }, 'spring')).toEqual(['en_spring']);
     expect(ids({ grouping: cat('news') }, 'autumn')).toEqual([]);
     expect(ids({ grouping: cat('gone') })).toEqual([]);
-    expect(postCounts(c)).toEqual({ all: 3, published: 1, drafts: 2 });
+    expect(postCounts(c)).toEqual({ all: 3, published: 1, scheduled: 0, drafts: 2 });
   });
 
   it('finds posts by their text, the terms they are filed under and their field values (#2224)', () => {

@@ -334,7 +334,7 @@ describe.skipIf(!browserInstalled)('updating the live site from Content (#3068)'
   it('says a published entry dated ahead is in the next publish to the bound site', async () => {
     await mount(site({ draft: false, publishedAt: '2099-01-01' }), bound('changes'));
     expect(await page.locator('.post-bar [role="status"].sr-only:not([data-testid="post-live-said"])').innerText()).toBe(
-      `This post isn’t a draft, so it is still in the next publish to ${SITE_NAME}, dated January 1, 2099. A future date doesn’t schedule publishing.`
+      `This post isn’t a draft, so it is still in the next publish to ${SITE_NAME}, dated January 1, 2099. The date alone holds nothing back: to keep it off the website until a time, set Publish at.`
     );
   });
 

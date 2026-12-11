@@ -209,7 +209,11 @@ describe.skipIf(!browserInstalled)('reviewing a draft article as it is published
     await mount(site({ ...UNDESCRIBED, publishedAt: '2099-01-01' }));
     await publish();
     await dialog().waitFor({ state: 'visible' });
-    expect(await dialog().getByText('A future date doesn’t schedule publishing.', { exact: false }).count()).toBe(1);
+    expect(
+      await dialog()
+        .getByText('The date alone holds nothing back: to keep it off the website until a time, set Publish at.', { exact: false })
+        .count()
+    ).toBe(1);
     expect(await dialog().getByText(UNDESCRIBED_LINE).count()).toBe(1);
     await dialog().getByRole('button', { name: 'Add anyway' }).click();
     await published();

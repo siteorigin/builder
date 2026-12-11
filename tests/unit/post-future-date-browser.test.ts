@@ -90,7 +90,8 @@ const site = (publishedAt: string, draft = false): ProjectState =>
   );
 
 const BACKDATE = 'A past date backdates it.';
-const DRAFT = 'This post stays a draft until you add it to the next publish. A future date doesn’t schedule publishing.';
+const DRAFT =
+  'This post stays a draft until you add it to the next publish. The date alone holds nothing back: to have it wait, set Publish at.';
 
 describe.skipIf(!browserInstalled)('a published entry dated after today (#1317)', { timeout: 30_000 }, () => {
   let browser: Browser;
@@ -148,7 +149,7 @@ describe.skipIf(!browserInstalled)('a published entry dated after today (#1317)'
   });
 
   const SAID = 'This post isn’t a draft, so it is still in the next site publish, dated January 1, 2099.';
-  const WHY = 'A future date doesn’t schedule publishing.';
+  const WHY = 'The date alone holds nothing back: to keep it off the website until a time, set Publish at.';
 
   it('warns once a published post’s date is moved past today, with the details closed or open, until it is moved back', async () => {
     await mount(site('2001-06-01'));

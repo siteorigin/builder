@@ -1,0 +1,255 @@
+/**
+ * Scheduled publishing (#5504): an entry out of drafts with a `publishAt` time still ahead is left out of the website
+ * as a draft is (its page, the lists and feeds that show it, the sitemap, llms.txt and the site's search) and goes in
+ * at that time; what is made for one moment is made again once a scheduled entry's time has come.
+ */
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ProjectState } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
+import { generateProject } from '@generator/index';
+import { GenerationCache } from '@generator/cache';
+import { RSS_PATH } from '@generator/rss';
+import { publishedState } from '@engine/published-state';
+import { validateState } from '@pipeline/validate';
+import { instantMs } from '@shared/dates';
+import { isDraftEntry, isScheduledEntry, scheduleClock } from '@shared/collections';
+import { inGenerationDay } from '@shared/generation-day';
+import { leaveOutDrafts } from '../../src/main/export';
+import { websitePrint } from '../../src/main/later-edits';
+import { ProjectSession } from '../../src/main/project/session';
+import {
+  dueEntries,
+  dueEntriesNotice,
+  futureDateWarning,
+  futureDraftNote,
+  localTimeValue,
+  postCounts,
+  postLive,
+  postRows,
+  postStatuses,
+  publishReview,
+  scheduledTimeOf
+} from '../../src/renderer/src/lib/posts';
+import { run, seoSite } from './fixtures/seo-site';
+
+const AT = '2027-03-10T09:00:00.000Z';
+const TIME = Date.parse(AT);
+const BEFORE = TIME - 60_000;
+const AFTER = TIME + 60_000;
+const TITLE = 'Kiln opening night';
+const PAGE = 'src/routes/blog/kiln-opening-night/+page.svelte';
+const SEARCH = 'src/lib/siteorigin/runtime/search-index.js';
+
+const create = (entryId: string, title: string, fields: Record<string, unknown> = {}): EditOperation =>
+  ({ type: 'entry.create', collectionId: 'posts', entryId, title, draft: false, ...fields }) as EditOperation;
+const update = (entryId: string, fields: Record<string, unknown>): EditOperation =>
+  ({ type: 'entry.update', collectionId: 'posts', entryId, ...fields }) as EditOperation;
+
+/** The blog with one post scheduled for AT, and the site's search on its Home page. */
+function scheduledSite(): ProjectState {
+  const { state, home } = seoSite();
+  return run(
+    state,
+    { type: 'node.insert', owner: { kind: 'page', id: home }, componentId: 'site.search' },
+    create('en_kiln', TITLE, { publishedAt: '2027-03-10', publishAt: '2027-03-10T19:00:00+10:00', excerpt: 'The new kiln’s first firing.' })
+  );
+}
+
+/** The generated files of the website as visitors get it at `at` that mention the scheduled post. */
+function mentioning(s: ProjectState, at: number): string[] {
+  vi.setSystemTime(at);
+  const files = generateProject(publishedState(s), { instrument: false });
+  return [...files].filter(([, content]) => content.includes(TITLE) || content.includes('kiln-opening-night')).map(([path]) => path);
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('a scheduled time', () => {
+  it('is an ISO 8601 time with its offset, on a real day', () => {
+    expect(instantMs('2027-03-10T19:00:00+10:00')).toBe(TIME);
+    expect(instantMs('2027-03-10T09:00Z')).toBe(TIME);
+    expect(instantMs('2027-03-10T09:00:00.000Z')).toBe(TIME);
+    // No offset names no one moment; nor does an impossible day or time.
+    for (const bad of ['2027-03-10T09:00', '2027-03-10', '2027-02-30T09:00Z', '2027-03-10T24:00Z', '2027-03-10T09:60Z', 'soon', 5])
+      expect(instantMs(bad), String(bad)).toBeUndefined();
+  });
+
+  it('is stored in UTC, cleared with null, and refused without an offset', () => {
+    const s = scheduledSite();
+    expect(s.collections.posts.entries.en_kiln.publishAt).toBe(AT);
+    const cleared = run(s, update('en_kiln', { publishAt: null }));
+    expect(cleared.collections.posts.entries.en_kiln.publishAt).toBeUndefined();
+    expect(() => run(s, update('en_kiln', { publishAt: '2027-03-10T09:00' }))).toThrow();
+    // Other edits keep it.
+    expect(run(s, update('en_kiln', { title: 'Kiln night' })).collections.posts.entries.en_kiln.publishAt).toBe(AT);
+  });
+
+  it('leaves an entry out of drafts but not yet due out of the website, and a draft a draft', () => {
+    const s = scheduledSite();
+    const kiln = s.collections.posts.entries.en_kiln;
+    expect(isScheduledEntry(kiln, BEFORE)).toBe(true);
+    expect(isDraftEntry(kiln, BEFORE)).toBe(true);
+    // At its time and after, it is on the website.
+    expect(isDraftEntry(kiln, TIME)).toBe(false);
+    expect(isDraftEntry(kiln, AFTER)).toBe(false);
+    // A draft keeps its time for when it comes out of drafts: still a draft, not scheduled.
+    const draft = { ...kiln, draft: true };
+    expect(isScheduledEntry(draft, BEFORE)).toBe(false);
+    expect(isDraftEntry(draft, AFTER)).toBe(true);
+    expect(scheduleClock(s, BEFORE)).toBe('');
+    expect(scheduleClock(s, AFTER)).toBe('en_kiln');
+  });
+
+  it('holds back an entry whose stored time names no moment, with a warning', () => {
+    const s = structuredClone(scheduledSite());
+    s.collections.posts.entries.en_kiln.publishAt = 'next Tuesday';
+    expect(isDraftEntry(s.collections.posts.entries.en_kiln, AFTER)).toBe(true);
+    const found = validateState(s).find((d) => d.code === 'ENTRY_DATE_INVALID' && d.site === 'publishAt');
+    expect(found?.severity).toBe('warning');
+    expect(found?.message).toMatch(/scheduled time/);
+  });
+
+  it('is the moment of the generator run in progress, so one run agrees with itself', () => {
+    const kiln = scheduledSite().collections.posts.entries.en_kiln;
+    expect(inGenerationDay('2027-03-10', () => isDraftEntry(kiln), BEFORE)).toBe(true);
+    expect(inGenerationDay('2027-03-10', () => isDraftEntry(kiln), AFTER)).toBe(false);
+  });
+});
+
+describe('the website around a scheduled time', () => {
+  it('leaves the post out of its page, the blog, the sitemap, RSS, llms.txt and search until its time, then has it in all of them', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const s = scheduledSite();
+    expect(mentioning(s, BEFORE)).toEqual([]);
+    const after = mentioning(s, AFTER);
+    for (const path of [PAGE, RSS_PATH, 'static/sitemap.xml', 'static/llms.txt', SEARCH]) expect(after, path).toContain(path);
+    // The blog's own list of posts.
+    expect(after.some((p) => p.startsWith('src/routes/blog/+page'))).toBe(true);
+    // Exactly at its time, too.
+    expect(mentioning(s, TIME)).toEqual(after);
+    // The print the publish status compares follows it, for the same state.
+    vi.setSystemTime(BEFORE);
+    expect(Object.keys(websitePrint(s))).not.toContain('entry:en_kiln');
+    vi.setSystemTime(AFTER);
+    expect(Object.keys(websitePrint(s))).toContain('entry:en_kiln');
+  });
+
+  it('keeps the scheduled post’s address: no other post can take it meanwhile', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(BEFORE);
+    expect(() => run(scheduledSite(), create('en_other', TITLE, { slug: 'kiln-opening-night' }))).toThrow();
+  });
+
+  it('makes the files again from the very same state once the time has come, cached or not', () => {
+    const s = scheduledSite();
+    const cache = new GenerationCache();
+    const before = generateProject(s, { at: BEFORE }, cache);
+    expect(before.get(RSS_PATH)).not.toContain(TITLE);
+    const warm = generateProject(s, { at: AFTER }, cache);
+    expect(warm.get(RSS_PATH)).toContain(TITLE);
+    expect(warm).toEqual(generateProject(s, { at: AFTER }));
+  });
+
+  it('stages the files made before the time as they are at the export’s moment', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(BEFORE);
+    const dir = mkdtempSync(join(tmpdir(), 'so-scheduled-export-'));
+    try {
+      const s = scheduledSite();
+      const session = await ProjectSession.create(dir, s);
+      session.settleMs = 0;
+      const madeAt = session.filesAt;
+      expect(madeAt).toBe(BEFORE);
+      await session.close();
+      expect(readFileSync(join(dir, RSS_PATH), 'utf8')).not.toContain(TITLE);
+      vi.setSystemTime(AFTER);
+      await leaveOutDrafts(dir, s, publishedState(s), undefined, { madeAt });
+      expect(readFileSync(join(dir, RSS_PATH), 'utf8')).toContain(TITLE);
+      expect(readFileSync(join(dir, PAGE), 'utf8')).toContain(TITLE);
+      expect(readFileSync(join(dir, RSS_PATH), 'utf8')).toBe(generateProject(publishedState(s), { instrument: false }).get(RSS_PATH));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('the Posts workspace', () => {
+  it('counts and filters published, scheduled and draft posts apart', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(BEFORE);
+    const s = run(scheduledSite(), create('en_draft', 'Glaze notes', { draft: true, publishAt: AT }));
+    const posts = s.collections.posts;
+    expect(postCounts(posts)).toEqual({ all: 3, published: 1, scheduled: 1, drafts: 1 });
+    expect(postRows(posts, '', 'title', { status: 'scheduled' }).map((r) => r.id)).toEqual(['en_kiln']);
+    expect(postRows(posts, '', 'title', { status: 'published' }).map((r) => r.id)).toEqual(['en_spring']);
+    expect(postRows(posts, '', 'title', { status: 'drafts' }).map((r) => r.id)).toEqual(['en_draft']);
+    expect(postRows(posts, 'kiln', 'title', {}).find((r) => r.id === 'en_kiln')).toMatchObject({ draft: false, scheduled: true });
+    expect(postStatuses(postCounts(posts), 'all').map((x) => x.id)).toEqual(['all', 'published', 'scheduled', 'drafts']);
+    // Its time come, it is published.
+    vi.setSystemTime(AFTER);
+    expect(postCounts(posts)).toEqual({ all: 3, published: 2, scheduled: 0, drafts: 1 });
+    // A collection scheduling nothing keeps its three filters, but for the one chosen.
+    expect(postStatuses(postCounts(posts), 'all').map((x) => x.id)).toEqual(['all', 'published', 'drafts']);
+    expect(postStatuses(postCounts(posts), 'scheduled').map((x) => x.id)).toContain('scheduled');
+  });
+
+  it('says a scheduled post is scheduled, not a draft, and still live where it was', () => {
+    expect(postLive('en_kiln', true, null, undefined, false, true)).toBe('scheduled');
+    expect(postLive('en_kiln', true, null, undefined, false, false)).toBe('draft');
+    const host = { state: 'changes' as const, entries: { en_kiln: 'removed' as const } };
+    expect(postLive('en_kiln', true, { hostTarget: host }, undefined, false, true)).toBe('still-live');
+  });
+
+  it('takes a date-and-time field’s value on this computer’s clock, and shows a stored time the same way', () => {
+    const stored = scheduledTimeOf('2027-03-10T09:30')!;
+    expect(stored).toMatch(/Z$/);
+    expect(localTimeValue(stored)).toBe('2027-03-10T09:30');
+    expect(scheduledTimeOf('2027-02-30T09:30')).toBeUndefined();
+    expect(scheduledTimeOf('')).toBeUndefined();
+    expect(localTimeValue('soon')).toBe('');
+  });
+
+  it('asks nothing of a date ahead when the post waits for its time anyway', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(BEFORE);
+    const s = run(scheduledSite(), update('en_kiln', { draft: true, publishedAt: '2027-03-20' }));
+    const posts = s.collections.posts;
+    const kiln = posts.entries.en_kiln;
+    expect(publishReview(s, posts, kiln, 'post', 'en', '2027-03-09')).toBeNull();
+    expect(futureDraftNote(kiln, 'post', '2027-03-09')).toBeNull();
+    expect(futureDateWarning({ ...kiln, draft: false }, 'post', 'en', '2027-03-09')).toBeNull();
+    // Without a time, the date ahead is asked about, and says what holds a post back.
+    const unscheduled = { ...kiln, publishAt: undefined };
+    expect(publishReview(s, posts, unscheduled, 'post', 'en', '2027-03-09')?.body).toMatch(/set Publish at/);
+    expect(futureDraftNote(unscheduled, 'post', '2027-03-09')).toMatch(/set Publish at/);
+  });
+
+  it('names the scheduled entries whose time has come and that the last publish can’t have carried', () => {
+    const s = scheduledSite();
+    // Not yet due.
+    expect(dueEntries(s, null, BEFORE)).toEqual([]);
+    const due = [{ collectionId: 'posts', entryId: 'en_kiln', title: TITLE }];
+    // Never published, or no target: due.
+    expect(dueEntries(s, null, AFTER)).toEqual(due);
+    // Published before its time: due.
+    const before = new Date(BEFORE).toISOString();
+    expect(dueEntries(s, { publishedAt: before }, AFTER)).toEqual(due);
+    expect(dueEntries(s, { hostTarget: { publishedAt: before, entries: {} } }, AFTER)).toEqual(due);
+    // Published after its time, with the host's record of it: carried.
+    const after = new Date(AFTER).toISOString();
+    expect(dueEntries(s, { hostTarget: { publishedAt: after, entries: {} } }, AFTER + 1)).toEqual([]);
+    // A publish begun before its time and heard to finish after it left it out: the record says it is new there.
+    expect(dueEntries(s, { hostTarget: { publishedAt: after, entries: { en_kiln: 'new' } } }, AFTER + 1)).toEqual(due);
+    // A Git repository says the same in its changes.
+    expect(dueEntries(s, { publishedAt: after, changes: { entries: [{ id: 'en_kiln', added: true }] } }, AFTER + 1)).toEqual(due);
+    expect(dueEntries(s, { publishedAt: after }, AFTER + 1)).toEqual([]);
+    expect(dueEntriesNotice(due)).toBe(`“${TITLE}” was scheduled for a time that has come. The next publish puts it on the website.`);
+    expect(dueEntriesNotice([...due, { ...due[0], entryId: 'en_x' }])).toMatch(/^2 scheduled entries/);
+    expect(dueEntriesNotice([])).toBeNull();
+  });
+});

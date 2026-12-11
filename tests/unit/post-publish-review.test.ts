@@ -140,7 +140,10 @@ describe('reviewing a draft article before it is published (#3032)', () => {
   it('folds a date after today into the same question, and asks about a date alone as before', () => {
     const q = review(site({ publishedAt: '2026-11-28', excerpt: undefined }))!;
     expect(q.details).toEqual([
-      { kind: 'risk', text: 'It is dated 28 November 2026, which has not come yet. A future date doesn’t schedule publishing.' },
+      {
+        kind: 'risk',
+        text: 'It is dated 28 November 2026, which has not come yet. The date alone holds nothing back: to keep it off the website until a time, set Publish at.'
+      },
       { kind: 'note', text: 'Optional: add an excerpt in Post details to show in lists and search results.' }
     ]);
     expect(review(site({ publishedAt: '2026-11-28' }))).toEqual(futurePublishQuestion('2026-11-28', 'post', 'en-GB', today));
