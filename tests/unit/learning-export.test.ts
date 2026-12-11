@@ -103,7 +103,7 @@ class Run {
               wordsOpenedGroups: [],
               branchGroups: [],
               requestedGroups: opts.groups ?? [],
-              initialMenu: ['collections', 'data_sources']
+              initialMenu: ['data_sources', 'collections']
             }
           };
     this.add({ type: 'request', ...ctx, model: 'gpt-6.2-sol', request, ...teacher });
@@ -304,7 +304,7 @@ describe('hosted teacher export (#4922)', () => {
       wordsOpenedGroups: [],
       branchGroups: [],
       requestedGroups: [],
-      initialMenu: ['collections', 'data_sources']
+      initialMenu: ['data_sources', 'collections']
     });
     expect(one.meta.toolsDigest).not.toBe(one.meta.teacherToolsDigest);
     expect(one.messages.at(-1)).toEqual({
@@ -361,8 +361,24 @@ describe('hosted teacher export (#4922)', () => {
     // Or request_tools offers the student other groups.
     expect(changed((r) => studentTools(r, [READ, requestToolsTool(['collections'], true), PATCH]))).toEqual(['tools_digest_mismatch']);
     // A record of the first version, or without the student's tools or where its groups came from, is not read.
+    // An enum value the app no longer knows is still a group the student was offered and the teacher was not.
+    expect(
+      changed((r) =>
+        studentTools(r, [
+          READ,
+          { ...REQUEST_TOOLS, parameters: requestToolsTool(['collections', 'data_sources', 'retired' as never], true).parameters },
+          PATCH
+        ])
+      )
+    ).toEqual(['tools_digest_mismatch']);
     expect(changed((r) => ({ ...r, teacher: { ...r.teacher, v: 1 } }))).toEqual(['unsupported_teacher_record']);
-    expect(changed((r) => ({ ...r, student: { system: r.student.system, stableSystem: 10 } }))).toContain('unsupported_teacher_record');
+    for (const k of ['wordsOpenedGroups', 'branchGroups', 'requestedGroups'])
+      expect(
+        changed((r) => ({ ...r, teacher: { ...r.teacher, [k]: undefined } })),
+        k
+      ).toEqual(['unsupported_teacher_record']);
+    expect(changed((r) => ({ ...r, teacher: { ...r.teacher, initialMenu: [null] } }))).toEqual(['unsupported_teacher_record']);
+    expect(changed((r) => ({ ...r, student: { system: r.student.system, stableSystem: 10 } }))).toEqual(['unsupported_teacher_record']);
     expect(changed((r) => ({ ...r, teacher: { ...r.teacher, initialMenu: undefined } }))).toEqual(['unsupported_teacher_record']);
   });
 
@@ -904,7 +920,7 @@ describe('hosted teacher export: what the recording shows of a run', () => {
     // A student system message left empty: nothing the student could be trained to answer to.
     rec.lines = rec.lines.map((l) => {
       const r = JSON.parse(l);
-      return r.type === 'request' ? JSON.stringify({ ...r, student: { system: '' } }) : l;
+      return r.type === 'request' ? JSON.stringify({ ...r, student: { ...r.student, system: '' } }) : l;
     });
     run.end();
     const r = exported(rec);

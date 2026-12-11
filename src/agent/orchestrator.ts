@@ -6232,7 +6232,7 @@ export class Orchestrator extends ConversationStore {
          * and tools beside it, with where each open group came from.
          */
         const sentTools = teacher ? teacherTools(tools) : tools;
-        if (teacher) firstMenu ??= offeredGroups(tools.find((t) => t.name === 'request_tools'));
+        const initialMenu = teacher ? (firstMenu ??= offeredGroups(tools.find((t) => t.name === 'request_tools'))) : [];
         const taught = teacher
           ? {
               system: systemSplit(readState(), current, destination, constrainedJson, briefShown, mentioned, false),
@@ -6245,7 +6245,7 @@ export class Orchestrator extends ConversationStore {
                   wordsOpenedGroups: TOOL_GROUPS.filter((g) => groupPossible(g) && wordsOpen(g)),
                   branchGroups: TOOL_GROUPS.filter((g) => groupPossible(g) && branchOpen(g)),
                   requestedGroups: TOOL_GROUPS.filter((g) => groupPossible(g) && requested.has(g)),
-                  initialMenu: firstMenu
+                  initialMenu
                 },
                 sentTools
               )

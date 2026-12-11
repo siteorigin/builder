@@ -17,7 +17,6 @@ import { canonicalJson } from '@catalogue/starter-mark';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import { wireMessages, wireTools, type WireMessage, type WireTool } from './siteorigin';
 import { TEACHER_RECORD_VERSION, toolsDigest } from './teacher';
-import { offeredGroups } from './tool-groups';
 import {
   ASK_LOCATE_NUDGE,
   ASK_REPEAT_NUDGE,
@@ -273,10 +272,17 @@ function isCall(c: unknown): c is ToolCall {
 /** The teacher block's record of where a request's groups came from (teacher.ts, GroupProvenance). */
 const PROVENANCE = ['wordsOpenedGroups', 'branchGroups', 'requestedGroups', 'initialMenu'] as const;
 
-/** The teacher's tools and the student's name the same tools in the same order, and request_tools offers both the same groups. */
+/**
+ * The teacher's tools and the student's name the same tools in the same order, and request_tools offers both the same
+ * groups in the same order: its enum as recorded, any value it lists included.
+ */
 function sameOffer(sent: readonly ToolDefinition[], student: readonly ToolDefinition[]): boolean {
-  const menu = (tools: readonly ToolDefinition[]) => JSON.stringify(offeredGroups(tools.find((t) => t.name === 'request_tools')));
-  return sent.map((t) => t.name).join('\n') === student.map((t) => t.name).join('\n') && menu(sent) === menu(student);
+  const menu = (tools: readonly ToolDefinition[]) => {
+    const props = tools.find((t) => t.name === 'request_tools')?.parameters.properties as
+      { groups?: { items?: { enum?: unknown } } } | undefined;
+    return canonicalJson(props?.groups?.items?.enum ?? null);
+  };
+  return canonicalJson(sent.map((t) => t.name)) === canonicalJson(student.map((t) => t.name)) && menu(sent) === menu(student);
 }
 
 /** The strings of a recorded list, or none. */
@@ -666,7 +672,7 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
       !items ||
       !sent ||
       !tools ||
-      !PROVENANCE.every((k) => Array.isArray(teacher[k]))
+      !PROVENANCE.every((k) => Array.isArray(teacher[k]) && teacher[k].every((g) => typeof g === 'string'))
     )
       reject(
         'unsupported_teacher_record',
@@ -715,7 +721,8 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
         ids.add(c.id);
         const tool = offered.get(c.name);
         if (!tool) {
-          reject('invalid_tool_call', response.no, `${c.name} is not a tool the request offered.`, c.id);
+          // Without the student's tools, already rejected above, no call can be weighed against them.
+          if (tools) reject('invalid_tool_call', response.no, `${c.name} is not a tool the student was offered.`, c.id);
           continue;
         }
         let args: unknown;

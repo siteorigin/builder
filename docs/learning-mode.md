@@ -79,7 +79,8 @@ not offered). Each request is fitted to the window with the SiteOrigin AI model'
 request would be. Only two things the frontier model is sent differ: the full instructions for the tools the request
 offers, and `request_tools` saying what each group it offers is for, where the SiteOrigin AI model's names them alone. No
 group opens because the author's words ask for it, as it may for the SiteOrigin AI model in English: the frontier model
-asks for every group it needs with `request_tools`, so its recordings teach the SiteOrigin AI model to choose them itself.
+asks for every group it needs with `request_tools` (but those the design branches a request names open, as they do for
+any model), so its recordings teach the SiteOrigin AI model to choose them itself.
 A chat sent to the SiteOrigin AI tier itself or to a local model, a request automatic routing handed on to
 the frontier model after the SiteOrigin AI tier could not do it, and a code fix are recorded as usual.
 

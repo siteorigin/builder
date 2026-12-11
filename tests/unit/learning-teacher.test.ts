@@ -262,6 +262,7 @@ describe('teacher mode on a frontier model (#4919)', () => {
     expect(record.student.system).toContain('SiteOrigin AI');
     expect(taught.system).toContain('OpenAI');
     expect(record.student.tools).toEqual(hosted.tools);
+    expect(record.student.toolsDigest).toBe(toolsDigest(hosted.tools));
     expect(record.teacher).toMatchObject({ toolMode: 'ask', groups: [] });
   });
 
@@ -310,6 +311,10 @@ describe('teacher mode on a frontier model (#4919)', () => {
       expect(r.student.tools.map((t: ToolDefinition) => t.name)).toEqual(names(taught[i]));
       expect(r.student.toolsDigest).toBe(toolsDigest(r.student.tools));
       expect(teacherTools(r.student.tools)).toEqual(taught[i].tools);
+      // The student's own request_tools: the groups by name alone.
+      expect(requestTools(r.student.tools).tool.description).toBe(REQUEST_TOOLS_BRIEF);
+      expect(requestTools(r.student.tools).groups.description).toBeUndefined();
+      expect(requestTools(taught[i].tools).tool.description).toBe(REQUEST_TOOLS_DESCRIPTION);
     }
   });
 
