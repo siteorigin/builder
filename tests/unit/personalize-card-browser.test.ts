@@ -693,7 +693,7 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
       expect(await page.locator('.personalize-done').textContent()).toContain('1 part you had already changed');
     });
 
-    it('writes nothing when a settings change is saving as the draft arrives, since it may turn AI features off', async () => {
+    it('waits for a settings change saving as the draft arrives, and writes nothing if it turned AI features off', async () => {
       await show(null, site);
       await model({ state: 'ready' });
       await page.getByRole('button', { name: 'Start' }).click();
@@ -702,10 +702,29 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
       await expect.poll(async () => (await t()).requests.length).toBe(1);
       await set({ settingsSaving: 1 });
       await answer({ ok: true, site: siteDraft(), revision: 1 });
-      await expect.poll(() => line('Your settings changed as the draft arrived')).toBe(1);
-      // Saved by now, and AI features still on: the editor never learns which, so nothing was written all the same.
-      await set({ settingsSaving: 0 });
+      await new Promise((r) => setTimeout(r, 200));
       expect((await t()).applied).toHaveLength(0);
+      // Saved: AI features are off, then on again, and the draft from before stays unwritten.
+      await set({ settingsSaving: 0, settings: { ai: { enabled: false } } });
+      await set({ settings: { ai: { enabled: true } } });
+      await expect.poll(() => line('AI features were turned off as the draft arrived')).toBe(1);
+      expect((await t()).applied).toHaveLength(0);
+    });
+
+    it('writes the draft once a settings change that left AI features on is saved', async () => {
+      await show(null, site);
+      await model({ state: 'ready' });
+      await page.getByRole('button', { name: 'Start' }).click();
+      await fill();
+      await page.getByRole('button', { name: 'Personalize my site' }).click();
+      await expect.poll(async () => (await t()).requests.length).toBe(1);
+      await set({ settingsSaving: 1 });
+      await answer({ ok: true, site: siteDraft(), revision: 1 });
+      await new Promise((r) => setTimeout(r, 200));
+      expect((await t()).applied).toHaveLength(0);
+      await set({ settingsSaving: 0 });
+      await expect.poll(async () => (await t()).applied.length).toBe(1);
+      await expect.poll(drafted).toBe(1);
     });
 
     it('plans a write the project refused as stale again only once the editor has the revision it was refused at', async () => {
@@ -728,9 +747,16 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
       await page.evaluate('window.moveOn()');
       await new Promise((r) => setTimeout(r, 200));
       expect((await t()).applied).toHaveLength(1);
-      await page.evaluate('window.moveOn()');
+      // The editor may hear of a later revision first: that is the project now, and it is planned against.
+      await page.evaluate(() => {
+        const store = (
+          globalThis as unknown as { useStore: { getState(): { snapshot: { revision: number } }; setState(p: unknown): void } }
+        ).useStore;
+        const snap = store.getState().snapshot;
+        store.setState({ snapshot: { ...snap, revision: 4 } });
+      });
       await expect.poll(async () => (await t()).applied.length).toBe(2);
-      expect((await t()).applied[1].batch.expectedRevision).toBe(3);
+      expect((await t()).applied[1].batch.expectedRevision).toBe(4);
       await expect.poll(drafted).toBe(1);
     });
 

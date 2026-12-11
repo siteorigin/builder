@@ -252,13 +252,12 @@ export function planSitePersonalization(state: ProjectState): SitePlan {
       skipped.edited++;
       continue;
     }
-    // Every placement in the part, however deep (a section may be an element holding placements), that the website
-    // shows: one in a slot its section never shows has no say.
+    // Every placement in the part, however deep (a section may be an element holding placements), shown or not: what
+    // the website shows can't be told for every placement (a code component's figures give no text content), and a
+    // section left alone only costs the draft that section, where one written beside sample figures misleads.
     const roots = at.roots.map((id) => ({ id, nodes: under(at.tree, id) }));
-    const shown = new Set(contentOf(at.tree).content.map((c) => c.nodeId));
     const placed = roots.flatMap((r) =>
       [...r.nodes].flatMap((id) => {
-        if (id !== r.id && !shown.has(id)) return [];
         const n = own(at.tree.nodes, id);
         const def = n?.kind === 'instance' ? own(state.components, n.definitionId) : undefined;
         return n?.kind === 'instance' && def ? [{ n, def }] : [];

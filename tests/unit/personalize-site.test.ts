@@ -162,6 +162,10 @@ describe('what a whole-site draft rewrites', () => {
     node.props.items = items.map((it, i) => ({ ...it, value: i + 12 }));
     s.manifest.starterParts = starterPartMarks(s);
     expect(planSitePersonalization(s).jobs.some((j) => j.nodeId === node.id)).toBe(false);
+    // Nor a list with no values at all: nothing says what its rows are.
+    node.props.items = items.map((it) => ({ ...it, value: '' }));
+    s.manifest.starterParts = starterPartMarks(s);
+    expect(planSitePersonalization(s).jobs.some((j) => j.nodeId === node.id)).toBe(false);
   });
 
   it('leaves a heading that just names its page', () => {

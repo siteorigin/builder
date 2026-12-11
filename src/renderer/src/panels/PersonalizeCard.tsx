@@ -47,8 +47,8 @@ const SITE_CHANGED = 'The site changed while the draft was written, so nothing w
 const RENAMED = 'The site was renamed while the draft was written, so nothing was changed. Try again.';
 const SITE_SAME = 'Everything the draft wrote has been changed since, so nothing was changed.';
 const NOTHING_NEW = 'The AI had nothing new to write for your site, so nothing was changed. Try again, or say more about your business.';
-const SETTINGS_MOVED = 'Your settings changed as the draft arrived, so nothing was changed. Try again.';
-const STILL_SAVING = 'An edit of yours was still saving, so nothing was changed. Try again.';
+const SETTINGS_MOVED = 'AI features were turned off as the draft arrived, so nothing was changed.';
+const STILL_SAVING = 'A change of yours was still saving, so nothing was changed. Try again.';
 /** How long a draft that has arrived waits for an edit of the author's still on its way, or the project to catch up. */
 const SAVE_WAIT_MS = 5000;
 
@@ -347,11 +347,12 @@ export function PersonalizeCard() {
    */
   const writeSite = async (site: SiteDraft) => {
     setPhase({ kind: 'saving', scope: 'site' });
-    // A settings change saved while the draft waits may turn AI features off: main stops admitting AI work at once, but
-    // the editor hears only when the save is done, so any settings change under way, or made meanwhile, calls it off.
-    let settingsMoved = getState().settingsSaving > 0;
+    // AI features turned off while the draft waits: main stops AI work at once, but the editor hears only once the
+    // settings are saved, so a settings change under way is waited for, and AI features off at any moment since call
+    // it off (turned back on again or not).
+    let settingsMoved = !writable(getState());
     const offSettings = useStore.subscribe((s) => {
-      if (s.settingsSaving > 0 || !writable(s)) settingsMoved = true;
+      if (!writable(s)) settingsMoved = true;
     });
     try {
       await writeSiteNow(site, () => settingsMoved);
@@ -364,7 +365,7 @@ export function PersonalizeCard() {
     let want = 0;
     for (let attempt = 0; attempt < 2; attempt++) {
       const caught = await until(
-        (s) => s.snapshot?.workspaceKey !== opening || (s.snapshot.revision >= want && s.pendingSave === 0),
+        (s) => s.snapshot?.workspaceKey !== opening || (s.snapshot.revision >= want && s.pendingSave === 0 && s.settingsSaving === 0),
         SAVE_WAIT_MS,
         waits.current
       );
