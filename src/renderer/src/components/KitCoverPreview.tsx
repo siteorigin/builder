@@ -379,8 +379,8 @@ function StageScreen({
   const cover = page[viewport];
   const full = page.full?.[viewport];
   const none = !cover && !full;
-  // A cover is never drawn wider than the pixels it holds fill on this screen (#5210): the most it is drawn at, in CSS
-  // pixels, so a 2× display never enlarges it.
+  // A cover alone is never drawn wider than the pixels it holds fill on this screen (#5210): the most it is drawn at, in
+  // CSS pixels, so a 2× display never enlarges it.
   const dpr = useDevicePixelRatio();
   const coverMax = cover && `${cover.width / dpr}px`;
   const settled = useCallback(() => onDrawn('settled'), [onDrawn]);
@@ -425,31 +425,40 @@ function StageScreen({
       role="region"
       tabIndex={0}
       aria-label={`${page.title} on ${deviceWords(viewport)}, from top to bottom`}
-      // The page's CSS width sizes its screen (the pane) as well as the sheet in it; its cover, standing in, is no wider
-      // than its own pixels fill.
-      style={{ '--shot-w': CAPTURE_VIEWPORTS[viewport].width, '--shot-max': coverMax } as CSSProperties}
+      // The page's CSS width sizes its screen (the pane) as well as the sheet in it, and its cover standing in, which is
+      // drawn where the whole page will be, at its width, so the swap moves none of the pixels they share (#5519).
+      style={{ '--shot-w': CAPTURE_VIEWPORTS[viewport].width } as CSSProperties}
     >
-      <div className="kit-stage-sheet">
-        <ShotState key={coverKey(full)} shot={full}>
-          {(state, retry) => (
-            <FullPage
-              shot={full}
-              cover={cover}
-              state={state}
-              retry={retry}
-              viewport={viewport}
-              onDrawn={settled}
-              onStandIn={standing}
-              onPending={pending}
-            />
-          )}
-        </ShotState>
-      </div>
+      <ShotState key={coverKey(full)} shot={full}>
+        {(state, retry) => (
+          <FullPage
+            shot={full}
+            cover={cover}
+            state={state}
+            retry={retry}
+            viewport={viewport}
+            onDrawn={settled}
+            onStandIn={standing}
+            onPending={pending}
+          />
+        )}
+      </ShotState>
     </div>
   );
 }
 
-/** A full-length render as it stands: drawn once it is, with the page's cover above a note while it can't be. */
+/** How long the rest of a whole page takes to fade in under its cover: as KitCoverPreview.css's `kit-stage-arrive`. */
+const STAGE_FADE_MS = 240;
+
+/** Whether a person asked for less motion: the whole page then takes its cover's place with no fade. */
+const lessMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/**
+ * A full-length render as it stands, in the sheet its pane scrolls: drawn once it is, with the page's cover above a
+ * note while it can't be. The cover stands in until the whole page has loaded and decoded underneath it, out of sight
+ * and adding nothing to the scroll, so the stage never shows neither (#5519); then the whole page takes its place in
+ * one commit, the cover held over its top while the rest fades in below it (at once, with less motion).
+ */
 function FullPage({
   shot,
   cover,
@@ -475,87 +484,112 @@ function FullPage({
   const [broken, setBroken] = useState<string | null>(null);
   const state: CoverState =
     given.state === 'ready' && given.url === broken ? { state: 'failed', reason: 'The picture couldn’t be drawn.' } : given;
-  // Whether its cover, standing in, is drawn: as the cover says, and not once the whole page took its place.
+  // Whether its cover, standing in, is drawn, as the cover says.
   const [coverDrawn, setCoverDrawn] = useState(false);
   const coverLoaded = useCallback(() => setCoverDrawn(true), []);
   const coverPending = useCallback(() => setCoverDrawn(false), []);
-  const whole = state.state === 'ready';
-  useEffect(() => {
-    if (whole) setCoverDrawn(false);
-  }, [whole]);
-  // The whole page's picture once it has loaded (not merely arrived).
-  const [loaded, setLoaded] = useState<string | null>(null);
+  // The whole page's picture once it has loaded and decoded (not merely arrived), and whether its cover, drawn when it
+  // did, stays over its top while the rest fades in.
+  const [arrived, setArrived] = useState<{ url: string; fade: boolean } | null>(null);
+  // The picture whose fade has run its course.
+  const [faded, setFaded] = useState<string | null>(null);
+  const url = state.state === 'ready' ? state.url : null;
+  const loaded = url !== null && arrived?.url === url;
+  const fading = loaded && !!arrived?.fade && faded !== url;
   // How far the screen is drawn: the whole page once its picture has loaded; its cover standing in while it comes, or
   // the cover and a note when it can't be had; nothing until that cover is drawn.
-  const coverShown = !cover || coverDrawn;
-  const level: ScreenDrawn = whole
-    ? loaded === state.url
-      ? 'settled'
-      : 'pending'
-    : state.state === 'loading'
+  const coming = state.state === 'loading' || (url !== null && !loaded);
+  const level: ScreenDrawn = loaded
+    ? 'settled'
+    : coming
       ? cover && coverDrawn
         ? 'drawn'
         : 'pending'
-      : coverShown
+      : !cover || coverDrawn
         ? 'settled'
         : 'pending';
   useEffect(() => {
     ({ settled: onDrawn, drawn: onStandIn, pending: onPending })[level]();
   }, [level, onDrawn, onStandIn, onPending]);
-  if (state.state === 'ready')
-    return (
-      <img
-        className="kit-stage-full"
-        src={state.url}
-        alt={shot.alt}
-        width={shot.width}
-        height={shot.height}
-        decoding="sync"
-        draggable={false}
-        onLoad={() => setLoaded(state.url)}
-        onError={() => setBroken(state.url)}
-      />
-    );
+  // The picture on show, for a decode that finishes after another took its place (asked for again).
+  const current = useRef(url);
+  current.current = url;
+  const arrive = (img: HTMLImageElement, src: string) => {
+    // Taken in place of its cover only once decoded, so its first frame on show is drawn; a picture that can't be
+    // decoded is drawn as it can, as before. Its cover's picture, drawn by then, stays over its top while the rest fades
+    // in; a cover still loading, or a note in its place, is let go of at once.
+    const decoded = typeof img.decode === 'function' ? img.decode().catch(() => undefined) : Promise.resolve();
+    void decoded.then(() => {
+      if (current.current !== src) return;
+      const standing = img.parentElement?.querySelector<HTMLImageElement>(':scope > .kit-cover > img');
+      setArrived({ url: src, fade: !!standing?.complete && standing.naturalWidth > 0 && !lessMotion() });
+    });
+  };
+  // The cover let go of once the fade has run, or as long after as it would have, should the animation never end.
+  useEffect(() => {
+    if (!fading || url === null) return;
+    const t = setTimeout(() => setFaded(url), STAGE_FADE_MS + 100);
+    return () => clearTimeout(t);
+  }, [fading, url]);
+  const missed = state.state === 'offline' || state.state === 'failed' ? state : null;
+  const note = missed && (
+    <span className="kit-stage-full-note" role="status">
+      <span>
+        {`The whole page couldn’t be shown. ${missed.state === 'offline' ? `${missed.reason} Try again once you’re online.` : missed.reason}`}
+      </span>
+      {retry && (
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={() => {
+            setBroken(null);
+            retry();
+          }}
+        >
+          <RefreshCw aria-hidden="true" />
+          Try again
+        </button>
+      )}
+    </span>
+  );
   // Its first screen while the whole page comes, or in its place when it can't: a cover stands in at once (fetched as
   // the stage opened), so a page with one never shows a wait.
-  const note =
-    state.state === 'loading' ? null : (
-      <span className="kit-stage-full-note" role="status">
-        <span>
-          {`The whole page couldn’t be shown. ${state.state === 'offline' ? `${state.reason} Try again once you’re online.` : state.reason}`}
-        </span>
-        {retry && (state.state === 'offline' || state.state === 'failed') && (
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => {
-              setBroken(null);
-              retry();
-            }}
-          >
-            <RefreshCw aria-hidden="true" />
-            Try again
-          </button>
-        )}
+  const standIn =
+    loaded && !fading ? null : cover ? (
+      <Cover key={coverKey(cover)} shot={cover} viewport={viewport} onDrawn={coverLoaded} onPending={coverPending} />
+    ) : (
+      <span
+        className="kit-cover"
+        data-viewport={viewport}
+        data-state={coming ? 'loading' : state.state}
+        aria-busy={coming || undefined}
+        style={{ aspectRatio: viewport === 'phone' ? '390 / 844' : '1280 / 800' }}
+      >
+        {coming ? <Spinner /> : <span className="kit-cover-note">{note}</span>}
       </span>
     );
-  if (cover)
-    return (
-      <>
-        <Cover key={coverKey(cover)} shot={cover} viewport={viewport} onDrawn={coverLoaded} onPending={coverPending} />
-        {note}
-      </>
-    );
   return (
-    <span
-      className="kit-cover"
-      data-viewport={viewport}
-      data-state={state.state}
-      aria-busy={state.state === 'loading' || undefined}
-      style={{ aspectRatio: viewport === 'phone' ? '390 / 844' : '1280 / 800' }}
-    >
-      {state.state === 'loading' ? <Spinner /> : <span className="kit-cover-note">{note}</span>}
-    </span>
+    <div className="kit-stage-sheet" data-fading={fading || undefined}>
+      {standIn}
+      {url !== null && (
+        // The same picture throughout, out of sight while it comes (`kit-stage-coming`) and then shown: never fetched,
+        // loaded or decoded again as it takes the cover's place.
+        <img
+          className={loaded ? 'kit-stage-full' : 'kit-stage-coming'}
+          src={url}
+          alt={shot.alt}
+          aria-hidden={!loaded || undefined}
+          width={shot.width}
+          height={shot.height}
+          decoding="sync"
+          draggable={false}
+          onLoad={(e) => arrive(e.currentTarget, url)}
+          onError={() => setBroken(url)}
+          onAnimationEnd={() => setFaded(url)}
+        />
+      )}
+      {cover && note}
+    </div>
   );
 }
 

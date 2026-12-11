@@ -351,11 +351,18 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
       cards,
       staged,
       scale = 1,
-      catalogue = offers
-    }: { cards?: 'gallery' | 'chosen'; staged?: boolean; scale?: number; catalogue?: typeof offers } = {}
+      catalogue = offers,
+      motion = 'no-preference'
+    }: {
+      cards?: 'gallery' | 'chosen';
+      staged?: boolean;
+      scale?: number;
+      catalogue?: typeof offers;
+      motion?: 'reduce' | 'no-preference';
+    } = {}
   ) {
     // Tall enough to show every preview at once: the editor's styles let no page scroll.
-    context = await browser.newContext({ viewport: { width: 1200, height: 2000 }, deviceScaleFactor: scale });
+    context = await browser.newContext({ viewport: { width: 1200, height: 2000 }, deviceScaleFactor: scale, reducedMotion: motion });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
@@ -540,7 +547,8 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
     await page.evaluate(`window.__answers[${JSON.stringify(sha('home-desktop-full'))}] = [{ state: 'ready' }]`);
     await note.getByRole('button', { name: 'Try again' }).click();
     await expect.poll(() => named('#stage .kit-stage-full')).toBe(sha('home-desktop-full'));
-    expect(await stage.locator('.kit-stage-sheet .kit-cover').count()).toBe(0);
+    // Its cover let go of once the rest of the page has faded in under it (#5519).
+    await expect.poll(() => stage.locator('.kit-stage-sheet .kit-cover').count()).toBe(0);
     expect(await stage.locator('.kit-stage-full').getAttribute('alt')).toBe('All of Shop’s Home page on a desktop.');
     const pane = await page.evaluate<{ frame: number; width: number; room: number; scrolls: boolean }>(`(() => {
       const el = document.querySelector('#stage .kit-stage-pane');
@@ -623,7 +631,95 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
     expect(phone).toEqual({ frame: 402, width: 390, height: 4000, natural: 780 });
   });
 
-  it('never draws a cover on the stage wider than its pixels fill on a 2× screen, standing alone or in for the whole page (#5210)', async () => {
+  /**
+   * Holds the decode of the whole page's picture until `window.__decoded` is let go, and counts every frame from here on
+   * that shows neither the page's cover nor its whole page drawn (`window.__blank`, of `window.__frames`).
+   */
+  const holdDecodeAndCountBlanks = () =>
+    page.evaluate(`(() => {
+      const decode = HTMLImageElement.prototype.decode;
+      window.__decoded = [];
+      HTMLImageElement.prototype.decode = function () {
+        if (!this.classList.contains('kit-stage-coming')) return decode.call(this);
+        return new Promise((resolve, reject) => window.__decoded.push(() => decode.call(this).then(resolve, reject)));
+      };
+      window.__frames = 0;
+      window.__blank = 0;
+      const drawn = (img) => !!img && img.complete && img.naturalWidth > 0;
+      const tick = () => {
+        const sheet = document.querySelector('#stage .kit-stage-sheet');
+        window.__frames++;
+        if (!drawn(sheet?.querySelector('.kit-cover > img')) && !drawn(sheet?.querySelector('.kit-stage-full'))) window.__blank++;
+        if (!window.__stopFrames) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    })()`);
+
+  /** Lets the held decode go, and says how the sheet stands in the first frame the whole page is shown. */
+  const releaseDecode = () =>
+    page.evaluate<{ fading: boolean; cover: number[] | null; full: number[]; scrolls: boolean }>(`new Promise((resolve) => {
+      for (const go of window.__decoded) go();
+      const box = (el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width]; };
+      const check = () => {
+        const pane = document.querySelector('#stage .kit-stage-pane');
+        const sheet = pane.querySelector('.kit-stage-sheet');
+        const full = sheet.querySelector('.kit-stage-full');
+        if (!full) return requestAnimationFrame(check);
+        const cover = sheet.querySelector('.kit-cover');
+        resolve({ fading: sheet.hasAttribute('data-fading'), cover: cover && box(cover), full: box(full), scrolls: pane.scrollHeight > pane.clientHeight * 2 });
+      };
+      check();
+    })`);
+
+  it('keeps a page’s cover drawn until its whole page has loaded and decoded under it, then fades the rest in below a top that holds still (#5519)', async () => {
+    await open({ [sha('home-desktop')]: [{ state: 'ready' }], [sha('home-desktop-full')]: [{ state: 'ready' }] }, { staged: true });
+    const stage = page.locator('#stage');
+    // The whole page is answered at once: its picture is loaded out of sight, its decode held.
+    await holdDecodeAndCountBlanks();
+    await expect.poll(() => page.evaluate<number>('window.__decoded.length')).toBe(1);
+    expect(await named('#stage .kit-stage-sheet .kit-cover img')).toBe(sha('home-desktop'));
+    expect(await named('#stage .kit-stage-coming')).toBe(sha('home-desktop-full'));
+    expect(await stage.locator('.kit-stage-full').count()).toBe(0);
+    // Out of sight, out of the scroll and out of what a screen reader says, until it is shown.
+    const coming = await page.evaluate<{ opacity: string; hidden: string | null; scrolls: boolean }>(`(() => {
+      const pane = document.querySelector('#stage .kit-stage-pane');
+      const img = pane.querySelector('.kit-stage-coming');
+      return { opacity: getComputedStyle(img).opacity, hidden: img.getAttribute('aria-hidden'), scrolls: pane.scrollHeight > pane.clientHeight };
+    })()`);
+    expect(coming).toEqual({ opacity: '0', hidden: 'true', scrolls: false });
+    // A while later, still the cover: the stage never shows a picture taken away before the next is drawn.
+    await page.evaluate('new Promise((r) => setTimeout(r, 300))');
+    expect(await stage.locator('.kit-stage-sheet .kit-cover img').count()).toBe(1);
+    expect(await stage.locator('.kit-stage-full').count()).toBe(0);
+
+    // Decoded: the whole page in the cover's place, the cover over its top at its very position and width while the
+    // rest fades in, and the page scrolls.
+    const shown = await releaseDecode();
+    expect(shown).toMatchObject({ fading: true, scrolls: true });
+    expect(shown.cover).toEqual(shown.full);
+    await expect.poll(() => stage.locator('.kit-stage-sheet .kit-cover').count()).toBe(0);
+    expect(await stage.locator('.kit-stage-sheet[data-fading]').count()).toBe(0);
+    expect(await stage.locator('.kit-stage-full').getAttribute('aria-hidden')).toBe(null);
+    await page.evaluate('window.__stopFrames = true');
+    expect(await page.evaluate<number>('window.__frames')).toBeGreaterThan(10);
+    expect(await page.evaluate<number>('window.__blank')).toBe(0);
+  });
+
+  it('takes the cover away as the whole page is shown, with no fade, when less motion is asked for (#5519)', async () => {
+    await open(
+      { [sha('home-desktop')]: [{ state: 'ready' }], [sha('home-desktop-full')]: [{ state: 'ready' }] },
+      { staged: true, motion: 'reduce' }
+    );
+    await holdDecodeAndCountBlanks();
+    await expect.poll(() => page.evaluate<number>('window.__decoded.length')).toBe(1);
+    expect(await named('#stage .kit-stage-sheet .kit-cover img')).toBe(sha('home-desktop'));
+    const shown = await releaseDecode();
+    expect(shown).toMatchObject({ fading: false, cover: null, scrolls: true });
+    await page.evaluate('window.__stopFrames = true');
+    expect(await page.evaluate<number>('window.__blank')).toBe(0);
+  });
+
+  it('never draws a cover alone on the stage wider than its pixels fill on a 2× screen, and one standing in for the whole page where the page will be (#5210, #5519)', async () => {
     const ready = [{ state: 'ready' }];
     const covers = (selector: string) =>
       page.evaluate<{ width: number; height: number }>(`(() => {
@@ -634,10 +730,11 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
     // Covers of 1280×800 and 390×844 pixels on a 2× screen: at most 640 and 195 CSS pixels wide, in a stage with room
     // for more (900×500).
     await open(answers, { staged: true, scale: 2 });
-    // Home's cover standing in while its whole page comes (it never does here), in a sheet as wide as the stage.
+    // Home's cover standing in while its whole page comes (it never does here), in a sheet as wide as the stage: as wide
+    // as the whole page will be beside its scrollbar, so the top they share holds still as the page comes (#5519).
     await expect.poll(() => named('#stage .kit-stage-sheet .kit-cover img')).toBe(sha('home-desktop'));
     expect(await page.locator('#stage').locator('.kit-stage-pane').getAttribute('data-mode')).toBe('scroll');
-    expect(await covers('#stage .kit-stage-sheet .kit-cover')).toEqual({ width: 640, height: 400 });
+    expect(await covers('#stage .kit-stage-sheet .kit-cover')).toEqual({ width: 888, height: 555 });
     // Centred in its sheet, as the whole page will be.
     const centred = await page.evaluate<number>(`(() => {
       const sheet = document.querySelector('#stage .kit-stage-sheet').getBoundingClientRect();
