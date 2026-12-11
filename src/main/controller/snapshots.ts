@@ -429,12 +429,16 @@ export class SnapshotFeed {
     const now = Date.now();
     // Its time come before its timer ran (this snapshot sent first, worked out as of before it): followed now, once.
     const expired = this.scheduleWait?.session === s && this.scheduleWait.at <= now;
-    const at = nextScheduledTime(s.state, now);
-    if (!expired && this.scheduleWait?.session === s && this.scheduleWait.at === at) return;
-    this.dropSchedule();
-    if (expired) this.catchUp(s, true);
-    // Or files made just before a time that has come since: made again, a change it makes sent itself.
+    if (expired) {
+      this.dropSchedule();
+      this.catchUp(s, true);
+    }
+    // Or files made just before a time that has come since, whatever the timer waits for: made again, a change it
+    // makes sent itself.
     else if (s.filesAt !== undefined && scheduleClock(s.state, s.filesAt) !== scheduleClock(s.state, now)) this.catchUp(s, false);
+    const at = nextScheduledTime(s.state, now);
+    if (this.scheduleWait?.session === s && this.scheduleWait.at === at) return;
+    this.dropSchedule();
     if (at === undefined) return;
     const timer = setTimeout(
       () => {

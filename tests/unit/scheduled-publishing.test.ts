@@ -353,6 +353,7 @@ describe('the Posts workspace', () => {
     expect(dueEntries(s, { publishedAt: after }, AFTER + 1)).toEqual([]);
     // Git's changes decide whenever it last published: not added there, it has it.
     expect(dueEntries(s, { publishedAt: before, changes: { entries: [] } }, AFTER)).toEqual([]);
+    expect(dueEntries(s, { publishedAt: before, changes: { entries: [{ id: 'en_kiln' }] } }, AFTER)).toEqual([]);
     expect(dueEntries(s, { publishedAt: before, changes: { entries: [{ id: 'en_kiln', added: true }] } }, AFTER)).toEqual(due);
     expect(dueEntriesNotice(due)).toBe(`“${TITLE}” was scheduled for a time that has come. The next publish puts it on the website.`);
     expect(dueEntriesNotice([...due, { ...due[0], entryId: 'en_x' }])).toMatch(/^2 scheduled entries/);
