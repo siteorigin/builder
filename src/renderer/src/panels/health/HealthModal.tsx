@@ -519,6 +519,23 @@ export function HealthModal() {
       : null;
     (next ?? summaryRef.current)?.focus();
   }, [listed, status, busy]);
+  // A release downloaded from the catalogue row (#5460), until the project lists its update (or a later one's): focus
+  // goes to that update's button then, if it was lost with the download's row (to the page, or the summary the settle
+  // above gave it). Never to an older release's row, and not once the moment has passed.
+  const releaseFocus = useRef<{ version: string; until: number } | null>(null);
+  const [releaseFocusAsked, setReleaseFocusAsked] = useState(0);
+  const listedRelease = snap?.themeUpdates?.release?.version;
+  useEffect(() => {
+    const want = releaseFocus.current;
+    if (!want) return;
+    if (Date.now() > want.until) return void (releaseFocus.current = null);
+    if (!listedRelease || comparePackVersions(listedRelease, want.version) < 0) return;
+    releaseFocus.current = null;
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== summaryRef.current) return;
+    const row = bodyRef.current?.querySelector<HTMLElement>('[data-item="release"]');
+    row?.querySelector<HTMLElement>('.health-actions button:not(:disabled)')?.focus();
+  }, [listedRelease, releaseFocusAsked]);
   // A new keep of sample content takes the footer's receipt over from what was said before it.
   useEffect(() => {
     if (sampleKeepNow) setStatus('');
@@ -1758,19 +1775,11 @@ export function HealthModal() {
                 actions={
                   <CatalogueReleaseActions
                     offer={catalogueRelease}
-                    // Once the release is in, focus goes on to its update: at once when its row is already listed (an
-                    // older release's doesn't count) and focus was lost with the download's row, else as soon as it is
-                    // (settledAt). Never over another settle.
+                    // Once the release is in, focus goes on to its update when that is listed (releaseFocus).
                     onDone={(version) => {
                       if (!version) return;
-                      const listedAt = getState().snapshot?.themeUpdates?.release?.version;
-                      const row = bodyRef.current?.querySelector<HTMLElement>('[data-item="release"]');
-                      const active = document.activeElement;
-                      if (row && listedAt && comparePackVersions(listedAt, version) >= 0) {
-                        if (!active || active === document.body || active === summaryRef.current)
-                          (row.querySelector<HTMLElement>('.health-actions button:not(:disabled)') ?? summaryRef.current)?.focus();
-                      } else if (!settledAt.current)
-                        settledAt.current = { rows: 'release', at: 0, back: { item: 'release', until: Date.now() + 15_000 } };
+                      releaseFocus.current = { version, until: Date.now() + 15_000 };
+                      setReleaseFocusAsked((n) => n + 1);
                     }}
                   />
                 }

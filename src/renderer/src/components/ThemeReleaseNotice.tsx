@@ -6,6 +6,7 @@ import { isRemoteOpening } from '@shared/remote-snapshot';
 import { getState, setState, useStore } from '../store';
 import { useThemeCatalogue } from '../lib/theme-catalogue-view';
 import { catalogueInstalls } from '../lib/catalogue-install-runs';
+import type { CatalogueInstallRun } from '../lib/catalogue-installs';
 import { installProgressText } from '../lib/settings-themes';
 import { formatBytes } from '../lib/storage';
 import {
@@ -195,13 +196,7 @@ export function ThemeReleaseNotice() {
     setDismissedHere((was) => ({ ...was, [noticeKey]: shown.version }));
   };
   const catalogue = shown.kind === 'catalogue' && !waiting;
-  const status = run
-    ? installProgressText(run.progress, run.canceling)
-    : waiting
-      ? 'Getting the update ready…'
-      : failure && catalogue
-        ? failure.message
-        : null;
+  const status = run ? runText(run, shown) : waiting ? 'Getting the update ready…' : failure && catalogue ? failure.message : null;
   const label = `${shown.name} ${shown.version}`;
   return (
     <div className="theme-release-notice" role="region" aria-label="Theme update">
@@ -222,6 +217,7 @@ export function ThemeReleaseNotice() {
           while it can't be pressed. */}
       <ReleaseButton
         held={run ? run.canceling || run.progress?.phase === 'installing' : !!waiting}
+        label={run ? cancelLabel(run, shown) : undefined}
         onPress={run ? () => void catalogueInstalls().cancel(shown.theme) : catalogue ? () => void download() : reviewUpdate}
       >
         {run ? 'Cancel' : catalogue ? (failure ? 'Try again' : 'Download and review') : 'Review the update'}
@@ -241,13 +237,25 @@ export function ThemeReleaseNotice() {
 }
 
 /** A button that is held, not disabled, while it can't be pressed: focus stays on it. */
-function ReleaseButton({ held, onPress, children }: { held: boolean; onPress: () => void; children: ReactNode }) {
+function ReleaseButton({ held, onPress, label, children }: { held: boolean; onPress: () => void; label?: string; children: ReactNode }) {
   return (
-    <button type="button" className="btn btn-sm" aria-disabled={held || undefined} onClick={() => !held && onPress()}>
+    <button type="button" className="btn btn-sm" aria-label={label} aria-disabled={held || undefined} onClick={() => !held && onPress()}>
       {children}
     </button>
   );
 }
+
+/**
+ * How far a download has got, as `offer` shows it: one of an earlier release the catalogue listed before it, still under
+ * way, is named, so its Cancel is never taken for this release's.
+ */
+function runText(run: CatalogueInstallRun, offer: Pick<ThemeReleaseOffer, 'version'>): string {
+  return run.version === offer.version ? installProgressText(run.progress, run.canceling) : `Downloading ${run.name} ${run.version} first…`;
+}
+
+/** Cancel's name, which says whose download it stops when that is another release's. */
+const cancelLabel = (run: CatalogueInstallRun, offer: Pick<ThemeReleaseOffer, 'version'>): string | undefined =>
+  run.version === offer.version ? undefined : `Cancel the download of ${run.name} ${run.version}`;
 
 /**
  * Project health's row for a newer release only the theme catalogue offers (#5460), listed whether or not the notice was
@@ -269,11 +277,12 @@ export function CatalogueReleaseActions({ offer, onDone }: { offer: ThemeRelease
     <>
       {run && (
         <span className="health-hint" role="status">
-          {installProgressText(run.progress, run.canceling)}
+          {runText(run, offer)}
         </span>
       )}
       <ReleaseButton
         held={!!run && (run.canceling || run.progress?.phase === 'installing')}
+        label={run ? cancelLabel(run, offer) : undefined}
         onPress={
           run ? () => void catalogueInstalls().cancel(offer.theme) : () => void downloadRelease(offer).then((version) => onDone?.(version))
         }

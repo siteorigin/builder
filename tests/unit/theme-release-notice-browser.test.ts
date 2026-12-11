@@ -337,33 +337,41 @@ describe.skipIf(!browserInstalled)('the notice of a newer theme release (#5460)'
     await notice().getByRole('button', { name: 'Cancel' }).waitFor();
     await page.evaluate((view) => (globalThis as unknown as Win).__emit('theme-catalog:changed', view), catalogue([later(), newer, older]));
     await notice().getByText('Studio 1.2.0 is available.').waitFor();
-    // Still the download under way, which Cancel stops: never a Download that would do nothing.
-    await notice().getByRole('button', { name: 'Cancel' }).waitFor();
+    // Still the download under way, named as 1.1.0's, which its Cancel stops: never a Download that would do nothing,
+    // nor 1.1.0's progress said as 1.2.0's.
+    await notice().getByText('Downloading Studio 1.1.0 first…').waitFor();
+    await notice().getByRole('button', { name: 'Cancel the download of Studio 1.1.0' }).waitFor();
     expect(await notice().getByRole('button', { name: 'Download and review' }).count()).toBe(0);
   });
 
-  it('hands Project health’s focus to the update when the download answers before the project offers it', async () => {
-    await open([...others, older], [], alone, catalogue([newer, older]));
-    await notice().getByRole('button', { name: 'Dismiss the notice about Studio 1.1.0' }).click();
+  it('hands Project health’s focus to the downloaded release’s update, never an older one listed meanwhile', async () => {
+    // 1.1.0 installed and listed, 1.2.0 in the catalogue: downloaded from Project health, and answered before the project
+    // offers it.
+    await open([...others, newer], [older], offered, catalogue([later(), newer, older]));
     await setStore({ modal: { kind: 'health', section: 'updates' } });
+    await updatesGroup().locator('[data-item="release"]').getByRole('button', { name: 'Update to Studio 1.1.0' }).waitFor();
     const row = updatesGroup().locator('[data-item="catalogue-release"]');
-    await row.getByRole('button', { name: 'Download 1.1.0' }).click();
+    await row.getByRole('button', { name: 'Download 1.2.0' }).click();
     await expect.poll(() => page.evaluate(() => (globalThis as unknown as Win).__installs.length)).toBe(1);
     await page.evaluate(
       ({ packs, kept }) => {
         const w = globalThis as unknown as Win;
         w.__registerPacks(packs, kept);
         w.__store.setState({ packs: { ready: true, refused: [], userDir: '', devDirs: [] } });
-        w.__installs[0].answer({ ok: true, id: 'studio', name: 'Studio', version: '1.1.0', replaced: '1.0.0' });
+        w.__installs[0].answer({ ok: true, id: 'studio', name: 'Studio', version: '1.2.0', replaced: '1.1.0' });
       },
-      { packs: [...others, newer], kept: [older] }
+      { packs: [...others, later()], kept: [older] }
     );
     await expect.poll(() => updatesGroup().locator('[data-item="catalogue-release"]').count()).toBe(0);
+    // Not to 1.1.0's update, still listed until the project hears of 1.2.0.
+    await page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))');
+    expect(await page.evaluate("document.activeElement?.textContent?.trim() ?? ''")).not.toBe('Update to Studio 1.1.0');
+    const at12 = { ...offered, release: { ...offered.release!, version: '1.2.0', digest: later().digest } };
     await page.evaluate((updates) => {
       const w = globalThis as unknown as Win;
       w.__store.setState({ snapshot: { ...w.__store.getState().snapshot, revision: 2, themeUpdates: updates } });
-    }, offered);
-    await expect.poll(() => page.evaluate("document.activeElement?.textContent?.trim() ?? ''")).toBe('Update to Studio 1.1.0');
+    }, at12);
+    await expect.poll(() => page.evaluate("document.activeElement?.textContent?.trim() ?? ''")).toBe('Update to Studio 1.2.0');
   });
 
   it('names the installed release before a later one in the catalogue, and Project health lists both', async () => {
