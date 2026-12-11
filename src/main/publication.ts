@@ -559,7 +559,8 @@ async function carryScheduled(
   const extra: string[] = [];
   // Every file below static/ by its own spelling on the disk. A path that reaches a file under another spelling (a disk
   // that ignores case or Unicode form) may be one file with another path: a waiting one can't be held back safely, and a
-  // used one must still reach its file once the waiting ones have moved.
+  // used one would go out under the disk's spelling alone, so the website would ask for it by a name the host doesn't
+  // have. Either stops the publication before anything moves.
   const spelled = new Set(
     (await fs.readdir(join(dir, 'static'), { recursive: true, withFileTypes: true }).catch(() => []))
       .filter((e) => e.isFile())
@@ -572,9 +573,8 @@ async function carryScheduled(
       if (rel.normalize('NFKC').toLowerCase().startsWith('static/') && !spelled.has(rel) && (await reaches(rel))) out.push(rel);
     return out;
   };
-  const [aliasWaiting] = await otherwise(waiting);
-  if (aliasWaiting !== undefined) return { taken: aliasWaiting };
-  const aliasUsed = await otherwise([...used].filter((rel) => !waiting.has(rel)));
+  const [alias] = await otherwise(new Set([...waiting, ...used]));
+  if (alias !== undefined) return { taken: alias };
   for (const rel of [...waiting].sort()) {
     const from = join(dir, rel);
     const st = await fs.lstat(from).catch(() => null);
@@ -584,7 +584,6 @@ async function carryScheduled(
     await fs.rename(from, join(dir, held));
     extra.push(held);
   }
-  for (const rel of aliasUsed) if (!(await reaches(rel))) return { taken: rel };
   // The documents as the script reads them back.
   const docs = await readState(dir);
   await writeScheduledScript(dir, docs, scheduled.cli!);

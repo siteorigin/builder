@@ -23,7 +23,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { load } from 'js-yaml';
-import type { AssetRecord } from '@shared/types';
+import type { AssetRecord, ProjectState } from '@shared/types';
 import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({ userData: '' }));
@@ -140,9 +140,9 @@ const image = (id: string, name: string, file: string, svg: string): AssetRecord
  * A business site with a blog: a published post, a post scheduled for `at` showing a picture only it shows, and a draft
  * with a phrase and picture of its own; connected to a Git repository, publishing scheduled entries from it when `on`.
  * With `later`, another post scheduled a week after `at`, with a picture of its own whose ID the published post's
- * excerpt happens to spell.
+ * excerpt happens to spell. `edit` changes the state before it is saved.
  */
-async function project(at: number, on = true, later = false) {
+async function project(at: number, on = true, later = false, edit?: (state: ProjectState) => ProjectState) {
   const dir = temp('project');
   let state = createStarterState('business', 'Pottery', false);
   state.site.baseUrl = 'https://pottery.example';
@@ -199,6 +199,7 @@ async function project(at: number, on = true, later = false) {
       featuredImage: 'glaze'
     }
   ]).state;
+  if (edit) state = edit(state);
   cpSync(join(process.cwd(), 'templates/sveltekit-brochure/files'), dir, { recursive: true });
   await (await ProjectSession.create(dir, state)).close();
   mkdirSync(join(dir, 'static/assets'), { recursive: true });
@@ -755,6 +756,30 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
     expect(await c.preparePublication()).toMatchObject({
       ok: false,
       message: expect.stringContaining('static/assets/LOGO-12121212.svg is stored on this computer under another spelling')
+    });
+    expect(await repo.listCommits(PUBLISH_BRANCH, 1).catch(() => [])).toEqual([]);
+  });
+
+  it('stops when an author’s portrait is recorded in another case than it is stored', async () => {
+    const at = Date.now() + 30 * 86_400_000;
+    const dir = await project(at, true, false, (state) => {
+      state.assets.assets.portrait = image('portrait', 'Portrait', 'static/assets/PORTRAIT-16161616.svg', KILN_SVG);
+      state = applyOperations(state, [{ type: 'author.create', authorId: 'au_aaaa1111', name: 'Ana Ruiz', avatar: 'portrait' }]).state;
+      // The published post credits her, so her portrait goes with the website, and shows the same file as the disk spells it.
+      state.assets.assets.pic = image('pic', 'Pic', 'static/assets/portrait-16161616.svg', KILN_SVG);
+      state.collections.posts.entries.en_open.authors = [{ authorId: 'au_aaaa1111' }];
+      state.collections.posts.entries.en_open.featuredImage = 'pic';
+      return state;
+    });
+    writeFileSync(join(dir, 'static/assets/portrait-16161616.svg'), KILN_SVG);
+    // Only a disk that ignores case finds it; elsewhere the portrait is missing, which the publication already says.
+    if (!existsSync(join(dir, 'static/assets/PORTRAIT-16161616.svg'))) return;
+    const { c, repo } = await open(dir);
+    await repo.init();
+    // It would go out as the disk spells it, and the website would ask for it by the record's spelling.
+    expect(await c.preparePublication()).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('static/assets/PORTRAIT-16161616.svg is stored on this computer under another spelling')
     });
     expect(await repo.listCommits(PUBLISH_BRANCH, 1).catch(() => [])).toEqual([]);
   });
