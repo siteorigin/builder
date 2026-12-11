@@ -190,7 +190,7 @@ for (const r of requests) {
   if (MODEL) assert.equal(r.model, MODEL);
   assert.ok(typeof r.student?.system === 'string' && r.student.system.trim(), "the request carries the student's system message");
   assert.ok(typeof r.request?.system === 'string' && r.request.system !== r.student.system, 'the teacher was sent its own');
-  assert.equal(r.teacher?.v, 2);
+  assert.equal(r.teacher?.v, 3);
   assert.equal(r.teacher?.target, TEACHER_TARGET);
   assert.equal(r.teacher?.studentModel, 'siteorigin-qwen4-35b-a4b');
   assert.equal(r.teacher?.toolMode, 'ask');

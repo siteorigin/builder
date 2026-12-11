@@ -22,6 +22,7 @@ import { applyOperations } from '@pipeline/apply';
 import { COMPONENT_BLUEPRINTS } from '@agent/examples';
 import { UPSERT_BRIEF } from '@agent/macros';
 import type { CanonicalItem, ToolDefinition } from '@agent/types';
+import { withoutDescriptions } from '@agent/wire-schema';
 import { ProjectSession } from '../../src/main/project/session';
 import { registerSecondTheme } from './second-theme';
 import { withManaged } from './fixtures/component-contract-designs';
@@ -2170,8 +2171,37 @@ describe('a model fine-tuned for Builder (#3862)', () => {
     expect(upsert(lean.body).description).toBe(UPSERT_BRIEF);
     expect(tools(lean.body).every((t) => t.description.length > 0)).toBe(true);
     expect(tools(lean.body).filter((t, i) => t.description !== tools(full.body)[i].description).length).toBeGreaterThan(3);
-    expect(upsert(lean.body).parameters).toEqual(upsert(full.body).parameters);
+    // The same parameters, without their descriptions (#5499): everything a value is checked against stays.
+    expect(upsert(lean.body).parameters).toEqual(withoutDescriptions(upsert(full.body).parameters));
+    expect(upsert(lean.body).parameters).not.toEqual(upsert(full.body).parameters);
+    expect(JSON.stringify(tools(full.body).map((t) => t.parameters))).toContain('"description"');
+    // Each project's own IDs differ, so every tool is checked for having no description left.
+    for (const t of tools(lean.body)) expect(withoutDescriptions(t.parameters), t.name).toEqual(t.parameters);
     expect(JSON.stringify(lean.body).length).toBeLessThan(JSON.stringify(full.body).length - 4000);
+  });
+
+  it('sizes the reply beside the stripped schemas it sends, not the described ones (#5499)', async () => {
+    const window = 12_288;
+    const full = await pageRun({ toolMode: 'native', contextWindow: window }, {});
+    const lean = await pageRun({ toolMode: 'native', contextWindow: window }, minimal);
+    const estimate = (body: Record<string, any>) =>
+      estimateRequestTokens(
+        body.messages[0].content,
+        body.tools.map((t: { function: ToolDefinition }) => t.function),
+        body.messages.slice(1).map((m: { content: string }) => ({ kind: 'user' as const, text: m.content }))
+      );
+    const described = new Map(full.body.tools.map((t: { function: ToolDefinition }) => [t.function.name, t.function.parameters]));
+    const asDescribed = {
+      ...lean.body,
+      tools: lean.body.tools.map((t: { function: ToolDefinition }) => ({
+        function: { ...t.function, parameters: described.get(t.function.name) ?? t.function.parameters }
+      }))
+    };
+    // The window binds: the reply was made smaller to fit beside the request.
+    expect(lean.body.max_tokens).toBeLessThan(DEFAULT_LOCAL_PROFILE.maxOutput);
+    expect(estimate(lean.body) + lean.body.max_tokens).toBeLessThanOrEqual(window);
+    // Counted with their descriptions, the same tools would have left the reply less room than it was given.
+    expect(estimate(asDescribed) + lean.body.max_tokens).toBeGreaterThan(window);
   });
 
   it('keeps the signatures and the closed grammar of a constrained run', async () => {

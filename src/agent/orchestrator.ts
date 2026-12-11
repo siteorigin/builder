@@ -135,6 +135,7 @@ import {
   libraryTools,
   tasksReadTool,
   wireOrder,
+  minimalTool,
   asksForBlocks,
   asksForCollection,
   asksToFindText,
@@ -3194,7 +3195,7 @@ export class Orchestrator extends ConversationStore {
     const constrainedJson = capabilities.toolCalling === 'constrained-json';
     /**
      * The model was fine-tuned for Builder (#3862): it gets the short system message, its tools with their short
-     * descriptions, and an editor context with no examples or indentation.
+     * descriptions and no parameter descriptions (#5499), and an editor context with no examples or indentation.
      */
     const minimal = capabilities.prompt === 'minimal';
     /**
@@ -3208,7 +3209,7 @@ export class Orchestrator extends ConversationStore {
      * too (#5497), then those made from the project; from the second request on, those already sent where they were.
      */
     const wireTools = (run: RunTools): { tools: ToolDefinition[]; stableTools?: number } => {
-      const tools = minimal ? run.tools.map((t) => (t.brief ? { ...t, description: t.brief } : t)) : run.tools;
+      const tools = minimal ? run.tools.map(minimalTool) : run.tools;
       return wireOrder(tools, sentOrder, [...requested], run.widenable);
     };
     /** Set on the first turn, before any call, when the model's window cannot hold the request beside the general tools. */
@@ -6319,11 +6320,12 @@ export class Orchestrator extends ConversationStore {
         if (budget.overflow && (turns > 1 || caps.contextWindowKnown)) budget = fit(true);
         /**
          * A teacher (#4919) is sent the full system message for the tools the request offers, made from the same project
-         * state, brief and tools as the student's it was fitted with (nothing has been awaited since), and request_tools
-         * naming what its groups are for (teacherTools, #5498). The request's record keeps the student's system message
-         * and tools beside it, with where each open group came from.
+         * state, brief and tools as the student's it was fitted with (nothing has been awaited since), its tools'
+         * parameters with their descriptions (#5499), and request_tools naming what its groups are for (teacherTools,
+         * #5498). The request's record keeps the student's system message and tools beside it, with where each open
+         * group came from.
          */
-        const sentTools = teacher ? teacherTools(tools) : tools;
+        const sentTools = teacher ? teacherTools(tools, current.tools) : tools;
         const initialMenu = teacher ? (firstMenu ??= offeredGroups(tools.find((t) => t.name === 'request_tools'))) : [];
         const taught = teacher
           ? {

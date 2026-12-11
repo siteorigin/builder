@@ -25,14 +25,15 @@ import { replayedWords } from '@shared/earlier-summary';
 export const LOCAL_OVERHEAD_TOKENS = { constrained: 4608, focused: 11_264, compactPage: 9216 } as const;
 /**
  * The same for a model fine-tuned for Builder (the `minimal` prompt profile) calling tools natively, as the free
- * SiteOrigin tier and a tuned local model do: its short system message and short tool descriptions, with the page tool's
- * compact form in a This page request (`page`) and a Whole site one (`site`) alike (#5494). Under FOCUSED_WINDOW_TOKENS
- * with the small native set, measured as LOCAL_OVERHEAD_TOKENS are and rounded up (6,907 and 5,650 measured; the site one fell from 9,714 once a first whole-site turn left brand, SEO and page
- * management for request_tools to open, #5496); from there
- * up with the larger set, measured as FULL_OVERHEAD_TOKENS is (18,865 and 68,794 measured). The site ones with nothing
+ * SiteOrigin tier and a tuned local model do: its short system message, short tool descriptions and tool parameters
+ * without descriptions (#5499), with the page tool's compact form in a This page request (`page`) and a Whole site one
+ * (`site`) alike (#5494). Under FOCUSED_WINDOW_TOKENS with the small native set, measured as LOCAL_OVERHEAD_TOKENS are
+ * and rounded up (4,483 and 4,202 measured; they were 6,907 and 9,714 before parameters lost their descriptions and
+ * a first whole-site turn left brand, SEO and page management for request_tools to open, #5496); from there up with
+ * the larger set, measured as FULL_OVERHEAD_TOKENS is (8,994 and 35,718 measured). The site ones with nothing
  * selected (tests/unit/chat-headroom.test.ts).
  */
-export const MINIMAL_OVERHEAD_TOKENS = { page: 7168, site: 5760, widePage: 19_456, wideSite: 69_632 } as const;
+export const MINIMAL_OVERHEAD_TOKENS = { page: 4608, site: 4352, widePage: 9216, wideSite: 35_840 } as const;
 /**
  * About what a request without the page tools takes before its message: a component's, a post's, a layout's or a
  * question's, and a selection's with the full style tool (a native model's from FOCUSED_WINDOW_TOKENS up).

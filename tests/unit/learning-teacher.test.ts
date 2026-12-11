@@ -8,9 +8,11 @@ import type { ProjectState } from '@shared/types';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import { createStarterState } from '@catalogue/starters';
 import { Orchestrator } from '@agent/orchestrator';
-import { siteOriginCapabilities } from '@agent/siteorigin';
+import { siteOriginCapabilities, wireTools } from '@agent/siteorigin';
+import { exportHostedTeacher } from '@agent/learning-export';
 import { applyContextBudget, estimateRequestTokens } from '@agent/budget';
 import { teacherFor, teacherRefusal, teacherTools, toolsDigest } from '@agent/teacher';
+import { withoutDescriptions } from '@agent/wire-schema';
 import { REQUEST_TOOLS_BRIEF, REQUEST_TOOLS_DESCRIPTION, requestToolsTool } from '@agent/tool-groups';
 import type { ChatRecord, ChatRecorder } from '@agent/learning';
 import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelCapabilities, ModelEvent, ToolDefinition } from '@agent/types';
@@ -159,6 +161,15 @@ const requestTools = (tools: readonly ToolDefinition[]) => {
   const tool = tools.find((t) => t.name === 'request_tools')!;
   return { tool, groups: (tool.parameters.properties as { groups: { description?: string } }).groups };
 };
+/**
+ * Tools as the student is sent them (#5499): each parameter schema without its descriptions. request_tools is left
+ * out, as the teacher's names what its groups are for (#5498).
+ */
+const asStudent = (tools: readonly ToolDefinition[]) =>
+  tools.filter((t) => t.name !== 'request_tools').map((t) => ({ ...t, parameters: withoutDescriptions(t.parameters) }));
+/** Whether any of the tools' parameter schemas describes itself. */
+const described = (tools: readonly ToolDefinition[]) =>
+  tools.some((t) => JSON.stringify(withoutDescriptions(t.parameters)) !== JSON.stringify(t.parameters));
 const userText = (req: CanonicalModelRequest) => (req.items.find((i) => i.kind === 'user') as { text: string }).text;
 
 const SCRIPT = (): Turn[] => [() => call('t', 'request_tools', { groups: ['collection_schema'] }), () => finish('Done.')];
@@ -188,9 +199,24 @@ describe('teacher mode on a frontier model (#4919)', () => {
     expect(records).toHaveLength(2);
     for (const i of [0, 1]) {
       const [h, t, record] = [hosted[i], taught[i], records[i]];
-      // The same tools, in the same order and words but request_tools (#5498), the same group menu, editor context,
-      // history and output cap.
-      expect(t.tools, `step ${i}`).toEqual(teacherTools(h.tools));
+      // The same tools, in the same order and words but their parameters' descriptions (#5499) and request_tools
+      // (#5498), the same group menu, editor context, history and output cap.
+      expect(asStudent(t.tools), `step ${i}`).toEqual(asStudent(h.tools));
+      expect(asStudent(h.tools), `step ${i}`).toEqual(h.tools.filter((x) => x.name !== 'request_tools'));
+      expect(teacherTools(h.tools, t.tools), `step ${i}`).toEqual(t.tools);
+      // The student is sent no parameter descriptions; the teacher is sent them all, as the full profile is.
+      expect(described(h.tools), `step ${i}`).toBe(false);
+      expect(described(t.tools), `step ${i}`).toBe(true);
+      // Each teacher tool's parameters are the full profile's for the same step, descriptions and all: never the
+      // student's, nor another step's.
+      const reference = new Map(fullFocused[i].tools.map((x) => [x.name, x.parameters]));
+      const shared = t.tools.filter((x) => x.name !== 'request_tools' && reference.has(x.name));
+      expect(shared.length, `step ${i}`).toBeGreaterThan(5);
+      if (i === 1) expect(shared.map((x) => x.name)).toContain('define_collection');
+      // The page tool is the one the student's profile shapes (compact for a minimal-profile model, #5494), so the full
+      // profile's differs from it by more than words: the teacher's is the student's own shape, with its descriptions.
+      for (const x of shared.filter((y) => y.name !== 'upsert_page_with_sections'))
+        expect(x.parameters, `step ${i} ${x.name}`).toEqual(reference.get(x.name));
       expect(names(t), `step ${i}`).toEqual(names(h));
       expect(t.stableTools, `step ${i}`).toEqual(h.stableTools);
       expect(menu(t), `step ${i}`).toEqual(menu(h));
@@ -209,7 +235,7 @@ describe('teacher mode on a frontier model (#4919)', () => {
       expect(record.request.items).toEqual(t.items);
       expect(record.student).toEqual({ system: h.system, stableSystem: h.stableSystem, tools: h.tools, toolsDigest: toolsDigest(h.tools) });
       expect(record.teacher).toEqual({
-        v: 2,
+        v: 3,
         target: 'siteorigin',
         studentModel: 'siteorigin-qwen4-35b-a4b',
         toolMode: 'site',
@@ -230,6 +256,13 @@ describe('teacher mode on a frontier model (#4919)', () => {
       expect(studentOffer.tool.description).toBe(REQUEST_TOOLS_BRIEF);
       expect(studentOffer.groups.description).toBeUndefined();
     }
+    // Exported, each step offers exactly the bytes the hosted tier's adapter sends for the same step (#5499).
+    const { examples } = exportHostedTeacher([
+      { file: 'taught.jsonl', jsonl: readFileSync(join(teacherDir, readdirSync(teacherDir)[0]), 'utf8') }
+    ]);
+    expect(examples).toHaveLength(2);
+    for (const [i, ex] of examples.entries())
+      expect(JSON.stringify(ex.tools), `step ${i}`).toBe(JSON.stringify(wireTools(hosted[i].tools)));
     expect(records[0].teacher.toolsDigest).not.toBe(records[1].teacher.toolsDigest);
     expect(records[0].student.toolsDigest).not.toBe(records[0].teacher.toolsDigest);
     // The menu the run started from, on every request of it.
@@ -256,7 +289,9 @@ describe('teacher mode on a frontier model (#4919)', () => {
     const [plain] = (await runOn(state, 'openai', FULL_FOCUSED, [() => finish('Here.')], QUESTION, ask)).requests;
     expect(names(plain)).toContain('describe_image');
     expect(names(hosted)).not.toContain('describe_image');
-    expect(taught.tools).toEqual(teacherTools(hosted.tools));
+    expect(asStudent(taught.tools)).toEqual(asStudent(hosted.tools));
+    expect(teacherTools(hosted.tools, taught.tools)).toEqual(taught.tools);
+    expect(described(hosted.tools)).toBe(false);
     expect(taught.items).toEqual(hosted.items);
     const [record] = lines(dir).filter((r) => r.type === 'request');
     expect(record.student.system).toBe(hosted.system);
@@ -334,7 +369,9 @@ describe('teacher mode on a frontier model (#4919)', () => {
     for (const [i, r] of records.entries()) {
       expect(r.student.tools.map((t: ToolDefinition) => t.name)).toEqual(names(taught[i]));
       expect(r.student.toolsDigest).toBe(toolsDigest(r.student.tools));
-      expect(teacherTools(r.student.tools)).toEqual(taught[i].tools);
+      expect(asStudent(r.student.tools)).toEqual(asStudent(taught[i].tools));
+      expect(teacherTools(r.student.tools, taught[i].tools)).toEqual(taught[i].tools);
+      expect(described(r.student.tools)).toBe(false);
       // The student's own request_tools: the groups by name alone.
       expect(requestTools(r.student.tools).tool.description).toBe(REQUEST_TOOLS_BRIEF);
       expect(requestTools(r.student.tools).groups.description).toBeUndefined();
