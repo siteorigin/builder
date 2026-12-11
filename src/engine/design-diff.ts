@@ -91,6 +91,9 @@ export function designTheme(side: { site?: { themeId?: unknown } | null; themeLo
   return { site: { themeId: str(side.site?.themeId) }, ...(lock ? { themeLock: lock } : {}) };
 }
 
+/** The digest of the release a side's lock names, '' for none. */
+const releaseOf = (side: DesignSide) => str(designTheme(side).themeLock?.theme?.digest);
+
 /** How a side gives its visitors colour palettes: absent is one palette. */
 const schemeMode = (side: DesignSide): ColorSchemeMode => {
   const mode = side.tokens?.colorSchemeMode;
@@ -576,11 +579,13 @@ function familiesOf(before: DesignSide, after: DesignSide): NonNullable<DesignDi
 /** The structural design diff of `before` (a branch's base, say) and `after` (its head). */
 export function diffDesign(before: DesignSide, after: DesignSide): DesignDiff {
   const tokens = Object.fromEntries(DESIGN_DOMAINS.map((d) => [d, [] as TokenChange[]])) as Record<DesignDomain, TokenChange[]>;
-  // Tokens are worked out only when what they come from differs: the same documents resolve alike.
+  // Tokens are worked out only when what they come from differs: the same documents resolve alike. A side stored
+  // without its theme's tokens resolves them from the release its lock names, so two releases differ (#5353).
   const sameTokens =
     before.tokens === after.tokens &&
     str(before.site?.themeId) === str(after.site?.themeId) &&
-    (before.themeTokens ?? null) === (after.themeTokens ?? null);
+    (before.themeTokens ?? null) === (after.themeTokens ?? null) &&
+    (!!before.themeTokens || releaseOf(before) === releaseOf(after));
   let fontFamilies: DesignDiff['fontFamilies'];
   if (!sameTokens) {
     for (const t of tokenChanges(before, after, 'light')) tokens[tokenDomain(t.group)].push(t);

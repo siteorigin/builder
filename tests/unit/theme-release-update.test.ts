@@ -29,6 +29,7 @@ import { toolsForRun } from '@agent/tools';
 import { projectSummary } from '@agent/context';
 import { themeUpdateNote } from '@agent/theme-update';
 import { checkAuthority } from '@agent/scope';
+import { diffDesign, type DesignSide } from '@engine/design-diff';
 import { releaseComponentsLine, releaseStylingLines } from '../../src/renderer/src/lib/theme-release-description';
 import { TEST_KEY_ID, TEST_KEYS, writeSignedRelease } from './fixtures/installed-release';
 import { restorePacks } from './fixtures/packs';
@@ -420,5 +421,18 @@ describe('moving a project onto a newer release of its theme (#5353)', () => {
     expect(releaseComponentsLine({ available: [], kept: [] })).toBe('No theme component updates with it.');
     for (const line of [...releaseStylingLines({ styling }), releaseComponentsLine({ available: [u], kept: [k, k] })])
       expect(line).not.toMatch(/[·•|]/);
+  });
+  it('shows the theme defaults a release move changes in a design comparison of the live project', async () => {
+    const n = await releaseN();
+    const next = await releaseNext(false);
+    const before = await withReleases(n, [], () => site());
+    await withReleases(next, [n], () => {
+      const after = applyOperations(before, [take(themeUpdates(before).release!)]).state;
+      // The same tokens document on both sides, no stored theme tokens: only the release each lock names differs.
+      const side = (s: ProjectState): DesignSide => ({ site: s.site, tokens: before.tokens, themeLock: s.themeLock, pages: {}, components: {} });
+      const diff = diffDesign(side(before), side(after));
+      expect(diff.tokens.color.map((t) => t.id)).toContain('color.accent');
+      expect(diffDesign(side(before), side(before)).tokens.color).toEqual([]);
+    });
   });
 });
