@@ -606,9 +606,12 @@ export function slotHiddenBy(state: ProjectState, tree: NodeTree, n: InstanceNod
 const listJoin = (items: string[]) =>
   items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 
+/** A screen size in a command's or a note's words: "phone", "wide screens". */
+export const sizeWords = (size: Size) => (size === 'wide' ? 'wide screens' : size);
+
 /** "on phone", "on phone and tablet", or "at every size". */
 export function sizesText(sizes: Size[]): string {
-  return sizes.length === SIZES.length ? 'at every size' : `on ${listJoin(sizes)}`;
+  return sizes.length === SIZES.length ? 'at every size' : `on ${listJoin(sizes.map(sizeWords))}`;
 }
 
 export interface RowVisibility {
@@ -673,6 +676,7 @@ export function eyeAction(state: ProjectState, n: GraphNode, size: Size): EyeAct
  * a click makes): a row shows its eye on every render, and plans what it does only when it is clicked.
  */
 export function eyeFace(own: OwnVisibility, size: Size): Omit<EyeAction, 'edits'> {
-  if (own.hiddenAt.includes(size)) return { pressed: true, action: own.by[size] === 'size' ? `Show on ${size}` : 'Show at every size' };
+  if (own.hiddenAt.includes(size))
+    return { pressed: true, action: own.by[size] === 'size' ? `Show on ${sizeWords(size)}` : 'Show at every size' };
   return { pressed: false, action: 'Hide at every size' };
 }

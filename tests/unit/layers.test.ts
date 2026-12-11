@@ -582,36 +582,43 @@ describe('the eye in Layers', () => {
     type Face = { pressed: boolean; action: string };
     const open: Face = { pressed: false, action: 'Hide at every size' };
     const everywhere: Face = { pressed: true, action: 'Show at every size' };
-    const here = (size: Size): Face => ({ pressed: true, action: `Show on ${size}` });
-    // What each size's eye says, for each way the paragraph can be hidden.
+    const here = (size: Size): Face => ({ pressed: true, action: `Show on ${size === 'wide' ? 'wide screens' : size}` });
+    // What each size's eye says, for each way the paragraph can be hidden. Desktop's own setting reaches Wide screens.
     const cases: Array<{ steps: Array<['base' | Size, boolean]>; want: Record<Size, Face> }> = [
-      { steps: [], want: { phone: open, tablet: open, desktop: open } },
-      { steps: [['phone', true]], want: { phone: here('phone'), tablet: open, desktop: open } },
-      { steps: [['base', true]], want: { phone: everywhere, tablet: everywhere, desktop: everywhere } },
+      { steps: [], want: { phone: open, tablet: open, desktop: open, wide: open } },
+      { steps: [['phone', true]], want: { phone: here('phone'), tablet: open, desktop: open, wide: open } },
+      { steps: [['base', true]], want: { phone: everywhere, tablet: everywhere, desktop: everywhere, wide: everywhere } },
       {
         steps: [
           ['base', true],
           ['phone', true]
         ],
-        want: { phone: here('phone'), tablet: everywhere, desktop: everywhere }
+        want: { phone: here('phone'), tablet: everywhere, desktop: everywhere, wide: everywhere }
       },
       {
         steps: [
           ['base', true],
           ['phone', false]
         ],
-        want: { phone: open, tablet: everywhere, desktop: everywhere }
+        want: { phone: open, tablet: everywhere, desktop: everywhere, wide: everywhere }
       },
       {
         steps: [
           ['tablet', true],
           ['desktop', true]
         ],
-        want: { phone: open, tablet: here('tablet'), desktop: here('desktop') }
+        want: { phone: open, tablet: here('tablet'), desktop: here('desktop'), wide: here('wide') }
+      },
+      {
+        steps: [
+          ['desktop', true],
+          ['wide', false]
+        ],
+        want: { phone: open, tablet: open, desktop: here('desktop'), wide: open }
       }
     ];
     for (const { steps, want } of cases)
-      for (const size of ['phone', 'tablet', 'desktop'] as Size[]) {
+      for (const size of ['phone', 'tablet', 'desktop', 'wide'] as Size[]) {
         const t = nested();
         for (const [scope, value] of steps) set(t, scope, value);
         const face = eyeFace(rowVisibility(t.s, t.s.pages[t.pageId], t.node(t.para), size).own, size);

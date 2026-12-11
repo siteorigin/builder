@@ -1,7 +1,16 @@
 import { Eye, EyeOff, Monitor, Smartphone, Tablet } from 'lucide-react';
 import type { ElementRef, GraphNode, OwnerRef, ProjectState } from '@shared/types';
 import { codeTakesOverrides, displayName } from '@engine/tree';
-import { everySizeEdits, hideHereEdits, layerLabel, rowVisibility, showHereEdits, type Size, type VisibilityEdit } from '@shared/layers';
+import {
+  everySizeEdits,
+  hideHereEdits,
+  layerLabel,
+  rowVisibility,
+  showHereEdits,
+  sizeWords,
+  type Size,
+  type VisibilityEdit
+} from '@shared/layers';
 import { resolveRef, treeFor } from '@shared/model';
 import { scopeForWidth } from '@shared/styles';
 import { applyOps, getState } from '../store';
@@ -15,8 +24,6 @@ import { structureOffered } from './remote-session';
 /** The icon for a screen size, as the toolbar's size buttons show it. */
 export const sizeIcon = (size: Size) =>
   size === 'phone' ? <Smartphone /> : size === 'tablet' ? <Tablet /> : size === 'wide' ? <WideMonitor /> : <Monitor />;
-/** A screen size in a command's words: "on phone", "on wide screens". */
-const sizeWords = (size: Size) => (size === 'wide' ? 'wide screens' : size);
 
 /** Whether hiding a layer can work: not a repeat or slot, and not a code component that ignores the classes it is given. */
 export function hideable(state: ProjectState, n: GraphNode) {
