@@ -641,7 +641,10 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
       window.__decoded = [];
       HTMLImageElement.prototype.decode = function () {
         if (!this.classList.contains('kit-stage-coming')) return decode.call(this);
-        return new Promise((resolve, reject) => window.__decoded.push(() => decode.call(this).then(resolve, reject)));
+        // Let go of with a reason: decoded as the browser would not, a picture it can't draw.
+        return new Promise((resolve, reject) =>
+          window.__decoded.push((fail) => (fail ? reject(new DOMException('The source image cannot be decoded.', 'EncodingError')) : decode.call(this).then(resolve, reject)))
+        );
       };
       window.__frames = 0;
       window.__blank = 0;
@@ -776,6 +779,26 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
     await expect.poll(() => named('#stage .kit-stage-full')).toBe(sha('home-desktop-full'));
     await expect.poll(() => stage.locator('.kit-stage-sheet .kit-cover').count()).toBe(0);
     expect(await stage.getByRole('status').count()).toBe(0);
+  });
+
+  it('keeps a page’s cover, with a note and Try again, when its whole page loads but can’t be decoded (#5519)', async () => {
+    await open({ [sha('home-desktop')]: [{ state: 'ready' }] }, { staged: true });
+    const stage = page.locator('#stage');
+    await coverDrawnThenFullAnswered();
+    await page.evaluate('window.__decoded.shift()(true)');
+    const note = stage.getByRole('status');
+    await expect.poll(() => note.innerText()).toContain('The whole page couldn’t be shown. The picture couldn’t be drawn.');
+    expect(await named('#stage .kit-stage-sheet .kit-cover img')).toBe(sha('home-desktop'));
+    expect(await stage.locator('.kit-stage-full, .kit-stage-coming').count()).toBe(0);
+    // Asked for again, it comes, and takes the cover's place once decoded.
+    await page.evaluate(`window.__answers[${JSON.stringify(sha('home-desktop-full'))}] = [{ state: 'ready' }]`);
+    await note.getByRole('button', { name: 'Try again' }).click();
+    await expect.poll(() => page.evaluate<number>('window.__decoded.length')).toBe(1);
+    expect(await stage.locator('.kit-stage-full').count()).toBe(0);
+    expect((await releaseDecode()).fading).toBe(true);
+    await expect.poll(() => stage.locator('.kit-stage-sheet .kit-cover').count()).toBe(0);
+    await page.evaluate('window.__stopFrames = true');
+    expect(await page.evaluate<number>('window.__blank')).toBe(0);
   });
 
   it('never draws a cover alone on the stage wider than its pixels fill on a 2× screen, and one standing in for the whole page where the page will be (#5210, #5519)', async () => {
