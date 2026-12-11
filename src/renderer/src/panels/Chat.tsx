@@ -685,7 +685,7 @@ export function Chat() {
   const asking = useMemo(() => waitingQuestion(conversation, activeRunId, runStatus), [conversation, activeRunId, runStatus]);
   const askingKey = asking ? `${asking.runId}:${asking.question.id}` : null;
   // The site brief from Welcome's startup chat (#5341), while the project keeps it for the next request: main takes it.
-  const rawStartupBrief = useStore((s) => (s.snapshot?.readOnly ? undefined : s.snapshot?.localState.startupBrief));
+  const rawStartupBrief = useStore((s) => (s.snapshot?.readOnly ? undefined : s.snapshot?.localState?.startupBrief));
   const startupBrief = useMemo(() => readStartupBrief(rawStartupBrief), [rawStartupBrief]);
   // The form-routing review open over the chat (#1322): the card's hint points at it, not at the covered answer field.
   const reviewing = useRoutingReviewShown();

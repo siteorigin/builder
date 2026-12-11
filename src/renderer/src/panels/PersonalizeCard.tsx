@@ -96,7 +96,7 @@ export function PersonalizeCard() {
   // this opening, so a brief the first request to the assistant takes meanwhile leaves them as they were.
   const [prefill] = useState(() => {
     if (record?.doing?.trim() || record?.next?.trim()) return null;
-    const brief = readStartupBrief(getState().snapshot?.localState.startupBrief);
+    const brief = readStartupBrief(getState().snapshot?.localState?.startupBrief);
     return brief ? startupBriefAnswers(brief) : null;
   });
   const [doing, setDoing] = useState(record?.doing || prefill?.doing || '');
