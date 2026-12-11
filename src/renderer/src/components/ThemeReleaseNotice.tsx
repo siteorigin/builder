@@ -1,0 +1,247 @@
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { RefreshCw, X } from 'lucide-react';
+import { adoptedRelease, findTheme } from '@catalogue/index';
+import { isRemoteOpening } from '@shared/remote-snapshot';
+import { getState, setState, useStore } from '../store';
+import { useThemeCatalogue } from '../lib/theme-catalogue-view';
+import { catalogueInstalls } from '../lib/catalogue-install-runs';
+import { installProgressText } from '../lib/settings-themes';
+import { formatBytes } from '../lib/storage';
+import {
+  dismissedThemeRelease,
+  dismissThemeRelease,
+  newestThemeRelease,
+  themeReleaseNotice,
+  type ThemeReleaseFacts,
+  type ThemeReleaseOffer
+} from '../lib/theme-release-notice';
+import { Tooltip } from './Tooltip';
+import './ThemeReleaseNotice.css';
+
+/**
+ * What the open project's theme release is, as far as a newer one goes (lib/theme-release-notice.ts), read from the
+ * project open now, the themes loaded, and the theme catalogue as last verified: null with no project open. Picked out
+ * field by field, so an edit to the project changes none of it.
+ */
+export function useThemeReleaseFacts(): { facts: ThemeReleaseFacts; projectId: string; opening: string } | null {
+  const opening = useStore((s) => s.snapshot?.workspaceKey);
+  const projectId = useStore((s) => s.snapshot?.state.manifest.projectId);
+  const themeId = useStore((s) => s.snapshot?.state.site.themeId);
+  const lockId = useStore((s) => s.snapshot?.state.themeLock?.theme?.id);
+  const lockVersion = useStore((s) => s.snapshot?.state.themeLock?.theme?.version);
+  const lockDigest = useStore((s) => s.snapshot?.state.themeLock?.theme?.digest);
+  const readOnly = useStore((s) => !!s.snapshot?.readOnly);
+  const releaseName = useStore((s) => s.snapshot?.themeUpdates?.release?.name);
+  const releaseVersion = useStore((s) => s.snapshot?.themeUpdates?.release?.version);
+  const releaseDigest = useStore((s) => s.snapshot?.themeUpdates?.release?.digest);
+  const releaseFrom = useStore((s) => s.snapshot?.themeUpdates?.release?.from);
+  // The themes loaded change with an install or an update: the releases are looked up again.
+  const packs = useStore((s) => s.packs);
+  const { view } = useThemeCatalogue({ passive: true });
+  return useMemo(() => {
+    if (!opening || !projectId || !themeId) return null;
+    const lock = lockId && lockVersion ? { id: lockId, version: lockVersion, ...(lockDigest ? { digest: lockDigest } : {}) } : undefined;
+    const facts: ThemeReleaseFacts = {
+      themeId,
+      adopted: adoptedRelease({ site: { themeId }, themeLock: lock ? { theme: lock } : undefined }),
+      pinned: lockId === themeId && !!lockDigest,
+      current: findTheme(themeId),
+      installed:
+        releaseName && releaseVersion && releaseDigest && releaseFrom
+          ? { name: releaseName, version: releaseVersion, digest: releaseDigest, from: releaseFrom }
+          : undefined,
+      view,
+      readOnly,
+      remote: isRemoteOpening(opening)
+    };
+    return { facts, projectId, opening };
+  }, [
+    opening,
+    projectId,
+    themeId,
+    lockId,
+    lockVersion,
+    lockDigest,
+    readOnly,
+    releaseName,
+    releaseVersion,
+    releaseDigest,
+    releaseFrom,
+    packs,
+    view
+  ]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+/** The theme's catalogue install or update under way, and its last failure (catalogue-installs.ts). */
+function useInstall(theme: string | undefined) {
+  const store = catalogueInstalls();
+  const installs = useSyncExternalStore(store.subscribe, store.get);
+  return { run: theme ? installs.running.get(theme) : undefined, failure: theme ? installs.failed.get(theme) : undefined };
+}
+
+/** Download a release the catalogue offers beside the project's own, resolving with the release then loaded, if it went in. */
+async function downloadRelease(offer: ThemeReleaseOffer): Promise<string | null> {
+  const r = await catalogueInstalls().install({
+    theme: offer.theme,
+    name: offer.name,
+    version: offer.version,
+    digest: offer.digest,
+    update: true
+  });
+  return r?.ok ? r.version : null;
+}
+
+/** Project health, at its Updates, where the release is offered with what moving to it changes (#5353). */
+const reviewUpdate = () => setState({ modal: { kind: 'health', section: 'updates' } });
+
+/**
+ * The quiet notice above the editor that a newer release of the project's theme exists (#5460): its name and version,
+ * and the way into Project health's update, which says what moves and what is held back. A release only the theme
+ * catalogue offers is downloaded first, beside the project's own, with its progress and Cancel here; Project health
+ * then opens at it, unless another dialog has opened meanwhile. Dismissed, it stays away until a later release appears.
+ */
+export function ThemeReleaseNotice() {
+  const known = useThemeReleaseFacts();
+  // Bumped by a dismissal, which is read back from storage.
+  const [dismissals, setDismissals] = useState(0);
+  const dismissed = useMemo(
+    () => (known ? dismissedThemeRelease(known.projectId, known.facts.themeId) : undefined),
+    [known?.projectId, known?.facts.themeId, dismissals] // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const offer = known ? themeReleaseNotice(known.facts, dismissed) : null;
+  const theme = offer?.theme ?? known?.facts.themeId;
+  const { run, failure } = useInstall(theme);
+  // A release downloaded from here, until Project health offers it: then Project health opens at it. Only in the opening
+  // that asked for it.
+  const [waiting, setWaiting] = useState<{ opening: string; version: string; offer: ThemeReleaseOffer } | null>(null);
+  const opening = known?.opening;
+  const offeredVersion = known?.facts.installed?.version;
+  useEffect(() => {
+    if (!waiting) return;
+    if (waiting.opening !== opening) return setWaiting(null);
+    if (offeredVersion !== waiting.version) return;
+    setWaiting(null);
+    if (!getState().modal) reviewUpdate();
+  }, [waiting, opening, offeredVersion]);
+  // Between the release going in and the project hearing of it, the notice stays as it was rather than flicker away.
+  const shown = offer ?? (waiting && waiting.opening === opening ? waiting.offer : null);
+  if (!known || !shown) return null;
+  const download = async () => {
+    const at = known.opening;
+    const version = await downloadRelease(shown);
+    if (version) setWaiting({ opening: at, version, offer: shown });
+  };
+  const dismiss = () => {
+    dismissThemeRelease(known.projectId, shown.theme, shown.version);
+    setWaiting(null);
+    setDismissals((n) => n + 1);
+  };
+  const catalogue = shown.kind === 'catalogue' && !waiting;
+  const status = run
+    ? installProgressText(run.progress, run.canceling)
+    : waiting
+      ? 'Getting the update ready…'
+      : failure && catalogue
+        ? failure.message
+        : null;
+  const label = `${shown.name} ${shown.version}`;
+  return (
+    <div className="theme-release-notice" role="region" aria-label="Theme update">
+      <p className="theme-release-notice-text">
+        <RefreshCw aria-hidden="true" />
+        <strong>{label} is available.</strong>
+        <span>
+          This site uses {shown.from}, and keeps its look until you update it.
+          {catalogue && ` Downloading it from the theme catalog takes ${formatBytes(shown.available.release.size)}.`}
+        </span>
+        {status && (
+          <span className={`theme-release-notice-status${failure && !run && !waiting ? ' problem' : ''}`} role="status">
+            {status}
+          </span>
+        )}
+      </p>
+      {/* One button through every step, so focus stays on it as Download becomes Cancel and Review. Held, not disabled,
+          while it can't be pressed. */}
+      <ReleaseButton
+        held={run ? run.canceling || run.progress?.phase === 'installing' : !!waiting}
+        onPress={run ? () => void catalogueInstalls().cancel(shown.theme) : catalogue ? () => void download() : reviewUpdate}
+      >
+        {run ? 'Cancel' : catalogue ? (failure ? 'Try again' : 'Download and review') : 'Review the update'}
+      </ReleaseButton>
+      <Tooltip label="Dismiss">
+        <button
+          type="button"
+          className="icon-btn theme-release-notice-dismiss"
+          aria-label={`Dismiss the notice about ${label}`}
+          onClick={dismiss}
+        >
+          <X aria-hidden="true" />
+        </button>
+      </Tooltip>
+    </div>
+  );
+}
+
+/** A button that is held, not disabled, while it can't be pressed: focus stays on it. */
+function ReleaseButton({ held, onPress, children }: { held: boolean; onPress: () => void; children: ReactNode }) {
+  return (
+    <button type="button" className="btn btn-sm" aria-disabled={held || undefined} onClick={() => !held && onPress()}>
+      {children}
+    </button>
+  );
+}
+
+/**
+ * Project health's row for a newer release only the theme catalogue offers (#5460), listed whether or not the notice was
+ * dismissed: Download puts it beside the project's own release, after which Project health offers the update itself.
+ * Null when there is none.
+ */
+export function useCatalogueRelease(): Extract<ThemeReleaseOffer, { kind: 'catalogue' }> | null {
+  const known = useThemeReleaseFacts();
+  const newest = known ? newestThemeRelease(known.facts) : null;
+  return newest?.kind === 'catalogue' ? newest : null;
+}
+
+/**
+ * The catalogue release's Download for Project health's row, which becomes Cancel while it downloads, with how far it
+ * has got. `onDownload` is told as it starts, and `onDone` whether the release went in.
+ */
+export function CatalogueReleaseActions({
+  offer,
+  onDownload,
+  onDone
+}: {
+  offer: ThemeReleaseOffer;
+  onDownload?: () => void;
+  onDone?: (installed: boolean) => void;
+}) {
+  const { run, failure } = useInstall(offer.theme);
+  return (
+    <>
+      {run && (
+        <span className="health-hint" role="status">
+          {installProgressText(run.progress, run.canceling)}
+        </span>
+      )}
+      <ReleaseButton
+        held={!!run && (run.canceling || run.progress?.phase === 'installing')}
+        onPress={
+          run
+            ? () => void catalogueInstalls().cancel(offer.theme)
+            : () => {
+                onDownload?.();
+                void downloadRelease(offer).then((version) => onDone?.(!!version));
+              }
+        }
+      >
+        {run ? 'Cancel' : failure ? 'Try again' : `Download ${offer.version}`}
+      </ReleaseButton>
+    </>
+  );
+}
+
+/** Why the catalogue release's last download failed, while it isn't being downloaded again. */
+export function CatalogueReleaseProblem({ offer }: { offer: ThemeReleaseOffer }) {
+  const { run, failure } = useInstall(offer.theme);
+  return failure && !run ? <span className="field-error">{failure.message}</span> : null;
+}

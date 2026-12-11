@@ -7,6 +7,7 @@ import {
   CircleCheck,
   Component,
   Copy,
+  Download,
   FileDiff,
   FileText,
   Info,
@@ -88,6 +89,7 @@ import { SavedCopies } from './SavedCopies';
 import { BackupStatusLine } from '../BackupSettings';
 import { backupSummary, type BackupStatus } from '@shared/backup';
 import { MissingTheme } from './MissingTheme';
+import { CatalogueReleaseActions, CatalogueReleaseProblem, useCatalogueRelease } from '../../components/ThemeReleaseNotice';
 import { TurnedOffRules } from './HealthRules';
 import { UnusedStyles } from './UnusedStyles';
 import { contentModeOn } from '@shared/content-mode';
@@ -429,6 +431,8 @@ export function HealthModal() {
   // Where the row just settled sat among its kind (`conflict:`, `cloud:`, `contact:`): focus carries on from the one
   // that took its place. `back`: an undone choice's row, awaited (for a moment) until it is listed again, and focused.
   const settledAt = useRef<{ rows: string; at: number; back?: { item: string; until: number } } | null>(null);
+  // A newer release of the site's theme only the theme catalogue offers (#5460), to download before it can be taken.
+  const catalogueRelease = useCatalogueRelease();
   // Sample content's place-keeping: the summary's way to it lands where the author left off (SampleContent sets it).
   const samplesResume = useRef<(() => boolean) | null>(null);
   const sampleAt = useStore((s) => (s.sampleReview && s.sampleReview.workspaceKey === s.snapshot?.workspaceKey ? s.sampleReview.at : null));
@@ -481,6 +485,8 @@ export function HealthModal() {
     snap?.themeUpdates?.available.map((u) => u.id).join(' ') ?? '',
     // A newer release of the site's theme, offered whole (#5353).
     snap?.themeUpdates?.release?.digest ?? '',
+    // And one only the theme catalogue offers, downloaded from here (#5460).
+    catalogueRelease?.digest ?? '',
     otherRelease?.held.length ?? 0,
     snap?.savedCopies?.length ?? 0,
     !!snap?.saveFailure,
@@ -501,7 +507,7 @@ export function HealthModal() {
       if (!row && Date.now() < settled.back.until) return;
       if (row) {
         settledAt.current = null;
-        return row.querySelector<HTMLElement>('.health-actions button:not(:disabled)')?.focus();
+        return (row.querySelector<HTMLElement>('.health-actions button:not(:disabled)') ?? summaryRef.current)?.focus();
       }
     }
     settledAt.current = null;
@@ -800,7 +806,7 @@ export function HealthModal() {
   const kept = (snap.themeUpdates?.kept ?? []).filter((k) => !stranded.some((h) => h.id === k.id));
   // A newer release of the site's own theme, offered whole, with its components (#5353).
   const release = snap.themeUpdates?.release;
-  const updatesListed = updates.length + stranded.length + (release ? 1 : 0);
+  const updatesListed = updates.length + stranded.length + (release ? 1 : 0) + (catalogueRelease ? 1 : 0);
   // Opened at them (the Components tab's link) while the group lists any, its sections from another release included.
   const atUpdates = askedUpdates && updatesListed > 0;
   // Two themes' "Hero split" read the same, so a component says its theme once the site mixes themes (#3802).
@@ -1740,6 +1746,33 @@ export function HealthModal() {
                     </button>
                   </span>
                 )}
+              </HealthRow>
+            )}
+            {catalogueRelease && (
+              // Downloaded beside the project's own release, it is offered as the release above is (#5460).
+              <HealthRow
+                tone="quiet"
+                item="catalogue-release"
+                icon={<Download />}
+                actions={
+                  <CatalogueReleaseActions
+                    offer={catalogueRelease}
+                    // Focus goes on to the update once the release is in, and its row is listed.
+                    onDownload={() =>
+                      (settledAt.current = { rows: 'release', at: 0, back: { item: 'release', until: Date.now() + 120_000 } })
+                    }
+                    onDone={(installed) => {
+                      if (!installed && settledAt.current?.back?.item === 'release') settledAt.current = null;
+                    }}
+                  />
+                }
+              >
+                <strong>
+                  {catalogueRelease.name} {catalogueRelease.version} is in the theme catalog.
+                </strong>{' '}
+                This site uses {catalogueRelease.from}. Download it to see what updating to it changes. The site keeps its look until you
+                update it.
+                <CatalogueReleaseProblem offer={catalogueRelease} />
               </HealthRow>
             )}
             {updates.length > 0 && (
