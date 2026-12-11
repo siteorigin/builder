@@ -226,7 +226,9 @@ describe('the Posts workspace', () => {
     expect(futureDateWarning({ ...kiln, draft: false }, 'post', 'en', '2027-03-09')).toBeNull();
     // Without a time, the date ahead is asked about, and says what holds a post back.
     const unscheduled = { ...kiln, publishAt: undefined };
-    expect(publishReview(s, posts, unscheduled, 'post', 'en', '2027-03-09')?.body).toMatch(/set Publish at/);
+    expect(JSON.stringify(publishReview(s, posts, unscheduled, 'post', 'en', '2027-03-09'))).toMatch(
+      /has not come yet\. The date alone holds nothing back: to keep it off the website until a time, set Publish at\./
+    );
     expect(futureDraftNote(unscheduled, 'post', '2027-03-09')).toMatch(/set Publish at/);
   });
 
