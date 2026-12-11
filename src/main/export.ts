@@ -2258,6 +2258,24 @@ export async function leaveOutDrafts(
 }
 
 /**
+ * Make the staged copy's generated file at `path` (project-relative) `content` instead, listed in its manifest as it is
+ * written: a static website's built-in form action for Cloudflare Pages (#5509). A file the manifest doesn't list as
+ * generated, the author's own at that path, is left as it is.
+ */
+export async function restageGenerated(dir: string, path: string, content: string): Promise<void> {
+  const manifest = JSON.parse((await readExportText(join(dir, MANIFEST_PATH))) ?? '{}') as {
+    files?: Record<string, string>;
+    pending?: Record<string, string>;
+  };
+  const files = manifest.files ?? {};
+  if (!Object.hasOwn(files, path) && !Object.hasOwn(manifest.pending ?? {}, path)) return;
+  await fs.writeFile(safeJoin(dir, path), content);
+  files[path] = sha(content);
+  if (manifest.pending) delete manifest.pending[path];
+  await fs.writeFile(join(dir, MANIFEST_PATH), toJson({ ...manifest, files: Object.fromEntries(Object.entries(files).sort()) }));
+}
+
+/**
  * Make a staged copy's generated files, made as `full`, those of `published` instead: only files its manifest says
  * SiteOrigin Builder generated, listed there again as they are written (leaveOutDrafts).
  */
@@ -4598,7 +4616,7 @@ function rootPlacementNote(base: string, files: string[]): string {
     parts.push(
       routes
         ? `Cloudflare Pages runs _worker.js, the site’s form handler, by _routes.json, and reads both only from the root of what it publishes, and only one of each: when the website goes into ${base}/ there, move them up to that root, where no other _worker.js or _routes.json may be.`
-        : `Cloudflare Pages runs _worker.js, the password check, only from the root of what it publishes, and only one: when the website goes into ${base}/ there, move it up to that root, where no other _worker.js may be.`
+        : `Cloudflare Pages runs _worker.js, the password check, only from the root of what it publishes, and only one: when the website goes into ${base}/ there, move it up to that root, where no other _worker.js may be, nor a _routes.json, which would have Pages run the check at its addresses alone.`
     );
   }
   if (files.includes('robots.txt'))

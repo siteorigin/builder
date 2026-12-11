@@ -2777,7 +2777,15 @@ describe('publishing a static website’s built-in forms to Cloudflare Pages (#5
     if (!set.ok || !set.binding) throw new Error('not bound');
     // The form's action as the copy is built: the handler's address.
     const actions: string[] = [];
-    env.duringBuild = async () => void actions.push(readFileSync(join(env.buildDir, ACTION), 'utf8'));
+    env.duringBuild = async () => {
+      const action = readFileSync(join(env.buildDir, ACTION), 'utf8');
+      actions.push(action);
+      // Listed in the copy's manifest as it is, so the copy's record of what was generated stays true.
+      const listed = (
+        JSON.parse(readFileSync(join(env.buildDir, 'siteorigin/generated-manifest.json'), 'utf8')) as { files: Record<string, string> }
+      ).files[ACTION];
+      if (listed !== createHash('sha256').update(action).digest('hex')) actions.push('unlisted');
+    };
     return { ...at, cf, actions };
   }
 

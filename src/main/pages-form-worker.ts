@@ -27,8 +27,9 @@ export class PagesFormsBuildError extends Error {}
  */
 export async function checkPagesFormsAddress(out: string): Promise<void> {
   const at = join(out, ...BUILTIN_FORM_ROUTE.split('/').filter(Boolean));
+  // A folder there is no page of its own (its files, at addresses below, are served as ever), unless it has an index.
   for (const file of [at, `${at}.html`, join(at, 'index.html')])
-    if (await fs.lstat(file).catch(() => null))
+    if (!((await fs.lstat(file).catch(() => null))?.isDirectory() ?? true))
       throw new PagesFormsBuildError(
         `The website has a page or file of its own at ${BUILTIN_FORM_ROUTE}, the address its forms send to on Cloudflare Pages, so nothing was delivered. Move it to another address, then try again.`
       );

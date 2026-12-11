@@ -82,7 +82,7 @@ import { CLOUDFLARE_OAUTH, createCloudflareOAuth } from './cloudflare-oauth';
 import { cloudflareWorkers, type WorkerScript } from './cloudflare-workers';
 import { isWorkerGate, PAGES_GATE_FILE } from '../password-gate-worker';
 import { PAGES_ROUTES_FILE } from '../pages-form-worker';
-import { isPagesFormWorker, pagesFormRoutesFit } from '@generator/builtin-forms';
+import { isPagesFormWorker, pagesFormRoutesFit, pagesGateRunsForms } from '@generator/builtin-forms';
 
 /** Cloudflare lists at most this many Pages projects to a page, and refuses to be asked for more. */
 const PROJECTS_PER_PAGE = 10;
@@ -618,6 +618,9 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
           `The built website has ${PAGES_ROUTES_FILE}, which Cloudflare Pages would route by. Remove it to publish the website as a static site.`
         );
       if (request.pagesForms && !request.passwordGate && (!gate || !routes)) throw new HostingError('failed', NO_FORMS_WORKER);
+      // Behind the password, the check carries the handler itself, for the address the website's forms send to.
+      if (request.pagesForms && request.passwordGate && gate && !pagesGateRunsForms((await bytesOf(gate)).toString('utf8')))
+        throw new HostingError('failed', NO_FORMS_WORKER);
       if (request.passwordGate) {
         if (!gate) throw new HostingError('failed', NO_GATE);
         // Once the account's free requests run out, a project that fails open serves its files without running the

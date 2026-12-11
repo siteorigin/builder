@@ -99,7 +99,7 @@ import {
 } from '@generator/builtin-forms';
 import { BUILTIN_FORM_RUNTIME_FILE } from '@shared/form-contract';
 import { RUNTIME_DIR } from '@generator/primitives';
-import { addPagesForms, checkPagesFormsAddress, PagesFormsBuildError } from '../pages-form-worker';
+import { addPagesForms, checkPagesFormsAddress, PAGES_ROUTES_FILE, PagesFormsBuildError } from '../pages-form-worker';
 import { ownServerHook } from '../project/server-hook';
 import type { BuildFailureContext } from '../build-failure';
 import { zipDirectory } from '../zip';
@@ -253,7 +253,8 @@ import {
   writeNodeServerFiles,
   variantCredits,
   writeExportedNotes,
-  writeExportedSources
+  writeExportedSources,
+  restageGenerated
 } from '../export';
 import { ProjectSession, type ExportedVersion } from '../project/session';
 import { sourceStores } from '../sources/process';
@@ -1141,6 +1142,11 @@ export class ExportCoordinator {
       if (plan.kept.includes(PAGES_GATE_FILE))
         return refused(
           `${name} still holds the ${PAGES_GATE_FILE} exported for Cloudflare Pages, changed since, which may have the password’s hash in it. Delete it, or export for Cloudflare Pages again; nothing in the folder was changed.`
+        );
+      // Nor the routes exported with the form handler, which Pages would route the website by with no handler to run.
+      if (plan.kept.includes(PAGES_ROUTES_FILE))
+        return refused(
+          `${name} still holds the ${PAGES_ROUTES_FILE} exported for Cloudflare Pages, changed since, which Pages would route the website by. Delete it, or export for Cloudflare Pages again; nothing in the folder was changed.`
         );
       // The folder's earlier proofs (by identity, whatever the path was spelled as), found before the last check.
       const earlier: RecentExport[] = [];
@@ -2494,10 +2500,7 @@ export class ExportCoordinator {
       !runsOnNode(live.site) &&
       (opts.deploy ? opts.deploy.provider === 'cloudflare' && opts.deploy.mode === 'static' : opts.cloudflarePages === true) &&
       placesBuiltinForms(live);
-    if (pagesForms) {
-      const action = join(project, RUNTIME_DIR, BUILTIN_FORM_RUNTIME_FILE);
-      if (existsSync(action)) await fs.writeFile(action, builtinFormRuntimeJs(true));
-    }
+    if (pagesForms) await restageGenerated(project, `${RUNTIME_DIR}/${BUILTIN_FORM_RUNTIME_FILE}`, builtinFormRuntimeJs(true));
     job?.stage({ phase: 'build' });
     // A full site (#2522, #2524) is built with the host's own SvelteKit adapter (hostingServerBuilder) in place of
     // adapter-node, then checked below as every website is, in the folders that adapter writes, and handed over with

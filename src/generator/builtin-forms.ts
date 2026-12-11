@@ -243,12 +243,13 @@ const refuse = (request, url, status, code, message, more = {}, headers = {}) =>
 async function body(request, signal) {
 	if (!request.body) return new Uint8Array();
 	const reader = request.body.getReader();
-	// Past the deadline the reader is let go, which ends the read waiting on it.
+	// Past the deadline the reader is let go, which ends the read waiting on it. A runtime that won't let a reader go
+	// while a read waits (Cloudflare's) has the body cancelled instead, which ends the read as if the body had.
 	const stop = () => {
 		try {
 			reader.releaseLock();
 		} catch {
-			// Already let go.
+			if (signal.aborted) reader.cancel(signal.reason).catch(() => {});
 		}
 	};
 	if (signal.aborted) stop();
@@ -258,6 +259,7 @@ async function body(request, signal) {
 	try {
 		for (;;) {
 			const { done, value } = await reader.read();
+			if (signal.aborted) throw signal.reason;
 			if (done) break;
 			size += value.byteLength;
 			if (size > MAX_BODY) return null;
@@ -595,6 +597,10 @@ export function pagesFormRoutesFit(worker: string, routes: string): boolean {
   const [path] = (JSON.parse(routes) as { include: string[] }).include;
   return worker.includes(`\nconst FORM_PATH = ${JSON.stringify(path)};\n`);
 }
+
+/** Whether a Pages password check (main/password-gate-worker.ts) was built with the form handler in it (#5509). */
+export const pagesGateRunsForms = (worker: string): boolean =>
+  /\nconst FORM_PATH = "[^"\n]*";\n/.test(worker) && worker.includes('\nconst formRoute = (() => {');
 
 /**
  * What a static website's Pages project needs set for its built-in forms (#5509), as its publish or export says: the

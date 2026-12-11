@@ -663,19 +663,34 @@ describe('a static website with built-in forms exported for Cloudflare Pages (#5
     expect(existsSync(join(fresh, '_routes.json'))).toBe(false);
   });
 
+  it('never keeps routes changed since, which Pages would route the website by', async () => {
+    const { c } = await site('static', { builtinForm: true });
+    const dest = join(temp('out'), 'site');
+    expect(await c.buildStaticTo(dest, 'folder', undefined, undefined, PAGES)).toMatchObject({ ok: true });
+    writeFileSync(join(dest, '_routes.json'), '{"version":1,"include":["/*"],"exclude":[]}\n');
+    expect(await c.buildStaticTo(dest)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('still holds the _routes.json exported for Cloudflare Pages, changed since')
+    });
+    expect(existsSync(join(dest, PAGES_GATE_FILE))).toBe(true);
+  });
+
   it('refuses a website with a _worker.js of its own, delivering nothing', async () => {
     const { c, dir } = await site('static', { builtinForm: true });
     mkdirSync(join(dir, 'static'), { recursive: true });
-    writeFileSync(
-      join(dir, 'static/_worker.js'),
+    // The author's own, and one that claims to be the handler: neither goes out in its place.
+    for (const own of [
+      'export default { fetch: () => new Response("mine") };\n',
       "// Written by SiteOrigin Builder: the site's built-in forms send to this worker on Cloudflare Pages.\n"
-    );
-    const dest = join(temp('out'), 'site');
-    expect(await c.buildStaticTo(dest, 'folder', undefined, undefined, PAGES)).toMatchObject({
-      ok: false,
-      message: expect.stringContaining('has its own _worker.js (in static/)')
-    });
-    expect(existsSync(dest)).toBe(false);
+    ]) {
+      writeFileSync(join(dir, 'static/_worker.js'), own);
+      const dest = join(temp('out'), 'site');
+      expect(await c.buildStaticTo(dest, 'folder', undefined, undefined, PAGES)).toMatchObject({
+        ok: false,
+        message: expect.stringContaining('has its own _worker.js (in static/)')
+      });
+      expect(existsSync(dest)).toBe(false);
+    }
   });
 });
 

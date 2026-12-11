@@ -845,5 +845,57 @@ describe('the worker a static website runs on Cloudflare Pages (#5509)', () => {
       expect(existsSync(join(site, '_worker.js'))).toBe(false);
     }
     await expect(addPagesForms(temp(), `/${'a'.repeat(80)}`)).rejects.toThrow('too long for Cloudflare Pages');
+    // A folder there with files of its own below it, and no page, takes nothing from the handler.
+    const below = temp();
+    mkdirSync(join(below, 'api/siteorigin/forms'), { recursive: true });
+    writeFileSync(join(below, 'api/siteorigin/forms/schema.json'), '{}');
+    await addPagesForms(below, '');
+    expect(readFileSync(join(below, '_worker.js'), 'utf8')).toBe(pagesFormWorkerJs(''));
+  });
+
+  it('stops reading a message past its deadline where a reader can’t be let go while it waits, as on Cloudflare', async () => {
+    const pages = await worker('');
+    const calls = outbound();
+    // Cloudflare's reader refuses to be let go while a read waits on it; cancelling the body ends that read.
+    let ended = false;
+    // The deadline passes once the first read is waiting.
+    const late = {
+      aborted: false,
+      reason: new DOMException('late', 'TimeoutError'),
+      passed: () => undefined as void,
+      addEventListener(_: string, f: () => void) {
+        this.passed = f;
+      },
+      removeEventListener() {}
+    };
+    const reader = {
+      waiting: null as ((r: { done: boolean; value?: Uint8Array }) => void) | null,
+      read() {
+        setTimeout(() => ((late.aborted = true), late.passed()), 10);
+        return new Promise<{ done: boolean; value?: Uint8Array }>((r) => (this.waiting = r));
+      },
+      releaseLock() {
+        if (this.waiting) throw new TypeError('Cannot release a reader with pending reads.');
+      },
+      async cancel() {
+        ended = true;
+        this.waiting?.({ done: true });
+        this.waiting = null;
+      }
+    };
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValue(late as unknown as AbortSignal);
+    const request = {
+      method: 'POST',
+      url: `${SITE}${BUILTIN_FORM_ROUTE}`,
+      headers: new Headers({ origin: SITE, accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }),
+      body: { getReader: () => reader }
+    } as unknown as Request;
+    const res = await Promise.race([
+      pages.fetch(request, { ASSETS: files(), ...HOOK }),
+      new Promise<'stuck'>((r) => setTimeout(() => r('stuck'), 2000))
+    ]);
+    expect(res).not.toBe('stuck');
+    expect([(res as Response).status, ended]).toEqual([400, true]);
+    expect(calls).toEqual([]);
   });
 });
