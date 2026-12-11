@@ -12,14 +12,12 @@
 import type { ProjectState, TokenDef } from '@shared/types';
 import type { DesignSide } from '@engine/design-diff';
 import { diffDesign } from '@engine/design-diff';
-import { DESIGN_DOMAINS } from '@shared/design-diff';
 import { adoptPicked, adoptWhole, carriedOverEdits, wholeOnlyChanges } from '@engine/adopt-variation';
 import { variationSides } from '@engine/variation-sides';
 import { EngineError } from '@engine/tree';
 import { newAuthorReferencesProblem } from '@shared/authors';
 import { sameValue } from '@shared/same';
 import {
-  darkFromPalettes,
   listedStyleChanges,
   MAX_PICKED,
   VARIATION_STALE,
@@ -390,31 +388,39 @@ function sameDocs({ before: da, after: db }: Docs): boolean {
 }
 
 /**
- * The first of the styles `carried` (brought along with what was picked of `source`, unpicked) that the site on the
- * canvas changed since the design it and the variation started from (#5437). Null when there is none, or no such design
- * can be read.
+ * The first style picked items would bring from variation `source` (`carried`) that was changed here since the two
+ * branches started (#5437), and whether ticking the palettes as well (`palettes`, when not yet) would settle it: its
+ * dark colour, which turning on a dark palette here with the variation's decides. Null for none, or with no design
+ * both started from on record.
  */
-async function editedHere(session: AdoptHost, stamp: VariationStamp, source: ProjectState, carried: readonly string[], palettes: boolean) {
+async function editedHere(
+  session: AdoptHost,
+  stamp: VariationStamp,
+  source: ProjectState,
+  carried: readonly string[],
+  palettes: boolean
+): Promise<{ id: string; byPalettes: boolean } | null> {
   if (!carried.length) return null;
   const ref = commonBase(session.history, stamp.conversationId, stamp.into);
   const base = ref ? await branchDesign(session, ref) : null;
-  return base?.ok ? (carriedOverEdits(base.state, session.state, source, carried, palettes)[0] ?? null) : null;
+  if (!base?.ok) return null;
+  const id = carriedOverEdits(base.state, session.state, source, carried, palettes)[0];
+  if (!id) return null;
+  return { id, byPalettes: !palettes && !carriedOverEdits(base.state, session.state, source, [id], true).length };
 }
 
 /**
- * Said of style `id`, which picked items would bring from variation `from` over a change made to it here (#5437): to
- * tick it as well, when the list offers it; to tick the palettes, when its dark colour comes with them (a dark palette
- * shown on one side only); otherwise it looks the same in both (set otherwise, say linked to another style of the same
- * value), with no row to tick.
+ * Said of style `id`, which picked items would bring from variation `from` over a change made to it here (#5437), with
+ * what would let it be taken: ticking it as well, when the list offers it; else ticking the palettes, when they settle
+ * it (`byPalettes`); else nothing, and what needs it is left out.
  */
-function overwrittenStyle(source: ProjectState, current: ProjectState, id: string, from: string): string {
+function overwrittenStyle(source: ProjectState, current: ProjectState, id: string, from: string, byPalettes: boolean): string {
   const label = carriedNames(source, source, { components: [], assets: [], tokens: [id] }).styles[0];
-  const diff = diffDesign(sideOf(current), sideOf(source));
-  const take = listedStyleChanges(diff, id).length
+  const take = listedStyleChanges(diffDesign(sideOf(current), sideOf(source)), id).length
     ? `Tick ${quoted(label)} as well to take it anyway, or leave out what needs it.`
-    : darkFromPalettes(diff) && DESIGN_DOMAINS.some((d) => diff.tokens[d].some((t) => t.id === id && t.scheme === 'dark'))
+    : byPalettes
       ? `Tick “Palettes” as well to take ${quoted(from)}’s dark colours, ${quoted(label)}’s among them, or leave out what needs it.`
-      : `${quoted(label)} looks the same in both, so it has no change of its own to tick: leave out what needs it.`;
+      : `${quoted(label)} has no change listed to tick, so leave out what needs it.`;
   return `What was picked needs the ${quoted(label)} style as ${quoted(from)} has it, which would undo a change made to it here since the two branched. ${take}`;
 }
 
@@ -489,7 +495,7 @@ async function planAdopt(session: AdoptHost, stamp: VariationStamp, selection: V
       // A style that comes with what was picked, unpicked, never undoes a change made to it here since the two branches
       // started (#5437): the review marks that change as this branch's, so it is taken only when ticked.
       const overwritten = await editedHere(session, stamp, read.state, r.carried.tokens, !!selection.colorScheme);
-      if (overwritten) return refuse(overwrittenStyle(read.state, state, overwritten, name));
+      if (overwritten) return refuse(overwrittenStyle(read.state, state, overwritten.id, name, overwritten.byPalettes));
       next = r.state;
       used = r.used;
       carried = carriedNames(r.state, read.state, r.carried);

@@ -644,6 +644,32 @@ describe('choosing changes made since two branches started (#5437)', () => {
     expect(s.state.tokens.overrides['color.accent']).toEqual({ token: 'color.surface' });
   });
 
+  it('never asks for the palettes when they wouldn’t settle what a pick would undo', async () => {
+    const { dir, s } = await variations();
+    // Both start with a dark palette and a colour of the site's own; c_x's accent follows it; c_a renamed it, then
+    // turned its dark palette off.
+    await edit(s, 'c_a', [
+      { type: 'token.setColorScheme', mode: 'system' },
+      { type: 'token.create', group: 'color', label: 'Mist', value: '#ccddee' }
+    ]);
+    const mist = s.state.tokens.custom.find((t) => t.label === 'Mist')!.id;
+    await checkout(s, 'c_a');
+    chatFile(dir, 'c_x');
+    await s.forkRecord(await s.forkStart('c_a'), 'c_a', 'c_x', null, null);
+    await edit(s, 'c_x', [{ type: 'token.set', tokenId: 'color.accent', value: { token: mist } }]);
+    await edit(s, 'c_a', [
+      { type: 'token.rename', tokenId: mist, label: 'Fog' },
+      { type: 'token.setColorScheme', mode: 'single' }
+    ]);
+    const r = await review(s, 'c_x');
+    for (const pick of [{ tokens: ['color.accent'] }, { tokens: ['color.accent'], colorScheme: true }]) {
+      const refused = await s.checkVariation(r.stamp, pick, 'Bold');
+      expect(refused.ok).toBe(false);
+      expect(refused.message).toMatch(/would undo a change made to it here since the two branched\./);
+      expect(refused.message).not.toContain('Palettes');
+    }
+  });
+
   it('asks for the palettes to pick a style whose dark colour, changed here, comes with them', async () => {
     const { dir, s } = await variations();
     // Both start with a dark palette; c_x's accent follows its surface; c_a gave the surface another dark colour, then

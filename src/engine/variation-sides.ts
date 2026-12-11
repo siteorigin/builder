@@ -4,10 +4,9 @@
  * change, one made only on the canvas's branch since, or one made on both. Pure, and worked out from the designs alone.
  */
 import { DESIGN_DOMAINS, type DesignDiff, type SectionChange } from '@shared/design-diff';
-import { darkFromPalettes } from '@shared/variation-adopt';
 import type { VariationSide, VariationSides } from '@shared/variation-adopt';
 import type { PageDoc, TokensDoc } from '@shared/types';
-import { diffDesign, type DesignSide } from './design-diff';
+import { diffDesign, keptDarkColours, type DesignSide } from './design-diff';
 import { sameValue } from './restore';
 import { subtreeIds } from './tree';
 
@@ -70,16 +69,18 @@ export function variationSides(base: DesignSide, source: DesignSide, destination
   const withDark = darkOn(source);
   // A style taken from a variation that doesn't define it, where the site does, goes with its dark colour too.
   const takesDark = (id: string) => withDark || (!defines(source, id) && defines(destination, id));
-  // What a side changed of each style, as taking it takes it: its dark colour only where that goes with it, and never
-  // where the dark colours differ because the side turned its dark palette on or off (an edit to one is in its entry).
-  const changed = (by: DesignDiff) => {
-    const mode = darkFromPalettes(by);
-    return new Set(
-      DESIGN_DOMAINS.flatMap((d) => by.tokens[d].filter((t) => t.scheme !== 'dark' || (takesDark(t.id) && !mode)).map((t) => t.id))
-    );
+  // What a side changed of each style, as taking it takes it: its light value as shown, and its dark colour as kept
+  // (followed through its links, whichever palettes the side shows) only where that goes with it.
+  const darkBase = keptDarkColours(base);
+  const changed = (by: DesignDiff, side: DesignSide) => {
+    const out = new Set(DESIGN_DOMAINS.flatMap((d) => by.tokens[d].filter((t) => t.scheme !== 'dark').map((t) => t.id)));
+    const dark = keptDarkColours(side);
+    for (const id of new Set([...darkBase.keys(), ...dark.keys()]))
+      if (takesDark(id) && !sameValue(darkBase.get(id), dark.get(id))) out.add(id);
+    return out;
   };
-  const tokensS = changed(bySource);
-  const tokensD = changed(byDestination);
+  const tokensS = changed(bySource, source);
+  const tokensD = changed(byDestination, destination);
   const set = (side: DesignSide, id: string) => !sameValue(entry(base.tokens, id, takesDark(id)), entry(side.tokens, id, takesDark(id)));
   for (const id of tokenIds(diff)) tokens[id] = sideOf(tokensS.has(id) || set(source, id), tokensD.has(id) || set(destination, id));
   // Ticking the palettes turns a dark palette on here with the variation's whole dark palette, so then one changed while

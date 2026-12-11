@@ -1089,6 +1089,22 @@ describe('which branch made each change since both started (#5437)', () => {
       { type: 'token.setColorScheme', mode: 'single' }
     ]);
     expect(sides(base, source, edited).tokens['color.brand']).toBe('both');
+    // Nor turning it on, from one palette.
+    const single = site();
+    const on = apply(single, [{ type: 'token.setColorScheme', mode: 'system' }]);
+    const lighter = apply(single, [{ type: 'token.set', tokenId: 'color.brand', value: '#0b3d2e' }]);
+    expect(sides(single, lighter, on).tokens['color.brand']).toBe('source');
+  });
+
+  it('counts a dark colour a style follows through a link, changed here, against the style', () => {
+    const base = apply(site(), [
+      { type: 'token.setColorScheme', mode: 'system' },
+      { type: 'token.set', tokenId: 'color.accent', scheme: 'dark', value: { token: 'color.surface' } }
+    ]);
+    const destination = apply(base, [{ type: 'token.set', tokenId: 'color.surface', scheme: 'dark', value: '#202830' }]);
+    const source = apply(base, [{ type: 'token.set', tokenId: 'color.accent', value: '#e07a1f' }]);
+    expect(sides(base, source, destination).tokens['color.accent']).toBe('both');
+    expect(sides(base, source, base).tokens['color.accent']).toBe('source');
   });
 
   it('counts a dark colour toward a style only when the variation shows a dark palette, as only then is it taken', () => {
