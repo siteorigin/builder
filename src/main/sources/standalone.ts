@@ -617,31 +617,17 @@ function recordOf(manifest: Record<string, unknown>): ScheduledRecord | null {
   if (!r || typeof r !== 'object' || !Array.isArray(r.live) || !r.live.every((id) => typeof id === 'string')) return null;
   if (typeof r.at !== 'number' || !Number.isFinite(r.at) || typeof r.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(r.day)) return null;
   if (r.externalIds !== undefined && !isStrings(r.externalIds)) return null;
-  if (r.held !== undefined && (!Array.isArray(r.held) || !r.held.every((f) => typeof f === 'string' && isLibraryPath(f)))) return null;
-  return {
-    live: [...r.live].sort(),
-    at: r.at,
-    day: r.day,
-    ...(r.externalIds ? { externalIds: r.externalIds } : {}),
-    ...(r.held ? { held: [...r.held].sort() } : {})
-  };
+  return { live: [...r.live].sort(), at: r.at, day: r.day, ...(r.externalIds ? { externalIds: r.externalIds } : {}) };
 }
 
 /**
  * The library files held back in siteorigin/draft-assets/ for scheduled entries (#5510) that the website `live` now
- * uses (libraryFilesUsed, of what the generator made of it: `site`), put back in static/assets/: its records' files and
- * those the publication recorded holding (`held`, a download an entry links to by its address among them, which the
- * library leaves out). One a page loads that is neither there nor held stops the run before it writes anything: the
- * entry would go out without it.
+ * uses (libraryFilesUsed, of what the generator made of it: `site`), put back in static/assets/. One a page loads that
+ * is neither there nor held stops the run before it writes anything: the entry would go out without it.
  */
-async function dueHeldFiles(
-  dir: string,
-  live: ProjectState,
-  site: ReadonlyMap<string, string>,
-  held: readonly string[]
-): Promise<PlannedWrite[]> {
+async function dueHeldFiles(dir: string, live: ProjectState, site: ReadonlyMap<string, string>): Promise<PlannedWrite[]> {
   // Read at once, while the moment the run publishes for is the schedule's.
-  const { named, kept } = libraryFilesUsed(live, site, held);
+  const { named, kept } = libraryFilesUsed(live, site);
   const out: PlannedWrite[] = [];
   const missing = (file: string) =>
     new SyncCliError(
@@ -743,18 +729,9 @@ export async function publishDue(
     live: due,
     at: scheduledMoment(docs, now),
     day: today,
-    ...(record.externalIds ? { externalIds } : {}),
-    ...(record.held ? { held: record.held } : {})
+    ...(record.externalIds ? { externalIds } : {})
   };
-  const writes = await siteWrites(
-    dir,
-    changed,
-    gone,
-    live,
-    log,
-    () => atScheduleMoment(now, () => dueHeldFiles(dir, live, after, record.held ?? [])),
-    next
-  );
+  const writes = await siteWrites(dir, changed, gone, live, log, () => atScheduleMoment(now, () => dueHeldFiles(dir, live, after)), next);
   // Pictures first, then the pages that show them, the taken-away pages after, and the list of generated files last.
   const ordered = [
     ...writes.filter((w) => w.data instanceof Uint8Array),

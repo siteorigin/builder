@@ -24,14 +24,9 @@ import { GENERATED_DIR, defFile } from '@shared/component-paths';
  * never by what the search index, the icon module's list of every SVG fit to be an icon, or a browsed listing's words
  * and values say. `kept`: what else it keeps, though no page may load it: the copies of those items, and a file whose
  * name a file spells only as the start of a longer one. A library file's name carries its hash, so no other text names
- * it. `extra`: files of no record of the site's to judge the same way (a download a published entry links to by its
- * address alone, which the library leaves out).
+ * it.
  */
-export function libraryFilesUsed(
-  site: ProjectState,
-  generated: ReadonlyMap<string, string>,
-  extra: Iterable<string> = []
-): { named: Set<string>; kept: Set<string> } {
+export function libraryFilesUsed(site: ProjectState, generated: ReadonlyMap<string, string>): { named: Set<string>; kept: Set<string> } {
   const browse = new Set(browsingCollections(site).map((id) => `${RUNTIME_DIR}/${browseIndexFile(id)}`));
   const code = new Set(Object.values(site.components).flatMap((d) => (d.kind === 'code' ? [defFile(d)] : [])));
   const texts: string[] = [];
@@ -46,11 +41,10 @@ export function libraryFilesUsed(
   }
   // Every library file's name the files spell, read once, as the app's NameMatcher reads them.
   const base = (file: string) => file.slice(file.lastIndexOf('/') + 1);
-  const others = [...extra];
-  const files = [
-    ...Object.values(site.assets.assets).flatMap((a) => [a.file, ...(Array.isArray(a.variants) ? a.variants.map((v) => v?.file) : [])]),
-    ...others
-  ];
+  const files = Object.values(site.assets.assets).flatMap((a) => [
+    a.file,
+    ...(Array.isArray(a.variants) ? a.variants.map((v) => v?.file) : [])
+  ]);
   const matcher = new NameMatcher(new Set(files.filter((f): f is string => typeof f === 'string').map(base)));
   for (const t of texts) matcher.scan(t);
   // What a file loads (the website breaks without it) is its name whole; what the app keeps a file for (namesAsset in
@@ -76,9 +70,6 @@ export function libraryFilesUsed(
       } else if (spelled(v?.file)) kept.add(v.file);
     }
   }
-  for (const file of others)
-    if (whole(file)) named.add(file);
-    else if (spelled(file)) kept.add(file);
   for (const file of named) kept.delete(file);
   return { named, kept };
 }

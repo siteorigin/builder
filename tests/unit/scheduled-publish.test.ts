@@ -448,13 +448,7 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
     // With the moment and day the files were made for (no scheduled post's time has come), for the next run to make
     // them again as they were.
     const record = manifestOf(site)[SCHEDULED_KEY];
-    // And the files it holds, for a run to check what it puts back against.
-    expect(record).toEqual({
-      live: [],
-      at: expect.any(Number),
-      day: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
-      held: [KILN_FILE, WHEEL_FILE]
-    });
+    expect(record).toEqual({ live: [], at: expect.any(Number), day: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
     expect(record.at).toBe(0);
     // Nothing else of the project's own setup goes with it: no `npm run sync`, no sources.
     expect(JSON.parse(readFileSync(join(site, 'package.json'), 'utf8')).scripts?.sync).toBeUndefined();
@@ -508,12 +502,7 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
     for (const rel of ['src/routes/blog/+page.svelte', 'static/sitemap.xml', 'static/rss.xml', 'static/llms.txt', SEARCH])
       expect(readFileSync(join(site, rel), 'utf8'), rel).toContain(rel === 'static/sitemap.xml' ? SLUG : TITLE);
     expect(readFileSync(join(site, KILN_FILE), 'utf8')).toBe(KILN_SVG);
-    expect(manifestOf(site)[SCHEDULED_KEY]).toEqual({
-      live: ['en_kiln'],
-      at,
-      day: todayDate(new Date(at + 1000)),
-      held: [KILN_FILE, WHEEL_FILE]
-    });
+    expect(manifestOf(site)[SCHEDULED_KEY]).toEqual({ live: ['en_kiln'], at, day: todayDate(new Date(at + 1000)) });
     expect(manifestOf(site).files[PAGE]).toBeDefined();
     expect(saying(site, DRAFT_PHRASE)).toEqual([]);
     // Run again, or later, it has nothing more to do.
@@ -611,6 +600,29 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
     expect(tree(site)).toEqual(before);
   });
 
+  it('publishes nothing when something other than folders lies on the way to a file it shows', async () => {
+    const at = Date.now() + 30 * 86_400_000;
+    const dir = await project(at);
+    const { c, repo } = await open(dir);
+    await repo.init();
+    expect(await c.preparePublication()).toMatchObject({ ok: true });
+    const site = await checkout(repo);
+    // A file where the library's folder goes: the held picture has nowhere to go back to.
+    rmSync(join(site, 'static/assets'), { recursive: true, force: true });
+    writeFileSync(join(site, 'static/assets'), 'not a folder');
+    const synced = await readSyncFile(site);
+    registerSyncPacks(synced.themes, synced.kept);
+    const before = tree(site);
+    try {
+      await expect(publishDue(site, { now: at })).rejects.toThrow(
+        `${KILN_FILE}, which the website uses once the scheduled entries due now`
+      );
+    } finally {
+      registerPacks(listThemes());
+    }
+    expect(tree(site)).toEqual(before);
+  });
+
   it('publishes when a waiting post only spells the ID of a library item it doesn’t show, whose file is missing', async () => {
     const dir = await project(Date.now() + 30 * 86_400_000);
     const assets = JSON.parse(readFileSync(join(dir, 'siteorigin/assets.json'), 'utf8'));
@@ -623,47 +635,24 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
     expect(await c.preparePublication()).toMatchObject({ ok: true });
   });
 
-  it('holds a download a waiting post links to by its address alone, and never a file a record places outside the library', async () => {
+  it('never moves a file a record places outside the library', async () => {
     const at = Date.now() + 30 * 86_400_000;
     const dir = await project(at, true, true);
-    const GUIDE = 'static/assets/guide-88888888.pdf';
-    const ESCAPE = 'static/assets/../escape/kiln-99999999.svg';
     const assets = JSON.parse(readFileSync(join(dir, 'siteorigin/assets.json'), 'utf8'));
-    assets.assets.guide = { ...image('guide', 'Guide', GUIDE, '%PDF-1.4'), mime: 'application/pdf', kind: 'document' };
     // A record edited by hand to a path that leads out of static/assets/, named by a later scheduled post.
-    assets.assets.escape = image('escape', 'Escape', ESCAPE, KILN_SVG);
+    assets.assets.escape = image('escape', 'Escape', 'static/assets/../escape/kiln-99999999.svg', KILN_SVG);
     writeFileSync(join(dir, 'siteorigin/assets.json'), JSON.stringify(assets, null, 2));
-    writeFileSync(join(dir, GUIDE), '%PDF-1.4');
     mkdirSync(join(dir, 'static/escape'), { recursive: true });
     writeFileSync(join(dir, 'static/escape/kiln-99999999.svg'), KILN_SVG);
-    const entry = (id: string) => join(dir, `siteorigin/collections/posts/entries/${id}.json`);
-    const set = (id: string, excerpt: string) =>
-      writeFileSync(entry(id), JSON.stringify({ ...JSON.parse(readFileSync(entry(id), 'utf8')), excerpt }, null, 2));
-    set('en_kiln', 'Read /assets/guide-88888888.pdf before you come.');
-    set('en_wheel', 'escape');
+    const entry = join(dir, 'siteorigin/collections/posts/entries/en_wheel.json');
+    writeFileSync(entry, JSON.stringify({ ...JSON.parse(readFileSync(entry, 'utf8')), excerpt: 'escape' }, null, 2));
     const { c, repo } = await open(dir);
     await repo.init();
     expect(await c.preparePublication()).toMatchObject({ ok: true });
-    const site = await checkout(repo);
-    expect(existsSync(join(site, GUIDE))).toBe(false);
-    expect(readFileSync(join(site, 'siteorigin/draft-assets/guide-88888888.pdf'), 'utf8')).toBe('%PDF-1.4');
     // It stays where it is, and nothing is moved anywhere a path like it leads.
-    expect([...tree(site).keys()].filter((rel) => rel.includes('kiln-99999999'))).toEqual(['static/escape/kiln-99999999.svg']);
-    const synced = await readSyncFile(site);
-    registerSyncPacks(synced.themes, synced.kept);
-    try {
-      // Its held copy gone, the post's link would lead nowhere: nothing is published.
-      const bare = temp('bare');
-      cpSync(site, bare, { recursive: true });
-      rmSync(join(bare, 'siteorigin/draft-assets/guide-88888888.pdf'));
-      const before = tree(bare);
-      await expect(publishDue(bare, { now: at })).rejects.toThrow(`${GUIDE}, which the website uses once the scheduled entries due now`);
-      expect(tree(bare)).toEqual(before);
-      await publishDue(site, { now: at });
-    } finally {
-      registerPacks(listThemes());
-    }
-    expect(readFileSync(join(site, GUIDE), 'utf8')).toBe('%PDF-1.4');
+    expect([...tree(await checkout(repo)).keys()].filter((rel) => rel.includes('kiln-99999999'))).toEqual([
+      'static/escape/kiln-99999999.svg'
+    ]);
   });
 
   it('carries nothing of it once no scheduled post is waiting for its time', async () => {
