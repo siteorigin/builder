@@ -622,20 +622,20 @@ function recordOf(manifest: Record<string, unknown>): ScheduledRecord | null {
 
 /**
  * The library files held back in siteorigin/draft-assets/ for scheduled entries (#5510) that the website `live` now
- * uses (libraryFilesUsed, of what the generator made of it: `site`), put back in static/assets/. One the website uses
- * that is neither there nor held stops the run before it writes anything: the entry would go out without it.
+ * uses (libraryFilesUsed, of what the generator made of it: `site`), put back in static/assets/. One a page loads that
+ * is neither there nor held stops the run before it writes anything: the entry would go out without it.
  */
 async function dueHeldFiles(dir: string, live: ProjectState, site: ReadonlyMap<string, string>): Promise<PlannedWrite[]> {
-  const used = libraryFilesUsed(live, site);
+  const { named, kept } = libraryFilesUsed(live, site);
   const out: PlannedWrite[] = [];
-  for (const file of [...used].sort()) {
+  for (const file of [...named, ...kept].sort()) {
     if (!isLibraryPath(file) || (await fs.lstat(await inside(dir, file)).catch(() => null))) continue;
     const bytes = await readHeld(dir, file);
-    if (!bytes)
+    if (bytes) out.push({ rel: file, data: bytes });
+    else if (named.has(file))
       throw new SyncCliError(
         `${file}, which the website uses once the scheduled entries due now are on it, is missing, so nothing was published. Put it back in the project's Assets in SiteOrigin Builder and publish the website again.`
       );
-    out.push({ rel: file, data: bytes });
   }
   return out;
 }

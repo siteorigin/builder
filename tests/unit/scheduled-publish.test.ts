@@ -352,7 +352,7 @@ describe('which library files a website uses', () => {
     };
     site.assets.assets.wheel = image('wheel', 'Wheel', WHEEL_FILE, WHEEL_SVG);
     site.assets.assets.glaze = image('glaze', 'Glaze', DRAFT_FILE, DRAFT_SVG);
-    const used = (files: Record<string, string>) => [...libraryFilesUsed(site, new Map(Object.entries(files)))].sort();
+    const used = (files: Record<string, string>) => [...libraryFilesUsed(site, new Map(Object.entries(files))).named].sort();
     // A page's address, its copy in a srcset, and nothing a page merely mentions.
     expect(
       used({ 'src/routes/+page.svelte': '<img src="/assets/kiln-33333333.svg" srcset="/assets/kiln-33333333-640.svg 640w"> glaze' })
@@ -362,6 +362,17 @@ describe('which library files a website uses', () => {
       used({
         'src/lib/siteorigin/runtime/search-index.js': 'export default [{"text":"/assets/kiln-33333333.svg"}]',
         'src/lib/siteorigin/runtime/icons.js': 'export const x = 1;\nexport const ASSET_ICONS = {"wheel":"/assets/wheel-55555555.svg"};'
+      })
+    ).toEqual([]);
+    // An address inside another, as a site at an address ending in /assets writes it.
+    expect(used({ 'src/routes/+layout.svelte': '<meta content="https://pottery.example/assets/assets/kiln-33333333.svg">' })).toEqual([
+      KILN_FILE
+    ]);
+    // A browsed listing's words and values load nothing.
+    expect(
+      used({
+        'src/routes/blog/+page.svelte':
+          '<script>\n\tconst so_browse_0 = [{"id":"a","i":0,"values":{"k":"/assets/kiln-33333333.svg"}}];\n</script>'
       })
     ).toEqual([]);
     // An SVG shown as an icon, wherever it is shown.
