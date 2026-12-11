@@ -327,6 +327,10 @@ describe('an Airtable table', () => {
       `see https://img.example/fit?w=1&url=${encodeURIComponent(PATH_SIGNED_STAND_IN)}!`
     );
     expect(unsignedText(`See ${signed}!`)).toBe(`See ${PATH_SIGNED_STAND_IN}!`);
+    const twice = (u: string) => encodeURIComponent(encodeURIComponent(u));
+    expect(unsignedText(`https://img.example/fit?u=${twice(signed)}&w=1`)).toBe(
+      `https://img.example/fit?u=${twice(PATH_SIGNED_STAND_IN)}&w=1`
+    );
     // An address that only names Airtable's host in its path is its own.
     const plain = 'https://example.com/archive//airtableusercontent.com/ref?x=1';
     expect(unsignedText(plain)).toBe(plain);

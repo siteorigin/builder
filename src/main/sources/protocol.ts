@@ -557,12 +557,16 @@ function withoutNestedPathSigned(url: string, depth = 0): string | null {
   if (!read || depth >= NESTED_DEPTH) return null;
   let changed = false;
   const parts = read.parts.map((p) => {
-    const value = paramValue(p);
+    let value = paramValue(p);
+    // One encoded twice is read as the address it names, and written back encoded twice.
+    const twice = /^(?:https?%3A)?%2F%2F/i.test(value);
+    if (twice) value = paramValue(`=${value}`);
     if (!/^(?:https?:)?\/\//i.test(value)) return p;
     const inner = pathSigned(value) ? PATH_SIGNED_STAND_IN : withoutNestedPathSigned(value, depth + 1);
     if (inner === null) return p;
     changed = true;
-    return `${p.split('=')[0]}=${encodeURIComponent(inner.replace(LONE_SURROGATE, '\uFFFD'))}`;
+    const once = encodeURIComponent(inner.replace(LONE_SURROGATE, '\uFFFD'));
+    return `${p.split('=')[0]}=${twice ? encodeURIComponent(once) : once}`;
   });
   return changed ? `${read.base}?${parts.map((p, i) => `${read.seps[i]}${p}`).join('')}${read.rest}` : null;
 }
