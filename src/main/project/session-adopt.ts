@@ -12,6 +12,7 @@
 import type { ProjectState, TokenDef } from '@shared/types';
 import type { DesignSide } from '@engine/design-diff';
 import { diffDesign } from '@engine/design-diff';
+import { DESIGN_DOMAINS } from '@shared/design-diff';
 import { adoptPicked, adoptWhole, carriedOverEdits, wholeOnlyChanges } from '@engine/adopt-variation';
 import { variationSides } from '@engine/variation-sides';
 import { EngineError } from '@engine/tree';
@@ -411,7 +412,7 @@ function overwrittenStyle(source: ProjectState, current: ProjectState, id: strin
   const diff = diffDesign(sideOf(current), sideOf(source));
   const take = listedStyleChanges(diff, id).length
     ? `Tick ${quoted(label)} as well to take it anyway, or leave out what needs it.`
-    : darkFromPalettes(diff)
+    : darkFromPalettes(diff) && DESIGN_DOMAINS.some((d) => diff.tokens[d].some((t) => t.id === id && t.scheme === 'dark'))
       ? `Tick “Palettes” as well to take ${quoted(from)}’s dark colours, ${quoted(label)}’s among them, or leave out what needs it.`
       : `${quoted(label)} looks the same in both, so it has no change of its own to tick: leave out what needs it.`;
   return `What was picked needs the ${quoted(label)} style as ${quoted(from)} has it, which would undo a change made to it here since the two branched. ${take}`;

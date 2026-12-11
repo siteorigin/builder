@@ -1078,6 +1078,19 @@ describe('which branch made each change since both started (#5437)', () => {
     expect(sides(base, source, destination).tokens['color.brand']).toBe('source');
   });
 
+  it('never counts the dark colours a side shows differently by turning its dark palette off as edits to its styles', () => {
+    const base = apply(site(), [{ type: 'token.setColorScheme', mode: 'system' }]);
+    const destination = apply(base, [{ type: 'token.setColorScheme', mode: 'single' }]);
+    const source = apply(base, [{ type: 'token.set', tokenId: 'color.brand', value: '#0b3d2e' }]);
+    expect(sides(base, source, destination).tokens['color.brand']).toBe('source');
+    // A dark colour it changed before turning the palette off still counts.
+    const edited = apply(base, [
+      { type: 'token.set', tokenId: 'color.brand', scheme: 'dark', value: '#010203' },
+      { type: 'token.setColorScheme', mode: 'single' }
+    ]);
+    expect(sides(base, source, edited).tokens['color.brand']).toBe('both');
+  });
+
   it('counts a dark colour toward a style only when the variation shows a dark palette, as only then is it taken', () => {
     const base = site();
     // A dark Brand saved here while the dark palette was on; the variation, with one palette, changes the light Brand.
@@ -1190,5 +1203,8 @@ describe('which branch made each change since both started (#5437)', () => {
     expect(carriedOverEdits(base, structuredClone(current), current, ['color.surface', 'color.brand'])).toEqual([]);
     // With the palettes picked, turning a dark palette on here, their dark colours decide Brand's: only the light counts.
     expect(carriedOverEdits(base, current, dark, ['color.surface', 'color.brand'], true)).toEqual(['color.surface']);
+    // Not where its dark palette is on already: the palettes then leave its dark colours as they are.
+    const on = apply(current, [{ type: 'token.setColorScheme', mode: 'system' }]);
+    expect(carriedOverEdits(base, on, dark, ['color.brand'], true)).toEqual(['color.brand']);
   });
 });

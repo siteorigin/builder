@@ -580,6 +580,16 @@ describe('choosing changes made since two branches started (#5437)', () => {
       }
     } as unknown as HistoryFile;
     expect(commonBase(apart, 'c_c', 'c_d')).toBeNull();
+    // So too one generation down.
+    const below = {
+      branches: {
+        ...apart.branches,
+        c_e: { base: 'r_3', head: 'r_6', parent: 'c_c', fromHead: true },
+        c_f: { base: 'r_5', head: 'r_7', parent: 'c_d', fromHead: true }
+      }
+    } as unknown as HistoryFile;
+    expect(commonBase(below, 'c_e', 'c_f')).toBeNull();
+    expect(commonBase(below, 'c_e', 'c_b')).toBe('r_2');
     // Kept as read back only with a parent, and only as true.
     const ref = (c: string) => c.repeat(64);
     const read = usableDesignStates({
@@ -655,7 +665,8 @@ describe('choosing changes made since two branches started (#5437)', () => {
       /needs the “[^”]+” style as “Bold” has it, .* Tick “Palettes” as well to take “Bold”’s dark colours, “[^”]+”’s among them, or leave out what needs it\.$/
     );
     // With the palettes ticked, their dark colours are the choice made.
-    expect(await s.checkVariation(r.stamp, { tokens: ['color.accent'], colorScheme: true }, 'Bold')).toMatchObject({ ok: true });
+    expect(await s.adoptVariation(r.stamp, { tokens: ['color.accent'], colorScheme: true }, 'Bold')).toMatchObject({ ok: true });
+    expect(s.state.tokens.darkOverrides?.['color.surface']).not.toBe('#101820');
   });
 });
 

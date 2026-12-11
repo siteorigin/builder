@@ -4,6 +4,7 @@
  * change, one made only on the canvas's branch since, or one made on both. Pure, and worked out from the designs alone.
  */
 import { DESIGN_DOMAINS, type DesignDiff, type SectionChange } from '@shared/design-diff';
+import { darkFromPalettes } from '@shared/variation-adopt';
 import type { VariationSide, VariationSides } from '@shared/variation-adopt';
 import type { PageDoc, TokensDoc } from '@shared/types';
 import { diffDesign, type DesignSide } from './design-diff';
@@ -69,9 +70,14 @@ export function variationSides(base: DesignSide, source: DesignSide, destination
   const withDark = darkOn(source);
   // A style taken from a variation that doesn't define it, where the site does, goes with its dark colour too.
   const takesDark = (id: string) => withDark || (!defines(source, id) && defines(destination, id));
-  // What a side changed of each style, as taking it takes it: its dark colour only where that goes with it.
-  const changed = (by: DesignDiff) =>
-    new Set(DESIGN_DOMAINS.flatMap((d) => by.tokens[d].filter((t) => t.scheme !== 'dark' || takesDark(t.id)).map((t) => t.id)));
+  // What a side changed of each style, as taking it takes it: its dark colour only where that goes with it, and never
+  // where the dark colours differ because the side turned its dark palette on or off (an edit to one is in its entry).
+  const changed = (by: DesignDiff) => {
+    const mode = darkFromPalettes(by);
+    return new Set(
+      DESIGN_DOMAINS.flatMap((d) => by.tokens[d].filter((t) => t.scheme !== 'dark' || (takesDark(t.id) && !mode)).map((t) => t.id))
+    );
+  };
   const tokensS = changed(bySource);
   const tokensD = changed(byDestination);
   const set = (side: DesignSide, id: string) => !sameValue(entry(base.tokens, id, takesDark(id)), entry(side.tokens, id, takesDark(id)));
