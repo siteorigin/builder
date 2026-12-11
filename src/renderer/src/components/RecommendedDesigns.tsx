@@ -161,7 +161,7 @@ function RecommendedCard({
         {variation && (
           <span className="finder-rec-style" id={styleId}>
             <StyleMini swatches={variation.swatches} className="finder-rec-swatch" />
-            <span>In its {variation.name} style</span>
+            <span className="finder-rec-style-name">In its {variation.name} style</span>
           </span>
         )}
         {d.rationale && (
