@@ -3144,12 +3144,18 @@ export class Orchestrator extends ConversationStore {
      */
     const minimal = capabilities.prompt === 'minimal';
     /**
-     * A run's tools as they go out (#2072): those that stay as they are first, for a provider's cache. A small model's
-     * keep their own order, which puts the tools it should reach for first.
+     * The tools the run's last request went out with, in their order (#5497): the next keeps them where they were and
+     * adds what is new after them, so a server's prefix cache reads back all it can. Set as a request is sent, and
+     * cleared when the run narrows to other tools before its first answer.
+     */
+    let sentOrder: string[] = [];
+    /**
+     * A run's tools as they go out (#2072): those that stay as they are first, for a provider's cache, a small model's
+     * too (#5497), then those made from the project; from the second request on, those already sent where they were.
      */
     const wireTools = (run: RunTools): { tools: ToolDefinition[]; stableTools?: number } => {
       const tools = minimal ? run.tools.map((t) => (t.brief ? { ...t, description: t.brief } : t)) : run.tools;
-      return run.focused ? { tools } : wireOrder(tools);
+      return wireOrder(tools, sentOrder, [...requested], run.widenable);
     };
     /** Set on the first turn, before any call, when the model's window cannot hold the request beside the general tools. */
     let onlyFocused = false;
@@ -3401,13 +3407,13 @@ export class Orchestrator extends ConversationStore {
      * The groups this step could be given and has not been (#2342): those whose tools the run would have with every group
      * it may be given open, and does not have now, or has with other parameters (SCHEMA_GROUPS, #3863).
      */
-    const groupMenu = (actual: RunTools): ToolGroup[] => {
+    const groupMenu = (actual: RunTools): { menu: ToolGroup[]; probe?: RunTools } => {
       const closed = TOOL_GROUPS.filter((g) => groupPossible(g) && !groupOpen(g));
-      if (!closed.length) return [];
+      if (!closed.length) return { menu: [] };
       const probe = buildTools(groupPossible);
       // A group that changes a tool the run has (its schema, as the page tool's blocks or open_in_editor's import views)
       // is told by that tool's parameters, with that group alone opened: another group may change the same tool.
-      return closed.filter((g) => {
+      const menu = closed.filter((g) => {
         if (!changesTools(actual, probe, GROUP_TOOLS[g])) return false;
         if (!SCHEMA_GROUPS.has(g)) return addsTools(actual, probe, GROUP_TOOLS[g]);
         const alone = new Set<ToolGroup>([g, ...(GROUP_IMPLIES[g] ?? [])]);
@@ -3417,6 +3423,7 @@ export class Orchestrator extends ConversationStore {
           GROUP_TOOLS[g]
         );
       });
+      return { menu, probe };
     };
     /** Re-chosen each turn, because the user can widen a selection run to the whole site part way through, and the model can ask for more. */
     const runTools = (): RunTools => {
@@ -3427,8 +3434,17 @@ export class Orchestrator extends ConversationStore {
         const { describer: _describer, ...kept } = actual;
         return { ...kept, tools: actual.tools.filter((t) => REBUILD_TOOLS.includes(t.name as ToolName)), rebuild };
       }
-      const menu = groupMenu(actual);
-      return menu.length ? { ...actual, tools: [...actual.tools, requestToolsTool(menu, !!actual.focused || constrainedJson)] } : actual;
+      const { menu, probe } = groupMenu(actual);
+      if (!menu.length || !probe) return actual;
+      // The tools the run has that a group on the menu would change, directly or through what it brings (#5497): they go
+      // out after those that stay as they are, so opening it changes the request only from there.
+      const opened = new Map(probe.tools.map((t) => [t.name, JSON.stringify(t)]));
+      const widenable = actual.tools.filter((t) => opened.has(t.name) && opened.get(t.name) !== JSON.stringify(t)).map((t) => t.name);
+      return {
+        ...actual,
+        tools: [...actual.tools, requestToolsTool(menu, !!actual.focused || constrainedJson)],
+        ...(widenable.length ? { widenable } : {})
+      };
     };
     let current = runTools();
     const macros = newMacroMemory();
@@ -6207,6 +6223,7 @@ export class Orchestrator extends ConversationStore {
         // first call, so no call in the history names a tool that is no longer offered.
         if (budget.overflow && turns === 1 && caps.contextWindowKnown && narrowTools()) {
           current = runTools();
+          sentOrder = [];
           ({ tools, stableTools } = wireTools(current));
           // The list says where the rest are with the tools it now has.
           requestItem.text = requestMessage();
@@ -6319,6 +6336,7 @@ export class Orchestrator extends ConversationStore {
             const learnCall: CallContext = { call: 'turn', provider: ad.provider, requestIndex: ++requests, step: turns, attempt };
             // A teacher's request its target could not take is refused as the target's adapter refuses it.
             const refused = teacher ? teacherRefusal(teacher, request) : null;
+            if (!refused) sentOrder = tools.map((t) => t.name);
             const send = (note?: (n: AdapterNote) => void): AsyncIterable<ModelEvent> =>
               refused
                 ? (async function* () {
@@ -6466,6 +6484,8 @@ export class Orchestrator extends ConversationStore {
             if (beforeRefusals) restoreHistory(beforeRefusals);
             turns--;
             current = runTools();
+            // The refused request's order holds nothing a server kept: the small tools start their own.
+            sentOrder = [];
             requestItem.text = requestMessage();
             msg.text = finalText;
             this.emitText(run, msg);

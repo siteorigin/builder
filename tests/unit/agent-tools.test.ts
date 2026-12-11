@@ -1755,20 +1755,24 @@ describe('update_site_brand', () => {
         // The page tool, which types each component and collection the site has, and the brand tool, which lists its
         // fonts, come after the tools that stay as they are.
         const names = first.tools.map((t) => t.name);
-        if (caps.contextWindowTokens) {
-          // A small model's tools keep their own order, the page tool first: it reaches for what comes first.
-          for (const r of requests) expect(r.stableTools).toBeUndefined();
-          expect(names[0]).toBe('upsert_page_with_sections');
-        } else {
-          expect(first.stableTools).toBeGreaterThan(5);
-          expect(names.slice(first.stableTools)).toEqual(expect.arrayContaining(['upsert_page_with_sections', 'update_site_brand']));
+        expect(first.stableTools).toBeGreaterThan(5);
+        expect(names.slice(first.stableTools)).toEqual(expect.arrayContaining(['upsert_page_with_sections', 'update_site_brand']));
+        if (small) {
+          // A small model's tools go out in the same order (#5497), the page tool after those that stay as they are; the
+          // groups it opened come after everything its first request sent, which keeps its place.
+          const opening = adapter.requests[0];
+          expect(opening.stableTools).toBe(first.stableTools);
+          expect(JSON.stringify(first.tools.slice(0, opening.tools.length - 1))).toBe(JSON.stringify(opening.tools.slice(0, -1)));
+          expect(names.slice(opening.tools.length - 1)).toEqual(
+            expect.arrayContaining(['upsert_managed_component', 'define_collection', 'upsert_collection_entry'])
+          );
+        } else
           expect(names.slice(0, first.stableTools)).toEqual(
             expect.arrayContaining(['upsert_managed_component', 'define_collection', 'upsert_collection_entry'])
           );
-          for (const r of requests.slice(1)) {
-            expect(r.stableTools).toBe(first.stableTools);
-            expect(JSON.stringify(r.tools.slice(0, r.stableTools))).toBe(JSON.stringify(first.tools.slice(0, first.stableTools)));
-          }
+        for (const r of requests.slice(1)) {
+          expect(r.stableTools).toBe(first.stableTools);
+          expect(JSON.stringify(r.tools.slice(0, r.stableTools))).toBe(JSON.stringify(first.tools.slice(0, first.stableTools)));
         }
         for (const r of requests.slice(1)) expect(r.system.slice(0, r.stableSystem)).toBe(first.system.slice(0, first.stableSystem));
         // What changed did change, after those parts: the page tool can place the new component, and the instructions
@@ -2712,15 +2716,17 @@ describe('selection tools', () => {
     expect((hero.props.primaryLink as LinkValue).type).toBe('page');
     expect(hero.variants?.tone).toBe('muted');
     expect(nodeAt(session.state, 1).props).toEqual(before);
-    // The hero has an image, so it can also look up assets and ask which one to use; it has no list.
+    // The hero has an image, so it can also look up assets and ask which one to use; it has no list. The style tool goes
+    // after the tools that stay as they are, as the advanced styles request_tools offers would widen it (#5497).
     expect(adapter.requests[0].tools.map((t) => t.name)).toEqual([
       'update_selected_props',
-      'style_selected_element',
       'request_wider_scope',
       'search_assets',
       'request_clarification',
+      'style_selected_element',
       'request_tools'
     ]);
+    expect(adapter.requests[0].stableTools).toBe(4);
     // A constrained model reads the image rules beside the tools it uses for them.
     const prompt = adapter.requests[0].system + envelopeInstructions(adapter.requests[0].tools);
     expect(prompt).toContain('An image is set by its assetId');
