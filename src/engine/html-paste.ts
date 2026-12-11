@@ -93,17 +93,20 @@ const MARKUP =
   /<(?:section|div|header|footer|nav|main|article|aside|h[1-6]|p|ul|ol|li|a|button|img|figure|blockquote|hr|html|body)(?:\s(?:[^<>"']|"[^"]*"|'[^']*')*)?\/?>/i;
 /** A whole opening tag of any element, as a snippet starts. */
 const OPENS = /^(?:<!doctype\s[^>]*>\s*)?<[a-z][a-z0-9-]*(?:\s(?:[^<>"']|"[^"]*"|'[^']*')*)?\/?>/i;
-/** An end tag, with its element's name. */
-const END_TAG = /<\/([a-z][a-z0-9-]*)\s*>/gi;
-/** A whole tag of an element that has no end tag. */
-const VOID_TAG = /<(?:img|hr|br)(?:\s(?:[^<>"']|"[^"]*"|'[^']*')*)?\/?>/i;
+/** Each whole tag, in order: `/` for an end tag, and its element's name. Quoted attribute values are inside the match. */
+const TAGS = /<(\/?)([a-z][a-z0-9-]*)(?:\s(?:[^<>"']|"[^"]*"|'[^']*')*)?\/?>/gi;
+const VOID = new Set(['img', 'hr', 'br']);
 
-/** Whether `text` closes one of `opened`'s elements, or holds an element that has no end tag. */
-function closes(text: string, opened: ReadonlySet<string>): boolean {
-  if (VOID_TAG.test(text)) return true;
-  // Outside opening tags: an end tag quoted in an attribute's value closes nothing.
-  const outside = text.replace(/<[a-z][a-z0-9-]*(?:\s(?:[^<>"']|"[^"]*"|'[^']*')*)?\/?>/gi, ' ');
-  for (const m of outside.matchAll(END_TAG)) if (opened.has(m[1].toLowerCase())) return true;
+/**
+ * Whether `text` closes an element opened before the end tag (`opened`: elements opened earlier still), or holds an
+ * element that has no end tag, reading its tags in order. Updates `opened`.
+ */
+function closes(text: string, opened: Set<string>): boolean {
+  for (const [, end, tag] of text.matchAll(TAGS)) {
+    const name = tag.toLowerCase();
+    if (end ? opened.has(name) : VOID.has(name)) return true;
+    if (!end) opened.add(name);
+  }
   return false;
 }
 
@@ -120,10 +123,10 @@ export function looksLikeHtml(text: string, partial = false): boolean {
   const bare = head.replace(/<!--[\s\S]*?(?:-->|$)/g, '').trimStart();
   if (!OPENS.test(bare) || !MARKUP.test(bare)) return false;
   if (partial) return true;
-  // The end tag of an element it opens (or an image or rule) is what tells markup from words about tags (`<p> is for
-  // paragraphs and </span> closes a span`): markup that leaves every end tag out (`<p>One<p>Two`) goes in through
+  // The end tag of an element it opened first (or a whole image, rule or line break tag) is what tells markup from
+  // words about tags (`<p> is for paragraphs and </span> closes a span`): markup that leaves every end tag out (`<p>One<p>Two`) goes in through
   // Insert's Paste HTML instead.
-  const opened = new Set([...bare.matchAll(new RegExp(MARKUP.source, 'gi'))].map((m) => /^<([a-z0-9]+)/i.exec(m[0])![1].toLowerCase()));
+  const opened = new Set<string>();
   return closes(bare, opened) || (text.length > 65_536 && closes(text.slice(-4096), opened));
 }
 
