@@ -517,7 +517,18 @@ export const TOOL_ARGS = {
   }),
   read_component: z.object({
     componentId: z.string().optional(),
-    packId: z.string().min(1).max(40).optional().describe("With componentId: another installed theme's, from search_components."),
+    componentIds: z
+      .array(z.string())
+      .min(1)
+      .max(8)
+      .optional()
+      .describe('Several components at once, up to 8: each contract in one result, an unknown ID reported beside the others. Alone: no structure.'),
+    packId: z
+      .string()
+      .min(1)
+      .max(40)
+      .optional()
+      .describe("With componentId or componentIds: another installed theme's, from search_components."),
     definitionId: z.string().optional(),
     structure: z.boolean().optional().describe('Its design too.'),
     section: z.enum(['markup', 'css', 'tokens']).optional(),
@@ -4131,6 +4142,84 @@ function readComponent(
 }
 
 /**
+ * One read_component call for one component, with the theme it names (#3800) said beside it.
+ */
+function readComponentTool(state: ProjectState, host: ToolHost, a: z.infer<(typeof TOOL_ARGS)['read_component']>): ToolOutcome {
+  // Another installed theme's component, named by its theme (#3800): read before the project has it, and placed with
+  // node.insert's packId. The site theme named outright reads as its bare ID does.
+  if (a.packId !== undefined && (a.componentId === undefined || a.definitionId !== undefined))
+    return toolError('INVALID_ARGUMENT', 'packId names the theme of a componentId: give it with componentId, and no definitionId.');
+  const foreign = a.packId !== undefined && a.packId !== state.site.themeId;
+  const pack = foreign ? findTheme(a.packId!) : undefined;
+  if (foreign && !pack)
+    return toolError(
+      'INVALID_ARGUMENT',
+      `The theme "${a.packId!.slice(0, 40)}" is not installed. search_components finds the installed themes' components.`
+    );
+  // A run that finds no other theme's components (a live session guest's, or one that cannot place them) reads only
+  // those the project already has.
+  if (
+    pack &&
+    host.findsOtherThemes?.() === false &&
+    !pack.components.some((c) => c.componentId === a.componentId && Object.hasOwn(state.components, c.id))
+  )
+    return toolError(
+      'SCOPE_MISMATCH',
+      `${pack.name}'s components are not offered to this request: only the site theme's, and those the project has.`
+    );
+  const read = readComponent(state, host, a, pack);
+  // An installed copy of another theme's component, read by its definitionId, is named by its theme too.
+  const named =
+    a.definitionId && Object.hasOwn(state.components, a.definitionId)
+      ? foreignTheme(state, state.components[a.definitionId])
+      : undefined;
+  const from = pack ?? named;
+  if (!from || !read.ok) return read;
+  // From the component read: a componentId sent beside a definitionId names nothing of it.
+  const componentId = pack ? a.componentId : state.components[a.definitionId!].componentId;
+  // Said with every read of it, so the placement names the same theme.
+  return { ...read, content: { packId: from.id, theme: from.name, placeWith: { componentId, packId: from.id }, ...read.content } };
+}
+
+/** The most components one batched read_component names. */
+const MAX_BATCH_COMPONENTS = 8;
+
+/**
+ * read_component with componentIds: each component's contract in one result, in the order named. An ID that cannot be
+ * read says why beside the others, never failing them. A result that would not fit whole holds the contracts that do,
+ * and names the rest to read again.
+ */
+function readComponents(state: ProjectState, host: ToolHost, a: z.infer<(typeof TOOL_ARGS)['read_component']>): ToolOutcome {
+  const ids = a.componentIds ?? [];
+  if (a.componentId !== undefined || a.definitionId !== undefined)
+    return toolError('INVALID_ARGUMENT', 'componentIds goes alone: name one component with componentId or definitionId, or several with componentIds.');
+  if (a.structure !== undefined || a.section !== undefined || a.offset !== undefined || a.placement !== undefined)
+    return toolError('INVALID_ARGUMENT', "componentIds reads contracts alone: read a design's structure one component at a time.");
+  const room = MAX_RESULT_CHARS - 1500;
+  const components: Record<string, unknown>[] = [];
+  const notRead: { componentId: string; reason: string }[] = [];
+  let used = 0;
+  for (const id of [...new Set(ids)]) {
+    if (notRead.length) {
+      notRead.push({ componentId: id, reason: 'The result is full: read it again on its own.' });
+      continue;
+    }
+    const one = readComponentTool(state, host, { componentId: id, ...(a.packId !== undefined ? { packId: a.packId } : {}) });
+    const entry: Record<string, unknown> = one.ok
+      ? { componentId: id, ...(one.content as Record<string, unknown>) }
+      : { componentId: id, error: (one.content as { error?: { message?: string } }).error?.message ?? 'Component not found.' };
+    const size = JSON.stringify(entry).length;
+    if (components.length && used + size > room) {
+      notRead.push({ componentId: id, reason: 'The result is full: read it again on its own.' });
+      continue;
+    }
+    used += size;
+    components.push(entry);
+  }
+  return { ok: true, content: { components, ...(notRead.length ? { notRead } : {}) } };
+}
+
+/**
  * Whether a run finds other installed themes' components (#3800): a question, or a run whose tools can place one
  * (node.insert, which takes packId, among its operations); never a live session guest's, who may not place one. A
  * small model's page run builds with its page tool, which places the site theme's alone.
@@ -4832,40 +4921,8 @@ async function runTool(
     }
     case 'read_component': {
       const a = args as z.infer<(typeof TOOL_ARGS)['read_component']>;
-      // Another installed theme's component, named by its theme (#3800): read before the project has it, and placed with
-      // node.insert's packId. The site theme named outright reads as its bare ID does.
-      if (a.packId !== undefined && (a.componentId === undefined || a.definitionId !== undefined))
-        return toolError('INVALID_ARGUMENT', 'packId names the theme of a componentId: give it with componentId, and no definitionId.');
-      const foreign = a.packId !== undefined && a.packId !== state.site.themeId;
-      const pack = foreign ? findTheme(a.packId!) : undefined;
-      if (foreign && !pack)
-        return toolError(
-          'INVALID_ARGUMENT',
-          `The theme "${a.packId!.slice(0, 40)}" is not installed. search_components finds the installed themes' components.`
-        );
-      // A run that finds no other theme's components (a live session guest's, or one that cannot place them) reads only
-      // those the project already has.
-      if (
-        pack &&
-        host.findsOtherThemes?.() === false &&
-        !pack.components.some((c) => c.componentId === a.componentId && Object.hasOwn(state.components, c.id))
-      )
-        return toolError(
-          'SCOPE_MISMATCH',
-          `${pack.name}'s components are not offered to this request: only the site theme's, and those the project has.`
-        );
-      const read = readComponent(state, host, a, pack);
-      // An installed copy of another theme's component, read by its definitionId, is named by its theme too.
-      const named =
-        a.definitionId && Object.hasOwn(state.components, a.definitionId)
-          ? foreignTheme(state, state.components[a.definitionId])
-          : undefined;
-      const from = pack ?? named;
-      if (!from || !read.ok) return read;
-      // From the component read: a componentId sent beside a definitionId names nothing of it.
-      const componentId = pack ? a.componentId : state.components[a.definitionId!].componentId;
-      // Said with every read of it, so the placement names the same theme.
-      return { ...read, content: { packId: from.id, theme: from.name, placeWith: { componentId, packId: from.id }, ...read.content } };
+      if (a.componentIds === undefined) return readComponentTool(state, host, a);
+      return readComponents(state, host, a);
     }
     case 'search_assets': {
       const a = args as z.infer<(typeof TOOL_ARGS)['search_assets']>;

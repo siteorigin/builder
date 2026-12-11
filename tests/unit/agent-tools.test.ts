@@ -18,6 +18,7 @@ import type {
 import { createStarterState } from '@catalogue/starters';
 import { FONT_LIBRARY } from '@catalogue/font-library';
 import { projectFontStack } from '@shared/fonts';
+import { MAX_RESULT_CHARS } from '@agent/result';
 import { catalogueComponent, getTheme, listThemes } from '@catalogue/index';
 import { Orchestrator } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelCapabilities, ModelEvent, ToolDefinition } from '@agent/types';
@@ -3862,6 +3863,22 @@ describe('context budget', () => {
       ...extra
     });
 
+    it('treats a batched read_component as its own read: superseded by the same IDs, named in its tombstone', () => {
+      const contracts = (ids: string[]) => JSON.stringify({ components: ids.map((componentId) => ({ componentId, pad })) });
+      const items: CanonicalItem[] = [
+        ...read('b1', { componentIds: ['hero.split', 'features.grid'] }, contracts(['hero.split', 'features.grid']), 'read_component'),
+        ...read('one', { componentId: 'hero.split' }, JSON.stringify({ definitionId: 'hero.split', pad }), 'read_component'),
+        ...read('b2', { componentIds: ['features.grid', 'hero.split'] }, contracts(['features.grid', 'hero.split']), 'read_component'),
+        ...read('b3', { componentIds: ['cta.band'] }, contracts(['cta.band']), 'read_component'),
+        ...filler('f1'),
+        ...filler('f2')
+      ];
+      const kept = structuredClone(items);
+      applyContextBudget(items, optsWith(26000));
+      expect(at(items, 'b1')).toBe('[Superseded read_component componentIds hero.split, features.grid. Read them again if you need them.]');
+      for (const id of ['one', 'b2', 'b3']) expect(at(items, id), id).toBe(at(kept, id));
+    });
+
     it('collapses a read another read of the same thing replaced, and nothing it did not', () => {
       const items: CanonicalItem[] = [
         ...read('s1', { definitionId: 'def_a', startLine: 1, endLine: 80 }, src('def_a', 1, 80, 'sha_one'), 'read_source'),
@@ -5312,6 +5329,68 @@ describe('read_component and installed theme components', () => {
     // was put in place without the lock that says it is the theme's own.
     expect(installed.themeUpdate?.status).toBe('held');
     expect(installed.themeUpdate?.newVersionAdds.properties).toHaveProperty('headingLevel');
+  });
+
+  describe('componentIds, several contracts in one read', () => {
+    const setupBatch = async () => {
+      const { executeTool } = await import('@agent/tools');
+      const s = createStarterState('business', 'Test Studio', false);
+      const host = { state: () => s, revision: () => 1 } as unknown as Parameters<typeof executeTool>[2];
+      const run = async (args: Record<string, unknown>) => executeTool('read_component', JSON.stringify(args), host, 'cb');
+      return { s, run };
+    };
+    type Entry = { componentId: string; error?: string; properties?: unknown };
+
+    it('returns each contract in the order named, the same one a single read gives', async () => {
+      const { run } = await setupBatch();
+      const batch = await run({ componentIds: ['hero.centered', 'features.grid'] });
+      const single = await run({ componentId: 'features.grid' });
+      const { components } = batch.content as { components: Entry[] };
+      expect(components.map((c) => c.componentId)).toEqual(['hero.centered', 'features.grid']);
+      expect(components[1]).toEqual({ componentId: 'features.grid', ...single.content });
+      expect(components[0].properties).toBeDefined();
+    });
+
+    it('reports an unknown ID beside the valid ones without failing them', async () => {
+      const { run } = await setupBatch();
+      const batch = await run({ componentIds: ['hero.centered', 'no.such', 'hero.centered'] });
+      expect(batch.ok).toBe(true);
+      const { components } = batch.content as { components: Entry[] };
+      expect(components).toHaveLength(2);
+      expect(components[0].error).toBeUndefined();
+      expect(components[1]).toMatchObject({ componentId: 'no.such', error: expect.stringContaining('not found') });
+    });
+
+    it('reads another theme through packId, and names an uninstalled one for every ID', async () => {
+      const { run, s } = await setupBatch();
+      const same = await run({ componentIds: ['hero.centered'], packId: s.site.themeId });
+      expect((same.content as { components: Entry[] }).components[0].error).toBeUndefined();
+      const gone = await run({ componentIds: ['hero.centered'], packId: 'nope-theme' });
+      expect(gone.ok).toBe(true);
+      expect((gone.content as { components: Entry[] }).components[0].error).toContain('is not installed');
+    });
+
+    it('is refused beside a single read or a structure read, and over eight IDs', async () => {
+      const { run } = await setupBatch();
+      for (const extra of [{ componentId: 'hero.centered' }, { definitionId: 'x' }, { structure: true }, { section: 'css' }, { offset: 1 }, { placement: 'n' }]) {
+        const r = await run({ componentIds: ['hero.centered'], ...extra });
+        expect(r.ok, JSON.stringify(extra)).toBe(false);
+      }
+      expect((await run({ componentIds: Array.from({ length: 9 }, (_, i) => `c${i}`) })).ok).toBe(false);
+    });
+
+    it('holds the contracts that fit one result and names the rest', async () => {
+      const { run, s } = await setupBatch();
+      const ids = Object.values(s.components)
+        .map((c) => c.componentId)
+        .filter((id): id is string => !!id)
+        .slice(0, 8);
+      const batch = await run({ componentIds: ids });
+      const content = batch.content as { components: Entry[]; notRead?: { componentId: string }[] };
+      expect(JSON.stringify(content).length).toBeLessThan(MAX_RESULT_CHARS);
+      expect(content.components.length + (content.notRead?.length ?? 0)).toBe(new Set(ids).size);
+      expect(content.components.length).toBeGreaterThan(0);
+    });
   });
 });
 

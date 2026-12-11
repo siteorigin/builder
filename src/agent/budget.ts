@@ -153,6 +153,12 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
   if (item.name === 'read_component') {
     // Keyed by the definition the read resolved to: a catalogue ID and a definition ID may name different components,
     // or the same one.
+    // A batch of contracts stands in only for the same batch again (the same IDs, in any order), never for one read.
+    if (Array.isArray(args.componentIds))
+      return {
+        ...base,
+        target: `components:${typeof args.packId === 'string' ? `${args.packId}:` : ''}${[...new Set(args.componentIds.map(String))].sort().join(',')}`
+      };
     const id = body?.definitionId ?? args.definitionId ?? args.componentId;
     // A design read part by part: each part is its own read, and a contract alone never stands in for the design. A theme
     // code section's markup, CSS and tokens go on separately (#3447), and a placement's choices come with its first part.
@@ -363,6 +369,11 @@ export function tombstoneFor(read: Pick<ReadInfo, 'name'>, content: string, args
   if (readsBriefNotes(read.name, args))
     return `update_project_brief read_notes from offset ${Number(body?.offset ?? args.offset ?? 0)}${rev}. Read the notes again before copying find from them.`;
   if (read.name === 'read_component') {
+    if (Array.isArray(args.componentIds)) {
+      const ids = args.componentIds.slice(0, 8).map((i) => String(i).slice(0, 80));
+      const pack = typeof args.packId === 'string' ? ` packId ${args.packId.slice(0, 40)}` : '';
+      return `read_component componentIds ${ids.join(', ')}${pack}. Read them again if you need them.`;
+    }
     const part = typeof args.section === 'string' ? ` (${args.section} from ${Number(args.offset ?? 0)})` : '';
     const placement = typeof args.placement === 'string' ? ` and placement ${args.placement.slice(0, 80)}` : '';
     // Named as the read named it: a catalogue component not yet installed is read by its componentId alone.
