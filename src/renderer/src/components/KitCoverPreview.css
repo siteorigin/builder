@@ -359,5 +359,9 @@
     .kit-cover {
       border: 1px solid CanvasText;
     }
+    /* Standing in for the whole page, the pane's edge is its frame: no border to inset it from the page it matches. */
+    .kit-stage-sheet > .kit-cover {
+      border: 0;
+    }
   }
 }

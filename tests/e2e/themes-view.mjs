@@ -107,6 +107,8 @@ const whole = await pane.evaluate((el) => ({
 }));
 assert.ok(whole.scrolls, 'the whole page is taller than the window');
 assert.ok(whole.width > whole.stageWidth * 0.8, 'the page takes the stage’s width beside the design details');
+// Settled: the rest of the page faded in under its cover (#5519).
+await onShow.locator('.kit-stage-sheet:not([data-fading]) > .kit-stage-full').waitFor();
 await win.screenshot({ path: join(SHOTS, 'themes-view-stage.png') });
 await pane.evaluate((el) => el.scrollTo(0, el.scrollHeight));
 await eventually(async () => assert.ok((await pane.evaluate((el) => el.scrollTop)) > 0, 'scrolled to its foot'));

@@ -515,15 +515,20 @@ function FullPage({
   const current = useRef(url);
   current.current = url;
   const arrive = (img: HTMLImageElement, src: string) => {
-    // Taken in place of its cover only once decoded, so its first frame on show is drawn; a picture that can't be
-    // decoded is drawn as it can, as before. Its cover's picture, drawn by then, stays over its top while the rest fades
-    // in; a cover still loading, or a note in its place, is let go of at once.
-    const decoded = typeof img.decode === 'function' ? img.decode().catch(() => undefined) : Promise.resolve();
-    void decoded.then(() => {
-      if (current.current !== src) return;
-      const standing = img.parentElement?.querySelector<HTMLImageElement>(':scope > .kit-cover > img');
-      setArrived({ url: src, fade: !!standing?.complete && standing.naturalWidth > 0 && !lessMotion() });
-    });
+    // Taken in place of its cover only once decoded, so its first frame on show is drawn; one that can't be decoded is
+    // a picture that couldn't be drawn, its cover kept with a note. Its cover's picture, drawn by then, stays over its
+    // top while the rest fades in; a cover still loading, or a note in its place, is let go of at once.
+    const decoded = typeof img.decode === 'function' ? img.decode() : Promise.resolve();
+    decoded.then(
+      () => {
+        if (current.current !== src) return;
+        const standing = img.parentElement?.querySelector<HTMLImageElement>(':scope > .kit-cover > img');
+        setArrived({ url: src, fade: !!standing?.complete && standing.naturalWidth > 0 && !lessMotion() });
+      },
+      () => {
+        if (current.current === src) setBroken(src);
+      }
+    );
   };
   // The cover let go of once the fade has run, or as long after as it would have, should the animation never end.
   useEffect(() => {
