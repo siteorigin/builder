@@ -538,7 +538,11 @@ export class ProjectSession extends EventEmitter {
     this.current = frozen(next);
     // A release the project moved off (a newer release of its theme taken, #5353) is one its History can take it back to.
     const now = lockPin(next);
-    if (was && !(now?.id === was.id && now.digest === was.digest) && !this.releasesLeft.some((p) => p.id === was.id && p.digest === was.digest))
+    if (
+      was &&
+      !(now?.id === was.id && now.digest === was.digest) &&
+      !this.releasesLeft.some((p) => p.id === was.id && p.digest === was.digest)
+    )
       this.releasesLeft.push(was);
   }
   /**

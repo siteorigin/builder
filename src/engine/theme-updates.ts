@@ -594,11 +594,7 @@ function onRelease(state: ProjectState, to: ThemePack): ProjectState {
 }
 
 /** What moving onto a newer release of the site's theme brings (ThemeUpdates.release). */
-function releaseUpdate(
-  state: ProjectState,
-  { from, to }: { from: ThemePack; to: ThemePack },
-  codeNames?: CodeReader
-): ThemeReleaseUpdate {
+function releaseUpdate(state: ProjectState, { from, to }: { from: ThemePack; to: ThemePack }, codeNames?: CodeReader): ThemeReleaseUpdate {
   const mine = siteThemeOwns(state);
   // Each of the theme's components judged as theme.refresh judges it once the site is styled with the release, against
   // the whole project as it stands.
@@ -824,7 +820,13 @@ export function themeRefresh(
     if (ready.has(id)) continue;
     const held = updates.kept.find((k) => k.id === id);
     const waits = held ? undefined : releaseHeld(id);
-    fail(held ? `"${held.name}" cannot be updated: ${held.reason}` : waits ? `"${state.components[id].name}" cannot be updated: ${waits}` : `"${id}" has no theme update.`);
+    fail(
+      held
+        ? `"${held.name}" cannot be updated: ${held.reason}`
+        : waits
+          ? `"${state.components[id].name}" cannot be updated: ${waits}`
+          : `"${id}" has no theme update.`
+    );
   }
   const targets = asked ? [...new Set(asked)] : [...ready.keys()];
   checkExpected(op.expected, targets, ready);

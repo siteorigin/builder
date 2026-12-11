@@ -138,12 +138,7 @@ function installed(st: ProjectState, def: ComponentDefinition, updates: ThemeUpd
   const withRelease = release?.available.some((u) => u.id === def.id)
     ? `It updates with ${release.name} ${release.version}, which Project health offers for the whole site.`
     : release?.kept.find((k) => k.id === def.id)?.reason;
-  const kept =
-    def.owner !== 'theme'
-      ? undefined
-      : withRelease
-        ? { reason: withRelease }
-        : updates?.kept.find((k) => k.id === def.id);
+  const kept = def.owner !== 'theme' ? undefined : withRelease ? { reason: withRelease } : updates?.kept.find((k) => k.id === def.id);
   const update: ComponentUpdate | undefined =
     def.owner !== 'theme' || !updates
       ? undefined

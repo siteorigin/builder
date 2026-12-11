@@ -361,7 +361,7 @@ export const UPDATE_THEME_RELEASE_ARGS = z.object({
 export const UPDATE_THEME_RELEASE_DESCRIPTION =
   "Move the whole site onto the newer release of its theme installed here (themeUpdates.release in the project summary), in one step the user can undo: the theme's base stylesheet, style defaults, fonts and motion defaults change to that release's, and every theme component that can safely take its version does, keeping each placement's content and settings. Components held back stay as they are. The site's own styles stay its own. Only when the user asks to update the site's theme, or a request needs what the release brings and they agree to the whole site's look changing. The result says what changed and what stayed: tell the user.";
 export const UPDATE_THEME_RELEASE_BRIEF =
-  "Move the whole site onto the newer release of its theme (themeUpdates.release), its styles and components together. Only when the user asks for it.";
+  'Move the whole site onto the newer release of its theme (themeUpdates.release), its styles and components together. Only when the user asks for it.';
 
 /** The tool, offered to a whole-site run while a newer release of the site's theme can be taken (#5353). */
 export function updateThemeReleaseTool(state: ProjectState, describe: { description: string; brief?: string }): ToolDefinition | null {

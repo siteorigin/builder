@@ -14,7 +14,7 @@ import type { ProjectState } from '@shared/types';
 import { definitionHash } from '@shared/definition-hash';
 import { builtinFont, builtinFontStack } from '@catalogue/builtin-fonts';
 import { installedFonts } from '@catalogue/fonts';
-import { listThemes, registerPacks, type ThemePack } from '@catalogue/index';
+import { listThemes, registerPacks } from '@catalogue/index';
 import { effectiveMotion } from '@catalogue/motion';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
@@ -378,9 +378,16 @@ describe('moving a project onto a newer release of its theme (#5353)', () => {
     const next = await releaseNext();
     const state = await withReleases(n, [], () => site());
     await withReleases(next, [n], () => {
-      const base = { state, selection: null, capabilities: { toolCalling: 'native' as const, contextWindowTokens: 200000 }, codeEnabled: false, definitionOps: false };
+      const base = {
+        state,
+        selection: null,
+        capabilities: { toolCalling: 'native' as const, contextWindowTokens: 200000 },
+        codeEnabled: false,
+        definitionOps: false
+      };
       const tool = toolsForRun(base).tools.find((t) => t.name === 'update_theme_release');
-      expect((tool?.parameters as { properties: { version: { enum: string[] } } }).properties.version.enum).toEqual(['1.1.0']);
+      expect(tool).toBeDefined();
+      expect((tool!.parameters as { properties: { version: { enum: string[] } } }).properties.version.enum).toEqual(['1.1.0']);
       expect(toolsForRun({ ...base, page: { route: '/' } }).tools.map((t) => t.name)).not.toContain('update_theme_release');
       // The project summary names the release and what it changes; a section of the theme says it comes with it.
       const summary = projectSummary(state, 1) as unknown as { themeUpdates: { release: { version: string; uses: string } } };
@@ -391,9 +398,9 @@ describe('moving a project onto a newer release of its theme (#5353)', () => {
       expect(note!.heldBecause).toContain('update_theme_release');
       // A page's run never takes it, whatever it is granted.
       const op = take(themeUpdates(state).release!);
-      expect(checkAuthority(state, [op], { kind: 'page', pageId: state.site.homePageId, label: 'this page' }, { themeRefresh: section })).toMatch(
-        /changes every page/
-      );
+      expect(
+        checkAuthority(state, [op], { kind: 'page', pageId: state.site.homePageId, label: 'this page' }, { themeRefresh: section })
+      ).toMatch(/changes every page/);
       expect(checkAuthority(state, [op], { kind: 'site' })).toBeNull();
     });
   });
@@ -408,7 +415,9 @@ describe('moving a project onto a newer release of its theme (#5353)', () => {
       'Changes the theme’s default motion.'
     ]);
     expect(
-      releaseStylingLines({ styling: { stylesheet: false, tokens: ['A', 'B', 'C', 'D', 'E', 'F'], fonts: { added: [], removed: [] }, motion: false } })
+      releaseStylingLines({
+        styling: { stylesheet: false, tokens: ['A', 'B', 'C', 'D', 'E', 'F'], fonts: { added: [], removed: [] }, motion: false }
+      })
     ).toEqual(['Changes the theme’s defaults for “A”, “B”, “C”, “D” and 2 more.']);
     expect(releaseStylingLines({ styling: { stylesheet: false, tokens: [], fonts: { added: [], removed: [] }, motion: false } })).toEqual([
       'Leaves the site’s styles as they are.'
@@ -429,7 +438,13 @@ describe('moving a project onto a newer release of its theme (#5353)', () => {
     await withReleases(next, [n], () => {
       const after = applyOperations(before, [take(themeUpdates(before).release!)]).state;
       // The same tokens document on both sides, no stored theme tokens: only the release each lock names differs.
-      const side = (s: ProjectState): DesignSide => ({ site: s.site, tokens: before.tokens, themeLock: s.themeLock, pages: {}, components: {} });
+      const side = (s: ProjectState): DesignSide => ({
+        site: s.site,
+        tokens: before.tokens,
+        themeLock: s.themeLock,
+        pages: {},
+        components: {}
+      });
       const diff = diffDesign(side(before), side(after));
       expect(diff.tokens.color.map((t) => t.id)).toContain('color.accent');
       expect(diffDesign(side(before), side(before)).tokens.color).toEqual([]);

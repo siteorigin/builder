@@ -2750,9 +2750,7 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/theme-update.mjs', kind: 'e2e', step: 'one Undo puts the site back on Studio 1.0.0' },
       { test: 'tests/unit/theme-release-update.test.ts', kind: 'unit' }
     ],
-    gaps: [
-      { missing: 'The assistant’s update_theme_release is covered by unit tests, not by a run in the app', owner: 'styles' }
-    ]
+    gaps: [{ missing: 'The assistant’s update_theme_release is covered by unit tests, not by a run in the app', owner: 'styles' }]
   },
   // ---- insert ----
   {

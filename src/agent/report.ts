@@ -1291,10 +1291,7 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         if (op.release) {
           const n = Array.isArray(updated) ? updated.length : 0;
           const theme = findTheme(after.site.themeId)?.name ?? 'its theme';
-          return plain(
-            op,
-            `Updated the site to ${theme} ${op.release.to.version}${n ? `, with ${n} component${n === 1 ? '' : 's'}` : ''}`
-          );
+          return plain(op, `Updated the site to ${theme} ${op.release.to.version}${n ? `, with ${n} component${n === 1 ? '' : 's'}` : ''}`);
         }
         const names = Array.isArray(updated)
           ? updated.filter((id): id is string => typeof id === 'string').map((id) => quoted(componentName(id)))

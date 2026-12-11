@@ -99,7 +99,9 @@ const studioReleases = () =>
     const root = mkdtempSync(join(tmpdir(), 'so-envelope-studio-'));
     dirs.push(root);
     const load = async (version: string, css: string) => {
-      const { dir } = writeSignedRelease(join(root, version), 'studio', version, undefined, (base) => ({ baseCss: `${base.baseCss ?? ''}${css}` }));
+      const { dir } = writeSignedRelease(join(root, version), 'studio', version, undefined, (base) => ({
+        baseCss: `${base.baseCss ?? ''}${css}`
+      }));
       const untrust = trustPackKeyForTests(TEST_KEY_ID, TEST_KEYS.publicKey);
       try {
         return await loadPackDir(dir, { dir: join(dir, '..'), source: 'user' }, new Set());
