@@ -527,7 +527,8 @@ function parseHtml(
   scan?: PostScan,
   post = false,
   players = false,
-  published?: ReadHtmlOptions['published']
+  published?: ReadHtmlOptions['published'],
+  markup?: MarkupRead
 ): HNode[] {
   const root: HElement = { tag: '#root', attrs: {}, children: [] };
   const stack: HElement[] = [root];
@@ -708,10 +709,23 @@ function parseHtml(
       }
       continue;
     }
-    if (!closing && !dropping && !RAW.has(tag) && Object.keys(attrs).some((a) => a.startsWith('on'))) report.scripts++;
+    if (!closing && !dropping && !RAW.has(tag) && Object.keys(attrs).some((a) => a.startsWith('on'))) {
+      report.scripts++;
+      // A snippet's handlers are taken off here, never kept to be read.
+      if (markup)
+        for (const a of Object.keys(attrs))
+          if (a.startsWith('on')) {
+            delete attrs[a];
+            markup.handlers++;
+          }
+    }
     if (RAW.has(tag)) {
       // Its content is never markup: skip to its end tag.
       i = rawEnd(html, tag, i);
+      if (markup) {
+        markup.dropped.set(tag, (markup.dropped.get(tag) ?? 0) + 1);
+        continue;
+      }
       if (tag === 'script') report.scripts++;
       else if (tag === 'iframe') add({ tag: 'iframe', attrs: { src: attrs.src ?? '' }, children: [] });
       else if (tag === 'noscript' || tag === 'noembed' || tag === 'noframes') {
@@ -719,7 +733,8 @@ function parseHtml(
       }
       continue;
     }
-    if (DROP.has(tag)) {
+    if (DROP.has(tag) && !markup?.keep.has(tag)) {
+      if (markup) markup.dropped.set(tag, (markup.dropped.get(tag) ?? 0) + 1);
       if (players && (tag === 'audio' || tag === 'video')) {
         const el: HElement = { tag: 'span', attrs: {}, children: [] };
         add(el);
@@ -759,6 +774,32 @@ function parseHtml(
   // A player the markup left open still names its files.
   endPlayer();
   return root.children;
+}
+
+/** An element of markup read by parseMarkup: its tag in lower case, its attributes and what it holds. */
+export type MarkupElement = HElement;
+export type MarkupNode = HNode;
+
+/** How parseMarkup reads: the elements it keeps that a post's reading drops, and what it took out, by tag. */
+interface MarkupRead {
+  keep: ReadonlySet<string>;
+  dropped: Map<string, number>;
+  handlers: number;
+}
+
+/**
+ * `html` read into a tree as a post's is (#5512), what is left open closed as a browser closes it, with everything
+ * active taken out: scripts, styles, frames, objects, embeds, media and forms with what they hold, each counted in
+ * `dropped` by its tag, and every event handler attribute, counted in `handlers`. `keep` names elements read as any
+ * other rather than dropped: a pasted snippet's buttons. Throws when it holds too many elements to read.
+ */
+export function parseMarkup(
+  html: string,
+  keep: readonly string[] = []
+): { nodes: MarkupNode[]; dropped: Map<string, number>; handlers: number } {
+  const read: MarkupRead = { keep: new Set(keep), dropped: new Map(), handlers: 0 };
+  const nodes = parseHtml(html, emptyReport(), undefined, false, false, undefined, read);
+  return { nodes, dropped: read.dropped, handlers: read.handlers };
 }
 
 /**
