@@ -29,8 +29,7 @@ import type { ComponentDefinition, NodeTree, ProjectState } from '@shared/types'
 import { MIN_SECRET_LENGTH } from '@shared/sources';
 import { siteTheme } from '@catalogue/index';
 import { redirectKey } from '@generator/checks';
-import { generateProject, webMcpFormFile } from '@generator/index';
-import { libraryFilesUsed } from '@generator/library-use';
+import { webMcpFormFile } from '@generator/index';
 import { publishedState } from '@engine/published-state';
 import { publicationState } from '@engine/publication-state';
 import { atScheduleMoment, inGenerationDay, nextScheduledTime, scheduleClock, scheduleNow, thisDay } from '@shared/generation-day';
@@ -762,26 +761,6 @@ export async function projectPublication(
   if (approved) approved = await libraryAsShipped(dir, approved);
   await writePublicationDocs(dir, approved ?? projected);
   await leaveOutSyncScript(dir);
-  // A file the website uses once every post waiting is on it (as the script judges, libraryFilesUsed) that the project
-  // lacks would be missing from it then: stop now, while the author is here to put it back.
-  if (approved) {
-    const done = approved;
-    const last = scheduledMoment(done, Number.MAX_SAFE_INTEGER);
-    const lastDay = todayDate(new Date(last));
-    const later = inGenerationDay(
-      lastDay,
-      () => {
-        const site = publicationState(done);
-        return libraryFilesUsed(site, generateProject(site, { instrument: false, today: lastDay, at: last }));
-      },
-      last
-    );
-    for (const rel of [...later].sort())
-      if (!(await fs.lstat(join(dir, rel)).catch(() => null))?.isFile())
-        return stop(
-          `${rel}, which a scheduled post uses, is missing from the project. Put the file back, or take it out of the post, then push again.`
-        );
-  }
   const extra = approved ? await carryScheduled(dir, waiting, scheduled!, externalIdsOf(state, approved), at, day ?? thisDay()) : [];
   // The sample pictures' notice the library as shipped calls for (#3803), before the README that names it.
   await writeSamplePicturesNotice(dir, projected);

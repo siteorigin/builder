@@ -53,6 +53,7 @@ const { listThemes, registerPacks } = await import('@catalogue/index');
 const { DUE_COMMITTER, DUE_FLAG, SCHEDULED_KEY, SCHEDULED_WORKFLOW, isGitHubRepository, scheduledWorkflow } =
   await import('@shared/scheduled-publish');
 const { scheduledSiteAt } = await import('@engine/publication-state');
+const { libraryFilesUsed } = await import('@generator/library-use');
 const { todayDate } = await import('@shared/dates');
 type GitRepository = import('../../src/main/git/protocol').GitRepository;
 type GitWorkerHandle = import('../../src/main/git/client').GitWorkerHandle;
@@ -342,6 +343,32 @@ describe('where scheduled posts can be published from', () => {
   });
 });
 
+describe('which library files a website uses', () => {
+  it('reads them from what the generator made, as the app judges them', () => {
+    const site = createStarterState('business', 'Pottery', false);
+    site.assets.assets.kiln = {
+      ...image('kiln', 'Kiln', KILN_FILE, KILN_SVG),
+      variants: [{ width: 640, file: 'static/assets/kiln-33333333-640.svg' }]
+    };
+    site.assets.assets.wheel = image('wheel', 'Wheel', WHEEL_FILE, WHEEL_SVG);
+    site.assets.assets.glaze = image('glaze', 'Glaze', DRAFT_FILE, DRAFT_SVG);
+    const used = (files: Record<string, string>) => [...libraryFilesUsed(site, new Map(Object.entries(files)))].sort();
+    // A page's address, its copy in a srcset, and nothing a page merely mentions.
+    expect(
+      used({ 'src/routes/+page.svelte': '<img src="/assets/kiln-33333333.svg" srcset="/assets/kiln-33333333-640.svg 640w"> glaze' })
+    ).toEqual(['static/assets/kiln-33333333-640.svg', KILN_FILE]);
+    // Never what the search index or the icon module's list of every SVG names.
+    expect(
+      used({
+        'src/lib/siteorigin/runtime/search-index.js': 'export default [{"text":"/assets/kiln-33333333.svg"}]',
+        'src/lib/siteorigin/runtime/icons.js': 'export const x = 1;\nexport const ASSET_ICONS = {"wheel":"/assets/wheel-55555555.svg"};'
+      })
+    ).toEqual([]);
+    // An SVG shown as an icon, wherever it is shown.
+    expect(used({ 'src/routes/+page.svelte': '<Icon name="asset:wheel" />' })).toEqual([WHEEL_FILE]);
+  });
+});
+
 describe('the website a scheduled publication shows', () => {
   it('gives each synced entry back the ID its source has, which the documents carry no source for', () => {
     let s = createStarterState('business', 'Pottery', false);
@@ -515,15 +542,25 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
     }
   });
 
-  it('stops when a file a scheduled post uses is missing, rather than publish the post without it', async () => {
-    const dir = await project(Date.now() + 30 * 86_400_000);
+  it('publishes nothing at a post’s time when a file it shows is missing, rather than put it out without it', async () => {
+    const at = Date.now() + 30 * 86_400_000;
+    const dir = await project(at);
     rmSync(join(dir, KILN_FILE));
     const { c, repo } = await open(dir);
     await repo.init();
-    expect(await c.preparePublication()).toMatchObject({
-      ok: false,
-      message: expect.stringContaining(`${KILN_FILE}, which a scheduled post uses, is missing`)
-    });
+    expect(await c.preparePublication()).toMatchObject({ ok: true });
+    const site = await checkout(repo);
+    const synced = await readSyncFile(site);
+    registerSyncPacks(synced.themes, synced.kept);
+    const before = tree(site);
+    try {
+      await expect(publishDue(site, { now: at })).rejects.toThrow(
+        `${KILN_FILE}, which the website uses once the scheduled entries due now`
+      );
+    } finally {
+      registerPacks(listThemes());
+    }
+    expect(tree(site)).toEqual(before);
   });
 
   it('publishes when a waiting post only spells the ID of a library item it doesn’t show, whose file is missing', async () => {

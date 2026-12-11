@@ -22,13 +22,16 @@ export function libraryFilesUsed(site: ProjectState, generated: ReadonlyMap<stri
   const texts = [...generated]
     .filter(([rel]) => rel !== `${RUNTIME_DIR}/${SEARCH_INDEX_FILE}`)
     .map(([rel, text]) => (rel === `${RUNTIME_DIR}/icons.js` ? text.replace(/export const ASSET_ICONS = [\s\S]*$/, '') : text));
+  // Every address the files name, read once.
+  const named = new Set<string>();
+  for (const t of texts) for (const m of t.matchAll(ADDRESS)) named.add(m[1]);
   for (const a of Object.values(site.assets.assets)) {
     if (isSvgIconAsset(a) && texts.some((t) => namesSvgIcon(t, a.id))) out.add(a.file);
-    for (const file of [a.file, ...(Array.isArray(a.variants) ? a.variants.map((v) => v?.file) : [])]) {
-      if (typeof file !== 'string' || !file.startsWith('static/assets/') || out.has(file)) continue;
-      const address = `assets/${file.slice('static/assets/'.length)}`;
-      if (texts.some((t) => ['/', '"', "'", '`'].some((q) => t.includes(`${q}${address}`)))) out.add(file);
-    }
+    for (const file of [a.file, ...(Array.isArray(a.variants) ? a.variants.map((v) => v?.file) : [])])
+      if (typeof file === 'string' && file.startsWith('static/assets/') && named.has(file.slice('static/assets/'.length))) out.add(file);
   }
   return out;
 }
+
+/** A library file's address as a file names it, `assets/<name>` after a slash or a quote: the name, to its end. */
+const ADDRESS = /[/"'`]assets\/([^\s"'`<>()?#,\\]+)/g;
