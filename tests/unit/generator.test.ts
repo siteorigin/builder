@@ -5,6 +5,7 @@ import { createStarterState } from '@catalogue/starters';
 import { installComponent, makeInstance } from '@engine/install';
 import { validateState } from '@pipeline/validate';
 import { MEDIA_QUERIES, validateStyleValue } from '@shared/styles';
+import { BAND_QUERIES, SCREEN_SIZES, type ScreenSize } from '@shared/responsive-scopes';
 import { applyOperations } from '@pipeline/apply';
 import {
   RUNTIME_DIR,
@@ -479,14 +480,13 @@ describe('responsive overrides', () => {
     const cls = (node: string) => `so-${defKey(code.id)}__${node}`;
     const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const mark = `so-shown--${defKey(code.id)}`;
-    const gated = (node: string, size: 'phone' | 'tablet' | 'desktop') =>
-      `:global(.${cls(node)}:not(:where(.${mark}, .${mark}--${size}))) {`;
-    // The design's hides stay in the code, each written for an element not marked shown at that size, and in no
-    // other form: the node's own rule no longer hides it outright.
+    const gated = (node: string, size: ScreenSize) => `:global(.${cls(node)}:not(:where(.${mark}, .${mark}--${size}))) {`;
+    // The design's hides stay in the code, each written for an element not marked shown at that size (its own band,
+    // so a Desktop mark never lifts a Wide hide), and in no other form: the node's own rule no longer hides it outright.
     const own = source.match(new RegExp(`:global\\(\\.${esc(cls('brand-name'))}\\) \\{[^}]*\\}`))![0];
     expect(own).not.toContain('display: none');
-    for (const size of ['phone', 'tablet', 'desktop'] as const) {
-      expect(source).toMatch(new RegExp(`@media ${esc(MEDIA_QUERIES[size])} \\{\\s*${esc(gated('brand-name', size))}\\s*display: none;`));
+    for (const size of SCREEN_SIZES) {
+      expect(source).toMatch(new RegExp(`@media ${esc(BAND_QUERIES[size])} \\{\\s*${esc(gated('brand-name', size))}\\s*display: none;`));
       // A hide at one size is gated at that size only.
       expect(source.includes(gated('tagline', size))).toBe(size === 'phone');
     }

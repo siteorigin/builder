@@ -46,8 +46,11 @@ export interface PaintNode {
 }
 
 type Size = ScreenSize;
-/** The screen sizes a rule for one applies at: a rule from tablet up applies on desktops and wide screens too. */
-const FROM: Record<string, readonly Size[]> = { phone: ['phone'], tablet: ['tablet', 'desktop', 'wide'], desktop: ['desktop', 'wide'] };
+/**
+ * The screen sizes a rule for one is written at: a rule from tablet up applies on desktops too. Desktop's styles reach
+ * wide screens as they read, so none is written for Wide.
+ */
+const FROM: Record<string, readonly Size[]> = { phone: ['phone'], tablet: ['tablet', 'desktop'], desktop: ['desktop'] };
 
 /** A rule's key read: the options it needs, as `[axis, option]` (none for `base`), and the sizes it applies at (none: every size). Null when it can't be read. */
 export function paintRuleKey(key: string): { options: [string, string][]; sizes?: readonly Size[] } | null {

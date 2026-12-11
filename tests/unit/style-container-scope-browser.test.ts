@@ -182,7 +182,7 @@ describe.skipIf(!browserInstalled)('container width styles in the Inspector (#23
     await show('n_main');
     // The screen sizes are the radiogroup; the container widths are a menu beside it (#4139).
     const names = await Promise.all((await scopes().getByRole('radio').all()).map((r) => r.getAttribute('aria-label')));
-    expect(names).toEqual([expect.stringMatching(/^All sizes/), 'Desktop', 'Tablet', 'Phone, has its own changes']);
+    expect(names).toEqual([expect.stringMatching(/^All sizes/), 'Wide', 'Desktop', 'Tablet', 'Phone, has its own changes']);
     const trigger = page.locator('.style-container-trigger');
     // Named by the app's tooltip, not a native title, and marked while a width holds changes.
     expect(await trigger.getAttribute('title')).toBeNull();

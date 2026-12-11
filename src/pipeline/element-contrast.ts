@@ -476,7 +476,9 @@ function quote(n: TextView, kind: () => string): string {
 }
 
 const SIZE_WORDS: Record<Size, string> = { phone: 'phones', tablet: 'tablets', desktop: 'desktops', wide: 'wide screens' };
-const sizesText = (sizes: Size[]) => (sizes.length === SIZES.length ? '' : `on ${sizes.map((s) => SIZE_WORDS[s]).join(' and ')}`);
+const andList = (words: string[]) =>
+  words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
+const sizesText = (sizes: Size[]) => (sizes.length === SIZES.length ? '' : `on ${andList(sizes.map((s) => SIZE_WORDS[s]))}`);
 
 /**
  * Where a finding holds, as a lead for its message ("On phones in the dark palette, "), or nothing where it holds at

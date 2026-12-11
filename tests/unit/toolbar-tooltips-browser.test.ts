@@ -177,7 +177,7 @@ describe.skipIf(!browserInstalled)('Toolbar tooltips (#2967)', { timeout: 60_000
     });
   });
 
-  it('offers Wide desktop before Desktop, Tablet and Phone, a desktop width with no size of its own (#4730)', async () => {
+  it('offers Wide desktop before Desktop, Tablet and Phone, styling Wide alone (#4730, #5384)', async () => {
     await open(1440);
     const group = page.getByRole('radiogroup', { name: 'Preview width', exact: true });
     expect(
@@ -189,23 +189,26 @@ describe.skipIf(!browserInstalled)('Toolbar tooltips (#2967)', { timeout: 60_000
     const desktop = group.getByRole('radio', { name: 'Desktop', exact: true });
     // Its glyph is its own, not Desktop's monitor.
     expect(await wide.locator('svg').first().getAttribute('class')).toContain('lucide-wide-monitor');
-    // Choosing it styles what choosing Desktop does.
-    expect(await hoverTip(page, wide)).toEqual({ name: 'Wide desktop', keys: [], state: '1920 px. Choosing it styles all sizes' });
-    // A click shows the canvas at its width, from a size styled alone back to All sizes, as Desktop's does.
+    // Choosing it styles Wide alone, as Tablet and Phone style theirs.
+    expect(await hoverTip(page, wide)).toEqual({ name: 'Wide desktop', keys: [], state: '1920 px. Choosing it styles wide screens only' });
+    // A click shows the canvas at its width and styles Wide alone, from another size styled alone too.
     await set({ viewport: 834, styleScope: 'tablet' });
     await wide.click();
     expect(await page.evaluate(`(({ viewport, styleScope }) => [viewport, styleScope])(window.__store.getState())`)).toEqual([
       1920,
-      'base'
+      'wide'
     ]);
     expect([await wide.getAttribute('aria-checked'), await desktop.getAttribute('aria-checked')]).toEqual(['true', 'false']);
-    expect(await hoverTip(page, wide)).toEqual({ name: 'Wide desktop', keys: [], state: '1920 px. Style changes go to all sizes' });
-    // Desktop alone at its width: Wide desktop, the size shown, carries the accent and the pencil.
-    await set({ styleScope: 'desktop' });
+    expect(await hoverTip(page, wide)).toEqual({ name: 'Wide desktop', keys: [], state: '1920 px. Style changes go to wide screens only' });
+    // Wide alone at its width: Wide desktop carries the accent and the pencil.
     expect(await group.getAttribute('class')).toContain('narrowed');
     expect([await wide.locator('.narrowed-pencil').count(), await desktop.locator('.narrowed-pencil').count()]).toEqual([2, 0]);
-    expect(await hoverTip(page, wide)).toEqual({ name: 'Wide desktop', keys: [], state: '1920 px. Style changes go to desktops only' });
-    expect(await hoverTip(page, desktop)).toEqual({ name: 'Desktop', keys: [], state: '1280 px. Choosing it styles desktops only' });
+    expect(await hoverTip(page, desktop)).toEqual({ name: 'Desktop', keys: [], state: '1280 px. Choosing it styles all sizes' });
+    // Desktop alone at its width: Desktop carries them.
+    await set({ viewport: 1280, styleScope: 'desktop' });
+    expect([await wide.locator('.narrowed-pencil').count(), await desktop.locator('.narrowed-pencil').count()]).toEqual([0, 2]);
+    expect(await hoverTip(page, wide)).toEqual({ name: 'Wide desktop', keys: [], state: '1920 px. Choosing it styles wide screens only' });
+    expect(await hoverTip(page, desktop)).toEqual({ name: 'Desktop', keys: [], state: '1280 px. Style changes go to desktops only' });
     // A pixel past it is no preset: none is chosen, and the width field carries the accent instead.
     await set({ viewport: 1921 });
     expect(await group.locator('[aria-checked="true"]').count()).toBe(0);

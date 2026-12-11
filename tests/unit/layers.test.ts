@@ -248,7 +248,7 @@ describe('visibility at the previewed size', () => {
     hide(t, t.para, 'base');
     hide(t, t.para, 'phone', false);
     expect(hiddenAt(t, t.para)).toEqual(['tablet', 'desktop', 'wide']);
-    expect(row(t, t.para, 'phone')).toMatchObject({ hiddenHere: false, note: 'hidden on tablet and desktop' });
+    expect(row(t, t.para, 'phone')).toMatchObject({ hiddenHere: false, note: 'hidden on tablet, desktop and wide screens' });
   });
 
   it('follows the generated CSS where a size arranges a layer its own way, and hides it there too when asked', () => {

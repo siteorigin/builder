@@ -212,8 +212,10 @@ function unanchored(chain: Box[], size: Size): boolean {
 }
 
 const SIZE_WORDS: Record<Size, string> = { phone: 'phones', tablet: 'tablets', desktop: 'desktops', wide: 'wide screens' };
-/** "on tablets, ", "on tablets and desktops, ", or nothing at every size. */
-const onSizes = (sizes: Size[]) => (sizes.length === SIZES.length ? '' : `on ${sizes.map((s) => SIZE_WORDS[s]).join(' and ')}, `);
+/** "on tablets, ", "on tablets and desktops, ", "on phones, desktops and wide screens, ", or nothing at every size. */
+const onSizes = (sizes: Size[]) => (sizes.length === SIZES.length ? '' : `on ${andList(sizes.map((s) => SIZE_WORDS[s]))}, `);
+const andList = (words: string[]) =>
+  words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
 
 interface Finding {
   code: string;

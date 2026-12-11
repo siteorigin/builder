@@ -85,7 +85,7 @@ function blockAfter(css: string, head: string, from = 0): { body: string; at: nu
 describe('container width scopes', () => {
   it('are keys of their own beside the screen sizes, with states, and nothing else', () => {
     expect(CONTAINER_SCOPES).toEqual(['cq-narrow', 'cq-medium', 'cq-wide']);
-    expect(STYLE_SCOPES).toEqual(['base', 'phone', 'tablet', 'desktop', 'cq-narrow', 'cq-medium', 'cq-wide']);
+    expect(STYLE_SCOPES).toEqual(['base', 'phone', 'tablet', 'desktop', 'wide', 'cq-narrow', 'cq-medium', 'cq-wide']);
     expect(parseStyleScopeKey('cq-narrow')).toEqual({ scope: 'cq-narrow' });
     expect(parseStyleScopeKey('cq-wide:hover')).toEqual({ scope: 'cq-wide', state: 'hover' });
     expect(parseStyleScopeKey('cq-medium:groupFocus')).toEqual({ scope: 'cq-medium', state: 'groupFocus' });

@@ -4649,35 +4649,47 @@ function packSizes(bySize: Record<Size, StyleProps>, wideColumns: boolean): Resp
   const find = (p: string): string => (group.get(p) === p ? p : find(group.get(p)!));
   for (const a of props) for (const b of props) if (a < b && overlap(css.get(a)!, css.get(b)!)) group.set(find(a), find(b));
   const set = (s: ResponsiveScope, prop: string, v: StyleValue) => ((out[s] ??= {})[prop] = v);
-  const perSize = (prop: string) => CASCADE_SIZES.forEach((s, i) => values(prop)[i] !== undefined && set(s, prop, values(prop)[i]!));
+  // What the rules written so far give a size: its narrower sizes reaching it (Desktop's on a Wide screen) over All
+  // sizes'. Sizes are written narrowest first, so a size's own is never written yet.
+  const reaching = (s: Size, prop: string, from: ResponsiveStyles = out) =>
+    responsiveScopesAt(s).reduce<StyleValue | undefined>((v, scope) => from[scope]?.[prop] ?? v, undefined);
+  // Each size's values, as a whole for properties that share a CSS property (one rule keeps their order), except at a
+  // size the rules already reaching it give exactly them.
+  const perSize = (members: string[]) =>
+    CASCADE_SIZES.forEach((s, i) => {
+      if (members.every((p) => key(values(p)[i]) === key(reaching(s, p)))) return;
+      for (const p of members) if (values(p)[i] !== undefined) set(s, p, values(p)[i]!);
+    });
   const groups = new Map<string, string[]>();
   for (const p of props) groups.set(find(p), [...(groups.get(find(p)) ?? []), p]);
   for (const members of groups.values()) {
     const constant = (p: string) =>
       values(p).every((v) => v !== undefined && key(v) === key(values(p)[0])) && !wideOnlyStyle(p, values(p)[0], wideColumns);
     if (members.length > 1) {
-      const together = members.every(constant);
-      for (const p of members) {
-        if (together) set('base', p, values(p)[0]!);
-        else perSize(p);
-      }
+      if (members.every(constant)) for (const p of members) set('base', p, values(p)[0]!);
+      else perSize(members);
       continue;
     }
     const prop = members[0];
     const vals = values(prop);
-    const count = (v: StyleValue | undefined) => vals.filter((x) => key(x) === key(v)).length;
-    const common = vals.every((v) => v !== undefined) ? [...vals].reverse().reduce((a, b) => (count(b) > count(a) ? b : a)) : undefined;
+    // The sizes that need a value of their own once `common` is written for all sizes.
+    const exceptions = (common: StyleValue) => {
+      const trial: ResponsiveStyles = { base: { [prop]: common } };
+      return CASCADE_SIZES.filter((s, i) => key(vals[i]) !== key(reaching(s, prop, trial)) && ((trial[s] = { [prop]: vals[i]! }), true))
+        .length;
+    };
+    // The value for all sizes that leaves the fewest exceptions, the widest size's on a tie.
+    const common = vals.every((v) => v !== undefined)
+      ? [...vals].reverse().reduce((a, b) => (exceptions(b!) < exceptions(a!) ? b : a))
+      : undefined;
     if (common === undefined || wideOnlyStyle(prop, common, wideColumns)) {
-      perSize(prop);
+      perSize([prop]);
       continue;
     }
     set('base', prop, common);
     // Each size against what already reaches it: Desktop's value carries to a Wide screen, so Wide writes the common
     // value again where it differs from Desktop's.
-    CASCADE_SIZES.forEach((s, i) => {
-      const reaching = responsiveScopesAt(s).reduce<StyleValue | undefined>((v, scope) => out[scope]?.[prop] ?? v, undefined);
-      if (key(vals[i]) !== key(reaching)) set(s, prop, vals[i]!);
-    });
+    CASCADE_SIZES.forEach((s, i) => key(vals[i]) !== key(reaching(s, prop)) && set(s, prop, vals[i]!));
   }
   return out;
 }

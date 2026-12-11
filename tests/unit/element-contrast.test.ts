@@ -206,7 +206,7 @@ describe('text whose own colours disappear into its background (#1489)', () => {
     expect(contrast(s)).toEqual([]);
     // Failing everywhere, but hidden on tablets and desktops and shown again on desktops.
     s = page([el('n_card', { base: { background: CARD, color: ACCENT }, tablet: { hidden: true } }, ['n_t']), text('n_t')]);
-    expect(contrast(s).map((d) => d.message.match(/: (On [a-z ]+),/)?.[1])).toEqual(['On phones and desktops']);
+    expect(contrast(s).map((d) => d.message.match(/: (On [a-z, ]+?), the /)?.[1])).toEqual(['On phones, desktops and wide screens']);
 
     // A dark palette visitors can see is checked too: here only it fails.
     s = page([el('n_card', { base: { background: CARD, color: INK } }, ['n_t']), text('n_t')]);
@@ -248,7 +248,7 @@ describe('text whose own colours disappear into its background (#1489)', () => {
     // A text style at one size and a font size at another: which wins there is not read, so 3:1 is the bar.
     expect(
       contrast(setStyle(setStyle(s, 'n_p', 'base', 'fontSize', '14px'), 'n_p', 'desktop', 'textStyle', { token: 'text.h1' })).map(
-        (d) => d.message.match(/: (On [a-z ]+),/)?.[1]
+        (d) => d.message.match(/: (On [a-z, ]+?), the /)?.[1]
       )
     ).toEqual(['On phones and tablets']);
     // Where sizes need different minimums, the message gives the higher.
@@ -272,9 +272,9 @@ describe('text whose own colours disappear into its background (#1489)', () => {
     hiding.overrides = { container: { base: { hidden: true }, desktop: { hidden: false } } };
     expect(
       contrast(page([el('n_card', { base: { background: CARD, color: ACCENT } }, ['n_t']), text('n_t')], s, hiding)).map(
-        (d) => d.message.match(/: (On [a-z ]+),/)?.[1]
+        (d) => d.message.match(/: (On [a-z, ]+?), the /)?.[1]
       )
-    ).toEqual(['On desktops']);
+    ).toEqual(['On desktops and wide screens']);
     // The theme's own colours alone are its pairs' to check, however they read.
     s = fresh();
     s.tokens.overrides['color.text'] = '#f8f8f4';
@@ -1343,7 +1343,7 @@ describe('the sections Foundation ships, read as they paint their text (#2200)',
         value: true
       } as EditOperation
     ]);
-    expect(contrast(s).map((d) => d.message.match(/: (On [a-z ]+),/)?.[1])).toEqual(['On tablets and desktops']);
+    expect(contrast(s).map((d) => d.message.match(/: (On [a-z, ]+?), the /)?.[1])).toEqual(['On tablets, desktops and wide screens']);
 
     // A Split layout: each column's content sits on that column's own background.
     s = fresh();
@@ -1378,7 +1378,7 @@ describe('the sections Foundation ships, read as they paint their text (#2200)',
     home(s).nodes.n_a = text('n_a', 'Left column');
     home(s).nodes.n_b = text('n_b', 'Right column');
     home(s).rootIds.push('n_split');
-    const where = () => contrast(s).map((d) => [d.nodeId, d.message.match(/: (On [a-z ]+),/)?.[1]]);
+    const where = () => contrast(s).map((d) => [d.nodeId, d.message.match(/: (On [a-z, ]+?), the /)?.[1]]);
     expect(where()).toEqual([
       ['n_a', undefined],
       ['n_b', undefined]
@@ -1445,7 +1445,7 @@ describe('the sections Foundation ships, read as they paint their text (#2200)',
     expect(
       contrast(s)
         .filter((d) => JSON.parse(d.site!)[1] === 'features__title')
-        .map((d) => d.message.match(/: (On [a-z ]+),/)?.[1])
+        .map((d) => d.message.match(/: (On [a-z, ]+?), the /)?.[1])
     ).toEqual(['On phones']);
     // Every card hidden but one, shown again on phones with a dark background of its own: read there.
     s = partStyle(s, 'card', 'hidden', true);
@@ -1465,7 +1465,7 @@ describe('the sections Foundation ships, read as they paint their text (#2200)',
     expect(
       contrast(s)
         .filter((d) => JSON.parse(d.site!)[1] === 'features__title')
-        .map((d) => [JSON.parse(d.site!)[2], d.message.match(/: (On [a-z ]+),/)?.[1]])
+        .map((d) => [JSON.parse(d.site!)[2], d.message.match(/: (On [a-z, ]+?), the /)?.[1]])
     ).toEqual([[[items[1]], 'On phones']]);
 
     // The Text section's rich body in a colour of its own on the section's background.

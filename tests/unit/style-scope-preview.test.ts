@@ -63,31 +63,34 @@ describe('a preview size chosen as a size', () => {
     expect(getState()).toMatchObject({ viewport: 390, styleScope: 'cq-narrow' });
   });
 
-  it('styles from Wide desktop just what Desktop styles: it is a desktop width, not a size of its own (#4730)', () => {
+  it('styles Wide alone from Wide desktop, as Phone and Tablet style theirs (#5384)', () => {
     previewSize('tablet');
     previewSize('wide');
-    expect(getState()).toMatchObject({ viewport: 1920, styleScope: 'base' });
+    expect(getState()).toMatchObject({ viewport: 1920, styleScope: 'wide' });
     previewSize('phone');
     previewSize('wide');
-    expect(getState()).toMatchObject({ viewport: 1920, styleScope: 'base' });
+    expect(getState()).toMatchObject({ viewport: 1920, styleScope: 'wide' });
+    // Desktop from there goes back to All sizes, as it does from any other size.
+    previewSize('desktop');
+    expect(getState()).toMatchObject({ viewport: 1280, styleScope: 'base' });
     setState({ styleScope: 'cq-medium' });
     previewSize('wide');
     expect(getState().styleScope).toBe('cq-medium');
   });
 
-  it('keeps Desktop alone from Desktop to Wide desktop, chosen again, and back', () => {
+  it('moves from Desktop alone to Wide alone at Wide desktop, and Desktop alone back to its own width', () => {
     previewSize('desktop');
     setState({ styleScope: 'desktop' });
     previewSize('wide');
-    expect(getState()).toMatchObject({ viewport: 1920, styleScope: 'desktop' });
+    expect(getState()).toMatchObject({ viewport: 1920, styleScope: 'wide' });
     previewSize('wide');
-    expect(getState()).toMatchObject({ viewport: 1920, styleScope: 'desktop' });
-    previewSize('desktop');
-    expect(getState()).toMatchObject({ viewport: 1280, styleScope: 'desktop' });
-    // Desktop alone chosen in the Style section at Wide desktop's width keeps that width: it is already a desktop's.
-    previewSize('wide');
+    expect(getState()).toMatchObject({ viewport: 1920, styleScope: 'wide' });
+    // Desktop alone chosen in the Style section at Wide desktop's width shows Desktop's width: 1920px is in Wide.
     setState({ styleScope: 'base' });
     setState({ styleScope: 'desktop' });
+    expect(getState().viewport).toBe(1280);
+    // Wide alone chosen at Desktop's width shows Wide desktop's.
+    setState({ styleScope: 'wide' });
     expect(getState().viewport).toBe(1920);
   });
 
