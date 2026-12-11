@@ -853,6 +853,7 @@ describe('the script', () => {
       ])
     ).toEqual([
       ['request_wider_scope', { question: 'More?' }],
+      ['request_tools', { groups: ['brand'] }],
       ['update_site_brand', { siteName: 'Harbour Light' }],
       ['finish', { message: 'Done.' }]
     ]);

@@ -56,6 +56,8 @@ const PLUM = '#7e22ce';
 const brand = (brandColor) =>
   script({
     steps: [
+      // A small model's whole-site run asks for the brand tool first (#5496).
+      { tool: 'request_tools', args: { groups: ['brand'] }, status: 'Getting the brand tool' },
       { tool: 'update_site_brand', args: { brandColor }, status: 'Changing the brand colour' },
       { tool: 'finish', args: { message: `The brand colour is ${brandColor} now.` } }
     ]

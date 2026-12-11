@@ -157,7 +157,9 @@ try {
   await dialog.waitFor({ state: 'detached' });
 
   step('a chat edit through the local model');
+  // A local model's whole-site run asks for the brand tool first (#5496).
   server.script(
+    envelopeReply('request_tools', { groups: ['brand'] }, 'Getting the brand tool'),
     envelopeReply('update_site_brand', { siteName: 'Harbor Coffee' }, 'Renaming the site'),
     envelopeReply('finish', { message: 'Renamed the site to Harbor Coffee.' })
   );
@@ -198,12 +200,13 @@ try {
   await win.locator('.msg-ai').last().getByText('Renamed the site to Harbor Coffee.').waitFor();
   assert.equal(await siteName(), 'Harbor Coffee', 'the edit landed in the project');
   const edits = posts().slice(tested);
-  assert.equal(edits.length, 2);
+  assert.equal(edits.length, 3);
   for (const p of edits) {
     assert.equal(p.url, '/v1/chat/completions');
     assert.equal(p.body.model, 'second-model');
   }
-  assert.match(JSON.stringify(edits[1].body.messages), /Result of update_site_brand/, 'the tool result went back to the model');
+  assert.doesNotMatch(JSON.stringify(edits[0].body.response_format), /update_site_brand/, 'the brand tool waits for its group');
+  assert.match(JSON.stringify(edits[2].body.messages), /Result of update_site_brand/, 'the tool result went back to the model');
   // The whole site, starting from the open page's sections, so nothing had to be read first.
   assert.equal(sentContext(edits[0].body).allowedScope, 'whole site');
   assert.ok(sentContext(edits[0].body).currentPage.sections.length > 0, "the open page's sections went with the request");
@@ -413,6 +416,7 @@ try {
   await closeSettings();
   const firstPosts = posts().length;
   second.script(
+    envelopeReply('request_tools', { groups: ['brand'] }, 'Getting the brand tool'),
     envelopeReply('update_site_brand', { siteName: 'Studio B Coffee' }, 'Renaming the site'),
     envelopeReply('finish', { message: 'Renamed the site to Studio B Coffee.' })
   );
@@ -421,8 +425,8 @@ try {
   const secondPosts = second.requests.filter((r) => r.method === 'POST');
   assert.deepEqual(
     secondPosts.map((p) => p.body.model),
-    ['studio-b', 'studio-b', 'studio-b'],
-    "the test and both turns of the edit asked for the second server's model"
+    ['studio-b', 'studio-b', 'studio-b', 'studio-b'],
+    "the test and every turn of the edit asked for the second server's model"
   );
   assert.equal(posts().length, firstPosts, 'nothing more went to the first server');
 
@@ -524,6 +528,7 @@ try {
 
   step('once the model answers, Try again lands the same request');
   second.script(
+    envelopeReply('request_tools', { groups: ['brand'] }, 'Getting the brand tool'),
     envelopeReply('update_site_brand', { siteName: 'Harbor Tea' }, 'Renaming the site'),
     envelopeReply('finish', { message: 'Renamed the site to Harbor Tea.' })
   );

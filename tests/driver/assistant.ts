@@ -847,14 +847,18 @@ export const SCENARIOS: Record<string, { summary: string; steps: (p: Record<stri
     // The change after the question is what the author's answer decides: allowed, it lands; declined, the app refuses it
     // as a change outside the selection and the run finishes without it.
     summary:
-      'Ask to change more than the selection ({ question }), then rename the site if given { siteName } (a change only an allowed wider scope can make), then finish: { then }.',
+      'Ask to change more than the selection ({ question }), then rename the site if given { siteName } (a change only an allowed wider scope can make, its brand tool asked for first), then finish: { then }.',
     steps: (p) => {
       if (p.siteName !== undefined && (typeof p.siteName !== 'string' || !p.siteName.trim()))
         throw new DriverError('BAD_REQUEST', 'The widen scenario\'s "siteName" is text.');
       return [
         { tool: 'request_wider_scope', args: { question: text(p, 'question') }, status: 'Asking' },
+        // A small model's whole-site run asks for the brand tool before it renames the site (#5496).
         ...(typeof p.siteName === 'string'
-          ? [{ tool: 'update_site_brand', args: { siteName: p.siteName }, status: 'Renaming the site' } as Step]
+          ? [
+              { tool: 'request_tools', args: { groups: ['brand'] }, status: 'Getting the brand tool' } as Step,
+              { tool: 'update_site_brand', args: { siteName: p.siteName }, status: 'Renaming the site' } as Step
+            ]
           : []),
         { tool: 'finish', args: { message: text(p, 'then') }, status: 'Finishing' }
       ];
