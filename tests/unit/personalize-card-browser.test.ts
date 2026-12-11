@@ -700,13 +700,12 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
       await fill();
       await page.getByRole('button', { name: 'Personalize my site' }).click();
       await expect.poll(async () => (await t()).requests.length).toBe(1);
-      await set({ settingsSaving: 1 });
+      // AI features turned off, and on again, saved together: main may answer both with AI features on.
+      await set({ settingsSaving: 2, aiTurnedOff: 1 });
       await answer({ ok: true, site: siteDraft(), revision: 1 });
       await new Promise((r) => setTimeout(r, 200));
       expect((await t()).applied).toHaveLength(0);
-      // Saved: AI features are off, then on again, and the draft from before stays unwritten.
-      await set({ settingsSaving: 0, settings: { ai: { enabled: false } } });
-      await set({ settings: { ai: { enabled: true } } });
+      await set({ settingsSaving: 0 });
       await expect.poll(() => line('AI features were turned off as the draft arrived')).toBe(1);
       expect((await t()).applied).toHaveLength(0);
     });
