@@ -1039,6 +1039,20 @@ export async function websiteUse(project: string, state: ProjectState): Promise<
   return { candidates, used: new Set(candidates.filter((rel) => namesAsset(named, rel) || photos.has(rel))) };
 }
 
+/**
+ * Which of `rels` the website a staged project builds names whole (namesWholeFile, in what the build reads as text, as
+ * websiteNames searches it): the files a page loads by those paths.
+ */
+export async function namedByWebsite(project: string, state: ProjectState, rels: readonly string[]): Promise<Set<string>> {
+  if (!rels.length) return new Set();
+  const named = await websiteNames(
+    project,
+    await websiteFiles(project, state),
+    rels.map((rel) => basename(rel))
+  );
+  return new Set(rels.filter((rel) => named.whole(basename(rel))));
+}
+
 /** The files of the library images the author directory shows as portraits (#4325): each one's original and its copies. */
 export function portraitFiles(state: ProjectState): Set<string> {
   const out = new Set<string>();

@@ -784,6 +784,29 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
     expect(await repo.listCommits(PUBLISH_BRANCH, 1).catch(() => [])).toEqual([]);
   });
 
+  it('doesn’t stop for a portrait’s copy no page loads, recorded in another case than it is stored', async () => {
+    const at = Date.now() + 30 * 86_400_000;
+    const dir = await project(at, true, false, (state) => {
+      state.assets.assets.portrait = {
+        ...image('portrait', 'Portrait', 'static/assets/portrait-17171717.svg', KILN_SVG),
+        variants: [{ width: 480, file: 'static/assets/THUMB-17171717-480w.svg' }]
+      };
+      // A copy no page loads (no picture has SVG copies), named in capitals, of a file stored in lower case that a
+      // published post links to as stored.
+      state.assets.assets.thumb = image('thumb', 'Thumb', 'static/assets/thumb-17171717-480w.svg', KILN_SVG);
+      state = applyOperations(state, [{ type: 'author.create', authorId: 'au_aaaa1111', name: 'Ana Ruiz', avatar: 'portrait' }]).state;
+      state.collections.posts.entries.en_open.authors = [{ authorId: 'au_aaaa1111' }];
+      state.collections.posts.entries.en_open.excerpt = 'See /assets/thumb-17171717-480w.svg';
+      return state;
+    });
+    writeFileSync(join(dir, 'static/assets/portrait-17171717.svg'), KILN_SVG);
+    writeFileSync(join(dir, 'static/assets/thumb-17171717-480w.svg'), KILN_SVG);
+    const { c, repo } = await open(dir);
+    await repo.init();
+    expect(await c.preparePublication()).toMatchObject({ ok: true });
+    expect([...tree(await checkout(repo)).keys()]).toEqual(expect.arrayContaining(['siteorigin/draft-assets/kiln-33333333.svg']));
+  });
+
   it('carries nothing of it once no scheduled post is waiting for its time', async () => {
     // Its time has come already: the website shows it, and there is nothing for a workflow to do.
     const dir = await project(Date.now() - 60_000);
