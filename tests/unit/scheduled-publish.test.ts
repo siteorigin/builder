@@ -646,15 +646,19 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
     // And one spelling, in another case, the path of a picture the published post shows.
     assets.assets.logo = image('logo', 'Logo', 'static/assets/logo-12121212.svg', KILN_SVG);
     assets.assets.shout = image('shout', 'Shout', 'static/assets/LOGO-12121212.svg', KILN_SVG);
+    // And another, by a letter a disk that ignores case reads as its own (the long s, as an s).
+    assets.assets.sun = image('sun', 'Sun', 'static/assets/sun-14141414.svg', KILN_SVG);
+    assets.assets.long = image('long', 'Long', 'static/assets/\u017Fun-14141414.svg', KILN_SVG);
     writeFileSync(join(dir, 'siteorigin/assets.json'), JSON.stringify(assets, null, 2));
     writeFileSync(join(dir, 'static/assets/logo-12121212.svg'), KILN_SVG);
+    writeFileSync(join(dir, 'static/assets/sun-14141414.svg'), KILN_SVG);
     const set = (id: string, fields: Record<string, string>) => {
       const entry = join(dir, `siteorigin/collections/posts/entries/${id}.json`);
       writeFileSync(entry, JSON.stringify({ ...JSON.parse(readFileSync(entry, 'utf8')), ...fields }, null, 2));
     };
-    set('en_open', { featuredImage: 'logo' });
-    set('en_wheel', { excerpt: 'escape' });
+    set('en_open', { featuredImage: 'logo', excerpt: 'Under the sun: /assets/sun-14141414.svg' });
     set('en_kiln', { excerpt: 'shout' });
+    set('en_wheel', { excerpt: 'escape', title: 'long' });
     const { c, repo } = await open(dir);
     await repo.init();
     expect(await c.preparePublication()).toMatchObject({ ok: true });
@@ -662,6 +666,7 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
     const files = [...tree(await checkout(repo)).keys()];
     expect(files.filter((rel) => rel.includes('kiln-99999999'))).toEqual(['static/escape/kiln-99999999.svg']);
     expect(files.filter((rel) => /logo-12121212/i.test(rel))).toEqual(['static/assets/logo-12121212.svg']);
+    expect(files.filter((rel) => rel.includes('un-14141414'))).toEqual(['static/assets/sun-14141414.svg']);
     // While what the waiting posts show is held as ever.
     expect(files).toEqual(
       expect.arrayContaining(['siteorigin/draft-assets/kiln-33333333.svg', 'siteorigin/draft-assets/wheel-55555555.svg'])

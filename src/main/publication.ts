@@ -556,22 +556,31 @@ async function carryScheduled(
   day: string
 ): Promise<string[]> {
   const extra: string[] = [];
-  // The files the website uses, by what they are on the disk: a disk that ignores case or Unicode form finds one by
-  // another spelling of its path, and that file stays where the website loads it.
-  const identity = (rel: string) =>
-    fs.lstat(join(dir, rel), { bigint: true }).then(
-      (st) => `${st.dev}:${st.ino}`,
-      () => null
-    );
-  const staying = new Set(await Promise.all([...used].filter((rel) => !waiting.has(rel)).map(identity)));
+  const present = async (rels: readonly string[]) =>
+    (
+      await Promise.all(
+        rels.map((rel) =>
+          fs.lstat(join(dir, rel)).then(
+            () => rel,
+            () => null
+          )
+        )
+      )
+    ).filter((rel) => rel !== null);
+  // The files the website uses that stay: a disk that ignores case or Unicode form can find one by a waiting path's other
+  // spelling of it, so a move that takes one away is put back, under the website's spelling, and nothing is held.
+  const staying = await present([...used].filter((rel) => !waiting.has(rel)));
   for (const rel of [...waiting].sort()) {
     const from = join(dir, rel);
     const st = await fs.lstat(from).catch(() => null);
-    if (!st?.isFile() || staying.has(await identity(rel))) continue;
+    if (!st?.isFile()) continue;
     const held = `${DRAFT_ASSETS_DIR}/${rel.slice('static/assets/'.length)}`;
     await fs.mkdir(dirname(join(dir, held)), { recursive: true });
     await fs.rename(from, join(dir, held));
-    extra.push(held);
+    const kept = new Set(await present(staying));
+    const taken = staying.find((s) => !kept.has(s));
+    if (taken !== undefined) await fs.rename(join(dir, held), join(dir, taken));
+    else extra.push(held);
   }
   // The documents as the script reads them back.
   const docs = await readState(dir);
