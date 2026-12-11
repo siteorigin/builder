@@ -294,7 +294,8 @@ function DevThemes({ dirs }: { dirs: string[] }) {
 /**
  * Update an installed theme to the newer release the catalogue offers (#4997), once the person has confirmed it knowing
  * what the projects made with the release installed keep: the release the update replaces is kept for them (#5350), so
- * the sections they placed from it keep their copy editing and outlines (#5352). Not one SiteOrigin `withdrawn`, which
+ * they keep their look until each is updated in Project health (#5351, #5353), and the sections they placed from it
+ * keep their copy editing and outlines (#5352). Not one SiteOrigin `withdrawn`, which
  * isn't kept once nothing open uses it (kept-releases.ts): its projects open read-only and offer the new release.
  */
 async function updateFromCatalogue(theme: ThemePack, { entry, release }: AvailableTheme, withdrawn: boolean) {
@@ -309,7 +310,7 @@ async function updateFromCatalogue(theme: ThemePack, { entry, release }: Availab
           }
         : {
             kind: 'keep',
-            text: `Projects made with ${theme.version} keep working, and the sections they placed from it keep their copy editing and outlines.`
+            text: `Projects made with ${theme.version} keep their current look until you update each one in Project health, and the sections they placed from it keep their copy editing and outlines.`
           }
     ],
     confirmLabel: 'Update'

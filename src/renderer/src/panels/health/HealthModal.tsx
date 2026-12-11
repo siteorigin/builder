@@ -45,6 +45,7 @@ import { breadcrumb } from '@shared/model';
 import { themeToName } from '../../lib/theme-source';
 import { otherReleaseSections } from '../../lib/other-release-sections';
 import { themeUpdateLines } from '../../lib/theme-update-description';
+import { releaseComponentsLine, releaseStylingLines } from '../../lib/theme-release-description';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import { saveFailureNotice } from '../../lib/savestate';
 import { damagedReply } from '../../lib/damaged-project';
@@ -478,6 +479,8 @@ export function HealthModal() {
     snap?.cloudCopies?.length ?? 0,
     // By ID: an update taken as another is offered leaves the count as it was.
     snap?.themeUpdates?.available.map((u) => u.id).join(' ') ?? '',
+    // A newer release of the site's theme, offered whole (#5353).
+    snap?.themeUpdates?.release?.digest ?? '',
     otherRelease?.held.length ?? 0,
     snap?.savedCopies?.length ?? 0,
     !!snap?.saveFailure,
@@ -651,6 +654,38 @@ export function HealthModal() {
       setBusy(null);
     }
   };
+  /**
+   * Move the site onto the newer release of its theme offered (#5353), as its row described it: the release it is on and
+   * the one offered, and the components that update with it, each at the version listed. A release installed since, or
+   * a component's update changed meanwhile, is refused, to be looked at again, never taken unseen.
+   */
+  const updateRelease = async () => {
+    const offer = snap.themeUpdates?.release;
+    if (!offer) return;
+    const what = `${offer.name} ${offer.version}`;
+    setBusy('release');
+    setStatus(`Updating the site to ${what}…`);
+    try {
+      const r = await commitOps(
+        [
+          {
+            type: 'theme.refresh',
+            release: { from: { version: offer.from, digest: offer.fromDigest }, to: { version: offer.version, digest: offer.digest } },
+            expected: Object.fromEntries(offer.available.map((u) => [u.id, { from: u.from, to: u.to }]))
+          }
+        ],
+        `Update the site to ${what}`
+      );
+      setStatus(r?.ok ? `The site uses ${what} now.` : '');
+      // Held until the editor shows what it made, as a component's update is.
+      if (r?.ok) await shownAt(r.revision, r.workspaceKey, 15_000);
+    } catch (e) {
+      setStatus('');
+      throw e;
+    } finally {
+      setBusy(null);
+    }
+  };
   /** The Read-only notice's Unlock…, brought into view and focused. */
   const goToUnlock = () => {
     const button = bodyRef.current?.querySelector<HTMLElement>('[data-lock] .btn');
@@ -754,7 +789,9 @@ export function HealthModal() {
   // why, so the update's own list of what it leaves alone doesn't say it twice.
   const stranded = otherRelease?.held ?? [];
   const kept = (snap.themeUpdates?.kept ?? []).filter((k) => !stranded.some((h) => h.id === k.id));
-  const updatesListed = updates.length + stranded.length;
+  // A newer release of the site's own theme, offered whole, with its components (#5353).
+  const release = snap.themeUpdates?.release;
+  const updatesListed = updates.length + stranded.length + (release ? 1 : 0);
   // Opened at them (the Components tab's link) while the group lists any, its sections from another release included.
   const atUpdates = askedUpdates && updatesListed > 0;
   // Two themes' "Hero split" read the same, so a component says its theme once the site mixes themes (#3802).
@@ -1628,6 +1665,64 @@ export function HealthModal() {
         {performance !== undefined && perfDue === 0 && <PerformanceReadiness status={performance} />}
         {updatesListed > 0 && (
           <HealthGroup title="Updates" count={updatesListed} tone="quiet" anchor="updates" focusOnOpen={atUpdates}>
+            {release && (
+              // The site keeps the release it adopted until its author takes this one (#5351, #5353): what moves is said first.
+              <HealthRow
+                tone="quiet"
+                item="release"
+                icon={<RefreshCw />}
+                actions={
+                  readOnly || release.blocked.length ? undefined : (
+                    // Held, not disabled, while busy: focus stays on it.
+                    <button
+                      className={`btn btn-sm${busy === 'release' ? ' running' : ''}`}
+                      aria-disabled={!!busy || undefined}
+                      disabled={!!snap.conflicts.length}
+                      onClick={() => !busy && void updateRelease()}
+                    >
+                      {busy === 'release' && <Spinner decorative />}
+                      Update to {release.name} {release.version}
+                    </button>
+                  )
+                }
+                details={
+                  <Disclosure label={`What updating to ${release.version} changes`}>
+                    <ul className="health-hint health-changes">
+                      {releaseStylingLines(release).map((line, k) => (
+                        <li key={k}>{line}</li>
+                      ))}
+                      <li>{releaseComponentsLine(release)}</li>
+                    </ul>
+                    {release.kept.length > 0 && (
+                      <ul className="health-kept">
+                        {release.kept.map((k) => (
+                          <li key={k.id}>
+                            <strong>{withTheme(k)}.</strong> {keptReason(k.reason)}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </Disclosure>
+                }
+              >
+                <strong>
+                  {release.name} {release.version} is available.
+                </strong>{' '}
+                {release.blocked.length
+                  ? `Before this site can update to it: ${release.blocked.join(' ')}`
+                  : readOnly
+                    ? `This site uses ${release.from}, and can be updated once the project is editable.`
+                    : `This site uses ${release.from}, and keeps its look until you update it. Your pages’ content and settings stay, and you can undo this.`}
+                {!!snap.conflicts.length && !readOnly && !release.blocked.length && (
+                  <span className="health-hint">
+                    Updating waits until each file changed in two places is settled.{' '}
+                    <button type="button" className="link-btn" onClick={() => jumpTo('conflicts')}>
+                      Go to file conflicts
+                    </button>
+                  </span>
+                )}
+              </HealthRow>
+            )}
             {updates.length > 0 && (
               <HealthRow
                 tone="quiet"

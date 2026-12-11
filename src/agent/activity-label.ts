@@ -439,6 +439,7 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
   },
   update_theme_component: (a, { state }) =>
     `Updating ${componentName(state, a.definitionId) ?? 'a component'} to the theme's newer version`,
+  update_theme_release: (a) => `Updating the site to its theme's ${typeof a.version === 'string' ? a.version : 'newer'} release`,
   read_attached_file: () => 'Reading an attached file',
   // Never which: the address is the model's to write, and can be long or hold a token.
   fetch_web_page: () => 'Fetching a web page',

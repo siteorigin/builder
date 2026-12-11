@@ -561,6 +561,19 @@ theme it uses is an installed one, and the catalogue is how themes arrive.
   (`theme.refresh`) moves that component only: the theme lock's release stays the one the site is styled with.
   Listing, installing and offering themes, the missing-theme repair and new projects still read the release loaded
   under the ID.
+- **Moving a project to a newer release (#5353).** When the release loaded under the site's theme ID is newer than the
+  one it adopted, and both are pinned by digest, Project health → Updates offers it as a whole (`themeUpdates`'
+  `release`, `src/engine/theme-updates.ts`): what its site-wide styling changes (base stylesheet, the token defaults the
+  site doesn't override, fonts added and dropped, the default motion when the site sets none), the theme's components
+  that can take its version, judged as `theme.refresh` judges them once the site is on it, and those that stay, with
+  why (a section the release no longer has among them). The site's own theme's components are offered with the
+  release only, never one at a time. It is held while the site chose a font, or set a value of its own for a style,
+  that the release no longer has. Taking it is one `theme.refresh` with `release` (the release the site is on and the
+  newer one, each by version and digest) and `expected` (every component update listed, as listed): the theme lock
+  records the newer release, those components move to it, and the ones held keep their versions and lock entries, so
+  one undo restores all of it. Another release installed since, or another set of updates, is refused, to be looked at
+  again. The assistant takes the same step with `update_theme_release`, offered to a whole-site run. While the project
+  is open, the session keeps the release it moved off as one it uses (`themeReleasesInUse`), so Undo can return to it.
 - **Collecting kept releases.** After each load, and whenever the revocations grow, the app works out which kept releases no project needs (`keptReleasesToDrop` in `src/main/packs/kept-releases.ts`). One is needed while the open project or an AI run's checkpoint uses it, or while a project in the recent list records it and its theme is installed (its folder is there, whether or not it loaded this time), unless SiteOrigin withdrew it. A recent project's release is read from its theme lock, or, when its folder can't be read (a drive that isn't connected), from the pin the recent list records for it, kept current while it is open. When a lock doesn't answer within two seconds, or the settings couldn't be read, every kept release counts as recorded that round. A first-party release is also needed while an unsigned theme reuses code that only it brings. A withdrawn release nothing open uses goes at once; any other goes only once it has stayed unneeded for 30 days (`dropUnneededKept` in `src/main/packs/install-recovery.ts`, which records when each was first found unneeded beside it), so a lock that couldn't be read, a load that failed once or a project put right after a crash never costs a project its only copy. Settings → Themes lists each theme once, says which releases it keeps for projects, and Remove deletes the theme with every release kept for it. A theme whose release the open project adopted can still be updated, since that release is kept, unless an AI edit is under way.
 
 ## The theme catalogue index

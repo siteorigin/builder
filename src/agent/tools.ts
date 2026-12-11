@@ -431,11 +431,16 @@ import {
 } from './code-writer';
 import {
   runUpdateThemeComponent,
+  runUpdateThemeRelease,
   themeUpdateNote,
   UPDATE_THEME_COMPONENT_ARGS,
   UPDATE_THEME_COMPONENT_BRIEF,
   UPDATE_THEME_COMPONENT_DESCRIPTION,
+  UPDATE_THEME_RELEASE_ARGS,
+  UPDATE_THEME_RELEASE_BRIEF,
+  UPDATE_THEME_RELEASE_DESCRIPTION,
   updateThemeComponentTool,
+  updateThemeReleaseTool,
   wholeSelection,
   type UpdateReach
 } from './theme-update';
@@ -870,6 +875,7 @@ export const TOOL_ARGS = {
       .describe("edit only: the changes, applied atomically. Each names no owner: the call's owner is theirs.")
   }),
   update_theme_component: UPDATE_THEME_COMPONENT_ARGS,
+  update_theme_release: UPDATE_THEME_RELEASE_ARGS,
   set_preview: z.object({
     viewport: z
       .enum(['wide', 'desktop', 'tablet', 'phone'])
@@ -1084,6 +1090,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   edit_collection_layout:
     'Change a collection\'s own layout, which every one of its pages shows: its entry pages (owner kind "template") or its index at the collection\'s address, with the index\'s later pages and category pages (kind "archive"). Read it first with read_layout. action "start" begins the index\'s own layout in place of the ready-made cards (a collection loop of linked titles and excerpts) and returns its sections with their IDs; "edit" applies operations to the layout atomically, each naming no owner, and node.insert without parentId adds a section. In the entry layout an element shows the entry its page is for with node.setBinding { "$entry": field }; inside a collection loop, { "$item": field } shows each row\'s entry. A heading links to its row\'s page with "link" { "$item": "entryLink" }. connect_collection_list connects a list or a loop in it. Call it at most once per step.',
   update_theme_component: UPDATE_THEME_COMPONENT_DESCRIPTION,
+  update_theme_release: UPDATE_THEME_RELEASE_DESCRIPTION,
   set_preview:
     "Change the editor's own preview controls, as the toolbar does: the canvas width (viewport preset or width), the preview colors (scheme; dark needs a site with a dark palette) and Edit or Preview mode (mode), and while Component Studio is open, its preview bar (studio): the sample content, the option shown on each variant axis and the value each UI state is previewed at (where it starts: Preview there keeps the component on its own, to be used as a visitor would, and clicks move it from there). It also opens another page on the canvas (page), as Pages does, unfolding the pages it sits under so its row shows: call it whenever the author asks to open, show or go to a page, a question included, never pointing them to Pages instead. Name only the settings the user asks for. It changes nothing on the site and records nothing in History. Returns what the controls now show (now) and any setting the editor could not change, with why (refused). It is not a measurement: inspect_layout checks a page at a width.",
   inspect_website: INSPECT_WEBSITE_DESCRIPTION,
@@ -1202,6 +1209,7 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   edit_collection_layout:
     'Change a collection\'s entry layout (template) or index layout (archive), read first with read_layout. "start" begins the index\'s own layout in place of the ready-made cards; "edit" applies operations, each with no owner. { "$entry": field } binds the entry layout to its entry; { "$item": field } a loop\'s row. Once per step.',
   update_theme_component: UPDATE_THEME_COMPONENT_BRIEF,
+  update_theme_release: UPDATE_THEME_RELEASE_BRIEF,
   set_preview:
     "The editor's preview controls: canvas width (viewport or width), preview colors (scheme), Edit or Preview (mode), Component Studio's sample, variants and UI states (studio), and the page shown (page: ID, route or title). Changes nothing on the site.",
   inspect_website: INSPECT_WEBSITE_BRIEF,
@@ -1647,7 +1655,8 @@ const LIVE_TOOLS = new Set<string>([
   'write_source_converter',
   'sync_external_source',
   'remove_external_source',
-  'update_theme_component'
+  'update_theme_component',
+  'update_theme_release'
 ]);
 
 /**
@@ -1828,6 +1837,7 @@ const TASK_TOOLS = new Set<ToolName>([
   'place_attached_component',
   'import_remote_image',
   'update_theme_component',
+  'update_theme_release',
   'read_layout',
   'edit_collection_layout',
   'update_project_brief',
@@ -1877,6 +1887,7 @@ export const MUTATING_TOOLS = new Set<ToolName>([
   'update_project_tasks',
   'update_site_authors',
   'update_theme_component',
+  'update_theme_release',
   'update_selected_props',
   'edit_selected_list',
   'edit_selected_table',
@@ -2495,6 +2506,7 @@ const CONTENT_MODE_WITHHELD: ReadonlySet<string> = new Set<string>([
   'connect_collection_list',
   'edit_collection_layout',
   'update_theme_component',
+  'update_theme_release',
   'insert_saved_component',
   'place_attached_component',
   'restore_version',
@@ -3117,7 +3129,7 @@ function runTools(opts: {
       ...content,
       ...kept,
       ...code,
-      ...update(focused ? { kind: 'sections' } : { kind: 'site' }),
+      ...themeUpdateTools(state, focused ? { kind: 'sections' } : { kind: 'site' }, true),
       ...(focused
         ? general.filter((t) => t.name !== 'apply_operations' && t.name !== COMPONENT_CHECK && (seo || t.name !== 'audit_seo'))
         : general)
@@ -3382,10 +3394,14 @@ const managedComponentTool = (focused: boolean): ToolDefinition => ({
   parameters: managedComponentSchema(focused)
 });
 
-/** The theme update tool, while the project has an installed theme component this run can update. */
-const themeUpdateTools = (state: ProjectState, reach: UpdateReach): ToolDefinition[] => {
+/**
+ * The theme update tool, while the project has an installed theme component this run can update; and for a whole-site
+ * run (`release`), the one that moves the site onto a newer release of its theme, while one can be taken (#5353).
+ */
+const themeUpdateTools = (state: ProjectState, reach: UpdateReach, release = false): ToolDefinition[] => {
   const t = updateThemeComponentTool(state, describe('update_theme_component'), reach);
-  return t ? [t] : [];
+  const r = release ? updateThemeReleaseTool(state, describe('update_theme_release')) : null;
+  return [...(t ? [t] : []), ...(r ? [r] : [])];
 };
 
 /** How well a component matches a search: 3 for each word in its name, 1 for each found only in the rest. */
@@ -6077,6 +6093,8 @@ async function runTool(
       return runUpdateAuthors(args as z.infer<typeof UPDATE_AUTHORS_ARGS>, host, callId);
     case 'update_theme_component':
       return runUpdateThemeComponent(args as z.infer<typeof UPDATE_THEME_COMPONENT_ARGS>, host, callId);
+    case 'update_theme_release':
+      return runUpdateThemeRelease(args as z.infer<typeof UPDATE_THEME_RELEASE_ARGS>, host, callId);
     case 'update_selected_props':
     case 'edit_selected_list':
     case 'edit_selected_table':

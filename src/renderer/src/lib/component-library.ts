@@ -133,7 +133,17 @@ function placementsOf(st: ProjectState, id: string) {
 }
 
 function installed(st: ProjectState, def: ComponentDefinition, updates: ThemeUpdates | undefined): InstalledEntry {
-  const kept = def.owner === 'theme' ? updates?.kept.find((k) => k.id === def.id) : undefined;
+  // A section of the site's own theme updates with the newer release Project health offers, never on its own (#5353).
+  const release = def.owner === 'theme' ? updates?.release : undefined;
+  const withRelease = release?.available.some((u) => u.id === def.id)
+    ? `It updates with ${release.name} ${release.version}, which Project health offers for the whole site.`
+    : release?.kept.find((k) => k.id === def.id)?.reason;
+  const kept =
+    def.owner !== 'theme'
+      ? undefined
+      : withRelease
+        ? { reason: withRelease }
+        : updates?.kept.find((k) => k.id === def.id);
   const update: ComponentUpdate | undefined =
     def.owner !== 'theme' || !updates
       ? undefined
