@@ -577,7 +577,8 @@ theme it uses is an installed one, and the catalogue is how themes arrive.
 - **Telling the author a newer release exists (#5460).** A project open for editing whose theme has a newer release
   than the one it adopted, installed here or offered by the theme catalogue, shows a quiet row above the editor
   (`ThemeReleaseNotice`, `src/renderer/src/components/ThemeReleaseNotice.tsx`; the rules are
-  `src/renderer/src/lib/theme-release-notice.ts`). It names the newest such release and leads into Project health's
+  `src/renderer/src/lib/theme-release-notice.ts`). It names the release installed here first, since Project health can offer
+  it at once and a later one can hold back what it allows, and otherwise the catalogue's; it leads into Project health's
   update. A release only the catalogue offers is downloaded first, as Settings → Themes updates a theme, beside the
   project's own release, which stays kept; Project health opens at the update once the project offers it, and the site
   keeps its look until its author takes it. Dismissed, the notice stays away for that release on this computer (kept

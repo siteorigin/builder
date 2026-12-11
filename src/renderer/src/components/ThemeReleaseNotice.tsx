@@ -78,11 +78,17 @@ export function useThemeReleaseFacts(): { facts: ThemeReleaseFacts; projectId: s
   ]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
-/** The theme's catalogue install or update under way, and its last failure (catalogue-installs.ts). */
-function useInstall(theme: string | undefined) {
+/**
+ * The theme's catalogue install or update under way, and its last failure (catalogue-installs.ts), when they are of
+ * release `version`: another release's (a later one downloading from Project health) is not this one's to show or
+ * cancel.
+ */
+function useInstall(theme: string | undefined, version: string | undefined) {
   const store = catalogueInstalls();
   const installs = useSyncExternalStore(store.subscribe, store.get);
-  return { run: theme ? installs.running.get(theme) : undefined, failure: theme ? installs.failed.get(theme) : undefined };
+  const run = theme ? installs.running.get(theme) : undefined;
+  const failure = theme ? installs.failed.get(theme) : undefined;
+  return { run: run?.version === version ? run : undefined, failure: failure?.version === version ? failure : undefined };
 }
 
 /** Download a release the catalogue offers beside the project's own, resolving with the release then loaded, if it went in. */
@@ -132,20 +138,20 @@ interface Waiting {
 export function ThemeReleaseNotice() {
   const known = useThemeReleaseFacts();
   // A dismissal said here, kept as well as stored: storage that refuses it still hides the notice for this opening.
-  const [dismissedHere, setDismissedHere] = useState<{ key: string; version: string } | null>(null);
+  const [dismissedHere, setDismissedHere] = useState<Readonly<Record<string, string>>>({});
   const noticeKey = known ? `${known.projectId}\n${known.facts.themeId}` : '';
   const stored = useMemo(
     () => (known ? dismissedThemeRelease(known.projectId, known.facts.themeId) : undefined),
     [noticeKey, dismissedHere] // eslint-disable-line react-hooks/exhaustive-deps
   );
-  const here = dismissedHere?.key === noticeKey ? dismissedHere.version : undefined;
+  const here = Object.hasOwn(dismissedHere, noticeKey) ? dismissedHere[noticeKey] : undefined;
   const dismissed = stored && here ? (comparePackVersions(stored, here) > 0 ? stored : here) : (stored ?? here);
   const offer = known ? themeReleaseNotice(known.facts, dismissed) : null;
   const [waiting, setWaiting] = useState<Waiting | null>(null);
   // The project as last heard from, followed only while a download waits on it: every edit changes it.
   const snapshot = useStore((s) => (waiting ? s.snapshot : null));
   const packs = useStore((s) => s.packs);
-  const { run, failure } = useInstall(offer?.theme ?? waiting?.theme ?? known?.facts.themeId);
+  const { run, failure } = useInstall(offer?.theme ?? waiting?.theme, (offer ?? waiting?.offer)?.version);
   useEffect(() => {
     if (!waiting) return;
     const f = known?.facts;
@@ -159,12 +165,14 @@ export function ThemeReleaseNotice() {
       (dismissed && comparePackVersions(waiting.version, dismissed) <= 0)
     )
       return setWaiting(null);
-    if (f.installed?.version === waiting.version) {
+    // Offered at the release downloaded, or a later one that took its place meanwhile: Project health says which.
+    if (f.installed && comparePackVersions(f.installed.version, waiting.version) >= 0) {
       setWaiting(null);
       if (editorFree()) reviewUpdate();
       return;
     }
-    if (findTheme(waiting.theme)?.version !== waiting.version) return;
+    const loaded = findTheme(waiting.theme)?.version;
+    if (!loaded || comparePackVersions(loaded, waiting.version) < 0) return;
     if (waiting.registered === undefined) setWaiting({ ...waiting, registered: snapshot });
     else if (snapshot !== waiting.registered) setWaiting(null);
   }, [waiting, known, dismissed, snapshot, packs]);
@@ -179,7 +187,7 @@ export function ThemeReleaseNotice() {
   const dismiss = () => {
     dismissThemeRelease(known.projectId, shown.theme, shown.version);
     setWaiting(null);
-    setDismissedHere({ key: noticeKey, version: shown.version });
+    setDismissedHere((was) => ({ ...was, [noticeKey]: shown.version }));
   };
   const catalogue = shown.kind === 'catalogue' && !waiting;
   const status = run
@@ -251,7 +259,7 @@ export function useCatalogueRelease(): Extract<ThemeReleaseOffer, { kind: 'catal
  * has got. `onDone` is told whether the release went in.
  */
 export function CatalogueReleaseActions({ offer, onDone }: { offer: ThemeReleaseOffer; onDone?: (installed: boolean) => void }) {
-  const { run, failure } = useInstall(offer.theme);
+  const { run, failure } = useInstall(offer.theme, offer.version);
   return (
     <>
       {run && (
@@ -275,6 +283,6 @@ export function CatalogueReleaseActions({ offer, onDone }: { offer: ThemeRelease
 
 /** Why the catalogue release's last download failed, while it isn't being downloaded again. */
 export function CatalogueReleaseProblem({ offer }: { offer: ThemeReleaseOffer }) {
-  const { run, failure } = useInstall(offer.theme);
+  const { run, failure } = useInstall(offer.theme, offer.version);
   return failure && !run ? <span className="field-error">{failure.message}</span> : null;
 }

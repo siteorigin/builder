@@ -220,7 +220,7 @@ describe.skipIf(!browserInstalled)('the notice of a newer theme release (#5460)'
   /** Once the catalogue has been read and the notice has drawn what it says of it. */
   const catalogueRead = async () => {
     await expect.poll(() => page.evaluate(() => (globalThis as unknown as Win).__viewReads)).toBeGreaterThan(0);
-    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    await page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))');
   };
   /** A later release the catalogue lists, which is nowhere on this computer. */
   const later = () => ({ ...newer, version: '1.2.0', digest: 'f'.repeat(64) });
@@ -335,14 +335,21 @@ describe.skipIf(!browserInstalled)('the notice of a newer theme release (#5460)'
     await notice().waitFor();
     expect(await notice().innerText()).toContain('Studio 1.1.0 is available.');
     await notice().getByRole('button', { name: 'Review the update' }).waitFor();
-    // Dismissed at 1.1.0, the later release in the catalogue is said.
-    await notice().getByRole('button', { name: 'Dismiss the notice about Studio 1.1.0' }).click();
-    await notice().getByText('Studio 1.2.0 is available.').waitFor();
-    await notice().getByRole('button', { name: 'Download and review' }).waitFor();
     await setStore({ modal: { kind: 'health', section: 'updates' } });
     await updatesGroup().locator('[data-item="release"]').waitFor();
     const row = updatesGroup().locator('[data-item="catalogue-release"]');
     expect(await row.innerText()).toContain('Studio 1.2.0 is in the theme catalog.');
+    // 1.2.0 downloading from Project health is not the notice's: it still offers 1.1.0's update, not 1.2.0's Cancel.
+    await row.getByRole('button', { name: 'Download 1.2.0' }).click();
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as Win).__installs.length)).toBe(1);
+    await row.getByRole('button', { name: 'Cancel' }).waitFor();
+    await setStore({ modal: null });
+    await notice().getByRole('button', { name: 'Review the update' }).waitFor();
+    expect(await notice().getByRole('button', { name: 'Cancel' }).count()).toBe(0);
+    // Dismissed at 1.1.0, the later release in the catalogue is said, with its download's Cancel.
+    await notice().getByRole('button', { name: 'Dismiss the notice about Studio 1.1.0' }).click();
+    await notice().getByText('Studio 1.2.0 is available.').waitFor();
+    await notice().getByRole('button', { name: 'Cancel' }).waitFor();
   });
 
   it('lists a release only the catalogue offers in Project health after the notice is dismissed, and says nothing with none newer', async () => {
@@ -353,7 +360,25 @@ describe.skipIf(!browserInstalled)('the notice of a newer theme release (#5460)'
     const row = updatesGroup().locator('[data-item="catalogue-release"]');
     await row.waitFor();
     expect(await row.innerText()).toContain('Studio 1.1.0 is in the theme catalog.');
-    await row.getByRole('button', { name: 'Download 1.1.0' }).waitFor();
+    // Downloaded from here, the release's own update takes the row's place and the focus, however the project hears of
+    // it: here the project offers it before the download answers.
+    await row.getByRole('button', { name: 'Download 1.1.0' }).click();
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as Win).__installs.length)).toBe(1);
+    await page.evaluate(
+      ({ packs, kept, updates }) => {
+        const w = globalThis as unknown as Win;
+        w.__registerPacks(packs, kept);
+        w.__store.setState({ packs: { ready: true, refused: [], userDir: '', devDirs: [] } });
+        w.__store.setState({ snapshot: { ...w.__store.getState().snapshot, revision: 2, themeUpdates: updates } });
+      },
+      { packs: [...others, newer], kept: [older], updates: offered }
+    );
+    await updatesGroup().locator('[data-item="release"]').waitFor();
+    await page.evaluate(() =>
+      (globalThis as unknown as Win).__installs[0].answer({ ok: true, id: 'studio', name: 'Studio', version: '1.1.0', replaced: '1.0.0' })
+    );
+    await expect.poll(() => page.evaluate("document.activeElement?.textContent?.trim() ?? ''")).toBe('Update to Studio 1.1.0');
+    expect(await updatesGroup().locator('[data-item="catalogue-release"]').count()).toBe(0);
     await page.context().close();
 
     // Nothing newer anywhere: no notice, and nothing for Project health to list.

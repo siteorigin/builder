@@ -1757,10 +1757,17 @@ export function HealthModal() {
                 actions={
                   <CatalogueReleaseActions
                     offer={catalogueRelease}
-                    // Once the release is in, focus goes on to its update as soon as that is listed (the row may already
-                    // be, or follow with the project). Set only then, so nothing settled meanwhile waits on it.
+                    // Once the release is in, focus goes on to its update: at once when its row is already listed and
+                    // focus was lost with the download's row, else as soon as it is (settledAt). Never over another settle.
                     onDone={(installed) => {
-                      if (installed) settledAt.current = { rows: 'release', at: 0, back: { item: 'release', until: Date.now() + 15_000 } };
+                      if (!installed) return;
+                      const row = bodyRef.current?.querySelector<HTMLElement>('[data-item="release"]');
+                      const active = document.activeElement;
+                      if (row) {
+                        if (!active || active === document.body || active === summaryRef.current)
+                          (row.querySelector<HTMLElement>('.health-actions button:not(:disabled)') ?? summaryRef.current)?.focus();
+                      } else if (!settledAt.current)
+                        settledAt.current = { rows: 'release', at: 0, back: { item: 'release', until: Date.now() + 15_000 } };
                     }}
                   />
                 }
