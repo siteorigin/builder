@@ -7,11 +7,11 @@
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import type { CorpusReader, ImportSummary } from './import-harness';
 
 const ROOT = resolve(__dirname, '..', '..', '..');
-const CORPUS = join(ROOT, 'tests', 'import-corpus');
+export const CORPUS = join(ROOT, 'tests', 'import-corpus');
 const MANIFEST = join(CORPUS, 'manifest.json');
 const CACHE = join(ROOT, '.tmp', 'import-corpus');
 
@@ -38,16 +38,18 @@ export interface CorpusFile {
 
 /**
  * A suite of many small cases in one folder of a copied suite, each read as a file of kind `reader` would be, and
- * checked by the harness's lighter `checkCase`: how many there are, and how many a reader refuses.
+ * checked by the harness's lighter checks: how many there are, and how many a reader refuses.
  */
 export interface CorpusCases {
   suite: string;
   path: string;
-  /** How the folder's files hold their cases: html5lib's `.dat` files, a `#data` block each. */
-  format: 'html5lib-dat';
-  reader: 'web-page';
+  /** How the folder holds its cases: html5lib's `.dat` files, a `#data` block each, or a file each (`files`). */
+  format: 'html5lib-dat' | 'files';
+  /** For `files`, only the files with this extension; every file, without. */
+  extension?: string;
+  reader: 'web-page' | 'csv' | 'json' | 'feed';
   /** A known bug behind some of its refusals, by its issue number: fixing it lowers `refused`. */
-  known?: { refusesText?: number };
+  known?: { refusals?: number };
   expect: { cases: number; refused: number };
 }
 
@@ -89,10 +91,23 @@ export async function corpusPath(manifest: CorpusManifest, file: CorpusFile): Pr
 /** Directive lines in an html5lib `.dat` file, each of which ends a `#data` block. */
 const DAT_DIRECTIVES = /^#(?:data|errors|new-errors|document|document-fragment|script-on|script-off)$/;
 
-/** The cases of `entry`, each with a label naming its file and place, in file order. */
-export function corpusCases(entry: CorpusCases): Array<{ label: string; text: string }> {
+/** A case: its label naming its file and place, its file, and its text (a `.dat` block's, or the file's as UTF-8). */
+export interface CorpusCase {
+  label: string;
+  file: string;
+  text: string;
+}
+
+/** The cases of `entry`, in file order. */
+export function corpusCases(entry: CorpusCases): CorpusCase[] {
   const dir = join(CORPUS, entry.suite, entry.path);
-  const out: Array<{ label: string; text: string }> = [];
+  if (entry.format === 'files')
+    return readdirSync(dir, { recursive: true, withFileTypes: true })
+      .filter((d) => d.isFile() && (!entry.extension || d.name.endsWith(entry.extension)))
+      .map((d) => join(d.parentPath, d.name))
+      .sort()
+      .map((file) => ({ label: `${entry.suite}/${relative(join(CORPUS, entry.suite), file)}`, file, text: readFileSync(file, 'utf8') }));
+  const out: CorpusCase[] = [];
   for (const name of readdirSync(dir)
     .filter((n) => n.endsWith('.dat'))
     .sort()) {
@@ -102,7 +117,7 @@ export function corpusCases(entry: CorpusCases): Array<{ label: string; text: st
       const start = i + 1;
       let end = start;
       while (end < lines.length && !DAT_DIRECTIVES.test(lines[end])) end++;
-      out.push({ label: `${entry.suite}/${entry.path}/${name}:${start}`, text: lines.slice(start, end).join('\n') });
+      out.push({ label: `${entry.suite}/${entry.path}/${name}:${start}`, file: join(dir, name), text: lines.slice(start, end).join('\n') });
       i = end - 1;
     }
   }

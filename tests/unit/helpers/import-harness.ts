@@ -65,13 +65,13 @@ export interface ImportSummary {
 const CRASHES = [TypeError, RangeError, ReferenceError, SyntaxError, EvalError, URIError];
 
 /** Check 1: whether `e` is a reader refusing a file, with its reason, rather than a failure. */
-const isRefusal = (e: unknown): e is Error => e instanceof Error && !!e.message && !CRASHES.some((E) => e instanceof E);
+export const isRefusal = (e: unknown): e is Error => e instanceof Error && !!e.message && !CRASHES.some((E) => e instanceof E);
 
 /** How long one read and plan may take, generous enough for a slow machine running other tests. */
 export const READ_LIMIT_MS = 60_000;
 
 /** A fixed day to plan on, so whether a post counts as scheduled doesn't change from one run to the next. */
-const today = '2026-12-11';
+export const today = '2026-12-11';
 
 async function read(reader: CorpusReader, file: string, state: ProjectState): Promise<ParsedSource> {
   switch (reader) {

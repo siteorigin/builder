@@ -3,11 +3,17 @@
  * brings what its manifest entry says. Each suite of small cases is read case by case with the lighter checks. A suite
  * kept out of the repository by its license is downloaded on the first run, so this file needs the network once.
  */
-import { describe, expect, it } from 'vitest';
-import { corpusCases, corpusManifest, corpusPath } from './helpers/import-corpus';
+import { afterAll, describe, expect, it } from 'vitest';
+import { CORPUS, corpusCases, corpusManifest, corpusPath } from './helpers/import-corpus';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { readCsvTable } from '@shared/record-table';
 import { checkCase, importAndCheck } from './helpers/import-harness';
+import { checkRecords, feedChecker, type CaseOutcome } from './helpers/import-harness-sources';
+import { closeCannedWebs } from './safe-fetch-harness';
 
 const manifest = corpusManifest();
+afterAll(() => closeCannedWebs());
 
 describe('the import corpus', () => {
   for (const file of manifest.files)
@@ -21,11 +27,32 @@ describe('the import corpus', () => {
   for (const entry of manifest.cases)
     it(`reads every case of ${entry.suite}/${entry.path} without a crash`, { timeout: 600_000 }, async () => {
       const cases = corpusCases(entry);
+      expect(cases.length, `cases found in ${entry.suite}/${entry.path}`).toBeGreaterThan(0);
       const refused: string[] = [];
+      const checkFeed = entry.reader === 'feed' ? await feedChecker() : undefined;
       for (const c of cases) {
-        const r = await checkCase(entry.reader, c.text, c.label);
+        const r: CaseOutcome | { ok: true } =
+          entry.reader === 'web-page'
+            ? await checkCase('web-page', c.text, c.label)
+            : entry.reader === 'feed'
+              ? await checkFeed!(readFileSync(c.file), c.label)
+              : await checkRecords(entry.reader, c.file, c.label);
         if ('refused' in r) refused.push(`${c.label}: ${r.refused}`);
       }
       expect({ cases: cases.length, refused: refused.length }, refused.slice(0, 20).join('\n')).toEqual(entry.expect);
     });
+
+  it('reads csv-spectrum’s files as the suite says they read', () => {
+    const dir = join(CORPUS, 'csv-spectrum');
+    for (const name of readdirSync(join(dir, 'csvs'))) {
+      const table = readCsvTable(name, readFileSync(join(dir, 'csvs', name), 'utf8'));
+      const read = table.rows.map((r) => Object.fromEntries(table.columns.map((c, i) => [c, r[i] ?? ''])));
+      let want = JSON.parse(readFileSync(join(dir, 'json', name.replace(/\.csv$/, '.json')), 'utf8'));
+      // The suite's own answer for this file is wrong: a phone number the file doesn't have, and an object for a list.
+      if (name === 'location_coordinates.csv') want = [{ ...want, 'Contact Phone Number': '2095257564' }];
+      // A line break inside a cell is read as a newline alone, whichever way the file ends its lines.
+      if (name === 'newlines_crlf.csv') want = JSON.parse(JSON.stringify(want).replaceAll('\\r\\n', '\\n'));
+      expect(read, name).toEqual(want);
+    }
+  });
 });
