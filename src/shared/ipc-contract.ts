@@ -880,6 +880,7 @@ export const IPC = {
   'project:gitRemoteStatus': ch('project.gitRemoteStatus'),
   'project:gitRemoteConnect': ch('project.gitRemoteConnect', obj),
   'project:gitRemoteDisconnect': ch('project.gitRemoteDisconnect'),
+  'project:gitRemoteSetScheduled': ch('project.gitRemoteSetScheduled', shape({ bindingId: str, on: bool })),
   'project:gitRemoteCheck': ch('project.gitRemoteCheck', str, opt(shape({ background: opt(bool) }))),
   'project:gitRemotePublish': ch('project.gitRemotePublish', obj),
   'project:gitRemotePull': ch('project.gitRemotePull', obj),

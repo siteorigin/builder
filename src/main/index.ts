@@ -3483,6 +3483,9 @@ function registerIpc() {
   handle('project:gitRemoteStatus', () => controller.gitRemoteStatus());
   handle('project:gitRemoteConnect', (request: unknown) => unlessReadOnly(READ_ONLY, () => controller.gitRemoteConnect(request)));
   handle('project:gitRemoteDisconnect', () => unlessReadOnly(READ_ONLY, () => controller.gitRemoteDisconnect()));
+  handle('project:gitRemoteSetScheduled', (request: unknown) =>
+    unlessReadOnly(READ_ONLY, () => controller.gitRemoteSetScheduled(request))
+  );
   handle('project:gitRemoteCheck', (bindingId: unknown, options: unknown) => controller.gitRemoteCheck(bindingId, options));
   handle('project:gitRemotePublish', (request: unknown) => unlessReadOnly(READ_ONLY, () => controller.gitRemotePublish(request)));
   handle('project:gitRemotePull', (request: unknown) => unlessReadOnly(READ_ONLY, () => controller.gitRemotePull(request)));

@@ -31,6 +31,9 @@ import { redirectKey } from '@generator/checks';
 import { webMcpFormFile } from '@generator/index';
 import { publishedState } from '@engine/published-state';
 import { publicationState } from '@engine/publication-state';
+import { atScheduleMoment, nextScheduledTime, scheduleClock, scheduleNow } from '@shared/generation-day';
+import { SCHEDULED_KEY, SCHEDULED_WORKFLOW, scheduledWorkflow } from '@shared/scheduled-publish';
+import { DRAFT_ASSETS_DIR } from './project/draft-assets';
 import { defFile } from '@shared/component-paths';
 import { runsOnNode } from '@shared/deploy-target';
 import { holdsSecret } from './sources/sync';
@@ -58,7 +61,7 @@ import {
 } from './git/protocol';
 import { developerOnly, snapshotPlace } from './project/snapshot-inventory';
 import { CUSTOM_SOURCE_RE, isCanonicalPath, isCloudCopyDocument, stateToDocs } from './project/documents';
-import { readIfExists, sha } from './project/fsutil';
+import { readIfExists, sha, toJson } from './project/fsutil';
 import { sameContent } from './project/session';
 import {
   answeredAddressFile,
@@ -77,8 +80,10 @@ import {
   pruneWebsiteAssets,
   settleServerHook,
   settlePageModules,
+  MANIFEST_PATH,
   SYNC_COMMAND,
   SYNC_SCRIPT,
+  SYNC_THEME,
   themeNotice,
   componentThemesNotice,
   noticeFilesIn,
@@ -89,7 +94,8 @@ import {
   unusedComponents,
   variantCredits,
   withheldRoutes,
-  withheldStaticFiles
+  withheldStaticFiles,
+  writeScheduledScript
 } from './export';
 
 /**
@@ -497,6 +503,63 @@ async function draftAddressFileStop(
     : null;
 }
 
+/**
+ * A publication that publishes its scheduled entries itself (#5510): pushed to `branch`, with `cli` the sync script it
+ * runs to (scripts/sync-cli.ts); none in a build that has no script, which then publishes no scheduled entry.
+ */
+export interface ScheduledPublication {
+  branch: string;
+  cli: string | null;
+}
+
+/**
+ * The library files (originals and copies) of the records only the scheduled entries `approved` keeps name, which the
+ * website `projected` makes no use of yet: a record its documents name by ID, as libraryAsShipped keeps one.
+ */
+function waitingFiles(approved: ProjectState, projected: ProjectState): Set<string> {
+  const now = namingDocsText(projected);
+  const later = namingDocsText(approved);
+  const files = (a: ProjectState['assets']['assets'][string]) => [a.file, ...(a.variants ?? []).map((v) => v.file)];
+  const used = new Set<string>();
+  const out = new Set<string>();
+  for (const [id, a] of Object.entries(approved.assets.assets)) {
+    const named = (text: string) => text.includes(JSON.stringify(id)) || namesSvgIcon(text, id);
+    if (named(now)) files(a).forEach((f) => used.add(f));
+    else if (named(later)) files(a).forEach((f) => out.add(f));
+  }
+  for (const f of used) out.delete(f);
+  return new Set([...out].filter((f) => typeof f === 'string' && f.startsWith('static/assets/')));
+}
+
+/**
+ * Give the staged publication in `dir` what publishes its scheduled entries (#5510), `approved` its documents: the
+ * library files `waiting` names held in siteorigin/draft-assets/ (out of static/, which the host serves), the sync
+ * script and its theme, the workflow that runs it every hour, and the scheduled entries its files show recorded in
+ * generated-manifest.json. The paths it adds beyond what a publication carries.
+ */
+async function carryScheduled(dir: string, approved: ProjectState, waiting: ReadonlySet<string>, scheduled: ScheduledPublication): Promise<string[]> {
+  const extra: string[] = [];
+  for (const rel of [...waiting].sort()) {
+    const from = join(dir, rel);
+    const st = await fs.lstat(from).catch(() => null);
+    if (!st?.isFile()) continue;
+    const held = `${DRAFT_ASSETS_DIR}/${rel.slice('static/assets/'.length)}`;
+    await fs.mkdir(dirname(join(dir, held)), { recursive: true });
+    await fs.rename(from, join(dir, held));
+    extra.push(held);
+  }
+  await writeScheduledScript(dir, approved, scheduled.cli!);
+  extra.push(SYNC_THEME);
+  await fs.mkdir(dirname(join(dir, SCHEDULED_WORKFLOW)), { recursive: true });
+  await fs.writeFile(join(dir, SCHEDULED_WORKFLOW), scheduledWorkflow(scheduled.branch));
+  extra.push(SCHEDULED_WORKFLOW);
+  const path = join(dir, MANIFEST_PATH);
+  const manifest = JSON.parse((await readIfExists(path)) ?? '{}') as Record<string, unknown>;
+  const clock = scheduleClock(approved, scheduleNow());
+  await fs.writeFile(path, toJson({ ...manifest, [SCHEDULED_KEY]: { live: clock ? clock.split(',') : [] } }));
+  return extra;
+}
+
 export type Projection =
   { ok: true; state: ProjectState; files: StagedFile[] } | { ok: false; message: string; warnings: string[]; assetId?: string };
 
@@ -564,7 +627,12 @@ async function documentsUnread(dir: string, state: ProjectState): Promise<boolea
  * website uses and its photos cleaned; then the published state's canonical documents, the sync script gone, and the
  * README for a site without drafts. `day` is the one its generated files list dated entries on (#4227).
  */
-export async function projectPublication(dir: string, state: ProjectState, day?: string): Promise<Projection> {
+export async function projectPublication(
+  dir: string,
+  state: ProjectState,
+  day?: string,
+  scheduled?: ScheduledPublication
+): Promise<Projection> {
   const stop = (message: string, warnings: string[] = []): Projection => ({ ok: false, message, warnings });
   // A publication carries the whole website's source for a host to build, which a holding page can't keep visitors out
   // of (#2616): it waits until the site is Public again.
@@ -597,7 +665,12 @@ export async function projectPublication(dir: string, state: ProjectState, day?:
   // The copy's generated files are the published site's (leaveOutDrafts): what they import is what the website uses.
   const live = publishedState(state);
   let projected = publicationState(state);
-  const placed = placedComponents(projected);
+  // Publishing its scheduled entries itself (#5510), the publication's documents are those the author approved: the
+  // entries out of drafts, each whatever its time (one that can't be read still kept back), while its files show the
+  // website as it is now. Only while one of them is still waiting for its time, with the script to publish it.
+  let approved: ProjectState | null = scheduled?.cli ? atScheduleMoment(Infinity, () => publicationState(state)) : null;
+  if (approved && nextScheduledTime(approved, scheduleNow()) === undefined) approved = null;
+  const placed = placedComponents(approved ?? projected);
   const dropped = new Set((await unusedComponents(dir, live)).filter((id) => !placed.has(id)));
   // Their files go before anything reads the copy for what the website uses: a picture only their code named goes too.
   for (const id of dropped)
@@ -609,6 +682,14 @@ export async function projectPublication(dir: string, state: ProjectState, day?:
       `The code of ${cleaned.marked.name} could not be read, so the editor's markers could not be taken out of it. Fix its code, then prepare the publication again.`
     );
   projected = cleaned.state;
+  if (approved) {
+    const kept = await withoutEditorMarkers(withoutComponents(approved, dropped));
+    if (kept.marked)
+      return stop(
+        `The code of ${kept.marked.name} could not be read, so the editor's markers could not be taken out of it. Fix its code, then prepare the publication again.`
+      );
+    approved = kept.state;
+  }
   await leaveOutDrafts(dir, live, generatedWithSources(projected, live), undefined, { made: day, built: day });
   await settleServerHook(dir);
   await settlePageModules(dir);
@@ -622,18 +703,24 @@ export async function projectPublication(dir: string, state: ProjectState, day?:
   if (atDraft) return stop(atDraft);
   const missing = (await missingWebsiteAssets(dir, projected)).filter((m) => m.used);
   if (missing.length) return { ok: false, ...missingAssetsStop(missing), assetId: missing[0].asset.id };
-  const credits = await variantCredits(dir, projected);
+  // Scheduled entries waiting for their time keep the library files only they show (#5510): cleaned as the website's
+  // are, and then held out of static/, where the host would serve them before their entries are published.
+  const waiting = approved ? waitingFiles(approved, projected) : new Set<string>();
+  const shown = approved ?? projected;
+  const credits = await variantCredits(dir, shown);
   // The author directory goes with the site, as the published posts credit it (#4327), so their portraits do too,
   // though no page shows one yet (#4325); one only a pruned profile showed goes unless the site uses it elsewhere.
-  await pruneWebsiteAssets(dir, projected, portraitFiles(projected));
-  const photos = await cleanWebsitePhotos(dir, projected, credits);
-  const unclean = uncleanableMessage(photos, await cleanWebsiteMedia(dir, projected));
+  await pruneWebsiteAssets(dir, projected, new Set([...portraitFiles(shown), ...waiting]));
+  const photos = await cleanWebsitePhotos(dir, shown, credits);
+  const unclean = uncleanableMessage(photos, await cleanWebsiteMedia(dir, shown));
   if (unclean) return stop(unclean);
   // The feed says each episode's size as its recording now ships (#2207), as the library below does.
   await shipFeedSizes(dir, projected);
   projected = await libraryAsShipped(dir, projected);
-  await writePublicationDocs(dir, projected);
+  if (approved) approved = await libraryAsShipped(dir, approved);
+  await writePublicationDocs(dir, approved ?? projected);
   await leaveOutSyncScript(dir);
+  const extra = approved ? await carryScheduled(dir, approved, waiting, scheduled!) : [];
   // The sample pictures' notice the library as shipped calls for (#3803), before the README that names it.
   await writeSamplePicturesNotice(dir, projected);
   // And the stock photos' credits (#5205), for the photos that ship.
@@ -655,7 +742,7 @@ export async function projectPublication(dir: string, state: ProjectState, day?:
         isShopifyConnection(projected.site.shopify)
       )
     );
-  const listed = await publicationFiles(dir);
+  const listed = await publicationFiles(dir, extra);
   if (!listed.ok) return stop(listed.message);
   return { ok: true, state: projected, files: listed.files };
 }
@@ -694,10 +781,14 @@ const executableMode = (mode: number) => process.platform !== 'win32' && (mode &
  * cannot be one (too large, or too many), told by their sizes before any is read. publicationContents reads and names
  * each.
  */
-export async function publicationFiles(dir: string): Promise<{ ok: true; files: StagedFile[] } | { ok: false; message: string }> {
+export async function publicationFiles(
+  dir: string,
+  extra: readonly string[] = []
+): Promise<{ ok: true; files: StagedFile[] } | { ok: false; message: string }> {
   const listed: StagedFile[] = [];
+  const also = new Set(extra);
   for (const path of await stagedFiles(dir)) {
-    if (!carried(path)) continue;
+    if (!carried(path) && !also.has(path)) continue;
     const abs = join(dir, path);
     const st = await fs.lstat(abs);
     if (!st.isFile()) return { ok: false, message: changedMessage(path) };

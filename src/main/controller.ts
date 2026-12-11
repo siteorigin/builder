@@ -2397,6 +2397,10 @@ export class Controller {
     return this.git.gitRemoteDisconnect();
   }
 
+  gitRemoteSetScheduled(request: unknown): Promise<GitRemoteResult> {
+    return this.git.gitRemoteSetScheduled(request);
+  }
+
   gitRemoteCheck(bindingId: unknown, options?: unknown): Promise<GitRemoteCheckResult> {
     return this.git.gitRemoteCheck(bindingId, options);
   }

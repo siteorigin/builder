@@ -2882,6 +2882,18 @@ export async function writeSyncScript(dest: string, state: ProjectState, cli: st
   return false;
 }
 
+/**
+ * Give a Git publication that publishes its scheduled entries itself (#5510) the sync script, `cli` its text, and the
+ * theme it makes the website's pages with, as a sourced export has them, for its workflow to run with DUE_FLAG. No
+ * `npm run sync`: the publication has no sources to sync.
+ */
+export async function writeScheduledScript(dest: string, state: ProjectState, cli: string): Promise<void> {
+  const file = join(dest, SYNC_SCRIPT);
+  await fs.mkdir(dirname(file), { recursive: true });
+  await fs.writeFile(file, cli);
+  await writeSyncTheme(dest, state);
+}
+
 /** `value` as JSON written the way `text` was: its own indentation (the template's tabs), its line ends, and a line end after. */
 const jsonAsWritten = (text: string | null, value: unknown): string =>
   `${JSON.stringify(value, null, text?.match(/^\{\r?\n([ \t]+)"/)?.[1] ?? '\t')}\n`.replace(/\n/g, text?.includes('\r\n') ? '\r\n' : '\n');
