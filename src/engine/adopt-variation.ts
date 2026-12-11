@@ -26,7 +26,7 @@ import { clone } from './install';
 import { isDocumentLink, own } from './apply-helpers';
 import { definitionIconTokens, iconTokenPlaces } from './image-uses';
 import { codeImports } from './code-imports';
-import { assertNoTokenCycles, tokenSetColorScheme } from './apply-site';
+import { assertNoTokenCycles, madeDarkPalette, tokenSetColorScheme } from './apply-site';
 import { settleTranslationReview } from './translation-review';
 import { placePage } from './page-place';
 import { effectiveTokens, siteTokens } from './effective-tokens';
@@ -401,6 +401,20 @@ const darkOn = (s: ProjectState) => s.tokens.colorSchemeMode === 'system' || s.t
  * `base`, the design both started from (#5437): taking one would undo a change made on `current`'s branch since. Its
  * dark colour counts only where it is taken: `source` shows a dark palette, or takes the style away.
  */
+/**
+ * `state` with its dark palette as it keeps one, or as turning one on would first make it from its colours (with the
+ * colours staged for it), for telling a dark colour changed from one only made (#5437). Never changes `state`.
+ */
+export function withDarkPalette(state: ProjectState): ProjectState {
+  const t = state.tokens;
+  const kept = record(t.darkOverrides) ? t.darkOverrides : null;
+  if (kept && !t.darkPending) return state;
+  const made = { ...madeDarkPalette(state), ...kept };
+  const tokens = { ...t, darkOverrides: made };
+  delete tokens.darkPending;
+  return { ...state, tokens };
+}
+
 export function carriedOverEdits(
   base: ProjectState,
   current: ProjectState,

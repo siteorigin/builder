@@ -12,7 +12,7 @@
 import type { ProjectState, TokenDef } from '@shared/types';
 import type { DesignSide } from '@engine/design-diff';
 import { diffDesign } from '@engine/design-diff';
-import { adoptPicked, adoptWhole, carriedOverEdits, wholeOnlyChanges } from '@engine/adopt-variation';
+import { adoptPicked, adoptWhole, carriedOverEdits, wholeOnlyChanges, withDarkPalette } from '@engine/adopt-variation';
 import { variationSides } from '@engine/variation-sides';
 import { EngineError } from '@engine/tree';
 import { newAuthorReferencesProblem } from '@shared/authors';
@@ -26,8 +26,10 @@ import {
   type VariationCarried,
   type VariationReview,
   type VariationSelection,
+  type VariationSides,
   type VariationStamp
 } from '@shared/variation-adopt';
+import type { DesignDiff } from '@shared/design-diff';
 import { getTheme, themePinProblem } from '@catalogue/index';
 import { CONTENT_MODE_UNLOCK, contentModeOn } from '@pipeline/content-mode';
 import { introducedDiagnostics, refusalText } from '@pipeline/validate';
@@ -158,8 +160,8 @@ export function reviewVariation(session: AdoptHost, conversationId: string, into
     const diff = diffDesign(canvas, variation);
     const baseRef = commonBase(session.history, conversationId, into);
     const base = baseRef ? await branchDesign(session, baseRef) : null;
-    const sides = base?.ok ? variationSides(sideOf(base.state, base.themeTokens), variation, canvas, diff) : undefined;
     const otherTheme = read.state.site.themeId !== session.state.site.themeId;
+    const sides = base?.ok ? sidesOf(base, read, session.state, diff, otherTheme) : undefined;
     // What only the whole design changes, so the list never says there is nothing to apply while the designs differ.
     const wholeOnly = wholeOnlyChanges(session.state, read.state, offeredPick(diff, otherTheme), { themeTokens: read.themeTokens });
     return {
@@ -171,6 +173,34 @@ export function reviewVariation(session: AdoptHost, conversationId: string, into
       ...(sides ? { sides } : {})
     };
   }, false);
+}
+
+/**
+ * Which branch made each change of `diff` (#5437), the canvas (`current`) compared with branch design `read`, from the
+ * design both started from (`base`), each side's dark palette as it keeps or would first make one (withDarkPalette).
+ * A style of the variation's own that picking alone would be refused for, as it would bring a style changed here
+ * (carriedOverEdits, as planAdopt checks it), counts as changed here too: a kind of style ticked whole never takes it.
+ */
+function sidesOf(
+  base: Extract<BranchDesign, { ok: true }>,
+  read: Extract<BranchDesign, { ok: true }>,
+  current: ProjectState,
+  diff: DesignDiff,
+  otherTheme: boolean
+): VariationSides {
+  const [b, s, c] = [base.state, read.state, current].map(withDarkPalette);
+  const sides = variationSides(sideOf(b, base.themeTokens), sideOf(s, read.themeTokens), sideOf(c), diff);
+  if (otherTheme) return sides;
+  for (const [id, side] of Object.entries(sides.tokens)) {
+    if (side !== 'source') continue;
+    try {
+      const r = adoptPicked(current, read.state, { tokens: [id] }, 'that branch', { themeTokens: read.themeTokens });
+      if (carriedOverEdits(b, c, s, r.carried.tokens).length) sides.tokens[id] = 'both';
+    } catch {
+      // One that can't be picked alone is left as the comparison found it: Check says why.
+    }
+  }
+  return sides;
 }
 
 /** A stamp as a request may hold one: two conversations' IDs, a design state's reference and a revision. */
@@ -404,9 +434,10 @@ async function editedHere(
   const ref = commonBase(session.history, stamp.conversationId, stamp.into);
   const base = ref ? await branchDesign(session, ref) : null;
   if (!base?.ok) return null;
-  const id = carriedOverEdits(base.state, session.state, source, carried, palettes)[0];
+  const [b, c, s] = [base.state, session.state, source].map(withDarkPalette);
+  const id = carriedOverEdits(b, c, s, carried, palettes)[0];
   if (!id) return null;
-  return { id, byPalettes: !palettes && !carriedOverEdits(base.state, session.state, source, [id], true).length };
+  return { id, byPalettes: !palettes && !carriedOverEdits(b, c, s, [id], true).length };
 }
 
 /**
@@ -416,6 +447,9 @@ async function editedHere(
  */
 function overwrittenStyle(source: ProjectState, current: ProjectState, id: string, from: string, byPalettes: boolean): string {
   const label = carriedNames(source, source, { components: [], assets: [], tokens: [id] }).styles[0];
+  // On another theme, no style can be ticked.
+  if (source.site.themeId !== current.site.themeId)
+    return `What was picked needs the ${quoted(label)} style as ${quoted(from)} has it, which would undo a change made to it here since the two branched. Styles can’t be picked from a branch on another theme, so leave out what needs it.`;
   const take = listedStyleChanges(diffDesign(sideOf(current), sideOf(source)), id).length
     ? `Tick ${quoted(label)} as well to take it anyway, or leave out what needs it.`
     : byPalettes

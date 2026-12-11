@@ -644,6 +644,24 @@ describe('choosing changes made since two branches started (#5437)', () => {
     expect(s.state.tokens.overrides['color.accent']).toEqual({ token: 'color.surface' });
   });
 
+  it('marks a style of the variation’s own as changed here too when picking it would bring one changed here', async () => {
+    const { dir, s } = await variations();
+    // Both start with a dark palette whose accent mixes in the brand colour by its CSS variable; c_a changes the dark
+    // brand, c_x the light accent. Picking the accent brings the brand along, so a kind ticked whole leaves it out.
+    await edit(s, 'c_a', [
+      { type: 'token.setColorScheme', mode: 'system' },
+      { type: 'token.set', tokenId: 'color.accent', scheme: 'dark', value: 'color-mix(in srgb, var(--so-color-brand) 50%, white)' }
+    ]);
+    await checkout(s, 'c_a');
+    chatFile(dir, 'c_x');
+    await s.forkRecord(await s.forkStart('c_a'), 'c_a', 'c_x', null, null);
+    await edit(s, 'c_x', [{ type: 'token.set', tokenId: 'color.accent', value: '#e07a1f' }]);
+    await edit(s, 'c_a', [{ type: 'token.set', tokenId: 'color.brand', scheme: 'dark', value: '#334455' }]);
+    const r = await review(s, 'c_x');
+    expect(r.sides?.tokens['color.accent']).toBe('both');
+    expect((await s.checkVariation(r.stamp, { tokens: ['color.accent'] }, 'Bold')).ok).toBe(false);
+  });
+
   it('never asks for the palettes when they wouldn’t settle what a pick would undo', async () => {
     const { dir, s } = await variations();
     // Both start with a dark palette and a colour of the site's own; c_x's accent follows it; c_a renamed it, then

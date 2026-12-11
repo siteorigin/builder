@@ -9,7 +9,7 @@ import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
 import type { EditOperation } from '@shared/ops';
 import type { AssetRecord, OwnerRef, ProjectState, TextStyleValue } from '@shared/types';
-import { adoptPicked, adoptWhole, carriedOverEdits, wholeOnlyChanges } from '@engine/adopt-variation';
+import { adoptPicked, adoptWhole, carriedOverEdits, withDarkPalette, wholeOnlyChanges } from '@engine/adopt-variation';
 import { variationSides } from '@engine/variation-sides';
 import { diffDesign, type DesignSide } from '@engine/design-diff';
 import { effectiveTokens } from '@engine/effective-tokens';
@@ -1034,8 +1034,14 @@ const sideOf = (s: ProjectState): DesignSide => ({
   components: s.components
 });
 /** Which branch made each change between `destination` and `source`, both started from `base` (#5437). */
+// As the review compares them: each side's dark palette as it keeps or would first make one.
 const sides = (base: ProjectState, source: ProjectState, destination: ProjectState) =>
-  variationSides(sideOf(base), sideOf(source), sideOf(destination), diffDesign(sideOf(destination), sideOf(source)));
+  variationSides(
+    sideOf(withDarkPalette(base)),
+    sideOf(withDarkPalette(source)),
+    sideOf(withDarkPalette(destination)),
+    diffDesign(sideOf(destination), sideOf(source))
+  );
 
 describe('which branch made each change since both started (#5437)', () => {
   it('counts a style set otherwise on a side though it shows the same, as taking it takes what the side sets', () => {
@@ -1094,6 +1100,14 @@ describe('which branch made each change since both started (#5437)', () => {
     const on = apply(single, [{ type: 'token.setColorScheme', mode: 'system' }]);
     const lighter = apply(single, [{ type: 'token.set', tokenId: 'color.brand', value: '#0b3d2e' }]);
     expect(sides(single, lighter, on).tokens['color.brand']).toBe('source');
+  });
+
+  it('never counts a dark palette made the first time it is turned on as edits to its colours', () => {
+    const start = apply(site(), [{ type: 'token.create', group: 'color', label: 'Mist', value: { token: 'color.brand' } }]);
+    const mist = start.tokens.custom.find((t) => t.label === 'Mist')!.id;
+    const on = apply(start, [{ type: 'token.setColorScheme', mode: 'system' }]);
+    const source = apply(on, [{ type: 'token.set', tokenId: mist, scheme: 'dark', value: '#223344' }]);
+    expect(sides(start, source, on).tokens[mist]).toBe('source');
   });
 
   it('counts a dark colour a style follows through a link, changed here, against the style', () => {
