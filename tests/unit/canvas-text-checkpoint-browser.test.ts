@@ -83,6 +83,67 @@ describe.skipIf(!browserInstalled)('text typed on the canvas, kept as it is type
     await browser?.close();
   });
 
+  it('hands an edit back once its composition ends, when asked to wait for it (Live writing, #5505)', async () => {
+    // Kept, as Live's are: a composition is followed only in an edit the editor keeps.
+    await beginEdit('h', 'e-compose', { keep: true });
+    const at = `document.querySelector('[data-so-node="h"]')`;
+    await frame.evaluate(`${at}.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))`);
+    await post('commitTextEdit', { afterComposition: true });
+    await page.waitForTimeout(150);
+    expect([...(await ofType('textCommit')), ...(await ofType('textCancel'))]).toEqual([]);
+    // The composition's text, then its end: handed back with it.
+    await frame.evaluate(`${at}.lastChild.textContent += ' é'`);
+    await frame.evaluate(`${at}.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }))`);
+    await expect
+      .poll(async () => (await ofType('textCommit')).map((m) => [m.payload.editId, m.payload.text]))
+      .toEqual([['e-compose', 'Plain heading é']]);
+  });
+
+  it('hands an edit back that waited for a composition whose end was never heard, as typing goes on', async () => {
+    await beginEdit('h', 'e-compose-lost', { keep: true });
+    const at = `document.querySelector('[data-so-node="h"]')`;
+    await frame.evaluate(`${at}.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))`);
+    await post('commitTextEdit', { afterComposition: true });
+    await page.waitForTimeout(150);
+    expect(await ofType('textCommit')).toEqual([]);
+    await page.keyboard.type('!');
+    await expect
+      .poll(async () => (await ofType('textCommit')).map((m) => [m.payload.editId, m.payload.text]))
+      .toEqual([['e-compose-lost', 'Plain heading!']]);
+  });
+
+  it('hands an edit back at once when not composing, though asked to wait for a composition', async () => {
+    await beginEdit('h', 'e-no-compose', { keep: true });
+    await post('commitTextEdit', { afterComposition: true });
+    await expect
+      .poll(async () => [...(await ofType('textCommit')), ...(await ofType('textCancel'))].map((m) => m.payload.editId))
+      .toEqual(['e-no-compose']);
+  });
+
+  it('says what the element showed as the edit began, when asked to (Live writing, #5505)', async () => {
+    type Started = { payload: { shown?: unknown } };
+    await beginEdit('h', 'e-report-plain', { report: true });
+    expect(((await ofType('textEditStarted')) as Started[])[0].payload.shown).toBe('Plain heading');
+    await post('commitTextEdit', {});
+    await beginEdit('r', 'e-report-rich', { report: true });
+    const shown = ((await ofType('textEditStarted')) as Started[])[0].payload.shown;
+    // The element's text as it was, read back as the commit's copy is.
+    expect(blocksFromDom(richDom(shown)!, { pg_about: { id: 'pg_about', route: '/about/' } } as never).blocks).toEqual([
+      { type: 'p', spans: [{ text: 'Intro words' }] },
+      {
+        type: 'ul',
+        items: [
+          [{ text: 'Alpha' }],
+          [{ text: 'Beta', strong: true }, { text: ' ' }, { text: 'link', link: { type: 'page', target: 'pg_about' } }]
+        ]
+      }
+    ]);
+    await post('commitTextEdit', {});
+    await beginEdit('h', 'e-report-none');
+    expect(((await ofType('textEditStarted')) as Started[])[0].payload).not.toHaveProperty('shown');
+    await post('commitTextEdit', {});
+  });
+
   it('reports the first change at once and then at most every 750 ms while typing goes on, before the edit ends', async () => {
     await beginEdit('h', 'e-steady', { keep: true });
     await page.keyboard.type(' one', { delay: 20 });

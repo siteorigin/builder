@@ -63,6 +63,7 @@ import {
   type HistoryContext
 } from './lib/history';
 import { runWriterHistory } from './lib/post-draft';
+import { liveEditOpen } from './lib/post-live';
 import { pasteAndMatchStyle } from './lib/plain-paste';
 import { closeProject, endEditingHold, forgetKeptDrafts, prepareToLeave, projectClosed } from './lib/leave';
 import { RenderFailure, renderFailed } from './components/RenderFailure';
@@ -384,6 +385,13 @@ export function App() {
       api.on('menu:history', ({ action, fromKey }) => {
         // While the project is being left, the editor takes no input (see lib/leave.ts); nor before it shows.
         if (getState().leaving || getState().screen !== presented) return;
+        // The post's page in Live (#5505), in the writer's own frame: text being typed there keeps its own history, as
+        // site copy typed on the canvas does; anywhere else on it, the writer's Undo and Redo run, as from its text.
+        if (document.activeElement?.closest('.post-live-page')) {
+          if (liveEditOpen()) void (action === 'redo' ? api.edit.redo() : api.edit.undo());
+          else runWriterHistory(action);
+          return;
+        }
         const owner = menuHistoryOwner(historyContext(), fromKey);
         // The Posts writer's text is the project's: its Undo saves what was typed, then undoes the project.
         if (owner === 'text' && document.activeElement?.closest('.post-body') && runWriterHistory(action)) return;
@@ -408,6 +416,13 @@ export function App() {
         if (k.key === 'Escape' && !k.meta && !k.ctrl && !k.alt && document.activeElement instanceof HTMLIFrameElement) {
           escapeTaken = escapeOverEditor(!!k.repeat);
           if (escapeTaken) return;
+        }
+        // The post's page in Live (#5505): Save from it saves the post, the text being typed there handed back first, as
+        // from text typed on the canvas. Its other keys are the page's.
+        if (document.activeElement?.closest('.post-live-page')) {
+          if ((k.meta || k.ctrl) && !k.shift && !k.alt && k.key.toLowerCase() === 's' && !getState().leaving)
+            editorModule()?.handleShortcut(k.key, true, false, false, !!k.repeat);
+          return;
         }
         // Back and Forward step through the visitor's journey, never the project's history.
         const dir = forwardedVisitorStep(historyContext(), k, api.platform === 'darwin');

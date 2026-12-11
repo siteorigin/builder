@@ -1,0 +1,577 @@
+/**
+ * Live writing (#5505): the post on its own page, as the site shows it, in a frame of the writer's own, with its title,
+ * excerpt and text typed where the layout shows them and its featured image changed from where it shows. The page's
+ * own inline editor does the typing (runtime/bridge/inline-text.js); what it hands back goes to the writer, which saves
+ * it as it saves what is typed in Write (lib/post-live). The frame measures for the editor rather than drawing the
+ * canvas (MEASURING_SESSION_PREFIX), so it never holds the preview server back, and structure is never edited here:
+ * nothing it reports selects, moves or changes an element of the layout.
+ */
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import type { Collection, EntryDoc, ProjectState, RichText } from '@shared/types';
+import type { ProjectSnapshot } from '@shared/api';
+import type { BridgeDesc } from '@shared/model';
+import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '@shared/bridge';
+import { MEASURING_SESSION_PREFIX } from '@shared/measuring-frame';
+import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
+import { copyTextAction, getState, toast, useStore } from '../store';
+import { Spinner } from '../components/ui';
+import { inlineLinkProblem } from '../lib/link-problems';
+import { createPageGate } from '../lib/page-gate';
+import { registerUnsent } from '../lib/pending';
+import { entryNounLower } from '@shared/content';
+import { isRemoteShell, loadedRevision } from '../lib/remote-session';
+import {
+  LIVE_FIELD_NAMES,
+  lineWords,
+  liveBodyFromCopy,
+  liveComparable,
+  liveAddressesMoved,
+  liveFieldAt,
+  richWords,
+  setLiveEditing,
+  type LiveField
+} from '../lib/post-live';
+
+/** What the writer does with the page's edits: each says which field, and what the page handed back. */
+export interface LiveWriting {
+  /** Why `field` cannot be typed in now (read only, text the page would not hand back whole), or null when it can. */
+  refuse: (field: LiveField) => string | null;
+  /** `field` can be typed in once a moment has passed (its last change still saving): the press is taken again then. */
+  busy: (field: LiveField) => boolean;
+  /** A field the page will not take typing for was pressed: `reason` says why, and where it is written instead. */
+  refused: (field: LiveField, reason: string) => void;
+  /** Typing in `field` is under way (the page's last copy of it): unsaved until the edit ends. Null: typed back to as it was. */
+  typing: (field: LiveField, value: string | RichText | null) => void;
+  /**
+   * An edit ended with `value` in `field`: saved as the writer saves it, checked against what the field held as the edit
+   * began (`before` for the text; `start` and the project as it was then, `base`, for the title or excerpt). False, now or
+   * once the save answers, when nothing was taken: the page puts its text back.
+   */
+  commit: (
+    field: LiveField,
+    value: string | RichText,
+    before: RichText,
+    start: string | null,
+    base: ProjectSnapshot | null,
+    control: object
+  ) => boolean | Promise<boolean>;
+  /**
+   * An edit ended with nothing handed back: Escape, the text as it was or a page that is not the post's (no reason), too
+   * much to hand back (`too-large`: the page put its text back), or the page went or loaded anew under it (`reload`).
+   * With a reason, what the page last reported is kept, checked against `before`, the text the edit began on.
+   */
+  ended: (field: LiveField, reason?: 'too-large' | 'reload', before?: RichText) => void;
+  /** The featured image was pressed: the writer offers its picker. */
+  picture: () => void;
+}
+
+export interface LiveHandle {
+  /** Ask the page to hand back the text being typed there, and wait (a while at most) for it: true once nothing is open. */
+  handBack: () => Promise<boolean>;
+  /** Whether an edit is open on the page. */
+  editing: () => boolean;
+}
+
+/** How long a hand-back waits for the page before the writer goes on without it (the edit stays open on the page). */
+const HAND_BACK_MS = 2000;
+/** How often, and how many times, a press held for the page or the writer to catch up is taken again. */
+const RETRY_MS = 100;
+const RETRIES = 40;
+
+interface OpenEdit {
+  field: LiveField;
+  desc: BridgeDesc;
+  /** The entry's text as the edit began, for the links the page shows as words alone (lib/post-live). */
+  before: RichText;
+  /** The title or excerpt as the edit began, so one changed elsewhere meanwhile is never typed over; null for the text. */
+  start: string | null;
+  /** The project as the edit began: a title or excerpt is saved checked against it, as one typed in Write is. */
+  base: ProjectSnapshot | null;
+  /** The title or excerpt as the page last reported it typed, kept if the page loads anew before the edit ends. */
+  last?: string;
+  /** The page said it showed the field as the project held it when the edit began: nothing is taken from it before. */
+  checked?: true;
+  /** The text's words as last reported when it grew too large to copy whole, offered to copy if the page puts it back. */
+  words?: string;
+  /**
+   * The latest project in which every address the page could link to went where it went as the edit began, or since it
+   * first had a page: its links are read with these addresses. The text is asked back as soon as one goes elsewhere.
+   */
+  addresses?: ProjectState;
+  /** Asked back as an address moved: once. */
+  movedAsked?: true;
+}
+
+/** A path as the page reports it and as the post's route is written, compared without a trailing slash. */
+const samePath = (a: unknown, b: string) => typeof a === 'string' && a.replace(/(.)\/$/, '$1') === b.replace(/(.)\/$/, '$1');
+/** The path of an address the page reports (`history`), without its query or #fragment. */
+const pathOf = (address: unknown) => (typeof address === 'string' ? address.replace(/[?#].*$/s, '') || '/' : null);
+
+export const PostLiveFrame = forwardRef<
+  LiveHandle,
+  {
+    collection: Collection;
+    entry: EntryDoc;
+    route: string;
+    devUrl: string | null;
+    title: string;
+    hidden: boolean;
+    writing: LiveWriting;
+  }
+>(function PostLiveFrame({ collection, entry, route, devUrl, title, hidden, writing }, ref) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const view = useRef<FrameView | null>(null);
+  const session = useMemo(() => `${MEASURING_SESSION_PREFIX}live-${newSessionId()}`, []);
+  const origin = devUrl ? new URL(devUrl).origin : null;
+  const [ready, setReady] = useState(false);
+  /** The edits begun on the page and not ended yet, by ID. */
+  const edits = useRef(new Map<string, OpenEdit>());
+  /** Waiters for every open edit to end (handBack). */
+  const waiters = useRef(new Set<() => void>());
+  /** Edits handed back whose save has not answered yet, and how many saves have been refused (a hand-back counts its own). */
+  const saving = useRef(0);
+  const refusals = useRef(0);
+  /**
+   * Whether the page still shows the project from before its latest change (a field just saved, an Undo): an edit begun
+   * on it would type over text the project has replaced. A press waits for the page, as the canvas's do (lib/page-gate).
+   */
+  const gate = useMemo(() => createPageGate(() => getState().snapshot?.revision ?? 0), []);
+  /** Presses held to be taken again, cleared as the frame goes. */
+  const retries = useRef(new Set<ReturnType<typeof setTimeout>>());
+  // Read at each message, so a message is handled with what the writer has now.
+  const latest = useRef({ collection, entry, writing, route });
+  latest.current = { collection, entry, writing, route };
+  /** Whether the frame shows the post's own page: a page the site's own code went to instead is never written from. */
+  const onRoute = useRef(true);
+  /**
+   * Whether the page was loaded again because an edit began on text other than the project holds, with no edit begun on
+   * the text as it is since: a second such edit is refused rather than loading the page again and again.
+   */
+  const reloadedFor = useRef(false);
+  /** Who saves a title or excerpt typed here, as a field's own control is in Write (store writeTyped). */
+  const control = useMemo(() => ({}), []);
+  /** A new page owed while an edit was open: the host's preview changed, in a live session this app is a guest in. */
+  const reloadOwed = useRef(false);
+
+  const post = (type: string, payload: Record<string, unknown> = {}) =>
+    postToFrame(frame.current, origin, session, type, payload, view.current);
+  /** `post` as the latest render has it (its preview's origin), for what is set up once. */
+  const postNow = useRef(post);
+  postNow.current = post;
+  /** Load the post's page again, in the same frame: its `ready` says when it shows. */
+  const reload = () => {
+    if (!devUrl || !frame.current) return;
+    reloadOwed.current = false;
+    setReady(false);
+    frame.current.src = new URL(latest.current.route, devUrl).href;
+  };
+  const settle = () => {
+    if (edits.current.size) return;
+    if (reloadOwed.current) reload();
+    if (saving.current) return;
+    for (const w of [...waiters.current]) w();
+  };
+  /**
+   * The page went on from the post's own page (the site's own code, Back, the History API): nothing pressed there begins
+   * an edit, and an edit still open ends as the page's going ends it, with what the post's page last reported of it (at
+   * most a moment's typing behind, as a page that crashes is: #3839). Nothing the page hands back after is taken, since
+   * the element it was typed in may show the other page's text by then; the page is asked to end the edit too.
+   */
+  const followed = (path: string | null) => {
+    onRoute.current = path !== null && samePath(path, latest.current.route);
+    if (onRoute.current || !edits.current.size) return;
+    endAll();
+    post('commitTextEdit');
+  };
+  const end = (editId: string): OpenEdit | undefined => {
+    const e = edits.current.get(editId);
+    edits.current.delete(editId);
+    return e;
+  };
+
+  useImperativeHandle(ref, () => ({
+    editing: () => edits.current.size > 0,
+    handBack: () => {
+      if (!edits.current.size && !saving.current) return Promise.resolve(true);
+      const from = refusals.current;
+      // The edits asked back: one begun after (a press meanwhile) is the page's to hand back in its own time.
+      const asked = [...edits.current.keys()];
+      if (asked.length) post('commitTextEdit');
+      return new Promise<boolean>((resolve) => {
+        const done = () => {
+          clearTimeout(timer);
+          waiters.current.delete(done);
+          // Handed back and saved: a save refused meanwhile (changed elsewhere, too long) is not.
+          resolve(!edits.current.size && !saving.current && refusals.current === from);
+        };
+        // Never handed back (the page went somewhere with no bridge, or hangs): the edit ends with what the page last
+        // reported, as a page that goes ends it, and this answers once that is saved.
+        const timer = setTimeout(() => {
+          if (!asked.some((id) => edits.current.has(id))) return done();
+          endAll(asked);
+          setTimeout(done, HAND_BACK_MS);
+        }, HAND_BACK_MS);
+        waiters.current.add(done);
+      });
+    }
+  }));
+
+  /** Forget presses held to be taken again (the page they were made on went away). */
+  const dropRetries = () => {
+    for (const t of retries.current) clearTimeout(t);
+    retries.current.clear();
+  };
+  /**
+   * Save what an edit handed back (or the page last reported of it): answered once the save is, the page's text put back
+   * (`editId`, when the page still has the edit to put back) if it was refused.
+   */
+  const save = (e: OpenEdit, value: string | RichText, editId?: string) => {
+    saving.current++;
+    void Promise.resolve(latest.current.writing.commit(e.field, value, e.before, e.start, e.base, control))
+      .catch(() => false)
+      .then((ok) => {
+        saving.current--;
+        if (!ok) {
+          refusals.current++;
+          if (editId) post('restoreText', { editId });
+        }
+        settle();
+      });
+  };
+  /** The words typed past what the page could copy whole, offered to copy as the page lets the edit go. */
+  const offerWords = (e: OpenEdit) =>
+    e.words
+      ? toast(
+          'The newest text you typed on the page was too long to keep there, so copy it to put it back in Write.',
+          'error',
+          copyTextAction(e.words, `Change ${LIVE_FIELD_NAMES[e.field]}`),
+          true
+        )
+      : undefined;
+  /**
+   * Every edit still open ends as the page's going ends it (loaded anew, left, gone): the writer keeps the text's last
+   * report, and a title or excerpt reported typed is saved, checked against the project its edit began in.
+   */
+  const endAll = (only?: string[]) => {
+    const ids = only ?? [...edits.current.keys()];
+    const was = ids.flatMap((id) => {
+      const e = edits.current.get(id);
+      edits.current.delete(id);
+      return e ? [e] : [];
+    });
+    for (const e of was) {
+      if (!e.checked) latest.current.writing.ended(e.field);
+      else if (e.field !== 'body' && e.last !== undefined) save(e, e.last);
+      else latest.current.writing.ended(e.field, 'reload', e.before);
+      offerWords(e);
+    }
+    settle();
+  };
+
+  /** Begin typing where the page was pressed, when that is a field Live writes; the picture offers the writer's picker. */
+  const begin = (chain: unknown, hit: unknown, tries = 0) => {
+    if (!Array.isArray(chain) || chain.length > 200) return;
+    const { collection: c, entry: e, writing: w } = latest.current;
+    // Another post's page shows the same layout's elements: a press there must never write this post.
+    if (!onRoute.current) return;
+    const at = liveFieldAt(c, chain);
+    if (!at) return;
+    if (at.field === 'featuredImage') return w.picture();
+    const why = w.refuse(at.field);
+    if (why) return w.refused(at.field, why);
+    // The page is behind the project, or the field's last change is still saving: taken again in a moment. The page
+    // answers a press it has moved past with nothing to edit.
+    if (gate.behind() || w.busy(at.field)) {
+      if (tries >= RETRIES) return;
+      const t = setTimeout(() => {
+        retries.current.delete(t);
+        begin(chain, hit, tries + 1);
+      }, RETRY_MS);
+      retries.current.add(t);
+      return;
+    }
+    const editId = Math.random().toString(36).slice(2);
+    edits.current.set(editId, {
+      field: at.field,
+      desc: at.desc,
+      before: Array.isArray(e.body) ? e.body : [],
+      start: at.field === 'title' ? e.title : at.field === 'excerpt' ? (e.excerpt ?? '') : null,
+      base: getState().snapshot
+    });
+    const live = getState().snapshot?.state;
+    post('beginTextEdit', {
+      desc: at.desc,
+      editId,
+      ...(typeof hit === 'string' && hit.length <= 20 ? { hit } : {}),
+      scale: 1,
+      pages: live
+        ? live.site.pageOrder
+            .filter((p) => Object.hasOwn(live.pages, p))
+            .map((p) => ({ title: live.pages[p].title, route: live.pages[p].route }))
+        : [],
+      // Typing is reported as it goes, so the writer knows the post holds unsaved text.
+      keep: true,
+      // The page says what the element showed as the edit began: checked against the project before anything is typed.
+      report: true
+    });
+  };
+
+  /**
+   * Whether the page showed `e`'s field as the project held it when the edit began: the same words, and for the text the
+   * same blocks, marks and links as the page hands them back. Nothing reported is not taken as the same.
+   */
+  const shows = (e: OpenEdit, shown: unknown): boolean => {
+    if (e.field !== 'body') return typeof shown === 'string' && lineWords(shown) === lineWords(e.start);
+    const state = getState().snapshot?.state;
+    const read = shown !== undefined && shown !== null && state ? liveBodyFromCopy(shown, state, e.before) : null;
+    // The same words are not enough: a page showing a link, heading or list as it was before its last change would
+    // have that saved back over the change with whatever is typed.
+    return read !== null && richWords(read) === richWords(e.before) && liveComparable(read) === liveComparable(e.before);
+  };
+
+  /** What the page handed back for `field`, in the form the writer stores it: words, or the text's blocks. */
+  const valueOf = (e: OpenEdit, p: Record<string, unknown>): string | RichText | null => {
+    if (e.field === 'body') {
+      // Its links read with the project's addresses, and an address no longer any page's as the project the edit began
+      // in had it (its page showed that one, as checked as the edit began): a page moved since is still where it goes.
+      const state = getState().snapshot?.state ?? e.base?.state;
+      return p.rich !== undefined && state ? liveBodyFromCopy(p.rich, state, e.before, e.base?.state, e.addresses) : null;
+    }
+    return typeof p.text === 'string' ? p.text : null;
+  };
+
+  useEffect(() => {
+    if (!origin) return;
+    const onMessage = (ev: MessageEvent) => {
+      const m = acceptMessage(ev, frame.current, origin, session, view.current);
+      if (!m) return;
+      view.current = viewAfter(m, view.current);
+      const p = m.payload as Record<string, unknown>;
+      const { writing: w } = latest.current;
+      switch (m.type) {
+        case 'ready': {
+          // The page loaded anew (a reload, a build mended): it has forgotten any edit begun on the one before, and a
+          // press held for the one before is not taken on this one.
+          dropRetries();
+          endAll();
+          onRoute.current = samePath(p.path, latest.current.route);
+          // It shows the project as the preview served it.
+          gate.shown(loadedRevision(getState()));
+          // Edit mode: a press on the page picks instead of following a link, and its text can be typed in.
+          post('mode', { mode: 'edit' });
+          setReady(true);
+          break;
+        }
+        // A press puts the caret where it landed; a double-click selects the word, as on the canvas.
+        case 'select':
+          if (p.pointer === true) begin(p.chain, p.hit);
+          break;
+        case 'dblclick':
+          begin(p.chain, p.hit);
+          break;
+        // Taken to another page by the site's own code (a link it follows, or the History API's own steps): an edit that
+        // started there is ended unused as it starts (textEditStarted).
+        case 'navigated':
+          followed(typeof p.path === 'string' ? p.path : null);
+          break;
+        case 'history':
+          followed(pathOf(p.address));
+          break;
+        case 'revisionApplied':
+          if (typeof p.revision === 'number' && Number.isSafeInteger(p.revision)) gate.shown(p.revision);
+          break;
+        case 'textEditStarted': {
+          const e = edits.current.get(String(p.editId));
+          if (!e) break;
+          if (onRoute.current && shows(e, p.shown)) {
+            e.checked = true;
+            reloadedFor.current = false;
+            break;
+          }
+          // The page showed the field other than the project holds it (a change it hasn't caught up with, another
+          // post's page, text it can't copy back whole): the edit ends before anything is typed over it. The page is
+          // loaded again to show it as it is; if it still shows it otherwise, it is written in Write instead.
+          end(String(p.editId));
+          refusals.current++;
+          post('commitTextEdit');
+          settle();
+          if (reloadedFor.current) {
+            w.refused(e.field, `The page can’t show the ${LIVE_FIELD_NAMES[e.field]} exactly as it is saved`);
+            break;
+          }
+          if (!edits.current.size && devUrl && frame.current) {
+            reloadedFor.current = true;
+            reload();
+          }
+          toast('The page was showing an earlier version of that, so it is loading again. Try again in a moment.', 'info');
+          break;
+        }
+        case 'textDraft': {
+          const e = edits.current.get(String(p.editId));
+          if (!e?.checked) break;
+          // Typed back to as it began: the text the edit began on, so nothing typed and taken back since is kept.
+          if (p.unchanged === true) {
+            e.last = undefined;
+            e.words = undefined;
+            w.typing(e.field, e.field === 'body' ? e.before : null);
+          } else if (e.field !== 'body') {
+            if (typeof p.text === 'string' && p.wordsOnly !== true) e.last = p.text;
+            e.words = p.wordsOnly === true && typeof p.text === 'string' ? p.text : undefined;
+            w.typing(e.field, null);
+          }
+          // Text too long to copy whole comes as its words alone: still typing, saved (or refused) as the edit ends, and
+          // its words kept to offer back if the page puts the text back.
+          else {
+            e.words = p.wordsOnly === true && typeof p.text === 'string' ? p.text : undefined;
+            w.typing(e.field, p.wordsOnly === true ? null : valueOf(e, p));
+          }
+          break;
+        }
+        case 'textCommit': {
+          const e = end(String(p.editId));
+          if (!e) break;
+          const value = valueOf(e, p);
+          // Begun on text the page has not shown to be the project's: nothing typed over it is taken.
+          if (!e.checked) {
+            refusals.current++;
+            post('restoreText', { editId: String(p.editId) });
+            w.ended(e.field);
+          } else if (value === null) {
+            toast('That text change could not be saved.', 'error');
+            refusals.current++;
+            post('restoreText', { editId: String(p.editId) });
+            w.ended(e.field);
+          } else save(e, value, String(p.editId));
+          settle();
+          break;
+        }
+        case 'textCancel': {
+          const e = end(String(p.editId));
+          if (!e) break;
+          if (p.reason === 'too-large') {
+            refusals.current++;
+            if (e.words) offerWords(e);
+            else
+              toast(
+                `That ${e.field === 'body' ? 'text' : e.field} is too large to save from the page. Write it in Write instead.`,
+                'error'
+              );
+          }
+          w.ended(e.field, p.reason === 'too-large' ? 'too-large' : undefined, e.before);
+          settle();
+          break;
+        }
+        case 'checkLink': {
+          // A destination typed in the page's link field, checked against the site before the words are linked.
+          if (!edits.current.has(String(p.editId)) || typeof p.href !== 'string') break;
+          const live = getState().snapshot?.state;
+          const problem = live ? inlineLinkProblem(p.href.slice(0, 2000), live.pages, collectionIndexRoutes(live), linkRoutes(live)) : null;
+          post('linkChecked', { check: p.check, ...(problem ? { problem } : {}) });
+          break;
+        }
+        case 'linkDropped':
+          if (edits.current.has(String(p.editId)))
+            toast('The link you were typing on the page was not applied, so it was left out.', 'error');
+          break;
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [origin, session]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Edit → Undo and Redo while the page has the keyboard: the page's own inside text being typed (App).
+  useEffect(() => setLiveEditing(() => edits.current.size > 0), []);
+  // An address the page showed as text began to be typed on it goes elsewhere now (a page moved, removed, or another
+  // taking its address): the text is asked back at once, so a link typed or pasted in it is read as the page had it,
+  // and the next edit begins on the page as it is.
+  // Followed in the store itself, not a render: each project in turn, so no address given and moved again between two
+  // renders goes unseen.
+  useEffect(
+    () =>
+      useStore.subscribe((s) => {
+        const now = s.snapshot?.state;
+        if (!now) return;
+        for (const e of edits.current.values()) {
+          if (e.field !== 'body' || !e.base || e.movedAsked) continue;
+          if (!liveAddressesMoved(e.addresses ?? e.base.state, now)) {
+            e.addresses = now;
+            continue;
+          }
+          // Not in the middle of a composition, whose text is no link: handed back as it ends.
+          e.movedAsked = true;
+          postNow.current('commitTextEdit', { afterComposition: true });
+        }
+      }),
+    []
+  ); // eslint-disable-line react-hooks/exhaustive-deps
+  // A live session the host ends reads the text the host never had, to offer it back (#1462): a title or excerpt the
+  // page reported typed, or words too long for it to copy whole, which the writer's own article does not hold.
+  useEffect(
+    () =>
+      registerUnsent(() => {
+        const noun = entryNounLower(latest.current.collection);
+        for (const e of edits.current.values()) {
+          const text = e.checked ? (e.words ?? (e.field === 'body' ? undefined : e.last)) : undefined;
+          if (text)
+            return {
+              label: e.field === 'title' ? `Rename ${noun}` : e.field === 'excerpt' ? `Change ${noun} excerpt` : `Edit ${noun} text`,
+              text
+            };
+        }
+        return null;
+      }),
+    []
+  );
+  // The host's preview changed, in a live session this app is a guest in (#766): no hot update reaches the page through
+  // the relay, so it is loaded again, as the canvas's is, once any edit open on it has been handed back.
+  const remoteReload = useStore((s) => (isRemoteShell(s) ? s.remoteReload.seq : 0));
+  const seenReload = useRef(remoteReload);
+  useEffect(() => {
+    if (seenReload.current === remoteReload) return;
+    seenReload.current = remoteReload;
+    if (!remoteReload) return;
+    if (edits.current.size) reloadOwed.current = true;
+    else reload();
+  }, [remoteReload]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The preview stopped (its page is gone with it): edits open on it end as a reload ends them, and the next page
+  // that loads says when it is ready.
+  useEffect(() => {
+    if (devUrl) return;
+    dropRetries();
+    // The writer is still here: a title or excerpt reported typed is saved as on a reload.
+    endAll();
+    setReady(false);
+  }, [devUrl]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Gone (the collection no longer gives the post a page, the post removed): edits still open end as a reload ends
+  // them, so the writer keeps what was typed and saves it as it saves Write's, and anything waiting on them goes on. A
+  // title or excerpt is saved checked against the project its edit began in, so never into another one opened since.
+  useEffect(
+    () => () => {
+      dropRetries();
+      gate.drop();
+      endAll();
+      for (const w of [...waiters.current]) w();
+    },
+    []
+  );
+
+  return (
+    <div className="post-live-page" data-testid="post-live-frame" hidden={hidden} aria-busy={!ready || undefined}>
+      {devUrl ? (
+        <iframe
+          ref={frame}
+          name={session}
+          title={`${title} on its page`}
+          src={new URL(route, devUrl).href}
+          sandbox="allow-scripts allow-same-origin allow-forms"
+        />
+      ) : null}
+      {(!devUrl || !ready) && (
+        <div className="post-live-wait" role="status">
+          <Spinner decorative />
+          <span>{devUrl ? `Opening the ${collection.settings.name.toLowerCase()} layout…` : 'The preview is starting…'}</span>
+        </div>
+      )}
+    </div>
+  );
+});

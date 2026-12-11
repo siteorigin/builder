@@ -372,7 +372,8 @@ export function installCommands() {
               m.payload.keep,
               m.payload.seed,
               m.payload.all,
-              m.payload.from
+              m.payload.from,
+              m.payload.report
             );
             break;
           case 'chromeScale':
@@ -427,6 +428,12 @@ export function installCommands() {
             break;
           case 'commitTextEdit':
             if (!bridge.editing) break;
+            // Not in the middle of a composition (an accent, an IME's), whose text is not the author's yet, when the
+            // editor asks so: handed back as it ends.
+            if (m.payload && m.payload.afterComposition === true && bridge.editing.composing) {
+              bridge.editing.commitAfter = true;
+              break;
+            }
             if (bridge.linkEditor) {
               closeLinkEditor(false);
               send('linkDropped', { desc: bridge.editing.desc, editId: bridge.editing.editId });
