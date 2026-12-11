@@ -1,13 +1,14 @@
 /**
  * Telling a project's author that a newer release of its theme exists (#5460). A project keeps the release it adopted
- * (#5351) until its author moves it in Project health (#5353), so on opening, a quiet notice names the newest release
- * there is: one already installed here, which Project health offers as it is, or one the theme catalogue offers, which
- * the notice downloads beside the project's own release before Project health offers it. The project keeps rendering
+ * (#5351) until its author moves it in Project health (#5353), so on opening, a quiet notice names a newer release: one
+ * already installed here, which Project health offers as it is, or else one the theme catalogue offers, which the
+ * notice downloads beside the project's own release before Project health offers it. The project keeps rendering
  * with its adopted release until the author takes the newer one.
  *
  * Dismissed, the notice stays away for that release (and any older one) on this computer, and comes back once a later
  * release appears; Project health lists the update all the while. Nothing is said for a development release, a project
- * on a withdrawn release (its replacement is offered in its place, #4997), or a project open read-only.
+ * on a withdrawn release (its replacement is offered in its place, #4997), a project open read-only, or one in Content
+ * mode, whose design is locked.
  *
  * No React and no store: the editor passes what it knows, so a test drives every case.
  */
@@ -41,18 +42,28 @@ export interface ThemeReleaseFacts {
   /** Open read-only, or another computer's project open here as a live session's guest. */
   readOnly: boolean;
   remote: boolean;
+  /**
+   * Design editing is locked (Content mode): the update is a design change the project refuses until it is unlocked,
+   * so the notice says nothing. Project health still lists it.
+   */
+  designLocked: boolean;
 }
 
 /**
- * The newest release of the project's theme newer than the one it adopted, installed or offered by the theme
- * catalogue, or null: what Project health lists, whether or not the notice was dismissed. Said only once the catalogue
- * has been read, so a release it withdrew is never offered before its revocation is known.
+ * The newer releases of the project's theme than the one it adopted, or none: the one installed here that Project
+ * health offers, and the catalogue's newest when it is newer still (only it is a download). Project health lists both,
+ * whether or not the notice was dismissed. Said only once the catalogue has been read, so a release it withdrew is never
+ * offered before its revocation is known.
  */
-export function newestThemeRelease(f: ThemeReleaseFacts): ThemeReleaseOffer | null {
+export function themeReleaseOffers(f: ThemeReleaseFacts): {
+  installed: Extract<ThemeReleaseOffer, { kind: 'installed' }> | null;
+  catalogue: Extract<ThemeReleaseOffer, { kind: 'catalogue' }> | null;
+} {
+  const none = { installed: null, catalogue: null };
   const { adopted, current, view } = f;
-  if (f.readOnly || f.remote || !view || !f.pinned || !adopted?.digest || adopted.source === 'dev') return null;
+  if (f.readOnly || f.remote || !view || !f.pinned || !adopted?.digest || adopted.source === 'dev') return none;
   // A withdrawn release is replaced through its own offer (Settings › Themes, or Project health's missing theme).
-  if (packRevocation(view.revoked, adopted)) return null;
+  if (packRevocation(view.revoked, adopted)) return none;
   const withdrawn = (digest: string) => !!packRevocation(view.revoked, { source: 'user', digest });
   const installed =
     f.installed && comparePackVersions(f.installed.version, adopted.version) > 0 && !withdrawn(f.installed.digest)
@@ -75,13 +86,20 @@ export function newestThemeRelease(f: ThemeReleaseFacts): ThemeReleaseOffer | nu
           available: update
         } as const)
       : null;
-  return catalogue ?? installed;
+  return { installed, catalogue };
 }
 
-/** The release the notice names, or null: the newest release (newestThemeRelease), unless dismissed at it or a later one. */
+/**
+ * The release the notice names, or null: of the releases offered (themeReleaseOffers) that are later than the one it
+ * was dismissed at, the one installed here first, since Project health can offer it at once; downloading a later one
+ * would take its place among the installed themes, and a later release can hold back what the installed one allows.
+ * The catalogue's is named once the installed one is dismissed or there is none.
+ */
 export function themeReleaseNotice(f: ThemeReleaseFacts, dismissed: string | undefined): ThemeReleaseOffer | null {
-  const offer = newestThemeRelease(f);
-  return offer && (!dismissed || comparePackVersions(offer.version, dismissed) > 0) ? offer : null;
+  if (f.designLocked) return null;
+  const { installed, catalogue } = themeReleaseOffers(f);
+  const later = (o: ThemeReleaseOffer | null) => (o && (!dismissed || comparePackVersions(o.version, dismissed) > 0) ? o : null);
+  return later(installed) ?? later(catalogue);
 }
 
 const STORE_KEY = 'theme-release-notices-dismissed';

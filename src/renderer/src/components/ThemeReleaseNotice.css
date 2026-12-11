@@ -1,4 +1,12 @@
 @layer components {
+  /* The notice takes a row of its own under the toolbar (and under a mode band), so the workspace keeps the free
+     height. */
+  .editor:has(> .theme-release-notice) {
+    grid-template-rows: auto auto 1fr 28px;
+  }
+  .editor:is(.defining, :has(> .mode-band.content-mode)):has(> .theme-release-notice) {
+    grid-template-rows: auto auto auto 1fr 28px;
+  }
   /* ---------- A newer release of the project's theme (#5460) ----------
      One quiet row above the workspace, in the panel's own colours: the release and what the site keeps, then the way
      into the update and Dismiss. It never takes focus or covers the canvas. */

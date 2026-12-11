@@ -59,8 +59,9 @@ const BRIDGE = `
   const listeners = new Map();
   window.__emit = (channel, payload) => (listeners.get(channel) || []).forEach((cb) => cb(payload));
   window.__installs = [];
+  window.__viewReads = 0;
   const app = {
-    themeCatalogue: async () => window.__view,
+    themeCatalogue: async () => (window.__viewReads++, window.__view),
     checkThemeCatalogue: async () => window.__view,
     installCatalogueTheme: (request) => new Promise((answer) => window.__installs.push({ request, answer })),
     cancelCatalogueThemeInstall: async () => undefined
@@ -151,8 +152,9 @@ describe.skipIf(!browserInstalled)('the notice of a newer theme release (#5460)'
   let newer: ThemePack;
   let others: ThemePack[];
   let project: ProjectState;
-  /** What Project health offers the site once 1.1.0 is installed beside its own release. */
+  /** What Project health offers the site once 1.1.0 is installed beside its own release, and with 1.0.0 alone. */
   let offered: ThemeUpdates;
+  let alone: ThemeUpdates;
 
   beforeAll(async () => {
     const load = async (version: string) => {
@@ -169,6 +171,7 @@ describe.skipIf(!browserInstalled)('the notice of a newer theme release (#5460)'
     try {
       registerPacks([...others, older]);
       project = applyOperations(createStarterState('business', 'Harbour', false), [{ type: 'theme.apply', themeId: 'studio' }]).state;
+      alone = themeUpdates(project);
       registerPacks([...others, newer], [older]);
       offered = themeUpdates(project);
     } finally {
@@ -204,6 +207,23 @@ describe.skipIf(!browserInstalled)('the notice of a newer theme release (#5460)'
 
   const notice = () => page.locator('.theme-release-notice');
   const updatesGroup = () => page.locator('[data-group="updates"]');
+  /** The page's store, registry and bridge, as the entry and bridge expose them. */
+  type Win = {
+    __store: { setState(s: object): void; getState(): { modal: object | null; snapshot: { state: ProjectState } & object } };
+    __registerPacks(p: unknown[], k: unknown[]): void;
+    __installs: Array<{ request: { requestId: string } & object; answer(r: object): void }>;
+    __emit(c: string, p: object): void;
+    __viewReads: number;
+  };
+  const setStore = (state: object) => page.evaluate((s) => (globalThis as unknown as Win).__store.setState(s), state);
+  const focusInUpdates = () => page.evaluate('!!document.activeElement?.closest(\'[data-group="updates"]\')');
+  /** Once the catalogue has been read and the notice has drawn what it says of it. */
+  const catalogueRead = async () => {
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as Win).__viewReads)).toBeGreaterThan(0);
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  };
+  /** A later release the catalogue lists, which is nowhere on this computer. */
+  const later = () => ({ ...newer, version: '1.2.0', digest: 'f'.repeat(64) });
 
   it('names a release installed here, follows it into the update, and stays away once dismissed while Project health lists it', async () => {
     expect(project.themeLock.theme.digest).toBe(older.digest);
@@ -214,90 +234,122 @@ describe.skipIf(!browserInstalled)('the notice of a newer theme release (#5460)'
     expect(await notice().innerText()).toContain('This site uses 1.0.0, and keeps its look until you update it.');
     expect(await notice().innerText()).not.toMatch(/[·•|]/);
     // It says itself, never taking focus from the editor.
-    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+    expect(await page.evaluate('document.activeElement === document.body')).toBe(true);
 
     // Into Project health, at the release's update: what moves is a click away.
     await notice().getByRole('button', { name: 'Review the update' }).click();
     const release = updatesGroup().locator('[data-item="release"]');
     await release.waitFor();
+    await expect.poll(focusInUpdates).toBe(true);
     expect(await release.innerText()).toContain('Studio 1.1.0 is available.');
     await release.getByRole('button', { name: 'Update to Studio 1.1.0' }).waitFor();
     await release.getByText('What updating to 1.1.0 changes').click();
-    await expect.poll(() => page.evaluate('!!document.activeElement?.closest(\'[data-group="updates"]\')')).toBe(true);
-    await page.evaluate(() => (window as unknown as { __store: { setState(s: object): void } }).__store.setState({ modal: null }));
+    await setStore({ modal: null });
 
-    // Dismissed, it goes, and stays gone once the project is opened again.
+    // Dismissed, it goes, and stays gone once the project is opened again and the catalogue read.
     await notice().getByRole('button', { name: 'Dismiss the notice about Studio 1.1.0' }).click();
     await expect.poll(() => notice().count()).toBe(0);
     await page.reload();
-    await page.locator('#root').waitFor({ state: 'attached' });
-    // Project health still lists the update.
-    await page.evaluate(() =>
-      (window as unknown as { __store: { setState(s: object): void } }).__store.setState({ modal: { kind: 'health', section: 'updates' } })
-    );
-    await updatesGroup().locator('[data-item="release"]').waitFor();
+    await catalogueRead();
     expect(await notice().count()).toBe(0);
+    // Project health still lists the update.
+    await setStore({ modal: { kind: 'health', section: 'updates' } });
+    await updatesGroup().locator('[data-item="release"]').waitFor();
   });
 
   it('downloads a release only the theme catalogue offers beside the project’s own, then opens Project health at it', async () => {
-    await open([...others, older], [], themeUpdates(project), catalogue([newer, older]));
+    expect(alone.release).toBeUndefined();
+    await open([...others, older], [], alone, catalogue([newer, older]));
     await notice().waitFor();
     expect(await notice().innerText()).toContain('Studio 1.1.0 is available.');
     expect(await notice().innerText()).toContain('It’s a 3.0 MB download from the theme catalog.');
-    // Project health lists it with Download, whether or not the notice is dismissed.
     await notice().getByRole('button', { name: 'Download and review' }).click();
-    await expect.poll(() => page.evaluate(() => (window as unknown as { __installs: unknown[] }).__installs.length)).toBe(1);
-    const asked = await page.evaluate(() => (window as unknown as { __installs: Array<{ request: object }> }).__installs[0].request);
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as Win).__installs.length)).toBe(1);
+    const asked = await page.evaluate(() => (globalThis as unknown as Win).__installs[0].request);
     expect(asked).toMatchObject({ theme: 'studio', version: '1.1.0', digest: newer.digest, update: true });
-    // Its progress, with Cancel where Download was.
+    // Its progress, with Cancel where Download was, and focus still on it.
     await page.evaluate(
       (requestId) =>
-        (window as unknown as { __emit(c: string, p: object): void }).__emit('packs:installProgress', {
+        (globalThis as unknown as Win).__emit('packs:installProgress', {
           requestId,
           phase: 'downloading',
           received: 1024 * 1024,
           total: 3 * 1024 * 1024
         }),
-      (asked as { requestId: string }).requestId
+      asked.requestId
     );
     await notice()
       .getByText(/^Downloading 1(\.0)? MB of 3(\.0)? MB…$/)
       .waitFor();
     await notice().getByRole('button', { name: 'Cancel' }).waitFor();
-    // In place: the release loaded under the ID, the project's own kept beside it, and the project told of the offer.
+    expect(await page.evaluate("document.activeElement?.textContent === 'Cancel'")).toBe(true);
+    // In place, the release loaded under the ID and the project's own kept beside it: until the project offers it,
+    // the notice waits and Project health stays shut.
     await page.evaluate(
-      ({ packs, kept, updates }) => {
-        const w = window as unknown as {
-          __registerPacks(p: unknown[], k: unknown[]): void;
-          __store: { setState(s: object): void; getState(): { snapshot: object } };
-          __installs: Array<{ answer(r: object): void }>;
-        };
+      ({ packs, kept }) => {
+        const w = globalThis as unknown as Win;
         w.__registerPacks(packs, kept);
         w.__store.setState({ packs: { ready: true, refused: [], userDir: '', devDirs: [] } });
         w.__installs[0].answer({ ok: true, id: 'studio', name: 'Studio', version: '1.1.0', replaced: '1.0.0' });
-        w.__store.setState({ snapshot: { ...w.__store.getState().snapshot, revision: 2, themeUpdates: updates } });
       },
-      { packs: [...others, newer], kept: [older], updates: offered }
+      { packs: [...others, newer], kept: [older] }
     );
+    await notice().getByText('Getting the update ready…').waitFor();
+    expect(await page.evaluate(() => (globalThis as unknown as Win).__store.getState().modal)).toBeNull();
+    // The project, as it stands with the release: Project health opens at its update by itself.
+    await page.evaluate((updates) => {
+      const w = globalThis as unknown as Win;
+      w.__store.setState({ snapshot: { ...w.__store.getState().snapshot, revision: 2, themeUpdates: updates } });
+    }, offered);
     const release = updatesGroup().locator('[data-item="release"]');
     await release.waitFor();
     await release.getByRole('button', { name: 'Update to Studio 1.1.0' }).waitFor();
+    await expect.poll(focusInUpdates).toBe(true);
     // The project is still on the release it adopted until its author takes the update.
-    const lock = await page.evaluate(
-      () =>
-        (window as unknown as { __store: { getState(): { snapshot: { state: ProjectState } } } }).__store.getState().snapshot.state
-          .themeLock.theme
-    );
+    const lock = await page.evaluate(() => (globalThis as unknown as Win).__store.getState().snapshot.state.themeLock.theme);
     expect(lock).toMatchObject({ version: '1.0.0', digest: older.digest });
   });
 
+  it('never opens Project health over another dialog when the download lands', async () => {
+    await open([...others, older], [], alone, catalogue([newer, older]));
+    await notice().getByRole('button', { name: 'Download and review' }).click();
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as Win).__installs.length)).toBe(1);
+    await setStore({ modal: { kind: 'settings', tab: 'themes' } });
+    await page.evaluate(
+      ({ packs, kept, updates }) => {
+        const w = globalThis as unknown as Win;
+        w.__registerPacks(packs, kept);
+        w.__store.setState({ packs: { ready: true, refused: [], userDir: '', devDirs: [] } });
+        w.__store.setState({ snapshot: { ...w.__store.getState().snapshot, revision: 2, themeUpdates: updates } });
+        w.__installs[0].answer({ ok: true, id: 'studio', name: 'Studio', version: '1.1.0', replaced: '1.0.0' });
+      },
+      { packs: [...others, newer], kept: [older], updates: offered }
+    );
+    // The notice offers the update instead, for when the author is ready.
+    await notice().getByRole('button', { name: 'Review the update' }).waitFor();
+    expect(await page.evaluate(() => (globalThis as unknown as Win).__store.getState().modal)).toEqual({ kind: 'settings', tab: 'themes' });
+  });
+
+  it('names the installed release before a later one in the catalogue, and Project health lists both', async () => {
+    await open([...others, newer], [older], offered, catalogue([later(), newer, older]));
+    await notice().waitFor();
+    expect(await notice().innerText()).toContain('Studio 1.1.0 is available.');
+    await notice().getByRole('button', { name: 'Review the update' }).waitFor();
+    // Dismissed at 1.1.0, the later release in the catalogue is said.
+    await notice().getByRole('button', { name: 'Dismiss the notice about Studio 1.1.0' }).click();
+    await notice().getByText('Studio 1.2.0 is available.').waitFor();
+    await notice().getByRole('button', { name: 'Download and review' }).waitFor();
+    await setStore({ modal: { kind: 'health', section: 'updates' } });
+    await updatesGroup().locator('[data-item="release"]').waitFor();
+    const row = updatesGroup().locator('[data-item="catalogue-release"]');
+    expect(await row.innerText()).toContain('Studio 1.2.0 is in the theme catalog.');
+  });
+
   it('lists a release only the catalogue offers in Project health after the notice is dismissed, and says nothing with none newer', async () => {
-    await open([...others, older], [], themeUpdates(project), catalogue([newer, older]));
+    await open([...others, older], [], alone, catalogue([newer, older]));
     await notice().getByRole('button', { name: 'Dismiss the notice about Studio 1.1.0' }).click();
     await expect.poll(() => notice().count()).toBe(0);
-    await page.evaluate(() =>
-      (window as unknown as { __store: { setState(s: object): void } }).__store.setState({ modal: { kind: 'health', section: 'updates' } })
-    );
+    await setStore({ modal: { kind: 'health', section: 'updates' } });
     const row = updatesGroup().locator('[data-item="catalogue-release"]');
     await row.waitFor();
     expect(await row.innerText()).toContain('Studio 1.1.0 is in the theme catalog.');
@@ -305,8 +357,11 @@ describe.skipIf(!browserInstalled)('the notice of a newer theme release (#5460)'
     await page.context().close();
 
     // Nothing newer anywhere: no notice, and nothing for Project health to list.
-    await open([...others, older], [], themeUpdates(project), catalogue([older]));
-    await page.waitForTimeout(300);
+    await open([...others, older], [], alone, catalogue([older]));
+    await catalogueRead();
     expect(await notice().count()).toBe(0);
+    await setStore({ modal: { kind: 'health' } });
+    await page.locator('.health-row').first().waitFor();
+    expect(await updatesGroup().count()).toBe(0);
   });
 });

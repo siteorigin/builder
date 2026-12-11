@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { RefreshCw, X } from 'lucide-react';
 import { adoptedRelease, findTheme } from '@catalogue/index';
+import { comparePackVersions } from '@catalogue/pack';
 import { isRemoteOpening } from '@shared/remote-snapshot';
 import { getState, setState, useStore } from '../store';
 import { useThemeCatalogue } from '../lib/theme-catalogue-view';
@@ -10,12 +11,14 @@ import { formatBytes } from '../lib/storage';
 import {
   dismissedThemeRelease,
   dismissThemeRelease,
-  newestThemeRelease,
   themeReleaseNotice,
+  themeReleaseOffers,
   type ThemeReleaseFacts,
   type ThemeReleaseOffer
 } from '../lib/theme-release-notice';
 import { Tooltip } from './Tooltip';
+import { openDialogs } from './ui';
+import { contentModeOn } from '@shared/content-mode';
 import './ThemeReleaseNotice.css';
 
 /**
@@ -31,6 +34,7 @@ export function useThemeReleaseFacts(): { facts: ThemeReleaseFacts; projectId: s
   const lockVersion = useStore((s) => s.snapshot?.state.themeLock?.theme?.version);
   const lockDigest = useStore((s) => s.snapshot?.state.themeLock?.theme?.digest);
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
+  const designLocked = useStore((s) => contentModeOn(s.snapshot?.state));
   const releaseName = useStore((s) => s.snapshot?.themeUpdates?.release?.name);
   const releaseVersion = useStore((s) => s.snapshot?.themeUpdates?.release?.version);
   const releaseDigest = useStore((s) => s.snapshot?.themeUpdates?.release?.digest);
@@ -52,7 +56,8 @@ export function useThemeReleaseFacts(): { facts: ThemeReleaseFacts; projectId: s
           : undefined,
       view,
       readOnly,
-      remote: isRemoteOpening(opening)
+      remote: isRemoteOpening(opening),
+      designLocked
     };
     return { facts, projectId, opening };
   }, [
@@ -63,6 +68,7 @@ export function useThemeReleaseFacts(): { facts: ThemeReleaseFacts; projectId: s
     lockVersion,
     lockDigest,
     readOnly,
+    designLocked,
     releaseName,
     releaseVersion,
     releaseDigest,
@@ -94,53 +100,86 @@ async function downloadRelease(offer: ThemeReleaseOffer): Promise<string | null>
 /** Project health, at its Updates, where the release is offered with what moving to it changes (#5353). */
 const reviewUpdate = () => setState({ modal: { kind: 'health', section: 'updates' } });
 
+/** Whether Project health may open by itself now: nothing else is open over the editor, and no project is closing. */
+const editorFree = () => {
+  const s = getState();
+  return !s.modal && !s.themesOpen && !s.leaving && !openDialogs.length;
+};
+
+/** A release downloaded from the notice, until Project health offers it (ThemeReleaseNotice). */
+interface Waiting {
+  /** The opening and the theme it was downloaded for: another of either ends the wait. */
+  opening: string;
+  theme: string;
+  /** The release then loaded under the theme's ID. */
+  version: string;
+  /** The notice as it was, shown until the project hears of the release. */
+  offer: ThemeReleaseOffer;
+  /**
+   * The project as it stood once the release was registered here (undefined until then): the project heard from after
+   * that is the project with the release, so one that still offers nothing of it ends the wait.
+   */
+  registered?: unknown;
+}
+
 /**
  * The quiet notice above the editor that a newer release of the project's theme exists (#5460): its name and version,
  * and the way into Project health's update, which says what moves and what is held back. A release only the theme
  * catalogue offers is downloaded first, beside the project's own, with its progress and Cancel here; Project health
- * then opens at it, unless another dialog has opened meanwhile. Dismissed, it stays away until a later release appears.
+ * then opens at it, unless something else has opened over the editor meanwhile. Dismissed, it stays away until a later
+ * release appears.
  */
 export function ThemeReleaseNotice() {
   const known = useThemeReleaseFacts();
-  // Bumped by a dismissal, which is read back from storage.
-  const [dismissals, setDismissals] = useState(0);
-  const dismissed = useMemo(
+  // A dismissal said here, kept as well as stored: storage that refuses it still hides the notice for this opening.
+  const [dismissedHere, setDismissedHere] = useState<{ key: string; version: string } | null>(null);
+  const noticeKey = known ? `${known.projectId}\n${known.facts.themeId}` : '';
+  const stored = useMemo(
     () => (known ? dismissedThemeRelease(known.projectId, known.facts.themeId) : undefined),
-    [known?.projectId, known?.facts.themeId, dismissals] // eslint-disable-line react-hooks/exhaustive-deps
+    [noticeKey, dismissedHere] // eslint-disable-line react-hooks/exhaustive-deps
   );
+  const here = dismissedHere?.key === noticeKey ? dismissedHere.version : undefined;
+  const dismissed = stored && here ? (comparePackVersions(stored, here) > 0 ? stored : here) : (stored ?? here);
   const offer = known ? themeReleaseNotice(known.facts, dismissed) : null;
-  const theme = offer?.theme ?? known?.facts.themeId;
-  const { run, failure } = useInstall(theme);
-  // A release downloaded from here, until Project health offers it: then Project health opens at it. Only in the opening
-  // that asked for it, and only until the project is next heard from (`seen`, the snapshot as the download ended): the
-  // themes registered are followed by the project as it stands with them, and one that offers nothing of the release
-  // ends the wait.
-  const [waiting, setWaiting] = useState<{ opening: string; version: string; offer: ThemeReleaseOffer; seen: unknown } | null>(null);
-  const snapshot = useStore((s) => s.snapshot);
-  const opening = known?.opening;
-  const offeredVersion = known?.facts.installed?.version;
+  const [waiting, setWaiting] = useState<Waiting | null>(null);
+  // The project as last heard from, followed only while a download waits on it: every edit changes it.
+  const snapshot = useStore((s) => (waiting ? s.snapshot : null));
+  const packs = useStore((s) => s.packs);
+  const { run, failure } = useInstall(offer?.theme ?? waiting?.theme ?? known?.facts.themeId);
   useEffect(() => {
     if (!waiting) return;
-    if (waiting.opening !== opening) return setWaiting(null);
-    if (offeredVersion !== waiting.version) {
-      if (snapshot !== waiting.seen) setWaiting(null);
+    const f = known?.facts;
+    // Another project or theme, read-only, or the notice dismissed for it: nothing to open Project health for.
+    if (
+      !f ||
+      known.opening !== waiting.opening ||
+      f.themeId !== waiting.theme ||
+      f.readOnly ||
+      f.designLocked ||
+      (dismissed && comparePackVersions(waiting.version, dismissed) <= 0)
+    )
+      return setWaiting(null);
+    if (f.installed?.version === waiting.version) {
+      setWaiting(null);
+      if (editorFree()) reviewUpdate();
       return;
     }
-    setWaiting(null);
-    if (!getState().modal) reviewUpdate();
-  }, [waiting, opening, offeredVersion, snapshot]);
+    if (findTheme(waiting.theme)?.version !== waiting.version) return;
+    if (waiting.registered === undefined) setWaiting({ ...waiting, registered: snapshot });
+    else if (snapshot !== waiting.registered) setWaiting(null);
+  }, [waiting, known, dismissed, snapshot, packs]);
   // Between the release going in and the project hearing of it, the notice stays as it was rather than flicker away.
-  const shown = offer ?? (waiting && waiting.opening === opening && waiting.seen === snapshot ? waiting.offer : null);
+  const shown = offer ?? waiting?.offer ?? null;
   if (!known || !shown) return null;
   const download = async () => {
     const at = known.opening;
     const version = await downloadRelease(shown);
-    if (version) setWaiting({ opening: at, version, offer: shown, seen: getState().snapshot });
+    if (version) setWaiting({ opening: at, theme: shown.theme, version, offer: shown });
   };
   const dismiss = () => {
     dismissThemeRelease(known.projectId, shown.theme, shown.version);
     setWaiting(null);
-    setDismissals((n) => n + 1);
+    setDismissedHere({ key: noticeKey, version: shown.version });
   };
   const catalogue = shown.kind === 'catalogue' && !waiting;
   const status = run
@@ -204,23 +243,14 @@ function ReleaseButton({ held, onPress, children }: { held: boolean; onPress: ()
  */
 export function useCatalogueRelease(): Extract<ThemeReleaseOffer, { kind: 'catalogue' }> | null {
   const known = useThemeReleaseFacts();
-  const newest = known ? newestThemeRelease(known.facts) : null;
-  return newest?.kind === 'catalogue' ? newest : null;
+  return known ? themeReleaseOffers(known.facts).catalogue : null;
 }
 
 /**
  * The catalogue release's Download for Project health's row, which becomes Cancel while it downloads, with how far it
- * has got. `onDownload` is told as it starts, and `onDone` whether the release went in.
+ * has got. `onDone` is told whether the release went in.
  */
-export function CatalogueReleaseActions({
-  offer,
-  onDownload,
-  onDone
-}: {
-  offer: ThemeReleaseOffer;
-  onDownload?: () => void;
-  onDone?: (installed: boolean) => void;
-}) {
+export function CatalogueReleaseActions({ offer, onDone }: { offer: ThemeReleaseOffer; onDone?: (installed: boolean) => void }) {
   const { run, failure } = useInstall(offer.theme);
   return (
     <>
@@ -234,10 +264,7 @@ export function CatalogueReleaseActions({
         onPress={
           run
             ? () => void catalogueInstalls().cancel(offer.theme)
-            : () => {
-                onDownload?.();
-                void downloadRelease(offer).then((version) => onDone?.(!!version));
-              }
+            : () => void downloadRelease(offer).then((version) => onDone?.(!!version))
         }
       >
         {run ? 'Cancel' : failure ? 'Try again' : `Download ${offer.version}`}

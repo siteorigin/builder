@@ -1757,12 +1757,10 @@ export function HealthModal() {
                 actions={
                   <CatalogueReleaseActions
                     offer={catalogueRelease}
-                    // Focus goes on to the update once the release is in, and its row is listed.
-                    onDownload={() =>
-                      (settledAt.current = { rows: 'release', at: 0, back: { item: 'release', until: Date.now() + 120_000 } })
-                    }
+                    // Once the release is in, focus goes on to its update as soon as that is listed (the row may already
+                    // be, or follow with the project). Set only then, so nothing settled meanwhile waits on it.
                     onDone={(installed) => {
-                      if (!installed && settledAt.current?.back?.item === 'release') settledAt.current = null;
+                      if (installed) settledAt.current = { rows: 'release', at: 0, back: { item: 'release', until: Date.now() + 15_000 } };
                     }}
                   />
                 }
