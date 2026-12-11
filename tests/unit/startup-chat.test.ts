@@ -15,6 +15,7 @@ import type { ThemeCatalogueView } from '@catalogue/theme-catalogue';
 import { estimateRequestTokens, imageTokens } from '@agent/budget';
 import { STARTUP_DESIGN_TOOLS, STARTUP_SYSTEM_PROMPT, startupDesignToolDefinitions } from '@agent/startup-design-tools';
 import { toolError } from '@agent/result';
+import { withoutDescriptions } from '@agent/wire-schema';
 import type { RouteOptions } from '@agent/routing';
 import type {
   AgentModelAdapter,
@@ -383,6 +384,16 @@ describe('a startup chat run', () => {
     expect(blind.requests[0].tools).toEqual(startupDesignToolDefinitions());
     expect(blind.requests[0].system).toBe(STARTUP_SYSTEM_PROMPT);
     expect(designs).not.toHaveBeenCalled();
+
+    // A model on the minimal profile (#5499) is sent the same tools, each in its own words, with no parameter
+    // descriptions: everything a value is checked against stays.
+    const lean = new FakeAdapter([said('Business suits a firm.')], { prompt: 'minimal', vision: true });
+    const m = harness({ bundled: { adapter: lean, state: 'ready' }, tools: [coverTool()] });
+    await m.ended(await started(m.chat, 'A site for my accounting firm'));
+    const full = [...startupDesignToolDefinitions(), coverTool().definition];
+    expect(lean.requests[0].tools).toEqual(full.map((t) => ({ ...t, parameters: withoutDescriptions(t.parameters) })));
+    expect(JSON.stringify(full.map((t) => t.parameters))).toContain('"description"');
+    expect(lean.requests[0].tools.map((t) => t.description)).toEqual(full.map((t) => t.description));
 
     const seeing = new FakeAdapter(
       [

@@ -126,6 +126,42 @@ export function expandRepeats(schema: Json): Json {
   return expand(rest, []);
 }
 
+/** Keywords whose value maps names to definitions. */
+const DEF_MAPS = [DEFS, 'definitions'] as const;
+
+/** Each value of a map of schemas through `map`; anything that is not a schema as it is. */
+const mapEntries = (v: Json, map: (child: Json) => Json): Json =>
+  Object.fromEntries(Object.entries(v).map(([n, s]) => [n, isRecord(s) ? map(s) : s]));
+
+/** Schemas already stripped, by the schema itself: most tools' parameters are the same object every turn. */
+const stripped = new WeakMap<Json, Json>();
+
+/**
+ * The schema with every annotation `description` left out (#5499), at any depth and in its definitions: what a model
+ * on the `minimal` prompt profile is sent, which its fine-tuning taught the fields' meaning, so the words are only
+ * tokens. Everything a value is checked against stays (types, enums, required, `additionalProperties`, `$defs` and
+ * `$ref`, every constraint), so a schema validates exactly what it did. Only a schema's own `description` goes: a
+ * property named `description`, and a `description` inside a value (`default`, `const`, `enum`, `examples`), stay.
+ */
+export function withoutDescriptions(schema: Json): Json {
+  const hit = stripped.get(schema);
+  if (hit) return hit;
+  const strip = (node: Json): Json => {
+    const out = mapChildren(node, strip);
+    if (typeof out.description === 'string') delete out.description;
+    for (const k of DEF_MAPS) if (isRecord(node[k])) out[k] = mapEntries(node[k] as Json, strip);
+    // An older tuple's `items` is a list of schemas, beside its `additionalItems`; draft-07's `dependencies` maps to a
+    // schema or a list of names.
+    if (Array.isArray(node.items)) out.items = node.items.map((v) => (isRecord(v) ? strip(v) : v));
+    for (const k of ['additionalItems', 'contentSchema']) if (isRecord(node[k])) out[k] = strip(node[k] as Json);
+    if (isRecord(node.dependencies)) out.dependencies = mapEntries(node.dependencies as Json, strip);
+    return out;
+  };
+  const out = strip(schema);
+  stripped.set(schema, out);
+  return out;
+}
+
 /**
  * Schemas already shared, by their JSON: a run rebuilds its tools every turn, mostly to the same schemas. Bounded, as
  * schemas made from the project (its components, its collections) change as it does.

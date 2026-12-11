@@ -22,6 +22,7 @@ import { applyOperations } from '@pipeline/apply';
 import { COMPONENT_BLUEPRINTS } from '@agent/examples';
 import { UPSERT_BRIEF } from '@agent/macros';
 import type { CanonicalItem, ToolDefinition } from '@agent/types';
+import { withoutDescriptions } from '@agent/wire-schema';
 import { ProjectSession } from '../../src/main/project/session';
 import { registerSecondTheme } from './second-theme';
 import { withManaged } from './fixtures/component-contract-designs';
@@ -2170,7 +2171,12 @@ describe('a model fine-tuned for Builder (#3862)', () => {
     expect(upsert(lean.body).description).toBe(UPSERT_BRIEF);
     expect(tools(lean.body).every((t) => t.description.length > 0)).toBe(true);
     expect(tools(lean.body).filter((t, i) => t.description !== tools(full.body)[i].description).length).toBeGreaterThan(3);
-    expect(upsert(lean.body).parameters).toEqual(upsert(full.body).parameters);
+    // The same parameters, without their descriptions (#5499): everything a value is checked against stays.
+    expect(upsert(lean.body).parameters).toEqual(withoutDescriptions(upsert(full.body).parameters));
+    expect(upsert(lean.body).parameters).not.toEqual(upsert(full.body).parameters);
+    expect(JSON.stringify(tools(full.body).map((t) => t.parameters))).toContain('"description"');
+    for (const [i, t] of tools(lean.body).entries())
+      expect(t.parameters, t.name).toEqual(withoutDescriptions(tools(full.body)[i].parameters));
     expect(JSON.stringify(lean.body).length).toBeLessThan(JSON.stringify(full.body).length - 4000);
   });
 

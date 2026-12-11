@@ -25,6 +25,7 @@ import {
 } from '@shared/startup-chat';
 import type { StartupBrief } from '@shared/startup-brief';
 import { MAX_REPLAYED_ANSWER, remoteServerHost } from '@shared/turn-model';
+import { withoutDescriptions } from '@agent/wire-schema';
 import { resolveStartupModel, type StartupModelDeps } from './startup-chat-model';
 
 /**
@@ -250,7 +251,10 @@ export function createStartupChat(deps: StartupChatDeps) {
     const constrained = caps.toolCalling === 'constrained-json';
     const offered = new Map<string, StartupChatTool | null>(STARTUP_DESIGN_TOOLS.map((n) => [n, null]));
     for (const [name, tool] of extra) if (!tool.vision || model.vision) offered.set(name, tool);
-    const tools = [...startupDesignToolDefinitions(), ...[...offered.values()].flatMap((t) => (t ? [t.definition] : []))];
+    const defined = [...startupDesignToolDefinitions(), ...[...offered.values()].flatMap((t) => (t ? [t.definition] : []))];
+    // A model on the minimal prompt profile is sent its tools' parameters without their descriptions (#5499), as the
+    // editor's chat sends them; each tool keeps its own description here, which the welcome chat's prompt leans on.
+    const tools = caps.prompt === 'minimal' ? defined.map((t) => ({ ...t, parameters: withoutDescriptions(t.parameters) })) : defined;
     const maxOutputTokens = Math.min(caps.maxOutputTokens, MAX_OUTPUT_TOKENS);
     const room = Math.max(0, caps.contextWindowTokens * CONTEXT_SHARE - maxOutputTokens);
     const current: CanonicalItem = { kind: 'user', text: run.user.text };

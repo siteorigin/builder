@@ -70,6 +70,7 @@ import { LINK_HELP_MARK, VIDEO_HELP_MARK } from './propschema';
 import type { Diagnostic } from '@pipeline/validate';
 import type { RebuildBrief } from './theme-rebuild';
 import type { ModelCapabilities, ToolDefinition } from './types';
+import { withoutDescriptions } from './wire-schema';
 import { colorSchemeMode, hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { sitePresets } from '@shared/element-presets';
 import { isLanguageCode } from '@shared/languages';
@@ -1658,6 +1659,15 @@ const LIVE_TOOLS = new Set<string>([
   'update_theme_component',
   'update_theme_release'
 ]);
+
+/**
+ * A tool as a model on the `minimal` prompt profile is sent it (#3862, #5499): its brief, when it has words, for its
+ * description, and its parameters without their descriptions, which the model's fine-tuning taught it. A teacher
+ * (#4919) is sent the same tool with its full parameters (teacherTools).
+ */
+export function minimalTool(t: ToolDefinition): ToolDefinition {
+  return { ...t, description: t.brief || t.description, parameters: withoutDescriptions(t.parameters) };
+}
 
 /**
  * A run's tools in the order a provider is sent them, with how many lead them unchanged for the whole run (#2072): the

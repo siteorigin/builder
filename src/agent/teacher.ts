@@ -3,9 +3,10 @@
  * learning mode (#1566) records turns to fine-tune that model on. The run is held to the hosted tier's contract: its
  * capabilities (window, output cap, no pictures, and the fine-tuned profile's tools in their short descriptions with
  * an editor context written without indentation), request_tools for its domains, and the budget its requests are
- * fitted to. Only the system message and request_tools differ: the teacher is sent the full instructions for the tools it
- * has, and request_tools naming what each group it offers is for, and each request's record keeps beside them the short
- * system message and the tools the student would have been sent from the same project state (#5498).
+ * fitted to. Only the system message and the tools' words differ: the teacher is sent the full instructions for the
+ * tools it has, their parameters with their descriptions (#5499), and request_tools naming what each group it offers is
+ * for, and each request's record keeps beside them the short system message and the tools the student would have been
+ * sent from the same project state (#5498).
  *
  * Only a frontier model teaches. A run on the hosted tier itself, a local model or a code fix is recorded as usual.
  */
@@ -27,7 +28,7 @@ export const TEACHER_TARGETS: readonly TeacherTarget[] = ['siteorigin'];
 export const isTeacherTarget = (v: unknown): v is TeacherTarget => TEACHER_TARGETS.includes(v as TeacherTarget);
 
 /** The version of a request record's `teacher` block: raised whenever its fields, or what they mean, change. */
-export const TEACHER_RECORD_VERSION = 2;
+export const TEACHER_RECORD_VERSION = 3;
 
 /** The target a run sent to `provider` teaches for, or null: only a frontier model teaches. */
 export function teacherFor(target: TeacherTarget | null | undefined, provider: ProviderId): TeacherTarget | null {
@@ -60,12 +61,21 @@ export function toolsDigest(tools: readonly ToolDefinition[]): string {
 }
 
 /**
- * The tools a teacher is sent for the student's `tools`: the same tools, in the same order and words, but request_tools
- * names what each group it offers is for (#5498). The student's compact form names them alone, which its fine-tuning
- * teaches it to read; the frontier teacher has never been taught them, and would otherwise guess from the names.
+ * The tools a teacher is sent for the student's `tools`, made from the run's own `full` tools: the same tools, in the
+ * same order, with the same short descriptions, but each with its parameters' descriptions (#5499), which the student
+ * is sent without (minimalTool), and request_tools naming what each group it offers is for (#5498). The student's
+ * fine-tuning teaches it what the fields and groups mean; the frontier teacher has never been taught them, and would
+ * otherwise guess from the names.
  */
-export function teacherTools(tools: readonly ToolDefinition[]): ToolDefinition[] {
-  return tools.map((t) => (t.name === 'request_tools' ? requestToolsTool(offeredGroups(t)) : t));
+export function teacherTools(tools: readonly ToolDefinition[], full: readonly ToolDefinition[]): ToolDefinition[] {
+  const parameters = new Map(full.map((t) => [t.name, t.parameters]));
+  return tools.map((t) => {
+    if (t.name === 'request_tools') return requestToolsTool(offeredGroups(t));
+    const own = parameters.get(t.name);
+    // Never the student's in their place: the teacher would be taught from schemas it was never meant to read.
+    if (!own) throw new Error(`The run offers no ${t.name} to restore the teacher's parameters from.`);
+    return { ...t, parameters: own };
+  });
 }
 
 /** Where a request's open tool groups came from (#5498), each sorted, and the menu the run started from. A group can come from more than one. */
@@ -86,8 +96,8 @@ export interface GroupProvenance {
 export interface TeacherNote {
   /**
    * What the student would have been sent: its system message, with its stable part's length
-   * (CanonicalModelRequest.stableSystem), and its tools, which differ from the request's in request_tools alone
-   * (teacherTools), with their toolsDigest.
+   * (CanonicalModelRequest.stableSystem), and its tools, which differ from the request's in their parameters'
+   * descriptions and request_tools alone (teacherTools), with their toolsDigest.
    */
   student: { system: string; stableSystem: number; tools: ToolDefinition[]; toolsDigest: string };
   teacher: {
