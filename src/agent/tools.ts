@@ -4200,26 +4200,27 @@ function readComponents(state: ProjectState, host: ToolHost, a: z.infer<(typeof 
     );
   if (a.structure !== undefined || a.section !== undefined || a.offset !== undefined || a.placement !== undefined)
     return toolError('INVALID_ARGUMENT', "componentIds reads contracts alone: read a design's structure one component at a time.");
-  const room = MAX_RESULT_CHARS - 3000;
+  // What is left out is named by a count: the IDs are the ones the call sent, and the components returned say which were read.
+  const room = MAX_RESULT_CHARS - 1500;
   const components: Record<string, unknown>[] = [];
-  const notRead: string[] = [];
+  let left = 0;
   let used = 0;
   for (const raw of [...new Set(ids)]) {
-    const id = raw.slice(0, 120);
     const one = readComponentTool(state, host, { componentId: raw, ...(a.packId !== undefined ? { packId: a.packId } : {}) });
+    const id = raw.slice(0, 120);
     const entry: Record<string, unknown> = one.ok
       ? { componentId: id, ...(one.content as Record<string, unknown>) }
       : { componentId: id, error: ((one.content as { error?: { message?: string } }).error?.message ?? 'Component not found.').slice(0, 400) };
     const size = JSON.stringify(entry).length;
     // The first entry always goes in: a single read fits one result by itself.
     if (components.length && used + size > room) {
-      notRead.push(id);
+      left++;
       continue;
     }
     used += size;
     components.push(entry);
   }
-  const rest = notRead.length ? { notRead: { componentIds: notRead, reason: 'The result is full: read these again, a few at a time.' } } : {};
+  const rest = left ? { notRead: { count: left, reason: 'The result is full: read the components missing here again, a few at a time.' } } : {};
   return { ok: true, content: { components, ...rest } };
 }
 

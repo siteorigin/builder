@@ -153,17 +153,16 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
   if (item.name === 'read_component') {
     // Keyed by the definition the read resolved to: a catalogue ID and a definition ID may name different components,
     // or the same one.
-    // A batch of contracts stands in only for a batch that returned the same ones, never for a single read. It is keyed by
-    // the contracts it returned (a long batch may leave some out, and they were not read), as a structured tuple so IDs
-    // that hold a comma cannot collide.
+    // A batch of contracts stands in only for a batch that returned the same definitions, never for a single read. It is
+    // keyed by the definitions it returned (a long batch may leave some out: they were not read, and a theme switch
+    // can make one catalogue ID another definition), as a structured tuple so IDs that hold a comma cannot collide. A
+    // batch that returned none is keyed by the IDs it named.
     if (Array.isArray(args.componentIds)) {
-      const returned = Array.isArray(body?.components)
-        ? body.components.flatMap((c: Record<string, unknown>) => (typeof c?.componentId === 'string' && !c.error ? [c.componentId] : []))
-        : args.componentIds.map(String);
-      return {
-        ...base,
-        target: `components:${JSON.stringify([typeof args.packId === 'string' ? args.packId : '', [...new Set(returned)].sort()])}`
-      };
+      const returned: string[] = Array.isArray(body?.components)
+        ? body.components.flatMap((c: Record<string, unknown>) => (typeof c?.definitionId === 'string' && !c.error ? [c.definitionId] : []))
+        : [];
+      const key = returned.length ? ['defs', returned] : ['ids', args.componentIds.map(String)];
+      return { ...base, target: `components:${JSON.stringify([typeof args.packId === 'string' ? args.packId : '', key[0], [...new Set(key[1])].sort()])}` };
     }
     const id = body?.definitionId ?? args.definitionId ?? args.componentId;
     // A design read part by part: each part is its own read, and a contract alone never stands in for the design. A theme

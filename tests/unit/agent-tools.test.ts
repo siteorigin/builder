@@ -3879,23 +3879,27 @@ describe('context budget', () => {
       for (const id of ['one', 'b2', 'b3']) expect(at(items, id), id).toBe(at(kept, id));
     });
 
-    it('keys a batch by the contracts it returned, never by IDs that only join alike', () => {
-      const contracts = (ids: string[], err = false) =>
-        JSON.stringify({ components: ids.map((componentId) => ({ componentId, ...(err ? { error: 'Component not found.' } : { pad: pad.repeat(3) }) })) });
+    it('keys a batch by the definitions it returned, never by IDs that only join alike', () => {
+      const contracts = (defs: string[], componentId = 'x') =>
+        JSON.stringify({ components: defs.map((definitionId) => ({ componentId, definitionId, pad: pad.repeat(3) })) });
       const items: CanonicalItem[] = [
         ...read('c1', { componentIds: ['a', 'b'] }, contracts(['a']), 'read_component'),
         ...read('c2', { componentIds: ['b', 'a'] }, contracts(['b']), 'read_component'),
-        ...read('c3', { componentIds: ['a'] }, contracts(['a']), 'read_component'),
+        // The same catalogue IDs after a theme switch are other definitions.
+        ...read('t1', { componentIds: ['hero', 'grid'] }, contracts(['f.hero', 'f.grid']), 'read_component'),
+        ...read('t2', { componentIds: ['hero', 'grid'] }, contracts(['g.hero', 'g.grid']), 'read_component'),
         ...read('d1', { componentIds: ['a', 'b'] }, contracts(['a', 'b']), 'read_component'),
-        ...read('d2', { componentIds: ['a,b'] }, contracts(['a,b'], true), 'read_component'),
+        ...read('d2', { componentIds: ['a,b'] }, contracts(['a,b']), 'read_component'),
+        ...read('c3', { componentIds: ['a'] }, contracts(['a']), 'read_component'),
+        ...read('p1', { componentIds: ['a'], packId: 'alt' }, contracts(['a']), 'read_component'),
         ...filler('f1'),
         ...filler('f2')
       ];
       const kept = structuredClone(items);
       applyContextBudget(items, optsWith(26000));
-      // c3 returned what c1 did, so it alone replaces c1; c2 returned another contract, and d2 is a different batch.
+      // c3 returned what c1 did, so it alone replaces c1; the rest returned other definitions or came from another theme.
       expect(at(items, 'c1')).toContain('[Superseded read_component componentIds a, b.');
-      for (const id of ['c2', 'c3', 'd1', 'd2']) expect(at(items, id), id).toBe(at(kept, id));
+      for (const id of ['c2', 'c3', 't1', 't2', 'd1', 'd2', 'p1']) expect(at(items, id), id).toBe(at(kept, id));
     });
 
     it('collapses a read another read of the same thing replaced, and nothing it did not', () => {
@@ -5413,9 +5417,9 @@ describe('read_component and installed theme components', () => {
         .filter((id): id is string => !!id)
         .slice(0, 8);
       const batch = await run({ componentIds: ids });
-      const content = batch.content as unknown as { components: Entry[]; notRead?: { componentIds: string[] } };
+      const content = batch.content as unknown as { components: Entry[]; notRead?: { count: number } };
       expect(JSON.stringify(content).length).toBeLessThan(MAX_RESULT_CHARS);
-      expect(content.components.length + (content.notRead?.componentIds.length ?? 0)).toBe(new Set(ids).size);
+      expect(content.components.length + (content.notRead?.count ?? 0)).toBe(new Set(ids).size);
       expect(content.components.length).toBeGreaterThan(0);
     });
   });
