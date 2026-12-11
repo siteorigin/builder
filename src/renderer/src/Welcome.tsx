@@ -38,6 +38,7 @@ import {
   X
 } from 'lucide-react';
 import type { RecentProject, SiteDiscovery, TrustRequest, WebsiteStart, WordPressStart } from '@shared/api';
+import type { ChosenDesign } from './lib/design-gallery-state';
 import {
   api,
   errorText,
@@ -321,8 +322,18 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   }, [recents]);
   const refusedPacks = useStore((st) => st.packs.refused);
   const devThemeDirs = useStore((st) => st.packs.devDirs);
-  // New project, open; `wordpress`: started from a WordPress site (#3698), whose import review the project opens on.
-  const [creating, setCreating] = useState<{ wordpress?: WordPressStart; website?: WebsiteStart } | null>(null);
+  // New project, open; `wordpress`: started from a WordPress site (#3698), whose import review the project opens on;
+  // `design`: a design the finder recommends (#5340), on naming the site.
+  // Each request is a dialog of its own (`seq`): one that replaces another open one never takes over its name or design.
+  const [creating, setCreating] = useState<{
+    wordpress?: WordPressStart;
+    website?: WebsiteStart;
+    design?: ChosenDesign;
+    seq: number;
+  } | null>(null);
+  const creatingSeq = useRef(0);
+  const openCreating = (start: { wordpress?: WordPressStart; website?: WebsiteStart; design?: ChosenDesign }) =>
+    setCreating({ ...start, seq: ++creatingSeq.current });
   // The projects and websites found in a folder dropped here, handed to the app or chosen (#4563), to choose one from.
   const [picking, setPicking] = useState<SiteDiscovery | null>(null);
   // A project to trust before it opens, with the missing entry it was chosen for (Find folder…), if any.
@@ -450,7 +461,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       // A project on its way may still ask for trust: a New project form or Settings must not be underneath that.
       if (cmd === 'new-project' && !openingRef.current) {
         perfMark('newProject.requested', { from: 'menu' });
-        setCreating({});
+        openCreating({});
       }
       // The Themes view (#5145), over Welcome.
       if (cmd === 'browse-themes' && !openingRef.current) setState({ themesOpen: true });
@@ -475,7 +486,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       e.preventDefault();
       if (reference) return void setState({ modal: KEYBOARD_SHORTCUTS });
       perfMark('newProject.requested', { from: 'shortcut' });
-      setCreating({});
+      openCreating({});
     };
     window.addEventListener('keydown', onKey);
     // A confirmed siteorigin:// link's folder opens here as Open project opens one (#4578), its page carried through.
@@ -568,9 +579,9 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       opened = r.ok && !r.needsTrust;
       if (r.needsTrust) setTrust({ ...r.needsTrust, replaces: opts?.replaces });
       // A WordPress site dropped here starts a new project from it (#3698).
-      else if (!r.ok && r.wordpress) setCreating({ wordpress: r.wordpress });
+      else if (!r.ok && r.wordpress) openCreating({ wordpress: r.wordpress });
       // So does a plain website's folder (#4562).
-      else if (!r.ok && r.website) setCreating({ website: r.website });
+      else if (!r.ok && r.website) openCreating({ website: r.website });
       // A folder holding projects or websites further down offers them to choose from (#4563).
       else if (!r.ok && r.sites) setPicking(r.sites);
       else if (!r.ok && r.damaged) sayDamaged(r.damaged);
@@ -990,7 +1001,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     requestAnimationFrame(() => {
       if (back?.isConnected && openDialogs.length === 0 && (document.activeElement === document.body || !document.activeElement))
         back.focus();
-      if (start) setCreating(start);
+      if (start) openCreating(start);
     });
   };
 
@@ -1045,7 +1056,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
               aria-keyshortcuts={keys.newProject.aria}
               onClick={() => {
                 perfMark('newProject.requested', { from: 'welcome' });
-                setCreating({});
+                openCreating({});
               }}
             >
               <Plus className="ico" aria-hidden="true" />
@@ -1250,7 +1261,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                 onClick={(e) => {
                   if (hasShowcase) return browseDesigns(e);
                   perfMark('newProject.requested', { from: 'welcome' });
-                  setCreating({});
+                  openCreating({});
                 }}
               >
                 {hasShowcase ? (
@@ -1532,13 +1543,21 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
             covered={covered}
             focusRequest={finderFocus}
             onClose={closeFinder}
+            opening={!!opening}
+            onStart={(design) => !opening && openCreating({ design })}
           />
         </Suspense>
       )}
       {/* Drawn over the window, not inside Welcome: they go with it while the outline covers it, a project having
           arrived from them (or, from a card, before either could have been asked for). */}
       {creating && !covered && (
-        <NewProjectModal wordpress={creating.wordpress} website={creating.website} onClose={() => setCreating(null)} />
+        <NewProjectModal
+          key={creating.seq}
+          wordpress={creating.wordpress}
+          website={creating.website}
+          design={creating.design}
+          onClose={() => setCreating(null)}
+        />
       )}
       {/* Over the whole window, so the side rail (a title bar to the system) takes the drop too, and children never flicker it. */}
       {dropping && (

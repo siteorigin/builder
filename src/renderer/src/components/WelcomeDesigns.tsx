@@ -12,7 +12,7 @@ import { ArrowRight } from 'lucide-react';
 import { setState } from '../store';
 import { useI18n, type NamespaceText } from '../lib/i18n';
 import type { Design } from '../lib/design-gallery';
-import type { DesignPick } from '../lib/design-gallery-state';
+import type { ChosenDesign, DesignPick } from '../lib/design-gallery-state';
 
 /** A kind of site a design is for, as its kit says. */
 type SiteKind = Design['kit']['siteTypes'][number];
@@ -104,7 +104,7 @@ export function useFirstRunRows(active: boolean): 1 | 2 {
 }
 
 /** Opens the Themes view from `e`'s button: on `design`'s preview, or on the gallery. */
-export function browseDesigns(e: MouseEvent<HTMLButtonElement>, design?: DesignPick | null) {
+export function browseDesigns(e: MouseEvent<HTMLButtonElement>, design?: ChosenDesign | null) {
   setState({ themesOpen: true, themesOpener: e.currentTarget, themesDesign: design ?? null });
 }
 

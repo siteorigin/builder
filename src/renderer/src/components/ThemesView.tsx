@@ -41,7 +41,7 @@ import {
   type Design,
   type DesignTheme
 } from '../lib/design-gallery';
-import { useDesignGallery, type ChosenDesign, type DesignPick } from '../lib/design-gallery-state';
+import { useDesignGallery, type ChosenDesign } from '../lib/design-gallery-state';
 import { DESIGN_SORTS, hasDesignDates, listedDesignKeys, newDesignKeys, sortDesigns, type DesignSort } from '../lib/design-order';
 import { markDesignsSeen, seenDesigns } from '../lib/design-seen';
 import { installProgressText } from '../lib/settings-themes';
@@ -98,7 +98,7 @@ export function ThemesHost() {
  * `design`: the design to open on, its preview (Welcome's showcase, #5151), as the gallery would open it. Back to designs
  * goes on to the whole gallery.
  */
-function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; design: DesignPick | null; onClose: () => void }) {
+function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; design: ChosenDesign | null; onClose: () => void }) {
   const ready = useStore((s) => s.packs.ready);
   const refused = useRefusedStarters();
   const gallery = useDesignGallery({ refused, opened: design ?? undefined });
@@ -194,10 +194,10 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
   // The design looked at went (its theme removed, the catalogue out of reach, or a kit its new release hasn't): back to
   // the gallery, saying so. While New project is over the view, it says so itself.
   useEffect(() => {
-    if (view !== 'preview' || !loaded || pickedTheme || starting) return;
+    if (view !== 'preview' || !loaded || pickedTheme || starting || gallery.openedUnsure) return;
     setView('gallery');
     setLost(LOST_DESIGN);
-  }, [view, loaded, pickedTheme, starting]);
+  }, [view, loaded, pickedTheme, starting, gallery.openedUnsure]);
 
   // A preview with its design to show: one the view opened on waits for the themes to be read (below).
   const staged = view === 'preview' && !!pickedTheme && !!picked;
@@ -256,13 +256,18 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
 
   const start = () => {
     if (!picked || !pickedTheme) return;
+    // Still the design the view opened on (a recommendation, #5340): the name suggested for the site goes with it, and
+    // the very copy of its release it named.
+    const opened = design && design.themeId === pickedTheme.id && design.starter === picked.starter ? design : null;
     setStarting({
       themeId: pickedTheme.id,
       starter: picked.starter,
       ...(chosenVariation ? { variation: chosenVariation } : {}),
       // Made from the release whose pages were shown (#5141): the one the catalogue offers, or the one installed, so a
       // newer release offered by the time New project opens is never made in its place unseen.
-      release: designRelease(pickedTheme)
+      release: designRelease(pickedTheme),
+      ...(picked.digest !== undefined ? { digest: picked.digest } : {}),
+      ...(opened?.siteName ? { siteName: opened.siteName } : {})
     });
   };
 
@@ -290,7 +295,7 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
   }, [view, offer?.theme.id, !!offerRun, offerRun?.canceling, !!offerFailed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The design the view opened on, until the themes have been read and it can be told whether it is still offered.
-  const waiting = !ready || (view === 'preview' && !shown && !loaded);
+  const waiting = !ready || (view === 'preview' && !shown && (!loaded || gallery.openedUnsure));
   let body;
   if (waiting)
     body = (

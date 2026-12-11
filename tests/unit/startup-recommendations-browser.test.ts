@@ -1,0 +1,570 @@
+/**
+ * The startup assistant's recommended designs as cards (#5340): the real Welcome and Themes view in a real browser,
+ * over a stand-in for the preload whose startup chat (#5337) the test drives, with Foundation installed and a catalogue
+ * offering Harbor. A card shows its design's cover in the style recommended, its name, its theme (Installed only for one
+ * on this computer), that style by its colours and why it fits; an answer without recommendations shows none. Start
+ * with this design opens New project on naming the site with the design, its style and the suggested name, and so does
+ * Preview, then Start with this design in the Themes view. A design to download from a saved copy of the catalogue can
+ * be previewed but not started until Try again finds the catalogue; one no longer offered says so.
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { AppSettings, ProviderStatus } from '@shared/api';
+import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
+import type { RecommendedDesign, StartupChatEvent, StartupChatModel } from '@shared/startup-chat';
+import { getTheme } from '@catalogue/index';
+import type { ThemeCatalogueEntry, ThemeCatalogueView } from '@catalogue/theme-catalogue';
+// Imported so a change to the cards reaches this test through the import graph (test:changed runs the tests a
+// branch's changes reach). Vitest imports a stylesheet as nothing, so the page reads them from disk below.
+import '../../src/renderer/src/components/RecommendedDesigns.tsx?raw';
+import '../../src/renderer/src/components/StartupFinder.tsx?raw';
+import '../../src/renderer/src/components/StartupFinder.css?raw';
+import '../../src/renderer/src/components/ThemesView.tsx?raw';
+import '../../src/renderer/src/lib/design-gallery-state.ts?raw';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://startup-recommendations.test';
+const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
+
+/** Welcome, with the Themes view's host beside it as the app has it, and the installed themes registered. */
+const ENTRY = [
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
+  `import { Welcome } from ${renderer('Welcome')};`,
+  `import { ThemesHost } from ${renderer('components/ThemesView')};`,
+  `import { useStore } from ${renderer('store')};`,
+  'registerPacks(window.__packs);',
+  "useStore.setState({ packs: { ready: true, refused: [], userDir: '', devDirs: [] }, settings: window.__settings, providers: window.__providers });",
+  'window.__store = useStore;',
+  "createRoot(document.getElementById('root')).render(h('div', { className: 'app-root' }, h(Welcome), h(ThemesHost)));"
+].join('\n');
+
+/**
+ * The preload. Every call is kept in `window.__calls`; the startup chat answers as main would, `window.__emit` sends an
+ * event, the catalogue is `window.__view` until a check answers `window.__checked`, and pictures are drawn on the spot.
+ */
+const BRIDGE = `
+  window.__listeners = {};
+  window.__calls = [];
+  let runs = 0;
+  window.__emit = (channel, payload) => (window.__listeners[channel] || []).slice().forEach((cb) => cb(payload));
+  const picture = (label) => 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><desc>' + label + '</desc><rect width="320" height="200" fill="#dddddd"/></svg>');
+  const reply = (path, args) => {
+    switch (path) {
+      case 'projects.recents': return [];
+      case 'app.info': return { dev: false };
+      case 'app.themeCatalogue': return window.__view;
+      case 'app.checkThemeCatalogue': return window.__checked || window.__view;
+      case 'app.packPreview': return picture(args[1]);
+      case 'app.catalogueImage':
+        return { state: 'ready', type: 'image/svg+xml', bytes: new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800"><desc>' + args[0] + '</desc></svg>') };
+      case 'app.setSettings': return window.__settings;
+      case 'ai.providers': return window.__providers;
+      case 'ai.bundledModel': return { state: 'ready', model: 'Tiny model' };
+      case 'ai.localModels': return { ok: false, models: [], message: 'Could not connect to the server.' };
+      case 'ai.startupChatState': return { sequence: 0, messages: [], active: null };
+      case 'ai.startupChatSend': return { ok: true, runId: 'run-' + ++runs };
+      case 'dialogs.defaultProjectsFolder': return '/Users/test/Sites';
+      case 'projects.websiteTools': return 'local';
+      case 'projects.create': return new Promise(() => {});
+      default: return null;
+    }
+  };
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' && !path ? 'darwin' : any(path ? path + '.' + key : key)),
+    apply: (_, __, args) => {
+      if (path === 'on') {
+        const [channel, cb] = args;
+        (window.__listeners[channel] ||= []).push(cb);
+        return () => { window.__listeners[channel] = window.__listeners[channel].filter((x) => x !== cb); };
+      }
+      window.__calls.push({ path, args: JSON.parse(JSON.stringify(args ?? null)) });
+      const r = reply(path, args);
+      return r instanceof Promise ? r : Promise.resolve(r);
+    }
+  });
+  window.builder = any('');
+`;
+
+const css = [
+  ...['tokens', 'reset', 'primitives', 'layout'].map((n) => `src/renderer/src/styles/${n}.css`),
+  'src/renderer/src/Welcome.css',
+  'src/renderer/src/panels/Chat.css',
+  'src/renderer/src/components/StartupFinder.css',
+  'src/renderer/src/components/StarterPicture.css',
+  'src/renderer/src/components/DesignGallery.css',
+  'src/renderer/src/components/ProjectDialogs.css',
+  'src/renderer/src/components/KitCoverPreview.css',
+  'src/renderer/src/components/ThemesView.css'
+]
+  .map((p) => readFileSync(resolve(p), 'utf8'))
+  .join('\n');
+
+const settings = (): AppSettings | Record<string, unknown> => ({
+  appearance: 'system',
+  language: 'en',
+  developerMode: false,
+  externalEditor: { kind: 'system' },
+  gitSnapshots: false,
+  liveRelayUrl: null,
+  shortcuts: { askAi: 'Mod+J' },
+  ai: {
+    enabled: true,
+    provider: 'openai',
+    models: { siteorigin: SITEORIGIN_AI_MODEL.id, openai: 'gpt-a', anthropic: 'claude-a', local: '' },
+    local: { baseURL: 'http://127.0.0.1:1234/v1', allowRemote: false, toolMode: 'native', contextWindow: null, modelsByServer: {} },
+    routing: 'fixed',
+    frontier: null,
+    sendOnEnter: true,
+    setupAcknowledged: true
+  }
+});
+const provider = (id: ProviderStatus['id'], configured: boolean): ProviderStatus => ({
+  id,
+  label: { siteorigin: 'SiteOrigin AI', openai: 'OpenAI', anthropic: 'Anthropic', local: 'Local model' }[id],
+  configured,
+  source: configured && id !== 'siteorigin' ? 'stored' : null,
+  storage: 'local-file',
+  models:
+    id === 'openai'
+      ? [{ id: 'gpt-a', label: 'GPT A' }]
+      : id === 'siteorigin'
+        ? [{ id: SITEORIGIN_AI_MODEL.id, label: 'SiteOrigin AI' }]
+        : []
+});
+const PROVIDERS = [provider('siteorigin', true), provider('openai', true), provider('anthropic', false), provider('local', true)];
+const GPT_A: StartupChatModel = { source: 'openai', id: 'gpt-a', label: 'GPT A', vision: false, leavesComputer: true };
+
+const HASH = (n: number) => n.toString(16).padStart(64, '0');
+const HARBOR: ThemeCatalogueEntry = {
+  id: 'harbor',
+  name: 'Harbor',
+  description: 'The Harbor theme.',
+  author: 'SiteOrigin',
+  license: 'GPL-3.0-or-later',
+  tags: [],
+  installed: { state: 'not-installed' },
+  releases: [
+    {
+      version: '1.2.0',
+      digest: HASH(1),
+      size: 2048,
+      publishedAt: '2026-11-01T00:00:00.000Z',
+      offers: {
+        defaultKit: 'cafe',
+        fonts: [],
+        styleVariations: [{ id: 'night', name: 'Night', swatches: ['#101010', '#fafafa', '#e07a2f'] }],
+        siteKits: [
+          {
+            id: 'cafe',
+            name: 'Café',
+            description: 'Café, on Harbor.',
+            siteTypes: ['hospitality'],
+            tags: [],
+            pages: [{ key: 'home', title: 'Home' }],
+            home: 'home',
+            samplePictures: true
+          }
+        ],
+        covers: (['desktop', 'phone'] as const).flatMap((viewport, v) =>
+          ([undefined, 'night'] as const).map((variation, s) => ({
+            kit: 'cafe',
+            page: 'home',
+            viewport,
+            ...(variation ? { variation } : {}),
+            width: viewport === 'desktop' ? 1440 : 390,
+            height: viewport === 'desktop' ? 900 : 844,
+            alt: `Café home on a ${viewport}${variation ? ` at ${variation}` : ''}`,
+            url: `https://example.test/harbor/home-${viewport}${variation ? `-${variation}` : ''}.webp`,
+            sha256: HASH(10 + v * 2 + s),
+            size: 1
+          }))
+        )
+      }
+    }
+  ]
+} as unknown as ThemeCatalogueEntry;
+
+/** Harbor's newer release, which the gallery shows of it: the recommendation names the older one, still listed. */
+const HARBOR_NEWER: ThemeCatalogueEntry = {
+  ...HARBOR,
+  releases: [{ ...HARBOR.releases[0], version: '1.3.0', digest: HASH(2) }, ...HARBOR.releases]
+};
+
+const view = (state: Partial<ThemeCatalogueView> = {}): ThemeCatalogueView =>
+  ({
+    state: 'fresh',
+    checkedAt: '2026-12-01T00:00:00.000Z',
+    index: { sequence: 1, issuedAt: '2026-12-01T00:00:00.000Z', expiresAt: '2027-01-01T00:00:00.000Z' },
+    themes: [HARBOR],
+    revoked: [],
+    featured: [],
+    canCheck: false,
+    ...state
+  }) as ThemeCatalogueView;
+/** A saved copy of the catalogue, which can't be downloaded from until a check finds it again. */
+const SAVED = view({ state: 'stale', reason: 'You are offline.', canCheck: true });
+
+const foundation = getTheme('foundation');
+const STUDIO: RecommendedDesign = {
+  themeId: 'foundation',
+  themeName: 'Foundation',
+  kitId: 'studio',
+  kitName: 'Studio',
+  variation: 'night',
+  variationName: 'Night',
+  availability: 'installed',
+  version: foundation.version,
+  rationale: 'A calm studio site with room for your pots.',
+  suggestedSiteName: 'Clay & Kiln'
+};
+const CAFE: RecommendedDesign = {
+  themeId: 'harbor',
+  themeName: 'Harbor',
+  kitId: 'cafe',
+  kitName: 'Café',
+  variation: 'night',
+  variationName: 'Night',
+  availability: 'download',
+  version: '1.2.0',
+  digest: HASH(1),
+  downloadSize: 2048,
+  rationale: 'A menu page and opening hours, ready for your café.'
+};
+
+async function bundle(): Promise<string> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'startup-recommendations',
+        enforce: 'pre',
+        // Stylesheets are left out (the page loads them), and the editor's code never arrives.
+        resolveId: (id, importer) =>
+          id === '\0entry' || id === '\0editor'
+            ? id
+            : /\/editor-module$/.test(id)
+              ? '\0editor'
+              : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id))
+                ? '\0empty'
+                : null,
+        load: (id) =>
+          id === '\0entry'
+            ? ENTRY
+            : id === '\0empty'
+              ? ''
+              : id === '\0editor'
+                ? 'export const loadEditor = () => new Promise(() => {}); export const editorModule = () => null;'
+                : null
+      }
+    ],
+    build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('Welcome did not bundle');
+  return chunk.code;
+}
+
+type Call = { path: string; args: unknown[] };
+type RunEvent = Extract<StartupChatEvent, { runId: string }>;
+type Unsequenced = RunEvent extends infer E ? (E extends RunEvent ? Omit<E, 'sequence'> : never) : never;
+
+describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5340)', { timeout: 60_000 }, () => {
+  let browser: Browser;
+  let script: string;
+  let context: BrowserContext;
+  let page: Page;
+  let errors: string[];
+  let sequence = 0;
+  const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c');
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 180_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+  beforeEach(() => {
+    errors = [];
+    sequence = 0;
+  });
+  afterEach(async () => {
+    await context?.close();
+    expect(errors).toEqual([]);
+  });
+
+  async function open({ catalogue = view(), checked }: { catalogue?: ThemeCatalogueView; checked?: ThemeCatalogueView } = {}) {
+    context = await browser.newContext({ viewport: { width: 1280, height: 860 }, reducedMotion: 'reduce' });
+    context.setDefaultTimeout(5_000);
+    page = await context.newPage();
+    page.on('pageerror', (e) => errors.push(e.message));
+    const globals = [
+      `window.__settings = ${json(settings())};`,
+      `window.__providers = ${json(PROVIDERS)};`,
+      `window.__view = ${json(catalogue)};`,
+      `window.__checked = ${json(checked ?? null)};`
+    ].join('');
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>html,body,#root,.app-root{height:100%;margin:0}</style><style>${css}</style><body><div id="root"></div><script>${globals}${BRIDGE}window.__packs = ${json([foundation])};</script><script src="/app.js"></script>`
+          })
+    );
+    await page.goto(`${SITE}/`);
+    await page.getByRole('button', { name: 'Find a design with AI', exact: true }).click();
+    await finder().waitFor();
+  }
+
+  const finder = () => page.locator('.welcome-finder');
+  const calls = (path: string) => page.evaluate<Call[]>(`window.__calls.filter((c) => c.path === ${json(path)})`);
+  const emit = async (...events: Unsequenced[]) => {
+    for (const e of events) await page.evaluate(`window.__emit('ai:startupChat', ${json({ ...e, sequence: ++sequence })})`);
+  };
+  /** The author asks, and the answer comes with `recommendations`. */
+  async function answer(text: string, recommendations: RecommendedDesign[]) {
+    const box = finder().getByRole('textbox', { name: 'Describe the site you want' });
+    await box.fill('A site for my pottery studio');
+    await box.press('Enter');
+    await expect.poll(async () => (await calls('ai.startupChatSend')).length).toBe(sequence / 3 + 1);
+    const runId = `run-${sequence / 3 + 1}`;
+    await emit(
+      { type: 'started', runId, user: { role: 'user', runId, text: 'A site for my pottery studio' } },
+      { type: 'model', runId, model: GPT_A },
+      { type: 'answer', runId, message: { role: 'assistant', runId, text, model: GPT_A, recommendations } }
+    );
+    await expect.poll(() => finder().locator('.msg-ai').count()).toBe(sequence / 3);
+  }
+  const card = (name: string) => finder().getByRole('listitem', { name, exact: true });
+  const newProject = () => page.getByRole('dialog', { name: 'New project' });
+  const nameField = () => page.locator('#new-project-name');
+
+  it('shows each design as a card with its cover, theme, style and why it fits, and none for an answer that recommends nothing', async () => {
+    await open();
+    await answer('Tell me more about the studio.', []);
+    // An ordinary answer has no cards.
+    expect(await finder().getByRole('region', { name: 'Recommended designs' }).count()).toBe(0);
+
+    await answer('Two designs fit.', [STUDIO, CAFE]);
+    const cards = finder().getByRole('region', { name: 'Recommended designs' }).getByRole('listitem');
+    await expect.poll(() => cards.count()).toBe(2);
+    // Best first, as the answer gave them.
+    expect(await cards.locator('.design-name strong').allInnerTexts()).toEqual(['Studio', 'Café']);
+    // Best first, in the gallery's own words: the design, its theme, the style recommended, and why.
+    const studio = card('Studio');
+    await expect.poll(() => studio.locator('.design-theme-name').innerText()).toBe('Foundation theme');
+    expect(await studio.locator('.design-installed').innerText()).toContain('Installed');
+    expect(await studio.locator('.finder-rec-style-name').innerText()).toBe('In its Night style');
+    expect(await studio.locator('.finder-rec-why').innerText()).toBe(STUDIO.rationale);
+    // The installed kit is drawn as New project draws it, in the style recommended.
+    await studio.locator('.starter-art').first().waitFor();
+    // The style by its colours, beside its name.
+    expect(await studio.locator('.finder-rec-swatch').count()).toBe(1);
+
+    const cafe = card('Café');
+    // A theme to download: no Installed mark.
+    await expect.poll(() => cafe.locator('.design-theme-name').innerText()).toBe('Harbor theme');
+    expect(await cafe.locator('.design-installed').count()).toBe(0);
+    expect(await cafe.locator('.finder-rec-style-name').innerText()).toBe('In its Night style');
+    // The style's own colours: its surface behind the type, its ink for it.
+    expect(
+      await page.evaluate<string>(
+        `(() => { const s = getComputedStyle(document.querySelector('[data-design="harbor/cafe"] .finder-rec-swatch')); return s.backgroundColor + ' ' + s.color; })()`
+      )
+    ).toBe('rgb(16, 16, 16) rgb(250, 250, 250)');
+    expect(await cafe.locator('.finder-rec-why').innerText()).toBe(CAFE.rationale);
+    // Its cover in the style recommended: the night picture of its Home, fetched from the catalogue.
+    await expect.poll(async () => (await calls('app.catalogueImage')).map((c) => c.args[0])).toContain(HASH(11));
+    await cafe.locator('.kit-cover img').first().waitFor();
+    // Each has its two actions, named by the design they act on.
+    for (const c of [studio, cafe]) {
+      expect(await c.getByRole('button', { name: 'Preview', exact: true }).isEnabled()).toBe(true);
+      expect(await c.getByRole('button', { name: 'Start with this design', exact: true }).isEnabled()).toBe(true);
+    }
+    expect(await cafe.getByRole('button', { name: 'Preview' }).getAttribute('aria-describedby')).toBe(
+      await cafe.locator('.design-name strong').getAttribute('id')
+    );
+  });
+
+  it('starts a site from a card on naming it, with the design, its style and the name suggested', async () => {
+    await open();
+    await answer('Studio fits.', [STUDIO]);
+    await card('Studio').getByRole('button', { name: 'Start with this design' }).click();
+    await newProject().waitFor();
+    expect(await newProject().getByText('Step 2 of 2: Name your site').count()).toBe(1);
+    expect(await nameField().inputValue()).toBe('Clay & Kiln');
+    // Back closes it: the card is where the design was chosen.
+    await newProject().getByRole('button', { name: 'Back', exact: true }).click();
+    await newProject().waitFor({ state: 'detached' });
+    await expect
+      .poll(() => page.evaluate<string | undefined>('document.activeElement?.textContent?.trim()'))
+      .toBe('Start with this design');
+    // Again, and made: from the installed theme, in the style recommended, under the name suggested.
+    await card('Studio').getByRole('button', { name: 'Start with this design' }).click();
+    await newProject().waitFor();
+    await nameField().press('Enter');
+    await expect.poll(async () => (await calls('projects.create')).length).toBe(1);
+    expect((await calls('projects.create'))[0].args[0]).toMatchObject({
+      name: 'Clay & Kiln',
+      themeId: 'foundation',
+      starter: 'studio',
+      variation: 'night'
+    });
+    expect(await calls('app.installCatalogueTheme')).toEqual([]);
+  });
+
+  it('previews a design in the Themes view in its style, and starts from there with the name suggested', async () => {
+    await open();
+    await answer('Studio fits.', [STUDIO, CAFE]);
+    await card('Studio').getByRole('button', { name: 'Preview' }).click();
+    const themes = page.getByRole('dialog', { name: 'Themes' });
+    await themes.waitFor();
+    // The design's stage, in the style recommended.
+    await expect.poll(() => themes.getByRole('radio', { name: 'Night' }).getAttribute('aria-checked')).toBe('true');
+    // Closed, focus goes back to the card's Preview it was opened from.
+    await themes.getByRole('button', { name: 'Close', exact: true }).first().click();
+    await themes.waitFor({ state: 'detached' });
+    await expect
+      .poll(() =>
+        page.evaluate<string | undefined>(
+          'document.activeElement?.closest(".finder-rec")?.dataset.design + " " + document.activeElement?.textContent?.trim()'
+        )
+      )
+      .toBe('foundation/studio Preview');
+    await card('Studio').getByRole('button', { name: 'Preview' }).click();
+    await themes.waitFor();
+    await themes.getByRole('button', { name: 'Start with this design' }).click();
+    await newProject().waitFor();
+    expect(await nameField().inputValue()).toBe('Clay & Kiln');
+    await nameField().press('Enter');
+    await expect.poll(async () => (await calls('projects.create')).length).toBe(1);
+    expect((await calls('projects.create'))[0].args[0]).toMatchObject({
+      name: 'Clay & Kiln',
+      themeId: 'foundation',
+      starter: 'studio',
+      variation: 'night'
+    });
+  });
+
+  it('previews a catalogue design at the release recommended, and starts from it with no name suggested', async () => {
+    // The catalogue offers a newer release than the one recommended: the older one, still listed, is what is shown and made.
+    await open({ catalogue: view({ themes: [HARBOR_NEWER] }) });
+    await answer('Café fits.', [CAFE]);
+    await card('Café').getByRole('button', { name: 'Preview' }).click();
+    const themes = page.getByRole('dialog', { name: 'Themes' });
+    await themes.waitFor();
+    await expect.poll(() => themes.getByRole('radio', { name: 'Night' }).getAttribute('aria-checked')).toBe('true');
+    // Another style chosen in the preview is the one started from.
+    await themes.getByRole('radio', { name: /default/i }).click();
+    await themes.getByRole('button', { name: 'Start with this design' }).click();
+    await newProject().waitFor();
+    expect(await nameField().inputValue()).toBe('');
+    await nameField().fill('Harbour Rooms');
+    await nameField().press('Enter');
+    await expect.poll(async () => (await calls('app.installCatalogueTheme')).length).toBe(1);
+    expect((await calls('app.installCatalogueTheme'))[0].args[0]).toMatchObject({ theme: 'harbor', version: '1.2.0', digest: HASH(1) });
+  });
+
+  it('starts from a catalogue design at the release recommended when the catalogue offers a newer one', async () => {
+    await open({ catalogue: view({ themes: [HARBOR_NEWER] }) });
+    await answer('Café fits.', [CAFE]);
+    await card('Café').getByRole('button', { name: 'Start with this design' }).click();
+    await newProject().waitFor();
+    await nameField().fill('Harbour Rooms');
+    await nameField().press('Enter');
+    await expect.poll(async () => (await calls('app.installCatalogueTheme')).length).toBe(1);
+    expect((await calls('app.installCatalogueTheme'))[0].args[0]).toMatchObject({ theme: 'harbor', version: '1.2.0', digest: HASH(1) });
+  });
+
+  it('keeps Preview for a design a saved catalogue lists, and starts from it once Try again finds the catalogue', async () => {
+    await open({ catalogue: SAVED });
+    await answer('Two designs fit.', [STUDIO, { ...CAFE, availability: 'saved-only' }]);
+    const cafe = card('Café');
+    await cafe.locator('[data-blocked]').waitFor();
+    // An installed design isn't held up by the catalogue.
+    expect(await card('Studio').locator('[data-blocked]').count()).toBe(0);
+    expect(await card('Studio').getByRole('button', { name: 'Start with this design' }).isEnabled()).toBe(true);
+    expect(await cafe.locator('[data-blocked]').innerText()).toContain('Downloading the Harbor theme needs a connection');
+    expect(await cafe.getByRole('button', { name: 'Preview' }).isEnabled()).toBe(true);
+    expect(await cafe.getByRole('button', { name: 'Start with this design' }).isDisabled()).toBe(true);
+    // It can be looked at meanwhile: its preview says the same.
+    await cafe.getByRole('button', { name: 'Preview' }).click();
+    const themes = page.getByRole('dialog', { name: 'Themes' });
+    await themes.locator('[data-blocked]').waitFor();
+    await themes.getByRole('button', { name: 'Close', exact: true }).first().click();
+    await themes.waitFor({ state: 'detached' });
+    // Focus was in the other card, then nowhere (a click on the conversation's words): it is Café's Try again that went.
+    await card('Studio').getByRole('button', { name: 'Preview' }).focus();
+    await finder().locator('.msg-user').last().click();
+    // Try again by keyboard, held: once the catalogue is found, the note goes and focus goes on to Start in the same
+    // card, which the held key doesn't press.
+    await page.evaluate(`window.__checked = ${json(view())}`);
+    await cafe.getByRole('button', { name: 'Try again' }).focus();
+    await page.keyboard.down('Enter');
+    await expect.poll(() => cafe.locator('[data-blocked]').count()).toBe(0);
+    expect(await cafe.getByRole('button', { name: 'Start with this design' }).isEnabled()).toBe(true);
+    await expect
+      .poll(() =>
+        page.evaluate<string | undefined>(
+          'document.activeElement?.closest(".finder-rec")?.dataset.design + " " + document.activeElement?.textContent?.trim()'
+        )
+      )
+      .toBe('harbor/cafe Start with this design');
+    // The key still held repeats on Start, which takes no press from it; a fresh press starts the site.
+    await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    expect(await newProject().count()).toBe(0);
+    await page.keyboard.press('Enter');
+    await newProject().waitFor();
+  });
+
+  it('gives focus left nowhere back to a card only when it was last in that card', async () => {
+    await open({ catalogue: SAVED });
+    await answer('Café fits.', [{ ...CAFE, availability: 'saved-only' }]);
+    const cafe = card('Café');
+    await cafe.locator('[data-blocked]').waitFor();
+    // Focus goes on from the card to the composer, then nowhere: the catalogue found again doesn't pull it back.
+    await cafe.getByRole('button', { name: 'Preview' }).focus();
+    await finder().getByRole('textbox', { name: 'Describe the site you want' }).focus();
+    await page.evaluate('document.activeElement.blur()');
+    await page.evaluate(`window.__emit('theme-catalog:changed', ${json(view())})`);
+    await expect.poll(() => cafe.locator('[data-blocked]').count()).toBe(0);
+    expect(await page.evaluate<string>('document.activeElement === document.body ? "body" : document.activeElement?.textContent')).toBe(
+      'body'
+    );
+    // Focus that was last in the card and went nowhere (its Try again went) is given back to it.
+    await page.evaluate(`window.__emit('theme-catalog:changed', ${json(SAVED)})`);
+    await cafe.locator('[data-blocked]').waitFor();
+    await cafe.getByRole('button', { name: 'Preview' }).focus();
+    await page.evaluate('document.activeElement.blur()');
+    await page.evaluate(`window.__emit('theme-catalog:changed', ${json(view())})`);
+    await expect
+      .poll(() =>
+        page.evaluate<string | undefined>(
+          'document.activeElement?.closest(".finder-rec")?.dataset.design + " " + document.activeElement?.textContent?.trim()'
+        )
+      )
+      .toBe('harbor/cafe Start with this design');
+  });
+
+  it('says a design is no longer available when its release went, keeping why it was recommended', async () => {
+    await open();
+    await answer('Café fits.', [{ ...CAFE, version: '0.9.0', digest: HASH(9) }]);
+    const cafe = card('Café');
+    await expect.poll(() => cafe.locator('.finder-rec-status').innerText()).toContain('This design is no longer available.');
+    expect(await cafe.innerText()).toContain(CAFE.rationale);
+    expect(await cafe.getByRole('button').count()).toBe(0);
+  });
+});

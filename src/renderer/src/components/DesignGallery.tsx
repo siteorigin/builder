@@ -1473,7 +1473,7 @@ export function DesignPreview({
 }
 
 /** A style with no picture of the page, in small: its surface, a line of type in its ink, and its accent. */
-function StyleMini({ swatches, className = 'np-style-pic' }: { swatches: readonly string[]; className?: string }) {
+export function StyleMini({ swatches, className = 'np-style-pic' }: { swatches: readonly string[]; className?: string }) {
   const [surface, ink, accent] = swatches;
   return (
     <span className={`${className} np-style-mini`} aria-hidden="true" style={{ background: surface, color: ink } as CSSProperties}>

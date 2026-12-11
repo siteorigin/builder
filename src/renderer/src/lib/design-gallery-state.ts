@@ -32,31 +32,39 @@ import { useProjectThemes } from './project-themes';
 /**
  * What has been opened or chosen: a starting point of a theme, a kit by its ID or `blank` (or, in development,
  * `showcase`). `release`: the version of the theme it was picked from, which the gallery records as it is picked.
+ * `digest`: that release's manifest digest, when the pick names the very copy of it (a recommendation, #5340): another
+ * copy of the same version installed from a file is not it.
  */
 export interface DesignPick {
   themeId: string;
   starter: StarterId;
   release?: string;
+  digest?: string;
 }
 
 /**
- * A design chosen before New project opened (#5141), in a Themes view or Welcome's showcase: the dialog opens on its
- * name step. `variation` is the style chosen, the kit's own when left out; `release`, for a theme the catalogue offers,
- * the version whose pages were shown, which is the one downloaded.
+ * A design chosen before New project opened (#5141), in a Themes view, Welcome's showcase or a recommendation of the
+ * startup assistant (#5340): the dialog opens on its name step. `variation` is the style chosen, the kit's own when left
+ * out; `release`, for a theme the catalogue offers, the version whose pages were shown, which is the one downloaded.
+ * `siteName`: a name for the site to start the name step with, which the author can change (one the assistant
+ * suggested).
  */
 export interface ChosenDesign extends DesignPick {
   variation?: string;
   release?: string;
+  siteName?: string;
 }
 
 export interface DesignGalleryOptions {
   /** A design chosen elsewhere (#5141): held, with its own release, until the gallery is shown (`endArrival`). */
   design?: ChosenDesign;
   /**
-   * A design to open, as if it had been opened from the gallery (Welcome's showcase, #5151): the gallery's own, which a
-   * change of starting point or theme in its preview replaces as it would any other.
+   * A design to open, as if it had been opened from the gallery (Welcome's showcase, #5151, or a recommendation, #5340):
+   * the gallery's own, which a change of starting point or theme in its preview replaces as it would any other. It opens
+   * in its `variation`, and at its `release` when it names one: a release no longer installed nor offered is a design
+   * no longer offered.
    */
-  opened?: DesignPick;
+  opened?: ChosenDesign;
   /** A theme put first (the one a redesign was asked for, #4992). */
   first?: string;
   /** A theme put last, and not the one a blank site is made from while another can (the open site's own, for a redesign). */
@@ -130,13 +138,26 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
   // The starting point opened or chosen: kept by its theme and ID, so it follows the theme as the themes are loaded
   // again (one the catalogue offered, installed meanwhile, is the same design).
   const [picked, setPickedAs] = useState<DesignPick | null>(
-    design ? { themeId: design.themeId, starter: design.starter } : opened ? { themeId: opened.themeId, starter: opened.starter } : null
+    design
+      ? { themeId: design.themeId, starter: design.starter }
+      : opened
+        ? {
+            themeId: opened.themeId,
+            starter: opened.starter,
+            ...(opened.release !== undefined ? { release: opened.release } : {}),
+            ...(opened.digest !== undefined ? { digest: opened.digest } : {})
+          }
+        : null
   );
   // Picked, a design keeps the release it was shown from: one installed meanwhile at that release is the same design,
   // but another release in its place (an update taken back once the catalogue can't be reached, an update installed
   // from App settings) may have other kits, styles and pages, so it is a design no longer offered, never made unseen.
+  // The design opened from elsewhere at the release it names (a recommendation, #5340), until another is picked: that
+  // release exactly, whichever the gallery shows of its theme. A pick in the gallery is of the release the gallery shows.
+  const [pinned, setPinned] = useState(!design && opened?.release !== undefined);
   const setPicked = (pick: DesignPick | null) => {
     const shown = pick && pick.release === undefined ? themes.find((t) => t.id === pick.themeId) : undefined;
+    setPinned(false);
     setPickedAs(pick && shown ? { ...pick, release: designRelease(shown) } : pick);
   };
   // A design chosen before the dialog opened (#5141), until the gallery is shown: made from the release that was shown.
@@ -158,10 +179,20 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
         !starterOk(shownDesign, arrival.starter) &&
         checking));
   const arrived = unsure ? null : shownDesign;
-  const pickedNow = arrival ? arrived : picked ? pickedDesignTheme(themes, picked) : null;
+  // The design opened at its release is that release (and, when it names one, that very copy) while it is still
+  // installed or offered, also when the gallery shows another of its theme (a recommendation of the release installed,
+  // which the catalogue offers a newer one of).
+  const pinnedTheme = useMemo(
+    () => (pinned && picked && offered ? chosenDesignTheme(offered.choices, picked, refused, revoked) : null),
+    [pinned, picked, offered, refused, revoked]
+  );
+  const pickedNow = arrival ? arrived : pinned ? pinnedTheme : picked ? pickedDesignTheme(themes, picked) : null;
   const pickedTheme = picked && starterOk(pickedNow, picked.starter) ? pickedNow : null;
+  // Whether it can't be told yet if the design opened at its release is still offered: until the themes are read, and
+  // while a check that may bring it back is under way.
+  const openedUnsure = pinned && !pickedTheme && (!offered || checking);
   // The design's style variation; the kit's own until one is chosen.
-  const [variation, setVariation] = useState(design?.variation ?? '');
+  const [variation, setVariation] = useState(design?.variation ?? opened?.variation ?? '');
   const chosenVariation = pickedTheme?.variations.some((v) => v.id === variation) ? variation : '';
   const pickedKit = picked && pickedTheme ? (pickedTheme.kits.find((k) => k.id === picked.starter) ?? null) : null;
   /**
@@ -235,6 +266,8 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
     endArrival: () => setArrival(null),
     /** It can't be told yet whether the design chosen before the dialog opened is still offered. */
     unsure,
+    /** It can't be told yet whether the design opened at its release (`opened`) is still offered. */
+    openedUnsure,
     pickedTheme,
     pickedKit,
     starterOk,

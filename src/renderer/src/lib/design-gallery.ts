@@ -15,7 +15,7 @@ import { installedCounts, type ProjectThemeChoice } from '@catalogue/theme-choic
 import type { ThemePack } from '@catalogue/pack';
 import { variationFonts, variationSwatches, type StyleFont } from '@catalogue/site-look';
 import { startersFor } from '@catalogue/starter-options';
-import { fold, searchThemeCatalogue } from '@catalogue/theme-catalogue';
+import { fold, installedReleaseListed, installedReleaseOffers, searchThemeCatalogue } from '@catalogue/theme-catalogue';
 
 /** A site kit as the gallery shows it, from an installed release or the catalogue's listing of one. */
 export interface DesignKit {
@@ -229,12 +229,14 @@ export function designThemes(
  * longer offered: its theme gone (removed, or the catalogue out of reach or no longer listing it), the `release` that
  * was shown neither installed nor offered any more (withdrawn, or another release installed meanwhile), or its style
  * `variation` gone. An installed release the catalogue has withdrawn (`revoked`, matched by its digest as the app
- * matches every loaded release, packRevocation) is gone too, whether or not the design names it. A theme the catalogue offers is made from the release that was shown, not its newest. Whether the theme still
- * has the kit is the dialog's check, as for any design picked in it.
+ * matches every loaded release, packRevocation) is gone too, whether or not the design names it. A theme the catalogue offers is made from the release that was shown, not its newest, and
+ * one that names the release installed, while the catalogue offers a newer one, from what is installed. One that names
+ * a `digest` is that copy of its release alone (another copy of the same version installed from a file is not). Whether the
+ * theme still has the kit is the dialog's check, as for any design picked in it.
  */
 export function chosenDesignTheme(
   choices: readonly ProjectThemeChoice[],
-  design: { themeId: string; release?: string; variation?: string },
+  design: { themeId: string; release?: string; digest?: string; variation?: string },
   refused?: ReadonlyMap<string, ReadonlySet<string>>,
   revoked: readonly RevokedRelease[] = []
 ): DesignTheme | null {
@@ -244,15 +246,32 @@ export function chosenDesignTheme(
   if (choice.kind === 'installed' && packRevocation(revoked, choice.theme)) return null;
   if (design.release !== undefined) {
     if (choice.kind === 'installed') {
-      if (choice.theme.version !== design.release) return null;
+      if (choice.theme.version !== design.release || !sameCopy(choice.theme, design.digest)) return null;
+    } else if (choice.installed?.version === design.release && sameCopy(choice.installed, design.digest)) {
+      // The release installed, which the catalogue offers a newer one of (a design the startup assistant recommends is
+      // read from what is installed, #5340): made from what is installed, pictured as the catalogue lists that release.
+      const installed = choice.installed;
+      if (packRevocation(revoked, installed)) return null;
+      const offers = installedReleaseOffers({ themes: [choice.theme] }, installed);
+      shown = {
+        kind: 'installed',
+        theme: installed,
+        ...(offers ? { offers } : {}),
+        ...(offers && installedReleaseListed({ themes: [choice.theme] }, installed) ? { exact: true as const } : {})
+      };
     } else {
-      const release = choice.theme.releases.find((r) => r.version === design.release);
+      const release = choice.theme.releases.find((r) => r.version === design.release && sameCopy(r, design.digest));
       if (!release) return null;
       shown = { ...choice, release };
     }
   }
   const [theme] = designThemes([shown], { refused });
   return design.variation && !theme.variations.some((v) => v.id === design.variation) ? null : theme;
+}
+
+/** Whether a release is the copy `digest` names: any copy of it when none is named. */
+function sameCopy(release: { digest?: string }, digest: string | undefined): boolean {
+  return digest === undefined || release.digest === digest;
 }
 
 /** Every design of the gallery: each theme's kits, in the themes' order. */

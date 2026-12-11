@@ -352,9 +352,10 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
         }
       );
       await expect.poll(() => finder(page).locator('.turn-handled').innerText()).toContain('Answered by GPT A from OpenAI');
-      const designs = finder(page).getByRole('list', { name: 'Recommended designs' });
+      // Its recommendation, as a card (#5340): the catalogue never answers here, so the card says what the answer said.
+      const designs = finder(page).getByRole('region', { name: 'Recommended designs' });
       expect(await designs.innerText()).toContain('Harbour Bakery');
-      expect(await designs.innerText()).toContain('from the Coast theme');
+      expect(await designs.innerText()).toContain('Coast theme');
       // The steps it took, folded under the answer.
       expect(await finder(page).locator('.activity-list').count()).toBe(0);
       await finder(page).getByRole('button', { name: 'Show 1 step', exact: true }).click();

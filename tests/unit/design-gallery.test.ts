@@ -362,6 +362,44 @@ describe('New project gallery', () => {
     const refused = new Map([['foundation', new Set(['studio'])]]);
     expect(chosenDesignTheme([installed], { themeId: 'foundation' }, refused)?.kits.map((k) => k.id)).not.toContain('studio');
   });
+
+  it('finds a recommended design in the very copy of the release it names, the one installed under a newer offer too (#5340)', () => {
+    const copy = 'f'.repeat(64);
+    const pack = { ...foundation, digest: copy };
+    const entry: ThemeCatalogueEntry = {
+      ...harbor,
+      id: 'foundation',
+      name: foundation.name,
+      releases: [
+        { ...harbor.releases[0], version: '99.0.0', digest: 'e'.repeat(64) },
+        { ...harbor.releases[0], version: foundation.version, digest: copy }
+      ]
+    };
+    // Installed, with a newer release the gallery offers in its place: a design naming the installed release is made
+    // from what is installed, pictured as the catalogue lists that very copy.
+    const update: ProjectThemeChoice = { kind: 'available', theme: entry, release: entry.releases[0], installed: pack };
+    const made = chosenDesignTheme([update], { themeId: 'foundation', release: foundation.version, digest: copy });
+    expect(made?.choice).toMatchObject({ kind: 'installed', theme: { digest: copy }, exact: true });
+    expect(made?.download).toBe(false);
+    expect(made?.kits.length).toBeGreaterThan(0);
+    // The newer release, when it is the one named.
+    expect(chosenDesignTheme([update], { themeId: 'foundation', release: '99.0.0' })?.choice).toMatchObject({
+      kind: 'available',
+      release: { version: '99.0.0' }
+    });
+    // Another copy of the same version (a file install) is not the design recommended, installed or under an offer.
+    const other = 'c'.repeat(64);
+    expect(chosenDesignTheme([update], { themeId: 'foundation', release: foundation.version, digest: other })).toBeNull();
+    const signed: ProjectThemeChoice = { kind: 'installed', theme: pack };
+    expect(chosenDesignTheme([signed], { themeId: 'foundation', release: foundation.version, digest: copy })?.id).toBe('foundation');
+    expect(chosenDesignTheme([signed], { themeId: 'foundation', release: foundation.version, digest: other })).toBeNull();
+    // A catalogue release is found by its digest as well as its version.
+    expect(chosenDesignTheme([available], { themeId: 'harbor', release: '1.0.0', digest: 'd'.repeat(64) })?.id).toBe('harbor');
+    expect(chosenDesignTheme([available], { themeId: 'harbor', release: '1.0.0', digest: other })).toBeNull();
+    // An installed release withdrawn is gone under an offer too.
+    const withdrawn = [{ theme: 'foundation', version: foundation.version, digest: copy, reason: 'Withdrawn.' }];
+    expect(chosenDesignTheme([update], { themeId: 'foundation', release: foundation.version }, undefined, withdrawn)).toBeNull();
+  });
 });
 
 /** The large signed catalogue (#5139) as New project offers it beside the installed Foundation: 37 designs, eight themes. */
