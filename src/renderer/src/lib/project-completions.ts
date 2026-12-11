@@ -13,7 +13,7 @@ import type { EditorState } from '@codemirror/state';
 import type { SyntaxNode } from '@lezer/common';
 import type { ProjectState } from '@shared/types';
 import { tokenVarNames } from '@shared/styles';
-import { getTheme, listThemes } from '@catalogue/index';
+import { listThemes, siteTheme, type OnTheme } from '@catalogue/index';
 import { tokenDeclarations } from '@generator/tokens';
 
 /** Where the caret is, for the project's completions. */
@@ -488,9 +488,12 @@ function resolved(value: string, vars: ReadonlyMap<string, string>, seen: Readon
   }
 }
 
-/** The theme's stylesheet, or nothing while no theme pack is loaded (a project still opening, a bare test). */
-export function themeCss(themeId: string): string {
-  return listThemes().length ? getTheme(themeId).baseCss : '';
+/**
+ * The stylesheet of the theme release the project uses (#5351), or nothing while no theme pack is loaded (a project
+ * still opening, a bare test).
+ */
+export function themeCss(state: OnTheme): string {
+  return listThemes().length ? siteTheme(state).baseCss : '';
 }
 
 /**
@@ -513,7 +516,7 @@ export function projectVariables(state: ProjectState): VariableHint[] {
     }
   };
   add(tokenDeclarations(state).root, (name) => (own.has(name) ? 'Project token' : 'Theme token'));
-  add(declaredVariables(themeCss(state.site.themeId)), () => 'Theme stylesheet');
+  add(declaredVariables(themeCss(state)), () => 'Theme stylesheet');
   add(declaredVariables(state.site.globalCss ?? ''), () => 'Custom CSS');
   const memo = new Map<string, string | null>();
   return found.map((v) => ({ ...v, resolved: resolveValue(v.value, values, new Set([v.name]), memo) }));

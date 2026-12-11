@@ -2076,7 +2076,11 @@ function ThemedSiteStyles() {
   const loadedPacks = useStore((s) => s.packs);
   const [dev, setDev] = useState(false);
   useEffect(() => void api.app.info().then((i) => setDev(i.dev)), []);
-  const tokens = useMemo(() => (snap ? effectiveTokens(snap.state) : []), [snap?.state.tokens, snap?.state.site.themeId, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
+  // And the theme release the project uses (#5353): moving to a newer one changes the theme's defaults, not its ID.
+  const tokens = useMemo(
+    () => (snap ? effectiveTokens(snap.state) : []),
+    [snap?.state.tokens, snap?.state.site.themeId, snap?.state.themeLock.theme, loadedPacks] // eslint-disable-line react-hooks/exhaustive-deps
+  );
   // Where and how much the project uses each style: walks of the whole site, worked out by the project worker as it
   // changes (#4301). Yours reads the same answer, so its counts and the places it names are always one state's.
   const usage = useProjectAnswer(tokenUsageQuery, snap?.state ?? null, tokenUsage, 'tokenUses');
@@ -2112,7 +2116,7 @@ function ThemedSiteStyles() {
   useEffect(() => () => endTypedPreviews(), []);
   const darkTokens = useMemo(
     () => (snap ? effectiveTokens(snap.state, 'dark') : []),
-    [snap?.state.tokens, snap?.state.site.themeId, loadedPacks]
+    [snap?.state.tokens, snap?.state.site.themeId, snap?.state.themeLock.theme, loadedPacks]
   ); // eslint-disable-line react-hooks/exhaustive-deps
   const shownTokens = palette === 'dark' ? darkTokens : tokens;
   // Which paired colours the theme sets against each other, and whether they are readable as they stand, in the

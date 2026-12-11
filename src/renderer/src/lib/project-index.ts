@@ -137,15 +137,15 @@ export function useProjectIndex(on: boolean): ProjectIndex {
   const read = useRead(snap?.workspaceKey, on);
   const variables = useMemo(
     () => (on && state ? projectVariables(state) : []),
-    [on, state?.tokens, state?.site.themeId, state?.site.globalCss, loadedPacks] // eslint-disable-line react-hooks/exhaustive-deps
+    [on, state?.tokens, state?.site.themeId, state?.themeLock.theme, state?.site.globalCss, loadedPacks] // eslint-disable-line react-hooks/exhaustive-deps
   );
   const siteClasses = useMemo((): ClassHint[] => {
     if (!on || !state) return [];
     return [
-      ...stylesheetClasses(themeCss(state.site.themeId)).map((name) => ({ name, source: 'Theme' })),
+      ...stylesheetClasses(themeCss(state)).map((name) => ({ name, source: 'Theme' })),
       ...stylesheetClasses(state.site.globalCss ?? '').map((name) => ({ name, source: 'Custom CSS' }))
     ];
-  }, [on, state?.site.themeId, state?.site.globalCss, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [on, state?.site.themeId, state?.themeLock.theme, state?.site.globalCss, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
   const componentFiles = useMemo(
     () =>
       on && state ? Object.values(state.components ?? {}).flatMap((d) => (d.kind === 'code' && d.sourcePath ? [d.sourcePath] : [])) : [],

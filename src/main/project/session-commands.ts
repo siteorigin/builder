@@ -547,12 +547,14 @@ export function introducedProblems(session: CommandsHost, next: ProjectState): D
  * What a committed state keeps of the checks of the state it replaced. Its theme updates, while there were none and
  * the commit changed only pages, collection entries, the site document and the manifest (which a site rename keeps
  * in step, #2755), naming the same theme: with none, theme updates read only the installed theme components, the
- * site's theme and the packs, under the same packs (checksOf).
+ * site's theme and the packs, under the same packs (checksOf). Never an offer of a newer release of the site's theme
+ * (#5353), which reads the fonts its pages choose.
  */
 export function carryChecks(session: CommandsHost, from: ProjectState, to: ProjectState, changed: readonly string[]) {
   const had = session.derived.get(from);
   const updates = had?.packs === packsGeneration() ? had.updates : undefined;
-  if (!updates || updates.available.length || updates.kept.length || from.site.themeId !== to.site.themeId) return;
+  // A newer release of the site's theme reads its styles and fonts too, which such a commit can change (#5353).
+  if (!updates || updates.available.length || updates.kept.length || updates.release || from.site.themeId !== to.site.themeId) return;
   if (
     !changed.every(
       (path) => path === SITE_DOC || path === MANIFEST_FILE || PAGE_DOC.test(path) || collectionPathOf(path)?.entryId !== undefined

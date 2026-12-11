@@ -97,7 +97,11 @@ function InspectorBody() {
   const held = useStore(heldBy);
   // The theme catalogue, which a reload of development themes (#3781) replaces at the same project revision.
   const loadedPacks = useStore((s) => s.packs);
-  const tokens = useMemo(() => (snap ? effectiveTokens(snap.state) : []), [snap?.state.tokens, snap?.state.site.themeId, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
+  // And the theme release the project uses (#5353): moving to a newer one changes the theme's defaults, not its ID.
+  const tokens = useMemo(
+    () => (snap ? effectiveTokens(snap.state) : []),
+    [snap?.state.tokens, snap?.state.site.themeId, snap?.state.themeLock.theme, loadedPacks] // eslint-disable-line react-hooks/exhaustive-deps
+  );
   if (!snap) return null;
   const st = snap.state;
   // The post writer's own details are drawn beside this, into PostInspectorHost (#5309): nothing else shows.

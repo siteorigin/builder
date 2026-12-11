@@ -3151,10 +3151,14 @@ export const OPERATION_SCHEMAS = {
           'By definition ID, the hashes of the installed version and the newer one each update was shown with: an update that has become another since is refused, and so is one not named here.'
         ),
       release: z
-        .object({ version: z.string().max(100), digest: z.string().max(100).optional() })
+        .object({
+          from: z.object({ version: z.string().max(100), digest: z.string().max(100) }).strict(),
+          to: z.object({ version: z.string().max(100), digest: z.string().max(100) }).strict()
+        })
+        .strict()
         .optional()
         .describe(
-          "Move the site onto this newer release of its own theme, installed here: its base stylesheet, style defaults, fonts and motion defaults, and every one of its components that can safely take that release's version (expected names each, as it was shown). Components held back stay on their version. Refused when another release is installed now."
+          "Move the site from the release of its own theme it uses (from) onto the newer one installed here (to), each by version and digest: its base stylesheet, style defaults, fonts and motion defaults, and every one of the theme's components that can safely take that release's version, which expected names, as each was shown ({} when none can). Components held back stay on their version. Refused when either release is another now, or the components that can update have changed."
         )
     })
     .describe(

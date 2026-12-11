@@ -42,7 +42,8 @@ function useFontTypography(family: string | null, style: 'normal' | 'italic', we
     const key = family.trim().toLowerCase();
     const f = projectFontFamilies(s.snapshot.state).find((x) => x.family.toLowerCase() === key);
     const faces = f ? f.faces.map((a) => `${a.hash}:${a.font?.style}:${a.font?.weight}`).join(',') : '';
-    return `${s.snapshot.state.site.themeId}|${faces}`;
+    // The theme's release too (#5353): a newer one may ship other files under the same family.
+    return `${s.snapshot.state.site.themeId}|${s.snapshot.state.themeLock?.theme?.digest ?? ''}|${faces}`;
   });
   const [answer, setAnswer] = useState<{ key: string; value: FamilyTypography | null } | null>(null);
   const key = family && opening ? `${opening}\n${family}\n${files}` : '';

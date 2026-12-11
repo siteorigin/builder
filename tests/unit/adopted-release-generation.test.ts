@@ -167,12 +167,17 @@ describe('a project on a theme release once a newer one installs beside it (#535
         expect(placed.themeLock.components[section.id]).toMatchObject({ version: '1.0.0', digest: studio.digest });
       }
 
-      // The newer release's sections are written for its own stylesheet and tokens: none is offered as an update while
-      // the site is styled with the release it adopted.
+      // The newer release's sections are written for its own stylesheet and tokens: none is offered as an update on its
+      // own while the site is styled with the release it adopted. They come with the release, offered as a whole (#5353).
       const updates = themeUpdates(state);
       expect(updates.available).toEqual([]);
-      expect(updates.kept.length).toBeGreaterThan(0);
-      for (const k of updates.kept) expect(k.reason).toContain('Studio 1.1.0, which this site hasn’t moved to yet');
+      expect(updates.kept).toEqual([]);
+      expect(updates.release).toMatchObject({ from: '1.0.0', version: '1.1.0' });
+      expect(updates.release!.available.length).toBeGreaterThan(0);
+      const one = updates.release!.available[0].id;
+      expect(() => run(state, { type: 'theme.refresh', definitionIds: [one] } as EditOperation)).toThrow(
+        'Studio 1.1.0, which this site hasn’t moved to yet'
+      );
 
       // Refreshing leaves the site on the release it adopted: moving it is a step of its own.
       const refreshed = run(state, { type: 'theme.refresh' } as EditOperation);

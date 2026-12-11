@@ -116,9 +116,9 @@ const site = () => run(createStarterState('business', 'Harbour', false), { type:
 const sections = (s: ProjectState) => Object.values(s.components).filter((d) => d.owner === 'theme' && d.provenance?.pack === 'studio');
 
 /** The operation Project health sends for the offer it lists. */
-const take = (offer: ThemeReleaseUpdate): EditOperation => ({
+const take = (offer: ThemeReleaseUpdate): Extract<EditOperation, { type: 'theme.refresh' }> => ({
   type: 'theme.refresh',
-  release: { version: offer.version, ...(offer.digest ? { digest: offer.digest } : {}) },
+  release: { from: { version: offer.from, digest: offer.fromDigest }, to: { version: offer.version, digest: offer.digest } },
   expected: Object.fromEntries(offer.available.map((u) => [u.id, { from: u.from, to: u.to }]))
 });
 
@@ -139,7 +139,14 @@ describe('moving a project onto a newer release of its theme (#5353)', () => {
     await withReleases(next, [n], () => {
       const u = themeUpdates(state);
       const offer = u.release!;
-      expect(offer).toMatchObject({ name: 'Studio', from: '1.0.0', version: '1.1.0', digest: next.pack.digest, blocked: [] });
+      expect(offer).toMatchObject({
+        name: 'Studio',
+        from: '1.0.0',
+        fromDigest: n.pack.digest,
+        version: '1.1.0',
+        digest: next.pack.digest,
+        blocked: []
+      });
       expect(offer.styling.stylesheet).toBe(true);
       expect(offer.styling.tokens).toContain(next.pack.tokens.find((t) => t.id === TOKEN)!.label);
       expect(offer.styling.fonts).toEqual({ added: ['Inter'], removed: ['Lora'] });
@@ -164,10 +171,20 @@ describe('moving a project onto a newer release of its theme (#5353)', () => {
     const state = await withReleases(n, [], () => site());
     // One section edited by hand: it stays on its version, whatever the release.
     const edited = sections(state).find((d) => d.kind === 'code')!;
-    const start: ProjectState = {
+    const edits: ProjectState = {
       ...state,
       components: { ...state.components, [edited.id]: { ...edited, description: 'Edited here.' } }
     };
+    // And one mixed in from Foundation, which keeps its own theme's version.
+    const start = run(edits, {
+      type: 'node.insert',
+      owner: { kind: 'page', id: state.site.homePageId },
+      parentId: null,
+      componentId: 'faq.list',
+      packId: 'foundation'
+    } as EditOperation);
+    const mixed = Object.values(start.components).find((d) => d.owner === 'theme' && d.provenance?.pack === 'foundation')!;
+    expect(mixed).toBeDefined();
     await withReleases(next, [n], () => {
       const before = styling(start);
       const offer = themeUpdates(start).release!;
@@ -190,6 +207,8 @@ describe('moving a project onto a newer release of its theme (#5353)', () => {
       expect(after.components[edited.id]).toEqual(start.components[edited.id]);
       expect(after.themeLock.components[edited.id]).toEqual(start.themeLock.components[edited.id]);
       expect(after.themeLock.components[edited.id]).toMatchObject({ version: '1.0.0', digest: n.pack.digest });
+      expect(after.components[mixed.id]).toBe(start.components[mixed.id]);
+      expect(after.themeLock.components[mixed.id]).toEqual(start.themeLock.components[mixed.id]);
       // Nothing is left to offer: the site is on the newest release.
       expect(themeUpdates(after).release).toBeUndefined();
     });
@@ -223,9 +242,20 @@ describe('moving a project onto a newer release of its theme (#5353)', () => {
     const state = await withReleases(n, [], () => site());
     await withReleases(next, [n], () => {
       const offer = themeUpdates(state).release!;
-      const op = take(offer) as Extract<EditOperation, { type: 'theme.refresh' }>;
-      expect(() => run(state, { ...op, release: { version: '1.1.0', digest: 'f'.repeat(64) } })).toThrow(/is installed now/);
-      expect(() => run(state, { ...op, release: { version: '1.2.0', digest: offer.digest } })).toThrow(/is installed now/);
+      const op = take(offer);
+      const release = op.release!;
+      expect(() => run(state, { ...op, release: { ...release, to: { version: '1.1.0', digest: 'f'.repeat(64) } } })).toThrow(
+        /is installed now/
+      );
+      expect(() => run(state, { ...op, release: { ...release, to: { version: '1.2.0', digest: offer.digest } } })).toThrow(
+        /is installed now/
+      );
+      expect(() => run(state, { ...op, release: { ...release, from: { version: '0.9.0', digest: offer.fromDigest } } })).toThrow(
+        /no longer uses Studio 0\.9\.0/
+      );
+      expect(() => run(state, { type: 'theme.refresh', release })).toThrow(/Name the component updates/);
+      // One more listed than can be taken, or one fewer, is another set of updates.
+      expect(() => run(state, { ...op, expected: { ...op.expected, 'no.such': { from: 'a', to: 'b' } } })).toThrow(/has no update/);
       const [first, ...rest] = Object.keys(op.expected!);
       expect(() => run(state, { ...op, expected: Object.fromEntries(rest.map((id) => [id, op.expected![id]])) })).toThrow(
         /was not among the updates listed/
@@ -239,9 +269,13 @@ describe('moving a project onto a newer release of its theme (#5353)', () => {
     });
     // Without a newer release installed, there's nothing to move to.
     await withReleases(n, [], () => {
-      expect(() => run(state, { type: 'theme.refresh', release: { version: '1.1.0', digest: next.pack.digest } })).toThrow(
-        /already uses the newest release/
-      );
+      expect(() =>
+        run(state, {
+          type: 'theme.refresh',
+          release: { from: { version: '1.0.0', digest: n.pack.digest! }, to: { version: '1.1.0', digest: next.pack.digest! } },
+          expected: {}
+        })
+      ).toThrow(/already uses the newest release/);
     });
   });
 
@@ -253,8 +287,8 @@ describe('moving a project onto a newer release of its theme (#5353)', () => {
     );
     await withReleases(next, [n], () => {
       const offer = themeUpdates(state).release!;
-      expect(offer.blocked).toEqual([expect.stringMatching(/^Lora: your site uses this font, which Studio 1\.1\.0 does not include/)]);
-      expect(() => run(state, take(offer))).toThrow(/can't be taken yet/);
+      expect(offer.blocked).toEqual([expect.stringMatching(/^Lora: your site uses this font, which Studio 1\.1\.0 doesn’t include/)]);
+      expect(() => run(state, take(offer))).toThrow(/can’t be taken yet/);
     });
   });
 
@@ -274,6 +308,8 @@ describe('moving a project onto a newer release of its theme (#5353)', () => {
       const r = await s.apply({ operations: [take(offer)] }, { label: `Update the site to ${offer.name} ${offer.version}` });
       expect(r, JSON.stringify(r)).toMatchObject({ ok: true });
       expect(lockFile().theme).toMatchObject({ version: '1.1.0', digest: next.pack.digest });
+      // The release it moved off is kept while Undo can take it back there.
+      expect(s.themeReleasesInUse()).toContainEqual({ id: 'studio', digest: n.pack.digest });
       expect(styling(s.state).css).toContain('studio 1.1.0');
       expect(s.state.components[offer.available[0].id]).not.toEqual(components[offer.available[0].id]);
 
@@ -282,6 +318,53 @@ describe('moving a project onto a newer release of its theme (#5353)', () => {
       expect(styling(s.state)).toEqual(before);
       for (const id of Object.keys(components)) expect(definitionHash(s.state.components[id]), id).toBe(definitionHash(components[id]));
       expect(themeUpdates(s.state).release?.version).toBe('1.1.0');
+    });
+  });
+  it('lists a section the newer release no longer has as held, and leaves it as it is', async () => {
+    const n = await releaseN();
+    const state = await withReleases(n, [], () => site());
+    const gone = sections(state)[0];
+    const next = await load(
+      writeSignedRelease(
+        tmp(),
+        'studio',
+        '1.1.0',
+        (c) => c,
+        (base) => ({ baseCss: `${base.baseCss ?? ''}${NEWER_CSS}` })
+      ).dir
+    );
+    // Without the section: a release built without it.
+    next.pack.components = next.pack.components.filter((c) => c.id !== gone.id);
+    await withReleases(next, [n], () => {
+      const offer = themeUpdates(state).release!;
+      expect(offer.kept).toContainEqual({ id: gone.id, name: gone.name, reason: 'Studio 1.1.0 no longer has it, so it stays as it is.' });
+      expect(offer.available.map((a) => a.id)).not.toContain(gone.id);
+      const after = run(state, take(offer));
+      expect(after.components[gone.id]).toBe(state.components[gone.id]);
+      expect(after.themeLock.components[gone.id]).toEqual(state.themeLock.components[gone.id]);
+    });
+  });
+
+  it('is held while the site sets a style the newer release no longer has', async () => {
+    const n = await releaseN();
+    // A style beyond the theme contract (CORE_TOKEN_IDS), which a release may drop.
+    const style = 'color.button-secondary';
+    const state = await withReleases(n, [], () => run(site(), { type: 'token.set', tokenId: style, value: '#abcdef' } as EditOperation));
+    const label = n.pack.tokens.find((t) => t.id === style)!.label;
+    const next = await load(
+      writeSignedRelease(
+        tmp(),
+        'studio',
+        '1.1.0',
+        (c) => c,
+        (base) => ({ tokens: base.tokens.filter((t) => t.id !== style) })
+      ).dir
+    );
+    expect(next.pack.tokens.some((t) => t.id === style)).toBe(false);
+    await withReleases(next, [n], () => {
+      const offer = themeUpdates(state).release!;
+      expect(offer.blocked).toEqual([expect.stringMatching(new RegExp(`^${label}: your site sets this style`))]);
+      expect(() => run(state, take(offer))).toThrow(/can’t be taken yet/);
     });
   });
 });
