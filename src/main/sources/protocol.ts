@@ -576,10 +576,10 @@ const WHOLE_ADDRESS = /^(\$image:(?:id:[^:]*:)?)?((?:https?:)?\/\/\S+)$/i;
  * since Airtable signs its every address in the path and none of them is worth keeping past its expiry.
  */
 const PATH_SIGNED_IN_TEXT =
-  /(?:https?:)?\/\/(?:[A-Za-z0-9-]+\.)*airtableusercontent\.com(?![A-Za-z0-9-])(?::\d+)?[^\s"'<>()[\]{}`,&#|^~*]*/gi;
+  /(?:https?:)?\/\/(?:[A-Za-z0-9-]+\.)*airtableusercontent\.com(?![A-Za-z0-9-]|\.[A-Za-z0-9]|@)(?::\d+)?[^\s"'<>()[\]{}`,&#|^~*]*/gi;
 /** The same address encoded once or twice (`%2F`, `%252F`), as another's query value: to its end, or its `%26` or `%23`. */
 const PATH_SIGNED_ENCODED =
-  /(?:https?%(?:25)?3A)?%(?:25)?2F%(?:25)?2F(?:[A-Za-z0-9-]+\.)*airtableusercontent\.com(?![A-Za-z0-9-])(?:(?!%(?:25)?2[36])[^\s"'<>()[\]{}`,&#|^~*])*/gi;
+  /(?:https?%(?:25)?3A)?%(?:25)?2F%(?:25)?2F(?:[A-Za-z0-9-]+\.)*airtableusercontent\.com(?![A-Za-z0-9-]|\.[A-Za-z0-9]|%40)(?:(?!%(?:25)?2[36])[^\s"'<>()[\]{}`,&#|^~*])*/gi;
 /** What ends a sentence after an address is the sentence's: kept after the stand-in. */
 const SENTENCE_END = /[.,;:!?]*$/;
 
@@ -597,7 +597,8 @@ export function unsignedText(text: string, paths = true): string {
     .replace(PATH_SIGNED_IN_TEXT, (m) => `${PATH_SIGNED_STAND_IN}${SENTENCE_END.exec(m)![0]}`)
     .replace(PATH_SIGNED_ENCODED, (m) => {
       const once = encodeURIComponent(PATH_SIGNED_STAND_IN);
-      return `${/%25/.test(m) ? encodeURIComponent(once) : once}${SENTENCE_END.exec(m)![0]}`;
+      // Encoded twice when its own start is (`%252F`), whatever its file's name holds.
+      return `${/^(?:https?%25|%252F)/i.test(m) ? encodeURIComponent(once) : once}${SENTENCE_END.exec(m)![0]}`;
     });
 }
 
@@ -614,14 +615,8 @@ function withoutQuerySignatures(text: string): string {
   });
 }
 
-/** Text decoded as an address's query value is, or as it was when it cannot be. */
-const decoded = (text: string) => {
-  try {
-    return decodeURIComponent(text);
-  } catch {
-    return text;
-  }
-};
+/** Text with each `%XX` escape read as its byte: a stray `%` elsewhere stops none of them. */
+const decoded = (text: string) => text.replace(/%([0-9A-Fa-f]{2})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16)));
 
 /**
  * Whether text names Airtable's attachment host, as written or decoded once or twice: what no record's ID may, since

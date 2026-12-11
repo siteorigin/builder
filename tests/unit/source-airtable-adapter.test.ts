@@ -211,11 +211,11 @@ describe('an Airtable table', () => {
     const byIndex = recordsOf(await run(api.origin, { mapping: { ...MAPPING, featuredImageUrl: 'fields.Photo[1]' } }));
     expect(byIndex[0].featuredImage!.$image.id).toBe(pic.id);
     // An ID read from an address Airtable signs anew is no ID.
-    const one = await airtableApi(() => [record(1)]);
-    expect(await run(one.origin, { mapping: { ...MAPPING, externalId: 'fields.Photo[1].url' } })).toMatchObject({
+    const refs = await airtableApi(() => [record(1, 1, { Ref: 'A1' }), record(3, 1, { Ref: attachment(3, 1).url })]);
+    expect(await run(refs.origin, { mapping: { ...MAPPING, externalId: 'fields.Ref' } })).toMatchObject({
       ok: false,
       code: 'invalid',
-      detail: expect.stringContaining('names Airtable’s attachment host')
+      detail: expect.stringMatching(/^record 2’s ID names Airtable’s attachment host/)
     });
   });
 
@@ -355,8 +355,19 @@ describe('an Airtable table', () => {
     expect(unsignedText(signed, false)).toBe(signed);
     // An ID naming the host in any spelling is refused; one naming another host is an ID.
     expect(
-      [`https://cdn.%61irtableusercontent.com/v3/x`, 'recAirtable', 'https://airtable.com/app/tbl/rec'].map(namesPathSignedHost)
-    ).toEqual([true, false, false]);
+      [
+        `https://cdn.%61irtableusercontent.com/v3/x`,
+        `https://cdn.%2561irtableusercontent.com/v3/x`,
+        `https://proxy.example/?label=50%&u=https://v5.%61irtableusercontent.com/v3/x`,
+        'recAirtable',
+        'https://airtable.com/app/tbl/rec'
+      ].map(namesPathSignedHost)
+    ).toEqual([true, true, true, false, false]);
+    // A host that only begins with Airtable's is another's.
+    for (const other of ['https://airtableusercontent.com.example.org/docs?lang=en', 'https://airtableusercontent.com@example.org/docs'])
+      expect(unsignedText(other)).toBe(other);
+    // Encoded once, though its file's name holds an escape.
+    expect(unsignedText(`u=${enc(`${signed}?label=100%`)}`)).toBe(`u=${enc(S)}`);
     // Each thumbnail's address is the stand-in in what Airtable sent.
     const raw = (withoutSignedUrls(reply) as { raw?: Array<{ fields: { Photo: Array<{ thumbnails: Record<string, { url: string }> }> } }> })
       .raw!;
@@ -423,7 +434,8 @@ describe('an Airtable table', () => {
       { id: 'nope', createdTime: '2026-03-01T09:00:00.000Z', fields: {} },
       { id: recId(1), createdTime: '2026-03-01T09:00:00.000Z', fields: [] },
       { id: recId(1), fields: { Name: 'A' } },
-      { id: recId(1), createdTime: '2026-02-31T09:00:00.000Z', fields: { Name: 'A' } }
+      { id: recId(1), createdTime: '2026-02-31T09:00:00.000Z', fields: { Name: 'A' } },
+      { id: recId(1), createdTime: '2026-03-01T24:00:00.000Z', fields: { Name: 'A' } }
     ]) {
       const odd = await server((_req, res) => send(res, { records: [bad] }));
       expect(await run(odd.origin), JSON.stringify(bad)).toMatchObject({
