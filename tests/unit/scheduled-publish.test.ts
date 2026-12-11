@@ -635,24 +635,33 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
     expect(await c.preparePublication()).toMatchObject({ ok: true });
   });
 
-  it('never moves a file a record places outside the library', async () => {
+  it('never moves a file a record places outside the library, or one the website uses spelled another way', async () => {
     const at = Date.now() + 30 * 86_400_000;
     const dir = await project(at, true, true);
     const assets = JSON.parse(readFileSync(join(dir, 'siteorigin/assets.json'), 'utf8'));
     // A record edited by hand to a path that leads out of static/assets/, named by a later scheduled post.
     assets.assets.escape = image('escape', 'Escape', 'static/assets/../escape/kiln-99999999.svg', KILN_SVG);
-    writeFileSync(join(dir, 'siteorigin/assets.json'), JSON.stringify(assets, null, 2));
     mkdirSync(join(dir, 'static/escape'), { recursive: true });
     writeFileSync(join(dir, 'static/escape/kiln-99999999.svg'), KILN_SVG);
-    const entry = join(dir, 'siteorigin/collections/posts/entries/en_wheel.json');
-    writeFileSync(entry, JSON.stringify({ ...JSON.parse(readFileSync(entry, 'utf8')), excerpt: 'escape' }, null, 2));
+    // And one spelling, in another case, the path of a picture the published post shows.
+    assets.assets.logo = image('logo', 'Logo', 'static/assets/logo-12121212.svg', KILN_SVG);
+    assets.assets.shout = image('shout', 'Shout', 'static/assets/LOGO-12121212.svg', KILN_SVG);
+    writeFileSync(join(dir, 'siteorigin/assets.json'), JSON.stringify(assets, null, 2));
+    writeFileSync(join(dir, 'static/assets/logo-12121212.svg'), KILN_SVG);
+    const set = (id: string, fields: Record<string, string>) => {
+      const entry = join(dir, `siteorigin/collections/posts/entries/${id}.json`);
+      writeFileSync(entry, JSON.stringify({ ...JSON.parse(readFileSync(entry, 'utf8')), ...fields }, null, 2));
+    };
+    set('en_open', { featuredImage: 'logo' });
+    set('en_wheel', { excerpt: 'escape' });
+    set('en_kiln', { excerpt: 'shout' });
     const { c, repo } = await open(dir);
     await repo.init();
     expect(await c.preparePublication()).toMatchObject({ ok: true });
-    // It stays where it is, and nothing is moved anywhere a path like it leads.
-    expect([...tree(await checkout(repo)).keys()].filter((rel) => rel.includes('kiln-99999999'))).toEqual([
-      'static/escape/kiln-99999999.svg'
-    ]);
+    // Each stays where it is, and nothing is moved anywhere a path like it leads.
+    const files = [...tree(await checkout(repo)).keys()];
+    expect(files.filter((rel) => rel.includes('kiln-99999999'))).toEqual(['static/escape/kiln-99999999.svg']);
+    expect(files.filter((rel) => /logo-12121212/i.test(rel))).toEqual(['static/assets/logo-12121212.svg']);
   });
 
   it('carries nothing of it once no scheduled post is waiting for its time', async () => {

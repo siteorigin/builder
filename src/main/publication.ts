@@ -524,7 +524,9 @@ function waitingFiles(approved: ProjectState, used: ReadonlySet<string>): Set<st
   for (const [id, a] of Object.entries(approved.assets.assets))
     if (text.includes(JSON.stringify(id)) || namesSvgIcon(text, id))
       for (const f of [a.file, ...(a.variants ?? []).map((v) => v.file)]) out.add(f);
-  return new Set([...out].filter((f) => heldLibraryPath(f) && !used.has(f)));
+  // A disk that ignores case finds a file the website uses by any spelling of its path: none such is moved.
+  const inUse = new Set([...used].map((f) => f.toLowerCase()));
+  return new Set([...out].filter((f) => heldLibraryPath(f) && !inUse.has(f.toLowerCase())));
 }
 
 /** The ID each synced entry of `state` that `approved` keeps has in its source, by entry ID: what a template can show of it. */

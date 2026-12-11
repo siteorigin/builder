@@ -896,7 +896,8 @@ async function hashOnDisk(dir: string, rel: string): Promise<string | null> {
 async function placeOf(dir: string, file: string): Promise<'file' | 'none' | 'other'> {
   const parts = file.split('/');
   for (let i = 1; i <= parts.length; i++) {
-    const st = await fs.lstat(join(dir, ...parts.slice(0, i))).catch(() => null);
+    const st = await fs.lstat(join(dir, ...parts.slice(0, i))).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : 'other'));
+    if (st === 'other') return 'other';
     if (!st) return 'none';
     if (i === parts.length) return st.isFile() ? 'file' : 'other';
     if (!st.isDirectory()) return 'other';
