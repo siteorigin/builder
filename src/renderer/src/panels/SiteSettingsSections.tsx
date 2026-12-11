@@ -13,6 +13,7 @@ import { ENDPOINT_VARIABLES_SECTION, siteSectionShown } from '../lib/site-settin
 import { hasStorefront } from '@engine/storefront-templates';
 import { asksConsent } from '@shared/integrations';
 import { showsTurnstile } from '@generator/turnstile';
+import { widgetHosts } from '@generator/privacy-consent';
 import { StorefrontDelivery } from './Storefront';
 import { SiteVisibilityFields, siteVisibilityScope } from './SiteVisibility';
 import { SiteSearchFields } from './SiteSearchFields';
@@ -32,6 +33,7 @@ import { notFoundScope } from './site-details';
 import './SiteStyles.css';
 
 /** API endpoints' card while closed: how many there are, once listed. */
+const NO_HOSTS: string[] = [];
 const endpointsScope = (n: number | null) => (n === null ? undefined : n ? `${n} endpoint${n === 1 ? '' : 's'}` : 'None yet');
 
 /** Environment variables' card while closed: how many still need a value on this computer, or else how many there are. */
@@ -59,6 +61,8 @@ export function SiteSettingsSections({ group, say }: { group: SiteSettingsGroup;
   const updSite = (patch: Record<string, unknown>) => void applyOps([{ type: 'site.update', ...patch }], 'Update site settings');
   // Only a site that asks for consent has something to say of it.
   const turnstile = useMemo(() => group === 'code' && asksConsent(st.site) && showsTurnstile(st), [group, st]);
+  // And its embedded widgets' scripts, which wait for consent too (#5511).
+  const widgets = useMemo(() => (group === 'code' && asksConsent(st.site) ? widgetHosts(st) : NO_HOSTS), [group, st]);
   // What a group is for shows when it opens; what is looked at less, or is long, waits behind its title, which says what
   // it is set to. Under the bar's group title, each section's title is the next level down.
   const section = { level: 3 } as const;
@@ -134,7 +138,7 @@ export function SiteSettingsSections({ group, say }: { group: SiteSettingsGroup;
           id="site-integrations"
           {...section}
           keepMounted
-          scope={integrationsScope(site, turnstile) ?? 'None added'}
+          scope={integrationsScope(site, turnstile, widgets) ?? 'None added'}
         >
           {/* Keyed by the project's opening: a site ID typed in one project is never offered in the next. */}
           {/* Its saves report back, so an ID refused while the AI changes the site stays in its form. */}
@@ -142,6 +146,7 @@ export function SiteSettingsSections({ group, say }: { group: SiteSettingsGroup;
             key={`integrations-${opening}`}
             site={site}
             turnstile={turnstile}
+            widgets={widgets}
             onChange={(patch) => applyOps([{ type: 'site.update', ...patch }], 'Update site settings')}
           />
         </Section>

@@ -90,7 +90,8 @@ const NO_SEARCH_ADDRESS = 'No search address in use';
 
 /**
  * A review of where forms send, as words to announce: each form, then each setting, before and after; then head code;
- * then where site search sends; then what loads without asking once the site stops asking for consent.
+ * then where site search sends; then what loads without asking once the site stops asking for consent; then each
+ * embedded widget's scripts.
  */
 const routingText = (req: ConfirmRequest): string[] => [
   ...(req.formRouting?.forms ?? []).flatMap((f) => [
@@ -103,7 +104,8 @@ const routingText = (req: ConfirmRequest): string[] => [
   ...(req.formRouting?.search
     ? [`Site search address: before ${req.formRouting.search.before ?? NO_SEARCH_ADDRESS}, after ${req.formRouting.search.after}.`]
     : []),
-  ...(req.formRouting?.consent ? [`Loads without asking visitors for consent: ${req.formRouting.consent.loads.join('; ')}.`] : [])
+  ...(req.formRouting?.consent ? [`Loads without asking visitors for consent: ${req.formRouting.consent.loads.join('; ')}.`] : []),
+  ...(req.formRouting?.widgets?.added ?? []).map((w) => `Embedded widget with scripts from ${w.scripts.join('; ')}.`)
 ];
 
 /** An item of a list shown on its own line, which a sentence would start lowercase: “the head code’s scripts”. */
@@ -122,6 +124,7 @@ function FormRoutingList({ prompt }: { prompt: FormRoutingPrompt }) {
   const head = prompt.headCode;
   const search = prompt.search;
   const consent = prompt.consent;
+  const widgets = prompt.widgets?.added ?? [];
   return (
     <div className="confirm-routing">
       {/* Head code is shown whole, as text, on each side (#2048): what the author allows is what they read. */}
@@ -173,6 +176,22 @@ function FormRoutingList({ prompt }: { prompt: FormRoutingPrompt }) {
           <p className="confirm-routing-note">The published website stops asking visitors before these load.</p>
         </section>
       )}
+      {/* Each embedded widget the change adds, with every address its scripts load from, whole (#5511). */}
+      {widgets.map((w, i) => (
+        <section
+          key={`widget-${i}`}
+          className="confirm-routing-form confirm-widget"
+          aria-label={`Embedded widget from ${w.hosts.join(', ')}`}
+        >
+          <h3 className="confirm-routing-title">Embedded widget from {w.hosts.join(', ')}</h3>
+          <ul className="confirm-consent-loads">
+            {w.scripts.map((src, j) => (
+              <li key={j}>{markup(src)}</li>
+            ))}
+          </ul>
+          <p className="confirm-routing-note">These scripts run in every visitor’s browser on the published website.</p>
+        </section>
+      ))}
       {prompt.forms.map((f, i) => (
         <section key={i} className="confirm-routing-form" aria-label={f.title}>
           <h3 className="confirm-routing-title">{f.title}</h3>

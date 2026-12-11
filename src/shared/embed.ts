@@ -3,16 +3,43 @@
  * author pastes the content's HTTPS address, or the embed code a service gives (one <iframe>), from which only the
  * address is read: no other markup or script of the paste reaches the site. The frame is sandboxed, and by default a
  * visitor's browser loads it only when the visitor presses Show. The editor reads addresses here; the exported site
- * runs its own copy of this reader (EMBED_JS in src/generator/embed.ts), which tests keep in step with this one.
+ * runs its own copy of this reader (embedJs in src/generator/embed.ts), which tests keep in step with this one.
+ *
+ * A third-party widget (#5511) is the other kind of paste: the markup a booking calendar, a review badge or a
+ * newsletter form mounts itself into, with the HTTPS scripts that do it (parseWidget). Only the markup and script
+ * attributes listed here pass, never a script of the paste's own or an attribute that runs one, and the site builds
+ * what passed itself rather than writing the paste into the page. Its scripts run on the published site alone, after
+ * the visitor's consent where the site asks for it, and only for snippets the author placed (engine/widgets.ts).
  */
 import { isBinding, type ComponentDefinition } from './types';
 
 /** Embedded content, as its address names it. */
 export interface EmbedSource {
-  /** The frame's address, as the URL parser writes it. */
+  /** The frame's address, as the URL parser writes it; for a widget, its first script's. */
   src: string;
-  /** The site it loads from, as a person reads it ("cal.com"). */
+  /** The site it loads from, as a person reads it ("cal.com"); for a widget, its first script's. */
   host: string;
+  /** A third-party widget's markup and scripts, for a widget snippet; absent for framed content. */
+  widget?: EmbedWidget;
+}
+
+/** One piece of a widget's markup: an element with its checked attributes, or text. */
+export type WidgetNode = { tag: string; attrs: Array<[string, string]>; children: WidgetNode[] } | { text: string };
+
+/** One of a widget's scripts: its HTTPS address and its other checked attributes, in the order the paste gives them. */
+export interface WidgetScript {
+  src: string;
+  attrs: Array<[string, string]>;
+}
+
+/** A third-party widget, as parseWidget reads it from a paste. */
+export interface EmbedWidget {
+  /** The markup its scripts mount into, outermost first. */
+  nodes: WidgetNode[];
+  /** Its scripts, in order. */
+  scripts: WidgetScript[];
+  /** The sites its scripts load from, as a person reads them, in order and once each. */
+  hosts: string[];
 }
 
 /** What an author's embed address amounts to. */
@@ -103,6 +130,13 @@ function pastedAddress(raw: string): { url: string } | { error: string } {
 export function checkEmbedUrl(raw: unknown): EmbedCheck {
   if (typeof raw !== 'string' || !raw.trim()) return { status: 'empty' };
   if (raw.length > MAX_EMBED_PASTE) return { status: 'unsupported', message: `This is longer than ${MAX_EMBED_PASTE} characters.` };
+  // Code with a script in it is a widget, or nothing an embed can show.
+  if (isWidgetPaste(raw)) {
+    const read = parseWidget(raw);
+    if ('error' in read) return { status: 'unsupported', message: read.error };
+    const [first] = read.widget.scripts;
+    return { status: 'ok', source: { src: first.src, host: read.widget.hosts[0], widget: read.widget } };
+  }
   const pasted = pastedAddress(raw);
   if ('error' in pasted) return { status: 'unsupported', message: pasted.error };
   let s = pasted.url;
@@ -136,6 +170,235 @@ export function checkEmbedUrl(raw: unknown): EmbedCheck {
   return { status: 'ok', source: { src, host: u.hostname.replace(/^www\./, '') } };
 }
 
+/** Whether a paste is code with a script in it, which only a widget can be. */
+export const isWidgetPaste = (raw: unknown): raw is string =>
+  typeof raw === 'string' && raw.trim().startsWith('<') && /<script\b/i.test(raw);
+
+/** The most a widget may hold: scripts, elements, and elements inside one another. */
+export const WIDGET_LIMITS = { scripts: 4, elements: 64, depth: 8 };
+/** The elements a widget's markup may have: containers, text, links and pictures. */
+const WIDGET_TAGS = new Set(['div', 'span', 'p', 'a', 'img', 'blockquote', 'br', 'strong', 'em', 'b', 'i', 'small']);
+const WIDGET_VOID = new Set(['img', 'br']);
+/** Attributes any element of a widget may have, beside aria-* and data-*. */
+const WIDGET_ATTRS = new Set(['id', 'class', 'title', 'role', 'lang', 'dir', 'style']);
+/** And those of one element alone; an address in them must be an HTTPS one. */
+const WIDGET_OWN_ATTRS: Record<string, Set<string>> = {
+  a: new Set(['href', 'target', 'rel']),
+  img: new Set(['src', 'alt', 'width', 'height', 'loading']),
+  blockquote: new Set(['cite'])
+};
+const WIDGET_ADDRESS_ATTRS = new Set(['href', 'src', 'cite']);
+/** What a widget's script may say of itself beside its address. */
+const SCRIPT_ATTRS = new Set(['src', 'async', 'defer', 'type', 'charset', 'crossorigin', 'id', 'integrity', 'referrerpolicy']);
+const SCRIPT_TYPES = new Set(['', 'text/javascript', 'application/javascript', 'module']);
+const REFERRER_POLICIES = new Set([
+  'no-referrer',
+  'no-referrer-when-downgrade',
+  'origin',
+  'origin-when-cross-origin',
+  'same-origin',
+  'strict-origin',
+  'strict-origin-when-cross-origin',
+  'unsafe-url'
+]);
+const INTEGRITY = /^(?:sha(?:256|384|512)-[A-Za-z0-9+/]+={0,2}\s*)+$/;
+/** The sizes a widget's container may set itself: the widgets that size themselves read them. */
+const WIDGET_STYLE_PROPS = new Set(['width', 'min-width', 'max-width', 'height', 'min-height', 'max-height']);
+const WIDGET_STYLE_VALUE = /^(?:\d{1,5}(?:\.\d{1,3})?(?:px|%|em|rem|vh|vw)?|auto)$/i;
+/** A value that would run script or load something of its own if a widget's code took it for an address. */
+const SCRIPT_SCHEME = /^(?:javascript|vbscript|data):/i;
+const TAG_OPEN = /^<([a-zA-Z][a-zA-Z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/;
+const TAG_CLOSE = /^<\/([a-zA-Z][a-zA-Z0-9-]*)\s*>/;
+
+/** An HTTPS address a widget names, as the URL parser writes it, or null for anything else. */
+function widgetAddress(value: string): string | null {
+  const v = value.trim();
+  if (!/^https:\/\//i.test(v) || v.length > MAX_URL || CONTROL.test(v) || /[\s\\]/.test(v)) return null;
+  let u: URL;
+  try {
+    u = new URL(v);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== 'https:' || u.username || u.password || u.port || !HOSTNAME.test(u.hostname) || /^[\d.]+$/.test(u.hostname))
+    return null;
+  return u.href;
+}
+
+/** A tag's attributes, each read once, or why they can't be: a repeated one, or text that is none. */
+function widgetAttributes(raw: string, tag: string): Array<[string, string]> | string {
+  const out: Array<[string, string]> = [];
+  const body = raw.replace(/\/\s*$/, '');
+  // What lies between the attributes read: anything but space there is text no attribute holds.
+  let gaps = '';
+  let at = 0;
+  for (const m of body.matchAll(ATTRIBUTE)) {
+    const name = m[1].toLowerCase();
+    if (out.some(([n]) => n === name)) return `The <${tag}> in this code has its ${name} attribute twice.`;
+    out.push([name, decode(m[2] ?? m[3] ?? m[4] ?? '')]);
+    gaps += body.slice(at, m.index);
+    at = m.index + m[0].length;
+  }
+  gaps += body.slice(at);
+  return gaps.trim() ? `The <${tag}> in this code has attributes that can’t be read.` : out;
+}
+
+/** The checked value of one attribute of a widget's markup, or why it is refused. */
+function widgetAttribute(tag: string, name: string, value: string): { value: string } | { error: string } {
+  if (/^on/.test(name)) return { error: `The <${tag}> in this code has an ${name} attribute, which runs script. Widgets can’t have one.` };
+  if (name.startsWith('data-so-') || (name === 'id' && /^so-/i.test(value.trim())))
+    return {
+      error: `The <${tag}> in this code uses ${name === 'id' ? `the id ${value.trim()}` : name}, which SiteOrigin Builder keeps for itself.`
+    };
+  const own = WIDGET_OWN_ATTRS[tag];
+  if (!WIDGET_ATTRS.has(name) && !name.startsWith('aria-') && !name.startsWith('data-') && !own?.has(name))
+    return { error: `The <${tag}> in this code has a ${name} attribute, which widgets can’t have.` };
+  if (/^data-/.test(name) || name.startsWith('aria-')) {
+    if (SCRIPT_SCHEME.test(value.replace(/[\s\u0000-\u001f]+/g, '')))
+      return { error: `The ${name} of the <${tag}> in this code is a script or data address. Widgets can’t have one.` };
+    return { value };
+  }
+  if (WIDGET_ADDRESS_ATTRS.has(name)) {
+    const href = widgetAddress(value);
+    return href ? { value: href } : { error: `The ${name} of the <${tag}> in this code isn’t an address that starts with https://.` };
+  }
+  if (name === 'style') {
+    const parts = value
+      .split(';')
+      .map((d) => d.trim())
+      .filter(Boolean);
+    const style: string[] = [];
+    for (const d of parts) {
+      const at = d.indexOf(':');
+      const prop = d.slice(0, at).trim().toLowerCase();
+      const v = d.slice(at + 1).trim();
+      if (at < 1 || !WIDGET_STYLE_PROPS.has(prop) || !WIDGET_STYLE_VALUE.test(v))
+        return { error: `The style of the <${tag}> in this code sets more than its size. Widgets may set only their width and height.` };
+      style.push(`${prop}: ${v}`);
+    }
+    return { value: style.join('; ') };
+  }
+  if (name === 'target' && !/^_(?:blank|self)$/i.test(value))
+    return { error: `The <${tag}> in this code opens its link in a window widgets can’t name.` };
+  if ((name === 'width' || name === 'height') && !/^\d{1,5}$/.test(value.trim()))
+    return { error: `The ${name} of the <${tag}> in this code isn’t a number of pixels.` };
+  return { value };
+}
+
+/** A widget's script, checked: its address and the attributes it may have. */
+function widgetScript(attrs: Array<[string, string]>): WidgetScript | string {
+  let src: string | null = null;
+  const out: Array<[string, string]> = [];
+  for (const [name, value] of attrs) {
+    if (/^on/.test(name)) return `A <script> in this code has an ${name} attribute, which runs script of its own. Widgets can’t have one.`;
+    if (!SCRIPT_ATTRS.has(name) && !name.startsWith('data-'))
+      return `A <script> in this code has a ${name} attribute, which widgets’ scripts can’t have.`;
+    if (name.startsWith('data-so-') || (name === 'id' && /^so-/i.test(value.trim())))
+      return `A <script> in this code uses ${name === 'id' ? `the id ${value.trim()}` : name}, which SiteOrigin Builder keeps for itself.`;
+    if (name === 'src') {
+      src = widgetAddress(value);
+      if (!src) return 'A <script> in this code loads from an address that doesn’t start with https://.';
+      continue;
+    }
+    const v = value.trim();
+    if ((name === 'async' || name === 'defer') && v && v.toLowerCase() !== name)
+      return `A <script> in this code gives ${name} a value of its own.`;
+    if (name === 'type' && !SCRIPT_TYPES.has(v.toLowerCase())) return 'A <script> in this code isn’t JavaScript.';
+    if (name === 'charset' && v.toLowerCase() !== 'utf-8') return 'A <script> in this code is in a character set other than UTF-8.';
+    if (name === 'crossorigin' && v && v.toLowerCase() !== 'anonymous')
+      return 'A <script> in this code asks to send the visitor’s sign-in to its site.';
+    if (name === 'integrity' && !INTEGRITY.test(v)) return 'A <script> in this code has an integrity value that isn’t a hash.';
+    if (name === 'referrerpolicy' && !REFERRER_POLICIES.has(v.toLowerCase()))
+      return 'A <script> in this code has a referrer policy browsers don’t know.';
+    if (name.startsWith('data-') && SCRIPT_SCHEME.test(v.replace(/[\s\u0000-\u001f]+/g, '')))
+      return `The ${name} of a <script> in this code is a script or data address. Widgets can’t have one.`;
+    out.push([name, name === 'type' || name === 'charset' || name === 'crossorigin' ? v.toLowerCase() : value]);
+  }
+  return src ? { src, attrs: out } : 'A <script> in this code has no address: widgets load their scripts from their own site.';
+}
+
+/**
+ * A third-party widget a paste holds: the markup its scripts mount into (WIDGET_TAGS, with the attributes
+ * widgetAttribute allows) and one or more external HTTPS scripts at its top level, each with nothing written inside
+ * it. Anything else is refused with what is wrong: a script of the paste's own, an attribute that runs one, an address
+ * that isn't HTTPS, another element (a frame, a form, a style), or more than WIDGET_LIMITS allows.
+ */
+export function parseWidget(raw: string): { widget: EmbedWidget } | { error: string } {
+  const s = raw.trim();
+  const root: WidgetNode[] = [];
+  const scripts: WidgetScript[] = [];
+  const open: Array<{ tag: string; children: WidgetNode[] }> = [];
+  let elements = 0;
+  let i = 0;
+  while (i < s.length) {
+    const rest = s.slice(i);
+    const parent = open.length ? open[open.length - 1].children : root;
+    if (rest.startsWith('<!--')) {
+      const end = rest.indexOf('-->', 4);
+      if (end < 0) return { error: 'This code has a comment that never ends.' };
+      i += end + 3;
+      continue;
+    }
+    if (!rest.startsWith('<')) {
+      const end = rest.indexOf('<');
+      const text = end < 0 ? rest : rest.slice(0, end);
+      i += text.length;
+      if (!text.trim()) continue;
+      if (!open.length) return { error: 'This code has text outside its elements. Paste the code the service gives, as it gives it.' };
+      parent.push({ text: decode(text) });
+      continue;
+    }
+    const close = TAG_CLOSE.exec(rest);
+    if (close) {
+      const tag = close[1].toLowerCase();
+      if (open[open.length - 1]?.tag !== tag) return { error: `This code closes a <${tag}> it never opened.` };
+      open.pop();
+      i += close[0].length;
+      continue;
+    }
+    const m = TAG_OPEN.exec(rest);
+    if (!m) return { error: 'This code has a < that starts no element.' };
+    const tag = m[1].toLowerCase();
+    const attrs = widgetAttributes(m[2], tag);
+    if (typeof attrs === 'string') return { error: attrs };
+    i += m[0].length;
+    if (tag === 'script') {
+      if (open.length) return { error: 'A <script> in this code is inside another element. Widgets’ scripts stand on their own.' };
+      const end = s.slice(i).search(/<\/script\s*>/i);
+      if (end < 0) return { error: 'A <script> in this code never ends.' };
+      if (s.slice(i, i + end).trim())
+        return { error: 'A <script> in this code has script written inside it. Only scripts loaded from an https:// address can run.' };
+      i += end + (/<\/script\s*>/i.exec(s.slice(i + end))?.[0].length ?? 0);
+      const script = widgetScript(attrs);
+      if (typeof script === 'string') return { error: script };
+      scripts.push(script);
+      if (scripts.length > WIDGET_LIMITS.scripts) return { error: `This code loads more than ${WIDGET_LIMITS.scripts} scripts.` };
+      continue;
+    }
+    if (!WIDGET_TAGS.has(tag))
+      return { error: `This code has a <${tag}>, which widgets can’t have. They may have only containers, text, links and pictures.` };
+    const checked: Array<[string, string]> = [];
+    for (const [name, value] of attrs) {
+      const a = widgetAttribute(tag, name, value);
+      if ('error' in a) return a;
+      checked.push([name, a.value]);
+    }
+    const node = { tag, attrs: checked, children: [] as WidgetNode[] };
+    parent.push(node);
+    if (++elements > WIDGET_LIMITS.elements) return { error: `This code has more than ${WIDGET_LIMITS.elements} elements.` };
+    if (WIDGET_VOID.has(tag)) continue;
+    if (/\/\s*$/.test(m[2])) return { error: `This code closes a <${tag}> as it opens it, which browsers don’t do.` };
+    open.push(node);
+    if (open.length > WIDGET_LIMITS.depth) return { error: `This code has elements more than ${WIDGET_LIMITS.depth} deep.` };
+  }
+  if (open.length) return { error: `This code never closes its <${open[open.length - 1].tag}>.` };
+  if (!scripts.length) return { error: 'This code has no script that loads from an https:// address.' };
+  if (!root.some((n) => 'tag' in n))
+    return { error: 'This code has scripts but nothing for them to show in. Paste the whole code the service gives, with its <div>.' };
+  const hosts = [...new Set(scripts.map((x) => new URL(x.src).hostname.replace(/^www\./, '')))];
+  return { widget: { nodes: root, scripts, hosts } };
+}
+
 /** A Spotify page of one track, album, playlist, episode or show, maybe for one language (/intl-de/track/…). */
 const SPOTIFY_PAGE = /^\/(?:intl-[a-z]+(?:-[a-z]+)?\/)?(track|album|playlist|episode|show)\/([A-Za-z0-9]+)\/?$/i;
 /** Spotify's own players, as its embed code names them. */
@@ -144,7 +407,7 @@ const SPOTIFY_PLAYER = /^\/(?:embed\/(?:track|album|playlist|episode|show|artist
 /**
  * The frame address for a Spotify address: Spotify lets other sites frame only its players, so a track, album,
  * playlist, episode or show page becomes its player, and any other page of open.spotify.com is null. Another site's
- * address stays as it is. The site's copy (EMBED_JS) reads Spotify the same way.
+ * address stays as it is. The site’s copy (embedJs) reads Spotify the same way.
  */
 function spotifyEmbed(u: URL): string | null {
   if (u.hostname !== 'open.spotify.com' || SPOTIFY_PLAYER.test(u.pathname)) return u.href;
@@ -169,6 +432,10 @@ export function embedFrameStyle(size: unknown, height: unknown): string {
 /** What the inspector says at an embed's fields: an error replaces the field's description, a hint adds to what it says. */
 export type EmbedFieldNotes = Partial<Record<'url' | 'title', { hint?: string; error?: string }>>;
 
+/** Sites named in a sentence: "a.com", "a.com and b.com", "a.com, b.com and c.com". */
+export const listHosts = (hosts: readonly string[]): string =>
+  hosts.length < 2 ? (hosts[0] ?? '') : `${hosts.slice(0, -1).join(', ')} and ${hosts[hosts.length - 1]}`;
+
 /** The inspector's word on an embed: whether its address is content it can show, where it loads from, and its title. */
 export function embedFieldNotes(props: Record<string, unknown>): EmbedFieldNotes {
   const check = checkEmbedUrl(props.url);
@@ -176,9 +443,12 @@ export function embedFieldNotes(props: Record<string, unknown>): EmbedFieldNotes
   if (check.status === 'unsupported') return { url: { error: `${check.message} Visitors see nothing here until then.` } };
   const host = check.source.host;
   const when = props.clickToLoad === false ? 'as the page opens' : 'only when they press Show';
+  const widget = check.source.widget;
   const notes: EmbedFieldNotes = {
     url: {
-      hint: `Content from ${host}. Visitors’ browsers load it from ${host} ${when}. The editor never loads it: see it on your published site.`
+      hint: widget
+        ? `A widget whose scripts load from ${listHosts(widget.hosts)}. Visitors’ browsers run them ${when}, once visitors accept if your site asks for their consent. The editor never runs them: see the widget on your published site.`
+        : `Content from ${host}. Visitors’ browsers load it from ${host} ${when}. The editor never loads it: see it on your published site.`
     }
   };
   if (typeof props.title !== 'string' || !props.title.replace(BLANK_TITLE, ''))

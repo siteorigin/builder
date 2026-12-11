@@ -11,7 +11,7 @@ import { compile } from 'svelte/compiler';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { EMBED_FRAME_FILE, EMBED_HELPER_FILE, EMBED_JS, embedFrameSvelte } from '@generator/embed';
+import { EMBED_FRAME_FILE, EMBED_HELPER_FILE, embedFrameSvelte, embedJs } from '@generator/embed';
 import { VIDEO_HELPER_FILE, VIDEO_JS, VIDEO_PLAYER_FILE, videoPlayerSvelte } from '@generator/video';
 import { generateVisitorTextJs } from '@generator/index';
 import { IMAGE_SVELTE } from '@generator/runtime-files';
@@ -44,7 +44,7 @@ async function bundle(generate: 'server' | 'client'): Promise<string> {
     [VIDEO_PLAYER_FILE, videoPlayerSvelte()],
     [VIDEO_HELPER_FILE, VIDEO_JS],
     [EMBED_FRAME_FILE, embedFrameSvelte()],
-    [EMBED_HELPER_FILE, EMBED_JS],
+    [EMBED_HELPER_FILE, embedJs()],
     ['visitor-text.js', text],
     ['Image.svelte', IMAGE_SVELTE]
   ]);

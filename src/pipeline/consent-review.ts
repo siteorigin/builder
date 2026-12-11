@@ -13,7 +13,7 @@
 import type { ProjectState } from '@shared/types';
 import { asksConsent, usableIntegrations } from '@shared/integrations';
 import { headCodeByConsent, headCodeLeftOut, siteHeadCode } from '@shared/site-code';
-import { publishedHeadParts } from '@generator/privacy-consent';
+import { publishedHeadParts, widgetHosts } from '@generator/privacy-consent';
 import { showsTurnstile } from '@generator/turnstile';
 import type { ConsentChange } from '@engine/consent-review';
 
@@ -23,6 +23,8 @@ export const CONSENT_HEAD_CODE = 'the head code’s scripts and outside resource
 export const CONSENT_HEAD_FALLBACKS = 'the head code’s fallbacks for visitors without JavaScript';
 /** What a form's Turnstile check is called in a review. */
 export const CONSENT_TURNSTILE = 'Cloudflare Turnstile’s check on forms';
+/** What the site's embedded widgets are called in a review (#5511), with the sites their scripts load from. */
+export const consentWidgets = (hosts: readonly string[]): string => `the scripts of embedded widgets from ${hosts.join(', ')}`;
 /**
  * The change a batch makes by switching off "Ask visitors for consent", or null when it leaves it on, it was off
  * already, or nothing in the site the batch leaves would have waited for consent: the site as it is after the batch,
@@ -34,12 +36,15 @@ export function consentChange(before: ProjectState, after: ProjectState): Consen
   const turnstile = showsTurnstile(after);
   // The head code's <noscript> fallbacks, left out while it asks, load for visitors without scripts once it stops.
   const left = headCodeLeftOut(siteHeadCode(after.site));
-  if (!waits && !turnstile && !left) return null;
+  // Embedded widgets wait for the visitor's yes too (#5511), and run without it once the site stops asking.
+  const widgets = widgetHosts(after);
+  if (!waits && !turnstile && !left && !widgets.length) return null;
   const loads = [
     ...usableIntegrations(after.site).map(({ integration }) => integration.name),
     ...(headCodeByConsent(siteHeadCode(after.site)).waits ? [CONSENT_HEAD_CODE] : []),
     ...(left ? [CONSENT_HEAD_FALLBACKS] : []),
-    ...(turnstile ? [CONSENT_TURNSTILE] : [])
+    ...(turnstile ? [CONSENT_TURNSTILE] : []),
+    ...(widgets.length ? [consentWidgets(widgets)] : [])
   ];
-  return { loads, key: `consent\u0000${JSON.stringify([waits, turnstile, left])}` };
+  return { loads, key: `consent\u0000${JSON.stringify([waits, turnstile, left, widgets])}` };
 }

@@ -2776,6 +2776,11 @@ export interface FormRoutingPrompt {
    * waited for it (#3615, engine/consent-review.ts): each thing that then loads for every visitor without asking.
    */
   consent?: { loads: string[] };
+  /**
+   * Embedded widgets the batch adds (#5511, engine/widgets.ts): each one's script addresses whole, and the sites they
+   * load from, which run in every visitor's browser on the published website.
+   */
+  widgets?: { added: Array<{ hosts: string[]; scripts: string[] }> };
 }
 
 /** Plain affirmative answers that grant a scope-widening question (or the app's own) when typed instead of clicked. */
