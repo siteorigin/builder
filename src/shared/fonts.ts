@@ -269,49 +269,11 @@ function namedIn(family: string): (text: string) => boolean {
 }
 
 /**
- * Whether a component's CSS names a font family (its `<style>` blocks and style attributes, comments left out): a
- * `font-family`, the `font` shorthand, a variable a rule reads. Text it shows that happens to be a font's name is not.
+ * Whether code names a font family anywhere in its text, by the rule `siteChoosesFamily` reads a project code
+ * component's source with: in a rule, the shorthand, a variable, a Svelte style directive.
  */
 export function codeNamesFamily(source: string, family: string): boolean {
-  return namedIn(family)(searchText(codeCss(source)));
-}
-
-/** The CSS a component's code holds, in one pass: its `<style>` blocks and style attributes, without comments. */
-export function codeCss(source: string): string {
-  const parts: string[] = [];
-  const lower = source.toLowerCase();
-  for (let at = lower.indexOf('<style'); at >= 0; at = lower.indexOf('<style', at)) {
-    const open = lower.indexOf('>', at);
-    const close = open < 0 ? -1 : lower.indexOf('</style', open);
-    if (close < 0) break;
-    parts.push(source.slice(open + 1, close));
-    at = close;
-  }
-  for (const m of source.matchAll(/\bstyle(?::[\w-]+)?\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) parts.push(m[1] ?? m[2] ?? '');
-  return parts.map(withoutCssComments).join('\n');
-}
-
-/** CSS with its comments taken out, a `/*` in a string kept; an unclosed comment runs to the end, as CSS reads it. */
-function withoutCssComments(css: string): string {
-  let out = '';
-  let quote = '';
-  for (let i = 0; i < css.length; i++) {
-    const c = css[i];
-    if (quote) {
-      out += c;
-      if (c === '\\') out += css[++i] ?? '';
-      else if (c === quote) quote = '';
-    } else if (c === '/' && css[i + 1] === '*') {
-      const end = css.indexOf('*/', i + 2);
-      if (end < 0) break;
-      out += ' ';
-      i = end + 1;
-    } else {
-      if (c === '"' || c === "'") quote = c;
-      out += c;
-    }
-  }
-  return out;
+  return namedIn(family)(searchText(source));
 }
 
 /** The definitions the project owns: what an edit may change, and whose code is the site's own. */

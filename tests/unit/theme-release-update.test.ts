@@ -428,23 +428,21 @@ describe('moving a project onto a newer release of its theme (#5353)', () => {
       ]);
       // The same section moving with the release takes its font question with it.
       expect(themeUpdates(state).release!.blocked).toEqual([]);
-      // Held, but naming the font only in comments: nothing of it uses the font.
+      // Its code is read as the project's own code is: in a rule, the shorthand, a variable, a style directive or
+      // attribute.
       const held = (source: string): ProjectState => ({
         ...state,
         components: { ...state.components, [edited.id]: { ...edited, source: `${edited.source}\n${source}` } }
       });
-      const mentions = held(`<!-- set in ${lora} once -->\n<p>${lora}</p>\n<style>/* font-family: '${lora}'; */</style>`);
-      expect(themeUpdates(mentions).release!.kept.map((k) => k.id)).toContain(edited.id);
-      expect(themeUpdates(mentions).release!.blocked).toEqual([]);
-      // Through the shorthand, a variable its rules read, a rule after a string holding a comment's opener, or an
-      // element's own style, it does.
       for (const code of [
         `<style>.so-x { font: italic 1rem '${lora}', serif; }</style>`,
         `<style>.so-x { --title: '${lora}', serif; font-family: var(--title); }</style>`,
-        `<style>.so-x { --open: "/*"; font-family: '${lora}'; --close: "*/"; }</style>`,
-        `<p style="font-family: '${lora}', serif">Set in it</p>`
+        `<p style:font-family={"'${lora}', serif"}>Set in it</p>`,
+        `<p style={\`font-family: '${lora}', serif\`}>Set in it</p>`
       ])
         expect(themeUpdates(held(code)).release!.blocked, code).toHaveLength(1);
+      // A font of the same family's start (Lora is not Lorax) is not it.
+      expect(themeUpdates(held(`<style>.so-x { font-family: '${lora}x', serif; }</style>`)).release!.blocked).toEqual([]);
     });
   });
 
