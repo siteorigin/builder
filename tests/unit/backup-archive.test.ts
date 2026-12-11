@@ -224,39 +224,41 @@ describe('a backup ZIP file', () => {
   it('leaves out another Git in a read-only folder of the project', async () => {
     const project = await makeProject();
     const folder = temp('folder');
-    mkdirSync(join(project, 'vendored', '.git'), { recursive: true });
-    writeFileSync(join(project, 'vendored', '.git', 'HEAD'), 'ref: refs/heads/main');
+    // A submodule's checkout: its `.git` is a file pointing at the Git folder elsewhere.
+    mkdirSync(join(project, 'vendored'), { recursive: true });
+    writeFileSync(join(project, 'vendored', '.git'), 'gitdir: /Users/someone/secret-repo/.git/modules/vendored');
     writeFileSync(join(project, 'vendored', 'a.js'), 'export {}');
     chmodSync(join(project, 'vendored'), 0o555);
     try {
       await expect(writeBackup({ folder, name: 'v.zip', scratch: temp('scratch'), capture: capture(project) })).resolves.toMatchObject({
         name: 'v.zip'
       });
-      const read = await readProjectZip(join(folder, 'v.zip'));
-      if (read.kind !== 'project') throw new Error('not a project');
-      expect(read.entries.some((e) => e.path.includes('vendored/.git'))).toBe(false);
-      expect(read.entries.some((e) => e.path.endsWith('vendored/a.js'))).toBe(true);
+      // Not in the file at all, not only left out when it is read.
+      const bytes = readFileSync(join(folder, 'v.zip'));
+      expect(bytes.includes('vendored/.git')).toBe(false);
+      expect(bytes.includes('vendored/a.js')).toBe(true);
     } finally {
       chmodSync(join(project, 'vendored'), 0o755);
     }
   });
 
-  it('clears what a backup cut short a day ago left behind, and nothing newer', async () => {
+  it('clears what a backup of this project cut short a day ago left in the folder, and nothing else', async () => {
     const project = await makeProject();
     const folder = temp('folder');
-    const scratch = temp('scratch');
     const old = new Date(Date.now() - 2 * 24 * 3600 * 1000);
-    const stale = '.storefront-2026-01-01T00-00-00Z-abcdef.zip.0123abcd.partial';
-    const fresh = '.storefront-2026-01-02T00-00-00Z-abcdef.zip.4567abcd.partial';
-    const other = '.notes.partial';
-    for (const n of [stale, fresh, other]) writeFileSync(join(folder, n), 'x');
-    for (const n of [stale, other]) utimesSync(join(folder, n), old, old);
-    mkdirSync(join(scratch, 'siteorigin-backup-old', 'project'), { recursive: true });
-    utimesSync(join(scratch, 'siteorigin-backup-old'), old, old);
-    mkdirSync(join(scratch, 'siteorigin-backup-new'));
-    await writeBackup({ folder, name: 'w.zip', scratch, capture: capture(project) });
-    expect(readdirSync(folder).sort()).toEqual([fresh, other, 'w.zip'].sort());
-    expect(readdirSync(scratch)).toEqual(['siteorigin-backup-new']);
+    const stale = '.storefront-backup-2026-01-01T00-00-00Z-abcdef.zip.0123abcd.partial';
+    const fresh = '.storefront-backup-2026-01-02T00-00-00Z-abcdef.zip.4567abcd.partial';
+    // Another project's, a name not quite one this app gives, and the author's own.
+    const others = [
+      '.blog-backup-2026-01-01T00-00-00Z-abcdef.zip.0123abcd.partial',
+      '.storefront-2026-01-01T00-00-00Z-abcdef.zip.0123abcd.partial',
+      '.notes.partial'
+    ];
+    for (const n of [stale, fresh, ...others]) writeFileSync(join(folder, n), 'x');
+    for (const n of [stale, ...others]) utimesSync(join(folder, n), old, old);
+    const name = 'storefront-backup-2026-02-01T00-00-00Z-123456.zip';
+    await writeBackup({ folder, name, scratch: temp('scratch'), capture: capture(project) });
+    expect(readdirSync(folder).sort()).toEqual([fresh, ...others, name].sort());
   });
 
   it('is not kept when what was copied is no project at all', async () => {
@@ -319,11 +321,11 @@ describe('keeping the number of backups set', () => {
   it('removes the oldest of this app’s backups in the folder, and nothing else', async () => {
     const folder = temp('folder');
     const other = temp('other');
-    // Recorded in any order.
-    const files = [put(folder, 'b3.zip', 3), put(folder, 'b1.zip', 1), put(folder, 'b4.zip', 4), put(folder, 'b2.zip', 2)];
+    // Recorded in the order they were made.
     const elsewhere = put(other, 'b0.zip', 0);
+    const files = [put(folder, 'b1.zip', 1), put(folder, 'b2.zip', 2), put(folder, 'b3.zip', 3), put(folder, 'b4.zip', 4)];
     writeFileSync(join(folder, 'someone-elses.zip'), 'keep me');
-    const r = await pruneBackups(folder, [...files, elsewhere], 2);
+    const r = await pruneBackups(folder, [elsewhere, ...files], 2);
     expect(r.problem).toBeNull();
     // Those in another folder stay recorded, and there.
     expect(r.files.map((f) => f.name)).toEqual(['b0.zip', 'b3.zip', 'b4.zip']);
@@ -372,12 +374,12 @@ describe('keeping the number of backups set', () => {
     expect((await pruneBackups(folder, older, 2)).files.map((f) => f.name)).toEqual(['e1.zip', 'e3.zip']);
   });
 
-  it('keeps the backup just made, whatever the clock said when the others were', async () => {
+  it('takes the last recorded as the newest, whatever the clock said when each was made', async () => {
     const folder = temp('folder');
     // The clock was put back between them: the newest backup has the earlier time.
     const before = put(folder, 'f1.zip', 2000);
     const latest = put(folder, 'f2.zip', 1000);
-    const r = await pruneBackups(folder, [before, latest], 1, undefined, 'f2.zip');
+    const r = await pruneBackups(folder, [before, latest], 1);
     expect(r.files.map((f) => f.name)).toEqual(['f2.zip']);
     expect(readdirSync(folder)).toEqual(['f2.zip']);
   });
@@ -394,18 +396,18 @@ describe('keeping the number of backups set', () => {
 
   it('keeps on the list a backup that couldn’t be looked at for a moment', async () => {
     const folder = temp('folder');
-    const files = [put(folder, 'h1.zip', 1), put(folder, 'h2.zip', 2)];
+    const files = [put(folder, 'h1.zip', 1), put(folder, 'h2.zip', 2), put(folder, 'h3.zip', 3)];
     const real = fsp.lstat.bind(fsp);
     const spy = vi
       .spyOn(fsp, 'lstat')
       .mockImplementation(((p: string, ...rest: unknown[]) =>
-        basename(p) === 'h1.zip'
-          ? Promise.reject(Object.assign(new Error('I/O error'), { code: 'EIO' }))
+        basename(p) === 'h1.zip' || basename(p) === 'h2.zip'
+          ? Promise.reject(Object.assign(new Error('Not now'), { code: basename(p) === 'h1.zip' ? 'EIO' : 'EACCES' }))
           : (real as (...a: unknown[]) => Promise<unknown>)(p, ...rest)) as typeof fsp.lstat);
     try {
       const r = await pruneBackups(folder, files, 1);
-      expect(r.files.map((f) => f.name)).toEqual(['h1.zip', 'h2.zip']);
-      expect(readdirSync(folder).sort()).toEqual(['h1.zip', 'h2.zip']);
+      expect(r.files.map((f) => f.name)).toEqual(['h1.zip', 'h2.zip', 'h3.zip']);
+      expect(readdirSync(folder).sort()).toEqual(['h1.zip', 'h2.zip', 'h3.zip']);
     } finally {
       spy.mockRestore();
     }

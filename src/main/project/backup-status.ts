@@ -219,19 +219,29 @@ async function remoteHolds(place: GitPlace, remote: string, path: string, projec
       continue;
     }
     if (id !== projectId) continue;
-    // Every document opening the project needs (documents.ts, readProject), not a partial commit of a few.
-    let whole = true;
-    for (const doc of NEEDED_DOCUMENTS) {
-      if (!(await git.readBlob({ ...opts, oid, filepath: at(doc) }).catch(() => null))) {
-        whole = false;
-        break;
-      }
-    }
-    // And its pages: a project opens with its Home page, so a commit without any can't be opened.
-    const pages = whole ? await git.readTree({ ...opts, oid, filepath: at('siteorigin/pages') }).catch(() => null) : null;
-    if (pages?.tree.some((e) => e.type === 'blob' && e.path.endsWith('.json'))) return true;
+    // Every document opening the project needs (documents.ts, readProject), its Home page among them: a commit of some
+    // of it can't be opened.
+    if (await opensAt(opts, oid, at)) return true;
   }
   return false;
+}
+
+/** Whether the commit `oid` has, under `at`, every document the project can't open without, and the Home page its site names. */
+async function opensAt(
+  opts: { fs: typeof nodeFs; dir: string; gitdir: string; cache: object },
+  oid: string,
+  at: (file: string) => string
+): Promise<boolean> {
+  for (const doc of NEEDED_DOCUMENTS) if (!(await git.readBlob({ ...opts, oid, filepath: at(doc) }).catch(() => null))) return false;
+  const site = await git.readBlob({ ...opts, oid, filepath: at('siteorigin/site.json') }).catch(() => null);
+  let home: unknown;
+  try {
+    home = (JSON.parse(Buffer.from(site!.blob).toString('utf8')) as { homePageId?: unknown }).homePageId;
+  } catch {
+    return false;
+  }
+  if (typeof home !== 'string' || !home || home.includes('/')) return false;
+  return !!(await git.readBlob({ ...opts, oid, filepath: at(`siteorigin/pages/${home}.json`) }).catch(() => null));
 }
 
 /** The documents a project can't open without (readProject): a remote that lacks one holds no editable project. */

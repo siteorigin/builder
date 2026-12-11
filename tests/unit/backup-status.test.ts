@@ -73,6 +73,8 @@ function writeProject(dir: string) {
   writeFileSync(join(dir, 'siteorigin.project.json'), JSON.stringify({ projectId: 'p-storefront' }));
   mkdir(dir, 'siteorigin', 'pages');
   for (const doc of DOCUMENTS) writeFileSync(join(dir, 'siteorigin', doc), '{}');
+  writeFileSync(join(dir, 'siteorigin', 'site.json'), JSON.stringify({ homePageId: 'home' }));
+  writeFileSync(join(dir, 'siteorigin', 'pages', 'about.json'), '{}');
 }
 
 describe('a Git remote elsewhere', () => {
@@ -171,6 +173,13 @@ describe('a Git remote elsewhere', () => {
       await repoWith(part, join(part, 'site'), { url: 'https://github.com/acme/site.git', pushedDocs: docs });
       expect(await gitRemoteHost(join(part, 'site')), missing).toBeNull();
     }
+    // Another page, but not the Home page its site names.
+    const noHome = temp();
+    await repoWith(noHome, join(noHome, 'site'), {
+      url: 'https://github.com/acme/site.git',
+      pushedDocs: ['site.json', 'tokens.json', 'assets.json', 'pages/about.json']
+    });
+    expect(await gitRemoteHost(join(noHome, 'site'))).toBeNull();
   });
 
   it('holds nothing from a remote never pushed to nor fetched from', async () => {

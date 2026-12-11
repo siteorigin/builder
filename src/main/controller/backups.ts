@@ -520,7 +520,7 @@ export class ProjectBackups {
       if (ours(added) && !abort.signal.aborted && synced) {
         // As many as are to be kept when each goes: a number raised meanwhile is kept to.
         const keep = () => Math.max(added.keep, this.current === o && o.record?.folder === folder ? o.record.keep : 0);
-        const pruned = await pruneBackups(folder, added.files, keep, abort.signal, file.name);
+        const pruned = await pruneBackups(folder, added.files, keep, abort.signal);
         const gone = added.files.filter((f) => f.folder === folder && !pruned.files.includes(f));
         // Only what this pruning removed comes off the list, whatever was recorded or removed meanwhile.
         await this.deps.store.update(o.key, (x) =>
