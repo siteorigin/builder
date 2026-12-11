@@ -47,6 +47,14 @@ import { FONT_LICENSES_FILE } from '@shared/fonts';
 import { entryRoute, siteEntries } from '@shared/collections';
 import { TODAY_FILE, TODAY_JS } from './today';
 import { SITE_ADDRESS_FILE, siteAddressJs } from './site-address';
+import {
+  BUILTIN_FORM_ENDPOINT_FILE,
+  builtinFormEndpointJs,
+  builtinFormRuntimeJs,
+  readsBuiltinAction,
+  servesBuiltinForms
+} from './builtin-forms';
+import { BUILTIN_FORM_RUNTIME_FILE } from '@shared/form-contract';
 import { archiveFile, generateArchive } from './archive';
 import { archivePages, hasArchiveLayout } from '@shared/archives';
 import { CAROUSEL_JS, CAROUSEL_SVELTE } from './carousel';
@@ -366,6 +374,11 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
   put(`${RUNTIME_DIR}/util.js`, () => UTIL_JS);
   // The site's address, for a page's full address where a path won't do (Web3Forms' page after sending).
   put(`${RUNTIME_DIR}/${SITE_ADDRESS_FILE}`, () => file(SITE_ADDRESS_FILE, (s) => siteAddressJs(s.site)));
+  // Where the site's built-in forms send (./builtin-forms), while a form of the site can send with its handler.
+  if (readsBuiltinAction(state))
+    put(`${RUNTIME_DIR}/${BUILTIN_FORM_RUNTIME_FILE}`, () =>
+      file(BUILTIN_FORM_RUNTIME_FILE, (s) => builtinFormRuntimeJs(servesBuiltinForms(s)))
+    );
   put(`${RUNTIME_DIR}/drafts.js`, () => DRAFTS_JS);
   put(`${RUNTIME_DIR}/history-scroll.js`, () => HISTORY_SCROLL_JS);
   // Telling the integrations that ask of each page change, on the published website alone, while one is added.
@@ -642,6 +655,9 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, day: string, 
     files.set(CART_ENDPOINT_FILE, file('cart-endpoint', cartEndpointJs));
     files.set(MARKET_ENDPOINT_FILE, file('market-endpoint', marketEndpointJs));
   }
+  // The site's built-in form handler, on a site with a server whose forms send with it (./builtin-forms). The editor's
+  // preview runs it too: its forms practise their sends, and a live test reaches it.
+  if (servesBuiltinForms(state)) files.set(BUILTIN_FORM_ENDPOINT_FILE, file('builtin-forms-endpoint', builtinFormEndpointJs));
   // A page served as plain HTML says so in a route module beside its file (see ./static-pages): only one whose file
   // nothing written above took over. The editor's preview runs its scripts. Which pages those are decides only which
   // files exist, so it is asked of the plain state, as for search; the layout reads the module's data, not the list.

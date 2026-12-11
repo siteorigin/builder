@@ -362,7 +362,7 @@ describe('upsert_page_with_sections', () => {
     expect(form.formName).toEqual({
       type: 'string',
       description:
-        'The form’s name: Netlify Forms lists its messages under it (required when provider is "netlify"), and the site’s analytics count its submissions by it.'
+        'The form’s name: Netlify Forms lists its messages under it (required when provider is "netlify"), the built-in form handler heads each message with it (provider "builtin", which delivers by email or webhook as the host’s environment says), and the site’s analytics count its submissions by it.'
     });
     expect(form.endpoint.description).toBe('Set only when provider is "endpoint"; leave it out otherwise.');
     expect(form.accessKey.description).toBe('Set only when provider is "web3forms"; leave it out otherwise.');

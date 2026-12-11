@@ -111,7 +111,7 @@ export function NestedInputs({
   // A form in the design set to Netlify Forms, on a site published elsewhere: said under its menu, as on a page (#2989).
   const host = useStore((s) => s.snapshot?.publishStatus?.hostTarget?.provider);
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
-  const hostWarning = formServiceHostWarning({ def: placedDef, props: node.props }, host);
+  const hostWarning = formServiceHostWarning({ def: placedDef, props: node.props }, host, state.site);
   // Why a visitor without JavaScript stays on Web3Forms' page after sending, as on a page (#3684).
   const redirectNote = formServiceSetup(placedDef, node.props, state.site)?.redirect;
   // The settings that change nothing as the others stand are left out here too, as on a page (#2176).

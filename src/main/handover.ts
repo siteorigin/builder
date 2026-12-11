@@ -87,7 +87,12 @@ function reaches(state: ProjectState, trees: ReadonlyArray<{ tree: NodeTree; lab
               where: label,
               what: name ? `Netlify Forms, form ${code(name)}` : 'Netlify Forms (no form name set yet)'
             });
-          } else if (provider === 'web3forms')
+          } else if (provider === 'builtin')
+            forms.push({
+              where: label,
+              what: `the site’s built-in form handler, which delivers by email or to a webhook as the server’s SITEORIGIN_FORM_ variables say${checked}`
+            });
+          else if (provider === 'web3forms')
             forms.push({
               where: label,
               what: text(prop('accessKey')).trim() ? `Web3Forms (an access key is set)${checked}` : 'Web3Forms (no access key set yet)'

@@ -18,6 +18,7 @@ import {
   Upload
 } from 'lucide-react';
 import { describeDraftLink, expiredHeaderNotices, publicUrlNote, publicationIds, type DraftLink } from '@generator/checks';
+import { publishesBuiltinForms } from '@generator/builtin-forms';
 import type { PageDoc, ProjectState, SiteDoc } from '@shared/types';
 import {
   BUILD_FAILED_UNPLACED,
@@ -1097,6 +1098,17 @@ function fixLabel(d: EditorDestination, s: State): string {
  * site set to run as a server too, as Publish to web says why Static site is unavailable for it (#2525). Empty until
  * the answer comes.
  */
+/** The site's server code with its built-in forms (#5503), which need a server too: the scan's, as it is, without any. */
+function withBuiltinForms<T extends ServerCode>(code: T | null, forms: boolean): T | null {
+  return code && forms ? { ...code, forms: true } : code;
+}
+
+/** Whether the project as it is now places a form that sends with the site's built-in form handler. */
+function builtinFormsNow(): boolean {
+  const state = getState().snapshot?.state;
+  return !!state && publishesBuiltinForms(state);
+}
+
 function useStaticExportEndpoints(opening: string | undefined): {
   routes: string[];
   code: ScannedCode | null;
@@ -1391,11 +1403,15 @@ export function ExportModal() {
   }, [hosting.busy, envActive, envRead]);
   const {
     routes: staticRoutes,
-    code: serverCode,
+    code: scannedCode,
     check: checkServerEndpoints,
     scan: scanServerCode,
     show: showServerEndpoints
   } = useStaticExportEndpoints(workspaceKey);
+  // A form that sends with the site's built-in form handler (#5503) needs a server as the site's own code does: the
+  // pick reads it from the project as it is, beside the scan of its code.
+  const builtinForms = useMemo(() => !!state && publishesBuiltinForms(state), [state]);
+  const serverCode = useMemo(() => withBuiltinForms(scannedCode, builtinForms), [scannedCode, builtinForms]);
   // The export's warning is a static website's alone: a Node.js server answers the endpoints.
   const serverEndpoints = node ? NO_ROUTES : staticRoutes;
   // Read for each fix's label: Developer mode turned on since shows the section, and its button says so.
@@ -1988,7 +2004,7 @@ export function ExportModal() {
     setModeSaving(true);
     try {
       if (next === 'static') {
-        const now = await scanServerCode({ strict: true });
+        const now = withBuiltinForms(await scanServerCode({ strict: true }), builtinFormsNow());
         if (now === null || now.routes.length) return false;
         // Picked: the site's server code as it is now, a server hook come back meanwhile among it, still picks it.
         const state = getState();
@@ -2022,7 +2038,9 @@ export function ExportModal() {
   // the main process can't answer) is never asked again and again.
   const followed = useRef(new Map<string, number>());
   const pickKey =
-    wantedMode && serverCode ? `${workspaceKey}\n${wantedMode}\n${serverCode.routes.join('\n')}\n${serverCode.hook ?? ''}` : '';
+    wantedMode && serverCode
+      ? `${workspaceKey}\n${wantedMode}\n${serverCode.routes.join('\n')}\n${serverCode.hook ?? ''}\n${serverCode.forms ? 'forms' : ''}`
+      : '';
   useEffect(() => {
     // Not while a host's controls are at work (a site being made and chosen for the way it goes out now).
     const tries = followed.current.get(pickKey) ?? 0;
@@ -2130,7 +2148,7 @@ export function ExportModal() {
       ready: async (stopped) => {
         // The site's server code again (#2798): one added or taken away since the tab last looked changes the way it
         // publishes, so nothing goes to the target shown until the tab has followed it and said where Publish goes now.
-        const code = await scanServerCode();
+        const code = withBuiltinForms(await scanServerCode(), builtinFormsNow());
         const now = getState();
         const settled = code && settledDeployTarget(now.snapshot?.state.site ?? {}, code, !!now.settings?.developerMode);
         // The scan is kept as found, so the tab follows it at once.

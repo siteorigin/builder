@@ -6,6 +6,7 @@
  * with it, counted in the popover (#2898).
  */
 import { publicationIds, publicationPlan } from '@generator/checks';
+import { publishesBuiltinForms } from '@generator/builtin-forms';
 import { targetAccountName, type HostingBinding, type HostingProviderId } from '@shared/hosting';
 import { hostPublicUrl, publicUrlStanding, publicUrlUnset } from '@shared/public-url';
 import { settledDeployTarget } from '@shared/deploy-target';
@@ -179,7 +180,13 @@ export function publishChanges(): void {
         const now = getState();
         const settled = settledDeployTarget(
           now.snapshot?.state.site ?? {},
-          { routes: r.routes, complete: r.complete === true, ...(r.hook ? { hook: r.hook } : {}) },
+          {
+            routes: r.routes,
+            complete: r.complete === true,
+            ...(r.hook ? { hook: r.hook } : {}),
+            // A form that sends with the site's built-in form handler needs a server too (#5503).
+            ...(now.snapshot && publishesBuiltinForms(now.snapshot.state) ? { forms: true } : {})
+          },
           !!now.settings?.developerMode
         );
         if (settled && (settled === 'node' ? 'full' : 'static') !== mode) return { stop: 'endpoints' };
