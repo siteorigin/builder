@@ -363,6 +363,96 @@ describe('reading a plain static website (#4562)', () => {
   });
 });
 
+describe('a website’s declared colors and fonts (#5513)', () => {
+  const tempSite = (files: Record<string, string>) => {
+    const root = mkdtempSync(join(scratch, 'brand-'));
+    for (const [rel, data] of Object.entries(files)) write(root, rel, data);
+    return root;
+  };
+  const page = '<html><head><title>Home</title><link rel="stylesheet" href="css/site.css"></head><body><h1>Hi</h1></body></html>';
+
+  it('reads them from its linked stylesheets, an imported one before the one importing it, and keeps the stylesheet whole', async () => {
+    const root = tempSite({
+      'index.html': page,
+      'css/site.css': '@import "base.css";\nbody { color: #222; }',
+      'css/base.css': 'body { color: #999; background-color: #fffaf0; }\n:root { --brand: #c0392b }'
+    });
+    const source = await readStaticSite(root, {});
+    const by = Object.fromEntries((source.brandTokens ?? []).map((e) => [e.segments.join('.'), e.value]));
+    expect(by).toEqual({ 'color.text': '#222222', 'color.background': '#fffaf0', 'color.brand': '#c0392b' });
+    expect(source.siteFiles?.stylesheets.map((f) => f.rel)).toEqual(['css/site.css', 'css/base.css']);
+  });
+
+  it('takes a stylesheet once, where it is first reached: before the one importing it', async () => {
+    const root = tempSite({
+      'index.html':
+        '<html><head><title>Home</title><link rel="stylesheet" href="a.css"><link rel="stylesheet" href="b.css"></head><body><h1>Hi</h1></body></html>',
+      'a.css': '@import "b.css";\nbody { color: #111 }',
+      'b.css': 'body { color: #222 }'
+    });
+    const by = Object.fromEntries(((await readStaticSite(root, {})).brandTokens ?? []).map((e) => [e.segments.join('.'), e.value]));
+    expect(by['color.text']).toBe('#111111');
+  });
+
+  it('leaves a sheet imported for a media query out, and takes each sheet once where it is first reached', async () => {
+    const root = tempSite({
+      'index.html': page.replace('css/site.css', 'a.css'),
+      'a.css':
+        '@import "base.css";\n@import "override.css";\n@import url(print.css) print;\n@import "base.css";\n@import "layered.css" layer(x) supports(display: grid);',
+      'base.css': 'body { color: #111 }',
+      'override.css': 'body { color: #222; background-color: #eee }',
+      'print.css': 'body { background-color: #000 }',
+      'layered.css': ':root { --brand: #123456 }'
+    });
+    const by = Object.fromEntries(((await readStaticSite(root, {})).brandTokens ?? []).map((e) => [e.segments.join('.'), e.value]));
+    expect(by).toEqual({ 'color.text': '#222222', 'color.background': '#eeeeee', 'color.brand': '#123456' });
+    expect(
+      stylesheetRefs(
+        '@import "a.css" print; @import url("a.css"); @import "b.css" layer(x) supports(selector(:is(a, b))); @import "c.css" print; @import "d.css" supports(selector([x="("])) print; @import "e.css" supports(selector([x=")\\"("])) print;'
+      ).conditional
+    ).toEqual(['c.css', 'd.css', 'e.css']);
+    // Diamonds of imports are put in order once each, the last a sheet is reached counting.
+    const diamond = Object.fromEntries(
+      Array.from({ length: 24 }, (_, i) => [
+        `s${i}.css`,
+        `@import "s${i + 1}.css"; @import "s${i + 1}.css";\nbody { color: #${String(i % 10).repeat(3)} }`
+      ])
+    );
+    const wide = tempSite({ 'index.html': page.replace('css/site.css', 's0.css'), ...diamond, 's24.css': ':root { --brand: #abcdef }' });
+    expect(((await readStaticSite(wide, {})).brandTokens ?? []).map((e) => e.value)).toEqual(['#000000', '#abcdef']);
+    expect(stylesheetRefs('@import "a.css" print; @import url("b.css") screen and (min-width: 1px); @import "c.css";').conditional).toEqual(
+      ['a.css', 'b.css']
+    );
+  });
+
+  it('offers them in the plan and the preview, and sets them with one token.applyPreset only when applied', async () => {
+    const root = tempSite({
+      'index.html': page,
+      'css/site.css': ':root { --brand: #c0392b } body { color: #222; font-family: Georgia, serif }'
+    });
+    const state = createStarterState('blank', 'Riverside Bakery', false);
+    const plan = selectPlan(planPostImport(state, await readStaticSite(root, {}), '2026-12-07'), 'skip');
+    expect(postImportPreview('review', plan).brandTokens?.map((t) => [t.label, t.value, t.theme])).toEqual([
+      ['Primary text', '#222222', true],
+      ['Body font', expect.stringContaining('Georgia'), true],
+      ['Brand', '#c0392b', true]
+    ]);
+    // The import's operations never set a style by themselves: the review's choice adds the preset.
+    expect(planOperations(plan, new Map()).some((o) => o.type === 'token.applyPreset')).toBe(false);
+    const op = { type: 'token.applyPreset', styles: plan.brandTokens!.styles } as EditOperation;
+    expect(applyOperations(state, [op]).state.tokens.overrides['color.brand']).toBe('#c0392b');
+  });
+
+  it('offers nothing for a site that declares nothing, a font the site can’t show, or when the plan brings no content', async () => {
+    const state = createStarterState('blank', 'Riverside Bakery', false);
+    const bare = tempSite({ 'index.html': page, 'css/site.css': '.x { color: red }' });
+    expect((await readStaticSite(bare, {})).brandTokens).toBeUndefined();
+    const web = tempSite({ 'index.html': page, 'css/site.css': 'body { font-family: "Some Webfont", serif }' });
+    const plan = planPostImport(state, await readStaticSite(web, {}), '2026-12-07');
+    expect(plan.brandTokens).toBeUndefined();
+  });
+});
+
 describe('planning a plain static website into a project (#4562)', () => {
   it('puts its home page into Home when asked, each other page at its address, its links to the pages they become', async () => {
     const root = bakery();

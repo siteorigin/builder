@@ -213,7 +213,8 @@ const noteDraft = shape({
 const postImportChoices = shape({
   settings: opt(strings),
   content: opt(bool),
-  menus: opt(shape({ header: opt(str), footer: opt(str) }))
+  menus: opt(shape({ header: opt(str), footer: opt(str) })),
+  brandTokens: opt(bool)
 });
 /** What owns an element: a page, the shell, a component, a template or an archive (OwnerRef). */
 const ownerRef = shape({ kind: oneOf('page', 'shell', 'component', 'template', 'archive'), id: str });

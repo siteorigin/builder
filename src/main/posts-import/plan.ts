@@ -80,7 +80,7 @@ import {
   MAX_RICH_CHARS,
   normalizeProp
 } from '@engine/values';
-import { catalogueComponent } from '@catalogue/index';
+import { catalogueComponent, getTheme } from '@catalogue/index';
 import { pageIds } from '@generator/checks';
 import { linkNotes, type LinkNotes } from './notes';
 import { customFieldSchema, customFieldValue, offerCustomFields, type CustomFieldOffer } from './custom-fields';
@@ -115,6 +115,9 @@ import { hasLocks } from '@engine/locks';
 import { siteLanguageProblem } from '@shared/languages';
 import { POSTS_COMPONENT_ID } from '@shared/posts-section';
 import type { PostImportFrontPage, PostImportSetting, PostImportSettingKey } from '@shared/api';
+import { dtcgFontFamily, dtcgThemeTokens, mapImportTokens } from '@shared/dtcg';
+import { resolveFontStack } from '@catalogue/fonts';
+import type { PresetStyles } from '@shared/style-preset';
 import { menuOffers, planMenus, type MenuOffer, type PlannedMenu } from './menus';
 import { WORDPRESS_USER_ID } from './wordpress-site';
 
@@ -364,6 +367,11 @@ export interface PostImportPlan {
   pages: PlannedPage[];
   /** A plain website's stylesheets, and the fonts and pictures they use, which the import adds to Assets (#4562). */
   siteFiles?: SourceSiteFiles;
+  /**
+   * The colors and fonts a plain website's stylesheets declare (#5513), placed on the site's styles: the saved styles
+   * the author may apply with the import (`token.applyPreset`), and the rows the review shows.
+   */
+  brandTokens?: PlannedBrandTokens;
   /**
    * The old site's front page, when the import can put it on the Home page: whether this plan does, and how many
    * sections Home has already, which stay.
@@ -2717,6 +2725,7 @@ export function planPostImport(
     ...(plannedAuthors.length ? { authors: plannedAuthors } : {}),
     pages: inMenuOrder(state, sourcePages, pages),
     ...(source.siteFiles && content ? { siteFiles: source.siteFiles } : {}),
+    ...(content ? brandTokensOf(state, source) : {}),
     pageText: textSection ?? {},
     pageGallery: gallerySection ? { props: gallerySection.props, captions: gallerySection.captions, min: gallerySection.min } : null,
     media: source.media.filter((m) => used.has(m.key)),
@@ -3140,6 +3149,55 @@ function homeShowsPosts(state: ProjectState, collectionId: string): boolean | nu
 /** The pictures of the settings a plan brings (#3705), by their keys among its media. */
 function settingPictures(plan: PostImportPlan): string[] {
   return (plan.settings ?? []).flatMap((x) => (x.chosen && x.picture ? [x.picture] : []));
+}
+
+/** A color or font the old site declares, as the review shows it and as it would be set (#5513). */
+export interface PlannedBrandRow {
+  /** The style it sets, or adds: the theme's own (`color.brand`) or one of the author's. */
+  id: string;
+  label: string;
+  group: 'color' | 'font';
+  value: string;
+  /** Whether it sets one of the theme's styles rather than adding one. */
+  theme: boolean;
+}
+
+/** The old site's declared colors and fonts as saved styles, with the rows that name them (#5513). */
+export interface PlannedBrandTokens {
+  styles: PresetStyles;
+  rows: PlannedBrandRow[];
+}
+
+/**
+ * The colors and fonts `source` declares (#5513), placed on the styles of the theme the site has now: those that set
+ * one of its styles, and those added as the author's own. Nothing when it declares none the styles take.
+ */
+function brandTokensOf(state: ProjectState, source: ParsedSource): { brandTokens?: PlannedBrandTokens } {
+  if (!source.brandTokens?.length) return {};
+  try {
+    // A font the site can't show (its first family neither installed nor a system font nor one of the project's) is
+    // left out, as applying it would be: the review offers only what the import then sets.
+    const entries = source.brandTokens.filter((e) => {
+      if (e.type !== 'fontFamily') return true;
+      const stack = dtcgFontFamily(e.value);
+      return stack.ok && !('error' in resolveFontStack(state, stack.value));
+    });
+    if (!entries.length) return {};
+    const theme = dtcgThemeTokens(getTheme(state.site.themeId).tokens, state.tokens.overrides);
+    const read = mapImportTokens(entries, entries.length, theme);
+    const rows: PlannedBrandRow[] = [];
+    for (const m of read.mapped) {
+      if (m.group !== 'color' && m.group !== 'font') continue;
+      const custom = read.styles.custom.find((c) => c.id === m.id);
+      const value = m.theme ? read.styles.overrides[m.id] : custom?.value;
+      if (typeof value !== 'string') continue;
+      const label = m.theme ? (read.styles.themeTokens[m.id]?.label ?? m.id) : (custom?.label ?? m.id);
+      rows.push({ id: m.id, label, group: m.group, value, theme: m.theme });
+    }
+    return rows.length ? { brandTokens: { styles: read.styles, rows } } : {};
+  } catch {
+    return {};
+  }
 }
 
 /** The longest language code a site takes (`site.update`). */

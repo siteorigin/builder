@@ -9,7 +9,7 @@
  *
  * Links between its pages go to the pages they become; pictures it shows and files it links to (a PDF menu, a
  * recording) come from the folder into Assets, as a Markdown folder's do. Its stylesheets are not applied (the pages
- * take the theme's design), but are kept in Assets in one ZIP file, and the fonts and pictures they use come into Assets
+ * take the theme's design, though the colors and fonts they declare outright are offered at the review, #5513), but are kept in Assets in one ZIP file, and the fonts and pictures they use come into Assets
  * on their own (plan.ts `siteFiles`). Scripts, forms and anything else are not converted. What was left out, and why, is
  * said in the review and once the import is done. Nothing in the folder is changed, and nothing outside it is read.
  */
@@ -23,6 +23,7 @@ import { MediaTable, segmentsWithin } from './media';
 import { readContained } from './files';
 import { folderLookup, SITE_ZIP_WORDING, type PictureLookup } from './pictures';
 import { linkedFileFormat, pathExtension } from './file-formats';
+import { brandTokenEntries, mergeCssDeclarations, readCssDeclarations, type CssDeclarations } from './css-tokens';
 import {
   MAX_EXPORT_BYTES,
   MAX_IMPORT_PAGES,
@@ -400,11 +401,51 @@ function within(dir: string[], ref: string): string[] | null {
 /** Whether `ref` names a file of the site rather than another site, an address of another kind, or the page itself. */
 const isLocal = (ref: string) => !!ref && !/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(ref.trim());
 
+/** `text` with each function `name`s matches (`layer(base)`, `supports(selector(:is(a)))`) taken out whole, its parentheses balanced; a name alone goes too. */
+function withoutFunctions(text: string, name: RegExp): string {
+  let out = '';
+  let from = 0;
+  for (const m of text.matchAll(name)) {
+    if (m.index < from) continue;
+    out += text.slice(from, m.index);
+    let i = m.index + m[0].length;
+    if (text[i] === '(') {
+      for (let depth = 0; i < text.length; i++) {
+        if (text[i] === '(') depth++;
+        else if (text[i] === ')' && --depth === 0) {
+          i++;
+          break;
+        }
+      }
+    }
+    from = i;
+  }
+  return out + text.slice(from);
+}
+
 /** What a stylesheet uses: the stylesheets it imports, and the files its `url()`s name, as written. */
-export function stylesheetRefs(css: string): { imports: string[]; urls: string[] } {
+export function stylesheetRefs(css: string): { imports: string[]; urls: string[]; conditional: string[] } {
   const text = css.replace(/\/\*[^]*?(?:\*\/|$)/g, '');
   const imports: string[] = [];
-  for (const m of text.matchAll(/@import\s+(?:url\(\s*)?["']?([^"')\s;]+)/gi)) imports.push(m[1]);
+  /** The imports that carry a media query (`@import "print.css" print;`) and are never imported without one: applied only where it matches. */
+  const conditional = new Set<string>();
+  const always = new Set<string>();
+  for (const m of text.matchAll(/@import\s+(?:url\(\s*)?["']?([^"')\s;]+)/gi)) {
+    imports.push(m[1]);
+    const end = m.index + m[0].length;
+    const tail = text.slice(end, end + 300);
+    const semi = tail.indexOf(';');
+    const rest = withoutFunctions(
+      tail
+        .slice(0, semi < 0 ? tail.length : semi)
+        .replace(/^["']?\s*\)?/, '')
+        // A string is no parenthesis or media query: its characters are not read.
+        .replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '""'),
+      /\b(?:layer|supports)\b/gi
+    ).trim();
+    (rest ? conditional : always).add(m[1]);
+  }
+  for (const u of always) conditional.delete(u);
   const urls: string[] = [];
   // An address unquoted holds no `(`, and the spaces after one are read once: `url(url(url(` and `url(` before a run of
   // spaces take no longer to read than their length.
@@ -412,7 +453,7 @@ export function stylesheetRefs(css: string): { imports: string[]; urls: string[]
     const ref = (m[1] ?? m[2] ?? m[3] ?? '').trim();
     if (ref && !imports.includes(ref)) urls.push(ref);
   }
-  return { imports, urls };
+  return { imports, urls, conditional: [...conditional] };
 }
 
 /** A page found in the folder: where it is from the top, as segments and as a path. */
@@ -703,6 +744,7 @@ export async function readStaticSite(
   await media.resolve(progress);
 
   const siteFiles = await readSiteFiles(lookup, realRoot, stylesheetRefsOf, skipped, here);
+  const brandTokens = brandTokenEntries(mergeCssDeclarations(siteFiles.declared));
   if (scripts.size)
     skipped.push(
       `${plural(scripts.size, 'script', 'scripts')} (${named([...scripts])}): the pages are made in SiteOrigin Builder, so the old site’s scripts don’t come with them.`
@@ -731,6 +773,7 @@ export async function readStaticSite(
     pages: out,
     media: media.items,
     skipped,
+    ...(brandTokens.length ? { brandTokens } : {}),
     ...(siteFiles.stylesheets.length || siteFiles.fonts.length || siteFiles.pictures.length
       ? { siteFiles: { stylesheets: siteFiles.stylesheets, fonts: siteFiles.fonts, pictures: siteFiles.pictures } }
       : {})
@@ -751,8 +794,10 @@ async function readSiteFiles(
   linkedBy: Map<string, Set<string>>,
   skipped: string[],
   here: string
-): Promise<{ stylesheets: SiteFile[]; fonts: SiteFile[]; pictures: SiteFile[]; used: Set<string> }> {
+): Promise<{ stylesheets: SiteFile[]; fonts: SiteFile[]; pictures: SiteFile[]; used: Set<string>; declared: CssDeclarations[] }> {
   const stylesheets: SiteFile[] = [];
+  /** Each stylesheet's declared colors and fonts, and the stylesheets it imports (their paths from the top), for ordering them. */
+  const declared = new Map<string, { css: CssDeclarations; imports: string[] }>();
   const fonts: SiteFile[] = [];
   const pictures: SiteFile[] = [];
   const missing: string[] = [];
@@ -762,6 +807,9 @@ async function readSiteFiles(
   const used = new Set<string>();
   const seen = new Set<string>();
   const queue = [...linkedBy.keys()];
+  /** The stylesheets pages link, as against those only another imports, in the order the pages name them. */
+  const linked: string[] = [];
+  const seeds = new Set(queue);
   /** The file at `rel`, as found; else null, its name kept with why. */
   const find = async (rel: string, max: number, gone: string[]): Promise<SiteFile | null> => {
     const segs = segmentsWithin([], rel);
@@ -791,11 +839,20 @@ async function readSiteFiles(
       continue;
     }
     const dir = file.rel.split('/').slice(0, -1);
+    // Its colors and fonts (#5513), read apart from what it uses: a sheet that can't be read for them still comes in.
+    const imported: string[] = [];
+    declared.set(file.rel, { css: readCssDeclarations(css), imports: imported });
+    if (seeds.has(rel)) linked.push(file.rel);
     const refs = stylesheetRefs(css);
+    const conditionally = new Set(refs.conditional);
     for (const r of refs.imports)
       if (isLocal(r)) {
         const segs = segmentsWithin(dir, splitHref(r).path);
-        if (segs) queue.push(segs.join('/'));
+        if (segs) {
+          queue.push(segs.join('/'));
+          // A sheet imported only for a media query is kept, but its colors and fonts are not the site's.
+          if (!conditionally.has(r)) imported.push(segs.join('/'));
+        }
       }
     for (const r of refs.urls) {
       if (!isLocal(r)) continue;
@@ -831,5 +888,17 @@ async function readSiteFiles(
     skipped.push(
       `${plural(past.length, 'more stylesheet, font or picture', 'more stylesheets, fonts and pictures')} (${named(past)}): an import keeps at most ${MAX_SITE_FILES} of each.`
     );
-  return { stylesheets, fonts, pictures, used };
+  // In the order a page applies them: what a stylesheet imports before the stylesheet itself.
+  // Each once, where it is first reached.
+  const ordered: CssDeclarations[] = [];
+  const placed = new Set<string>();
+  const place = (rel: string) => {
+    const sheet = declared.get(rel);
+    if (!sheet || placed.has(rel)) return;
+    placed.add(rel);
+    for (const i of sheet.imports) place(i);
+    ordered.push(sheet.css);
+  };
+  for (const rel of linked) place(rel);
+  return { stylesheets, fonts, pictures, used, declared: ordered };
 }
