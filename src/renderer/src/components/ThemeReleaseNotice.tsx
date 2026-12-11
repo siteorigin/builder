@@ -152,7 +152,7 @@ export function ThemeReleaseNotice() {
         <strong>{label} is available.</strong>
         <span>
           This site uses {shown.from}, and keeps its look until you update it.
-          {catalogue && ` Downloading it from the theme catalog takes ${formatBytes(shown.available.release.size)}.`}
+          {catalogue && ` It’s a ${formatBytes(shown.available.release.size)} download from the theme catalog.`}
         </span>
         {status && (
           <span className={`theme-release-notice-status${failure && !run && !waiting ? ' problem' : ''}`} role="status">
