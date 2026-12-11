@@ -1263,6 +1263,13 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     if (pasting.current) return toast('Pasted images are still being added. Try again once they’re in Assets.', 'info');
     if (opening) setUrlImport({ opening, draft: { text, problems: [] } });
   };
+  // Import from URL asked for from Import or the command menu (#5458): opened once Assets shows, in its own project.
+  const urlAsk = useStore((s) => (s.toolRequest?.tool === 'picture-url' ? s.toolRequest : null));
+  useEffect(() => {
+    if (!urlAsk) return;
+    setState({ toolRequest: null });
+    if (urlAsk.opening === getState().snapshot?.workspaceKey && !importingNow.current) openUrlImport();
+  }, [urlAsk]); // eslint-disable-line react-hooks/exhaustive-deps
   // Files are being written: only once the author has confirmed what comes in, never while they review it.
   const [adding, setAdding] = useState(false);
   const [section, setSection] = useState<Section>('images');

@@ -666,9 +666,11 @@ describe('identifyImport (#3695)', () => {
     expect(await identifyImport(write('sitemap.xml', '<?xml version="1.0"?><urlset></urlset>'))).toMatchObject({
       looks: '“sitemap.xml” looks like an XML file, but not a WordPress export.'
     });
+    // A web page, which Import reads from its site's folder or ZIP file, or by its address (#5458).
     expect(await identifyImport(write('index.html', '<!DOCTYPE html><html><body>Hi</body></html>'))).toEqual({
       kind: 'other',
-      looks: '“index.html” looks like a web page (HTML).'
+      looks: '“index.html” looks like a web page (HTML).',
+      page: true
     });
     expect(await identifyImport(join(FIXTURES, 'markdown', '2019-05-01-open-day.md'))).toEqual({
       kind: 'other',

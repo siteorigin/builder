@@ -43,7 +43,8 @@ import { loadEditor } from '../lib/editor-module';
 import { Field, Modal, Spinner, SwitchRow } from './ui';
 import { DisclosureMark } from './Disclosure';
 import { perfMark, perfMarkAtCommit } from '../lib/perf';
-import { importOnceOpen } from '../lib/wordpress-start-pending';
+import { importOnceOpen, importPlatformOnceOpen } from '../lib/wordpress-start-pending';
+import type { ImportPlatformId } from '@shared/import-routes';
 import { createFromCatalogue, downloadBlockedText, type CatalogueProjectRun } from '../lib/catalogue-project';
 import { formatBytes } from '../lib/storage';
 import { designDownloadsFirst, designKey, type Design, type DesignTheme } from '../lib/design-gallery';
@@ -1072,7 +1073,8 @@ export function NewProjectModal({
   redesign,
   wordpress,
   website,
-  design
+  design,
+  platform
 }: {
   onClose: () => void;
   onCreated?: () => void;
@@ -1082,6 +1084,8 @@ export function NewProjectModal({
   wordpress?: WordPressStart;
   website?: WebsiteStart;
   design?: ChosenDesign;
+  /** The platform Welcome's guide was showing (#5458): the project opens on Import there. */
+  platform?: ImportPlatformId;
 }) {
   const ready = useStore((s) => s.packs.ready);
   if (ready)
@@ -1095,6 +1099,7 @@ export function NewProjectModal({
         wordpress={wordpress}
         website={website}
         design={design}
+        platform={platform}
       />
     );
   return (
@@ -1144,7 +1149,8 @@ function NewProjectForm({
   redesign,
   wordpress,
   website,
-  design
+  design,
+  platform
 }: {
   onClose: () => void;
   onCreated?: () => void;
@@ -1154,6 +1160,8 @@ function NewProjectForm({
   wordpress?: WordPressStart;
   website?: WebsiteStart;
   design?: ChosenDesign;
+  /** The platform Welcome's guide was showing (#5458): the project opens on Import there. */
+  platform?: ImportPlatformId;
 }) {
   const openName = useStore((s) => s.snapshot?.state.site.name ?? '');
   const openTheme = useStore((s) => s.snapshot?.state.site.themeId);
@@ -1536,6 +1544,8 @@ function NewProjectForm({
     if (r.ok && wordpress && r.workspaceKey) importOnceOpen(wordpress.path, r.workspaceKey);
     // So does one made from a website's folder (#4562).
     if (r.ok && website && r.workspaceKey) importOnceOpen(website.path, r.workspaceKey, 'static-site');
+    // And one made from Welcome's guide to other platforms (#5458) opens on Import at the platform it was showing.
+    if (r.ok && platform && !wordpress && !website && r.workspaceKey) importPlatformOnceOpen(platform, r.workspaceKey);
     // The dialog went with the project it was over (the switch happened), so a failure after that is told here.
     if (!live.current) {
       if (!r.ok && r.message) toast(r.message, 'error');

@@ -20,10 +20,12 @@ import {
   CircleAlert,
   ChevronDown,
   Cpu,
+  FileText,
   Folder,
+  FolderInput,
   FolderOpen,
   FolderX,
-  Globe,
+  Import,
   LayoutTemplate,
   Moon,
   PanelsTopLeft,
@@ -53,7 +55,9 @@ import {
 } from './store';
 import { nearbyOffer } from './lib/nearby-project';
 import { damagedReply } from './lib/damaged-project';
-import { dialogFocusClaimed, Disclosure, openDialogs, openRecentDir, Spinner } from './components/ui';
+import { dialogFocusClaimed, Disclosure, Modal, openDialogs, openRecentDir, Spinner } from './components/ui';
+import { ImportRoutes, type RouteHere } from './components/ImportRoutes';
+import type { ImportPlatform, ImportPlatformId, ImportRoute } from '@shared/import-routes';
 import { NewProjectModal, SitePickerModal, TrustProjectModal } from './components/ProjectDialogs';
 import { compactPath, recentGroups, whereLabels } from './lib/recent-places';
 import { SettingsModal } from './panels/SettingsModal';
@@ -70,7 +74,7 @@ import { RecentPreviewIntent } from './lib/recent-preview-intent';
 import { useRecentPicture } from './lib/recent-picture';
 import './Welcome.css';
 import { prefetchKeptPage, releaseKeptPage } from './lib/kept-page';
-import { WORDPRESS_SOURCE_KINDS, WORDPRESS_SOURCE_SHORT, WORDPRESS_SOURCE_WHERE } from '@shared/wordpress-sources';
+import { WORDPRESS_SOURCE_KINDS, WORDPRESS_SOURCE_WHERE } from '@shared/wordpress-sources';
 import { SourceMark } from './components/SourceMark';
 import { droppedProject, isFileDrag } from './lib/welcome-drop';
 import { chosenIn, forgetHandedPath, takeHandedPaths } from './lib/folder-handoff';
@@ -329,11 +333,16 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     wordpress?: WordPressStart;
     website?: WebsiteStart;
     design?: ChosenDesign;
+    platform?: ImportPlatformId;
     seq: number;
   } | null>(null);
   const creatingSeq = useRef(0);
-  const openCreating = (start: { wordpress?: WordPressStart; website?: WebsiteStart; design?: ChosenDesign }) =>
-    setCreating({ ...start, seq: ++creatingSeq.current });
+  const openCreating = (start: {
+    wordpress?: WordPressStart;
+    website?: WebsiteStart;
+    design?: ChosenDesign;
+    platform?: ImportPlatformId;
+  }) => setCreating({ ...start, seq: ++creatingSeq.current });
   // The projects and websites found in a folder dropped here, handed to the app or chosen (#4563), to choose one from.
   const [picking, setPicking] = useState<SiteDiscovery | null>(null);
   // A project to trust before it opens, with the missing entry it was chosen for (Find folder…), if any.
@@ -394,6 +403,9 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   // Set when a filter is cleared, so the status line can say the whole list is back.
   const [cleared, setCleared] = useState(false);
   const openingRef = useRef(false);
+  // The guide to every other platform's ways in (#5458), and the row that opens it, which focus goes back to.
+  const [guide, setGuide] = useState(false);
+  const guideOpener = useRef<HTMLButtonElement>(null);
   // What started an open: it is disabled meanwhile, so focus comes back to it when nothing else has taken over.
   const returnFocus = useRef<HTMLElement | null>(null);
   // The card to move to once a removed one has gone ('' when none are left: the first-run button).
@@ -967,6 +979,42 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   };
 
   /**
+   * What each platform's way in offers on Welcome (#5458): a WordPress file, a Squarespace export and a website's folder
+   * start a project here; the rest are done in a project, which one made from here opens on Import at that platform.
+   */
+  const guideHere = (r: ImportRoute, p: ImportPlatform): RouteHere => {
+    const start = (chooser: typeof WORDPRESS_CHOOSER | typeof WEBSITE_CHOOSER) => () => {
+      // The guide goes first, focus back on the row that opened it, so the chooser gives focus back there too.
+      flushSync(() => setGuide(false));
+      guideOpener.current?.focus();
+      void startFrom(chooser);
+    };
+    if (r.way === 'wordpress-file')
+      return { actions: [{ label: 'Choose the file…', icon: <FileText aria-hidden="true" />, run: start(WORDPRESS_CHOOSER) }] };
+    if (r.way === 'site-folder')
+      return {
+        ...(r.chooses !== 'folder'
+          ? { note: `For ${r.chooses === 'file' ? 'its' : 'a'} ZIP file, unzip it first, then choose the folder it makes.` }
+          : {}),
+        actions: [{ label: 'Choose the folder…', icon: <FolderOpen aria-hidden="true" />, run: start(WEBSITE_CHOOSER) }]
+      };
+    // The rest are done in a project: one made from here opens on Import at this platform, its ways in shown again.
+    return {
+      note: 'This is done in a project. Start one, and it opens on Import at these steps.',
+      actions: [
+        {
+          label: `Start a project for ${p.mark ? p.name : 'it'}…`,
+          icon: <Plus aria-hidden="true" />,
+          run: () => {
+            setGuide(false);
+            openCreating({ platform: p.id });
+          }
+        }
+      ]
+    };
+  };
+
+  /**
    * Start from a WordPress site (#3698), or from a website folder (#4562): the author chooses a file or a folder, and one
    * Import reads as a WordPress site, or as a plain website, opens New project to make the project it starts. Anything else is said, with Welcome as it was.
    */
@@ -1148,16 +1196,14 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
             </h2>
             <Tooltip state={`Starts a project from ${WORDPRESS_SOURCE_KINDS}. ${WORDPRESS_SOURCE_WHERE}`} side="right" offset={18}>
               <button
-                className="welcome-action two-line"
+                className="welcome-action"
                 disabled={!!opening}
                 aria-busy={opening === WORDPRESS_CHOOSER || undefined}
                 onClick={() => void startFrom(WORDPRESS_CHOOSER)}
               >
                 {opening === WORDPRESS_CHOOSER ? <Spinner decorative /> : <SourceMark source="wordpress" className="ico" />}
-                <span className="label">
-                  WordPress site…
-                  <span className="sub">{opening === WORDPRESS_CHOOSER ? 'Choosing a file…' : WORDPRESS_SOURCE_SHORT}</span>
-                </span>
+                <span className="label">WordPress site…</span>
+                {opening === WORDPRESS_CHOOSER && <span className="busy">Choosing a file…</span>}
               </button>
             </Tooltip>
             {/* A plain website's folder (#4562): its pages and pictures, the folder itself left as it is. */}
@@ -1167,18 +1213,33 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
               offset={18}
             >
               <button
-                className="welcome-action two-line"
+                className="welcome-action"
                 disabled={!!opening}
                 aria-busy={opening === WEBSITE_CHOOSER || undefined}
                 onClick={() => void startFrom(WEBSITE_CHOOSER)}
               >
-                {opening === WEBSITE_CHOOSER ? <Spinner decorative /> : <Globe className="ico" aria-hidden="true" />}
-                <span className="label">
-                  Website folder…
-                  <span className="sub">
-                    {opening === WEBSITE_CHOOSER ? 'Choosing a folder…' : 'Pages and pictures of a plain HTML site'}
-                  </span>
-                </span>
+                {opening === WEBSITE_CHOOSER ? <Spinner decorative /> : <FolderInput className="ico" aria-hidden="true" />}
+                <span className="label">Website folder…</span>
+                {opening === WEBSITE_CHOOSER && <span className="busy">Choosing a folder…</span>}
+              </button>
+            </Tooltip>
+            {/* Every other platform's ways in (#5458), the Import dialog's own list: those a new project starts from are
+                chosen there, and the rest say what to do once a project is open. */}
+            <Tooltip
+              state="How content on Squarespace, Webflow, Ghost, Framer or Notion, in Markdown, or in a CMS, sheet or feed comes in: copied once, or kept in sync"
+              side="right"
+              offset={18}
+            >
+              <button
+                ref={guideOpener}
+                className="welcome-action"
+                data-testid="welcome-import-more"
+                disabled={!!opening}
+                aria-haspopup="dialog"
+                onClick={() => setGuide(true)}
+              >
+                <Import className="ico" aria-hidden="true" />
+                <span className="label">More ways to import…</span>
               </button>
             </Tooltip>
           </section>
@@ -1548,6 +1609,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
           />
         </Suspense>
       )}
+      {guide && !covered && <ImportGuide opener={guideOpener.current} onClose={() => setGuide(false)} here={guideHere} />}
       {/* Drawn over the window, not inside Welcome: they go with it while the outline covers it, a project having
           arrived from them (or, from a card, before either could have been asked for). */}
       {creating && !covered && (
@@ -1556,6 +1618,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
           wordpress={creating.wordpress}
           website={creating.website}
           design={creating.design}
+          platform={creating.platform}
           onClose={() => setCreating(null)}
         />
       )}
@@ -1704,4 +1767,34 @@ function useMediaMatch(query: string): boolean {
     return () => list.removeEventListener('change', update);
   }, [query]);
   return matches;
+}
+
+/**
+ * Welcome's guide to every other platform (#5458): the Import dialog's list of platforms, each opening to how what is
+ * there comes in, with a project started for the ways that need one.
+ */
+function ImportGuide({
+  opener,
+  onClose,
+  here
+}: {
+  opener: HTMLElement | null;
+  onClose: () => void;
+  here: (route: ImportRoute, platform: ImportPlatform) => RouteHere;
+}) {
+  return (
+    <Modal
+      title="More ways to import"
+      icon={<Import aria-hidden="true" />}
+      onClose={onClose}
+      opener={opener}
+      footer={
+        <button type="button" className="btn" onClick={onClose}>
+          Close
+        </button>
+      }
+    >
+      <ImportRoutes title={null} here={here} className="welcome-import-guide" />
+    </Modal>
+  );
 }

@@ -230,7 +230,7 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609, #2719)', { ti
       expect(await page.locator('.pages-head-options').getAttribute('aria-expanded')).toBe('true');
       expect(await item(page).textContent()).toContain('Import…');
       expect(await item(page).textContent()).toContain(
-        'A WordPress export’s pages, or a website folder’s, come in as pages of the site; an export’s posts go into Posts'
+        'A one-time copy of another site’s pages, from its export, folder or ZIP file, or a published page’s address. An export’s posts go into Posts.'
       );
       await item(page).click();
       await importDialog(page).waitFor();
@@ -301,15 +301,14 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609, #2719)', { ti
       async (page) => {
         await options(page).click();
         expect(await item(page).textContent()).toContain(
-          'A WordPress export’s pages, or a website folder’s, come in as pages of the site; an export’s posts go into Journal'
+          'A one-time copy of another site’s pages, from its export, folder or ZIP file, or a published page’s address. An export’s posts go into Journal.'
         );
         await item(page).click();
         await importDialog(page).waitFor();
         expect(await importDialog(page).getByText('goes into the site’s pages, and any posts into Journal').count()).toBe(1);
-        const formats = await importDialog(page).locator('.import-dialog-formats').textContent();
-        expect(formats).toContain('Its pages come in as pages of the site.');
-        expect(formats).not.toContain('left out');
-        expect(formats).toContain('They come in as posts in Journal.');
+        // What the drop area takes, an export's pages among it (#5458).
+        const takes = await importDialog(page).getByTestId('import-takes').textContent();
+        expect(takes).toBe('A WordPress export, database dump or backup, a folder of Markdown posts, or a website’s folder or ZIP file.');
       },
       createStarterState('journal', 'Kitchen notes', false)
     ));

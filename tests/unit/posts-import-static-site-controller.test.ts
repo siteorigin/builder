@@ -140,8 +140,11 @@ describe('importing a plain website’s folder through the controller (#4562)', 
     const key = () => c.snapshot()!.workspaceKey;
     // A collection takes no website: its pages are the site's.
     const refused = await c.reviewContentImport(key(), { collectionId: null }, { path: site });
-    expect(refused).toMatchObject({ ok: false });
-    expect((refused as { message: string }).message).toMatch(/looks like a website’s folder.*Import… in Pages’ options/);
+    // Said with the site's Import, which the dialog offers to open with the folder (#5458).
+    expect(refused).toMatchObject({ ok: false, elsewhere: { to: 'site', path: site } });
+    expect((refused as { message: string }).message).toMatch(
+      /looks like a website’s folder\. Its pages are imported into the site as its pages\./
+    );
 
     const r = await c.reviewContentImport(key(), { collectionId: null, pages: true }, { path: site });
     if (!r.ok || r.kind !== 'posts') throw new Error(JSON.stringify(r));
@@ -354,7 +357,10 @@ describe('importing a Webflow code export’s ZIP file through Pages (#5391)', {
     const key = () => c.snapshot()!.workspaceKey;
     // A collection takes no website: its pages are the site's.
     const refused = await c.reviewContentImport(key(), { collectionId: null }, { path: zip });
-    expect((refused as { message: string }).message).toMatch(/looks like a website’s ZIP file.*Import… in Pages’ options/);
+    expect(refused).toMatchObject({ ok: false, elsewhere: { to: 'site', path: zip } });
+    expect((refused as { message: string }).message).toMatch(
+      /looks like a website’s ZIP file\. Its pages are imported into the site as its pages\./
+    );
     expect(extractedFolders()).toEqual([]);
 
     const r = await c.reviewContentImport(key(), { collectionId: null, pages: true }, { path: zip });

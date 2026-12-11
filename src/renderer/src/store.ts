@@ -153,6 +153,8 @@ import type { CanvasDraftOffer } from './lib/canvas-drafts';
 import { chosenLeftTab, previewPutsPanelsAway, type PreviewPanels } from './lib/preview-panels';
 import { asksForPanel, focusWritingShown, focusWritingTarget, type FocusWriting } from './lib/focus-writing';
 import type { ContentRequest, ContentReturn } from './lib/entry-source';
+import type { ImportPlatformId, RouteWay } from '@shared/import-routes';
+
 import type { NewEntryDraft } from './lib/new-entry';
 import { perfCount, perfMark, perfOn, perfSelector } from './lib/perf';
 import type { HostingRunView } from './lib/hosting-run';
@@ -169,6 +171,15 @@ import { hasRoom, liveFor, type RelayClock } from './lib/live-session';
 import { appliedCount, guestUndo } from './lib/history-steps';
 import { createTransport } from './lib/transport';
 import { createMemoryRelease } from './lib/release-memory';
+
+/** One of the narrower import tools, opened where it lives (see `toolRequest`). */
+export type ImportTool = 'figma' | 'picture-url' | 'tokens';
+export interface ImportToolRequest {
+  tool: ImportTool;
+  opening: string;
+  /** Each request its own, so one asked again is taken again. */
+  seq: number;
+}
 
 /**
  * Words of a post's text: the paragraph or list item they are in (by block and item, as the writer draws them), where
@@ -327,6 +338,9 @@ export type Modal =
       target: ContentImportTarget;
       /** What asked for Import, which focus goes back to. */ opener?: HTMLElement | null;
       /** A backup it opens asking the password of (#3709): Welcome's, read before Import was open. */ password?: BackupPasswordAsk;
+      /** The platform whose ways in it opens showing (#5458): one searched for by name in the command menu. */ platform?: ImportPlatformId;
+      /** A file or folder to read as it opens: one another Import read and found is imported here (#5458). */ first?: { path: string };
+      /** The route of `platform` another Import handed over for (#5458): its first action takes focus. */ way?: RouteWay;
     }
   | {
       kind: 'import-site';
@@ -619,6 +633,11 @@ export interface State {
    * its file, and the opening the creation made, the only one that takes it; `reading` while it is read.
    */
   wordpressImport: { path: string; opening: string; reading?: true; kind?: 'static-site' } | null;
+  /**
+   * A project made from Welcome's guide to other platforms (#5458): it opens on Import at that platform, its ways in
+   * shown, once its editor is free (lib/wordpress-start.ts usePlatformStart).
+   */
+  platformStart: { opening: string; platform: ImportPlatformId } | null;
   /** The Recent projects entry that dialog last removed, for Welcome to read its list again. */
   removedRecent: { dir: string } | null;
   /** When the opening on its way began (performance.now()): the click on a recent project, or the project's arrival for
@@ -707,6 +726,12 @@ export interface State {
    * in the opening it was asked in. A jump's new entry is begun as one (newEntry) instead.
    */
   contentRequest: ContentRequest | null;
+  /**
+   * A narrower import tool asked for from Import or the command menu (#5458): Insert's Import from Figma, Assets' Import
+   * from URL, or Site styles' Import tokens. The panel that has the tool opens it once it shows, in the opening it was
+   * asked in, and lets the request go.
+   */
+  toolRequest: ImportToolRequest | null;
   /**
    * A new entry being named in Content (#4078), whichever of its forms shows it, the sidebar's or the main list's
    * (lib/new-entry). Kept while Content is left, so its title is never lost; never saved.
@@ -1349,6 +1374,7 @@ const live = create<State>((set) => ({
   damagedProject: null,
   repairedOpen: null,
   wordpressImport: null,
+  platformStart: null,
   removedRecent: null,
   openingSince: null,
   openingPage: false,
@@ -1373,6 +1399,7 @@ const live = create<State>((set) => ({
   postOpening: null,
   contentReturn: null,
   contentRequest: null,
+  toolRequest: null,
   newEntry: null,
   entryListShown: null,
   entryTableShown: null,

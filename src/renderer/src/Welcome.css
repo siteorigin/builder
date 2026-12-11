@@ -145,25 +145,6 @@
   .welcome-side .welcome-action .kbd[data-keys='words'] {
     letter-spacing: 0;
   }
-  /* A row with a line under its name (an import source: the kinds of file it takes). The icon stays on the name's line. */
-  .welcome-side .welcome-action.two-line {
-    align-items: flex-start;
-    padding-block: 7px;
-  }
-  .welcome-side .welcome-action.two-line > :is(.ico, .spinner) {
-    margin-top: 1px;
-  }
-  .welcome-side .welcome-action.two-line .label {
-    white-space: normal;
-  }
-  .welcome-side .welcome-action .sub {
-    display: block;
-    font-size: 12px;
-    font-weight: 400;
-    line-height: 16px;
-    color: var(--text-3);
-  }
-
   /* With recent projects, New project is the screen's one primary action: the accent's fill, a little taller and set
      apart from the rows under it, without a glow, so the newest project keeps the first glance. Enabled only: waiting
      draws it as the rows are. Its ring is drawn outside, where the fill would hide one inside. */

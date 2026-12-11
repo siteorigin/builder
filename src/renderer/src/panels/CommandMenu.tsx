@@ -83,6 +83,8 @@ import {
   PanelTop,
   LockOpen,
   FileDown,
+  Frame,
+  ImageDown,
   ZoomIn,
   ZoomOut,
   Scan,
@@ -128,8 +130,11 @@ import {
   openAddPage,
   importIntoSite,
   importReadBusy,
+  openImportTool,
   IMPORT_READ_BUSY
 } from '../lib/actions';
+import { IMPORT_PLATFORMS } from '@shared/import-routes';
+import { SourceMark } from '../components/SourceMark';
 import { showProjectTasks } from '../lib/project-tasks';
 import { editHeaderMenu } from '../lib/edit-header-menu';
 import { shellMenus } from '@engine/tree';
@@ -314,7 +319,8 @@ const LOCKED_INSERTS = 3;
 /** The commands that preview at a preset width, by the preset's name: Wide desktop, Desktop, Tablet and Phone. */
 const isPresetCommand = (id: string) => Object.hasOwn(VIEWPORT_PRESETS, id);
 /** Showing a panel and previewing at a width are a click away in the window: at rest they are found by name. */
-const restLeftOut = (id: string) => id.startsWith('panel:') || isPresetCommand(id);
+// A platform's ways in, and each narrower import tool (#5458), are found by name: a row each would bury the rest.
+const restLeftOut = (id: string) => id.startsWith('panel:') || id.startsWith('import:') || isPresetCommand(id);
 /** Collections and entries listed before a Show more row, so a large archive leaves the rest of the results in reach. */
 const CONTENT_ROWS = 8;
 /** A page row whose title and address cannot share one line without cutting the title: the address moves under it. */
@@ -983,15 +989,71 @@ export function CommandMenu() {
         icon: <LayoutTemplate />,
         run: () => sendCommand('browse-themes')
       },
-      // The one Import dialog (#3695) with no destination chosen: what it reads says where it goes (#3697).
+      // The one Import dialog (#3695) for the whole site: what it reads says where it goes (#3697), and beside it every
+      // platform's ways in (#5458).
       {
         id: 'import',
         label: 'Import…',
-        keywords: 'wordpress export xml markdown folder posts pages spreadsheet csv json records bring in',
+        keywords:
+          'wordpress export xml markdown folder posts pages website html zip page address url spreadsheet csv json records bring in migrate move connect',
         action: 'Choose a file or folder to import',
         group: 'Project',
         icon: <FileDown />,
         run: () => void importIntoSite()
+      },
+      // Each platform an author may be moving from, by name (#5458): Import opens with its ways in shown and focused. Its
+      // name says what it does: a connection, a one-time copy, or (with both) bringing it in; its summary says which.
+      ...IMPORT_PLATFORMS.map((p) => {
+        const name = p.mark ? p.name : `${p.name[0].toLowerCase()}${p.name.slice(1)}`;
+        const keeps = new Set(p.routes.map((r) => r.keeps));
+        const how = keeps.size > 1 ? 'the ways in from' : keeps.has('sync') ? 'how to connect to' : 'how to import from';
+        return {
+          id: `import:${p.id}`,
+          label: keeps.size > 1 ? `Bring in from ${name}…` : keeps.has('sync') ? `Connect to ${name}…` : `Import from ${name}…`,
+          detail: p.summary,
+          keywords: `${p.keywords} import connect migrate move bring in`,
+          action: `Show ${how} ${name}`,
+          group: 'Project',
+          icon: p.mark ? <SourceMark source={p.mark} /> : <FileDown />,
+          run: () => void importIntoSite(p.id)
+        };
+      }),
+      // The narrower import tools (#5458), each opened where it lives.
+      {
+        id: 'import:figma',
+        label: 'Import a Figma frame…',
+        keywords: 'figma frame design link json section elements',
+        action: 'Open Import from Figma in Insert',
+        group: 'Project',
+        icon: <Frame />,
+        run: () => openImportTool('figma')
+      },
+      {
+        id: 'import:webflow-paste',
+        label: 'Paste a Webflow section…',
+        keywords: 'webflow designer section copy paste xscp',
+        action: 'Open Paste from Webflow',
+        group: 'Project',
+        icon: <ClipboardPaste />,
+        run: () => setState({ modal: { kind: 'webflow-paste', opener: dialogOpener() } })
+      },
+      {
+        id: 'import:tokens',
+        label: 'Import design tokens…',
+        keywords: 'tokens dtcg figma variables style dictionary colors fonts json',
+        action: 'Choose a design tokens file for Site styles',
+        group: 'Project',
+        icon: <Palette />,
+        run: () => openImportTool('tokens')
+      },
+      {
+        id: 'import:picture-url',
+        label: 'Import pictures by address…',
+        keywords: 'image images picture photo url address web link download assets',
+        action: 'Open Import from URL in Assets',
+        group: 'Project',
+        icon: <ImageDown />,
+        run: () => openImportTool('picture-url')
       },
       {
         id: 'openproject',
@@ -1653,7 +1715,10 @@ export function CommandMenu() {
     if (c.id === 'inspector') return inspecting ? 'Already open' : undefined;
     if ((c.id === 'newpage' || c.id === 'newcode') && readOnly) return 'Read-only';
     // The files an import reads are the project's own computer's (#1964); one read at a time (#3691).
-    if (c.id === 'import')
+    if (c.id === 'import:webflow-paste' || c.id === 'import:picture-url') return readOnly ? 'Read-only' : undefined;
+    if (c.id === 'import:figma' || c.id === 'import:tokens')
+      return remote || role !== null ? 'Not in a live session' : readOnly ? 'Read-only' : undefined;
+    if (c.id === 'import' || c.id.startsWith('import:'))
       return remote || role !== null ? 'Not in a live session' : readOnly ? 'Read-only' : importBusy ? IMPORT_READ_BUSY : undefined;
     if (c.id === 'paste') return !editing ? 'Edit mode only' : !pasteable ? 'Nothing copied' : readOnly ? 'Read-only' : undefined;
     return undefined;

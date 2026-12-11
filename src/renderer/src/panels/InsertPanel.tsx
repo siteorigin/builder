@@ -1494,6 +1494,14 @@ export function InsertPanel() {
   const guest = useStore(isRemoteShell);
   // A live session's viewer browses Insert but adds nothing: no paste from Webflow or of HTML for them.
   const viewerOnly = useStore((s) => shellRole(s) === 'viewer');
+  // Import from Figma asked for from Import or the command menu (#5458): opened once Insert shows, in its own project.
+  const figmaAsk = useStore((s) => (s.toolRequest?.tool === 'figma' ? s.toolRequest : null));
+  useEffect(() => {
+    if (!figmaAsk) return;
+    setState({ toolRequest: null });
+    const now = getState().snapshot;
+    if (now && figmaAsk.opening === now.workspaceKey && !guest && !now.readOnly) setFigmaFor(now.workspaceKey);
+  }, [figmaAsk]); // eslint-disable-line react-hooks/exhaustive-deps
   const themeScope = snap ? `${snap.workspaceKey}\u0000${snap.state.site.themeId}` : '';
   const offered = useMemo(() => (snap ? insertThemes(snap.state, guest) : []), [snap?.state.site.themeId, packs, guest]); // eslint-disable-line react-hooks/exhaustive-deps
   const themeItems = useMemo(

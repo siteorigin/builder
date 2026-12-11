@@ -39,6 +39,7 @@ import {
   toast,
   undoAction,
   useStore,
+  type ImportTool,
   type Modal,
   type PostTextAt,
   type RemoteAiPin,
@@ -47,7 +48,8 @@ import {
 } from '../store';
 import { findTheme } from '@catalogue/index';
 import { focusWritingShown } from './focus-writing';
-import { activeWorkspace, canvasCovered, panelAfter, workspaceFor } from './workspace';
+import { activeWorkspace, canvasCovered, panelAfter, viewChoice, workspaceFor } from './workspace';
+import type { ImportPlatformId } from '@shared/import-routes';
 import { assetsExpandedShown } from './asset-view';
 import { designVariationsShown, familyMembers, familyOf, hasBranches, sameCanvasView } from './design-variations';
 import { focusInspector } from './inspector-focus';
@@ -3337,9 +3339,11 @@ function chatUnavailable(o: EditorOpening): string | null {
 
 /**
  * Import into the open project from the File menu's Import…, the command menu, the app menu or Content's empty state
- * (#3776, #3697), which opens the one Import dialog (#3695) for Posts: the entry open in the writer is saved first, then the
- * author drops or chooses the export or folder, which Import tells apart by what it holds, and reviews what it would
- * import before anything is. A project that can't be changed says so.
+ * (#3776, #3697), which opens the one Import dialog (#3695) for the whole site (#5458): every format it reads and a
+ * published page's address, a site's pages going into its pages and posts into the blog, with every platform's ways in
+ * beside them, `platform`'s open (one searched for in the command menu). The entry open in the writer is saved first,
+ * then the author drops or chooses the export or folder, which Import tells apart by what it holds, and reviews what it
+ * would import before anything is. A project that can't be changed says so.
  */
 let siteImporting = false;
 /** Why Import can't open while an import's file is still being read for its review (#3691). */
@@ -3349,7 +3353,7 @@ export const importReadBusy = (): boolean => {
   const s = getState();
   return !!s.postRead && s.postRead.opening === s.snapshot?.workspaceKey;
 };
-export async function importIntoSite() {
+export async function importIntoSite(platform?: ImportPlatformId) {
   const snap = getState().snapshot;
   // One at a time, while the entry being written is saved.
   if (!snap || siteImporting) return;
@@ -3364,10 +3368,30 @@ export async function importIntoSite() {
       return toast('The entry you are writing has a change that is not saved yet. See the note beside it.', 'error');
     // Loaded once asked for, so this module never loads the dialog's components.
     const { openImport } = await import('../panels/ImportDialog');
-    openImport({ collectionId: null }, opening, opener);
+    openImport({ collectionId: null, pages: true }, opening, opener, undefined, platform);
   } finally {
     siteImporting = false;
   }
+}
+
+/**
+ * Open one of the narrower import tools where it lives (#5458), from Import's list of them or the command menu: Import
+ * from Figma in Insert, Import from URL in Assets, Import tokens in Site styles. The panel is shown, and opens the tool
+ * once it does (`toolRequest`). Whatever dialog asked goes first.
+ */
+let toolSeq = 0;
+export function openImportTool(tool: ImportTool) {
+  const s = getState();
+  const opening = s.snapshot?.workspaceKey;
+  if (!opening) return;
+  if (s.snapshot?.readOnly) return toast(s.snapshot.readOnly.reason, 'info');
+  const toolRequest = { tool, opening, seq: ++toolSeq };
+  if (tool === 'tokens') {
+    setState({ modal: null, toolRequest });
+    openSiteStyles();
+    return;
+  }
+  setState({ modal: null, toolRequest, ...viewChoice(getState(), tool === 'figma' ? 'insert' : 'assets') });
 }
 
 /**

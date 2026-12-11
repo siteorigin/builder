@@ -3810,7 +3810,19 @@ export type ContentImportResult =
   | { ok: true; kind: 'posts'; preview: PostImportPreview }
   | { ok: true; kind: 'records'; collectionId: string; table: RecordTable }
   | { ok: true; kind: 'sites'; choice: ImportSiteChoice }
-  | { ok: false; message?: string; password?: BackupPasswordAsk };
+  | { ok: false; message?: string; password?: BackupPasswordAsk; elsewhere?: ImportElsewhere; offers?: ImportOffer[] };
+
+/** Another way to bring in what Import was given, here (#5458): a website's folder or ZIP file, or a page's address. */
+export type ImportOffer = 'folder' | 'zip';
+
+/**
+ * Where what Import read is imported instead, said with its message (#5458): the whole site (a website's pages, a single
+ * web page's site) or a collection of records. With `path`, what was read, which Import there reads again as it opens.
+ */
+export interface ImportElsewhere {
+  to: 'site' | 'records';
+  path?: string;
+}
 
 /** A collection saved as a spreadsheet (see exportCollectionCsv): where, and how many entries it holds. */
 export interface CollectionCsvResult {

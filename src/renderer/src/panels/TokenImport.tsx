@@ -16,7 +16,7 @@ import { colorSchemeMode } from '@shared/color-scheme';
 import { getTheme } from '@catalogue/index';
 import { reviewStylePreset } from '../lib/project-worker/queries/style-preset';
 import { sameProject, useProjectAnswer, useShownProject } from '../lib/project-worker/use-answer';
-import { api, commitOps, toast, undoAction, useStore } from '../store';
+import { api, commitOps, getState, setState, toast, undoAction, useStore } from '../store';
 import { Modal } from '../components/ui';
 import { PlanReview } from './PresetReview';
 import './PersonalStyles.css';
@@ -365,6 +365,13 @@ export function TokenImport({ state, say, disabled }: { state: ProjectState; say
     setChoosing(false);
     setFile(null);
   };
+  // Import tokens asked for from Import or the command menu (#5458): its file is chosen once Site styles shows it.
+  const ask = useStore((s) => (s.toolRequest?.tool === 'tokens' ? s.toolRequest : null));
+  useEffect(() => {
+    if (!ask) return;
+    setState({ toolRequest: null });
+    if (ask.opening === getState().snapshot?.workspaceKey && !disabled && !choosing) void choose();
+  }, [ask]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <>
       <button type="button" className="btn btn-sm" disabled={disabled || choosing} onClick={() => void choose()} data-token-import-open>

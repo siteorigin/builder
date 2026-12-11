@@ -226,6 +226,8 @@ const pagesMayCome = (state: ProjectState, to: ImportDestination) =>
 /** A review's read of a backup that is protected by a password, read with none or the wrong one (#3709). */
 type Locked = { ok: false; locked: { wrong: boolean } };
 const isLocked = (r: PostImportReviewResult | SitesToChoose | Locked): r is Locked => !r.ok && 'locked' in r;
+/** Whether the project has a collection of records for a spreadsheet or JSON file to be imported into. */
+const hasRecords = (state: ProjectState) => Object.values(state.collections).some((c) => collectionKind(c.settings) === 'structured');
 
 /** The menus an import puts in the header and footer (#3706), by the ID of the menu the review offered for each. */
 type MenuChoice = NonNullable<PostImportChoices['menus']>;
@@ -547,23 +549,41 @@ export class PostsImport {
     if (kind.kind === 'static-site' && kind.zip && seen !== this.unseen) return { ok: false };
     const c = into();
     const records = !target.pages && !!c && collectionKind(c.settings) === 'structured';
+    // One web page (#5458): what Import reads is its site's folder or ZIP file, or its published address, and only for
+    // the whole site, which the dialog offers to open instead: reading the page there again, to say the same with its
+    // site's ways in beside it.
+    if (kind.kind === 'other' && kind.page)
+      return target.pages
+        ? {
+            ok: false,
+            message: `${kind.looks} Import reads its website’s folder (the one with its index.html) or ZIP file, or the page by its published address.`,
+            offers: ['folder', 'zip']
+          }
+        : {
+            ok: false,
+            message: `${kind.looks} A website’s pages, or one page by its published address, are imported into the site as its pages.`,
+            elsewhere: { to: 'site', path }
+          };
     if (kind.kind === 'other')
       return {
         ok: false,
         message: `${kind.looks} ${kind.instead ?? (records ? 'Import takes a spreadsheet (.csv) or JSON file of records here.' : target.pages ? 'Import takes a WordPress export, database dump or backup, a folder of Markdown posts, or a website’s folder or ZIP file, here.' : 'Import takes a WordPress export, database dump or backup, or a folder of Markdown posts, here.')}`
       };
-    // A plain website's pages (#4562) are the site's: they come in from Pages, never into a collection.
+    // A plain website's pages (#4562) are the site's: they come in for the whole site, never into a collection, and the
+    // dialog offers to read it there (#5458).
     if (kind.kind === 'static-site' && !target.pages)
       return {
         ok: false,
-        message: `“${basename(path)}” looks like a website’s ${kind.zip ? 'ZIP file' : 'folder'}. Its pages are imported as pages of the site: choose Import… in Pages’ options.`
+        message: `“${basename(path)}” looks like a website’s ${kind.zip ? 'ZIP file' : 'folder'}. Its pages are imported into the site as its pages.`,
+        elsewhere: { to: 'site', path }
       };
     if (kind.kind === 'records') {
       const what = `“${basename(path)}” looks like ${kind.format === 'json' ? 'a JSON file' : 'a spreadsheet'} of records.`;
       if (!records || !c)
         return {
           ok: false,
-          message: `${what} Records are imported into a collection of records: choose Import… in its options in Content.`
+          message: `${what} Records are imported into a collection of records${hasRecords(s.state) ? '' : ': make one in Content, then choose Import… in its options'}.`,
+          elsewhere: { to: 'records', path }
         };
       const r = await this.peers.sources.readRecordFile(opening, c.settings.id, path, kind.format);
       return gone() ?? (r.ok ? { ok: true, kind: 'records', collectionId: c.settings.id, table: r.table } : r);
