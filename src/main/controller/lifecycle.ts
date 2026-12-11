@@ -2915,8 +2915,9 @@ export class ProjectLifecycle {
     // working copy keeps its own name through them (#176).
     let listedName = projectDisplayName(session.state);
     // The releases the recent list records for it, kept as the project's lock changes (#5350, #5352).
+    // The releases it moved off too (#5353): one added while a write is under way is written after it.
     const pinKey = () =>
-      lockPins(session.state)
+      [...lockPins(session.state), { id: '', digest: '' }, ...session.releasesMovedOff()]
         .map((pin) => `${pin.id}\n${pin.digest}`)
         .join('\n');
     let listedPin = pinKey();
@@ -2930,7 +2931,7 @@ export class ProjectLifecycle {
         .then(async () => {
           while (pinKey() !== listedPin) {
             const recorded = pinKey();
-            await setRecentThemeReleases(session.dir, lockPins(session.state));
+            await setRecentThemeReleases(session.dir, lockPins(session.state), session.releasesMovedOff());
             listedPin = recorded;
           }
         })
@@ -6406,7 +6407,7 @@ export class ProjectLifecycle {
       // for another project. A list that cannot be saved never stops the close.
       if (!s.readOnly) await renameRecent(s.dir, projectDisplayName(s.state), editsWaiting).catch(() => undefined);
       // And with the releases it uses now (#5350, #5352), whatever a write while it was open left recorded.
-      if (!s.readOnly) await setRecentThemeReleases(s.dir, lockPins(s.state)).catch(() => undefined);
+      if (!s.readOnly) await setRecentThemeReleases(s.dir, lockPins(s.state), s.releasesMovedOff()).catch(() => undefined);
     } finally {
       // The next project loads its own workspace state, or starts empty. Nothing of this one is kept for guests (the
       // live session has ended, which let go of it too).

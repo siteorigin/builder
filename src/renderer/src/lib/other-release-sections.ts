@@ -24,11 +24,12 @@ export interface OtherReleaseSections {
 export function otherReleaseSections(state: Pick<ProjectState, 'components' | 'themeLock'>, updates: ThemeUpdates): OtherReleaseSections {
   const out: OtherReleaseSections = { updatable: [], held: [] };
   for (const def of otherReleaseDefinitions(state)) {
-    if (updates.available.some((u) => u.id === def.id)) {
+    // A section of the site's own theme updates with the newer release offered whole (#5353), or stays, as it says.
+    if (updates.available.some((u) => u.id === def.id) || updates.release?.available.some((u) => u.id === def.id)) {
       out.updatable.push({ id: def.id, name: def.name });
       continue;
     }
-    const kept = updates.kept.find((k) => k.id === def.id);
+    const kept = updates.kept.find((k) => k.id === def.id) ?? updates.release?.kept.find((k) => k.id === def.id);
     // otherReleaseDefinitions found it from a first-party theme loaded now.
     const theme = findTheme(def.provenance?.pack ?? '');
     const release = theme ? `${theme.name} ${theme.version}` : 'The release installed';

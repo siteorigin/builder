@@ -138,6 +138,36 @@ describe('the releases recent projects record', () => {
     expect((await settings.recentThemeReleases()).pins).toEqual([]);
   });
 
+  it('keeps the releases a project moved off while it is listed, beside the one its lock names (#5353)', async () => {
+    // Moved from Studio 1.0.0 (a) to 1.1.0 (b): its lock names b, and its Undo puts a back.
+    const dir = await listed('moved', { id: 'studio', digest: D('b') }, { id: 'studio', version: '1.1.0', digest: D('b') });
+    await settings.setRecentThemeReleases(dir, [{ id: 'studio', digest: D('b') }], [{ id: 'studio', digest: D('a') }]);
+    expect((await settings.recentThemeReleases()).pins).toEqual([
+      { id: 'studio', digest: D('b') },
+      { id: 'studio', digest: D('a') }
+    ]);
+    // A later opening that moved off nothing, or wrote before it knew of a, never takes a away.
+    await settings.addRecent(dir, 'moved', 'moved', undefined, [{ id: 'studio', digest: D('b') }]);
+    await settings.setRecentThemeReleases(dir, [{ id: 'studio', digest: D('b') }], []);
+    expect((await settings.recentThemeReleases()).pins).toContainEqual({ id: 'studio', digest: D('a') });
+    // One it moves off next is added.
+    writeFileSync(
+      join(dir, 'siteorigin', 'theme-lock.json'),
+      JSON.stringify({ schemaVersion: 1, theme: { id: 'studio', version: '1.2.0', digest: D('c') } })
+    );
+    await settings.setRecentThemeReleases(dir, [{ id: 'studio', digest: D('c') }], [{ id: 'studio', digest: D('b') }]);
+    expect((await settings.recentThemeReleases()).pins.map((p) => p.digest).sort()).toEqual([D('a'), D('b'), D('c')]);
+    // Never shown with the recent list.
+    expect((await settings.recents()).some((r) => 'historyReleases' in r)).toBe(false);
+    // Moved to another folder: they go with it.
+    const moved = join(root, 'moved-here');
+    rmSync(dir, { recursive: true });
+    mkdirSync(join(moved, 'siteorigin'), { recursive: true });
+    writeFileSync(join(moved, 'siteorigin.project.json'), '{}');
+    await settings.addRecent(moved, 'moved', 'moved', dir, []);
+    expect((await settings.recentThemeReleases()).pins.map((p) => p.digest).sort()).toEqual([D('a'), D('b')]);
+  });
+
   it('settles nothing when the settings file couldn’t be read', async () => {
     await listed('one', { id: 'studio', digest: D('a') }, { id: 'studio', version: '1.0.0', digest: D('a') });
     writeFileSync(join(env.userData, 'settings.json'), '{ damaged');

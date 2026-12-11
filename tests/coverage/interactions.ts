@@ -2730,6 +2730,28 @@ export const INTERACTIONS: Interaction[] = [
       { missing: 'The test opens Project health from the status bar; the command menu’s Project health… is not taken', owner: 'styles' }
     ]
   },
+  {
+    id: 'styles.theme-release-update',
+    area: 'styles',
+    intent: 'Move a project to a newer release of its theme',
+    start: 'A project made with Studio 1.0.0, with Studio 1.1.0 installed since',
+    routes: ['status:Project health', 'dialog:Project health › Update to {release}'],
+    outcome:
+      'The project keeps its look once the newer release installs; Project health offers the release, saying what it changes; Update moves the theme lock’s release, the site’s stylesheet and the theme’s components together; one Undo puts all of it back and the offer returns',
+    scenario: 'Blank starter · Studio from a file',
+    proof: [
+      { test: 'tests/e2e/theme-update.mjs', kind: 'e2e', step: 'Studio 1.1.0 installs, and the project keeps its look' },
+      { test: 'tests/e2e/theme-update.mjs', kind: 'e2e', step: 'Project health offers Studio 1.1.0, saying what it changes' },
+      {
+        test: 'tests/e2e/theme-update.mjs',
+        kind: 'e2e',
+        step: 'Update to Studio 1.1.0 moves the release, its styles and its components together'
+      },
+      { test: 'tests/e2e/theme-update.mjs', kind: 'e2e', step: 'one Undo puts the site back on Studio 1.0.0' },
+      { test: 'tests/unit/theme-release-update.test.ts', kind: 'unit' }
+    ],
+    gaps: [{ missing: 'The assistant’s update_theme_release is covered by unit tests, not by a run in the app', owner: 'styles' }]
+  },
   // ---- insert ----
   {
     id: 'insert.panel',

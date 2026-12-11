@@ -186,7 +186,8 @@ const cache = new WeakMap<GraphNode, { key: string; components: unknown; tokens:
  * list's loop or a slot's outlet, which draw no element of their own.
  */
 export function nodeOwnStyles(state: ProjectState, owner: OwnerRef, node: GraphNode): NodeOwnStyles {
-  const key = `${owner.kind}:${owner.id}:${state.site.themeId}:${packsGeneration()}`;
+  // The theme's release too (#5353): a project moved onto a newer one reads that release's tokens under the same ID.
+  const key = `${owner.kind}:${owner.id}:${state.site.themeId}:${state.themeLock?.theme?.digest ?? ''}:${packsGeneration()}`;
   const hit = cache.get(node);
   if (hit && hit.key === key && hit.components === state.components && hit.tokens === state.tokens && hit.collections === state.collections)
     return hit.result;

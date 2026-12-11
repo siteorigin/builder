@@ -53,6 +53,7 @@ const OFF_DRAFT = new Set<string>([
   'apply_source_patch',
   'write_component_code',
   'update_theme_component',
+  'update_theme_release',
   'inspect_component',
   'audit_performance',
   'describe_image',

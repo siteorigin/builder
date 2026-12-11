@@ -124,7 +124,7 @@ const NEEDS_APP: Partial<Record<OperationType, string>> = {
   'component.import': 'lands a component package the app has read and checked',
   'component.upsert': 'builds a design the app compiles before saving it',
   'node.paste': "places what the editor copied, which the CLI doesn't have",
-  'theme.refresh': 'updates components from a theme release the app installs',
+  'theme.refresh': 'updates components, or the site, to a theme release the app installs',
   'asset.remove': 'removes a library item, whose file the app keeps for its own undo and then clears away',
   'asset.replace': 'swaps library files, which the app keeps for its own undo and then clears away',
   'source.upsert': 'sets up an external source, which the app tries out before it saves it'

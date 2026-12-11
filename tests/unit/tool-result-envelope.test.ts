@@ -18,9 +18,13 @@ import { TOOL_ERROR_CODES, type EditOperation } from '@shared/ops';
 import type { ComponentPreviewResult, ComponentPreviewStep } from '@shared/component-preview';
 import type { PreviewControlResult } from '@shared/preview-control';
 import { createStarterState } from '@catalogue/starters';
-import { catalogueComponent } from '@catalogue/index';
+import { catalogueComponent, listThemes, registerPacks } from '@catalogue/index';
 import { P, prop } from '@catalogue/dsl';
-import { projectDesign } from './fixtures/packs';
+import { projectDesign, restorePacks } from './fixtures/packs';
+import { TEST_KEY_ID, TEST_KEYS, writeSignedRelease } from './fixtures/installed-release';
+import { loadPackDir, type LoadedPack } from '../../src/main/packs/loader';
+import { clearPackFiles, registerPackFiles } from '../../src/main/packs/files';
+import { trustPackKeyForTests } from '../../src/main/packs/signing';
 import { definitionHash } from '@shared/definition-hash';
 import { applyOperations, sourceHash } from '@pipeline/apply';
 import { installComponent, makeInstance } from '@engine/install';
@@ -82,6 +86,36 @@ afterEach(() => {
   for (const d of dirs.splice(0)) removing.push(rm(d, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined));
   hooks.offer = [];
   hooks.outcomes = [];
+});
+
+/**
+ * Studio 1.0.0 and 1.1.0 (#5353), Foundation's sections under another identity and the newer with another base
+ * stylesheet: a case moves a site from one to the other. Registered for that case alone.
+ */
+let studio: Promise<{ n: LoadedPack; next: LoadedPack }> | undefined;
+let studioLoaded = false;
+const studioReleases = () =>
+  (studio ??= (async () => {
+    const root = mkdtempSync(join(tmpdir(), 'so-envelope-studio-'));
+    dirs.push(root);
+    const load = async (version: string, css: string) => {
+      const { dir } = writeSignedRelease(join(root, version), 'studio', version, undefined, (base) => ({
+        baseCss: `${base.baseCss ?? ''}${css}`
+      }));
+      const untrust = trustPackKeyForTests(TEST_KEY_ID, TEST_KEYS.publicKey);
+      try {
+        return await loadPackDir(dir, { dir: join(dir, '..'), source: 'user' }, new Set());
+      } finally {
+        untrust();
+      }
+    };
+    return { n: await load('1.0.0', ''), next: await load('1.1.0', '\n/* studio 1.1.0 */\n') };
+  })());
+afterEach(async () => {
+  if (!studioLoaded) return;
+  studioLoaded = false;
+  clearPackFiles();
+  await restorePacks();
 });
 
 const HEADER = catalogueComponent('foundation', 'shell.header')!.id;
@@ -713,6 +747,25 @@ const CASES = {
     fail: () => ({ definitionId: 'proj.nothing-abcde' }),
     code: 'INVALID_ARGUMENT',
     sameStep: { fail: () => ({ definitionId: HEADER }) }
+  },
+  update_theme_release: {
+    where: 'site',
+    ok: () => ({ version: '1.1.0' }),
+    fail: () => ({ version: '9.9.9' }),
+    code: 'INVALID_ARGUMENT',
+    // A site on Studio 1.0.0, switched to it as the author would, with 1.1.0 installed since and 1.0.0 kept (#5353).
+    seed: async (session) => {
+      const { n, next } = await studioReleases();
+      const others = listThemes().filter((p) => p.id !== 'studio');
+      studioLoaded = true;
+      registerPacks([...others, n.pack]);
+      registerPackFiles('studio', n.files, n.pack.digest, true);
+      const r = await session.apply({ operations: [{ type: 'theme.apply', themeId: 'studio' }] }, { label: 'Switch to Studio' });
+      if (!r.ok) throw new Error(r.error?.message ?? 'Studio did not apply');
+      registerPacks([...others, next.pack], [n.pack]);
+      registerPackFiles('studio', next.files, next.pack.digest, true);
+      registerPackFiles('studio', n.files, n.pack.digest, false);
+    }
   },
   update_selected_props: {
     where: 'hero',

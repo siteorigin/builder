@@ -12,7 +12,7 @@ import { z } from 'zod';
 import type { ComponentDefinition, OwnerRef, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { listThemes, packsGeneration } from '@catalogue/index';
-import { themeUpdates, themeVersionOf, type ThemeUpdates } from '@engine/theme-updates';
+import { themeUpdates, themeVersionOf, type ThemeReleaseUpdate, type ThemeUpdates } from '@engine/theme-updates';
 import { themeUpdateChanges, type ThemeUpdateChanges } from '@engine/theme-update-changes';
 import { definitionHash } from '@shared/definition-hash';
 import type { ApplyContext } from '@engine/apply-types';
@@ -51,8 +51,23 @@ function newerVersion(state: ProjectState, def: ComponentDefinition): ComponentD
   if (def.owner !== 'theme') return undefined;
   const u = themeUpdatesOf(state);
   // A definition placed from a later release than the theme installed now has no newer version here, only an older one.
-  if (!u.available.some((a) => a.id === def.id) && !u.kept.some((k) => k.id === def.id && !k.newer)) return undefined;
+  // One of the site's own theme's has it with the newer release of the theme (#5353), when that release ships it.
+  const listed = (k: { id: string; newer?: true }) => k.id === def.id && !k.newer;
+  const kept = [...u.kept, ...(u.release?.kept ?? [])];
+  if (!u.available.some(listed) && !u.release?.available.some(listed) && !kept.some(listed)) return undefined;
   return themeVersionOf(def)?.next;
+}
+
+/**
+ * Why one of the site's own theme's components takes its newer version only with the newer release of the theme
+ * (#5353), when that is so: offered as a whole, by update_theme_release, which a whole-site run has.
+ */
+function withRelease(state: ProjectState, id: string): string | undefined {
+  const r = themeUpdatesOf(state).release;
+  if (!r) return undefined;
+  if (r.available.some((u) => u.id === id))
+    return `It comes with ${r.name} ${r.version}, a newer release of the site's theme, which the site hasn't moved to: update_theme_release moves the whole site onto it, this component included, when the user wants that.`;
+  return r.kept.find((k) => k.id === id)?.reason;
 }
 
 /** The changes as short lines, for a list of every update: "ctaStyle (Action style): Filled button | Outlined button". */
@@ -97,10 +112,10 @@ export function themeUpdateNote(state: ProjectState, def: ComponentDefinition | 
   const next = newerVersion(state, def);
   if (!next) return undefined;
   const adds = themeUpdateChanges(def, next);
-  const held = themeUpdatesOf(state).kept.find((k) => k.id === def.id);
+  const reason = withRelease(state, def.id) ?? themeUpdatesOf(state).kept.find((k) => k.id === def.id)?.reason;
   const changes = Object.keys(adds).length ? { newVersionAdds: adds } : { newVersionAdds: null, contract: CONTRACT_SAME };
-  return held
-    ? { status: 'held', heldBecause: held.reason, ...changes, note: heldNote(held.reason) }
+  return reason !== undefined
+    ? { status: 'held', heldBecause: reason, ...changes, note: heldNote(reason) }
     : { status: 'available', ...changes, note: AVAILABLE_NOTE };
 }
 
@@ -124,7 +139,9 @@ export function themeUpdatesSummary(state: ProjectState, only?: (definitionId: s
   const available = u.available.filter((a) => wanted(a.id));
   // One placed from a later release than the theme installed now has no update here, only an older copy.
   const held = u.kept.filter((k) => wanted(k.id) && !k.newer);
-  if (!available.length && !held.length) return undefined;
+  // The newer release of the site's own theme (#5353): the site's styles and the theme's components move with it.
+  const release = u.release && !only ? releaseSummary(u.release) : undefined;
+  if (!available.length && !held.length && !release) return undefined;
   // What each adds to set, when it adds anything: a version that only changes its design adds nothing to ask for.
   const adds = (id: string) => {
     const next = newerVersion(state, state.components[id]);
@@ -143,7 +160,31 @@ export function themeUpdatesSummary(state: ProjectState, only?: (definitionId: s
     ...(a.list.length ? { available: a.list.map((u) => ({ definitionId: u.id, name: u.name, ...adds(u.id) })) } : {}),
     ...(a.more ? { moreAvailable: a.more } : {}),
     ...(h.list.length ? { held: h.list.map((k) => ({ definitionId: k.id, name: k.name, reason: clip(k.reason), ...adds(k.id) })) } : {}),
-    ...(h.more ? { moreHeld: h.more } : {})
+    ...(h.more ? { moreHeld: h.more } : {}),
+    ...(release ? { release } : {})
+  };
+}
+
+/** The newer release of the site's theme, as the project summary names it (themeUpdatesSummary). */
+function releaseSummary(r: ThemeReleaseUpdate): Record<string, unknown> {
+  const { stylesheet, tokens, fonts, motion } = r.styling;
+  const held = r.kept.slice(0, ENTRIES);
+  return {
+    note: `A newer release of the site's theme is installed: the site keeps the look of ${r.from} until it moves. update_theme_release moves the whole site onto it in one step the user can undo: the theme's base stylesheet, style defaults, fonts and motion defaults, and the theme components that can take its version. Use it only when the user asks to update the site's theme, or a request needs what the release brings and they agree to the whole site changing.`,
+    name: r.name,
+    uses: r.from,
+    version: r.version,
+    changes: {
+      ...(stylesheet ? { baseStylesheet: true } : {}),
+      ...(tokens.length ? { styleDefaults: tokens.slice(0, ENTRIES) } : {}),
+      ...(fonts.added.length ? { fontsAdded: fonts.added } : {}),
+      ...(fonts.removed.length ? { fontsRemoved: fonts.removed } : {}),
+      ...(motion ? { defaultMotion: true } : {})
+    },
+    componentsUpdated: r.available.length,
+    ...(held.length ? { componentsHeld: held.map((k) => ({ definitionId: k.id, name: k.name, reason: clip(k.reason) })) } : {}),
+    ...(r.kept.length > held.length ? { moreHeld: r.kept.length - held.length } : {}),
+    ...(r.blocked.length ? { blockedBecause: r.blocked } : {})
   };
 }
 
@@ -284,10 +325,10 @@ export async function runUpdateThemeComponent(
     const why = def.owner === 'project' ? "it is the project's own component." : (later?.reason ?? 'it is already current.');
     return toolError('INVALID_ARGUMENT', `"${def.name}" has no newer theme version: ${why}`);
   }
-  const held = themeUpdatesOf(state).kept.find((k) => k.id === def.id);
+  const reason = withRelease(state, def.id) ?? themeUpdatesOf(state).kept.find((k) => k.id === def.id)?.reason;
   const adds = themeUpdateChanges(def, next);
-  if (held)
-    return toolError('UPDATE_HELD', `"${def.name}" cannot be updated. ${heldNote(held.reason)}`, {
+  if (reason !== undefined)
+    return toolError('UPDATE_HELD', `"${def.name}" cannot be updated. ${heldNote(reason)}`, {
       details: { newVersionAdds: Object.keys(adds).length ? adds : null }
     });
   // The version described here, and no other a theme reloaded meanwhile ships: `added` is what this call takes.
@@ -309,6 +350,75 @@ export async function runUpdateThemeComponent(
       added: Object.keys(adds).length ? adds : null,
       component: componentDetail(now),
       note: 'Updated: every placement now uses this contract. Make the change the user asked for in your next step, with this revision.'
+    }
+  };
+}
+
+export const UPDATE_THEME_RELEASE_ARGS = z.object({
+  version: z.string().describe('The newer release of the site’s theme to move the site onto, as the project summary names it.')
+});
+
+export const UPDATE_THEME_RELEASE_DESCRIPTION =
+  "Move the whole site onto the newer release of its theme installed here (themeUpdates.release in the project summary), in one step the user can undo: the theme's base stylesheet, style defaults, fonts and motion defaults change to that release's, and every theme component that can safely take its version does, keeping each placement's content and settings. Components held back stay as they are. The site's own styles stay its own. Only when the user asks to update the site's theme, or a request needs what the release brings and they agree to the whole site's look changing. The result says what changed and what stayed: tell the user.";
+export const UPDATE_THEME_RELEASE_BRIEF =
+  'Move the whole site onto the newer release of its theme (themeUpdates.release), its styles and components together. Only when the user asks for it.';
+
+/** The tool, offered to a whole-site run while a newer release of the site's theme can be taken (#5353). */
+export function updateThemeReleaseTool(state: ProjectState, describe: { description: string; brief?: string }): ToolDefinition | null {
+  const r = themeUpdatesOf(state).release;
+  if (!r || r.blocked.length) return null;
+  return {
+    name: 'update_theme_release',
+    ...describe,
+    parameters: {
+      type: 'object',
+      properties: { version: { type: 'string', enum: [r.version], description: `The newer release of ${r.name} installed here.` } },
+      required: ['version'],
+      additionalProperties: false
+    }
+  };
+}
+
+/**
+ * Move the site onto the newer release of its theme: the operation Project health sends (#5353), for the release and the
+ * component updates the project offers now, so the run takes exactly what it was described.
+ */
+export async function runUpdateThemeRelease(
+  args: z.infer<typeof UPDATE_THEME_RELEASE_ARGS>,
+  host: ToolHost,
+  callId: string
+): Promise<ToolOutcome> {
+  const r = themeUpdatesOf(host.state()).release;
+  if (!r) return toolError('INVALID_ARGUMENT', 'The site already uses the newest release of its theme installed here.');
+  if (args.version !== r.version)
+    return toolError('INVALID_ARGUMENT', `${r.name} ${r.version} is the newer release installed here, not ${args.version}.`);
+  if (r.blocked.length)
+    return toolError(
+      'UPDATE_HELD',
+      `The site can't move to ${r.name} ${r.version} yet: ${r.blocked.join(' ')} Tell the user what to change first.`
+    );
+  const ops: EditOperation[] = [
+    {
+      type: 'theme.refresh',
+      release: { from: { version: r.from, digest: r.fromDigest }, to: { version: r.version, digest: r.digest } },
+      expected: Object.fromEntries(r.available.map((u) => [u.id, { from: u.from, to: u.to }]))
+    }
+  ];
+  const res = await host.apply(ops, host.revision(), `Update the site to ${r.name} ${r.version}`, callId);
+  if (!res.ok) return applyFailure(res);
+  return {
+    ok: true,
+    mutated: true,
+    ops,
+    results: res.results,
+    content: {
+      ok: true,
+      revision: res.revision,
+      release: `${r.name} ${r.version}`,
+      was: r.from,
+      updated: r.available.map((u) => u.name),
+      ...(r.kept.length ? { held: r.kept.map((k) => ({ name: k.name, reason: clip(k.reason) })) } : {}),
+      note: `The site now uses ${r.name} ${r.version}: its theme styles and fonts are that release's. Tell the user what changed, and that one undo takes it back.`
     }
   };
 }

@@ -376,7 +376,7 @@ describe.skipIf(!browserInstalled)('App settings › Themes with the theme catal
       await dialog.getByText('Update Aurora to 2.1.0?').waitFor();
       // The release it replaces is kept for those projects (#5350), so their sections lose nothing (#5352).
       expect(await dialog.innerText()).toContain(
-        'Projects made with 2.0.0 keep working, and the sections they placed from it keep their copy editing and outlines.'
+        'Projects made with 2.0.0 keep their current look until you update each one in Project health, and the sections they placed from it keep their copy editing and outlines.'
       );
       expect(await dialog.innerText()).not.toMatch(/don’t offer copy editing|until their theme components are updated/);
       expect(await dialog.locator('.confirm-details li[data-kind="risk"]').count()).toBe(0);

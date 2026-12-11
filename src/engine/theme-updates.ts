@@ -14,7 +14,7 @@ import type { ComponentDefinition, GraphNode, InstanceNode, NodeTree, OwnerRef, 
 import { conditionRef, repeatProp, isBinding, isBindingRef, sameValueType, slotChildren, slotFallback } from '@shared/types';
 import type { Op } from '@shared/ops';
 import type { ApplyContext } from './apply-types';
-import { findTheme, getTheme, themeLockEntry, findSiteTheme } from '@catalogue/index';
+import { adoptedRelease, findTheme, themeLockEntry, themePinProblem, findSiteTheme } from '@catalogue/index';
 import { PACK_VERSION_RE, comparePackVersions, type ThemePack } from '@catalogue/pack';
 import { definitionHash } from '@shared/definition-hash';
 import { variantOptions } from '@shared/variants';
@@ -32,6 +32,9 @@ import { themeUpdatePreview, type ThemeUpdatePreview } from './theme-update-chan
 import { collectionSourceProblems } from './collection-sources';
 import { entryBindingProblems } from './entry-bindings';
 import { bindingSlots } from './schema';
+import { familiesUsedBy, projectFontFamilies, siteChoosesFamily } from '@shared/fonts';
+import { cssVarTexts, forEachTokenRef, literalTokenUses } from './tokens';
+import { siteMotion } from '@shared/motion';
 
 /** How the code check reads a code component's source (ApplyContext['codeNames']). */
 type CodeReader = ApplyContext['codeNames'];
@@ -171,6 +174,52 @@ export interface ThemeUpdates {
    * later release than the theme installed now: the theme's copy is older, never an update.
    */
   kept: Array<{ id: string; name: string; reason: string; newer?: true }>;
+  /**
+   * A newer release of the site's own theme than the one it adopted, installed on this computer (#5353): what moving
+   * the project onto it brings. Its theme's components are described there, not in `available` and `kept`.
+   */
+  release?: ThemeReleaseUpdate;
+}
+
+/**
+ * Moving a project onto a newer release of its own theme (#5353): its site-wide styling (base stylesheet, token
+ * defaults, fonts, motion defaults) and the theme's components that can safely take that release's version move
+ * together, in one `theme.refresh` naming the release; the rest stay on their version, and the theme lock records the
+ * newer release as the one the site uses.
+ */
+export interface ThemeReleaseUpdate {
+  /**
+   * The theme's name, and the release the site is on and the newer one, each by version and digest: theme.refresh's
+   * `release` names both, so the update is taken only between the releases it was described for.
+   */
+  name: string;
+  from: string;
+  fromDigest: string;
+  version: string;
+  digest: string;
+  /** The site-wide styling that changes with it. */
+  styling: ReleaseStyling;
+  /** The theme's components that take the newer release's version with it, each with what it changes. */
+  available: ThemeUpdates['available'];
+  /** Those that stay on their version, and why. */
+  kept: ThemeUpdates['kept'];
+  /**
+   * Why the release can't be taken as the site is now, or none: a font the site chose, or a site style it set a value
+   * of its own for, that the release no longer has.
+   */
+  blocked: string[];
+}
+
+/** What moving onto a newer release changes in the site's own styling, as the site shows it. */
+export interface ReleaseStyling {
+  /** Whether the theme's base stylesheet differs. */
+  stylesheet: boolean;
+  /** The site styles whose theme default changes, comes or goes, by label: none the site sets itself. */
+  tokens: string[];
+  /** The fonts the release brings and those it no longer has, by name. */
+  fonts: { added: string[]; removed: string[] };
+  /** Whether the theme's default motion changes, for a site that sets none of its own. */
+  motion: boolean;
 }
 
 /** Definitions a definition builds on directly: placed in its tree, declared, or imported by its source. */
@@ -506,12 +555,177 @@ export function themeVersionOf(def: ComponentDefinition): { pack: ThemePack; nex
 }
 
 /**
- * Which installed theme definitions can take their theme's current version, and why the rest stay. `codeNames` reads a
- * code version's source as the code check does, so content or styles its code would stop showing hold it back; without
- * it, code is not judged.
+ * Which installed theme definitions can take their theme's current version, and why the rest stay, and the newer
+ * release of the site's own theme the project can move to, if one is installed (#5353): its theme's components are
+ * then described with it alone. `codeNames` reads a code version's source as the code check does, so content or styles
+ * its code would stop showing hold it back; without it, code is not judged.
  */
 export function themeUpdates(state: ProjectState, codeNames?: CodeReader): ThemeUpdates {
-  const out: ThemeUpdates = { available: [], kept: [] };
+  const pair = newerSiteRelease(state);
+  if (!pair) return componentUpdates(state, codeNames);
+  // The site's own theme's components move with its release, and are described with it alone.
+  const mine = siteThemeOwns(state);
+  return { ...componentUpdates(state, codeNames, (d) => !mine(d)), release: releaseUpdate(state, pair, codeNames) };
+}
+
+/** Whether a definition is one of the site's own theme's, as installed from any release of it. */
+const siteThemeOwns =
+  (state: ProjectState) =>
+  (d: ComponentDefinition): boolean =>
+    d.owner === 'theme' && d.provenance?.pack === state.site.themeId;
+
+/**
+ * The release of its own theme loaded on this computer, when it is newer than the one the project adopted (#5353), and
+ * that one. Only the release loaded under the theme's ID is offered: it is the one the theme's components update to.
+ * Both are exact releases a theme lock pins by digest; a project on a release no digest pins (the app's own, or a
+ * development release) already follows the one loaded.
+ */
+export function newerSiteRelease(state: ProjectState): { from: ThemePack; to: ThemePack } | undefined {
+  const from = adoptedRelease(state);
+  const to = findTheme(state.site.themeId);
+  if (!from?.digest || !to?.digest || from === to || comparePackVersions(to.version, from.version) <= 0) return undefined;
+  const moved = onRelease(state, to);
+  // The release the lock would record must be one it can be opened with again.
+  return moved.themeLock.theme.digest === to.digest && !themePinProblem(moved) ? { from, to } : undefined;
+}
+
+/** The project as it would stand on release `to` of its theme: its theme lock naming it, and nothing else changed. */
+function onRelease(state: ProjectState, to: ThemePack): ProjectState {
+  return { ...state, themeLock: { ...state.themeLock, theme: themeLockEntry(to, state.themeLock.theme) } };
+}
+
+/** What moving onto a newer release of the site's theme brings (ThemeUpdates.release). */
+function releaseUpdate(state: ProjectState, { from, to }: { from: ThemePack; to: ThemePack }, codeNames?: CodeReader): ThemeReleaseUpdate {
+  const mine = siteThemeOwns(state);
+  // Each of the theme's components judged as theme.refresh judges it once the site is styled with the release, against
+  // the whole project as it stands.
+  const at = componentUpdates(onRelease(state, to), codeNames, mine);
+  // One the newer release no longer ships has nothing to take: it stays as it is.
+  const retired = Object.values(state.components)
+    .filter((d) => mine(d) && !to.components.some((c) => c.id === d.id))
+    .map((d) => ({ id: d.id, name: d.name, reason: `${to.name} ${to.version} no longer has it, so it stays as it is.` }));
+  return {
+    name: to.name,
+    from: from.version,
+    fromDigest: from.digest!,
+    version: to.version,
+    digest: to.digest!,
+    styling: releaseStyling(state, from, to),
+    available: at.available,
+    kept: [...at.kept, ...retired],
+    blocked: [...fontsDropped(state, from, to, staying(state, at)), ...tokensDropped(state, from, to, staying(state, at))]
+  };
+}
+
+/** The definitions the project keeps as they are when it moves to the release: all but those that update with it. */
+function staying(state: ProjectState, at: Pick<ThemeUpdates, 'available'>): ComponentDefinition[] {
+  const moving = new Set(at.available.map((u) => u.id));
+  return Object.values(state.components).filter((d) => !moving.has(d.id));
+}
+
+/** What moving from release `from` of the site's theme to `to` changes in the site's own styling (ReleaseStyling). */
+function releaseStyling(state: ProjectState, from: ThemePack, to: ThemePack): ReleaseStyling {
+  const was = new Map(from.tokens.map((t) => [t.id, t]));
+  const now = new Map(to.tokens.map((t) => [t.id, t]));
+  const tokens: string[] = [];
+  for (const id of new Set([...was.keys(), ...now.keys()])) {
+    // A style the site sets itself shows its own value on either release.
+    if (Object.hasOwn(state.tokens.overrides, id)) continue;
+    const a = was.get(id);
+    const b = now.get(id);
+    if (JSON.stringify(a?.value) !== JSON.stringify(b?.value)) tokens.push((b ?? a)!.label);
+  }
+  const families = (p: ThemePack) => new Set(p.fonts.map((f) => f.family.toLowerCase()));
+  const had = families(from);
+  const has = families(to);
+  // As the site reads a theme's default (themeMotion).
+  const motion = (p: ThemePack) => JSON.stringify(siteMotion({ motion: p.defaults?.motion }) ?? null);
+  return {
+    stylesheet: from.baseCss !== to.baseCss,
+    tokens,
+    fonts: {
+      added: to.fonts.filter((f) => !had.has(f.family.toLowerCase())).map((f) => f.name),
+      removed: from.fonts.filter((f) => !has.has(f.family.toLowerCase())).map((f) => f.name)
+    },
+    // The site's own motion style shows whatever the theme's default is.
+    motion: !siteMotion(state.tokens) && motion(from) !== motion(to)
+  };
+}
+
+/**
+ * Fonts of release `from` that `to` no longer has and the site chose itself (a site style, a text style, an element's
+ * font, a project component's code), as a theme switch refuses them: the site would fall back to a system font. So does
+ * one a component of the theme that stays on its version uses (`staying`): the release's stylesheet no longer loads it.
+ * One the project imported itself stays whatever the release, and one only the theme's own default named goes with it.
+ */
+function fontsDropped(state: ProjectState, from: ThemePack, to: ThemePack, staying: readonly ComponentDefinition[]): string[] {
+  const fontTokens = new Set(from.tokens.filter((t) => t.group === 'font').map((t) => t.id));
+  const own = projectFontFamilies(state).map((f) => f.family.toLowerCase());
+  const held = staying.filter((d) => d.owner === 'theme' && d.provenance?.pack === state.site.themeId);
+  const out: string[] = [];
+  for (const f of from.fonts) {
+    if (to.fonts.some((n) => n.family.toLowerCase() === f.family.toLowerCase()) || own.includes(f.family.toLowerCase())) continue;
+    if (siteChoosesFamily(state, f.family, fontTokens)) {
+      out.push(`${f.name}: your site uses this font, which ${to.name} ${to.version} doesn’t include. Choose another font first.`);
+      continue;
+    }
+    // By the rule the site's own font uses are read by: an element's font, its code, a default its code may set one from.
+    const users = held.filter((d) => familiesUsedBy([f.family], [d]).length > 0);
+    if (users.length)
+      out.push(
+        `${f.name}: ${andList(users.map((d) => `“${d.name}”`))} ${users.length === 1 ? 'uses' : 'use'} this font and ${users.length === 1 ? 'stays' : 'stay'} as ${users.length === 1 ? 'it is' : 'they are'}, but ${to.name} ${to.version} doesn’t include it. Remove ${users.length === 1 ? 'it' : 'them'} from your site, or choose another font in ${users.length === 1 ? 'it' : 'them'}, first.`
+      );
+  }
+  return out;
+}
+
+/**
+ * Site styles of release `from` that `to` no longer has and the site set a value of its own for (in either palette, a
+ * style variation's included): that value would stop showing anywhere. So is one anything that stays follows, which
+ * would then follow nothing: the project's own styles, overrides, presets, dark palette and placements' style
+ * properties (read as Site styles counts a style's uses), CSS that names its variable, and the theme's own definitions
+ * that stay on their version (`staying`). A project's own styles are its own.
+ */
+function tokensDropped(state: ProjectState, from: ThemePack, to: ThemePack, staying: readonly ComponentDefinition[]): string[] {
+  const custom = new Set(state.tokens.custom.map((t) => t.id));
+  const dropped = from.tokens.filter((t) => !custom.has(t.id) && !to.tokens.some((n) => n.id === t.id));
+  if (!dropped.length) return [];
+  const ids = new Set(dropped.map((t) => t.id));
+  // The theme's definitions that stay on their version are read as the project's own are: they are as fixed as its own
+  // now, and their styles, defaults and code go on using what they use.
+  const held = Object.fromEntries(staying.filter((d) => d.owner === 'theme').map((d) => [d.id, { ...d, owner: 'project' as const }]));
+  const view: ProjectState = { ...state, components: { ...state.components, ...held } };
+  const followed = new Set<string>();
+  // A starting style only Reset brings back is no use (#5307): Reset leaves out one whose style is gone.
+  forEachTokenRef(view, (id, site) => {
+    if (ids.has(id) && !site.start) followed.add(id);
+  });
+  const texts = cssVarTexts(view);
+  const out: string[] = [];
+  for (const t of dropped)
+    if (Object.hasOwn(state.tokens.overrides, t.id) || Object.hasOwn(state.tokens.darkOverrides ?? {}, t.id))
+      out.push(`${t.label}: your site sets this style, which ${to.name} ${to.version} doesn’t have. Reset it to the theme’s value first.`);
+    else if (followed.has(t.id) || literalTokenUses(view, t.id, texts).length)
+      out.push(
+        `${t.label}: part of your site follows this style, which ${to.name} ${to.version} doesn’t have. Choose another style there first.`
+      );
+  return out;
+}
+
+/** Names as a sentence lists them: "A", "A and B", "A, B and C". */
+const andList = (names: readonly string[]) =>
+  names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : (names[0] ?? '');
+
+/**
+ * Which installed theme definitions can take their theme's current version, and why the rest stay (themeUpdates): of
+ * those `candidate` takes, judged against the whole project.
+ */
+function componentUpdates(
+  state: ProjectState,
+  codeNames?: CodeReader,
+  candidate: (d: ComponentDefinition) => boolean = () => true
+): Omit<ThemeUpdates, 'release'> {
+  const out: Omit<ThemeUpdates, 'release'> = { available: [], kept: [] };
   // Only a definition whose pack is installed and still ships it has a current version to compare.
   const latest = new Map<string, ComponentDefinition>();
   // The release each current version ships in, so a project placed from a newer one is never moved back to it.
@@ -519,6 +733,7 @@ export function themeUpdates(state: ProjectState, codeNames?: CodeReader): Theme
   /** The pack each current version ships in. */
   const latestOf = new Map<string, ThemePack>();
   for (const d of Object.values(state.components)) {
+    if (!candidate(d)) continue;
     const v = themeVersionOf(d);
     const next = v?.next;
     // A definition's hash is of this text (definitionHash), so the same text is the same version, without hashing either.
@@ -626,29 +841,59 @@ export function themeRefresh(
   state: ProjectState,
   op: Op<'theme.refresh'>,
   codeNames?: CodeReader
-): { updated: string[]; kept: ThemeUpdates['kept'] } {
-  const theme = getTheme(state.site.themeId);
+): { updated: string[]; kept: ThemeUpdates['kept']; release?: { from: string; to: string } } {
+  if (op.release) return releaseRefresh(state, op, codeNames);
   const updates = themeUpdates(state, codeNames);
   const ready = new Map(updates.available.map((u) => [u.id, u]));
   // The updates named, or with `expected` alone, those it names: never one nobody was shown.
   const asked = op.definitionIds ?? (op.expected ? Object.keys(op.expected) : undefined);
+  // A newer release's own components move with the release, never on their own (#5353).
+  const releaseHeld = (id: string) =>
+    updates.release && state.components[id]?.provenance?.pack === state.site.themeId
+      ? `It comes with ${updates.release.name} ${updates.release.version}, which this site hasn’t moved to yet: update the site to that release to take it.`
+      : undefined;
   for (const id of asked ?? []) {
     if (ready.has(id)) continue;
     const held = updates.kept.find((k) => k.id === id);
-    fail(held ? `"${held.name}" cannot be updated: ${held.reason}` : `"${id}" has no theme update.`);
+    const waits = held ? undefined : releaseHeld(id);
+    fail(
+      held
+        ? `"${held.name}" cannot be updated: ${held.reason}`
+        : waits
+          ? `"${state.components[id].name}" cannot be updated: ${waits}`
+          : `"${id}" has no theme update.`
+    );
   }
   const targets = asked ? [...new Set(asked)] : [...ready.keys()];
-  // Each as it was described before it was chosen (Project health's list): a theme installed or reloaded since, or the
-  // installed copy changed on disk, makes it another update, which is shown again rather than taken unseen.
-  if (op.expected)
-    for (const id of targets) {
-      const want = Object.hasOwn(op.expected, id) ? op.expected[id] : undefined;
-      const now = ready.get(id)!;
-      if (!want) fail(`"${now.name}" was not among the updates listed.`);
-      if (want.from !== now.from || want.to !== now.to)
-        fail(`"${now.name}" has changed since its update was listed. Look at what the update changes again before taking it.`);
-    }
+  checkExpected(op.expected, targets, ready);
+  takeUpdates(state, targets);
+  // The lock's release is the one the whole site is styled with (#5351): taking components' updates never moves it.
+  // Only `release` does (#5353), with what that changes shown first.
+  return { updated: targets, kept: updates.kept };
+}
+
+/**
+ * Each update as it was described before it was chosen (Project health's list): a theme installed or reloaded since,
+ * or the installed copy changed on disk, makes it another update, which is shown again rather than taken unseen.
+ */
+function checkExpected(
+  expected: Op<'theme.refresh'>['expected'],
+  targets: readonly string[],
+  ready: ReadonlyMap<string, ThemeUpdates['available'][number]>
+): void {
+  if (!expected) return;
   for (const id of targets) {
+    const want = Object.hasOwn(expected, id) ? expected[id] : undefined;
+    const now = ready.get(id)!;
+    if (!want) fail(`"${now.name}" was not among the updates listed.`);
+    if (want.from !== now.from || want.to !== now.to)
+      fail(`"${now.name}" has changed since its update was listed. Look at what the update changes again before taking it.`);
+  }
+}
+
+/** Replace each of `ids` with its theme's current version, its placements keeping what they show. */
+function takeUpdates(state: ProjectState, ids: readonly string[]): void {
+  for (const id of ids) {
     const { pack, next } = themeVersionOf(state.components[id])!;
     // Placements keep what they show from the installed version where the new one's defaults differ.
     for (const { node, kept } of keptValues(state, state.components[id], next)) {
@@ -658,12 +903,46 @@ export function themeRefresh(
     state.components[id] = clone(next);
     state.themeLock.components[id] = componentLockEntry(pack, next);
   }
-  // The lock's pack version says the whole installed set is current, so it moves only once nothing is left behind. And
-  // never off a release the project adopted that is still here (#5351): the lock names the release the whole site is
-  // styled with, which taking its components' updates doesn't change.
-  const left = themeUpdates(state, codeNames);
-  const adopted = findSiteTheme(state);
-  if (!left.available.length && !left.kept.length && (!adopted || adopted === theme))
-    state.themeLock.theme = themeLockEntry(theme, state.themeLock.theme);
-  return { updated: targets, kept: updates.kept };
+}
+
+/**
+ * Move the project onto the newer release of its theme `op.release` names (#5353), as Project health described it: the
+ * theme lock records that release, so the site's base stylesheet, token defaults, fonts and motion defaults are read
+ * from it (findSiteTheme), and every one of its components that can safely take that release's version does. Those
+ * held back stay on their version, their lock entries as they are. One operation, so one undo restores all of it.
+ */
+function releaseRefresh(
+  state: ProjectState,
+  op: Op<'theme.refresh'>,
+  codeNames?: CodeReader
+): { updated: string[]; kept: ThemeUpdates['kept']; release: { from: string; to: string } } {
+  const want = op.release!;
+  if (op.definitionIds) fail('Updating the site to a newer release of its theme takes every component that can update with it.');
+  if (!op.expected) fail('Name the component updates the release was shown with (expected), {} when none.');
+  const pair = newerSiteRelease(state);
+  if (!pair) fail('This site already uses the newest release of its theme installed here.');
+  const offer = releaseUpdate(state, pair, codeNames);
+  // Between the releases shown, and no others: one installed since, or the site moved meanwhile, is shown again first.
+  if (want.from.version !== offer.from || want.from.digest !== offer.fromDigest)
+    fail(`This site no longer uses ${offer.name} ${want.from.version}. Look at what updating it changes again before taking it.`);
+  if (want.to.version !== offer.version || want.to.digest !== offer.digest)
+    fail(
+      `${offer.name} ${offer.version} is installed now, not the release that was listed. Look at what updating to it changes before taking it.`
+    );
+  if (offer.blocked.length)
+    throw new EngineError('CONFLICT', `${offer.name} ${offer.version} can’t be taken yet: ${offer.blocked.join(' ')}`, {
+      conflicts: offer.blocked
+    });
+  const ready = new Map(offer.available.map((u) => [u.id, u]));
+  // Exactly the updates it lists, each as listed: one held since, or one that became possible since, is shown again first.
+  for (const id of Object.keys(op.expected)) {
+    if (ready.has(id)) continue;
+    const held = offer.kept.find((k) => k.id === id);
+    fail(held ? `"${held.name}" cannot be updated: ${held.reason}` : `"${id}" has no update in ${offer.name} ${offer.version}.`);
+  }
+  const targets = [...ready.keys()];
+  checkExpected(op.expected, targets, ready);
+  state.themeLock.theme = themeLockEntry(pair.to, state.themeLock.theme);
+  takeUpdates(state, targets);
+  return { updated: targets, kept: offer.kept, release: { from: offer.from, to: offer.version } };
 }

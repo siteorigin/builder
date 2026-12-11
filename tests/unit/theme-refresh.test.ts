@@ -695,18 +695,15 @@ describe('theme component updates', () => {
     expect(themeUpdates(state).available.map((x) => x.id)).toContain('foundation.hero.centered');
   });
 
-  it('moves the locked pack version only when the whole set is current', async () => {
+  it('never moves the site’s release, even once every component is current (#5353)', async () => {
+    // Only a release update moves the lock's release, with what it changes shown first: a component refresh that leaves
+    // nothing behind keeps the one the site is styled with, whatever its lock says.
     const state = outdated((s) => {
       s.themeLock.theme.version = '0.0.1';
     });
     const { state: next } = applyOperations(state, [{ type: 'theme.refresh' }]);
-    expect(next.themeLock.theme.version).toBe(getTheme('foundation').version);
-    const partial = outdated((s) => {
-      s.themeLock.theme.version = '0.0.1';
-      s.components['foundation.faq.list'].name = 'Hand edited';
-    });
-    const { state: held } = applyOperations(partial, [{ type: 'theme.refresh' }]);
-    expect(held.themeLock.theme.version).toBe('0.0.1');
+    expect(themeUpdates(next).available).toEqual([]);
+    expect(next.themeLock.theme).toEqual(state.themeLock.theme);
   });
 
   it('leaves every project-owned document byte-identical', async () => {

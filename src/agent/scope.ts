@@ -906,6 +906,9 @@ function themeRefreshWithin(
   label: string,
   inside: (owner: OwnerRef, nodeId: string) => boolean
 ): string | null {
+  // A newer release of the site's theme restyles every page (#5353): only a whole-site run takes it.
+  if (op.release)
+    return `Updating the site to a newer release of its theme changes every page, which is more than ${label}: ask the user to approve a wider change first.`;
   const id = op.definitionIds?.length === 1 ? op.definitionIds[0] : undefined;
   if (!id || id !== grants.themeRefresh) return `theme.refresh changes more than ${label}.`;
   const name = Object.hasOwn(state.components, id) ? state.components[id].name : id;

@@ -534,8 +534,22 @@ export class ProjectSession extends EventEmitter {
     return this.current;
   }
   set state(next: ProjectState) {
+    const was = this.current ? lockPin(this.current) : null;
     this.current = frozen(next);
+    // A release the project moved off (a newer release of its theme taken, #5353) is one its History can take it back to.
+    const now = lockPin(next);
+    if (
+      was &&
+      !(now?.id === was.id && now.digest === was.digest) &&
+      !this.releasesLeft.some((p) => p.id === was.id && p.digest === was.digest)
+    )
+      this.releasesLeft.push(was);
   }
+  /**
+   * The theme releases this session's project was on before it moved to another (#5353), by digest: Undo can take it
+   * back to them while the session is open, so they are kept as the release it is on is (themeReleasesInUse).
+   */
+  private releasesLeft: ReleasePin[] = [];
   revision = 0;
   /**
    * The revision the project's files last recorded (in state.json, or with History by a save that records History):
@@ -2104,11 +2118,21 @@ export class ProjectSession extends EventEmitter {
 
   /**
    * The releases the open project and an AI run's checkpoint record by digest (#5350): its theme's, and those its theme
-   * definitions came from, a theme's it mixes sections in from included (lockPins, #5352). Kept whatever else holds.
+   * definitions came from, a theme's it mixes sections in from included (lockPins, #5352), and the releases of its theme
+   * it moved off while open, which Undo can take it back to (#5353). Kept whatever else holds.
    */
   themeReleasesInUse(): ReleasePin[] {
-    const pins = [...lockPins(this.state), ...(this.activeRun ? lockPins(this.activeRun.beforeState) : [])];
+    const pins = [...lockPins(this.state), ...(this.activeRun ? lockPins(this.activeRun.beforeState) : []), ...this.releasesLeft];
     return pins.filter((p, i) => pins.findIndex((q) => q.id === p.id && q.digest === p.digest) === i);
+  }
+
+  /**
+   * The releases of its theme the project moved off while open (#5353), whichever way (an update, an Undo, a branch
+   * checked out): its History or a branch may take it back to each. The recent list adds them to those it records for
+   * the project, so each is kept for it once it is closed too.
+   */
+  releasesMovedOff(): ReleasePin[] {
+    return [...this.releasesLeft];
   }
 
   recordPublished(live: ProjectState, day?: string): Promise<string | null> {

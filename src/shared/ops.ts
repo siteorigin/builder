@@ -3149,10 +3149,20 @@ export const OPERATION_SCHEMAS = {
         .optional()
         .describe(
           'By definition ID, the hashes of the installed version and the newer one each update was shown with: an update that has become another since is refused, and so is one not named here.'
+        ),
+      release: z
+        .object({
+          from: z.object({ version: z.string().max(100), digest: z.string().max(100) }).strict(),
+          to: z.object({ version: z.string().max(100), digest: z.string().max(100) }).strict()
+        })
+        .strict()
+        .optional()
+        .describe(
+          "Move the site from the release of its own theme it uses (from) onto the newer one installed here (to), each by version and digest: its base stylesheet, style defaults, fonts and motion defaults, and every one of the theme's components that can safely take that release's version, which expected names, as each was shown ({} when none can). Components held back stay on their version. Refused when either release is another now, or the components that can update have changed."
         )
     })
     .describe(
-      'Update installed theme components to the current theme version. Forked, project and hand-edited components are never changed.'
+      'Update installed theme components to the current theme version, or with release, the whole site to a newer release of its theme. Forked, project and hand-edited components are never changed.'
     ),
 
   'collection.create': z
