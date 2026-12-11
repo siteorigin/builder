@@ -97,10 +97,14 @@ function destination(state: ProjectState, target: ContentImportTarget, formats: 
     return formats.includes('markdown')
       ? `What you import goes into the site’s pages, and any posts into ${posts}.`
       : 'What you import goes into the site’s pages.';
-  if (target.collectionId === null || target.collectionId === POSTS_COLLECTION_ID)
-    return `What you import goes into ${posts}${formats.includes('wordpress') && importDestination(state, target.collectionId).pages ? ', and any WordPress pages into the site’s pages' : ''}.`;
+  // Into the blog, whatever it is called, a WordPress export's pages come too (#4200): said here, as nothing else says it.
+  const pages =
+    formats.includes('wordpress') && importDestination(state, target.collectionId).pages
+      ? ', and any WordPress pages into the site’s pages'
+      : '';
+  if (target.collectionId === null || target.collectionId === POSTS_COLLECTION_ID) return `What you import goes into ${posts}${pages}.`;
   const c = Object.hasOwn(state.collections, target.collectionId) ? state.collections[target.collectionId] : undefined;
-  return c ? `What you import goes into ${c.settings.name}.` : 'The collection Import was opened for is no longer in the project.';
+  return c ? `What you import goes into ${c.settings.name}${pages}.` : 'The collection Import was opened for is no longer in the project.';
 }
 
 /** What the drop area reads here, said under its lead: the formats, in a sentence. */
