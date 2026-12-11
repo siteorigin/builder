@@ -213,7 +213,10 @@ describe('teacher mode on a frontier model (#4919)', () => {
       const shared = t.tools.filter((x) => x.name !== 'request_tools' && reference.has(x.name));
       expect(shared.length, `step ${i}`).toBeGreaterThan(5);
       if (i === 1) expect(shared.map((x) => x.name)).toContain('define_collection');
-      for (const x of shared) expect(x.parameters, `step ${i} ${x.name}`).toEqual(reference.get(x.name));
+      // The page tool is the one the student's profile shapes (compact for a minimal-profile model, #5494), so the full
+      // profile's differs from it by more than words: the teacher's is the student's own shape, with its descriptions.
+      for (const x of shared.filter((y) => y.name !== 'upsert_page_with_sections'))
+        expect(x.parameters, `step ${i} ${x.name}`).toEqual(reference.get(x.name));
       expect(names(t), `step ${i}`).toEqual(names(h));
       expect(t.stableTools, `step ${i}`).toEqual(h.stableTools);
       expect(menu(t), `step ${i}`).toEqual(menu(h));
