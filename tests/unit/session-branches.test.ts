@@ -24,6 +24,7 @@ import { manifestText, readManifest, withTheme } from '../../src/main/project/de
 import { getTheme } from '@catalogue/index';
 import { BRANCH_STATE_DAMAGED, BRANCH_STATE_GONE } from '../../src/main/project/session-branches';
 import { asRequest } from '../../src/main/project/asked-branch';
+import { VERSION_DESIGN_MOVED } from '../../src/main/project/session-saved-versions';
 import { MOVED_WHILE_WAITING } from '../../src/main/project/session-branches';
 import { reviewPlan } from '../../src/renderer/src/lib/turn-review';
 import { stateToDocs } from '../../src/main/project/documents';
@@ -1046,6 +1047,25 @@ describe('checking out a conversation’s design (#5170)', () => {
     expect(await open(s, 'c_b')).toEqual({ status: 'unchanged' });
     await settled();
     expect(told).toEqual(['c_b', 'c_a', 'c_b']);
+  });
+
+  it('saves no version of a design put on the site after Save was pressed on another (#5438)', async () => {
+    const { s } = await diverged();
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    const before = s.versionsInfo().list.length;
+    // Save pressed while the canvas named B's design, with the switch's Undo already under way: the Undo lands first.
+    const seen = s.designPuts;
+    const undone = s.undo();
+    const saved = await s.saveVersion('Branch B', seen);
+    await ok(undone);
+    expect(s.designOwner).toBe('c_a');
+    expect(saved).toEqual({ ok: false, message: VERSION_DESIGN_MOVED });
+    expect(s.versionsInfo().list.length).toBe(before);
+    // Pressed again on the design there now, or asked with no design named, it is saved.
+    expect((await s.saveVersion('Branch A', s.designPuts)).ok).toBe(true);
+    expect((await s.saveVersion('Unattended')).ok).toBe(true);
+    expect(s.versionsInfo().list.map((v) => v.name)).toEqual(expect.arrayContaining(['Branch A', 'Unattended']));
+    expect(s.versionsInfo().list.length).toBe(before + 2);
   });
 
   it('tells a design no conversation was known to have as such when a switch from it is taken back (#5406)', async () => {

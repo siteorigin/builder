@@ -284,6 +284,8 @@ export interface SavedVersionsHost {
   arrivingOwner: string | null;
   /** Set while a switch whose design no conversation is known to have is on its way (#5406). */
   arrivingUnknown: boolean | null;
+  /** How many times another design has been put on the site in this opening (ProjectSession.designPuts, #5406). */
+  designPuts: number;
   stoppedSwitch: StoppedSwitch | null;
   stopMidSwitch: (to: string | null, docs: ReadonlyMap<string, string>, before: ReadonlyMap<string, string>, toUnknown?: boolean) => void;
   conversationKept: (id: string) => Promise<boolean>;
@@ -767,13 +769,24 @@ export async function captureGitVersion(
 /**
  * Save the site as it is now as a named version, kept until the author deletes it. A file its documents name that
  * is missing from the folder does not stop the save: it is listed in `missing`, and the version records it as such.
+ * `designSeen`: the snapshot's designPuts as Save was pressed, when the editor named the design it saves (#5438). A
+ * version is never captured of another design put on the site since (a switch's Undo still under way, say).
  */
 export function saveVersion(
   session: SavedVersionsHost,
-  name: string
+  name: string,
+  designSeen?: number
 ): Promise<{ ok: boolean; message?: string; id?: string; name?: string; missing?: string[] }> {
-  return session.serialize(async () => session.storeVersion(name, await session.versionsBlocked()));
+  return session.serialize(async () =>
+    designSeen !== undefined && designSeen !== session.designPuts
+      ? { ok: false, message: VERSION_DESIGN_MOVED }
+      : session.storeVersion(name, await session.versionsBlocked())
+  );
 }
+
+/** What a save says when another design was put on the canvas after Save was pressed (#5438). */
+export const VERSION_DESIGN_MOVED =
+  'Another design was put on the canvas after you pressed Save, so nothing was saved. Check it, then save again.';
 
 /**
  * Save a named version for the AI request `runId`, which the author asked for (#1406). Only a run that has changed

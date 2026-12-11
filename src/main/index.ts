@@ -3248,9 +3248,9 @@ function registerIpc() {
     typeof plan === 'string' && typeof key === 'string' ? controller.reclaimStorage(plan, key) : { ok: false, message: 'Nothing to free.' }
   );
   // Saved versions (issue 260).
-  handle('project:saveVersion', (name: unknown, key: unknown) =>
+  handle('project:saveVersion', (name: unknown, key: unknown, seen?: unknown) =>
     typeof name === 'string' && typeof key === 'string'
-      ? controller.saveVersion(name, key)
+      ? controller.saveVersion(name, key, designSeen(seen))
       : { ok: false, message: 'Give the version a name.' }
   );
   handle('project:reviewVersion', (id: unknown, key: unknown) =>

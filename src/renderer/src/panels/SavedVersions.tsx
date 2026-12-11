@@ -181,13 +181,15 @@ export function SavedVersionsPanel({
     const key = getState().snapshot?.workspaceKey;
     const clean = name.replace(/\s+/g, ' ').trim();
     if (!key || busy || !clean || blocked) return;
+    // The design the form named as Save was pressed (#5438): main saves nothing if another lands before its capture.
+    const seen = snap?.designPuts;
     setBusy(true);
     setError(null);
     const problem = await settled();
     if (getState().snapshot?.workspaceKey !== key) return setBusy(false);
     const r = problem
       ? { ok: false, message: problem }
-      : await api.project.saveVersion(clean, key).catch((err: Error) => ({ ok: false, message: err.message, missing: undefined }));
+      : await api.project.saveVersion(clean, key, seen).catch((err: Error) => ({ ok: false, message: err.message, missing: undefined }));
     setBusy(false);
     if (getState().snapshot?.workspaceKey !== key) return;
     // The field was disabled while saving, which drops focus: it goes back, to correct the name or type the next one.

@@ -1399,8 +1399,8 @@ export class Controller {
     return this.editing.pasteComponent(held, place, opening, revision, again);
   }
 
-  saveVersion(name: string, key: string): Promise<{ ok: boolean; message?: string; id?: string; missing?: string[] }> {
-    return this.editing.saveVersion(name, key);
+  saveVersion(name: string, key: string, designSeen?: number): Promise<{ ok: boolean; message?: string; id?: string; missing?: string[] }> {
+    return this.editing.saveVersion(name, key, designSeen);
   }
 
   reviewVersion(id: string, key: string): Promise<{ ok: boolean; message?: string; review?: VersionReview }> {

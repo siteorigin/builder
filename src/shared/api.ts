@@ -5228,8 +5228,16 @@ export interface BuilderApi {
     storage(workspaceKey: string): Promise<StorageInfo | null>;
     /** Carry out the reclaim `planKey` (from `storage`) in the opening `workspaceKey`, dropping the undo steps it named. */
     reclaimStorage(planKey: string, workspaceKey: string): Promise<{ ok: boolean; message?: string; freed?: number }>;
-    /** Save the site as it is now as a named version, kept until it is deleted (opening `workspaceKey`). `missing`: files its documents name that are not in the folder. */
-    saveVersion(name: string, workspaceKey: string): Promise<{ ok: boolean; message?: string; id?: string; missing?: string[] }>;
+    /**
+     * Save the site as it is now as a named version, kept until it is deleted (opening `workspaceKey`). `missing`: files
+     * its documents name that are not in the folder. `designSeen`: the snapshot's designPuts as Save was pressed (#5438),
+     * so nothing is saved if another design was put on the site since.
+     */
+    saveVersion(
+      name: string,
+      workspaceKey: string,
+      designSeen?: number
+    ): Promise<{ ok: boolean; message?: string; id?: string; missing?: string[] }>;
     /** What restoring saved version `id` would change now. */
     reviewVersion(id: string, workspaceKey: string): Promise<{ ok: boolean; message?: string; review?: VersionReview }>;
     /**

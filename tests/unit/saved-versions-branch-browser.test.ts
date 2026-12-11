@@ -37,7 +37,11 @@ const ENTRY = [
 ].join('\n');
 
 const BRIDGE = `
-  const project = { reviewVersion: async () => ({ ok: true, review: { ...window.review, revision: window.reviewAt ?? 1 } }) };
+  window.saves = [];
+  const project = {
+    reviewVersion: async () => ({ ok: true, review: { ...window.review, revision: window.reviewAt ?? 1 } }),
+    saveVersion: async (...args) => (window.saves.push(args), { ok: true, id: 'v2' })
+  };
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) =>
       key === 'then' || typeof key === 'symbol'
@@ -175,6 +179,13 @@ describe.skipIf(!browserInstalled)('Saved versions names the design branch on th
     expect(await page.locator('.version-review h3').getAttribute('aria-describedby')).toBe('version-review-when version-review-branch');
     // The review replaced the list and its form.
     expect(await saving().count()).toBe(0);
+  });
+
+  it('saves only the design it named: Save sends how many designs had been put on the site as it was pressed', async () => {
+    await open({ designOwner: 'c_fork', designPuts: 4 });
+    await page.getByRole('textbox', { name: 'Version name' }).fill('Coastal draft');
+    await page.getByRole('button', { name: 'Save version' }).click();
+    await expect.poll(() => page.evaluate('window.saves')).toEqual([['Coastal draft', 'w1', 4]]);
   });
 
   it('follows a switch’s Undo and Redo while a review is open', async () => {

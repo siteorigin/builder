@@ -3746,8 +3746,11 @@ export class ProjectSession extends EventEmitter {
   private captureGitVersion(git: VersionsGit, name: string, opts: CaptureOptions): Promise<SavedVersion> {
     return savedVersions.captureGitVersion(this.host, git, name, opts);
   }
-  saveVersion(name: string): Promise<{ ok: boolean; message?: string; id?: string; name?: string; missing?: string[] }> {
-    return savedVersions.saveVersion(this.host, name);
+  saveVersion(
+    name: string,
+    designSeen?: number
+  ): Promise<{ ok: boolean; message?: string; id?: string; name?: string; missing?: string[] }> {
+    return savedVersions.saveVersion(this.host, name, designSeen);
   }
   saveVersionForRun(
     runId: string,

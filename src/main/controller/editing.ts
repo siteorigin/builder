@@ -725,12 +725,19 @@ export class EditingCoordinator {
     };
   }
 
-  /** Save the site as it is now as a named version (issue 260), in the opening `key` only. */
-  async saveVersion(name: string, key: string): Promise<{ ok: boolean; message?: string; id?: string; missing?: string[] }> {
+  /**
+   * Save the site as it is now as a named version (issue 260), in the opening `key` only, and only of the design the
+   * editor showed as `designSeen` designs had been put on the site, when it says (#5438).
+   */
+  async saveVersion(
+    name: string,
+    key: string,
+    designSeen?: number
+  ): Promise<{ ok: boolean; message?: string; id?: string; missing?: string[] }> {
     const s = this.peers.lifecycle.openedAs(key);
     if (!s) return { ok: false, message: 'That project is no longer open.' };
     if (this.context.aiBusy()) return { ok: false, message: 'Wait for the AI to finish, then try again.' };
-    return s.saveVersion(name);
+    return s.saveVersion(name, designSeen);
   }
 
   /** What restoring saved version `id` would change in the opening `key`. */
