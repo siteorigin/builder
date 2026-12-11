@@ -541,8 +541,7 @@ export class ProjectBackups {
       } else {
         // Changed during every copy of a few in a row (another app writing to a file of it all the time): said, and
         // tried again as a failure is, not every few seconds.
-        if (e instanceof BackupRaced) e = new Error(KEPT_CHANGING);
-        const message = e instanceof Error ? e.message : String(e);
+        const message = e instanceof BackupRaced ? KEPT_CHANGING : e instanceof Error ? e.message : String(e);
         await this.deps.store.update(o.key, (x) => (ours(x) ? { ...x, failure: { message, at: Date.now() } } : x)).catch(() => undefined);
         // Tried again later, whether or not the project is saved again.
         result = { ok: false, message };
