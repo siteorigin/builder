@@ -44,7 +44,8 @@ import {
   VERCEL_CONFIG_FILE
 } from './host-redirects';
 import { FONT_LICENSES_FILE } from '@shared/fonts';
-import { entryRoute, scheduleClock, schedulesEntries, siteEntries } from '@shared/collections';
+import { entryRoute, scheduleClock, siteEntries } from '@shared/collections';
+import { atMoment } from './moment';
 import { TODAY_FILE, TODAY_JS } from './today';
 import { SITE_ADDRESS_FILE, siteAddressJs } from './site-address';
 import {
@@ -508,25 +509,6 @@ export function generateLibrary(state: ProjectState, opts: GenerateOptions = {})
   const site = websiteState(state);
   inGenerationRun(() => addLibrary(site, opts, files, (_key, make) => make(site)));
   return files;
-}
-
-/** Each state as it is at each moment its scheduled entries are on the website as differently (atMoment). */
-const moments = new WeakMap<ProjectState, Map<string, ProjectState>>();
-
-/**
- * The state a run generates from at `at` (#5504): for a project that schedules entries, an object of its own for each
- * set of them on the website (scheduleClock), so what is worked out once for a state object (an entry's neighbours, a
- * collection's lists) is never kept from a moment with another set. The same documents either way. A project that
- * schedules nothing is generated as it is.
- */
-function atMoment(state: ProjectState, at: number): ProjectState {
-  if (!schedulesEntries(state)) return state;
-  const clock = scheduleClock(state, at);
-  let byClock = moments.get(state);
-  if (!byClock) moments.set(state, (byClock = new Map()));
-  let found = byClock.get(clock);
-  if (!found) byClock.set(clock, (found = Object.isFrozen(state) ? Object.freeze({ ...state }) : { ...state }));
-  return found;
 }
 
 /**
