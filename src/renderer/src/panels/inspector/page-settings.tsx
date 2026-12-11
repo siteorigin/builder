@@ -4,6 +4,9 @@ import type { PageDoc, ProjectState } from '@shared/types';
 import { showsPart } from '@shared/page-shell';
 import { pageRows, pageParents, routeLeaf, pagesWithin, planRouteMove } from '@shared/page-tree';
 import { validateRoute } from '@shared/routes';
+import { routeProtectionApplies } from '@shared/route-protection';
+import { sitePassword } from '@shared/site-visibility';
+import { runsOnNode } from '@shared/deploy-target';
 import { isDraftPage } from '@engine/published-state';
 import { staticHtmlVerdict, staticPageModule, staticHtmlReason } from '@generator/static-pages';
 import { packsGeneration } from '@catalogue/index';
@@ -268,6 +271,16 @@ export function PageSettings({ page, state }: { page: PageDoc; state: ProjectSta
             hint={draft ? 'Left out of the export' : undefined}
           />
         )}
+        {/* A page only some visitors may see (#5515): never Home, which the lock page leads back to. */}
+        {!isHome && !content && (
+          <SwitchRow
+            id="page-password"
+            checked={page.passwordProtected === true}
+            onChange={(v) => upd({ passwordProtected: v }, v ? 'Require a password for page' : 'Make page public')}
+            label="Require a password"
+            hint={page.passwordProtected === true ? protectedPageHint(state) : undefined}
+          />
+        )}
       </Section>
       {/* Settings most pages leave alone sit closed, each heading saying where it stands, so Search & sharing is in reach. */}
       <TranslationReview page={page} state={state} />
@@ -334,4 +347,14 @@ export function PageSettings({ page, state }: { page: PageDoc; state: ProjectSta
       )}
     </div>
   );
+}
+
+/**
+ * What a password protected page's switch says (#5515): where the password is set, while none is, and where it is
+ * checked, by how the site is built. While the whole site is behind its password, or held, the page is as the site is.
+ */
+function protectedPageHint(state: ProjectState): string {
+  if (!routeProtectionApplies(state.site)) return 'The whole site’s Site visibility applies for now';
+  if (!sitePassword(state.site)) return 'Set the password under Site visibility';
+  return runsOnNode(state.site) ? 'Visitors need the site’s password' : 'Only a Node.js server export checks the password';
 }

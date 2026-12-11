@@ -58,12 +58,15 @@ export const SITE_VISIBILITY_HINTS: Record<SiteVisibilityMode, string> = {
 function SitePasswordField({
   isSet,
   node,
+  pages,
   onChange,
   opening,
   readOnly
 }: {
   isSet: boolean;
   node: boolean;
+  /** For password protected pages of a Public site (#5515), not the whole site. */
+  pages?: boolean;
   onChange: Props['onChange'];
   opening?: string;
   readOnly?: boolean;
@@ -116,7 +119,9 @@ function SitePasswordField({
           ? `At least ${PASSWORD_MIN} characters.`
           : isSet
             ? 'A password is set. Enter a new one to change it.'
-            : node
+            : pages
+              ? 'No password is set yet: a Node.js server export stops until one is.'
+              : node
               ? 'No password is set yet: the site can’t be exported until one is.'
               : 'No password is set yet: the site can’t be published to Cloudflare, or exported for Cloudflare Pages, until one is.'
       }
@@ -147,7 +152,14 @@ function SitePasswordField({
 }
 
 /** `onChange` answers null when the change was refused. `opening`: the project open now; `readOnly`: it can't be changed. */
-type Props = { site: SiteDoc; onChange: (patch: Record<string, unknown>, label: string) => unknown; opening?: string; readOnly?: boolean };
+type Props = {
+  site: SiteDoc;
+  onChange: (patch: Record<string, unknown>, label: string) => unknown;
+  opening?: string;
+  readOnly?: boolean;
+  /** How many pages and collections ask for the password (#5515): while Public, the password is set here for them. */
+  protectedCount?: number;
+};
 
 /**
  * Site settings' Site visibility section: who can see the site (shared/site-visibility.ts) and the holding page Coming
@@ -155,7 +167,7 @@ type Props = { site: SiteDoc; onChange: (patch: Record<string, unknown>, label: 
  * site or an intranet (Public's), or the holding modes' own while held (visibilityNoindex). Hiding from search engines asks; it never restricts who can open the site, and the section says
  * so. While the site is held, the switch is the holding modes' own, on by default; Public's is kept for its return.
  */
-export function SiteVisibilityFields({ site, onChange, opening, readOnly }: Props) {
+export function SiteVisibilityFields({ site, onChange, opening, readOnly, protectedCount = 0 }: Props) {
   const mode = siteVisibility(site);
   // The mode whose page the title and message write: the holding page, or the lock page while Password protected.
   const held = shownPageMode(site);
@@ -181,6 +193,28 @@ export function SiteVisibilityFields({ site, onChange, opening, readOnly }: Prop
           info="Coming soon and Maintenance publish one holding page in place of the site; setting it back to Public brings every page back as it was."
         />
       </div>
+      {/* Password protected pages of a Public site (#5515) ask for the same password, set here. */}
+      {mode === 'public' && protectedCount > 0 && (
+        <div className="ss-group" role="group" aria-labelledby="site-page-password" data-testid="site-page-password">
+          <div className="ss-group-label" id="site-page-password">
+            Password protected pages
+          </div>
+          <SitePasswordField
+            isSet={sitePassword(site) !== null}
+            node={site.deployTarget === 'node'}
+            pages
+            onChange={onChange}
+            opening={opening}
+            readOnly={readOnly}
+          />
+          <div className="field-hint" data-testid="site-page-password-note">
+            {protectedCount === 1 ? 'One page or collection asks' : `${protectedCount} pages and collections ask`} for this password.{' '}
+            {site.deployTarget === 'node'
+              ? 'Exported as a Node.js server, the website asks for it before it sends them; the rest of the site stays open.'
+              : 'A static website is plain files that can’t check a password, so they stay open to anyone with their address. Choose Site with server under Deployment and export the site as a Node.js server to check it.'}
+          </div>
+        </div>
+      )}
       {held && (
         <div className="ss-group" role="group" aria-labelledby="site-holding-page" data-testid="site-holding-page">
           <div className="ss-group-label" id="site-holding-page">

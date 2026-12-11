@@ -4,8 +4,10 @@
  * deployed and its API endpoints, and what visitors read. Each group's body is built the first time the group shows and stays mounted while another group
  * shows, so text kept in a field (refused, unsaved) is still there when the group comes back.
  */
+import { protectedDocuments } from '@shared/route-protection';
 import { useMemo, type ReactNode } from 'react';
 import type { SiteSettingsGroup } from '@shared/api';
+import type { ProjectState } from '@shared/types';
 import { DEPLOY_TARGET_HINTS, DEPLOY_TARGET_LABELS, DEPLOY_TARGETS, deployTarget } from '@shared/deploy-target';
 import { applyOps, commitOps, useStore } from '../store';
 import { ChoiceField, Section } from '../components/ui';
@@ -46,6 +48,12 @@ const variablesScope = (t: VariableTally | null) =>
         ? `${t.total} variable${t.total === 1 ? '' : 's'}`
         : 'None yet';
 
+/** How many pages and collections ask for the password (#5515), drafts included. */
+const protectedCount = (state: ProjectState): number => {
+  const { pages, collections } = protectedDocuments(state);
+  return pages.length + collections.length;
+};
+
 /** A group's sections, in order. `say` is the workspace's status region, for what a section changes out of sight. */
 export function SiteSettingsSections({ group, say }: { group: SiteSettingsGroup; say: (text: string) => void }): ReactNode {
   const snap = useStore((s) => s.snapshot);
@@ -74,6 +82,7 @@ export function SiteSettingsSections({ group, say }: { group: SiteSettingsGroup;
         <Section title="Site visibility" id="site-visibility" {...section} scope={siteVisibilityScope(site) ?? 'Public'}>
           <SiteVisibilityFields
             site={site}
+            protectedCount={protectedCount(st)}
             opening={opening}
             readOnly={!!snap.readOnly}
             onChange={(patch, label) => applyOps([{ type: 'site.update', ...patch }], label)}

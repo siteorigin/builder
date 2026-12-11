@@ -794,6 +794,17 @@ export function CollectionSchemaDialog({
                     : 'At the address above, once it is one that can be used, with a page for each term of its groupings.'
                 }
               />
+              {/* Only some visitors may see it (#5515): its entries, index and archives, with the site's password. */}
+              <SwitchRow
+                checked={draft.passwordProtected === true}
+                onChange={(on) => set({ passwordProtected: on })}
+                label="Require a password"
+                hint={
+                  draft.passwordProtected
+                    ? 'Visitors need the site’s password (set under Site visibility) to open its pages. Lists on public pages leave its entries out, and only a site exported as a Node.js server checks the password.'
+                    : 'Off, its pages are as public as the rest of the site.'
+                }
+              />
               {hasCards && (
                 <div className="cs-sub">
                   <SwitchRow

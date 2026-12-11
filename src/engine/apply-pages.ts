@@ -336,6 +336,12 @@ export function pageUpdate(state: ProjectState, op: Op<'page.update'>, ctx: Appl
     if (op.preferStaticHtml) page.preferStaticHtml = true;
     else delete page.preferStaticHtml;
   }
+  if (op.passwordProtected !== undefined) {
+    if (op.passwordProtected && page.id === state.site.homePageId)
+      fail('The Home page can’t be password protected: it is where visitors go back to. Protect another page.');
+    if (op.passwordProtected) page.passwordProtected = true;
+    else delete page.passwordProtected;
+  }
   if (op.language !== undefined) {
     const language = op.language.trim();
     if (language && !isLanguageCode(language)) fail(LANGUAGE_CODE_ERROR);

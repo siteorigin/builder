@@ -1400,6 +1400,10 @@ export function collectionUpdate(
   if (op.pageSize !== undefined) c.settings.pageSize = pageSizeOf(op.pageSize);
   if (op.termArchives !== undefined) c.settings.termArchives = op.termArchives;
   if (op.authorArchives !== undefined) c.settings.authorArchives = op.authorArchives;
+  if (op.passwordProtected !== undefined) {
+    if (op.passwordProtected) c.settings.passwordProtected = true;
+    else delete c.settings.passwordProtected;
+  }
   // In or out of the site's RSS feed, or back to what its kind says.
   if (op.rss === null) delete c.settings.rss;
   else if (op.rss !== undefined) c.settings.rss = op.rss;
