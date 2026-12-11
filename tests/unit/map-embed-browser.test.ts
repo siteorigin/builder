@@ -347,9 +347,9 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
         `document.documentElement.setAttribute('data-so-consent-choice', 'accept'); document.dispatchEvent(new Event('so-consent-choice'))`
       );
       await settle(site);
-      expect(
-        await site.getByText('A widget whose scripts load from assets.calendly.com on your published site.', { exact: false }).count()
-      ).toBe(1);
+      expect(await site.getByText('A widget that loads from assets.calendly.com on your published site.', { exact: false }).count()).toBe(
+        1
+      );
       expect(await site.locator('.so-embed script, .calendly-inline-widget').count()).toBe(0);
       expect(hosts).toEqual([]);
     } finally {

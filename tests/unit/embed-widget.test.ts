@@ -84,6 +84,20 @@ describe('a widget snippet', () => {
     expect('widget' in parseWidget(ELFSIGHT)).toBe(true);
   });
 
+  it('keeps a script address that ends in a slash, hands a link no opener, and counts its pictures’ sites', () => {
+    const widget = checkEmbedUrl(
+      '<div><a href="https://w.example/" target="_blank" rel="nofollow opener">W</a><img src="https://img.example/b.png" alt=""><br/></div><script src=https://w.example/widget/></script>'
+    );
+    expect(widget.status).toBe('ok');
+    const source = widget.status === 'ok' ? widget.source : null;
+    expect(source?.widget?.scripts[0].src).toBe('https://w.example/widget/');
+    const div = source?.widget?.nodes[0] as { children: Array<{ tag: string; attrs: Array<[string, string]> }> };
+    expect(div.children.map((c) => c.tag)).toEqual(['a', 'img', 'br']);
+    expect(div.children[0].attrs).toContainEqual(['rel', 'nofollow']);
+    expect(source?.widget?.hosts).toEqual(['w.example', 'img.example']);
+    expect(source?.host).toBe('w.example');
+  });
+
   it('is content an embed can show, and the inspector says where its scripts load from', () => {
     const check = checkEmbedUrl(CALENDLY);
     expect(check).toMatchObject({
@@ -92,9 +106,7 @@ describe('a widget snippet', () => {
     });
     expect(parseEmbedUrl(ELFSIGHT)?.widget?.hosts).toEqual(['static.elfsight.com']);
     const notes = embedFieldNotes({ url: CALENDLY, title: 'Book a call' });
-    expect(notes.url?.hint).toMatch(
-      /^A widget whose scripts load from assets\.calendly\.com\. .*only when they press Show, once visitors accept/
-    );
+    expect(notes.url?.hint).toMatch(/^A widget that loads from assets\.calendly\.com\. .*only when they press Show, once visitors accept/);
     expect(embedFieldNotes({ url: CALENDLY, clickToLoad: false, title: 'Book' }).url?.hint).toMatch(/as the page opens/);
   });
 
@@ -159,7 +171,18 @@ describe('a widget snippet', () => {
     ],
     ['an attribute widgets can’t have', '<div formaction="x"></div><script src="https://w.example/a.js"></script>', /formaction attribute/],
     ['five scripts', `<div></div>${'<script src="https://w.example/a.js"></script>'.repeat(5)}`, /more than 4 scripts/],
-    ['a script that never ends', '<div></div><script src="https://w.example/a.js">', /never ends/]
+    ['a script that never ends', '<div></div><script src="https://w.example/a.js">', /never ends/],
+    ['markup never closed', '<div><span></span><script src="https://w.example/a.js"></script>', /never closes its <div>/],
+    ['an http setting', '<div data-url="http://w.example/book"></div><script src="https://w.example/a.js"></script>', /data-url .* https/],
+    ['a scheme-less setting', '<div data-url="//w.example/book"></div><script src="https://w.example/a.js"></script>', /data-url .* https/],
+    [
+      'an http setting on the script',
+      '<div></div><script src="https://w.example/a.js" data-url="http://w.example/"></script>',
+      /data-url .* https/
+    ],
+    ['attributes run together', '<div class="x"id="y"></div><script src="https://w.example/a.js"></script>', /can’t be read/],
+    ['an attribute name no element takes', '<div data-x\u0000="1"></div><script src="https://w.example/a.js"></script>', /can’t be read/],
+    ['the page’s own main id', '<div id="main"></div><script src="https://w.example/a.js"></script>', /the id main/]
   ])('with %s is refused, saying why', (_, paste, why) => {
     const check = checkEmbedUrl(paste);
     expect(check.status).toBe('unsupported');

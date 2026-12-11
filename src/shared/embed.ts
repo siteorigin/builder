@@ -38,7 +38,7 @@ export interface EmbedWidget {
   nodes: WidgetNode[];
   /** Its scripts, in order. */
   scripts: WidgetScript[];
-  /** The sites its scripts load from, as a person reads them, in order and once each. */
+  /** The sites it loads from as it shows (its scripts', then its pictures'), as a person reads them, in order and once each. */
   hosts: string[];
 }
 
@@ -207,6 +207,14 @@ const WIDGET_STYLE_PROPS = new Set(['width', 'min-width', 'max-width', 'height',
 const WIDGET_STYLE_VALUE = /^(?:\d{1,5}(?:\.\d{1,3})?(?:px|%|em|rem|vh|vw)?|auto)$/i;
 /** A value that would run script or load something of its own if a widget's code took it for an address. */
 const SCRIPT_SCHEME = /^(?:javascript|vbscript|data):/i;
+/** A setting that is an address but not an HTTPS one: plain http, or one that takes the page's own scheme. */
+const INSECURE_ADDRESS = /^\s*(?:http:|\/\/)/i;
+/** A tag that closes as it opens (`<br />`): its last `/` stands apart from any value, which can end in one itself. */
+const SELF_CLOSING = /(?:^|[\s"'])\/\s*$/;
+/** An attribute's name as a widget may write one: a letter, then letters, digits, hyphens, dots and underscores. */
+const ATTRIBUTE_NAME = /^[a-z][a-z0-9._-]*$/;
+/** The page's own element its skip link goes to, which a widget's id must never take. */
+const PAGE_IDS = new Set(['main']);
 const TAG_OPEN = /^<([a-zA-Z][a-zA-Z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/;
 const TAG_CLOSE = /^<\/([a-zA-Z][a-zA-Z0-9-]*)\s*>/;
 
@@ -225,15 +233,20 @@ function widgetAddress(value: string): string | null {
   return u.href;
 }
 
+/** Whether an id is one the page keeps for itself: SiteOrigin Builder's own, or the element its skip link goes to. */
+const keptId = (value: string): boolean => /^so-/i.test(value.trim()) || PAGE_IDS.has(value.trim().toLowerCase());
+
 /** A tag's attributes, each read once, or why they can't be: a repeated one, or text that is none. */
 function widgetAttributes(raw: string, tag: string): Array<[string, string]> | string {
   const out: Array<[string, string]> = [];
-  const body = raw.replace(/\/\s*$/, '');
+  const body = SELF_CLOSING.test(raw) ? raw.replace(/\/\s*$/, '') : raw;
   // What lies between the attributes read: anything but space there is text no attribute holds.
   let gaps = '';
   let at = 0;
   for (const m of body.matchAll(ATTRIBUTE)) {
     const name = m[1].toLowerCase();
+    // Each attribute stands apart from the one before it, as browsers read them.
+    if (m.index === at || !ATTRIBUTE_NAME.test(name)) return `The <${tag}> in this code has attributes that can’t be read.`;
     if (out.some(([n]) => n === name)) return `The <${tag}> in this code has its ${name} attribute twice.`;
     out.push([name, decode(m[2] ?? m[3] ?? m[4] ?? '')]);
     gaps += body.slice(at, m.index);
@@ -246,7 +259,7 @@ function widgetAttributes(raw: string, tag: string): Array<[string, string]> | s
 /** The checked value of one attribute of a widget's markup, or why it is refused. */
 function widgetAttribute(tag: string, name: string, value: string): { value: string } | { error: string } {
   if (/^on/.test(name)) return { error: `The <${tag}> in this code has an ${name} attribute, which runs script. Widgets can’t have one.` };
-  if (name.startsWith('data-so-') || (name === 'id' && /^so-/i.test(value.trim())))
+  if (name.startsWith('data-so-') || (name === 'id' && keptId(value)))
     return {
       error: `The <${tag}> in this code uses ${name === 'id' ? `the id ${value.trim()}` : name}, which SiteOrigin Builder keeps for itself.`
     };
@@ -256,6 +269,9 @@ function widgetAttribute(tag: string, name: string, value: string): { value: str
   if (/^data-/.test(name) || name.startsWith('aria-')) {
     if (SCRIPT_SCHEME.test(value.replace(/[\s\u0000-\u001f]+/g, '')))
       return { error: `The ${name} of the <${tag}> in this code is a script or data address. Widgets can’t have one.` };
+    // A setting that is an address (a scheduler's page, say) is an HTTPS one, as the widget's own addresses are.
+    if (INSECURE_ADDRESS.test(value))
+      return { error: `The ${name} of the <${tag}> in this code is an address that doesn’t start with https://.` };
     return { value };
   }
   if (WIDGET_ADDRESS_ATTRS.has(name)) {
@@ -280,6 +296,14 @@ function widgetAttribute(tag: string, name: string, value: string): { value: str
   }
   if (name === 'target' && !/^_(?:blank|self)$/i.test(value))
     return { error: `The <${tag}> in this code opens its link in a window widgets can’t name.` };
+  // A link never hands the page it opens a way back to this one.
+  if (name === 'rel')
+    return {
+      value: value
+        .split(/\s+/)
+        .filter((r) => r && r.toLowerCase() !== 'opener')
+        .join(' ')
+    };
   if ((name === 'width' || name === 'height') && !/^\d{1,5}$/.test(value.trim()))
     return { error: `The ${name} of the <${tag}> in this code isn’t a number of pixels.` };
   return { value };
@@ -293,7 +317,7 @@ function widgetScript(attrs: Array<[string, string]>): WidgetScript | string {
     if (/^on/.test(name)) return `A <script> in this code has an ${name} attribute, which runs script of its own. Widgets can’t have one.`;
     if (!SCRIPT_ATTRS.has(name) && !name.startsWith('data-'))
       return `A <script> in this code has a ${name} attribute, which widgets’ scripts can’t have.`;
-    if (name.startsWith('data-so-') || (name === 'id' && /^so-/i.test(value.trim())))
+    if (name.startsWith('data-so-') || (name === 'id' && keptId(value)))
       return `A <script> in this code uses ${name === 'id' ? `the id ${value.trim()}` : name}, which SiteOrigin Builder keeps for itself.`;
     if (name === 'src') {
       src = widgetAddress(value);
@@ -312,6 +336,8 @@ function widgetScript(attrs: Array<[string, string]>): WidgetScript | string {
       return 'A <script> in this code has a referrer policy browsers don’t know.';
     if (name.startsWith('data-') && SCRIPT_SCHEME.test(v.replace(/[\s\u0000-\u001f]+/g, '')))
       return `The ${name} of a <script> in this code is a script or data address. Widgets can’t have one.`;
+    if (name.startsWith('data-') && INSECURE_ADDRESS.test(v))
+      return `The ${name} of a <script> in this code is an address that doesn’t start with https://.`;
     out.push([name, name === 'type' || name === 'charset' || name === 'crossorigin' ? v.toLowerCase() : value]);
   }
   return src ? { src, attrs: out } : 'A <script> in this code has no address: widgets load their scripts from their own site.';
@@ -387,7 +413,7 @@ export function parseWidget(raw: string): { widget: EmbedWidget } | { error: str
     parent.push(node);
     if (++elements > WIDGET_LIMITS.elements) return { error: `This code has more than ${WIDGET_LIMITS.elements} elements.` };
     if (WIDGET_VOID.has(tag)) continue;
-    if (/\/\s*$/.test(m[2])) return { error: `This code closes a <${tag}> as it opens it, which browsers don’t do.` };
+    if (SELF_CLOSING.test(m[2])) return { error: `This code closes a <${tag}> as it opens it, which browsers don’t do.` };
     open.push(node);
     if (open.length > WIDGET_LIMITS.depth) return { error: `This code has elements more than ${WIDGET_LIMITS.depth} deep.` };
   }
@@ -395,7 +421,17 @@ export function parseWidget(raw: string): { widget: EmbedWidget } | { error: str
   if (!scripts.length) return { error: 'This code has no script that loads from an https:// address.' };
   if (!root.some((n) => 'tag' in n))
     return { error: 'This code has scripts but nothing for them to show in. Paste the whole code the service gives, with its <div>.' };
-  const hosts = [...new Set(scripts.map((x) => new URL(x.src).hostname.replace(/^www\./, '')))];
+  // The sites it loads from as it shows: its scripts', then its pictures'.
+  const pictures: string[] = [];
+  const walk = (nodes: WidgetNode[]): void => {
+    for (const n of nodes)
+      if ('tag' in n) {
+        if (n.tag === 'img') for (const [k, v] of n.attrs) if (k === 'src') pictures.push(v);
+        walk(n.children);
+      }
+  };
+  walk(root);
+  const hosts = [...new Set([...scripts.map((x) => x.src), ...pictures].map((u) => new URL(u).hostname.replace(/^www\./, '')))];
   return { widget: { nodes: root, scripts, hosts } };
 }
 
@@ -447,7 +483,7 @@ export function embedFieldNotes(props: Record<string, unknown>): EmbedFieldNotes
   const notes: EmbedFieldNotes = {
     url: {
       hint: widget
-        ? `A widget whose scripts load from ${listHosts(widget.hosts)}. Visitors’ browsers run them ${when}, once visitors accept if your site asks for their consent. The editor never runs them: see the widget on your published site.`
+        ? `A widget that loads from ${listHosts(widget.hosts)}. Visitors’ browsers run them ${when}, once visitors accept if your site asks for their consent. The editor never runs them: see the widget on your published site.`
         : `Content from ${host}. Visitors’ browsers load it from ${host} ${when}. The editor never loads it: see it on your published site.`
     }
   };

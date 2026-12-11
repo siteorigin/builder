@@ -148,7 +148,7 @@ export function embedFrameSvelte(instrument = false): string {
 			<div class="so-embed__show so-embed__show--editor">
 				<span class="so-embed__label">{name}</span>
 				<span class="so-embed__note">{source.widget
-					? \`A widget whose scripts load from \${source.widget.hosts.join(', ')} on your published site. The editor doesn’t run widgets.\`
+					? \`A widget that loads from \${source.widget.hosts.join(', ')} on your published site. The editor doesn’t run widgets.\`
 					: \`Loads from \${source.host} on your published site. The editor doesn’t load embedded content.\`}</span>
 			</div>`
     : `
@@ -167,7 +167,7 @@ export function embedFrameSvelte(instrument = false): string {
 				<!-- A widget on a site that asks waits for the visitor's yes, which the Privacy settings button asks for. -->
 				<div class="so-embed__show so-embed__show--consent">
 					<span class="so-embed__title">{name}</span>
-					<span class="so-embed__note">{fill(text().embedConsent, { host: source.host })}</span>
+					<span class="so-embed__note">{fill(text().embedConsent, { host: source.widget.hosts.join(', ') })}</span>
 					<button type="button" class="so-embed__consent" data-so-consent="open">{text().consentSettings}</button>
 				</div>
 			{:else if mounted}
@@ -241,7 +241,10 @@ export function embedFrameSvelte(instrument = false): string {
 		const into = box;
 		if (!into || !widget) return;
 		into.replaceChildren(...widget.nodes.map(build));
-		for (const s of widget.scripts) {
+		// Deferred scripts and modules run after the code's other scripts, as the page they were written for runs them.
+		const has = (s, name) => s.attrs.some((a) => a[0] === name);
+		const later = (s) => !has(s, 'async') && (has(s, 'defer') || s.attrs.some((a) => a[0] === 'type' && a[1] === 'module'));
+		for (const s of [...widget.scripts.filter((s) => !later(s)), ...widget.scripts.filter(later)]) {
 			if (typeof s.src !== 'string' || !s.src.startsWith('https://')) continue;
 			const script = document.createElement('script');
 			for (const [name, value] of s.attrs) if (!/^on/i.test(name)) script.setAttribute(name, value);

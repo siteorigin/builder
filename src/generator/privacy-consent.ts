@@ -171,7 +171,7 @@ export function consentScript(key: string, policy: string, cookies: string, deni
 		// The prototype method: a form named "dispatchEvent" on the page would outweigh the document's own.
 		EventTarget.prototype.dispatchEvent.call(d, new Event(${scriptString(CONSENT_CHOICE_EVENT)}));
 	};
-	// Where focus goes back to: the form that opened the banner while it is there, else the Privacy settings button.
+	// Where focus goes back to: the form or widget that opened the banner while it is there, else the Privacy settings button.
 	const back = () => (opener?.isConnected ? opener : d.querySelector('[data-so-consent="settings"]'));
 	const show = (ui) => {
 		tell();
@@ -294,7 +294,8 @@ export function consentScript(key: string, policy: string, cookies: string, deni
 		const value = control.getAttribute('data-so-consent');
 		// "open" is a form's own button for it, which goes once what it waits for may load.
 		if (value === 'settings' || value === 'open') {
-			opener = value === 'open' ? control.closest('[${TURNSTILE_BOX_ATTR}]') : null;
+			// An embedded widget's own button for it (#5511) has focus back while it is there.
+			opener = value === 'open' ? (control.closest('[${TURNSTILE_BOX_ATTR}]') ?? control) : null;
 			reopened = true;
 			show('choose');
 			d.getElementById('so-consent-title')?.focus();
