@@ -678,7 +678,11 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
     else if (student.toolsDigest !== toolsDigest(tools))
       reject('tools_digest_mismatch', req.no, "The student's tools are not the ones its student block's digest names.");
     else if (!sameOffer(sent, tools))
-      reject('tools_digest_mismatch', req.no, 'The teacher was sent other tools, or another request_tools menu, than the student would have been.');
+      reject(
+        'tools_digest_mismatch',
+        req.no,
+        'The teacher was sent other tools, or another request_tools menu, than the student would have been.'
+      );
     if (items?.some(pictured)) reject('image_dependent', req.no, 'The request shows pictures, whose bytes were not recorded.');
 
     const reply = response && isObj(response.record.reply) ? response.record.reply : null;
