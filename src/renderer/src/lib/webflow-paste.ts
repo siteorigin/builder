@@ -17,7 +17,7 @@ import { newId } from '@shared/ids';
 import { isRemoteOpening } from '@shared/remote-snapshot';
 import { LIVE_BATCH_MAX_OPERATIONS } from '@shared/live/capabilities';
 import { placeWebflowImages, readWebflow, skippedText, webflowImages, webflowOps, type WebflowBlock } from '@engine/webflow-paste';
-import { htmlImagesText, htmlSkippedText, readHtmlSnippet } from '@engine/html-paste';
+import { htmlImagesText, htmlSkippedText, libraryImages, readHtmlSnippet } from '@engine/html-paste';
 import { api, getState, setState } from '../store';
 import { afterEarly, insertMade, insertPlan, waitsForEarly } from './actions';
 import { trackApply, type ApplyOutcome } from './pending';
@@ -238,12 +238,15 @@ export async function pasteHtml(
   if (!early.at) return { added: false, error: early.reason };
   if (!first || signal.aborted) return { added: false };
   const opening = first.workspaceKey;
-  const note = [htmlSkippedText(read.skipped), htmlImagesText(read.images)].filter(Boolean).join(' ');
+  // An image of the project's own library (copied from this site's pages) shows its picture; any other comes in empty.
+  const lost = new Set((first.missingAssets ?? []).filter((m) => m.original).map((m) => m.assetId));
+  const own = libraryImages(read.blocks, first.state, lost);
+  const note = [htmlSkippedText(read.skipped), htmlImagesText(own.empty)].filter(Boolean).join(' ');
   let landed!: (o: ApplyOutcome) => void;
   trackApply(new Promise<ApplyOutcome>((done) => (landed = done)));
   setState({ pendingSave: getState().pendingSave + 1 });
   try {
-    return await addSection(read.blocks, note, HTML, new Map(), undefined, {
+    return await addSection(own.blocks, note, HTML, new Map(), undefined, {
       opening,
       shown: destination(first, early.at),
       remote: isRemoteOpening(opening),

@@ -130,20 +130,20 @@ async function fromCustomData(item: { getType(type: string): Promise<unknown> },
   return value && payload(value);
 }
 
-/** Designer's payload, or an HTML snippet, shared as the clipboard's plain text. */
-async function fromText(item: { getType(type: string): Promise<unknown> }): Promise<WebflowClipboard | null> {
+/** Designer's payload, or (`html`) an HTML snippet, shared as the clipboard's plain text. */
+async function fromText(item: { getType(type: string): Promise<unknown> }, html: boolean): Promise<WebflowClipboard | null> {
   const blob = asBlob(await item.getType('text/plain'));
   if (!blob) return null;
   if (blob.size > MOST_TEXT_BYTES) {
     const head = await blob.slice(0, HEAD_BYTES).text();
     return (
       payload({ length: Infinity, head: head.slice(0, HEAD_CHARS), text: null }) ??
-      (looksLikeHtml(head) ? { text: null, tooLarge: true, kind: 'html', stamp: stampOf(`${blob.size}\n${head}`) } : null)
+      (html && looksLikeHtml(head, true) ? { text: null, tooLarge: true, kind: 'html', stamp: stampOf(`${blob.size}\n${head}`) } : null)
     );
   }
   const text = await blob.text();
   const webflow = payload({ length: text.length, head: text.slice(0, HEAD_CHARS), text });
-  if (webflow || !looksLikeHtml(text)) return webflow;
+  if (webflow || !html || !looksLikeHtml(text)) return webflow;
   return text.length > WEBFLOW_LIMITS.chars
     ? { text: null, tooLarge: true, kind: 'html', stamp: stampOf(`${text.length}\n${text.slice(0, HEAD_CHARS)}`) }
     : { text, kind: 'html', stamp: stampOf(text) };
@@ -151,10 +151,16 @@ async function fromText(item: { getType(type: string): Promise<unknown> }): Prom
 
 async function readBoard(board: ClipboardReader): Promise<WebflowClipboard> {
   try {
-    for (const item of await board.read()) {
+    const items = await board.read();
+    for (const item of items) {
       const custom = item.types.find((t) => WEB_CUSTOM_DATA.test(t));
       const found =
-        (custom ? await fromCustomData(item, custom) : null) ?? (item.types.includes('text/plain') ? await fromText(item) : null);
+        (custom ? await fromCustomData(item, custom) : null) ?? (item.types.includes('text/plain') ? await fromText(item, false) : null);
+      if (found) return found;
+    }
+    // An HTML snippet only when no entry holds Designer's copy.
+    for (const item of items) {
+      const found = item.types.includes('text/plain') ? await fromText(item, true) : null;
       if (found) return found;
     }
   } catch {

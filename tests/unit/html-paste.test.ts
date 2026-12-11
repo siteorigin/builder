@@ -14,7 +14,7 @@ import { applyOperations } from '@pipeline/apply';
 import { blocksSaving, introducedDiagnostics, validateState } from '@pipeline/validate';
 import { generateProject } from '@generator/index';
 import type { InsertAt } from '@shared/insert-at';
-import { htmlImagesText, htmlSkippedText, looksLikeHtml, readHtmlSnippet } from '@engine/html-paste';
+import { HTML_TOO_LARGE, htmlImagesText, htmlSkippedText, libraryImages, looksLikeHtml, readHtmlSnippet } from '@engine/html-paste';
 import { webflowOps, WEBFLOW_LIMITS } from '@engine/webflow-paste';
 import { ProjectSession } from '../../src/main/project/session';
 
@@ -35,6 +35,13 @@ function outline(nodes: Record<string, GraphNode>, id: string): unknown {
   if (n.kind === 'link') return `button: ${n.label as string}`;
   if (n.kind === 'image') return `img: ${n.image.alt}`;
   return n.kind;
+}
+
+/** `html`'s blocks, read. */
+function readOk(html: string) {
+  const r = readHtmlSnippet(html);
+  if (!r.ok) throw new Error(r.error);
+  return r.blocks;
 }
 
 /** Paste `html` on the starter's home page: the state after, and the id of what it added. */
@@ -59,7 +66,7 @@ const SNIPPET = `
     <blockquote><p>They changed our yard.</p></blockquote>
     <figure><img src="https://example.com/a.jpg" alt="A garden"><figcaption>Our work</figcaption></figure>
     <hr>
-    <a href="https://example.com/start">Get started</a>
+    <a class="btn btn-primary" href="https://example.com/start">Get started</a>
     <button type="button">Call us</button>
   </div>
   <footer><p>Small print</p></footer>
@@ -73,6 +80,10 @@ describe('reading an HTML snippet', () => {
     expect(looksLikeHtml('Gardens <b>that</b> grow')).toBe(false);
     expect(looksLikeHtml('<3 our customers')).toBe(false);
     expect(looksLikeHtml('<custom-thing></custom-thing>')).toBe(false);
+    expect(looksLikeHtml('<div is a generic container')).toBe(false);
+    expect(looksLikeHtml('<div> is a generic container')).toBe(false);
+    expect(looksLikeHtml('<hr>')).toBe(true);
+    expect(looksLikeHtml('<a href="/x">Home</a>')).toBe(true);
     expect(looksLikeHtml('{"type":"@webflow/XscpData","payload":{}}')).toBe(false);
   });
 
@@ -106,6 +117,72 @@ describe('reading an HTML snippet', () => {
     expect(by('Home').link).toEqual({ type: 'page', target: state.site.homePageId });
     expect(by('About').link).toEqual({ type: 'url', target: 'https://example.com/about' });
     expect(by('Call us').link).toEqual({ type: 'none', target: '' });
+    // A menu's links look like links; a button, or a link marked as one, like a button.
+    expect(by('Home').appearance).toBe('link');
+    expect(by('About').appearance).toBe('link');
+    expect(by('Get started').appearance).toBe('primary');
+    expect(by('Call us').appearance).toBe('primary');
+  });
+
+  it('keeps every heading level, a decorative image as decorative, and a project picture by its own address', () => {
+    const { state, owner, at } = homePage();
+    const assetId = 'as_logo1234';
+    state.assets.assets[assetId] = {
+      id: assetId,
+      name: 'Logo',
+      file: 'static/assets/logo-a1b2c3d4.png',
+      mime: 'image/png',
+      bytes: 10,
+      width: 10,
+      height: 10,
+      hash: 'h',
+      kind: 'image',
+      createdAt: 'now'
+    } as unknown as ProjectState['assets']['assets'][string];
+    const r = readHtmlSnippet(
+      '<div><h4>Four</h4><h5>Five</h5><h6>Six</h6><img src="https://x.example/a.png" alt=""><img src="/assets/logo-a1b2c3d4.png?v=2" alt="Logo"></div>'
+    );
+    if (!r.ok) throw new Error(r.error);
+    const own = libraryImages(r.blocks, state);
+    expect(own.empty).toBe(1);
+    const out = applyOperations(state, webflowOps(state, at, own.blocks, 'n_htmlroot'));
+    const tree = out.state.pages[owner.id];
+    expect(outline(tree.nodes, 'n_htmlroot')).toEqual({ div: ['h4: Four', 'h5: Five', 'h6: Six', 'img: ', 'img: Logo'] });
+    const imgs = Object.values(tree.nodes).filter((n): n is ImageNode => n.kind === 'image');
+    expect(imgs.map((i) => i.image)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ assetId: null, decorative: true }),
+        expect.objectContaining({ assetId, alt: 'Logo' })
+      ])
+    );
+  });
+
+  it('keeps the words of a link it can’t take, and pastes the rest, rather than refusing the paste', () => {
+    const { tree } = paste(`<div>
+      <p>Keep me</p>
+      <a href="document:missing">Download</a>
+      <a href="entry:missing">Read</a>
+      <p>Read <a href="entry:missing">more</a> or <a href="/">go home</a>.</p>
+      <p>Type [guide](/missing/) or <a href="/">home</a>.</p>
+    </div>`);
+    expect(outline(tree.nodes, 'n_htmlroot')).toEqual({
+      div: ['p: Keep me', 'button: Download', 'button: Read', 'rich: Read more or go home.', 'rich: Type [guide](/missing/) or home.']
+    });
+    const buttons = Object.values(tree.nodes).filter((n): n is LinkNode => n.kind === 'link');
+    expect(buttons.map((b) => b.link)).toEqual([
+      { type: 'none', target: '' },
+      { type: 'none', target: '' }
+    ]);
+  });
+
+  it('drops a header’s or footer’s tag where it would sit inside another one', () => {
+    const { state, owner } = homePage();
+    const made = applyOperations(state, webflowOps(state, { owner, parentId: null }, readOk('<header><p>Top</p></header>'), 'n_top'));
+    const at: InsertAt = { owner, parentId: 'n_top' };
+    const ops = webflowOps(made.state, at, readOk('<header><nav><a href="/">Home</a></nav><footer><p>x</p></footer></header>'), 'n_in');
+    const out = applyOperations(made.state, ops);
+    expect(introducedDiagnostics(validateState(made.state), validateState(out.state)).filter(blocksSaving)).toEqual([]);
+    expect(outline(out.state.pages[owner.id].nodes, 'n_in')).toEqual({ div: [{ nav: ['button: Home'] }, { div: ['p: x'] }] });
   });
 
   it('brings an image in empty with its description, and says its picture is the author’s to pick', () => {
@@ -154,7 +231,7 @@ describe('reading an HTML snippet', () => {
     expect(htmlSkippedText(r.skipped)).toBe('Removed 2 scripts, 4 event handlers, 1 frame and 2 embeds.');
     const { tree, state } = paste(html);
     // A link that goes nowhere the project can take keeps its words.
-    expect(outline(tree.nodes, 'n_htmlroot')).toEqual({ div: ['h2: Safe heading', 'rich: Kept words', 'button: Click'] });
+    expect(outline(tree.nodes, 'n_htmlroot')).toEqual({ div: ['h2: Safe heading', 'p: Kept words', 'button: Click'] });
     const json = JSON.stringify(state.pages);
     for (const bad of ['alert', 'steal', 'cookie', 'evil.example', 'x.swf', 'onclick', 'javascript', 'fallback'])
       expect(json).not.toContain(bad);
@@ -172,6 +249,25 @@ describe('reading an HTML snippet', () => {
     const times = (text: string, word: string) => text.split(word).length;
     for (const bad of ['alert(', 'steal', 'evil.example', 'onclick', 'x.swf', 'javascript:'])
       expect(times(all, bad)).toBe(times(before, bad));
+  });
+
+  it('never lets a script’s text out of an element it drops, whatever end tag the script spells out', () => {
+    const r = readHtmlSnippet('<object><script>const s = "</object><p>Leaked</p>";</script></object><p>Keep</p>');
+    if (!r.ok) throw new Error(r.error);
+    expect(JSON.stringify(r.blocks)).not.toContain('Leaked');
+    expect(r.blocks).toEqual([{ kind: 'paragraph', text: 'Keep' }]);
+  });
+
+  it('refuses links whose addresses would be written past what a paste carries, and reads a long style quickly', () => {
+    const href = `https://example.com/${'p'.repeat(2000)}`;
+    expect(readHtmlSnippet(`<p><a href="${href}">${'<b>x</b>y'.repeat(200)}</a></p>`)).toEqual({ ok: false, error: HTML_TOO_LARGE });
+    // An address longer than a link keeps is dropped, its words kept.
+    const long = readHtmlSnippet(`<p>See <a href="https://example.com/${'p'.repeat(3000)}">this</a></p>`);
+    expect(long).toMatchObject({ ok: true, blocks: [{ kind: 'paragraph', text: 'See this' }] });
+    expect(long.ok && long.blocks[0].kind === 'paragraph' && long.blocks[0].rich).toBeFalsy();
+    const started = Date.now();
+    expect(readHtmlSnippet(`<div style="${'background:x '.repeat(60_000)}"><p>A</p></div>`).ok).toBe(true);
+    expect(Date.now() - started).toBeLessThan(2000);
   });
 
   it('refuses a snippet with nothing to add, saying what it removed, and one too large or deep to paste', () => {

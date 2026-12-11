@@ -497,14 +497,17 @@ async function pasteClipped(c: WebflowClipboard | null, opening: string, pressed
   const held = projectBlock(s.snapshot, 'paste it', s.runStatus);
   if (held) return void toast(held.text, 'info');
   if (!c.text) return void toast(c.kind === 'html' ? HTML_TOO_LARGE : WEBFLOW_TOO_LARGE, 'error');
+  // An HTML snippet (#5512) goes in as Insert's Paste HTML adds it, with nothing to download.
+  if (c.kind === 'html') {
+    const r = await pasteHtml(c.text);
+    return void (!r.added && r.error && toast(r.error, 'error'));
+  }
   // One at a time: a second one's pictures couldn't download beside the first's, and it would go in without them.
   if (clipping === opening) return;
   clipping = opening;
   // No dialog says its pictures are downloading, so a toast does.
   const onImages = (n: number) => void (n && toast(`Downloading ${plural(n, 'image', 'images')}`, 'info'));
-  // An HTML snippet (#5512) goes in as Insert's Paste HTML adds it.
-  const pasting = c.kind === 'html' ? pasteHtml(c.text) : pasteWebflow(c.text, { onImages });
-  const r = await pasting.finally(() => {
+  const r = await pasteWebflow(c.text, { onImages }).finally(() => {
     if (clipping === opening) clipping = null;
   });
   if (!r.added && r.error) toast(r.error, 'error');

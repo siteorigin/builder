@@ -8,17 +8,20 @@
  *
  * Nothing in it runs or is fetched: scripts, frames, objects, embeds, media and forms are taken out as it is read, with
  * every event handler (shared/html-reader parseMarkup), and each is counted, so the paste can say what it removed. An
- * image comes in as an empty image with its description, for the author to pick its picture: downloading a site's
- * pictures is the website importer's job. A background picture in a `style` is left out, and counted.
+ * image comes in as an empty image with its description, for the author to pick its picture, unless its address is one
+ * of the project's own library pictures (`libraryImages`): downloading a site's pictures is the website importer's job.
+ * A background picture in a `style` is left out, and counted. A link keeps only an address on the web, an email address,
+ * a telephone number, a place on the page or an address on the site (`pastedHref`).
  *
  * Pure: reading and planning only. lib/webflow-paste commits the operations as one change.
  */
 import { parseMarkup, type MarkupElement, type MarkupNode } from '@shared/html-reader';
 import type { RichDomNode } from '@shared/richtext-tree';
 import { TEXT_LIMITS } from '@shared/text-limits';
-import type { StyleValue } from '@shared/types';
+import type { ProjectState, StyleValue } from '@shared/types';
+import { libraryFileAt } from '@shared/redirects';
 import { blockCount, blockOperations, looksLikeWebflow, WEBFLOW_LIMITS, type WebflowBlock } from '@engine/webflow-paste';
-import { stylesFor, webflowLook, type WebflowStyleKind } from '@engine/webflow-styles';
+import { parseStyleLess, stylesFor, webflowLook, type WebflowStyleKind } from '@engine/webflow-styles';
 
 /** What was taken out of a snippet, or left out of it, by what the author would call it. */
 export type HtmlSkip = 'script' | 'handler' | 'frame' | 'embed' | 'form' | 'background' | 'other';
@@ -85,21 +88,44 @@ const DROPPED: Record<string, HtmlSkip> = {
   canvas: 'other',
   math: 'other'
 };
-/** The tags that say a text is markup a paste converts, as the issue's allowlist names them. */
+/** A whole opening tag of one of the elements a paste converts (the issue's allowlist, with a page's own wrappers). */
 const MARKUP =
-  /<(?:section|div|header|footer|nav|main|article|aside|h[1-6]|p|ul|ol|li|a|button|img|figure|blockquote|hr|html|body)(?=[\s>/])/i;
+  /<(?:section|div|header|footer|nav|main|article|aside|h[1-6]|p|ul|ol|li|a|button|img|figure|blockquote|hr|html|body)(?:\s(?:[^<>"']|"[^"]*"|'[^']*')*)?\/?>/i;
+/** A whole opening tag of any element, as a snippet starts. */
+const OPENS = /^(?:<!doctype\s[^>]*>\s*)?<[a-z][a-z0-9-]*(?:\s(?:[^<>"']|"[^"]*"|'[^']*')*)?\/?>/i;
+/** An end tag, or an element that has none: markup, not a sentence that only starts like a tag. */
+const CLOSED = /<\/[a-z][a-z0-9-]*\s*>|<(?:img|hr|br)(?=[\s>/])/i;
 
 /**
- * Whether `text` is an HTML snippet: after any comments and a doctype, it starts with an element, and outside its
- * comments it holds one of the elements a paste converts. Ordinary text with a "<" in it, and a Webflow copy, are left
- * to whatever takes them.
+ * Whether `text` is an HTML snippet: after any comments and a doctype, it starts with a whole opening tag, and outside
+ * its comments it holds a whole tag of one of the elements a paste converts, and an end tag or an element without one.
+ * Ordinary text with a "<" in it ("<div is a container"), and a Webflow copy, are left to whatever takes them. Its
+ * start, and its end for the end tag, are read. `partial`: `text` is only the start of what was copied, whose end tag
+ * can't be looked for.
  */
-export function looksLikeHtml(text: string): boolean {
+export function looksLikeHtml(text: string, partial = false): boolean {
   const head = text.slice(0, 65_536).trimStart();
   if (looksLikeWebflow(head)) return false;
   const bare = head.replace(/<!--[\s\S]*?(?:-->|$)/g, '').trimStart();
-  if (!/^(?:<!doctype\s[^>]*>\s*)?<[a-z][a-z0-9-]*[\s>/]/i.test(bare)) return false;
-  return MARKUP.test(bare);
+  if (!OPENS.test(bare) || !MARKUP.test(bare)) return false;
+  return partial || CLOSED.test(bare) || (text.length > 65_536 && CLOSED.test(text.slice(-4096)));
+}
+
+/** The longest address a link keeps: past it, the words stay and the link doesn't. */
+const MAX_HREF = 2048;
+/**
+ * How much of a snippet's rich text may be its links' addresses: rich text keeps a link's address on each of its runs,
+ * so a long one around many marks is written many times over.
+ */
+const MAX_LINK_WEIGHT = 262_144;
+/**
+ * An address a pasted link can keep: on the web, an email address or telephone number, a place on the page, or an
+ * address on this site. Never a script's, and never one naming the project's own records (an entry, a file), which a
+ * snippet from elsewhere can't know.
+ */
+export function pastedHref(raw: string | undefined): string | undefined {
+  const href = raw?.trim() ?? '';
+  return href && href.length <= MAX_HREF && /^(?:https?:\/\/|mailto:|tel:|#|\/(?!\/))/i.test(href) ? href : undefined;
 }
 
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
@@ -145,6 +171,7 @@ export function readHtmlSnippet(html: string): HtmlReading {
   let tooLong = false;
   let total = 0;
   let images = 0;
+  let linkWeight = 0;
   /** Text as it shows, on one line, counted against the limits on each text and on all of them. */
   const shown = (s: string): string => {
     const text = oneLine(s);
@@ -156,7 +183,8 @@ export function readHtmlSnippet(html: string): HtmlReading {
   const styled = (el: MarkupElement, kind: WebflowStyleKind | 'link' | 'divider', row = false): { styles?: Record<string, StyleValue> } => {
     const css = el.attrs.style ?? '';
     const look = webflowLook(css, () => undefined);
-    if (look.background || /background(?:-image)?\s*:[^;]*url\(/i.test(css)) skip('background');
+    if (parseStyleLess(css).some(([prop, value]) => (prop === 'background' || prop === 'background-image') && /url\(/i.test(value)))
+      skip('background');
     // A flex row starts as CSS lays one out, stretched and on one line, where a Row starts centred and wrapping.
     const own = row ? { align: 'stretch', wrap: false, ...look.styles } : look.styles;
     const styles = stylesFor(kind as WebflowStyleKind, own);
@@ -181,12 +209,15 @@ export function readHtmlSnippet(html: string): HtmlReading {
       .join('');
   /** Whether a link in `nodes` goes somewhere: the text holding it is then rich text, to keep it. */
   const linked = (nodes: MarkupNode[]): boolean =>
-    nodes.some((n) => isEl(n) && ((n.tag === 'a' && !!n.attrs.href?.trim()) || linked(n.children)));
+    nodes.some((n) => isEl(n) && ((n.tag === 'a' && !!pastedHref(n.attrs.href)) || linked(n.children)));
+  const elementsIn = (nodes: MarkupNode[]): number => nodes.reduce((sum, n) => sum + (isEl(n) ? 1 + elementsIn(n.children) : 0), 0);
   /** `nodes` as the rich text reader takes them: their words, links and marks. */
   const dom = (nodes: MarkupNode[]): RichDomNode[] =>
     nodes.map((n): RichDomNode => {
       if (!isEl(n)) return n;
-      const href = n.tag === 'a' ? n.attrs.href?.trim() : undefined;
+      const href = n.tag === 'a' ? pastedHref(n.attrs.href) : undefined;
+      // Each run inside it carries its address.
+      if (href) linkWeight += href.length * (1 + elementsIn(n.children));
       return {
         tag: n.tag,
         ...(href ? { href, ...(n.attrs.target === '_blank' ? { newTab: true } : {}) } : {}),
@@ -210,7 +241,15 @@ export function readHtmlSnippet(html: string): HtmlReading {
     const said = oneLine(el.attrs.alt ?? '');
     // Alt text longer than an image's can be is left for the author to write again, rather than cut short.
     const alt = said.length > TEXT_LIMITS.imageAlt ? '' : said;
-    return { kind: 'image', alt, ...(el.attrs.alt === '' ? { decorative: true as const } : {}), ...styled(el, 'image') };
+    // A picture at an address of the site's own library may be one of the project's: nothing is fetched for it.
+    const src = el.attrs.src?.trim() ?? '';
+    return {
+      kind: 'image',
+      alt,
+      ...(/^\/assets\//i.test(src) && src.length <= MAX_HREF ? { src } : {}),
+      ...(el.attrs.alt === '' ? { decorative: true as const } : {}),
+      ...styled(el, 'image')
+    };
   };
   /**
    * Text that may hold images among its words (a picture in a paragraph): its words before, each image, and its words
@@ -248,9 +287,12 @@ export function readHtmlSnippet(html: string): HtmlReading {
   const button = (el: MarkupElement): WebflowBlock[] => {
     const label = shown(words(el.children));
     if (!label) return [];
-    const href = el.tag === 'a' ? (el.attrs.href ?? '').trim() : '';
+    const href = el.tag === 'a' ? pastedHref(el.attrs.href) : undefined;
     const to = href ? { href, ...(el.attrs.target === '_blank' ? { newTab: true } : {}) } : {};
-    return [{ kind: 'button', label, ...to, ...styled(el, 'link') }];
+    // A link looks like a link (a menu's, say) unless its role or class marks it as a button.
+    const asButton =
+      el.tag === 'button' || el.attrs.role === 'button' || /(?:^|[\s_-])(?:btn|button|cta)(?:$|[\s_-])/i.test(el.attrs.class ?? '');
+    return [{ kind: 'button', label, ...to, ...(asButton ? {} : { appearance: 'link' as const }), ...styled(el, 'link') }];
   };
   /** A link or button that can stand on its own as a button: one holding only words. */
   const actionable = (n: MarkupNode): boolean => isEl(n) && (n.tag === 'button' || n.tag === 'a') && n.children.every(inline);
@@ -335,12 +377,13 @@ export function readHtmlSnippet(html: string): HtmlReading {
     if (LANDMARKS.has(t)) return container(el, blocksIn(el.children), t as ContainerTag);
     if (TRANSPARENT.has(t)) return blocksIn(el.children);
     // A link around blocks (a card) keeps what it holds; its address can't go around them.
-    if (t === 'a' && el.attrs.href?.trim()) skip('other');
+    if (t === 'a' && pastedHref(el.attrs.href)) skip('other');
     // A div, and any element the paste has no element of its own for: a container of what it holds.
     return container(el, blocksIn(el.children));
   };
 
   const blocks = blocksIn(top);
+  if (linkWeight > MAX_LINK_WEIGHT) return refuse(HTML_TOO_LARGE);
   if (tooLong)
     return refuse(
       `The copied HTML has more text than a paste can take (${WEBFLOW_LIMITS.text.toLocaleString('en-US')} characters in one text, ${WEBFLOW_LIMITS.allText.toLocaleString('en-US')} in all). Copy a smaller part of the page.`
@@ -388,4 +431,25 @@ export function htmlImagesText(images: number): string {
   return images === 1
     ? 'Its image came in empty: pick its picture in the Inspector.'
     : `Its ${images} images came in empty: pick each one’s picture in the Inspector.`;
+}
+
+/**
+ * `blocks` with each image whose address is one of the project's library pictures (a snippet copied from this site's
+ * own pages) showing that picture, and how many images still come in empty. `lost`: pictures whose file is gone.
+ */
+export function libraryImages(
+  blocks: WebflowBlock[],
+  state: Pick<ProjectState, 'assets'>,
+  lost: ReadonlySet<string> = new Set()
+): { blocks: WebflowBlock[]; empty: number } {
+  let empty = 0;
+  const place = (b: WebflowBlock): WebflowBlock => {
+    if (b.kind === 'container') return { ...b, children: b.children.map(place) };
+    if (b.kind !== 'image' || b.url) return b;
+    const found = b.src ? libraryFileAt(state, b.src.split(/[?#]/)[0]) : undefined;
+    if (found?.kind === 'image' && !lost.has(found.id)) return { ...b, assetId: found.id };
+    empty++;
+    return b;
+  };
+  return { blocks: blocks.map(place), empty };
 }

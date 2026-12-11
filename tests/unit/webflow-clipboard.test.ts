@@ -201,7 +201,18 @@ describe('an HTML snippet copied as text, for ⌘V (#5512)', () => {
     expect((await readWebflowClipboard(board({ [MAC]: PICKLED, 'text/plain': SNIPPET }))).kind).toBeUndefined();
   });
 
+  it('reads Designer’s copy in a later entry before an HTML snippet in an earlier one', async () => {
+    const entry = (kinds: Record<string, Uint8Array | string>) => ({
+      types: Object.keys(kinds),
+      getType: async (type: string) => new Blob([kinds[type]] as ConstructorParameters<typeof Blob>[0])
+    });
+    const r = await readWebflowClipboard({ read: async () => [entry({ 'text/plain': SNIPPET }), entry({ [MAC]: PICKLED })] });
+    expect(r).toMatchObject({ text: DESIGNER });
+    expect(r.kind).toBeUndefined();
+  });
+
   it('leaves ordinary text alone, and what a browser copies of a page it shows', async () => {
+    expect(await readWebflowClipboard(board({ 'text/plain': '<div is a generic container' }))).toEqual({ text: null, stamp: null });
     const none = { text: null, stamp: null };
     expect(await readWebflowClipboard(board({ 'text/plain': 'Gardens <b>that</b> grow' }))).toEqual(none);
     expect(await readWebflowClipboard(board({ 'text/plain': 'Our work', 'text/html': '<meta charset="utf-8"><h2>Our work</h2>' }))).toEqual(

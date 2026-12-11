@@ -700,6 +700,11 @@ function parseHtml(
       continue;
     }
     if (dropping) {
+      // Text that is never markup inside it (a script's) is skipped whole: an end tag written in it ends nothing.
+      if (RAW.has(tag) && dropping.tag !== tag) {
+        i = rawEnd(html, tag, i);
+        continue;
+      }
       if (tag === dropping.tag && !VOID.has(tag) && !selfClosing) dropping.depth++;
       // A player's sources, and the link it offers a browser that plays none of them.
       else if (player && (tag === 'source' || tag === 'a') && (attrs.src ?? attrs.href)) {
