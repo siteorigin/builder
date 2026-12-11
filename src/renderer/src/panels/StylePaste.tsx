@@ -555,7 +555,7 @@ export function PasteStyleModal({ targets, label, opening }: { targets: ElementR
   const reachedBy = (at: ResponsiveScope) => {
     const wider = SCREEN_SIZES.filter((s) => s !== at && at !== 'base' && scopeAppliesAt(at, s));
     return wider.length
-      ? ` ${andJoin(wider.map((s) => SCOPE_LABELS[s]))} ${wider.length > 1 ? 'use' : 'uses'} them too, unless set there.`
+      ? ` ${listJoin(wider.map((s) => SCOPE_LABELS[s]))} ${wider.length > 1 ? 'use' : 'uses'} them too, unless set there.`
       : '';
   };
   const cleared = changing.reduce((n, r) => n + r.changes.filter((c) => c.to === undefined).length, 0);
