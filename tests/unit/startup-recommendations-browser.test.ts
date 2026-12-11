@@ -514,10 +514,42 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     await cafe.getByRole('button', { name: 'Try again' }).focus();
     await page.keyboard.down('Enter');
     await expect.poll(() => cafe.locator('[data-blocked]').count()).toBe(0);
+    expect(await cafe.getByRole('button', { name: 'Start with this design' }).isEnabled()).toBe(true);
+    await expect
+      .poll(() =>
+        page.evaluate<string | undefined>(
+          'document.activeElement?.closest(".finder-rec")?.dataset.design + " " + document.activeElement?.textContent?.trim()'
+        )
+      )
+      .toBe('harbor/cafe Start with this design');
+    // The key still held repeats on Start, which takes no press from it; a fresh press starts the site.
     await page.keyboard.down('Enter');
     await page.keyboard.up('Enter');
     expect(await newProject().count()).toBe(0);
-    expect(await cafe.getByRole('button', { name: 'Start with this design' }).isEnabled()).toBe(true);
+    await page.keyboard.press('Enter');
+    await newProject().waitFor();
+  });
+
+  it('gives focus left nowhere back to a card only when it was last in that card', async () => {
+    await open({ catalogue: SAVED });
+    await answer('Café fits.', [{ ...CAFE, availability: 'saved-only' }]);
+    const cafe = card('Café');
+    await cafe.locator('[data-blocked]').waitFor();
+    // Focus goes on from the card to the composer, then nowhere: the catalogue found again doesn't pull it back.
+    await cafe.getByRole('button', { name: 'Preview' }).focus();
+    await finder().getByRole('textbox', { name: 'Describe the site you want' }).focus();
+    await page.evaluate('document.activeElement.blur()');
+    await page.evaluate(`window.__emit('theme-catalog:changed', ${json(view())})`);
+    await expect.poll(() => cafe.locator('[data-blocked]').count()).toBe(0);
+    expect(await page.evaluate<string>('document.activeElement === document.body ? "body" : document.activeElement?.textContent')).toBe(
+      'body'
+    );
+    // Focus that was last in the card and went nowhere (its Try again went) is given back to it.
+    await page.evaluate(`window.__emit('theme-catalog:changed', ${json(SAVED)})`);
+    await cafe.locator('[data-blocked]').waitFor();
+    await cafe.getByRole('button', { name: 'Preview' }).focus();
+    await page.evaluate('document.activeElement.blur()');
+    await page.evaluate(`window.__emit('theme-catalog:changed', ${json(view())})`);
     await expect
       .poll(() =>
         page.evaluate<string | undefined>(

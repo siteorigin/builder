@@ -9,7 +9,7 @@
  * with why it was recommended. A theme to download that can't be now (a saved copy of the catalogue) can still be
  * previewed, and says why it can't be started from yet, with Try again, as the gallery's preview does (#5137).
  */
-import { useEffect, useId, useMemo, useRef, type KeyboardEvent, type MouseEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, type FocusEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import { Eye, Info } from 'lucide-react';
 import { findTheme } from '@catalogue/index';
 import type { RecommendedDesign } from '@shared/startup-chat';
@@ -125,6 +125,10 @@ function RecommendedCard({
   const onFocus = () => {
     focusedCard = id;
   };
+  // Gone to another control outside the card (not nowhere, as a control removed or disabled leaves it): not the card's.
+  const onBlur = (e: FocusEvent<HTMLLIElement>) => {
+    if (focusedCard === id && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) focusedCard = null;
+  };
   // The catalogue found again (Try again gone), lost (Start disabled), or the design gone: focus left nowhere from this
   // card stays in it, on Start when it can be pressed, else Preview, else the card itself.
   useEffect(() => {
@@ -147,6 +151,7 @@ function RecommendedCard({
         ref={ref}
         tabIndex={-1}
         onFocus={onFocus}
+        onBlur={onBlur}
         className="finder-rec finder-rec-gone"
         aria-labelledby={nameId}
         aria-describedby={`${themeId} ${whyId}`}
@@ -190,6 +195,7 @@ function RecommendedCard({
       ref={ref}
       tabIndex={-1}
       onFocus={onFocus}
+      onBlur={onBlur}
       className="finder-rec"
       aria-labelledby={nameId}
       aria-describedby={described}
