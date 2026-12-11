@@ -218,6 +218,7 @@ describe('teacher mode on a frontier model (#4919)', () => {
         toolsDigest: toolsDigest(t.tools),
         wordsOpenedGroups: [],
         branchGroups: [],
+        viewGroups: [],
         requestedGroups: i === 0 ? [] : ['collection_schema'],
         initialMenu: menu(hosted[0])
       });
@@ -266,6 +267,27 @@ describe('teacher mode on a frontier model (#4919)', () => {
     expect(record.teacher).toMatchObject({ toolMode: 'ask', groups: [] });
   });
 
+  it('records the group the SEO view opens as the view’s, not the words’ or the run’s (#5496)', async () => {
+    const state = createStarterState('business', 'Test', false);
+    const dir = join(scratch('so-teacher-view'), 'learning');
+    const taught = (
+      await runOn(state, 'openai', FRONTIER, [() => finish('Done.')], 'Fix the findings.', {
+        learning: recorder(dir, 'siteorigin'),
+        context: { scope: 'site', seo: { view: 'overview' } }
+      })
+    ).requests;
+    expect(names(taught[0])).toContain('update_site_seo');
+    expect(menu(taught[0])).not.toContain('seo');
+    const [record] = lines(dir).filter((r) => r.type === 'request');
+    expect(record.teacher).toMatchObject({
+      groups: ['seo'],
+      wordsOpenedGroups: [],
+      branchGroups: [],
+      viewGroups: ['seo'],
+      requestedGroups: []
+    });
+  });
+
   it("opens no group for the author's words, which the teacher asks for itself, and records where each came from (#5498)", async () => {
     const state = createStarterState('business', 'Test', false);
     const dir = join(scratch('so-teacher-words'), 'learning');
@@ -295,6 +317,7 @@ describe('teacher mode on a frontier model (#4919)', () => {
       groups: [],
       wordsOpenedGroups: [],
       branchGroups: [],
+      viewGroups: [],
       requestedGroups: [],
       initialMenu: menu(taught[0])
     });
@@ -303,6 +326,7 @@ describe('teacher mode on a frontier model (#4919)', () => {
       groups: opened,
       wordsOpenedGroups: [],
       branchGroups: [],
+      viewGroups: [],
       requestedGroups: opened,
       initialMenu: menu(taught[0])
     });

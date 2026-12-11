@@ -6307,6 +6307,7 @@ export class Orchestrator extends ConversationStore {
                 {
                   wordsOpenedGroups: TOOL_GROUPS.filter((g) => groupPossible(g) && wordsOpen(g)),
                   branchGroups: TOOL_GROUPS.filter((g) => groupPossible(g) && branchOpen(g)),
+                  viewGroups: TOOL_GROUPS.filter((g) => groupPossible(g) && viewOpen(g)),
                   requestedGroups: TOOL_GROUPS.filter((g) => groupPossible(g) && requested.has(g)),
                   initialMenu
                 },

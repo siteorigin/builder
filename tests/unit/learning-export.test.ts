@@ -21,12 +21,12 @@ const tool = (name: string, properties: Record<string, unknown> = {}, required: 
 });
 const READ = tool('read_page', { pageId: { type: 'string' }, nodeId: { type: 'string' } }, ['pageId']);
 /** request_tools as the student is offered it: the groups by name alone (the teacher's says what each is for). */
-const REQUEST_TOOLS = requestToolsTool(['collections', 'data_sources'], true);
+const REQUEST_TOOLS = requestToolsTool(['collection_schema', 'data_sources'], true);
 const LIST_COLLECTIONS = tool('list_collections');
 const PATCH = tool('apply_source_patch', { definitionId: { type: 'string' }, source: { type: 'string' } }, ['definitionId']);
 const BASE_TOOLS = [READ, REQUEST_TOOLS, PATCH];
 /** Words of GROUP_TEXT.collections that only the teacher's request_tools carries. */
-const GROUP_HINT = 'collections: ';
+const GROUP_HINT = 'collection_schema: ';
 
 /**
  * One conversation's recording, built as learning mode writes it (docs/learning-mode.md): each record stamped with
@@ -102,8 +102,9 @@ class Run {
               toolsDigest: toolsDigest(sent),
               wordsOpenedGroups: [],
               branchGroups: [],
+              viewGroups: [],
               requestedGroups: opts.groups ?? [],
-              initialMenu: ['data_sources', 'collections']
+              initialMenu: ['data_sources', 'collection_schema']
             }
           };
     this.add({ type: 'request', ...ctx, model: 'gpt-6.2-sol', request, ...teacher });
@@ -168,19 +169,19 @@ function requestToolsRun(rec: Recording) {
   const one = run.turn({
     step: 1,
     items: [user],
-    reply: { text: 'Opening the collection tools.', calls: [{ id: 'c1', name: 'request_tools', args: { groups: ['collections'] } }] },
-    results: [{ id: 'c1', ok: true, content: { ok: true, opened: ['collections'] } }]
+    reply: { text: 'Opening the collection tools.', calls: [{ id: 'c1', name: 'request_tools', args: { groups: ['collection_schema'] } }] },
+    results: [{ id: 'c1', ok: true, content: { ok: true, opened: ['collection_schema'] } }]
   });
   const items2 = [
     user,
     assistant('Opening the collection tools.', one.calls),
-    result('c1', 'request_tools', { ok: true, opened: ['collections'] })
+    result('c1', 'request_tools', { ok: true, opened: ['collection_schema'] })
   ];
   const two = run.turn({
     step: 2,
     items: items2,
     tools: [...BASE_TOOLS, LIST_COLLECTIONS],
-    groups: ['collections'],
+    groups: ['collection_schema'],
     reply: { calls: [{ id: 'c2', name: 'list_collections', args: {} }] },
     results: [{ id: 'c2', ok: true, content: { ok: true, collections: ['posts'] } }]
   });
@@ -189,7 +190,7 @@ function requestToolsRun(rec: Recording) {
     step: 3,
     items: items3,
     tools: [...BASE_TOOLS, LIST_COLLECTIONS],
-    groups: ['collections'],
+    groups: ['collection_schema'],
     reply: { text: 'You have one: posts.' }
   });
   run.end();
@@ -303,19 +304,20 @@ describe('hosted teacher export (#4922)', () => {
       teacherToolsDigest: toolsDigest(teacherTools(BASE_TOOLS)),
       wordsOpenedGroups: [],
       branchGroups: [],
+      viewGroups: [],
       requestedGroups: [],
-      initialMenu: ['data_sources', 'collections']
+      initialMenu: ['data_sources', 'collection_schema']
     });
     expect(one.meta.toolsDigest).not.toBe(one.meta.teacherToolsDigest);
     expect(one.messages.at(-1)).toEqual({
       role: 'assistant',
       content: 'Opening the collection tools.',
-      tool_calls: [{ id: 'c1', type: 'function', function: { name: 'request_tools', arguments: '{"groups":["collections"]}' } }]
+      tool_calls: [{ id: 'c1', type: 'function', function: { name: 'request_tools', arguments: '{"groups":["collection_schema"]}' } }]
     });
     // The group request_tools opened is in the next step's tools, and its history is the request's own.
     expect(two.tools).toEqual(wireTools([...BASE_TOOLS, LIST_COLLECTIONS]));
-    expect(two.meta.groups).toEqual(['collections']);
-    expect(two.meta.requestedGroups).toEqual(['collections']);
+    expect(two.meta.groups).toEqual(['collection_schema']);
+    expect(two.meta.requestedGroups).toEqual(['collection_schema']);
     expect(two.messages.slice(0, -1)).toEqual(wireMessages(STUDENT_SYSTEM, items2));
     expect(three.messages).toEqual(
       wireMessages(STUDENT_SYSTEM, [...items3, { kind: 'assistant', text: 'You have one: posts.', toolCalls: [] }])
@@ -359,20 +361,22 @@ describe('hosted teacher export (#4922)', () => {
     // Self-consistent, but the student is offered another tool than the teacher was.
     expect(changed((r) => studentTools(r, [READ, REQUEST_TOOLS, LIST_COLLECTIONS]))).toEqual(['tools_digest_mismatch']);
     // Or request_tools offers the student other groups.
-    expect(changed((r) => studentTools(r, [READ, requestToolsTool(['collections'], true), PATCH]))).toEqual(['tools_digest_mismatch']);
+    expect(changed((r) => studentTools(r, [READ, requestToolsTool(['collection_schema'], true), PATCH]))).toEqual([
+      'tools_digest_mismatch'
+    ]);
     // A record of the first version, or without the student's tools or where its groups came from, is not read.
     // An enum value the app no longer knows is still a group the student was offered and the teacher was not.
     expect(
       changed((r) =>
         studentTools(r, [
           READ,
-          { ...REQUEST_TOOLS, parameters: requestToolsTool(['collections', 'data_sources', 'retired' as never], true).parameters },
+          { ...REQUEST_TOOLS, parameters: requestToolsTool(['collection_schema', 'data_sources', 'retired' as never], true).parameters },
           PATCH
         ])
       )
     ).toEqual(['tools_digest_mismatch']);
     expect(changed((r) => ({ ...r, teacher: { ...r.teacher, v: 1 } }))).toEqual(['unsupported_teacher_record']);
-    for (const k of ['wordsOpenedGroups', 'branchGroups', 'requestedGroups'])
+    for (const k of ['wordsOpenedGroups', 'branchGroups', 'viewGroups', 'requestedGroups'])
       expect(
         changed((r) => ({ ...r, teacher: { ...r.teacher, [k]: undefined } })),
         k
@@ -859,7 +863,7 @@ describe('hosted teacher export: what the recording shows of a run', () => {
     run.turn({
       step: 1,
       items: [user('Open collections.')],
-      reply: { calls: [{ id: 'g1', name: 'request_tools', args: { groups: '["collections"]' } }] },
+      reply: { calls: [{ id: 'g1', name: 'request_tools', args: { groups: '["collection_schema"]' } }] },
       results: [{ id: 'g1', ok: true, content: { ok: true } }]
     });
     // A result for the same ID but other arguments is not this call's.
