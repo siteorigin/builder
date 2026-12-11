@@ -761,7 +761,7 @@ const CASES = {
       registerPacks([...others, n.pack]);
       registerPackFiles('studio', n.files, n.pack.digest, true);
       const r = await session.apply({ operations: [{ type: 'theme.apply', themeId: 'studio' }] }, { label: 'Switch to Studio' });
-      if (!r.ok) throw new Error(r.error.message);
+      if (!r.ok) throw new Error(r.error?.message ?? 'Studio did not apply');
       registerPacks([...others, next.pack], [n.pack]);
       registerPackFiles('studio', next.files, next.pack.digest, true);
       registerPackFiles('studio', n.files, n.pack.digest, false);

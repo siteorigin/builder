@@ -2955,6 +2955,9 @@ function runTools(opts: {
   // An installed theme component the run needs a newer version of is updated first: offered while there is one this run
   // may update and then change with the tools it has.
   const update = (reach: UpdateReach) => themeUpdateTools(state, reach);
+  // Moving the site to a newer release of its theme restyles every page (#5353): a whole-site run of the host's own takes
+  // it, never a live session collaborator's, whose batch the session refuses.
+  const release = !opts.delegated;
   if (selection) {
     const micro = selectionTools(state, selection, { compact: compactStyles });
     // A part of a placement never changes its component; a small model's selection tools change the selected placement alone.
@@ -2997,7 +3000,7 @@ function runTools(opts: {
     return {
       tools: opts.definitionTarget
         ? [...general, ...lists]
-        : [...update({ kind: 'site' }), ...general, ...lists, ...siteLayoutTools(state, false)],
+        : [...themeUpdateTools(state, { kind: 'site' }, release), ...general, ...lists, ...siteLayoutTools(state, false)],
       mode: 'general',
       focused: false
     };
@@ -3129,7 +3132,7 @@ function runTools(opts: {
       ...content,
       ...kept,
       ...code,
-      ...themeUpdateTools(state, focused ? { kind: 'sections' } : { kind: 'site' }, true),
+      ...themeUpdateTools(state, focused ? { kind: 'sections' } : { kind: 'site' }, release),
       ...(focused
         ? general.filter((t) => t.name !== 'apply_operations' && t.name !== COMPONENT_CHECK && (seo || t.name !== 'audit_seo'))
         : general)

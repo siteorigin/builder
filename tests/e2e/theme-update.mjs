@@ -121,18 +121,28 @@ const adopted = json(SITE_LOCK);
 assert.equal(adopted.theme.version, '1.0.0', 'the project adopts Studio 1.0.0');
 const sections = Object.entries(adopted.components).filter(([, e]) => e.theme === 'studio');
 assert.ok(sections.length > 0, 'the project has components from Studio');
+const defFile = (id) => join(site, 'siteorigin/components', id, 'component.json');
+const studioDefs = () => Object.fromEntries(sections.map(([id]) => [id, readFileSync(defFile(id), 'utf8')]));
+const adoptedDefs = studioDefs();
+for (const [id] of sections) assert.equal(JSON.parse(adoptedDefs[id]).provenance?.packVersion, '1.0.0', `${id} is 1.0.0’s`);
 await eventually(() => assert.ok(!readFileSync(themeCssFile, 'utf8').includes(MARK), 'its stylesheet is 1.0.0’s'));
+const adoptedCss = readFileSync(themeCssFile, 'utf8');
 await win.evaluate(() => window.builder.projects.close());
 await win.waitForSelector('.welcome');
 
 step('Studio 1.1.0 installs, and the project keeps its look');
 await install(sopack('1.1.0', 'newer'));
+const newer = await win.evaluate(async () => (await window.builder.app.catalogue()).packs.find((p) => p.id === 'studio'));
+assert.equal(newer?.version, '1.1.0', 'Studio 1.1.0 is the release installed under its ID');
 const back = await win.evaluate((d) => window.builder.projects.open(d), site);
 assert.ok(back.ok, `the project reopens: ${JSON.stringify(back)}`);
 await win.waitForSelector('.editor');
+// Its preview is up, so the site has been generated for this opening.
+await win.frameLocator('.frame-box iframe').locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 90000 });
 assert.equal((await snapshot()).readOnly ?? null, null, 'it opens to edit');
 assert.deepEqual(json(SITE_LOCK), adopted, 'its theme lock is as it was');
-assert.ok(!readFileSync(themeCssFile, 'utf8').includes(MARK), 'its stylesheet is still 1.0.0’s');
+assert.deepEqual(studioDefs(), adoptedDefs, 'its components are as they were');
+assert.equal(readFileSync(themeCssFile, 'utf8'), adoptedCss, 'its stylesheet is still 1.0.0’s');
 
 step('Project health offers Studio 1.1.0, saying what it changes');
 await eventually(async () => assert.equal((await snapshot()).themeUpdates?.release?.version, '1.1.0', 'the release is offered'));
@@ -156,9 +166,13 @@ step('Update to Studio 1.1.0 moves the release, its styles and its components to
 await row.getByRole('button', { name: 'Update to Studio 1.1.0', exact: true }).click();
 await eventually(() => {
   const now = json(SITE_LOCK);
-  assert.equal(now.theme.version, '1.1.0', 'the lock records 1.1.0');
-  assert.notEqual(now.theme.digest, adopted.theme.digest, 'by its own digest');
-  for (const [id] of sections) assert.equal(now.components[id].version, '1.1.0', `${id} moves to 1.1.0`);
+  assert.deepEqual(now.theme, { ...adopted.theme, version: '1.1.0', digest: newer.digest }, 'the lock records 1.1.0, by its digest');
+  for (const [id] of sections) {
+    const def = JSON.parse(readFileSync(defFile(id), 'utf8'));
+    assert.equal(def.provenance?.packVersion, '1.1.0', `${id} is 1.1.0’s definition`);
+    assert.equal(now.components[id].version, '1.1.0', `and its lock entry says so`);
+    assert.equal(now.components[id].digest, newer.digest, `from that release`);
+  }
   assert.ok(readFileSync(themeCssFile, 'utf8').includes(MARK), 'the stylesheet is 1.1.0’s');
 });
 await eventually(async () => assert.equal((await snapshot()).themeUpdates?.release, undefined, 'nothing newer is offered'));
@@ -169,7 +183,8 @@ step('one Undo puts the site back on Studio 1.0.0');
 await win.getByRole('button', { name: 'Undo Update the site to Studio 1.1.0' }).click();
 await eventually(() => {
   assert.deepEqual(json(SITE_LOCK), adopted, 'the lock is as it was, its components’ entries included');
-  assert.ok(!readFileSync(themeCssFile, 'utf8').includes(MARK), 'the stylesheet is 1.0.0’s again');
+  assert.deepEqual(studioDefs(), adoptedDefs, 'every component is 1.0.0’s again, byte for byte');
+  assert.equal(readFileSync(themeCssFile, 'utf8'), adoptedCss, 'the stylesheet is 1.0.0’s again');
 });
 await eventually(async () => assert.equal((await snapshot()).themeUpdates?.release?.version, '1.1.0', 'the release is offered again'));
 

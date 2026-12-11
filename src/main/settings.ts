@@ -521,6 +521,11 @@ type RecentEntry = RecentProject & {
    * (#5352). What keeps those releases for it while its folder can't be read (a drive not connected now).
    */
   themeReleases?: { id: string; digest: string }[];
+  /**
+   * The releases the project's History can take it back or forward to that its lock doesn't name (#5353): a release
+   * of its theme it moved off, which its Undo puts back. Kept for it whether or not its folder can be read.
+   */
+  historyReleases?: { id: string; digest: string }[];
 };
 
 const MAX_RECENTS = 20;
@@ -605,6 +610,8 @@ export async function addRecent(
   const folderId = folderIdentity(dir);
   // What its card said of its publish target (#5310) stays until it is closed again: its project's, in this folder.
   const waiting = same.some((r) => r.editsWaiting === true && r.projectId === projectId);
+  // The releases its History can return to (#5353) stay with it too, until the project records them again.
+  const history = same.find((r) => r.projectId === projectId && Array.isArray(r.historyReleases))?.historyReleases;
   const entry: RecentEntry = {
     dir,
     name,
@@ -612,6 +619,7 @@ export async function addRecent(
     projectId,
     ...(folderId ? { folderId } : {}),
     ...(themeReleases?.length ? { themeReleases: themeReleases.map((p) => ({ id: p.id, digest: p.digest })) } : {}),
+    ...(history?.length ? { historyReleases: history } : {}),
     ...(waiting ? { editsWaiting: true as const } : {})
   };
   // The pin stays with its project: another project put in a pinned project's old folder is not pinned for it.
@@ -735,7 +743,11 @@ export async function renameRecent(dir: string, name: string, editsWaiting?: boo
  * What keeps those releases kept for it while its folder can't be read (recentThemeReleases), as the project's theme
  * lock changes while it is open. None for a theme the app ships, which pins no release.
  */
-export async function setRecentThemeReleases(dir: string, pins: readonly { id: string; digest: string }[]) {
+export async function setRecentThemeReleases(
+  dir: string,
+  pins: readonly { id: string; digest: string }[],
+  history: readonly { id: string; digest: string }[] = []
+) {
   const s = await loadSettings();
   // The entry the project was listed under, by its own folder first: resolving every entry's folder could wait on a share.
   let at = s.recents.findIndex((r) => r.dir === dir);
@@ -745,11 +757,15 @@ export async function setRecentThemeReleases(dir: string, pins: readonly { id: s
   }
   if (at < 0) return;
   const key = (list: readonly { id: string; digest: string }[] | undefined) => (list ?? []).map((p) => `${p.id}\n${p.digest}`).join('\n');
-  if (key(s.recents[at].themeReleases) !== key(pins)) {
+  if (key(s.recents[at].themeReleases) !== key(pins) || key(s.recents[at].historyReleases) !== key(history)) {
     s.recents = s.recents.map((r, i) => {
       if (i !== at) return r;
-      const { themeReleases: _, ...rest } = r;
-      return pins.length ? { ...rest, themeReleases: pins.map((p) => ({ id: p.id, digest: p.digest })) } : rest;
+      const { themeReleases: _, historyReleases: __, ...rest } = r;
+      return {
+        ...rest,
+        ...(pins.length ? { themeReleases: pins.map((p) => ({ id: p.id, digest: p.digest })) } : {}),
+        ...(history.length ? { historyReleases: history.map((p) => ({ id: p.id, digest: p.digest })) } : {})
+      };
     });
     renames++;
   }
@@ -850,24 +866,34 @@ export async function recents(): Promise<RecentProject[]> {
   const s = await loadSettings();
   // Only a pin given as one counts: a hand-edited file can hold anything.
   return Promise.all(
-    s.recents.map(async ({ folderId: _kept, themeReleases: _releases, editsWaiting, openTasks: _tasks, openNotes: _notes, ...r }) => {
-      const missing = await listedMissing(r.dir);
-      // Read from the folder each time, so a card says what the project's brief says now, however it was changed.
-      const [description, icon, layout, work] = missing
-        ? ['', '', null, null]
-        : await Promise.all([briefDescription(r.dir), siteIcon(r.dir), savedLayout(r.dir), openWork(r.dir)]);
-      return {
-        ...withPin(r, r.pinned === true),
-        missing,
-        ...(description ? { description } : {}),
-        ...(icon ? { icon } : {}),
-        ...(layout ? { layout } : {}),
-        // Only a flag given as one counts, and only for a folder still there.
-        ...(editsWaiting === true && !missing ? { editsWaiting: true as const } : {}),
-        ...(work?.tasks ? { openTasks: work.tasks } : {}),
-        ...(work?.notes ? { openNotes: work.notes } : {})
-      };
-    })
+    s.recents.map(
+      async ({
+        folderId: _kept,
+        themeReleases: _releases,
+        historyReleases: _history,
+        editsWaiting,
+        openTasks: _tasks,
+        openNotes: _notes,
+        ...r
+      }) => {
+        const missing = await listedMissing(r.dir);
+        // Read from the folder each time, so a card says what the project's brief says now, however it was changed.
+        const [description, icon, layout, work] = missing
+          ? ['', '', null, null]
+          : await Promise.all([briefDescription(r.dir), siteIcon(r.dir), savedLayout(r.dir), openWork(r.dir)]);
+        return {
+          ...withPin(r, r.pinned === true),
+          missing,
+          ...(description ? { description } : {}),
+          ...(icon ? { icon } : {}),
+          ...(layout ? { layout } : {}),
+          // Only a flag given as one counts, and only for a folder still there.
+          ...(editsWaiting === true && !missing ? { editsWaiting: true as const } : {}),
+          ...(work?.tasks ? { openTasks: work.tasks } : {}),
+          ...(work?.notes ? { openNotes: work.notes } : {})
+        };
+      }
+    )
   );
 }
 
@@ -894,9 +920,13 @@ export async function recentThemeReleases(): Promise<{ pins: { id: string; diges
   const pins = await Promise.all(
     s.recents.map(async (r): Promise<{ id: string; digest: string }[]> => {
       // Only pins given as ones count: a hand-edited file can hold anything.
-      const recorded = (Array.isArray(r.themeReleases) ? r.themeReleases : []).filter(
-        (p): p is { id: string; digest: string } => !!p && typeof p.id === 'string' && typeof p.digest === 'string'
-      );
+      const pinsOf = (list: unknown) =>
+        (Array.isArray(list) ? list : []).filter(
+          (p): p is { id: string; digest: string } => !!p && typeof p.id === 'string' && typeof p.digest === 'string'
+        );
+      const recorded = pinsOf(r.themeReleases);
+      // The releases its History can return to (#5353), whatever its lock says now.
+      const history = pinsOf(r.historyReleases);
       // The project's own theme lock when it can be read and names a theme, so a project updated since keeps only the
       // release it uses now. Not there, not readable in time (a drive that isn't connected, a share that doesn't answer),
       // or damaged: what it recorded when it was last opened stands for it.
@@ -933,7 +963,7 @@ export async function recentThemeReleases(): Promise<{ pins: { id: string; diges
       const onDisk = await Promise.race([read().catch(() => null), late]);
       clearTimeout(timer);
       if (onDisk === 'late') settled = false;
-      return onDisk === 'late' ? recorded : (onDisk ?? recorded);
+      return [...(onDisk === 'late' ? recorded : (onDisk ?? recorded)), ...history];
     })
   );
   return { pins: pins.flat(), settled };

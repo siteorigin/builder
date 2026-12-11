@@ -663,8 +663,11 @@ export function HealthModal() {
     const offer = snap.themeUpdates?.release;
     if (!offer) return;
     const what = `${offer.name} ${offer.version}`;
+    const pressed = document.activeElement;
     setBusy('release');
     setStatus(`Updating the site to ${what}…`);
+    // Focus carries on from the first component update left once the release's row goes, as a component's does.
+    settledAt.current = { rows: 'update:', at: 0 };
     try {
       const r = await commitOps(
         [
@@ -674,12 +677,18 @@ export function HealthModal() {
             expected: Object.fromEntries(offer.available.map((u) => [u.id, { from: u.from, to: u.to }]))
           }
         ],
-        `Update the site to ${what}`
+        `Update the site to ${what}`,
+        undefined,
+        // Against the project as the row described it: a change since (a style reset, say) changes what it said.
+        snap.revision
       );
       setStatus(r?.ok ? `The site uses ${what} now.` : '');
       // Held until the editor shows what it made, as a component's update is.
       if (r?.ok) await shownAt(r.revision, r.workspaceKey, 15_000);
+      const now = document.activeElement;
+      if (!r?.ok || (now && now !== pressed && now !== document.body && !now.closest('[data-item="release"]'))) settledAt.current = null;
     } catch (e) {
+      settledAt.current = null;
       setStatus('');
       throw e;
     } finally {
@@ -1693,6 +1702,16 @@ export function HealthModal() {
                       ))}
                       <li>{releaseComponentsLine(release)}</li>
                     </ul>
+                    {release.available.length > 0 && (
+                      // Each that updates with it, by name, with what it changes.
+                      <ul className="health-kept">
+                        {release.available.map((u) => (
+                          <li key={u.id}>
+                            <strong>{withTheme(u)}.</strong> {themeUpdateLines(u.changes).join(' ')}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                     {release.kept.length > 0 && (
                       <ul className="health-kept">
                         {release.kept.map((k) => (

@@ -316,6 +316,9 @@ describe('moving a project onto a newer release of its theme (#5353)', () => {
       expect(lockFile().theme).toMatchObject({ version: '1.1.0', digest: next.pack.digest });
       // The release it moved off is kept while Undo can take it back there.
       expect(s.themeReleasesInUse()).toContainEqual({ id: 'studio', digest: n.pack.digest });
+      // And History names it as what its Undo puts back, for the recent list to keep once the project closes.
+      expect(await s.historyReleases()).toContainEqual({ id: 'studio', digest: n.pack.digest });
+      expect(await s.historyReleases()).not.toContainEqual({ id: 'studio', digest: next.pack.digest });
       expect(styling(s.state).css).toContain('studio 1.1.0');
       expect(s.state.components[offer.available[0].id]).not.toEqual(components[offer.available[0].id]);
 
@@ -324,6 +327,9 @@ describe('moving a project onto a newer release of its theme (#5353)', () => {
       expect(styling(s.state)).toEqual(before);
       for (const id of Object.keys(components)) expect(definitionHash(s.state.components[id]), id).toBe(definitionHash(components[id]));
       expect(themeUpdates(s.state).release?.version).toBe('1.1.0');
+      // Undone, its Redo puts the newer release back: that one is History's now.
+      expect(await s.historyReleases()).toContainEqual({ id: 'studio', digest: next.pack.digest });
+      expect(await s.historyReleases()).not.toContainEqual({ id: 'studio', digest: n.pack.digest });
     });
   });
   it('lists a section the newer release no longer has as held, and leaves it as it is', async () => {
@@ -373,6 +379,56 @@ describe('moving a project onto a newer release of its theme (#5353)', () => {
       expect(() => run(state, take(offer))).toThrow(/can’t be taken yet/);
     });
   });
+  it('is held while part of the site follows a style the newer release no longer has', async () => {
+    const n = await releaseN();
+    const style = 'color.button-secondary';
+    // The accent follows the style, which the site leaves at the theme's value.
+    const state = await withReleases(n, [], () =>
+      run(site(), { type: 'token.set', tokenId: 'color.accent', value: { token: style } } as EditOperation)
+    );
+    expect(Object.hasOwn(state.tokens.overrides, style)).toBe(false);
+    const label = n.pack.tokens.find((t) => t.id === style)!.label;
+    const next = await load(
+      writeSignedRelease(
+        tmp(),
+        'studio',
+        '1.1.0',
+        (c) => c,
+        (base) => ({ tokens: base.tokens.filter((t) => t.id !== style) })
+      ).dir
+    );
+    await withReleases(next, [n], () => {
+      const offer = themeUpdates(state).release!;
+      expect(offer.blocked).toEqual([expect.stringMatching(new RegExp(`^${label}: part of your site follows this style`))]);
+      expect(() => run(state, take(offer))).toThrow(/can’t be taken yet/);
+    });
+  });
+
+  it('is held while a section of the theme that stays as it is uses a font the newer release no longer has', async () => {
+    const n = await releaseN();
+    const next = await releaseNext();
+    const lora = n.pack.fonts.find((f) => f.name === 'Lora')!.family;
+    const state = await withReleases(n, [], () => site());
+    // Edited by hand, so it stays on its version: its code names Lora, which only the older release loads.
+    const edited = sections(state).find((d) => d.kind === 'code' && typeof d.source === 'string')!;
+    const edits: ProjectState = {
+      ...state,
+      components: {
+        ...state.components,
+        [edited.id]: { ...edited, source: `${edited.source}\n<style>.so-lora { font-family: '${lora}', serif; }</style>` }
+      }
+    };
+    await withReleases(next, [n], () => {
+      const offer = themeUpdates(edits).release!;
+      expect(offer.kept.map((k) => k.id)).toContain(edited.id);
+      expect(offer.blocked).toEqual([
+        `Lora: “${edited.name}” uses this font and stays as it is, but Studio 1.1.0 doesn’t include it. Remove it from your site, or choose another font in it, first.`
+      ]);
+      // The same section moving with the release takes its font question with it.
+      expect(themeUpdates(state).release!.blocked).toEqual([]);
+    });
+  });
+
   it('is offered to a whole-site run of the assistant, through the same operation, and to no narrower run', async () => {
     const n = await releaseN();
     const next = await releaseNext();

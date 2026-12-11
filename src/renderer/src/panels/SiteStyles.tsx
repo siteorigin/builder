@@ -2152,7 +2152,11 @@ function ThemedSiteStyles() {
   // What a reset just did, for the status region; a repeat of the same words still changes the text, so it is read again.
   const [said, setSaid] = useState('');
   const packs = useStore((s) => s.packs);
-  const themeButtons = useMemo(() => buttonStyleIds(snap ? siteTheme(snap.state).tokens : []), [snap?.state.site.themeId, packs]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The release the site is on too (#5353): moving to one that adds a button style adds its control.
+  const themeButtons = useMemo(
+    () => buttonStyleIds(snap ? siteTheme(snap.state).tokens : []),
+    [snap?.state.site.themeId, snap?.state.themeLock.theme, packs] // eslint-disable-line react-hooks/exhaustive-deps
+  );
   const hasButtons = hasButtonStyles(themeButtons);
   const tabs = useMemo(() => tabsFor(hasButtons), [hasButtons]);
   const frameRef = useRef<HTMLDivElement>(null);

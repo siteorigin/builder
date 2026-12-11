@@ -138,6 +138,23 @@ describe('the releases recent projects record', () => {
     expect((await settings.recentThemeReleases()).pins).toEqual([]);
   });
 
+  it('keeps the releases a project’s History can return to, beside the one its lock names (#5353)', async () => {
+    // Moved from Studio 1.0.0 (a) to 1.1.0 (b): its lock names b, and its Undo puts a back.
+    const dir = await listed('moved', { id: 'studio', digest: D('b') }, { id: 'studio', version: '1.1.0', digest: D('b') });
+    await settings.setRecentThemeReleases(dir, [{ id: 'studio', digest: D('b') }], [{ id: 'studio', digest: D('a') }]);
+    expect((await settings.recentThemeReleases()).pins).toEqual([
+      { id: 'studio', digest: D('b') },
+      { id: 'studio', digest: D('a') }
+    ]);
+    // Opened again: they stay until the project records them again.
+    await settings.addRecent(dir, 'moved', 'moved', undefined, [{ id: 'studio', digest: D('b') }]);
+    expect((await settings.recentThemeReleases()).pins).toContainEqual({ id: 'studio', digest: D('a') });
+    expect((await settings.recents()).some((r) => 'historyReleases' in r)).toBe(false);
+    // Its History no longer reaches it: it goes.
+    await settings.setRecentThemeReleases(dir, [{ id: 'studio', digest: D('b') }], []);
+    expect((await settings.recentThemeReleases()).pins).toEqual([{ id: 'studio', digest: D('b') }]);
+  });
+
   it('settles nothing when the settings file couldn’t be read', async () => {
     await listed('one', { id: 'studio', digest: D('a') }, { id: 'studio', version: '1.0.0', digest: D('a') });
     writeFileSync(join(env.userData, 'settings.json'), '{ damaged');
