@@ -473,17 +473,27 @@ describe('choosing changes made since two branches started (#5437)', () => {
     const apart = await s.reviewVariation('c_e', 'c_b');
     if (!apart.ok) throw new Error(apart.message);
     expect(apart.sides).toBeUndefined();
-    // A fork of c_b, compared with c_a: from where c_b was forked, so c_b's colours are the variation's, as they come
-    // with it, and c_a's background c_a's.
-    chatFile(dir, 'c_f');
-    const nested = await s.forkStart('c_b');
-    await s.forkRecord(nested, 'c_b', 'c_f', null, null);
+    // A fork of a fork of c_a, each forked before the one it came from changed anything, compared with c_a: from where
+    // the first was forked, so what the last changed is its own and what c_a changed since c_a's.
     const history = () => JSON.parse(readFileSync(join(dir, '.siteorigin', 'history', 'history.json'), 'utf8'));
-    expect(commonBase(history(), 'c_f', 'c_a')).toBe(heads(dir).c_b.base);
-    expect(commonBase(history(), 'c_a', 'c_f')).toBe(heads(dir).c_b.base);
+    await checkout(s, 'c_a');
+    chatFile(dir, 'c_g');
+    await s.forkRecord(await s.forkStart('c_a'), 'c_a', 'c_g', null, null);
+    chatFile(dir, 'c_f');
+    await s.forkRecord(await s.forkStart('c_g'), 'c_g', 'c_f', null, null);
+    expect(commonBase(history(), 'c_f', 'c_a')).toBe(heads(dir).c_g.base);
+    expect(commonBase(history(), 'c_a', 'c_f')).toBe(heads(dir).c_g.base);
+    await edit(s, 'c_f', [{ type: 'token.set', tokenId: 'color.brand', value: '#123456' }]);
+    await edit(s, 'c_a', [{ type: 'token.set', tokenId: 'color.text', value: '#222222' }]);
     await checkout(s, 'c_a');
     const down = await review(s, 'c_f');
-    expect(down.sides?.tokens).toEqual({ 'color.brand': 'source', 'color.accent': 'source', 'color.background': 'destination' });
+    expect(down.sides?.tokens).toEqual({ 'color.brand': 'source', 'color.text': 'destination' });
+    // One forked from c_b after c_b changed its colours may have started from another of c_a's designs than c_b's
+    // base: compared as they are now.
+    chatFile(dir, 'c_h');
+    await s.forkRecord(await s.forkStart('c_b'), 'c_b', 'c_h', null, null);
+    expect(commonBase(history(), 'c_h', 'c_a')).toBeNull();
+    expect(commonBase(history(), 'c_h', 'c_b')).toBe(heads(dir).c_h.base);
     await checkout(s, 'c_b');
     // A conversation never forked from either shares no starting design with them: compared as they are now.
     chatFile(dir, 'c_d');

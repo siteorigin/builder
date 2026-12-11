@@ -81,14 +81,15 @@ export function variationSides(base: DesignSide, source: DesignSide, destination
   const sectionsS = sectionKeys(bySource);
   const sectionsD = sectionKeys(byDestination);
   const pageChanged = (side: DesignSide, id: string) => !sameValue(settled(own(base.pages, id)), settled(own(side.pages, id)));
-  // A page taken that moves here, or is published here at an address it didn't have, takes over an old address the site
-  // keeps working there (page-place.ts placePage): one the canvas redirected since counts as its change too.
+  // A published page taken that moves here, or is published here where the site has none or a draft, takes over an old
+  // address the site keeps working there (page-place.ts placePage; a draft leaves it working): one the canvas
+  // redirected since counts as its change too.
   const draft = (p: PageDoc) => p.draft === true && p.id !== destination.site?.homePageId;
   const redirected = (id: string) => {
     const doc = own(source.pages, id);
     if (!doc || typeof doc.route !== 'string') return false;
     const was = own(destination.pages, id);
-    const takes = (was !== undefined && was.route !== doc.route) || (!draft(doc) && (!was || draft(was)));
+    const takes = !draft(doc) && (!was || draft(was) || was.route !== doc.route);
     return takes && !sameValue(redirectsAt(base, doc.route), redirectsAt(destination, doc.route));
   };
   // A section taken brings every element the variation has in it: one the canvas changed or removed since, wherever

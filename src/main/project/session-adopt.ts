@@ -103,17 +103,20 @@ async function storedThemeTokens(session: AdoptHost, manifest: Manifest): Promis
 
 /**
  * The design of `to` that branch `from` descends from (#5437), when `from` was forked from `to`'s own design, directly or
- * through forks of forks: the state the fork nearest `to` started from, which every design since on either side
- * descends from.
+ * through forks of forks each started from the design the fork before it started from (so none had changed it yet):
+ * that design. One forked from a fork's later design, or from a reply it inherited, may have started from another of
+ * `to`'s designs than the one the fork records, so none is claimed.
  */
 function ancestorBase(h: HistoryFile, from: string, to: string): string | null {
-  const seen = new Set<string>();
-  for (let id = from; !seen.has(id);) {
-    seen.add(id);
-    const b = branchOf(h, id);
-    if (!b?.base || !b.parent) return null;
+  const seen = new Set<string>([from]);
+  let b = branchOf(h, from);
+  while (b?.base && b.parent) {
     if (b.parent === to) return b.base;
-    id = b.parent;
+    if (seen.has(b.parent)) return null;
+    seen.add(b.parent);
+    const up = branchOf(h, b.parent);
+    if (up?.base !== b.base) return null;
+    b = up;
   }
   return null;
 }

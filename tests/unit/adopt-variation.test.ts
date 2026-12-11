@@ -1143,7 +1143,15 @@ describe('which branch made each change since both started (#5437)', () => {
     // One that changed where the address leads counts too.
     const elsewhere = apply(destination, [{ type: 'redirect.update', from: '/sale/', to: '/about/' }]);
     expect(sides(destination, source, elsewhere).pages.pg_sale.side).toBe('both');
-    // A draft leaves the address to the redirect, so the canvas's redirect is no change of the page's.
+    // A published page moved there takes it over too; a draft, new or moved, leaves the address to the redirect.
+    const there = apply(base, [{ type: 'page.create', pageId: 'pg_sale', title: 'Sale', route: '/deals/' }]);
+    const moved = apply(there, [{ type: 'page.update', pageId: 'pg_sale', route: '/sale/' }]);
+    const marked = apply(there, [{ type: 'redirect.add', from: '/sale/', to: '/' }]);
+    expect(sides(there, moved, marked).pages.pg_sale.side).toBe('both');
+    const draftThere = apply(base, [{ type: 'page.create', pageId: 'pg_sale', title: 'Sale', route: '/deals/', draft: true }]);
+    const draftMoved = apply(draftThere, [{ type: 'page.update', pageId: 'pg_sale', route: '/sale/' }]);
+    const draftMarked = apply(draftThere, [{ type: 'redirect.add', from: '/sale/', to: '/' }]);
+    expect(sides(draftThere, draftMoved, draftMarked).pages.pg_sale.side).toBe('source');
     const drafted = apply(base, [{ type: 'page.create', pageId: 'pg_sale', title: 'Sale', route: '/sale/', draft: true }]);
     expect(sides(base, drafted, destination).pages.pg_sale.side).toBe('source');
   });
