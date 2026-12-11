@@ -1124,10 +1124,11 @@ export function mutatingCall(call: { name: string; arguments: string }): boolean
 /** Where a block goes: in a section's slots through the page tool when it offers them (#2033), or else with node.insert. */
 function blockGuidance(run: RunTools): string {
   const upsert = run.tools.find((t) => t.name === 'upsert_page_with_sections')?.parameters as
-    | { $defs?: object; properties?: { sections?: { items?: { properties?: { slots?: unknown } } } } }
-    | undefined;
+    { $defs?: object; properties?: { sections?: { items?: { properties?: { slots?: unknown } } } } } | undefined;
   // The closed form writes each block once under $defs; the compact form (#5494) takes them in its one section shape's slots.
-  const slots = !!upsert && (Object.keys(upsert.$defs ?? {}).some((k) => k.startsWith('block')) || !!upsert.properties?.sections?.items?.properties?.slots);
+  const slots =
+    !!upsert &&
+    (Object.keys(upsert.$defs ?? {}).some((k) => k.startsWith('block')) || !!upsert.properties?.sections?.items?.properties?.slots);
   return slots
     ? 'upsert_page_with_sections places it in a section\'s slots (layout.section "content", layout.split "primary" and "secondary"), with links to pages not built yet; or node.insert it into a column (parentId) or a Section\'s "content" slot (parentId and slot).'
     : 'node.insert it into a column (parentId) or a Section\'s "content" slot (parentId and slot); on a page with no Section to hold it, insert a layout.section first and fill it in your next step with the ID it returns.';

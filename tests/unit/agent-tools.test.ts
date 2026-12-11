@@ -5209,8 +5209,18 @@ describe('the page tool’s compact form for a fine-tuned model (#5494)', () => 
     // [name, capabilities, compact in a page run, compact in a site run]
     ['the free SiteOrigin tier', { toolCalling: 'native', contextWindowTokens: 65_536, prompt: 'minimal' }, true, true],
     ['a tuned local model, native in 16K', { toolCalling: 'native', contextWindowTokens: 16_384, prompt: 'minimal' }, true, true],
-    ['a tuned local model, native in a large window', { toolCalling: 'native', contextWindowTokens: 131_072, prompt: 'minimal' }, true, true],
-    ['a tuned local model, constrained in 16K', { toolCalling: 'constrained-json', contextWindowTokens: 16_384, prompt: 'minimal' }, false, false],
+    [
+      'a tuned local model, native in a large window',
+      { toolCalling: 'native', contextWindowTokens: 131_072, prompt: 'minimal' },
+      true,
+      true
+    ],
+    [
+      'a tuned local model, constrained in 16K',
+      { toolCalling: 'constrained-json', contextWindowTokens: 16_384, prompt: 'minimal' },
+      false,
+      false
+    ],
     ['a general model, native in 16K', { toolCalling: 'native', contextWindowTokens: 16_384, prompt: 'full' }, true, false],
     ['a general model, native in 64K', { toolCalling: 'native', contextWindowTokens: 65_536 }, false, false],
     ['a frontier model', { toolCalling: 'native', contextWindowTokens: 400_000, prompt: 'full' }, false, false]

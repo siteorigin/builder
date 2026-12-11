@@ -109,5 +109,7 @@ export function noVisionMessage(provider: ProviderId, id: string): string {
  * tool. The prompt profile (#3862), tool selection (#3863) and routing between tiers (#3866) read this.
  */
 export function modelProfile(provider: ProviderId): { prompt: PromptProfile; toolSelection: ToolSelection } {
-  return provider === 'siteorigin' ? { prompt: SITEORIGIN_AI_MODEL.prompt, toolSelection: 'intelligent' } : { prompt: 'full', toolSelection: 'all' };
+  return provider === 'siteorigin'
+    ? { prompt: SITEORIGIN_AI_MODEL.prompt, toolSelection: 'intelligent' }
+    : { prompt: 'full', toolSelection: 'all' };
 }

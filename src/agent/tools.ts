@@ -2914,14 +2914,7 @@ function runTools(opts: {
     const upsert: ToolDefinition = {
       name: 'upsert_page_with_sections',
       ...describeUpsert(!!opts.blockRequest),
-      parameters: upsertToolSchema(
-        state,
-        opts.page.route,
-        focused,
-        !!opts.blockRequest,
-        offerShop,
-        compactPageTool(capabilities, 'page')
-      )
+      parameters: upsertToolSchema(state, opts.page.route, focused, !!opts.blockRequest, offerShop, compactPageTool(capabilities, 'page'))
     };
     // Its own search settings, by its ID alone; the site's are the whole site's, so they wait for a wider scope.
     const pageId = pageIdFor(state, opts.page.route);
