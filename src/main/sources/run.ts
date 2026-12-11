@@ -419,7 +419,15 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
             // any way it can be spelled, is never read from: its query would ride along into the entry's links.
             const page = adapter.pageOf?.(item);
             const links: LinkRead = { base: page && !holdsSecretValue(addressViews(page), secrets) ? page : undefined, dropped: 0 };
-            const r = mapRecord(adapter.blankCells ? withoutBlankCells(item) : item, mapping, fields, i, links, req.taxonomies ?? {});
+            const r = mapRecord(
+              adapter.blankCells ? withoutBlankCells(item) : item,
+              mapping,
+              fields,
+              i,
+              links,
+              req.taxonomies ?? {},
+              adapter.omitsFalse === true
+            );
             if (links.dropped) {
               dropped.count += links.dropped;
               if (dropped.records++ < DROPPED_LINK_RECORDS) dropped.first.push(i);

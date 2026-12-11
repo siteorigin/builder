@@ -2827,7 +2827,19 @@ export interface SecretRef {
 
 /** The kinds of source the app reads, each with no package to install. */
 export type SourceAdapterId =
-  'rest' | 'graphql' | 'contentful' | 'sanity' | 'strapi' | 'directus' | 'wordpress' | 'ghost' | 'storyblok' | 'csv' | 'feed' | 'notion';
+  | 'rest'
+  | 'graphql'
+  | 'contentful'
+  | 'sanity'
+  | 'strapi'
+  | 'directus'
+  | 'wordpress'
+  | 'ghost'
+  | 'storyblok'
+  | 'csv'
+  | 'feed'
+  | 'notion'
+  | 'airtable';
 
 /** Where a Storyblok space's Content Delivery API is (#5366): the region the space was made in. */
 export type StoryblokRegion = 'eu' | 'us' | 'ca' | 'ap' | 'cn';
@@ -2910,6 +2922,10 @@ export interface SourceConfig {
   slugFrom?: 'link' | 'guid' | 'title';
   /** Notion (#5367): the data source whose pages are read, by its ID. */
   dataSourceId?: string;
+  /** Airtable (#5365): the base its table is in, by its ID (`app…`). */
+  baseId?: string;
+  /** Airtable (#5365): the table whose records are read, by its ID (`tbl…`) or its name. */
+  table?: string;
 }
 
 /**

@@ -489,6 +489,27 @@ function signedQuery(url: string): { base: string; parts: string[]; seps: string
   return { base: head.slice(0, q), parts, seps, families, rest: hashAt < 0 ? '' : url.slice(hashAt) };
 }
 
+/**
+ * Whether a web address is one Airtable signs in its path (#5364), a new one on every read: nothing in the address
+ * names the file, and the whole of it lets whoever holds it read the file until it expires, a couple of hours on.
+ */
+export function pathSigned(url: string): boolean {
+  const host = hostOf(url);
+  return host === 'airtableusercontent.com' || host.endsWith('.airtableusercontent.com');
+}
+
+/**
+ * What a Test, the assistant and an entry's text are given in place of an address Airtable signs in its path (#5365):
+ * the same on every read, and none that reads the file. Only a picture's own reference keeps the address, to fetch it.
+ */
+export const PATH_SIGNED_STAND_IN = 'https://airtableusercontent.com/';
+
+/**
+ * An Airtable-signed address given whole as a parameter of another (a picture service's `?url=`), percent-encoded: up
+ * to the parameter's end.
+ */
+const ENCODED_PATH_SIGNED = /(?:https?%3A)?%2F%2F(?:[A-Za-z0-9-]+\.)*airtableusercontent\.com(?:%2F|\/)[^&#\s"'<>()[\]{}\\`]*/gi;
+
 /** Half a UTF-16 pair with no other half, which encodeURIComponent refuses: written back as the replacement character. */
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
@@ -556,20 +577,23 @@ const URL_IN_TEXT = /(?:https?:)?\/\/[^\s"'<>()[\]{}\\`]+/gi;
 const WHOLE_ADDRESS = /^(\$image:(?:id:[^:]*:)?)?((?:https?:)?\/\/\S+)$/i;
 
 /**
- * `text` with each signed web address in it without its signature (unsignedUrl), and what ends a sentence after one
- * left after it. Text that is one address (WHOLE_ADDRESS) loses its signature whole first, then any address inside it.
+ * `text` with each signed web address in it without its signature (unsignedUrl), or in its stand-in when Airtable signs
+ * it in its path (PATH_SIGNED_STAND_IN), and what ends a sentence after one left after it. Text that is one address (WHOLE_ADDRESS) loses its signature whole first, then any address inside it.
  */
 export function unsignedText(text: string): string {
   if (!text.includes('//')) return text;
   const whole = WHOLE_ADDRESS.exec(text);
-  const unsigned = whole ? `${whole[1] ?? ''}${unsignedUrl(whole[2]) ?? whole[2]}` : text;
-  return unsigned.replace(URL_IN_TEXT, (found) => {
-    // The punctuation that ends a sentence after an address is the sentence's, never the address's: read from the end.
-    let cut = found.length;
-    while (cut > 0 && '.,;:!?'.includes(found[cut - 1])) cut--;
-    const u = found.slice(0, cut);
-    return `${unsignedUrl(u) ?? u}${found.slice(cut)}`;
-  });
+  // An address Airtable signs in its path has no signature to take out: all of it goes (PATH_SIGNED_STAND_IN).
+  const unsigned = whole ? `${whole[1] ?? ''}${pathSigned(whole[2]) ? PATH_SIGNED_STAND_IN : (unsignedUrl(whole[2]) ?? whole[2])}` : text;
+  return unsigned
+    .replace(URL_IN_TEXT, (found) => {
+      // The punctuation that ends a sentence after an address is the sentence's, never the address's: read from the end.
+      let cut = found.length;
+      while (cut > 0 && '.,;:!?'.includes(found[cut - 1])) cut--;
+      const u = found.slice(0, cut);
+      return `${pathSigned(u) ? PATH_SIGNED_STAND_IN : (unsignedUrl(u) ?? u)}${found.slice(cut)}`;
+    })
+    .replace(ENCODED_PATH_SIGNED, encodeURIComponent(PATH_SIGNED_STAND_IN));
 }
 
 /**

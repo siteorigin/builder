@@ -20,6 +20,7 @@ import { collectionHasBody } from '@shared/collections';
 import { csvLink, type SourceTable } from '@shared/csv-source';
 import { FEED_ITEMS, type FeedSlugFrom } from '@shared/feed-source';
 import { notionDataSourceId } from '@shared/notion-source';
+import { airtableBaseId, airtableLink, airtableLinkTable, airtableTable } from '@shared/airtable-source';
 import {
   BODY_FORMATS,
   CONVERTER_FORBIDDEN_NAMES,
@@ -114,6 +115,10 @@ export interface SourceForm {
   slugFrom: FeedSlugFrom;
   /** Notion (#5367): its data source's ID, as typed or pasted. */
   dataSourceId: string;
+  /** Airtable (#5365): its base's ID, or a link to the table, as typed or pasted. */
+  baseId: string;
+  /** Airtable (#5365): its table's ID or name, or a link to it, as typed or pasted. */
+  table: string;
   /** The secret a CMS's own token is, by name. */
   token: string;
   /** Sanity (#4651): whether its drafts are edited, published and unpublished from Builder. */
@@ -356,6 +361,8 @@ export function sourceForm(state: ProjectState, collection: CollectionDoc, sourc
     maxItems: c.maxItems !== undefined ? String(c.maxItems) : '',
     slugFrom: c.slugFrom ?? 'link',
     dataSourceId: c.dataSourceId ?? '',
+    baseId: c.baseId ?? '',
+    table: c.table ?? '',
     token: c.credentials?.token?.$secret ?? '',
     editing: c.editing === 'drafts',
     writeToken: c.credentials?.writeToken?.$secret ?? '',
@@ -452,6 +459,17 @@ const kept = (rows: PairRow[]) => Object.fromEntries(rows.filter((r) => r.name.t
 const some = <T extends object>(o: T) => (Object.keys(o).length ? o : undefined);
 
 /**
+ * The form's change for what is typed or pasted into one of its text fields: an Airtable link (#5365), pasted into its
+ * base ID or its table, fills in both from it, as Airtable's API names them.
+ */
+export function textChange(f: SourceForm, k: keyof SourceForm, value: string): Partial<SourceForm> {
+  if (f.adapter !== 'airtable' || (k !== 'baseId' && k !== 'table')) return { [k]: value } as Partial<SourceForm>;
+  const link = airtableLink(value);
+  if (!link) return { [k]: value } as Partial<SourceForm>;
+  return { baseId: link.baseId, table: link.table ?? (k === 'table' ? '' : f.table) };
+}
+
+/**
  * The form's change for another kind of source: a way of paging one kind takes means something else to another (a
  * REST query parameter is no GraphQL variable), so it starts again from all at once.
  */
@@ -474,7 +492,9 @@ export function kindChange(f: SourceForm, adapter: SourceAdapterId): Partial<Sou
         // Only a Sanity source's drafts are edited here.
         ...(f.editing || f.writeToken ? { editing: false, writeToken: '' } : {}),
         // Contentful's content type and token are not Storyblok's (#5366): neither is sent to the other's server.
-        ...(f.adapter === 'storyblok' || adapter === 'storyblok' ? { contentType: '', token: '' } : {})
+        ...(f.adapter === 'storyblok' || adapter === 'storyblok' ? { contentType: '', token: '' } : {}),
+        // An Airtable personal access token is sent to Airtable alone (#5365).
+        ...(f.adapter === 'airtable' || adapter === 'airtable' ? { token: '' } : {})
       };
 }
 
@@ -608,6 +628,23 @@ export function sourceDraft(f: SourceForm, collectionId: string): SourceSettings
       if (!id)
         return 'The data source ID is not one Notion gives: in Notion, open the database’s ••• menu, then Manage data sources, and copy its ID.';
       config.dataSourceId = id;
+      break;
+    }
+    case 'airtable': {
+      // Saved as Airtable's API takes them, from the IDs or a link to the table pasted into either.
+      if (f.baseId.trim()) {
+        const id = airtableBaseId(f.baseId);
+        if (!id) return 'The base ID is not one Airtable gives: it starts with app, and is in the table’s address after airtable.com/.';
+        config.baseId = id;
+      }
+      const table = f.table.trim() ? airtableTable(f.table) : airtableLinkTable(f.baseId);
+      if (f.table.trim() && !table)
+        return 'The table is not a table’s ID or name: its ID starts with tbl, and is in the table’s address after the base’s.';
+      // A link to a table in another base than the one named would read neither.
+      const linked = airtableLink(f.table);
+      if (linked && config.baseId !== undefined && linked.baseId !== config.baseId)
+        return 'The table’s link is to a table in another base than the base ID: paste the one link into both, or give its base’s ID.';
+      if (table) config.table = table;
       break;
     }
     case 'feed': {

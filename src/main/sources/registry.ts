@@ -1,6 +1,6 @@
 /**
  * The kinds of source the sync worker can read, by the name a source's settings give (`adapter`): a REST or GraphQL
- * API, Contentful, Sanity, Strapi, WordPress, Storyblok (#5366), Directus, Ghost (#5361), a Google Sheet or CSV link (#4556) and a Notion data source (#5367), each with the platform's own fetch
+ * API, Contentful, Sanity, Strapi, WordPress, Storyblok (#5366), Directus, Ghost (#5361), a Google Sheet or CSV link (#4556), a Notion data source (#5367) and an Airtable table (#5365), each with the platform's own fetch
  * and no package to install. Each reads every record its source has as the source sends it; the records are then put in
  * the shape of entries by the source's mapping over the kind's own reading of them (see mapping.ts), or by the
  * author's converter. A source of a kind not here fails its sync with `adapter-unavailable`.
@@ -26,7 +26,7 @@ export class AdapterError extends Error {
 
 /** Where the hosted services are asked, which tests point at a server of their own. */
 export interface AdapterEnv {
-  endpoints?: { contentful?: string; sanity?: string; notion?: string; storyblok?: string };
+  endpoints?: { contentful?: string; sanity?: string; notion?: string; storyblok?: string; airtable?: string };
 }
 
 export interface ReadContext {
@@ -72,6 +72,11 @@ export interface SourceAdapter {
   ownFetch?: boolean;
   /** Its records are rows of text cells (a sheet's): a blank cell is a value not given, never one of the wrong type. */
   blankCells?: boolean;
+  /**
+   * Its records leave out a field that is empty and a checkbox that is not ticked (an Airtable table's, #5365): a
+   * true-or-false field mapped to a field a record leaves out is false, never its own default.
+   */
+  omitsFalse?: boolean;
   /** The headers every request carries: its credentials, filled in. */
   headers?(config: SourceConfig, secrets: Readonly<Record<string, string>>): Record<string, string>;
   /**
