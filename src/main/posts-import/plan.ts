@@ -115,7 +115,8 @@ import { hasLocks } from '@engine/locks';
 import { siteLanguageProblem } from '@shared/languages';
 import { POSTS_COMPONENT_ID } from '@shared/posts-section';
 import type { PostImportFrontPage, PostImportSetting, PostImportSettingKey } from '@shared/api';
-import { dtcgThemeTokens, mapImportTokens } from '@shared/dtcg';
+import { dtcgFontFamily, dtcgThemeTokens, mapImportTokens } from '@shared/dtcg';
+import { resolveFontStack } from '@catalogue/fonts';
 import type { PresetStyles } from '@shared/style-preset';
 import { menuOffers, planMenus, type MenuOffer, type PlannedMenu } from './menus';
 import { WORDPRESS_USER_ID } from './wordpress-site';
@@ -3172,9 +3173,16 @@ export interface PlannedBrandTokens {
  * one of its styles, and those added as the author's own. Nothing when it declares none the styles take.
  */
 function brandTokensOf(state: ProjectState, source: ParsedSource): { brandTokens?: PlannedBrandTokens } {
-  const entries = source.brandTokens;
-  if (!entries?.length) return {};
+  if (!source.brandTokens?.length) return {};
   try {
+    // A font the site can't show (its first family neither installed nor a system font nor one of the project's) is
+    // left out, as applying it would be: the review offers only what the import then sets.
+    const entries = source.brandTokens.filter((e) => {
+      if (e.type !== 'fontFamily') return true;
+      const stack = dtcgFontFamily(e.value);
+      return stack.ok && !('error' in resolveFontStack(state, stack.value));
+    });
+    if (!entries.length) return {};
     const theme = dtcgThemeTokens(getTheme(state.site.themeId).tokens, state.tokens.overrides);
     const read = mapImportTokens(entries, entries.length, theme);
     const rows: PlannedBrandRow[] = [];

@@ -21,6 +21,7 @@ import { RSS_HREF } from '@shared/rss-files';
 import { indexMenuLabel, indexMenuOffer, indexMenuSaid } from '../lib/page-navigation';
 import { api, getState, openPage, setState, toast, undoAction, useStore } from '../store';
 import { openSiteSettings } from '../lib/site-settings';
+import { contentMode } from '../lib/content-mode';
 import { Facts, Modal, Spinner } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { flushOpenPost, saveOpenPost } from '../lib/post-draft';
@@ -561,8 +562,14 @@ export function PostImportReviewModal({
   const toHeader = useStore((s) => !!s.snapshot && indexMenuOffer(s.snapshot.state).header);
   const toFooter = useStore((s) => !!s.snapshot && indexMenuOffer(s.snapshot.state).footer);
   const [toMenu, setToMenu] = useState(true);
-  // The colors and fonts a website's stylesheets declare (#5513): offered, and applied only when ticked.
-  const [toStyles, setToStyles] = useState(false);
+  // The colors and fonts a website's stylesheets declare (#5513): offered, and applied only when ticked. A tick is for the
+  // rows it was made on: a review read again with others offers them unticked, and Content mode leaves the design alone.
+  const inContentMode = useStore((s) => contentMode(s.snapshot));
+  const stylesKey = JSON.stringify(preview.brandTokens ?? []);
+  const [stylesTicked, setStylesTicked] = useState('');
+  const offersStyles = !!preview.brandTokens?.length && !inContentMode;
+  const toStyles = offersStyles && stylesTicked === stylesKey;
+  const setToStyles = (on: boolean) => setStylesTicked(on ? stylesKey : '');
   // The old site's menus (#3706), each put in place of the header's or footer's links, or left out: the part its theme
   // location suggests until the author chooses, while it can go there. One menu goes in each part.
   const [menuChoice, setMenuChoice] = useState<Record<string, MenuPart | 'none'>>({});
@@ -651,15 +658,18 @@ export function PostImportReviewModal({
   const settingsOnly = !n && !updates && !pageUpdates && !newPages.length && (settingsReady.length > 0 || homePosts);
   // Every post and page is already here, and the posts are skipped, with no setting or menu to bring (#3706): importing
   // would do nothing.
-  const nothing = !blocked && !n && !updates && !pageUpdates && !newPages.length && !settingsOnly && !headerMenu && !footerMenu;
+  const nothing =
+    !blocked && !n && !updates && !pageUpdates && !newPages.length && !settingsOnly && !headerMenu && !footerMenu && !toStyles;
   // With nothing else to bring, Import brings the settings, or else the menus chosen.
   const confirmLabel =
     importLabel(n, updates, newPages.length, pageUpdates) ||
     (settingsOnly
       ? 'Import site settings'
-      : headerMenu && footerMenu && headerMenu !== footerMenu
-        ? 'Import the WordPress menus'
-        : 'Import the WordPress menu');
+      : toStyles && !headerMenu && !footerMenu
+        ? 'Apply the site’s colors and fonts'
+        : headerMenu && footerMenu && headerMenu !== footerMenu
+          ? 'Import the WordPress menus'
+          : 'Import the WordPress menu');
   // Only what is already here is updated: Import says it updates.
   const updatesOnly = !n && !newPages.length && !settingsOnly && !!(updates || pageUpdates);
   // A few missing pictures are listed open, since each is a loss to check; many fold behind their count.
@@ -805,7 +815,7 @@ export function PostImportReviewModal({
     let r: PostImportResult;
     try {
       // The menus chosen go with it; with none, nothing is said of menus.
-      const withStyles = !!preview.brandTokens?.length && toStyles;
+      const withStyles = toStyles;
       const withMenus =
         headerMenu || footerMenu || withStyles
           ? [
@@ -1839,7 +1849,7 @@ export function PostImportReviewModal({
         </label>
       </div>
     ),
-    !blocked && !!preview.brandTokens?.length && (
+    !blocked && offersStyles && (
       <div key="styles" className="post-import-choice" data-testid="post-import-brand-tokens">
         <h4 className="post-import-choice-title">Colors and fonts</h4>
         <p className="post-import-choice-note">

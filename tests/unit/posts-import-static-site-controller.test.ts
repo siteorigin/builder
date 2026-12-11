@@ -276,6 +276,8 @@ describe('a website’s declared colors and fonts at its import (#5513)', { time
     });
     expect(state.tokens.overrides['font.body']).toContain('Georgia');
     expect(state.tokens.overrides['font.display']).toContain('Arial');
+    // The import's pages came with it, and one Undo takes the styles and the pages back together.
+    expect(Object.values(state.pages).map((p) => p.title)).toContain('Riverside Bakery');
     expect((await c.session!.undo()).ok).toBe(true);
     expect(c.snapshot()!.state.tokens).toEqual(before);
     expect(Object.values(c.snapshot()!.state.pages).map((p) => p.title)).not.toContain('Riverside Bakery');

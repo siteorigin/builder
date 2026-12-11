@@ -756,7 +756,8 @@ async function readSiteFiles(
   here: string
 ): Promise<{ stylesheets: SiteFile[]; fonts: SiteFile[]; pictures: SiteFile[]; used: Set<string>; declared: CssDeclarations[] }> {
   const stylesheets: SiteFile[] = [];
-  const declared: CssDeclarations[] = [];
+  /** Each stylesheet's declared colors and fonts, and the stylesheets it imports (their paths from the top), for ordering them. */
+  const declared = new Map<string, { css: CssDeclarations; imports: string[] }>();
   const fonts: SiteFile[] = [];
   const pictures: SiteFile[] = [];
   const missing: string[] = [];
@@ -796,12 +797,16 @@ async function readSiteFiles(
     }
     const dir = file.rel.split('/').slice(0, -1);
     // Its colors and fonts (#5513), read apart from what it uses: a sheet that can't be read for them still comes in.
-    declared.push(readCssDeclarations(css));
+    const imported: string[] = [];
+    declared.set(file.rel, { css: readCssDeclarations(css), imports: imported });
     const refs = stylesheetRefs(css);
     for (const r of refs.imports)
       if (isLocal(r)) {
         const segs = segmentsWithin(dir, splitHref(r).path);
-        if (segs) queue.push(segs.join('/'));
+        if (segs) {
+          queue.push(segs.join('/'));
+          imported.push(segs.join('/'));
+        }
       }
     for (const r of refs.urls) {
       if (!isLocal(r)) continue;
@@ -837,5 +842,16 @@ async function readSiteFiles(
     skipped.push(
       `${plural(past.length, 'more stylesheet, font or picture', 'more stylesheets, fonts and pictures')} (${named(past)}): an import keeps at most ${MAX_SITE_FILES} of each.`
     );
-  return { stylesheets, fonts, pictures, used, declared };
+  // In the order a page applies them: what a stylesheet imports before the stylesheet itself.
+  const ordered: CssDeclarations[] = [];
+  const placed = new Set<string>();
+  const place = (rel: string) => {
+    const sheet = declared.get(rel);
+    if (!sheet || placed.has(rel)) return;
+    placed.add(rel);
+    for (const i of sheet.imports) place(i);
+    ordered.push(sheet.css);
+  };
+  for (const rel of declared.keys()) place(rel);
+  return { stylesheets, fonts, pictures, used, declared: ordered };
 }

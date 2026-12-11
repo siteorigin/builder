@@ -85,6 +85,45 @@ describe('reading a stylesheet’s declared colors and fonts (#5513)', () => {
     expect(byId(`body { color: #fff; ${'{'.repeat(50_000)}`)).toEqual({ 'color.text': '#ffffff' });
   });
 
+  it('reads names the language’s own objects have as the custom properties they are', () => {
+    const read = byId(
+      ':root { --constructor: red; --toString: #00f; --font-constructor: Georgia; --font-hasOwnProperty: Arial; --__proto__: #0f0 }'
+    );
+    expect(read).toEqual({
+      'color.constructor': '#ff0000',
+      'color.tostring': '#0000ff',
+      'font.constructor': ['Georgia'],
+      'font.hasownproperty': ['Arial']
+    });
+  });
+
+  it('is not multiplied by a selector list that repeats, and stays bounded on a hostile sheet', () => {
+    const many = `${Array(5000).fill('body').join(', ')} { color: #111; background-color: #222; font-family: Arial }`;
+    expect(readCssDeclarations(many).list.length).toBeLessThanOrEqual(5000);
+    expect(byId(many)['color.text']).toBe('#111111');
+    const sheet = `body { color: #123; }\n`.repeat(40_000);
+    const started = Date.now();
+    expect(byId(sheet)['color.text']).toBe('#112233');
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
+
+  it('is not thrown off by an address with a brace, a selector function or an escape before a comment', () => {
+    expect(byId('.a { background: url(/a{.png) } body { color: #111 }')['color.text']).toBe('#111111');
+    expect(byId(':is(.x, body, .y) { color: #222 }')).toEqual({});
+    expect(byId('.a::after { content: "\\"" } /* } */ body { color: #333 }')['color.text']).toBe('#333333');
+    expect(byId('p { content: \\" } /* { */ body { color: #444 }')['color.text']).toBe('#444444');
+  });
+
+  it('keeps an earlier readable declaration when a later one is not, and reads var() fallbacks', () => {
+    expect(byId('body { color: #222; color: bogus; font-family: Arial,,serif; }')).toEqual({ 'color.text': '#222222' });
+    expect(byId('body { color: var(--missing, rgb(255 0 0)); background-color: var(--ink, #0f0) } :root { --ink: initial }')).toEqual({
+      'color.text': '#ff0000',
+      'color.background': '#00ff00'
+    });
+    expect(byId('h1 { background-color: #eee }')['color.heading-background']).toBe('#eeeeee');
+    expect(byId(':root { --font-mono: Menlo, monospace }')['font.mono']).toEqual(['Menlo', 'monospace']);
+  });
+
   it('keeps the most of its own colors, and ignores a value longer than a style holds', () => {
     const vars = Array.from({ length: 40 }, (_, i) => `--c${i}: #${String(i).padStart(2, '0')}0000;`).join(' ');
     expect(Object.keys(byId(`:root { ${vars} }`))).toHaveLength(12);
