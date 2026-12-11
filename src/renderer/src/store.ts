@@ -663,6 +663,11 @@ export interface State {
   settings: AppSettings | null;
   /** Settings changes still being saved. A message sent meanwhile would name the model from before (#954). */
   settingsSaving: number;
+  /**
+   * Settings changes sent that turn AI features off, counted as they are sent: main stops AI work at once, before the
+   * editor's settings say so, and an off and on again saved together may both answer on.
+   */
+  aiTurnedOff: number;
   providers: ProviderStatus[];
   pageId: string | null;
   /**
@@ -1385,6 +1390,7 @@ const live = create<State>((set) => ({
   runtime: { state: 'idle' },
   settings: null,
   settingsSaving: 0,
+  aiTurnedOff: 0,
   providers: [],
   pageId: null,
   pageReveal: null,
@@ -4911,7 +4917,10 @@ export function onSettingsSaved(listener: () => void): () => void {
  * memory and then fail to write it to disk, so after a failure the settings are read back from main.
  */
 export async function saveSettings(patch: SettingsPatch): Promise<AppSettings> {
-  setState({ settingsSaving: getState().settingsSaving + 1 });
+  setState({
+    settingsSaving: getState().settingsSaving + 1,
+    ...(patch.ai?.enabled === false ? { aiTurnedOff: getState().aiTurnedOff + 1 } : {})
+  });
   try {
     const settings = await api.app.setSettings(patch);
     setState({ settings });

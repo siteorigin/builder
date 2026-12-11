@@ -13,7 +13,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { createStarterState } from '@catalogue/starters';
 import { findTheme } from '@catalogue/index';
 import { personalizeTarget, type PersonalizeRecord, type PersonalizeRequest, type PersonalizeResult } from '@shared/personalize';
-import type { ProjectState } from '@shared/types';
+import type { InstanceNode, ProjectState } from '@shared/types';
+import { planSitePersonalization } from '@pipeline/personalize-site';
+import type { SiteDraft } from '@shared/personalize';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://personalize.test';
@@ -34,8 +36,9 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { PersonalizeCard } from ${src('renderer/src/panels/PersonalizeCard')};`,
-  `import { useStore } from ${src('renderer/src/store')};`,
+  `import { saveSettings, useStore } from ${src('renderer/src/store')};`,
   'window.useStore = useStore;',
+  'window.saveSettings = saveSettings;',
   "const snapshot = (state, revision) => ({ workspaceKey: 'w', dir: '/project', state, revision, history: { canUndo: false, canRedo: false, entries: [] }, diagnostics: [], recoveryNotes: [], aiBusy: false, assetUsage: {}, missingAssets: [], conflicts: [], localState: {}, recentExports: [], runtime: { state: 'ready', url: 'http://preview.test' } });",
   'window.show = (state, record, local) => {',
   "  flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', snapshot: { ...snapshot(state, 1), localState: local ?? {} }, pageId: state.site.homePageId, personalize: record }));",
@@ -53,7 +56,7 @@ const BRIDGE = `
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
     apply: () => Promise.resolve(undefined)
   });
-  window.t = { status: { state: 'unavailable' }, listeners: {}, requests: [], cancels: [], answer: null, applied: [], saved: [], undone: [], applyLater: false, landApply: null, undoAnswer: { ok: true, revision: 3 } };
+  window.t = { status: { state: 'unavailable' }, listeners: {}, requests: [], cancels: [], answer: null, applied: [], saved: [], undone: [], applyLater: false, applyResults: [], settingsSaves: [], landApply: null, undoAnswer: { ok: true, revision: 3 } };
   // A cancel is only recorded: a reply that comes after it anyway is the test's to send.
   const ai = new Proxy({
     bundledModel: () => Promise.resolve(window.t.status),
@@ -63,7 +66,7 @@ const BRIDGE = `
   const project = new Proxy({
     apply: (batch, opts) => {
       window.t.applied.push({ batch, opts });
-      const result = { ok: true, revision: 2, entryId: 'e1', results: [] };
+      const result = window.t.applyResults.shift() ?? { ok: true, revision: 2, entryId: 'e1', results: [] };
       if (!window.t.applyLater) return Promise.resolve(result);
       return new Promise((resolve) => { window.t.landApply = () => resolve(result); });
     },
@@ -72,8 +75,12 @@ const BRIDGE = `
   }, { get: (o, key) => (key in o ? o[key] : any('project.' + String(key))) });
   const on = (channel, cb) => { (window.t.listeners[channel] ??= []).push(cb); return () => {}; };
   window.emit = (channel, payload) => { for (const cb of window.t.listeners[channel] ?? []) cb(payload); };
+  // A settings change is saved when the test says: main's reply is the settings it holds then.
+  const app = new Proxy({
+    setSettings: (patch) => new Promise((resolve) => { window.t.settingsSaves.push({ patch, resolve }); })
+  }, { get: (o, key) => (key in o ? o[key] : any('app.' + String(key))) });
   const root = any('');
-  window.builder = new Proxy({}, { get: (_, key) => (key === 'ai' ? ai : key === 'project' ? project : key === 'on' ? on : root[key]) });
+  window.builder = new Proxy({}, { get: (_, key) => (key === 'ai' ? ai : key === 'project' ? project : key === 'app' ? app : key === 'on' ? on : root[key]) });
 `;
 
 async function bundle(): Promise<string> {
@@ -130,6 +137,8 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
 
   beforeEach(async () => {
     state = createStarterState('business', NAME, false);
+    // The home page's opening alone, as a starter whose parts aren't marked offers it; the whole site is below (#5507).
+    delete state.manifest.starterParts;
     context = await browser.newContext({ viewport: { width: 900, height: 700 } });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
@@ -164,7 +173,7 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
   const offer = () => page.getByRole('group', { name: 'Personalize with AI' });
   const brief = () => page.getByRole('form', { name: 'Personalize with AI' });
   const fill = async () => {
-    await page.getByRole('textbox', { name: 'What do you do, and for whom?' }).fill('We roast coffee for cafés and home brewers');
+    await page.getByRole('textbox', { name: 'What do you do, for whom, and where?' }).fill('We roast coffee for cafés and home brewers');
     await page.getByRole('textbox', { name: 'What should visitors do next?' }).fill('Order a bag of beans');
   };
   const draftButton = () => page.getByRole('button', { name: 'Draft my home page' });
@@ -238,7 +247,7 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
     expect(await page.getByRole('textbox', { name: 'What should visitors do next?' }).inputValue()).toBe('Order a bag of beans');
     await expect
       .poll(() => page.evaluate<string>("document.activeElement?.closest('label')?.textContent ?? ''"))
-      .toContain('What do you do, and for whom?');
+      .toContain('What do you do, for whom, and where?');
     expect((await t()).saved.at(-1)?.state.personalize).toEqual({
       doing: 'We roast coffee for cafés and home brewers',
       next: 'Order a bag of beans'
@@ -366,7 +375,7 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
     await model({ state: 'ready' });
     await page.getByRole('button', { name: 'Start' }).click();
     // The answers kept from before are there.
-    expect(await page.getByRole('textbox', { name: 'What do you do, and for whom?' }).inputValue()).toBe('We roast coffee');
+    expect(await page.getByRole('textbox', { name: 'What do you do, for whom, and where?' }).inputValue()).toBe('We roast coffee');
     // The model warms up again: the brief stays, says so, and sends nothing.
     await model({ state: 'warming' });
     await expect.poll(() => line(/getting ready/)).toBe(1);
@@ -455,7 +464,7 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
   // #5341: a project made from a startup chat recommendation keeps what the author told it.
   describe('with the startup brief', () => {
     const startupBrief = { purpose: 'A coffee roaster in Kestrelmouth', audience: 'Home brewers', visitorGoal: 'Order a bag of beans' };
-    const doingBox = () => page.getByRole('textbox', { name: 'What do you do, and for whom?' });
+    const doingBox = () => page.getByRole('textbox', { name: 'What do you do, for whom, and where?' });
     const nextBox = () => page.getByRole('textbox', { name: 'What should visitors do next?' });
 
     it('opens on its questions answered from the brief, once the model is ready, and sends nothing until Draft', async () => {
@@ -582,5 +591,213 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
     );
     await page.waitForTimeout(100);
     expect(await offer().count()).toBe(0);
+  });
+
+  describe('the whole site (#5507)', () => {
+    let site: ProjectState;
+    beforeEach(() => {
+      site = createStarterState('business', NAME, false);
+    });
+    /** A draft of every part the site's kit made: each section's first piece, and each page's search description. */
+    const siteDraft = (): SiteDraft => {
+      const plan = planSitePersonalization(site);
+      return {
+        name: site.site.name,
+        contact: {},
+        sections: plan.jobs.map((j) => ({
+          part: j.part,
+          nodeId: j.nodeId,
+          fields: [
+            {
+              prop: j.fields[0].prop,
+              ...(j.fields[0].itemId ? { itemId: j.fields[0].itemId, field: j.fields[0].field } : {}),
+              value: 'Kestrel words'
+            }
+          ]
+        })),
+        seo: plan.seo.map((j) => ({ pageId: j.pageId, description: `Kestrel’s ${j.title} page.` })),
+        skipped: plan.skipped
+      };
+    };
+    const progress = (done: number, total: number) =>
+      page.evaluate(
+        ([d, n]) => {
+          const g = globalThis as unknown as { t: { requests: Array<{ requestId: string }> }; emit(c: string, p: unknown): void };
+          g.emit('ai:personalizeProgress', { requestId: g.t.requests.at(-1)!.requestId, done: d, total: n });
+        },
+        [done, total] as const
+      );
+
+    it('drafts every part still as the kit made it, says how far it has got, and writes it as one edit with a summary', async () => {
+      await show(null, site);
+      await model({ state: 'ready' });
+      await expect.poll(() => offer().count()).toBe(1);
+      expect(await offer().textContent()).toContain(`Write your site’s words for ${NAME}.`);
+      await page.getByRole('button', { name: 'Start' }).click();
+      await fill();
+      await page.getByText('Contact details (optional)').click();
+      await page.getByRole('textbox', { name: 'Email' }).fill('hello@kestrel.coffee');
+      await page.getByRole('button', { name: 'Personalize my site' }).click();
+      await expect.poll(async () => (await t()).requests.length).toBe(1);
+      expect((await t()).requests[0]).toMatchObject({ scope: 'site', revision: 1, next: 'Order a bag of beans' });
+      // The contact details are kept for a retry, never sent with the request.
+      expect(JSON.stringify((await t()).requests[0])).not.toContain('kestrel.coffee');
+      expect((await t()).saved.at(-1)?.state.personalize).toMatchObject({ email: 'hello@kestrel.coffee' });
+      await progress(2, 14);
+      expect(await line('Drafting your site on this computer, 3 of 14…')).toBe(1);
+      const draft = siteDraft();
+      await answer({ ok: true, site: draft, revision: 1 });
+      await expect.poll(async () => (await t()).applied.length).toBe(1);
+      const [{ batch, opts }] = (await t()).applied;
+      expect(opts.label).toBe('Personalize with AI: whole site');
+      expect(batch.expectedRevision).toBe(1);
+      const types = batch.operations.map((op) => op.type);
+      expect(types.filter((x) => x === 'instance.setProp')).toHaveLength(draft.sections.length);
+      expect(types.filter((x) => x === 'page.update')).toHaveLength(draft.seo.length);
+      expect(batch.operations.at(-1)).toEqual({ type: 'site.update', identity: { email: 'hello@kestrel.coffee' } });
+      await expect.poll(drafted).toBe(1);
+      const said = await page.locator('.personalize-done').textContent();
+      expect(said).toContain('Rewrote');
+      expect(said).toContain('the header and footer');
+      expect(said).toContain('Your contact details are set in Site details.');
+      expect(said).toContain('5 sections that need your own details');
+      expect(await page.getByRole('button', { name: 'Undo' }).count()).toBe(1);
+    });
+
+    it('leaves a section the author changed while it drafted, and says so', async () => {
+      await show(null, site);
+      await model({ state: 'ready' });
+      await page.getByRole('button', { name: 'Start' }).click();
+      await fill();
+      await page.getByRole('button', { name: 'Personalize my site' }).click();
+      await expect.poll(async () => (await t()).requests.length).toBe(1);
+      const draft = siteDraft();
+      // The author edits the About page's story meanwhile, and the project moves on.
+      const edited = structuredClone(site);
+      const about = Object.values(edited.pages).find((p) => p.title === 'About')!;
+      const story = about.rootIds.map((id) => about.nodes[id] as InstanceNode).find((n) => n.definitionId.endsWith('content.media'))!;
+      story.props.heading = 'Our own story';
+      await page.evaluate(
+        (s) => {
+          const store = (
+            globalThis as unknown as { useStore: { getState(): { snapshot: { revision: number } }; setState(p: unknown): void } }
+          ).useStore;
+          const snap = store.getState().snapshot;
+          store.setState({ snapshot: { ...snap, state: s, revision: snap.revision + 1 } });
+        },
+        edited as unknown as ProjectState
+      );
+      await answer({ ok: true, site: draft, revision: 1 });
+      await expect.poll(async () => (await t()).applied.length).toBe(1);
+      const [{ batch }] = (await t()).applied;
+      // Written against the project as it is now, leaving the section the author changed.
+      expect(batch.expectedRevision).toBe(2);
+      expect(batch.operations.some((op) => (op as unknown as { nodeId?: string }).nodeId === story.id)).toBe(false);
+      expect(batch.operations.filter((op) => op.type === 'instance.setProp')).toHaveLength(draft.sections.length - 1);
+      await expect.poll(drafted).toBe(1);
+      expect(await page.locator('.personalize-done').textContent()).toContain('1 part you had already changed');
+    });
+
+    it('waits for a settings change saving as the draft arrives, and writes nothing if it turned AI features off', async () => {
+      await show(null, site);
+      await model({ state: 'ready' });
+      await page.getByRole('button', { name: 'Start' }).click();
+      await fill();
+      await page.getByRole('button', { name: 'Personalize my site' }).click();
+      await expect.poll(async () => (await t()).requests.length).toBe(1);
+      // AI features turned off, and on again, saved together: main may answer both with AI features on.
+      await page.evaluate(() => {
+        const g = globalThis as unknown as { saveSettings(p: unknown): Promise<unknown> };
+        void g.saveSettings({ ai: { enabled: false } });
+        void g.saveSettings({ ai: { enabled: true } });
+      });
+      await answer({ ok: true, site: siteDraft(), revision: 1 });
+      await new Promise((r) => setTimeout(r, 200));
+      expect((await t()).applied).toHaveLength(0);
+      await page.evaluate(() => {
+        const g = globalThis as unknown as { t: { settingsSaves: Array<{ resolve(v: unknown): void }> } };
+        for (const save of g.t.settingsSaves) save.resolve({ ai: { enabled: true } });
+      });
+      await expect.poll(() => line('AI features were turned off as the draft arrived')).toBe(1);
+      expect((await t()).applied).toHaveLength(0);
+    });
+
+    it('writes the draft once a settings change that left AI features on is saved', async () => {
+      await show(null, site);
+      await model({ state: 'ready' });
+      await page.getByRole('button', { name: 'Start' }).click();
+      await fill();
+      await page.getByRole('button', { name: 'Personalize my site' }).click();
+      await expect.poll(async () => (await t()).requests.length).toBe(1);
+      await set({ settingsSaving: 1 });
+      await answer({ ok: true, site: siteDraft(), revision: 1 });
+      await new Promise((r) => setTimeout(r, 200));
+      expect((await t()).applied).toHaveLength(0);
+      await set({ settingsSaving: 0 });
+      await expect.poll(async () => (await t()).applied.length).toBe(1);
+      await expect.poll(drafted).toBe(1);
+    });
+
+    it('plans a write the project refused as stale again only once the editor has the revision it was refused at', async () => {
+      await show(null, site);
+      await model({ state: 'ready' });
+      await page.getByRole('button', { name: 'Start' }).click();
+      await fill();
+      await page.getByRole('button', { name: 'Personalize my site' }).click();
+      await expect.poll(async () => (await t()).requests.length).toBe(1);
+      await page.evaluate(() => {
+        (globalThis as unknown as { t: { applyResults: unknown[] } }).t.applyResults.push({
+          ok: false,
+          revision: 3,
+          error: { code: 'STALE_REVISION', message: 'moved' }
+        });
+      });
+      await answer({ ok: true, site: siteDraft(), revision: 1 });
+      await expect.poll(async () => (await t()).applied.length).toBe(1);
+      // Revision 2 is not yet the project the refusal named: no second write against it.
+      await page.evaluate('window.moveOn()');
+      await new Promise((r) => setTimeout(r, 200));
+      expect((await t()).applied).toHaveLength(1);
+      // The editor may hear of a later revision first: that is the project now, and it is planned against.
+      await page.evaluate(() => {
+        const store = (
+          globalThis as unknown as { useStore: { getState(): { snapshot: { revision: number } }; setState(p: unknown): void } }
+        ).useStore;
+        const snap = store.getState().snapshot;
+        store.setState({ snapshot: { ...snap, revision: 4 } });
+      });
+      await expect.poll(async () => (await t()).applied.length).toBe(2);
+      expect((await t()).applied[1].batch.expectedRevision).toBe(4);
+      await expect.poll(drafted).toBe(1);
+    });
+
+    it('says a contact detail Site details won’t take before asking the model anything', async () => {
+      await show(null, site);
+      await model({ state: 'ready' });
+      await page.getByRole('button', { name: 'Start' }).click();
+      await fill();
+      await page.getByText('Contact details (optional)').click();
+      await page.getByRole('textbox', { name: 'Email' }).fill('hello@office');
+      await page.getByRole('button', { name: 'Personalize my site' }).click();
+      await expect.poll(() => line('is not an email address')).toBe(1);
+      expect((await t()).requests).toHaveLength(0);
+      // Cleared, the field stays open to be typed into again.
+      await page.getByRole('textbox', { name: 'Email' }).fill('');
+      expect(await page.getByRole('textbox', { name: 'Email' }).isVisible()).toBe(true);
+    });
+
+    it('still offers the home page’s opening alone', async () => {
+      await show(null, site);
+      await model({ state: 'ready' });
+      await page.getByRole('button', { name: 'Start' }).click();
+      await fill();
+      await page.getByRole('button', { name: 'Home page opening only' }).click();
+      await expect.poll(async () => (await t()).requests.length).toBe(1);
+      expect((await t()).requests[0].scope).toBeUndefined();
+      await answer({ ok: true, draft: DRAFT, target: personalizeTarget(site, { eyebrow: true })!, revision: 1 });
+      await expect.poll(async () => (await t()).applied.length).toBe(1);
+      expect((await t()).applied[0].opts.label).toBe('Personalize with AI');
+      await expect.poll(drafted).toBe(1);
+    });
   });
 });

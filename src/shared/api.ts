@@ -177,7 +177,7 @@ import type { ReviewDecisionInput, ReviewDecisionResult, ReviewDetail, ReviewInb
 import type { GuestNotes, LiveNoteResult, LiveNotes, NoteDraft, NotesChangedEvent } from './live/notes';
 import type { SourceTable } from './csv-source';
 import type { FeedChoice } from './feed-source';
-import type { BundledModelStatus, PersonalizeRecord, PersonalizeRequest, PersonalizeResult } from './personalize';
+import type { BundledModelStatus, PersonalizeProgress, PersonalizeRecord, PersonalizeRequest, PersonalizeResult } from './personalize';
 import type { StartupBrief } from './startup-brief';
 import type { StartupChatEvent, StartupChatSendRequest, StartupChatSendResult, StartupChatState } from './startup-chat';
 import type { ViewAsRole } from './view-as';
@@ -6259,6 +6259,8 @@ export interface BuilderApi {
   on(channel: 'dictation:event', cb: (event: DictationEvent) => void): () => void;
   /** The model bundled with the app changed: ready, warming up, or not available (#4996). */
   on(channel: 'ai:bundledModel', cb: (status: BundledModelStatus) => void): () => void;
+  /** How far the whole-site draft under way has got (#5507). */
+  on(channel: 'ai:personalizeProgress', cb: (progress: PersonalizeProgress) => void): () => void;
   /** What happens in the startup chat (#5337): a run's start, text, tool steps and end, or the conversation reset. */
   on(channel: 'ai:startupChat', cb: (event: StartupChatEvent) => void): () => void;
   /** The assistant's set_preview (#1405): change the preview controls, and answer with previewControlResult. */

@@ -251,6 +251,8 @@ const altReview = either(
 );
 /** An answer to Personalize with AI's brief (#4996), as long as the card lets it be (PERSONALIZE_ANSWER_MAX). */
 const briefAnswer = arg('an answer of at most 400 characters', (v): v is string => typeof v === 'string' && v.length <= 400);
+/** A contact detail given with Personalize with AI's brief (#5507), as long as the card lets it be (PERSONALIZE_CONTACT_MAX). */
+const contactAnswer = arg('a contact detail of at most 200 characters', (v): v is string => typeof v === 'string' && v.length <= 200);
 /** Get started's record of a project (FirstStepsRecord): main reads its `hidden`; the editor reads it all back. */
 const firstStepsRecord = shape({
   start: shape({
@@ -291,7 +293,17 @@ const localWorkspaceState = shape({
   sampleFixtures: opt(strings),
   pagePlaces: opt(recordOf(elementRef)),
   firstSteps: opt(firstStepsRecord),
-  personalize: opt(shape({ closed: opt(bool), drafted: opt(bool), doing: opt(briefAnswer), next: opt(briefAnswer) })),
+  personalize: opt(
+    shape({
+      closed: opt(bool),
+      drafted: opt(bool),
+      doing: opt(briefAnswer),
+      next: opt(briefAnswer),
+      email: opt(contactAnswer),
+      phone: opt(contactAnswer),
+      address: opt(contactAnswer)
+    })
+  ),
   // Main's alone (#5341): taken by the first request to the assistant, or removed by dismissStartupBrief.
   startupBrief: absent,
   altReviews: opt(arrayOf(shape({ entryId: str, assetId: str, withId: str, review: arrayOf(altReview), picture: opt(str) })))
@@ -1017,7 +1029,10 @@ export const IPC = {
   'ai:cancelDescribeImage': ch('ai.cancelDescribeImage', str),
   'ai:describerChoice': ch('ai.describerChoice'),
   'ai:bundledModel': ch('ai.bundledModel'),
-  'ai:personalize': ch('ai.personalize', shape({ requestId: str, opening: str, revision: int, doing: str, next: str })),
+  'ai:personalize': ch(
+    'ai.personalize',
+    shape({ requestId: str, opening: str, revision: int, doing: str, next: str, scope: opt(oneOf('hero', 'site')) })
+  ),
   'ai:cancelPersonalize': ch('ai.cancelPersonalize', str),
   // The message's length and the model's own checks are the startup chat's (readStartupModelChoice).
   'ai:startupChatSend': ch(

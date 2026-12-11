@@ -2530,6 +2530,13 @@ export interface ProjectManifest {
    */
   starterPages?: Record<string, string>;
   /**
+   * Each part of the site its kit made, as it made it (see starterPartMarks): every page's sections (Home's too), every
+   * page's title with its search settings, and the shared header and footer, by key (starterPartKey). While a part is
+   * still exactly that, Personalize with AI may rewrite its words for the author's own business (#5507); one the author
+   * has changed is theirs, and is left as it is.
+   */
+  starterParts?: Record<string, string>;
+  /**
    * The whole site as its starter (blank included) made it (see starterSiteMark): while the site is still exactly that,
    * the AI composer's first request with nothing selected reaches the whole site without asking first (#3842).
    */

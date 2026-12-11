@@ -340,8 +340,9 @@ describe('main’s request', () => {
     const s = session();
     s.state.site.name = 'Kestrel Coffee';
     const r = await createPersonalizer({ model, aiOn: () => true }).draft(s, request, () => true);
-    expect(r.ok && r.target.fields).toEqual(['heading', 'lead', 'primaryLabel']);
-    expect(r.ok && r.draft.eyebrow).toBeUndefined();
+    if (!r.ok || !('target' in r)) throw new Error('No draft of the home page’s opening.');
+    expect(r.target.fields).toEqual(['heading', 'lead', 'primaryLabel']);
+    expect(r.draft.eyebrow).toBeUndefined();
     expect((adapter.requests[0].items[0] as { text: string }).text).not.toContain('"eyebrow"');
   });
 

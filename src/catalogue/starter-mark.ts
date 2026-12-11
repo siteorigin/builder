@@ -1,16 +1,9 @@
 import type { ProjectState } from '@shared/types';
 import { sha256Hex } from '@shared/sha256';
+import { canonicalJson } from '@shared/starter-parts';
 
 // What a new project's starter made, as marks to tell an untouched site by (#3097, #3842). Kept apart from the starters
 // themselves, which build sites with the engine: the editor reads these marks without loading it.
-
-/** JSON with object keys in order and absent values left out, as a page is saved and read back. */
-export const canonicalJson = (v: unknown): string =>
-  JSON.stringify(v, (_k, x) =>
-    x && typeof x === 'object' && !Array.isArray(x)
-      ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
-      : x
-  ) ?? 'null';
 
 /**
  * What the site is as a whole (#3842), in two parts: its content (details, shared header and footer, every page, its
@@ -55,3 +48,5 @@ export function markStarterPictures(state: ProjectState): void {
   if (Object.keys(pictures).length) mark.pictures = pictures;
   else delete mark.pictures;
 }
+
+export { canonicalJson } from '@shared/starter-parts';
