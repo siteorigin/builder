@@ -428,8 +428,8 @@ describe('moving a project onto a newer release of its theme (#5353)', () => {
       ]);
       // The same section moving with the release takes its font question with it.
       expect(themeUpdates(state).release!.blocked).toEqual([]);
-      // Its code is read as the project's own code is: in a rule, the shorthand, a variable, a style directive or
-      // attribute.
+      // It is read as the site's own font uses are (familiesUsedBy): its code wherever it names the font, a comment
+      // included, and a default of a property its code may set a font from.
       const held = (source: string): ProjectState => ({
         ...state,
         components: { ...state.components, [edited.id]: { ...edited, source: `${edited.source}\n${source}` } }
@@ -438,9 +438,21 @@ describe('moving a project onto a newer release of its theme (#5353)', () => {
         `<style>.so-x { font: italic 1rem '${lora}', serif; }</style>`,
         `<style>.so-x { --title: '${lora}', serif; font-family: var(--title); }</style>`,
         `<p style:font-family={"'${lora}', serif"}>Set in it</p>`,
-        `<p style={\`font-family: '${lora}', serif\`}>Set in it</p>`
+        `<p style={\`font-family: '${lora}', serif\`}>Set in it</p>`,
+        `<!-- Fonts: ${lora} -->`
       ])
-        expect(themeUpdates(held(code)).release!.blocked, code).toHaveLength(1);
+        expect(themeUpdates(held(code)).release!.blocked, code).toEqual([expect.stringContaining(`“${edited.name}” uses this font`)]);
+      const defaults: ProjectState = {
+        ...state,
+        components: {
+          ...state.components,
+          [edited.id]: {
+            ...edited,
+            properties: { ...edited.properties, face: { type: 'string', label: 'Face', default: `'${lora}', serif` } }
+          }
+        }
+      };
+      expect(themeUpdates(defaults).release!.blocked).toEqual([expect.stringContaining(`“${edited.name}” uses this font`)]);
       // A font of the same family's start (Lora is not Lorax) is not it.
       expect(themeUpdates(held(`<style>.so-x { font-family: '${lora}x', serif; }</style>`)).release!.blocked).toEqual([]);
     });

@@ -32,7 +32,7 @@ import { themeUpdatePreview, type ThemeUpdatePreview } from './theme-update-chan
 import { collectionSourceProblems } from './collection-sources';
 import { entryBindingProblems } from './entry-bindings';
 import { bindingSlots } from './schema';
-import { codeNamesFamily, projectFontFamilies, siteChoosesFamily, stackUsesFamily } from '@shared/fonts';
+import { familiesUsedBy, projectFontFamilies, siteChoosesFamily } from '@shared/fonts';
 import { cssVarTexts, forEachTokenRef, literalTokenUses } from './tokens';
 import { siteMotion } from '@shared/motion';
 
@@ -669,7 +669,8 @@ function fontsDropped(state: ProjectState, from: ThemePack, to: ThemePack, stayi
       out.push(`${f.name}: your site uses this font, which ${to.name} ${to.version} doesn’t include. Choose another font first.`);
       continue;
     }
-    const users = held.filter((d) => definitionUsesFamily(d, f.family));
+    // By the rule the site's own font uses are read by: an element's font, its code, a default its code may set one from.
+    const users = held.filter((d) => familiesUsedBy([f.family], [d]).length > 0);
     if (users.length)
       out.push(
         `${f.name}: ${andList(users.map((d) => `“${d.name}”`))} ${users.length === 1 ? 'uses' : 'use'} this font and ${users.length === 1 ? 'stays' : 'stay'} as ${users.length === 1 ? 'it is' : 'they are'}, but ${to.name} ${to.version} doesn’t include it. Remove ${users.length === 1 ? 'it' : 'them'} from your site, or choose another font in ${users.length === 1 ? 'it' : 'them'}, first.`
@@ -714,24 +715,6 @@ function tokensDropped(state: ProjectState, from: ThemePack, to: ThemePack, stay
 /** Names as a sentence lists them: "A", "A and B", "A, B and C". */
 const andList = (names: readonly string[]) =>
   names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : (names[0] ?? '');
-
-/**
- * Whether a definition uses `family` itself: as an element's font, or named in its code, read as a project code
- * component's source is (`siteChoosesFamily`).
- */
-function definitionUsesFamily(d: ComponentDefinition, family: string): boolean {
-  let found = false;
-  const walk = (v: unknown): void => {
-    if (found) return;
-    if (Array.isArray(v)) v.forEach(walk);
-    else if (v && typeof v === 'object')
-      for (const [k, x] of Object.entries(v))
-        if (k === 'fontFamily' && typeof x === 'string') found ||= stackUsesFamily(x, family);
-        else if (k !== 'source') walk(x);
-  };
-  walk(d);
-  return found || (d.kind === 'code' && typeof d.source === 'string' && codeNamesFamily(d.source, family));
-}
 
 /**
  * Which installed theme definitions can take their theme's current version, and why the rest stay (themeUpdates): of

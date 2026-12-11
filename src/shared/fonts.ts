@@ -268,14 +268,6 @@ function namedIn(family: string): (text: string) => boolean {
   return (text) => re.test(text);
 }
 
-/**
- * Whether code names a font family anywhere in its text, by the rule `siteChoosesFamily` reads a project code
- * component's source with: in a rule, the shorthand, a variable, a Svelte style directive.
- */
-export function codeNamesFamily(source: string, family: string): boolean {
-  return namedIn(family)(searchText(source));
-}
-
 /** The definitions the project owns: what an edit may change, and whose code is the site's own. */
 const projectDefinitions = (state: ProjectState) => Object.values(state.components).filter((d) => d.owner === 'project');
 
