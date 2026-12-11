@@ -366,7 +366,12 @@ export async function guardedClientFiles(out: string, mount: readonly string[], 
     if (!(await fs.stat(join(out, 'client', ...mount, ...file.split('/'))).catch(() => null))?.isFile()) throw unexpected();
     files.add(file);
   }
-  return [...lazilyOwned(await clientScripts(join(out, 'client', ...mount)), files)];
+  const owned = [...lazilyOwned(await clientScripts(join(out, 'client', ...mount)), files)];
+  // A script's source map, when the build writes them, holds the same words.
+  const maps: string[] = [];
+  for (const file of owned)
+    if ((await fs.stat(join(out, 'client', ...mount, ...`${file}.map`.split('/'))).catch(() => null))?.isFile()) maps.push(`${file}.map`);
+  return [...owned, ...maps];
 }
 
 /** Every script below `root` (a site's client files), by its path from there with forward slashes, with its text. */
@@ -387,12 +392,16 @@ async function clientScripts(root: string): Promise<Map<string, string>> {
 /**
  * `guarded` (paths of `scripts`), with every script only they load: one a protected page imports when it needs it (a
  * protected collection's index loads its entries for visitors' searches and filters, #1894), or a chunk only protected
- * pages share, holds their words too. One that any other script loads stays open, as the pages that need it do.
+ * pages share, holds their words too. One that any other script loads, at any remove, stays open, as the pages that
+ * need it do: open are the scripts nothing loads (the app's entry points, and any loaded in a way not read here) apart
+ * from `guarded`, and every script those load. Chunks only protected pages reach, even ones loading each other, are guarded.
  */
 export function lazilyOwned(scripts: ReadonlyMap<string, string>, guarded: Iterable<string>): Set<string> {
-  const loaders = new Map<string, Set<string>>();
+  const loads = new Map<string, Set<string>>();
+  const loaded = new Set<string>();
   for (const [path, text] of scripts) {
     const dir = path.split('/').slice(0, -1);
+    const targets = new Set<string>();
     // `import("./x.js")` when needed, and `import "./x.js"` or `from "./x.js"` at once: a chunk only protected pages share.
     for (const m of text.matchAll(/(?:\bimport\s*\(\s*|\bimport\s*|\bfrom\s*)(["'`])(\.{1,2}\/[^"'`]+?)\1/g)) {
       const parts = [...dir];
@@ -401,21 +410,19 @@ export function lazilyOwned(scripts: ReadonlyMap<string, string>, guarded: Itera
         else if (seg !== '.') parts.push(seg);
       }
       const target = parts.join('/');
-      if (!scripts.has(target)) continue;
-      if (!loaders.has(target)) loaders.set(target, new Set());
-      loaders.get(target)!.add(path);
+      if (scripts.has(target) && target !== path) (targets.add(target), loaded.add(target));
     }
+    loads.set(path, targets);
   }
-  const out = new Set(guarded);
-  for (let grew = true; grew;) {
-    grew = false;
-    for (const [target, from] of loaders)
-      if (!out.has(target) && [...from].every((f) => out.has(f))) {
-        out.add(target);
-        grew = true;
-      }
+  const seed = new Set(guarded);
+  const open = new Set<string>();
+  const queue = [...scripts.keys()].filter((path) => !seed.has(path) && !loaded.has(path));
+  for (let path = queue.pop(); path !== undefined; path = queue.pop()) {
+    if (open.has(path) || seed.has(path)) continue;
+    open.add(path);
+    for (const target of loads.get(path) ?? []) queue.push(target);
   }
-  return out;
+  return new Set([...seed, ...[...scripts.keys()].filter((path) => !open.has(path))]);
 }
 
 /**

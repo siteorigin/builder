@@ -563,6 +563,7 @@ describe('a Node.js server with password protected pages', () => {
       'export const page = "Our private plans"; const b = () => import("../chunks/browse.def.js"); const h = () => import("../chunks/helper.ghi.js");'
     );
     put(join(client, '_app/immutable/chunks/browse.def.js'), 'export const rows = ["Private price list"];');
+    put(join(client, '_app/immutable/nodes/3.abc.js.map'), '{"sourcesContent":["Our private plans"]}');
     put(join(client, '_app/immutable/chunks/helper.ghi.js'), 'export const helper = 1;');
     put(join(client, '_app/immutable/nodes/2.xyz.js'), 'export const page = "Home"; const h = () => import("../chunks/helper.ghi.js");');
     put(join(out, 'prerendered/shop/index.html'), '<p>Home</p>');
@@ -598,6 +599,7 @@ describe('a Node.js server with password protected pages', () => {
         '/shop/about/index.html',
         '/shop/about/__data.json',
         '/shop/_app/immutable/nodes/3.abc.js',
+        '/shop/_app/immutable/nodes/3.abc.js.map',
         '/shop/_app/immutable/chunks/browse.def.js'
       ]) {
         const res = await fetch(at + path, { redirect: 'manual' });
@@ -699,5 +701,17 @@ describe('a Node.js server with password protected pages', () => {
       'nodes/2.js',
       'nodes/3.js'
     ]);
+    // Chunks only a protected page reaches stay guarded though they load each other; one a public page reaches,
+    // through another chunk, stays open, and so does the chunk it is reached through.
+    const cyclic = new Map([
+      ['entry/app.js', 'import("../nodes/1.js");import("../nodes/2.js")'],
+      ['nodes/1.js', 'import "../chunks/via.js"'],
+      ['nodes/2.js', 'import "../chunks/a.js";import "../chunks/deep.js"'],
+      ['chunks/a.js', 'import "./b.js"'],
+      ['chunks/b.js', 'import "./a.js"'],
+      ['chunks/via.js', 'import "./deep.js"'],
+      ['chunks/deep.js', '']
+    ]);
+    expect([...lazilyOwned(cyclic, ['nodes/2.js'])].sort()).toEqual(['chunks/a.js', 'chunks/b.js', 'nodes/2.js']);
   });
 });
