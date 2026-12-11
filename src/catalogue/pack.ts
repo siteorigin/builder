@@ -84,6 +84,8 @@ export interface ThemePack extends ThemeContent {
   /** SPDX identifier of the components' licence. */
   license: string;
   description: string;
+  /** Words describing the theme's look, mood and focus for search. */
+  tags?: string[];
   tokens: TokenDef[];
   /** The colour tokens the theme sets against each other, so Site styles can say when a pair stops being readable. */
   contrastPairs?: ContrastPair[];

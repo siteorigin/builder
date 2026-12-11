@@ -258,6 +258,7 @@ export const manifestSchema = z.strictObject({
   version: z.string().regex(PACK_VERSION_RE),
   license: z.string(),
   description: text(400),
+  tags: z.array(text(60)).max(40).optional(),
   tokens: z
     .array(
       z.strictObject({

@@ -272,7 +272,7 @@ describe('read_design', () => {
     const { design } = r;
     expect(design).toMatchObject({ themeId: 'foundation', kitId: 'journal', availability: 'installed', version: foundation.version });
     expect(design.downloadSize).toBeUndefined();
-    expect(design.kit.pages[0]).toEqual({ title: 'Home', route: '/' });
+    expect(design.kit.pages[0]).toEqual({ key: 'home', title: 'Home', route: '/' });
     expect(design.kit.collections).toEqual([
       {
         key: 'journal',
@@ -310,7 +310,11 @@ describe('read_design', () => {
     expect(design.kit).not.toHaveProperty('collections');
     expect(design).toMatchObject({ availability: 'download', version: '1.4.0' });
     expect(design.downloadSize).toBeGreaterThan(0);
-    expect(design.kit.pages).toEqual([{ title: 'Home' }, { title: 'Posts' }, { title: 'About' }]);
+    expect(design.kit.pages).toEqual([
+      { key: 'home', title: 'Home' },
+      { key: 'posts', title: 'Posts' },
+      { key: 'about', title: 'About' }
+    ]);
     expect(design.theme.counts).toEqual({ components: 31, pageLayouts: 12, patterns: 40 });
     expect(design.theme.styles).toEqual([
       { id: 'day', name: 'Day', swatches: ['hsl(120 60% 50%)', '#ffffff', '#1b1b1b'] },
@@ -408,7 +412,7 @@ describe('read_design', () => {
     expect(r.omitted.styles ?? 0).toBe(20 - r.design.theme.styles.length);
     expect(r.omitted.collections).toBe(12 - r.design.kit.collections.length);
     expect(r.omitted.kitTags).toBe(30 - r.design.kit.tags.length);
-    expect(r.design.kit.pages[0]).toEqual({ title: 'A page with a long title number 0', route: '/' });
+    expect(r.design.kit.pages[0]).toEqual({ key: 'page-0', title: 'A page with a long title number 0', route: '/' });
     // The first styles with their colours and fonts, any more by ID and name, so each can be recommended.
     const [full, ...rest] = r.design.theme.styles;
     expect(full).toMatchObject({ id: 'style-0', swatches: expect.any(Array), fonts: expect.any(Array) });
@@ -877,6 +881,30 @@ describe('the designs on offer, as the gallery offers them', () => {
       failed(call(inventory, 'recommend_designs', { designs: [{ themeId: 'foundation', kitId: 'studio', rationale: 'Work.' }] })).details
         .problems[0].reason
     ).toBe('unknown-kit');
+  });
+
+  it('carries theme tags, style descriptions, page keys, shop support and availableTags on empty searches', () => {
+    const tagged: ThemePack = {
+      ...foundation,
+      tags: ['restrained', 'editorial-serif'],
+      siteKits: foundation.siteKits?.map((k, i) => (i === 0 ? { ...k, shopSamples: { collections: [], products: [] } } : k))
+    };
+    const inv = designInventory(catalogueView('fresh', [tagged]), [tagged]);
+    // search_designs returns tags, hasShop, and matches words inside style descriptions.
+    const found = ok(call(inv, 'search_designs', { theme: 'foundation', query: 'burnt-orange' }));
+    expect(found.total).toBe(3);
+    expect(found.designs[0].tags).toContain('restrained');
+    expect(found.designs[0].hasShop).toBe(true);
+    // An empty search returns availableTags so the model knows which tags exist to search for.
+    const miss = ok(call(inv, 'search_designs', { query: 'nonexistent-xyzzy-term' }));
+    expect(miss.total).toBe(0);
+    expect(miss.availableTags).toContain('restrained');
+    // read_design includes page keys (for view_design_cover), style descriptions and hasShop.
+    const read = ok(call(inv, 'read_design', { themeId: 'foundation', kitId: 'business' }));
+    expect(read.design.kit.pages[0].key).toBeTruthy();
+    expect(read.design.kit.hasShop).toBe(true);
+    expect(read.design.theme.tags).toContain('restrained');
+    expect(read.design.theme.styles.find((s: any) => s.id === 'terracotta')?.description).toContain('burnt-orange');
   });
 });
 

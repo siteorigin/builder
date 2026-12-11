@@ -11,6 +11,7 @@
  */
 import { createHash, createPrivateKey, createPublicKey, sign as cryptoSign, verify as cryptoVerify, type KeyObject } from 'node:crypto';
 import { z } from 'zod';
+import { COLLECTION_KINDS } from '@shared/types';
 import { SITE_TYPES } from '@catalogue/content';
 import { PACK_ID_RE, PACK_VERSION_RE, comparePackVersions } from '@catalogue/pack';
 import {
@@ -169,7 +170,18 @@ const kit = z.strictObject({
     .refine((pages) => unique(pages, (p) => p.key), 'names a page twice'),
   home: CONTENT_ID,
   variation: CONTENT_ID.optional(),
-  samplePictures: z.boolean()
+  samplePictures: z.boolean(),
+  hasShop: z.boolean().optional(),
+  collections: z
+    .array(
+      z.strictObject({
+        key: CONTENT_ID,
+        name: name.optional(),
+        kind: z.enum(COLLECTION_KINDS).optional()
+      })
+    )
+    .max(20)
+    .optional()
 });
 
 /** A picture of a kit's page on a viewport, as covers and renders list it. */
@@ -199,7 +211,9 @@ const offers = z
   .strictObject({
     siteKits: z.array(kit).max(60),
     defaultKit: CONTENT_ID.optional(),
-    styleVariations: z.array(z.strictObject({ id: CONTENT_ID, name, swatches: z.array(swatch).max(12) })).max(60),
+    styleVariations: z
+      .array(z.strictObject({ id: CONTENT_ID, name, description: text(600).optional(), swatches: z.array(swatch).max(12) }))
+      .max(60),
     fonts: z.array(name).max(32),
     // Every page on each screen in each style (#5133): as many as the release's pack may hold files (loader LIMITS).
     covers: z.array(cover).max(4096),

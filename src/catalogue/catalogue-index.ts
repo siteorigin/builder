@@ -7,6 +7,7 @@
  * main process, so the editor can read an index the main process has handed it. Reading, verifying and signing the
  * file are main/packs/catalogue-index.ts.
  */
+import type { CollectionKind } from '@shared/types';
 import { CAPTURE_VIEWPORTS, type SiteType } from './content';
 import { comparePackVersions, type ThemePack } from './pack';
 
@@ -183,11 +184,17 @@ export interface CatalogueKit {
   variation?: string;
   /** Whether its pages come with sample pictures. */
   samplePictures: boolean;
+  /** Whether the kit ships sample storefront data (a shop kit). */
+  hasShop?: boolean;
+  /** The collections (such as a blog) the kit makes. */
+  collections?: { key: string; name?: string; kind?: CollectionKind }[];
 }
 
 export interface CatalogueVariation {
   id: string;
   name: string;
+  /** A short description of the style's mood, palette and typography. */
+  description?: string;
   /** CSS colours a picker shows for it. */
   swatches: string[];
 }

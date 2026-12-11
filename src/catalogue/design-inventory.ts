@@ -31,10 +31,11 @@ export interface InventoryFont {
   name: string;
 }
 
-/** One of a theme's style variations: the colours a picker shows for it, and an installed theme's fonts for it. */
+/** One of a theme's style variations: the colours a picker shows for it, its description, and an installed theme's fonts for it. */
 export interface InventoryStyle {
   id: string;
   name: string;
+  description?: string;
   swatches: string[];
   /** Read from an installed theme's tokens; a catalogue listing names only its theme's fonts. */
   fonts?: InventoryFont[];
@@ -63,7 +64,9 @@ export interface InventoryKit {
   /** The style variation it is made in, one of its theme's: absent, the theme's default style. */
   variation?: string;
   samplePictures: boolean;
-  /** An installed kit's collections, none included; absent for a kit the catalogue lists, whose listing doesn't name them. */
+  /** Whether the kit ships storefront sample data (a shop kit). */
+  hasShop?: boolean;
+  /** The kit's collections (such as a blog); absent when a catalogue listing doesn't name them. */
   collections?: InventoryCollection[];
 }
 
@@ -165,7 +168,7 @@ function installedTheme(theme: ThemePack, listed: ThemeCatalogueEntry | undefine
     id: theme.id,
     name: theme.name,
     description: theme.description,
-    tags: [...(listed?.tags ?? [])],
+    tags: [...new Set([...(theme.tags ?? []), ...(listed?.tags ?? [])])],
     availability: 'installed',
     version: theme.version,
     ...(theme.digest !== undefined ? { digest: theme.digest } : {}),
@@ -174,6 +177,7 @@ function installedTheme(theme: ThemePack, listed: ThemeCatalogueEntry | undefine
     styles: (theme.styleVariations ?? []).map((v) => ({
       id: v.id,
       name: v.name,
+      ...(v.description ? { description: v.description } : {}),
       swatches: variationSwatches(theme.tokens, v),
       fonts: fontsOf(variationFonts(theme.tokens, fonts, v))
     })),
@@ -192,6 +196,7 @@ function installedTheme(theme: ThemePack, listed: ThemeCatalogueEntry | undefine
         pages: [...home, ...kit.pages.filter((p) => p.route !== '/')].map((p) => ({ key: p.key, title: p.title, route: p.route })),
         ...(kit.variation ? { variation: kit.variation } : {}),
         samplePictures: kitMedia(theme, kit).length > 0,
+        ...(kit.shopSamples ? { hasShop: true } : {}),
         collections: installedCollections(kit)
       };
     })
@@ -211,7 +216,12 @@ function catalogueTheme(entry: ThemeCatalogueEntry, release: ThemeCatalogueRelea
     digest: release.digest,
     downloadSize: release.size,
     fonts: [...offers.fonts],
-    styles: offers.styleVariations.map((v) => ({ id: v.id, name: v.name, swatches: [...v.swatches] })),
+    styles: offers.styleVariations.map((v) => ({
+      id: v.id,
+      name: v.name,
+      ...(v.description ? { description: v.description } : {}),
+      swatches: [...v.swatches]
+    })),
     ...(offers.counts ? { counts: { ...offers.counts } } : {}),
     kits: ordered(offers.siteKits, offers.defaultKit).map((kit) => ({
       id: kit.id,
@@ -224,7 +234,19 @@ function catalogueTheme(entry: ThemeCatalogueEntry, release: ThemeCatalogueRelea
         title: p.title
       })),
       ...(kit.variation ? { variation: kit.variation } : {}),
-      samplePictures: kit.samplePictures
+      samplePictures: kit.samplePictures,
+      ...(kit.hasShop ? { hasShop: true } : {}),
+      ...(kit.collections
+        ? {
+            collections: kit.collections.map((c) => ({
+              key: c.key,
+              ...(c.name ? { name: c.name } : {}),
+              ...(c.kind ? { kind: c.kind } : {}),
+              groupings: [],
+              sampleEntries: 0
+            }))
+          }
+        : {})
     }))
   };
 }
