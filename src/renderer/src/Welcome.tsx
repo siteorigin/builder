@@ -38,6 +38,7 @@ import {
   X
 } from 'lucide-react';
 import type { RecentProject, SiteDiscovery, TrustRequest, WebsiteStart, WordPressStart } from '@shared/api';
+import type { ChosenDesign } from './lib/design-gallery-state';
 import {
   api,
   errorText,
@@ -321,8 +322,9 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   }, [recents]);
   const refusedPacks = useStore((st) => st.packs.refused);
   const devThemeDirs = useStore((st) => st.packs.devDirs);
-  // New project, open; `wordpress`: started from a WordPress site (#3698), whose import review the project opens on.
-  const [creating, setCreating] = useState<{ wordpress?: WordPressStart; website?: WebsiteStart } | null>(null);
+  // New project, open; `wordpress`: started from a WordPress site (#3698), whose import review the project opens on;
+  // `design`: a design the finder recommends (#5340), on naming the site.
+  const [creating, setCreating] = useState<{ wordpress?: WordPressStart; website?: WebsiteStart; design?: ChosenDesign } | null>(null);
   // The projects and websites found in a folder dropped here, handed to the app or chosen (#4563), to choose one from.
   const [picking, setPicking] = useState<SiteDiscovery | null>(null);
   // A project to trust before it opens, with the missing entry it was chosen for (Find folder…), if any.
@@ -1532,13 +1534,19 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
             covered={covered}
             focusRequest={finderFocus}
             onClose={closeFinder}
+            onStart={(design) => setCreating({ design })}
           />
         </Suspense>
       )}
       {/* Drawn over the window, not inside Welcome: they go with it while the outline covers it, a project having
           arrived from them (or, from a card, before either could have been asked for). */}
       {creating && !covered && (
-        <NewProjectModal wordpress={creating.wordpress} website={creating.website} onClose={() => setCreating(null)} />
+        <NewProjectModal
+          wordpress={creating.wordpress}
+          website={creating.website}
+          design={creating.design}
+          onClose={() => setCreating(null)}
+        />
       )}
       {/* Over the whole window, so the side rail (a title bar to the system) takes the drop too, and children never flicker it. */}
       {dropping && (

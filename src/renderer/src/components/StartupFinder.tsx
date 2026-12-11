@@ -20,7 +20,6 @@ import type { BundledModelStatus } from '@shared/personalize';
 import { SITEORIGIN_AI_DISCLOSURE, SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import {
   STARTUP_CHAT_TEXT_MAX,
-  type RecommendedDesign,
   type StartupChatAssistantMessage,
   type StartupChatMessage,
   type StartupChatModelChoice,
@@ -52,6 +51,8 @@ import {
 import { Md } from '../panels/chat/Markdown';
 import { Steps } from '../panels/chat/TurnParts';
 import { sizeToFit } from '../panels/chat/layout';
+import type { ChosenDesign } from '../lib/design-gallery-state';
+import { RecommendedDesigns } from './RecommendedDesigns';
 import { Tooltip } from './Tooltip';
 import { openDialogs, Spinner, useMenu, watchDialogs, type MenuItem } from './ui';
 
@@ -74,6 +75,8 @@ export interface StartupFinderProps {
   /** Changed each time the finder is opened or a message was sent from the hero: the message box takes the focus. */
   focusRequest: number;
   onClose(): void;
+  /** New project, on naming the site, for a recommended design chosen with Start with this design (#5340). */
+  onStart(design: ChosenDesign): void;
 }
 
 /**
@@ -82,7 +85,7 @@ export interface StartupFinderProps {
  * the messages, their steps and the composer, with a model menu of its own that never changes Settings. Until a model can
  * take a message it offers the ways to set one up, as the editor's chat does.
  */
-export function StartupFinder({ id, chat, choice, onChoose, bundled, covered, focusRequest, onClose }: StartupFinderProps) {
+export function StartupFinder({ id, chat, choice, onChoose, bundled, covered, focusRequest, onClose, onStart }: StartupFinderProps) {
   const settings = useStore((s) => s.settings);
   const providers = useStore((s) => s.providers);
   // Settings being saved: main may already send by the new ones, which the composer doesn't show yet (as Chat waits).
@@ -448,7 +451,7 @@ export function StartupFinder({ id, chat, choice, onChoose, bundled, covered, fo
               <span className="sr-only">You: </span>
               {user.text}
             </div>
-            {answer && <Answer m={answer} steps={view.steps[answer.runId] ?? []} />}
+            {answer && <Answer m={answer} steps={view.steps[answer.runId] ?? []} covered={covered} onStart={onStart} />}
           </Fragment>
         ))}
         {view.active && (
@@ -626,7 +629,17 @@ function repairProvider(ended: StartupChatEnded | null, target: ReturnType<typeo
 }
 
 /** An answer: its words, the designs it recommends, and under them the model that wrote it, with its steps folded. */
-function Answer({ m, steps }: { m: StartupChatAssistantMessage; steps: StartupChatToolStep[] }) {
+function Answer({
+  m,
+  steps,
+  covered,
+  onStart
+}: {
+  m: StartupChatAssistantMessage;
+  steps: StartupChatToolStep[];
+  covered: boolean;
+  onStart(design: ChosenDesign): void;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <div className="msg-ai">
@@ -636,7 +649,7 @@ function Answer({ m, steps }: { m: StartupChatAssistantMessage; steps: StartupCh
           <Md text={m.text} />
         </div>
       )}
-      {m.recommendations.length > 0 && <Recommendations designs={m.recommendations} />}
+      {m.recommendations.length > 0 && <RecommendedDesigns designs={m.recommendations} disabled={covered} onStart={onStart} />}
       <div className="finder-turn-foot">
         <p className="turn-handled">
           <Cpu aria-hidden="true" />
@@ -651,26 +664,6 @@ function Answer({ m, steps }: { m: StartupChatAssistantMessage; steps: StartupCh
       </div>
       {open && <Steps items={startupSteps(steps)} />}
     </div>
-  );
-}
-
-/**
- * The designs an answer recommends, best first, as a list of names and why each fits. The cards that preview a design
- * and start a site from it take this list's place (#5340).
- */
-function Recommendations({ designs }: { designs: RecommendedDesign[] }) {
-  return (
-    <ol className="finder-designs" aria-label="Recommended designs">
-      {designs.map((d) => (
-        <li key={`${d.themeId}/${d.kitId}/${d.variation ?? ''}`}>
-          <strong>{d.kitName}</strong>{' '}
-          <span className="finder-design-from">
-            from the {d.themeName} theme{d.variationName ? `, in its ${d.variationName} style` : ''}
-          </span>
-          {d.rationale && <span className="finder-design-why">{d.rationale}</span>}
-        </li>
-      ))}
-    </ol>
   );
 }
 

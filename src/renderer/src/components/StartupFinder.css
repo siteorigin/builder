@@ -73,29 +73,109 @@
     justify-content: space-between;
     gap: 2px 8px;
   }
-  /* The designs an answer recommends, best first (the cards of #5340 take this list's place). */
-  .finder-designs {
+  /* The designs an answer recommends, best first (#5340): one card under another, each the gallery's card (its cover,
+     name and theme, DesignGallery.css) with the style recommended, why it fits and its two actions under its picture. */
+  .finder-rec-list {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
     margin: 0;
-    padding: 10px 12px 10px 30px;
-    border-radius: var(--r-sm);
+    padding: 0;
+    list-style: none;
+  }
+  .finder-rec {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border-radius: var(--r-md);
     background: var(--raised);
     box-shadow: var(--card-ring);
+    overflow: hidden;
+  }
+  /* The design's Home in a desktop screen's proportions, edge to edge, from its top: room kept for it before its picture
+     arrives, so the conversation doesn't move under the reader as it does. */
+  .finder-rec > .starter-art,
+  .finder-rec > .kit-cover-card {
+    aspect-ratio: 16 / 10;
+    height: auto;
+    flex: none;
+  }
+  .finder-rec > .starter-art.cover {
+    padding: 0;
+  }
+  .finder-rec > .starter-art.cover > .kit-cover {
+    height: 100%;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .finder-rec > .starter-art.cover > .kit-cover > img,
+  .finder-rec > .kit-cover-card > .kit-cover > img {
+    object-position: center top;
+  }
+  .finder-rec-copy {
+    gap: 4px;
+  }
+  /* A card with no picture (still being read, or gone) has no edge above its words. */
+  .finder-rec-gone > .finder-rec-copy {
+    border-top: 0;
+  }
+  .finder-rec-style {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text-2);
+  }
+  .finder-rec-style > .finder-rec-swatch {
+    position: relative;
+    flex: none;
+    width: 34px;
+    height: 22px;
+    border-radius: var(--r-xs);
+  }
+  .finder-rec-style > .finder-rec-swatch .np-style-mini-type {
+    font-size: 11px;
+  }
+  .finder-rec-style > .finder-rec-swatch > i {
+    position: absolute;
+    inset-inline-end: 4px;
+    inset-block-end: 4px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+  }
+  .finder-rec-why {
+    margin: 2px 0 0;
     font-size: 13px;
     line-height: 1.45;
-  }
-  .finder-designs strong {
-    color: var(--text);
-  }
-  .finder-design-from {
     color: var(--text-2);
   }
-  .finder-design-why {
-    display: block;
-    margin-top: 2px;
-    color: var(--text-2);
+  .finder-rec-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+  }
+  .finder-rec-actions svg {
+    width: 14px;
+    height: 14px;
+  }
+  .finder-rec-copy > .np-download-blocked {
+    margin-top: 6px;
+  }
+  .finder-rec-status {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 4px 0 0;
+    font-size: 12px;
+    color: var(--text-3);
+  }
+  .finder-rec-status svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
   }
   /* A run that ended without an answer: why, in the quiet line a stopped turn takes. */
   .finder-ended {

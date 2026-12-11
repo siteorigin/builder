@@ -1159,7 +1159,10 @@ function NewProjectForm({
   const openTheme = useStore((s) => s.snapshot?.state.site.themeId);
   // The opening a redesign is of is the one it was asked for (redesign.opening): a project switched meanwhile (a
   // download takes a while) is not redesigned in its place.
-  const [name, setName] = useState(() => (redesign ? openName : (wordpress?.siteName ?? website?.siteName ?? '')).slice(0, MAX_COPY_NAME));
+  // A design chosen elsewhere may bring a name for the site (one the startup assistant suggested, #5340).
+  const [name, setName] = useState(() =>
+    (redesign ? openName : (wordpress?.siteName ?? website?.siteName ?? design?.siteName ?? '')).slice(0, MAX_COPY_NAME)
+  );
   // What the project starts from, which is only read: the project is never made inside it.
   const source = wordpress?.path ?? website?.path;
   const [parent, setParent] = useState('');
