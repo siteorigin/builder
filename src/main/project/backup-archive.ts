@@ -148,21 +148,27 @@ export async function sha256(file: string): Promise<string> {
 const EDITOR_SUFFIX = /(\.~\d+~|\.un~|~|#|___jb_(tmp|old)___|\.kate-swp|\.save(\.\d+)?|\.(bak|old|orig|sw[a-p]|tmp|sav))+$/i;
 
 /**
- * The private files known by their whole name (PRIVATE_FILE), not by an extension: a name that begins with one, then
- * anything but more of a word, is a copy of it, whatever an editor or a sync tool added (`.env (Ana's conflicted copy)`,
- * `.npmrc 2`, `.netrc.save.1`), while `.environment.ts` is not.
+ * The private files known by their whole name (PRIVATE_FILE), not by an extension, and what a sync tool or a file
+ * manager adds to one's name for its copy: a space or a bracket (`.env (Ana's conflicted copy)`, `.npmrc 2`,
+ * `.auth copy`). A name going on with anything else is another file (`.npmrc.template`, `.environment.ts`).
  */
-const NAMED_PRIVATE = /^(\.env|\.envrc|\.auth|\.dev\.vars|\.npmrc|\.netrc|\.git-credentials|id_(rsa|ed25519|ecdsa|dsa))(?![\w-])/i;
+const NAMED_PRIVATE = /^(\.env|\.envrc|\.auth|\.dev\.vars|\.npmrc|\.netrc|\.git-credentials|id_(rsa|ed25519|ecdsa|dsa))(?=$|[\s(])/i;
+
+/** What Syncthing puts in a conflicting copy's name, before its extension (`.sync-conflict-20261211-103005-ABCDEFG.env`). */
+const SYNC_CONFLICT = /\.sync-conflict-\d{8}-\d{6}-[a-z0-9]{7}/i;
 
 /**
- * Whether `name` is a copy an editor or a sync tool left of a private file (isPrivateFileName), which the project copy
- * keeps: `.env~`, `.env (Ana's conflicted copy)`, `client.pem.bak`, Emacs's `#.npmrc#` and `.#id_rsa`, Vim's
- * `..env.swp`. Only a copy: a file merely named like one (`example-api-keys.json`, `primary.key.ts`) is the project's.
+ * Whether `name` is a copy an editor, a sync tool or a file manager left of a private file or folder
+ * (isPrivateFileName), which the project copy keeps: `.env~`, `..env.swp`, `#.npmrc#`, `.npmrc.save.1`,
+ * `.env (Ana's conflicted copy)`, `client.pem.bak`, a folder `.auth copy`. Only a copy: a file merely named like one
+ * (`example-api-keys.json`, `primary.key.ts`, `.npmrc.template`) is the project's.
  */
-function copyOfPrivate(name: string): boolean {
-  const bare = name.replace(EDITOR_SUFFIX, '');
+function copyOfPrivate(name: string, folder: boolean): boolean {
+  const named = name.replace(SYNC_CONFLICT, '');
+  if (folder) return NAMED_PRIVATE.test(named);
+  const bare = named.replace(EDITOR_SUFFIX, '');
   // Emacs's `#…#` and `.#…`, and Vim's swap and undo files, a dot before the name.
-  const names = [name, bare, bare.replace(/^\.?#/, ''), ...(bare !== name ? [bare.replace(/^\./, '')] : [])];
+  const names = [named, bare, bare.replace(/^\.?#/, ''), ...(bare !== named ? [bare.replace(/^\./, '')] : [])];
   return names.some((n) => n && (isPrivateFileName(n) || NAMED_PRIVATE.test(n)));
 }
 
@@ -174,7 +180,7 @@ function copyOfPrivate(name: string): boolean {
 async function removeLocalState(root: string, rel = ''): Promise<void> {
   for (const e of await fs.readdir(join(root, rel), { withFileTypes: true })) {
     const inner = rel ? `${rel}/${e.name}` : e.name;
-    if (isLocalState(inner) || (!e.isDirectory() && copyOfPrivate(e.name))) {
+    if (isLocalState(inner) || copyOfPrivate(e.name, e.isDirectory())) {
       // In a read-only folder of the project (this app's copy of it, as it is): made writable first, so it goes.
       await fs.chmod(join(root, rel), 0o700).catch(() => undefined);
       await removeTree(join(root, inner));

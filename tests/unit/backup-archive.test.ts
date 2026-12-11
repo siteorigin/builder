@@ -67,6 +67,12 @@ async function makeProject(): Promise<string> {
   writeFileSync(join(dir, '.npmrc.~1~'), 'TOKEN');
   writeFileSync(join(dir, '.env (Ana’s conflicted copy 2026-12-11)'), 'TOKEN');
   writeFileSync(join(dir, '.npmrc 2'), 'TOKEN');
+  writeFileSync(join(dir, '.sync-conflict-20261211-103005-ABCDEFG.env'), 'SECRET=1\n');
+  // A signed-in browser's cookies, in a folder duplicated in Finder.
+  mkdirSync(join(dir, 'playwright', '.auth copy'), { recursive: true });
+  writeFileSync(join(dir, 'playwright', '.auth copy', 'user.json'), '{"cookies":[]}');
+  // A registry setup template the project keeps, named like none of them.
+  writeFileSync(join(dir, '.npmrc.template'), '//registry.example.com/:_authToken=${TOKEN}');
   writeFileSync(join(dir, '.netrc.save.1'), 'TOKEN');
   writeFileSync(join(dir, '.npmrc___jb_old___'), 'TOKEN');
   // A file of the site's own, named like none of them.
@@ -141,12 +147,15 @@ describe('a backup ZIP file', () => {
       '.npmrc___jb_tmp___',
       '.env (Ana’s conflicted copy 2026-12-11)',
       '.npmrc 2',
+      '.sync-conflict-20261211-103005-ABCDEFG.env',
       '.netrc.save.1',
       '.npmrc___jb_old___'
     ])
       expect(paths).not.toContain(copy);
     expect(paths).toContain('src/lib/data/example-api-keys.json');
     expect(paths).toContain('src/lib/.environment.ts');
+    expect(paths).toContain('.npmrc.template');
+    expect(paths.some((p) => p.startsWith('playwright/.auth copy'))).toBe(false);
 
     // File › Open Project's own unpacking, then the project read from it.
     const opened = await unpackProject(join(folder, name), read, temp('restore'), 'storefront');
