@@ -236,7 +236,7 @@ describe('visibility at the previewed size', () => {
     hide(t, t.para, 'phone', null);
     hide(t, t.para, 'base');
     const everywhere = row(t, t.para, 'desktop');
-    expect(everywhere.own).toEqual({ hiddenAt: ['phone', 'tablet', 'desktop'], by: { phone: 'base', tablet: 'base', desktop: 'base' } });
+    expect(everywhere.own).toEqual({ hiddenAt: ['phone', 'tablet', 'desktop', 'wide'], by: { phone: 'base', tablet: 'base', desktop: 'base', wide: 'base' } });
     expect(everywhere.note).toBe('hidden at every size');
   });
 
@@ -244,7 +244,7 @@ describe('visibility at the previewed size', () => {
     const t = nested();
     hide(t, t.para, 'base');
     hide(t, t.para, 'phone', false);
-    expect(hiddenAt(t, t.para)).toEqual(['tablet', 'desktop']);
+    expect(hiddenAt(t, t.para)).toEqual(['tablet', 'desktop', 'wide']);
     expect(row(t, t.para, 'phone')).toMatchObject({ hiddenHere: false, note: 'hidden on tablet and desktop' });
   });
 
@@ -253,7 +253,7 @@ describe('visibility at the previewed size', () => {
     t.run([{ type: 'node.setStyle', owner: t.owner, nodeId: t.grid, scope: 'phone', property: 'layout', value: 'stack' }]);
     hide(t, t.grid, 'base');
     // The phone rule's own display beats the every-size hide, so the canvas shows it on phone.
-    expect(hiddenAt(t, t.grid)).toEqual(['tablet', 'desktop']);
+    expect(hiddenAt(t, t.grid)).toEqual(['tablet', 'desktop', 'wide']);
     expect(everySizeEdits(t.s, t.node(t.grid), true)).toEqual([{ scope: 'phone', value: true }]);
     // Hiding on phone only where phone shows it as an exception: taking the exception away is not enough.
     hide(t, t.grid, 'phone', false);
@@ -264,7 +264,7 @@ describe('visibility at the previewed size', () => {
     const t = nested();
     t.run([{ type: 'node.setStyle', owner: t.owner, nodeId: t.grid, scope: 'phone', property: 'customCss', value: 'display: grid' }]);
     hide(t, t.grid, 'base');
-    expect(hiddenAt(t, t.grid)).toEqual(['tablet', 'desktop']);
+    expect(hiddenAt(t, t.grid)).toEqual(['tablet', 'desktop', 'wide']);
   });
 
   it('shows a layer again on one size only, leaving the other sizes as they were', () => {
@@ -278,7 +278,8 @@ describe('visibility at the previewed size', () => {
     expect(showHereEdits(t.s, t.node(t.para), 'phone')).toEqual([{ scope: 'phone', value: false }]);
     apply(t, t.para, showHereEdits(t.s, t.node(t.para), 'desktop'));
     expect(t.node(t.para).styles?.desktop?.hidden).toBe(false);
-    expect(hiddenAt(t, t.para)).toEqual(['phone', 'tablet']);
+    // Wide, which Desktop's show would reach, keeps hiding it as it did.
+    expect(hiddenAt(t, t.para)).toEqual(['phone', 'tablet', 'wide']);
   });
 
   it('hides a layer on one size only, taking away that size’s own exception first', () => {
@@ -297,7 +298,7 @@ describe('visibility at the previewed size', () => {
     const t = nested();
     expect(everySizeEdits(t.s, t.node(t.para), false)).toEqual([]);
     apply(t, t.para, everySizeEdits(t.s, t.node(t.para), true));
-    expect(hiddenAt(t, t.para)).toEqual(['phone', 'tablet', 'desktop']);
+    expect(hiddenAt(t, t.para)).toEqual(['phone', 'tablet', 'desktop', 'wide']);
     expect(everySizeEdits(t.s, t.node(t.para), true)).toEqual([]);
     apply(t, t.para, everySizeEdits(t.s, t.node(t.para), false));
     expect(t.node(t.para).styles?.base?.hidden).toBeUndefined();
@@ -310,7 +311,7 @@ describe('visibility at the previewed size', () => {
     ]);
     hide(t, t.para, 'phone', false);
     apply(t, t.para, everySizeEdits(t.s, t.node(t.para), true));
-    expect(hiddenAt(t, t.para)).toEqual(['phone', 'tablet', 'desktop']);
+    expect(hiddenAt(t, t.para)).toEqual(['phone', 'tablet', 'desktop', 'wide']);
   });
 
   it('shows a placement its design hides by saying so on the placement', () => {
@@ -318,7 +319,7 @@ describe('visibility at the previewed size', () => {
     const def = t.s.components[(t.node(t.section) as InstanceNode).definitionId];
     const root = def.tree!.rootIds[0];
     def.tree!.nodes[root].styles = { ...def.tree!.nodes[root].styles, base: { ...def.tree!.nodes[root].styles?.base, hidden: true } };
-    expect(hiddenAt(t, t.section)).toEqual(['phone', 'tablet', 'desktop']);
+    expect(hiddenAt(t, t.section)).toEqual(['phone', 'tablet', 'desktop', 'wide']);
     expect(everySizeEdits(t.s, t.node(t.section), false)).toEqual([{ partId: 'root', scope: 'base', value: false }]);
   });
 
@@ -421,7 +422,7 @@ describe('visibility at the previewed size', () => {
     const t = nested();
     hide(t, t.grid, 'base');
     t.run([{ type: 'node.setStyle', owner: t.owner, nodeId: t.grid, scope: 'phone', property: 'customCss', value: 'DISPLAY: grid' }]);
-    expect(hiddenAt(t, t.grid)).toEqual(['tablet', 'desktop']);
+    expect(hiddenAt(t, t.grid)).toEqual(['tablet', 'desktop', 'wide']);
     t.run([{ type: 'node.setStyle', owner: t.owner, nodeId: t.grid, scope: 'phone', property: 'customCss', value: 'display: none' }]);
     hide(t, t.grid, 'base', null);
     expect(hiddenAt(t, t.grid)).toEqual(['phone']);
@@ -455,11 +456,11 @@ describe('visibility at the previewed size', () => {
     const c = sharedRoot();
     for (const pid of ['root', 'text']) (c.set(pid, 'base', 'hidden', true), c.set(pid, 'phone', 'hidden', false));
     c.set('root', 'tablet', 'layout', 'row');
-    expect(ownVisibility(c.s, c.node()).hiddenAt).toEqual(['tablet', 'desktop']);
+    expect(ownVisibility(c.s, c.node()).hiddenAt).toEqual(['tablet', 'desktop', 'wide']);
     const edits = hideHereEdits(c.s, c.node(), 'phone');
     expect(edits.length).toBeGreaterThan(0);
     c.apply(edits);
-    expect(ownVisibility(c.s, c.node()).hiddenAt).toEqual(['phone', 'tablet', 'desktop']);
+    expect(ownVisibility(c.s, c.node()).hiddenAt).toEqual(['phone', 'tablet', 'desktop', 'wide']);
   });
 
   it('puts the hide on the override whose rule comes last when that is what it takes', () => {
@@ -485,7 +486,7 @@ describe('visibility at the previewed size', () => {
     // An option's "show" with nothing before it to undo writes nothing: a later option's hide stands.
     def.variantAxes![first].options[pick(first)].styles = { grid: { phone: { hidden: false } } };
     def.variantAxes![second].options[pick(second)].styles = { grid: { base: { hidden: true } } };
-    expect(hiddenAt(t, fg, 'grid')).toEqual(['phone', 'tablet', 'desktop']);
+    expect(hiddenAt(t, fg, 'grid')).toEqual(['phone', 'tablet', 'desktop', 'wide']);
   });
 
   it('counts the option a placement chose: one can show a part its design hides on phone', () => {
@@ -510,7 +511,7 @@ describe('visibility at the previewed size', () => {
     def.variantAxes!.layout.options['two-columns'].styles = { grid: { phone: { hidden: false } } };
     def.variantAxes![tone].options[toneOption].styles = { grid: { base: { hidden: true } } };
     (t.node(fg) as InstanceNode).variants = { layout: 'two-columns', [tone]: toneOption };
-    expect(hiddenAt(t, fg, 'grid')).toEqual(['tablet', 'desktop']);
+    expect(hiddenAt(t, fg, 'grid')).toEqual(['tablet', 'desktop', 'wide']);
   });
 
   it('never counts a repeat as hiding what it repeats', () => {
@@ -546,7 +547,7 @@ describe('the eye in Layers', () => {
   it('still hides at every size from the default preview, and shows it everywhere again', () => {
     const t = nested();
     click(t, 'desktop');
-    expect(hiddenAt(t)).toEqual(['phone', 'tablet', 'desktop']);
+    expect(hiddenAt(t)).toEqual(['phone', 'tablet', 'desktop', 'wide']);
     expect(eyeAction(t.s, t.node(t.para), 'phone')).toEqual({
       pressed: true,
       action: 'Show at every size',
@@ -562,7 +563,7 @@ describe('the eye in Layers', () => {
     set(t, 'base', true);
     expect(eyeAction(t.s, t.node(t.para), 'phone')).toMatchObject({ pressed: true, action: 'Show on phone' });
     click(t, 'phone');
-    expect(hiddenAt(t)).toEqual(['tablet', 'desktop']);
+    expect(hiddenAt(t)).toEqual(['tablet', 'desktop', 'wide']);
   });
 
   it('hides it everywhere when it showed here only as an exception', () => {
@@ -575,7 +576,7 @@ describe('the eye in Layers', () => {
       edits: [{ scope: 'phone', value: null }]
     });
     click(t, 'phone');
-    expect(hiddenAt(t)).toEqual(['phone', 'tablet', 'desktop']);
+    expect(hiddenAt(t)).toEqual(['phone', 'tablet', 'desktop', 'wide']);
   });
 
   it('shows what a click does, from the row’s own visibility, as the action planned for the click says', () => {
