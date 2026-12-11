@@ -336,6 +336,12 @@ export function pageUpdate(state: ProjectState, op: Op<'page.update'>, ctx: Appl
     if (op.preferStaticHtml) page.preferStaticHtml = true;
     else delete page.preferStaticHtml;
   }
+  if (op.passwordProtected !== undefined) {
+    if (op.passwordProtected && page.id === state.site.homePageId)
+      fail('The Home page can’t be password protected: it is where visitors go back to. Protect another page.');
+    if (op.passwordProtected) page.passwordProtected = true;
+    else delete page.passwordProtected;
+  }
   if (op.language !== undefined) {
     const language = op.language.trim();
     if (language && !isLanguageCode(language)) fail(LANGUAGE_CODE_ERROR);
@@ -687,6 +693,9 @@ export function pageSetHome(state: ProjectState, pageId: string, keepOldAddress:
   const page = own(state.pages, pageId) ?? fail(`Page "${pageId}" does not exist.`);
   if (state.site.homePageId === pageId) return { moved: [] };
   if (page.draft === true) fail(`"${page.title}" is a draft. Publish it before making it the Home page.`);
+  // Home is never password protected (#5515): promoted as it is, a protected page would go out open at "/".
+  if (page.passwordProtected === true)
+    fail(`"${page.title}" asks for a password. Turn off Require a password before making it the Home page.`);
   const old = own(state.pages, state.site.homePageId);
   const vacated = page.route;
   const moved: RouteMove[] = [{ pageId, from: vacated, to: '/' }];

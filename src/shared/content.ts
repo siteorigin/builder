@@ -490,6 +490,8 @@ export interface SchemaDraft {
   linkTo: string;
   /** Take it out of its translations. */
   unlink: boolean;
+  /** Visitors need the site's password for its entries, index and archives (#5515); absent, they don't. */
+  passwordProtected?: boolean;
   /** In or out of the site's RSS feed by the collection's own choice; absent, as its kind says. */
   rss?: boolean;
   /** What its entries' feed items carry. */
@@ -605,6 +607,7 @@ function schemaDraftAsSaved(collection: Collection): SchemaDraft {
     language: typeof s.language === 'string' ? s.language : '',
     linkTo: '',
     unlink: false,
+    ...(s.passwordProtected === true ? { passwordProtected: true } : {}),
     ...(typeof s.rss === 'boolean' ? { rss: s.rss } : {}),
     rssContent: s.rssContent === 'full' ? 'full' : 'summary',
     fields: Object.entries(s.fields ?? {}).map(([name, schema]) => ({
@@ -976,6 +979,7 @@ export function schemaUpdateOp(collection: Collection, draft: SchemaDraft): Extr
   if (draft.unlink) op.linkTranslationTo = null;
   else if (draft.linkTo) op.linkTranslationTo = draft.linkTo;
   // null leaves it to the collection's kind again.
+  if (!!draft.passwordProtected !== !!was.passwordProtected) op.passwordProtected = !!draft.passwordProtected;
   if (draft.rss !== was.rss) op.rss = draft.rss ?? null;
   if (draft.rssContent !== was.rssContent) op.rssContent = draft.rssContent;
   // Against what is stored; articles have no cards of facts, and the engine drops a choice as they become that.

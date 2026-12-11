@@ -71,6 +71,7 @@ import { openContentMatch } from './FindReplace';
 import {
   API_ACTION_STATIC_CODE,
   LOCAL_URL_CODE,
+  PAGE_PASSWORD_CODE,
   PAYMENT_LINK_CODE,
   websiteFormNotes,
   websiteFormProblems,
@@ -123,6 +124,7 @@ import { BuildDetails } from './BuildDetails';
 import {
   contentFacts,
   failedSourceSyncs,
+  protectedNotes,
   publishStops,
   websiteReadiness,
   type FailedSourceSync,
@@ -169,6 +171,7 @@ const FOCUS_AT: Record<Exclude<PublishFocus, 'target' | 'public-url' | 'outcome'
   'local-urls': '[data-testid="export-local-url-review"]',
   'api-actions': '[data-testid="export-api-action-review"]',
   'payment-links': '[data-testid="export-payment-link-review"]',
+  'protected-pages': '[data-testid="export-protected-review"]',
   samples: '[data-testid="export-sample-contacts"] .export-samples-list > li',
   notices: '[data-testid="export-notice-review"]',
   'source-sync': '[data-testid="export-source-sync-review"]',
@@ -191,6 +194,7 @@ const EMPTY_READINESS: ReadinessContent = {
   localUrlNotes: NO_NOTES,
   apiActionNotes: NO_NOTES,
   paymentLinkNotes: NO_NOTES,
+  protectedNotes: NO_NOTES,
   sourceSyncs: NO_SYNCS
 };
 /** What Publish changes may stop at inside the Before you publish fold: the fold opens to show it. */
@@ -200,6 +204,7 @@ const IN_CHECKS: ReadonlySet<PublishFocus> = new Set<PublishFocus>([
   'local-urls',
   'api-actions',
   'payment-links',
+  'protected-pages',
   'samples',
   'notices',
   'source-sync'
@@ -1346,7 +1351,11 @@ export function ExportModal() {
         ? healthNotesOf(
             state,
             (diagnostics ?? []).filter(
-              (d) => d.code !== LOCAL_URL_CODE && d.code !== API_ACTION_STATIC_CODE && d.code !== PAYMENT_LINK_CODE
+              (d) =>
+                d.code !== LOCAL_URL_CODE &&
+                d.code !== API_ACTION_STATIC_CODE &&
+                d.code !== PAYMENT_LINK_CODE &&
+                d.code !== PAGE_PASSWORD_CODE
             ),
             unpublished,
             seoReport
@@ -1641,6 +1650,12 @@ export function ExportModal() {
     [state, pagesFormsRun]
   );
   const visitorForms = useMemo(() => withHostFormNotes(pagesFormNotes ?? formNotes, hostNotes), [pagesFormNotes, formNotes, hostNotes]);
+  // Password protected pages the website goes out without a check for (#5515): on a static website, or a full site
+  // published to a host, where nothing checks the password yet. None while the holding page is all there is.
+  const protectedPageNotes = useMemo(
+    () => (state && !readiness?.held ? protectedNotes(state, boundHost) : NO_NOTES),
+    [state, readiness?.held, boundHost]
+  );
   const tabsId = useId();
   // Another tab chosen: an item Publish changes asked for and not yet shown is the author's to find now.
   const chooseTab = (next: PublishTab) => void (!locked && ((focusAsked.current = null), setTab(next)));
@@ -1943,6 +1958,7 @@ export function ExportModal() {
     localUrls: localUrlNotes.length,
     apiActions: apiActionNotes.length,
     paymentLinks: paymentLinkNotes.length,
+    protectedPages: protectedPageNotes.length,
     notices: noticeNotes.length,
     sourceSyncs: sourceSyncs.length,
     publicUrl: tab === 'files' && !!publicUrlBefore,
@@ -1980,7 +1996,7 @@ export function ExportModal() {
       aiBusy,
       heldBack,
       toolsSettingUp,
-      ...contentFacts(readiness ? { ...readiness, sourceSyncs } : EMPTY_READINESS, keptValues)
+      ...contentFacts(readiness ? { ...readiness, protectedNotes: protectedPageNotes, sourceSyncs } : EMPTY_READINESS, keptValues)
     }).some((stop) => stop.kind === 'blocker') || modeSaving;
   // Published content only leaves the drafts out too, so links to them stop it as they stop the website (#2140).
   const sourceUnavailable = blocked || (publishedOnly && draftLinks.length > 0);
@@ -2993,6 +3009,14 @@ export function ExportModal() {
               heading={localUrlNotes.length === 1 ? 'A code component uses a local address' : 'Code components use local addresses'}
               testId="export-local-url-review"
               noteTestId="export-local-url-note"
+              disabled={locked}
+              flat
+            />
+            <ReviewNotes
+              notes={protectedPageNotes}
+              heading="Password protected pages"
+              testId="export-protected-review"
+              noteTestId="export-protected-note"
               disabled={locked}
               flat
             />

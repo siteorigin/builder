@@ -616,6 +616,13 @@ describe('preparing a publication', { timeout: 30_000 }, () => {
       ok: false,
       message: expect.stringContaining('a host that builds the site from its repository can’t check a password')
     });
+    // Password protected pages (#5515) the same: the source carries them, with no check where the host builds it.
+    const page = state.site.pageOrder.find((id) => id !== state.site.homePageId)!;
+    const guarded = { ...state, pages: { ...state.pages, [page]: { ...state.pages[page], passwordProtected: true as const } } };
+    expect(await projectPublication(copy, guarded)).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/^Some pages are password protected, but a host that builds the site from its repository/)
+    });
   });
 
   it('carries none of the developer’s own setup files or tests, which a snapshot holds (#1484)', async () => {

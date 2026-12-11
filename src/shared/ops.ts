@@ -1325,6 +1325,12 @@ export const OPERATION_SCHEMAS = {
         .boolean()
         .optional()
         .describe("Whether this page shows the site's shared footer. Only this page changes; the header setting is separate."),
+      passwordProtected: z
+        .boolean()
+        .optional()
+        .describe(
+          "true: visitors must give the site's password to see this page (not Home), and it is left out of search engines, the sitemap, feeds and site search. Only a Node.js server export checks it. The author sets the password in Site visibility. false: public."
+        ),
       preferStaticHtml: z
         .boolean()
         .optional()
@@ -3187,6 +3193,12 @@ export const OPERATION_SCHEMAS = {
     type: z.literal('collection.update'),
     collectionId: z.string(),
     ...COLLECTION_SETTINGS,
+    passwordProtected: z
+      .boolean()
+      .optional()
+      .describe(
+        "true: visitors must give the site's password to see this collection's entries, index and archives, which are left out of search engines, the sitemap, feeds, site search and public pages' lists. Only a Node.js server export checks it. The author sets the password in Site visibility. false: public."
+      ),
     termSearch: z
       .object({
         taxonomyId: z.string().max(60),

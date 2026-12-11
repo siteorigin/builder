@@ -1979,6 +1979,13 @@ export interface PageDoc extends NodeTree {
    * page and only asks search engines not to list it. The Home page is never a draft.
    */
   draft?: boolean;
+  /**
+   * Visitors need the site's password to open the page (#5515), while the rest of the website stays Public: it says
+   * noindex and is left out of the sitemap, the RSS feed, the files for AI agents and the site's own search, and a
+   * website exported as a Node.js server asks for the password before it sends it (shared/route-protection.ts). The
+   * password is the site's own (SiteDoc.password). Stored only while on. The Home page is never protected.
+   */
+  passwordProtected?: true;
   /** The language this page is written in, as a code such as "fr" or "en-AU". Absent: the site's language. */
   language?: string;
   /**
@@ -3129,6 +3136,11 @@ export interface CollectionDoc {
    * says, so a blog's posts are and a structured collection's records (staff, listings) are not.
    */
   rss?: boolean;
+  /**
+   * Visitors need the site's password to open its entries' pages and its index and archives (#5515), as a page's
+   * `passwordProtected` does (shared/route-protection.ts). Stored only while on.
+   */
+  passwordProtected?: true;
   /**
    * What each of its entries' items in the RSS feeds carries: `summary`, its one-line summary alone, or `full`, the
    * article itself as HTML (`<content:encoded>`, with full addresses for its links and pictures) as well. Absent: summary.

@@ -15,6 +15,7 @@
  * rows are those it could list on some date, each with the dates it is compared by (`today`), and the page picks
  * those listed on the visitor's date (see ./today.ts).
  */
+import { collectionProtected, entryProtected, routeProtectionApplies } from '@shared/route-protection';
 import type {
   Collection,
   ComponentDefinition,
@@ -66,6 +67,25 @@ export interface OnDay {
 export interface LoopPlace {
   entry?: { collectionId: string; entryId: string };
   archive?: { collectionId: string; entryIds: readonly string[] };
+  /** The page it is on asks for the password (#5515): see keptBack. */
+  private?: true;
+}
+
+/**
+ * Whether a list written at `place` leaves out `collection`'s entries (#5515): those of a password protected
+ * collection are shown only where visitors need the password too, on a protected page or on the collection's own pages
+ * (or another protected collection's), so a public page, the header and footer, and what is made of them (site search,
+ * the files for AI agents) never give one away.
+ */
+export function keptBack(
+  state: ProjectState,
+  collection: Pick<Collection, 'settings'> | undefined,
+  place: Pick<LoopPlace, 'entry' | 'archive' | 'private'>
+): boolean {
+  // Only while the site is Public: Password protected asks for the password everywhere (routeProtectionApplies).
+  if (!collection || !collectionProtected(collection.settings) || place.private || !routeProtectionApplies(state.site)) return false;
+  const at = place.entry?.collectionId ?? place.archive?.collectionId;
+  return !(at !== undefined && entryProtected(state, at));
 }
 
 const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined =>
@@ -120,6 +140,8 @@ export function connectedList(
   if (schema?.type !== 'list' || !connection) return undefined;
   const here = queryPlace(place);
   const collection = queryCollection(state, connection.query, here);
+  if (keptBack(state, collection, place))
+    return { items: [], collection, entries: [], browse: false, ...(connection.empty ? { empty: connection.empty } : {}) };
   const max = typeof schema.max === 'number' && Number.isInteger(schema.max) && schema.max >= 0 ? schema.max : undefined;
   const most =
     typeof schema.maxTopLevel === 'number' && Number.isInteger(schema.maxTopLevel) && schema.maxTopLevel >= 0
@@ -184,6 +206,7 @@ export function loopEntries(
     ? queryCollection(state, { collectionId: typeof query.collectionId === 'string' ? query.collectionId : '' }, here)
     : undefined;
   if (!collection) return { entries: [] };
+  if (keptBack(state, collection, place)) return { collection, entries: [] };
   return { collection, entries: queriedEntries(state, query, here) };
 }
 
@@ -203,6 +226,7 @@ function loopRowsEntries(
     if (plan) {
       const collection = queryCollection(state, plan.candidates, here);
       if (!collection) return { entries: [] };
+      if (keptBack(state, collection, place)) return { collection, entries: [] };
       const entries = queriedEntries(state, plan.candidates, here);
       const sel: DaySelection = {
         ops: plan.clauses.map((c) => c.op),
@@ -233,7 +257,11 @@ export function prepareLoops(
   rctx: ResolveContext,
   inDesign = false
 ): { tree: NodeTree; loops: Map<string, LoopRows> } {
-  const place: LoopPlace = { ...(rctx.entry ? { entry: rctx.entry } : {}), ...(rctx.archive ? { archive: rctx.archive } : {}) };
+  const place: LoopPlace = {
+    ...(rctx.entry ? { entry: rctx.entry } : {}),
+    ...(rctx.archive ? { archive: rctx.archive } : {}),
+    ...(rctx.private ? { private: true as const } : {})
+  };
   const loops = new Map<string, LoopRows>();
   const nodes = tree.nodes && typeof tree.nodes === 'object' ? tree.nodes : {};
   if (!Object.values(nodes).some((n) => isRowLoop(n as GraphNode))) return { tree, loops };

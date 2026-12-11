@@ -26,7 +26,7 @@ const NODE_ENGINES = { node: `>=${NODE_SERVER_MIN_VERSION}` };
 export function nodeServerReadme(
   name: string,
   dependencies: false | 'locked' | 'unlocked' = false,
-  locked = false,
+  locked: boolean | 'pages' = false,
   envNames: readonly string[] = []
 ): string {
   return `# ${name}
@@ -59,7 +59,7 @@ ${envNames
 }- \`SHOPIFY_STOREFRONT_PRIVATE_TOKEN\`: on a site connected to a Shopify store, the store's private Storefront API token, which the server alone uses. Without it, the server asks with the store's public token.
 
 See [adapter-node's documentation](https://svelte.dev/docs/kit/adapter-node#Environment-variables) for the rest, such as \`BODY_SIZE_LIMIT\` and running behind a proxy.
-${locked ? PASSWORD_README : ''}`;
+${locked === 'pages' ? PAGES_PASSWORD_README : locked ? PASSWORD_README : ''}`;
 }
 
 /** The template of a Node.js server's environment, beside its README: the names its endpoints read, never a value. */
@@ -80,6 +80,19 @@ ${envNames.map((n) => `${n}=\n`).join('')}`;
  * only, never .env. One that cannot be read declares none.
  */
 export const nodeServerEnvNames = (project: string): Promise<string[]> => readDeclaredEnvNames(project).catch(() => []);
+
+/** What the README of a server with password protected pages says about its password (#5515). */
+const PAGES_PASSWORD_README = `
+## Password protected pages
+
+Some pages are password protected: their addresses, and the scripts that hold their words, ask for the password first, and a visitor without it gets a page asking for it (HTTP 401). The rest of the site is open to everyone. The right password keeps them signed in on that browser for a week.
+
+The password is the one set in SiteOrigin Builder, under Site settings › Visibility › Site visibility. The server never holds the password itself: \`${PASSWORD_CONFIG_FILE}\`, beside \`index.js\`, holds a salted hash of it and the key that signs visitors' sessions. Keep that file with the server, and out of anywhere the public can read it. Without it, or with one that can't be read, no one gets into the protected pages.
+
+To change the password, or which pages it protects, change them in SiteOrigin Builder and export the site again, then replace this folder with the new export's and restart the server.
+
+Set \`ORIGIN\` to the address the site is reached at, with \`http://\` if it is served without HTTPS: otherwise the server takes it to be HTTPS, and browsers won't keep the session over a plain connection.
+`;
 
 /** What the README of a Password protected site's server says about its password (#2618). */
 const PASSWORD_README = `
@@ -165,7 +178,7 @@ export async function writeNodeServerFiles(
   out: string,
   live: ProjectState,
   project: string,
-  locked = false,
+  locked: boolean | 'pages' = false,
   envNames: readonly string[] = []
 ): Promise<string | null> {
   let own: Record<string, unknown> = {};
@@ -237,12 +250,14 @@ const NOTE_ENV_NAMES = 8;
  * How a website built as a Node.js server is started where it is published, for the export's success screen; `locked`:
  * it is Password protected (#2618), and says where its password is kept.
  */
-export function nodeServerHostNote(locked = false, envNames: readonly string[] = []): string {
+export function nodeServerHostNote(locked: boolean | 'pages' = false, envNames: readonly string[] = []): string {
   // The variables its endpoints declare (#3055) are named, as its README and .env.example name them.
   const env = envNames.length
     ? `Set ORIGIN to the address it is published at, and on the host set the environment variable${envNames.length === 1 ? '' : 's'} its API endpoints read: ${envNames.length > NOTE_ENV_NAMES ? `${envNames.slice(0, NOTE_ENV_NAMES).join(', ')} and ${envNames.length - NOTE_ENV_NAMES} more` : listNames([...envNames])} (${envNames.length > NOTE_ENV_NAMES ? 'all ' : ''}listed in ${NODE_ENV_EXAMPLE_FILE} beside it). Your .env stays on this computer.`
     : 'Set ORIGIN to the address it is published at, and set the environment variables its API endpoints read on the host: your .env stays on this computer.';
   const start = `This is a Node.js server: start it with ${NODE_START_COMMAND} in its folder, on a host with Node.js 22.17 or newer. ${env}`;
+  if (locked === 'pages')
+    return `${start} Its password protected pages ask for the password set under Site visibility, kept only as a salted hash in ${PASSWORD_CONFIG_FILE} beside the server: keep that file with it. To change the password, or which pages it protects, change them and export again.`;
   return locked
     ? `${start} It asks every visitor for the password set under Site visibility, kept only as a salted hash in ${PASSWORD_CONFIG_FILE} beside the server: keep that file with it. To change the password, set a new one and export again.`
     : start;

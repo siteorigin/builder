@@ -40,6 +40,12 @@ export const HOLDING_DEFAULTS: Record<ShownPageMode, { title: string; message: s
   password: { title: 'This site is private', message: 'Enter the password to see it.' }
 };
 
+/** What a password protected page's lock page says (#5515), while the rest of the site is Public. */
+export const PAGE_LOCK_TEXT: { title: string; message: string } = {
+  title: 'This page is private',
+  message: 'Enter the password to see it.'
+};
+
 type VisibilityFields = Pick<SiteDoc, 'visibility' | 'holdingPage'>;
 
 /** Who can see the site: Public unless another mode is stored. */

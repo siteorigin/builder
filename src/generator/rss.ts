@@ -32,7 +32,7 @@ import { customDisplay } from '@shared/styles';
 import { entryCreditNames } from '@shared/authors';
 import type { Collection, EntryDoc, NodeTree, ProjectState, ResponsiveStyles } from '@shared/types';
 import { isCalendarDate } from '@shared/dates';
-import { compareSameDayEntries, entryTitleKey, inSiteFeed, siteEntries } from '@shared/collections';
+import { compareSameDayEntries, entryTitleKey, siteEntries } from '@shared/collections';
 import { collectionLanguage, isLanguageCode, siteLanguage } from '@shared/languages';
 import { siteDescriptionIn, siteNameIn } from '@shared/site-text';
 import { publicUrl } from '@shared/public-url';
@@ -48,7 +48,7 @@ import { entryArticle } from './checks';
 import { showsBody } from './entry-template';
 import { perRun } from './structured-data';
 import { publishedState } from '@engine/published-state';
-import { RSS_FILE, collectionFeedFile, hasFeedEntries, siteFeedGap } from '@shared/rss-files';
+import { RSS_FILE, collectionFeedFile, feedsCollection, hasFeedEntries, siteFeedGap } from '@shared/rss-files';
 
 export { COLLECTION_FEEDS_DIR, RSS_FILE, RSS_HREF, RSS_PATH, collectionFeedFile, collectionFeedPath, isRssPath } from '@shared/rss-files';
 
@@ -457,7 +457,7 @@ function decodedPath(url: string): string {
  * collection first, so an entry left out of the feed still keeps the address it holds from one listed.
  */
 function feedEntries(live: ProjectState) {
-  return siteEntries(live).filter(({ collection }) => inSiteFeed(collection.settings));
+  return siteEntries(live).filter(({ collection }) => feedsCollection(collection.settings));
 }
 
 // Whether the website has its feed is the shared code's, since an old address can lead to it (shared/redirects.ts).

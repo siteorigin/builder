@@ -28,6 +28,7 @@ const NOT_CONTENT = [
   'showHeader',
   'showFooter',
   'preferStaticHtml',
+  'passwordProtected',
   'updatedAt'
 ];
 /** Its search settings that are not words: whether it is listed, and the address search engines are told it has. */

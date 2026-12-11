@@ -630,6 +630,8 @@ export interface PublishChecks {
   apiActions?: number;
   /** Payment links with no real checkout yet: a placeholder, a test-mode link or one that goes nowhere (#5508). */
   paymentLinks?: number;
+  /** Notes about password protected pages: those the website goes out without a check for, and the like (#5515). */
+  protectedPages?: number;
   /** Header notices past their end date. */
   notices: number;
   /** Collections whose source's last sync failed (#2812). */
@@ -674,7 +676,8 @@ export function publishChecksText(c: PublishChecks): {
     c.apiActions
       ? `${c.apiActions === 1 ? '1 button calls' : `${c.apiActions} buttons call`} the site’s API, which needs a site with its server`
       : '',
-    c.paymentLinks ? `${c.paymentLinks === 1 ? '1 payment link has' : `${c.paymentLinks} payment links have`} no real checkout yet` : ''
+    c.paymentLinks ? `${c.paymentLinks === 1 ? '1 payment link has' : `${c.paymentLinks} payment links have`} no real checkout yet` : '',
+    c.protectedPages ? `${count(c.protectedPages, 'note')} about password protected pages` : ''
   ].filter(Boolean);
   const rest = [
     c.sourceSyncs ? count(c.sourceSyncs, 'failed source sync') : '',

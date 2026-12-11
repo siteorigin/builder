@@ -616,7 +616,9 @@ describe('a conversation named with @ (#5174)', () => {
 
   it('in a 12K window tells the branches in short first', async () => {
     const { env, mentions } = await fourBranches();
-    env.adapter.window = 12_288;
+    // The page tools and a reply fit 12,288 with 47 tokens to spare, so a window of exactly 12K fails on the first field a
+    // tool gains. This one has a few hundred more, and is still too small for the branches in full.
+    env.adapter.window = 12_800;
     await env.orch.newConversation();
     expect(await env.send(`Combine ${mentions.map((m) => mentionToken(m)).join(' ')}`, { ...env.base, mentions })).toMatchObject({
       ok: true

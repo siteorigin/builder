@@ -30,7 +30,9 @@ import { siteNoindex } from '@shared/seo';
 import { NODE_SITE_MODULE } from '../../src/main/maintenance';
 import {
   firstScriptFile,
+  folderGuardedRoutes,
   isLockHtml,
+  lazilyOwned,
   lockAnswerProblem,
   lockPageHtml,
   PASSWORD_CONFIG_FILE,
@@ -542,5 +544,177 @@ describe('the password as the project keeps it', () => {
     expect(siteNoindex({ visibility: 'password', noindex: true, holdingPage: { noindex: false } })).toBe(false);
     expect(siteNoindex({ holdingPage: { noindex: false } })).toBe(false);
     expect(siteNoindex({ noindex: true })).toBe(true);
+  });
+});
+
+/**
+ * Password protected pages of a Public site (#5515): the same check, in front of their addresses and the scripts their
+ * words are built into, while the rest of the site is served as adapter-node serves it.
+ */
+describe('a Node.js server with password protected pages', () => {
+  /** A build of the site under /shop whose About page is protected: its page module, and the lazy chunks scripts load. */
+  function pagesBuild() {
+    const out = join(temp(), 'build');
+    const client = join(out, 'client', 'shop');
+    siteFiles(client);
+    // The protected page's module loads its browse data later, and a helper a public page loads too.
+    put(
+      join(client, '_app/immutable/nodes/3.abc.js'),
+      'export const page = "Our private plans"; const b = () => import("../chunks/browse.def.js"); const h = () => import("../chunks/helper.ghi.js");'
+    );
+    put(join(client, '_app/immutable/chunks/browse.def.js'), 'export const rows = ["Private price list"];');
+    put(join(client, '_app/immutable/nodes/3.abc.js.map'), '{"sourcesContent":["Our private plans"]}');
+    put(join(client, '_app/immutable/chunks/helper.ghi.js'), 'export const helper = 1;');
+    put(join(client, '_app/immutable/nodes/2.xyz.js'), 'export const page = "Home"; const h = () => import("../chunks/helper.ghi.js");');
+    put(join(out, 'prerendered/shop/index.html'), '<p>Home</p>');
+    put(join(out, 'prerendered/shop/about/index.html'), '<p>About: our private plans</p>');
+    put(join(out, 'prerendered/shop/about/__data.json'), '{"plans":"private"}');
+    put(join(out, 'prerendered/shop/404.html'), NOT_FOUND);
+    writeAdapterNodeBuild(out, '/shop');
+    // The server build's page nodes, as SvelteKit writes them: the page component each loads, and its client files.
+    put(
+      join(out, 'server/nodes/2.js'),
+      `export const index = 2;\nlet c;\nexport const component = async () => c ??= (await import('../entries/pages/_page.svelte.js')).default;\nexport const imports = ["_app/immutable/nodes/2.xyz.js","_app/immutable/entry/start.abc.js"];\nexport const stylesheets = [];\n`
+    );
+    put(
+      join(out, 'server/nodes/3.js'),
+      `export const index = 3;\nlet c;\nexport const component = async () => c ??= (await import('../entries/pages/about/_page.svelte.js')).default;\nexport const imports = ["_app/immutable/nodes/3.abc.js","_app/immutable/entry/start.abc.js"];\nexport const stylesheets = [];\n`
+    );
+    put(join(out, 'package.json'), '{"type":"module"}');
+    return out;
+  }
+  const publicState = () => state({ visibility: undefined });
+
+  it('asks for the password at their addresses and scripts only, through both entry points', async () => {
+    const out = pagesBuild();
+    const { key } = await protectNodeServer(out, '/shop', publicState(), await record(), ['/about/']);
+    expect(readFileSync(join(out, 'adapter-node.js'), 'utf8')).not.toContain(PASSWORD);
+    for (const entry of ['index.js', 'handler.js'] as const) {
+      const at = await serve(out, entry);
+      // The protected page at every address it is served at, its data, its own module and what only it loads: locked.
+      for (const path of [
+        '/shop/about/',
+        '/shop/about',
+        '/shop/%61bout/',
+        '/shop/about/index.html',
+        '/shop/about/__data.json',
+        '/shop/_app/immutable/nodes/3.abc.js',
+        '/shop/_app/immutable/nodes/3.abc.js.map',
+        '/shop/_app/immutable/chunks/browse.def.js'
+      ]) {
+        const res = await fetch(at + path, { redirect: 'manual' });
+        expect([path, res.status]).toEqual([path, 401]);
+        const body = await res.text();
+        expect(isLockHtml(body)).toBe(true);
+        expect(body).toContain('This page is private');
+        expect(body).not.toMatch(/private plans|Private price list/);
+        expect(res.headers.get('x-robots-tag')).toBe('noindex');
+      }
+      // The rest of the site needs no password: pages, files, a helper public pages load too, endpoints, missing pages.
+      const home = await fetch(`${at}/shop/`);
+      expect([home.status, await home.text()]).toEqual([200, '<p>Home</p>']);
+      for (const file of [
+        '_app/immutable/entry/start.abc.js',
+        '_app/immutable/nodes/2.xyz.js',
+        '_app/immutable/chunks/helper.ghi.js',
+        'files/brochure.pdf',
+        'uploads/private-plan.jpg',
+        'robots.txt'
+      ])
+        expect([file, (await fetch(`${at}/shop/${file}`)).status]).toEqual([file, 200]);
+      const echoed = await fetch(`${at}/shop/api/echo`, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: 'hi' });
+      expect(await echoed.json()).toEqual({ method: 'POST', body: 'hi' });
+      expect((await fetch(`${at}/shop/nowhere/`)).status).toBe(404);
+
+      // The right password opens the protected page, kept private and never listed.
+      const right = await unlock(at, PASSWORD, '/shop/about/');
+      expect([right.status, right.headers.get('location')]).toEqual([303, '/shop/about/']);
+      const cookie = cookieOf(right);
+      const page = await fetch(`${at}/shop/about/`, { headers: { cookie } });
+      expect([page.status, await page.text()]).toEqual([200, '<p>About: our private plans</p>']);
+      expect(page.headers.get('cache-control')).toBe('private, no-store');
+      expect(page.headers.get('x-robots-tag')).toBe('noindex');
+      const lazy = await fetch(`${at}/shop/_app/immutable/chunks/browse.def.js`, { headers: { cookie } });
+      expect([lazy.status, lazy.headers.get('cache-control')]).toEqual([200, 'private, no-cache']);
+      // The export's own session opens it too.
+      const made = `${SESSION_COOKIE}=${sessionValue(key, '/shop', Math.floor(Date.now() / 1000) + 60)}`;
+      expect((await fetch(`${at}/shop/about/`, { headers: { cookie: made } })).status).toBe(200);
+      // And the export's own check finds the page locked, with the home page not taken for one.
+      expect(await unlockedAddress(`${at}/shop`, ['/about/', '/about.html'], undefined, fetch, true, false)).toBeNull();
+      expect(await unlockedAddress(`${at}/shop`, ['/'], undefined, fetch, false, false)).toEqual({ path: '/shop/', answer: 'HTTP 200' });
+      delete (globalThis as Globals).__siteServerAnswered;
+    }
+  });
+
+  it('keeps only the protected pages locked when its password settings are missing', async () => {
+    const out = pagesBuild();
+    await protectNodeServer(out, '/shop', publicState(), await record(), ['/about/']);
+    rmSync(join(out, PASSWORD_CONFIG_FILE));
+    const at = await serve(out, 'handler.js');
+    expect((await fetch(`${at}/shop/`)).status).toBe(200);
+    expect((await fetch(`${at}/shop/about/`)).status).toBe(401);
+    expect((await unlock(at, PASSWORD, '/shop/about/')).status).toBe(401);
+  });
+
+  it('stops when a protected page’s own module can’t be found in the build', async () => {
+    const out = pagesBuild();
+    await expect(protectNodeServer(out, '/shop', publicState(), await record(), ['/missing/'])).rejects.toBeInstanceOf(PasswordBuildError);
+    expect(existsSync(join(out, NODE_SITE_MODULE))).toBe(false);
+    rmSync(join(out, 'server/nodes'), { recursive: true });
+    await expect(protectNodeServer(out, '/shop', publicState(), await record(), ['/about/'])).rejects.toBeInstanceOf(PasswordBuildError);
+    // A page node naming a client module the build doesn't have stops it too.
+    const gone = pagesBuild();
+    rmSync(join(gone, 'client/shop/_app/immutable/nodes/3.abc.js'));
+    await expect(protectNodeServer(gone, '/shop', publicState(), await record(), ['/about/'])).rejects.toBeInstanceOf(PasswordBuildError);
+  });
+
+  it('says which pages the server in a folder already protects, for an update to it', async () => {
+    const out = pagesBuild();
+    expect(await folderGuardedRoutes(out)).toBeNull();
+    await protectNodeServer(out, '/shop', publicState(), await record(), ['/about/']);
+    // Under the base path it was built with: a server built under another guards other addresses.
+    expect(await folderGuardedRoutes(out)).toEqual(['/shop/about/']);
+    const whole = nodeBuild();
+    await protectNodeServer(whole, '/shop', state(), await record());
+    expect(await folderGuardedRoutes(whole)).toBe('all');
+  });
+
+  it('keeps a script any public one loads open, and one only protected ones load behind the password', () => {
+    const scripts = new Map([
+      ['nodes/1.js', 'import "../chunks/shared.js"; import("../chunks/both.js")'],
+      ['nodes/2.js', 'import{a}from"../chunks/only.js";import("./../chunks/both.js");import(`../chunks/lazy.js`)'],
+      ['nodes/3.js', 'import("../chunks/only.js");import"../chunks/side.js";export{b}from"../chunks/reexported.js"'],
+      ['chunks/side.js', ''],
+      ['chunks/reexported.js', ''],
+      ['chunks/shared.js', ''],
+      ['chunks/both.js', ''],
+      ['chunks/only.js', 'import("./deeper.js")'],
+      ['chunks/deeper.js', ''],
+      ['chunks/lazy.js', '']
+    ]);
+    expect([...lazilyOwned(scripts, ['nodes/2.js', 'nodes/3.js'])].sort()).toEqual([
+      'chunks/deeper.js',
+      'chunks/lazy.js',
+      'chunks/only.js',
+      'chunks/reexported.js',
+      'chunks/side.js',
+      'nodes/2.js',
+      'nodes/3.js'
+    ]);
+    // Chunks only a protected page reaches stay guarded though they load each other; one a public page reaches,
+    // through another chunk, stays open, and so does the chunk it is reached through.
+    const cyclic = new Map([
+      ['entry/app.js', 'import("../nodes/1.js");import("../nodes/2.js")'],
+      ['nodes/1.js', 'import "../chunks/via.js"'],
+      ['nodes/2.js', 'import "../chunks/a.js";import "../chunks/deep.js"'],
+      ['chunks/a.js', 'import "./b.js"'],
+      ['chunks/b.js', 'import "./a.js"'],
+      ['chunks/via.js', 'import "./deep.js"'],
+      ['chunks/deep.js', '']
+    ]);
+    expect([...lazilyOwned(cyclic, ['nodes/2.js'])].sort()).toEqual(['chunks/a.js', 'chunks/b.js', 'nodes/2.js']);
+    // A pair a public page starts some way not read here (a worker by its address) stays open: no protected page reaches it.
+    cyclic.set('workers/w.js', 'import "./x.js"').set('workers/x.js', 'import "./w.js"');
+    expect([...lazilyOwned(cyclic, ['nodes/2.js'])].sort()).toEqual(['chunks/a.js', 'chunks/b.js', 'nodes/2.js']);
   });
 });

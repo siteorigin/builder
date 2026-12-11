@@ -9,6 +9,7 @@
  * ever served in memory to the editor's development server and never written into the
  * portable project source.
  */
+import { pageProtected, protectsAnyRoute } from '@shared/route-protection';
 import type { ImageValue, InstanceNode, NodeTree, PageDoc, ProjectState } from '@shared/types';
 import { tellsPageChanges } from '@shared/integrations';
 import { isBinding } from '@shared/types';
@@ -363,7 +364,9 @@ export function routeCssImport(state: ProjectState, file: string, owner: RouteSt
 
 function pageSource(state: ProjectState, page: PageDoc, opts: GenerateOptions): string {
   const file = pageFile(page);
-  const { tree, loops } = prepareLoops(state, page, { state });
+  // A password protected page (#5515) may list a protected collection's entries, which every public page leaves out.
+  const rctx = pageProtected(state, page) ? { state, private: true as const } : { state };
+  const { tree, loops } = prepareLoops(state, page, rctx);
   const ctx: EmitCtx = {
     state,
     file,
@@ -374,7 +377,7 @@ function pageSource(state: ProjectState, page: PageDoc, opts: GenerateOptions): 
     loops,
     ctxExpr: `page:${page.id}`,
     items: [],
-    rctx: { state },
+    rctx,
     indent: 0,
     locals: new Map(),
     // The sections that come in as the site's motion style says, unless the page is served as plain HTML.
@@ -975,6 +978,9 @@ export const trailingSlash = 'always';
 
 export function generateAppHtml(state: ProjectState): string {
   const lang = siteLanguage(state.site);
+  // A site with password protected pages (#5515) opens every link as a whole new page, so the way to one always reaches
+  // the server's check, which shows its lock page, rather than a script of the site that can't load past it.
+  const reload = protectsAnyRoute(state) ? ' data-sveltekit-reload' : '';
   return `<!doctype html>
 <html lang="${lang}" dir="${siteDirection(state.site)}">
 	<head>
@@ -984,7 +990,7 @@ ${preloadUploadedFontFiles(state)
   .map((f) => `\t\t<link rel="preload" as="font" type="font/woff2" crossorigin href="%sveltekit.assets%/${f.slice('static/'.length)}" />\n`)
   .join('')}		%sveltekit.head%
 	</head>
-	<body data-sveltekit-preload-data="hover">
+	<body data-sveltekit-preload-data="hover"${reload}>
 		<div style="display: contents">%sveltekit.body%</div>
 	</body>
 </html>

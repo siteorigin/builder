@@ -27,9 +27,17 @@ export function isRssPath(path: string): boolean {
   return !!m && isCollectionId(m[1]);
 }
 
+/**
+ * Whether the feeds list a collection's entries: it is in the site's feed, and it is not password protected (#5515),
+ * whose entries a feed, a public file, would give away.
+ */
+export const feedsCollection = (settings: { kind?: unknown; rss?: unknown; passwordProtected?: unknown } | undefined): boolean =>
+  inSiteFeed(settings) && settings?.passwordProtected !== true;
+
 /** Whether a collection's entries go in the site's feed: they have pages of their own, and it lists them. */
-export const listedInFeed = (settings: { pages?: unknown; kind?: unknown; rss?: unknown } | undefined): boolean =>
-  hasDetailPages(settings) && inSiteFeed(settings);
+export const listedInFeed = (
+  settings: { pages?: unknown; kind?: unknown; rss?: unknown; passwordProtected?: unknown } | undefined
+): boolean => hasDetailPages(settings) && feedsCollection(settings);
 
 /**
  * Whether the website's feed lists an entry: a published entry with a page of its own whose collection is in the feed.
@@ -50,7 +58,7 @@ export function hasFeedEntries(state: ProjectState): boolean {
         : c
     ])
   );
-  return siteEntries({ ...state, pages, collections }).some(({ collection }) => inSiteFeed(collection.settings));
+  return siteEntries({ ...state, pages, collections }).some(({ collection }) => feedsCollection(collection.settings));
 }
 
 /**

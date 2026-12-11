@@ -16,6 +16,7 @@
  */
 import { SCREEN_SIZES, responsiveScopesAt } from '@shared/responsive-scopes';
 import { customDisplay } from '@shared/styles';
+import { collectionProtected, entryProtected, pageProtected } from '@shared/route-protection';
 import type {
   Collection,
   ComponentDefinition,
@@ -487,7 +488,8 @@ export function buildSearchIndex(state: ProjectState): SearchEntry[] {
   for (const id of state.site.pageOrder) {
     const page = Object.hasOwn(state.pages, id) ? state.pages[id] : undefined;
     // A draft is not a page of the website: like the sitemap, the index never lists one.
-    if (!page || searchHidden(page) || isDraftPage(state, page)) continue;
+    // Nor a password protected one (#5515): the index is a public file, and its words would give the page away.
+    if (!page || searchHidden(page) || isDraftPage(state, page) || pageProtected(state, page)) continue;
     const alias = oneLine(page.seo?.title);
     // A result is a link named by its title: a page with none is named by its browser title, else its address.
     const title = oneLine(page.title) || alias || page.route;
@@ -511,6 +513,7 @@ export function buildSearchIndex(state: ProjectState): SearchEntry[] {
     dir: collectionDirection(live, settings)
   });
   for (const [collectionId, route] of Object.entries(collectionIndexRoutes(live))) {
+    if (entryProtected(live, collectionId)) continue;
     // Named by the heading it shows. Its description is the author's own only: the one written for search engines in
     // its absence is the site's, which would find every collection by the same words.
     const title = oneLine(archiveWords(live, { collectionId, page: 1, pages: 1 }).heading) || route;
@@ -527,7 +530,7 @@ export function buildSearchIndex(state: ProjectState): SearchEntry[] {
     out.push(found);
   }
   for (const { collection, entry, route } of siteEntries(live)) {
-    if (entrySearchHidden(entry)) continue;
+    if (entrySearchHidden(entry) || collectionProtected(collection.settings)) continue;
     const alias = oneLine(entry.seo?.title);
     const title = oneLine(entry.title) || alias || route;
     const found: SearchEntry = { route, title, ...locale(collection.settings), text: entryText(live, collection, entry) };
