@@ -3,7 +3,7 @@
  * each handle sits on the selected box, which style it writes, and the value a drag reaches. Pure, for the canvas
  * overlay to drive.
  */
-import { TABLET_AND_UP } from '@shared/responsive-scopes';
+import { TABLET_AND_UP, responsiveScopesAt } from '@shared/responsive-scopes';
 import { parseRatioPair } from '@shared/ratio';
 import type { InstanceNode, ProjectState, ResponsiveScope, StyleValue } from '@shared/types';
 import { CONTAINER_SCOPES } from '@shared/types';
@@ -1001,15 +1001,21 @@ export function planSplit(
   if (!target.offered.includes('gridTemplate') || layout?.kind !== 'grid' || layout.columnGap === null) return null;
   const shares = shownShares(state, target, shown);
   if (!shares || shares.length < 2 || shares.length !== layout.cols.length) return null;
-  // Column sizes for All sizes apply from tablet up, so dragged at a size whose column count another of those sizes
-  // does not share (tablet beside desktop, or Wide's own count), they would take that size's columns away. A size's
-  // own scope sizes only that size.
+  // Column sizes for All sizes apply from tablet up, and take the place of the column counts set beside them, so a
+  // drag at one size must leave every other of those sizes as many columns as it shows now: the column sizes of its
+  // own there, or of a narrower size reaching it (Desktop's, on a Wide screen), else the new ones. A size's own scope
+  // sizes only that size.
   if (scope === 'base')
     for (const other of TABLET_AND_UP.sizes) {
-      // Column sizes of its own there are written after the ones for All sizes, and keep its columns.
-      if (other === shown || rulesAt(target.styles, other).gridTemplate !== undefined) continue;
+      if (other === shown) continue;
       const there = shownShares(state, target, other);
-      if (there && there.length !== shares.length) return null;
+      if (!there) continue;
+      const kept = responsiveScopesAt(other)
+        .map((s) => (s === 'base' ? undefined : rulesAt(target.styles, s).gridTemplate))
+        .filter((v) => v !== undefined)
+        .at(-1);
+      const after = kept === undefined ? shares.length : gridTemplateShares(kept)?.length;
+      if (after !== there.length) return null;
     }
   // The page shows each column as wide as its share makes it, so nothing else (Custom CSS, a stronger rule) sizes
   // them: fr shares of less than 1 in all take only that part of the room.

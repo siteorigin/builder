@@ -1374,6 +1374,25 @@ describe('planSplit: column dividers', () => {
     expect(planSplit(s, insert, 'base', 'tablet', grid([300, 300]), EDGES)).toMatchObject({ shares: [1, 1] });
   });
 
+  it('offers no All sizes dividers that would change Wide’s columns, or Desktop’s reaching Wide (#5384)', () => {
+    const { s, t } = withSection({ layout: 'grid', columns: 1 });
+    const insert = structuredClone(t);
+    // Wide's own count of three would give way to two columns for All sizes.
+    insert.styles = { base: { layout: 'grid', columns: 1 }, tablet: { columns: 2 }, desktop: { columns: 2 }, wide: { columns: 3 } };
+    expect(planSplit(s, insert, 'base', 'desktop', grid([488, 488]), EDGES)).toBeNull();
+    // Desktop's own column sizes would take Wide's count's place there.
+    insert.styles = {
+      base: { layout: 'grid', columns: 1 },
+      tablet: { columns: 2 },
+      desktop: { gridTemplate: '1fr 1fr 1fr' },
+      wide: { columns: 2 }
+    };
+    expect(planSplit(s, insert, 'base', 'tablet', grid([300, 300]), EDGES)).toBeNull();
+    // Column sizes of a size's own keep its columns: a tablet's two beside desktop's three stays offered there.
+    insert.styles = { base: { layout: 'grid', columns: 1 }, tablet: { gridTemplate: '1fr 1fr' }, desktop: { columns: 3 } };
+    expect(planSplit(s, insert, 'base', 'desktop', grid([300, 300, 300]), EDGES)).toMatchObject({ shares: [1, 1, 1] });
+  });
+
   it('shows dividers for Phone’s own column sizes while Phone is edited and shown', () => {
     const { s, n } = withSection({ layout: 'grid' });
     const phone = applyOperations(s, [
