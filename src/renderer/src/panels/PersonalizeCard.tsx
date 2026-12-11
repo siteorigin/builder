@@ -47,6 +47,7 @@ const SITE_CHANGED = 'The site changed while the draft was written, so nothing w
 const RENAMED = 'The site was renamed while the draft was written, so nothing was changed. Try again.';
 const SITE_SAME = 'Everything the draft wrote has been changed since, so nothing was changed.';
 const NOTHING_NEW = 'The AI had nothing new to write for your site, so nothing was changed. Try again, or say more about your business.';
+const SETTINGS_MOVED = 'Your settings changed as the draft arrived, so nothing was changed. Try again.';
 const STILL_SAVING = 'An edit of yours was still saving, so nothing was changed. Try again.';
 /** How long a draft that has arrived waits for an edit of the author's still on its way, or the project to catch up. */
 const SAVE_WAIT_MS = 5000;
@@ -346,10 +347,24 @@ export function PersonalizeCard() {
    */
   const writeSite = async (site: SiteDraft) => {
     setPhase({ kind: 'saving', scope: 'site' });
-    let after = -1;
+    // A settings change saved while the draft waits may turn AI features off: main stops admitting AI work at once, but
+    // the editor hears only when the save is done, so any settings change under way, or made meanwhile, calls it off.
+    let settingsMoved = getState().settingsSaving > 0;
+    const offSettings = useStore.subscribe((s) => {
+      if (s.settingsSaving > 0 || !writable(s)) settingsMoved = true;
+    });
+    try {
+      await writeSiteNow(site, () => settingsMoved);
+    } finally {
+      offSettings();
+    }
+  };
+
+  const writeSiteNow = async (site: SiteDraft, settingsMoved: () => boolean) => {
+    let want = 0;
     for (let attempt = 0; attempt < 2; attempt++) {
       const caught = await until(
-        (s) => s.snapshot?.workspaceKey !== opening || (s.snapshot.revision > after && s.pendingSave === 0),
+        (s) => s.snapshot?.workspaceKey !== opening || (s.snapshot.revision >= want && s.pendingSave === 0),
         SAVE_WAIT_MS,
         waits.current
       );
@@ -357,9 +372,9 @@ export function PersonalizeCard() {
       const state = getState();
       const now = state.snapshot;
       if (now?.workspaceKey !== opening) return;
+      // Settings changed (AI features off, perhaps) or the project read-only while it waited: nothing is written.
+      if (settingsMoved() || !writable(state)) return setPhase({ kind: 'brief', problem: SETTINGS_MOVED });
       if (!caught) return setPhase({ kind: 'brief', problem: STILL_SAVING });
-      // AI features turned off (or the project made read-only) while it waited: nothing is written.
-      if (!writable(state)) return setPhase({ kind: 'brief' });
       const plan = personalizeSitePlan(now.state, site, { email, phone, address });
       if (!plan) return setPhase({ kind: 'brief', problem: RENAMED });
       if (!plan.operations.length)
@@ -369,7 +384,7 @@ export function PersonalizeCard() {
       if (!done) return setPhase({ kind: 'brief', problem: 'The draft could not be written.' });
       // The project moved on as it was written: planned once more, once the editor has the project as it is now.
       if (!done.ok) {
-        after = now.revision;
+        want = Math.max(now.revision + 1, done.revision);
         continue;
       }
       if (!done.entryId) return setPhase({ kind: 'brief', problem: SITE_SAME });

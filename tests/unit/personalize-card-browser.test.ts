@@ -55,7 +55,7 @@ const BRIDGE = `
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
     apply: () => Promise.resolve(undefined)
   });
-  window.t = { status: { state: 'unavailable' }, listeners: {}, requests: [], cancels: [], answer: null, applied: [], saved: [], undone: [], applyLater: false, landApply: null, undoAnswer: { ok: true, revision: 3 } };
+  window.t = { status: { state: 'unavailable' }, listeners: {}, requests: [], cancels: [], answer: null, applied: [], saved: [], undone: [], applyLater: false, applyResults: [], landApply: null, undoAnswer: { ok: true, revision: 3 } };
   // A cancel is only recorded: a reply that comes after it anyway is the test's to send.
   const ai = new Proxy({
     bundledModel: () => Promise.resolve(window.t.status),
@@ -65,7 +65,7 @@ const BRIDGE = `
   const project = new Proxy({
     apply: (batch, opts) => {
       window.t.applied.push({ batch, opts });
-      const result = { ok: true, revision: 2, entryId: 'e1', results: [] };
+      const result = window.t.applyResults.shift() ?? { ok: true, revision: 2, entryId: 'e1', results: [] };
       if (!window.t.applyLater) return Promise.resolve(result);
       return new Promise((resolve) => { window.t.landApply = () => resolve(result); });
     },
@@ -691,6 +691,47 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
       expect(batch.operations.filter((op) => op.type === 'instance.setProp')).toHaveLength(draft.sections.length - 1);
       await expect.poll(drafted).toBe(1);
       expect(await page.locator('.personalize-done').textContent()).toContain('1 part you had already changed');
+    });
+
+    it('writes nothing when a settings change is saving as the draft arrives, since it may turn AI features off', async () => {
+      await show(null, site);
+      await model({ state: 'ready' });
+      await page.getByRole('button', { name: 'Start' }).click();
+      await fill();
+      await page.getByRole('button', { name: 'Personalize my site' }).click();
+      await expect.poll(async () => (await t()).requests.length).toBe(1);
+      await set({ settingsSaving: 1 });
+      await answer({ ok: true, site: siteDraft(), revision: 1 });
+      await expect.poll(() => line('Your settings changed as the draft arrived')).toBe(1);
+      // Saved by now, and AI features still on: the editor never learns which, so nothing was written all the same.
+      await set({ settingsSaving: 0 });
+      expect((await t()).applied).toHaveLength(0);
+    });
+
+    it('plans a write the project refused as stale again only once the editor has the revision it was refused at', async () => {
+      await show(null, site);
+      await model({ state: 'ready' });
+      await page.getByRole('button', { name: 'Start' }).click();
+      await fill();
+      await page.getByRole('button', { name: 'Personalize my site' }).click();
+      await expect.poll(async () => (await t()).requests.length).toBe(1);
+      await page.evaluate(() => {
+        (globalThis as unknown as { t: { applyResults: unknown[] } }).t.applyResults.push({
+          ok: false,
+          revision: 3,
+          error: { code: 'STALE_REVISION', message: 'moved' }
+        });
+      });
+      await answer({ ok: true, site: siteDraft(), revision: 1 });
+      await expect.poll(async () => (await t()).applied.length).toBe(1);
+      // Revision 2 is not yet the project the refusal named: no second write against it.
+      await page.evaluate('window.moveOn()');
+      await new Promise((r) => setTimeout(r, 200));
+      expect((await t()).applied).toHaveLength(1);
+      await page.evaluate('window.moveOn()');
+      await expect.poll(async () => (await t()).applied.length).toBe(2);
+      expect((await t()).applied[1].batch.expectedRevision).toBe(3);
+      await expect.poll(drafted).toBe(1);
     });
 
     it('says a contact detail Site details won’t take before asking the model anything', async () => {
