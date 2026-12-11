@@ -5739,8 +5739,11 @@ export interface BuilderApi {
      * it, and the project follows its site's name again.
      */
     setProjectName(opening: string, name: string): Promise<{ ok: boolean; message?: string }>;
-    /** `workspaceKey` is the opening of the project the state belongs to (from its snapshot); any other is dropped. */
-    saveLocalState(state: LocalWorkspaceState, workspaceKey: string): Promise<void>;
+    /**
+     * `workspaceKey` is the opening of the project the state belongs to (from its snapshot); any other is dropped. The
+     * startup brief is main's alone (#5341), so a save never carries it.
+     */
+    saveLocalState(state: Omit<LocalWorkspaceState, 'startupBrief'>, workspaceKey: string): Promise<void>;
     /**
      * Remove the startup brief (#5341) the project open in `opening` keeps for the author's first request to the
      * assistant, so it never goes with one. Nothing for another opening, or a read-only one.
