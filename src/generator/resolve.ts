@@ -32,6 +32,7 @@ import {
 } from '@shared/richtext';
 import { cellSpans, columnAlign, groupColumnOf } from '@shared/table-cells';
 import { linkRels, relAttribute } from '@shared/link-rel';
+import { checkPaymentLink, PAYMENT_PRICE_MAX, paymentLinkUsable, priceText } from '@shared/payment-links';
 import { linkCount } from '@shared/link-count';
 import { copyMime, MODERN_FORMATS } from '@shared/picture-formats';
 import { effectiveItem } from '@shared/page-teasers';
@@ -214,6 +215,20 @@ export function resolveLink(link: LinkValue | null | undefined, ctx: ResolveCont
       if (!path) return null;
       href = path;
       break;
+    }
+    case 'payment': {
+      // A provider's hosted checkout (#5508), checked again here since a hand edit or a theme's default reaches the build
+      // without an edit: anything but an https:// checkout address of a provider's shows the words alone. It always
+      // carries `noopener noreferrer`, so the checkout page can neither reach back into the site nor learn which page
+      // sent the visitor, in this tab or a new one.
+      if (!paymentLinkUsable(checkPaymentLink(link.target))) return null;
+      const price = priceText(link.price).slice(0, PAYMENT_PRICE_MAX);
+      return {
+        href: link.target.trim(),
+        ...(link.newTab ? { newTab: true } : {}),
+        rel: relAttribute(true, []),
+        ...(price ? { price } : {})
+      };
     }
   }
   const rels = linkRels(link);

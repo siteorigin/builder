@@ -59,6 +59,7 @@ import { readablePath } from '@shared/routes';
 import { RSS_HREF } from '@shared/rss-files';
 import { isShopifyConnection } from '@shared/shopify/connection';
 import { storefrontPath, storefrontTarget } from '@shared/storefront/routes';
+import { PAYMENT_PRICE_MAX, paymentLinkProblem, priceText } from '@shared/payment-links';
 import { newId } from '@shared/ids';
 import { isCalendarDate } from '@shared/dates';
 import { fail, topLevelCount } from './tree';
@@ -283,6 +284,18 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
       if (!storefrontPath(target))
         fail(`${label}: a storefront link goes to shop, search, cart, products/<handle> or collections/<handle>.`);
       return { type, target, ...(l.newTab ? { newTab: true } : {}) };
+    case 'payment': {
+      // A hosted checkout page (#5508): only an https:// address on a payment provider's own checkout host. A stand-in
+      // or a test-mode link is kept, and Project health says so before the site goes out.
+      const problem = paymentLinkProblem(target);
+      if (problem) fail(`${label}: ${problem}`);
+      const raw: unknown = l.price;
+      if (raw !== undefined && raw !== null && typeof raw !== 'string') fail(`${label}: a payment link's price is text, such as "USD 50".`);
+      const price = priceText(raw);
+      if (price.length > PAYMENT_PRICE_MAX) fail(`${label}: a payment link's price is at most ${PAYMENT_PRICE_MAX} characters.`);
+      // A checkout page is one page from its top: no section, relationship or query, and a tab of its own when asked.
+      return { type, target, ...(price ? { price } : {}), ...(l.newTab ? { newTab: true } : {}) };
+    }
     case 'entry': {
       if (!findEntry(state, target)) fail(`${label}: entry "${target.slice(0, 60)}" does not exist.`);
       // An entry has no sections to jump to yet.
@@ -517,6 +530,9 @@ export function normalizeRichText(
       // Every edit of the words sends their links back as they are: a count a hand edit left is read, never refused.
       const given = typeof s.link === 'object' && Object.hasOwn(s.link, 'count') ? { ...s.link, count: readCount(s.link.count) } : s.link;
       const l = normalizeLink(given, state, label, scope);
+      // A checkout is a button's or a link field's (#5508): the text form writes no price or kind, so words can't keep one.
+      if (l.type === 'payment')
+        fail(`${label}: a payment link goes on a button or a link field, not on words in text. Use a web address link in text.`);
       if (l.type !== 'none') out.link = l;
     }
     return out;

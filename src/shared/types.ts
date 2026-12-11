@@ -174,7 +174,19 @@ export type StyleProps = Record<string, StyleValue>;
  */
 export type ResponsiveStyles = Partial<Record<StyleScopeKey, StyleProps>>;
 
-export type LinkType = 'none' | 'page' | 'url' | 'email' | 'tel' | 'anchor' | 'document' | 'entry' | 'collection' | 'feed' | 'storefront';
+export type LinkType =
+  | 'none'
+  | 'page'
+  | 'url'
+  | 'email'
+  | 'tel'
+  | 'anchor'
+  | 'document'
+  | 'entry'
+  | 'collection'
+  | 'feed'
+  | 'storefront'
+  | 'payment';
 /** The relationships an author can declare on a link to another site, in the order they are stored and written. */
 export const LINK_RELS = ['nofollow', 'sponsored', 'ugc'] as const;
 export type LinkRel = (typeof LINK_RELS)[number];
@@ -183,7 +195,8 @@ export interface LinkValue {
   /**
    * Page ID, URL, email address, telephone number, anchor ID, a document's asset ID, a collection entry's ID or (for
    * a link to a collection's index, the first page of its list) the collection's ID, depending on `type`. A `feed` link's target is the site's RSS feed's address, `/rss.xml`. A `storefront` link's is a page of the connected Shopify store's storefront: `shop`, `search`, `cart`, `products/{handle}` or `collections/{handle}`. Entry IDs are
-   * unique across the project, so an entry link names no collection.
+   * unique across the project, so an entry link names no collection. A `payment` link's is the https:// checkout
+   * address of a hosted payment provider (shared/payment-links.ts, #5508).
    */
   target: string;
   /** Optional in-page anchor for page links. */
@@ -218,6 +231,11 @@ export interface LinkValue {
    * by the link's own words as a visitor sees them.
    */
   count?: LinkCount;
+  /**
+   * On a `payment` link only: what the checkout costs, as the author writes it (`USD 50`, `From €120`), shown after the
+   * link's words. It is display copy: the provider decides what is charged. Left out when there is none.
+   */
+  price?: string;
 }
 /** How a link's clicks are counted (LinkValue.count). */
 export interface LinkCount {
@@ -749,6 +767,8 @@ export interface ResolvedLink {
    * link's own words. A component that draws its own anchor gives it as `data-siteorigin-event={link.event}`.
    */
   event?: string;
+  /** A payment link's price label (LinkValue.price), shown after the link's words. */
+  price?: string;
 }
 /** A cell's span as a component receives it: its link resolved, or dropped (the words kept) when it goes nowhere now. */
 export type ResolvedTableSpan = Omit<RichSpan, 'link'> & { link?: ResolvedLink };

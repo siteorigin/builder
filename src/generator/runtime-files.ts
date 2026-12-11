@@ -32,6 +32,7 @@ export function linkSvelte(instrument = false): string {
 	 * styles reach it, or the words alone when there is nowhere to go. A link to one
 	 * of the site's documents downloads it under its own file name. A link whose clicks the site's analytics count
 	 * (\`event\`: a name, or empty for the link's own words) says so in data-siteorigin-event, which the site's click listener reads.
+	 * A hosted payment link with a price label (\`price\`) shows it after its words, in brackets, on a button or a link.
 	 */
 	import { resolve } from '$app/paths';
 	let { link = null, appearance = '', card = '', inline = false, so_control = false, class: className = '', children, ...rest } = $props();
@@ -43,6 +44,8 @@ export function linkSvelte(instrument = false): string {
 	const download = $derived(href && safe.startsWith('/') && typeof link?.download === 'string' && link.download ? link.download : undefined);
 	// A link whose clicks the site's analytics count: the event's name, or empty for the link's own words.
 	const event = $derived(typeof link?.event === 'string' ? link.event : undefined);
+	// A payment link's price label (\`USD 50\`), shown after the link's words, so the button says what checkout costs.
+	const price = $derived(href && typeof link?.price === 'string' && link.price.trim() ? link.price.trim() : '');
 	const BUTTONS = ['primary', 'secondary', 'text', 'light'];
 	const button = $derived(BUTTONS.includes(appearance));
 	const kind = $derived(button ? \`so-btn so-btn--\${appearance}\` : appearance === 'plain' ? 'so-plain-link' : 'so-link');
@@ -70,7 +73,7 @@ export function linkSvelte(instrument = false): string {
 			target={link?.newTab ? '_blank' : undefined}
 			{rel}
 			data-siteorigin-event={event}
-			{...rest}>{@render children?.()}</a
+			{...rest}>{@render children?.()}{#if price}{' '}<span class="so-link-price">({price})</span>{/if}</a
 		>
 	{:else}
 		{@render children?.()}
@@ -83,7 +86,7 @@ export function linkSvelte(instrument = false): string {
 		target={link?.newTab ? '_blank' : undefined}
 		{rel}
 		data-siteorigin-event={event}
-		{...rest}>{@render children?.()}</a
+		{...rest}>{@render children?.()}{#if price}{' '}<span class="so-link-price">({price})</span>{/if}</a
 	>
 {:else if (button || so_control) && typeof rest.onclick === 'function'}
 	<button class={[kind, className]} {...rest} type={['submit', 'reset'].includes(String(rest.type ?? '').toLowerCase()) ? rest.type : 'button'}>{@render children?.()}</button>

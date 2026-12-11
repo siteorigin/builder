@@ -15,7 +15,7 @@ import { publicUrl } from '@shared/public-url';
 import { searchService } from '@shared/site-search';
 import { TURNSTILE_PROP, formFieldsAsSent, formKeyClashes, formServiceSetup, formUnchoosable, isFormContract } from '@shared/form-contract';
 import { withChoiceSources } from '@shared/form-choice-sources';
-import { API_ACTION_STATIC_CODE, LOCAL_URL_CODE, SHOPIFY_UNCONNECTED, websiteTrees } from '@pipeline/validate';
+import { API_ACTION_STATIC_CODE, LOCAL_URL_CODE, PAYMENT_LINK_CODE, SHOPIFY_UNCONNECTED, websiteTrees } from '@pipeline/validate';
 import { serviceOf } from '@pipeline/website-forms';
 import { hostRuleMessages } from '@generator/host-redirects';
 import { collectionRouteOwner } from '@shared/collections';
@@ -170,7 +170,8 @@ const FIELD_CODES = new Set([
   'LINK_TO_DRAFT',
   'IMAGE_UNFILLED',
   HEADER_NOTICE_EXPIRED,
-  LOCAL_URL_CODE
+  LOCAL_URL_CODE,
+  PAYMENT_LINK_CODE
 ]);
 
 /**

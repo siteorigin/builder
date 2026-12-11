@@ -8,6 +8,7 @@ import { isTransitionValue } from '@shared/transitions';
 import { healthRulesOf, withoutTurnedOff } from '@shared/health-rules';
 import { ASSET_ALT_UNCHECKED, altUnchecked } from '@shared/asset-alt';
 import { isLinkedFileKind } from '@shared/document-files';
+import { checkPaymentLink, PAYMENT_PROVIDERS, providerList } from '@shared/payment-links';
 import { recordedVariation } from '@shared/style-variation';
 import { isCalendarDate, isDateFieldValue } from '@shared/dates';
 import { danglingAuthorReferences, projectAuthors } from '@shared/authors';
@@ -133,6 +134,7 @@ import {
   netlifyFormClashes,
   layoutOutline,
   pageHeadings,
+  paymentLinksIn,
   publicationPlan,
   shownArchiveLayouts,
   unfilledImages,
@@ -1910,6 +1912,7 @@ export function adviceValidation(state: ProjectState, cache?: ValidationCache): 
   const live = publishedState(state);
   append(rest, sampleContentDiagnostics(state, live, websiteTrees(live), keep));
   append(rest, localUrlDiagnostics(state));
+  append(rest, paymentLinkDiagnostics(state));
   append(rest, apiActionDiagnostics(state));
   return [links, rest];
 }
@@ -2296,6 +2299,49 @@ export function turnstileKeyDiagnostic(state: ProjectState, owner: OwnerRef, lab
         nodeId: node.id
       }
     : undefined;
+}
+
+/** A payment link the published website shows that takes no one to a real checkout yet (#5508). */
+export const PAYMENT_LINK_CODE = 'PAYMENT_LINK';
+
+/**
+ * The payment links (#5508) the published website shows that won't take a real payment: one with no checkout link,
+ * one a hand edit or a theme's default left that is no provider's checkout (the site shows its words alone), a stand-in
+ * (`buy.stripe.com/TODO`, an example host) or a provider's test-mode link. One warning per link, leading to its field,
+ * on the website's pages, shared parts and collection layouts, in every state of their panels and toggles. A warning,
+ * never a stop: a test export may mean it. The address itself is left out of the words, since it can carry an
+ * invoice's or a customer's details. Drafts are left out, as the website leaves them out.
+ */
+export function paymentLinkDiagnostics(state: ProjectState): Diagnostic[] {
+  const live = publishedState(state);
+  const out: Diagnostic[] = [];
+  for (const { owner, tree, label } of websiteTrees(live)) {
+    for (const l of paymentLinksIn(live, owner, tree)) {
+      const c = checkPaymentLink(l.link.target);
+      const what = l.label ? `the “${l.label}” payment link` : 'a payment link';
+      const problem =
+        c.status === 'missing'
+          ? 'has no checkout link yet, so it takes no one to checkout. Paste the checkout link from your payment provider.'
+          : c.status === 'unsafe' || c.status === 'unsupported'
+            ? `isn’t a checkout link from ${providerList()}, so it shows its words alone. Paste the checkout link from your payment provider.`
+            : c.status === 'placeholder'
+              ? 'is a placeholder, not a real checkout link. Replace it with your payment provider’s checkout link before publishing.'
+              : c.status === 'test'
+                ? `is a ${PAYMENT_PROVIDERS[c.provider]} test-mode link, which takes no real payment. Replace it with the live link before publishing.`
+                : null;
+      if (!problem) continue;
+      out.push({
+        severity: 'warning',
+        code: PAYMENT_LINK_CODE,
+        message: `${label}: ${what} ${problem}`,
+        owner,
+        nodeId: l.nodeId,
+        site: JSON.stringify([l.nodeId, l.key, c.status]),
+        ...(l.at ? { at: l.at } : {})
+      });
+    }
+  }
+  return out;
 }
 
 /** A code component's text or web address property the published website uses that points at this computer (#3042). */
