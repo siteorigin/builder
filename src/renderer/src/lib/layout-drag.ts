@@ -13,6 +13,7 @@ import type { FrameLayout, FrameRect, FrameSides } from './payload';
 import type { ColumnGridLayout } from './column-grid';
 import { colsText, snapSplit, snapWidth } from './grid-snap';
 import { treeFor } from '@shared/model';
+import { readTrackList } from '@shared/grid-tracks';
 import {
   GRIP_HALF,
   beaten,
@@ -973,6 +974,20 @@ export function shownShares(state: ProjectState, target: SpacingTarget, shown: S
   return Number.isInteger(n) && n >= 1 && n <= 12 ? Array.from({ length: n }, () => 1) : null;
 }
 
+/** How many columns a column sizes value makes, or null for as many as fit or a value the editor cannot read. */
+function templateCount(value: StyleValue): number | null {
+  const list = typeof value === 'string' ? readTrackList(value, 'columns') : null;
+  return list && !list.autoFit ? list.tracks.length : null;
+}
+
+/** How many columns a size's styles give its grid: undefined where they set none, null where that is not known. */
+function columnCount(at: Record<string, StyleValue>): number | null | undefined {
+  if (at.gridTemplate !== undefined) return templateCount(at.gridTemplate);
+  if (at.columns === undefined) return undefined;
+  const n = Number(at.columns);
+  return Number.isInteger(n) && n >= 1 ? n : null;
+}
+
 export interface SplitPlan {
   property: 'gridTemplate';
   label: string;
@@ -1005,25 +1020,38 @@ export function planSplit(
   // drag at one size must leave every other of those sizes as many columns as it shows now: the column sizes of its
   // own there, or of a narrower size reaching it (Desktop's, on a Wide screen), else the new ones. A size's own scope
   // sizes only that size.
-  if (scope === 'base')
+  // Where either count is unknown (fixed or as-many-as-fit columns), nothing is offered.
+  const own = (sc: ResponsiveScope) => rulesAt(target.styles, sc);
+  const reachingOwn = (size: Size) =>
+    responsiveScopesAt(size)
+      .filter((s) => s !== 'base')
+      .map((s) => own(s).gridTemplate)
+      .filter((v) => v !== undefined)
+      .at(-1);
+  if (scope === 'base') {
+    const cascaded = cascadeStyles(targetLayers(state, target));
     for (const other of TABLET_AND_UP.sizes) {
       if (other === shown) continue;
-      const there = shownShares(state, target, other);
-      if (!there) continue;
-      const kept = responsiveScopesAt(other)
-        .map((s) => (s === 'base' ? undefined : rulesAt(target.styles, s).gridTemplate))
-        .filter((v) => v !== undefined)
-        .at(-1);
-      const after = kept === undefined ? shares.length : gridTemplateShares(kept)?.length;
-      if (after !== there.length) return null;
+      const at = cascaded[other] ?? {};
+      const before = columnCount(at);
+      if (before === undefined) continue;
+      const kept = reachingOwn(other);
+      if (kept !== undefined && kept === at.gridTemplate) continue;
+      const after = kept === undefined ? shares.length : templateCount(kept);
+      if (before === null || after !== before) return null;
     }
+  }
   // The page shows each column as wide as its share makes it, so nothing else (Custom CSS, a stronger rule) sizes
   // them: fr shares of less than 1 in all take only that part of the room.
   const room = contentBox(layout, edges).width - layout.columnGap * (shares.length - 1);
   const parts = Math.max(1, sum(shares));
   if (!(room > 0) || layout.cols.some((c, i) => Math.abs(c - (room * shares[i]) / parts) > 1.5)) return null;
-  const own = (sc: ResponsiveScope) => rulesAt(target.styles, sc);
-  if (scope === 'base' && (own(shown).gridTemplate !== undefined || customSets(own(shown).customCss, GRID_NAMES))) return null;
+  // Column sizes of the size shown, or of a narrower size reaching it (Desktop's on a Wide screen), keep its columns.
+  if (
+    scope === 'base' &&
+    (reachingOwn(shown) !== undefined || responsiveScopesAt(shown).some((s) => s !== 'base' && customSets(own(s).customCss, GRID_NAMES)))
+  )
+    return null;
   if (customSets(own(scope).customCss, GRID_NAMES)) return null;
   const cardKeeps = (r: Record<string, StyleValue>) =>
     r.gridTemplate !== undefined || r.columns !== undefined || customSets(r.customCss, GRID_NAMES);

@@ -3709,7 +3709,9 @@ export function resolveVisibility(styles: ResponsiveStyles): ResponsiveStyles {
   for (const r of ranges) if (out[r]) delete out[r]!.hidden;
   for (const r of ranges) {
     const reached = ranges.some((s) => s !== r && scopeAppliesAt(s, r) && out[s]?.hidden === true);
-    if (hidden.get(r) && !reached) out[r] = { ...(out[r] ?? {}), hidden: true };
+    // A size's own hide stays where a narrower one reaches it too, so a display its own rule writes (a layout) can't
+    // show it again.
+    if (hidden.get(r) && (!reached || styles[r]?.hidden === true)) out[r] = { ...(out[r] ?? {}), hidden: true };
     else if (!hidden.get(r) && reached) out[r] = { ...(out[r] ?? {}), hidden: false };
   }
   return out;

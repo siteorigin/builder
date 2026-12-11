@@ -1391,6 +1391,25 @@ describe('planSplit: column dividers', () => {
     // Column sizes of a size's own keep its columns: a tablet's two beside desktop's three stays offered there.
     insert.styles = { base: { layout: 'grid', columns: 1 }, tablet: { gridTemplate: '1fr 1fr' }, desktop: { columns: 3 } };
     expect(planSplit(s, insert, 'base', 'desktop', grid([300, 300, 300]), EDGES)).toMatchObject({ shares: [1, 1, 1] });
+    // Column sizes of their own keep Desktop's three columns and Wide's two, whatever the tablet drag writes.
+    insert.styles = {
+      base: { layout: 'grid', columns: 1 },
+      tablet: { columns: 2 },
+      desktop: { gridTemplate: '1fr 1fr 1fr' },
+      wide: { gridTemplate: '1fr 1fr' }
+    };
+    expect(planSplit(s, insert, 'base', 'tablet', grid([300, 300]), EDGES)).toMatchObject({ shares: [1, 1] });
+    // Fixed columns count too: two columns of Desktop's reaching Wide in place of Wide's two leave it two.
+    insert.styles = {
+      base: { layout: 'grid', columns: 1 },
+      tablet: { columns: 2 },
+      desktop: { gridTemplate: '16rem 1fr' },
+      wide: { columns: 2 }
+    };
+    expect(planSplit(s, insert, 'base', 'tablet', grid([300, 300]), EDGES)).toMatchObject({ shares: [1, 1] });
+    // On a Wide screen Desktop's own column sizes, written after the ones for All sizes, keep its columns.
+    insert.styles = { base: { layout: 'grid', columns: 1 }, tablet: { columns: 2 }, desktop: { gridTemplate: '1fr 1fr' } };
+    expect(planSplit(s, insert, 'base', 'wide', grid([488, 488]), EDGES)).toBeNull();
   });
 
   it('shows dividers for Phone’s own column sizes while Phone is edited and shown', () => {

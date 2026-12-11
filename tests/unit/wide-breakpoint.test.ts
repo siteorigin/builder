@@ -62,6 +62,12 @@ describe('Wide in the visibility fold', () => {
     });
   });
 
+  it('keeps Wide’s own hide beside a layout of its own where Desktop’s hide reaches it too', () => {
+    const styles: ResponsiveStyles = { phone: { hidden: false }, desktop: { hidden: true }, wide: { layout: 'grid', hidden: true } };
+    expect(resolveVisibility(styles).wide).toEqual({ layout: 'grid', hidden: true });
+    expect(displayWinner([styles], 'wide')).toBe('hidden');
+  });
+
   it('writes the Desktop hide for 1024px to 1439px only when Wide shows it', () => {
     const css = generateSiteCss(site({ n_x: { desktop: { hidden: true }, wide: { hidden: false } } }));
     const cls = pageNodeClass('n_x');
