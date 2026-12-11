@@ -348,8 +348,15 @@ describe('adopting picked sections and pages (#5177)', () => {
       { type: 'node.setStylePresets', owner: owner(source), nodeId: 'n_photo', presetIds: ['sp_framed00'] }
     ]);
     const pick = { sections: [{ pageId: home, sectionId: 'n_alpha' }] };
-    const { state } = adoptPicked(current, source, pick, 'Bold');
+    const { state, carried } = adoptPicked(current, source, pick, 'Bold');
     expect(state.pages[home].nodes.n_photo.stylePresets).toEqual(['sp_framed00']);
+    // Named as brought, so a preset the site removed since is never back unannounced (#5437).
+    expect(carried.presets).toEqual(['sp_framed00']);
+    const had = apply(current, [
+      { type: 'token.create', group: 'color', label: 'Sea', value: '#0a4d68' },
+      { type: 'stylePreset.create', presetId: 'sp_framed00', name: 'Framed', styles: source.tokens.stylePresets!.sp_framed00.styles }
+    ]);
+    expect(adoptPicked(had, source, pick, 'Bold').carried.presets).toEqual([]);
     expect(state.tokens.stylePresets?.sp_framed00).toEqual(source.tokens.stylePresets!.sp_framed00);
     expect(state.tokens.custom.map((t) => t.id)).toContain('color.custom-sea');
     expect(validateState(state, { sectionLinks: false }).filter((d) => d.severity === 'error')).toEqual([]);

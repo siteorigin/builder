@@ -31,6 +31,7 @@ import {
 } from '@shared/variation-adopt';
 import type { DesignDiff } from '@shared/design-diff';
 import { getTheme, themePinProblem } from '@catalogue/index';
+import { presetById } from '@shared/element-presets';
 import { CONTENT_MODE_UNLOCK, contentModeOn } from '@pipeline/content-mode';
 import { introducedDiagnostics, refusalText } from '@pipeline/validate';
 import { missingSectionLinks, type SectionLinkIssue } from '@generator/checks';
@@ -471,13 +472,18 @@ function overwrittenStyle(source: ProjectState, current: ProjectState, id: strin
 }
 
 /** What came with the picked items, by the names the author knows them by. */
-function carriedNames(next: ProjectState, source: ProjectState, ids: { components: string[]; assets: string[]; tokens: string[] }) {
+function carriedNames(
+  next: ProjectState,
+  source: ProjectState,
+  ids: { components: string[]; assets: string[]; tokens: string[]; presets?: string[] }
+) {
   const theme = getTheme(source.site.themeId).tokens;
   const tokenLabel = (id: string) => source.tokens.custom.find((t) => t.id === id)?.label ?? theme.find((t) => t.id === id)?.label ?? id;
   const out: VariationCarried = {
     components: ids.components.map((id) => next.components[id]?.name ?? id),
     media: ids.assets.map((id) => next.assets.assets[id]?.name ?? id),
-    styles: ids.tokens.map(tokenLabel)
+    styles: ids.tokens.map(tokenLabel),
+    ...(ids.presets?.length ? { presets: ids.presets.map((id) => presetById(source.tokens, id)?.name ?? id) } : {})
   };
   return out;
 }

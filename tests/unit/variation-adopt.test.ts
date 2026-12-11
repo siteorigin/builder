@@ -173,6 +173,9 @@ describe('choosing changes from a variation (#5177)', () => {
     expect(bringsMessage({ components: ['Section'], media: ['shore', 'reef'], styles: ['Brand'] })).toBe(
       'They also bring what they need: the “Section” component, “shore” from the media library, “reef” from the media library and the “Brand” style.'
     );
+    expect(bringsMessage({ components: [], media: [], styles: [], presets: ['Framed'] })).toBe(
+      'They also bring what they need: the “Framed” style preset.'
+    );
   });
 
   it('says what came with the changes applied', () => {

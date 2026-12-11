@@ -97,6 +97,8 @@ export interface VariationCarried {
   components: string[];
   media: string[];
   styles: string[];
+  /** Style presets the site lacked (#5437): one it deleted since comes back, so the author hears of it first. */
+  presets?: string[];
 }
 
 export interface AdoptVariationResult {

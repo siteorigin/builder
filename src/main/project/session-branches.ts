@@ -1317,9 +1317,8 @@ export function variationSeed(session: BranchesHost, parentId: string, runId: st
       if (!(await session.designManifest(branch.head).catch(() => null))) throw new Error(BRANCH_STATE_DAMAGED);
       ref = branch.head;
     }
-    // At its head as a design, from that state itself: variations of one design share one ref (see forkStart).
+    // Kept as the site's own state: its draft is read from it (draftSeed), the record of what was exported with it.
     const atHead = await isHead(session, branch?.head, ref, owns);
-    if (atHead && branch?.head) ref = branch.head;
     const branches = enrolled ? { ...session.history.branches, [parentId]: { base: null, head: enrolled } } : session.history.branches;
     await installOrUndo(session, withTurnState(withBranches(session.history, branches ?? {}), runId, ref));
     const start: ForkStart = { ref, enrolled, checkouts: session.checkouts, ...(atHead ? { atHead: true as const } : {}) };

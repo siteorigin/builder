@@ -35,7 +35,7 @@ import { elementDefaultUses, literalTokenUses } from './tokens';
 /** What adopting picked items leaves: the site, and what came with the items that was not picked, by ID. */
 export interface AdoptedPick {
   state: ProjectState;
-  carried: { components: string[]; assets: string[]; tokens: string[] };
+  carried: { components: string[]; assets: string[]; tokens: string[]; presets: string[] };
   /** Every library item the picked items use, carried or the site's already: each one's files must be there. */
   used: string[];
 }
@@ -259,7 +259,7 @@ export function adoptPicked(
 ): AdoptedPick {
   const next = clone(current);
   const picked = new Set<string>(pick.tokens ?? []);
-  const carried = { components: new Set<string>(), assets: new Set<string>(), tokens: new Set<string>() };
+  const carried = { components: new Set<string>(), assets: new Set<string>(), tokens: new Set<string>(), presets: new Set<string>() };
   // As the variation shows its styles: those left at its theme's value as the release it was made with had them.
   const shown = opts.themeTokens ? siteTokens(source.site.themeId, source.tokens, 'light', opts.themeTokens) : effectiveTokens(source);
   const ctx: Ctx = {
@@ -353,7 +353,12 @@ export function adoptPicked(
   assertNoTokenCycles(next);
   return {
     state: next,
-    carried: { components: [...carried.components], assets: [...carried.assets], tokens: [...carried.tokens] },
+    carried: {
+      components: [...carried.components],
+      assets: [...carried.assets],
+      tokens: [...carried.tokens],
+      presets: [...carried.presets]
+    },
     used: [...ctx.used]
   };
 }
@@ -376,7 +381,7 @@ interface Ctx {
   from: string;
   /** The picked item whose needs are being brought, as the author knows it. */
   item?: string;
-  carried: { components: Set<string>; assets: Set<string>; tokens: Set<string> };
+  carried: { components: Set<string>; assets: Set<string>; tokens: Set<string>; presets: Set<string> };
   picked: ReadonlySet<string>;
   /** The library media the picked items use, whether the site had them already or they came with the items. */
   used: Set<string>;
@@ -757,6 +762,7 @@ function takePreset(ctx: Ctx, id: string): StylePreset | undefined {
       `${quoted(ctx.item ?? ctx.from)} uses the style preset ${quoted(src.name)}, and this site has the most style presets it can keep (${MAX_STYLE_PRESETS}). Remove one first.`
     );
   ctx.next.tokens.stylePresets = { ...sitePresets(ctx.next.tokens), [id]: clone(src) };
+  ctx.carried.presets.add(id);
   return src;
 }
 

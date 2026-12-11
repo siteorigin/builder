@@ -426,7 +426,8 @@ function needed(carried?: VariationCarried): string[] {
   return [
     ...(carried?.components ?? []).map((n) => `the “${n}” component`),
     ...(carried?.media ?? []).map((n) => `“${n}” from the media library`),
-    ...(carried?.styles ?? []).map((n) => `the “${n}” style`)
+    ...(carried?.styles ?? []).map((n) => `the “${n}” style`),
+    ...(carried?.presets ?? []).map((n) => `the “${n}” style preset`)
   ];
 }
 
