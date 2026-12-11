@@ -24,7 +24,7 @@ import { namesSvgIcon } from '@shared/asset-icons';
 import { isShopifyConnection } from '@shared/shopify/connection';
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
-import { basename, dirname, join, sep } from 'node:path';
+import { basename, dirname, join, relative, sep } from 'node:path';
 import type { ComponentDefinition, NodeTree, ProjectState } from '@shared/types';
 import { MIN_SECRET_LENGTH } from '@shared/sources';
 import { siteTheme } from '@catalogue/index';
@@ -507,12 +507,11 @@ export interface ScheduledPublication {
   cli: string | null;
 }
 
-/**
- * A library file's path in static/assets/ as the app names one (lowercase ASCII letters, digits, `.`, `_` and `-`, in
- * the folder itself): one held back goes to the same path below draft-assets/, and one a record edited by hand spells
- * otherwise is never moved.
- */
-const heldLibraryPath = (f: unknown): f is string => typeof f === 'string' && /^static\/assets\/[a-z0-9][a-z0-9._-]*$/.test(f);
+/** A library file's path in static/assets/ by plain names: one held back goes to the same path below draft-assets/. */
+const heldLibraryPath = (f: unknown): f is string =>
+  typeof f === 'string' &&
+  f.startsWith('static/assets/') &&
+  f.split('/').every((p) => p !== '' && p !== '.' && p !== '..' && !/[\\:\0]/.test(p));
 
 /**
  * The library files in static/assets/ (originals and copies) that the scheduled entries `approved` keeps call for and
@@ -551,37 +550,35 @@ function externalIdsOf(state: ProjectState, approved: ProjectState): Record<stri
 async function carryScheduled(
   dir: string,
   waiting: ReadonlySet<string>,
-  used: ReadonlySet<string>,
   scheduled: ScheduledPublication,
   externalIds: Record<string, string>,
   at: number,
   day: string
 ): Promise<{ extra: string[] } | { taken: string }> {
   const extra: string[] = [];
-  const present = async (rels: readonly string[]) => {
-    const there = await Promise.all(
-      rels.map((rel) =>
-        fs.lstat(join(dir, rel)).then(
-          () => true,
-          () => false
-        )
-      )
-    );
-    return rels.filter((_, i) => there[i]);
-  };
-  const staying = await present([...used].filter((rel) => !waiting.has(rel)));
+  // Every file in the library's folder, before anything moves: a disk that ignores case or Unicode form can find one by
+  // a waiting path's other spelling of it, and a move that takes away any but the one it names stops the publication.
+  const files = async () =>
+    (await fs.readdir(join(dir, 'static/assets'), { recursive: true, withFileTypes: true }).catch(() => []))
+      .filter((e) => e.isFile())
+      .map((e) => relative(dir, join(e.parentPath, e.name)).split(sep).join('/'));
+  const before = await files();
+  const there = new Set(before);
   for (const rel of [...waiting].sort()) {
     const from = join(dir, rel);
     const st = await fs.lstat(from).catch(() => null);
-    if (!st?.isFile()) continue;
+    if (!st?.isFile()) {
+      // There before anything moved: an earlier waiting path took it.
+      if (there.has(rel)) return { taken: rel };
+      continue;
+    }
     const held = `${DRAFT_ASSETS_DIR}/${rel.slice('static/assets/'.length)}`;
     await fs.mkdir(dirname(join(dir, held)), { recursive: true });
     await fs.rename(from, join(dir, held));
     extra.push(held);
   }
-  // A file the website uses that is gone was one of them under another spelling.
-  const kept = new Set(await present(staying));
-  const taken = staying.find((rel) => !kept.has(rel));
+  const after = new Set(await files());
+  const taken = before.find((rel) => !waiting.has(rel) && !after.has(rel));
   if (taken !== undefined) return { taken };
   // The documents as the script reads them back.
   const docs = await readState(dir);
@@ -786,11 +783,11 @@ export async function projectPublication(
   await writePublicationDocs(dir, approved ?? projected);
   await leaveOutSyncScript(dir);
   const scheduledFiles = approved
-    ? await carryScheduled(dir, waiting, used, scheduled!, externalIdsOf(state, approved), at, day ?? thisDay())
+    ? await carryScheduled(dir, waiting, scheduled!, externalIdsOf(state, approved), at, day ?? thisDay())
     : { extra: [] };
   if ('taken' in scheduledFiles)
     return stop(
-      `${basename(scheduledFiles.taken)}, which the website uses, is the same file on this computer as one a scheduled entry shows, its name spelled another way, so the scheduled entry's files could not be held back until its time. Replace ${basename(scheduledFiles.taken)} in Assets, then prepare the publication again.`
+      `${basename(scheduledFiles.taken)} is the same file on this computer as another file in the website's library, its name spelled another way, so the scheduled entries' files could not be held back until their time. Replace ${basename(scheduledFiles.taken)} in Assets, then prepare the publication again.`
     );
   const { extra } = scheduledFiles;
   // The sample pictures' notice the library as shipped calls for (#3803), before the README that names it.

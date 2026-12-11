@@ -644,8 +644,12 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
     writeFileSync(join(dir, 'siteorigin/assets.json'), JSON.stringify(assets, null, 2));
     mkdirSync(join(dir, 'static/escape'), { recursive: true });
     writeFileSync(join(dir, 'static/escape/kiln-99999999.svg'), KILN_SVG);
+    // While one named by hand otherwise, in capitals, waits with its post as the app's own do.
+    assets.assets.poster = image('poster', 'Poster', 'static/assets/Poster-13131313.svg', KILN_SVG);
+    writeFileSync(join(dir, 'siteorigin/assets.json'), JSON.stringify(assets, null, 2));
+    writeFileSync(join(dir, 'static/assets/Poster-13131313.svg'), KILN_SVG);
     const entry = join(dir, 'siteorigin/collections/posts/entries/en_wheel.json');
-    writeFileSync(entry, JSON.stringify({ ...JSON.parse(readFileSync(entry, 'utf8')), excerpt: 'escape' }, null, 2));
+    writeFileSync(entry, JSON.stringify({ ...JSON.parse(readFileSync(entry, 'utf8')), excerpt: 'escape', title: 'poster' }, null, 2));
     const { c, repo } = await open(dir);
     await repo.init();
     expect(await c.preparePublication()).toMatchObject({ ok: true });
@@ -653,25 +657,30 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
     const files = [...tree(await checkout(repo)).keys()];
     expect(files.filter((rel) => rel.includes('kiln-99999999'))).toEqual(['static/escape/kiln-99999999.svg']);
     expect(files).toEqual(
-      expect.arrayContaining(['siteorigin/draft-assets/kiln-33333333.svg', 'siteorigin/draft-assets/wheel-55555555.svg'])
+      expect.arrayContaining([
+        'siteorigin/draft-assets/kiln-33333333.svg',
+        'siteorigin/draft-assets/wheel-55555555.svg',
+        'siteorigin/draft-assets/Poster-13131313.svg'
+      ])
     );
+    expect(files.filter((rel) => rel.includes('13131313'))).toEqual(['siteorigin/draft-assets/Poster-13131313.svg']);
   });
 
-  it('never takes away a file the website uses that a scheduled post’s file is on a disk that ignores case', async () => {
+  it('never takes away a file of the website’s that a scheduled post’s file is on a disk that ignores case', async () => {
     const at = Date.now() + 30 * 86_400_000;
     const dir = await project(at);
     const assets = JSON.parse(readFileSync(join(dir, 'siteorigin/assets.json'), 'utf8'));
-    // The app's own spelling of the path of a picture the published post shows, which was named by hand in capitals.
-    assets.assets.logo = image('logo', 'Logo', 'static/assets/LOGO-12121212.svg', KILN_SVG);
+    // A file put in the library's folder by hand, in capitals, and the app's own spelling of it for a scheduled post.
     assets.assets.shout = image('shout', 'Shout', 'static/assets/logo-12121212.svg', KILN_SVG);
     writeFileSync(join(dir, 'siteorigin/assets.json'), JSON.stringify(assets, null, 2));
     writeFileSync(join(dir, 'static/assets/LOGO-12121212.svg'), KILN_SVG);
-    const set = (id: string, fields: Record<string, string>) => {
+    const set = (id: string, excerpt: string) => {
       const entry = join(dir, `siteorigin/collections/posts/entries/${id}.json`);
-      writeFileSync(entry, JSON.stringify({ ...JSON.parse(readFileSync(entry, 'utf8')), ...fields }, null, 2));
+      writeFileSync(entry, JSON.stringify({ ...JSON.parse(readFileSync(entry, 'utf8')), excerpt }, null, 2));
     };
-    set('en_open', { featuredImage: 'logo' });
-    set('en_kiln', { excerpt: 'shout' });
+    // The published post loads it.
+    set('en_open', 'See /assets/LOGO-12121212.svg');
+    set('en_kiln', 'shout');
     const oneFile = existsSync(join(dir, 'static/assets/logo-12121212.svg'));
     const { c, repo } = await open(dir);
     await repo.init();
@@ -680,7 +689,7 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
       // The two are one file here: holding one back would take the other off the website, so nothing is published.
       expect(result).toMatchObject({
         ok: false,
-        message: expect.stringContaining('LOGO-12121212.svg, which the website uses, is the same file')
+        message: expect.stringContaining('LOGO-12121212.svg is the same file on this computer as another file')
       });
       expect(await repo.listCommits(PUBLISH_BRANCH, 1).catch(() => [])).toEqual([]);
     } else {
