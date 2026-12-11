@@ -141,10 +141,11 @@ export async function sha256(file: string): Promise<string> {
 }
 
 /**
- * What an editor adds to a file's name for its copy: a backup (Emacs's numbered `.~1~` among them), a swap file (Vim's
- * `.swp` to `.swa`), an autosave.
+ * What an editor adds to a file's name for its copy: a backup (Emacs's numbered `.~1~` among them), a swap or undo file
+ * (Vim's `.swp` to `.swa` and `.un~`, Kate's `.kate-swp`), what nano saves as it is cut off (`.save`, `.save.1`),
+ * JetBrains' safe-write copies (`___jb_tmp___`), an autosave.
  */
-const EDITOR_SUFFIX = /(\.~\d+~|~|#|\.(bak|old|orig|sw[a-p]|tmp|sav))+$/i;
+const EDITOR_SUFFIX = /(\.~\d+~|\.un~|~|#|___jb_(tmp|old)___|\.kate-swp|\.save(\.\d+)?|\.(bak|old|orig|sw[a-p]|tmp|sav))+$/i;
 
 /**
  * Whether `name` is what an editor leaves of a private file (isPrivateFileName): `.env~`, `client.pem.bak`, Emacs's
