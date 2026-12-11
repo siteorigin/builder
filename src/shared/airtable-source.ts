@@ -9,7 +9,7 @@ const BASE_ID = /^app[A-Za-z0-9]{14}$/;
 /** A table's ID as Airtable gives it: `tbl` and fourteen letters and digits. */
 const TABLE_ID = /^tbl[A-Za-z0-9]{14}$/;
 /** The most characters a table's name is read with: Airtable keeps them far shorter. */
-export const MAX_AIRTABLE_TABLE = 255;
+const MAX_AIRTABLE_TABLE = 255;
 
 /** The parts of an Airtable link (`airtable.com/app…/tbl…`) that name a base and a table, or null when it is none. */
 function linkParts(text: string): { baseId: string; table?: string } | null {
