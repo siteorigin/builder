@@ -443,6 +443,20 @@ describe.skipIf(!browserInstalled)('marked text of a code component in the previ
         )
       ).toEqual(['Go', 1]);
       await page.keyboard.press('Escape');
+      // An ordinal past the text nodes this text has: the first holding the words.
+      await post('beginTextEdit', {
+        desc: desc('twice'),
+        editId: 'n4',
+        rich: true,
+        from: { nth: 0, place: { text: place.text, caret: place.caret, char: place.char, nth: 5 } }
+      });
+      await expect.poll(() => editable('twice')).toBeTruthy();
+      expect(
+        await frame.evaluate(
+          `(() => { const s = getSelection(); return [s.toString(), [...document.querySelectorAll('#twice b')].indexOf(s.anchorNode.parentElement)]; })()`
+        )
+      ).toEqual(['Go', 0]);
+      await page.keyboard.press('Escape');
     } finally {
       await frame.evaluate(`['nest0', 'outer', 'twice'].forEach((id) => document.getElementById(id)?.remove())`);
     }

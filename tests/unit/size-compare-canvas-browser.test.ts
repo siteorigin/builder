@@ -340,28 +340,18 @@ describe.skipIf(!browserInstalled)('the canvas’s side of Compare sizes (#5380)
     const bind = { ...desc, bind: 'heading' };
     await send(frame, 'rects', { viewport: { width: 390, height: 700, scrollY: 0 } });
     // A field took the keyboard after the double-click was made with it on the page: the edit leaves it there.
+    const pick = JSON.stringify({ size: 'phone', double: true, deep: false, chain: [desc], bind });
     const moved = await page.evaluate(
-      ({ pick }) => {
-        const field = document.createElement('input');
-        field.id = 'moved-on';
-        document.body.append(field);
-        field.focus();
-        const taken = (globalThis as unknown as { comparePick(p: unknown): boolean }).comparePick({ ...pick, focus: document.body });
-        return { taken, still: document.activeElement === field };
-      },
-      { pick: { size: 'phone', double: true, deep: false, chain: [desc], bind } }
+      `(() => { const field = document.createElement('input'); field.id = 'moved-on'; document.body.append(field); field.focus(); const taken = window.comparePick({ ...${pick}, focus: document.body }); return { taken, still: document.activeElement === field }; })()`
     );
     expect(moved).toEqual({ taken: true, still: true });
     await settle();
     expect(await sent('beginTextEdit')).toEqual([]);
     // Made with the keyboard where it still is: the edit begins.
-    const kept = await page.evaluate(
-      ({ pick }) => (globalThis as unknown as { comparePick(p: unknown): boolean }).comparePick({ ...pick, focus: document.activeElement }),
-      { pick: { size: 'phone', double: true, deep: false, chain: [desc], bind } }
-    );
+    const kept = await page.evaluate(`window.comparePick({ ...${pick}, focus: document.activeElement })`);
     expect(kept).toBe(true);
     await expect.poll(() => sent('beginTextEdit')).toHaveLength(1);
-    await page.evaluate(() => document.getElementById('moved-on')?.remove());
+    await page.evaluate("document.getElementById('moved-on')?.remove()");
   });
 
   it('lets a double-click’s waiting edit go once another press comes, or the canvas never gets to that width', async () => {

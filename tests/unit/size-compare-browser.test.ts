@@ -510,8 +510,9 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     await page.keyboard.up('Alt');
     await poll(async () => (await picks()).at(-1)).toEqual({ size: 'phone', double: false, deep: true, at });
     // The pages themselves take no pointer, and nothing reached the desktop's.
-    for (const el of await page.locator('.size-compare iframe').all())
-      expect(await el.evaluate((e) => e.ownerDocument.defaultView!.getComputedStyle(e).pointerEvents)).toBe('none');
+    expect(
+      await page.evaluate("[...document.querySelectorAll('.size-compare iframe')].map((e) => getComputedStyle(e).pointerEvents)")
+    ).toEqual(Array(3).fill('none'));
     expect((await insides())[0].got).toEqual(['mode:preview']);
   });
 
@@ -561,6 +562,14 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     await phoneInside.evaluate('window.__release()');
     await page.waitForTimeout(150);
     expect((await picks()).map((p) => p.size)).toEqual(['tablet']);
+    // Where focus was is taken as the press is made: a field focused while the page answers is not it.
+    await phoneInside.evaluate('window.__hold = true');
+    await page.mouse.click(phone.x + 20, phone.y + 24);
+    await page.evaluate("(() => { const f = document.createElement('input'); f.id = 'meanwhile'; document.body.append(f); f.focus(); })()");
+    await phoneInside.evaluate('window.__release()');
+    await poll(async () => (await picks()).map((p) => p.size)).toEqual(['tablet', 'phone']);
+    expect(await page.evaluate("window.__picks.at(-1).focus === document.body && document.activeElement.id === 'meanwhile'")).toBe(true);
+    await page.evaluate("document.getElementById('meanwhile').remove()");
     // Asked, then Preview and back to Edit before the answer: the press was made before, and is let go.
     await phoneInside.evaluate('window.__hold = true');
     await page.mouse.click(phone.x + 20, phone.y + 24);
@@ -569,10 +578,10 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     await set({ mode: 'edit' });
     await phoneInside.evaluate('window.__release()');
     await page.waitForTimeout(150);
-    expect((await picks()).map((p) => p.size)).toEqual(['tablet']);
+    expect((await picks()).map((p) => p.size)).toEqual(['tablet', 'phone']);
     // A press answered in its turn is handed on.
     await page.mouse.click(phone.x + 20, phone.y + 24);
-    await poll(async () => (await picks()).map((p) => p.size)).toEqual(['tablet', 'phone']);
+    await poll(async () => (await picks()).map((p) => p.size)).toEqual(['tablet', 'phone', 'phone']);
   });
 
   it('outlines the canvas’s selection where each size shows it, at that size’s scale, and none where it is hidden', async () => {
@@ -590,10 +599,10 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     expect(await outlines('phone').count()).toBe(0);
     for (const size of ['desktop', 'tablet']) {
       const scale = await scaleOf(size);
-      const at = await outlines(size).evaluate((e: HTMLElement) =>
-        [e.style.left, e.style.top, e.style.width, e.style.height].map(parseFloat)
+      const at = await page.evaluate(
+        `[...document.querySelectorAll('.size-compare-card[data-size="${size}"] .size-compare-selected')].map((e) => [e.style.left, e.style.top, e.style.width, e.style.height].map(parseFloat))`
       );
-      expect(at).toEqual([10, 20, 200, 40].map((n) => expect.closeTo(n * scale, 3)));
+      expect(at).toEqual([[10, 20, 200, 40].map((n) => expect.closeTo(n * scale, 3))]);
     }
     // Nothing selected: the outlines go.
     await share(null);
