@@ -267,6 +267,32 @@
   .themes-stage .np-preview:not([data-aside]) > .np-details[data-open] {
     padding-bottom: 14px;
   }
+  /* Beside the rail and the finder the bar keeps one line of slots: the styles, their chips wrapping in their own room, then Design details on the
+     first row's end, where it stays whatever the styles are and however many rows they take. */
+  .themes-view.embedded .themes-stage .np-preview:not([data-aside]) .np-details-bar {
+    flex-wrap: nowrap;
+    align-items: flex-start;
+  }
+  .themes-view.embedded .themes-stage .np-preview:not([data-aside]) .np-details-bar > .np-details-styles {
+    flex: 0 1 auto;
+    align-items: flex-start;
+  }
+  .themes-view.embedded .themes-stage .np-preview:not([data-aside]) .np-details-styles > .np-variation {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+  }
+  /* The label on the first row of chips (28px), the trigger (24px) centred on it. */
+  .themes-view.embedded .themes-stage .np-preview:not([data-aside]) .np-details-styles > .np-details-label {
+    flex: none;
+    line-height: 28px;
+  }
+  .themes-view.embedded .themes-stage .np-preview:not([data-aside]) .np-details-bar > .disclosure-trigger {
+    margin-block-start: 2px;
+  }
+  /* The note's first line on the chips' first row (28px tall, 16px lines). */
+  .themes-view.embedded .themes-stage .np-preview:not([data-aside]) .np-details-bar > .np-details-note {
+    padding-block-start: 6px;
+  }
   /* The note on when the theme downloads takes the room left between the styles and Design details, wrapping in it,
      so the trigger keeps the bar's end on the bar's one line. */
   .themes-stage .np-preview:not([data-aside]) .np-details-bar > .np-details-note {
@@ -274,13 +300,39 @@
     min-inline-size: 16ch;
     text-align: start;
   }
-  /* Without the details beside it the bar's page and device follow the name, never squeezing it: the name is what is on
-     show, and it is cut only past a long name's worth. */
+  /* Without the details beside it the bar's page and device follow the name, and keep their own width: it is the name
+     that yields, cut only past a long name's worth, never the controls, which would be drawn over each other. */
   .themes-view.embedded .np-preview:not([data-aside]) > .np-stage-bar.themes-bar {
-    grid-template-columns: minmax(0, max-content) minmax(0, 1fr) max-content;
+    grid-template-columns: minmax(0, var(--stage-start-w)) max-content minmax(0, 1fr) max-content;
+    /* The way back and a name up to its cut: the page and the devices start at one place from one design to the next,
+       wherever there is room for it. */
+    --stage-start-w: 360px;
+  }
+  .themes-view.embedded .np-preview:not([data-aside]) > .np-stage-bar.themes-bar > .np-stage-end {
+    grid-column: 4;
   }
   .themes-view.embedded .np-preview:not([data-aside]) .np-stage-name {
     max-inline-size: 240px;
+  }
+  /* In Welcome's pane, too narrow for one row (DesignPreview's STACKED_BAR): the way back and the name on the first, then the page and the
+     devices at its start and the action at its end on the second, in the order they are tabbed through. */
+  .themes-view.embedded .themes-stage .np-preview > .np-stage-bar.themes-bar[data-stacked] {
+    grid-template-columns: max-content minmax(0, 1fr) max-content;
+    row-gap: 8px;
+  }
+  .themes-view.embedded .themes-stage .np-preview > .np-stage-bar.themes-bar[data-stacked] > .np-stage-start {
+    grid-column: 1 / -1;
+  }
+  .themes-view.embedded .themes-stage .np-preview > .np-stage-bar.themes-bar[data-stacked] > .np-stage-controls {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .themes-view.embedded .themes-stage .np-preview > .np-stage-bar.themes-bar[data-stacked] > .np-stage-end {
+    grid-column: 3;
+    grid-row: 2;
+  }
+  .themes-view.embedded .themes-stage .np-preview > .np-stage-bar.themes-bar[data-stacked] .np-stage-name {
+    max-inline-size: none;
   }
   /* An install of the previewed theme on its own (#5148): how far it has got, or why it failed, before the actions. */
   .themes-foot-status {
@@ -384,14 +436,10 @@
     padding-top: 0;
   }
   /* Beside the rail and the finder the gallery is narrow: its cards come down to Home's size, three across rather than
-     two oversized ones, so a screen shows as many designs as Home's row does. */
-  .themes-view.embedded .themes-body {
-    container: themes-body / inline-size;
-  }
-  @container themes-body (max-width: 860px) {
-    .themes-view.embedded .themes-content {
-      --design-card-min: 196px;
-    }
+     two oversized ones, so a screen shows as many designs as Home's row does. Wider, a card is never under a fifth of
+     the row (its four 12px gaps aside), so the gallery only ever gains a column as it widens, up to five. */
+  .themes-view.embedded .themes-content {
+    --design-card-min: max(196px, (100% - 48px) / 5);
   }
 
   .themes-view.embedded .themes-title {

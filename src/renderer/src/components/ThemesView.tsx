@@ -56,8 +56,12 @@ import './ThemesView.css';
 
 /** What the gallery says when the design being looked at went (its theme removed, or the catalogue out of reach). */
 const LOST_DESIGN = 'The design you were looking at is no longer available.';
-/** The narrowest an embedded view keeps a preview's details beside its stage. */
-const ROOMY_PREVIEW = 960;
+/**
+ * The narrowest an embedded view keeps a preview's details beside its stage: their 340px and a stage of 1060px, as
+ * wide as a laptop's folded stage, so a laptop's window gives the stage the whole pane and folds the details under it,
+ * and hiding the finder there never brings them back beside a stage narrower than the one it had.
+ */
+const ROOMY_PREVIEW = 1400;
 
 /**
  * What the gallery offers, in a sentence under its heading: how many designs from which themes, and what opening one
@@ -168,7 +172,7 @@ export function ThemesView({
   const [lost, setLost] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   // A preview has its details beside the stage while the view is wide enough for both; narrower (a place on Welcome beside
-  // the rail and the finder) they fold under it, so the stage keeps the width a design is judged at.
+  // the rail and the finder, on a laptop) they fold under it, so the stage keeps the width a design is judged at.
   const [roomy, setRoomy] = useState(true);
   useLayoutEffect(() => {
     const el = ref.current;
