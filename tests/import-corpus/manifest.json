@@ -1,0 +1,63 @@
+{
+  "suites": {
+    "wordpress-theme-test-data": {
+      "repo": "WordPress/theme-test-data",
+      "commit": "b47acf980696897936265182cb684dca648476c7",
+      "license": "none",
+      "use": "download"
+    }
+  },
+  "files": [
+    {
+      "suite": "wordpress-theme-test-data",
+      "path": "themeunittestdata.wordpress.xml",
+      "sha256": "457aace6ec93cf77369bbcc6158996e52da8798bd5e39c83d58dfab9b50d64fa",
+      "reader": "wxr",
+      "expect": {
+        "posts": 58,
+        "pages": 21,
+        "pictures": 0,
+        "missingPictures": 389,
+        "skipped": ["18 menu items: they are in no menu the import can bring."]
+      }
+    },
+    {
+      "suite": "wordpress-theme-test-data",
+      "path": "64-block-test-data.xml",
+      "sha256": "59e0eefd78087740f7ee98253666a7697ad57e1f2e7a80f6b8d74ae397072aea",
+      "reader": "wxr",
+      "expect": {
+        "posts": 61,
+        "pages": 1,
+        "pictures": 0,
+        "missingPictures": 164,
+        "skipped": ["1 other item (“Navigation”): only posts and pages are imported."]
+      }
+    },
+    {
+      "suite": "wordpress-theme-test-data",
+      "path": "theme-preview.xml",
+      "sha256": "1d9a0778e2fcb08a4efc1f7afdc32e268210e19c3f180d4eebe4a019f6521a5f",
+      "reader": "wxr",
+      "known": { "reimportDuplicates": 5559 },
+      "expect": {
+        "posts": 7,
+        "pages": 0,
+        "pictures": 0,
+        "missingPictures": 1,
+        "skipped": []
+      }
+    },
+    {
+      "path": "tests/unit/fixtures/posts-import/wordpress/export.xml",
+      "reader": "wxr",
+      "expect": {
+        "posts": 3,
+        "pages": 1,
+        "pictures": 0,
+        "missingPictures": 5,
+        "skipped": ["1 post (“Old post”) in the trash or never started."]
+      }
+    }
+  ]
+}
