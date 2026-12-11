@@ -155,6 +155,25 @@ describe('what a whole-site draft rewrites', () => {
     expect(job.fields.some((f) => f.prop === 'items')).toBe(false);
   });
 
+  it('leaves a list of figures with its words, though its values aren’t text', () => {
+    const s = business();
+    const { node } = named(s, 'Contact', 'contact.details');
+    const items = node.props.items as Array<Record<string, unknown>>;
+    node.props.items = items.map((it, i) => ({ ...it, value: i + 12 }));
+    s.manifest.starterParts = starterPartMarks(s);
+    expect(planSitePersonalization(s).jobs.some((j) => j.nodeId === node.id)).toBe(false);
+  });
+
+  it('leaves a heading that just names its page', () => {
+    const s = studio();
+    const work = named(s, 'Work', 'intro.page').node;
+    expect(work.props.heading).toBe('Work');
+    const fields = planSitePersonalization(s)
+      .jobs.filter((j) => j.nodeId === work.id)
+      .flatMap((j) => j.fields);
+    expect(fields.some((f) => f.prop === 'heading')).toBe(false);
+  });
+
   it('leaves a rich text with bold or other marks, which plain new words would lose', () => {
     const s = business();
     const { node } = named(s, 'Home', 'content.media');

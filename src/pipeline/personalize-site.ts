@@ -95,11 +95,13 @@ function plainParagraphs(v: unknown): string[] | null {
   return out.length ? out : null;
 }
 
-/** An item's text, when it is text. */
-const itemText = (it: unknown, field: string): string => {
-  const v = it && typeof it === 'object' ? (it as Record<string, unknown>)[field] : undefined;
-  return typeof v === 'string' ? v : '';
-};
+/** An item's field, as stored. */
+const itemValue = (it: unknown, field: string): unknown =>
+  it && typeof it === 'object' ? (it as Record<string, unknown>)[field] : undefined;
+
+/** A contact row's value: empty, or a sample contact detail or the sample hours. A figure, of any type, is not one. */
+const contactValue = (v: unknown): boolean =>
+  v === undefined || v === '' || (typeof v === 'string' && (holdsSampleContact(v.trim()) || v.trim() === SAMPLE_CONTACT.hours));
 
 /**
  * A section whose words are facts only the author has: one of its lists holds quotes, names, figures or questions.
@@ -116,10 +118,8 @@ function factBound(n: InstanceNode, def: ComponentDefinition): boolean {
     const contactRows =
       facts.length === 1 &&
       facts[0] === 'value' &&
-      list.every((it) => {
-        const v = itemText(it, 'value').trim();
-        return !v || holdsSampleContact(v) || v === SAMPLE_CONTACT.hours;
-      });
+      list.every((it) => contactValue(itemValue(it, 'value'))) &&
+      list.some((it) => typeof itemValue(it, 'value') === 'string' && itemValue(it, 'value') !== '');
     return !contactRows;
   });
 }
@@ -252,10 +252,13 @@ export function planSitePersonalization(state: ProjectState): SitePlan {
       skipped.edited++;
       continue;
     }
-    // Every placement in the part, however deep: a section may be an element holding placements.
+    // Every placement in the part, however deep (a section may be an element holding placements), that the website
+    // shows: one in a slot its section never shows has no say.
     const roots = at.roots.map((id) => ({ id, nodes: under(at.tree, id) }));
+    const shown = new Set(contentOf(at.tree).content.map((c) => c.nodeId));
     const placed = roots.flatMap((r) =>
       [...r.nodes].flatMap((id) => {
+        if (id !== r.id && !shown.has(id)) return [];
         const n = own(at.tree.nodes, id);
         const def = n?.kind === 'instance' ? own(state.components, n.definitionId) : undefined;
         return n?.kind === 'instance' && def ? [{ n, def }] : [];
