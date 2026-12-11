@@ -7,8 +7,9 @@
 import type { Collection, CollectionKind, EntryDoc, ProjectState, SiteRedirect } from './types';
 import { isDeviceName, numberedSlug, slugify, validateRoute, validateSegment } from './routes';
 import { addressesLeft } from './published';
-import { instantMs } from './dates';
-import { scheduleNow } from './generation-day';
+import { isScheduledEntry, scheduleClock, scheduleNow } from './generation-day';
+
+export { isScheduledEntry, scheduleClock, schedulesEntries } from './generation-day';
 
 /** A collection's ID and folder name: a lowercase slug ("posts", "case-studies"). */
 export const COLLECTION_ID_RE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
@@ -315,34 +316,6 @@ export function siteEntries(state: ProjectState): SiteEntry[] {
  */
 export function isDraftEntry(entry: EntryDoc, now: number = scheduleNow()): boolean {
   return entry.draft !== false || isScheduledEntry(entry, now);
-}
-
-/**
- * Is the entry out of drafts but scheduled for later than `now` (#5504)? One whose stored time names no moment is held
- * back too, until it is scheduled again: a time that can't be read never arrives.
- */
-export function isScheduledEntry(entry: Pick<EntryDoc, 'draft' | 'publishAt'>, now: number = scheduleNow()): boolean {
-  if (entry.draft !== false || entry.publishAt === undefined) return false;
-  const at = instantMs(entry.publishAt);
-  return at === undefined || at > now;
-}
-
-/**
- * Which of the project's scheduled entries are on the website as of `now` (#5504), in one string: the entries out of
- * drafts whose time has come, by ID. What is made from the project for a moment is made again once it changes, as
- * for a new day (generator/cache.ts, the files the session last wrote, the record a reopening takes them from). Empty
- * while no entry out of drafts is scheduled, so a project that schedules nothing never sees it change.
- */
-export function scheduleClock(state: ProjectState, now: number = scheduleNow()): string {
-  const come: string[] = [];
-  for (const c of Object.values(state.collections ?? {})) {
-    const entries = c && typeof c === 'object' && c.entries && typeof c.entries === 'object' ? c.entries : {};
-    for (const e of Object.values(entries)) {
-      if (!e || typeof e !== 'object' || e.draft !== false || e.publishAt === undefined) continue;
-      if (!isScheduledEntry(e, now)) come.push(e.id);
-    }
-  }
-  return come.sort().join(',');
 }
 
 /**

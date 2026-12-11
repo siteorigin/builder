@@ -3,8 +3,8 @@
  * listing entries by date lists others on another day, so what validation keeps is made again once the day changes.
  * Nothing here reads the generator.
  */
-import type { ProjectState } from './types';
-import { todayDate } from './dates';
+import type { EntryDoc, ProjectState } from './types';
+import { instantMs, todayDate } from './dates';
 
 /** The day the generator run in progress lists entries on (inGenerationDay); null outside one. */
 let runDay: string | null = null;
@@ -76,14 +76,56 @@ export function generationDay(state: ProjectState): string {
 
 /**
  * One value for each state, worked out once for the day it is listed on (generationDay) and again on another, when an
- * index listing entries by date (#4227) lists other entries: for what reads a state's archive pages or lists.
+ * index listing entries by date (#4227) lists other entries, or once a scheduled entry's time has come (#5504): for
+ * what reads a state's archive pages or lists.
  */
 export function eachStateDay<V>(): (state: ProjectState, compute: () => V) => V {
   const known = new WeakMap<ProjectState, { day: string; value: V }>();
   return (state, compute) => {
-    const day = generationDay(state);
+    // And for the scheduled entries on the website (#5504): a list shows one once its time has come.
+    const day = `${generationDay(state)} ${scheduleClock(state)}`;
     let hit = known.get(state);
     if (hit?.day !== day) known.set(state, (hit = { day, value: compute() }));
     return hit.value;
   };
+}
+
+/**
+ * Is the entry out of drafts but scheduled for later than `now` (#5504)? One whose stored time names no moment is held
+ * back too, until it is scheduled again: a time that can't be read never arrives. Kept here, beside the moment it is
+ * read at, so what is kept for a day is kept for a moment too (eachStateDay).
+ */
+export function isScheduledEntry(entry: Pick<EntryDoc, 'draft' | 'publishAt'>, now: number = scheduleNow()): boolean {
+  if (entry.draft !== false || entry.publishAt === undefined) return false;
+  const at = instantMs(entry.publishAt);
+  return at === undefined || at > now;
+}
+
+/** The project's entries out of drafts with a scheduled time, come or not (#5504). */
+function scheduled(state: ProjectState): EntryDoc[] {
+  const out: EntryDoc[] = [];
+  for (const c of Object.values(state.collections ?? {})) {
+    const entries = c && typeof c === 'object' && c.entries && typeof c.entries === 'object' ? c.entries : {};
+    for (const e of Object.values(entries)) if (e && typeof e === 'object' && e.draft === false && e.publishAt !== undefined) out.push(e);
+  }
+  return out;
+}
+
+/** Whether any of the project's entries out of drafts is scheduled (#5504), so what the website is depends on the moment. */
+export function schedulesEntries(state: ProjectState): boolean {
+  return scheduled(state).length > 0;
+}
+
+/**
+ * Which of the project's scheduled entries are on the website as of `now` (#5504), in one string: the entries out of
+ * drafts whose time has come, by ID. What is made from the project for a moment is made again once it changes, as
+ * for a new day (generator/cache.ts, the files the session last wrote, the record a reopening takes them from). Empty
+ * while no entry out of drafts is scheduled, so a project that schedules nothing never sees it change.
+ */
+export function scheduleClock(state: ProjectState, now: number = scheduleNow()): string {
+  return scheduled(state)
+    .filter((e) => !isScheduledEntry(e, now))
+    .map((e) => e.id)
+    .sort()
+    .join(',');
 }

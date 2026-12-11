@@ -102,7 +102,7 @@ describe('the collection entry list (Content’s main pane)', () => {
   it('narrows to published entries or drafts, with counts of what the find leaves', () => {
     const s = site();
     const all = entryListView(s.collections.team, '', 'all', s.collections);
-    expect(all.totals).toEqual({ all: 3, published: 2, drafts: 1 });
+    expect(all.totals).toEqual({ all: 3, published: 2, scheduled: 0, drafts: 1 });
     expect(all.counts).toEqual(all.totals);
     expect(all.showStatus).toBe(true);
     expect(all.filtered).toBe(false);
@@ -112,11 +112,11 @@ describe('the collection entry list (Content’s main pane)', () => {
     expect(drafts.filtered).toBe(true);
     // A find and a filter together: each filter counts only what the find leaves, the totals stay the collection's.
     const found = entryListView(s.collections.team, 'o', 'drafts', s.collections);
-    expect(found.counts).toEqual({ all: 3, published: 2, drafts: 1 });
+    expect(found.counts).toEqual({ all: 3, published: 2, scheduled: 0, drafts: 1 });
     const okafor = entryListView(s.collections.team, 'okafor', 'drafts', s.collections);
     expect(okafor.rows).toEqual([]);
-    expect(okafor.counts).toEqual({ all: 1, published: 1, drafts: 0 });
-    expect(okafor.totals).toEqual({ all: 3, published: 2, drafts: 1 });
+    expect(okafor.counts).toEqual({ all: 1, published: 1, scheduled: 0, drafts: 0 });
+    expect(okafor.totals).toEqual({ all: 3, published: 2, scheduled: 0, drafts: 1 });
     // A find alone narrows the list: the filter stays offered by the collection's drafts, not the ones found.
     const okaforAll = entryListView(s.collections.team, 'okafor', 'all', s.collections);
     expect(okaforAll).toMatchObject({ filtered: true, showStatus: true });
@@ -124,7 +124,7 @@ describe('the collection entry list (Content’s main pane)', () => {
     // "ana" finds Ana and Cleo (a Studio Manager); Drafts keeps Cleo, counting both found.
     const anaDrafts = entryListView(s.collections.team, 'ana', 'drafts', s.collections);
     expect(ids(anaDrafts)).toEqual(['en_cleo']);
-    expect(anaDrafts.counts).toEqual({ all: 2, published: 1, drafts: 1 });
+    expect(anaDrafts.counts).toEqual({ all: 2, published: 1, scheduled: 0, drafts: 1 });
   });
 
   it('offers the status filter only to a collection with drafts, or while one is chosen', () => {
@@ -136,17 +136,21 @@ describe('the collection entry list (Content’s main pane)', () => {
 
   it('says how many entries and drafts a collection holds, by its own noun', () => {
     const s = site();
-    expect(entryListCountLine(s.collections.team, { all: 3, published: 2, drafts: 1 })).toBe('3 team members, including 1 draft');
-    expect(entryListCountLine(s.collections.team, { all: 5, published: 2, drafts: 3 })).toBe('5 team members, including 3 drafts');
-    expect(entryListCountLine(s.collections.team, { all: 1, published: 1, drafts: 0 })).toBe('1 team member');
-    expect(entryListCountLine(s.collections.posts, { all: 2, published: 0, drafts: 2 })).toBe('2 posts, all drafts');
-    expect(entryListCountLine(s.collections.posts, { all: 1, published: 0, drafts: 1 })).toBe('1 post, a draft');
-    expect(entryListCountLine(s.collections.posts, { all: 0, published: 0, drafts: 0 })).toBe('0 posts');
+    expect(entryListCountLine(s.collections.team, { all: 3, published: 2, scheduled: 0, drafts: 1 })).toBe(
+      '3 team members, including 1 draft'
+    );
+    expect(entryListCountLine(s.collections.team, { all: 5, published: 2, scheduled: 0, drafts: 3 })).toBe(
+      '5 team members, including 3 drafts'
+    );
+    expect(entryListCountLine(s.collections.team, { all: 1, published: 1, scheduled: 0, drafts: 0 })).toBe('1 team member');
+    expect(entryListCountLine(s.collections.posts, { all: 2, published: 0, scheduled: 0, drafts: 2 })).toBe('2 posts, all drafts');
+    expect(entryListCountLine(s.collections.posts, { all: 1, published: 0, scheduled: 0, drafts: 1 })).toBe('1 post, a draft');
+    expect(entryListCountLine(s.collections.posts, { all: 0, published: 0, scheduled: 0, drafts: 0 })).toBe('0 posts');
   });
 
   it('says what a find or filter that leaves nothing asked for, and offers the way back that keeps the rest', () => {
     const s = site();
-    const none = { all: 0, published: 0, drafts: 0 };
+    const none = { all: 0, published: 0, scheduled: 0, drafts: 0 };
     // Nothing anywhere: the find goes, the filter stays.
     expect(entryListNoMatch(s.collections.team, ' zed ', 'all', none)).toEqual({
       text: 'No team members match “zed”.',
@@ -157,11 +161,11 @@ describe('the collection entry list (Content’s main pane)', () => {
       action: { label: 'Clear find', to: 'unfind' }
     });
     // Matches under another status: they are shown, the find stays.
-    expect(entryListNoMatch(s.collections.team, 'okafor', 'drafts', { all: 1, published: 1, drafts: 0 })).toEqual({
+    expect(entryListNoMatch(s.collections.team, 'okafor', 'drafts', { all: 1, published: 1, scheduled: 0, drafts: 0 })).toEqual({
       text: 'No draft team members match “okafor”, but 1 published team member does.',
       action: { label: 'Show all matches', to: 'all' }
     });
-    expect(entryListNoMatch(s.collections.team, 'ana', 'published', { all: 2, published: 0, drafts: 2 }).text).toBe(
+    expect(entryListNoMatch(s.collections.team, 'ana', 'published', { all: 2, published: 0, scheduled: 0, drafts: 2 }).text).toBe(
       'No published team members match “ana”, but 2 draft team members do.'
     );
     // A filter alone: the whole collection.
@@ -174,14 +178,14 @@ describe('the collection entry list (Content’s main pane)', () => {
   it('announces what a find or filter shows, and the whole list once neither narrows it', () => {
     const s = site();
     const team = s.collections.team;
-    const none = { all: 0, published: 0, drafts: 0 };
+    const none = { all: 0, published: 0, scheduled: 0, drafts: 0 };
     expect(entryListAnnouncement(team, '', 'all', none, 3, 3, false)).toBe('');
     expect(entryListAnnouncement(team, 'arch', 'all', none, 3, 7, true)).toBe('3 team members match “arch”');
     expect(entryListAnnouncement(team, 'arch', 'drafts', none, 1, 7, true)).toBe('1 draft team member matches “arch”');
     expect(entryListAnnouncement(team, '', 'published', none, 5, 7, true)).toBe('5 published team members');
     expect(entryListAnnouncement(team, 'zebra', 'all', none, 0, 7, true)).toBe('No team members match “zebra”.');
     // Matches under another status are said, as the no-match block says them: never a find that failed.
-    expect(entryListAnnouncement(team, 'okafor', 'drafts', { all: 1, published: 1, drafts: 0 }, 0, 7, true)).toBe(
+    expect(entryListAnnouncement(team, 'okafor', 'drafts', { all: 1, published: 1, scheduled: 0, drafts: 0 }, 0, 7, true)).toBe(
       'No draft team members match “okafor”, but 1 published team member does.'
     );
     // Cleared: said, so a list put back is never silent.

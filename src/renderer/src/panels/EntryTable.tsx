@@ -809,7 +809,14 @@ export function EntryTable({
     if (!e) return null;
     if (c.kind === 'title') return <Marked text={r.title} words={words} />;
     if (c.kind === 'status')
-      return e.draft !== false ? <span className="badge amber">Draft</span> : <span className="entry-cell-quiet">Published</span>;
+      return e.draft !== false ? (
+        <span className="badge amber">Draft</span>
+      ) : r.scheduled ? (
+        // Out of drafts, but left out of the website until its time (#5504).
+        <span className="badge">Scheduled</span>
+      ) : (
+        <span className="entry-cell-quiet">Published</span>
+      );
     if (c.editor === 'boolean') {
       const on = cellValue(collection, e, c) === true;
       // The box is drawn for the eye; the cell says Yes or No to a screen reader, as it changes with Space.

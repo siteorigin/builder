@@ -220,7 +220,8 @@ describe('the Posts workspace', () => {
     const s = run(scheduledSite(), update('en_kiln', { draft: true, publishedAt: '2027-03-20' }));
     const posts = s.collections.posts;
     const kiln = posts.entries.en_kiln;
-    expect(publishReview(s, posts, kiln, 'post', 'en', '2027-03-09')).toBeNull();
+    // Its review asks only what it is missing, nothing of its date.
+    expect(JSON.stringify(publishReview(s, posts, kiln, 'post', 'en', '2027-03-09'))).not.toMatch(/has not come yet|Publish at/);
     expect(futureDraftNote(kiln, 'post', '2027-03-09')).toBeNull();
     expect(futureDateWarning({ ...kiln, draft: false }, 'post', 'en', '2027-03-09')).toBeNull();
     // Without a time, the date ahead is asked about, and says what holds a post back.

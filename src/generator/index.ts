@@ -44,7 +44,7 @@ import {
   VERCEL_CONFIG_FILE
 } from './host-redirects';
 import { FONT_LICENSES_FILE } from '@shared/fonts';
-import { entryRoute, scheduleClock, siteEntries } from '@shared/collections';
+import { entryRoute, scheduleClock, schedulesEntries, siteEntries } from '@shared/collections';
 import { TODAY_FILE, TODAY_JS } from './today';
 import { SITE_ADDRESS_FILE, siteAddressJs } from './site-address';
 import {
@@ -510,6 +510,25 @@ export function generateLibrary(state: ProjectState, opts: GenerateOptions = {})
   return files;
 }
 
+/** Each state as it is at each moment its scheduled entries are on the website as differently (atMoment). */
+const moments = new WeakMap<ProjectState, Map<string, ProjectState>>();
+
+/**
+ * The state a run generates from at `at` (#5504): for a project that schedules entries, an object of its own for each
+ * set of them on the website (scheduleClock), so what is worked out once for a state object (an entry's neighbours, a
+ * collection's lists) is never kept from a moment with another set. The same documents either way. A project that
+ * schedules nothing is generated as it is.
+ */
+function atMoment(state: ProjectState, at: number): ProjectState {
+  if (!schedulesEntries(state)) return state;
+  const clock = scheduleClock(state, at);
+  let byClock = moments.get(state);
+  if (!byClock) moments.set(state, (byClock = new Map()));
+  let found = byClock.get(clock);
+  if (!found) byClock.set(clock, (found = Object.isFrozen(state) ? Object.freeze({ ...state }) : { ...state }));
+  return found;
+}
+
 /**
  * Generate every derived file. Paths are project-relative with forward slashes. With a `cache` from earlier runs on
  * this project, a file whose inputs are unchanged since then is given back instead of being made again; the result
@@ -520,11 +539,11 @@ export function generateProject(state: ProjectState, opts: GenerateOptions = {},
   // it would lose every style, so nothing is ever written from it.
   if (getTheme(state.site.themeId) === NO_THEME)
     throw new Error(`The theme "${state.site.themeId}" is not installed, so the website can't be generated from the project.`);
-  const site = websiteState(state);
   // One day for the whole run, so every file lists dated entries alike (#4227), even when it runs past midnight.
   const day = opts.today ?? todayDate();
   // One moment too, so every file agrees on which scheduled entries are on the website (#5504), as a time passes during it.
   const at = opts.at ?? scheduleNow();
+  const site = atMoment(websiteState(state), at);
   // Every page's and entry's structured data reads the same documents: the run works them out once (structured-data.ts).
   return inGenerationDay(day, () => inGenerationRun(() => generateFiles(site, opts, day, at, cache)), at);
 }
