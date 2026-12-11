@@ -102,3 +102,22 @@ export function deletedBranchNote(
 /** What a publish says when another design was put on the canvas after it was pressed (#5406). */
 export const DESIGN_CHANGED =
   'The design on the canvas changed before publishing started, so nothing was published. Check it, then publish again.';
+
+/**
+ * What Saved versions says above its form of the design a version saved now holds (#5438): the branch on the canvas,
+ * or that the design there may be one's (canvasMayBeBranch). Null for the main design, which needs no word.
+ */
+export function savingBranchNote(branch: Pick<CanvasBranch, 'title'> | null, maybe: boolean): string | null {
+  if (branch) return `A version saved now holds the design branch ${branchName(branch)}, which the canvas shows.`;
+  return maybe ? 'A version saved now holds the design on the canvas, which may be a design branch’s.' : null;
+}
+
+/**
+ * What a saved version's review says of the design restoring it changes (#5438): the branch on the canvas, in place,
+ * with the chat left on the conversation it has open. Null for the main design.
+ */
+export function restoringBranchNote(branch: Pick<CanvasBranch, 'title'> | null, maybe: boolean): string | null {
+  if (branch)
+    return `Restoring it changes the design branch ${branchName(branch)}, which the canvas shows, without switching conversations.`;
+  return maybe ? 'Restoring it changes the design on the canvas, which may be a design branch’s, without switching conversations.' : null;
+}

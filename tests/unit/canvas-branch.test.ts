@@ -9,6 +9,8 @@ import {
   canvasBranchOf,
   canvasMayBeBranch,
   deletedBranchNote,
+  restoringBranchNote,
+  savingBranchNote,
   type CanvasConversation
 } from '../../src/renderer/src/lib/canvas-branch';
 
@@ -134,5 +136,24 @@ describe('canvasBranch', () => {
     expect(branchName({ title: 'Coastal' })).toBe('“Coastal”');
     expect(branchName({ title: ' Coastal ' })).toBe('“Coastal”');
     expect(branchName({ title: '  ' })).toBe('an untitled branch');
+  });
+});
+
+describe('savingBranchNote and restoringBranchNote (#5438)', () => {
+  it('name the branch on the canvas, and that restoring changes it without switching conversations', () => {
+    expect(savingBranchNote({ title: 'Coastal' }, true)).toBe(
+      'A version saved now holds the design branch “Coastal”, which the canvas shows.'
+    );
+    expect(restoringBranchNote({ title: 'Coastal' }, true)).toBe(
+      'Restoring it changes the design branch “Coastal”, which the canvas shows, without switching conversations.'
+    );
+    expect(savingBranchNote({ title: '  ' }, true)).toContain('an untitled branch');
+  });
+
+  it('say the design may be a branch’s while whose it is isn’t known, and nothing for the main design', () => {
+    expect(savingBranchNote(null, true)).toContain('which may be a design branch’s');
+    expect(restoringBranchNote(null, true)).toContain('which may be a design branch’s, without switching conversations');
+    expect(savingBranchNote(null, false)).toBeNull();
+    expect(restoringBranchNote(null, false)).toBeNull();
   });
 });

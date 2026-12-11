@@ -10,6 +10,7 @@ import {
   CircleAlert,
   CircleCheck,
   Eye,
+  GitBranch,
   Globe,
   Pencil,
   Pin,
@@ -38,6 +39,9 @@ import {
 } from '../lib/versions';
 import { fullWhen, lowerDay } from '../lib/when';
 import { SavedVersionView } from './SavedVersionView';
+import { useCanvasBranch } from './CanvasBranchStatus';
+import { canvasMayBeBranch, restoringBranchNote, savingBranchNote } from '../lib/canvas-branch';
+import { isRemoteShell } from '../lib/remote-session';
 import { VersionDiffs } from './VersionDiffs';
 
 /** The longest version name the project accepts (src/main/project/versions.ts). */
@@ -108,6 +112,13 @@ export function SavedVersionsPanel({
   const matching = snap?.matchingVersions;
   const live = snap?.publishStatus?.liveVersion;
   const movedOn = !!matching && matching.length === 0 && list.length > 0;
+  // A forked conversation's design on the canvas (#5438): what a version saved now holds, and what restoring one
+  // changes in place, is that branch's, as main says whose design the site holds now (#5406). Followed live, so a
+  // switch's Undo or Redo, or a switch held up while the chat shows another conversation, names the right one.
+  const branch = useCanvasBranch();
+  const maybeBranch = useStore((s) => !isRemoteShell(s) && canvasMayBeBranch(s));
+  const savingNote = savingBranchNote(branch, maybeBranch);
+  const restoringNote = restoringBranchNote(branch, maybeBranch);
   const [name, setName] = useState('');
   const [busy, setBusyState] = useState(false);
   const setBusy = (b: boolean) => (setBusyState(b), onBusy(b));
@@ -565,7 +576,13 @@ export function SavedVersionsPanel({
       <button className="btn" data-testid="review-view" onClick={() => view(open.version)} disabled={busy}>
         <Eye /> View pages
       </button>
-      <button className="btn btn-primary" data-testid="restore-version" onClick={() => void restore()} disabled={!canRestore}>
+      <button
+        className="btn btn-primary"
+        data-testid="restore-version"
+        aria-describedby={restoringNote ? 'version-review-branch' : undefined}
+        onClick={() => void restore()}
+        disabled={!canRestore}
+      >
         {busy ? <Spinner decorative /> : <ArchiveRestore />} Restore this version
       </button>
     </>
@@ -615,7 +632,11 @@ export function SavedVersionsPanel({
         />
       ) : open ? (
         <div className="history-scroll version-review" data-testid="version-review">
-          <h3 ref={heading} tabIndex={-1} aria-describedby="version-review-when">
+          <h3
+            ref={heading}
+            tabIndex={-1}
+            aria-describedby={restoringNote ? 'version-review-when version-review-branch' : 'version-review-when'}
+          >
             {open.version.auto ? <ArchiveRestore aria-hidden="true" /> : <Bookmark aria-hidden="true" />}
             <span>{open.version.name}</span>
           </h3>
@@ -626,6 +647,11 @@ export function SavedVersionsPanel({
               {reviewTwin && ` (${reviewTwin.precise}, ${reviewTwin.place})`}
             </p>
           </Tooltip>
+          {restoringNote && (
+            <HistoryNote id="version-review-branch" tone="info" icon={<GitBranch aria-hidden="true" />}>
+              <span data-testid="version-review-branch">{restoringNote}</span>
+            </HistoryNote>
+          )}
           {note}
           {contentMode && <p className="muted">Restoring the whole version brings back its design too. {CONTENT_MODE_UNLOCK}</p>}
           {r && refreshFailed ? (
@@ -711,6 +737,11 @@ export function SavedVersionsPanel({
                 {movedOn && ' No saved version holds it as it is now.'}
               </p>
             )}
+            {!info?.problem && savingNote && (
+              <HistoryNote id="version-save-branch" tone="info" icon={<GitBranch aria-hidden="true" />}>
+                <span data-testid="version-save-branch">{savingNote}</span>
+              </HistoryNote>
+            )}
             <form className="version-save" hidden={!!info?.problem} onSubmit={(e) => void save(e)}>
               <input
                 ref={nameField}
@@ -723,7 +754,12 @@ export function SavedVersionsPanel({
                 disabled={!!blocked || busy}
                 onChange={(e) => setName(e.target.value)}
               />
-              <button className="btn btn-primary" type="submit" disabled={!!blocked || busy || !name.trim()}>
+              <button
+                className="btn btn-primary"
+                type="submit"
+                aria-describedby={savingNote ? 'version-save-branch' : undefined}
+                disabled={!!blocked || busy || !name.trim()}
+              >
                 {busy && !renaming ? <Spinner decorative /> : <BookmarkPlus />} Save version
               </button>
             </form>
