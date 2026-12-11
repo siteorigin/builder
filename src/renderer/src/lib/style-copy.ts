@@ -25,7 +25,7 @@ import type {
   TokenDef
 } from '@shared/types';
 import { CONTAINER_SCOPES, STYLE_STATES, isContainerScope, parseStyleScopeKey, styleScopeKey } from '@shared/types';
-import { RESPONSIVE_SCOPES, SCOPE_LABELS } from '@shared/responsive-scopes';
+import { RESPONSIVE_SCOPES, SCOPE_LABELS, responsiveScopesAt } from '@shared/responsive-scopes';
 import {
   CONTAINER_SCOPE_LABEL,
   STYLE_PROP_MAP,
@@ -600,9 +600,13 @@ function keptOver(
       );
       for (const size of [...RESPONSIVE_SCOPES, ...widths]) {
         const k = styleScopeKey(size, st);
-        const used = (read: (k: StyleScopeKey) => StyleValue | undefined) => (size === 'base' ? read(k) : (read(k) ?? read(base)));
+        // The keys whose rules reach this one, the strongest first: its own, a narrower size's reaching it (Desktop's on
+        // a Wide screen), then All sizes'.
+        const reaching =
+          size === 'base' ? [k] : isContainerScope(size) ? [k, base] : responsiveScopesAt(size).reverse().map((s) => styleScopeKey(s, st));
+        const used = (read: (k: StyleScopeKey) => StyleValue | undefined) => reaching.map(read).find((v) => v !== undefined);
         if (sameValue(used(before), used(after))) continue;
-        const mine = it.styles[k]?.[property] !== undefined ? k : it.styles[base]?.[property] !== undefined ? base : undefined;
+        const mine = reaching.find((key) => it.styles[key]?.[property] !== undefined);
         if (!mine || seen.has(mine)) continue;
         seen.add(mine);
         const at = parseStyleScopeKey(mine)!;

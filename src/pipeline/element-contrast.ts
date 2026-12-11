@@ -192,8 +192,8 @@ const READ_PROPS = new Set([
 /** Custom CSS that may paint text, or what is behind it, or change its size. */
 const PAINT_CSS =
   /^(color|-webkit-text-fill-color|background(-[a-z-]+)?|opacity|filter|backdrop-filter|-webkit-backdrop-filter|mix-blend-mode|box-shadow|font(-size|-weight)?|display|visibility|content-visibility|position|inset|top|bottom|left|right|transform|translate|rotate|scale|margin(-[a-z-]+)?)$/;
+/** The resting rules: what shows before any hover, focus or press. */
 const RESTING = RESPONSIVE_SCOPES;
-const RESTING = ['base', 'phone', 'tablet', 'desktop'] as const;
 
 /** The most CSS pixels a size can be: a length, or the upper end of a clamp(); null for one this can't read. */
 function maxPx(raw: unknown): number | null {
