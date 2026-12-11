@@ -40,7 +40,9 @@ export function releasedSource(
 ): { source: string; differs: boolean; newer?: boolean } | null {
   if (!def || def.kind !== 'code' || def.owner !== 'theme') return null;
   // From the theme it came with: a pattern of another installed theme places its components in this site too.
-  const packs = [def.provenance?.pack ? findTheme(def.provenance.pack) : undefined, siteTheme(state)];
+  // The site's own theme's from the release the project adopted (#5351).
+  const foreign = def.provenance?.pack && def.provenance.pack !== state.site.themeId ? def.provenance.pack : undefined;
+  const packs = [foreign ? findTheme(foreign) : undefined, siteTheme(state)];
   const pack = packs.find((p) => p?.components.some((c) => c.id === def.id));
   const released = pack?.components.find((c) => c.id === def.id);
   if (!released || released.kind !== 'code' || released.owner !== 'theme' || typeof released.source !== 'string') return null;

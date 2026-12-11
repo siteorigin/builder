@@ -1503,7 +1503,11 @@ export function InsertPanel() {
     if (now && figmaAsk.opening === now.workspaceKey && !guest && !now.readOnly) setFigmaFor(now.workspaceKey);
   }, [figmaAsk]); // eslint-disable-line react-hooks/exhaustive-deps
   const themeScope = snap ? `${snap.workspaceKey}\u0000${snap.state.site.themeId}` : '';
-  const offered = useMemo(() => (snap ? insertThemes(snap.state, guest) : []), [snap?.state.site.themeId, packs, guest]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The release the site adopted too (#5351): its own theme is offered as that release ships it.
+  const offered = useMemo(
+    () => (snap ? insertThemes(snap.state, guest) : []),
+    [snap?.state.site.themeId, snap?.state.themeLock?.theme, packs, guest]
+  ); // eslint-disable-line react-hooks/exhaustive-deps
   const themeItems = useMemo(
     () => (snap ? themeComponentItems(snap.state, offered, showVariants) : []),
     [snap?.state, offered, showVariants]

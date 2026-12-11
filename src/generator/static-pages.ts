@@ -23,7 +23,7 @@ import { shellFor } from '@engine/tree';
 import { isFormDefinition } from '@shared/form-contract';
 import { sha256Hex } from '@shared/sha256';
 import { attestsStaticHtml, type StaticHtmlCheck, type ThemePack } from '@catalogue/pack';
-import { adoptedRelease, findTheme, listThemes, packsGeneration } from '@catalogue/index';
+import { listThemes, packsGeneration, findSiteTheme } from '@catalogue/index';
 import { shippedReleases } from '@engine/shipped-copy';
 import { siteEntries } from '@shared/collections';
 import { archivePages } from '@shared/archives';
@@ -79,8 +79,9 @@ type Recorded = Record<StaticHtmlCheck, ReadonlySet<string>>;
 let recorded: { key: string; digests: Recorded } | null = null;
 function recordedDigests(state: ProjectState): Recorded {
   const themeId: unknown = state.site?.themeId;
-  // Its own theme's: the release loaded under its ID and the one the project adopted, when a newer one replaced it.
-  const own = typeof themeId === 'string' ? [findTheme(themeId), adoptedRelease(state)].filter((t): t is ThemePack => !!t) : [];
+  // Its own theme's: the release the project adopted (#5351), not a newer one installed since, whose record would change
+  // what the site's pages ship before the project takes it.
+  const own = typeof themeId === 'string' ? [findSiteTheme(state)].filter((t): t is ThemePack => !!t) : [];
   const key = `${packsGeneration()}\n${own.map((t) => `${t.id}@${t.version}#${t.digest ?? ''}`).join('\n')}`;
   if (recorded?.key !== key) {
     const digests: Record<StaticHtmlCheck, Set<string>> = { static: new Set(), header: new Set(), ticker: new Set() };

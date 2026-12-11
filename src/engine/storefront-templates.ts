@@ -14,6 +14,7 @@ import type { ComponentDefinition, InstanceNode, ProjectState, PropSchema, SiteD
 import { SCHEMA_VERSION } from '@shared/types';
 import { defaultTheme, findSiteTheme, packsGeneration, type ThemePack } from '@catalogue/index';
 import { installComponent } from './install';
+import { definitionHash } from '@shared/definition-hash';
 import { isShopifyConnection } from '@shared/shopify/connection';
 import type { CatalogueKind } from '@shared/storefront/routes';
 import { P, TreeBuilder, item, prop, tok } from '@catalogue/dsl';
@@ -162,8 +163,10 @@ function buyControls(
   } catch {
     // No packs are loaded: there is nothing to place.
   }
-  // The site's own theme's from the release the project adopted (#5351).
-  for (const pack of [findSiteTheme(state), fallback]) {
+  // The site's own theme's from the release the project adopted (#5351), and never another release of it in its place:
+  // what is placed from the site's theme is installed from that release.
+  const own = findSiteTheme(state);
+  for (const pack of [own, fallback?.id === state.site.themeId ? undefined : fallback]) {
     const def = pack?.components.find((c) => c.componentId === BUY_CONTROLS);
     if (pack && takesPageProduct(def)) return { pack, def };
   }
@@ -186,7 +189,8 @@ export function shownDefault(kind: CatalogueKind, details?: ComponentDefinition)
     defaults.clear();
     defaultsFor = packsGeneration();
   }
-  const key = `${kind}\u0000${details?.id ?? ''}`;
+  // By its definition, not only its ID: two releases of a theme may each ship their own (#5351).
+  const key = `${kind}\u0000${details ? definitionHash(details) : ''}`;
   let def = defaults.get(key);
   if (!def) defaults.set(key, (def = defaultTemplate(kind, details)));
   return def;

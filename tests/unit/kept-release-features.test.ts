@@ -192,11 +192,13 @@ describe('a site on a first-party release once a newer one installs beside it (#
       const restored = withShippedCode(sent, before.hashes);
       expect(restored['studio.hero.split']).toBe(studio.components.find((c) => c.id === 'studio.hero.split'));
       expect(restored['harbour.hero.split']).toBe(harbour.components.find((c) => c.id === 'harbour.hero.split'));
-      // The release loaded under the theme's ID still vouches for its code wherever it is, as before one was adopted.
+      // A newer release of the site's own theme vouches for no code but the sections exactly from it: what the site's
+      // pages ship doesn't change when it installs (#5351).
       const next = studioNext.components.find((c) => c.componentId === 'hero.split')!;
       const moved = { ...state.components['studio.hero.split'], source: next.source };
       expect(staticHtmlVerdict({ ...state, components: { ...state.components, [moved.id]: moved } }, LANDING)).toMatchObject({
-        static: true
+        static: false,
+        blocker: 'code'
       });
       // A guest is told the releases the sections are from, not the newer ones installed under their IDs.
       expect(shippedForGuests(state).releases).toEqual({

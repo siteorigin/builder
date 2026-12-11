@@ -18,6 +18,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { paletteContrastDiagnostics } from '@pipeline/accessibility';
 import { effectiveTokens } from '@engine/effective-tokens';
+import { themeUpdates } from '@engine/theme-updates';
 import { generateProject, packFileCopies } from '@generator/index';
 import { themeCss } from '@generator/element-defaults';
 import { loadPackDir } from '../../src/main/packs/loader';
@@ -166,14 +167,23 @@ describe('a project on a theme release once a newer one installs beside it (#535
         expect(placed.themeLock.components[section.id]).toMatchObject({ version: '1.0.0', digest: studio.digest });
       }
 
-      // Taking the components' updates leaves the site on the release it adopted: moving it is a step of its own.
+      // The newer release's sections are written for its own stylesheet and tokens: none is offered as an update while
+      // the site is styled with the release it adopted.
+      const updates = themeUpdates(state);
+      expect(updates.available).toEqual([]);
+      expect(updates.kept.length).toBeGreaterThan(0);
+      for (const k of updates.kept) expect(k.reason).toContain('Studio 1.1.0, which this site hasn’t moved to yet');
+
+      // Refreshing leaves the site on the release it adopted: moving it is a step of its own.
       const refreshed = run(state, { type: 'theme.refresh' } as EditOperation);
       expect(refreshed.themeLock.theme).toEqual(state.themeLock.theme);
       expect(themeCss(refreshed)).toBe(before.themeCss);
     });
     // With the release it adopted loaded under the theme's ID again, its files are read as ever, by the ID alone.
     await withReleases([...others, studio], [], () => {
-      for (const c of packFileCopies(state)) expect(c.digest).toBeUndefined();
+      const copies = packFileCopies(state);
+      expect(copies.length).toBeGreaterThan(0);
+      for (const c of copies) expect(c.digest).toBeUndefined();
     });
   });
 

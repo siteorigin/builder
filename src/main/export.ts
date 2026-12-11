@@ -3350,7 +3350,8 @@ export function componentThemesNotice(state: ProjectState): string {
   for (const def of Object.values(state.components)) {
     const pack = def.provenance?.pack;
     if (!pack) continue;
-    const installed = findTheme(pack);
+    // The site's own theme as the release the project adopted names it (#5351).
+    const installed = pack === site.id ? site : findTheme(pack);
     const license = def.license ?? installed?.license ?? 'unknown license';
     found.set(`${pack}\0${license}`, `${(installed?.name ?? pack).replace(/\s+/g, ' ')} (\`${pack}\`, ${license})`);
   }

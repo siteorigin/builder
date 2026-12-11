@@ -187,6 +187,8 @@ export function entryLayoutFor(theme: string | OnTheme): { pack: ThemePack; layo
   const mine = entryLayoutOf(pack);
   if (pack && mine) return { pack, layout: mine };
   for (const p of registry) {
+    // Never another release of the project's own theme (#5351): what it places is installed from the one it adopted.
+    if (pack && p.id === pack.id && p !== pack) continue;
     const layout = entryLayoutOf(p);
     if (layout) return { pack: p, layout };
   }
