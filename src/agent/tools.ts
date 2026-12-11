@@ -3383,7 +3383,9 @@ function definitionRead(definitionId: string): ToolDefinition {
     name: 'read_component',
     ...describe('read_component'),
     description: `${DESCRIPTIONS.read_component.replace(' componentIds: up to 8 contracts in one call.', '')}`,
-    ...(BRIEFS.read_component !== undefined ? { brief: BRIEFS.read_component.replace(' componentIds: up to 8 contracts in one call.', '') } : {}),
+    ...(BRIEFS.read_component !== undefined
+      ? { brief: BRIEFS.read_component.replace(' componentIds: up to 8 contracts in one call.', '') }
+      : {}),
     parameters: {
       type: 'object',
       properties: { ...schema.properties, definitionId: { type: 'string', enum: [definitionId] } },
@@ -4210,7 +4212,10 @@ function readComponents(state: ProjectState, host: ToolHost, a: z.infer<(typeof 
     const id = raw.slice(0, 120);
     const entry: Record<string, unknown> = one.ok
       ? { componentId: id, ...(one.content as Record<string, unknown>) }
-      : { componentId: id, error: ((one.content as { error?: { message?: string } }).error?.message ?? 'Component not found.').slice(0, 400) };
+      : {
+          componentId: id,
+          error: ((one.content as { error?: { message?: string } }).error?.message ?? 'Component not found.').slice(0, 400)
+        };
     const size = JSON.stringify(entry).length;
     // The first entry always goes in: a single read fits one result by itself.
     if (components.length && used + size > room) {
@@ -4220,7 +4225,9 @@ function readComponents(state: ProjectState, host: ToolHost, a: z.infer<(typeof 
     used += size;
     components.push(entry);
   }
-  const rest = left ? { notRead: { count: left, reason: 'The result is full: read the components missing here again, a few at a time.' } } : {};
+  const rest = left
+    ? { notRead: { count: left, reason: 'The result is full: read the components missing here again, a few at a time.' } }
+    : {};
   return { ok: true, content: { components, ...rest } };
 }
 

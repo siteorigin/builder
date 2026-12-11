@@ -162,7 +162,10 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
         ? body.components.flatMap((c: Record<string, unknown>) => (typeof c?.definitionId === 'string' && !c.error ? [c.definitionId] : []))
         : [];
       const key = returned.length ? ['defs', returned] : ['ids', args.componentIds.map(String)];
-      return { ...base, target: `components:${JSON.stringify([typeof args.packId === 'string' ? args.packId : '', key[0], [...new Set(key[1])].sort()])}` };
+      return {
+        ...base,
+        target: `components:${JSON.stringify([typeof args.packId === 'string' ? args.packId : '', key[0], [...new Set(key[1])].sort()])}`
+      };
     }
     const id = body?.definitionId ?? args.definitionId ?? args.componentId;
     // A design read part by part: each part is its own read, and a contract alone never stands in for the design. A theme
