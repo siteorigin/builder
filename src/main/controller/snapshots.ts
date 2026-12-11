@@ -426,12 +426,15 @@ export class SnapshotFeed {
    * is sent the project, whose publish status and due notice then count it, with nothing edited meanwhile.
    */
   private followSchedule(s: ProjectSession) {
-    // A time come since the files were made (a snapshot sent just after it, before its timer ran, or files made just
-    // before it): made again now. Nothing when they are already for now's entries; a change it makes is sent itself.
-    if (s.filesAt !== undefined && scheduleClock(s.state, s.filesAt) !== scheduleClock(s.state)) void s.followToday().catch(() => false);
-    const at = nextScheduledTime(s.state);
-    if (this.scheduleWait?.session === s && this.scheduleWait.at === at) return;
+    const now = Date.now();
+    // Its time come before its timer ran (this snapshot sent first, worked out as of before it): followed now, once.
+    const expired = this.scheduleWait?.session === s && this.scheduleWait.at <= now;
+    const at = nextScheduledTime(s.state, now);
+    if (!expired && this.scheduleWait?.session === s && this.scheduleWait.at === at) return;
     this.dropSchedule();
+    if (expired) this.catchUp(s, true);
+    // Or files made just before a time that has come since: made again, a change it makes sent itself.
+    else if (s.filesAt !== undefined && scheduleClock(s.state, s.filesAt) !== scheduleClock(s.state, now)) this.catchUp(s, false);
     if (at === undefined) return;
     const timer = setTimeout(
       () => {
@@ -439,17 +442,32 @@ export class SnapshotFeed {
         if (this.context.session !== s) return;
         // Armed for at most a day at once: one further off waits again.
         if (Date.now() < at) return this.followSchedule(s);
-        void s
-          .followToday()
-          .catch(() => false)
-          .then(() => {
-            if (this.context.session === s) this.broadcast();
-          });
+        this.catchUp(s, true);
       },
-      Math.min(Math.max(at - Date.now(), 0) + 1, SCHEDULE_WAIT_MAX_MS)
+      Math.min(Math.max(at - now, 0) + 1, SCHEDULE_WAIT_MAX_MS)
     );
     timer.unref?.();
     this.scheduleWait = { session: s, at, timer };
+  }
+
+  /** The session whose files are being made again for a time come (catchUp), so it is asked once at a time. */
+  private catchingUp: ProjectSession | null = null;
+
+  /**
+   * Make `s`'s working files again for a scheduled time come (#5504), once at a time. `tell`: then send the editor the
+   * project, whose publish status counts the entry, even when no file changed or none could be written (a change that
+   * is written is sent itself). Only a timer's own time asks that, so a session that can't write never loops.
+   */
+  private catchUp(s: ProjectSession, tell: boolean) {
+    if (this.catchingUp === s && !tell) return;
+    this.catchingUp = s;
+    void s
+      .followToday()
+      .catch(() => false)
+      .then(() => {
+        if (this.catchingUp === s) this.catchingUp = null;
+        if (tell && this.context.session === s) this.broadcast();
+      });
   }
 
   private dropSchedule() {

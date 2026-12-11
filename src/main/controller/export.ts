@@ -286,6 +286,7 @@ import { heldDraftAssetFiles, heldDraftAssetsStop, holdDraftAssets } from '../pr
 import { readIfExists, sha, toJson } from '../project/fsutil';
 import { PUBLISHED_FILE, publishedDocProblem, withPublished } from '@shared/published';
 import { collectionRouteOwner, deliveredEntries, entryRoute, findEntry, isDraftEntry, scheduleClock } from '@shared/collections';
+import { atScheduleMoment, scheduleNow } from '@shared/generation-day';
 import { EXTERNAL_TOOLS_UNSET, buildProject, copyServed, serveBuiltServer, type BuildOutcome } from '../runtime/manager';
 import { type BuildTools, KeptTools } from '../runtime/stage';
 import { placeTools, toolsLocation } from '../runtime/project-tools';
@@ -540,6 +541,8 @@ interface DeployRun {
   buildDay?: string;
   /** And the moment it publishes scheduled entries as of (#5504), in place of now: a preview's, and its own when published live. */
   buildAt?: number;
+  /** A preview published live (#3882): its own digest holds the build to what was previewed. */
+  promoting?: boolean;
   /**
    * The project's own publish scripts run (#4560): the staged copy keeps its packages until it has been handed over.
    * `before` runs those to run before publishing, in the staged copy, once its build succeeded and before anything in
@@ -2295,7 +2298,9 @@ export class ExportCoordinator {
     // Built for another moment than now, with other scheduled entries on the website (#5504, a preview published live
     // after one's time came): the pages shown were worked out now, and the preview's own digest holds it to what it was.
     const otherMoment =
-      opts.deploy?.buildAt !== undefined && scheduleClock(state, opts.deploy.buildAt) !== scheduleClock(state, Date.now());
+      opts.deploy?.promoting === true &&
+      opts.deploy.buildAt !== undefined &&
+      scheduleClock(state, opts.deploy.buildAt) !== scheduleClock(state, Date.now());
     const draftStop = holding ? null : (draftLinksStop(state) ?? (otherMoment ? null : publishedChanged(state, shown)));
     if (draftStop) return { ok: false, ...draftStop };
     // The published pages and the old addresses that lead to them, whose drafts are kept back.
@@ -3948,8 +3953,6 @@ export class ExportCoordinator {
     published: { host?: PublishedAttest; hostFull?: PublishedAttest }
   ): Promise<JudgedBaseline | { reason: string }> {
     const revision = s.revision;
-    // The print and the scheduled entries it shows, read at one moment (#5504).
-    const clock = scheduleClock(s.state);
     const mode = runsOnNode(s.state.site) ? 'full' : 'static';
     const slot = publishSlot('host', mode) as 'host' | 'hostFull';
     const host = await this.hosting.hostingBinding(mode).then(
@@ -3959,7 +3962,10 @@ export class ExportCoordinator {
     // Written in turn with any record on its way, so what is read is what the last publish left.
     await this.publishingWrites;
     const { records } = await readPublishRecords(s.local(PUBLISH_HISTORY_FILE));
-    const print = await printDigest(websitePrint(s.state));
+    // The print and the scheduled entries it shows (#5504), read at one moment.
+    const now = scheduleNow();
+    const clock = scheduleClock(s.state, now);
+    const print = await printDigest(atScheduleMoment(now, () => websitePrint(s.state)));
     const authored = await s.authoredDigest(this.authoredHashes);
     if (s.revision !== revision) return { reason: 'The project changed while it was checked.' };
     const smoke = host?.receipt?.smoke;

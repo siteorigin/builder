@@ -277,7 +277,9 @@ describe('the Posts workspace', () => {
     ]);
     expect(plan.future.map((f) => f.id)).toEqual(['en_later']);
     expect(plan.scheduled).toBe(1);
-    expect(bulkStatusOps(s, 'posts', ['en_kiln'], true, '2027-03-09').scheduled).toBe(0);
+    const back = bulkStatusOps(s, 'posts', ['en_kiln'], true, '2027-03-09');
+    expect(back.ops).toEqual([{ type: 'entry.update', collectionId: 'posts', entryId: 'en_kiln', draft: true }]);
+    expect(back.scheduled).toBe(0);
   });
 
   it('takes a date-and-time field’s value on this computer’s clock, and shows a stored time the same way', () => {
@@ -349,6 +351,9 @@ describe('the Posts workspace', () => {
     // A Git repository says the same in its changes.
     expect(dueEntries(s, { publishedAt: after, changes: { entries: [{ id: 'en_kiln', added: true }] } }, AFTER + 1)).toEqual(due);
     expect(dueEntries(s, { publishedAt: after }, AFTER + 1)).toEqual([]);
+    // Git's changes decide whenever it last published: not added there, it has it.
+    expect(dueEntries(s, { publishedAt: before, changes: { entries: [] } }, AFTER)).toEqual([]);
+    expect(dueEntries(s, { publishedAt: before, changes: { entries: [{ id: 'en_kiln', added: true }] } }, AFTER)).toEqual(due);
     expect(dueEntriesNotice(due)).toBe(`“${TITLE}” was scheduled for a time that has come. The next publish puts it on the website.`);
     expect(dueEntriesNotice([...due, { ...due[0], entryId: 'en_x' }])).toMatch(/^2 scheduled entries/);
     expect(dueEntriesNotice([])).toBeNull();

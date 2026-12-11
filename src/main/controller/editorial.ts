@@ -72,7 +72,7 @@ import type { EditorialSyncGrant } from '@engine/editorial-sync';
 import type { AssetRecord } from '@shared/types';
 import type { HostingPublishOutcome, HostingPublishRequest } from '@shared/hosting';
 import { printDigest, type EditorialDeployGuard, type JudgedBaseline } from '../editorial/deploy';
-import { scheduleClock } from '@shared/collections';
+import { atScheduleMoment, scheduleClock, scheduleNow } from '@shared/generation-day';
 
 export interface EditorialHost {
   /** The app's data folder. */
@@ -829,10 +829,12 @@ export class EditorialService {
         // The approval's own save, the very next after the baseline was judged: nothing else saved between goes with it.
         if (revision !== baseline.revision + 1)
           return { result: 'next-publish', reason: 'The project changed while the approval was being saved.' };
-        // Nor a scheduled entry whose time came since (#5504): it goes out with the author's next publish.
-        if (scheduleClock(s.state) !== baseline.clock)
+        // Nor a scheduled entry whose time came since (#5504): it goes out with the author's next publish. Checked at the
+        // moment the print is read, so the two agree.
+        const now = scheduleNow();
+        if (scheduleClock(s.state, now) !== baseline.clock)
           return { result: 'next-publish', reason: 'A scheduled entry’s time came while the approval was being saved.' };
-        const print = websitePrint(s.state);
+        const print = atScheduleMoment(now, () => websitePrint(s.state));
         if ((await printDigest(print)) === baseline.print)
           return { result: 'unchanged', reason: 'The approval changed nothing the website shows.' };
         if (!still()) return { result: 'next-publish', reason: 'The owner’s trust changed before the site was deployed.' };

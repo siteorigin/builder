@@ -4862,7 +4862,8 @@ export class HostingPublishing {
               hostProtected,
               ...(checked !== undefined ? { checked } : {}),
               ...(buildDay ? { buildDay } : {}),
-              ...(buildAt !== undefined ? { buildAt } : {})
+              ...(buildAt !== undefined ? { buildAt } : {}),
+              ...(promoted ? { promoting: true } : {})
             }
           })
         )

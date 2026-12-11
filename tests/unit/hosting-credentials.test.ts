@@ -1245,6 +1245,9 @@ describe('the project’s deployment target', () => {
       at: Date.parse('2026-12-01T09:00:00.000Z')
     };
     const withPreview: HostingBinding = { ...binding, preview };
+    // The epoch itself is a moment.
+    await writeDeployBinding(dir, owner, { ...binding, preview: { ...preview, at: 0 } });
+    expect((await readDeployBinding(dir, owner, 'static'))?.preview?.at).toBe(0);
     await writeDeployBinding(dir, owner, withPreview);
     expect(await readDeployBinding(dir, owner, 'static')).toEqual(withPreview);
     // Only a preview's own fields are written.
