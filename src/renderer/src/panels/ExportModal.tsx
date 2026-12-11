@@ -1473,7 +1473,7 @@ export function ExportModal() {
   // never carried over to another project, or past the site leaving Password protected or becoming a Node.js server.
   const [forPages, setForPages] = useState(false);
   // Offered again, or for more (the password check besides the forms, or no longer), it starts off once more.
-  useLayoutEffect(() => setForPages(false), [workspaceKey, pagesGateOffer, pagesGated]);
+  useLayoutEffect(() => setForPages(false), [workspaceKey, pagesGateOffer, pagesGated, pagesForms]);
   const assetUsage = useStore((s) => s.snapshot?.assetUsage);
   // What the complete editable project carries beyond the website, said on its card before it goes.
   const extrasText = useMemo(() => (state ? editableExtrasText(state, assetUsage) : null), [state, assetUsage]);

@@ -600,7 +600,9 @@ export function pagesFormRoutesFit(worker: string, routes: string): boolean {
 
 /** Whether a Pages password check (main/password-gate-worker.ts) was built with the form handler in it (#5509). */
 export const pagesGateRunsForms = (worker: string): boolean =>
-  /\nconst FORM_PATH = "[^"\n]*";\n/.test(worker) && worker.includes('\nconst formRoute = (() => {');
+  worker.includes('url.pathname === FORM_PATH ? formRoute(request, env) :') &&
+  /\nconst FORM_PATH = "[^"\n]*";\n/.test(worker) &&
+  worker.includes('\nconst formRoute = (() => {');
 
 /**
  * What a static website's Pages project needs set for its built-in forms (#5509), as its publish or export says: the

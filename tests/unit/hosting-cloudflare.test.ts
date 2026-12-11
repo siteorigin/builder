@@ -869,20 +869,22 @@ describe('publishing a website by Direct Upload', () => {
 
     it('sends a protected website’s check, with the handler inside it, as the check alone', async () => {
       const { cf, adapter } = setup();
-      const GATE = `${WORKER_GATE_NOTE}${pagesFormRouteJs('/studio')}export default { fetch() { return new Response('locked', { status: 401 }); } };\n`;
+      const GATE = `${WORKER_GATE_NOTE}${pagesFormRouteJs('/studio')}export default { fetch(request, env) { const url = new URL(request.url); return url.pathname === FORM_PATH ? formRoute(request, env) : new Response('locked', { status: 401 }); } };\n`;
       await deploy(adapter, [...website(), file('_worker.js', GATE)], { pagesForms: true, passwordGate: true }).run;
       const [made] = cf.deployments;
       expect(made.fields).toEqual(['manifest', '_headers', '_redirects', '_worker.bundle']);
       expect(made.worker?.modules['_worker.js'].text).toBe(GATE);
-      // A check built without the handler is not the website its forms send to: nothing goes up.
+      // A check built without the handler, or with it and never sending a message to it, is not the website its forms
+      // send to: nothing goes up.
       const { cf: bare, adapter: other } = setup();
-      const PLAIN = `${WORKER_GATE_NOTE}export default { fetch() { return new Response('locked', { status: 401 }); } };\n`;
-      expect(
-        await failure(deploy(other, [...website(), file('_worker.js', PLAIN)], { pagesForms: true, passwordGate: true }).run)
-      ).toMatchObject({
-        code: 'failed',
-        message: expect.stringContaining('built without it for Cloudflare Pages')
-      });
+      const LOCKED = `export default { fetch() { return new Response('locked', { status: 401 }); } };\n`;
+      for (const worker of [`${WORKER_GATE_NOTE}${LOCKED}`, `${WORKER_GATE_NOTE}${pagesFormRouteJs('/studio')}${LOCKED}`])
+        expect(
+          await failure(deploy(other, [...website(), file('_worker.js', worker)], { pagesForms: true, passwordGate: true }).run)
+        ).toMatchObject({
+          code: 'failed',
+          message: expect.stringContaining('built without it for Cloudflare Pages')
+        });
       expect(bare.deployments).toEqual([]);
     });
   });

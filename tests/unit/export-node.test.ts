@@ -673,6 +673,7 @@ describe('a static website with built-in forms exported for Cloudflare Pages (#5
       message: expect.stringContaining('still holds the _routes.json exported for Cloudflare Pages, changed since')
     });
     expect(existsSync(join(dest, PAGES_GATE_FILE))).toBe(true);
+    expect(readFileSync(join(dest, '_routes.json'), 'utf8')).toBe('{"version":1,"include":["/*"],"exclude":[]}\n');
   });
 
   it('refuses a website with a _worker.js of its own, delivering nothing', async () => {

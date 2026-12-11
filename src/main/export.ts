@@ -2269,10 +2269,13 @@ export async function restageGenerated(dir: string, path: string, content: strin
   };
   const files = manifest.files ?? {};
   if (!Object.hasOwn(files, path) && !Object.hasOwn(manifest.pending ?? {}, path)) return;
-  await fs.writeFile(safeJoin(dir, path), content);
+  // Replaced, not written into: a copy keeps the project's file modes, and a read-only one is still replaced.
+  await atomicWrite(safeJoin(dir, path), content, { durable: false });
   files[path] = sha(content);
   if (manifest.pending) delete manifest.pending[path];
-  await fs.writeFile(join(dir, MANIFEST_PATH), toJson({ ...manifest, files: Object.fromEntries(Object.entries(files).sort()) }));
+  await atomicWrite(join(dir, MANIFEST_PATH), toJson({ ...manifest, files: Object.fromEntries(Object.entries(files).sort()) }), {
+    durable: false
+  });
 }
 
 /**

@@ -2816,9 +2816,10 @@ describe('publishing a static website’s built-in forms to Cloudflare Pages (#5
   });
 
   it('puts the handler inside a protected website’s password check, with no routes around it', async () => {
-    const { c, cf } = await formsOnPages('harbour-pass');
+    const { c, cf, actions } = await formsOnPages('harbour-pass');
     const r = await publish(c, 'cf-forms-locked');
     if (!r.ok) throw new Error(r.message);
+    expect(actions).toEqual([builtinFormRuntimeJs(true)]);
     const [deployed] = cf.deployments;
     const gate = deployed.worker!.modules['_worker.js'].text;
     expect(isWorkerGate(gate)).toBe(true);
