@@ -11,9 +11,12 @@
   .welcome[hidden] {
     display: none;
   }
-  @media (max-width: 1200px) {
+  /* A laptop's window (a MacBook Air's is 1470 or 1710 wide) gives the pane the rail's spare room: its rows keep their
+     names and shortcuts in 240px, and the pane is where a design is judged. It grows back from 1600 to 1800, so a
+     window made wider never narrows the pane. */
+  @media (max-width: 1799.98px) {
     .welcome {
-      --welcome-rail: 280px;
+      --welcome-rail: clamp(240px, 240px + (100vw - 1600px) * 0.32, 304px);
     }
   }
   /* The rail is the window's sidebar, drawn the way a desktop app draws one: the app's name where a window title
@@ -1879,8 +1882,10 @@
   /* ---------- The design finder (#5339) ---------- */
   /* Open, it is a column of its own at the window's right, the way the editor's AI column is: the pane keeps every
      project and design, narrower, beside it. */
+  /* It narrows on a laptop's window, to the 320px a conversation and its design cards still read at, so the pane keeps
+     the most of the room: 323px at 1470, 376px at 1710, 400px from 1820. */
   .welcome {
-    --welcome-finder: clamp(340px, 30vw, 400px);
+    --welcome-finder: clamp(320px, 22vw, 400px);
     --welcome-strip: 48px;
   }
   .welcome.finder-open {

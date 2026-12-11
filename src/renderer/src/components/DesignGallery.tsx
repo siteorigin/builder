@@ -904,6 +904,11 @@ const DEVICE_ICONS: Array<SegmentedOption<StageDevice>> = DEVICES.map(({ value, 
 }));
 /** How wide a one-row preview bar must be to say its devices in words beside their icons. */
 const COMPACT_BAR = 1240;
+/**
+ * Narrower than this a one-row preview bar has no room for the way back, the name, the page, the devices and the host's
+ * action side by side: it takes two rows, the way back and the name over the page, the devices and the action.
+ */
+const STACKED_BAR = 800;
 
 /**
  * A design opened from the gallery, on a full stage (#5147): a bar with its name, the page shown and the device it is
@@ -953,8 +958,9 @@ export function DesignPreview({
   /** The bar's own look in its host (the Themes view's, which is the window's drag strip). */
   barClassName?: string;
   /**
-   * The bar keeps to one row (the Themes view's): narrower than COMPACT_BAR, the device choice is drawn by its icons,
-   * each named in its tooltip, rather than wrapping the actions under the rest.
+   * The bar keeps to set rows (the Themes view's): narrower than COMPACT_BAR, the device choice is drawn by its icons,
+   * each named in its tooltip, rather than wrapping the actions under the rest; narrower than STACKED_BAR, the page,
+   * the devices and the host's action take a second row of their own.
    */
   oneRow?: boolean;
   /**
@@ -967,17 +973,22 @@ export function DesignPreview({
    * folded under it (the Themes view, whose window has the width): each style pictured by the page on show in it.
    */
   aside?: boolean;
-  /** The host's controls for the theme a design downloads, said with it in the panel (the Themes view's Install). */
+  /** The host's controls for the theme a design downloads, said with it beside the stage or in the folded details (the
+   * Themes view's Install). */
   asideActions?: ReactNode;
   /** What the blank site is called, and what it is said to be, where it has another name (THEME_SHELL, #5311). */
   blankAs?: BlankName;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [compact, setCompact] = useState(false);
+  const [stacked, setStacked] = useState(false);
   useEffect(() => {
     const el = rootRef.current;
     if (!oneRow || !el || typeof ResizeObserver === 'undefined') return;
-    const watch = new ResizeObserver(() => setCompact(el.clientWidth < COMPACT_BAR));
+    const watch = new ResizeObserver(() => {
+      setCompact(el.clientWidth < COMPACT_BAR);
+      setStacked(el.clientWidth < STACKED_BAR);
+    });
     watch.observe(el);
     return () => watch.disconnect();
   }, [oneRow]);
@@ -1106,7 +1117,10 @@ export function DesignPreview({
               onClick={() => onVariation(v.id)}
             >
               {swatchRow(swatchesOf(v))}
-              {v.name}
+              {/* Its width held at the chosen weight, so choosing a style never moves the ones after it. */}
+              <span className="np-style-label" data-label={v.name}>
+                {v.name}
+              </span>
             </button>
           );
         })}
@@ -1370,7 +1384,12 @@ export function DesignPreview({
   }, [designKeyNow, headingRef]);
   return (
     <div className="np-preview" ref={rootRef} data-aside={aside ? '' : undefined}>
-      <div ref={barRef} className={`np-stage-bar${barClassName ? ` ${barClassName}` : ''}`} data-compact={compact ? '' : undefined}>
+      <div
+        ref={barRef}
+        className={`np-stage-bar${barClassName ? ` ${barClassName}` : ''}`}
+        data-compact={compact ? '' : undefined}
+        data-stacked={stacked ? '' : undefined}
+      >
         <div className="np-stage-start">
           {actions?.leading && <span className="np-stage-actions no-drag">{actions.leading}</span>}
           <div className="np-stage-name">
@@ -1477,6 +1496,8 @@ export function DesignPreview({
                     {contents.length > 0 && <p className="np-preview-facts">{contents.join(', ')}</p>}
                     {fontsLine}
                     {downloadFacts}
+                    {/* A theme still installs on its own while no site can start from it (a saved catalogue's, #5148). */}
+                    {theme.download && asideActions}
                   </section>
                 )}
                 {themeChooser}

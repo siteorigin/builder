@@ -1055,6 +1055,18 @@
     color: var(--accent-text, var(--text));
     font-weight: 600;
   }
+  /* The name's room is its chosen weight's, laid under it unseen, so a chip keeps its width as it is chosen. */
+  .np-style-label {
+    display: inline-flex;
+    flex-direction: column;
+  }
+  .np-style-label::after {
+    content: attr(data-label);
+    height: 0;
+    font-weight: 600;
+    visibility: hidden;
+    overflow: hidden;
+  }
   .np-style:hover:not([data-on]) {
     background: color-mix(in srgb, var(--text) 5%, var(--raised));
   }
