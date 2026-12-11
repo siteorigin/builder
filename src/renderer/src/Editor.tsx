@@ -2169,7 +2169,7 @@ export function Editor() {
         </DialogHandoff.Provider>
       )}
       {modal?.kind === 'new-component' && <NewComponentModal />}
-      {modal?.kind === 'webflow-paste' && <WebflowPasteModal opener={modal.opener} />}
+      {modal?.kind === 'webflow-paste' && <WebflowPasteModal opener={modal.opener} source={modal.source} />}
       {modal?.kind === 'create-component' && <CreateComponentModal target={modal.ref} />}
       {modal?.kind === 'repeat-as-list' && <RepeatAsListModal target={modal.ref} workspaceKey={modal.workspaceKey} />}
       {modal?.kind === 'turn-into-slot' && <TurnIntoSlotModal target={modal.ref} workspaceKey={modal.workspaceKey} />}

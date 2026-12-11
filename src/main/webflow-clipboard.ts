@@ -1,13 +1,15 @@
 import { createHash } from 'node:crypto';
 import type { WebflowClipboard } from '@shared/api';
 import { looksLikeWebflow, WEBFLOW_LIMITS, WEBFLOW_TYPE, WEBFLOW_UNREAD } from '@engine/webflow-paste';
+import { looksLikeHtml } from '@engine/html-paste';
 
 /**
  * A section copied in Webflow's Designer, read from the system clipboard for the editor's ⌘V (#5387). Designer puts its
  * payload on the clipboard as `application/json`, which a browser keeps beside the clipboard's own kinds in one entry
  * of a web page's types (Chromium's "web custom data"). Electron's clipboard lists that entry only by its platform
  * name, so it is read whole and the `application/json` value taken out of it here. Plain text that is Designer's payload
- * (shared as text) is read too.
+ * (shared as text) is read too, and so is plain text that is HTML markup (#5512): a snippet copied from a page's source
+ * or a code editor. What a browser copies of a page it shows (its `text/html`) is not: that is ordinary copied text.
  *
  * Each payload gets a stamp, the same for the same payload left on the clipboard: a Copy in the editor takes one, so a
  * Paste can tell a Webflow copy made after it from the one already there.
@@ -128,16 +130,23 @@ async function fromCustomData(item: { getType(type: string): Promise<unknown> },
   return value && payload(value);
 }
 
-/** Designer's payload shared as the clipboard's plain text. */
+/** Designer's payload, or an HTML snippet, shared as the clipboard's plain text. */
 async function fromText(item: { getType(type: string): Promise<unknown> }): Promise<WebflowClipboard | null> {
   const blob = asBlob(await item.getType('text/plain'));
   if (!blob) return null;
   if (blob.size > MOST_TEXT_BYTES) {
     const head = await blob.slice(0, HEAD_BYTES).text();
-    return payload({ length: Infinity, head: head.slice(0, HEAD_CHARS), text: null });
+    return (
+      payload({ length: Infinity, head: head.slice(0, HEAD_CHARS), text: null }) ??
+      (looksLikeHtml(head) ? { text: null, tooLarge: true, kind: 'html', stamp: stampOf(`${blob.size}\n${head}`) } : null)
+    );
   }
   const text = await blob.text();
-  return payload({ length: text.length, head: text.slice(0, HEAD_CHARS), text });
+  const webflow = payload({ length: text.length, head: text.slice(0, HEAD_CHARS), text });
+  if (webflow || !looksLikeHtml(text)) return webflow;
+  return text.length > WEBFLOW_LIMITS.chars
+    ? { text: null, tooLarge: true, kind: 'html', stamp: stampOf(`${text.length}\n${text.slice(0, HEAD_CHARS)}`) }
+    : { text, kind: 'html', stamp: stampOf(text) };
 }
 
 async function readBoard(board: ClipboardReader): Promise<WebflowClipboard> {

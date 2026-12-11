@@ -31,6 +31,7 @@ import {
   RefreshCw,
   ClipboardCopy,
   ClipboardPaste,
+  CodeXml,
   Import
 } from 'lucide-react';
 import { LucideIcon } from '../components/InsertIcon';
@@ -1491,7 +1492,7 @@ export function InsertPanel() {
   // Worked out again when the themes are loaded again (installed, removed, or development themes reloaded, #3781).
   const packs = useStore((s) => s.packs);
   const guest = useStore(isRemoteShell);
-  // A live session's viewer browses Insert but adds nothing: no paste from Webflow for them.
+  // A live session's viewer browses Insert but adds nothing: no paste from Webflow or of HTML for them.
   const viewerOnly = useStore((s) => shellRole(s) === 'viewer');
   const themeScope = snap ? `${snap.workspaceKey}\u0000${snap.state.site.themeId}` : '';
   const offered = useMemo(() => (snap ? insertThemes(snap.state, guest) : []), [snap?.state.site.themeId, packs, guest]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -3074,6 +3075,19 @@ export function InsertPanel() {
               onClick={(e) => setState({ modal: { kind: 'webflow-paste', opener: e.currentTarget } })}
             >
               <ClipboardPaste aria-hidden="true" />
+            </button>
+          </Tooltip>
+        )}
+        {/* An HTML snippet, pasted the same way (#5512). */}
+        {!viewerOnly && (
+          <Tooltip side="right" label="Paste HTML" state="Adds elements from HTML markup you copied">
+            <button
+              className="btn btn-sm btn-ghost insert-webflow"
+              aria-label="Paste HTML"
+              aria-haspopup="dialog"
+              onClick={(e) => setState({ modal: { kind: 'webflow-paste', source: 'html', opener: e.currentTarget } })}
+            >
+              <CodeXml aria-hidden="true" />
             </button>
           </Tooltip>
         )}

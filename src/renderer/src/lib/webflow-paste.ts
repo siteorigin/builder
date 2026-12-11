@@ -16,7 +16,8 @@ import { MAX_URL_IMAGES, type ImportAssetsResult, type ProjectSnapshot } from '@
 import { newId } from '@shared/ids';
 import { isRemoteOpening } from '@shared/remote-snapshot';
 import { LIVE_BATCH_MAX_OPERATIONS } from '@shared/live/capabilities';
-import { placeWebflowImages, readWebflow, skippedText, webflowImages, webflowOps } from '@engine/webflow-paste';
+import { placeWebflowImages, readWebflow, skippedText, webflowImages, webflowOps, type WebflowBlock } from '@engine/webflow-paste';
+import { htmlImagesText, htmlSkippedText, readHtmlSnippet } from '@engine/html-paste';
 import { api, getState, setState } from '../store';
 import { afterEarly, insertMade, insertPlan, waitsForEarly } from './actions';
 import { trackApply, type ApplyOutcome } from './pending';
@@ -27,6 +28,27 @@ const SPEC: InsertSpec = { primitive: 'stack' };
 
 /** The name the change and its confirmation give a paste. */
 export const WEBFLOW_NAME = 'Webflow section';
+/** The name the change and its confirmation give a pasted HTML snippet (#5512). */
+export const HTML_NAME = 'HTML snippet';
+
+/** What a paste is of, for what it says: a Webflow copy's words, or an HTML snippet's. */
+interface Source {
+  name: string;
+  /** Why nothing in it can be added, when everything it held was left out. */
+  nothing: string;
+  /** Why a collaborator in a live session can't paste all of it at once. */
+  smaller: string;
+}
+const WEBFLOW: Source = {
+  name: WEBFLOW_NAME,
+  nothing: 'Nothing in the copied Webflow content can be added.',
+  smaller: 'As a collaborator, you can paste a smaller part of a Webflow page at a time. Copy fewer elements in Webflow.'
+};
+const HTML: Source = {
+  name: HTML_NAME,
+  nothing: 'Nothing in the copied HTML can be added.',
+  smaller: 'As a collaborator, you can paste a smaller part of a page’s HTML at a time. Copy fewer elements.'
+};
 
 /** Longer than the usual wait for a new record: a picture not here yet would be left out without a word. */
 const ARRIVAL_MS = 15_000;
@@ -191,7 +213,7 @@ export async function pasteWebflow(
   trackApply(new Promise<ApplyOutcome>((done) => (landed = done)));
   setState({ pendingSave: getState().pendingSave + 1 });
   try {
-    return await addSection(read, brought.assets, why, { opening, shown, remote, signal });
+    return await addSection(read.blocks, skippedText(read.skipped), WEBFLOW, brought.assets, why, { opening, shown, remote, signal });
   } finally {
     setState({ pendingSave: Math.max(0, getState().pendingSave - 1) });
     // A section not added says so beside the paste target, or the project's refusal says why.
@@ -199,9 +221,45 @@ export async function pasteWebflow(
   }
 }
 
-/** The tries of pasteWebflow's own change: see there. */
+/**
+ * Paste `text`, an HTML snippet (#5512), where Insert puts things now, as one change: its elements as engine/html-paste
+ * reads them, what was removed or left out said beside its Undo. Nothing is downloaded: its images come in empty.
+ * Resolves as pasteWebflow does.
+ */
+export async function pasteHtml(
+  text: string,
+  { signal = new AbortController().signal }: { signal?: AbortSignal } = {}
+): Promise<{ added: true } | { added: false; error?: string }> {
+  const read = readHtmlSnippet(text);
+  if (!read.ok) return { added: false, error: read.error };
+  if (waitsForEarly() && !(await afterEarly())) return { added: false };
+  const first = getState().snapshot;
+  const early = webflowPlace(first);
+  if (!early.at) return { added: false, error: early.reason };
+  if (!first || signal.aborted) return { added: false };
+  const opening = first.workspaceKey;
+  const note = [htmlSkippedText(read.skipped), htmlImagesText(read.images)].filter(Boolean).join(' ');
+  let landed!: (o: ApplyOutcome) => void;
+  trackApply(new Promise<ApplyOutcome>((done) => (landed = done)));
+  setState({ pendingSave: getState().pendingSave + 1 });
+  try {
+    return await addSection(read.blocks, note, HTML, new Map(), undefined, {
+      opening,
+      shown: destination(first, early.at),
+      remote: isRemoteOpening(opening),
+      signal
+    });
+  } finally {
+    setState({ pendingSave: Math.max(0, getState().pendingSave - 1) });
+    landed({ ok: true });
+  }
+}
+
+/** The tries of a paste's own change (pasteWebflow's, pasteHtml's): see there. */
 async function addSection(
-  read: Extract<ReturnType<typeof readWebflow>, { ok: true }>,
+  blocks: WebflowBlock[],
+  said: string,
+  source: Source,
   brought: Map<string, string>,
   why: string | undefined,
   { opening, shown, remote, signal }: { opening: string; shown: string; remote: boolean; signal: AbortSignal }
@@ -215,23 +273,18 @@ async function addSection(
       return { added: false, error: 'Where the section would go has changed. Check where it goes now, then paste it again.' };
     const assets = snap.state.assets.assets;
     const lost = new Set((snap.missingAssets ?? []).filter((m) => m.original).map((m) => m.assetId));
-    const placed = placeWebflowImages(read.blocks, (url) => {
+    const placed = placeWebflowImages(blocks, (url) => {
       const id = brought.get(url);
       return id && Object.hasOwn(assets, id) && assets[id].kind === 'image' && !lost.has(id) ? id : undefined;
     });
-    if (!placed.blocks.length)
-      return { added: false, error: missingText(placed.missing, why) || 'Nothing in the copied Webflow content can be added.' };
+    if (!placed.blocks.length) return { added: false, error: missingText(placed.missing, why) || source.nothing };
     const root = newId('n');
     const ops = webflowOps(snap.state, place.at, placed.blocks, root);
     // A collaborator's change in a live session carries at most so many operations.
-    if (remote && ops.length > LIVE_BATCH_MAX_OPERATIONS)
-      return {
-        added: false,
-        error: 'As a collaborator, you can paste a smaller part of a Webflow page at a time. Copy fewer elements in Webflow.'
-      };
-    const note = [skippedText(read.skipped), missingText(placed.missing, why)].filter(Boolean).join(' ');
+    if (remote && ops.length > LIVE_BATCH_MAX_OPERATIONS) return { added: false, error: source.smaller };
+    const note = [said, missingText(placed.missing, why)].filter(Boolean).join(' ');
     let stale = false;
-    const added = await insertMade(ops, root, root, WEBFLOW_NAME, 'element', place.at, snap, {
+    const added = await insertMade(ops, root, root, source.name, 'element', place.at, snap, {
       note,
       studio: true,
       ...(tries < 2 ? { onStale: () => (stale = true) } : {})

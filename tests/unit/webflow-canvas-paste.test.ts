@@ -438,3 +438,55 @@ describe('⌘V with a section copied in Webflow’s Designer (#5387)', () => {
     expect(clipboardReads).not.toHaveBeenCalled();
   });
 });
+
+describe('⌘V with an HTML snippet copied as text (#5512)', () => {
+  const SNIPPET = `<section>
+  <h2>Snippet heading</h2>
+  <p onclick="steal()">Pasted words <script>alert(1)</script></p>
+  <iframe src="https://evil.example/"></iframe>
+</section>`;
+  const pastedHtml = () => texts().some((t) => t.includes('Snippet heading'));
+
+  it('adds its elements where Insert puts a section now, as one change with an Undo, saying what it removed', async () => {
+    system = { 'text/plain': SNIPPET };
+    const first = roots()[0];
+    setState({ selection: ref(first) });
+    const was = [...roots()];
+    const before = entries().length;
+    expect(pressPaste()).toBe(true);
+    await vi.waitFor(() => expect(pastedHtml()).toBe(true));
+    await pending;
+    expect(entries()).toHaveLength(before + 1);
+    expect(entries().at(-1)?.label).toMatch(/^Insert HTML snippet/);
+    await vi.waitFor(() => expect(lastToast()?.text).toMatch(/^Added HTML snippet/));
+    expect(getState().toasts.map((t) => t.text).join(' ')).toContain('Removed 1 script, 1 event handler and 1 frame.');
+    expect(roots()).toEqual([first, expect.any(String), ...was.slice(1)]);
+    expect(texts()).toContain('Pasted words');
+    expect(JSON.stringify(session.state.pages[homeId()])).not.toMatch(/steal|alert|evil\.example/);
+    // No picture is fetched for it.
+    expect(downloads).not.toHaveBeenCalled();
+    await bridge.project.undo();
+    expect(roots()).toEqual(was);
+    expect(pastedHtml()).toBe(false);
+  });
+
+  it('pastes a Copy made here after the snippet was copied, not the older snippet still on the clipboard', async () => {
+    system = { 'text/plain': SNIPPET };
+    await copySection();
+    const count = roots().length;
+    expect(pressPaste()).toBe(true);
+    await vi.waitFor(() => expect(roots()).toHaveLength(count + 1));
+    await pending;
+    expect(pastedHtml()).toBe(false);
+    expect(entries().at(-1)?.label).toMatch(/^Paste /);
+  });
+
+  it('leaves ordinary copied text that only mentions a tag alone', async () => {
+    system = { 'text/plain': 'Use <b> for bold and <p> for paragraphs' };
+    const before = entries().length;
+    pressPaste();
+    await new Promise((r) => setTimeout(r, 20));
+    await pending;
+    expect(entries()).toHaveLength(before);
+  });
+});

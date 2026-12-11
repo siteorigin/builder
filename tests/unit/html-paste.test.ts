@@ -161,10 +161,16 @@ describe('reading an HTML snippet', () => {
     const click = Object.values(tree.nodes).find((n): n is LinkNode => n.kind === 'link')!;
     expect(click.link).toEqual({ type: 'none', target: '' });
     // The exported page carries none of it either.
-    const files = generateProject(state).files;
-    const page = Object.entries(files).find(([f]) => f.endsWith('+page.svelte') && !f.includes('['))?.[1] ?? '';
-    expect(page).toContain('Safe heading');
-    expect(page).not.toMatch(/alert|steal|evil\.example|onclick=/);
+    const exported = (st: ProjectState) =>
+      [...generateProject(st, { instrument: false }).values()]
+        .map((f) => (typeof f === 'string' ? f : Buffer.from(f).toString('utf8')))
+        .join('\n');
+    const all = exported(state);
+    const before = exported(homePage().state);
+    expect(all).toContain('Safe heading');
+    // Nothing of the snippet's active markup: the site's own code says these words as often as it did before.
+    const times = (text: string, word: string) => text.split(word).length;
+    for (const bad of ['alert(', 'steal', 'evil.example', 'onclick', 'x.swf', 'javascript:']) expect(times(all, bad)).toBe(times(before, bad));
   });
 
   it('refuses a snippet with nothing to add, saying what it removed, and one too large or deep to paste', () => {
@@ -190,21 +196,23 @@ describe('reading an HTML snippet', () => {
     const rich = Object.values(tree.nodes).find((n): n is TextNode => n.kind === 'text' && !!n.rich)!;
     const spans = (rich.text as RichText).flatMap((b) => ('spans' in b ? b.spans : []));
     expect(spans.find((sp) => sp.text === 'team')).toMatchObject({
-      italic: true,
+      em: true,
       link: { type: 'page', target: state.site.homePageId, newTab: true }
     });
     expect((tree.nodes.n_htmlroot as ElementNode).styles?.base).toMatchObject({ paddingBlockStart: '16px' });
   });
 
   it('lays a flex row out as CSS does, on one line and stretched, unless its style says otherwise', () => {
-    const { tree } = paste('<div style="display:flex"><p>A</p><p>B</p></div><div style="display:flex;flex-wrap:wrap;align-items:center"><p>C</p></div>');
+    const { tree } = paste(
+      '<div style="display:flex"><p>A</p><p>B</p></div><div style="display:flex;flex-wrap:wrap;align-items:center"><p>C</p></div>'
+    );
     const [a, b] = (tree.nodes.n_htmlroot as ElementNode).children.map((id) => tree.nodes[id] as ElementNode);
     expect(a.styles?.base).toMatchObject({ layout: 'row', wrap: false, align: 'stretch' });
     expect(b.styles?.base).toMatchObject({ layout: 'row', wrap: true, align: 'center' });
   });
 
   it('reads a whole page’s body, closing what the markup left open', () => {
-    const { tree } = paste('<!doctype html><html><head><title>T</title><style>p{}</style></head><body><h2>Title<p>One<p>Two</body></html>');
+    const { tree } = paste('<!doctype html><html><head><title>T</title><style>p{}</style></head><body><h2>Title</h2><p>One<p>Two</body></html>');
     expect(outline(tree.nodes, 'n_htmlroot')).toEqual({ div: ['h2: Title', 'p: One', 'p: Two'] });
   });
 

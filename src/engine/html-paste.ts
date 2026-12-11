@@ -86,7 +86,8 @@ const DROPPED: Record<string, HtmlSkip> = {
   math: 'other'
 };
 /** The tags that say a text is markup a paste converts, as the issue's allowlist names them. */
-const MARKUP = /<(?:section|div|header|footer|nav|main|article|aside|h[1-6]|p|ul|ol|li|a|button|img|figure|blockquote|hr|html|body)(?=[\s>/])/i;
+const MARKUP =
+  /<(?:section|div|header|footer|nav|main|article|aside|h[1-6]|p|ul|ol|li|a|button|img|figure|blockquote|hr|html|body)(?=[\s>/])/i;
 
 /**
  * Whether `text` is an HTML snippet: after any comments and a doctype, it starts with an element, and outside its
