@@ -18,7 +18,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { paletteContrastDiagnostics } from '@pipeline/accessibility';
 import { effectiveTokens } from '@engine/effective-tokens';
-import { generateProject } from '@generator/index';
+import { generateProject, packFileCopies } from '@generator/index';
 import { themeCss } from '@generator/element-defaults';
 import { loadPackDir } from '../../src/main/packs/loader';
 import { trustPackKeyForTests } from '../../src/main/packs/signing';
@@ -144,17 +144,36 @@ describe('a project on a theme release once a newer one installs beside it (#535
       expect(Object.keys(after.files)).toEqual(Object.keys(before.files));
       for (const [path, content] of Object.entries(before.files)) expect(after.files[path], path).toBe(content);
 
-      // A section placed now comes from the release the project adopted, and its lock entry names that release.
+      // The theme's font files are copied from the release the project adopted, by its digest, not the newer one's.
+      const copies = packFileCopies(state);
+      expect(copies.length).toBeGreaterThan(0);
+      for (const c of copies) expect(c).toMatchObject({ pack: 'studio', digest: studio.digest });
+
+      // A section placed now comes from the release the project adopted, and its lock entry names that release, whether
+      // the placement names the site's theme or not.
       const section = unplaced(state, next);
-      const placed = run(state, {
-        type: 'node.insert',
-        owner: { kind: 'page', id: Object.keys(state.pages)[0] },
-        parentId: null,
-        componentId: section.componentId
-      } as EditOperation);
-      expect(placed.components[section.id].source).not.toContain('studio 1.1.0');
-      expect(placed.components[section.id].source).toBe(studio.components.find((c) => c.id === section.id)!.source);
-      expect(placed.themeLock.components[section.id]).toMatchObject({ version: '1.0.0', digest: studio.digest });
+      const owner = { kind: 'page' as const, id: Object.keys(state.pages)[0] };
+      for (const packId of [undefined, 'studio']) {
+        const placed = run(state, {
+          type: 'node.insert',
+          owner,
+          parentId: null,
+          componentId: section.componentId,
+          packId
+        } as EditOperation);
+        expect(placed.components[section.id].source).not.toContain('studio 1.1.0');
+        expect(placed.components[section.id].source).toBe(studio.components.find((c) => c.id === section.id)!.source);
+        expect(placed.themeLock.components[section.id]).toMatchObject({ version: '1.0.0', digest: studio.digest });
+      }
+
+      // Taking the components' updates leaves the site on the release it adopted: moving it is a step of its own.
+      const refreshed = run(state, { type: 'theme.refresh' } as EditOperation);
+      expect(refreshed.themeLock.theme).toEqual(state.themeLock.theme);
+      expect(themeCss(refreshed)).toBe(before.themeCss);
+    });
+    // With the release it adopted loaded under the theme's ID again, its files are read as ever, by the ID alone.
+    await withReleases([...others, studio], [], () => {
+      for (const c of packFileCopies(state)) expect(c.digest).toBeUndefined();
     });
   });
 
