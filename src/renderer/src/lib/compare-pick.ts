@@ -64,7 +64,9 @@ const subscribe = (l: () => void) => {
   listeners.add(l);
   return () => listeners.delete(l);
 };
-const read = () => selected;
+/** The canvas's selection as the page names it, as it last said. */
+export const compareSelection = (): BridgeDesc | null => selected;
+const read = compareSelection;
 
 /** The canvas's selection as the page names it, for each size to outline. */
 export function useCompareSelection(): BridgeDesc | null {

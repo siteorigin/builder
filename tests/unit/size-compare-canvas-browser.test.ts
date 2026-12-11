@@ -2,7 +2,9 @@
  * Compare sizes (#5380) from the canvas's side, with the real Canvas and store in a real browser over a frame that
  * speaks the bridge's protocol: the canvas notes the page its own frame arrives at (State.canvasAt), which the pane's
  * frames follow, and never one that answered an error; and a passive frame of the same preview, even one that speaks
- * for the canvas's session, is never heard by the canvas, so its frame alone selects, edits and reports.
+ * for the canvas's session, is never heard by the canvas, so its frame alone selects, edits and reports. A press in a
+ * size (#5506, lib/compare-pick) is the canvas's own pick at that size: its width, its scope, its selection, and a
+ * double-click's edit begun on the canvas's page once it is laid out at that width.
  */
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -11,6 +13,8 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
+import { descOf } from '@shared/model';
+import type { ElementRef } from '@shared/types';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://size-compare-canvas.test';
@@ -24,6 +28,9 @@ const ENTRY = [
   `import { Canvas } from ${src('renderer/src/panels/Canvas')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
   `import { registerPacks } from ${src('catalogue/index')};`,
+  `import { comparePick, compareSelection } from ${src('renderer/src/lib/compare-pick')};`,
+  'window.comparePick = comparePick;',
+  'window.compareSelection = compareSelection;',
   'window.mount = (state, packs) => {',
   '  registerPacks(packs);',
   '  flushSync(() => useStore.setState({',
@@ -51,6 +58,11 @@ const BRIDGE = `
 const PAGE = `<!doctype html><meta charset="utf-8"><title>Home</title><body><script>
   window.send = (type, payload, session = window.name) =>
     parent.postMessage({ protocolVersion: 1, sessionId: session, navigationId: 'nav-1', revision: 1, type, payload }, '*');
+  // What the editor sends this page.
+  window.__got = [];
+  addEventListener('message', (e) => {
+    if (e.data && e.data.sessionId === window.name) window.__got.push({ type: e.data.type, payload: e.data.payload });
+  });
 </script></body>`;
 
 async function bundle(): Promise<string> {
@@ -226,5 +238,113 @@ describe.skipIf(!browserInstalled)('the canvas’s side of Compare sizes (#5380)
     // The same report from the canvas's own frame is heard: the check above is not passing for want of a handler.
     await send(frame, 'motion', { reduce: !before.motion });
     await expect.poll(() => get('canvasReducedMotion')).toBe(!before.motion);
+  });
+
+  /** The home page's hero, as a reference and as the page names it. */
+  const hero = (): { ref: ElementRef; desc: ReturnType<typeof descOf> } => {
+    const nodeId = state.pages[state.site.homePageId].rootIds[0];
+    const ref: ElementRef = { owner: { kind: 'page', id: state.site.homePageId }, instancePath: [], nodeId };
+    return { ref, desc: descOf(state, ref) };
+  };
+  const pickIn = (pick: Record<string, unknown>) =>
+    page.evaluate((p) => (globalThis as unknown as { comparePick(p: unknown): boolean }).comparePick(p), pick);
+  /** What the canvas's page was sent, of one kind. */
+  const sent = (type: string) =>
+    frame.evaluate(
+      (t) => (globalThis as unknown as { __got: Array<{ type: string; payload: unknown }> }).__got.filter((m) => m.type === t),
+      type
+    ) as Promise<Array<{ type: string; payload: Record<string, unknown> }>>;
+  const ready = async () => {
+    await send(frame, 'ready', { path: home(), title: 'Home' });
+    await page.locator('main.canvas[data-frame="ready"]').waitFor();
+  };
+
+  it('takes a press in a size as its own pick there: that size on the canvas, styled, and what was pressed selected (#5506)', async () => {
+    await ready();
+    const { ref, desc } = hero();
+    expect(desc).not.toBeNull();
+    const shown = (await get('showSelection')) as number;
+    // Phone, Tablet, then Desktop: each puts its width on the canvas and styles it as choosing the size does (Desktop
+    // styles All sizes, #4139), and selects what was pressed, shown on the canvas.
+    const steps: Array<[string, number, string]> = [
+      ['phone', 390, 'phone'],
+      ['tablet', 834, 'tablet'],
+      ['desktop', 1280, 'base']
+    ];
+    for (const [i, [size, width, scope]] of steps.entries()) {
+      expect(await pickIn({ size, double: false, deep: false, chain: [desc] })).toBe(true);
+      expect([await get('viewport'), await get('styleScope')]).toEqual([width, scope]);
+      expect(await get('selection')).toEqual(ref);
+      expect(await get('showSelection')).toBe(shown + i + 1);
+    }
+    // The canvas says what it selected as the page names it, for every size to outline.
+    await expect.poll(() => page.evaluate('window.compareSelection()')).toEqual(desc);
+    // All sizes chosen meanwhile at the phone's width: a press in Phone styles Phone again, as choosing the size does.
+    expect(await pickIn({ size: 'phone', double: false, deep: false, chain: [desc] })).toBe(true);
+    await set({ styleScope: 'base' });
+    expect(await pickIn({ size: 'phone', double: false, deep: false, chain: [desc] })).toBe(true);
+    expect(await get('styleScope')).toBe('phone');
+    // A press on none of the project's elements selects nothing, as one on the canvas does.
+    expect(await pickIn({ size: 'phone', double: false, deep: false, chain: [] })).toBe(true);
+    expect(await get('selection')).toBeNull();
+    await expect.poll(() => page.evaluate('window.compareSelection()')).toBeNull();
+  });
+
+  it('takes no press from a size in Preview, while a comment pin is placed, or of an element gone from the project', async () => {
+    await ready();
+    const { desc } = hero();
+    const before = { viewport: await get('viewport'), scope: await get('styleScope'), selection: await get('selection') };
+    const now = async () => ({ viewport: await get('viewport'), scope: await get('styleScope'), selection: await get('selection') });
+    await set({ mode: 'preview' });
+    expect(await pickIn({ size: 'phone', double: false, deep: false, chain: [desc] })).toBe(false);
+    expect(await now()).toEqual(before);
+    await set({ mode: 'edit', commentMode: { workspaceKey: 'w' } });
+    expect(await pickIn({ size: 'phone', double: false, deep: false, chain: [desc] })).toBe(false);
+    expect(await now()).toEqual(before);
+    await set({ commentMode: null });
+    expect(await pickIn({ size: 'phone', double: false, deep: false, chain: [{ ...desc, node: 'n_gone' }] })).toBe(false);
+    expect(await now()).toEqual(before);
+  });
+
+  it('begins a double-click’s edit on the canvas once its page is laid out at that size, on the copy and word pressed', async () => {
+    await ready();
+    const { ref, desc } = hero();
+    const bind = { ...desc, bind: 'heading' };
+    const place = { text: 'Calm, considered spaces for everyday life', caret: 7, char: 7 };
+    expect(await pickIn({ size: 'phone', double: true, deep: false, chain: [desc], bind, bindNth: 1, place })).toBe(true);
+    expect(await get('viewport')).toBe(390);
+    expect(await get('selection')).toEqual(ref);
+    // Still laid out at the canvas's last width: the edit waits, so it begins on the copy that shows at the phone's.
+    await send(frame, 'rects', { viewport: { width: 900, height: 700, scrollY: 0 } });
+    await settle();
+    expect(await sent('beginTextEdit')).toEqual([]);
+    await send(frame, 'rects', { viewport: { width: 390, height: 700, scrollY: 0 } });
+    await expect.poll(() => sent('beginTextEdit')).toHaveLength(1);
+    const [begun] = await sent('beginTextEdit');
+    expect(begun.payload).toMatchObject({ desc: bind, from: { nth: 1, place } });
+    expect(begun.payload.hit).toBeUndefined();
+    // At that width already: a double-click there begins at once.
+    expect(await pickIn({ size: 'phone', double: true, deep: false, chain: [desc], bind, bindNth: 0 })).toBe(true);
+    await expect.poll(() => sent('beginTextEdit')).toHaveLength(2);
+    expect((await sent('beginTextEdit'))[1].payload).toMatchObject({ desc: bind, from: { nth: 0 } });
+  });
+
+  it('lets a double-click’s waiting edit go once another press comes, or the canvas never gets to that width', async () => {
+    await ready();
+    const { desc } = hero();
+    const bind = { ...desc, bind: 'heading' };
+    expect(await pickIn({ size: 'tablet', double: true, deep: false, chain: [desc], bind })).toBe(true);
+    // Another press in a size meanwhile: the edit is not the one wanted now.
+    expect(await pickIn({ size: 'phone', double: false, deep: false, chain: [desc] })).toBe(true);
+    await send(frame, 'rects', { viewport: { width: 834, height: 700, scrollY: 0 } });
+    await send(frame, 'rects', { viewport: { width: 390, height: 700, scrollY: 0 } });
+    await settle();
+    expect(await sent('beginTextEdit')).toEqual([]);
+    // The selection changed elsewhere (Layers) while it waited: nothing is edited when the width comes.
+    expect(await pickIn({ size: 'tablet', double: true, deep: false, chain: [desc], bind })).toBe(true);
+    await set({ selection: null });
+    await send(frame, 'rects', { viewport: { width: 834, height: 700, scrollY: 0 } });
+    await settle();
+    expect(await sent('beginTextEdit')).toEqual([]);
   });
 });

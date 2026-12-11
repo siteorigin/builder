@@ -3,7 +3,9 @@
  * marks its text (#1074): its placement wrapped in an element carrying data-so-code, a heading, rich text and each
  * list item's title marked with data-so-text, and content placed in its slot. A double-click names the marked text
  * just inside its placement; the edit is of the occurrence double-clicked, as the property's kind of text; and an edit
- * of a row the page reuses for another item is handed back as text the update took away.
+ * of a row the page reuses for another item is handed back as text the update took away. A point asked about as a pick
+ * (a press in Compare sizes, #5506) is named as a click there names it, and an edit asked for from there begins on the
+ * copy and word named.
  */
 import { existsSync } from 'node:fs';
 import { chromium, type Browser, type Frame, type Page } from 'playwright';
@@ -54,6 +56,11 @@ const dblclick = async (id: string) => {
 };
 const lastOf = async (type: string) => (await messages()).filter((m) => m.type === type).at(-1)?.payload;
 const desc = (bind: string) => ({ ctx: 'page:p', node: 'svc', items: '', bind });
+/** Whether the selection is a caret after all of an element's text. */
+const caretAtEnd = (id: string) =>
+  frame.evaluate<boolean>(
+    `(() => { const s = getSelection(); const el = document.getElementById(${JSON.stringify(id)}); const r = document.createRange(); r.selectNodeContents(el); r.setEnd(s.anchorNode, s.anchorOffset); return s.isCollapsed && r.toString() === el.textContent; })()`
+  );
 
 describe.skipIf(!browserInstalled)('marked text of a code component in the preview', () => {
   beforeAll(async () => {
@@ -308,5 +315,73 @@ describe.skipIf(!browserInstalled)('marked text of a code component in the previ
         `document.getElementById('eyebrow')?.remove(); document.getElementById('pre')?.remove(); document.getElementById('dup2').removeAttribute('data-so-part')`
       );
     }
+  });
+  it('names a point asked about as a pick as a click there names it, with which copy it is and the word under it (#5506)', async () => {
+    const b = await boxOf('dup2');
+    const x = b.x + 4;
+    const y = b.y + b.height / 2;
+    await page.mouse.click(x, y);
+    await expect.poll(() => lastOf('select')).toBeTruthy();
+    const click = (await lastOf('select'))!;
+    await post('pointAt', { requestId: 'q1', x, y, parts: true });
+    await expect.poll(() => lastOf('pointed').then((p) => p?.requestId)).toBe('q1');
+    const pointed = (await lastOf('pointed'))!;
+    // The same elements a click names, its part included, and the same marked text.
+    expect(pointed.chain).toEqual(click.chain);
+    expect((pointed.chain as Array<{ part?: string }>)[0].part).toBe('extra');
+    expect(pointed.bind).toEqual(desc('tagline'));
+    // The second copy of those words, and the first of the part and the placement it is in.
+    expect(pointed.bindNth).toBe(1);
+    expect(pointed.nths).toEqual([0, 0]);
+    expect(pointed.place).toEqual({ text: 'Same words', caret: expect.any(Number), char: expect.any(Number) });
+    // Asked without `parts`, as a drag over the page asks, it is named as before: the placement alone.
+    await post('pointAt', { requestId: 'q2', x, y });
+    await expect.poll(() => lastOf('pointed').then((p) => p?.requestId)).toBe('q2');
+    const plain = (await lastOf('pointed'))!;
+    expect((plain.chain as Array<{ node: string; part?: string }>).map((d) => [d.node, d.part ?? null])).toEqual([['svc', null]]);
+    expect(plain).not.toHaveProperty('bind');
+    expect(plain).not.toHaveProperty('nths');
+  });
+
+  it('begins an edit asked for from another frame of the page on the copy and word named there (#5506)', async () => {
+    const b = await boxOf('dup2');
+    await post('pointAt', { requestId: 'q3', x: b.x + 4, y: b.y + b.height / 2, parts: true });
+    await expect.poll(() => lastOf('pointed').then((p) => p?.requestId)).toBe('q3');
+    const pointed = (await lastOf('pointed'))!;
+    await post('beginTextEdit', { desc: desc('tagline'), editId: 'f1', rich: false, from: { nth: pointed.bindNth, place: pointed.place } });
+    // The second copy, not the first that shows, with the word under the point selected as a double-click selects it.
+    await expect.poll(() => editable('dup2')).toBe('plaintext-only');
+    expect(await editable('dup1')).toBeNull();
+    expect(await frame.evaluate('getSelection().toString()')).toBe('Same');
+    await page.keyboard.press('Escape');
+    // A copy this frame hides at its width: the first copy it shows instead, with a caret at its end.
+    await post('beginTextEdit', {
+      desc: desc('heading'),
+      editId: 'f2',
+      rich: false,
+      from: { nth: 0, place: { text: 'Our services', caret: 1, char: 1 } }
+    });
+    await expect.poll(() => editable('h')).toBe('plaintext-only');
+    expect(await editable('h0')).toBeNull();
+    expect(await frame.evaluate('getSelection().toString()')).toBe('Our');
+    await page.keyboard.press('Escape');
+    // A word named that this text does not have: the edit begins with a caret at its end. Nonsense is passed over.
+    await post('beginTextEdit', {
+      desc: desc('tagline'),
+      editId: 'f3',
+      rich: false,
+      from: { nth: 7, place: { text: 'Elsewhere', caret: 2, char: 2 } }
+    });
+    await expect.poll(() => editable('dup1')).toBe('plaintext-only');
+    expect(await caretAtEnd('dup1')).toBe(true);
+    await page.keyboard.press('Escape');
+    await post('beginTextEdit', {
+      desc: desc('tagline'),
+      editId: 'f4',
+      rich: false,
+      from: { nth: -1, place: { text: 'Same words', caret: 99, char: 0 } }
+    });
+    await expect.poll(() => editable('dup1')).toBe('plaintext-only');
+    expect(await frame.evaluate('getSelection().isCollapsed')).toBe(true);
   });
 });
