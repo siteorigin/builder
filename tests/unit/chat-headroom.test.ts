@@ -187,8 +187,15 @@ describe('composer headroom for a local model', () => {
     expect(warn('Change the hero heading to Welcome', { contextWindow: 12_288, toolMode: 'native', pageOnly: true })).toBeNull();
     expect(warn('Change the hero heading to Welcome', { contextWindow: 12_288, toolMode: 'native' })?.kind).toBe('setup');
     // A fine-tuned model's page and site requests take the compact page tool in its own reserve (#5494).
-    expect(messageRoom(16_384, 'native', true, true, false, false, 'minimal')).toBe(16_384 - MINIMAL_OVERHEAD_TOKENS.page - 1024);
-    expect(messageRoom(16_384, 'native', true, false, false, true, 'minimal')).toBe(16_384 - MINIMAL_OVERHEAD_TOKENS.site - 1024);
+    // Their reserves are small enough that the half of the window the messages never pass can be what binds in 16K.
+    expect(messageRoom(16_384, 'native', true, true, false, false, 'minimal')).toBe(
+      Math.min(8192, 16_384 - MINIMAL_OVERHEAD_TOKENS.page - 1024)
+    );
+    expect(messageRoom(16_384, 'native', true, false, false, true, 'minimal')).toBe(
+      Math.min(8192, 16_384 - MINIMAL_OVERHEAD_TOKENS.site - 1024)
+    );
+    expect(messageRoom(8192, 'native', true, true, false, false, 'minimal')).toBe(8192 - MINIMAL_OVERHEAD_TOKENS.page - 1024);
+    expect(messageRoom(8192, 'native', true, false, false, true, 'minimal')).toBe(8192 - MINIMAL_OVERHEAD_TOKENS.site - 1024);
     expect(messageRoom(16_384, 'native', true, false, false, true)).toBe(16_384 - 11_264 - 1024);
     expect(messageRoom(16_384, 'constrained-json', true, false, false, true, 'minimal')).toBe(messageRoom(16_384, 'constrained-json'));
   });
@@ -376,13 +383,13 @@ describe('composer headroom for a local model', () => {
     try {
       const tuned = { model: 'tuned-native', contextWindow: 16_384 };
       expect(warn(a(600), { ...tuned, site: true })).toBeNull();
-      expect(warn(a(6000), { ...tuned, site: true })).toMatchObject({
+      expect(warn(a(9000), { ...tuned, site: true })).toMatchObject({
         kind: 'draft',
-        roomTokens: 16_384 - MINIMAL_OVERHEAD_TOKENS.site - 1024
+        roomTokens: Math.min(8192, 16_384 - MINIMAL_OVERHEAD_TOKENS.site - 1024)
       });
-      expect(warn(a(6000), { ...tuned, contextWindow: 12_288, pageOnly: true })).toMatchObject({
+      expect(warn(a(7000), { ...tuned, contextWindow: 12_288, pageOnly: true })).toMatchObject({
         kind: 'draft',
-        roomTokens: 12_288 - MINIMAL_OVERHEAD_TOKENS.page - 1024
+        roomTokens: Math.min(6144, 12_288 - MINIMAL_OVERHEAD_TOKENS.page - 1024)
       });
       // Forced to grammar-constrained JSON, it keeps the closed sections and their reserve.
       expect(warn(a(6000), { ...tuned, contextWindow: 8192, site: true, toolMode: 'constrained-json' })).toMatchObject({
