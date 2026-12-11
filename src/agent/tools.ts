@@ -480,6 +480,9 @@ const openDescription = (sources: boolean) =>
 const openBrief = (sources: boolean) =>
   `Open an entry (view "entry", target, collection), a section (view "section", target, page), a page outline (view "outline", page), Find and replace (view "find_replace", query), a component (view "component_studio", target), a collection layout (view "entry_layout" or "archive_layout", collection), a page's settings (view "page_settings" or "page_seo", page)${sources ? ', a collection\'s source settings (view "source_settings", collection), Import (view "import", collection)' : ''} or an editor view (site_styles, site_settings, seo, content, pages, layers, insert, assets, settings, project_health, history, versions, project_brief, export, client_review, share, redirects, api_endpoints, code_workspace) when the author asks; changes nothing. Not found or several fit: say so or ask.`;
 
+/** The most components one batched read_component names. */
+const MAX_BATCH_COMPONENTS = 8;
+
 export const TOOL_ARGS = {
   read_project: z.object({
     sections: z.array(z.enum(PROJECT_SECTIONS)).optional(),
@@ -518,9 +521,9 @@ export const TOOL_ARGS = {
   read_component: z.object({
     componentId: z.string().optional(),
     componentIds: z
-      .array(z.string())
+      .array(z.string().max(120))
       .min(1)
-      .max(8)
+      .max(MAX_BATCH_COMPONENTS)
       .optional()
       .describe(
         'Several components at once, up to 8: each contract in one result, an unknown ID reported beside the others. Alone: no structure.'
@@ -3372,13 +3375,15 @@ export function themeReferenceRead(
 
 /** read_component for the one design a run edits, with its structure read a part at a time. */
 function definitionRead(definitionId: string): ToolDefinition {
-  const schema = z.toJSONSchema(TOOL_ARGS.read_component.omit({ componentId: true, packId: true }), {
+  const schema = z.toJSONSchema(TOOL_ARGS.read_component.omit({ componentId: true, componentIds: true, packId: true }), {
     unrepresentable: 'any',
     io: 'input'
   }) as { properties: Record<string, unknown> };
   return {
     name: 'read_component',
     ...describe('read_component'),
+    description: `${DESCRIPTIONS.read_component.replace(' componentIds: up to 8 contracts in one call.', '')}`,
+    ...(BRIEFS.read_component !== undefined ? { brief: BRIEFS.read_component.replace(' componentIds: up to 8 contracts in one call.', '') } : {}),
     parameters: {
       type: 'object',
       properties: { ...schema.properties, definitionId: { type: 'string', enum: [definitionId] } },
@@ -4181,9 +4186,6 @@ function readComponentTool(state: ProjectState, host: ToolHost, a: z.infer<(type
   return { ...read, content: { packId: from.id, theme: from.name, placeWith: { componentId, packId: from.id }, ...read.content } };
 }
 
-/** The most components one batched read_component names. */
-const MAX_BATCH_COMPONENTS = 8;
-
 /**
  * read_component with componentIds: each component's contract in one result, in the order named. An ID that cannot be
  * read says why beside the others, never failing them. A result that would not fit whole holds the contracts that do,
@@ -4198,28 +4200,27 @@ function readComponents(state: ProjectState, host: ToolHost, a: z.infer<(typeof 
     );
   if (a.structure !== undefined || a.section !== undefined || a.offset !== undefined || a.placement !== undefined)
     return toolError('INVALID_ARGUMENT', "componentIds reads contracts alone: read a design's structure one component at a time.");
-  const room = MAX_RESULT_CHARS - 1500;
+  const room = MAX_RESULT_CHARS - 3000;
   const components: Record<string, unknown>[] = [];
-  const notRead: { componentId: string; reason: string }[] = [];
+  const notRead: string[] = [];
   let used = 0;
-  for (const id of [...new Set(ids)]) {
-    if (notRead.length) {
-      notRead.push({ componentId: id, reason: 'The result is full: read it again on its own.' });
-      continue;
-    }
-    const one = readComponentTool(state, host, { componentId: id, ...(a.packId !== undefined ? { packId: a.packId } : {}) });
+  for (const raw of [...new Set(ids)]) {
+    const id = raw.slice(0, 120);
+    const one = readComponentTool(state, host, { componentId: raw, ...(a.packId !== undefined ? { packId: a.packId } : {}) });
     const entry: Record<string, unknown> = one.ok
       ? { componentId: id, ...(one.content as Record<string, unknown>) }
-      : { componentId: id, error: (one.content as { error?: { message?: string } }).error?.message ?? 'Component not found.' };
+      : { componentId: id, error: ((one.content as { error?: { message?: string } }).error?.message ?? 'Component not found.').slice(0, 400) };
     const size = JSON.stringify(entry).length;
+    // The first entry always goes in: a single read fits one result by itself.
     if (components.length && used + size > room) {
-      notRead.push({ componentId: id, reason: 'The result is full: read it again on its own.' });
+      notRead.push(id);
       continue;
     }
     used += size;
     components.push(entry);
   }
-  return { ok: true, content: { components, ...(notRead.length ? { notRead } : {}) } };
+  const rest = notRead.length ? { notRead: { componentIds: notRead, reason: 'The result is full: read these again, a few at a time.' } } : {};
+  return { ok: true, content: { components, ...rest } };
 }
 
 /**

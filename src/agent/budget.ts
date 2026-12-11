@@ -153,12 +153,18 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
   if (item.name === 'read_component') {
     // Keyed by the definition the read resolved to: a catalogue ID and a definition ID may name different components,
     // or the same one.
-    // A batch of contracts stands in only for the same batch again (the same IDs, in any order), never for one read.
-    if (Array.isArray(args.componentIds))
+    // A batch of contracts stands in only for a batch that returned the same ones, never for a single read. It is keyed by
+    // the contracts it returned (a long batch may leave some out, and they were not read), as a structured tuple so IDs
+    // that hold a comma cannot collide.
+    if (Array.isArray(args.componentIds)) {
+      const returned = Array.isArray(body?.components)
+        ? body.components.flatMap((c: Record<string, unknown>) => (typeof c?.componentId === 'string' && !c.error ? [c.componentId] : []))
+        : args.componentIds.map(String);
       return {
         ...base,
-        target: `components:${typeof args.packId === 'string' ? `${args.packId}:` : ''}${[...new Set(args.componentIds.map(String))].sort().join(',')}`
+        target: `components:${JSON.stringify([typeof args.packId === 'string' ? args.packId : '', [...new Set(returned)].sort()])}`
       };
+    }
     const id = body?.definitionId ?? args.definitionId ?? args.componentId;
     // A design read part by part: each part is its own read, and a contract alone never stands in for the design. A theme
     // code section's markup, CSS and tokens go on separately (#3447), and a placement's choices come with its first part.

@@ -3879,6 +3879,25 @@ describe('context budget', () => {
       for (const id of ['one', 'b2', 'b3']) expect(at(items, id), id).toBe(at(kept, id));
     });
 
+    it('keys a batch by the contracts it returned, never by IDs that only join alike', () => {
+      const contracts = (ids: string[], err = false) =>
+        JSON.stringify({ components: ids.map((componentId) => ({ componentId, ...(err ? { error: 'Component not found.' } : { pad: pad.repeat(3) }) })) });
+      const items: CanonicalItem[] = [
+        ...read('c1', { componentIds: ['a', 'b'] }, contracts(['a']), 'read_component'),
+        ...read('c2', { componentIds: ['b', 'a'] }, contracts(['b']), 'read_component'),
+        ...read('c3', { componentIds: ['a'] }, contracts(['a']), 'read_component'),
+        ...read('d1', { componentIds: ['a', 'b'] }, contracts(['a', 'b']), 'read_component'),
+        ...read('d2', { componentIds: ['a,b'] }, contracts(['a,b'], true), 'read_component'),
+        ...filler('f1'),
+        ...filler('f2')
+      ];
+      const kept = structuredClone(items);
+      applyContextBudget(items, optsWith(26000));
+      // c3 returned what c1 did, so it alone replaces c1; c2 returned another contract, and d2 is a different batch.
+      expect(at(items, 'c1')).toContain('[Superseded read_component componentIds a, b.');
+      for (const id of ['c2', 'c3', 'd1', 'd2']) expect(at(items, id), id).toBe(at(kept, id));
+    });
+
     it('collapses a read another read of the same thing replaced, and nothing it did not', () => {
       const items: CanonicalItem[] = [
         ...read('s1', { definitionId: 'def_a', startLine: 1, endLine: 80 }, src('def_a', 1, 80, 'sha_one'), 'read_source'),
@@ -5345,9 +5364,9 @@ describe('read_component and installed theme components', () => {
       const { run } = await setupBatch();
       const batch = await run({ componentIds: ['hero.centered', 'features.grid'] });
       const single = await run({ componentId: 'features.grid' });
-      const { components } = batch.content as { components: Entry[] };
+      const { components } = batch.content as unknown as { components: Entry[] };
       expect(components.map((c) => c.componentId)).toEqual(['hero.centered', 'features.grid']);
-      const { ok: _ok, revision: _revision, ...contract } = single.content as Record<string, unknown>;
+      const { ok: _ok, revision: _revision, ...contract } = single.content as unknown as Record<string, unknown>;
       expect(components[1]).toEqual({ componentId: 'features.grid', ...contract });
       expect(components[0].properties).toBeDefined();
     });
@@ -5356,7 +5375,7 @@ describe('read_component and installed theme components', () => {
       const { run } = await setupBatch();
       const batch = await run({ componentIds: ['hero.centered', 'no.such', 'hero.centered'] });
       expect(batch.ok).toBe(true);
-      const { components } = batch.content as { components: Entry[] };
+      const { components } = batch.content as unknown as { components: Entry[] };
       expect(components).toHaveLength(2);
       expect(components[0].error).toBeUndefined();
       expect(components[1]).toMatchObject({ componentId: 'no.such', error: expect.stringContaining('not found') });
@@ -5365,10 +5384,10 @@ describe('read_component and installed theme components', () => {
     it('reads another theme through packId, and names an uninstalled one for every ID', async () => {
       const { run, s } = await setupBatch();
       const same = await run({ componentIds: ['hero.centered'], packId: s.site.themeId });
-      expect((same.content as { components: Entry[] }).components[0].error).toBeUndefined();
+      expect((same.content as unknown as { components: Entry[] }).components[0].error).toBeUndefined();
       const gone = await run({ componentIds: ['hero.centered'], packId: 'nope-theme' });
       expect(gone.ok).toBe(true);
-      expect((gone.content as { components: Entry[] }).components[0].error).toContain('is not installed');
+      expect((gone.content as unknown as { components: Entry[] }).components[0].error).toContain('is not installed');
     });
 
     it('is refused beside a single read or a structure read, and over eight IDs', async () => {
@@ -5394,9 +5413,9 @@ describe('read_component and installed theme components', () => {
         .filter((id): id is string => !!id)
         .slice(0, 8);
       const batch = await run({ componentIds: ids });
-      const content = batch.content as { components: Entry[]; notRead?: { componentId: string }[] };
+      const content = batch.content as unknown as { components: Entry[]; notRead?: { componentIds: string[] } };
       expect(JSON.stringify(content).length).toBeLessThan(MAX_RESULT_CHARS);
-      expect(content.components.length + (content.notRead?.length ?? 0)).toBe(new Set(ids).size);
+      expect(content.components.length + (content.notRead?.componentIds.length ?? 0)).toBe(new Set(ids).size);
       expect(content.components.length).toBeGreaterThan(0);
     });
   });
