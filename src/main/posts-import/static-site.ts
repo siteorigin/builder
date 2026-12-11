@@ -767,6 +767,9 @@ async function readSiteFiles(
   const used = new Set<string>();
   const seen = new Set<string>();
   const queue = [...linkedBy.keys()];
+  /** The stylesheets pages link, as against those only another imports, in the order the pages name them. */
+  const linked: string[] = [];
+  const seeds = new Set(queue);
   /** The file at `rel`, as found; else null, its name kept with why. */
   const find = async (rel: string, max: number, gone: string[]): Promise<SiteFile | null> => {
     const segs = segmentsWithin([], rel);
@@ -799,6 +802,7 @@ async function readSiteFiles(
     // Its colors and fonts (#5513), read apart from what it uses: a sheet that can't be read for them still comes in.
     const imported: string[] = [];
     declared.set(file.rel, { css: readCssDeclarations(css), imports: imported });
+    if (seeds.has(rel)) linked.push(file.rel);
     const refs = stylesheetRefs(css);
     for (const r of refs.imports)
       if (isLocal(r)) {
@@ -843,15 +847,18 @@ async function readSiteFiles(
       `${plural(past.length, 'more stylesheet, font or picture', 'more stylesheets, fonts and pictures')} (${named(past)}): an import keeps at most ${MAX_SITE_FILES} of each.`
     );
   // In the order a page applies them: what a stylesheet imports before the stylesheet itself.
-  const ordered: CssDeclarations[] = [];
-  const placed = new Set<string>();
-  const place = (rel: string) => {
-    const sheet = declared.get(rel);
-    if (!sheet || placed.has(rel)) return;
-    placed.add(rel);
-    for (const i of sheet.imports) place(i);
-    ordered.push(sheet.css);
-  };
-  for (const rel of declared.keys()) place(rel);
+  // One that is reached again (linked by a page after another that imports it) counts where it was last reached.
+  const sequence: string[] = [];
+  for (const root of linked) {
+    const visited = new Set<string>();
+    const place = (rel: string) => {
+      if (!declared.has(rel) || visited.has(rel)) return;
+      visited.add(rel);
+      for (const i of declared.get(rel)!.imports) place(i);
+      sequence.push(rel);
+    };
+    place(root);
+  }
+  const ordered = sequence.filter((rel, i) => sequence.lastIndexOf(rel) === i).map((rel) => declared.get(rel)!.css);
   return { stylesheets, fonts, pictures, used, declared: ordered };
 }

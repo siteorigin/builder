@@ -22,6 +22,8 @@ const MAX_OWN_COLORS = 12;
 const MAX_DECLS = 5_000;
 /** The farthest a `(` looks for its `)`: an address with a `{` in it is skipped whole, but a stray `(` swallows no more than this. */
 const MAX_PAREN = 2_000;
+/** The most declarations of one property tried, best first, before it is given up on. */
+const MAX_CANDIDATES = 4;
 /** How many `var()` references are followed before a value is given up on. */
 const MAX_VAR_DEPTH = 6;
 
@@ -80,14 +82,24 @@ function stringEnd(text: string, from: number): number {
   return text.length;
 }
 
-/** Where the `(` at `from` is closed, after its `)`; `from + 1` when it is not within reach (it is then an ordinary character). */
+/** The characters `parenEnd` may look through in one stylesheet, so a sheet of nothing but openers takes no longer than a plain one. */
+const MAX_PAREN_WORK = 4_000_000;
+let parenWork = 0;
+
+/**
+ * Where the `(` at `from` is closed, after its matching `)` (parentheses inside count); `from + 1` when it is not within
+ * reach, and so is an ordinary character.
+ */
 function parenEnd(text: string, from: number): number {
   const stop = Math.min(text.length, from + MAX_PAREN);
+  let depth = 1;
   for (let i = from + 1; i < stop; i++) {
+    if (++parenWork > MAX_PAREN_WORK) return from + 1;
     const c = text[i];
     if (c === '"' || c === "'") i = stringEnd(text, i) - 1;
     else if (c === '\\') i++;
-    else if (c === ')') return i + 1;
+    else if (c === '(') depth++;
+    else if (c === ')' && --depth === 0) return i + 1;
   }
   return from + 1;
 }
@@ -170,6 +182,7 @@ const ROLES: Record<string, Role> = { color: 'color', 'background-color': 'backg
  */
 export function readCssDeclarations(css: string): CssDeclarations {
   const list: Declared[] = [];
+  parenWork = 0;
   let text: string;
   try {
     text = withoutComments(css.length > MAX_CHARS ? css.slice(0, MAX_CHARS) : css);
@@ -244,7 +257,9 @@ function ranked(list: readonly Declared[]): Map<string, string[]> {
   const by = new Map<string, Declared[]>();
   for (const d of list) {
     const key = `${d.where}:${d.level}:${d.prop}`;
-    by.set(key, [...(by.get(key) ?? []), d]);
+    const own = by.get(key);
+    if (own) own.push(d);
+    else by.set(key, [d]);
   }
   return new Map(
     [...by].map(([key, ds]) => [
@@ -279,7 +294,7 @@ function resolveVar(value: string, vars: Vars, depth = 0): string | null {
   const parts = varParts(value);
   if (!parts) return /\b(?:var|env|attr|calc)\(/i.test(value) ? null : value.trim();
   if (depth >= MAX_VAR_DEPTH) return null;
-  for (const candidate of vars.get(parts.name) ?? []) {
+  for (const candidate of (vars.get(parts.name) ?? []).slice(0, MAX_CANDIDATES)) {
     const lit = resolveVar(candidate, vars, depth + 1);
     if (lit !== null && !/^(?:initial|inherit|unset|revert(?:-layer)?)$/i.test(lit)) return lit;
   }
@@ -300,7 +315,8 @@ function fontNames(value: string): string[] | null {
     const t = part.trim();
     const q = /^(["'])(.*)\1$/s.exec(t);
     const name = (q ? q[2] : t).trim();
-    if (!name || (!q && /["']/.test(name))) return null;
+    // An unquoted name is words: `12px` or `-1` is a size, not a family.
+    if (!name || (!q && (/["']/.test(name) || /^[\d.+-]/.test(name)))) return null;
     names.push(name);
   }
   return names.length && names.length <= 12 ? names : null;
@@ -355,7 +371,7 @@ export function brandTokenEntries(decls: CssDeclarations): ImportEntry[] {
     out.push({ sourceId: id, path, segments: steps, type, value });
   };
   const color = (values: readonly string[] | undefined): string | null => {
-    for (const v of values ?? []) {
+    for (const v of (values ?? []).slice(0, MAX_CANDIDATES)) {
       const lit = resolveVar(v, vars);
       const hex = lit === null ? null : hexOf(lit);
       if (hex) return hex;
@@ -363,7 +379,7 @@ export function brandTokenEntries(decls: CssDeclarations): ImportEntry[] {
     return null;
   };
   const font = (values: readonly string[] | undefined): string[] | null => {
-    for (const v of values ?? []) {
+    for (const v of (values ?? []).slice(0, MAX_CANDIDATES)) {
       const lit = resolveVar(v, vars);
       const names = lit === null ? null : fontNames(lit);
       if (names) return names;
@@ -396,6 +412,8 @@ export function brandTokenEntries(decls: CssDeclarations): ImportEntry[] {
   for (const name of vars.keys()) {
     const isFont = /(?:^|-)(?:font|fonts|family)(?:-|$)/i.test(name);
     if (isFont) {
+      // `--font-size-lg` and its kind name sizes, weights and the like, not families.
+      if (/(?:^|-)(?:size|sizes|weight|style|height|stretch|variant|spacing|feature|features|smoothing)(?:-|$)/i.test(name)) continue;
       const step = stepOf(name, /^(?:(?:font|fonts|family)-)+/);
       const names = font([`var(${name})`]);
       if (!names || !/^[a-z][a-z0-9-]*$/.test(step)) continue;

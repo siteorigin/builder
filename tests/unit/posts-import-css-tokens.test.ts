@@ -124,6 +124,22 @@ describe('reading a stylesheet’s declared colors and fonts (#5513)', () => {
     expect(byId(':root { --font-mono: Menlo, monospace }')['font.mono']).toEqual(['Menlo', 'monospace']);
   });
 
+  it('reads nested selector functions whole, and a hostile sheet of openers or repeats in bounded time', () => {
+    expect(byId(':is(.x:not(.y), body, .z) > p { color: red }')).toEqual({});
+    expect(byId(':is(.x:not(.y), body) { color: red } body { color: #111 }')['color.text']).toBe('#111111');
+    const started = Date.now();
+    expect(byId('('.repeat(500_000) + ' body { color: #fff }')).toEqual({});
+    expect(byId('body { color: var(--a) }\n:root { --a: var(--a) }\n'.repeat(20_000))).toEqual({});
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
+
+  it('leaves sizes and weights out of the fonts, and a number out of a family', () => {
+    expect(byId(':root { --font-size-lg: 18px; --font-weight-bold: 700; --font-body: Georgia } body { font-family: 123 }')).toEqual({
+      'font.body': ['Georgia']
+    });
+    expect(byId('body { font-family: Arial; font-family: 123 }')['font.body']).toEqual(['Arial']);
+  });
+
   it('keeps the most of its own colors, and ignores a value longer than a style holds', () => {
     const vars = Array.from({ length: 40 }, (_, i) => `--c${i}: #${String(i).padStart(2, '0')}0000;`).join(' ');
     expect(Object.keys(byId(`:root { ${vars} }`))).toHaveLength(12);

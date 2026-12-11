@@ -570,6 +570,10 @@ export function PostImportReviewModal({
   const offersStyles = !!preview.brandTokens?.length && !inContentMode;
   const toStyles = offersStyles && stylesTicked === stylesKey;
   const setToStyles = (on: boolean) => setStylesTicked(on ? stylesKey : '');
+  // A tick is forgotten when its rows go: they coming back later are not agreed to.
+  useEffect(() => {
+    if (stylesTicked && stylesTicked !== stylesKey) setStylesTicked('');
+  }, [stylesKey, stylesTicked]);
   // The old site's menus (#3706), each put in place of the header's or footer's links, or left out: the part its theme
   // location suggests until the author chooses, while it can go there. One menu goes in each part.
   const [menuChoice, setMenuChoice] = useState<Record<string, MenuPart | 'none'>>({});
@@ -874,9 +878,11 @@ export function PostImportReviewModal({
         : r.menus
           ? ''
           : 'Nothing was imported: the project has these settings already.'
-      : broughtAny || !r.menus
-        ? importedLabel(r.imported ?? n, r.updated ?? 0, r.importedPages ?? newPages.length, r.updatedPages ?? pageUpdates)
-        : '';
+      : !broughtAny && toStyles && !r.menus
+        ? 'Applied the colors and fonts the site’s stylesheets declare.'
+        : broughtAny || !r.menus
+          ? importedLabel(r.imported ?? n, r.updated ?? 0, r.importedPages ?? newPages.length, r.updatedPages ?? pageUpdates)
+          : '';
     if (!stays)
       toast(
         [said, leftOut, wpMenusSaid(r), indexMenuSaid(r, offer)].filter(Boolean).join(' '),
@@ -1857,7 +1863,7 @@ export function PostImportReviewModal({
           Undo puts back.
         </p>
         <ul className="import-summary-list">
-          {preview.brandTokens.map((t) => (
+          {(preview.brandTokens ?? []).map((t) => (
             <li key={`${t.group}:${t.label}`}>
               {t.group === 'color' && <span aria-hidden="true" className="post-import-swatch" style={{ background: t.value }} />}
               {t.label}: <code>{t.value}</code>

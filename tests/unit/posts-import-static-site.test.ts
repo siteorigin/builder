@@ -383,6 +383,17 @@ describe('a website’s declared colors and fonts (#5513)', () => {
     expect(source.siteFiles?.stylesheets.map((f) => f.rel)).toEqual(['css/site.css', 'css/base.css']);
   });
 
+  it('lets a stylesheet a page links after another that imports it count last', async () => {
+    const root = tempSite({
+      'index.html':
+        '<html><head><title>Home</title><link rel="stylesheet" href="a.css"><link rel="stylesheet" href="b.css"></head><body><h1>Hi</h1></body></html>',
+      'a.css': '@import "b.css";\nbody { color: #111 }',
+      'b.css': 'body { color: #222 }'
+    });
+    const by = Object.fromEntries(((await readStaticSite(root, {})).brandTokens ?? []).map((e) => [e.segments.join('.'), e.value]));
+    expect(by['color.text']).toBe('#222222');
+  });
+
   it('offers them in the plan and the preview, and sets them with one token.applyPreset only when applied', async () => {
     const root = tempSite({
       'index.html': page,
