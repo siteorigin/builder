@@ -79,16 +79,21 @@ export function useThemeReleaseFacts(): { facts: ThemeReleaseFacts; projectId: s
 }
 
 /**
- * The theme's catalogue install or update under way, and its last failure (catalogue-installs.ts), when they are of
- * release `version`: another release's (a later one downloading from Project health) is not this one's to show or
- * cancel.
+ * The theme's catalogue install or update under way, and its last failure (catalogue-installs.ts), as `offer` shows
+ * them. An installed release shows only a download of itself: another release's (a later one downloading from Project
+ * health) is not its to show or cancel. A release to download shows any download of the theme, the one it is in place
+ * of (one the catalogue listed before it, still under way) included, since only one runs at a time; but only its own
+ * failure.
  */
-function useInstall(theme: string | undefined, version: string | undefined) {
+function useInstall(offer: Pick<ThemeReleaseOffer, 'kind' | 'theme' | 'version'> | null | undefined) {
   const store = catalogueInstalls();
   const installs = useSyncExternalStore(store.subscribe, store.get);
-  const run = theme ? installs.running.get(theme) : undefined;
-  const failure = theme ? installs.failed.get(theme) : undefined;
-  return { run: run?.version === version ? run : undefined, failure: failure?.version === version ? failure : undefined };
+  const run = offer ? installs.running.get(offer.theme) : undefined;
+  const failure = offer ? installs.failed.get(offer.theme) : undefined;
+  return {
+    run: run && (offer?.kind === 'catalogue' || run.version === offer?.version) ? run : undefined,
+    failure: failure?.version === offer?.version ? failure : undefined
+  };
 }
 
 /** Download a release the catalogue offers beside the project's own, resolving with the release then loaded, if it went in. */
@@ -151,7 +156,7 @@ export function ThemeReleaseNotice() {
   // The project as last heard from, followed only while a download waits on it: every edit changes it.
   const snapshot = useStore((s) => (waiting ? s.snapshot : null));
   const packs = useStore((s) => s.packs);
-  const { run, failure } = useInstall(offer?.theme ?? waiting?.theme, (offer ?? waiting?.offer)?.version);
+  const { run, failure } = useInstall(offer ?? waiting?.offer);
   useEffect(() => {
     if (!waiting) return;
     const f = known?.facts;
@@ -256,10 +261,10 @@ export function useCatalogueRelease(): Extract<ThemeReleaseOffer, { kind: 'catal
 
 /**
  * The catalogue release's Download for Project health's row, which becomes Cancel while it downloads, with how far it
- * has got. `onDone` is told whether the release went in.
+ * has got. `onDone` is told the release then loaded, or null when none went in.
  */
-export function CatalogueReleaseActions({ offer, onDone }: { offer: ThemeReleaseOffer; onDone?: (installed: boolean) => void }) {
-  const { run, failure } = useInstall(offer.theme, offer.version);
+export function CatalogueReleaseActions({ offer, onDone }: { offer: ThemeReleaseOffer; onDone?: (version: string | null) => void }) {
+  const { run, failure } = useInstall(offer);
   return (
     <>
       {run && (
@@ -270,9 +275,7 @@ export function CatalogueReleaseActions({ offer, onDone }: { offer: ThemeRelease
       <ReleaseButton
         held={!!run && (run.canceling || run.progress?.phase === 'installing')}
         onPress={
-          run
-            ? () => void catalogueInstalls().cancel(offer.theme)
-            : () => void downloadRelease(offer).then((version) => onDone?.(!!version))
+          run ? () => void catalogueInstalls().cancel(offer.theme) : () => void downloadRelease(offer).then((version) => onDone?.(version))
         }
       >
         {run ? 'Cancel' : failure ? 'Try again' : `Download ${offer.version}`}
@@ -283,6 +286,6 @@ export function CatalogueReleaseActions({ offer, onDone }: { offer: ThemeRelease
 
 /** Why the catalogue release's last download failed, while it isn't being downloaded again. */
 export function CatalogueReleaseProblem({ offer }: { offer: ThemeReleaseOffer }) {
-  const { run, failure } = useInstall(offer.theme, offer.version);
+  const { run, failure } = useInstall(offer);
   return failure && !run ? <span className="field-error">{failure.message}</span> : null;
 }

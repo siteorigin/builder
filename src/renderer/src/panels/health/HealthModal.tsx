@@ -89,6 +89,7 @@ import { SavedCopies } from './SavedCopies';
 import { BackupStatusLine } from '../BackupSettings';
 import { backupSummary, type BackupStatus } from '@shared/backup';
 import { MissingTheme } from './MissingTheme';
+import { comparePackVersions } from '@catalogue/pack';
 import { CatalogueReleaseActions, CatalogueReleaseProblem, useCatalogueRelease } from '../../components/ThemeReleaseNotice';
 import { TurnedOffRules } from './HealthRules';
 import { UnusedStyles } from './UnusedStyles';
@@ -1757,13 +1758,15 @@ export function HealthModal() {
                 actions={
                   <CatalogueReleaseActions
                     offer={catalogueRelease}
-                    // Once the release is in, focus goes on to its update: at once when its row is already listed and
-                    // focus was lost with the download's row, else as soon as it is (settledAt). Never over another settle.
-                    onDone={(installed) => {
-                      if (!installed) return;
+                    // Once the release is in, focus goes on to its update: at once when its row is already listed (an
+                    // older release's doesn't count) and focus was lost with the download's row, else as soon as it is
+                    // (settledAt). Never over another settle.
+                    onDone={(version) => {
+                      if (!version) return;
+                      const listedAt = getState().snapshot?.themeUpdates?.release?.version;
                       const row = bodyRef.current?.querySelector<HTMLElement>('[data-item="release"]');
                       const active = document.activeElement;
-                      if (row) {
+                      if (row && listedAt && comparePackVersions(listedAt, version) >= 0) {
                         if (!active || active === document.body || active === summaryRef.current)
                           (row.querySelector<HTMLElement>('.health-actions button:not(:disabled)') ?? summaryRef.current)?.focus();
                       } else if (!settledAt.current)

@@ -330,6 +330,42 @@ describe.skipIf(!browserInstalled)('the notice of a newer theme release (#5460)'
     expect(await page.evaluate(() => (globalThis as unknown as Win).__store.getState().modal)).toEqual({ kind: 'settings', tab: 'themes' });
   });
 
+  it('keeps a download’s progress on the notice when the catalogue lists a later release meanwhile', async () => {
+    await open([...others, older], [], alone, catalogue([newer, older]));
+    await notice().getByRole('button', { name: 'Download and review' }).click();
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as Win).__installs.length)).toBe(1);
+    await notice().getByRole('button', { name: 'Cancel' }).waitFor();
+    await page.evaluate((view) => (globalThis as unknown as Win).__emit('theme-catalog:changed', view), catalogue([later(), newer, older]));
+    await notice().getByText('Studio 1.2.0 is available.').waitFor();
+    // Still the download under way, which Cancel stops: never a Download that would do nothing.
+    await notice().getByRole('button', { name: 'Cancel' }).waitFor();
+    expect(await notice().getByRole('button', { name: 'Download and review' }).count()).toBe(0);
+  });
+
+  it('hands Project health’s focus to the update when the download answers before the project offers it', async () => {
+    await open([...others, older], [], alone, catalogue([newer, older]));
+    await notice().getByRole('button', { name: 'Dismiss the notice about Studio 1.1.0' }).click();
+    await setStore({ modal: { kind: 'health', section: 'updates' } });
+    const row = updatesGroup().locator('[data-item="catalogue-release"]');
+    await row.getByRole('button', { name: 'Download 1.1.0' }).click();
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as Win).__installs.length)).toBe(1);
+    await page.evaluate(
+      ({ packs, kept }) => {
+        const w = globalThis as unknown as Win;
+        w.__registerPacks(packs, kept);
+        w.__store.setState({ packs: { ready: true, refused: [], userDir: '', devDirs: [] } });
+        w.__installs[0].answer({ ok: true, id: 'studio', name: 'Studio', version: '1.1.0', replaced: '1.0.0' });
+      },
+      { packs: [...others, newer], kept: [older] }
+    );
+    await expect.poll(() => updatesGroup().locator('[data-item="catalogue-release"]').count()).toBe(0);
+    await page.evaluate((updates) => {
+      const w = globalThis as unknown as Win;
+      w.__store.setState({ snapshot: { ...w.__store.getState().snapshot, revision: 2, themeUpdates: updates } });
+    }, offered);
+    await expect.poll(() => page.evaluate("document.activeElement?.textContent?.trim() ?? ''")).toBe('Update to Studio 1.1.0');
+  });
+
   it('names the installed release before a later one in the catalogue, and Project health lists both', async () => {
     await open([...others, newer], [older], offered, catalogue([later(), newer, older]));
     await notice().waitFor();
