@@ -9,7 +9,17 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { ProjectSnapshot } from '@shared/api';
-import type { ButtonClickAction, ComponentDefinition, ElementNode, GraphNode, OverlayMode, OwnerRef, StateEnter, TextNode, UiStateSchema } from '@shared/types';
+import type {
+  ButtonClickAction,
+  ComponentDefinition,
+  ElementNode,
+  GraphNode,
+  OverlayMode,
+  OwnerRef,
+  StateEnter,
+  TextNode,
+  UiStateSchema
+} from '@shared/types';
 import { OVERLAY_MODES, STATE_ENTERS, isBinding } from '@shared/types';
 import { apiActionRoutes, clickActionWords, MAX_COPY_TEXT } from '@shared/button-actions';
 import { runsOnNode } from '@shared/deploy-target';

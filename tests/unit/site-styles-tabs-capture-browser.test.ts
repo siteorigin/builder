@@ -3,7 +3,7 @@
  * column's head, in the panel as the dock holds it. Opt-in: it runs only with DESIGN_CAPTURE_DIR set,
  * and writes one PNG per state, width and appearance there (`<state>--<width>--<appearance>.png`). It never runs in CI.
  *
- *   DESIGN_CAPTURE_DIR=/abs/dir npx vitest run tests/unit/site-styles-tabs-capture.test.ts
+ *   DESIGN_CAPTURE_DIR=/abs/dir npx vitest run tests/unit/site-styles-tabs-capture-browser.test.ts
  *   DESIGN_CAPTURE_ONLY=rest,hover narrows it to some states.
  *
  * Each capture is the top of the dock: the column's head, the strip, and the start of the theme card below it.

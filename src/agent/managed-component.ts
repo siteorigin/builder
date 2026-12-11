@@ -11,6 +11,7 @@
 import { isVariableStyleKey, partVariable, variableValueProblem } from '@shared/part-variables';
 import { DATA_ATTRIBUTE_MAX, dataAttributesFromList, type DataAttributePair } from '@shared/data-attributes';
 import { z } from 'zod';
+import { fixedJsonSchema } from './schema-cache';
 import { STATE_ENTER_DESCRIPTION, type EditOperation, type Op } from '@shared/ops';
 import type { ComponentDefinition, LinkValue, PartVariable, PropSchema, ProjectState, TokenGroup, UiStateSchema } from '@shared/types';
 import { linkRels, withRels } from '@shared/link-rel';
@@ -629,8 +630,7 @@ const FOCUSED_ARGS = MANAGED_COMPONENT_ARGS.extend({
 export function managedComponentSchema(focused = false): JsonSchema {
   // Repeated shapes (bindings, style rows, field types) are written once under $defs: there are no cycles, so the
   // strict form resolves every reference and a grammar sees one finite tree.
-  const schema = z.toJSONSchema(focused ? FOCUSED_ARGS : MANAGED_COMPONENT_ARGS, { io: 'input', reused: 'ref' }) as JsonSchema;
-  delete schema.$schema;
+  const schema = fixedJsonSchema(focused ? FOCUSED_ARGS : MANAGED_COMPONENT_ARGS, { io: 'input', reused: 'ref' }) as JsonSchema;
   // A focused model's style rows say what the scopes are in fewer words (FOCUSED_SCOPE_HELP).
   return focused
     ? (JSON.parse(JSON.stringify(schema).replaceAll(JSON.stringify(SCOPE_HELP), JSON.stringify(FOCUSED_SCOPE_HELP))) as JsonSchema)

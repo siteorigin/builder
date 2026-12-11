@@ -1,7 +1,11 @@
 /**
- * A theme's sample pictures (#961), Foundation's media here: the first project a build gives a photo imports it, and the
- * projects after it are given the very bytes that import wrote, from an entry the build keeps for that photo, only while
- * all of it checks. Nothing comes ready-made with the app (#5061).
+ * A theme's sample pictures (#961): the first project a build gives a photo imports it, and the projects after it are
+ * given the very bytes that import wrote, from an entry the build keeps for that photo, only while all of it checks.
+ * Nothing comes ready-made with the app (#5061).
+ *
+ * The photos here are small ones made for the test, under Foundation's sample assets: encoding every copy of each of
+ * Foundation's full-size photos again for each case cost minutes of CPU on a busy machine, and nothing here depends on
+ * their size. Foundation's own photos go through the cache once, cold and warm, in starter-samples-slow.test.ts.
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -20,6 +24,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
+import sharp from 'sharp';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { VariantRequest } from '../../src/main/project/media-client';
 
@@ -52,16 +57,35 @@ vi.mock('electron', () => ({
 const { buildFolder, importSamples, imageLibrary, sampleKey } = await import('../../src/main/project/starter-samples');
 const { importAsset, stopMediaWorker } = await import('../../src/main/project/assets');
 const { themeSamples } = await import('@catalogue/starters');
-const { getTheme } = await import('@catalogue/index');
 
-/** Foundation's sample pictures, in the order the theme lists them, each with its file in the committed release. */
-const PACK = join(process.cwd(), 'resources', 'packs', 'foundation');
-const MEDIA = getTheme('foundation').media ?? [];
-const ASSETS = themeSamples('foundation');
-/** The file name of each sample, as the release has it under media/. */
-const fileOf = (i: number) => MEDIA[i].file.split('/').pop()!;
-/** The samples to import, their files in `dir` (the release's media/ folder by default). */
-const samplesIn = (dir = join(PACK, 'media')) => ASSETS.map((asset, i) => ({ asset, path: join(dir, fileOf(i)) }));
+/**
+ * The widths of the photos: two of each, so a worker that fails for one width fails for some photos and not others.
+ * Each is wider than the smallest copy, so each has copies at a smaller width and its own.
+ */
+const WIDTHS = [240, 320, 240, 320];
+const FAILING_WIDTH = 320;
+/** Foundation's first sample assets, one for each photo. */
+const ASSETS = themeSamples('foundation').slice(0, WIDTHS.length);
+/** Each photo's own file name. */
+const fileOf = (i: number) => `photo-${i}.webp`;
+/** The photos, as a theme release's media/ folder holds them: WebP, each with pixels of its own. */
+const PHOTOS = realpathSync(mkdtempSync(join(tmpdir(), 'so-samples-photos-')));
+for (const [i, width] of WIDTHS.entries()) {
+  const height = 160;
+  const pixels = Buffer.alloc(width * height * 3);
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const at = (y * width + x) * 3;
+      pixels[at] = ((x * 255) / width + i * 60) & 255;
+      pixels[at + 1] = (y * 255) / height;
+      pixels[at + 2] = (i * 50 + ((x * y) >> 4)) & 255;
+    }
+  await sharp(pixels, { raw: { width, height, channels: 3 } })
+    .webp()
+    .toFile(join(PHOTOS, fileOf(i)));
+}
+/** The samples to import, their files in `dir` (the photos' own folder by default). */
+const samplesIn = (dir = PHOTOS) => ASSETS.map((asset, i) => ({ asset, path: join(dir, fileOf(i)) }));
 const SAMPLES = samplesIn();
 const dirs: string[] = [];
 const temp = (name: string) => {
@@ -127,7 +151,10 @@ beforeEach(() => {
   worker.failWidth = 0;
 });
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
-afterAll(() => stopMediaWorker());
+afterAll(() => {
+  rmSync(PHOTOS, { recursive: true, force: true });
+  return stopMediaWorker();
+});
 
 describe('a theme’s sample pictures', () => {
   it('are imported by the first project as one by one before, and given to the next as the same bytes, without encoding again', async () => {
@@ -239,8 +266,8 @@ describe('a theme’s sample pictures', () => {
     expect(made.every((s) => !s.record.variants?.length)).toBe(true);
     expect(entries()).toEqual([]);
     worker.fail = false;
-    // The worker fails for the photos 1024 pixels wide only: the others' copies are made and kept, theirs are not.
-    worker.failWidth = 1024;
+    // The worker fails for the photos of one width only: the others' copies are made and kept, theirs are not.
+    worker.failWidth = FAILING_WIDTH;
     const some = await importSamples(temp('some'), SAMPLES, cache());
     expect(some.some((s) => s.record.variants?.length)).toBe(true);
     expect(some.some((s) => !s.record.variants?.length)).toBe(true);

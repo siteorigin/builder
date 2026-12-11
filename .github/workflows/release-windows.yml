@@ -1,7 +1,7 @@
 name: Release (Windows)
 
 # The Windows half of a release (the release skill, .agents/skills/release, runs
-# all three): on a `vX.Y.Z` tag, the whole unit suite, then an x64 NSIS installer
+# all three): on a `vX.Y.Z` tag, every Vitest suite (unit, browser and slow), then an x64 NSIS installer
 # whose app is smoke-tested first (tests/e2e/packaged.mjs), its update feed, and
 # the publish to R2 (downloads.siteorigin.com). Each OS's workflow
 # publishes the moment its own run is green, so one OS failing only delays that
@@ -50,7 +50,7 @@ jobs:
       # (a different one each run), so a failing test gets three more tries; one
       # that fails all four still stops the release.
       - run: npx playwright install --with-deps chromium
-      - run: npx vitest run --retry=3
+      - run: npx vitest run --project unit --project browser --project slow --retry=3
 
   build:
     name: Build (x64)

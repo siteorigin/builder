@@ -24,14 +24,36 @@ import { findTheme, listThemes, registerPacks } from '@catalogue/index';
 import type { AuthoredPack, PackMeta, ThemePack } from '@catalogue/pack';
 import { buildPack, fileSource } from '../../../src/main/packs/build';
 import { registerPackFiles } from '../../../src/main/packs/files';
-import { loadBundledPacks } from '../../../src/main/packs/installed';
+import { bundledPackRoots, commitPacks, preparePacks, type PreparedPacks } from '../../../src/main/packs/installed';
 
 /** The repository root, which holds the committed releases under `resources/`. */
 export const ROOT = resolve(import.meta.dirname, '..', '..', '..');
 
-/** Register the committed releases again, alone, as setup registered them: for a test that registered packs of its own. */
-export function restorePacks(): Promise<ThemePack[]> {
-  return loadBundledPacks(ROOT);
+/**
+ * The committed releases, loaded and checked once per test file (as loadBundledPacks loads them: it refuses a release
+ * that does not load): reading, hashing and checking every file of them again after each test cost a second a test on
+ * a busy machine, and they never change while the suite runs.
+ */
+let committedReleases: Promise<PreparedPacks> | undefined;
+async function loadCommitted(): Promise<PreparedPacks> {
+  const prepared = await preparePacks(bundledPackRoots(ROOT));
+  const { refused, packs } = prepared.catalogue;
+  if (refused.length) throw new Error(`The bundled theme packs do not load: ${refused.map((r) => `${r.dir}: ${r.reason}`).join(' ')}`);
+  if (!packs.length || prepared.kept.length) throw new Error(`The bundled theme packs under ${ROOT} did not load as the app loads them.`);
+  return prepared;
+}
+
+/**
+ * Register the committed releases again, alone, as setup registered them: for a test that registered packs of its own.
+ * Each call registers fresh copies (a test that changes what it gets back changes nothing the next one gets), with
+ * their files read from this checkout.
+ */
+export async function restorePacks(): Promise<ThemePack[]> {
+  committedReleases ??= loadCommitted().catch((err: unknown) => {
+    committedReleases = undefined;
+    throw err;
+  });
+  return [...commitPacks(structuredClone(await committedReleases)).packs];
 }
 
 /** A loaded pack's identity and design data (tokens, contrast pairs, base CSS, profile), as an author's, with no fonts. */

@@ -2,7 +2,7 @@
  * Loading theme packs from disk: valid releases load from the app's resources and the person's packs folder,
  * and a malformed or unsafe one is refused whole with a reason, while the others still load.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   cpSync,
   existsSync,
@@ -112,6 +112,29 @@ function shipped(root: string, packId: 'foundation' | 'foundation-alt'): void {
   const r = LOCKED_RELEASES.find((x) => x.id === packId)!;
   cpSync(join(ROOT, r.dir, packId), join(root, packId), { recursive: true });
 }
+/**
+ * Foundation as it is committed, copied once for the whole file, for the many cases that change only its manifest or
+ * its covers: each call puts both back as committed and returns the copy. A test that changes any other of its files
+ * makes a copy of its own (`shipped`).
+ */
+let committedFoundation: { root: string; dir: string; manifest: Buffer } | undefined;
+function foundationCopy(): { root: string; dir: string } {
+  if (!committedFoundation) {
+    const root = mkdtempSync(join(tmpdir(), 'so-packs-'));
+    shipped(root, 'foundation');
+    const dir = join(root, 'foundation');
+    committedFoundation = { root, dir, manifest: readFileSync(join(dir, 'pack.json')) };
+  }
+  const { root, dir, manifest } = committedFoundation;
+  writeFileSync(join(dir, 'pack.json'), manifest);
+  rmSync(join(dir, 'covers'), { recursive: true, force: true });
+  const r = LOCKED_RELEASES.find((x) => x.id === 'foundation')!;
+  cpSync(join(ROOT, r.dir, 'foundation', 'covers'), join(dir, 'covers'), { recursive: true });
+  return { root, dir };
+}
+afterAll(() => {
+  if (committedFoundation) rmSync(committedFoundation.root, { recursive: true, force: true });
+});
 /** Make a component of a release a code component with this source. */
 const asCode = (m: PackManifest, i: number, source: string) => {
   Object.assign(m.components[i], { kind: 'code', source });
@@ -278,9 +301,7 @@ describe('loading a theme pack release', () => {
   });
 
   it('loads the kinds of site a kit names from the shared list, and refuses one outside it, none, or one twice (#5057)', async () => {
-    const root = tmp();
-    shipped(root, 'foundation');
-    const dir = join(root, 'foundation');
+    const { root, dir } = foundationCopy();
     const load = () => loadPackDir(dir, { dir: root, source: 'bundled' });
     // A kit naming none still loads: only a theme the Builder offers must name one for each (packKitProblems).
     edit(dir, (m) => m.siteKits!.forEach((k) => delete k.siteTypes));
@@ -302,9 +323,7 @@ describe('loading a theme pack release', () => {
   });
 
   it('loads a kit’s sample shop, its pictures the pack’s own, and refuses one that is not (#5045)', async () => {
-    const root = tmp();
-    shipped(root, 'foundation');
-    const dir = join(root, 'foundation');
+    const { root, dir } = foundationCopy();
     const load = () => loadPackDir(dir, { dir: root, source: 'bundled' });
     let media = '';
     const shop = (image: unknown, handle = 'bread') => ({ collections: [{ handle, title: 'Bread', image }] });
@@ -1640,9 +1659,8 @@ describe('loading every installed pack', () => {
   });
 
   it('keeps the copy a bundled section declares for a copy editor, and refuses copy no copy editor could hold (#3805)', async () => {
-    const root = tmp();
-    shipped(root, 'foundation');
-    const { pack } = await loadPackDir(join(root, 'foundation'), { dir: root, source: 'bundled' });
+    const { root, dir } = foundationCopy();
+    const { pack } = await loadPackDir(dir, { dir: root, source: 'bundled' });
     expect(pack.components.find((c) => c.componentId === 'faq.list')!.copyFields).toEqual([
       'eyebrow',
       'heading',
@@ -1666,24 +1684,19 @@ describe('loading every installed pack', () => {
       ['content.text', ['body'], /“body” is rich text the code receives as paragraphs/, paragraphs]
     ];
     for (const [componentId, fields, reason, change] of cases) {
-      const copy = tmp();
-      shipped(copy, 'foundation');
-      edit(join(copy, 'foundation'), (m) => {
+      const copy = foundationCopy();
+      edit(copy.dir, (m) => {
         const def = m.components.find((c) => c.componentId === componentId)!;
         def.copyFields = fields;
         change?.(def);
       });
-      await expect(
-        loadPackDir(join(copy, 'foundation'), { dir: copy, source: 'bundled' }),
-        `${componentId} ${fields.join()}`
-      ).rejects.toThrow(reason);
+      await expect(loadPackDir(copy.dir, { dir: copy.root, source: 'bundled' }), `${componentId} ${fields.join()}`).rejects.toThrow(reason);
     }
   });
 
   it('keeps the outline a bundled section declares for its Markdown, and refuses one the Markdown copies could not read (#3807)', async () => {
-    const root = tmp();
-    shipped(root, 'foundation');
-    const { pack } = await loadPackDir(join(root, 'foundation'), { dir: root, source: 'bundled' });
+    const { root, dir } = foundationCopy();
+    const { pack } = await loadPackDir(dir, { dir: root, source: 'bundled' });
     // Kept whole, as the release declares it, down to the answers inside each row.
     const outline = pack.components.find((c) => c.componentId === 'faq.list')!.outline!;
     expect(outline).toEqual(
@@ -1718,17 +1731,15 @@ describe('loading every installed pack', () => {
       ]
     ];
     for (const [what, change, reason] of cases) {
-      const copy = tmp();
-      shipped(copy, 'foundation');
-      edit(join(copy, 'foundation'), (m) => change(m.components.find((c) => c.componentId === 'faq.list')!));
-      await expect(loadPackDir(join(copy, 'foundation'), { dir: copy, source: 'bundled' }), what).rejects.toThrow(reason);
+      const copy = foundationCopy();
+      edit(copy.dir, (m) => change(m.components.find((c) => c.componentId === 'faq.list')!));
+      await expect(loadPackDir(copy.dir, { dir: copy.root, source: 'bundled' }), what).rejects.toThrow(reason);
     }
   });
 
   it('keeps how a bundled section paints its text and which pictures it clips, and refuses a declaration it can’t read (#3809)', async () => {
-    const root = tmp();
-    shipped(root, 'foundation');
-    const { pack } = await loadPackDir(join(root, 'foundation'), { dir: root, source: 'bundled' });
+    const { root, dir } = foundationCopy();
+    const { pack } = await loadPackDir(dir, { dir: root, source: 'bundled' });
     const section = pack.components.find((c) => c.componentId === 'layout.section')!.paint;
     expect(section).toEqual(FOUNDATION_PAINT['layout.section']);
     expect(JSON.stringify(section)).toBe(JSON.stringify(FOUNDATION_PAINT['layout.section']));
@@ -1749,12 +1760,9 @@ describe('loading every installed pack', () => {
       ['block.feature', (c) => (c.clippedPictures = ['link']), /“link” is not a picture part whose controls take Zoom image/]
     ];
     for (const [componentId, change, reason] of cases) {
-      const copy = tmp();
-      shipped(copy, 'foundation');
-      edit(join(copy, 'foundation'), (m) => change(m.components.find((c) => c.componentId === componentId)!));
-      await expect(loadPackDir(join(copy, 'foundation'), { dir: copy, source: 'bundled' }), `${componentId} ${reason}`).rejects.toThrow(
-        reason
-      );
+      const copy = foundationCopy();
+      edit(copy.dir, (m) => change(m.components.find((c) => c.componentId === componentId)!));
+      await expect(loadPackDir(copy.dir, { dir: copy.root, source: 'bundled' }), `${componentId} ${reason}`).rejects.toThrow(reason);
     }
   });
 
@@ -1778,10 +1786,9 @@ describe('loading every installed pack', () => {
         }
       ];
     };
-    const root = tmp();
-    shipped(root, 'foundation');
-    edit(join(root, 'foundation'), (m) => declare(m.components.find((c) => c.componentId === 'hero.split')!));
-    const { pack } = await loadPackDir(join(root, 'foundation'), { dir: root, source: 'bundled' });
+    const { root, dir } = foundationCopy();
+    edit(dir, (m) => declare(m.components.find((c) => c.componentId === 'hero.split')!));
+    const { pack } = await loadPackDir(dir, { dir: root, source: 'bundled' });
     const hero = pack.components.find((c) => c.componentId === 'hero.split')!;
     expect(hero.parts.container.variables?.copyShare).toMatchObject({ css: '--hero-split', min: 3, max: 9, default: 5 });
     expect(hero.handles).toEqual([
@@ -1816,14 +1823,13 @@ describe('loading every installed pack', () => {
       ]
     ];
     for (const [what, change, reason] of cases) {
-      const copy = tmp();
-      shipped(copy, 'foundation');
-      edit(join(copy, 'foundation'), (m) => {
+      const copy = foundationCopy();
+      edit(copy.dir, (m) => {
         const c = m.components.find((x) => x.componentId === 'hero.split')!;
         declare(c);
         change(c);
       });
-      await expect(loadPackDir(join(copy, 'foundation'), { dir: copy, source: 'bundled' }), what).rejects.toThrow(reason);
+      await expect(loadPackDir(copy.dir, { dir: copy.root, source: 'bundled' }), what).rejects.toThrow(reason);
     }
   });
 
@@ -2273,12 +2279,6 @@ describe('development theme folders (#3781)', () => {
 });
 
 describe('site kit covers (#5058)', () => {
-  /** A copy of Foundation as it is committed, its kits' covers and all. */
-  const foundationCopy = () => {
-    const root = tmp();
-    shipped(root, 'foundation');
-    return { root, dir: join(root, 'foundation') };
-  };
   const bundled = (root: string): PackRoot => ({ dir: root, source: 'bundled' });
   const business = (m: PackManifest) => m.siteKits!.find((k) => k.id === 'business')!;
 
@@ -2382,11 +2382,6 @@ describe('site kit covers (#5058)', () => {
         'a desktop cover heavier than a desktop cover may be',
         (m) => (m.files[business(m).covers![0].file].size = COVER_VIEWPORTS.desktop.maxBytes + 1),
         `covers/desktop.business.home.webp is larger than ${COVER_VIEWPORTS.desktop.maxBytes / 1024} KB.`
-      ],
-      [
-        'a kit’s page thumbnails by their old name',
-        (m) => Object.assign(business(m), { pagePreviews: { home: 'previews/hero.split.webp' } }),
-        /pagePreviews/
       ]
     ];
     for (const [name, change, reason] of cases) {

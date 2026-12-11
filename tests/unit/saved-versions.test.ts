@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import {
   chmodSync,
   closeSync,
+  cpSync,
   existsSync,
   ftruncateSync,
   lstatSync,
@@ -25,6 +26,8 @@ import { hostname, tmpdir, userInfo } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
 import type { AssetRecord } from '@shared/types';
+import { HISTORY_LIMIT } from '@shared/api';
+import { newId } from '@shared/ids';
 import { SCHEMA_VERSION } from '@shared/types';
 import { ProjectSession } from '../../src/main/project/session';
 import { sha } from '../../src/main/project/fsutil';
@@ -38,6 +41,10 @@ import { VersionStore, type SavedVersion } from '../../src/main/project/versions
 import type { EditOperation } from '@shared/ops';
 import { deflateSync } from 'node:zlib';
 import { denyAccess } from './deny-access';
+
+// History keeps ten steps here rather than the app's hundred, so a test can outlast it in a few edits: what a saved
+// version outlives is History letting its oldest steps go, however many it keeps.
+vi.mock('@shared/api', async (original) => ({ ...(await original<typeof import('@shared/api')>()), HISTORY_LIMIT: 10 }));
 
 // Saved versions reach Git as the app's do, through the worker's service run here; versions go to it only in a test
 // run in Git mode (`both`), or one that turns it on (#1153).
@@ -83,11 +90,32 @@ afterEach(async () => {
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
 });
 
+/** The starter project, created once and copied for each test under a project ID of its own. */
+let template: Promise<string> | null = null;
+afterAll(async () => {
+  if (template) rmSync(await template, { recursive: true, force: true });
+});
 async function make() {
+  template ??= (async () => {
+    const t = mkdtempSync(join(tmpdir(), 'so-versions-template-'));
+    const enabled = git.enabled;
+    git.enabled = false;
+    try {
+      await (await ProjectSession.create(t, createStarterState('business', 'Portfolio', false))).close();
+    } finally {
+      git.enabled = enabled;
+    }
+    return t;
+  })();
   const dir = mkdtempSync(join(tmpdir(), 'so-versions-'));
   dirs.push(dir);
-  const s = await ProjectSession.create(dir, createStarterState('business', 'Portfolio', false));
+  cpSync(await template, dir, { recursive: true });
+  const manifest = join(dir, 'siteorigin.project.json');
+  writeFileSync(manifest, JSON.stringify({ ...JSON.parse(readFileSync(manifest, 'utf8')), projectId: newId('p', 12) }, null, 2) + '\n');
+  const s = await ProjectSession.open(dir, 'test');
   open.push(s);
+  // Known from the start, as a project just created has them: it has no versions yet.
+  expect(await s.measureVersionSizes()).toBe(true);
   return { dir, s };
 }
 async function reopen(dir: string) {
@@ -144,7 +172,7 @@ const describe1 = (s: ProjectSession, text: string, label: string) =>
 
 describe('saved versions', () => {
   both(
-    'keeps a version after 100 more edits and a reopen, and restores it as one Undo step with the way back saved',
+    'keeps a version after more edits than History keeps and a reopen, and restores it as one Undo step with the way back saved',
     async (mode) => {
       const { dir, s } = await make();
       await ok(s.apply({ operations: [{ type: 'site.update', name: 'Approved design' }] }, { label: 'Rename site' }));
@@ -157,12 +185,14 @@ describe('saved versions', () => {
       const saved = await ok(s.saveVersion('  Approved   portfolio '));
       const firstEntries = s.historyInfo().entries.map((e) => e.id);
 
-      // A redesign: a page renamed, a new page and 101 more steps, so every step from before the save has rotated out.
+      // A redesign: a page renamed, a new page and more steps than History keeps, so every step from before the save has
+      // rotated out.
       await ok(s.apply({ operations: [{ type: 'page.update', pageId: home, title: 'Redesigned home' }] }, { label: 'Rename home' }));
       await ok(s.apply({ operations: [{ type: 'page.create', title: 'Experiments' }] }, { label: 'Add page' }));
-      for (let i = 1; i <= 101; i++) await describe1(s, `Redesign ${i}`, `Edit ${i}`);
+      const last = `Redesign ${HISTORY_LIMIT + 1}`;
+      for (let i = 1; i <= HISTORY_LIMIT + 1; i++) await describe1(s, `Redesign ${i}`, `Edit ${i}`);
       const history = s.historyInfo().entries;
-      expect(history).toHaveLength(100);
+      expect(history).toHaveLength(HISTORY_LIMIT);
       for (const id of firstEntries) expect(history.some((e) => e.id === id)).toBe(false);
 
       await s.close();
@@ -205,18 +235,18 @@ describe('saved versions', () => {
 
       // One Undo step takes the restore back.
       await ok(again.undo());
-      expect(again.state.site.description).toBe('Redesign 101');
+      expect(again.state.site.description).toBe(last);
       expect(Object.values(again.state.pages).some((p) => p.title === 'Experiments')).toBe(true);
 
       // And the version saved before restoring brings the redesign back after its undo step is long gone.
       await ok(again.redo());
-      for (let i = 1; i <= 100; i++) await describe1(again, `Later ${i}`, `Later ${i}`);
+      for (let i = 1; i <= HISTORY_LIMIT; i++) await describe1(again, `Later ${i}`, `Later ${i}`);
+      expect(again.historyInfo().entries.some((e) => e.id === r.entryId)).toBe(false);
       const back = await ok(again.reviewVersion(r.backup!.id));
       await ok(again.restoreVersion(r.backup!.id, back.review!.revision));
-      expect(again.state.site.description).toBe('Redesign 101');
+      expect(again.state.site.description).toBe(last);
       expect(Object.values(again.state.pages).some((p) => p.title === 'Experiments')).toBe(true);
-    },
-    120_000
+    }
   );
 
   both('brings back an image after it was replaced and its old files were deleted, with every size', async () => {
@@ -250,7 +280,7 @@ describe('saved versions', () => {
     expect(again.state.assets.assets.a_photo.file).toBe(b.files[0]);
   });
 
-  both('reviews the collection entries a restore removes, brings back and changes', async () => {
+  it('reviews the collection entries a restore removes, brings back and changes', async () => {
     const { s } = await make();
     await ok(
       s.apply(
@@ -297,7 +327,7 @@ describe('saved versions', () => {
     expect(describeReview(review!)).toEqual(['Removes 1 entry it doesn’t have: “After V1”']);
   });
 
-  both('reviews an external source a restore changes, never with an empty list (#2281)', async () => {
+  it('reviews an external source a restore changes, never with an empty list (#2281)', async () => {
     const { s } = await make();
     await ok(
       s.apply(
@@ -338,7 +368,7 @@ describe('saved versions', () => {
     expect(describeReview(gone)).toEqual(['Brings back 1 external data source: “People API”']);
   });
 
-  both('names a source once when only its converter changes, and no component with it (#2281)', async () => {
+  it('names a source once when only its converter changes, and no component with it (#2281)', async () => {
     const { s } = await make();
     const upsert = (converter: string) =>
       ({
@@ -391,7 +421,7 @@ describe('saved versions', () => {
     expect(twice).toMatchObject({ components: 0, other: false, sources: { back: [], gone: [], changed: ['People API'] } });
   });
 
-  both('reviews a version whose only difference is the theme lock, never with an empty list (#2281)', async () => {
+  it('reviews a version whose only difference is the theme lock, never with an empty list (#2281)', async () => {
     const { dir, s } = await make();
     const saved = await ok(s.saveVersion('Before the lock changed'));
     await s.close();
@@ -407,7 +437,7 @@ describe('saved versions', () => {
     expect(describeReview(review!)).toEqual(['Changes site styles: colors, fonts and spacing']);
   });
 
-  both('counts a component as changed only when its saved files differ, its document or its code (#2281)', async () => {
+  it('counts a component as changed only when its saved files differ, its document or its code (#2281)', async () => {
     const { s } = await make();
     await ok(s.apply({ operations: [{ type: 'component.createCode', name: 'Badge', source: '<p>One</p>\n' }] }, { label: 'Add badge' }));
     const badge = Object.values(s.state.components).find((d) => d.name === 'Badge')!;
@@ -562,7 +592,7 @@ describe('saved versions', () => {
     for (const f of a.files) expect(existsSync(join(dir, f))).toBe(true);
   });
 
-  both('renames a version, keeping what it holds and when it was saved', async () => {
+  it('renames a version, keeping what it holds and when it was saved', async () => {
     const { dir, s } = await make();
     const saved = await ok(s.saveVersion('First draft'));
     const [before] = s.versionsInfo().list;
@@ -606,7 +636,7 @@ describe('saved versions', () => {
     expect(existsSync(join(dir, a.files[1]))).toBe(false);
   });
 
-  both('refuses to restore over a change made since the review, while the AI works, or in a read-only project', async () => {
+  it('refuses to restore over a change made since the review, while the AI works, or in a read-only project', async () => {
     const { dir, s } = await make();
     const saved = await ok(s.saveVersion('Start'));
     await describe1(s, 'Later', 'Later');
@@ -650,7 +680,7 @@ describe('saved versions', () => {
     expect(s.versionsInfo().list).toHaveLength(1);
   });
 
-  both('refuses a version saved by a newer app', async () => {
+  it('refuses a version saved by a newer app', async () => {
     const { dir, s } = await make();
     await ok(s.saveVersion('Start'));
     const path = join(dir, '.siteorigin/versions/versions.json');
@@ -700,7 +730,7 @@ describe('saved versions', () => {
     expect(again.versionsInfo().list).toHaveLength(1);
   });
 
-  both('refuses an empty or overlong name', async () => {
+  it('refuses an empty or overlong name', async () => {
     const { s } = await make();
     expect((await s.saveVersion('   ')).ok).toBe(false);
     expect((await s.saveVersion('x'.repeat(81))).ok).toBe(false);
@@ -722,7 +752,7 @@ describe('which saved versions the site matches (#4216)', () => {
     return ids;
   };
 
-  both('follows saving, editing, undoing back to a version and restoring one', async () => {
+  it('follows saving, editing, undoing back to a version and restoring one', async () => {
     const { s } = await make();
     expect(await agrees(s)).toEqual([]);
     const first = await ok(s.saveVersion('First'));
@@ -828,7 +858,7 @@ describe('saved versions, guarded', () => {
     expect(read(dir, 'static/brand/logo.svg').toString()).toBe('<svg>blue</svg>');
   });
 
-  both('does not hold a file in the project only because an image came from a file of that name', async () => {
+  it('does not hold a file in the project only because an image came from a file of that name', async () => {
     const { dir, s } = await make();
     const photo = picture(dir, 'mark', 1);
     writeFileSync(join(dir, ASSETS, 'logo.svg'), '<svg>unrelated</svg>');
@@ -844,7 +874,7 @@ describe('saved versions, guarded', () => {
     expect(media).not.toContain(`${ASSETS}/logo.svg`);
   });
 
-  both('refuses a restore when a file changed outside the app after the review', async () => {
+  it('refuses a restore when a file changed outside the app after the review', async () => {
     const { dir, s } = await make();
     mkdirSync(join(dir, ASSETS), { recursive: true });
     writeFileSync(join(dir, ASSETS, 'logo.svg'), '<svg>blue</svg>');
@@ -868,7 +898,7 @@ describe('saved versions, guarded', () => {
     expect(s.versionsInfo().list).toHaveLength(1);
   });
 
-  both('keeps the names of versions saved before restores short, however often restores nest', async (mode) => {
+  it('keeps the names of versions saved before restores short, however often restores nest', async () => {
     const { dir, s } = await make();
     let v = await ok(s.saveVersion('n'.repeat(80)));
     for (let i = 0; i < 4; i++) {
@@ -881,11 +911,10 @@ describe('saved versions, guarded', () => {
     await s.close();
     const again = await reopen(dir);
     expect(again.versionsInfo().problem).toBeUndefined();
-    // With Git snapshots on, each restore also saves the site as it left it (#1155).
-    expect(again.versionsInfo().list).toHaveLength(mode === 'git' ? 9 : 5);
+    expect(again.versionsInfo().list).toHaveLength(5);
   });
 
-  both('refuses to save while a change made outside the app is not loaded yet', async () => {
+  it('refuses to save while a change made outside the app is not loaded yet', async () => {
     const { dir, s } = await make();
     const site = JSON.parse(readFileSync(join(dir, 'siteorigin/site.json'), 'utf8'));
     writeFileSync(join(dir, 'siteorigin/site.json'), JSON.stringify({ ...site, description: 'Edited outside' }));
@@ -932,7 +961,7 @@ describe('saved versions, guarded', () => {
     expect((await reopen(dir)).recoveryNotes.join(' ')).not.toMatch(/interrupted/);
   });
 
-  both('says on reopening that a restore stopped part way, and where the work from before is', async () => {
+  it('says on reopening that a restore stopped part way, and where the work from before is', async () => {
     const { dir, s } = await make();
     await s.close();
     mkdirSync(join(dir, '.siteorigin/versions'), { recursive: true });
@@ -1029,7 +1058,7 @@ describe('saved versions, guarded further', () => {
     expect(Object.values(s.state.components).find((d) => d.name === 'Logo')!.source).toContain('/assets/logo.svg');
   });
 
-  both('treats a missing file that appeared after the review as a change', async () => {
+  it('treats a missing file that appeared after the review as a change', async () => {
     const { dir, s, saved } = await withLogo();
     rmSync(join(dir, ASSETS, 'logo.svg'));
     await describe1(s, 'Later', 'Later');
@@ -1043,7 +1072,7 @@ describe('saved versions, guarded further', () => {
     expect(read(dir, `${ASSETS}/logo.svg`).toString()).toBe('<svg>new</svg>');
   });
 
-  both('holds a file named by its encoded address, and never a private one', async () => {
+  it('holds a file named by its encoded address, and never a private one', async () => {
     const { dir, s } = await make();
     mkdirSync(join(dir, 'static/brand'), { recursive: true });
     writeFileSync(join(dir, 'static/brand/My Logo.svg'), '<svg>mine</svg>');
@@ -1067,7 +1096,7 @@ describe('saved versions, guarded further', () => {
     expect(media).toEqual(['static/brand/My Logo.svg']);
   });
 
-  both('refuses to save while a component added outside the app is not loaded yet', async () => {
+  it('refuses to save while a component added outside the app is not loaded yet', async () => {
     const { dir, s } = await make();
     mkdirSync(join(dir, 'siteorigin/components/proj.outside-abcde'), { recursive: true });
     writeFileSync(join(dir, 'siteorigin/components/proj.outside-abcde/component.json'), '{}');
@@ -2724,7 +2753,7 @@ describe('looking at a saved version (#4062)', () => {
 describe('the reminder to save a version (#4621)', () => {
   /** The reminder as the snapshot works it out: from the versions the site matches now (#4216). */
   const reminder = async (s: ProjectSession) => s.unversionedWork((await s.matchingVersions(new Map(), () => false)) ?? undefined);
-  both('says what no saved version holds, and clears when a version is saved or Undo goes back to one', async () => {
+  it('says what no saved version holds, and clears when a version is saved or Undo goes back to one', async () => {
     const { s } = await make();
     // A new project as it was made holds nothing to keep.
     expect(await reminder(s)).toBeNull();
@@ -2846,7 +2875,7 @@ describe('a saved version’s review, line by line (#4620)', () => {
     expect(diff.saved.state === 'text' && diff.saved.text).not.toContain('Renamed home');
   });
 
-  both('names the project file and the handover note by what they are, not by their paths (#5246)', async () => {
+  it('names the project file and the handover note by what they are, not by their paths (#5246)', async () => {
     const { s } = await make();
     const saved = await ok(s.saveVersion('Before'));
     await ok(

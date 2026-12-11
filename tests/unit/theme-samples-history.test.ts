@@ -19,6 +19,9 @@ class FakeRuntime extends EventEmitter {
   exited = false;
   postMessage(m: { type: string }) {
     if (m.type === 'start') queueMicrotask(() => this.emit('message', { type: 'ready', url: 'http://127.0.0.1:1' }));
+    // The preview holds a save's hot updates when asked (runtime/manager.ts hold), as the real one does, so no save waits
+    // out HOLD_ACK_MS.
+    if (m.type === 'hold') queueMicrotask(() => this.emit('message', { type: 'held', id: (m as { id?: string }).id }));
     if (m.type === 'stop') this.kill();
   }
   kill() {

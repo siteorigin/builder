@@ -2,8 +2,9 @@
  * The real orchestrator, session and tools driven by the local adapter over HTTP. Proves the constrained-JSON
  * path gets the same scope checks, validation, rollback and undo as any other provider.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AiEvent, ChatContext, ProviderId } from '@shared/api';
@@ -40,13 +41,27 @@ await registerSecondTheme();
 
 let server: MockOpenAIServer;
 const dirs: string[] = [];
+const removing: Array<Promise<unknown>> = [];
 beforeEach(async () => {
   server = await new MockOpenAIServer().start();
 });
 afterEach(async () => {
   await server.stop();
-  dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
+  // Removed off the main thread, while the next test runs: a project's generated site is many files.
+  for (const d of dirs.splice(0)) removing.push(rm(d, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined));
 });
+afterAll(() => Promise.all(removing.splice(0)));
+
+/** Resolves once `orch` says it has no request left (onBusyChange), or at once when it has none now. */
+function idleWaiter() {
+  const waiting: Array<() => void> = [];
+  return {
+    onBusyChange: (busy: boolean) => {
+      if (!busy) waiting.splice(0).forEach((done) => done());
+    },
+    idle: (orch: Orchestrator) => (orch.busy ? new Promise<void>((done) => waiting.push(done)) : Promise.resolve())
+  };
+}
 
 /** `managed`: sections of the starter that are the managed designs of their contracts (fixtures/component-contract-designs). */
 async function setup(
@@ -63,7 +78,7 @@ async function setup(
   const session = await ProjectSession.create(dir, withManaged(createStarterState(starter, 'Test', false), ...managed));
   const adapter = new LocalAdapter({ baseURL: server.baseURL, model: 'test-model', ...endpoint }, opts);
   const events: AiEvent[] = [];
-  let busy = false;
+  const waiter = idleWaiter();
   const orch = new Orchestrator({
     session: () => session,
     // `discover`: the app's own factory, which reads the server's model and loaded size before the run.
@@ -75,7 +90,7 @@ async function setup(
     emit: (e) => events.push(e),
     compileAll: async () => [],
     inspectLayout: async () => ({ issues: [] }),
-    onBusyChange: (b) => (busy = b),
+    onBusyChange: waiter.onBusyChange,
     codeEnabled: async () => codeEnabled
   });
   const header = session.state.site.shell.header.rootIds[0];
@@ -99,11 +114,11 @@ async function setup(
     };
     const r = await orch.send(text, ctx);
     expect(r.ok).toBe(true);
-    await expect.poll(() => orch.busy || busy, { timeout: 15_000, interval: 5 }).toBe(false);
+    await waiter.idle(orch);
     const msg = [...events].reverse().find((e) => e.kind === 'message' && e.message?.result)?.message;
     return { runId: r.runId!, result: msg?.result };
   };
-  return { session, run, header, events, orch };
+  return { session, run, header, events, orch, idle: () => waiter.idle(orch) };
 }
 
 const setHeaderName = (header: string, name: string, revision = 0) => ({
@@ -151,7 +166,7 @@ describe('orchestrator with constrained JSON', () => {
 
   it('applies a structured value sent in the encoded form', async () => {
     // The assistant edits a design drawn from data everywhere, so the grid is the managed design of its contract.
-    const { session, events, orch } = await setup({}, {}, true, 'local', 'business', false, ['features.grid']);
+    const { session, events, orch, idle } = await setup({}, {}, true, 'local', 'business', false, ['features.grid']);
     // A component edited everywhere gets the general edit tool on a small model once the author lets it change more.
     const home = session.state.pages[session.state.site.homePageId];
     const grid = home.rootIds
@@ -187,7 +202,7 @@ describe('orchestrator with constrained JSON', () => {
     await expect.poll(() => events.some((e) => e.message?.questions?.length), { timeout: 5000, interval: 5 }).toBe(true);
     const q = events.find((e) => e.message?.questions?.length)!.message!.questions![0];
     expect(orch.answer(sent.runId!, q.id!, q.choices![0])).toBe(true);
-    await expect.poll(() => orch.busy, { timeout: 5000, interval: 5 }).toBe(false);
+    await idle();
     const result = [...events].reverse().find((e) => e.kind === 'message' && e.message?.result)?.message?.result;
     expect(result?.status).toBe('completed');
     const def = session.state.components[id].properties.items as unknown as { default: Array<Record<string, unknown>> };
@@ -481,20 +496,6 @@ describe('orchestrator with constrained JSON', () => {
       LIMITS.activeMs = cloud;
     }
     expect(LIMITS).toMatchObject({ activeMs: 10 * 60_000, localActiveMs: 30 * 60_000 });
-  });
-
-  it('fails clearly, with nothing changed, when no server is running', async () => {
-    const port = await closedPort();
-    let tries = 0;
-    const counted: typeof fetch = (...args) => (tries++, fetch(...args));
-    const { session, run, header } = await setup({ baseURL: `http://127.0.0.1:${port}/v1` }, { fetch: counted });
-    const before = headerName(session, header);
-    const { result } = await run('Rename the site');
-    expect(result?.status).toBe('failed');
-    expect(result?.summary).toMatch(/Is your local server running\?/);
-    // Not retried with backoff: a server that is not running will not start in the meantime.
-    expect(tries).toBe(1);
-    expect(headerName(session, header)).toBe(before);
   });
 });
 
@@ -1345,8 +1346,17 @@ describe('what a constrained local run sends first (#364)', () => {
   } as const;
   const bytes = (v: unknown) => Buffer.byteLength(JSON.stringify(v), 'utf8');
 
-  /** The first request a constrained run of this kind sends, with the selection it was sent. */
-  const firstRequest = async (label: string, code: boolean) => {
+  /**
+   * The first request a constrained run of this kind sends, with the selection it was sent: made once for each kind,
+   * for the test of what it sends and the test of its budget.
+   */
+  const sentFirst = new Map<string, ReturnType<typeof sendFirst>>();
+  const firstRequest = (label: string, code: boolean) => {
+    const key = `${label}:${code}`;
+    if (!sentFirst.has(key)) sentFirst.set(key, sendFirst(label, code));
+    return sentFirst.get(key)!;
+  };
+  const sendFirst = async (label: string, code: boolean) => {
     const { session, run } = await setup({ toolMode: 'constrained-json' }, {}, code);
     const home = session.state.pages[session.state.site.homePageId];
     const section = home.nodes[home.rootIds[0]] as { id: string; definitionId: string };
@@ -1767,15 +1777,19 @@ describe("a component's design on a small model (#360)", () => {
 describe('a request that fails on the local setup (#83)', () => {
   const rejected = (message: string) => ({ status: 400, body: JSON.stringify({ error: { message } }) });
 
-  it('says nothing changed and points to AI settings when no server answers', async () => {
+  it('says nothing changed and points to AI settings when no server answers, asking it only once', async () => {
     const port = await closedPort();
-    const { session, run, header } = await setup({ baseURL: `http://127.0.0.1:${port}/v1` });
+    let tries = 0;
+    const counted: typeof fetch = (...args) => (tries++, fetch(...args));
+    const { session, run, header } = await setup({ baseURL: `http://127.0.0.1:${port}/v1` }, { fetch: counted });
     const before = headerName(session, header);
     const { result } = await run('Rename the site to Harbor Coffee');
     expect(result).toMatchObject({ status: 'failed', repair: 'settings', canUndo: false });
     expect(result?.summary).toMatch(
       /^The AI request failed: Could not connect to a model server at .+ Is your local server running\? Nothing in the site was changed\.$/
     );
+    // Not retried with backoff: a server that is not running will not start in the meantime.
+    expect(tries).toBe(1);
     expect(headerName(session, header)).toBe(before);
   });
 
@@ -1823,13 +1837,14 @@ describe('a request that fails on the local setup (#83)', () => {
     dirs.push(dir);
     const session = await ProjectSession.create(dir, createStarterState('business', 'Test', false));
     const events: AiEvent[] = [];
+    const waiter = idleWaiter();
     const orch = new Orchestrator({
       session: () => session,
       adapter: async () => ({ error: 'Connected, but the server has no models loaded.', repair: 'settings' }),
       emit: (e) => events.push(e),
       compileAll: async () => [],
       inspectLayout: async () => ({ issues: [] }),
-      onBusyChange: () => undefined,
+      onBusyChange: waiter.onBusyChange,
       codeEnabled: async () => true
     });
     const ctx: ChatContext = {
@@ -1840,7 +1855,7 @@ describe('a request that fails on the local setup (#83)', () => {
       viewport: 1280
     };
     expect((await orch.send('Add a page', ctx)).ok).toBe(true);
-    await expect.poll(() => orch.busy, { timeout: 5000, interval: 5 }).toBe(false);
+    await waiter.idle(orch);
     const result = [...events].reverse().find((e) => e.kind === 'message' && e.message?.result)?.message?.result;
     expect(result).toMatchObject({
       status: 'failed',
@@ -1849,7 +1864,7 @@ describe('a request that fails on the local setup (#83)', () => {
     });
     // A question could never change anything, so it does not say so.
     expect((await orch.send('Which pages are there?', { ...ctx, mode: 'ask' })).ok).toBe(true);
-    await expect.poll(() => orch.busy, { timeout: 5000, interval: 5 }).toBe(false);
+    await waiter.idle(orch);
     const asked = [...events].reverse().find((e) => e.kind === 'message' && e.message?.result)?.message?.result;
     expect(asked).toMatchObject({ status: 'failed', repair: 'settings', summary: 'Connected, but the server has no models loaded.' });
   });

@@ -3,7 +3,7 @@
  * phone widths, in light and dark. Opt-in: it runs only with DESIGN_CAPTURE_DIR set, and writes one PNG per state,
  * width and theme there (`<state>--<width>--<theme>.png`). It never runs in CI.
  *
- *   DESIGN_CAPTURE_DIR=/abs/dir npx vitest run tests/unit/relay-viewer-capture.test.ts
+ *   DESIGN_CAPTURE_DIR=/abs/dir npx vitest run tests/unit/relay-viewer-capture-browser.test.ts
  *   DESIGN_CAPTURE_ONLY=pending,kicked narrows it to some states.
  *
  * The page, its script, styles and Content Security Policy are the relay's own, served by the relay in Cloudflare's

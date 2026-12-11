@@ -38,13 +38,14 @@ const IMAGE_WORK_MS = 180_000;
 
 const env = vi.hoisted(() => ({ userData: '' }));
 
-/** The preview's worker: ready at once, gone when asked to stop. */
+/** The preview's worker: ready at once, holding its updates for a save when asked, gone when asked to stop. */
 class FakeRuntime extends EventEmitter {
   stdout = new EventEmitter();
   stderr = new EventEmitter();
   exited = false;
   postMessage(m: { type: string }) {
     if (m.type === 'start') queueMicrotask(() => this.emit('message', { type: 'ready', url: 'http://127.0.0.1:1' }));
+    if (m.type === 'hold') queueMicrotask(() => this.emit('message', { type: 'held', id: (m as { id?: string }).id }));
     if (m.type === 'stop') this.kill();
   }
   kill() {
@@ -160,16 +161,37 @@ function sourceFile(name: string, data: Buffer): string {
   return join(src, name);
 }
 
-/** A photo-like picture (noise) that is large in bytes, so it is offered a web-sized copy; `alpha` adds an opaque alpha channel. */
+let grain = 0;
+/**
+ * A photo-like picture that is large in bytes, so it is offered a web-sized copy, yet quick to resize and encode: a
+ * gradient under a light grain, different every time (a library remembers the copies it has weighed by content). A
+ * PNG is stored uncompressed and a JPEG at quality 95, which keeps a 3000 × 2000 one over 1.5 MB. Gaussian noise would
+ * be as large, but encoding its AVIF copies takes seconds each. `alpha` adds an opaque alpha channel.
+ */
 const noisy = async (width: number, height: number, format: 'jpeg' | 'png', alpha = false) => {
-  const raw = await sharp({
-    create: { width, height, channels: 3, background: '#808080', noise: { type: 'gaussian', mean: 128, sigma: 50 } }
-  })
-    .png()
-    .toBuffer();
-  const img = alpha ? sharp(raw).ensureAlpha(1) : sharp(raw);
-  return (format === 'png' ? img.png({ compressionLevel: 1 }) : img.jpeg({ quality: 95 })).toBuffer();
+  const channels = alpha ? 4 : 3;
+  const raw = new Uint8ClampedArray(width * height * channels);
+  let s = ++grain * 0x9e3779b9 || 1;
+  for (let y = 0, i = 0; y < height; y++)
+    for (let x = 0; x < width; x++, i += channels) {
+      s ^= s << 13;
+      s ^= s >>> 17;
+      s ^= s << 5;
+      const n = ((s & 0xff) - 128) / 12;
+      raw[i] = (x * 255) / width + n;
+      raw[i + 1] = (y * 255) / height + n;
+      raw[i + 2] = 128 + n;
+      if (alpha) raw[i + 3] = 255;
+    }
+  const img = sharp(Buffer.from(raw.buffer), { raw: { width, height, channels } });
+  return (format === 'png' ? img.png({ compressionLevel: 0 }) : img.jpeg({ quality: 95 })).toBuffer();
 };
+
+/** Gaussian noise, which no encoder can make much smaller: for a web-sized copy that is itself still large. */
+const incompressible = async (width: number, height: number) =>
+  sharp({ create: { width, height, channels: 3, background: '#808080', noise: { type: 'gaussian', mean: 128, sigma: 50 } } })
+    .png({ compressionLevel: 1 })
+    .toBuffer();
 
 /** A record's copies in one format (by their files' extension), as their widths. */
 /**
@@ -217,6 +239,32 @@ async function expectUpright(buf: Buffer, width: number, height: number) {
   expect(bottom.b).toBeGreaterThan(200);
   expect(bottom.r).toBeLessThan(60);
   expect(right.g).toBeGreaterThan(200);
+}
+
+/**
+ * A small picture whose header says it is `width` × `height`: what a check of its size by its header alone sees, without
+ * the time it takes to encode that many pixels. Only a decoder would notice.
+ */
+async function declaring(width: number, height: number, format: 'png' | 'jpeg' | 'webp'): Promise<Buffer> {
+  const small = sharp({ create: { width: 16, height: 16, channels: 3, background: '#335577' } });
+  const buf = await (format === 'png' ? small.png() : format === 'jpeg' ? small.jpeg() : small.webp()).toBuffer();
+  if (format === 'png') {
+    // The header chunk's width and height, and its checksum.
+    buf.writeUInt32BE(width, 16);
+    buf.writeUInt32BE(height, 20);
+    buf.writeUInt32BE(crc32(buf.subarray(12, 29)), 29);
+  } else if (format === 'jpeg') {
+    // The baseline frame header: its height, then its width.
+    const sof = buf.indexOf(Buffer.from([0xff, 0xc0]));
+    buf.writeUInt16BE(height, sof + 5);
+    buf.writeUInt16BE(width, sof + 7);
+  } else {
+    // A lossy WebP's key frame: 14 bits each.
+    expect(buf.toString('latin1', 12, 16)).toBe('VP8 ');
+    buf.writeUInt16LE(width, 26);
+    buf.writeUInt16LE(height, 28);
+  }
+  return buf;
 }
 
 const reviewOf = (path: string, converter = canConvert) => reviewImportFile(path, { converter, opaque: isOpaquePicture });
@@ -282,9 +330,9 @@ describe('reviewing an import before anything is written', () => {
   it(
     'refuses a picture over 100 megapixels however small its file, saying so first, and writes or decodes nothing (#1444)',
     async () => {
-      const poster = await sharp({ create: { width: 20_000, height: 6_000, channels: 3, background: '#335577' } })
-        .png({ palette: true, compressionLevel: 9 })
-        .toBuffer();
+      // Each a small picture whose header declares the size: a refusal by size reads the header alone, so the pixels never
+      // need to be there (encoding them takes seconds).
+      const poster = await declaring(20_000, 6_000, 'png');
       expect(poster.length).toBeLessThan(1_500_000);
       const reason =
         'it is over 100 megapixels, too large to make web-sized copies of. Save a smaller copy of it in an image editor, then add that.';
@@ -297,19 +345,9 @@ describe('reviewing an import before anything is written', () => {
       await expect(importAsset(project, path, [], undefined, { fingerprint: sha(poster) })).rejects.toThrow(refused);
       await expect(importAsset(project, path, [], undefined, { webCopy: true })).rejects.toThrow(refused);
       // The same picture as a WebP, and a JPEG named .heic, are refused alike.
-      const webp = sourceFile(
-        'poster.webp',
-        await sharp({ create: { width: 12_000, height: 9_000, channels: 3, background: '#335577' } })
-          .webp()
-          .toBuffer()
-      );
+      const webp = sourceFile('poster.webp', await declaring(12_000, 9_000, 'webp'));
       await expect(importAsset(project, webp, [])).rejects.toThrow(/^poster\.webp was not imported because it is over 100 megapixels/);
-      const disguised = sourceFile(
-        'poster.heic',
-        await sharp({ create: { width: 12_000, height: 9_000, channels: 3, background: '#335577' } })
-          .jpeg()
-          .toBuffer()
-      );
+      const disguised = sourceFile('poster.heic', await declaring(12_000, 9_000, 'jpeg'));
       expect(await reviewOf(disguised, false)).toMatchObject({ action: 'refuse', reason });
       expect(later.requests).toEqual([]);
       expect(existsSync(join(project, 'static/assets')) ? readdirSync(join(project, 'static/assets')) : []).toEqual([]);
@@ -364,7 +402,8 @@ describe('reviewing an import before anything is written', () => {
   it(
     'names the copy of a PNG by whether it really has see-through pixels, as the copy itself is made',
     async () => {
-      const opaque = await noisy(3000, 2000, 'png', true);
+      const opaque = await noisy(1200, 800, 'png', true);
+      expect(opaque.length).toBeGreaterThan(1_500_000);
       expect((await sharp(opaque).metadata()).hasAlpha).toBe(true);
       expect((await reviewOf(sourceFile('screenshot.png', opaque))).copy?.format).toBe('JPEG');
       // One see-through corner keeps it a PNG.
@@ -373,7 +412,7 @@ describe('reviewing an import before anything is written', () => {
         .toBuffer();
       const clear = await sharp(opaque)
         .composite([{ input: corner, left: 0, top: 0, blend: 'dest-out' }])
-        .png({ compressionLevel: 1 })
+        .png({ compressionLevel: 0 })
         .toBuffer();
       expect((await reviewOf(sourceFile('cutout.png', clear))).copy?.format).toBe('PNG');
       const imported = await importAsset(temp('project'), sourceFile('cutout.png', clear), [], undefined, { webCopy: true });
@@ -475,7 +514,7 @@ describe('a web-sized copy of a large photo', () => {
     'is stored instead of the original when asked for, capped and carrying the photo’s credits',
     async () => {
       const project = temp('project');
-      const original = await sharp(await noisy(4000, 3000, 'jpeg'))
+      const original = await sharp(await noisy(3200, 2400, 'jpeg'))
         .withExif({ IFD0: { Artist: 'Ana Field', Copyright: 'Field Studio 2026' } })
         .jpeg({ quality: 95 })
         .toBuffer();
@@ -490,7 +529,7 @@ describe('a web-sized copy of a large photo', () => {
       expect(credits).toContain('Field Studio 2026');
       expect(readFileSync(path).equals(original)).toBe(true);
       // Without the choice the original is stored, as before.
-      expect((await importAsset(temp('project'), path, [])).record).toMatchObject({ width: 4000, hash: sha(original) });
+      expect((await importAsset(temp('project'), path, [])).record).toMatchObject({ width: 3200, hash: sha(original) });
     },
     IMAGE_WORK_MS
   );
@@ -525,7 +564,7 @@ describe('a web-sized copy of a large photo', () => {
       // An artist in the PNG's EXIF and a copyright only in its text: both are carried, field by field.
       const exifPng = await sharp(png)
         .withExif({ IFD0: { Artist: 'Bo Lens' } })
-        .png({ compressionLevel: 1 })
+        .png({ compressionLevel: 0 })
         .toBuffer();
       const both = Buffer.concat([exifPng.subarray(0, end), text('Copyright', 'Lens & Co'), exifPng.subarray(end)]);
       const mixedProject = temp('project');
@@ -899,9 +938,9 @@ describe('importing a batch a few files at a time', () => {
 });
 
 /**
- * The time a test gets that adds a 3000 × 2000 noise photo to a project and makes a web-sized copy of it: the import's
- * own copies of the photo and the copy's, in JPEG, WebP and AVIF, are 4 to 9 CPU-seconds on a fast Mac, and the CI
- * runner (4 vCPUs shared by up to 6 test files) has taken five to six times as long.
+ * The time a test gets that adds a 3000 × 2000 photo to a project and makes a web-sized copy of it: the import's own
+ * copies of the photo and the copy's, in JPEG, WebP and AVIF, take a second or two on a fast Mac (several for the one
+ * of real noise), and a shared runner many times as long.
  */
 const LARGE_PHOTO_MS = 120_000;
 
@@ -975,7 +1014,7 @@ describe('making a web-sized copy of a large library image', () => {
     'puts back the files of a copy already in Assets before using it',
     async () => {
       const { c, dir } = await openProject();
-      const bigId = (await c.importAssets([sourceFile('big.png', await noisy(3000, 2000, 'png'))])).assetIds[0];
+      const bigId = (await c.importAssets([sourceFile('big.png', await noisy(1600, 1000, 'png'))])).assetIds[0];
       const first = await c.makeWebCopy(bigId, { replace: false, opening: c.openingKey! });
       const copy = c.session!.state.assets.assets[first.assetId!];
       unlinkSync(join(dir, copy.file));
@@ -992,7 +1031,7 @@ describe('making a web-sized copy of a large library image', () => {
     'keeps every use’s alt text when it uses a copy already in Assets, whatever that copy suggests',
     async () => {
       const { c } = await openProject();
-      const bigId = (await c.importAssets([sourceFile('big.png', await noisy(3000, 2000, 'png'))])).assetIds[0];
+      const bigId = (await c.importAssets([sourceFile('big.png', await noisy(1600, 1000, 'png'))])).assetIds[0];
       const describe = (assetId: string, altSuggestion: string) =>
         c.session!.apply({ operations: [{ type: 'asset.update', assetId, altSuggestion }] }, { label: 'Describe', source: 'user' });
       expect((await describe(bigId, 'The front room at dusk')).ok).toBe(true);
@@ -1165,7 +1204,7 @@ describe('making a web-sized copy of a large library image', () => {
     'never offers a lighter copy of its own web-sized copy, or of a photo a copy would hardly lighten',
     async () => {
       const { c } = await openProject();
-      const bigId = (await c.importAssets([sourceFile('big.png', await noisy(3000, 2000, 'png'))])).assetIds[0];
+      const bigId = (await c.importAssets([sourceFile('big.png', await incompressible(2600, 1400))])).assetIds[0];
       const made = await c.makeWebCopy(bigId, { replace: false, opening: c.openingKey! });
       const copy = c.session!.state.assets.assets[made.assetId!];
       // The copy is still large: noise does not compress.

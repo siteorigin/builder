@@ -1,7 +1,7 @@
 ---
 name: stabilize
 disable-model-invocation: true
-description: "USE ONLY WHEN EXPLICITLY INVOKED — by a human with /stabilize (Claude Code) or $stabilize (Codex). Never auto-select or run this proactively: not after adding a feature, fixing a bug, or finishing a task, not as an ad-hoc health check, and not as a step inside another workflow. This is a deliberate, expensive workflow, and it is the only place the merged develop tree is fully tested: CI runs only the unit tests, on Linux, for pull requests, and individual changes run only the tests that cover them. Once started, it drives SiteOrigin Builder to a fully green, stable state across every check we can run on this Mac: typecheck, the Vitest unit suite, the production build, every Playwright/Electron e2e script except the paid live-AI one, and the packaged-app smoke. Local only, macOS only, for now: it drives no GitHub Actions, and its own Linux and Windows stages come later. It attributes every failure to the commit on develop that caused it, fixes real failures in batches, re-validates each fix with the narrowest run that proves it, and lands the fixes as one squashed commit on develop."
+description: "USE ONLY WHEN EXPLICITLY INVOKED — by a human with /stabilize (Claude Code) or $stabilize (Codex). Never auto-select or run this proactively: not after adding a feature, fixing a bug, or finishing a task, not as an ad-hoc health check, and not as a step inside another workflow. This is a deliberate, expensive workflow, and it is the only place the merged develop tree is fully tested: CI runs only the unit tests, on Linux, for pull requests, and individual changes run only the tests that cover them. Once started, it drives SiteOrigin Builder to a fully green, stable state across every check we can run on this Mac: typecheck, the Vitest unit, browser and slow suites, the production build, every Playwright/Electron e2e script except the paid live-AI one, and the packaged-app smoke. Local only, macOS only, for now: it drives no GitHub Actions, and its own Linux and Windows stages come later. It attributes every failure to the commit on develop that caused it, fixes real failures in batches, re-validates each fix with the narrowest run that proves it, and lands the fixes as one squashed commit on develop."
 ---
 
 # Stabilize
@@ -21,7 +21,9 @@ An agent runs the whole surface, reads the results, tells flakes apart from real
 Every check this Mac can run:
 
 - `npm run typecheck`
-- `npm test` — the whole Vitest unit suite (`tests/unit/`)
+- `npm test` — the whole Vitest unit suite (`tests/unit/`, everything not named `*-browser` or `*-slow`)
+- `npm run test:browser` — the browser suite (`*-browser.test.ts`, Chromium through Playwright), which no change runs
+- `npm run test:slow` — the slow suite (`*-slow.test.ts`: exhaustive sweeps, real subprocess, network and benchmark runs), which no change runs either
 - `npm run build` — electron-vite production build (e2e launches the BUILT app from `out/`, so this also refreshes what e2e tests)
 - `npm run test:e2e`, plus every other e2e script wired into `package.json` (`test:e2e*`) and every functional script in `tests/e2e/` (for example `tour.mjs`, export/portability tests). Read `package.json` and `tests/e2e/` at the start of the run; the list grows.
 - `npm run pack` then `npm run test:packaged` — the packaged app creates and previews a project with no system Node on PATH.
@@ -54,7 +56,7 @@ The re-run ladder — climb only as high as the fix requires:
 | Rung | What | Use when |
 | --- | --- | --- |
 | 1 | one unit file (`npx vitest run tests/unit/<file>`) or one e2e script (`node tests/e2e/<script>.mjs`) | always first |
-| 2 | the owning surface: `npm test`, or the `npm run test:e2e` chain | a production-code fix plausibly reaches the rest of that surface |
+| 2 | the owning surface: `npm test`, `npm run test:browser`, `npm run test:slow`, or the `npm run test:e2e` chain | a production-code fix plausibly reaches the rest of that surface |
 | 3 | the full local gate again | rare: a production fix with a blast radius you cannot name |
 
 Before you reach for rung 3, name what it could find that rung 2 cannot; if you can't, don't.
@@ -70,7 +72,7 @@ Keep the working log in conversation context. If a durable handoff is needed, wr
 Track:
 
 - The branch, its base (`origin/develop` SHA you branched from) and the pushed SHA if any.
-- The green ledger: each piece (`typecheck`, `unit`, `build`, each e2e script, `packaged`) and whether it has passed, in the discovery run or a later scoped re-run.
+- The green ledger: each piece (`typecheck`, `unit`, `browser`, `slow`, `build`, each e2e script, `packaged`) and whether it has passed, in the discovery run or a later scoped re-run.
 - The attribution window: `last_green_sha` and the branch point, and the commits between them.
 - The failure queue: piece, script/test, the commit that caused it (or flake / pre-existing / unattributed), the mechanism in one line, why that commit's own checks missed it, status.
 - Narrow validation commands already run.
@@ -93,6 +95,8 @@ Track:
    npm ci                      # only if package-lock.json changed since node_modules was installed
    npm run typecheck
    npm test
+   npm run test:browser
+   npm run test:slow
    npm run build
    npm run test:e2e
    # + every other functional e2e script (see "What stabilize covers")

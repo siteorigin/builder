@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { fixedJsonSchema } from './schema-cache';
 import { FILTER_KINDS, MAX_FILTER_LAYERS } from '@shared/filters';
 import { MAX_BACKGROUND_LAYERS } from '@shared/background-image';
 import { MAX_TRANSFORM_LAYERS } from '@shared/transforms';
@@ -1544,6 +1545,9 @@ function offeredOperations(
   );
 }
 
+/** Each tool's arguments as JSON Schema, by tool (and apply_operations by what it offers): toolDefinitions. */
+const schemaCache = new Map<string, Record<string, unknown>>();
+
 /**
  * Tool definitions for one run. Without Developer mode, code tools and code operations are left out. Component
  * contract operations are offered when `definitionOps` says the run may change a component's design. `focused` gives
@@ -1565,18 +1569,37 @@ export function toolDefinitions(
   return (Object.keys(TOOL_ARGS) as ToolName[])
     .filter((name) => !TASK_TOOLS.has(name) && (codeEnabled || !CODE_TOOLS.has(name)))
     .map((name) => {
-      const args =
+      // Converting a schema is most of what building the tools costs, and every step of every run builds them: each
+      // tool's arguments are fixed, apply_operations' by the operations offered, so each converts once.
+      const key =
         name === 'apply_operations'
-          ? TOOL_ARGS.apply_operations.extend({
-              operations: z
-                .array(offeredOperations(codeEnabled, definitionOps, opts.operations, opts.layout, false, opts.focused, opts.scrollMotion))
-                .min(1)
-                .max(MAX_BATCH_OPERATIONS)
-            })
-          : TOOL_ARGS[name];
-      const schema = z.toJSONSchema(args, { unrepresentable: 'any', io: 'input' }) as Record<string, unknown>;
-      delete schema.$schema;
-      return { name, ...describe(name), parameters: schema };
+          ? JSON.stringify([
+              codeEnabled,
+              definitionOps,
+              opts.operations && [...opts.operations].sort(),
+              opts.layout,
+              opts.focused,
+              opts.scrollMotion
+            ])
+          : name;
+      let schema = schemaCache.get(key);
+      if (!schema) {
+        const args =
+          name === 'apply_operations'
+            ? TOOL_ARGS.apply_operations.extend({
+                operations: z
+                  .array(
+                    offeredOperations(codeEnabled, definitionOps, opts.operations, opts.layout, false, opts.focused, opts.scrollMotion)
+                  )
+                  .min(1)
+                  .max(MAX_BATCH_OPERATIONS)
+              })
+            : TOOL_ARGS[name];
+        schema = z.toJSONSchema(args, { unrepresentable: 'any', io: 'input' }) as Record<string, unknown>;
+        delete schema.$schema;
+        schemaCache.set(key, schema);
+      }
+      return { name, ...describe(name), parameters: structuredClone(schema) };
     });
 }
 
@@ -3322,9 +3345,7 @@ export function searchSavedComponents(saved: SavedComponent[], query: string, li
 
 /** A tool as its arguments describe it, for a small set that offers it unchanged. */
 function plainTool(name: ToolName): ToolDefinition {
-  const schema = z.toJSONSchema(TOOL_ARGS[name], { unrepresentable: 'any', io: 'input' }) as Record<string, unknown>;
-  delete schema.$schema;
-  return { name, ...describe(name), parameters: schema };
+  return { name, ...describe(name), parameters: fixedJsonSchema(TOOL_ARGS[name], { unrepresentable: 'any', io: 'input' }) };
 }
 
 /** The tool that places the copied component attached to a request (#3476), offered only to a request that has one. */

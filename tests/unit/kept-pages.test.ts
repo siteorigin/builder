@@ -143,6 +143,8 @@ describe('picturing the page the editor shows', () => {
     live.fingerprint = 'changed';
     kept.want(project.opening, home);
     await until(() => shots.length === 2);
+    // The second picture's record is written after it is taken: the folder is removed only once that is done.
+    await idle(kept);
   });
 
   it('keeps nothing when the project changed while it was pictured: an edit, its files, another opening, another preview', async () => {

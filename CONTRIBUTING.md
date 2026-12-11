@@ -12,7 +12,7 @@ npx playwright install chromium   # on Linux add --with-deps, as CI does
 npm run dev        # the app with hot reload, in a visible window
 ```
 
-Playwright's Chromium is for the browser tests in `npm test`, which skip themselves without it, and for drawing the theme thumbnails when the committed theme releases are refreshed (below). The WebKit cases skip themselves too unless you also install WebKit (`npx playwright install webkit`, with `--with-deps` on Linux); CI does not run them.
+Playwright's Chromium is for the browser tests (`npm run test:browser`, the `*-browser.test.ts` files), which skip themselves without it, and for drawing the theme thumbnails when the committed theme releases are refreshed (below). The WebKit cases skip themselves too unless you also install WebKit (`npx playwright install webkit`, with `--with-deps` on Linux); CI does not run them.
 
 `SITEORIGIN_USER_DATA=/some/folder` gives the app a separate settings and cache folder, which is useful for keeping test runs apart from your own projects. In development builds, `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` from the environment are used when no key is saved in Settings.
 
@@ -67,12 +67,12 @@ Every change needs:
 
 ```sh
 npm run typecheck
-npm test                  # unit and integration tests (vitest, tests/unit)
+npm test                  # the unit suite (vitest, tests/unit, browser and slow files aside)
 npm run build             # the end-to-end scripts drive the built app in out/
 node tests/e2e/<script>.mjs   # the end-to-end script that covers your change, when there is one
 ```
 
-Add unit tests that cover the change, and give every bug fix a regression test that fails without the fix. Never weaken an assertion to make a change pass. `npm run test:e2e` runs the chain of end-to-end scripts listed in `package.json` (not every script in `tests/e2e/` is in it); pull-request CI runs only the unit tests the change can affect, on Linux, and the full suites are driven to green by a separate local stabilization pass rather than by every change.
+Add unit tests that cover the change, and give every bug fix a regression test that fails without the fix. Never weaken an assertion to make a change pass. `npm run test:browser` runs the browser suite (`*-browser.test.ts`: Chromium through Playwright) and `npm run test:slow` the slow suite (`*-slow.test.ts`: exhaustive sweeps, real subprocesses and large images); no change runs either, and the stabilize pass and the release workflows run both. Name a test that needs a browser `*-browser.test.ts`, and put one that spawns processes, encodes large images or sweeps hundreds of cases in a `*-slow.test.ts` file. `npm run test:e2e` runs the chain of end-to-end scripts listed in `package.json` (not every script in `tests/e2e/` is in it); pull-request CI runs only the unit tests the change can affect, on Linux, and the full suites are driven to green by a separate local stabilization pass rather than by every change.
 
 The end-to-end scripts in `tests/e2e/` drive the real Electron app with Playwright and fail on the first broken step. A check for a tracked app bug can be wrapped in `knownFailure()`: it prints `!! KNOWN FAILURE` without failing the run, and prints a reminder to remove the wrapper once it passes. Each run of a script that uses the harness's `scratch()` creates a fresh scratch folder inside `WORK` (default: the OS temp folder) and deletes it when the script passes; a failed run keeps it and prints its path. Screenshots go to `SHOTS` (default: `so-e2e-shots` in the OS temp folder). Run one Electron script at a time.
 

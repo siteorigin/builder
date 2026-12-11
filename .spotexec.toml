@@ -1,13 +1,19 @@
 # Runs heavy checks on remote runners with spotexec (`sx`). Runners and
 # accounts live in each developer's ~/.config/spotexec/config.toml.
 #
-#   sx test tests/unit/foo.test.ts    one or more unit test files
+#   sx test tests/unit/foo.test.ts    one or more test files (a browser or slow
+#                                     file named here runs too)
 #   sx test-all                       the whole unit suite, as `npm test` runs it
+#   sx test-browser                   the browser suite (`npm run test:browser`)
+#   sx test-slow                      the slow suite (`npm run test:slow`)
 #   sx typecheck                      the four tsc projects of `npm run typecheck`
 #
 # `npm run test:changed -- --sx` (scripts/test-changed.mjs) picks the tests a
 # branch can affect on this machine, which has the base to diff against, and
 # sends only those files to `sx test`. It is what pull request CI used to run.
+#
+# The browser and slow suites (vitest.config.ts) run only on purpose: in the
+# stabilize pass and the release workflows, never per change.
 #
 # Only the unit tests and the type check run here. E2E, the build, packaged
 # smoke and the WebKit cases drive macOS and stay on the Mac (CLAUDE.md,
@@ -57,11 +63,25 @@ dockerfile = ".spotexec/Dockerfile"
 [tasks.test]
 run = "node scripts/test-unit.mjs run {args}"
 
-# `npm test`: the general suite in one run, then the filesystem-sensitive files
-# one at a time (scripts/test-unit.mjs), on a VM of its own. One GitHub runner
-# took 45 minutes or more for the whole suite.
+# `npm test`: the unit suite in one run, then its filesystem-sensitive files one
+# at a time (scripts/test-unit.mjs), on a VM of its own.
 [tasks.test-all]
 run = "npm test"
+exclusive = true
+timeout = "60m"
+
+# The suites that never run per change, each on a VM of its own. The browser
+# suite took about 30 minutes on one whole VM, so it runs as four parts at once,
+# each on a VM of its own (spotexec help scaling, "When sharding pays": it runs
+# rarely), with its filesystem-sensitive files one at a time within each part.
+[tasks.test-browser]
+run = "node scripts/test-unit.mjs --suite browser --shard {shard}/{shards}"
+shards = 4
+exclusive = true
+timeout = "45m"
+
+[tasks.test-slow]
+run = "npm run test:slow"
 exclusive = true
 timeout = "60m"
 

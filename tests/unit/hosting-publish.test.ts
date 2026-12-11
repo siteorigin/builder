@@ -23,7 +23,7 @@ import { brotliCompressSync, gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   HOSTING_CANCELLED,
   HOSTING_CHANGED_SINCE_CHECKS,
@@ -33,6 +33,7 @@ import {
   type HostingLiveDeployment
 } from '@shared/hosting';
 import { SCHEMA_VERSION, type HandoverPublication, type ProjectState } from '@shared/types';
+import { newId } from '@shared/ids';
 import { BASELINE_SECURITY_HEADERS, generateHostRedirects } from '@generator/host-redirects';
 import { websiteForms } from '@pipeline/website-forms';
 import { publishedState } from '@engine/published-state';
@@ -156,11 +157,38 @@ beforeEach(() => {
   env.builds = 0;
 });
 afterEach(async () => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   for (const c of controllers.splice(0)) await c.close();
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
 });
+
+/**
+ * Each kind of project these tests make is created once, by ProjectSession.create, and copied for every test that
+ * asks for it: a copy is the project as created, under a project ID of its own, so no two tests' projects are taken
+ * for copies of one another.
+ */
+const templates = new Map<string, Promise<string>>();
+afterAll(async () => {
+  for (const t of templates.values()) rmSync(await t, { recursive: true, force: true });
+});
+async function created(key: string, make: () => ProjectState | Promise<ProjectState>): Promise<string> {
+  let template = templates.get(key);
+  if (!template) {
+    template = (async () => {
+      const d = realpathSync(mkdtempSync(join(tmpdir(), 'so-hosting-publish-template-')));
+      await (await ProjectSession.create(d, await make())).close();
+      return d;
+    })();
+    templates.set(key, template);
+  }
+  const dir = temp('project');
+  cpSync(await template, dir, { recursive: true });
+  const manifest = join(dir, 'siteorigin.project.json');
+  writeFileSync(manifest, JSON.stringify({ ...JSON.parse(readFileSync(manifest, 'utf8')), projectId: newId('p', 12) }, null, 2) + '\n');
+  return dir;
+}
 
 const stagingLeft = () =>
   existsSync(join(env.userData, 'build-staging'))
@@ -176,7 +204,9 @@ const holds = (dir: string, needle: string) => filesIn(dir).filter((f) => readFi
  * Contact, posting to an endpoint.
  */
 async function site(opts: { node?: boolean; base?: string; redirect?: boolean; form?: boolean; password?: string } = {}) {
-  const dir = temp('project');
+  return open(await created(`site ${JSON.stringify(opts)}`, () => siteState(opts)));
+}
+async function siteState(opts: { node?: boolean; base?: string; redirect?: boolean; form?: boolean; password?: string }) {
   let state = createStarterState('business', 'Bookshop', false);
   state.site.baseUrl = `https://books.example${opts.base ?? ''}`;
   if (opts.node) state.site.deployTarget = 'node';
@@ -194,17 +224,12 @@ async function site(opts: { node?: boolean; base?: string; redirect?: boolean; f
     contact.nodes[node.id] = node;
     contact.rootIds.push(node.id);
   }
-  await (await ProjectSession.create(dir, state)).close();
-  return open(dir);
+  return state;
 }
 
 /** The business site of site(), made and closed: its folder, to open with a host or live site of a test's own. */
-async function siteDir() {
-  const dir = temp('project');
-  const state = createStarterState('business', 'Bookshop', false);
-  state.site.baseUrl = 'https://books.example';
-  await (await ProjectSession.create(dir, state)).close();
-  return dir;
+function siteDir() {
+  return created(`site ${JSON.stringify({})}`, () => siteState({}));
 }
 
 async function open(dir: string, host = fakeHost(), builder = fixtureServerBuilder(), live = fakeLiveSite()) {
@@ -526,8 +551,7 @@ describe('several accounts at one host (#2653)', () => {
 
   /** Another project, made and opened in the same controller: the one open now is closed. */
   async function openAnother(c: InstanceType<typeof Controller>, name: string) {
-    const dir = temp('project');
-    await (await ProjectSession.create(dir, createStarterState('business', name, false))).close();
+    const dir = await created(`another ${name}`, () => createStarterState('business', name, false));
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
     await vi.waitFor(() => expect(c.snapshot()?.state.site.name).toBe(name));
     return dir;
@@ -1676,25 +1700,15 @@ describe('publishing straight to a host', () => {
     expect(await c.hostingBinding()).toEqual({ ok: true, binding: replaced });
   });
 
-  it('refuses the token in a binary file, a UTF-16 file and a precompressed one', async () => {
-    for (const [name, bytes] of [
-      ['static/logo.bin', Buffer.concat([Buffer.from([0, 1, 2, 0]), Buffer.from(TOKEN), Buffer.from([0, 0])])],
-      ['static/notes-utf16.txt', Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(`token ${TOKEN}`, 'utf16le')])],
-      ['static/app.js.gz', gzipSync(Buffer.from(`const t = "${TOKEN}";`))],
-      ['static/app.js.br', brotliCompressSync(Buffer.from(`const t = "${TOKEN}";`))]
-    ] as const) {
-      const { c, dir, host } = await bound();
-      mkdirSync(dirname(join(dir, name)), { recursive: true });
-      writeFileSync(join(dir, name), bytes);
-      const r = await publish(c, 'p');
-      expect(r, name).toMatchObject({
-        ok: false,
-        code: 'secret',
-        message: `${name.slice('static/'.length)} holds one of your secrets. Take it out, then publish again.`
-      });
-      expect(host.deploys).toEqual([]);
-      await c.close();
-    }
+  it('refuses to send a file holding the token, precompressed too (the kinds of file are searched in secretInFile’s own test)', async () => {
+    const { c, dir, host } = await bound();
+    writeFileSync(join(dir, 'static/app.js.br'), brotliCompressSync(Buffer.from(`const t = "${TOKEN}";`)));
+    expect(await publish(c, 'p')).toMatchObject({
+      ok: false,
+      code: 'secret',
+      message: 'app.js.br holds one of your secrets. Take it out, then publish again.'
+    });
+    expect(host.deploys).toEqual([]);
   });
 
   it('keeps where a confirmed deployment is served without the query or fragment its address came with', async () => {
@@ -2245,17 +2259,17 @@ describe('each host’s own redirect and header files (#2642)', () => {
    * `before` changes the project's folder before it is opened.
    */
   async function boundTo(provider: 'netlify' | 'vercel' | 'cloudflare', before?: (dir: string) => void) {
-    const dir = temp('project');
-    let state = createStarterState('business', 'Bookshop', false);
-    state.site.baseUrl = 'https://books.example';
-    state = applyOperations(state, [
-      { type: 'redirect.add', from: '/old/', to: '/contact/' },
-      { type: 'redirect.add', from: '/brochure.pdf', to: '/about/' },
-      { type: 'page.create', pageId: 'pg_winter01', title: 'Winter stock preview', route: '/winter/' },
-      { type: 'page.update', pageId: 'pg_winter01', draft: true },
-      { type: 'redirect.add', from: '/winter-preview/', pageId: 'pg_winter01' }
-    ]).state;
-    await (await ProjectSession.create(dir, state)).close();
+    const dir = await created('host rules', () => {
+      const state = createStarterState('business', 'Bookshop', false);
+      state.site.baseUrl = 'https://books.example';
+      return applyOperations(state, [
+        { type: 'redirect.add', from: '/old/', to: '/contact/' },
+        { type: 'redirect.add', from: '/brochure.pdf', to: '/about/' },
+        { type: 'page.create', pageId: 'pg_winter01', title: 'Winter stock preview', route: '/winter/' },
+        { type: 'page.update', pageId: 'pg_winter01', draft: true },
+        { type: 'redirect.add', from: '/winter-preview/', pageId: 'pg_winter01' }
+      ]).state;
+    });
     before?.(dir);
     const at = await open(dir);
     const host = fakeHost({ provider });
@@ -2935,6 +2949,7 @@ describe('publishing a full site (#2522, #2524)', () => {
 
   it('stops on a host’s build that fails a check, before anything is uploaded, as a Node.js export would', async () => {
     const remove = (rel: string) => (projectDir: string) => rmSync(join(projectDir, rel), { force: true });
+    const sites: Partial<Record<'netlify' | 'vercel' | 'cloudflare', Awaited<ReturnType<typeof boundAt>>>> = {};
     for (const [label, provider, setup, expected] of [
       [
         'a build that failed',
@@ -3023,14 +3038,16 @@ describe('publishing a full site (#2522, #2524)', () => {
         { message: expect.stringContaining('no .netlify/v1/config.json') }
       ]
     ] as const) {
-      const { c, host, live, binding } = await boundAt(provider, setup);
+      // One project for each host, its build swapped for each case: a build that stops leaves the project as it was.
+      const at = (sites[provider] ??= await boundAt(provider));
+      const { c, host, live, binding } = at;
+      c.hostingServerBuilder = setup.builder;
       const r = await publish(c, 'p');
       expect(r, label).toMatchObject({ ok: false, code: 'build-failed', ...expected });
       expect(host.servers, label).toEqual([]);
       expect(host.deploys, label).toEqual([]);
       expect(live.requests, label).toEqual([]);
       expect(await c.hostingBinding(), label).toEqual({ ok: true, binding });
-      await c.close();
     }
     expect(stagingLeft()).toEqual([]);
   }, 120_000);
@@ -3216,7 +3233,7 @@ describe('publishing a full site (#2522, #2524)', () => {
         )
     );
     const { c } = await boundAt('netlify', { live });
-    c.hostingSmoke = { fetch: live.fetch, budgetMs: 50, attemptMs: 300, backoffMs: [10] };
+    c.hostingSmoke = { fetch: live.fetch, budgetMs: 50, attemptMs: 100, backoffMs: [10] };
     const began = Date.now();
     const r = await publish(c, 'p');
     // Each kind of request is asked once with its own time, and none again once the budget is spent.
@@ -3473,28 +3490,6 @@ describe('publishing a full site (#2522, #2524)', () => {
       }
     ).connections.find((x) => x.provider === 'cloudflare')!.capabilities.targets;
     expect([targets.pages?.domains, targets.worker?.domains]).toEqual([true, false]);
-  });
-
-  it('drops the other way’s receipt when both ways publish to the same site, which no longer serves it (#2530)', async () => {
-    const node = await bound({ node: true, mode: 'static' });
-    const owner = { projectId: node.c.snapshot()!.state.manifest.projectId, dir: node.dir };
-    const staticReceipt = {
-      url: 'https://bookshop.netlify.app/',
-      revision: 1,
-      publishedAt: '2026-11-30T10:00:00.000Z',
-      deployId: 'dpl_static',
-      digest: 'a'.repeat(64),
-      kind: 'site' as const,
-      mode: 'static' as const,
-      forms: {}
-    };
-    await writeDeployBinding(node.dir, owner, { ...node.binding, receipt: staticReceipt });
-    const fullBound = await node.c.hostingSetBinding(netlifySite(node.binding.siteId, 'bookshop', 'full'));
-    if (!fullBound.ok || !fullBound.binding) throw new Error('not bound');
-    const full = await publish(node.c, 'p-full', 'full');
-    if (!full.ok) throw new Error(full.message);
-    expect(await node.c.hostingBinding('full')).toEqual({ ok: true, binding: { ...fullBound.binding, receipt: full.receipt } });
-    expect(await node.c.hostingBinding('static')).toEqual({ ok: true, binding: { ...node.binding, receipt: null } });
   });
 
   it('refuses a full site the website, the target or the host cannot take, with a clear message, before anything is built', async () => {
@@ -4719,11 +4714,12 @@ describe('publishing over what a site serves (#2656)', () => {
 
   /** The business site of site(), handed over with a note that says it was published to `published`: opened as its new owner, with nothing of where it publishes. */
   async function handedOver(published: HandoverPublication) {
-    const dir = temp('project');
-    const state = createStarterState('business', 'Bookshop', false);
-    state.site.baseUrl = 'https://books.example';
-    state.handover = { schemaVersion: SCHEMA_VERSION, note: 'Hi', published };
-    await (await ProjectSession.create(dir, state)).close();
+    const dir = await created(`handed over ${JSON.stringify(published)}`, () => {
+      const state = createStarterState('business', 'Bookshop', false);
+      state.site.baseUrl = 'https://books.example';
+      state.handover = { schemaVersion: SCHEMA_VERSION, note: 'Hi', published };
+      return state;
+    });
     const opened = await open(dir);
     expect(await opened.c.hostingConnect('netlify', TOKEN)).toMatchObject({ ok: true });
     return opened;
@@ -4854,8 +4850,11 @@ describe('publishing over what a site serves (#2656)', () => {
     // Back to a static site: the site serves the full site's publish from here, so it is replaced without asking.
     await way('static');
     expect(await publish(c, 'p2')).toMatchObject({ ok: true, receipt: { deployId: 'dpl_2', mode: 'static' } });
+    // The site no longer serves the other way's publish, so that way's receipt is dropped.
+    expect(await c.hostingBinding('full')).toMatchObject({ ok: true, binding: { mode: 'full', receipt: null } });
     await way('node');
     expect(await publish(c, 'p3')).toMatchObject({ ok: true, receipt: { deployId: 'dpl_3', mode: 'full' } });
+    expect(await c.hostingBinding('static')).toMatchObject({ ok: true, binding: { mode: 'static', receipt: null } });
     // Something else live there is still asked about, whichever way publishes next.
     host.deployElsewhere('site-1', 'dpl_rollback');
     expect(await publish(c, 'p4')).toMatchObject({ ok: false, code: 'live-changed' });
@@ -5109,6 +5108,16 @@ describe('publishing over what a site serves (#2656)', () => {
 });
 
 describe('searching a file of the website for secrets', () => {
+  it('finds a secret in a binary file, a UTF-16 file and a precompressed one', () => {
+    for (const [name, bytes] of [
+      ['logo.bin', Buffer.concat([Buffer.from([0, 1, 2, 0]), Buffer.from(TOKEN), Buffer.from([0, 0])])],
+      ['notes-utf16.txt', Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(`token ${TOKEN}`, 'utf16le')])],
+      ['app.js.gz', gzipSync(Buffer.from(`const t = "${TOKEN}";`))],
+      ['app.js.br', brotliCompressSync(Buffer.from(`const t = "${TOKEN}";`))]
+    ] as const)
+      expect(secretInFile(name, bytes, [TOKEN]), name).toBe(`${name} holds one of your secrets. Take it out, then publish again.`);
+  });
+
   it('reads HTML’s character references, and leaves a file without any secret alone', () => {
     const secret = 'pa&ss<word>1234';
     expect(secretInFile('index.html', Buffer.from('<p>pa&amp;ss&lt;word&gt;1234</p>'), [secret])).toBe(
@@ -5361,27 +5370,34 @@ describe('whether the live site is up to date (#2649)', () => {
     const { c, dir } = await bound();
     expect((await publish(c, 'p1')).ok).toBe(true);
     expect(status(c)).toMatchObject({ state: 'live' });
+    // Focusing the window looks again half a second later: that wait is skipped here, the look itself is not.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const focused = async () => {
+      c.windowFocused();
+      await vi.advanceTimersByTimeAsync(500);
+    };
     // A folder of the author's inside the library's, whatever its files are named.
     mkdirSync(join(dir, 'static', 'assets', 'manuals'), { recursive: true });
     writeFileSync(join(dir, 'static', 'assets', 'manuals', 'guide-deadbeef.pdf'), 'guide\n');
-    c.windowFocused();
+    await focused();
     await vi.waitFor(() => expect(status(c)).toMatchObject({ state: 'changes' }), { timeout: 10_000 });
     rmSync(join(dir, 'static', 'assets', 'manuals'), { recursive: true });
-    c.windowFocused();
+    await focused();
     await vi.waitFor(() => expect(status(c)).toMatchObject({ state: 'live' }), { timeout: 10_000 });
     // In the library's folder too, under a name no import has.
     writeFileSync(join(dir, 'static', 'assets', 'handbook.pdf'), 'handbook\n');
-    c.windowFocused();
+    await focused();
     await vi.waitFor(() => expect(status(c)).toMatchObject({ state: 'changes' }), { timeout: 10_000 });
     rmSync(join(dir, 'static', 'assets', 'handbook.pdf'));
-    c.windowFocused();
+    await focused();
     await vi.waitFor(() => expect(status(c)).toMatchObject({ state: 'live' }), { timeout: 10_000 });
     writeFileSync(join(dir, 'static', 'notes.txt'), 'Opening hours\n');
-    c.windowFocused();
+    await focused();
     await vi.waitFor(() => expect(status(c)).toMatchObject({ state: 'changes' }), { timeout: 10_000 });
     rmSync(join(dir, 'static', 'notes.txt'));
-    c.windowFocused();
+    await focused();
     await vi.waitFor(() => expect(status(c)).toMatchObject({ state: 'live' }), { timeout: 10_000 });
+    vi.useRealTimers();
   });
 });
 
@@ -6900,14 +6916,7 @@ describe('rolling back to an earlier deployment (#3880)', () => {
 describe('a preview before the live site (#3882)', () => {
   /** Connected to a host that makes previews, with a site chosen for the static site. */
   async function previewing(opts: { password?: string } = {}) {
-    const dir = temp('project');
-    let state = createStarterState('business', 'Bookshop', false);
-    state.site.baseUrl = 'https://books.example';
-    if (opts.password)
-      state = applyOperations(state, [
-        { type: 'site.update', visibility: 'password', password: await hashSitePassword(opts.password) }
-      ]).state;
-    await (await ProjectSession.create(dir, state)).close();
+    const dir = await created(`site ${JSON.stringify({ password: opts.password })}`, () => siteState({ password: opts.password }));
     const at = await open(dir, fakeHost({ previews: true }));
     expect(await at.c.hostingConnect('netlify', TOKEN)).toMatchObject({ ok: true });
     const made = await at.c.hostingCreateSite('netlify', 'team_books', 'bookshop');
@@ -7326,10 +7335,7 @@ describe('the project’s own scripts before and after publishing (#4560)', () =
     scripts: Record<string, string>,
     act: Record<string, (o: RunnerOptions) => ScriptOutcome | Promise<ScriptOutcome>> = {}
   ) {
-    const dir = temp('project');
-    const state = createStarterState('business', 'Bookshop', false);
-    state.site.baseUrl = 'https://books.example';
-    await (await ProjectSession.create(dir, state)).close();
+    const dir = await siteDir();
     const pkgPath = join(dir, 'package.json');
     const pkg = (existsSync(pkgPath) ? JSON.parse(readFileSync(pkgPath, 'utf8')) : { name: 'site', private: true }) as {
       scripts?: Record<string, string>;

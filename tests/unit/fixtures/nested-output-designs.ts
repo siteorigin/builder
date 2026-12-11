@@ -1,6 +1,6 @@
 /**
  * An FAQ and contact details built in the editor, for the tests of the structured data a page's FAQ and contact
- * sections give it (tests/unit/nested-output.test.ts). The generator reads that from a design's tree: the question and
+ * sections give it (tests/unit/nested-output-browser.test.ts). The generator reads that from a design's tree: the question and
  * answer of each item of an FAQ, and the value link of each contact method. These are the smallest designs of Foundation's
  * two contracts with those nodes, their properties those of the loaded release's sections, so a starter's placements
  * show them as they are.

@@ -3,7 +3,7 @@
  * full site for a web server is built: by the build worker itself, with the real Vite, in a project whose vite.config.js
  * leaves its `dependencies` out of the server code just as adapter-node does (@sveltejs/adapter-server, bundleRuntime).
  * What it builds is started in a folder of its own with no node_modules anywhere above it. The same build with
- * SvelteKit and adapter-node themselves is in starter-host-build.test.ts.
+ * SvelteKit and adapter-node themselves is in starter-host-build-browser.test.ts.
  */
 import { spawn } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';

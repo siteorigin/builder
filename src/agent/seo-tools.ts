@@ -6,6 +6,7 @@
  * local model cannot express: no open record (crawlers are rows), every object closed.
  */
 import { z } from 'zod';
+import { fixedJsonSchema } from './schema-cache';
 import type { ProjectState } from '@shared/types';
 import { STRUCTURED_DATA_PATCH_BRIEF, type EditOperation } from '@shared/ops';
 import { TEXT_LIMITS } from '@shared/text-limits';
@@ -187,10 +188,9 @@ export const SITE_SEO_BRIEF =
 
 /** The page tool's schema; `onlyPageId` is the one page a run limited to it may change. */
 export function pageSeoToolSchema(onlyPageId?: string): JsonSchema {
-  const schema = z.toJSONSchema(PAGE_SEO_ARGS, { unrepresentable: 'any', io: 'input' }) as JsonSchema & {
+  const schema = fixedJsonSchema(PAGE_SEO_ARGS, { unrepresentable: 'any', io: 'input' }) as JsonSchema & {
     properties: Record<string, unknown>;
   };
-  delete schema.$schema;
   if (!onlyPageId) return schema;
   return {
     ...schema,
@@ -203,10 +203,9 @@ export function pageSeoToolSchema(onlyPageId?: string): JsonSchema {
 
 /** The site tool's schema; the favicon and Site search only in a focused run's (see SITE_SEO_DESCRIPTION). */
 export function siteSeoToolSchema(focused = false): JsonSchema {
-  const schema = z.toJSONSchema(SITE_SEO_ARGS, { unrepresentable: 'any', io: 'input' }) as JsonSchema & {
+  const schema = fixedJsonSchema(SITE_SEO_ARGS, { unrepresentable: 'any', io: 'input' }) as JsonSchema & {
     properties: Record<string, unknown>;
   };
-  delete schema.$schema;
   if (focused) return schema;
   const properties = { ...schema.properties };
   delete properties.favicon;
@@ -365,8 +364,7 @@ export const ARCHIVE_SEO_DESCRIPTION =
 export const ARCHIVE_SEO_BRIEF = 'Index: no termId. "" restores the written description. A term may also set noindex.';
 
 export function archiveSeoToolSchema(): JsonSchema {
-  const schema = z.toJSONSchema(ARCHIVE_SEO_ARGS, { unrepresentable: 'any', io: 'input' }) as JsonSchema;
-  delete schema.$schema;
+  const schema = fixedJsonSchema(ARCHIVE_SEO_ARGS, { unrepresentable: 'any', io: 'input' }) as JsonSchema;
   return schema;
 }
 

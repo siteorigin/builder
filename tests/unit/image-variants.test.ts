@@ -110,26 +110,27 @@ describe('responsive copies', () => {
   it(
     'makes each copy from pixels decoded once per width, byte for byte as a pipeline of its own makes it (#979)',
     async () => {
-      // A turned JPEG in sRGB, one in a wide colour profile (whose copies keep it), and a PNG with see-through pixels.
-      const turned = await sharp(await photo(2400, 1600))
+      // A turned JPEG in sRGB, one in a wide colour profile (whose copies keep it), and a PNG with see-through pixels: each
+      // wide enough for a 960 copy, so every format has a set of four or three.
+      const turned = await sharp(await photo(1650, 1100))
         .withMetadata({ orientation: 6 })
         .jpeg({ quality: 90 })
         .toBuffer();
-      const p3 = await sharp(await photo(2400, 1600))
+      const p3 = await sharp(await photo(1650, 1100))
         .withMetadata({ orientation: 6 })
         .withIccProfile('p3')
         .jpeg({ quality: 90 })
         .toBuffer();
-      const clear = await sharp(await photo(1800, 1200, 'png'))
+      const clear = await sharp(await photo(1200, 800, 'png'))
         .ensureAlpha(0.6)
         .png()
         .toBuffer();
       expect([(await sharp(p3).metadata()).icc && copyColourProfile((await sharp(p3).metadata()).icc!)]).not.toContain(null);
       expect([(await sharp(p3).metadata()).orientation, (await sharp(clear).metadata()).hasAlpha]).toEqual([6, true]);
       for (const [buf, mime, width] of [
-        [turned, 'image/jpeg', 1600],
-        [p3, 'image/jpeg', 1600],
-        [clear, 'image/png', 1800]
+        [turned, 'image/jpeg', 1100],
+        [p3, 'image/jpeg', 1100],
+        [clear, 'image/png', 1200]
       ] as const) {
         const shared = await renderVariants(buf, mime, width);
         // The whole set: its own format, WebP and AVIF (this photo is one AVIF saves well on).
@@ -154,7 +155,7 @@ describe('responsive copies', () => {
   );
 
   it('makes each width meaningfully smaller than the picture as JPEG without metadata, and WebP and AVIF sets to its full width', async () => {
-    const variants = await renderVariants(await photo(2000, 1000), 'image/jpeg', 2000);
+    const variants = await renderVariants(await photo(1700, 850), 'image/jpeg', 1700);
     // Narrowest first; at one width the picture's own format, then WebP, then AVIF.
     expect(pairs(variants)).toEqual([
       '160 jpeg',
@@ -169,8 +170,8 @@ describe('responsive copies', () => {
       '1440 jpeg',
       '1440 webp',
       '1440 avif',
-      '2000 webp',
-      '2000 avif'
+      '1700 webp',
+      '1700 avif'
     ]);
     for (const v of variants) {
       const m = await sharp(v.data).metadata();
@@ -250,13 +251,13 @@ describe('responsive copies', () => {
   });
 
   it('gives a WebP smaller WebP copies, the original serving its full width, and an AVIF its AVIF copies and a WebP set', async () => {
-    const webp = await renderVariants(await photo(1600, 800, 'webp'), 'image/webp', 1600);
+    const webp = await renderVariants(await photo(1200, 600, 'webp'), 'image/webp', 1200);
     expect(widthsOf(webp, 'image/webp')).toEqual([160, 480, 960]);
-    expect(widthsOf(webp, 'image/avif')).toEqual([160, 480, 960, 1600]);
+    expect(widthsOf(webp, 'image/avif')).toEqual([160, 480, 960, 1200]);
     expect(widthsOf(webp, 'image/jpeg')).toEqual([]);
-    const avif = await renderVariants(await photo(1600, 800, 'avif'), 'image/avif', 1600);
+    const avif = await renderVariants(await photo(1200, 600, 'avif'), 'image/avif', 1200);
     expect(widthsOf(avif, 'image/avif')).toEqual([160, 480, 960]);
-    expect(widthsOf(avif, 'image/webp')).toEqual([160, 480, 960, 1600]);
+    expect(widthsOf(avif, 'image/webp')).toEqual([160, 480, 960, 1200]);
     for (const v of [...webp, ...avif])
       expect(await sharp(v.data).metadata(), `${v.width} ${v.mime}`).toMatchObject({
         width: v.width,
@@ -413,11 +414,12 @@ describe('responsive copies', () => {
       .toBuffer();
     expect((await sharp(animatedWebp).metadata()).pages).toBe(2);
     expect(await renderVariants(animatedWebp, 'image/webp', 1200)).toEqual([]);
-    const sequence = Buffer.from(await photo(1200, 600, 'avif'));
+    const avifStill = await photo(1200, 600, 'avif');
+    const sequence = Buffer.from(avifStill);
     sequence.write('avis', 8, 'latin1');
     expect(await renderVariants(sequence, 'image/avif', 1200)).toEqual([]);
     // A sequence brand among the compatible ones says the same, whatever the major brand.
-    const listed = Buffer.from(await photo(1200, 600, 'avif'));
+    const listed = Buffer.from(avifStill);
     expect(listed.toString('latin1', 8, 12)).toBe('avif');
     listed.write('avis', 16, 'latin1');
     expect(await renderVariants(listed, 'image/avif', 1200)).toEqual([]);
@@ -485,12 +487,15 @@ describe('responsive copies', () => {
   });
 
   it('is deterministic, and leaves other formats alone', async () => {
-    const picture = await photo(2000, 1000);
-    const [a, b] = [await renderVariants(picture, 'image/jpeg', 2000), await renderVariants(picture, 'image/jpeg', 2000)];
-    expect(pairs(a)).toHaveLength(14);
+    // A whole set made twice over is the first test's (each copy made again by a pipeline of its own): one copy in each
+    // format is enough here.
+    const picture = await photo(1000, 500);
+    const one = (['image/jpeg', 'image/webp', 'image/avif'] as const).map((mime) => ({ width: 480, mime }));
+    const [a, b] = [await renderVariants(picture, 'image/jpeg', 1000, one), await renderVariants(picture, 'image/jpeg', 1000, one)];
+    expect(pairs(a)).toEqual(['480 jpeg', '480 webp', '480 avif']);
     expect(pairs(a)).toEqual(pairs(b));
     expect(a.every((v, i) => v.data.equals(b[i].data))).toBe(true);
-    for (const mime of ['image/gif', 'image/svg+xml', 'image/heic']) expect(await renderVariants(picture, mime, 2000)).toEqual([]);
+    for (const mime of ['image/gif', 'image/svg+xml', 'image/heic']) expect(await renderVariants(picture, mime, 1000)).toEqual([]);
   });
 });
 
@@ -1104,7 +1109,8 @@ describe('web-sized copies', () => {
   });
 
   it('says what a request cost when asked: its decodes and encodes, and the time each format took', async () => {
-    const photo = await halves(3000, 2000, 'jpeg');
+    // Wide enough for a 1440 copy, so each set is whole.
+    const photo = await halves(1800, 1200, 'jpeg');
     const web = await handleVariantRequest({
       id: 1,
       kind: 'web',
@@ -1123,7 +1129,7 @@ describe('web-sized copies', () => {
       id: 2,
       data: new Uint8Array(photo),
       mime: 'image/jpeg',
-      width: 3000,
+      width: 1800,
       check: true,
       stats: true
     });
@@ -1136,7 +1142,7 @@ describe('web-sized copies', () => {
   });
 
   it('makes one AVIF copy at a time, however many pictures are in hand, and the same copies as one by one', async () => {
-    const photos = await Promise.all([halves(1600, 1200, 'jpeg'), halves(1500, 1000, 'png'), halves(1800, 1200, 'jpeg')]);
+    const photos = await Promise.all([halves(1100, 800, 'jpeg'), halves(1000, 700, 'png'), halves(1200, 800, 'jpeg')]);
     const mimes = ['image/jpeg', 'image/png', 'image/jpeg'];
     const proto = Object.getPrototypeOf(sharp()) as { toBuffer: (...a: unknown[]) => Promise<Buffer> };
     const toBuffer = proto.toBuffer;
@@ -1154,14 +1160,14 @@ describe('web-sized copies', () => {
     });
     let together: Awaited<ReturnType<typeof renderVariants>>[];
     try {
-      together = await Promise.all(photos.map((p, i) => renderVariants(p, mimes[i], 1800)));
+      together = await Promise.all(photos.map((p, i) => renderVariants(p, mimes[i], 1200)));
     } finally {
       spy.mockRestore();
     }
     expect(seen.most).toBe(1);
     expect(seen.mostOther).toBeGreaterThan(1);
     const alone: Awaited<ReturnType<typeof renderVariants>>[] = [];
-    for (const [i, p] of photos.entries()) alone.push(await renderVariants(p, mimes[i], 1800));
+    for (const [i, p] of photos.entries()) alone.push(await renderVariants(p, mimes[i], 1200));
     expect(together.map((list) => list.map((v) => [v.width, v.mime, v.data.length]))).toEqual(
       alone.map((list) => list.map((v) => [v.width, v.mime, v.data.length]))
     );
@@ -1169,7 +1175,7 @@ describe('web-sized copies', () => {
   });
 
   it('is deterministic', async () => {
-    const photo = await halves(3000, 2000, 'jpeg');
+    const photo = await halves(2800, 1200, 'jpeg');
     expect((await renderWebCopy(photo)).data.equals((await renderWebCopy(photo)).data)).toBe(true);
   });
 
