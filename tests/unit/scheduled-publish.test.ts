@@ -7,12 +7,23 @@
  */
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { load } from 'js-yaml';
-import type { AssetRecord, ProjectState } from '@shared/types';
+import type { AssetRecord } from '@shared/types';
 import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({ userData: '' }));
@@ -209,7 +220,13 @@ function tree(dir: string, base = ''): Map<string, string> {
   for (const name of readdirSync(join(dir, base))) {
     const rel = base ? `${base}/${name}` : name;
     if (statSync(join(dir, rel)).isDirectory()) for (const [k, v] of tree(dir, rel)) out.set(k, v);
-    else out.set(rel, createHash('sha256').update(readFileSync(join(dir, rel))).digest('hex'));
+    else
+      out.set(
+        rel,
+        createHash('sha256')
+          .update(readFileSync(join(dir, rel)))
+          .digest('hex')
+      );
   }
   return out;
 }
@@ -235,7 +252,9 @@ describe('the scheduled publishing workflow', () => {
     expect(checkout.with).toMatchObject({ ref: 'siteorigin-publish', 'fetch-depth': 1 });
     expect(make.run).toContain('node scripts/sync-sources.mjs --due');
     // A branch without the workflow or the script any more (turned off, nothing scheduled) does nothing.
-    expect(make.run).toMatch(/if \[ ! -f scripts\/sync-sources\.mjs \] \|\| \[ ! -f \.github\/workflows\/siteorigin-scheduled-publish\.yml \]; then[\s\S]*exit 0/);
+    expect(make.run).toMatch(
+      /if \[ ! -f scripts\/sync-sources\.mjs \] \|\| \[ ! -f \.github\/workflows\/siteorigin-scheduled-publish\.yml \]; then[\s\S]*exit 0/
+    );
     // Nothing changed is nothing pushed; one commit after the tip it read, never forced, by the app's marker.
     expect(push.run).toMatch(/if \[ -z "\$\(git status --porcelain\)" \]; then[\s\S]*exit 0/);
     expect(push.run).toContain('git push origin "HEAD:refs/heads/$PUBLISH_BRANCH"');
@@ -338,7 +357,10 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
     expect(await c.preparePublication()).toMatchObject({ ok: true, changed: true });
     expect(existsSync(join(await checkout(repo), SCHEDULED_WORKFLOW))).toBe(true);
     // And off again, they go.
-    expect(await c.gitRemoteSetScheduled({ bindingId: BINDING, on: false })).toMatchObject({ ok: true, remote: { scheduledRebuild: false } });
+    expect(await c.gitRemoteSetScheduled({ bindingId: BINDING, on: false })).toMatchObject({
+      ok: true,
+      remote: { scheduledRebuild: false }
+    });
     expect((await readRemoteState(dir))!.binding.scheduledRebuild).toBeUndefined();
     expect(await c.preparePublication()).toMatchObject({ ok: true, changed: true });
     expect(existsSync(join(await checkout(repo), SCHEDULED_WORKFLOW))).toBe(false);

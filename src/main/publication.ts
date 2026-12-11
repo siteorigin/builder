@@ -537,7 +537,12 @@ function waitingFiles(approved: ProjectState, projected: ProjectState): Set<stri
  * script and its theme, the workflow that runs it every hour, and the scheduled entries its files show recorded in
  * generated-manifest.json. The paths it adds beyond what a publication carries.
  */
-async function carryScheduled(dir: string, approved: ProjectState, waiting: ReadonlySet<string>, scheduled: ScheduledPublication): Promise<string[]> {
+async function carryScheduled(
+  dir: string,
+  approved: ProjectState,
+  waiting: ReadonlySet<string>,
+  scheduled: ScheduledPublication
+): Promise<string[]> {
   const extra: string[] = [];
   for (const rel of [...waiting].sort()) {
     const from = join(dir, rel);

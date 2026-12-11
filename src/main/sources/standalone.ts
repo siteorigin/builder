@@ -1053,7 +1053,9 @@ export async function cli(argv: readonly string[], script: string): Promise<numb
     else await syncProject(dir, { env: process.env, runner: childRunner(script), log: (line) => console.log(line) });
     return 0;
   } catch (e) {
-    console.error(e instanceof SyncCliError ? e.message : `${due ? "Publishing the scheduled entries" : "The sync"} failed: ${(e as Error).message}`);
+    console.error(
+      e instanceof SyncCliError ? e.message : `${due ? 'Publishing the scheduled entries' : 'The sync'} failed: ${(e as Error).message}`
+    );
     return 1;
   }
 }

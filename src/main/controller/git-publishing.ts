@@ -668,7 +668,11 @@ export class GitPublishing {
         return shownRemoteFailure(remoteFailed(e));
       }
       if (!state || state.binding.id !== r.bindingId)
-        return { ok: false, code: 'conflict', message: 'The project is connected to another repository now. Check the connection, then try again.' };
+        return {
+          ok: false,
+          code: 'conflict',
+          message: 'The project is connected to another repository now. Check the connection, then try again.'
+        };
       const { scheduledRebuild: _was, ...binding } = state.binding;
       void _was;
       const next = { ...state, binding: on ? { ...binding, scheduledRebuild: true as const } : binding };

@@ -1684,15 +1684,15 @@ export function GitPublish({
                   label="Publish scheduled posts while the app is closed"
                   hint={
                     <>
-                      Each push includes the scheduled posts and a GitHub Actions workflow that publishes each one when its time
-                      comes. Anyone who can read the repository can read them before then.
+                      Each push includes the scheduled posts and a GitHub Actions workflow that publishes each one when its time comes.
+                      Anyone who can read the repository can read them before then.
                     </>
                   }
                   info={
                     <>
                       GitHub runs the workflow from the repository’s default branch only. If that isn’t “{remote.branch}”, copy{' '}
-                      <code>{SCHEDULED_WORKFLOW}</code> to the default branch. The access token needs permission to change
-                      workflows, and drafts are never pushed.
+                      <code>{SCHEDULED_WORKFLOW}</code> to the default branch. The access token needs permission to change workflows, and
+                      drafts are never pushed.
                     </>
                   }
                   infoLabel="About publishing scheduled posts"
