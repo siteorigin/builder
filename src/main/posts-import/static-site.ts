@@ -401,23 +401,47 @@ function within(dir: string[], ref: string): string[] | null {
 /** Whether `ref` names a file of the site rather than another site, an address of another kind, or the page itself. */
 const isLocal = (ref: string) => !!ref && !/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(ref.trim());
 
+/** `text` with each function `name`s matches (`layer(base)`, `supports(selector(:is(a)))`) taken out whole, its parentheses balanced; a name alone goes too. */
+function withoutFunctions(text: string, name: RegExp): string {
+  let out = '';
+  let from = 0;
+  for (const m of text.matchAll(name)) {
+    if (m.index < from) continue;
+    out += text.slice(from, m.index);
+    let i = m.index + m[0].length;
+    if (text[i] === '(') {
+      for (let depth = 0; i < text.length; i++) {
+        if (text[i] === '(') depth++;
+        else if (text[i] === ')' && --depth === 0) {
+          i++;
+          break;
+        }
+      }
+    }
+    from = i;
+  }
+  return out + text.slice(from);
+}
+
 /** What a stylesheet uses: the stylesheets it imports, and the files its `url()`s name, as written. */
 export function stylesheetRefs(css: string): { imports: string[]; urls: string[]; conditional: string[] } {
   const text = css.replace(/\/\*[^]*?(?:\*\/|$)/g, '');
   const imports: string[] = [];
-  /** The imports that carry a media query (`@import "print.css" print;`): applied only where it matches. */
-  const conditional: string[] = [];
+  /** The imports that carry a media query (`@import "print.css" print;`) and are never imported without one: applied only where it matches. */
+  const conditional = new Set<string>();
+  const always = new Set<string>();
   for (const m of text.matchAll(/@import\s+(?:url\(\s*)?["']?([^"')\s;]+)/gi)) {
     imports.push(m[1]);
     const end = m.index + m[0].length;
-    const semi = text.indexOf(';', end);
-    const rest = text
-      .slice(end, semi < 0 ? Math.min(text.length, end + 300) : Math.min(semi, end + 300))
-      .replace(/^["']?\s*\)?/, '')
-      .replace(/\blayer(?:\([^)]*\))?|\bsupports\((?:[^()]|\([^()]*\))*\)/gi, '')
-      .trim();
-    if (rest) conditional.push(m[1]);
+    const tail = text.slice(end, end + 300);
+    const semi = tail.indexOf(';');
+    const rest = withoutFunctions(
+      tail.slice(0, semi < 0 ? tail.length : semi).replace(/^["']?\s*\)?/, ''),
+      /\b(?:layer|supports)\b/gi
+    ).trim();
+    (rest ? conditional : always).add(m[1]);
   }
+  for (const u of always) conditional.delete(u);
   const urls: string[] = [];
   // An address unquoted holds no `(`, and the spaces after one are read once: `url(url(url(` and `url(` before a run of
   // spaces take no longer to read than their length.
@@ -425,7 +449,7 @@ export function stylesheetRefs(css: string): { imports: string[]; urls: string[]
     const ref = (m[1] ?? m[2] ?? m[3] ?? '').trim();
     if (ref && !imports.includes(ref)) urls.push(ref);
   }
-  return { imports, urls, conditional };
+  return { imports, urls, conditional: [...conditional] };
 }
 
 /** A page found in the folder: where it is from the top, as segments and as a path. */
@@ -861,18 +885,17 @@ async function readSiteFiles(
     );
   // In the order a page applies them: what a stylesheet imports before the stylesheet itself.
   // One that is reached again (linked by a page after another that imports it) counts where it was last reached.
-  const sequence: string[] = [];
-  for (const root of linked) {
-    const stack = new Set<string>();
-    const place = (rel: string) => {
-      if (!declared.has(rel) || stack.has(rel) || sequence.length >= MAX_SITE_FILES * 10) return;
-      stack.add(rel);
-      for (const i of declared.get(rel)!.imports) place(i);
-      stack.delete(rel);
-      sequence.push(rel);
-    };
-    place(root);
-  }
-  const ordered = sequence.filter((rel, i) => sequence.lastIndexOf(rel) === i).map((rel) => declared.get(rel)!.css);
+  const lastOnly = (rels: string[]) => rels.filter((rel, i) => rels.lastIndexOf(rel) === i);
+  const flats = new Map<string, string[]>();
+  /** `rel` as a page applies it: what it imports first, each in turn, then itself; a loop is followed once. */
+  const flat = (rel: string): string[] => {
+    const known = flats.get(rel);
+    if (known) return known;
+    flats.set(rel, []);
+    const rels = lastOnly([...(declared.get(rel)?.imports ?? []).filter((i) => declared.has(i)).flatMap(flat), rel]);
+    flats.set(rel, rels);
+    return rels;
+  };
+  const ordered = lastOnly(linked.filter((r) => declared.has(r)).flatMap(flat)).map((rel) => declared.get(rel)!.css);
   return { stylesheets, fonts, pictures, used, declared: ordered };
 }

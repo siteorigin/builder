@@ -406,6 +406,20 @@ describe('a website’s declared colors and fonts (#5513)', () => {
     });
     const by = Object.fromEntries(((await readStaticSite(root, {})).brandTokens ?? []).map((e) => [e.segments.join('.'), e.value]));
     expect(by).toEqual({ 'color.text': '#111111', 'color.background': '#eeeeee', 'color.brand': '#123456' });
+    expect(
+      stylesheetRefs(
+        '@import "a.css" print; @import url("a.css"); @import "b.css" layer(x) supports(selector(:is(a, b))); @import "c.css" print;'
+      ).conditional
+    ).toEqual(['c.css']);
+    // Diamonds of imports are put in order once each, the last a sheet is reached counting.
+    const diamond = Object.fromEntries(
+      Array.from({ length: 24 }, (_, i) => [
+        `s${i}.css`,
+        `@import "s${i + 1}.css"; @import "s${i + 1}.css";\nbody { color: #${String(i % 10).repeat(3)} }`
+      ])
+    );
+    const wide = tempSite({ 'index.html': page.replace('css/site.css', 's0.css'), ...diamond, 's24.css': ':root { --brand: #abcdef }' });
+    expect(((await readStaticSite(wide, {})).brandTokens ?? []).map((e) => e.value)).toEqual(['#000000', '#abcdef']);
     expect(stylesheetRefs('@import "a.css" print; @import url("b.css") screen and (min-width: 1px); @import "c.css";').conditional).toEqual(
       ['a.css', 'b.css']
     );

@@ -24,8 +24,8 @@ const MAX_DECLS = 5_000;
 const MAX_PAREN = 2_000;
 /** The most declarations of one property tried, best first, before it is given up on. */
 const MAX_CANDIDATES = 4;
-/** How many `var()` references are followed before a value is given up on. */
-const MAX_VAR_DEPTH = 6;
+/** How many `var()` references are followed one from another before a value is given up on. */
+const MAX_VAR_DEPTH = 100;
 
 type Role = 'color' | 'background' | 'font';
 type Where = 'root' | 'body' | 'heading';
@@ -291,29 +291,42 @@ function varParts(value: string): { name: string; fallback?: string } | null {
 }
 
 type Vars = ReadonlyMap<string, readonly string[]>;
+/** What following the `var()`s of one sheet remembers: each custom property's answer, and whether any chain was cut short by its depth. */
+interface Followed {
+  memo: Map<string, string | null>;
+  cut: boolean;
+}
 
 /** `value` followed through the root's custom properties to a literal (a `var()` that is the whole value, its fallback used when it leads nowhere), or null. */
-function resolveVar(value: string, vars: Vars, memo: Map<string, string | null>, depth = 0): string | null {
+function resolveVar(value: string, vars: Vars, f: Followed, depth = 0): string | null {
   const parts = varParts(value);
   if (!parts) return /\b(?:var|env|attr|calc)\(/i.test(value) ? null : value.trim();
-  if (depth >= MAX_VAR_DEPTH) return null;
+  if (depth >= MAX_VAR_DEPTH) {
+    f.cut = true;
+    return null;
+  }
   // Each custom property is followed once: a loop leads nowhere (its entry is null while it is being followed), and many
-  // properties naming the same one share its answer.
-  let got = memo.get(parts.name);
+  // properties naming the same one share its answer. An answer a depth cut-off made is not kept, as another way in may
+  // reach the same property nearer the top.
+  let got = f.memo.get(parts.name);
   if (got === undefined) {
-    memo.set(parts.name, null);
+    f.memo.set(parts.name, null);
+    const wasCut = f.cut;
+    f.cut = false;
     got = null;
     for (const candidate of (vars.get(parts.name) ?? []).slice(0, MAX_CANDIDATES)) {
-      const lit = resolveVar(candidate, vars, memo, depth + 1);
+      const lit = resolveVar(candidate, vars, f, depth + 1);
       if (lit !== null && !/^(?:initial|inherit|unset|revert(?:-layer)?)$/i.test(lit)) {
         got = lit;
         break;
       }
     }
-    memo.set(parts.name, got);
+    if (f.cut && got === null) f.memo.delete(parts.name);
+    else f.memo.set(parts.name, got);
+    f.cut = f.cut || wasCut;
   }
   if (got !== null) return got;
-  return parts.fallback !== undefined ? resolveVar(parts.fallback, vars, memo, depth + 1) : null;
+  return parts.fallback !== undefined ? resolveVar(parts.fallback, vars, f, depth + 1) : null;
 }
 
 /** A CSS color as `#rrggbb`, or null for one with see-through or one that isn't a color the parser reads. */
@@ -379,7 +392,7 @@ export function brandTokenEntries(decls: CssDeclarations): ImportEntry[] {
     [...all].flatMap(([key, values]) => (key.startsWith('root:0:--') ? [[key.slice('root:0:'.length), values] as const] : []))
   );
   const seen = new Set<string>();
-  const memo = new Map<string, string | null>();
+  const followed: Followed = { memo: new Map(), cut: false };
   const out: ImportEntry[] = [];
   const add = (id: string, path: string, type: 'color' | 'fontFamily', value: unknown, steps: string[]) => {
     if (seen.has(id)) return;
@@ -388,7 +401,7 @@ export function brandTokenEntries(decls: CssDeclarations): ImportEntry[] {
   };
   const color = (values: readonly string[] | undefined): string | null => {
     for (const v of (values ?? []).slice(0, MAX_CANDIDATES)) {
-      const lit = resolveVar(v, vars, memo);
+      const lit = resolveVar(v, vars, followed);
       const hex = lit === null ? null : hexOf(lit);
       if (hex) return hex;
     }
@@ -396,7 +409,7 @@ export function brandTokenEntries(decls: CssDeclarations): ImportEntry[] {
   };
   const font = (values: readonly string[] | undefined): string[] | null => {
     for (const v of (values ?? []).slice(0, MAX_CANDIDATES)) {
-      const lit = resolveVar(v, vars, memo);
+      const lit = resolveVar(v, vars, followed);
       const names = lit === null ? null : fontNames(lit);
       if (names) return names;
     }
