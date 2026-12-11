@@ -182,6 +182,7 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
   inspect_element: () => 'Inspecting the selected element',
   search_components: (a) => `Looking for ${text(a.query) || 'components'} components`,
   read_component: (a, { state }) => {
+    if (Array.isArray(a.componentIds) && a.componentIds.length > 1) return 'Reading components';
     const name = componentName(state, a.definitionId);
     return name ? `Reading the ${name} component` : 'Reading a component';
   },
