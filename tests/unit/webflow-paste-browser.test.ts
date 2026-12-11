@@ -432,6 +432,15 @@ describe.skipIf(!browserInstalled)('pasting a Webflow section through Insert (#5
       expect(ops.filter((op) => op.type === 'node.insert' && op.text === 'Copied words')).toHaveLength(1);
     });
 
+    it('reads markup that leaves its end tags out as written, not a code view a browser copied of it', async () => {
+      await mount(createStarterState('blank', 'Paste', false), 'html');
+      await htmlField().waitFor();
+      await paste({ 'text/plain': '<ul><li>One<li>Two', 'text/html': '<pre>&lt;ul&gt;&lt;li&gt;One&lt;li&gt;Two</pre>' });
+      await expect.poll(async () => (await applied()).length).toBe(1);
+      const [ops] = await applied();
+      expect(ops.filter((op) => op.type === 'node.insert' && (op.text === 'One' || op.text === 'Two'))).toHaveLength(2);
+    });
+
     it('says why in the field, and sends nothing, for markup with nothing that can be added', async () => {
       await mount(createStarterState('blank', 'Paste', false), 'html');
       await htmlField().waitFor();

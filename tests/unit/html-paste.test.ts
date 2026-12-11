@@ -301,7 +301,11 @@ describe('reading an HTML snippet', () => {
     });
     // Words about tags aren't markup: without an end tag, ⌘V leaves it to Insert's Paste HTML.
     expect(looksLikeHtml('<p> is for paragraphs and <div> is a generic container.')).toBe(false);
+    expect(looksLikeHtml('<p> is for paragraphs and </span> closes a span.')).toBe(false);
+    expect(looksLikeHtml('<p title="</p>"> is for paragraphs')).toBe(false);
+    expect(looksLikeHtml('<p>One<br>Two')).toBe(true);
     expect(looksLikeHtml('<p>One<p>Two')).toBe(false);
+    expect(looksLikeHtml('<p>One<p>Two', true)).toBe(true);
     expect(readHtmlSnippet('<p>One<p>Two')).toMatchObject({ ok: true, blocks: [{ text: 'One' }, { text: 'Two' }] });
   });
 

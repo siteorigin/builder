@@ -122,7 +122,7 @@ export function WebflowPasteModal({ opener, source }: { opener?: HTMLElement | n
               if (html) {
                 // Markup copied as text (a page's source, a code editor) is read as written; else what a browser copied of a page.
                 const plain = data.getData('text/plain');
-                return void take(looksLikeHtml(plain) ? plain : data.getData('text/html') || plain);
+                return void take(looksLikeHtml(plain, true) ? plain : data.getData('text/html') || plain);
               }
               // Designer puts its payload on the clipboard as JSON; shared as text, it is read the same way.
               void take(data.getData('application/json') || data.getData('text/plain'));

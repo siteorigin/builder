@@ -93,24 +93,38 @@ const MARKUP =
   /<(?:section|div|header|footer|nav|main|article|aside|h[1-6]|p|ul|ol|li|a|button|img|figure|blockquote|hr|html|body)(?:\s(?:[^<>"']|"[^"]*"|'[^']*')*)?\/?>/i;
 /** A whole opening tag of any element, as a snippet starts. */
 const OPENS = /^(?:<!doctype\s[^>]*>\s*)?<[a-z][a-z0-9-]*(?:\s(?:[^<>"']|"[^"]*"|'[^']*')*)?\/?>/i;
-/** An end tag, or an element that has none: markup, not a sentence that only starts like a tag. */
-const CLOSED = /<\/[a-z][a-z0-9-]*\s*>|<(?:img|hr|br)(?=[\s>/])/i;
+/** An end tag, with its element's name. */
+const END_TAG = /<\/([a-z][a-z0-9-]*)\s*>/gi;
+/** A whole tag of an element that has no end tag. */
+const VOID_TAG = /<(?:img|hr|br)(?:\s(?:[^<>"']|"[^"]*"|'[^']*')*)?\/?>/i;
+
+/** Whether `text` closes one of `opened`'s elements, or holds an element that has no end tag. */
+function closes(text: string, opened: ReadonlySet<string>): boolean {
+  if (VOID_TAG.test(text)) return true;
+  // Outside opening tags: an end tag quoted in an attribute's value closes nothing.
+  const outside = text.replace(/<[a-z][a-z0-9-]*(?:\s(?:[^<>"']|"[^"]*"|'[^']*')*)?\/?>/gi, ' ');
+  for (const m of outside.matchAll(END_TAG)) if (opened.has(m[1].toLowerCase())) return true;
+  return false;
+}
 
 /**
  * Whether `text` is an HTML snippet: after any comments and a doctype, it starts with a whole opening tag, and outside
  * its comments it holds a whole tag of one of the elements a paste converts, and an end tag or an element without one.
  * Ordinary text with a "<" in it ("<div is a container"), and a Webflow copy, are left to whatever takes them. Its
  * start, and its end for the end tag, are read. `partial`: `text` is only the start of what was copied, whose end tag
- * can't be looked for.
+ * can't be looked for, or is pasted as HTML on purpose, which needs none.
  */
 export function looksLikeHtml(text: string, partial = false): boolean {
   const head = text.slice(0, 65_536).trimStart();
   if (looksLikeWebflow(head)) return false;
   const bare = head.replace(/<!--[\s\S]*?(?:-->|$)/g, '').trimStart();
   if (!OPENS.test(bare) || !MARKUP.test(bare)) return false;
-  // An end tag (or an image or rule) is what tells markup from words about tags (`<p> is for paragraphs`): markup that
-  // leaves every end tag out (`<p>One<p>Two`) goes in through Insert's Paste HTML instead.
-  return partial || CLOSED.test(bare) || (text.length > 65_536 && CLOSED.test(text.slice(-4096)));
+  if (partial) return true;
+  // The end tag of an element it opens (or an image or rule) is what tells markup from words about tags (`<p> is for
+  // paragraphs and </span> closes a span`): markup that leaves every end tag out (`<p>One<p>Two`) goes in through
+  // Insert's Paste HTML instead.
+  const opened = new Set([...bare.matchAll(new RegExp(MARKUP.source, 'gi'))].map((m) => /^<([a-z0-9]+)/i.exec(m[0])![1].toLowerCase()));
+  return closes(bare, opened) || (text.length > 65_536 && closes(text.slice(-4096), opened));
 }
 
 /** The longest address a link keeps: past it, the words stay and the link doesn't. */
