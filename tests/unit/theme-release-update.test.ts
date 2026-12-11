@@ -25,6 +25,11 @@ import { loadPackDir, type LoadedPack } from '../../src/main/packs/loader';
 import { clearPackFiles, registerPackFiles } from '../../src/main/packs/files';
 import { trustPackKeyForTests } from '../../src/main/packs/signing';
 import { ProjectSession } from '../../src/main/project/session';
+import { toolsForRun } from '@agent/tools';
+import { projectSummary } from '@agent/context';
+import { themeUpdateNote } from '@agent/theme-update';
+import { checkAuthority } from '@agent/scope';
+import { releaseComponentsLine, releaseStylingLines } from '../../src/renderer/src/lib/theme-release-description';
 import { TEST_KEY_ID, TEST_KEYS, writeSignedRelease } from './fixtures/installed-release';
 import { restorePacks } from './fixtures/packs';
 
@@ -366,5 +371,54 @@ describe('moving a project onto a newer release of its theme (#5353)', () => {
       expect(offer.blocked).toEqual([expect.stringMatching(new RegExp(`^${label}: your site sets this style`))]);
       expect(() => run(state, take(offer))).toThrow(/can’t be taken yet/);
     });
+  });
+  it('is offered to a whole-site run of the assistant, through the same operation, and to no narrower run', async () => {
+    const n = await releaseN();
+    const next = await releaseNext();
+    const state = await withReleases(n, [], () => site());
+    await withReleases(next, [n], () => {
+      const base = { state, selection: null, capabilities: { toolCalling: 'native' as const, contextWindowTokens: 200000 }, codeEnabled: false, definitionOps: false };
+      const tool = toolsForRun(base).tools.find((t) => t.name === 'update_theme_release');
+      expect((tool?.parameters as { properties: { version: { enum: string[] } } }).properties.version.enum).toEqual(['1.1.0']);
+      expect(toolsForRun({ ...base, page: { route: '/' } }).tools.map((t) => t.name)).not.toContain('update_theme_release');
+      // The project summary names the release and what it changes; a section of the theme says it comes with it.
+      const summary = projectSummary(state, 1) as unknown as { themeUpdates: { release: { version: string; uses: string } } };
+      expect(summary.themeUpdates.release).toMatchObject({ version: '1.1.0', uses: '1.0.0' });
+      const section = themeUpdates(state).release!.available[0].id;
+      const note = themeUpdateNote(state, state.components[section]);
+      expect(note).toMatchObject({ status: 'held' });
+      expect(note!.heldBecause).toContain('update_theme_release');
+      // A page's run never takes it, whatever it is granted.
+      const op = take(themeUpdates(state).release!);
+      expect(checkAuthority(state, [op], { kind: 'page', pageId: state.site.homePageId, label: 'this page' }, { themeRefresh: section })).toMatch(
+        /changes every page/
+      );
+      expect(checkAuthority(state, [op], { kind: 'site' })).toBeNull();
+    });
+  });
+
+  it('is worded as Project health says it', () => {
+    const styling = { stylesheet: true, tokens: ['Accent', 'Body font'], fonts: { added: ['Inter'], removed: ['Lora'] }, motion: true };
+    expect(releaseStylingLines({ styling })).toEqual([
+      'Changes the theme’s base stylesheet.',
+      'Changes the theme’s defaults for “Accent” and “Body font”.',
+      'Adds the Inter font.',
+      'No longer includes the Lora font.',
+      'Changes the theme’s default motion.'
+    ]);
+    expect(
+      releaseStylingLines({ styling: { stylesheet: false, tokens: ['A', 'B', 'C', 'D', 'E', 'F'], fonts: { added: [], removed: [] }, motion: false } })
+    ).toEqual(['Changes the theme’s defaults for “A”, “B”, “C”, “D” and 2 more.']);
+    expect(releaseStylingLines({ styling: { stylesheet: false, tokens: [], fonts: { added: [], removed: [] }, motion: false } })).toEqual([
+      'Leaves the site’s styles as they are.'
+    ]);
+    const u = { id: 'a', name: 'A', from: 'x', to: 'y', changes: { adds: [], redesigned: false } } as never;
+    const k = { id: 'b', name: 'B', reason: 'Edited.' };
+    expect(releaseComponentsLine({ available: [u, u], kept: [k] })).toBe(
+      '2 theme components update with it, keeping your content and settings, and one stays on its version.'
+    );
+    expect(releaseComponentsLine({ available: [], kept: [] })).toBe('No theme component updates with it.');
+    for (const line of [...releaseStylingLines({ styling }), releaseComponentsLine({ available: [u], kept: [k, k] })])
+      expect(line).not.toMatch(/[·•|]/);
   });
 });
