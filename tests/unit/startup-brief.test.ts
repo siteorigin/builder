@@ -47,7 +47,7 @@ vi.mock('../../src/main/runtime/manager', () => ({
 
 const { Controller } = await import('../../src/main/controller');
 
-const BRIEF = { purpose: 'A family bakery in Leith', audience: 'Neighbours and cafés', visitorGoal: 'Order a birthday cake' };
+const BRIEF = { purpose: 'A family bakery in Kestrelmouth', audience: 'Neighbours and cafés', visitorGoal: 'Order a birthday cake' };
 
 describe('reading a brief', () => {
   it('takes a purpose and, at most, an audience and a goal, each one line within its limit', () => {
@@ -72,7 +72,7 @@ describe('reading a brief', () => {
 
   it('answers Personalize with AI’s two questions: what the site is for and who for, then what visitors should do', () => {
     expect(startupBriefAnswers(BRIEF)).toEqual({
-      doing: 'A family bakery in Leith\nAudience: Neighbours and cafés',
+      doing: 'A family bakery in Kestrelmouth\nAudience: Neighbours and cafés',
       next: 'Order a birthday cake'
     });
     expect(startupBriefAnswers({ purpose: 'A bakery' })).toEqual({ doing: 'A bakery', next: '' });
@@ -124,13 +124,19 @@ describe('a project made with a brief', () => {
     const dir = await made(c, parent, { startupBrief: { ...BRIEF, purpose: `  ${BRIEF.purpose} ` } });
     expect(c.snapshot()!.localState.startupBrief).toEqual(BRIEF);
     await vi.waitFor(() => expect(onDisk(dir).startupBrief).toEqual(BRIEF));
-    for (const file of siteFiles(dir)) expect(readFileSync(file, 'utf8'), file).not.toContain('Leith');
+    for (const file of siteFiles(dir)) expect(readFileSync(file, 'utf8'), file).not.toContain('Kestrelmouth');
   });
 
   it('is refused, with nothing made, for a brief that can’t be kept', async () => {
     const { c, parent } = setup();
-    for (const startupBrief of [{ audience: 'Neighbours' }, { purpose: 'x'.repeat(STARTUP_BRIEF_FIELD_MAX + 1) }, { purpose: 'A', tone: 'warm' }]) {
-      expect(await c.create({ name: 'Refused', parentDir: parent, starter: 'business', sampleImages: false, startupBrief } as never)).toEqual({
+    for (const startupBrief of [
+      { audience: 'Neighbours' },
+      { purpose: 'x'.repeat(STARTUP_BRIEF_FIELD_MAX + 1) },
+      { purpose: 'A', tone: 'warm' }
+    ]) {
+      expect(
+        await c.create({ name: 'Refused', parentDir: parent, starter: 'business', sampleImages: false, startupBrief } as never)
+      ).toEqual({
         ok: false,
         message: 'The project could not be created: the site brief sent with it could not be read.'
       });

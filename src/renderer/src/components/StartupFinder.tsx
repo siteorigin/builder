@@ -662,7 +662,9 @@ function Answer({
           <Md text={m.text} />
         </div>
       )}
-      {m.recommendations.length > 0 && <RecommendedDesigns designs={m.recommendations} brief={m.brief} disabled={covered} onStart={onStart} />}
+      {m.recommendations.length > 0 && (
+        <RecommendedDesigns designs={m.recommendations} brief={m.brief} disabled={covered} onStart={onStart} />
+      )}
       <div className="finder-turn-foot">
         <p className="turn-handled">
           <Cpu aria-hidden="true" />

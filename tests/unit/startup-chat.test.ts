@@ -287,6 +287,28 @@ describe('a startup chat run', () => {
     expect(h.chat.state().messages).toHaveLength(4);
   });
 
+  // #5341: the site brief goes with the designs of the recommendation that gave it, and with no others.
+  it('answers with the brief its last recommendation gave, which a later one without a brief takes away', async () => {
+    const brief = { purpose: 'A plumbing company in Durban', visitorGoal: 'Book a call-out' };
+    const adapter = new FakeAdapter([
+      calls('', ['recommend_designs', { designs: [BUSINESS], brief }]),
+      said('Business fits.'),
+      calls('', ['recommend_designs', { designs: [BUSINESS, STUDIO], brief: { ...brief, audience: 'Homeowners' } }]),
+      calls('', ['recommend_designs', { designs: [STUDIO] }]),
+      said('Studio, then.'),
+      said('Nothing else fits.')
+    ]);
+    const h = harness({ configured: adapter });
+    const first = await h.ended(await started(h.chat, 'A site for my plumbing company in Durban'));
+    expect(first.type === 'answer' && first.message.brief).toEqual(brief);
+    const second = await h.ended(await started(h.chat, 'Something else'));
+    expect(second.type === 'answer' && second.message.recommendations.map((d) => d.kitId)).toEqual(['studio']);
+    expect(second.type === 'answer' && second.message).not.toHaveProperty('brief');
+    const third = await h.ended(await started(h.chat, 'Anything more?'));
+    expect(third.type === 'answer' && third.message).not.toHaveProperty('brief');
+    expect(h.chat.state().messages[1]).toMatchObject({ role: 'assistant', brief });
+  });
+
   it('refuses an invented design to the model and never makes a card of it', async () => {
     const adapter = new FakeAdapter([
       calls('', ['recommend_designs', { designs: [{ themeId: 'foundation', kitId: 'bakery', rationale: 'Bread.' }] }]),

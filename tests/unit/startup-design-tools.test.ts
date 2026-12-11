@@ -747,13 +747,20 @@ describe('recommend_designs', () => {
 
     it('is given beside the recommendations, its spacing evened out, and never in what the model reads back', () => {
       const r = outcome({ purpose: '  A family   bakery in Leith ', audience: 'Neighbours', visitorGoal: 'Order a birthday cake' });
-      expect(r.ok && r.startupBrief).toEqual({ purpose: 'A family bakery in Leith', audience: 'Neighbours', visitorGoal: 'Order a birthday cake' });
+      expect(r.ok && r.startupBrief).toEqual({
+        purpose: 'A family bakery in Leith',
+        audience: 'Neighbours',
+        visitorGoal: 'Order a birthday cake'
+      });
       expect(ok(r)).not.toHaveProperty('brief');
       expect(JSON.stringify(ok(r))).not.toContain('Leith');
     });
 
     it('may say only what the site is for; a blank or null audience or goal, or a blank brief, is one left out', () => {
-      expect(outcome({ purpose: 'A bakery', audience: '', visitorGoal: null })).toMatchObject({ ok: true, startupBrief: { purpose: 'A bakery' } });
+      expect(outcome({ purpose: 'A bakery', audience: '', visitorGoal: null })).toMatchObject({
+        ok: true,
+        startupBrief: { purpose: 'A bakery' }
+      });
       const r = outcome({ purpose: 'A bakery', audience: ' ', visitorGoal: null });
       expect(r.ok && r.startupBrief).toEqual({ purpose: 'A bakery' });
       for (const brief of [undefined, null, '', { purpose: '', audience: null }]) {

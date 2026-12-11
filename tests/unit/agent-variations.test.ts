@@ -13,7 +13,7 @@ import type { AiEvent, ChatContext } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
 import { Orchestrator, type OrchestratorDeps } from '@agent/orchestrator';
 import { MAX_VARIATIONS_AT_ONCE } from '@agent/run-scheduler';
-import type { AgentModelAdapter, ModelEvent } from '@agent/types';
+import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import { ProjectSession } from '../../src/main/project/session';
 import { DraftSession } from '../../src/main/project/isolated-draft';
@@ -101,7 +101,7 @@ function takes(state: ProjectState, heading: string, gate: Gate | null) {
 }
 
 /** A project, an orchestrator for it whose variations work on drafts, and what each draft's host was asked. */
-async function setup() {
+async function setup(extra: Partial<OrchestratorDeps> = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'so-variations-'));
   dirs.push(dir);
   const session = await ProjectSession.create(dir, createStarterState('business', 'Variations', false));
@@ -169,7 +169,7 @@ async function setup() {
       };
     }
   };
-  const orch = new Orchestrator(deps);
+  const orch = new Orchestrator({ ...deps, ...extra });
   const ctx = (): ChatContext => ({
     pageId: session.state.site.homePageId,
     pageTitle: 'Home',
@@ -232,6 +232,40 @@ describe('Try variations (#5176)', () => {
     }
     // Every draft was let go of once its request ended.
     expect(env.disposed.sort()).toEqual(made.variations!.map((v) => v.conversationId).sort());
+  });
+
+  // #5341: Try variations as the project's first request: every variation reads the startup brief, taken once.
+  it('gives every variation the startup brief the project kept, taken once for them all', async () => {
+    const brief = { purpose: 'A pottery studio in Hobart', visitorGoal: 'Book a class' };
+    const taken: unknown[] = [];
+    let kept: typeof brief | null = brief;
+    const env = await setup({
+      takeStartupBrief: (session) => {
+        taken.push(session);
+        const b = kept;
+        kept = null;
+        return b;
+      }
+    });
+    const parent = (await env.orch.newConversation()).id;
+    const sent: string[] = [];
+    for (const i of [1, 2]) {
+      const a = takes(env.session.state, `Take ${i}`, null);
+      const stream = a.streamTurn.bind(a);
+      a.streamTurn = (req, signal) => {
+        const user = (req as CanonicalModelRequest).items.filter((it) => it.kind === 'user').at(-1);
+        if (user?.kind === 'user') sent.push(user.text);
+        return stream(req, signal);
+      };
+      env.adapters.push(a);
+    }
+    const made = await env.orch.tryVariations('Use my site brief for the hero', env.ctx(), 2, parent);
+    expect(made.variations?.filter((v) => v.runId)).toHaveLength(2);
+    await until(() => !env.orch.busy, 'every variation to end');
+    expect(taken).toEqual([env.session]);
+    // Each variation's first request carries it; their later steps are the same request, so carry it too.
+    expect(sent.length).toBeGreaterThanOrEqual(2);
+    for (const text of sent) expect(text).toContain('A pottery studio in Hobart');
   });
 
   it('measures a variation’s page from its own draft, on a page of its own, and lets go of it as the draft moves on', async () => {
