@@ -96,13 +96,15 @@ export function generationDay(state: ProjectState): string {
  * what reads a state's archive pages or lists.
  */
 export function eachStateDay<V>(): (state: ProjectState, compute: () => V) => V {
-  const known = new WeakMap<ProjectState, { day: string; value: V }>();
+  const known = new WeakMap<ProjectState, { day: string; clock: string; value: V }>();
   return (state, compute) => {
-    // And for the scheduled entries on the website (#5504): a list shows one once its time has come.
+    // And for the scheduled entries on the website (#5504): a list shows one once its time has come. Compared apart,
+    // so a lookup within the clock's span compares the very string it was kept with, however many entries it names.
     const now = scheduleNow();
-    const day = `${generationDay(state)} ${scheduleClock(state, now)}`;
+    const day = generationDay(state);
+    const clock = scheduleClock(state, now);
     let hit = known.get(state);
-    if (hit?.day !== day) known.set(state, (hit = { day, value: atScheduleMoment(now, compute) }));
+    if (hit?.day !== day || hit.clock !== clock) known.set(state, (hit = { day, clock, value: atScheduleMoment(now, compute) }));
     return hit.value;
   };
 }

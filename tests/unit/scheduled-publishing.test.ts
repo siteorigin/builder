@@ -149,6 +149,8 @@ describe('a scheduled time', () => {
     scheduleClock(s, TIME);
     const before = reads;
     for (let at = TIME; at < AFTER + 60_000; at += 1_000) expect(scheduleClock(s, at)).toBe('en_kiln');
+    // A run's copy of the state for a moment shares its documents, and so the clock kept for them.
+    expect(scheduleClock({ ...s }, AFTER)).toBe('en_kiln');
     expect(reads).toBe(before);
     // Past it, the entries are read again.
     expect(scheduleClock(s, AFTER + 60_000)).toBe('en_glaze,en_kiln');
