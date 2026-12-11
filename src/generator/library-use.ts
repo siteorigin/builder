@@ -10,43 +10,69 @@ import { browseIndexFile, browsingCollections } from './collection-browse';
 import { BROWSE_DATA_PREFIX } from './markup';
 import { RUNTIME_DIR } from './primitives';
 import { SEARCH_INDEX_FILE } from './search';
+import { GENERATED_DIR, defFile } from '@shared/component-paths';
 
 /**
  * The library files the website `site` (a published state) uses, of those `generated` (what the generator made of it,
- * by path) shows, as the app judges a file the website uses (namingText in main/export.ts). `named`: those a page or
- * other generated file loads, by its address or as an icon (`asset:<id>`), which the website breaks without; never by
- * what the search index, the icon module's list of every SVG fit to be an icon, or a browsed listing's words and values
- * name. `kept`: those it keeps though no page may load them, a published entry's gallery, recording or list files
- * (publishedGalleryFiles) and what a collection's browse index names. A library file's name carries its hash, so no
- * other text names it.
+ * by path) shows, as the app judges a file the website uses (namingText and missingWebsiteAssets in main/export.ts).
+ * `named`: those a file the website reads loads, by its address or as an icon (`asset:<id>`), and the original of a
+ * published entry's gallery, recording or list item (publishedGalleryFiles), which the website breaks without; never
+ * by what the search index, the icon module's list of every SVG fit to be an icon, or a browsed listing's words and
+ * values say. `kept`: the copies of those items, which it keeps though no page may load them. A library file's name
+ * carries its hash, so no other text names it.
  */
 export function libraryFilesUsed(site: ProjectState, generated: ReadonlyMap<string, string>): { named: Set<string>; kept: Set<string> } {
   const browse = new Set(browsingCollections(site).map((id) => `${RUNTIME_DIR}/${browseIndexFile(id)}`));
+  const code = new Set(Object.values(site.components).flatMap((d) => (d.kind === 'code' ? [defFile(d)] : [])));
   const texts: string[] = [];
-  const browsed: string[] = [];
   for (const [rel, text] of generated) {
     if (rel === `${RUNTIME_DIR}/${SEARCH_INDEX_FILE}`) continue;
-    if (browse.has(rel)) browsed.push(text);
+    if (browse.has(rel)) texts.push(browseRows(text));
     else if (rel === `${RUNTIME_DIR}/icons.js`) texts.push(text.replace(/export const ASSET_ICONS = [\s\S]*$/, ''));
-    else texts.push(text.replace(BROWSE_DATA_LINE, ''));
+    // A browsed listing's words and values, in a file the generator writes; code of the author's keeps every line.
+    else if (!code.has(rel) && (text.startsWith(GENERATED_NOTE) || rel.startsWith(`${GENERATED_DIR}/`)))
+      texts.push(text.replace(BROWSE_DATA_LINE, ''));
+    else texts.push(text);
   }
-  const addresses = (from: string[]) => new Set(from.flatMap((t) => [...t.matchAll(ADDRESS)].map((m) => m[1])));
-  const loads = addresses(texts);
-  const lists = addresses(browsed);
+  const loads = new Set(texts.flatMap((t) => [...t.matchAll(ADDRESS)].map((m) => m[1])));
+  const originals = new Set(Object.values(site.assets.assets).map((a) => a.file));
   const named = new Set<string>();
-  const kept = new Set(publishedGalleryFiles(site));
+  const kept = new Set<string>();
+  for (const file of publishedGalleryFiles(site)) (originals.has(file) ? named : kept).add(file);
   for (const a of Object.values(site.assets.assets)) {
     if (isSvgIconAsset(a) && texts.some((t) => namesSvgIcon(t, a.id))) named.add(a.file);
-    for (const file of [a.file, ...(Array.isArray(a.variants) ? a.variants.map((v) => v?.file) : [])]) {
-      if (typeof file !== 'string' || !file.startsWith('static/assets/')) continue;
-      const name = file.slice('static/assets/'.length);
-      if (loads.has(name)) named.add(file);
-      else if (lists.has(name)) kept.add(file);
-    }
+    for (const file of [a.file, ...(Array.isArray(a.variants) ? a.variants.map((v) => v?.file) : [])])
+      if (typeof file === 'string' && file.startsWith('static/assets/') && loads.has(file.slice('static/assets/'.length))) named.add(file);
   }
   for (const file of named) kept.delete(file);
   return { named, kept };
 }
+
+/**
+ * What of a collection's browse index loads files: each row without its words and values (`text`, `values`), which
+ * its controls read (a sorted text field may hold any file's name), and whole when it doesn't read as the generator
+ * writes it (edited by hand), so nothing it may load is left out.
+ */
+function browseRows(text: string): string {
+  try {
+    const rows: unknown = JSON.parse(text.slice(text.indexOf('['), text.lastIndexOf(']') + 1));
+    if (!Array.isArray(rows)) return text;
+    return JSON.stringify(
+      rows.map((r) => {
+        if (!r || typeof r !== 'object') return r;
+        const { text: _text, values: _values, ...rest } = r as Record<string, unknown>;
+        void _text;
+        void _values;
+        return rest;
+      })
+    );
+  } catch {
+    return text;
+  }
+}
+
+/** How a file the generator writes begins (GENERATED_NOTE in main/export.ts). */
+const GENERATED_NOTE = '<!-- Generated by SiteOrigin Builder';
 
 /**
  * A library file's address as a file names it, `assets/<name>` after a slash or a quote: the name, to its end. Read
