@@ -45,6 +45,21 @@ const EXEMPT: { file: string; text: RegExp; why: string }[] = [
     why: 'the catalogue’s name in the tool, channel and module contracts'
   },
   { file: 'src/agent/', text: /^catalogue$/, why: 'a section name the assistant’s tools take' },
+  {
+    file: 'src/renderer/src/lib/theme-release-notice.ts',
+    text: /^catalogue$/,
+    why: 'the kind of offer a theme release notice carries, named by the catalogue it comes from'
+  },
+  {
+    file: 'src/renderer/src/components/ThemeReleaseNotice.tsx',
+    text: /^catalogue$/,
+    why: 'the kind of offer a theme release notice carries, named by the catalogue it comes from'
+  },
+  {
+    file: 'src/renderer/src/panels/health/HealthModal.tsx',
+    text: /^catalogue-release$/,
+    why: 'an item id the notice and the health list share'
+  },
   { file: 'src/main/project/image-variants.ts', text: /^centre$/, why: 'a position name sharp defines' },
   { file: 'src/main/project-cli/mcp.ts', text: /^notifications\/cancelled$/, why: 'a method name the Model Context Protocol defines' },
   { file: 'src/renderer/src/panels/ExportModal.tsx', text: /^export-cancelled$/, why: 'a class name and test id' },
