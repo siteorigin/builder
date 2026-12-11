@@ -557,7 +557,10 @@ describe('a Node.js server with password protected pages', () => {
     const client = join(out, 'client', 'shop');
     siteFiles(client);
     // The protected page's module loads its browse data later, and a helper a public page loads too.
-    put(join(client, '_app/immutable/nodes/3.abc.js'), 'export const page = "Our private plans"; const b = () => import("../chunks/browse.def.js"); const h = () => import("../chunks/helper.ghi.js");');
+    put(
+      join(client, '_app/immutable/nodes/3.abc.js'),
+      'export const page = "Our private plans"; const b = () => import("../chunks/browse.def.js"); const h = () => import("../chunks/helper.ghi.js");'
+    );
     put(join(client, '_app/immutable/chunks/browse.def.js'), 'export const rows = ["Private price list"];');
     put(join(client, '_app/immutable/chunks/helper.ghi.js'), 'export const helper = 1;');
     put(join(client, '_app/immutable/nodes/2.xyz.js'), 'export const page = "Home"; const h = () => import("../chunks/helper.ghi.js");');
@@ -652,14 +655,10 @@ describe('a Node.js server with password protected pages', () => {
 
   it('stops when a protected page’s own module can’t be found in the build', async () => {
     const out = pagesBuild();
-    await expect(protectNodeServer(out, '/shop', publicState(), await record(), ['/missing/'])).rejects.toBeInstanceOf(
-      PasswordBuildError
-    );
+    await expect(protectNodeServer(out, '/shop', publicState(), await record(), ['/missing/'])).rejects.toBeInstanceOf(PasswordBuildError);
     expect(existsSync(join(out, NODE_SITE_MODULE))).toBe(false);
     rmSync(join(out, 'server/nodes'), { recursive: true });
-    await expect(protectNodeServer(out, '/shop', publicState(), await record(), ['/about/'])).rejects.toBeInstanceOf(
-      PasswordBuildError
-    );
+    await expect(protectNodeServer(out, '/shop', publicState(), await record(), ['/about/'])).rejects.toBeInstanceOf(PasswordBuildError);
   });
 
   it('keeps a script any public one loads open, and one only protected ones load behind the password', () => {

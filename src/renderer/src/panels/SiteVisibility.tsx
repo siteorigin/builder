@@ -122,8 +122,8 @@ function SitePasswordField({
             : pages
               ? 'No password is set yet: a Node.js server export stops until one is.'
               : node
-              ? 'No password is set yet: the site can’t be exported until one is.'
-              : 'No password is set yet: the site can’t be published to Cloudflare, or exported for Cloudflare Pages, until one is.'
+                ? 'No password is set yet: the site can’t be exported until one is.'
+                : 'No password is set yet: the site can’t be published to Cloudflare, or exported for Cloudflare Pages, until one is.'
       }
       error={error ?? undefined}
     >

@@ -3025,7 +3025,9 @@ export class ExportCoordinator {
     let measured: PerformanceReport | null = null;
     let browserCheck: ExportBrowserCheck | undefined;
     const openPages = async () => {
-      const opened = await timed('export.verify.browser', () => this.openBuiltPages(s, out, live, node, job, unavailable, sessionKey, pagesGuarded))();
+      const opened = await timed('export.verify.browser', () =>
+        this.openBuiltPages(s, out, live, node, job, unavailable, sessionKey, pagesGuarded)
+      )();
       const unchecked: ExportBrowserCheck | undefined = opened.unchecked?.length
         ? {
             id: randomUUID(),

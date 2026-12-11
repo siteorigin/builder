@@ -46,7 +46,8 @@ export const LOCK_HEADERS: Readonly<Record<string, string>> = {
 };
 
 const GATE_NOTE = '// Written by SiteOrigin Builder: Password protected is on, so every address asks for the password first.\n';
-const ROUTE_GATE_NOTE = '// Written by SiteOrigin Builder: some pages are password protected, so their addresses ask for the password first.\n';
+const ROUTE_GATE_NOTE =
+  '// Written by SiteOrigin Builder: some pages are password protected, so their addresses ask for the password first.\n';
 /** What the lock page holds where the gate writes the address the visitor asked for, and where it shows a wrong password. */
 export const NEXT_MARK = 'name="next" value="__SITEORIGIN_NEXT__"';
 export const ERROR_MARK = 'data-so-lock-error hidden';
@@ -300,7 +301,8 @@ export async function protectNodeServer(
     'export const assets',
     'export const prerendered_assets'
   ];
-  if (text === null || !named.every((n) => text.includes(n)) || text.startsWith(GATE_NOTE) || text.startsWith(ROUTE_GATE_NOTE)) throw unexpected();
+  if (text === null || !named.every((n) => text.includes(n)) || text.startsWith(GATE_NOTE) || text.startsWith(ROUTE_GATE_NOTE))
+    throw unexpected();
   if (await fs.lstat(join(out, NODE_SITE_MODULE)).catch(() => null)) throw unexpected();
   const mount = base.split('/').filter(Boolean);
   const notFound = await fs.readFile(join(out, 'prerendered', ...mount, '404.html'), 'utf8').catch(() => null);
@@ -309,7 +311,9 @@ export async function protectNodeServer(
   // Only some pages protected (#5515): the rest of the site is served as adapter-node serves it, and the gate guards
   // those pages' addresses and the scripts their words are built into. Otherwise only the lock page's own files are open.
   const guard = routes ? { routes: [...routes], files: await guardedClientFiles(out, mount, routes) } : null;
-  const files = guard ? [] : await lockPageFiles([join(out, 'client', ...mount), join(out, 'prerendered', ...mount)], base, lock, unexpected);
+  const files = guard
+    ? []
+    : await lockPageFiles([join(out, 'client', ...mount), join(out, 'prerendered', ...mount)], base, lock, unexpected);
   const key = randomBytes(32);
   const config = join(out, PASSWORD_CONFIG_FILE);
   await fs.writeFile(config, passwordConfig(password, key), { mode: 0o600 });
@@ -401,7 +405,7 @@ export function lazilyOwned(scripts: ReadonlyMap<string, string>, guarded: Itera
     }
   }
   const out = new Set(guarded);
-  for (let grew = true; grew; ) {
+  for (let grew = true; grew;) {
     grew = false;
     for (const [target, from] of loaders)
       if (!out.has(target) && [...from].every((f) => out.has(f))) {

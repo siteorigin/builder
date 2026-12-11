@@ -1348,7 +1348,11 @@ export function ExportModal() {
         ? healthNotesOf(
             state,
             (diagnostics ?? []).filter(
-              (d) => d.code !== LOCAL_URL_CODE && d.code !== API_ACTION_STATIC_CODE && d.code !== PAYMENT_LINK_CODE && d.code !== PAGE_PASSWORD_CODE
+              (d) =>
+                d.code !== LOCAL_URL_CODE &&
+                d.code !== API_ACTION_STATIC_CODE &&
+                d.code !== PAYMENT_LINK_CODE &&
+                d.code !== PAGE_PASSWORD_CODE
             ),
             unpublished,
             seoReport

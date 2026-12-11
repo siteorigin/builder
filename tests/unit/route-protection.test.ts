@@ -100,7 +100,14 @@ describe('what lists the site', () => {
     const spring = resolver.resolve({ kind: 'entry', collectionId: 'posts', entryId: 'en_spring' })!;
     for (const meta of [services, spring]) {
       expect(meta).toMatchObject({ noindex: true, searchHidden: true });
-      expect(meta.visibility).toMatchObject({ website: true, indexable: false, sitemap: false, siteSearch: false, llms: false, jsonLd: false });
+      expect(meta.visibility).toMatchObject({
+        website: true,
+        indexable: false,
+        sitemap: false,
+        siteSearch: false,
+        llms: false,
+        jsonLd: false
+      });
     }
     // The page's own setting is left as the author set it.
     expect(s.pages.pg_services.seo.noindex).toBeUndefined();
