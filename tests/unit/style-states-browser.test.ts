@@ -123,8 +123,9 @@ describe('state rules in the style map', () => {
     expect(parseStyleScopeKey('phone:hover')).toEqual({ scope: 'phone', state: 'hover' });
     expect(parseStyleScopeKey('desktop:focus')).toEqual({ scope: 'desktop', state: 'focus' });
     expect(parseStyleScopeKey('base:active')).toEqual({ scope: 'base', state: 'active' });
+    expect(parseStyleScopeKey('wide:hover')).toEqual({ scope: 'wide', state: 'hover' });
     expect(parseStyleScopeKey('base')).toEqual({ scope: 'base' });
-    for (const k of ['hover', 'base:visited', 'wide', 'base:hover:active', 'toString']) expect(parseStyleScopeKey(k), k).toBeNull();
+    for (const k of ['hover', 'base:visited', 'ultrawide', 'base:hover:active', 'toString']) expect(parseStyleScopeKey(k), k).toBeNull();
     expect(styleScopeKey('tablet', 'active')).toBe('tablet:active');
   });
 
