@@ -46,7 +46,8 @@ import {
   POST_LIVE_WORDS,
   postLive,
   POST_SORTS,
-  POST_STATUSES,
+  postStatuses,
+  rowCounts,
   changeDatePlan,
   futureDateWarning,
   websiteUpdate,
@@ -387,8 +388,17 @@ function ChangeDateDialog({
   const valid = isCalendarDate(value);
   const site = useStore(boundSite);
   const warning =
-    entry && valid ? futureDateWarning({ draft: entry.draft, publishedAt: value }, noun, snap?.state.site.language, today, site) : null;
-  const draftNote = entry && valid ? futureDraftNote({ draft: entry.draft, publishedAt: value }, noun, today) : null;
+    entry && valid
+      ? futureDateWarning(
+          { draft: entry.draft, publishedAt: value, publishAt: entry.publishAt },
+          noun,
+          snap?.state.site.language,
+          today,
+          site
+        )
+      : null;
+  const draftNote =
+    entry && valid ? futureDraftNote({ draft: entry.draft, publishedAt: value, publishAt: entry.publishAt }, noun, today) : null;
   const apply = async () => {
     if (busy || !valid) return;
     setBusy(true);
@@ -426,9 +436,8 @@ function ChangeDateDialog({
           hint={
             <>
               {warning && <span className="field-warning">{warning} </span>}
-              {draftNote ?? `A date in the past backdates the ${noun}.`}{' '}
-              {site ? 'A future date doesn’t schedule publishing' : 'Static exports don’t schedule publishing'}, and changing the date does
-              not publish a draft.
+              {draftNote ?? `A date in the past backdates the ${noun}.`} The date alone schedules nothing (Publish at, in the {noun}’s
+              details, does), and changing it does not publish a draft.
             </>
           }
         >
@@ -1235,13 +1244,9 @@ export function PostsPanel() {
   // The status filter counts what the other filters leave (the words found, the term chosen), so a pill never
   // promises more rows than choosing it shows.
   const counts = !collection
-    ? { all: 0, published: 0, drafts: 0 }
+    ? { all: 0, published: 0, scheduled: 0, drafts: 0 }
     : query.trim() || grouping
-      ? (() => {
-          const kept = postRows(collection, query, sort, { grouping }, state.collections, state);
-          const drafts = kept.filter((r) => r.draft).length;
-          return { all: kept.length, published: kept.length - drafts, drafts };
-        })()
+      ? rowCounts(postRows(collection, query, sort, { grouping }, state.collections, state))
       : postCounts(collection);
   const filtered = !!query.trim() || status !== 'all' || !!groupKey;
   const collections = contentRows(state);
@@ -2534,7 +2539,8 @@ export function PostsPanel() {
     );
   };
   const showFind = all >= 6 || !!query;
-  const showStatus = (all >= 4 && totals.published > 0 && totals.drafts > 0) || status !== 'all';
+  const kinds = [totals.published, totals.scheduled, totals.drafts].filter((n) => n > 0).length;
+  const showStatus = (all >= 4 && kinds > 1) || status !== 'all';
   const showGroups = filterGroups.length > 0 && (all >= 4 || !!groupKey);
 
   return (
@@ -2653,7 +2659,7 @@ export function PostsPanel() {
                   label={`Show ${plural(2)}`}
                   value={status}
                   onChange={setStatus}
-                  options={POST_STATUSES.map((s) => ({
+                  options={postStatuses(totals, status).map((s) => ({
                     value: s.id,
                     label: (
                       // Each count beside its label, or under it when the row has no room for that (countsNeedStacking); both
@@ -2892,7 +2898,9 @@ export function PostsPanel() {
             const author = dated && credits ? `By ${credits}` : '';
             const meta = (
               <>
-                <span className="badge">{POST_LIVE_WORDS[postLive(r.id, r.draft, snap?.publishStatus, snap?.unexported, false)]}</span>
+                <span className="badge">
+                  {POST_LIVE_WORDS[postLive(r.id, r.draft, snap?.publishStatus, snap?.unexported, false, r.scheduled)]}
+                </span>
                 {(when || author) && (
                   <Facts>
                     {when ?? ''}

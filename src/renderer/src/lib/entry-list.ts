@@ -5,7 +5,7 @@
  */
 import type { Collection, ProjectState } from '@shared/types';
 import { POSTS_COLLECTION_ID, collectionKind } from '@shared/collections';
-import { postCounts, postRows, type PostRow, type PostSort, type PostStatus } from './posts';
+import { postCounts, postRows, rowCounts, type PostRow, type PostSort, type PostStatus } from './posts';
 import { entriesCount, entryNounLower, isArticleCollection, isReadOnlyCollection, pluralNoun } from '@shared/content';
 import { sourceOfCollection } from '@shared/sources';
 import { importOffer } from '@pipeline/content-import';
@@ -43,14 +43,10 @@ export function entryListView(
   const finding = !!query.trim();
   const totals = postCounts(collection);
   const kept = finding ? postRows(collection, query, sort, {}, collections, directory) : null;
-  const counts = kept
-    ? (() => {
-        const drafts = kept.filter((r) => r.draft).length;
-        return { all: kept.length, published: kept.length - drafts, drafts };
-      })()
-    : totals;
+  const counts = kept ? rowCounts(kept) : totals;
   const rows = kept && status === 'all' ? kept : postRows(collection, query, sort, { status }, collections, directory);
-  return { rows, counts, totals, showStatus: totals.drafts > 0 || status !== 'all', filtered: finding || status !== 'all' };
+  const showStatus = totals.drafts > 0 || totals.scheduled > 0 || status !== 'all';
+  return { rows, counts, totals, showStatus, filtered: finding || status !== 'all' };
 }
 
 /** The line under the list's heading: how many entries, and how many of them are drafts ("12 team members, including 3 drafts"). */
@@ -66,7 +62,13 @@ export function entryListCountLine(collection: Collection, totals: Record<PostSt
 function statusKind(collection: Collection, status: PostStatus, n = 2): string {
   const noun = entryNounLower(collection);
   const kind = n === 1 ? noun : pluralNoun(noun);
-  return status === 'drafts' ? `draft ${kind}` : status === 'published' ? `published ${kind}` : kind;
+  return status === 'drafts'
+    ? `draft ${kind}`
+    : status === 'published'
+      ? `published ${kind}`
+      : status === 'scheduled'
+        ? `scheduled ${kind}`
+        : kind;
 }
 
 /**
@@ -89,8 +91,9 @@ export function entryListNoMatch(
       action: { label: `Show all ${plural}`, to: 'all' }
     };
   if (status !== 'all' && counts.all > 0) {
-    // Said with where they are, so the find is never taken for one that failed.
-    const other: PostStatus = status === 'drafts' ? 'published' : 'drafts';
+    // Said with where they are, so the find is never taken for one that failed: the other status with the most.
+    const others = (['published', 'scheduled', 'drafts'] as const).filter((s) => s !== status);
+    const other: PostStatus = others.reduce((a, b) => (counts[b] > counts[a] ? b : a));
     const n = counts[other];
     return {
       text: `No ${statusKind(collection, status)} match “${q}”, but ${n} ${statusKind(collection, other, n)} ${n === 1 ? 'does' : 'do'}.`,

@@ -990,14 +990,12 @@ export function draftModules(session: WritesHost, source: string, definitionId?:
 }
 
 /** Every generated file for `state`, reusing what earlier generations made from inputs that are unchanged. */
-export function generate(
-  session: WritesHost,
-  state: ProjectState,
-  instrument: boolean,
-  today?: string,
-  at?: number
-): Map<string, string> {
-  const files = generateProject(state, { instrument, ...(today ? { today } : {}), ...(at !== undefined ? { at } : {}) }, session.generation);
+export function generate(session: WritesHost, state: ProjectState, instrument: boolean, today?: string, at?: number): Map<string, string> {
+  const files = generateProject(
+    state,
+    { instrument, ...(today ? { today } : {}), ...(at !== undefined ? { at } : {}) },
+    session.generation
+  );
   // How long the generation cache spent finding which files' inputs are unchanged (src/generator/cache.ts).
   if (perf.on)
     perf.mark('session.generateCheck', {

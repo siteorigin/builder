@@ -12,6 +12,7 @@ import {
   collectionKind,
   entryRoute,
   hasDetailPages,
+  isScheduledEntry,
   isSyncedCollection,
   keptPublishedAddresses,
   orderedEntries,
@@ -19,7 +20,7 @@ import {
 } from '@shared/collections';
 import { newId } from '@shared/ids';
 import { listFieldRows } from '@shared/list-field';
-import { formatCalendarDate, isCalendarDate } from '@shared/dates';
+import { formatCalendarDate, instantMs, instantText, isCalendarDate, isCalendarDateTime } from '@shared/dates';
 import { fold, folded } from '@shared/fold';
 import { richTextToPlain } from '@shared/richtext';
 import { featuredPicture } from '@shared/entry-fields';
@@ -42,13 +43,117 @@ export const POST_SORTS: Array<{ id: PostSort; label: string }> = [
   { id: 'order', label: 'Collection order' }
 ];
 
-/** Which posts the list shows by whether they are on the website. */
-export type PostStatus = 'all' | 'published' | 'drafts';
+/**
+ * Which posts the list shows by whether they are on the website: published, scheduled for a time still ahead (out of
+ * drafts, #5504), or drafts.
+ */
+export type PostStatus = 'all' | 'published' | 'scheduled' | 'drafts';
 export const POST_STATUSES: Array<{ id: PostStatus; label: string }> = [
   { id: 'all', label: 'All' },
   { id: 'published', label: 'Published' },
+  { id: 'scheduled', label: 'Scheduled' },
   { id: 'drafts', label: 'Drafts' }
 ];
+
+/**
+ * The status filters a list offers: Scheduled only while one of its posts is, or while it is the filter chosen, so a
+ * collection that schedules nothing keeps its three.
+ */
+export function postStatuses(counts: Record<PostStatus, number>, chosen: PostStatus): Array<{ id: PostStatus; label: string }> {
+  return POST_STATUSES.filter((s) => s.id !== 'scheduled' || counts.scheduled > 0 || chosen === 'scheduled');
+}
+
+/**
+ * A scheduled time (#5504, `publishAt`) as a date-and-time field shows it, on this computer's clock (YYYY-MM-DDTHH:MM),
+ * or '' for none, or one that names no moment.
+ */
+export function localTimeValue(publishAt: string | undefined): string {
+  const ms = instantMs(publishAt);
+  if (ms === undefined) return '';
+  const d = new Date(ms);
+  const p = (n: number, w = 2) => String(n).padStart(w, '0');
+  return `${p(d.getFullYear(), 4)}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+/**
+ * What a date-and-time field's value (YYYY-MM-DDTHH:MM, on this computer's clock) schedules, as `publishAt` takes it
+ * with this computer's offset from UTC then, or undefined when it is no such time.
+ */
+export function scheduledTimeOf(value: string): string | undefined {
+  if (!isCalendarDateTime(value)) return undefined;
+  const [y, m, d] = value.slice(0, 10).split('-').map(Number);
+  const local = new Date(y, m - 1, d, Number(value.slice(11, 13)), Number(value.slice(14, 16)));
+  return Number.isFinite(local.getTime()) ? instantText(local.getTime()) : undefined;
+}
+
+/** A scheduled time (#5504) as the author reads it, on this computer's clock ("3 March 2027, 9:00 am"), or '' for none. */
+export function formatScheduledTime(publishAt: string | undefined, language: string | undefined): string {
+  const ms = instantMs(publishAt);
+  if (ms === undefined) return '';
+  const opts: Intl.DateTimeFormatOptions = { dateStyle: 'long', timeStyle: 'short' };
+  try {
+    return new Intl.DateTimeFormat([language?.trim() || 'en', 'en'], opts).format(ms);
+  } catch {
+    return new Intl.DateTimeFormat('en', opts).format(ms);
+  }
+}
+
+/** A scheduled entry whose time has come but which the site published to last doesn't have yet (#5504, dueEntries). */
+export interface DueEntry {
+  collectionId: string;
+  entryId: string;
+  title: string;
+}
+
+/**
+ * The project's scheduled entries whose time has come (#5504) and that the last publish to the project's target can't
+ * have carried: published there before their time, or listed as missing there by the record of what it delivered.
+ * Both are asked, as a publish begun before an entry's time and heard to finish after it leaves the entry out, and a
+ * record of the target worked out before its time can't list it; where the record says nothing entry by entry, the
+ * time alone. With no publish there yet (or no target), every one whose time has come. `status` is the project's
+ * publish status (null with no target); the next publish includes them all.
+ */
+export function dueEntries(
+  state: ProjectState,
+  status:
+    | {
+        publishedAt?: string;
+        changes?: { entries: Array<{ id: string; added?: true }> };
+        hostTarget?: { publishedAt?: string; entries?: Record<string, 'new' | 'changed' | 'removed'> };
+      }
+    | null
+    | undefined,
+  now = Date.now()
+): DueEntry[] {
+  const host = status?.hostTarget;
+  const last = Date.parse((host ? host.publishedAt : status?.publishedAt) ?? '');
+  const missing = (id: string) =>
+    host ? !!host.entries && Object.hasOwn(host.entries, id) : !!status?.changes?.entries.some((e) => e.id === id && e.added);
+  const out: DueEntry[] = [];
+  for (const [collectionId, c] of Object.entries(state.collections ?? {})) {
+    if (!c?.entries || typeof c.entries !== 'object') continue;
+    for (const e of orderedEntries(c)) {
+      if (!e || typeof e !== 'object' || e.draft !== false || e.publishAt === undefined) continue;
+      const at = instantMs(e.publishAt);
+      if (at === undefined || at > now) continue;
+      if (Number.isFinite(last) && last > at && !missing(e.id)) continue;
+      out.push({ collectionId, entryId: e.id, title: typeof e.title === 'string' && e.title.trim() ? e.title : 'Untitled' });
+    }
+  }
+  return out;
+}
+
+/** What says the due entries are ready (#5504): when the project opens, and in Publish. Null with none. */
+export function dueEntriesNotice(due: readonly DueEntry[]): string | null {
+  if (!due.length) return null;
+  if (due.length === 1) return `“${due[0].title}” was scheduled for a time that has come. The next publish puts it on the website.`;
+  return `${due.length} scheduled entries’ times have come. The next publish puts them on the website.`;
+}
+
+/** Where a post stands by its own documents as of `now`: a draft, scheduled for later (#5504), or published. */
+export function postStatusOf(e: Pick<EntryDoc, 'draft' | 'publishAt'>, now = Date.now()): Exclude<PostStatus, 'all'> {
+  return e.draft !== false ? 'drafts' : isScheduledEntry(e, now) ? 'scheduled' : 'published';
+}
 
 /** What the list narrows to besides its words: posts on the website or drafts, and posts filed under one term of a grouping. */
 export interface PostFilter {
@@ -69,6 +174,8 @@ export interface PostRow {
   title: string;
   date: string;
   draft: boolean;
+  /** Out of drafts, but scheduled for a time still ahead (#5504): not on the website yet. */
+  scheduled: boolean;
   route: string;
   /** While finding: the first of the fields (PostField) that has the words (the list shows that field). */
   matched?: PostField;
@@ -202,9 +309,8 @@ export function filedUnder(e: EntryDoc, g: PostGrouping): boolean {
 }
 
 /** Whether a post is one the filter keeps: of the chosen status, and filed under the chosen term. */
-function kept(e: EntryDoc, filter: PostFilter): boolean {
-  const draft = e.draft !== false;
-  if ((filter.status === 'published' && draft) || (filter.status === 'drafts' && !draft)) return false;
+function kept(e: EntryDoc, filter: PostFilter, now: number): boolean {
+  if (filter.status && filter.status !== 'all' && postStatusOf(e, now) !== filter.status) return false;
   return !filter.grouping || filedUnder(e, filter.grouping);
 }
 
@@ -359,11 +465,22 @@ function deepMatch(
   return undefined;
 }
 
-/** How many of a collection's posts are published and how many are drafts, for the status filter. */
-export function postCounts(collection: Collection): Record<PostStatus, number> {
-  const all = Object.values(collection.entries).filter((e) => !!e && typeof e === 'object');
-  const drafts = all.filter((e) => e.draft !== false).length;
-  return { all: all.length, published: all.length - drafts, drafts };
+/** How many of a collection's posts are published, scheduled (#5504) and drafts as of `now`, for the status filter. */
+export function postCounts(collection: Collection, now = Date.now()): Record<PostStatus, number> {
+  const out: Record<PostStatus, number> = { all: 0, published: 0, scheduled: 0, drafts: 0 };
+  for (const e of Object.values(collection.entries)) {
+    if (!e || typeof e !== 'object') continue;
+    out.all++;
+    out[postStatusOf(e, now)]++;
+  }
+  return out;
+}
+
+/** The same counts of rows the list shows (postRows), for filters that count what another filter leaves. */
+export function rowCounts(rows: readonly PostRow[]): Record<PostStatus, number> {
+  const out: Record<PostStatus, number> = { all: rows.length, published: 0, scheduled: 0, drafts: 0 };
+  for (const r of rows) out[r.draft ? 'drafts' : r.scheduled ? 'scheduled' : 'published']++;
+  return out;
 }
 
 /**
@@ -381,7 +498,9 @@ export function postRows(
   directory: Pick<ProjectState, 'authors'> = {}
 ): PostRow[] {
   const q = words(query.trim());
-  const ordered = orderedEntries(collection).filter((e) => !!e && typeof e === 'object' && kept(e, filter));
+  // One moment for every row, so a post whose time comes meanwhile is one status throughout (#5504).
+  const now = Date.now();
+  const ordered = orderedEntries(collection).filter((e) => !!e && typeof e === 'object' && kept(e, filter, now));
   const rank = new Map(ordered.map((e, i) => [e.id, i]));
   // The address as the writer shows it ("/blog/winter-hours/"), so a pasted address finds its post.
   const fields = (e: EntryDoc): Record<(typeof POST_FIELDS)[number], unknown> => ({
@@ -415,6 +534,7 @@ export function postRows(
     title: typeof e.title === 'string' && e.title ? e.title : 'Untitled',
     date: date(e),
     draft: e.draft !== false,
+    scheduled: isScheduledEntry(e, now),
     route: entryRoute(collection, e) ?? '',
     ...(matched.has(e.id)
       ? (({ field, text, label }) => ({ matched: field, matchedText: text, ...(label ? { matchedLabel: label } : {}) }))(matched.get(e.id)!)
@@ -559,7 +679,8 @@ function isFutureDay(publishedAt: unknown, today: string): publishedAt is string
  * the project publishes to in one click (`publishStatus.hostTarget`), the next time the site is published to it (`site`,
  * as the toolbar names it); without one, the next time the site is published at all (to a host, a Git repository or as
  * exported files, which the Publish dialog offers alike). `from` and `at` end "it goes live …" and "it comes off the
- * website …"; `inNext` ends "it is included …"; `schedule` says a date ahead holds nothing back.
+ * website …"; `inNext` ends "it is included …"; `schedule` says a date ahead holds nothing back by itself, and what does
+ * (#5504): a time set under Publish at.
  */
 export interface WebsiteUpdate {
   from: string;
@@ -570,7 +691,7 @@ export interface WebsiteUpdate {
   schedule: string;
 }
 export function websiteUpdate(site?: string | null): WebsiteUpdate {
-  const schedule = 'A future date doesn’t schedule publishing.';
+  const schedule = 'The date alone holds nothing back: to keep it off the website until a time, set Publish at.';
   if (!site)
     return {
       from: 'the next time you publish the site',
@@ -595,13 +716,25 @@ export function websiteUpdate(site?: string | null): WebsiteUpdate {
  * as it is, or, with no host to ask, in the last website published from this computer as it is (`published`).
  */
 export type PostLive =
-  'draft' | 'draft-unknown' | 'still-live' | 'removing' | 'queued' | 'waiting' | 'publishing' | 'live' | 'published' | 'unknown';
+  | 'draft'
+  | 'draft-unknown'
+  | 'scheduled'
+  | 'still-live'
+  | 'removing'
+  | 'queued'
+  | 'waiting'
+  | 'publishing'
+  | 'live'
+  | 'published'
+  | 'unknown';
 
 /**
  * `status` is the project's publish status; `unexported` what changed since the last website export from this computer
  * (undefined before the first, null when nothing has); `running` whether a publish of this project under way carries
  * the post as it is (the writer leaves out one edited since it started). A host whose last delivery isn't described
  * entry by entry says nothing of the post it can't back (`unknown`), and a Git repository is judged as a whole.
+ * `draft` is whether the website leaves it out (isDraftEntry); with `scheduled`, that it does so only until its time
+ * (#5504), which says `scheduled` where a draft says `draft`.
  */
 export function postLive(
   entryId: string,
@@ -615,13 +748,14 @@ export function postLive(
     | null
     | undefined,
   unexported: { entries: Array<{ id: string }> } | null | undefined,
-  running: boolean
+  running: boolean,
+  scheduled = false
 ): PostLive {
   const host = status?.hostTarget;
-  if (draft) {
+  if (draft || scheduled) {
     // Published there before, with no record of what that delivery held: whether it is still there can't be said.
-    if (host && !host.entries && host.state === 'changes') return 'draft-unknown';
-    if (!host?.entries || host.entries[entryId] !== 'removed') return 'draft';
+    if (host && !host.entries && host.state === 'changes') return scheduled ? 'scheduled' : 'draft-unknown';
+    if (!host?.entries || host.entries[entryId] !== 'removed') return scheduled ? 'scheduled' : 'draft';
     return running ? 'removing' : 'still-live';
   }
   let at: PostLive;
@@ -637,6 +771,7 @@ export function postLive(
 export const POST_LIVE_WORDS: Record<PostLive, string> = {
   draft: 'Draft',
   'draft-unknown': 'Draft, may be live',
+  scheduled: 'Scheduled',
   'still-live': 'Draft, still live',
   removing: 'Coming off site…',
   queued: 'In next publish',
@@ -647,10 +782,15 @@ export const POST_LIVE_WORDS: Record<PostLive, string> = {
   unknown: 'Not confirmed'
 };
 
-/** What hovering the status says, and the rest of its accessible name: what it means and what makes it live. */
-export function postLiveDetail(at: PostLive, noun: string, site?: string | null, live = false): string {
+/**
+ * What hovering the status says, and the rest of its accessible name: what it means and what makes it live. `when` is
+ * a scheduled post's time as the author reads it (#5504).
+ */
+export function postLiveDetail(at: PostLive, noun: string, site?: string | null, live = false, when?: string): string {
   const where = site ? `on ${site}` : 'on the website';
   const next = websiteUpdate(site).at;
+  if (at === 'scheduled')
+    return `Scheduled${when ? ` for ${when}` : ''}: the website leaves it out until then, and the first publish after that includes it.`;
   if (at === 'draft')
     return `Only in the project: the website leaves it out. ${live ? `Publish the ${noun} and site` : 'Add it to the next publish'} when it’s ready.`;
   if (at === 'draft-unknown')
@@ -670,16 +810,17 @@ export function postLiveDetail(at: PostLive, noun: string, site?: string | null,
 
 /**
  * What the Publication date of an entry already on the website says when it is after `today` (#1317): moving the date
- * ahead holds nothing back. Null for a draft, which Publish asks about itself, and for a date today or earlier.
+ * ahead holds nothing back. Null for a draft, which Publish asks about itself, for one scheduled for a time still ahead
+ * (#5504), which waits for it, and for a date today or earlier.
  */
 export function futureDateWarning(
-  entry: Pick<EntryDoc, 'draft' | 'publishedAt'>,
+  entry: Pick<EntryDoc, 'draft' | 'publishedAt' | 'publishAt'>,
   noun: string,
   language: string | undefined,
   today: string,
   site?: string | null
 ): string | null {
-  if (entry.draft !== false || !isFutureDay(entry.publishedAt, today)) return null;
+  if (entry.draft !== false || isScheduledEntry(entry) || !isFutureDay(entry.publishedAt, today)) return null;
   return `This ${noun} isn’t a draft, so it is still ${websiteUpdate(site).inNext}, dated ${formatCalendarDate(entry.publishedAt, language)}.`;
 }
 
@@ -688,9 +829,11 @@ export function futureDateWarning(
  * stays off the website until it is published by hand. Null for an entry already published, which `futureDateWarning`
  * covers, and for a date today or earlier.
  */
-export function futureDraftNote(entry: Pick<EntryDoc, 'draft' | 'publishedAt'>, noun: string, today: string): string | null {
-  if (entry.draft === false || !isFutureDay(entry.publishedAt, today)) return null;
-  return `This ${noun} stays a draft until you add it to the next publish. A future date doesn’t schedule publishing.`;
+export function futureDraftNote(entry: Pick<EntryDoc, 'draft' | 'publishedAt' | 'publishAt'>, noun: string, today: string): string | null {
+  // Scheduled for a time still ahead (#5504), it waits for it once out of drafts: Publish at says so.
+  if (entry.draft === false || isScheduledEntry({ draft: false, publishAt: entry.publishAt }) || !isFutureDay(entry.publishedAt, today))
+    return null;
+  return `This ${noun} stays a draft until you add it to the next publish. The date alone holds nothing back: to have it wait, set Publish at.`;
 }
 
 /**
@@ -713,7 +856,7 @@ export function futurePublishQuestion(
   if (live)
     return {
       title: `Publish this ${noun} dated ${day}, and the site?`,
-      body: `This ${noun} is dated ${day}, which has not come yet. Nothing holds it back: it goes live on ${site || 'the live site'} now, with every other saved change to the site.`,
+      body: `This ${noun} is dated ${day}, which has not come yet. The date alone holds nothing back: it goes live on ${site || 'the live site'} now, with every other saved change to the site. To have it wait, set Publish at.`,
       confirmLabel: 'Publish anyway',
       cancelLabel: 'Keep as draft',
       tone: 'neutral',
@@ -723,7 +866,7 @@ export function futurePublishQuestion(
     };
   return {
     title: `Add this ${noun} dated ${day}?`,
-    body: `This ${noun} is dated ${day}, which has not come yet. Nothing holds it back until then: added now, it is included ${inNext}.`,
+    body: `This ${noun} is dated ${day}, which has not come yet. The date alone holds nothing back: added now, it is included ${inNext}. To have it wait, set Publish at.`,
     confirmLabel: 'Add it now',
     cancelLabel: 'Keep as draft',
     tone: 'neutral',
@@ -813,14 +956,16 @@ export function publishReview(
   site?: string | null,
   live = false
 ): PublishReviewQuestion | FuturePublishQuestion | null {
-  const future = futurePublishQuestion(entry.publishedAt, noun, language, today, site, live);
+  // Scheduled for later (#5504), it waits for its time whatever its date: the date ahead is no question then.
+  const waits = isScheduledEntry({ draft: false, publishAt: entry.publishAt });
+  const future = waits ? null : futurePublishQuestion(entry.publishedAt, noun, language, today, site, live);
   const findings = publishFindings(state, collection, entry, noun);
   if (!findings.length) return future;
   const details: PublishReviewQuestion['details'] = [];
   if (future)
     details.push({
       kind: 'risk',
-      text: `It is dated ${future.subject}, which has not come yet. A future date doesn’t schedule publishing.`
+      text: `It is dated ${future.subject}, which has not come yet. ${websiteUpdate(site).schedule}`
     });
   details.push(...findings);
   // Said as strongly as what it holds: a risk (a future date, a picture with no description) asks to check it and to

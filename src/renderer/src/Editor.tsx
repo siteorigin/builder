@@ -64,6 +64,7 @@ import { focusWritingShown } from './lib/focus-writing';
 import { chosenLeftTab } from './lib/preview-panels';
 import { holdingWriterPlace } from './lib/writer-place';
 import { waitingPreview } from './lib/posts';
+import { useDueEntriesNotice } from './lib/due-entries';
 import { followSmallWindowEdits, keepingPages } from './lib/small-window-pages';
 import { entriesInSentence, entryNounLower } from '@shared/content';
 import { withoutSlot } from '@shared/model';
@@ -1022,6 +1023,7 @@ export function Editor() {
   const onePanel = compactSidePanels(windowWidth);
   const opening = useStore((s) => s.snapshot?.workspaceKey);
   useMovedContributorsNotice(opening);
+  useDueEntriesNotice(opening);
   const beforeZoom = useRef<{ opening: string | undefined; leftTab: LeftTab; workspace: string | null } | null>(null);
   // When high View zoom leaves room for one panel and the editing area (#2153), the right side's one panel (the dock or
   // the AI column) stays, and the sidebar gives way: resizing never shows or hides a right-side panel by itself (#3008).
