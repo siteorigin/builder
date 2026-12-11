@@ -194,7 +194,7 @@ function sidesOf(
   if (otherTheme) return sides;
   // Only a style the variation sets by naming another (a link, or a CSS variable) can bring one along: each other is
   // never picked again here, as the project is copied for each.
-  const theme = read.themeTokens ?? getTheme(read.state.site.themeId).tokens;
+  const theme = read.themeTokens ?? siteTheme(read.state).tokens;
   const names = (id: string) =>
     /"token"|var\(\s*--so-/i.test(JSON.stringify([tokenSet(read.state, id), theme.find((t) => t.id === id)?.value]) ?? '');
   for (const [id, side] of Object.entries(sides.tokens)) {

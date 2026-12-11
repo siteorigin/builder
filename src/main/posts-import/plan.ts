@@ -80,7 +80,7 @@ import {
   MAX_RICH_CHARS,
   normalizeProp
 } from '@engine/values';
-import { catalogueComponent, getTheme } from '@catalogue/index';
+import { catalogueComponent, siteTheme } from '@catalogue/index';
 import { pageIds } from '@generator/checks';
 import { linkNotes, type LinkNotes } from './notes';
 import { customFieldSchema, customFieldValue, offerCustomFields, type CustomFieldOffer } from './custom-fields';
@@ -3183,7 +3183,7 @@ function brandTokensOf(state: ProjectState, source: ParsedSource): { brandTokens
       return stack.ok && !('error' in resolveFontStack(state, stack.value));
     });
     if (!entries.length) return {};
-    const theme = dtcgThemeTokens(getTheme(state.site.themeId).tokens, state.tokens.overrides);
+    const theme = dtcgThemeTokens(siteTheme(state).tokens, state.tokens.overrides);
     const read = mapImportTokens(entries, entries.length, theme);
     const rows: PlannedBrandRow[] = [];
     for (const m of read.mapped) {
