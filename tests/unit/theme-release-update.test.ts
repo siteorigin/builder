@@ -428,13 +428,53 @@ describe('moving a project onto a newer release of its theme (#5353)', () => {
       ]);
       // The same section moving with the release takes its font question with it.
       expect(themeUpdates(state).release!.blocked).toEqual([]);
-      // Held, but naming the font only in a comment: nothing of it uses the font.
-      const mentions: ProjectState = {
+      // Held, but naming the font only in comments: nothing of it uses the font.
+      const held = (source: string): ProjectState => ({
         ...state,
-        components: { ...state.components, [edited.id]: { ...edited, source: `${edited.source}\n<!-- set in ${lora} once -->` } }
-      };
+        components: { ...state.components, [edited.id]: { ...edited, source: `${edited.source}\n${source}` } }
+      });
+      const mentions = held(`<!-- set in ${lora} once -->\n<style>/* font-family: '${lora}'; */</style>`);
       expect(themeUpdates(mentions).release!.kept.map((k) => k.id)).toContain(edited.id);
       expect(themeUpdates(mentions).release!.blocked).toEqual([]);
+      // Through the shorthand, or a variable its rules read, it does.
+      for (const css of [
+        `.so-x { font: italic 1rem '${lora}', serif; }`,
+        `.so-x { --title: '${lora}', serif; font-family: var(--title); }`
+      ])
+        expect(themeUpdates(held(`<style>${css}</style>`)).release!.blocked, css).toHaveLength(1);
+    });
+  });
+
+  it('is held while a section of the theme that stays as it is reads a style the newer release no longer has', async () => {
+    const n = await releaseN();
+    const style = 'color.button-secondary';
+    const state = await withReleases(n, [], () => site());
+    // Edited by hand, so it stays on its version: its code reads the style's variable.
+    const edited = sections(state).find((d) => d.kind === 'code' && typeof d.source === 'string')!;
+    const edits: ProjectState = {
+      ...state,
+      components: {
+        ...state.components,
+        [edited.id]: { ...edited, source: `${edited.source}\n<style>.so-edge { color: var(--so-color-button-secondary); }</style>` }
+      }
+    };
+    const label = n.pack.tokens.find((t) => t.id === style)!.label;
+    const next = await load(
+      writeSignedRelease(
+        tmp(),
+        'studio',
+        '1.1.0',
+        (c) => c,
+        (base) => ({ tokens: base.tokens.filter((t) => t.id !== style) })
+      ).dir
+    );
+    await withReleases(next, [n], () => {
+      expect(themeUpdates(edits).release!.kept.map((k) => k.id)).toContain(edited.id);
+      expect(themeUpdates(edits).release!.blocked).toEqual([
+        expect.stringMatching(new RegExp(`^${label}: part of your site follows this style`))
+      ]);
+      // Moving with the release, its newer code is the release's own business.
+      expect(themeUpdates(state).release!.blocked).toEqual([]);
     });
   });
 

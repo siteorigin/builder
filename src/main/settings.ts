@@ -610,11 +610,8 @@ export async function addRecent(
   const folderId = folderIdentity(dir);
   // What its card said of its publish target (#5310) stays until it is closed again: its project's, in this folder.
   const waiting = same.some((r) => r.editsWaiting === true && r.projectId === projectId);
-  // The releases it moved off (#5353) stay with it too, from the entry of a folder it moved from included.
-  const history = [...same, ...(replaces === undefined ? [] : rest.filter((r) => r.dir === replaces))]
-    .filter((r) => r.projectId === projectId)
-    .flatMap((r) => r.historyReleases ?? [])
-    .filter((p, i, all) => all.findIndex((q) => q.id === p.id && q.digest === p.digest) === i);
+  // The releases it moved off (#5353) stay with it too.
+  const history = same.filter((r) => r.projectId === projectId).flatMap((r) => r.historyReleases ?? []);
   const entry: RecentEntry = {
     dir,
     name,
@@ -632,6 +629,9 @@ export async function addRecent(
   const itsOwn = same.length === 0 || (folderId !== undefined && old?.folderId === folderId);
   if (old && listedFolderGone(old.dir) && sameProject(old, entry) && itsOwn) {
     pinned ||= old.pinned === true;
+    // And those of the folder it moved from, whose entry it takes over.
+    const moved = [...(entry.historyReleases ?? []), ...(old.historyReleases ?? [])];
+    if (moved.length) entry.historyReleases = moved.filter((p, i) => moved.findIndex((q) => q.id === p.id && q.digest === p.digest) === i);
     rest = rest.filter((r) => r !== old);
     old = undefined;
   }

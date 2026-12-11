@@ -268,6 +268,14 @@ function namedIn(family: string): (text: string) => boolean {
   return (text) => re.test(text);
 }
 
+/**
+ * Whether code names a font family outside its comments, as `siteChoosesFamily` reads a project code component's source:
+ * a `font-family`, the `font` shorthand, a variable a rule reads, a web font's address.
+ */
+export function codeNamesFamily(source: string, family: string): boolean {
+  return namedIn(family)(searchText(source.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/<!--[\s\S]*?-->/g, ' ')));
+}
+
 /** The definitions the project owns: what an edit may change, and whose code is the site's own. */
 const projectDefinitions = (state: ProjectState) => Object.values(state.components).filter((d) => d.owner === 'project');
 

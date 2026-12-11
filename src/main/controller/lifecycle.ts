@@ -2915,8 +2915,9 @@ export class ProjectLifecycle {
     // working copy keeps its own name through them (#176).
     let listedName = projectDisplayName(session.state);
     // The releases the recent list records for it, kept as the project's lock changes (#5350, #5352).
+    // The releases it moved off too (#5353): one added while a write is under way is written after it.
     const pinKey = () =>
-      lockPins(session.state)
+      [...lockPins(session.state), { id: '', digest: '' }, ...session.releasesMovedOff()]
         .map((pin) => `${pin.id}\n${pin.digest}`)
         .join('\n');
     let listedPin = pinKey();

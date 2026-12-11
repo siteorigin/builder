@@ -32,8 +32,8 @@ import { themeUpdatePreview, type ThemeUpdatePreview } from './theme-update-chan
 import { collectionSourceProblems } from './collection-sources';
 import { entryBindingProblems } from './entry-bindings';
 import { bindingSlots } from './schema';
-import { projectFontFamilies, siteChoosesFamily, stackUsesFamily } from '@shared/fonts';
-import { cssVarTexts, forEachTokenPropRef, forEachTokenRef, literalTokenUses } from './tokens';
+import { codeNamesFamily, projectFontFamilies, siteChoosesFamily, stackUsesFamily } from '@shared/fonts';
+import { cssVarTexts, forEachTokenRef, literalTokenUses } from './tokens';
 import { siteMotion } from '@shared/motion';
 
 /** How the code check reads a code component's source (ApplyContext['codeNames']). */
@@ -690,22 +690,21 @@ function tokensDropped(state: ProjectState, from: ThemePack, to: ThemePack, stay
   const dropped = from.tokens.filter((t) => !custom.has(t.id) && !to.tokens.some((n) => n.id === t.id));
   if (!dropped.length) return [];
   const ids = new Set(dropped.map((t) => t.id));
+  // The theme's definitions that stay on their version are read as the project's own are: they are as fixed as its own
+  // now, and their styles, defaults and code go on using what they use.
+  const held = Object.fromEntries(staying.filter((d) => d.owner === 'theme').map((d) => [d.id, { ...d, owner: 'project' as const }]));
+  const view: ProjectState = { ...state, components: { ...state.components, ...held } };
   const followed = new Set<string>();
-  const follows = (id: string) => {
-    if (ids.has(id)) followed.add(id);
-  };
-  forEachTokenRef(state, follows);
-  forEachTokenPropRef(state, follows);
-  heldTokenLinks(
-    staying.filter((d) => d.owner === 'theme'),
-    follows
-  );
-  const texts = cssVarTexts(state);
+  // A starting style only Reset brings back is no use (#5307): Reset leaves out one whose style is gone.
+  forEachTokenRef(view, (id, site) => {
+    if (ids.has(id) && !site.start) followed.add(id);
+  });
+  const texts = cssVarTexts(view);
   const out: string[] = [];
   for (const t of dropped)
     if (Object.hasOwn(state.tokens.overrides, t.id) || Object.hasOwn(state.tokens.darkOverrides ?? {}, t.id))
       out.push(`${t.label}: your site sets this style, which ${to.name} ${to.version} doesn’t have. Reset it to the theme’s value first.`);
-    else if (followed.has(t.id) || literalTokenUses(state, t.id, texts).length)
+    else if (followed.has(t.id) || literalTokenUses(view, t.id, texts).length)
       out.push(
         `${t.label}: part of your site follows this style, which ${to.name} ${to.version} doesn’t have. Choose another style there first.`
       );
@@ -717,22 +716,9 @@ const andList = (names: readonly string[]) =>
   names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : (names[0] ?? '');
 
 /**
- * The style links theme definitions hold (`{ token }`, at any depth: their styles, variants and defaults). Theme data
- * carries no author's content, so a `token` key in it is a link; the project's own data is read by its schemas instead.
+ * Whether a definition uses `family` itself: as an element's font, or anywhere its code names it outside a comment (a
+ * declaration, the shorthand, a variable), as a project code component's is read.
  */
-function heldTokenLinks(defs: readonly ComponentDefinition[], fn: (id: string) => void) {
-  const walk = (v: unknown): void => {
-    if (Array.isArray(v)) v.forEach(walk);
-    else if (v && typeof v === 'object') {
-      const token = (v as { token?: unknown }).token;
-      if (typeof token === 'string') fn(token);
-      for (const x of Object.values(v)) walk(x);
-    }
-  };
-  defs.forEach(walk);
-}
-
-/** Whether a definition names `family` itself: as an element's font, or in a `font-family` declaration of its code. */
 function definitionUsesFamily(d: ComponentDefinition, family: string): boolean {
   let found = false;
   const walk = (v: unknown): void => {
@@ -744,8 +730,7 @@ function definitionUsesFamily(d: ComponentDefinition, family: string): boolean {
         else if (k !== 'source') walk(x);
   };
   walk(d);
-  if (found || d.kind !== 'code' || typeof d.source !== 'string') return found;
-  return [...d.source.matchAll(/font-family\s*:\s*([^;}{]+)/gi)].some((m) => stackUsesFamily(m[1], family));
+  return found || (d.kind === 'code' && typeof d.source === 'string' && codeNamesFamily(d.source, family));
 }
 
 /**
