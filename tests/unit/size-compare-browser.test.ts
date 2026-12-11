@@ -571,9 +571,11 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     expect(await page.evaluate("window.__picks.at(-1).focus === document.body && document.activeElement.id === 'meanwhile'")).toBe(true);
     await page.evaluate("document.getElementById('meanwhile').remove()");
     // Asked, then Preview and back to Edit before the answer: the press was made before, and is let go.
+    const asked = async () => (await insides())[2].got.filter((g) => g.startsWith('pointAt')).length;
+    const before = await asked();
     await phoneInside.evaluate('window.__hold = true');
     await page.mouse.click(phone.x + 20, phone.y + 24);
-    await poll(async () => (await insides())[2].got.filter((g) => g.startsWith('pointAt')).length).toBe(2);
+    await poll(asked).toBe(before + 1);
     await set({ mode: 'preview' });
     await set({ mode: 'edit' });
     await phoneInside.evaluate('window.__release()');
