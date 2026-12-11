@@ -4,7 +4,10 @@
  * one font and no site kits, layouts or patterns. An unsigned release may not bring code of its own, and with no theme
  * loaded there is no first-party code for it to reuse either.
  *
- *   tsx --tsconfig tsconfig.node.json tests/e2e/fixtures/data-theme.ts <out.sopack> [id] [name]
+ *   tsx --tsconfig tsconfig.node.json tests/e2e/fixtures/data-theme.ts <out.sopack> [id] [name] [version] [newer]
+ *
+ * With `newer`, the release changes what a project takes from its theme as a whole (#5353): its base stylesheet (a
+ * marker, NEWER_MARK), the accent's default, an added font and a default motion.
  */
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,7 +20,7 @@ import { loadBundledPacks } from '../../../src/main/packs/installed';
 import { zipEntries } from '../../../src/main/zip';
 import { asManaged } from '../../unit/fixtures/managed';
 
-const [out, id = 'studio', name = 'Studio'] = process.argv.slice(2);
+const [out, id = 'studio', name = 'Studio', version = '1.0.0', look = ''] = process.argv.slice(2);
 if (!out) throw new Error('Name the .sopack file to write.');
 const ROOT = resolve(import.meta.dirname, '..', '..', '..');
 
@@ -38,20 +41,29 @@ const {
   ...meta
 } = foundation;
 void [_c, _p, _d, _s, _f, _m, _g, _fp, _h];
+/** What a `newer` release's base stylesheet carries, so a test can tell which release a site is styled with. */
+const NEWER_MARK = '/* data-theme newer release */';
+const newer = look === 'newer';
 const author = createPack({
   ...meta,
   id,
   name,
-  version: '1.0.0',
+  version,
   license: 'MIT',
   description: 'A theme installed from a file in a test.',
   devOnly: undefined,
-  fonts: [builtinFont('Lora')],
+  fonts: newer ? [builtinFont('Lora'), builtinFont('Inter')] : [builtinFont('Lora')],
   pageLayouts: undefined,
   patterns: undefined,
   siteKits: undefined,
   collectionLayouts: undefined,
-  defaults: undefined
+  defaults: newer ? { motion: { entrance: 'fade', speed: 'brisk' } } : undefined,
+  ...(newer
+    ? {
+        baseCss: `${meta.baseCss ?? ''}\n${NEWER_MARK}\nbody { letter-spacing: 0.01em; }\n`,
+        tokens: meta.tokens.map((t) => (t.id === 'color.accent' ? { ...t, value: '#0b6e4f' } : t))
+      }
+    : {})
 });
 const authored = author.define(foundation.components.map((c) => author.adopt(c.kind === 'code' ? asManaged(c) : c)));
 const { pack, files } = buildPack(authored, ROOT);
