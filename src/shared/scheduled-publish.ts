@@ -6,6 +6,9 @@
  * reads the main process.
  */
 
+import type { ProjectState } from './types';
+import { instantMs } from './dates';
+
 /** Where the publication carries its workflow. GitHub runs a scheduled one only from the repository's default branch. */
 export const SCHEDULED_WORKFLOW = '.github/workflows/siteorigin-scheduled-publish.yml';
 
@@ -19,15 +22,35 @@ export const DUE_SCRIPT = 'scripts/sync-sources.mjs';
 export const SCHEDULED_KEY = 'scheduled';
 
 /**
- * What SCHEDULED_KEY records: the scheduled entries on the website (`live`, by ID), the hash of each file the generator
- * made of the documents for that website (`generated`, by path), so a run writes exactly the files that differ for the
- * next, and the ID its source gives each synced entry (`externalIds`), which the documents carry no source for.
+ * What SCHEDULED_KEY records of the website's files: the scheduled entries on it (`live`, by ID), the moment and day
+ * they were made for (`at`, `day`), so a run makes the website as it was then and as it is now with the same theme and
+ * writes what differs, and the ID its source gives each synced entry (`externalIds`), which the documents carry no
+ * source for.
  */
 export interface ScheduledRecord {
   live: string[];
-  generated: Record<string, string>;
+  at: number;
+  day: string;
   externalIds?: Record<string, string>;
 }
+
+/**
+ * The moment a record names for the website as of `now`: the latest time a scheduled entry of `state` went on it by
+ * then, or 0 when none has. Any moment between two entries' times makes the same website (the generator reads a moment
+ * only for which entries are on it), so the record stays the same until another entry's time comes.
+ */
+export function scheduledMoment(state: ProjectState, now: number): number {
+  let latest = 0;
+  for (const c of Object.values(state.collections ?? {}))
+    for (const e of Object.values(c?.entries ?? {})) {
+      const t = e && typeof e === 'object' && e.draft === false && e.publishAt !== undefined ? instantMs(e.publishAt) : undefined;
+      if (t !== undefined && t <= now && t > latest) latest = t;
+    }
+  return latest;
+}
+
+/** The repository secret holding a deploy hook's address, which the workflow calls after each push (#5510). */
+export const DEPLOY_HOOK_SECRET = 'SITEORIGIN_DEPLOY_HOOK';
 
 /** Who the workflow's commits are by as Git records who made them: the app's marker, so the app knows them as publications. */
 export const DUE_COMMITTER = { name: 'SiteOrigin Builder', email: 'publish@siteorigin.invalid' } as const;
@@ -60,6 +83,10 @@ export function scheduledWorkflow(branch: string): string {
 #
 # GitHub runs a scheduled workflow only from the repository's default branch. When ${JSON.stringify(branch)} is not the
 # default branch, copy this file to the same place on the default branch.
+#
+# Hosts that deploy from their own connection to the repository (Vercel, Netlify, Cloudflare Pages) see the push. A
+# push from a workflow starts no other GitHub Actions workflow, so for a host that deploys from one, or from a deploy
+# hook, add the hook's address as the repository secret ${DEPLOY_HOOK_SECRET}: each push then calls it.
 name: Publish scheduled entries
 on:
   schedule:
@@ -102,5 +129,11 @@ jobs:
             GIT_COMMITTER_NAME=${literal(DUE_COMMITTER.name)} GIT_COMMITTER_EMAIL=${literal(DUE_COMMITTER.email)} \\
             git commit -q -m "Publish scheduled entries"
           git push origin "HEAD:refs/heads/$PUBLISH_BRANCH"
+          if [ -n "$DEPLOY_HOOK" ]; then
+            curl -fsS -X POST "$DEPLOY_HOOK" > /dev/null
+            echo "Called the deploy hook."
+          fi
+        env:
+          DEPLOY_HOOK: \${{ secrets.${DEPLOY_HOOK_SECRET} }}
 `;
 }

@@ -23,7 +23,7 @@ import { publishedState } from '@engine/published-state';
 import { scheduledSiteAt } from '@engine/publication-state';
 import { scheduleClock } from '@shared/generation-day';
 import { instantMs, todayDate } from '@shared/dates';
-import { DUE_FLAG, SCHEDULED_KEY, type ScheduledRecord } from '@shared/scheduled-publish';
+import { DUE_FLAG, SCHEDULED_KEY, scheduledMoment, type ScheduledRecord } from '@shared/scheduled-publish';
 import { namesSvgIcon } from '@shared/asset-icons';
 import { STATIC_PAGE_JS } from '@generator/static-pages';
 import { GenerationCache } from '@generator/cache';
@@ -608,29 +608,34 @@ async function syncSources(
   return out;
 }
 
-const isHashes = (v: unknown): v is Record<string, string> =>
+const isStrings = (v: unknown): v is Record<string, string> =>
   !!v && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every((h) => typeof h === 'string');
 
 /** What a manifest records of the scheduled entries (SCHEDULED_KEY), its list sorted, or null when it records nothing. */
 function recordOf(manifest: Record<string, unknown>): ScheduledRecord | null {
   const r = manifest[SCHEDULED_KEY] as Partial<ScheduledRecord> | undefined;
-  if (!r || typeof r !== 'object' || !Array.isArray(r.live) || !r.live.every((id) => typeof id === 'string') || !isHashes(r.generated))
-    return null;
-  if (r.externalIds !== undefined && !isHashes(r.externalIds)) return null;
-  return { live: [...r.live].sort(), generated: r.generated, ...(r.externalIds ? { externalIds: r.externalIds } : {}) };
+  if (!r || typeof r !== 'object' || !Array.isArray(r.live) || !r.live.every((id) => typeof id === 'string')) return null;
+  if (typeof r.at !== 'number' || !Number.isFinite(r.at) || typeof r.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(r.day)) return null;
+  if (r.externalIds !== undefined && !isStrings(r.externalIds)) return null;
+  return { live: [...r.live].sort(), at: r.at, day: r.day, ...(r.externalIds ? { externalIds: r.externalIds } : {}) };
 }
 
 /**
  * The library files held back in siteorigin/draft-assets/ for scheduled entries (#5510) that the website `live` now
- * names, put back in static/assets/: every file of a record its documents name by ID or as an icon (`asset:<id>`), as
- * the app keeps a record in a publication, whether or not a page has shown it yet (a gallery's, say).
+ * shows, put back in static/assets/: those the written pages show (heldLibraryFiles), and every file of a record the
+ * entries published by this run (`came`) name by ID or as an icon, a gallery's or an icon's among them, which no page
+ * names by address. A record only an entry already on the website names, and none of its pages shows, stays held.
  */
-async function dueHeldFiles(dir: string, live: ProjectState): Promise<PlannedWrite[]> {
-  const { assets: _assets, ...documents } = withoutShopSamples(live);
-  void _assets;
-  const named = JSON.stringify(documents);
-  const out: PlannedWrite[] = [];
-  const seen = new Set<string>();
+async function dueHeldFiles(
+  dir: string,
+  live: ProjectState,
+  writes: readonly PlannedWrite[],
+  came: readonly string[]
+): Promise<PlannedWrite[]> {
+  const out = await heldLibraryFiles(dir, live, writes);
+  const seen = new Set(out.map((w) => w.rel));
+  const ids = new Set(came);
+  const named = JSON.stringify(Object.values(live.collections ?? {}).flatMap((c) => Object.values(c.entries).filter((e) => ids.has(e.id))));
   for (const a of Object.values(live.assets.assets)) {
     if (!named.includes(JSON.stringify(a.id)) && !namesSvgIcon(named, a.id)) continue;
     for (const file of [a.file, ...(Array.isArray(a.variants) ? a.variants.map((v) => v?.file) : [])]) {
@@ -703,16 +708,21 @@ export async function publishDue(
     return { published: [], ...left };
   }
   themeProblem(docs, 'published', 'Publish the website from SiteOrigin Builder again', 'the script needs to make');
-  // The website as the app's publication makes it of the same documents now, against what it recorded of them as made:
-  // every file the generator makes differently now is written, the archives a day changes among them.
+  // The website as it was made (the moment and day the record names) and as it is now, both of the same documents with
+  // the same theme: every file that differs is written, the archives a day changes among them, and nothing else.
   const externalIds = record.externalIds ?? {};
+  const cache = new GenerationCache();
+  const before = generateProject(
+    scheduledSiteAt(docs, record.at, externalIds),
+    { instrument: false, today: record.day, at: record.at },
+    cache
+  );
   const live = scheduledSiteAt(docs, now, externalIds);
-  const after = generateProject(live, { instrument: false, today, at: now });
-  const generated = Object.fromEntries([...after].map(([rel, text]) => [rel, sha(text)] as const).sort(([a], [b]) => (a < b ? -1 : 1)));
-  const changed = [...after].filter(([rel]) => record.generated[rel] !== generated[rel]);
-  const gone = Object.keys(record.generated).filter((rel) => !Object.hasOwn(generated, rel));
-  const next: ScheduledRecord = { live: due, generated, ...(record.externalIds ? { externalIds } : {}) };
-  const writes = await siteWrites(dir, changed, gone, live, log, () => dueHeldFiles(dir, live), next);
+  const after = generateProject(live, { instrument: false, today, at: now }, cache);
+  const changed = [...after].filter(([rel, text]) => before.get(rel) !== text);
+  const gone = [...before.keys()].filter((rel) => !after.has(rel));
+  const next: ScheduledRecord = { live: due, at: scheduledMoment(docs, now), day: today, ...(record.externalIds ? { externalIds } : {}) };
+  const writes = await siteWrites(dir, changed, gone, live, log, (w) => dueHeldFiles(dir, live, w, came), next);
   // Pictures first, then the pages that show them, the taken-away pages after, and the list of generated files last.
   const ordered = [
     ...writes.filter((w) => w.data instanceof Uint8Array),

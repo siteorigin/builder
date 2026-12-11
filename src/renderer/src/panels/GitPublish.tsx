@@ -17,7 +17,7 @@ import type { CloudHostingProviderId } from '@shared/hosting';
 import { api, confirmDialog, confirmRemembering, getState, useStore, withdrawConfirm } from '../store';
 import { Spinner, SwitchRow } from '../components/ui';
 import { nextScheduledTime } from '@shared/generation-day';
-import { SCHEDULED_WORKFLOW } from '@shared/scheduled-publish';
+import { DEPLOY_HOOK_SECRET, SCHEDULED_WORKFLOW } from '@shared/scheduled-publish';
 import { settleEdits } from '../lib/leave';
 import { afterEditsSettle } from '../lib/pending';
 import { noteSiteOnline } from './FirstSteps';
@@ -1692,7 +1692,8 @@ export function GitPublish({
                     <>
                       GitHub runs the workflow from the repository’s default branch only. If that isn’t “{remote.branch}”, copy{' '}
                       <code>{SCHEDULED_WORKFLOW}</code> to the default branch. The access token needs permission to change workflows, and
-                      drafts are never pushed.
+                      drafts are never pushed. A host that doesn’t deploy each push to the branch can be given a deploy hook: add its
+                      address as the repository secret <code>{DEPLOY_HOOK_SECRET}</code>.
                     </>
                   }
                   infoLabel="About publishing scheduled posts"

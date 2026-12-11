@@ -52,6 +52,7 @@ const { buildSyncCli } = await import('../../scripts/sync-cli');
 const { listThemes, registerPacks } = await import('@catalogue/index');
 const { DUE_COMMITTER, DUE_FLAG, SCHEDULED_KEY, SCHEDULED_WORKFLOW, scheduledWorkflow } = await import('@shared/scheduled-publish');
 const { scheduledSiteAt } = await import('@engine/publication-state');
+const { todayDate } = await import('@shared/dates');
 type GitRepository = import('../../src/main/git/protocol').GitRepository;
 type GitWorkerHandle = import('../../src/main/git/client').GitWorkerHandle;
 
@@ -65,6 +66,9 @@ const KILN_SVG = '<svg xmlns="http://www.w3.org/2000/svg"><rect id="kiln-firing"
 const KILN_FILE = 'static/assets/kiln-33333333.svg';
 const DRAFT_FILE = 'static/assets/glaze-44444444.svg';
 const PAGE = `src/routes/blog/${SLUG}/+page.svelte`;
+const WHEEL_SVG = '<svg xmlns="http://www.w3.org/2000/svg"><circle id="wheel-turning"/></svg>';
+const WHEEL_FILE = 'static/assets/wheel-55555555.svg';
+const WEEK = 7 * 86_400_000;
 const SEARCH = 'src/lib/siteorigin/runtime/search-index.js';
 const BINDING = 'rb_0123456789abcdef01234567';
 
@@ -133,18 +137,43 @@ const image = (id: string, name: string, file: string, svg: string): AssetRecord
 /**
  * A business site with a blog: a published post, a post scheduled for `at` showing a picture only it shows, and a draft
  * with a phrase and picture of its own; connected to a Git repository, publishing scheduled entries from it when `on`.
+ * With `later`, another post scheduled a week after `at`, with a picture of its own whose ID the published post's
+ * excerpt happens to spell.
  */
-async function project(at: number, on = true) {
+async function project(at: number, on = true, later = false) {
   const dir = temp('project');
   let state = createStarterState('business', 'Pottery', false);
   state.site.baseUrl = 'https://pottery.example';
   state.assets.assets.kiln = image('kiln', 'Kiln', KILN_FILE, KILN_SVG);
   state.assets.assets.glaze = image('glaze', 'Glaze', DRAFT_FILE, DRAFT_SVG);
+  if (later) state.assets.assets.wheel = image('wheel', 'Wheel', WHEEL_FILE, WHEEL_SVG);
   state = applyOperations(state, [
     // The site's search, which indexes every published post.
     { type: 'node.insert', owner: { kind: 'page', id: state.site.homePageId }, componentId: 'site.search' },
     { type: 'collection.create', collectionId: 'posts' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_open', title: 'Open day', draft: false, publishedAt: '2026-01-05' },
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_open',
+      title: 'Open day',
+      draft: false,
+      publishedAt: '2026-01-05',
+      ...(later ? { excerpt: 'wheel' } : {})
+    },
+    ...(later
+      ? [
+          {
+            type: 'entry.create' as const,
+            collectionId: 'posts',
+            entryId: 'en_wheel',
+            title: 'The new wheel',
+            draft: false,
+            publishedAt: new Date(at + WEEK).toISOString().slice(0, 10),
+            publishAt: new Date(at + WEEK).toISOString(),
+            featuredImage: 'wheel'
+          }
+        ]
+      : []),
     {
       type: 'entry.create',
       collectionId: 'posts',
@@ -172,6 +201,7 @@ async function project(at: number, on = true) {
   mkdirSync(join(dir, 'static/assets'), { recursive: true });
   writeFileSync(join(dir, KILN_FILE), KILN_SVG);
   writeFileSync(join(dir, DRAFT_FILE), DRAFT_SVG);
+  if (later) writeFileSync(join(dir, WHEEL_FILE), WHEEL_SVG);
   await writeRemoteState(dir, {
     binding: {
       id: BINDING,
@@ -247,7 +277,7 @@ describe('the scheduled publishing workflow', () => {
     // Never on a push: only what the scheduled run makes goes out.
     expect(Object.keys(wf.on).sort()).toEqual(['schedule', 'workflow_dispatch']);
     expect(wf.permissions).toEqual({ contents: 'write' });
-    expect(wf.concurrency).toMatchObject({ 'cancel-in-progress': false });
+    expect(wf.concurrency).toEqual({ group: 'siteorigin-scheduled-publish', 'cancel-in-progress': false });
     const job = wf.jobs.publish;
     expect(job.env.PUBLISH_BRANCH).toBe('siteorigin-publish');
     const [checkout, , make, push] = job.steps;
@@ -268,18 +298,23 @@ describe('the scheduled publishing workflow', () => {
     ]);
     expect(push.run).toContain(`GIT_COMMITTER_EMAIL="${PUBLISH_EMAIL}"`);
     expect(DUE_COMMITTER.email).toBe(PUBLISH_EMAIL);
+    // A deploy hook, when the repository has one as a secret, is called after the push and only then.
+    expect(push.env).toEqual({ DEPLOY_HOOK: '${{ secrets.SITEORIGIN_DEPLOY_HOOK }}' });
+    expect(push.run).toMatch(/git push origin[^\n]*\n\s*if \[ -n "\$DEPLOY_HOOK" \]; then\n\s*curl -fsS -X POST "\$DEPLOY_HOOK"/);
   });
 
   it('names a branch GitHub would read as an expression literally', () => {
-    const odd = 'release/${{github.token}}/${{secrets.x}}';
+    const odd = 'Release/${{github.token}}/${{secrets.x}}';
     const text = scheduledWorkflow(odd);
     const wf = (load as (t: string) => any)(text);
     // GitHub reads `${{ '${{' }}` as the characters `${{`, so the value is the branch's name as it is.
-    const escaped = "release/${{ '${{' }}github.token}}/${{ '${{' }}secrets.x}}";
+    const escaped = "Release/${{ '${{' }}github.token}}/${{ '${{' }}secrets.x}}";
     expect(wf.jobs.publish.env.PUBLISH_BRANCH).toBe(escaped);
     expect(wf.jobs.publish.steps[0].with.ref).toBe(`refs/heads/${escaped}`);
-    // Only its comments, which GitHub never reads as expressions, name it as it is.
-    expect(text.split('\n').filter((l) => !l.startsWith('#') && l.includes('${{') && !l.includes("${{ '${{' }}"))).toEqual([]);
+    // Only its comments, which GitHub never reads as expressions, name it as it is; the one expression is the deploy hook's.
+    expect(text.split('\n').filter((l) => !l.startsWith('#') && l.includes('${{') && !l.includes("${{ '${{' }}"))).toEqual([
+      '          DEPLOY_HOOK: ${{ secrets.SITEORIGIN_DEPLOY_HOOK }}'
+    ]);
   });
 });
 
@@ -303,7 +338,7 @@ describe('the website a scheduled publication shows', () => {
 describe('a publication that publishes its scheduled entries', { timeout: 120_000 }, () => {
   it('carries the scheduled post’s documents and held picture, never the draft, and publishes it once its time comes', async () => {
     const at = Date.now() + 30 * 86_400_000;
-    const dir = await project(at);
+    const dir = await project(at, true, true);
     const { c, repo } = await open(dir);
     await repo.init();
     expect(await c.preparePublication()).toMatchObject({ ok: true, changed: true });
@@ -322,12 +357,11 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
     expect(readFileSync(join(site, SCHEDULED_WORKFLOW), 'utf8')).toBe(scheduledWorkflow('main'));
     expect(readFileSync(join(site, 'scripts/sync-sources.mjs'), 'utf8')).toBe(bundle);
     expect(existsSync(join(site, 'scripts/sync-theme.json'))).toBe(true);
+    // With the moment and day the files were made for (no scheduled post's time has come), for the next run to make
+    // them again as they were.
     const record = manifestOf(site)[SCHEDULED_KEY];
-    expect(record.live).toEqual([]);
-    // With what the generator made of the documents, file by file, for the next run to compare with.
-    expect(Object.keys(record.generated)).toEqual(expect.arrayContaining(['src/routes/blog/+page.svelte', 'static/sitemap.xml']));
-    expect(Object.keys(record.generated)).not.toContain(PAGE);
-    expect(record.externalIds).toBeUndefined();
+    expect(record).toEqual({ live: [], at: expect.any(Number), day: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
+    expect(record.at).toBe(0);
     // Nothing else of the project's own setup goes with it: no `npm run sync`, no sources.
     expect(JSON.parse(readFileSync(join(site, 'package.json'), 'utf8')).scripts?.sync).toBeUndefined();
     expect(existsSync(join(site, 'siteorigin/sources'))).toBe(false);
@@ -342,7 +376,7 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
       )
     );
     expect(run, run.out).toMatchObject({ code: 0 });
-    expect(run.out).toContain('1 scheduled entry is waiting');
+    expect(run.out).toContain('2 scheduled entries are waiting');
     expect(tree(site)).toEqual(untouched);
 
     // At its time, the script's own entry (which reads the theme beside it) shows it on every surface in one run, its
@@ -363,18 +397,30 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
       registerPacks(listThemes());
     }
     expect(said).toContain(`Published “${TITLE}”.`);
+    expect(said).toContain(`1 scheduled entry is waiting, the next at ${new Date(at + WEEK).toISOString()}.`);
+    // Only the files the post changes, and its picture: what the app made otherwise stays as it made it.
+    const changed = [...tree(site)].filter(([rel, h]) => untouched.get(rel) !== h).map(([rel]) => rel);
+    expect(changed).toContain(PAGE);
+    expect(changed).not.toContain('src/app.html');
+    for (const rel of changed)
+      expect(rel === KILN_FILE || rel === 'siteorigin/generated-manifest.json' || Object.hasOwn(manifestOf(site).files, rel), rel).toBe(
+        true
+      );
+    // The later post's picture stays held, though the published post's excerpt spells its ID.
+    expect(existsSync(join(site, WHEEL_FILE))).toBe(false);
+    expect(readFileSync(join(site, 'siteorigin/draft-assets/wheel-55555555.svg'), 'utf8')).toBe(WHEEL_SVG);
     expect(readFileSync(join(site, PAGE), 'utf8')).toContain(TITLE);
     for (const rel of ['src/routes/blog/+page.svelte', 'static/sitemap.xml', 'static/rss.xml', 'static/llms.txt', SEARCH])
       expect(readFileSync(join(site, rel), 'utf8'), rel).toContain(rel === 'static/sitemap.xml' ? SLUG : TITLE);
     expect(readFileSync(join(site, KILN_FILE), 'utf8')).toBe(KILN_SVG);
-    expect(manifestOf(site)[SCHEDULED_KEY]).toMatchObject({ live: ['en_kiln'], generated: { [PAGE]: expect.any(String) } });
+    expect(manifestOf(site)[SCHEDULED_KEY]).toEqual({ live: ['en_kiln'], at, day: todayDate(new Date(at)) });
     expect(manifestOf(site).files[PAGE]).toBeDefined();
     expect(saying(site, DRAFT_PHRASE)).toEqual([]);
     // Run again, or later, it has nothing more to do.
     const synced = await readSyncFile(site);
     registerSyncPacks(synced.themes, synced.kept);
     const published = tree(site);
-    expect(await publishDue(site, { now: at + 3_600_000 })).toMatchObject({ published: [], waiting: 0 });
+    expect(await publishDue(site, { now: at + 3_600_000 })).toMatchObject({ published: [], waiting: 1, next: at + WEEK });
     expect(tree(site)).toEqual(published);
     // A clock behind the one that made the files takes nothing off the website.
     expect(await publishDue(site, { now: at - 1 })).toMatchObject({ published: [] });
@@ -395,7 +441,10 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
     expect(manifestOf(off)[SCHEDULED_KEY]).toBeUndefined();
 
     // Turned on through the editor's request, the next publication carries them.
-    expect(await c.gitRemoteSetScheduled({ bindingId: 'rb_ffffffffffffffffffffffff', on: true })).toMatchObject({ ok: false });
+    expect(await c.gitRemoteSetScheduled({ bindingId: 'rb_ffffffffffffffffffffffff', on: true })).toMatchObject({
+      ok: false,
+      code: 'conflict'
+    });
     expect(await c.gitRemoteSetScheduled({ bindingId: BINDING, on: 'true' })).toMatchObject({ ok: false, code: 'invalid' });
     expect((await readRemoteState(dir))!.binding.scheduledRebuild).toBeUndefined();
     expect(await c.gitRemoteSetScheduled({ bindingId: BINDING, on: true })).toMatchObject({ ok: true, remote: { scheduledRebuild: true } });
@@ -437,6 +486,7 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
     expect(readFileSync(join(site, PAGE), 'utf8')).toContain(TITLE);
     expect(existsSync(join(site, SCHEDULED_WORKFLOW))).toBe(false);
     expect(existsSync(join(site, 'scripts/sync-sources.mjs'))).toBe(false);
+    expect(existsSync(join(site, 'scripts/sync-theme.json'))).toBe(false);
     expect(manifestOf(site)[SCHEDULED_KEY]).toBeUndefined();
     expect(saying(site, DRAFT_PHRASE)).toEqual([]);
   });

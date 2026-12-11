@@ -28,11 +28,11 @@ import type { ComponentDefinition, NodeTree, ProjectState } from '@shared/types'
 import { MIN_SECRET_LENGTH } from '@shared/sources';
 import { siteTheme } from '@catalogue/index';
 import { redirectKey } from '@generator/checks';
-import { generateProject, webMcpFormFile } from '@generator/index';
+import { webMcpFormFile } from '@generator/index';
 import { publishedState } from '@engine/published-state';
-import { publicationState, scheduledSiteAt } from '@engine/publication-state';
+import { publicationState } from '@engine/publication-state';
 import { atScheduleMoment, nextScheduledTime, scheduleClock, scheduleNow, thisDay } from '@shared/generation-day';
-import { SCHEDULED_KEY, SCHEDULED_WORKFLOW, scheduledWorkflow, type ScheduledRecord } from '@shared/scheduled-publish';
+import { SCHEDULED_KEY, SCHEDULED_WORKFLOW, scheduledMoment, scheduledWorkflow, type ScheduledRecord } from '@shared/scheduled-publish';
 import { DRAFT_ASSETS_DIR } from './project/draft-assets';
 import { defFile } from '@shared/component-paths';
 import { runsOnNode } from '@shared/deploy-target';
@@ -564,11 +564,11 @@ async function carryScheduled(
   await fs.mkdir(dirname(join(dir, SCHEDULED_WORKFLOW)), { recursive: true });
   await fs.writeFile(join(dir, SCHEDULED_WORKFLOW), scheduledWorkflow(scheduled.branch));
   extra.push(SCHEDULED_WORKFLOW);
-  const made = generateProject(scheduledSiteAt(docs, at, externalIds), { instrument: false, today: day, at });
   const clock = scheduleClock(docs, at);
   const record: ScheduledRecord = {
     live: clock ? clock.split(',') : [],
-    generated: Object.fromEntries([...made].map(([rel, text]) => [rel, sha(text)] as const).sort(([a], [b]) => (a < b ? -1 : 1))),
+    at: scheduledMoment(docs, at),
+    day,
     ...(Object.keys(externalIds).length ? { externalIds } : {})
   };
   const path = join(dir, MANIFEST_PATH);
@@ -696,9 +696,14 @@ export async function projectPublication(
   // An old address the website keeps now that an entry still waiting would take over stays among them, for the script to
   // let go of once that entry is published.
   if (approved) {
-    const later = new Set((approved.site.redirects ?? []).map((r) => r.from));
-    const redirects = [...(approved.site.redirects ?? []), ...(projected.site.redirects ?? []).filter((r) => !later.has(r.from))];
-    approved = { ...approved, site: { ...approved.site, ...(redirects.length ? { redirects } : {}) } };
+    // Those it keeps between two entries' times too. The generator leaves out, at any moment, one a page or an entry
+    // holds the address of then, or that leads nowhere then.
+    const times: number[] = [];
+    for (let t = nextScheduledTime(approved, at); t !== undefined; t = nextScheduledTime(approved, t)) times.push(t);
+    const redirects = new Map((approved.site.redirects ?? []).map((r) => [r.from, r] as const));
+    for (const site of [projected, ...times.map((t) => atScheduleMoment(t, () => publicationState(state)))])
+      for (const r of site.site.redirects ?? []) if (!redirects.has(r.from)) redirects.set(r.from, r);
+    approved = { ...approved, site: { ...approved.site, ...(redirects.size ? { redirects: [...redirects.values()] } : {}) } };
   }
   const placed = placedComponents(approved ?? projected);
   const dropped = new Set((await unusedComponents(dir, live, approved ? placed : [])).filter((id) => !placed.has(id)));
