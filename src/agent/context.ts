@@ -41,7 +41,7 @@ import { effectiveTokens } from '@engine/effective-tokens';
 import { staticHtmlReason, staticHtmlVerdict } from '@generator/static-pages';
 import { hasDarkPalette } from '@shared/color-scheme';
 import { familyUses, projectFontFamilies } from '@shared/fonts';
-import { catalogueEntries, findTheme, siteTheme, type OnTheme } from '@catalogue/index';
+import { catalogueEntries, findTheme, getTheme, siteTheme, type OnTheme } from '@catalogue/index';
 import { hasCollections } from '@shared/entry-feed';
 import {
   collectionHasBody,
@@ -1760,9 +1760,9 @@ function propType(s: PropSchema): string {
  * The theme catalogue with compact property signatures, style parts and variants, so the model can plan a
  * whole page from one read instead of calling read_component for every component.
  */
-export function catalogueIndex(state: OnTheme) {
-  const defs = new Map(siteTheme(state).components.map((c) => [c.componentId, c]));
-  return catalogueEntries(state).map((e) => {
+export function catalogueIndex(theme: string | OnTheme) {
+  const defs = new Map((typeof theme === 'string' ? getTheme(theme) : siteTheme(theme)).components.map((c) => [c.componentId, c]));
+  return catalogueEntries(theme).map((e) => {
     const def = defs.get(e.componentId);
     return {
       componentId: e.componentId,
