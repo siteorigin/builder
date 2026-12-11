@@ -14,6 +14,7 @@ import {
   RESPONSIVE_SCOPES,
   SCREEN_SIZES,
   TABLET_AND_UP,
+  responsiveScopesAt,
   scopeAppliesAt,
   screenBucketAppliesAt,
   type ScreenSize
@@ -50,8 +51,13 @@ export function allSizesReach(prop: string, value: unknown, scope: ResponsiveSco
  */
 export function styleUnder({ prop, scope, styles, inherited, designSizesWin, wideColumns }: StyleSourceInput): {
   value: StyleValue | undefined;
-  from: 'all-sizes' | 'design' | undefined;
+  from: 'all-sizes' | 'size' | 'design' | undefined;
+  /** With `size`: the narrower size whose rules reach this one and give the value (Desktop's, on a Wide screen). */
+  fromScope?: ScreenSize;
 } {
+  // The last of the narrower sizes whose rules reach this one that sets the property in `src`.
+  const narrower = (src: ResponsiveStyles | undefined) =>
+    scope === 'base' ? undefined : responsiveScopesAt(scope).filter((s): s is ScreenSize => s !== 'base' && s !== scope && src?.[s]?.[prop] !== undefined).at(-1);
   // A placement's own values beat its design at every size. With the value at this size taken away, they are
   // cascaded the way the stylesheet writes them: one of them for All sizes may reach this size, or a property
   // writing the same CSS (a grid template, for columns) may win here, leaving nothing of this one to show.
@@ -60,7 +66,12 @@ export function styleUnder({ prop, scope, styles, inherited, designSizesWin, wid
     delete rest[scope]![prop];
     // Its own "shown" undoes a hide the design gives this size, as the stylesheet writes it.
     const ownAt = cascadeStyles([{ styles: rest, strength: 1, wideColumns, unhides: [inherited] }])[scope] ?? {};
-    if (ownAt[prop] !== undefined) return { value: ownAt[prop], from: 'all-sizes' };
+    if (ownAt[prop] !== undefined) {
+      const size = narrower(rest);
+      return size && JSON.stringify(rest[size]![prop]) === JSON.stringify(ownAt[prop])
+        ? { value: ownAt[prop], from: 'size', fromScope: size }
+        : { value: ownAt[prop], from: 'all-sizes' };
+    }
     if (cssRivals(prop).some((r) => ownAt[r] !== undefined)) return { value: undefined, from: undefined };
     const design = inherited?.[scope]?.[prop];
     return { value: design, from: design !== undefined ? 'design' : undefined };
@@ -86,6 +97,14 @@ export function styleUnder({ prop, scope, styles, inherited, designSizesWin, wid
     if (!shows) return { value: undefined, from: undefined };
   }
   const designHere = scope !== 'base' ? inherited?.[scope]?.[prop] : undefined;
+  // Editing a design, a narrower size's value reaching this one (Desktop's, on a Wide screen) beats All sizes'.
+  if (designSizesWin && designHere === undefined && scope !== 'base') {
+    const merged = Object.fromEntries(
+      responsiveScopesAt(scope).map((s) => [s, { ...inherited?.[s], ...styles?.[s] }])
+    ) as ResponsiveStyles;
+    const size = narrower(merged);
+    if (size) return { value: merged[size]![prop], from: 'size', fromScope: size };
+  }
   const own = styles?.base?.[prop];
   const allSizes =
     scope !== 'base' && !(designSizesWin && designHere !== undefined) && allSizesReach(prop, own, scope, wideColumns) ? own : undefined;

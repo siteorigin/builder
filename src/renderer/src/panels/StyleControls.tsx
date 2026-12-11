@@ -1130,7 +1130,7 @@ export function StyleControls({
         : shows.from === 'all-sizes'
           ? 'From All sizes'
           : shows.from === 'size'
-            ? `From ${SCOPE_LABEL[preview]}`
+            ? `From ${SCOPE_LABEL[(shows as { fromScope?: Size }).fromScope ?? preview]}`
             : shows.from === 'design'
               ? `From ${inheritedFrom}`
               : shows.from === 'default'
@@ -1875,7 +1875,13 @@ export function StyleControls({
               spec={spec}
               value={own[name]}
               under={shows.value}
-              underFrom={shows.from === 'all-sizes' ? 'From All sizes' : shows.from === 'size' ? `From ${SCOPE_LABEL[preview]}` : undefined}
+              underFrom={
+                shows.from === 'all-sizes'
+                  ? 'From All sizes'
+                  : shows.from === 'size'
+                    ? `From ${SCOPE_LABEL[(shows as { fromScope?: Size }).fromScope ?? preview]}`
+                    : undefined
+              }
               onSet={(v) => onSet(name, v)}
               onPreview={onPreview ? (v) => onPreview(name, v) : undefined}
             />
