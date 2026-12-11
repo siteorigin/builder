@@ -4425,6 +4425,7 @@ type SessionSees = {
   arrivingOwner: ProjectSession['arrivingOwner'];
   arrivingUnknown: ProjectSession['arrivingUnknown'];
   designPuts: ProjectSession['designPuts'];
+  designOwner: ProjectSession['designOwner'];
   branchWanted: ProjectSession['branchWanted'];
   ownerUnknown: ProjectSession['ownerUnknown'];
   tookFrom: ProjectSession['tookFrom'];
