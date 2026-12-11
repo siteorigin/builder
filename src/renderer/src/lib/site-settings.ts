@@ -66,7 +66,8 @@ export const PROJECT_SETTINGS_CONTROLS: Record<ProjectSettingsField, string | st
   notes: '#project-notes',
   handover: '#project-handover',
   contentMode: ['#project-content-mode:not(:disabled)', '#project-content-mode-row'],
-  publishPostsLive: ['#project-publish-posts-live:not(:disabled)', '#project-publish-posts-live-row']
+  publishPostsLive: ['#project-publish-posts-live:not(:disabled)', '#project-publish-posts-live-row'],
+  backups: ['#project-backup-choose:not(:disabled)', '#project-backups-row']
 };
 
 /** The control Deployment is reached by: the chosen Site type's option, the radio group's one tab stop. */

@@ -1,7 +1,7 @@
 import type { HostingDestinationsResult } from '@shared/hosting-destinations';
 import type { ReleasePin } from './packs/kept-releases';
 import type { ThemeAdoption } from './packs/missing-theme';
-import { app, BrowserWindow, clipboard, nativeTheme, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, nativeTheme, shell } from 'electron';
 import { PREVIEW_PROJECT_STYLES, PREVIEW_SITE_STYLES } from '@shared/component-preview';
 import { existsSync, promises as fs } from 'node:fs';
 import { homedir } from 'node:os';
@@ -217,6 +217,11 @@ import { LibraryCoordinator } from './controller/library';
 import { PostsImport } from './controller/posts-import';
 import { SourceCoordinator } from './controller/sources';
 import { MediaHostCoordinator } from './controller/media-hosts';
+import { BackupRaced, ProjectBackups, type BackupResult } from './controller/backups';
+import { BackupStore, changedDuringCopy } from './project/backup-archive';
+import { offMachineCopies, sameDisk, syncedProvider } from './project/backup-status';
+import { copyProjectSource, leaveOutRetiredAssets, writeExportedSources } from './export';
+import { READ_ONLY } from './controller/shared';
 import { applyPageProposal, type NewPageOverrides, type PageApplyResult } from './editorial/apply-pages';
 import type { SubmissionRef } from './editorial/staging';
 import type { FamilyTypography } from '@shared/font-features';
@@ -535,6 +540,7 @@ export class Controller {
     this.posts = peers.posts = new PostsImport(context, peers);
     this.sources = peers.sources = new SourceCoordinator(context, peers);
     this.media = peers.media = new MediaHostCoordinator(context, peers);
+    this.backups = peers.backups = this.projectBackups();
     this.editorial = new EditorialService({
       userData: () => app.getPath('userData'),
       stillOpen: (s) => this.session === s && !this.lifecycle.closing,
@@ -559,6 +565,84 @@ export class Controller {
 
   /** The open project's contributor mailbox: its sync, and what it approves unattended (#4341). */
   readonly editorial: EditorialService;
+
+  /** The open project's automatic backups, and whether it has a copy off this computer (#5514). */
+  private readonly backups: ProjectBackups;
+
+  private projectBackups(): ProjectBackups {
+    return new ProjectBackups({
+      store: new BackupStore(() => join(app.getPath('userData'), 'project-backups.json')),
+      isOpen: (s) => this.session === s && !this.lifecycle.closing,
+      waitReason: (s) => {
+        const session = s as ProjectSession;
+        if (this.aiBusy()) return 'Wait for the AI to finish, then back up again.';
+        if (session.saveUnfinished) return 'A save did not finish. Choose Retry in Project health, then back up again.';
+        if (session.saveFailure) return 'A change could not be saved, so a backup would leave it out. Project health says what went wrong.';
+        return null;
+      },
+      // As Duplicate project copies the project, brief and to-do list and all, but with the files copied outside its writer
+      // queue, so a large project's copy never holds a save or a close: a copy a change landed during is thrown away
+      // (BackupRaced) and made again. Its sources' settings and retired files are as the project held them as it began.
+      capture: async (s, dest, signal) => {
+        const session = s as ProjectSession;
+        const mark = () => ({ revision: session.revision, epoch: this.lifecycle.changeEpochs.get(session) ?? 0 });
+        // The AI at work, or a save unfinished: what is on disk may not last (an AI request can be called off), so
+        // nothing copied while it is counts. Asked in both turns, as either can start while the files are copied.
+        const unsettled = () => this.aiBusy() || !!session.saveUnfinished || !!session.saveFailure;
+        const begun = await session.exclusive(async () => {
+          if (this.session !== session) throw new Error('The project was closed before it was backed up.');
+          if (unsettled()) throw new BackupRaced();
+          if (!(await session.stillOwner())) throw new Error(session.readOnly?.reason ?? READ_ONLY);
+          const sources = await this.sources.sourcesCopyProblem(session);
+          if (sources) throw new Error(sources);
+          return { ...mark(), state: session.state, at: Date.now() };
+        });
+        signal.throwIfAborted();
+        await copyProjectSource(session.dir, dest, { keepPrivate: true });
+        signal.throwIfAborted();
+        // Whichever writer it was (a save, the AI, an endpoint, another app): a file written since the copy began. A disk
+        // that keeps file times only to the second can hide one written in the same second; the revision, below, still
+        // tells this app's own saves.
+        if (await changedDuringCopy(session.dir, dest, begun.at)) throw new BackupRaced();
+        await writeExportedSources(dest, begun.state, { keep: true });
+        await leaveOutRetiredAssets(dest, begun.state);
+        // Every write queued while the files were copied has landed by the time this turn comes.
+        const same = await session.exclusive(async () => {
+          const now = mark();
+          return this.session === session && !unsettled() && now.revision === begun.revision && now.epoch === begun.epoch;
+        });
+        if (!same) throw new BackupRaced();
+      },
+      broadcast: () => this.snapshots.broadcast(),
+      copies: (dir) => offMachineCopies(dir),
+      folderFacts: async (folder, dir) => ({ provider: await syncedProvider(folder), sameDisk: await sameDisk(folder, dir) })
+    });
+  }
+
+  /** Choose the folder the open project, open as `opening`, is backed up to, and back it up there from now on. */
+  async chooseBackupFolder(opening: unknown): Promise<BackupResult | { ok: false; canceled: true }> {
+    const win = this.getWindow();
+    const options = {
+      title: 'Choose a backup folder',
+      buttonLabel: 'Back Up Here',
+      properties: ['openDirectory', 'createDirectory'] as Array<'openDirectory' | 'createDirectory'>
+    };
+    const r = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+    if (r.canceled || !r.filePaths[0]) return { ok: false, canceled: true };
+    return this.backups.setFolder(opening, r.filePaths[0]);
+  }
+
+  setBackupSchedule(opening: unknown, intervalHours: unknown, keep: unknown): Promise<BackupResult> {
+    return this.backups.setSchedule(opening, intervalHours, keep);
+  }
+
+  turnOffBackups(opening: unknown): Promise<BackupResult> {
+    return this.backups.turnOff(opening);
+  }
+
+  backUpNow(opening: unknown): Promise<BackupResult> {
+    return this.backups.backUpNow(opening);
+  }
 
   /**
    * One request of the Contributors dialog (#4344), made of the project open as `opening`: its answer, or why it was

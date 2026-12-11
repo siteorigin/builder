@@ -1402,8 +1402,13 @@ export class AssetCoordinator {
       await s.whileOwner(async () => {
         if (!open()) return;
         check?.();
-        await write();
-        wrote = true;
+        try {
+          await write();
+          wrote = true;
+        } finally {
+          // Written outside the documents (an image, an endpoint, a source's files), even part way: owed a backup.
+          this.peers.backups.changed(s);
+        }
       });
       return wrote;
     };

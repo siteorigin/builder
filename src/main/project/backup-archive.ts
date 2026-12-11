@@ -1,0 +1,399 @@
+/**
+ * An automatic backup of the editable project (#5514): a ZIP file of the project as Duplicate project copies it (its
+ * drafts, brief and to-do list included; its history, tools, builds and private files such as .env left out), written
+ * to the folder the author chose and checked there before it counts.
+ *
+ * The ZIP is made and checked on this computer first: read back as File › Open Project reads a project ZIP file
+ * (readProjectZip), every file unpacked with its CRC checked (extractEntries), and the project read from what was
+ * unpacked as opening it reads it (readProject, its generated files' manifest, and the checks that keep a project with
+ * inconsistent documents from opening). Only then is it copied to the backup folder, under a temporary name, compared byte for byte
+ * with what was checked, and given its name. A folder that isn't there (a drive not plugged in) is never made: the
+ * backup fails, saying so, and the backups already there are untouched.
+ *
+ * Older backups are removed only once a new one is in place, and only the ones this computer wrote for this project
+ * to that folder and recorded (BackupRecord.files), each still the very file it wrote (its SHA-256, checked just
+ * before it goes): anything else in the folder is never touched.
+ *
+ * No electron import: the record's file is passed in, so this is tested on its own.
+ */
+import { createHash, randomBytes } from 'node:crypto';
+import { createReadStream, promises as fs } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
+import { slugify } from '@shared/routes';
+import { zipDirectory } from '../zip';
+import { extractEntries, isLocalState, readProjectZip } from '../unzip';
+import { coreValidation } from '../../pipeline/validate';
+import { readProject } from './documents';
+import { atomicWrite, syncDir } from './fsutil';
+import { FATAL_CODES } from './session-shared';
+
+/** One backup this computer wrote and recorded: the folder it went to, its name there, its size and its SHA-256. */
+export interface BackupFile {
+  folder: string;
+  name: string;
+  size: number;
+  sha256: string;
+  at: number;
+}
+
+/** The automatic backups of one project on this computer (its folder and ID: backupKey). */
+export interface BackupRecord {
+  /** Where backups go now; null once they are turned off (the backups written stay recorded, so they are still counted). */
+  folder: string | null;
+  intervalHours: number;
+  keep: number;
+  /** When the last backup to `folder` was written and checked. */
+  lastAt: number | null;
+  /** The last try's failure, while it is the latest outcome. */
+  failure: { message: string; at: number } | null;
+  /** Why older backups couldn't be removed after the last one. */
+  pruneProblem: string | null;
+  /** Saved or published since the last backup began, whether or not the project has closed since. */
+  pending: boolean;
+  /** Every backup written and not removed, to whichever folder, oldest first. */
+  files: BackupFile[];
+}
+
+/** The backups recorded in `folder`. */
+export const filesIn = (r: Pick<BackupRecord, 'files'>, folder: string | null) =>
+  folder === null ? [] : r.files.filter((f) => f.folder === folder);
+
+/** The name a backup ZIP is given: the site's, when it was made (UTC) and a few random letters, so two never collide. */
+export function backupName(siteName: string, at: Date, random = randomBytes(3).toString('hex')): string {
+  const stamp = at
+    .toISOString()
+    .replace(/\.\d+Z$/, 'Z')
+    .replace(/:/g, '-');
+  return `${backupPrefix(siteName)}${stamp}-${random}.zip`;
+}
+
+/** What every backup of a site starts with. */
+export const backupPrefix = (siteName: string) => `${slugify(siteName) || 'website'}-backup-`;
+
+/** Why the folder can't take a backup, in words a person can act on; null when it can. Never makes the folder. */
+export async function folderProblem(folder: string): Promise<string | null> {
+  try {
+    const st = await fs.stat(folder);
+    if (!st.isDirectory()) return `${folder} is not a folder. Choose another backup folder.`;
+    await fs.access(folder, fs.constants.W_OK);
+    return null;
+  } catch (e) {
+    return reachProblem(folder, e);
+  }
+}
+
+/** What a failure to reach or write the backup folder says. */
+export function reachProblem(folder: string, e: unknown): string {
+  const code = (e as NodeJS.ErrnoException)?.code;
+  if (code === 'ENOENT' || code === 'ENOTDIR')
+    return `The backup folder ${folder} can’t be found. Connect the drive it is on, or choose another folder.`;
+  if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS')
+    return `SiteOrigin Builder can’t write to the backup folder ${folder}. Choose another folder.`;
+  if (code === 'ENOSPC') return `The backup folder ${folder} is full. Free up some space or choose another folder.`;
+  return `The backup couldn’t be written to ${folder}: ${(e as Error)?.message ?? String(e)}`;
+}
+
+/**
+ * Whether `file` holds the bytes recorded (by SHA-256) and is still the file they were read from: read through one open
+ * file, then the name checked to lead to that same file, so a file put in its place meanwhile is never taken for it.
+ */
+async function sameFile(file: string, digest: string): Promise<boolean> {
+  const handle = await fs.open(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
+  try {
+    const opened = await handle.stat();
+    if (!opened.isFile()) return false;
+    const h = createHash('sha256');
+    for await (const chunk of handle.createReadStream({ autoClose: false })) h.update(chunk as Buffer);
+    if (h.digest('hex') !== digest) return false;
+    const now = await fs.lstat(file);
+    return now.isFile() && now.dev === opened.dev && now.ino === opened.ino && now.size === opened.size;
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
+ * Whether anything of the project at `source` changed since `since` (ms since the epoch), as far as the copy of it at
+ * `copy` shows: a file or folder the copy holds that the project no longer has, or one written since. A file a writer
+ * changed while the copy was being made has a later time, whichever writer it was.
+ */
+export async function changedDuringCopy(source: string, copy: string, since: number, rel = ''): Promise<boolean> {
+  for (const e of await fs.readdir(join(copy, rel), { withFileTypes: true })) {
+    const inner = rel ? join(rel, e.name) : e.name;
+    const st = await fs.lstat(join(source, inner)).catch(() => null);
+    if (!st || st.mtimeMs >= since || st.ctimeMs >= since) return true;
+    if (e.isDirectory() && (await changedDuringCopy(source, copy, since, inner))) return true;
+  }
+  // A file added to a folder since changes the folder's time.
+  const top = await fs.lstat(join(source, rel)).catch(() => null);
+  return !top || top.mtimeMs >= since;
+}
+
+export async function sha256(file: string): Promise<string> {
+  const h = createHash('sha256');
+  for await (const chunk of createReadStream(file)) h.update(chunk as Buffer);
+  return h.digest('hex');
+}
+
+/** Remove, at any depth, what opening a project ZIP file leaves out as another computer's own (isLocalState). */
+async function removeLocalState(root: string, rel = ''): Promise<void> {
+  for (const e of await fs.readdir(join(root, rel), { withFileTypes: true })) {
+    const inner = rel ? `${rel}/${e.name}` : e.name;
+    if (isLocalState(inner)) await fs.rm(join(root, inner), { recursive: true, force: true });
+    else if (e.isDirectory()) await removeLocalState(root, inner);
+  }
+}
+
+/**
+ * Whether the project unpacked at `dir` opens as File › Open Project would open it: its documents read, its generated
+ * files' manifest read, and none of the problems that stop a project with inconsistent documents from opening.
+ */
+async function checkOpens(dir: string): Promise<void> {
+  const { state } = await readProject(dir);
+  const manifest = await fs.readFile(join(dir, 'siteorigin', 'generated-manifest.json'), 'utf8').catch(() => null);
+  // Empty or absent, opening starts from none; otherwise it takes what it parses as the generated files' record.
+  if (manifest) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(manifest);
+    } catch {
+      parsed = undefined;
+    }
+    const files = (parsed as { files?: unknown } | null)?.files;
+    if (parsed !== null && (typeof parsed !== 'object' || !files || typeof files !== 'object' || Array.isArray(files)))
+      throw new Error(
+        'siteorigin/generated-manifest.json is damaged, so the backup wouldn’t open. Open Project health to repair the project.'
+      );
+  }
+  const fatal = coreValidation(state).core.filter((d) => d.severity === 'error' && FATAL_CODES.has(d.code));
+  if (fatal.length)
+    throw new Error(
+      `The project’s documents are inconsistent, so the backup wouldn’t open: ${fatal
+        .slice(0, 2)
+        .map((d) => d.message)
+        .join(' ')}`
+    );
+}
+
+/**
+ * Make a backup of the project `capture` copies into the folder it is given, and put it in `folder` as `name`. Throws,
+ * in words a person can act on, when the copy can't be made, the ZIP doesn't read back as the project, or the folder
+ * can't take it; nothing is left in `folder` then.
+ */
+export async function writeBackup(opts: {
+  folder: string;
+  name: string;
+  capture: (dest: string) => Promise<void>;
+  signal?: AbortSignal;
+  /** Where the ZIP is made and checked first (a test's folder); the system's temporary folder otherwise. */
+  scratch?: string;
+  /** Throws to stop the ZIP going into the folder, just before it would (the folder no longer fit for it). */
+  beforeWrite?: () => Promise<void>;
+}): Promise<BackupFile & { synced: boolean }> {
+  const { folder, name, signal } = opts;
+  const before = await folderProblem(folder);
+  if (before) throw new Error(before);
+  const staging = await fs.mkdtemp(join(opts.scratch ?? tmpdir(), 'siteorigin-backup-'));
+  try {
+    const project = join(staging, 'project');
+    await fs.mkdir(project);
+    await opts.capture(project);
+    signal?.throwIfAborted();
+    // Nothing opening the ZIP file would leave out goes in: a vendored checkout's own Git history and remotes, say.
+    await removeLocalState(project);
+    const zip = join(staging, name);
+    const root =
+      name
+        .replace(/\.zip$/, '')
+        .replace(/[^\w.-]/g, '-')
+        .replace(/^[^\w]+/, '') || 'project';
+    await zipDirectory(project, zip, root, undefined, () => signal?.throwIfAborted());
+    // Read back as opening the ZIP file would, every file of it unpacked and checked, then the project read.
+    const read = await readProjectZip(zip);
+    if (read.kind !== 'project') throw new Error('The backup ZIP file didn’t read back as a project, so it wasn’t kept.');
+    const check = join(staging, 'check');
+    await fs.mkdir(check);
+    await extractEntries(zip, read.entries, read.root, check, signal);
+    await checkOpens(check);
+    signal?.throwIfAborted();
+    const digest = await sha256(zip);
+    // Into the folder under a name no backup has, then compared with what was checked, then named.
+    // The folder as it is now, just before anything goes in it.
+    await opts.beforeWrite?.();
+    const tmp = join(folder, `.${name}.${randomBytes(4).toString('hex')}.partial`);
+    const final = join(folder, name);
+    try {
+      await fs.copyFile(zip, tmp, fs.constants.COPYFILE_EXCL);
+      // On the drive, not in its cache, before it counts: older backups are removed once it does.
+      const written = await fs.open(tmp, 'r+');
+      try {
+        await written.sync();
+      } finally {
+        await written.close();
+      }
+      if ((await sha256(tmp)) !== digest)
+        throw new Error(`The backup written to ${folder} didn’t match the one checked, so it wasn’t kept.`);
+      signal?.throwIfAborted();
+      // Never over a file already there.
+      if (
+        await fs.lstat(final).then(
+          () => true,
+          () => false
+        )
+      )
+        throw new Error(`${final} is already there.`);
+      await fs.rename(tmp, final);
+    } catch (e) {
+      await fs.rm(tmp, { force: true }).catch(() => undefined);
+      // A file system's error, said for the folder; an abort or a failed check as it is.
+      if (typeof (e as NodeJS.ErrnoException)?.code === 'string' && !signal?.aborted) throw new Error(reachProblem(folder, e));
+      throw e;
+    }
+    // Its name made lasting too, where the drive can. It is in the folder whatever this says (its bytes were flushed),
+    // but older backups wait for one whose name is known to last (`synced`).
+    const synced = await syncDir(folder).then(
+      () => true,
+      () => false
+    );
+    const st = await fs.stat(final);
+    return { folder, name, size: st.size, sha256: digest, at: Date.now(), synced };
+  } finally {
+    await fs.rm(staging, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+/**
+ * Remove the oldest of the backups recorded in `folder` until `keep` are left, the others recorded (in other folders)
+ * as they are. Only plain files named as written (no folder in the name), each still the size it was written with,
+ * and, just before it goes, the very file it wrote (its SHA-256): one changed, moved or replaced since is no longer this
+ * app's to remove, and is forgotten, not removed. Stops once `signal` aborts (backups turned off or moved meanwhile).
+ * Returns every file still recorded, and why any couldn't be removed.
+ */
+export async function pruneBackups(
+  folder: string,
+  files: readonly BackupFile[],
+  keep: number,
+  signal?: AbortSignal
+): Promise<{ files: BackupFile[]; problem: string | null }> {
+  const others = files.filter((f) => f.folder !== folder);
+  const present: BackupFile[] = [];
+  for (const f of files.filter((x) => x.folder === folder).sort((a, b) => a.at - b.at)) {
+    if (basename(f.name) !== f.name || f.name.startsWith('.') || f.name.includes('\\')) continue;
+    const st = await fs.lstat(join(folder, f.name)).catch(() => null);
+    // By its size here (a cloud drive or a FAT drive may give a file another time), and by its bytes before it goes.
+    if (st?.isFile() && st.size === f.size) present.push(f);
+  }
+  const kept: BackupFile[] = [];
+  let failed = 0;
+  const over = Math.max(0, present.length - keep);
+  for (const [i, f] of present.entries()) {
+    if (i >= over || signal?.aborted) {
+      kept.push(f);
+      continue;
+    }
+    const file = join(folder, f.name);
+    try {
+      // Replaced by another file since, however alike: not this app's.
+      if (!(await sameFile(file, f.sha256))) continue;
+      if (signal?.aborted) {
+        kept.push(f);
+        continue;
+      }
+      await fs.rm(file);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') {
+        failed++;
+        kept.push(f);
+      }
+    }
+  }
+  return {
+    files: [...others, ...kept].sort((a, b) => a.at - b.at),
+    problem: failed
+      ? `${failed === 1 ? 'An older backup' : `${failed} older backups`} couldn’t be removed from ${folder}, so the folder holds more than ${keep}.`
+      : null
+  };
+}
+
+/** The record of a project's backups is kept by its ID and folder: a copy of it elsewhere has backups of its own. */
+export const backupKey = (projectId: string, dir: string) => `${projectId}\n${dir}`;
+
+/**
+ * This computer's records of every project's automatic backups, in one file of the app's own (`project-backups.json`
+ * in its data folder), never in the project: where backups go is this computer's choice, and a project synced to
+ * another computer or handed over doesn't take it along. Writes are one at a time, each of the records as they are.
+ */
+export class BackupStore {
+  /** The records as read once, then as changed: one read however many ask at once, so no change lands in a copy. */
+  private cache: Promise<Record<string, BackupRecord>> | null = null;
+  private writes: Promise<unknown> = Promise.resolve();
+
+  constructor(private readonly file: () => string) {}
+
+  private load(): Promise<Record<string, BackupRecord>> {
+    this.cache ??= fs
+      .readFile(this.file(), 'utf8')
+      .then((text) => {
+        const parsed = JSON.parse(text) as { projects?: unknown };
+        const projects = parsed && typeof parsed.projects === 'object' && parsed.projects ? parsed.projects : {};
+        return Object.fromEntries(Object.entries(projects).filter(([, r]) => validRecord(r))) as Record<string, BackupRecord>;
+      })
+      .catch(() => ({}));
+    return this.cache;
+  }
+
+  async get(key: string): Promise<BackupRecord | null> {
+    return (await this.load())[key] ?? null;
+  }
+
+  /**
+   * Change one project's record (null removes it) and write the records. A change the author asked for (`asked`) is
+   * taken only once written, so one that failed changes nothing; what a backup records is taken at once, so a backup
+   * that couldn't be recorded still counts in this app run (its time and failure pace the next try).
+   */
+  async update(
+    key: string,
+    change: (r: BackupRecord | null) => BackupRecord | null,
+    opts: { asked?: boolean } = {}
+  ): Promise<BackupRecord | null> {
+    const run = this.writes.then(async () => {
+      const all = await this.load();
+      const next = change(all[key] ?? null);
+      const after = { ...all };
+      if (next) after[key] = next;
+      else delete after[key];
+      const take = () => {
+        if (next) all[key] = next;
+        else delete all[key];
+      };
+      if (!opts.asked) take();
+      await atomicWrite(this.file(), JSON.stringify({ projects: after }, null, 2), { mode: 0o600 });
+      if (opts.asked) take();
+      return next;
+    });
+    this.writes = run.catch(() => undefined);
+    return run;
+  }
+}
+
+function validRecord(r: unknown): r is BackupRecord {
+  const x = r as BackupRecord;
+  return (
+    !!x &&
+    (typeof x.folder === 'string' || x.folder === null) &&
+    typeof x.intervalHours === 'number' &&
+    typeof x.keep === 'number' &&
+    typeof x.pending === 'boolean' &&
+    Array.isArray(x.files) &&
+    x.files.every(
+      (f) =>
+        f &&
+        typeof f.folder === 'string' &&
+        typeof f.name === 'string' &&
+        typeof f.size === 'number' &&
+        typeof f.sha256 === 'string' &&
+        typeof f.at === 'number'
+    )
+  );
+}

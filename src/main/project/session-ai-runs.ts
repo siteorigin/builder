@@ -321,89 +321,100 @@ export function writeRunFiles(
   allowed: () => boolean = () => true,
   refused?: () => Promise<string | null>
 ): Promise<{ ok: true } | { ok: false; message: string; conflict?: string; written?: string[] }> {
-  return session.serialize(async () => {
-    const run = session.activeRun;
-    if (!run || run.id !== runId) return { ok: false, message: 'That AI request is no longer running.' };
-    if (session.unsettled) return { ok: false, message: UNSETTLED };
-    if (!(await session.stillOwner())) return { ok: false, message: session.readOnly?.reason ?? LOCK_UNCHECKED };
-    if (session.readOnly) return { ok: false, message: session.readOnly.reason };
-    // The site's own server code is never content (#2407): Content mode keeps every file the run would write as it is.
-    if (contentModeOn(session.state))
-      return { ok: false, message: `The site’s API endpoints and their settings are part of how it is built. ${CONTENT_MODE_UNLOCK}` };
-    if (!changes.length || new Set(changes.map((c) => c.path)).size !== changes.length)
-      return { ok: false, message: 'Name each file to change once.' };
-    if (refused && !allowed()) return { ok: false, message: 'API endpoints can no longer be changed from this request.' };
-    const no = await refused?.().catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
-    if (no) return { ok: false, message: no };
-    for (const c of changes) {
-      if (!isRunFile(c.path)) return { ok: false, message: `${String(c.path)} is not a file an AI request may change.` };
-      if (c.next !== null && Buffer.byteLength(c.next) > MAX_ENDPOINT_BYTES)
-        return { ok: false, message: `${c.path} can be at most ${MAX_ENDPOINT_BYTES / 1024} KB.` };
-      const kept = run.files.get(c.path);
-      if (kept && kept.after !== c.expected)
+  // Files besides the documents changed, which no 'changed' event tells: the project's automatic backup follows them
+  // (#5514). Said when some were written, and when it stopped part way.
+  const told = <T extends { ok: boolean; written?: string[] }>(r: T): T => {
+    if (r.ok || r.written?.length) session.emit('run-files-written');
+    return r;
+  };
+  return session
+    .serialize(async () => {
+      const run = session.activeRun;
+      if (!run || run.id !== runId) return { ok: false, message: 'That AI request is no longer running.' };
+      if (session.unsettled) return { ok: false, message: UNSETTLED };
+      if (!(await session.stillOwner())) return { ok: false, message: session.readOnly?.reason ?? LOCK_UNCHECKED };
+      if (session.readOnly) return { ok: false, message: session.readOnly.reason };
+      // The site's own server code is never content (#2407): Content mode keeps every file the run would write as it is.
+      if (contentModeOn(session.state))
+        return { ok: false, message: `The site’s API endpoints and their settings are part of how it is built. ${CONTENT_MODE_UNLOCK}` };
+      if (!changes.length || new Set(changes.map((c) => c.path)).size !== changes.length)
+        return { ok: false, message: 'Name each file to change once.' };
+      if (refused && !allowed()) return { ok: false, message: 'API endpoints can no longer be changed from this request.' };
+      const no = await refused?.().catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
+      if (no) return { ok: false, message: no };
+      for (const c of changes) {
+        if (!isRunFile(c.path)) return { ok: false, message: `${String(c.path)} is not a file an AI request may change.` };
+        if (c.next !== null && Buffer.byteLength(c.next) > MAX_ENDPOINT_BYTES)
+          return { ok: false, message: `${c.path} can be at most ${MAX_ENDPOINT_BYTES / 1024} KB.` };
+        const kept = run.files.get(c.path);
+        if (kept && kept.after !== c.expected)
+          return {
+            ok: false,
+            conflict: c.path,
+            message: `${c.path} was changed outside this request since it wrote it, so this request leaves it as it is now.`
+          };
+        let disk: string | null;
+        try {
+          disk = await readRunFile(session.dir, c.path);
+        } catch (e) {
+          return { ok: false, message: (e as Error).message };
+        }
+        if (disk !== c.expected)
+          return { ok: false, conflict: c.path, message: `${c.path} changed outside SiteOrigin Builder since it was read. Read it again.` };
+      }
+      if (!allowed()) return { ok: false, message: 'API endpoints can no longer be changed from this request.' };
+      // Each new version stored and named in the marker as the run's before any file takes it. What the run held of each
+      // before is kept, to be put back for any that is then not written.
+      const was = new Map(
+        changes.map((c) => [
+          c.path,
+          run.files.has(c.path) ? { ...run.files.get(c.path)!, written: new Set(run.files.get(c.path)!.written) } : null
+        ])
+      );
+      const unwritten = async (left: typeof changes) => {
+        for (const c of left) {
+          const prior = was.get(c.path);
+          if (prior) run.files.set(c.path, prior);
+          else run.files.delete(c.path);
+        }
+        await session.writeRunMarker();
+      };
+      for (const c of changes) {
+        const f = run.files.get(c.path) ?? { before: c.expected, after: c.expected, written: new Set<string | null>() };
+        if (c.next !== null) await session.putBlob(c.next);
+        f.written.add(runFileHash(c.next));
+        f.after = c.next;
+        run.files.set(c.path, f);
+      }
+      await session.writeRunMarker();
+      for (const [i, c] of changes.entries()) {
+        let put: boolean;
+        try {
+          put = allowed() && (await putRunFile(session.dir, c.path, runFileHash(c.expected), c.next, allowed));
+        } catch (e) {
+          // This one may have been written: the marker keeps it. Those after it never were.
+          await unwritten(changes.slice(i + 1));
+          throw e;
+        }
+        if (put) continue;
+        // Changed in the moment before it was replaced (or the run may no longer write): it keeps what it holds, as do
+        // the files after it, never written, and the marker says so.
+        await unwritten(changes.slice(i));
+        const written = i ? { written: changes.slice(0, i).map((w) => w.path) } : {};
+        if (!allowed()) return { ok: false, message: 'API endpoints can no longer be changed from this request.', ...written };
         return {
           ok: false,
           conflict: c.path,
-          message: `${c.path} was changed outside this request since it wrote it, so this request leaves it as it is now.`
+          message: `${c.path} changed outside SiteOrigin Builder as it was being saved. Read it again.`,
+          ...written
         };
-      let disk: string | null;
-      try {
-        disk = await readRunFile(session.dir, c.path);
-      } catch (e) {
-        return { ok: false, message: (e as Error).message };
       }
-      if (disk !== c.expected)
-        return { ok: false, conflict: c.path, message: `${c.path} changed outside SiteOrigin Builder since it was read. Read it again.` };
-    }
-    if (!allowed()) return { ok: false, message: 'API endpoints can no longer be changed from this request.' };
-    // Each new version stored and named in the marker as the run's before any file takes it. What the run held of each
-    // before is kept, to be put back for any that is then not written.
-    const was = new Map(
-      changes.map((c) => [
-        c.path,
-        run.files.has(c.path) ? { ...run.files.get(c.path)!, written: new Set(run.files.get(c.path)!.written) } : null
-      ])
-    );
-    const unwritten = async (left: typeof changes) => {
-      for (const c of left) {
-        const prior = was.get(c.path);
-        if (prior) run.files.set(c.path, prior);
-        else run.files.delete(c.path);
-      }
-      await session.writeRunMarker();
-    };
-    for (const c of changes) {
-      const f = run.files.get(c.path) ?? { before: c.expected, after: c.expected, written: new Set<string | null>() };
-      if (c.next !== null) await session.putBlob(c.next);
-      f.written.add(runFileHash(c.next));
-      f.after = c.next;
-      run.files.set(c.path, f);
-    }
-    await session.writeRunMarker();
-    for (const [i, c] of changes.entries()) {
-      let put: boolean;
-      try {
-        put = allowed() && (await putRunFile(session.dir, c.path, runFileHash(c.expected), c.next, allowed));
-      } catch (e) {
-        // This one may have been written: the marker keeps it. Those after it never were.
-        await unwritten(changes.slice(i + 1));
-        throw e;
-      }
-      if (put) continue;
-      // Changed in the moment before it was replaced (or the run may no longer write): it keeps what it holds, as do
-      // the files after it, never written, and the marker says so.
-      await unwritten(changes.slice(i));
-      const written = i ? { written: changes.slice(0, i).map((w) => w.path) } : {};
-      if (!allowed()) return { ok: false, message: 'API endpoints can no longer be changed from this request.', ...written };
-      return {
-        ok: false,
-        conflict: c.path,
-        message: `${c.path} changed outside SiteOrigin Builder as it was being saved. Read it again.`,
-        ...written
-      };
-    }
-    return { ok: true };
-  });
+      return { ok: true };
+    })
+    .then(told, (e: unknown) => {
+      session.emit('run-files-written');
+      throw e;
+    });
 }
 
 /**

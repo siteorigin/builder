@@ -84,6 +84,8 @@ import { PerformanceReadiness, performanceWarnings } from './Performance';
 import { SampleContent } from './SampleContent';
 import { PackagesGroup } from './Packages';
 import { SavedCopies } from './SavedCopies';
+import { BackupStatusLine } from '../BackupSettings';
+import { backupSummary, type BackupStatus } from '@shared/backup';
 import { MissingTheme } from './MissingTheme';
 import { TurnedOffRules } from './HealthRules';
 import { UnusedStyles } from './UnusedStyles';
@@ -857,6 +859,7 @@ export function HealthModal() {
   const showJumps = dests.length > 1 || (!!lone && lone.count !== null && !['problems', 'warnings', 'review'].includes(lone.key));
   const references = [
     ...jumpsAfter.filter((j) => j.count !== 0),
+    ...(snap?.backup && !snap.backup.checking && !role ? [{ key: 'backup', label: 'Backup', count: null }] : []),
     ...(toolsFailed ? [] : [{ key: 'tools', label: 'Website tools', count: null }])
   ];
   const jumpTo = (key: string) => {
@@ -1777,6 +1780,14 @@ export function HealthModal() {
         )}
         {/* Kept mounted with no copies: one just taken off the list keeps its Undo in its place. */}
         <SavedCopies copies={saved} state={st} dir={snap.dir} readOnly={readOnly} />
+        {/* Whether the editable project has a copy off this computer (#5514): this computer's own, never a guest's. */}
+        {snap.backup && !snap.backup.checking && !role && (
+          <HealthGroup title="Backup" tone={backupTone(snap.backup)} anchor="backup">
+            <li className="health-row backup-row">
+              <BackupStatusLine status={snap.backup} onOpenSettings={() => setState({ modal: null })} />
+            </li>
+          </HealthGroup>
+        )}
         {!toolsFailed && (
           <HealthGroup title="Website tools" tone="quiet" anchor="tools">
             <HealthRow
@@ -1805,4 +1816,10 @@ export function HealthModal() {
       </div>
     </Modal>
   );
+}
+
+/** The Backup group's face: quiet once a copy is kept off this computer, a warning otherwise. */
+function backupTone(status: BackupStatus): 'danger' | 'warn' | 'quiet' {
+  const tone = backupSummary(status).tone;
+  return tone === 'ok' ? 'quiet' : tone;
 }

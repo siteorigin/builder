@@ -2849,6 +2849,8 @@ export class ProjectLifecycle {
     this.context.remote.leave();
     const opening = `${session.dir}#${++this.openings}`;
     this.workspaceKey = opening;
+    // Its backups (#5514): what it has off this computer is looked at, and the next automatic backup planned.
+    void this.peers.backups.attach(session, opening).catch(() => undefined);
     // Another opening: the editor is sent it whole, never as a change from the project before.
     this.peers.snapshots.forgetEditorCopy();
     // Project health's advice of the whole site is worked out once its preview's server is forked (#4397), unless no
@@ -2964,6 +2966,8 @@ export class ProjectLifecycle {
       }
       if (!session.readOnly && pinKey() !== listedPin) recordPin();
       this.filesChangedAt = Date.now();
+      // Saved: an automatic backup follows once it is due (#5514).
+      if (ev.changedDocs.length || ev.changedFiles.length) this.peers.backups.changed(session);
       if (this.stage) this.syncStage(session);
       else this.notifyPreview(ev.revision);
       this.peers.snapshots.broadcast();
@@ -2984,6 +2988,8 @@ export class ProjectLifecycle {
     session.on('ai-turn', (turn: AiTurnCommitted) => {
       if (this.context.session === session && this.workspaceKey) this.context.turnCaptures.add(this.workspaceKey, turn);
     });
+    // The files an AI request writes besides the documents (its API endpoints) are owed a backup too.
+    session.on('run-files-written', () => this.peers.backups.changed(session));
     session.on('history', () => {
       this.peers.snapshots.broadcast();
       // An AI request that ended lets the copies it held off be given (ProjectSession.fillCopies waits for it).
@@ -3025,7 +3031,10 @@ export class ProjectLifecycle {
     // variable declarations only as it starts. The endpoints themselves reach it as any edit does.
     session.on('run-files', (paths: string[]) => {
       // They change what the website downloads, even when the step's own documents were only Project health's rules.
-      if (paths.length) this.changeEpochs.set(session, (this.changeEpochs.get(session) ?? 0) + 1);
+      if (paths.length) {
+        this.changeEpochs.set(session, (this.changeEpochs.get(session) ?? 0) + 1);
+        this.peers.backups.changed(session);
+      }
       if (this.context.session === session && paths.some((p) => p === ENV_NAMES_FILE || p === ENV_DECLARATIONS_FILE))
         this.peers.endpoints.restartForEnvironment(session);
     });
@@ -6359,6 +6368,8 @@ export class ProjectLifecycle {
     // From here preview work still under way finds the project gone and starts nothing; an install into the folder is
     // cancelled. Close waits for that work (a copy being made, a removal) before letting the lock go.
     if (this.context.session === s) this.context.session = null;
+    // No backup is made of it from here, and one being made is called off (its copy of the files is already done).
+    this.peers.backups.detach(s);
     if (this.peers.hosting.formerOffer?.s === s) this.peers.hosting.formerOffer = null;
     // Its notes go with it: a change to them still being made ends as it would, but tells nobody (noteChange).
     if (this.peers.notes.notesStore?.session === s) this.peers.notes.notesStore = null;
