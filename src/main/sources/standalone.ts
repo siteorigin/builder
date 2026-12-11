@@ -634,7 +634,13 @@ async function dueHeldFiles(dir: string, live: ProjectState, site: ReadonlyMap<s
     );
   for (const file of [...named, ...kept].sort()) {
     if (!isLibraryPath(file)) continue;
-    const there = await fs.lstat(await inside(dir, file)).catch(() => null);
+    // A place outside the project (through a link): only a file the website needs stops the run.
+    const at = await inside(dir, file).catch((e: unknown) => {
+      if (named.has(file)) throw e;
+      return null;
+    });
+    if (at === null) continue;
+    const there = await fs.lstat(at).catch(() => null);
     // Something else in its place: the website can't load it, and only a file it needs stops the run.
     if (there) {
       if (!there.isFile() && named.has(file)) throw missing(file);

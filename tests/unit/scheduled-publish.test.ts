@@ -396,6 +396,8 @@ describe('which library files a website uses', () => {
     expect(used({ 'src/routes/+page.svelte': '<img src="/assets/pot-77777777-640.avif">' })).toEqual([
       'static/assets/pot-77777777-640.avif'
     ]);
+    // A name as part of a longer one loads nothing.
+    expect(used({ 'src/routes/+page.svelte': '<img src="/assets/pot-77777777.webp.png"> prefix-pot-77777777.webp' })).toEqual([]);
     // A file's name spelled on its own, as code of the author's may put an address together from it.
     expect(used({ 'src/lib/Photo.svelte': "<img src={`/assets/${'pot-77777777.webp'}`}>" })).toEqual(['static/assets/pot-77777777.webp']);
     delete site.assets.assets.pot;
