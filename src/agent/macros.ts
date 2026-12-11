@@ -6,6 +6,7 @@
 import { axesOf, findVariant, variantOptions } from '@shared/variants';
 import { propBindingValue } from '@shared/bindings';
 import { z } from 'zod';
+import { fixedJsonSchema } from './schema-cache';
 import type {
   ComponentDefinition,
   GraphNode,
@@ -1970,8 +1971,7 @@ export function focusedListing(state: ProjectState, def: ComponentDefinition): C
 
 /** The page's structured data as a JSON schema, for the tool schema built by hand. */
 function structuredDataSchema(): JsonSchema {
-  const schema = z.toJSONSchema(STRUCTURED_DATA_PATCH_BRIEF, { unrepresentable: 'any', io: 'input' }) as JsonSchema;
-  delete schema.$schema;
+  const schema = fixedJsonSchema(STRUCTURED_DATA_PATCH_BRIEF, { unrepresentable: 'any', io: 'input' }) as JsonSchema;
   return { ...schema, description: STRUCTURED_DATA_DESCRIPTION };
 }
 
