@@ -670,7 +670,8 @@ describe('a Node.js server with password protected pages', () => {
     const out = pagesBuild();
     expect(await folderGuardedRoutes(out)).toBeNull();
     await protectNodeServer(out, '/shop', publicState(), await record(), ['/about/']);
-    expect(await folderGuardedRoutes(out)).toEqual(['/about/']);
+    // Under the base path it was built with: a server built under another guards other addresses.
+    expect(await folderGuardedRoutes(out)).toEqual(['/shop/about/']);
     const whole = nodeBuild();
     await protectNodeServer(whole, '/shop', state(), await record());
     expect(await folderGuardedRoutes(whole)).toBe('all');

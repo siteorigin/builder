@@ -2526,7 +2526,10 @@ export function protectedPageDiagnostics(state: ProjectState, host?: HostingProv
       out.push({
         severity: 'warning',
         code: PAGE_PASSWORD_CODE,
-        message: `“${page.title || page.route}” asks for a password, but its version in another language, “${other.title || other.route}”, doesn’t, so anyone can read that one. Turn on Require a password for it too.`,
+        message:
+          other.id === live.site.homePageId
+            ? `“${page.title || page.route}” asks for a password, but its version in another language, “${other.title || other.route}”, is the Home page, which can’t ask for one, so anyone can read it there.`
+            : `“${page.title || page.route}” asks for a password, but its version in another language, “${other.title || other.route}”, doesn’t, so anyone can read that one. Turn on Require a password for it too.`,
         owner: { kind: 'page', id: other.id }
       });
     }
@@ -2536,8 +2539,8 @@ export function protectedPageDiagnostics(state: ProjectState, host?: HostingProv
     if (!group) continue;
     for (const other of Object.values(live.collections ?? {})) {
       const o = other?.settings;
+      // A version without pages of its own counts too: public pages' lists show its entries.
       if (!o || o.id === settings.id || o.translationGroup !== group || collectionProtected(o)) continue;
-      if (!hasDetailPages(o) && !hasArchivePages(o)) continue;
       out.push({
         severity: 'warning',
         code: PAGE_PASSWORD_CODE,

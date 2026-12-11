@@ -310,7 +310,7 @@ export async function protectNodeServer(
   const lock = lockPageHtml(state, base, notFound, routes ? 'page' : 'site');
   // Only some pages protected (#5515): the rest of the site is served as adapter-node serves it, and the gate guards
   // those pages' addresses and the scripts their words are built into. Otherwise only the lock page's own files are open.
-  const guard = routes ? { routes: [...routes], files: await guardedClientFiles(out, mount, routes) } : null;
+  const guard: RouteGuard | null = routes ? { base, routes: [...routes], files: await guardedClientFiles(out, mount, routes) } : null;
   const files = guard
     ? []
     : await lockPageFiles([join(out, 'client', ...mount), join(out, 'prerendered', ...mount)], base, lock, unexpected);
@@ -324,6 +324,8 @@ export async function protectNodeServer(
 
 /** What the gate guards while only some pages are protected (#5515): their routes, and their pages' own client files. */
 export interface RouteGuard {
+  /** The base path the site was built under ("/shop", or ""): what folderGuardedRoutes puts before each route. */
+  base: string;
   /** The protected routes ("/wholesale/"), each guarded at every address it is served at. */
   routes: string[];
   /** Files under the base path ("_app/immutable/nodes/3.abc.js") that hold a protected page's words. */
@@ -809,8 +811,9 @@ export async function unlockedAddress(
 
 /**
  * What the Node.js server in the folder `dir` already asks the password for, from the gate written into it: `'all'`
- * for a Password protected site's, the protected pages' routes for one that protects some (#5515), and null for a
- * folder whose server asks for none (or that holds no server, or one that can't be read).
+ * for a Password protected site's, the paths of the protected pages for one that protects some (#5515), each route
+ * under the base path it was built with ("/shop/wholesale/"), and null for a folder whose server asks for none (or
+ * that holds no server, or one that can't be read).
  */
 export async function folderGuardedRoutes(dir: string): Promise<'all' | string[] | null> {
   const text = await fs.readFile(join(dir, 'adapter-node.js'), 'utf8').catch(() => null);
@@ -820,7 +823,9 @@ export async function folderGuardedRoutes(dir: string): Promise<'all' | string[]
   const line = /^const GUARD = (.*);$/m.exec(text)?.[1];
   try {
     const guard = line ? (JSON.parse(line) as Partial<RouteGuard> | null) : null;
-    return Array.isArray(guard?.routes) ? guard.routes.filter((r): r is string => typeof r === 'string') : null;
+    if (!Array.isArray(guard?.routes) || typeof guard.base !== 'string') return null;
+    const base = guard.base;
+    return guard.routes.filter((r): r is string => typeof r === 'string').map((r) => `${base}${r}`);
   } catch {
     return null;
   }

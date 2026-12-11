@@ -3177,11 +3177,14 @@ export class ExportCoordinator {
         message: `Password protected is on, and this folder’s _redirects has a rule that shows one address’s content at another (${keptRewrite.trim()}), which could show a page or file without the password on Cloudflare Pages. Choose a new folder for the website, or remove the rule, then export again.`,
         warnings: warnings()
       };
+    // The server already in the folder asks for the password everywhere: one that protects only some pages (#5515)
+    // keeps sending the rest as they are while it runs, a list of a protected collection's posts on Home included.
     if (
       locked &&
       node &&
       opts.update &&
-      !['adapter-node.js', 'server', 'prerendered', 'client', PASSWORD_CONFIG_FILE].every((name) => existsSync(join(dest, name)))
+      (!['adapter-node.js', 'server', 'prerendered', 'client', PASSWORD_CONFIG_FILE].every((name) => existsSync(join(dest, name))) ||
+        (await folderGuardedRoutes(dest)) !== 'all')
     )
       return {
         ok: false,
@@ -3198,7 +3201,8 @@ export class ExportCoordinator {
       )
         ? await folderGuardedRoutes(dest)
         : null;
-      const covered = before === 'all' || (before !== null && pagesGuarded.every((route) => before.includes(route)));
+      // Compared by path, base path and all: a server built under another one guards other addresses.
+      const covered = before === 'all' || (before !== null && pagesGuarded.every((route) => before.includes(`${basePath(live)}${route}`)));
       if (!covered)
         return {
           ok: false,
