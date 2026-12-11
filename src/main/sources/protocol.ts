@@ -547,22 +547,39 @@ export function unsignedUrl(url: string, depth = 0): string | null {
   return changed ? `${read.base}${kept.length ? `?${kept.join('')}` : ''}${read.rest}` : null;
 }
 
+/** Whether an address is one Airtable signs in its path that names a file: its bare origin names none, and hides nothing. */
+const signsAFile = (u: string) => pathSigned(u) && !/^(?:https?:)?\/\/[^/?#]*\/?$/i.test(u);
+
 /**
  * An address with each Airtable-signed address given whole as one of its query's values (a picture service's `?url=`,
  * as it is or encoded) in its stand-in (PATH_SIGNED_STAND_IN), every other part as it was written; or null when it
- * gives none. Read NESTED_DEPTH addresses deep, as unsignedUrl reads them.
+ * gives none. Its fragment is read as a query too (a single-page app's `#/image?url=`). Read NESTED_DEPTH addresses
+ * deep, as unsignedUrl reads them.
  */
 function withoutNestedPathSigned(url: string, depth = 0): string | null {
+  if (depth >= NESTED_DEPTH) return null;
+  const hashAt = url.search(/(?<!&)#/);
+  const head = hashAt < 0 ? url : url.slice(0, hashAt);
+  const frag = hashAt < 0 ? null : url.slice(hashAt + 1);
+  const headOut = nestedInQuery(head, depth);
+  const fragOut =
+    frag === null ? null : frag.includes('?') ? nestedInQuery(frag, depth) : (nestedInQuery(`?${frag}`, depth)?.slice(1) ?? null);
+  if (headOut === null && fragOut === null) return null;
+  return `${headOut ?? head}${frag === null ? '' : `#${fragOut ?? frag}`}`;
+}
+
+/** withoutNestedPathSigned for an address with no fragment. */
+function nestedInQuery(url: string, depth: number): string | null {
   const read = signedQuery(url);
-  if (!read || depth >= NESTED_DEPTH) return null;
+  if (!read) return null;
   let changed = false;
   const parts = read.parts.map((p) => {
-    let value = paramValue(p);
+    let value = paramValue(p).trim();
     // One encoded twice is read as the address it names, and written back encoded twice.
     const twice = /^(?:https?%3A)?%2F%2F/i.test(value);
-    if (twice) value = paramValue(`=${value}`);
+    if (twice) value = paramValue(`=${value}`).trim();
     if (!/^(?:https?:)?\/\//i.test(value)) return p;
-    const inner = pathSigned(value) ? PATH_SIGNED_STAND_IN : withoutNestedPathSigned(value, depth + 1);
+    const inner = signsAFile(value) ? PATH_SIGNED_STAND_IN : withoutNestedPathSigned(value, depth + 1);
     if (inner === null) return p;
     changed = true;
     const once = encodeURIComponent(inner.replace(LONE_SURROGATE, '\uFFFD'));
@@ -604,13 +621,15 @@ export function unsignedText(text: string, paths = true): string {
   // one given inside another, unless `paths` is false (a picture's own ID, which the stand-in would make every such
   // picture's).
   const clean = (u: string) => {
-    if (paths && pathSigned(u)) return PATH_SIGNED_STAND_IN;
+    if (paths && signsAFile(u)) return PATH_SIGNED_STAND_IN;
     const unsigned = unsignedUrl(u) ?? u;
     return paths ? (withoutNestedPathSigned(unsigned) ?? unsigned) : unsigned;
   };
   const whole = WHOLE_ADDRESS.exec(text);
   const unsigned = whole ? `${whole[1] ?? ''}${clean(whole[2])}` : text;
-  return unsigned.replace(URL_IN_TEXT, (found) => {
+  return unsigned.replace(URL_IN_TEXT, (found, at: number, all: string) => {
+    // `//` straight after a word or a bracket closed is part of a path (`/archive(2026)//…`), never an address's start.
+    if (found.startsWith('//') && at > 0 && /[\w)\]}%~.-]/.test(all[at - 1])) return found;
     // The punctuation that ends a sentence after an address is the sentence's, never the address's: read from the end.
     let cut = found.length;
     while (cut > 0 && '.,;:!?'.includes(found[cut - 1])) cut--;
@@ -622,7 +641,8 @@ export function unsignedText(text: string, paths = true): string {
  * Whether text holds an address Airtable signs in its path, whole or inside another (what unsignedText puts its
  * stand-in in place of): what no record's ID may be, the stand-in being every such address's.
  */
-export const holdsPathSigned = (text: string): boolean => unsignedText(text) !== unsignedText(text, false);
+export const holdsPathSigned = (text: string): boolean =>
+  /airtableusercontent/i.test(text) && unsignedText(text) !== unsignedText(text, false);
 
 /**
  * `v` (what a Test or the assistant is shown) with every signed web address in its text and its keys without its

@@ -103,6 +103,11 @@ const isAttachment = (x: unknown): boolean =>
 
 /** When a record was made, as Airtable writes it: an ISO date and time. */
 const CREATED = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
+/** Whether a timestamp names a real moment: 31 February is none, though a date read would roll it into March. */
+const realDay = (t: string) => {
+  const d = new Date(t);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 19) === t.slice(0, 19);
+};
 
 /** What a record is ordered by: when it was made, then its ID, so records made together keep one order from sync to sync. */
 const byCreation = (a: Record<string, unknown>, b: Record<string, unknown>) =>
@@ -154,7 +159,7 @@ export const airtable: SourceAdapter = {
           !isPlain(x.fields) ||
           typeof x.createdTime !== 'string' ||
           !CREATED.test(x.createdTime) ||
-          Number.isNaN(Date.parse(x.createdTime))
+          !realDay(x.createdTime)
         )
           throw new AdapterError('invalid', 'Airtable sent a record that cannot be read');
         // A record read twice means records came or went between pages.

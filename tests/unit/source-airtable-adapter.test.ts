@@ -211,7 +211,8 @@ describe('an Airtable table', () => {
     const byIndex = recordsOf(await run(api.origin, { mapping: { ...MAPPING, featuredImageUrl: 'fields.Photo[1]' } }));
     expect(byIndex[0].featuredImage!.$image.id).toBe(pic.id);
     // An ID read from an address Airtable signs anew is no ID.
-    expect(await run(api.origin, { mapping: { ...MAPPING, externalId: 'fields.Photo[1].url' } })).toMatchObject({
+    const one = await airtableApi(() => [record(1)]);
+    expect(await run(one.origin, { mapping: { ...MAPPING, externalId: 'fields.Photo[1].url' } })).toMatchObject({
       ok: false,
       code: 'invalid',
       detail: expect.stringContaining('signs anew on every read')
@@ -331,6 +332,23 @@ describe('an Airtable table', () => {
     expect(unsignedText(`https://img.example/fit?u=${twice(signed)}&w=1`)).toBe(
       `https://img.example/fit?u=${twice(PATH_SIGNED_STAND_IN)}&w=1`
     );
+    const enc = encodeURIComponent;
+    // In a fragment read as a query, after a space, and two addresses deep.
+    expect(unsignedText(`https://preview.example/#/image?url=${enc(signed)}`)).toBe(
+      `https://preview.example/#/image?url=${enc(PATH_SIGNED_STAND_IN)}`
+    );
+    expect(unsignedText(`https://img.example/?u=+${enc(signed)}&w=1`)).toBe(`https://img.example/?u=${enc(PATH_SIGNED_STAND_IN)}&w=1`);
+    expect(unsignedText(`https://a.example/?u=${enc(`https://b.example/?v=${enc(signed)}`)}`)).toBe(
+      `https://a.example/?u=${enc(`https://b.example/?v=${enc(PATH_SIGNED_STAND_IN)}`)}`
+    );
+    // Airtable's bare origin names no file, and an address glued into a path is part of it.
+    for (const own of [
+      'https://docs.example/?origin=https%3A%2F%2Fairtableusercontent.com',
+      'https://example.com/archive(2026)//airtableusercontent.com/ref?x=1'
+    ]) {
+      expect(unsignedText(own)).toBe(own);
+      expect(holdsPathSigned(own)).toBe(false);
+    }
     // An address that only names Airtable's host in its path is its own.
     const plain = 'https://example.com/archive//airtableusercontent.com/ref?x=1';
     expect(unsignedText(plain)).toBe(plain);
@@ -407,7 +425,8 @@ describe('an Airtable table', () => {
     for (const bad of [
       { id: 'nope', createdTime: '2026-03-01T09:00:00.000Z', fields: {} },
       { id: recId(1), createdTime: '2026-03-01T09:00:00.000Z', fields: [] },
-      { id: recId(1), fields: { Name: 'A' } }
+      { id: recId(1), fields: { Name: 'A' } },
+      { id: recId(1), createdTime: '2026-02-31T09:00:00.000Z', fields: { Name: 'A' } }
     ]) {
       const odd = await server((_req, res) => send(res, { records: [bad] }));
       expect(await run(odd.origin), JSON.stringify(bad)).toMatchObject({
@@ -478,6 +497,7 @@ describe('an Airtable source’s settings', () => {
     expect(airtableSettings(BASE, `https://airtable.com/${BASE}`)).toEqual({ problem: 'table' });
     expect(airtableSettings(link, link)).toEqual({ baseId: BASE, table });
     expect(airtableTable('https:example.com/table')).toBeNull();
+    expect(airtableTable('http:example.com/table')).toBeNull();
   });
 
   it('is a source the project keeps, shown as the base and table it reads', () => {
