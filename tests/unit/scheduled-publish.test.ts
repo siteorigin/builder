@@ -635,42 +635,60 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
     expect(await c.preparePublication()).toMatchObject({ ok: true });
   });
 
-  it('never moves a file a record places outside the library, or one the website uses spelled another way', async () => {
+  it('never moves a file a record places outside the library', async () => {
     const at = Date.now() + 30 * 86_400_000;
     const dir = await project(at, true, true);
     const assets = JSON.parse(readFileSync(join(dir, 'siteorigin/assets.json'), 'utf8'));
     // A record edited by hand to a path that leads out of static/assets/, named by a later scheduled post.
     assets.assets.escape = image('escape', 'Escape', 'static/assets/../escape/kiln-99999999.svg', KILN_SVG);
+    writeFileSync(join(dir, 'siteorigin/assets.json'), JSON.stringify(assets, null, 2));
     mkdirSync(join(dir, 'static/escape'), { recursive: true });
     writeFileSync(join(dir, 'static/escape/kiln-99999999.svg'), KILN_SVG);
-    // And the app's own spelling of the path of a picture the published post shows, spelled another way by hand: in
-    // capitals, and with a letter a disk that ignores case reads as its own (the long s, as an s).
+    const entry = join(dir, 'siteorigin/collections/posts/entries/en_wheel.json');
+    writeFileSync(entry, JSON.stringify({ ...JSON.parse(readFileSync(entry, 'utf8')), excerpt: 'escape' }, null, 2));
+    const { c, repo } = await open(dir);
+    await repo.init();
+    expect(await c.preparePublication()).toMatchObject({ ok: true });
+    // It stays where it is, and nothing is moved anywhere a path like it leads, while what the waiting posts show is held.
+    const files = [...tree(await checkout(repo)).keys()];
+    expect(files.filter((rel) => rel.includes('kiln-99999999'))).toEqual(['static/escape/kiln-99999999.svg']);
+    expect(files).toEqual(
+      expect.arrayContaining(['siteorigin/draft-assets/kiln-33333333.svg', 'siteorigin/draft-assets/wheel-55555555.svg'])
+    );
+  });
+
+  it('never takes away a file the website uses that a scheduled post’s file is on a disk that ignores case', async () => {
+    const at = Date.now() + 30 * 86_400_000;
+    const dir = await project(at);
+    const assets = JSON.parse(readFileSync(join(dir, 'siteorigin/assets.json'), 'utf8'));
+    // The app's own spelling of the path of a picture the published post shows, which was named by hand in capitals.
     assets.assets.logo = image('logo', 'Logo', 'static/assets/LOGO-12121212.svg', KILN_SVG);
     assets.assets.shout = image('shout', 'Shout', 'static/assets/logo-12121212.svg', KILN_SVG);
-    assets.assets.sun = image('sun', 'Sun', 'static/assets/\u017Fun-14141414.svg', KILN_SVG);
-    assets.assets.long = image('long', 'Long', 'static/assets/sun-14141414.svg', KILN_SVG);
     writeFileSync(join(dir, 'siteorigin/assets.json'), JSON.stringify(assets, null, 2));
     writeFileSync(join(dir, 'static/assets/LOGO-12121212.svg'), KILN_SVG);
-    writeFileSync(join(dir, 'static/assets/\u017Fun-14141414.svg'), KILN_SVG);
     const set = (id: string, fields: Record<string, string>) => {
       const entry = join(dir, `siteorigin/collections/posts/entries/${id}.json`);
       writeFileSync(entry, JSON.stringify({ ...JSON.parse(readFileSync(entry, 'utf8')), ...fields }, null, 2));
     };
-    set('en_open', { featuredImage: 'logo', excerpt: 'Under the sun: /assets/\u017Fun-14141414.svg' });
+    set('en_open', { featuredImage: 'logo' });
     set('en_kiln', { excerpt: 'shout' });
-    set('en_wheel', { excerpt: 'escape', title: 'long' });
+    const oneFile = existsSync(join(dir, 'static/assets/logo-12121212.svg'));
     const { c, repo } = await open(dir);
     await repo.init();
-    expect(await c.preparePublication()).toMatchObject({ ok: true });
-    // Each stays where it is, and nothing is moved anywhere a path like it leads.
-    const files = [...tree(await checkout(repo)).keys()];
-    expect(files.filter((rel) => rel.includes('kiln-99999999'))).toEqual(['static/escape/kiln-99999999.svg']);
-    expect(files.filter((rel) => /logo-12121212/i.test(rel))).toEqual(['static/assets/LOGO-12121212.svg']);
-    expect(files.filter((rel) => rel.includes('un-14141414'))).toEqual(['static/assets/\u017Fun-14141414.svg']);
-    // While what the waiting posts show is held as ever.
-    expect(files).toEqual(
-      expect.arrayContaining(['siteorigin/draft-assets/kiln-33333333.svg', 'siteorigin/draft-assets/wheel-55555555.svg'])
-    );
+    const result = await c.preparePublication();
+    if (oneFile) {
+      // The two are one file here: holding one back would take the other off the website, so nothing is published.
+      expect(result).toMatchObject({
+        ok: false,
+        message: expect.stringContaining('LOGO-12121212.svg, which the website uses, is the same file')
+      });
+      expect(await repo.listCommits(PUBLISH_BRANCH, 1).catch(() => [])).toEqual([]);
+    } else {
+      expect(result).toMatchObject({ ok: true });
+      expect([...tree(await checkout(repo)).keys()].filter((rel) => rel.includes('static/assets/LOGO-12121212.svg'))).toEqual([
+        'static/assets/LOGO-12121212.svg'
+      ]);
+    }
   });
 
   it('carries nothing of it once no scheduled post is waiting for its time', async () => {

@@ -509,8 +509,8 @@ export interface ScheduledPublication {
 
 /**
  * A library file's path in static/assets/ as the app names one (lowercase ASCII letters, digits, `.`, `_` and `-`, in
- * the folder itself): one held back goes to the same path below draft-assets/. No two such paths are one file on any
- * disk, and one a record edited by hand spells otherwise is never moved.
+ * the folder itself): one held back goes to the same path below draft-assets/, and one a record edited by hand spells
+ * otherwise is never moved.
  */
 const heldLibraryPath = (f: unknown): f is string => typeof f === 'string' && /^static\/assets\/[a-z0-9][a-z0-9._-]*$/.test(f);
 
@@ -525,9 +525,7 @@ function waitingFiles(approved: ProjectState, used: ReadonlySet<string>): Set<st
   for (const [id, a] of Object.entries(approved.assets.assets))
     if (text.includes(JSON.stringify(id)) || namesSvgIcon(text, id))
       for (const f of [a.file, ...(a.variants ?? []).map((v) => v.file)]) out.add(f);
-  // A disk that ignores case or Unicode form finds a file the website uses by such a path too: that one stays.
-  const inUse = new Set([...used].map((f) => f.normalize('NFKC').toLowerCase()));
-  return new Set([...out].filter((f) => heldLibraryPath(f) && !inUse.has(f)));
+  return new Set([...out].filter((f) => heldLibraryPath(f) && !used.has(f)));
 }
 
 /** The ID each synced entry of `state` that `approved` keeps has in its source, by entry ID: what a template can show of it. */
@@ -547,17 +545,31 @@ function externalIdsOf(state: ProjectState, approved: ProjectState): Record<stri
  * script and the theme it makes pages with, the workflow that runs it every hour, and what its files show recorded in
  * generated-manifest.json (ScheduledRecord): the scheduled entries on the website at `at`, and the hash of each file
  * the generator makes of those documents for it on `day`, as the script works them out. The paths it adds beyond what a
- * publication carries.
+ * publication carries; or, when holding them took away a file the website uses (`taken`: a disk that ignores case or
+ * Unicode form found it by another spelling of its name), nothing more, for the publication to stop.
  */
 async function carryScheduled(
   dir: string,
   waiting: ReadonlySet<string>,
+  used: ReadonlySet<string>,
   scheduled: ScheduledPublication,
   externalIds: Record<string, string>,
   at: number,
   day: string
-): Promise<string[]> {
+): Promise<{ extra: string[] } | { taken: string }> {
   const extra: string[] = [];
+  const present = async (rels: readonly string[]) => {
+    const there = await Promise.all(
+      rels.map((rel) =>
+        fs.lstat(join(dir, rel)).then(
+          () => true,
+          () => false
+        )
+      )
+    );
+    return rels.filter((_, i) => there[i]);
+  };
+  const staying = await present([...used].filter((rel) => !waiting.has(rel)));
   for (const rel of [...waiting].sort()) {
     const from = join(dir, rel);
     const st = await fs.lstat(from).catch(() => null);
@@ -567,6 +579,10 @@ async function carryScheduled(
     await fs.rename(from, join(dir, held));
     extra.push(held);
   }
+  // A file the website uses that is gone was one of them under another spelling.
+  const kept = new Set(await present(staying));
+  const taken = staying.find((rel) => !kept.has(rel));
+  if (taken !== undefined) return { taken };
   // The documents as the script reads them back.
   const docs = await readState(dir);
   await writeScheduledScript(dir, docs, scheduled.cli!);
@@ -584,7 +600,7 @@ async function carryScheduled(
   const path = join(dir, MANIFEST_PATH);
   const manifest = JSON.parse((await readIfExists(path)) ?? '{}') as Record<string, unknown>;
   await fs.writeFile(path, toJson({ ...manifest, [SCHEDULED_KEY]: record }));
-  return extra;
+  return { extra };
 }
 
 export type Projection =
@@ -769,7 +785,14 @@ export async function projectPublication(
   if (approved) approved = await libraryAsShipped(dir, approved);
   await writePublicationDocs(dir, approved ?? projected);
   await leaveOutSyncScript(dir);
-  const extra = approved ? await carryScheduled(dir, waiting, scheduled!, externalIdsOf(state, approved), at, day ?? thisDay()) : [];
+  const scheduledFiles = approved
+    ? await carryScheduled(dir, waiting, used, scheduled!, externalIdsOf(state, approved), at, day ?? thisDay())
+    : { extra: [] };
+  if ('taken' in scheduledFiles)
+    return stop(
+      `${basename(scheduledFiles.taken)}, which the website uses, is the same file on this computer as one a scheduled entry shows, its name spelled another way, so the scheduled entry's files could not be held back until its time. Replace ${basename(scheduledFiles.taken)} in Assets, then prepare the publication again.`
+    );
+  const { extra } = scheduledFiles;
   // The sample pictures' notice the library as shipped calls for (#3803), before the README that names it.
   await writeSamplePicturesNotice(dir, projected);
   // And the stock photos' credits (#5205), for the photos that ship.
