@@ -19,7 +19,7 @@ import { defFile } from '@shared/component-paths';
 import { emptySections, headingOutline } from '@generator/checks';
 import { pageText } from '@generator/search';
 import { MAP_FRAME_FILE, MAP_HELPER_FILE, MAP_JS, mapFrameSvelte, usesMap } from '@generator/map';
-import { EMBED_FRAME_FILE, EMBED_HELPER_FILE, EMBED_JS, embedFrameSvelte, usesEmbed } from '@generator/embed';
+import { EMBED_FRAME_FILE, EMBED_HELPER_FILE, embedFrameSvelte, embedJs, usesEmbed } from '@generator/embed';
 import {
   checkMap,
   isMapFrameUrl,
@@ -172,7 +172,6 @@ const NOT_EMBEDS = [
   '<iframe srcdoc="<script>alert(1)</script>"></iframe>',
   '<iframe src="https://a.example/1" src="https://b.example/2"></iframe>',
   '<iframe src="https://a.example/1"></iframe><iframe src="https://b.example/2"></iframe>',
-  '<div class="calendly-inline-widget" data-url="https://calendly.com/x"></div><script src="https://assets.calendly.com/widget.js"></script>',
   '<iframe src="javascript:alert(1)"></iframe>',
   '<iframe src="&#106;avascript:alert(1)"></iframe>',
   '<iframe width="100%"></iframe>',
@@ -198,7 +197,7 @@ describe('the site’s copies of the map and embed readers', () => {
     dir = mkdtempSync(join(tmpdir(), 'so-map-embed-'));
     writeFileSync(join(dir, 'package.json'), '{"type":"module"}');
     writeFileSync(join(dir, MAP_HELPER_FILE), MAP_JS);
-    writeFileSync(join(dir, EMBED_HELPER_FILE), EMBED_JS);
+    writeFileSync(join(dir, EMBED_HELPER_FILE), embedJs());
     map = await import(pathToFileURL(join(dir, MAP_HELPER_FILE)).href);
     embed = await import(pathToFileURL(join(dir, EMBED_HELPER_FILE)).href);
   });
@@ -251,7 +250,7 @@ describe('the site’s copies of the map and embed readers', () => {
   });
 
   it('import nothing and carry no editor code', () => {
-    for (const js of [MAP_JS, EMBED_JS])
+    for (const js of [MAP_JS, embedJs()])
       expect(js).not.toMatch(/\bimport\b|\brequire\(|data-so-|__so|siteorigin-bridge|window\.|document\./);
   });
 });
@@ -359,7 +358,13 @@ describe('the map and embed helpers', () => {
   });
 
   it('keep editor code out of the visitors’ copies', () => {
-    for (const clean of [mapFrameSvelte(false), embedFrameSvelte(false)])
+    // The embed's two references to the published consent banner, which a widget waits on (#5511), are the visitors'
+    // own: its button that opens the banner, and the attribute on <html> that holds their choice.
+    const embed = embedFrameSvelte(false);
+    expect(embed).toContain('data-so-consent="open"');
+    expect(embed).toContain("getAttribute('data-so-consent-choice')");
+    const visitors = embed.replace('data-so-consent="open"', '').replace("getAttribute('data-so-consent-choice')", '');
+    for (const clean of [mapFrameSvelte(false), visitors])
       expect(clean).not.toMatch(/data-so-|__siteoriginBridge|MutationObserver|siteorigin|editor/i);
     const map = mapFrameSvelte(true);
     expect(map).toMatch(/if \(!previewing\(\)\) return;/);
@@ -382,10 +387,11 @@ describe('the map and embed helpers', () => {
 
   it('frames embedded content sandboxed, on a press unless the placement says otherwise, and never in the editor', () => {
     const clean = embedFrameSvelte(false);
-    expect(clean).toMatch(/\{#if mounted && \(!clickToLoad \|\| \(shown && shown === source\.src\)\)\}\s*<iframe/);
+    expect(clean).toMatch(/const loads = \$derived\(mounted && \(!clickToLoad \|\| \(!!shown && shown === showing\)\)\)/);
+    expect(clean).toMatch(/\{#if loads && !source\.widget\}\s*<iframe/);
     expect(clean).toMatch(/src=\{source\.src\}\s*title=\{name\}\s*\{sandbox\}[\s\S]*loading="lazy"/);
     expect(clean).toMatch(/origin === window\.location\.origin \? EMBED_SANDBOX_OWN_SITE : EMBED_SANDBOX/);
-    expect(clean).toContain('frame?.focus()');
+    expect(clean).toContain('(frame ?? box)?.focus()');
     // No button it cannot act on before the page's script runs, and never an empty frame.
     expect(clean).toMatch(/\{:else if mounted\}\s*<button[\s\S]*?\{:else\}\s*<div class="so-embed__show so-embed__show--waiting">/);
     expect(EMBED_SANDBOX.split(' ')).toEqual([
@@ -463,7 +469,7 @@ describe('the Map and Embed components', () => {
     const e = placed('block.embed', { url: BOOKING, title: 'Book' });
     const files = generateProject(e.s);
     expect(files.get(`${RUNTIME_DIR}/${EMBED_FRAME_FILE}`)).toBe(embedFrameSvelte(false));
-    expect(files.get(`${RUNTIME_DIR}/${EMBED_HELPER_FILE}`)).toBe(EMBED_JS);
+    expect(files.get(`${RUNTIME_DIR}/${EMBED_HELPER_FILE}`)).toBe(embedJs());
     expect(generateProject(e.s, { instrument: true }).get(`${RUNTIME_DIR}/${EMBED_FRAME_FILE}`)).toBe(embedFrameSvelte(true));
   });
 

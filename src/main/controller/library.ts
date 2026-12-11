@@ -930,11 +930,13 @@ export class LibraryCoordinator {
             if (!r.ok) {
               if (r.error?.code === 'STALE_REVISION') return stale;
               if (r.error?.code === 'CANCELLED') return { ok: false, message: r.error.message };
-              // Where a contact form sends its messages is the author's to decide: an AI run's insert never decides it.
-              if (run && formRoutingReview(r.error))
+              // Where a contact form sends its messages, and which widgets' scripts the site runs (#5511), are the
+              // author's to decide: an AI run's insert never decides them.
+              const review = run ? formRoutingReview(r.error) : null;
+              if (review)
                 return {
                   ok: false,
-                  message: `“${name}” would change where a contact form sends its messages, which only the author decides. Ask them to insert it from Insert, where their saved components are listed.`
+                  message: `“${name}” would ${[review.changes.length ? 'change where a contact form sends its messages' : '', review.widgets ? 'add an embedded widget’s scripts to the site' : ''].filter(Boolean).join(' and ') || 'change where a contact form sends its messages'}, which only the author decides. Ask them to insert it from Insert, where their saved components are listed.`
                 };
               // Refused for what it is or where it goes; a conflict with the files on disk is no fault of the place.
               const rejected = r.error?.code === 'VALIDATION_FAILED' || r.error?.code === 'INVALID_ARGUMENT';

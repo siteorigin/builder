@@ -110,6 +110,7 @@ export const VISITOR_TEXT_KEYS = [
   'embedFrom',
   'embedLoads',
   'embedOpen',
+  'embedConsent',
   'tableRegion',
   'tableScroll',
   'audioLabel',
@@ -560,6 +561,12 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
         label: 'Open on its site',
         hint: 'The link under embedded content to the same content on its own site.',
         fills: ['host']
+      },
+      {
+        key: 'embedConsent',
+        label: 'Widget needs consent',
+        hint: 'Shown in place of an embedded widget until the visitor accepts, on a site that asks for consent (Site settings > Integrations and code > Integrations). The Privacy settings button is under it.',
+        fills: ['host']
       }
     ]
   },
@@ -974,6 +981,7 @@ const EN: VisitorText = {
   embedFrom: 'Content from {host}',
   embedLoads: 'Loads from {host}',
   embedOpen: 'Open on {host}',
+  embedConsent: 'This content loads from {host}. To see it, accept optional services in the privacy settings.',
   tableRegion: 'Table',
   tableScroll: 'Scroll for more columns',
   redirect: 'This page has moved. Continue to its new address.',
@@ -1206,6 +1214,7 @@ const AR: VisitorText = {
   embedFrom: 'محتوى من {host}',
   embedLoads: 'يُحمَّل من {host}',
   embedOpen: 'فتح على {host}',
+  embedConsent: 'يُحمَّل هذا المحتوى من {host}. لعرضه، اقبل الخدمات الاختيارية في إعدادات الخصوصية.',
   tableRegion: 'جدول',
   tableScroll: 'مرّر لعرض المزيد من الأعمدة',
   redirect: 'نُقلت هذه الصفحة. تابع إلى عنوانها الجديد.',
@@ -1437,6 +1446,7 @@ const HE: VisitorText = {
   embedFrom: 'תוכן מ-{host}',
   embedLoads: 'נטען מ-{host}',
   embedOpen: 'פתיחה ב-{host}',
+  embedConsent: 'התוכן הזה נטען מ-{host}. כדי לראות אותו, יש לאשר שירותים אופציונליים בהגדרות הפרטיות.',
   tableRegion: 'טבלה',
   tableScroll: 'יש לגלול כדי לראות עוד עמודות',
   redirect: 'הדף הזה הועבר. אפשר להמשיך לכתובת החדשה שלו.',

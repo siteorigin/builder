@@ -78,7 +78,7 @@ import { type GenerationCache } from './cache';
 import { generateHoldingPage, isHoldingWebsite } from './holding';
 import { VIDEO_HELPER_FILE, VIDEO_JS, VIDEO_PLAYER_FILE, usesVideo, videoPlayerSvelte } from './video';
 import { MAP_FRAME_FILE, MAP_HELPER_FILE, MAP_JS, mapFrameSvelte, usesMap } from './map';
-import { EMBED_FRAME_FILE, EMBED_HELPER_FILE, EMBED_JS, embedFrameSvelte, usesEmbed } from './embed';
+import { EMBED_FRAME_FILE, EMBED_HELPER_FILE, embedFrameSvelte, siteEmbedJs, usesEmbed } from './embed';
 import { TURNSTILE_HELPER_FILE, TURNSTILE_WIDGET_FILE, turnstileJs, turnstileSvelte, usesTurnstile } from './turnstile';
 import { SHOPIFY_LIBRARY } from './shopify-files.generated';
 import { SHOP_ADDRESS_FILE, SHOP_CONNECTION_FILE, shopAddressJs, shopConnectionJs, shopRuntime, usesShop } from './commerce';
@@ -415,7 +415,8 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
     put(`${RUNTIME_DIR}/${MAP_FRAME_FILE}`, () => mapFrameSvelte(!!opts.instrument));
   }
   if (usesEmbed(state)) {
-    put(`${RUNTIME_DIR}/${EMBED_HELPER_FILE}`, () => EMBED_JS);
+    // The reader knows the site's widgets (#5511), so it is written again when one changes.
+    put(`${RUNTIME_DIR}/${EMBED_HELPER_FILE}`, () => file('embed.js', siteEmbedJs));
     put(`${RUNTIME_DIR}/${EMBED_FRAME_FILE}`, () => embedFrameSvelte(!!opts.instrument));
   }
   // The Turnstile check of a form, while one of the site's can ask for it. The editor's has no loader.

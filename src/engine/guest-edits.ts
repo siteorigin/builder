@@ -11,6 +11,7 @@ import { allTrees } from './tree';
 import { codeImports } from './code-imports';
 import { sameValue } from '@shared/same';
 import { entryAuthorIds, HOST_AUTHOR_CREDITS } from '@shared/authors';
+import { GUEST_WIDGET, widgetChange } from './widgets';
 
 type Instance = Extract<GraphNode, { kind: 'instance' }>;
 
@@ -127,12 +128,27 @@ export function reroutedForm(now: ProjectState, next: ProjectState, then: Projec
 /**
  * Why a guest's batch, leaving the project as `after`, does something only the host may, or null when it does not:
  * adds more than GUEST_BATCH_MAX_NEW_ELEMENTS elements, changes what only the host decides of a collection's entries
- * (guestEntryChange), or changes where a contact form sends its messages (guestDestinationChange).
+ * (guestEntryChange), changes where a contact form sends its messages (guestDestinationChange), or adds an embedded
+ * widget's scripts the site did not run before (#5511, engine/widgets.ts).
  */
 export function guestEditProblem(before: ProjectState, after: ProjectState): string | null {
   if (elements(after) - elements(before) > GUEST_BATCH_MAX_NEW_ELEMENTS)
     return `One edit may add at most ${GUEST_BATCH_MAX_NEW_ELEMENTS} elements.`;
-  return guestEntryChange(before, after) ?? guestDestinationChange(before, after);
+  return guestEntryChange(before, after) ?? guestDestinationChange(before, after) ?? (widgetChange(before, after) ? GUEST_WIDGET : null);
+}
+
+/**
+ * Why a guest may not take back (`undo`) or put back (`redo`) an edit of its own, made again over the project as it is
+ * now (`edit`: without it and with it), or null: what guestEditProblem refuses. An Undo takes the project from `after`
+ * back to `before`, so its widgets count that way round: one that brings back an embedded widget's code the site no
+ * longer holds (the host removed the rest of it since, say) adds it again, and one that takes the guest's copy of the
+ * host's widget away adds nothing, even once the host has removed theirs.
+ */
+export function guestStepProblem(direction: 'undo' | 'redo', edit: { before: ProjectState; after: ProjectState }): string | null {
+  const problem = guestEditProblem(edit.before, edit.after);
+  // GUEST_WIDGET is guestEditProblem's last answer, given only when nothing else is wrong.
+  if (direction === 'redo' || (problem && problem !== GUEST_WIDGET)) return problem;
+  return widgetChange(edit.after, edit.before) ? GUEST_WIDGET : null;
 }
 
 const own = <T>(record: Record<string, T> | undefined, key: string): T | undefined =>

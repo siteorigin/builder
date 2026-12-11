@@ -34,8 +34,8 @@ export const routingKey = (q: WaitingQuestion) => `form-routing:${q.runId}:${q.q
 /**
  * The dialog for the question: its review, its two answers as the question words them, and what each one does. A
  * review of the site's head code (#2048), of where Site search sends visitors' searches (#2269), or of the site no
- * longer asking visitors for consent (#3615), says what that change does, alone or beside the other changes the batch
- * makes too.
+ * longer asking visitors for consent (#3615), or of embedded widgets the batch adds (#5511), says what that change does,
+ * alone or beside the other changes the batch makes too.
  */
 export function routingDialog(q: RoutingQuestion): RoutingDialogRequest {
   const [keep, allow] = q.question.choices;
@@ -43,6 +43,7 @@ export function routingDialog(q: RoutingQuestion): RoutingDialogRequest {
   const head = !!q.question.formRouting.headCode;
   const search = !!q.question.formRouting.search;
   const consent = !!q.question.formRouting.consent;
+  const widgets = q.question.formRouting.widgets?.added.length ?? 0;
   const many = forms > 1;
   const details: RoutingDialogRequest['details'] = [
     ...(forms
@@ -72,11 +73,23 @@ export function routingDialog(q: RoutingQuestion): RoutingDialogRequest {
           }
         ]
       : []),
+    ...(widgets
+      ? [
+          {
+            kind: 'risk' as const,
+            text: 'A widget’s scripts run in every visitor’s browser on the published website, and never in the editor’s preview. Allow it only if you recognize every address its scripts load from.'
+          }
+        ]
+      : []),
     { kind: 'keep', text: `${keep}: nothing in this change is applied, and the AI carries on without it.` }
   ];
-  const kinds = [forms ? 'forms' : '', head ? 'head code' : '', search ? 'site search' : '', consent ? 'visitor consent' : ''].filter(
-    Boolean
-  );
+  const kinds = [
+    forms ? 'forms' : '',
+    head ? 'head code' : '',
+    search ? 'site search' : '',
+    consent ? 'visitor consent' : '',
+    widgets ? 'embedded widgets' : ''
+  ].filter(Boolean);
   const alone = forms
     ? many
       ? 'Change where your forms send?'
@@ -85,20 +98,25 @@ export function routingDialog(q: RoutingQuestion): RoutingDialogRequest {
       ? 'Change published head code?'
       : search
         ? 'Change where site search sends?'
-        : 'Stop asking visitors for consent?';
+        : consent
+          ? 'Stop asking visitors for consent?'
+          : widgets > 1
+            ? 'Allow these widgets on your published site?'
+            : 'Allow this widget on your published site?';
   const title = kinds.length > 1 ? `Change your ${kinds.slice(0, -1).join(', ')} and ${kinds.at(-1)}?` : alone;
   const whats = [
     forms ? `where ${many ? 'these contact forms send' : 'this contact form sends'} visitors’ messages` : '',
     head ? 'the head code of every page of the published website' : '',
     search ? 'where the published website’s site search sends visitors’ searches' : '',
-    consent ? 'whether the published website asks visitors for consent: it would stop asking before other services load' : ''
+    consent ? 'whether the published website asks visitors for consent: it would stop asking before other services load' : '',
+    widgets ? `the published website’s embedded widgets: ${widgets > 1 ? 'they add scripts' : 'it adds scripts'} from other sites` : ''
   ].filter(Boolean);
   const what = whats.length > 1 ? `${whats.slice(0, -1).join(', ')}, and ${whats.at(-1)}` : whats[0];
   return {
     key: routingKey(q),
     title,
     body: `The AI wants to change ${what}. Nothing changes unless you allow it.`,
-    icon: forms ? 'email' : head ? 'code' : search ? 'web' : 'unlock',
+    icon: forms ? 'email' : head ? 'code' : search ? 'web' : consent ? 'unlock' : 'code',
     confirmLabel: allow,
     cancelLabel: keep,
     formRouting: q.question.formRouting,

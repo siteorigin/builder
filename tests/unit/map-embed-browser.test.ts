@@ -11,11 +11,13 @@ import { chromium, type Browser, type Frame, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MAP_FRAME_FILE, MAP_HELPER_FILE, MAP_JS, mapFrameSvelte } from '@generator/map';
-import { EMBED_FRAME_FILE, EMBED_HELPER_FILE, EMBED_JS, embedFrameSvelte } from '@generator/embed';
+import { EMBED_FRAME_FILE, EMBED_HELPER_FILE, embedFrameSvelte, embedJs } from '@generator/embed';
 import { generateVisitorTextJs } from '@generator/index';
 import { createStarterState } from '@catalogue/starters';
 import { EMBED_SANDBOX, EMBED_SANDBOX_OWN_SITE } from '@shared/embed';
 import { mapDirectionsUrl, mapFrameUrl, readMap } from '@shared/map';
+import { applyOperations } from '@pipeline/apply';
+import { siteWidgets } from '@engine/widgets';
 import { bridge } from './bridge-script';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -25,6 +27,22 @@ const GEN = '\0gen:';
 const PLACE = { provider: 'openstreetmap', latitude: '51.4545', longitude: '-2.5879', address: '12 Harbour Street' };
 const MAP = mapFrameUrl(readMap(PLACE)!);
 const BOOKING = 'https://cal.com/harbour-studio/consultation';
+const WIDGET_SCRIPT = 'https://assets.calendly.com/assets/external/widget.js';
+const WIDGET = `<div class="calendly-inline-widget" data-url="https://calendly.com/harbour-studio" style="min-width:320px;height:700px;"></div> <script type="text/javascript" src="${WIDGET_SCRIPT}" async></script>`;
+/** A site that asks visitors for consent, with the widget placed on its home page (#5511). */
+function widgetSite() {
+  const s = createStarterState('business', 'Test Studio', false);
+  return applyOperations(s, [
+    { type: 'site.update', privacyConsent: true },
+    {
+      type: 'node.insert',
+      owner: { kind: 'page', id: s.site.homePageId },
+      parentId: null,
+      componentId: 'block.embed',
+      props: { url: WIDGET, title: 'Book a call' }
+    }
+  ]).state;
+}
 
 const HARNESS = `<script>
 	import CleanMap from './clean/${MAP_FRAME_FILE}';
@@ -41,13 +59,16 @@ const HARNESS = `<script>
 `;
 
 async function bundle(): Promise<string> {
-  const text = generateVisitorTextJs(createStarterState('business', 'Test Studio', false));
+  // The site's words, the consent banner's and a widget's waiting note among them, and its reader, which knows the widget.
+  const site = widgetSite();
+  const text = generateVisitorTextJs(site);
+  const reader = embedJs(siteWidgets(site), true);
   const files = new Map<string, string>([['Harness.svelte', HARNESS]]);
   for (const v of ['clean', 'dev'] as const) {
     files.set(`${v}/${MAP_FRAME_FILE}`, mapFrameSvelte(v === 'dev'));
     files.set(`${v}/${MAP_HELPER_FILE}`, MAP_JS);
     files.set(`${v}/${EMBED_FRAME_FILE}`, embedFrameSvelte(v === 'dev'));
-    files.set(`${v}/${EMBED_HELPER_FILE}`, EMBED_JS);
+    files.set(`${v}/${EMBED_HELPER_FILE}`, reader);
     files.set(`${v}/visitor-text.js`, text);
   }
   const entry = [
@@ -107,7 +128,7 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
     hosts: string[];
   }
 
-  async function open(props: Record<string, unknown>, opts: { editor?: boolean } = {}): Promise<Opened> {
+  async function open(props: Record<string, unknown>, opts: { editor?: boolean; before?: string } = {}): Promise<Opened> {
     const page = await browser.newPage();
     const hosts: string[] = [];
     const site = `<!doctype html><html><head></head><body><div id="app"></div></body></html>`;
@@ -125,6 +146,9 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
         });
       }
       hosts.push(route.request().url());
+      // A widget's script says it ran; anything else is a provider's page.
+      if (url.pathname.endsWith('.js'))
+        return route.fulfill({ contentType: 'text/javascript', body: 'window.__widgetRan = (window.__widgetRan || 0) + 1;' });
       return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Provider</title><button>Inside</button>' });
     });
     await page.goto(`${ORIGIN}/`);
@@ -136,6 +160,7 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
     }
     await frame.addScriptTag({ url: '/app.js', type: 'module' });
     await frame.waitForFunction('typeof window.mountFrame === "function"');
+    if (opts.before) await frame.evaluate(opts.before);
     await frame.evaluate(`window.mountFrame(${JSON.stringify(props)})`);
     if (opts.editor) {
       await frame.addScriptTag({ url: '/bridge.js', type: 'module' });
@@ -266,6 +291,69 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
       } finally {
         await page.close();
       }
+    }
+  });
+
+  it('loads a widget the author placed only once the visitor accepts, and on a press unless it loads at once (#5511)', async () => {
+    for (const clickToLoad of [false, true]) {
+      const { page, site, hosts } = await open({ kind: 'embed', url: WIDGET, title: 'Book a call', clickToLoad });
+      try {
+        await settle(site);
+        expect(await site.locator('.so-embed__widget').count()).toBe(0);
+        expect(await site.locator('button[data-so-consent="open"]').textContent()).toBe('Privacy settings');
+        expect(await site.getByText('This content loads from assets.calendly.com.', { exact: false }).count()).toBe(1);
+        // A widget has no page of its own to link to.
+        expect(await site.locator('.so-embed__open').count()).toBe(0);
+        expect(hosts).toEqual([]);
+        await site.evaluate(
+          `document.documentElement.setAttribute('data-so-consent-choice', 'accept'); document.dispatchEvent(new Event('so-consent-choice'))`
+        );
+        if (clickToLoad) {
+          const show = site.getByRole('button', { name: /Show content\s*Book a call/ });
+          await show.waitFor();
+          await settle(site);
+          expect(hosts).toEqual([]);
+          await show.click();
+        }
+        const mount = site.locator('.so-embed__widget .calendly-inline-widget');
+        await expect.poll(() => mount.count()).toBe(1);
+        expect(await mount.getAttribute('data-url')).toBe('https://calendly.com/harbour-studio');
+        expect(await mount.getAttribute('style')).toBe('min-width: 320px; height: 700px');
+        expect(await site.locator('.so-embed__widget script').getAttribute('src')).toBe(WIDGET_SCRIPT);
+        await expect.poll(() => hosts).toEqual([WIDGET_SCRIPT]);
+        await expect.poll(() => site.evaluate('window.__widgetRan')).toBe(1);
+        if (clickToLoad)
+          await expect.poll(() => site.evaluate(`!!document.activeElement?.classList.contains('so-embed__widget')`)).toBe(true);
+      } finally {
+        await page.close();
+      }
+    }
+    // A visitor who accepted on an earlier page gets the widget at once, with no banner in its place.
+    const accepted = await open(
+      { kind: 'embed', url: WIDGET, title: 'Book a call', clickToLoad: false },
+      { before: `document.documentElement.setAttribute('data-so-consent-choice', 'accept')` }
+    );
+    try {
+      await expect.poll(() => accepted.site.locator('.so-embed__widget .calendly-inline-widget').count()).toBe(1);
+      expect(await accepted.site.locator('[data-so-consent="open"]').count()).toBe(0);
+      await expect.poll(() => accepted.site.evaluate('window.__widgetRan')).toBe(1);
+    } finally {
+      await accepted.page.close();
+    }
+    // The editor's frame says where the widget's scripts load from, and runs none of them.
+    const { page, site, hosts } = await open({ kind: 'embed', variant: 'dev', url: WIDGET, title: 'Book a call', clickToLoad: false });
+    try {
+      await site.evaluate(
+        `document.documentElement.setAttribute('data-so-consent-choice', 'accept'); document.dispatchEvent(new Event('so-consent-choice'))`
+      );
+      await settle(site);
+      expect(await site.getByText('A widget that loads from assets.calendly.com on your published site.', { exact: false }).count()).toBe(
+        1
+      );
+      expect(await site.locator('.so-embed script, .calendly-inline-widget').count()).toBe(0);
+      expect(hosts).toEqual([]);
+    } finally {
+      await page.close();
     }
   });
 
