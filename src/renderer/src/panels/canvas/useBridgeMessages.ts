@@ -170,6 +170,7 @@ export interface BridgeContext {
   view: ShownView | null;
   // The canvas's refs, read and written in place by the handler.
   arrivals: RefObject<number>;
+  arrivalScrolled: RefObject<{ session: string; key: string } | null>;
   assetDrag: RefObject<{ end: (commit: boolean) => void; remeasure: () => void } | null>;
   /** The build error the canvas is recovering from (#4509), as the problem it shows, and its recovery. */
   buildIssue: RefObject<string | null>;
@@ -190,6 +191,7 @@ export interface BridgeContext {
   hoverTimed: RefObject<{ key: string; at: number } | null>;
   journeyRef: RefObject<VisitorHistory>;
   keptShownRef: RefObject<boolean>;
+  leavingFrameRef: RefObject<boolean>;
   lastReport: RefObject<string>;
   liveRequestRef: RefObject<string | null>;
   markBoxesSeen: RefObject<string>;
@@ -308,6 +310,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
       view,
       scrollMemory,
       arrivals,
+      arrivalScrolled,
       assetDrag,
       buildIssue,
       buildWhere,
@@ -326,6 +329,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
       hoverTimed,
       journeyRef,
       keptShownRef,
+      leavingFrameRef,
       lastReport,
       liveRequestRef,
       markBoxesSeen,
@@ -602,10 +606,11 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           setReady(true);
           frameLoadFailed.current = false;
           // A page that arrives after Component Studio was opened, before its first preview, takes no picks either. One
-          // arriving under the picture kept of it takes its place once its first screen is drawn (#1766).
+          // arriving under the picture kept of it (#1766) or a leaving frame (#4508) takes its place once its first
+          // screen (images, fonts, and any arrival scroll) is drawn.
           const takesPicks = !elsewhere && (studio || !studioPending.current);
           setState({ frameStudio: studio });
-          if (takesPicks && !studio && keptShownRef.current) holdForFirstScreen(path);
+          if (takesPicks && !studio && (keptShownRef.current || leavingFrameRef.current)) holdForFirstScreen(path);
           else setState({ frameReady: takesPicks });
           // What is reported about the preview on its way (it could not be prepared) stays until that one arrives.
           if (!elsewhere) {
@@ -646,16 +651,22 @@ export function useBridgeMessages(ctx: BridgeContext): void {
                   now: Date.now()
                 })
               : null;
-          // A page loaded in full while the frame was already up (Try again, a load that could not go in place) shows the
-          // selection, as an arrival in place does (`navigated`); the first load scrolls to it once the frame is ready.
+          // A page loaded in full while the frame was already up (Try again, a page-switch handoff, or a load that
+          // could not go in place) shows the selection before its first screen is revealed, as an arrival in place does
+          // (`navigated`); the initial load under a kept bitmap scrolls to it once the frame is ready.
           if (
             restoreTo === null &&
-            (studio || ready || nav.current.request) &&
+            (studio || ready || nav.current.request || leavingFrameRef.current) &&
             getState().mode !== 'preview' &&
             (studio || (view?.route && samePath(view.route, path)))
           ) {
-            const desc = descFor(getState().selection);
-            if (desc) post('scrollTo', arrivalScroll(desc));
+            const sel = getState().selection;
+            const desc = descFor(sel);
+            if (desc) {
+              const hiddenHandoff = !studio && leavingFrameRef.current;
+              post('scrollTo', hiddenHandoff ? { ...arrivalScroll(desc), instant: true } : arrivalScroll(desc));
+              if (hiddenHandoff && sel) arrivalScrolled.current = { session, key: refKey(sel) };
+            }
           }
           frameTextFocus.active = false;
           endInlineEdit();
@@ -702,16 +713,20 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           if (studio) break;
           const request = nav.current.request;
           if (!sameFrame) {
-            // A new frame (another server, Try again) opened the page shown when it was made, and a request sent
-            // while it loaded never reached it: it is asked for the page shown now. Try again keeps the preview
-            // ready, so the navigate effect does not run for it.
-            nav.current.request = null;
-            // An address visitAddress opened (a post previewed) is opened again in the new frame.
-            if (visitWanted) visit(visitWanted, visitWantedReload);
-            else if (viewKey(s)) openShownPage();
-            else {
-              syncPage(path);
-              followed(nav.current, viewKey(getState()));
+            // A new frame (another server, Try again, a page-switch handoff) opened the page shown when it was made,
+            // and a request sent while it loaded never reached it: it is asked for the page shown now, unless a route
+            // probe for the currently shown page is already in flight.
+            const pendingForShown =
+              !!request && !!intended?.route && nav.current.asked === intended.key && samePath(intended.route, request.path);
+            if (!pendingForShown) {
+              nav.current.request = null;
+              // An address visitAddress opened (a post previewed) is opened again in the new frame.
+              if (visitWanted) visit(visitWanted, visitWantedReload);
+              else if (viewKey(s)) openShownPage();
+              else {
+                syncPage(path);
+                followed(nav.current, viewKey(getState()));
+              }
             }
           } else if (request) {
             // A new document loaded while the editor's request was on its way (the request's own fallback, or a

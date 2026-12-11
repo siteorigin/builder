@@ -45,6 +45,24 @@ export function leavingLoad(shown: FrameLoad | null, current: FrameLoad | null):
   return shown && shown.session !== current?.session ? shown : null;
 }
 
+/**
+ * Whether a page switch can load the target route in a fresh hidden frame while keeping `shown` on screen, instead of
+ * reloading the visible frame in place. Requires a live preview server, a shown frame from the same project opening
+ * whose handoff has neither expired nor been terminated, and not being in Component Studio.
+ */
+export function canHandoffPage(now: {
+  url: string | null;
+  shown: FrameLoad | null;
+  opening: string | null;
+  previewing: boolean;
+  studio: boolean;
+  expired: string | null;
+  ended: string | null;
+}): boolean {
+  const { url, shown, opening, previewing, studio, expired, ended } = now;
+  return !!url && !!shown && !previewing && !studio && shown.opening === opening && expired !== shown.session && ended !== shown.session;
+}
+
 function sameLoad(a: FrameLoad, b: FrameLoad): boolean {
   return a.session === b.session && a.src === b.src && a.opening === b.opening;
 }

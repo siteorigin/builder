@@ -77,9 +77,10 @@ const ENTRY = [
 const BRIDGE = `
   window.perfRecords = [];
   window.builderPerf = { send: (record) => window.perfRecords.push(record) };
+  window.routeReady = false;
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
-    apply: () => (path === 'on' || path.endsWith('.on') ? () => {} : Promise.resolve(undefined))
+    apply: () => (path === 'on' || path.endsWith('.on') ? () => {} : Promise.resolve(path === 'project.previewRouteReady' && window.routeReady ? true : undefined))
   });
   window.builder = any('');
   window.listens = { added: 0, removed: 0 };
@@ -92,10 +93,14 @@ const BRIDGE = `
 /** The page in the frame: it keeps the editor's commands and sends reports as the preview's bridge does. */
 const PAGE = `<!doctype html><meta charset="utf-8"><title>Home</title><body><script>
   window.got = [];
-  addEventListener('message', (e) => window.got.push(e.data));
+  window.holdFirstScreen = false;
   // Each document its own, as the bridge names them: a page loaded again is another.
   const doc = 'd' + Math.random().toString(36).slice(2);
   window.send = (type, payload, transfer = []) => parent.postMessage({ protocolVersion: 1, sessionId: window.name, navigationId: doc + '.0', revision: 1, type, payload }, '*', transfer);
+  addEventListener('message', (e) => {
+    window.got.push(e.data);
+    if (e.data && e.data.type === 'firstScreen' && !window.holdFirstScreen) window.send('firstScreen', {});
+  });
 </script></body>`;
 
 async function bundle(): Promise<string> {
@@ -657,6 +662,67 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     await open(PREVIEW_THIRD);
     await expect.poll(() => old.isDetached()).toBe(true);
     expect(await page.locator('.frame-wrap iframe').count()).toBe(1);
+  });
+
+  it('keeps the current page on screen during a page switch until the new page’s first screen settles', async () => {
+    await page.evaluate(() => {
+      (globalThis as unknown as { routeReady: boolean }).routeReady = true;
+    });
+    const pages = Object.values(state.pages).filter((p) => p.id !== state.site.homePageId);
+    expect(pages.length).toBeGreaterThanOrEqual(2);
+    const [second, third] = pages;
+    const old = frame;
+    await old.evaluate("document.body.dataset.kept = 'yes'");
+    const switchTo = (id: string) => page.evaluate((p) => (globalThis as unknown as { so: { page(id: string): void } }).so.page(p), id);
+    await switchTo(second.id);
+    const secondLoc = page.locator(`iframe[title="Website preview"][src="${PREVIEW}${second.route}"]`);
+    await secondLoc.waitFor({ state: 'attached' });
+    // Old page stays visible as leavingFrame while the new page loads invisibly underneath.
+    expect(await old.evaluate('document.body.dataset.kept')).toBe('yes');
+    expect(await page.locator('.frame-leaving').count()).toBe(1);
+    expect(
+      await page
+        .locator('.frame-box')
+        .evaluate((el) => (globalThis as unknown as { getComputedStyle(e: unknown): { opacity: string } }).getComputedStyle(el).opacity)
+    ).toBe('0');
+    const secondFrame = (await (await secondLoc.elementHandle())!.contentFrame())!;
+    await secondFrame.waitForFunction(() => typeof (globalThis as unknown as { send?: unknown }).send === 'function');
+    // Hold firstScreen so ready alone does not swap the frame in prematurely.
+    await secondFrame.evaluate('window.holdFirstScreen = true');
+    await secondFrame.evaluate(`send('ready', { path: ${JSON.stringify(second.route)}, title: ${JSON.stringify(second.title)} })`);
+    await expect
+      .poll(() =>
+        secondFrame.evaluate(() => (globalThis as unknown as { got: Array<{ type: string }> }).got.some((m) => m.type === 'firstScreen'))
+      )
+      .toBe(true);
+    expect(await page.locator('main.canvas').getAttribute('data-frame')).toBe('loading');
+    expect(await page.locator('.frame-leaving').count()).toBe(1);
+    // Switching again before second's firstScreen arrives keeps old on screen and loads third directly.
+    await switchTo(third.id);
+    const thirdLoc = page.locator(`iframe[title="Website preview"][src="${PREVIEW}${third.route}"]`);
+    await thirdLoc.waitFor({ state: 'attached' });
+    expect(await old.evaluate('document.body.dataset.kept')).toBe('yes');
+    expect(await page.locator('.frame-leaving').count()).toBe(1);
+    const thirdFrame = (await (await thirdLoc.elementHandle())!.contentFrame())!;
+    await thirdFrame.waitForFunction(() => typeof (globalThis as unknown as { send?: unknown }).send === 'function');
+    await thirdFrame.evaluate('window.holdFirstScreen = true');
+    await thirdFrame.evaluate(`send('ready', { path: ${JSON.stringify(third.route)}, title: ${JSON.stringify(third.title)} })`);
+    await expect
+      .poll(() =>
+        thirdFrame.evaluate(() => (globalThis as unknown as { got: Array<{ type: string }> }).got.some((m) => m.type === 'firstScreen'))
+      )
+      .toBe(true);
+    expect(await page.locator('.frame-leaving').count()).toBe(1);
+    // Once third reports firstScreen, old unmounts and third reveals at full opacity in one commit.
+    await thirdFrame.evaluate("send('firstScreen', {})");
+    await expect.poll(() => old.isDetached()).toBe(true);
+    expect(await page.locator('.frame-leaving').count()).toBe(0);
+    expect(await page.locator('main.canvas').getAttribute('data-frame')).toBe('ready');
+    expect(
+      await page
+        .locator('.frame-box')
+        .evaluate((el) => (globalThis as unknown as { getComputedStyle(e: unknown): { opacity: string } }).getComputedStyle(el).opacity)
+    ).toBe('1');
   });
 
   it('keeps a page with a problem already shown on it through a server restart (#4508)', async () => {

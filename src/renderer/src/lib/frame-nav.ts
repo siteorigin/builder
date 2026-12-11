@@ -31,6 +31,13 @@ export function askFrame(nav: FrameNav, pageId: string, path: string | null): nu
   return nav.request.id;
 }
 
+/** Note that the frame is already showing `pageId` at `path`, locking the Edit-mode route without starting a request. */
+export function atFrame(nav: FrameNav, pageId: string, path: string): void {
+  nav.asked = pageId;
+  nav.route = path;
+  nav.request = null;
+}
+
 /**
  * Whether to follow the frame's report that it is now at `path` (`navId`: the editor request it landed for, or
  * null for the frame's own navigation). `pageId` is the page the editor shows. A followed report settles the

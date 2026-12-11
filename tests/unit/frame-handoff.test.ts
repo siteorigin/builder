@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { leavingLoad, shownLoad, type FrameLoad } from '../../src/renderer/src/lib/frame-handoff';
+import { canHandoffPage, leavingLoad, shownLoad, type FrameLoad } from '../../src/renderer/src/lib/frame-handoff';
 
 const load = (session: string, src = `http://preview.test/${session}`, opening: string | null = 'w'): FrameLoad => ({
   session,
@@ -61,5 +61,27 @@ describe('the page kept on screen while its frame is replaced (#4508)', () => {
   it('leaves the frame its own page while its load is the one shown, ready or not', () => {
     expect(shownLoad(a, { current: a, ready: false, hold: false, opening: 'w' })).toBe(a);
     expect(leavingLoad(a, a)).toBeNull();
+  });
+
+  it('hands off a page switch to a new hidden frame only when a live same-opening edit frame can stay on screen', () => {
+    const ok = {
+      url: 'http://preview.test',
+      shown: a,
+      opening: 'w',
+      previewing: false,
+      studio: false,
+      expired: null,
+      ended: null
+    };
+    expect(canHandoffPage(ok)).toBe(true);
+    expect(canHandoffPage({ ...ok, url: null })).toBe(false);
+    expect(canHandoffPage({ ...ok, shown: null })).toBe(false);
+    expect(canHandoffPage({ ...ok, previewing: true })).toBe(false);
+    expect(canHandoffPage({ ...ok, studio: true })).toBe(false);
+    expect(canHandoffPage({ ...ok, opening: 'other' })).toBe(false);
+    expect(canHandoffPage({ ...ok, expired: a.session })).toBe(false);
+    expect(canHandoffPage({ ...ok, ended: a.session })).toBe(false);
+    // An older session expiring or ending never blocks a handoff from the current shown session.
+    expect(canHandoffPage({ ...ok, expired: b.session, ended: c.session })).toBe(true);
   });
 });

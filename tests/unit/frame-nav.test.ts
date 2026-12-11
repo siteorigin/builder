@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { askFrame, followed, followReport, newFrameNav, sendsFrame } from '../../src/renderer/src/lib/frame-nav';
+import { askFrame, atFrame, followed, followReport, newFrameNav, sendsFrame } from '../../src/renderer/src/lib/frame-nav';
 
 const ROUTES: Record<string, string> = { home: '/', about: '/about/', contact: '/contact/', work: '/work/' };
 const pageAt = (path: string) => Object.keys(ROUTES).find((id) => ROUTES[id] === path || ROUTES[id] === `${path}/`) ?? null;
@@ -113,6 +113,13 @@ describe('following the preview frame between pages', () => {
     expect(e.report('/about/')).toBe(true);
     expect(e.page()).toBe('about');
   });
+
+  it('locks the Edit-mode route after a handoff lands directly on the chosen page', () => {
+    const nav = newFrameNav();
+    atFrame(nav, 'about', '/about/');
+    expect(followReport(nav, '/contact/', null, 'about', false)).toBe(false);
+    expect(followReport(nav, '/about/', null, 'about', false)).toBe(true);
+  });
 });
 
 describe('sending the frame to a page the editor opens', () => {
@@ -135,10 +142,18 @@ describe('sending the frame to a page the editor opens', () => {
     const from = canvas.indexOf('function openShownPage()');
     const open = canvas.slice(from, canvas.indexOf('\n  }\n', from));
     expect(open).toContain('const remote = isRemoteShell(s);');
-    expect(open).toContain("if (sendsFrame(canServe, remote)) post('navigate', { path: shown.route, navId, fullReload: true });");
+    expect(open).toContain('openingSession = handoffFrame(shown.route!);');
+    expect(open).toContain("post('navigate', { path: shown.route, navId, fullReload: true });");
+    expect(open).toContain('recoverRoute(shown.route!, s.snapshot!.revision, openingSession);');
     // A late answer for a page asked for before, or for another frame, sends nothing and starts no recovery.
-    expect(open).toMatch(/if \(nav\.current !== asked \|\| asked\.request\?\.id !== navId\) return;\n\s*if \(sendsFrame/);
+    expect(open).toMatch(
+      /if \(nav\.current !== asked \|\| asked\.request\?\.id !== navId\) return;\n\s*let openingSession = session;\n\s*if \(sendsFrame\(canServe, remote\)\)/
+    );
     // Nothing else in it sends the frame anywhere.
     expect(open.match(/post\('navigate'/g)).toHaveLength(1);
+    // A leaving frame holds the screen until the new page's first screen (and arrival scroll) settles.
+    const bridge = readFileSync('src/renderer/src/panels/canvas/useBridgeMessages.ts', 'utf8');
+    expect(bridge).toContain('if (takesPicks && !studio && (keptShownRef.current || leavingFrameRef.current)) holdForFirstScreen(path);');
+    expect(bridge).toContain('(studio || ready || nav.current.request || leavingFrameRef.current)');
   });
 });

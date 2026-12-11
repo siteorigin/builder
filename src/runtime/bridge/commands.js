@@ -239,6 +239,7 @@ export function installCommands() {
             // section moved, still in its old place here) waits for that change's revision.
             const desc = m.payload.desc;
             const show = !!m.payload.show;
+            const instant = m.payload.instant === true;
             const after = Number.isSafeInteger(m.payload.revision) ? m.payload.revision : 0;
             stopShowing();
             // What the editor asks to show now has the last word over a jump through a rise on its way.
@@ -254,9 +255,9 @@ export function installCommands() {
               reconcileHidden();
             }
             if (wanted && after > bridge.revision)
-              bridge.pendingScroll = { desc, show, until: performance.now() + REVISION_WAIT_MS, after };
-            else if (!scrollToDesc(desc, show) && wanted)
-              bridge.pendingScroll = { desc, show, until: performance.now() + SCROLL_WAIT_MS, after: 0 };
+              bridge.pendingScroll = { desc, show, instant, until: performance.now() + REVISION_WAIT_MS, after };
+            else if (!scrollToDesc(desc, show, false, false, instant) && wanted)
+              bridge.pendingScroll = { desc, show, instant, until: performance.now() + SCROLL_WAIT_MS, after: 0 };
             break;
           }
           case 'restoreScroll': {

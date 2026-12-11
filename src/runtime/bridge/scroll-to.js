@@ -227,7 +227,7 @@ export function stopShowing() {
  * Once `waiting` for one that was not there, a hidden copy mounting first (one a component shows at another width)
  * is not it: the wait goes on for one that shows.
  */
-export function scrollToDesc(desc, show, waiting = false, moved = false) {
+export function scrollToDesc(desc, show, waiting = false, moved = false, instant = false) {
   const all = findAll(desc);
   let el = all.find((e) => rectOf(e));
   // Kept in view while the page settles only when it shows now and is scrolled to here: one hidden when asked is not
@@ -276,7 +276,7 @@ export function scrollToDesc(desc, show, waiting = false, moved = false) {
     scheduleRects();
   }
   if (fits) return true;
-  scrollShown(target, show, matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
+  scrollShown(target, show, instant ? 'instant' : matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
   return true;
 }
 /**
@@ -452,7 +452,7 @@ export function retryScroll() {
     bridge.pendingScroll = null;
     if (!scrollToDesc(p.desc, p.show, false, true))
       bridge.pendingScroll = { desc: p.desc, show: p.show, until: performance.now() + SCROLL_WAIT_MS, after: 0 };
-  } else if (scrollToDesc(p.desc, p.show, true)) bridge.pendingScroll = null;
+  } else if (scrollToDesc(p.desc, p.show, true, false, !!p.instant)) bridge.pendingScroll = null;
 }
 /**
  * retryScroll for what an Undo or Redo changed (showChange): shown once the page has the step's revision, and never
