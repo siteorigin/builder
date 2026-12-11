@@ -3862,7 +3862,7 @@ export function Chat() {
   /** Find, rename or delete (issue 235): the manager, over the list as main has it once any organizing has saved. */
   const manageConversations = () =>
     void afterOrganizing()
-      .then(() => api.ai.conversations())
+      .then(() => api.ai.conversations({ design: true }))
       .then(
         (listing) => {
           if (!stillOpen()) return;
@@ -4430,6 +4430,21 @@ export function Chat() {
           onOpened={(c) => {
             setManaging(null);
             show(Promise.resolve(c));
+          }}
+          // Its family in Design Variations (#5433): the conversation opened for it shown first. One whose design couldn't
+          // go on the canvas is shown with the notice saying why, and nothing is compared.
+          onCompare={(c) => {
+            setManaging(null);
+            const kept = c.checkout && c.checkout.status !== 'applied' && !!c.checkout.message;
+            void openThread(Promise.resolve(c), opening).then(
+              (shown) => {
+                if (!shown || kept || !stillOpen()) return;
+                // A move asked for after this one shows instead, whatever the list read meanwhile says.
+                const mark = navigationMark();
+                void openDesignVariations({ current: () => navigationMark() === mark });
+              },
+              (e: Error) => stillOpen() && toast(errorText(e) || 'Could not open that conversation.', 'error')
+            );
           }}
           // Shown behind the manager, which keeps focus: only the latest switch shows.
           onSwitched={(c) =>

@@ -2849,7 +2849,7 @@ function noVariations(s: State): string {
  * in place of the stage's own first choice; `asked`: the editor as it was when it was asked for, when that was before
  * now. Resolves with whether it opened.
  */
-export async function openDesignVariations(opts: { select?: string[]; asked?: State } = {}): Promise<boolean> {
+export async function openDesignVariations(opts: { select?: string[]; asked?: State; current?: () => boolean } = {}): Promise<boolean> {
   // Asked for as the editor was then (a click whose branches were made first): a view opened since is never covered.
   const asked = opts.asked ?? getState();
   const c = asked.conversation;
@@ -2858,8 +2858,10 @@ export async function openDesignVariations(opts: { select?: string[]; asked?: St
   const listed = await api.ai.conversations().catch(() => null);
   const s = getState();
   // The author moved on meanwhile: to another conversation or project, or to a view the stage would take away or
-  // that would take the stage away (#5404).
+  // that would take the stage away (#5404). `current`, when given, says whether the move it was asked for is still the
+  // latest (#5433): one asked for since, still on its way, takes the chat elsewhere.
   if (
+    (opts.current && !opts.current()) ||
     s.snapshot?.workspaceKey !== opening ||
     s.conversation?.id !== c.id ||
     activeWorkspace(s) !== activeWorkspace(asked) ||
