@@ -142,7 +142,7 @@ describe('design states (#5168)', () => {
     // The parent was forked from nothing: it has a head and no base.
     expect(history(dir).branches).toEqual({
       c_a: { base: null, head: design.baseStateRef },
-      c_b: { base: design.baseStateRef, head: design.baseStateRef }
+      c_b: { base: design.baseStateRef, head: design.baseStateRef, parent: 'c_a' }
     });
     expect(siteName(dir, design.baseStateRef!)).toBe('Branches');
   });
@@ -156,7 +156,7 @@ describe('design states (#5168)', () => {
     let b = history(dir).branches!;
     expect(siteName(dir, b.c_a.head!)).toBe('Edited in A');
     expect(b.c_a.base).toBeNull();
-    expect(b.c_b).toEqual({ base: forked, head: forked });
+    expect(b.c_b).toEqual({ base: forked, head: forked, parent: 'c_a' });
 
     // Opened in B, the next save is B's: A's head stays where A's last save left it.
     await s.ownBranch('c_b');
@@ -193,7 +193,7 @@ describe('design states (#5168)', () => {
     await rename(s, 'Elsewhere');
     expect(history(dir).branches!.c_plain).toEqual({ base: null, head: expect.any(String) });
     expect(siteName(dir, history(dir).branches!.c_plain.head!)).toBe('Elsewhere');
-    expect(history(dir).branches!.c_b).toEqual(b.c_b.base ? { base: forked, head: history(dir).branches!.c_b.head } : {});
+    expect(history(dir).branches!.c_b).toEqual(b.c_b.base ? { base: forked, head: history(dir).branches!.c_b.head, parent: 'c_a' } : {});
     expect(siteName(dir, history(dir).branches!.c_b.head!)).toBe('No step');
   });
 

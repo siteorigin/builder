@@ -191,10 +191,15 @@ export interface HistoryFile {
  * A conversation branch's design state (#5168): each a ref, the hash of a stored manifest of the site's canonical
  * documents (design-state.ts). `base` is where it was forked, `head` where its committed changes have taken it. Both
  * are null for a fork from a turn whose state had aged out of History, until a change of its own gives it a head.
+ * `parent` (#5437): the conversation it was forked from, when `base` is that conversation's own design as it was then,
+ * so the two branches' changes since can be told apart (session-adopt.ts commonBase). `fromHead`: `base` was the
+ * parent's branch head as it was forked, so it descends from the parent's own base too.
  */
 export interface BranchState {
   base: string | null;
   head: string | null;
+  parent?: string;
+  fromHead?: true;
 }
 
 /** The design state a chat turn left (#5168): its run, and the ref of the site as the turn ended. */

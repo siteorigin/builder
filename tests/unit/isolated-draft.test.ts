@@ -65,8 +65,8 @@ describe('a variation’s draft (#5176)', () => {
   it('starts every variation from one design, recorded as the reply that tried them', async () => {
     const { dir, seed } = await family(['c_v1', 'c_v2']);
     const h = history(dir);
-    expect(h.branches?.c_v1).toEqual({ base: seed.ref, head: seed.ref });
-    expect(h.branches?.c_v2).toEqual({ base: seed.ref, head: seed.ref });
+    expect(h.branches?.c_v1).toEqual({ base: seed.ref, head: seed.ref, parent: 'c_parent' });
+    expect(h.branches?.c_v2).toEqual({ base: seed.ref, head: seed.ref, parent: 'c_parent' });
     // The parent's design is its own branch's, and the reply saying the variations are tried names it.
     expect(h.branches?.c_parent?.head).toBe(seed.ref);
     expect(h.turnStates?.find((t) => t.runId === 'run_ack')?.ref).toBe(seed.ref);

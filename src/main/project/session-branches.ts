@@ -63,6 +63,13 @@ export interface ForkStart extends DesignPin {
    * directions branch from, resolved once for all of them (directionSeed).
    */
   fixed?: true;
+  /**
+   * `ref` is the site's design as the fork started, which the parent's branch doesn't hold (#5437): one changed outside
+   * the app, say. A fork from it is never recorded as starting from the parent's own design.
+   */
+  unclaimed?: true;
+  /** `ref` is the parent's branch head as the fork started (#5437): a design of its own since its own fork. */
+  atHead?: true;
 }
 
 const SITE_DOC = 'siteorigin/site.json';
@@ -335,6 +342,15 @@ export const DESIGN_UNREADABLE = 'This conversation’s saved design can’t be 
 /** The ref `docs` would have as a design state, worked out without storing anything. */
 function refOf(session: BranchesHost, docs: ReadonlyMap<string, string>): string {
   return sha(manifestText(session.designCache.leaves(docs)));
+}
+
+/**
+ * Whether design state `ref`, taken to start a fork from (#5437), is branch head `head` as a design: the same ref, or,
+ * for one read from the site (`onSite`), its design (an export since changes the site's record of what was published,
+ * never its design).
+ */
+async function isHead(session: BranchesHost, head: string | null | undefined, ref: string, onSite: boolean): Promise<boolean> {
+  return !!head && (head === ref || (onSite && (await sameDesign(session, head, session.committedDocs(), ref))));
 }
 
 /** The manifest as a design has it: what the site keeps as it is (the fields saved outside History, its ID) left out. */
@@ -831,7 +847,7 @@ export async function advanceBranch(
   if (!branch && !live && !(await chatSaved(session, owner))) return null;
   const head = await session.designStateOf(docs);
   if (branch?.head === head) return null;
-  return withBranches(h, { ...h.branches, [owner]: { base: branch ? branch.base : null, head } });
+  return withBranches(h, { ...h.branches, [owner]: branch ? { ...branch, head } : { base: null, head } });
 }
 
 /**
@@ -958,12 +974,20 @@ export function forkStart(session: BranchesHost, parentId: string): Promise<Fork
     // A parent the site doesn't hold now (another conversation's design is on it, its own read beside it, #5173) forks
     // from its own branch's head: the design it has, never the one on the site.
     const head = owns ? null : (branchOf(session.history, parentId)?.head ?? null);
+    const held = branchOf(session.history, parentId);
+    const site = head ?? (await session.designStateOf(session.committedDocs()));
+    const atHead = await isHead(session, held?.head, site, owns);
+    // At its parent's head as a design, it starts from that state itself, so forks of one design share one ref (an
+    // export since changes only the site's record of what was published, which a checkout keeps as it is).
+    const ref = atHead && held?.head ? held.head : site;
     const start: ForkStart = {
-      ref: head ?? (await session.designStateOf(session.committedDocs())),
+      ref,
       enrolled: null,
       checkouts: session.checkouts,
       ...(head ? {} : { fromSite: true as const }),
-      ...(owns || head ? {} : { borrowed: true as const })
+      ...(owns || head ? {} : { borrowed: true as const }),
+      ...(owns && held && !atHead ? { unclaimed: true as const } : {}),
+      ...(atHead ? { atHead: true as const } : {})
     };
     if (owns && !branchOf(session.history, parentId)) {
       await installOrUndo(
@@ -1025,6 +1049,15 @@ export function forkRecord(
         const own = parentRunId === null ? null : await session.turnDesign(parentRunId);
         enrolled = own && 'ref' in own ? own.ref : start.ref;
         branches[parentId] = { base: null, head: enrolled };
+      }
+      // Its base is its parent's own design as it was then (#5437): never a site the parent's branch didn't hold as the
+      // fork started (one changed outside the app, say), nor another conversation's design a parent with none of its
+      // own borrowed, unless the parent takes that as its own here.
+      const unclaimed = !!start.unclaimed && turn === null && 'ref' in at && at.ref === start.ref;
+      if ('ref' in at && !unclaimed && (!start.borrowed || branches[parentId]?.head === at.ref)) {
+        child.parent = parentId;
+        // Forked at the parent's head as it was then, not a reply it inherited: a fork of a fork compares through it.
+        if (start.atHead && at.ref === start.ref) child.fromHead = true;
       }
       await installOrUndo(session, withBranches(session.history, branches));
       if (enrolled) start.enrolled = enrolled;
@@ -1284,9 +1317,11 @@ export function variationSeed(session: BranchesHost, parentId: string, runId: st
       if (!(await session.designManifest(branch.head).catch(() => null))) throw new Error(BRANCH_STATE_DAMAGED);
       ref = branch.head;
     }
+    // Kept as the site's own state: its draft is read from it (draftSeed), the record of what was exported with it.
+    const atHead = await isHead(session, branch?.head, ref, owns);
     const branches = enrolled ? { ...session.history.branches, [parentId]: { base: null, head: enrolled } } : session.history.branches;
     await installOrUndo(session, withTurnState(withBranches(session.history, branches ?? {}), runId, ref));
-    const start: ForkStart = { ref, enrolled, checkouts: session.checkouts };
+    const start: ForkStart = { ref, enrolled, checkouts: session.checkouts, ...(atHead ? { atHead: true as const } : {}) };
     session.designPins.add(start);
     return start;
   });
@@ -1343,7 +1378,10 @@ export function directionSeed(
         session,
         withBranches(session.history, { ...session.history.branches, [parentId]: { base: null, head: enrolled } })
       );
-    const start: ForkStart = { ref, enrolled, checkouts: session.checkouts, fixed: true };
+    // A direction branched before from this reply lends its start: from the parent's head, as that one recorded.
+    const first = kept ? branchOf(session.history, reply.sibling) : null;
+    const atHead = first ? first.parent === parentId && !!first.fromHead : await isHead(session, branch?.head, ref, ref === site);
+    const start: ForkStart = { ref, enrolled, checkouts: session.checkouts, fixed: true, ...(atHead ? { atHead: true as const } : {}) };
     session.designPins.add(start);
     return start;
   });

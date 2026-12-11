@@ -9,7 +9,10 @@ import {
   adoptRows,
   appliedMessage,
   bringsMessage,
+  comparisonNote,
+  groupCount,
   groupState,
+  groupTickable,
   keptPicks,
   pickOf,
   pickedCount,
@@ -18,8 +21,11 @@ import {
   togglePage,
   toggleSection,
   toggleStyle,
+  removedNote,
+  sideHint,
   wholeOnlyMessage
 } from '../../src/renderer/src/lib/variation-adopt';
+import type { VariationSides } from '@shared/variation-adopt';
 
 const DIFF: DesignDiff = {
   colorScheme: { before: 'single', after: 'system' },
@@ -167,6 +173,12 @@ describe('choosing changes from a variation (#5177)', () => {
     expect(bringsMessage({ components: ['Section'], media: ['shore', 'reef'], styles: ['Brand'] })).toBe(
       'They also bring what they need: the “Section” component, “shore” from the media library, “reef” from the media library and the “Brand” style.'
     );
+    expect(bringsMessage({ components: [], media: [], styles: [], presets: ['Framed'] })).toBe(
+      'They also bring what they need: the “Framed” style preset.'
+    );
+    expect(bringsMessage({ components: [], media: ['shore'], styles: ['Brand'], presets: ['Framed', 'Soft'] })).toBe(
+      'They also bring what they need: “shore” from the media library, the “Brand” style, the “Framed” style preset and the “Soft” style preset.'
+    );
   });
 
   it('says what came with the changes applied', () => {
@@ -283,5 +295,126 @@ describe('what only the whole design changes (#5407)', () => {
     expect(wholeOnlyMessage('Coastal', 'Bold', [{ kind: 'removedPages', names: ['About', 'Team'] }], true)).toBe(
       'Nothing here can be picked on its own: “Coastal” removes the “About” and “Team” pages. To apply those changes to “Bold”, choose Apply whole design… in its Use menu.'
     );
+  });
+});
+
+/**
+ * The variation changed Accent and the Hero section, the open branch Brand and the palettes since the two branched, and
+ * both changed the display font and the Testimonials section; Home's settings changed on the open branch too.
+ */
+const SIDES: VariationSides = {
+  tokens: { 'color.brand': 'destination', 'color.accent': 'source', 'font.display': 'both' },
+  colorScheme: 'destination',
+  pages: {
+    p_home: {
+      side: 'both',
+      sections: { n_hero: 'source', n_new: 'source', n_shifted: 'both', n_restyled: 'destination', n_gone: 'source' }
+    },
+    p_faq: { side: 'source', sections: {} }
+  }
+};
+
+describe('choosing changes made since two branches started (#5437)', () => {
+  it('ticks only the variation’s own changes when a kind of style is ticked whole, never one made on the open branch', () => {
+    const rows = adoptRows(DIFF, SIDES);
+    const [colors, type] = rows.styles;
+    expect(colors.styles.map((s) => [s.id, s.side])).toEqual([
+      ['color.brand', 'destination'],
+      ['color.accent', 'source']
+    ]);
+    expect(colors.colorScheme?.side).toBe('destination');
+    // All colours takes Accent alone: Brand and the palettes, changed on the open branch, stay as they are.
+    const all = toggleGroup(colors, NO_PICKS);
+    expect([...all.tokens]).toEqual(['color.accent']);
+    expect(all.colorScheme).toBe(false);
+    expect(groupState(colors, all)).toBe('all');
+    expect(groupCount(colors, all)).toEqual({ on: 1, total: 3 });
+    // Brand ticked on its own as well: cleared whole, the group leaves it ticked, as the author chose it.
+    const brand = toggleStyle(all, 'color.brand');
+    expect(groupState(colors, brand)).toBe('all');
+    const cleared = toggleGroup(colors, brand);
+    expect([...cleared.tokens]).toEqual(['color.brand']);
+    expect(groupState(colors, cleared)).toBe('some');
+    // A kind whose only change was made on both branches can't be ticked whole: its change is ticked on its own.
+    expect(groupTickable(type)).toBe(false);
+    expect(toggleGroup(type, NO_PICKS)).toEqual(NO_PICKS);
+    expect(groupTickable(colors)).toBe(true);
+    // Pages and sections say which branch changed them.
+    expect(rows.pages.map((r) => [r.page.id, r.side, r.sections.map((sec) => r.sides?.[sec.id])])).toEqual([
+      ['p_home', 'both', ['source', 'source', 'both', 'destination']],
+      ['p_faq', 'source', []]
+    ]);
+  });
+
+  it('ticks every change of a kind when the review couldn’t tell which branch made it', () => {
+    const colors = adoptRows(DIFF).styles[0];
+    expect(groupTickable(colors)).toBe(true);
+    const all = toggleGroup(colors, NO_PICKS);
+    expect([...all.tokens]).toEqual(['color.brand', 'color.accent']);
+    expect(all.colorScheme).toBe(true);
+  });
+
+  it('lets go of every tick on a change made on the open branch once the review is made again, and keeps the rest', () => {
+    const ticked = {
+      ...toggleSection(
+        toggleSection(togglePage(toggleStyle(toggleStyle(NO_PICKS, 'color.accent'), 'color.brand'), 'p_home'), 'p_home', 'n_hero'),
+        'p_home',
+        'n_shifted'
+      ),
+      colorScheme: true
+    };
+    // Made again (the canvas changed): Accent and Hero, still the variation's own, stay; Brand, the palettes, Home and
+    // Testimonials, made on Bold alone or as well, are let go, whatever changed in them since.
+    const kept = keptPicks(ticked, adoptRows(DIFF, SIDES), false, true);
+    expect([...kept.tokens]).toEqual(['color.accent']);
+    expect(kept.colorScheme).toBe(false);
+    expect([...kept.pages]).toEqual([]);
+    expect([...kept.sections]).toEqual(['p_home\nn_hero']);
+    // The first review, or one that can't tell which branch made each change, keeps what is still listed.
+    expect(keptPicks(ticked, adoptRows(DIFF, SIDES))).toEqual(ticked);
+    expect(keptPicks(ticked, adoptRows(DIFF), false, true)).toEqual(ticked);
+  });
+
+  it('ticks a kind whose only change of the variation’s own is the palettes', () => {
+    const colors = adoptRows(DIFF, { ...SIDES, colorScheme: 'source', tokens: { ...SIDES.tokens, 'color.accent': 'both' } }).styles[0];
+    expect(groupTickable(colors)).toBe(true);
+    const all = toggleGroup(colors, NO_PICKS);
+    expect(all.colorScheme).toBe(true);
+    expect([...all.tokens]).toEqual([]);
+    expect(toggleGroup(colors, all).colorScheme).toBe(false);
+  });
+
+  it('says what ticking a change made on the open branch does, and how the two designs were compared', () => {
+    expect(sideHint('source', 'Bold')).toBeNull();
+    expect(sideHint(undefined, 'Bold')).toBeNull();
+    expect(sideHint('destination', 'Bold')).toBe('Changed only in “Bold”. Ticked, it goes back to how both started.');
+    expect(sideHint('both', 'Bold', 'page')).toBe('Changed in “Bold” too. Ticked, this version of the page replaces those changes.');
+    expect(sideHint('destination', 'Bold', 'page')).toBe('Changed only in “Bold”. Ticked, the page goes back to how both started.');
+    expect(removedNote('destination', 'Bold')).toBe('Added in “Bold”. Ticking the whole page removes it.');
+    expect(removedNote('both', 'Bold')).toBe('Changed in “Bold”. Ticking the whole page removes it.');
+    expect(removedNote('source', 'Bold')).toBe('Goes only with the whole page');
+    const rows = adoptRows(DIFF, SIDES);
+    expect(comparisonNote('Coastal', 'Bold', rows, SIDES)).toBe(
+      'Changes made in “Bold” since the two branched are marked. Ticking a whole kind of style leaves them out, so they stay unless ticked one at a time.'
+    );
+    expect(comparisonNote('Coastal', 'Bold', adoptRows(DIFF), undefined)).toMatch(
+      /^“Coastal” and “Bold” can’t be compared from a starting design both share, so this compares their designs as they are now\./
+    );
+    const onlyHere: VariationSides = {
+      tokens: { 'color.brand': 'destination', 'color.accent': 'destination', 'font.display': 'destination' },
+      colorScheme: 'destination',
+      pages: {
+        p_home: {
+          side: 'destination',
+          sections: { n_hero: 'destination', n_new: 'destination', n_shifted: 'destination', n_restyled: 'destination' }
+        },
+        p_faq: { side: 'destination', sections: {} }
+      }
+    };
+    expect(comparisonNote('Coastal', 'Bold', adoptRows(DIFF, onlyHere), onlyHere)).toMatch(/^“Coastal” hasn’t changed any of this since/);
+    const allSource: VariationSides = { tokens: {}, pages: {} };
+    expect(comparisonNote('Coastal', 'Bold', adoptRows(DIFF, allSource), allSource)).toBeNull();
+    // Nothing listed: nothing to say.
+    expect(comparisonNote('Coastal', 'Bold', { styles: [], pages: [] }, undefined)).toBeNull();
   });
 });

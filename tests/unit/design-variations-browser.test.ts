@@ -1589,6 +1589,107 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     expect(await page.evaluate('window.__adopts.length')).toBe(4);
   });
 
+  it('ticks only the branch’s own colours with all colours, marking those changed on the open branch (#5437)', async () => {
+    await shown();
+    const review = {
+      ok: true,
+      stamp: { conversationId: 'c_coastal', into: 'c_bold', head: 'a'.repeat(64), revision: 1 },
+      diff: {
+        tokens: {
+          color: [
+            { id: 'color.brand', label: 'Brand', group: 'color', before: '#7e22ce', after: '#e8590c' },
+            { id: 'color.accent', label: 'Accent', group: 'color', before: '#aaaaaa', after: '#e07a1f' },
+            { id: 'color.background', label: 'Background', group: 'color', before: '#fdf6e3', after: '#ffffff' }
+          ],
+          typography: [],
+          spacing: [],
+          shape: []
+        },
+        pages: [
+          {
+            id: 'p_home',
+            title: 'Home',
+            route: '/',
+            change: 'modified',
+            sections: [{ id: 'n_pricing', label: 'Pricing table', change: 'modified', index: 2, components: [], edits: 1 }]
+          }
+        ],
+        definitions: [],
+        counts: { color: 3, typography: 0, spacing: 0, shape: 0, pages: 1, sections: 1, components: 0 }
+      },
+      wholeOnly: [],
+      // Coastal changed its accent; Bold its background; both the brand, and the pricing table.
+      sides: {
+        tokens: { 'color.brand': 'both', 'color.accent': 'source', 'color.background': 'destination' },
+        pages: { p_home: { side: 'both', sections: { n_pricing: 'both' } } }
+      }
+    };
+    await page.evaluate(`window.__review = ${JSON.stringify(review)}; window.__checked = { ok: true, revision: 1 };`);
+    await page.getByRole('button', { name: 'Use “Coastal” on the canvas' }).click();
+    await page
+      .getByRole('menu', { name: 'Use “Coastal”' })
+      .getByRole('menuitem', { name: /Choose changes/ })
+      .click();
+    const dialog = page.getByRole('dialog', { name: 'Choose changes from “Coastal”' });
+    await dialog.getByText('Pricing table').waitFor();
+    expect(await dialog.locator('[data-adopt-compared]').textContent()).toBe(
+      'Changes made in “Bold” since the two branched are marked. Ticking a whole kind of style leaves them out, so they stay unless ticked one at a time.'
+    );
+    const colors = dialog.locator('[data-adopt-group="color"]');
+    await dialog.getByRole('checkbox', { name: 'All colors' }).check();
+    expect(await colors.locator('.adopt-count').textContent()).toBe('1 of 3 changes ticked');
+    await colors.getByRole('button', { name: 'Show colors changes' }).click();
+    expect(await dialog.getByRole('checkbox', { name: /Accent/ }).isChecked()).toBe(true);
+    expect(await dialog.getByRole('checkbox', { name: /Brand/ }).isChecked()).toBe(false);
+    expect(await dialog.getByRole('checkbox', { name: /Background/ }).isChecked()).toBe(false);
+    // Each change made on Bold says so, and what ticking it would do.
+    const brand = dialog.locator('[data-adopt-style="color.brand"]');
+    expect(await brand.locator('.badge').textContent()).toBe('Changed in both');
+    expect(await dialog.locator('[data-adopt-side-hint="color.brand"]').textContent()).toBe(
+      'Changed in “Bold” too. Ticked, this version replaces that change.'
+    );
+    expect(await dialog.locator('[data-adopt-side-hint="color.background"]').textContent()).toBe(
+      'Changed only in “Bold”. Ticked, it goes back to how both started.'
+    );
+    expect(await dialog.locator('[data-adopt-side-hint="color.accent"]').count()).toBe(0);
+    expect(await dialog.locator('[data-adopt-side-hint="p_home"]').textContent()).toBe(
+      'Changed in “Bold” too. Ticked, this version of the page replaces those changes.'
+    );
+    // Each is said to a screen reader as the box's description, never as part of its name.
+    const described = async (name: string | RegExp) => {
+      const box = dialog.getByRole('checkbox', { name });
+      const ids = ((await box.getAttribute('aria-describedby')) ?? '').split(' ').filter(Boolean);
+      return Promise.all(ids.map(async (id) => (await page.locator(`[id="${id}"]`).textContent()) ?? ''));
+    };
+    expect(await described(/Brand/)).toEqual(['Changed in “Bold” too. Ticked, this version replaces that change.']);
+    expect(await dialog.getByRole('checkbox', { name: /Ticked/ }).count()).toBe(0);
+    expect(await described('Pricing table')).toContain('Changed in “Bold” too. Ticked, this version replaces that change.');
+    // The pick asked about is the branch's own change alone; one made in both is taken only when ticked on its own.
+    await expect.poll(() => page.evaluate('window.__checks.at(-1)')).toEqual({ tokens: ['color.accent'] });
+    await brand.locator('input').check();
+    await expect.poll(() => page.evaluate('window.__checks.at(-1)')).toEqual({ tokens: ['color.accent', 'color.brand'] });
+    // Cleared whole, the group leaves the brand as it was ticked.
+    await dialog.getByRole('checkbox', { name: 'All colors' }).uncheck();
+    expect(await dialog.getByRole('checkbox', { name: /Brand/ }).isChecked()).toBe(true);
+    expect(await dialog.getByRole('checkbox', { name: /Accent/ }).isChecked()).toBe(false);
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+    // Compared directly, with no starting design both share, the list says so.
+    const { sides: _sides, ...direct } = review;
+    await page.evaluate(`window.__review = ${JSON.stringify(direct)};`);
+    await page.getByRole('button', { name: 'Use “Coastal” on the canvas' }).click();
+    await page
+      .getByRole('menu', { name: 'Use “Coastal”' })
+      .getByRole('menuitem', { name: /Choose changes/ })
+      .click();
+    await dialog.getByText('Pricing table').waitFor();
+    expect(await dialog.locator('[data-adopt-compared="direct"]').textContent()).toBe(
+      '“Coastal” and “Bold” can’t be compared from a starting design both share, so this compares their designs as they are now. A change listed may be one made in “Bold”, which ticking it would undo.'
+    );
+    await dialog.getByRole('checkbox', { name: 'All colors' }).check();
+    expect(await colors.locator('.adopt-count').textContent()).toBe('3 of 3 changes ticked');
+  });
+
   it('applies no whole design whose comparison answers after the canvas passed to another branch (#5398)', async () => {
     await shown();
     const review = { ok: true, stamp: { conversationId: 'c_coastal', into: 'c_bold', head: 'c'.repeat(64), revision: 1 }, diff: {} };

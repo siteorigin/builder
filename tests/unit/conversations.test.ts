@@ -1933,7 +1933,7 @@ describe('forking a conversation (#5166)', () => {
       expect(Object.keys(branches).sort()).toEqual([id, early.id, asked.id, latest.id].sort());
       expect(branches[id].base).toBeNull();
       expect(siteName(env.dir, branches[id].head)).toBe('Renamed after');
-      expect(branches[early.id]).toEqual({ base: early.designState!.baseStateRef, head: early.designState!.baseStateRef });
+      expect(branches[early.id]).toEqual({ base: early.designState!.baseStateRef, head: early.designState!.baseStateRef, parent: id });
     });
 
     it('moves the head of the conversation open in the editor as the author saves, and keeps the others where they were', async () => {

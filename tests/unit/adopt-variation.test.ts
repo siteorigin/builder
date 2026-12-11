@@ -9,8 +9,9 @@ import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
 import type { EditOperation } from '@shared/ops';
 import type { AssetRecord, OwnerRef, ProjectState, TextStyleValue } from '@shared/types';
-import { adoptPicked, adoptWhole, wholeOnlyChanges } from '@engine/adopt-variation';
-import { diffDesign } from '@engine/design-diff';
+import { adoptPicked, adoptWhole, carriedOverEdits, withDarkPalette, wholeOnlyChanges } from '@engine/adopt-variation';
+import { variationSides } from '@engine/variation-sides';
+import { diffDesign, type DesignSide } from '@engine/design-diff';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { offeredPick, otherThemeRefusal } from '@shared/variation-adopt';
 import { MAX_STYLE_PRESETS } from '@shared/element-presets';
@@ -347,8 +348,20 @@ describe('adopting picked sections and pages (#5177)', () => {
       { type: 'node.setStylePresets', owner: owner(source), nodeId: 'n_photo', presetIds: ['sp_framed00'] }
     ]);
     const pick = { sections: [{ pageId: home, sectionId: 'n_alpha' }] };
-    const { state } = adoptPicked(current, source, pick, 'Bold');
+    const { state, carried } = adoptPicked(current, source, pick, 'Bold');
     expect(state.pages[home].nodes.n_photo.stylePresets).toEqual(['sp_framed00']);
+    // Named as brought, so a preset the site removed since is never back unannounced (#5437).
+    expect(carried.presets).toEqual(['sp_framed00']);
+    const had = apply(current, [
+      { type: 'token.create', group: 'color', label: 'Sea', value: '#0a4d68' },
+      {
+        type: 'stylePreset.create',
+        presetId: 'sp_framed00',
+        name: 'Framed',
+        styles: { radius: '12px', background: { token: 'color.custom-sea' } }
+      }
+    ]);
+    expect(adoptPicked(had, source, pick, 'Bold').carried.presets).toEqual([]);
     expect(state.tokens.stylePresets?.sp_framed00).toEqual(source.tokens.stylePresets!.sp_framed00);
     expect(state.tokens.custom.map((t) => t.id)).toContain('color.custom-sea');
     expect(validateState(state, { sectionLinks: false }).filter((d) => d.severity === 'error')).toEqual([]);
@@ -1021,5 +1034,231 @@ describe('what only the whole design changes (#5407)', () => {
     expect(offered.pages).toHaveLength(21);
     expect(offered.pages?.at(-1)).toBe('pg_beach');
     expect(wholeOnlyChanges(current, source, offered)).toEqual([{ kind: 'components', names: ['Promo'] }]);
+  });
+});
+
+/** A site as a side of a comparison. */
+const sideOf = (s: ProjectState): DesignSide => ({
+  site: s.site,
+  tokens: s.tokens,
+  themeLock: s.themeLock,
+  pages: s.pages,
+  components: s.components
+});
+/** Which branch made each change between `destination` and `source`, both started from `base` (#5437). */
+// As the review compares them: each side's dark palette as it keeps or would first make one.
+const sides = (base: ProjectState, source: ProjectState, destination: ProjectState) =>
+  variationSides(
+    sideOf(withDarkPalette(base)),
+    sideOf(withDarkPalette(source)),
+    sideOf(withDarkPalette(destination)),
+    diffDesign(sideOf(destination), sideOf(source))
+  );
+
+describe('which branch made each change since both started (#5437)', () => {
+  it('counts a style set otherwise on a side though it shows the same, as taking it takes what the side sets', () => {
+    const base = apply(site(), [
+      { type: 'token.set', tokenId: 'color.brand', value: '#334455' },
+      { type: 'token.set', tokenId: 'color.accent', value: '#334455' }
+    ]);
+    // The canvas links Accent to Brand, which shows the same colour; the variation changes Accent.
+    const destination = apply(base, [{ type: 'token.set', tokenId: 'color.accent', value: { token: 'color.brand' } }]);
+    const source = apply(base, [{ type: 'token.set', tokenId: 'color.accent', value: '#884422' }]);
+    expect(sides(base, source, destination).tokens).toEqual({ 'color.accent': 'both' });
+    // Changed on the variation alone, it is the variation's.
+    expect(sides(base, source, base).tokens).toEqual({ 'color.accent': 'source' });
+  });
+
+  it('counts a dark colour changed while the dark palette was off as a change to the palettes', () => {
+    const base = site();
+    const destination = apply(base, [
+      { type: 'token.setColorScheme', mode: 'system' },
+      { type: 'token.set', tokenId: 'color.brand', scheme: 'dark', value: '#010203' },
+      { type: 'token.setColorScheme', mode: 'single' }
+    ]);
+    const source = apply(base, [{ type: 'token.setColorScheme', mode: 'system' }]);
+    expect(sides(base, source, destination).colorScheme).toBe('both');
+    expect(sides(base, source, base).colorScheme).toBe('source');
+    // With its dark palette on, the site keeps its own dark colours when another mode is taken: only the mode counts.
+    const on = apply(base, [{ type: 'token.setColorScheme', mode: 'system' }]);
+    const edited = apply(on, [{ type: 'token.set', tokenId: 'color.brand', scheme: 'dark', value: '#010203' }]);
+    const toggle = apply(on, [{ type: 'token.setColorScheme', mode: 'toggle' }]);
+    expect(sides(on, toggle, edited).colorScheme).toBe('source');
+  });
+
+  it('leaves a dark colour changed here out of a style a variation with one palette changes the light colour of', () => {
+    const base = apply(site(), [{ type: 'token.setColorScheme', mode: 'system' }]);
+    const destination = apply(base, [{ type: 'token.set', tokenId: 'color.brand', scheme: 'dark', value: '#010203' }]);
+    const source = apply(base, [
+      { type: 'token.setColorScheme', mode: 'single' },
+      { type: 'token.set', tokenId: 'color.brand', value: '#0b3d2e' }
+    ]);
+    expect(sides(base, source, destination).tokens['color.brand']).toBe('source');
+  });
+
+  it('never counts the dark colours a side shows differently by turning its dark palette off as edits to its styles', () => {
+    const base = apply(site(), [{ type: 'token.setColorScheme', mode: 'system' }]);
+    const destination = apply(base, [{ type: 'token.setColorScheme', mode: 'single' }]);
+    const source = apply(base, [{ type: 'token.set', tokenId: 'color.brand', value: '#0b3d2e' }]);
+    expect(sides(base, source, destination).tokens['color.brand']).toBe('source');
+    // A dark colour it changed before turning the palette off still counts.
+    const edited = apply(base, [
+      { type: 'token.set', tokenId: 'color.brand', scheme: 'dark', value: '#010203' },
+      { type: 'token.setColorScheme', mode: 'single' }
+    ]);
+    expect(sides(base, source, edited).tokens['color.brand']).toBe('both');
+    // Nor turning it on, from one palette.
+    const single = site();
+    const on = apply(single, [{ type: 'token.setColorScheme', mode: 'system' }]);
+    const lighter = apply(single, [{ type: 'token.set', tokenId: 'color.brand', value: '#0b3d2e' }]);
+    expect(sides(single, lighter, on).tokens['color.brand']).toBe('source');
+  });
+
+  it('never counts a dark palette made the first time it is turned on as edits to its colours', () => {
+    const start = apply(site(), [{ type: 'token.create', group: 'color', label: 'Mist', value: { token: 'color.brand' } }]);
+    const mist = start.tokens.custom.find((t) => t.label === 'Mist')!.id;
+    const on = apply(start, [{ type: 'token.setColorScheme', mode: 'system' }]);
+    const source = apply(on, [{ type: 'token.set', tokenId: mist, scheme: 'dark', value: '#223344' }]);
+    expect(sides(start, source, on).tokens[mist]).toBe('source');
+    // Made only where none shows: one showing a dark palette with none kept shows its light colours, as it is.
+    const bare = structuredClone(on);
+    delete bare.tokens.darkOverrides;
+    expect(withDarkPalette(bare)).toBe(bare);
+    // Colours staged for a first one stay over what it would make.
+    const staged = structuredClone(start);
+    staged.tokens.darkOverrides = { [mist]: '#445566' };
+    staged.tokens.darkPending = true;
+    const made = withDarkPalette(staged);
+    expect(made.tokens.darkOverrides?.[mist]).toBe('#445566');
+    expect(Object.keys(made.tokens.darkOverrides ?? {}).length).toBeGreaterThan(1);
+    expect(made.tokens.darkPending).toBeUndefined();
+  });
+
+  it('counts a dark colour a style follows through a link, changed here, against the style', () => {
+    const base = apply(site(), [
+      { type: 'token.setColorScheme', mode: 'system' },
+      { type: 'token.set', tokenId: 'color.accent', scheme: 'dark', value: { token: 'color.surface' } }
+    ]);
+    const destination = apply(base, [{ type: 'token.set', tokenId: 'color.surface', scheme: 'dark', value: '#202830' }]);
+    const source = apply(base, [{ type: 'token.set', tokenId: 'color.accent', value: '#e07a1f' }]);
+    expect(sides(base, source, destination).tokens['color.accent']).toBe('both');
+    expect(sides(base, source, base).tokens['color.accent']).toBe('source');
+  });
+
+  it('counts a dark colour toward a style only when the variation shows a dark palette, as only then is it taken', () => {
+    const base = site();
+    // A dark Brand saved here while the dark palette was on; the variation, with one palette, changes the light Brand.
+    const destination = apply(base, [
+      { type: 'token.setColorScheme', mode: 'system' },
+      { type: 'token.set', tokenId: 'color.brand', scheme: 'dark', value: '#010203' },
+      { type: 'token.setColorScheme', mode: 'single' }
+    ]);
+    const source = apply(base, [{ type: 'token.set', tokenId: 'color.brand', value: '#0b3d2e' }]);
+    expect(sides(base, source, destination).tokens['color.brand']).toBe('source');
+  });
+
+  it('leaves out a section only moved, and counts a page changed anywhere in it', () => {
+    const base = site();
+    const home = base.site.homePageId;
+    // The canvas moves Omega first and retitles Home; the variation adds a section.
+    const destination = apply(base, [
+      { type: 'node.move', owner: owner(base), nodeId: 'n_omega', parentId: null, index: 0 },
+      { type: 'page.update', pageId: home, title: 'Welcome' }
+    ]);
+    const source = apply(base, [
+      { type: 'node.insert', owner: owner(base), parentId: null, newNodeId: 'n_new', componentId: 'layout.section' }
+    ]);
+    const r = sides(base, source, destination);
+    expect(r.pages[home].side).toBe('both');
+    expect(r.pages[home].sections.n_new).toBe('source');
+    for (const [id, side] of Object.entries(r.pages[home].sections)) if (id !== 'n_new') expect(side).toBe('source');
+  });
+
+  it('counts a dark colour of a style the variation takes away, which goes with it', () => {
+    const base = apply(site(), [{ type: 'token.create', group: 'color', label: 'Mist', value: '#ccddee' }]);
+    const mist = base.tokens.custom.find((t) => t.label === 'Mist')!.id;
+    // The canvas gave Mist a dark colour while its dark palette was on; the variation, with one palette, removes Mist.
+    const destination = apply(base, [
+      { type: 'token.setColorScheme', mode: 'system' },
+      { type: 'token.set', tokenId: mist, scheme: 'dark', value: '#112233' },
+      { type: 'token.setColorScheme', mode: 'single' }
+    ]);
+    const source = apply(base, [{ type: 'token.remove', tokenId: mist }]);
+    expect(sides(base, source, destination).tokens[mist]).toBe('both');
+    expect(carriedOverEdits(base, destination, source, [mist])).toEqual([mist]);
+    expect(sides(base, source, base).tokens[mist]).toBe('source');
+    // Kept and recoloured in the variation, Mist leaves the site's dark colour where it is: only the light one counts.
+    const recoloured = apply(base, [{ type: 'token.set', tokenId: mist, value: '#aabbcc' }]);
+    expect(sides(base, recoloured, destination).tokens[mist]).toBe('source');
+    expect(carriedOverEdits(base, destination, recoloured, [mist])).toEqual([]);
+  });
+
+  it('counts an element a picked section brings that the canvas changed or removed since, wherever it was', () => {
+    const start = site();
+    const base = apply(start, [
+      { type: 'node.insert', owner: owner(start), parentId: 'n_alpha', slot: 'content', newNodeId: 'n_pic', primitive: 'image' }
+    ]);
+    const home = base.site.homePageId;
+    // The variation moves the picture from Alpha to Omega; the canvas removed it.
+    const source = apply(base, [
+      { type: 'node.move', owner: owner(base), nodeId: 'n_pic', parentId: 'n_omega', slot: 'content', index: 0 }
+    ]);
+    const destination = apply(base, [{ type: 'node.remove', owner: owner(base), nodeId: 'n_pic' }]);
+    expect(sides(base, source, destination).pages[home].sections.n_omega).toBe('both');
+    expect(sides(base, source, base).pages[home].sections.n_omega).toBe('source');
+    // One the canvas kept but changed counts as well.
+    const changed = apply(base, [{ type: 'node.setLocked', owner: owner(base), nodeId: 'n_pic', locked: true }]);
+    expect(sides(base, source, changed).pages[home].sections.n_omega).toBe('both');
+  });
+
+  it('counts a page taking over an address the canvas redirected since as a change of the canvas too', () => {
+    const base = site();
+    const source = apply(base, [{ type: 'page.create', pageId: 'pg_sale', title: 'Sale', route: '/sale/' }]);
+    const destination = apply(base, [{ type: 'redirect.add', from: '/sale/', to: '/' }]);
+    expect(sides(base, source, destination).pages.pg_sale.side).toBe('both');
+    expect(sides(base, source, base).pages.pg_sale.side).toBe('source');
+    // One that changed where the address leads counts too.
+    const elsewhere = apply(destination, [{ type: 'redirect.update', from: '/sale/', to: '/about/' }]);
+    expect(sides(destination, source, elsewhere).pages.pg_sale.side).toBe('both');
+    // A published page moved there takes it over too; a draft, new or moved, leaves the address to the redirect.
+    const there = apply(base, [{ type: 'page.create', pageId: 'pg_sale', title: 'Sale', route: '/deals/' }]);
+    const moved = apply(there, [{ type: 'page.update', pageId: 'pg_sale', route: '/sale/' }]);
+    const marked = apply(there, [{ type: 'redirect.add', from: '/sale/', to: '/' }]);
+    expect(sides(there, moved, marked).pages.pg_sale.side).toBe('both');
+    const draftThere = apply(base, [{ type: 'page.create', pageId: 'pg_sale', title: 'Sale', route: '/deals/', draft: true }]);
+    const draftMoved = apply(draftThere, [{ type: 'page.update', pageId: 'pg_sale', route: '/sale/' }]);
+    const draftMarked = apply(draftThere, [{ type: 'redirect.add', from: '/sale/', to: '/' }]);
+    expect(sides(draftThere, draftMoved, draftMarked).pages.pg_sale.side).toBe('source');
+    // A draft published where it is takes over an address the site kept working there, which the canvas changed.
+    const draftHere = apply(base, [
+      { type: 'redirect.add', from: '/sale/', to: '/' },
+      { type: 'page.create', pageId: 'pg_sale', title: 'Sale', route: '/sale/', draft: true }
+    ]);
+    const published = apply(draftHere, [{ type: 'page.update', pageId: 'pg_sale', title: 'Sale now', draft: false }]);
+    const redirectedHere = apply(draftHere, [{ type: 'redirect.update', from: '/sale/', to: '/about/' }]);
+    expect(sides(draftHere, published, redirectedHere).pages.pg_sale.side).toBe('both');
+    const drafted = apply(base, [{ type: 'page.create', pageId: 'pg_sale', title: 'Sale', route: '/sale/', draft: true }]);
+    expect(sides(base, drafted, destination).pages.pg_sale.side).toBe('source');
+  });
+
+  it('finds a style a pick would bring that the site changed since, its dark colour only where the variation shows one', () => {
+    const base = site();
+    const current = apply(base, [
+      { type: 'token.set', tokenId: 'color.surface', value: '#ffeeee' },
+      { type: 'token.setColorScheme', mode: 'system' },
+      { type: 'token.set', tokenId: 'color.brand', scheme: 'dark', value: '#010203' },
+      { type: 'token.setColorScheme', mode: 'single' }
+    ]);
+    expect(carriedOverEdits(base, current, base, ['color.surface', 'color.brand', 'color.text'])).toEqual(['color.surface']);
+    // A variation showing a dark palette takes dark colours too: Brand's, and every other the dark palette made here.
+    const dark = apply(base, [{ type: 'token.setColorScheme', mode: 'system' }]);
+    expect(carriedOverEdits(base, current, dark, ['color.surface', 'color.brand'])).toEqual(['color.surface', 'color.brand']);
+    // One the variation has as the site has it now undoes nothing.
+    expect(carriedOverEdits(base, structuredClone(current), current, ['color.surface', 'color.brand'])).toEqual([]);
+    // With the palettes picked, turning a dark palette on here, their dark colours decide Brand's: only the light counts.
+    expect(carriedOverEdits(base, current, dark, ['color.surface', 'color.brand'], true)).toEqual(['color.surface']);
+    // Not where its dark palette is on already: the palettes then leave its dark colours as they are.
+    const on = apply(current, [{ type: 'token.setColorScheme', mode: 'system' }]);
+    expect(carriedOverEdits(base, on, dark, ['color.brand'], true)).toEqual(['color.brand']);
   });
 });

@@ -12,11 +12,13 @@
 import type { ProjectState, TokenDef } from '@shared/types';
 import type { DesignSide } from '@engine/design-diff';
 import { diffDesign } from '@engine/design-diff';
-import { adoptPicked, adoptWhole, wholeOnlyChanges } from '@engine/adopt-variation';
+import { adoptPicked, adoptWhole, carriedOverEdits, wholeOnlyChanges, withDarkPalette } from '@engine/adopt-variation';
+import { variationSides } from '@engine/variation-sides';
 import { EngineError } from '@engine/tree';
 import { newAuthorReferencesProblem } from '@shared/authors';
 import { sameValue } from '@shared/same';
 import {
+  listedStyleChanges,
   MAX_PICKED,
   VARIATION_STALE,
   offeredPick,
@@ -24,13 +26,17 @@ import {
   type VariationCarried,
   type VariationReview,
   type VariationSelection,
+  type VariationSides,
   type VariationStamp
 } from '@shared/variation-adopt';
+import type { DesignDiff } from '@shared/design-diff';
 import { getTheme, themePinProblem } from '@catalogue/index';
+import { presetById } from '@shared/element-presets';
 import { CONTENT_MODE_UNLOCK, contentModeOn } from '@pipeline/content-mode';
 import { introducedDiagnostics, refusalText } from '@pipeline/validate';
 import { missingSectionLinks, type SectionLinkIssue } from '@generator/checks';
 import { branchOf, CONVERSATION_ID, type Manifest } from './design-state';
+import type { HistoryFile } from './session-types';
 import { BRANCH_STATE_DAMAGED, BRANCH_STATE_GONE, type BranchesHost } from './session-branches';
 import type { SavedVersionsHost } from './session-saved-versions';
 import { DiskConflictError, LOCK_UNCHECKED } from './session-shared';
@@ -100,9 +106,45 @@ async function storedThemeTokens(session: AdoptHost, manifest: Manifest): Promis
 }
 
 /**
+ * Each conversation branch `from` can be compared through, with the design of it `from` descends from (#5437): its
+ * parent, at the design it was forked at, and on through each fork before it that started from the design the one
+ * before it started from, or from that fork's head as it then was (`fromHead`): that fork's own base, at its parent.
+ * One forked from a reply a fork inherited may have started from an older design than the fork's base, so the walk
+ * stops there.
+ */
+function lineage(h: HistoryFile, from: string): Map<string, string> {
+  const out = new Map<string, string>();
+  let b = branchOf(h, from);
+  while (b?.base && b.parent && b.parent !== from && !out.has(b.parent)) {
+    out.set(b.parent, b.base);
+    const up = branchOf(h, b.parent);
+    if (!up?.base || (up.base !== b.base && !b.fromHead)) break;
+    b = up;
+  }
+  return out;
+}
+
+/**
+ * The design branches `source` and `into` both started from (#5437), when History records one: the design one descends
+ * from of the other's own (lineage), or of a conversation both descend from at the same design. Null otherwise (two
+ * branches forked from one parent at different times, say), when only their designs as they are now can be compared.
+ */
+export function commonBase(h: HistoryFile, source: string, into: string): string | null {
+  const s = lineage(h, source);
+  const d = lineage(h, into);
+  const up = s.get(into) ?? d.get(source);
+  if (up) return up;
+  // The nearest conversation both descend from, and only at one design of it: from two, a change one side made between
+  // them and the other undid would look like no change on that side.
+  for (const [id, ref] of s) if (d.has(id)) return d.get(id) === ref ? ref : null;
+  return null;
+}
+
+/**
  * What applying conversation `conversationId`'s design to the site on the canvas would change (#5177), while
  * conversation `into` is open in the chat: the site now compared with the branch's head, and the stamp adopting from
- * this review must still match. Never writes.
+ * this review must still match. With the design the two started from (commonBase), each change says which branch made
+ * it (#5437); one that can't be read leaves the comparison direct. Never writes.
  */
 export function reviewVariation(session: AdoptHost, conversationId: string, into: string): Promise<VariationReview> {
   return session.serialize(async (): Promise<VariationReview> => {
@@ -114,8 +156,13 @@ export function reviewVariation(session: AdoptHost, conversationId: string, into
     if (!head) return { ok: false, message: BRANCH_STATE_GONE };
     const read = await branchDesign(session, head);
     if (!read.ok) return { ok: false, message: unreadable(read.message) };
-    const diff = diffDesign(sideOf(session.state), sideOf(read.state, read.themeTokens));
+    const canvas = sideOf(session.state);
+    const variation = sideOf(read.state, read.themeTokens);
+    const diff = diffDesign(canvas, variation);
+    const baseRef = commonBase(session.history, conversationId, into);
+    const base = baseRef ? await branchDesign(session, baseRef) : null;
     const otherTheme = read.state.site.themeId !== session.state.site.themeId;
+    const sides = base?.ok ? sidesOf(base, read, session.state, diff, otherTheme) : undefined;
     // What only the whole design changes, so the list never says there is nothing to apply while the designs differ.
     const wholeOnly = wholeOnlyChanges(session.state, read.state, offeredPick(diff, otherTheme), { themeTokens: read.themeTokens });
     return {
@@ -123,9 +170,50 @@ export function reviewVariation(session: AdoptHost, conversationId: string, into
       stamp: { conversationId, into, head, revision: session.revision },
       diff,
       ...(otherTheme ? { otherTheme: true as const } : {}),
-      wholeOnly
+      wholeOnly,
+      ...(sides ? { sides } : {})
     };
   }, false);
+}
+
+/**
+ * Which branch made each change of `diff` (#5437), the canvas (`current`) compared with branch design `read`, from the
+ * design both started from (`base`), each side's dark palette as it keeps or would first make one (withDarkPalette).
+ * A style of the variation's own that picking alone would be refused for, as it would bring a style changed here
+ * (carriedOverEdits, as planAdopt checks it), counts as changed here too: a kind of style ticked whole never takes it.
+ */
+function sidesOf(
+  base: Extract<BranchDesign, { ok: true }>,
+  read: Extract<BranchDesign, { ok: true }>,
+  current: ProjectState,
+  diff: DesignDiff,
+  otherTheme: boolean
+): VariationSides {
+  const [b, s, c] = [base.state, read.state, current].map(withDarkPalette);
+  const sides = variationSides(sideOf(b, base.themeTokens), sideOf(s, read.themeTokens), sideOf(c), diff);
+  if (otherTheme) return sides;
+  // Only a style the variation sets by naming another (a link, or a CSS variable) can bring one along: each other is
+  // never picked again here, as the project is copied for each.
+  const theme = read.themeTokens ?? getTheme(read.state.site.themeId).tokens;
+  const names = (id: string) =>
+    /"token"|var\(\s*--so-/i.test(JSON.stringify([tokenSet(read.state, id), theme.find((t) => t.id === id)?.value]) ?? '');
+  for (const [id, side] of Object.entries(sides.tokens)) {
+    if (side !== 'source' || !names(id)) continue;
+    try {
+      const r = adoptPicked(current, read.state, { tokens: [id] }, 'that branch', { themeTokens: read.themeTokens });
+      if (carriedOverEdits(b, c, s, r.carried.tokens).length) sides.tokens[id] = 'both';
+    } catch {
+      // One that can't be picked alone is left as the comparison found it: Check says why.
+    }
+  }
+  return sides;
+}
+
+/** What a state's styles document sets for style `id`: its own definition, its override and its dark colour. */
+function tokenSet(s: ProjectState, id: string) {
+  const t = s.tokens;
+  const of = (r: unknown) => (r && typeof r === 'object' && Object.hasOwn(r, id) ? (r as Record<string, unknown>)[id] : undefined);
+  return { custom: t.custom.find((d) => d.id === id), override: of(t.overrides), dark: of(t.darkOverrides) };
 }
 
 /** A stamp as a request may hold one: two conversations' IDs, a design state's reference and a revision. */
@@ -342,23 +430,71 @@ function sameDocs({ before: da, after: db }: Docs): boolean {
   return true;
 }
 
+/**
+ * The first style picked items would bring from variation `source` (`carried`) that was changed here since the two
+ * branches started (#5437), and whether ticking the palettes as well (`palettes`, when not yet) would settle it: its
+ * dark colour, which turning on a dark palette here with the variation's decides. Null for none, or with no design
+ * both started from on record.
+ */
+async function editedHere(
+  session: AdoptHost,
+  stamp: VariationStamp,
+  source: ProjectState,
+  carried: readonly string[],
+  palettes: boolean
+): Promise<{ id: string; byPalettes: boolean } | null> {
+  if (!carried.length) return null;
+  const ref = commonBase(session.history, stamp.conversationId, stamp.into);
+  const base = ref ? await branchDesign(session, ref) : null;
+  if (!base?.ok) return null;
+  const [b, c, s] = [base.state, session.state, source].map(withDarkPalette);
+  const id = carriedOverEdits(b, c, s, carried, palettes)[0];
+  if (!id) return null;
+  return { id, byPalettes: !palettes && !carriedOverEdits(b, c, s, [id], true).length };
+}
+
+/**
+ * Said of style `id`, which picked items would bring from variation `from` over a change made to it here (#5437), with
+ * what would let it be taken: ticking it as well, when the list offers it; else ticking the palettes, when they settle
+ * it (`byPalettes`); else nothing, and what needs it is left out.
+ */
+function overwrittenStyle(source: ProjectState, current: ProjectState, id: string, from: string, byPalettes: boolean): string {
+  const label = carriedNames(source, source, { components: [], assets: [], tokens: [id] }).styles[0];
+  // On another theme, no style can be ticked.
+  if (source.site.themeId !== current.site.themeId)
+    return `What was picked needs the ${quoted(label)} style as ${quoted(from)} has it, which would undo a change made to it here since the two branched. Styles can’t be picked from a branch on another theme, so leave out what needs it.`;
+  const take = listedStyleChanges(diffDesign(sideOf(current), sideOf(source)), id).length
+    ? `Tick ${quoted(label)} as well to take it anyway, or leave out what needs it.`
+    : byPalettes
+      ? `Tick “Palettes” as well to take ${quoted(from)}’s dark colors, ${quoted(label)}’s among them, or leave out what needs it.`
+      : `${quoted(label)} has no change listed to tick, so leave out what needs it.`;
+  return `What was picked needs the ${quoted(label)} style as ${quoted(from)} has it, which would undo a change made to it here since the two branched. ${take}`;
+}
+
 /** What came with the picked items, by the names the author knows them by. */
-function carriedNames(next: ProjectState, source: ProjectState, ids: { components: string[]; assets: string[]; tokens: string[] }) {
+function carriedNames(
+  next: ProjectState,
+  source: ProjectState,
+  ids: { components: string[]; assets: string[]; tokens: string[]; presets?: string[] }
+) {
   const theme = getTheme(source.site.themeId).tokens;
   const tokenLabel = (id: string) => source.tokens.custom.find((t) => t.id === id)?.label ?? theme.find((t) => t.id === id)?.label ?? id;
   const out: VariationCarried = {
     components: ids.components.map((id) => next.components[id]?.name ?? id),
     media: ids.assets.map((id) => next.assets.assets[id]?.name ?? id),
-    styles: ids.tokens.map(tokenLabel)
+    styles: ids.tokens.map(tokenLabel),
+    ...(ids.presets?.length ? { presets: ids.presets.map((id) => presetById(source.tokens, id)?.name ?? id) } : {})
   };
   return out;
 }
 
 /**
- * A branch's design as the session last read it for a review, a check or an apply: read again once the head moves, or
- * the project does (a theme installed since reads it otherwise).
+ * The designs the session last read for a review, a check or an apply (a branch's head, and the design it started from
+ * with the one on the canvas, #5437), the latest last: read again once the project moves (a theme installed since reads
+ * them otherwise).
  */
-const lastRead = new WeakMap<AdoptHost, { key: string; read: BranchDesign }>();
+const lastRead = new WeakMap<AdoptHost, Array<{ key: string; read: BranchDesign }>>();
+const READS_KEPT = 2;
 
 /** A branch's design read whole, with its theme's styles as it stored them (#5171), or why it can't be read. */
 type BranchDesign = { ok: true; state: ProjectState; themeTokens?: TokenDef[] } | { ok: false; message: string };
@@ -366,12 +502,16 @@ type BranchDesign = { ok: true; state: ProjectState; themeTokens?: TokenDef[] } 
 /** The design of the branch whose head is `head`, from History's blob store: one state is never changed once stored. */
 async function branchDesign(session: AdoptHost, head: string): Promise<BranchDesign> {
   const key = `${head}:${session.revision}`;
-  const was = lastRead.get(session);
-  if (was?.key === key) return was.read;
+  const kept = (lastRead.get(session) ?? []).filter((r) => r.key.endsWith(`:${session.revision}`));
+  const was = kept.find((r) => r.key === key);
+  if (was) {
+    lastRead.set(session, [...kept.filter((r) => r !== was), was]);
+    return was.read;
+  }
   const site = await session.designStateSite(head);
   if (!site.ok) return site;
   const read: BranchDesign = { ok: true, state: site.state, themeTokens: await storedThemeTokens(session, site.manifest) };
-  lastRead.set(session, { key, read });
+  lastRead.set(session, [...kept, { key, read }].slice(-READS_KEPT));
   return read;
 }
 
@@ -404,6 +544,10 @@ async function planAdopt(session: AdoptHost, stamp: VariationStamp, selection: V
     if (selection.whole) next = adoptWhole(state, read.state);
     else {
       const r = adoptPicked(state, read.state, selection, name, { themeTokens: read.themeTokens });
+      // A style that comes with what was picked, unpicked, never undoes a change made to it here since the two branches
+      // started (#5437): the review marks that change as this branch's, so it is taken only when ticked.
+      const overwritten = await editedHere(session, stamp, read.state, r.carried.tokens, !!selection.colorScheme);
+      if (overwritten) return refuse(overwrittenStyle(read.state, state, overwritten.id, name, overwritten.byPalettes));
       next = r.state;
       used = r.used;
       carried = carriedNames(r.state, read.state, r.carried);

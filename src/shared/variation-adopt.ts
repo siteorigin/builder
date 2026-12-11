@@ -62,12 +62,31 @@ export interface WholeOnlyChange {
 }
 
 /**
+ * Which branch made a change a review lists (#5437): the variation (`source`), the branch open in the chat, whose
+ * design is on the canvas (`destination`), or both, each since the design the two started from.
+ */
+export type VariationSide = 'source' | 'destination' | 'both';
+
+/**
+ * Which branch made each change of a review's diff (#5437): its styles by ID, the palettes, and its pages by ID with
+ * their sections by ID.
+ */
+export interface VariationSides {
+  tokens: Record<string, VariationSide>;
+  colorScheme?: VariationSide;
+  pages: Record<string, { side: VariationSide; sections: Record<string, VariationSide> }>;
+}
+
+/**
  * A variation's review: what applying it would change on the canvas (the site now compared with the branch's head),
  * whether the branch is on another theme, whose styles can't be picked one at a time (otherThemeRefusal), and what only
- * applying its whole design changes (`wholeOnly`, empty when picking can take it all).
+ * applying its whole design changes (`wholeOnly`, empty when picking can take it all). `sides` (#5437): which branch
+ * made each change, when the two branches' common starting design is known and can be read; absent, the review
+ * compares the two designs as they are now.
  */
 export type VariationReview =
-  { ok: true; stamp: VariationStamp; diff: DesignDiff; otherTheme?: true; wholeOnly: WholeOnlyChange[] } | { ok: false; message: string };
+  | { ok: true; stamp: VariationStamp; diff: DesignDiff; otherTheme?: true; wholeOnly: WholeOnlyChange[]; sides?: VariationSides }
+  | { ok: false; message: string };
 
 /** Why styles can't be picked one at a time from variation `from`, on another theme than the site's. */
 export const otherThemeRefusal = (from: string) =>
@@ -78,6 +97,8 @@ export interface VariationCarried {
   components: string[];
   media: string[];
   styles: string[];
+  /** Style presets the site lacked (#5437): one it deleted since comes back, so the author hears of it first. */
+  presets?: string[];
 }
 
 export interface AdoptVariationResult {
@@ -101,6 +122,24 @@ export const VARIATION_STALE = 'That changed since it was compared. Look at the 
 export const MAX_PICKED = 2000;
 
 /** The token changes of a diff, one per token (its light and dark palette changes together), in the diff's order. */
+/**
+ * Whether `diff`'s dark colours differ because one side shows a dark palette and the other doesn't: they come with the
+ * palettes then, so no style lists them as its own.
+ */
+export function darkFromPalettes(diff: DesignDiff): boolean {
+  const single = (mode: string) => mode === 'single';
+  return !!diff.colorScheme && single(diff.colorScheme.before) !== single(diff.colorScheme.after);
+}
+
+/** The changes style `id`'s row lists (#5437): none when the list has no row for it. */
+export function listedStyleChanges(diff: DesignDiff, id: string): TokenChange[] {
+  const dark = darkFromPalettes(diff);
+  for (const domain of DESIGN_DOMAINS)
+    if (pickableTokens(diff, domain).some((t) => t.id === id))
+      return diff.tokens[domain].filter((t) => t.id === id && !(dark && t.scheme === 'dark'));
+  return [];
+}
+
 export function pickableTokens(diff: DesignDiff, domain: DesignDomain): TokenChange[] {
   const seen = new Set<string>();
   const out: TokenChange[] = [];

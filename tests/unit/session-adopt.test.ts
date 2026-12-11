@@ -9,14 +9,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AssetRecord, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { VARIATION_STALE, type VariationReview } from '@shared/variation-adopt';
+import { listedStyleChanges, VARIATION_STALE, type VariationReview } from '@shared/variation-adopt';
 import { createStarterState } from '@catalogue/starters';
 import { ProjectSession } from '../../src/main/project/session';
+import type { BranchState, HistoryFile } from '../../src/main/project/session-types';
+import { usableDesignStates } from '../../src/main/project/design-state';
 import { readProject } from '../../src/main/project/documents';
 import {
   CANVAS_ELSEWHERE,
   CHAT_MOVED,
   caseOnlyFile,
+  commonBase,
   caseOnlyOnDisk,
   sectionLinkBroken,
   variationStamp
@@ -407,6 +410,318 @@ describe('adopting a design variation (#5177)', () => {
     const both = await s.adoptVariation(r.stamp, { sections: [shore, { pageId: about, sectionId: 'n_team' }] }, 'Shore');
     expect(both).toMatchObject({ ok: true });
     expect(s.state.pages[about].rootIds).toContain('n_team');
+  });
+});
+
+describe('choosing changes made since two branches started (#5437)', () => {
+  /** Conversation `id`'s design changed on the canvas, with it open. */
+  async function edit(s: ProjectSession, id: string, operations: EditOperation[]) {
+    await checkout(s, id);
+    await ok(s.apply({ operations }, { label: 'Edit' }));
+  }
+
+  it('says which branch made each change, so a sibling’s old colour is never taken as its own', async () => {
+    const { dir, s, home } = await variations();
+    // Since c_b branched, c_a (open in the chat) changed the background, and the accent c_b changed too.
+    await edit(s, 'c_a', [
+      { type: 'token.set', tokenId: 'color.background', value: '#fdf6e3' },
+      { type: 'token.set', tokenId: 'color.accent', value: '#5b2a86' },
+      {
+        type: 'node.insert',
+        owner: { kind: 'page', id: home },
+        parentId: null,
+        index: 0,
+        newNodeId: 'n_here',
+        componentId: 'layout.section'
+      }
+    ]);
+    expect(commonBase(JSON.parse(readFileSync(join(dir, '.siteorigin', 'history', 'history.json'), 'utf8')), 'c_b', 'c_a')).toBe(
+      heads(dir).c_b.base
+    );
+    const r = await review(s, 'c_b');
+    // The two-way list holds all three, the background among them, as before.
+    expect(r.diff.tokens.color.map((t) => t.id).sort()).toEqual(['color.accent', 'color.background', 'color.brand']);
+    expect(r.sides?.tokens).toEqual({ 'color.brand': 'source', 'color.accent': 'both', 'color.background': 'destination' });
+    expect(r.sides?.pages[home]).toEqual({ side: 'destination', sections: { n_here: 'destination' } });
+    // The section c_c added is its own; the one c_a added since is c_a's, and the page changed on both.
+    const c = await review(s, 'c_c');
+    expect(c.sides?.pages[home]).toEqual({ side: 'both', sections: { n_shore: 'source', n_here: 'destination' } });
+    // Taking c_b's own change leaves c_a's background and accent as c_a has them.
+    expect(await s.adoptVariation(r.stamp, { tokens: ['color.brand'] }, 'Bold')).toMatchObject({ ok: true });
+    expect(s.state.tokens.overrides['color.background']).toBe('#fdf6e3');
+    expect(s.state.tokens.overrides['color.accent']).toBe('#5b2a86');
+  });
+
+  it('compares from where either was forked from the other, or both from one parent at once, and directly otherwise', async () => {
+    const { dir, s } = await variations();
+    await edit(s, 'c_a', [{ type: 'token.set', tokenId: 'color.background', value: '#fdf6e3' }]);
+    // Into c_b, forked from c_a: what c_a changed since is c_a's (the variation's), what c_b changed is c_b's.
+    await checkout(s, 'c_b');
+    const up = await s.reviewVariation('c_a', 'c_b');
+    if (!up.ok) throw new Error(up.message);
+    expect(up.sides?.tokens).toEqual({ 'color.brand': 'destination', 'color.accent': 'destination', 'color.background': 'source' });
+    // Into c_b from c_c, forked from c_a at the same design: c_c's section is its own, c_b's colours c_b's.
+    const sib = await s.reviewVariation('c_c', 'c_b');
+    if (!sib.ok) throw new Error(sib.message);
+    expect(sib.sides?.tokens).toEqual({ 'color.brand': 'destination', 'color.accent': 'destination' });
+    expect(Object.values(sib.sides!.pages).map((p) => p.side)).toEqual(['source']);
+    // A sibling forked from c_a after c_a changed started from another design than c_b: compared as they are now.
+    await checkout(s, 'c_a');
+    chatFile(dir, 'c_e');
+    const late = await s.forkStart('c_a');
+    await s.forkRecord(late, 'c_a', 'c_e', null, null);
+    expect(heads(dir).c_e.base).not.toBe(heads(dir).c_b.base);
+    await checkout(s, 'c_b');
+    const apart = await s.reviewVariation('c_e', 'c_b');
+    if (!apart.ok) throw new Error(apart.message);
+    expect(apart.sides).toBeUndefined();
+    // A fork of a fork of c_a, each forked before the one it came from changed anything, compared with c_a: from where
+    // the first was forked, so what the last changed is its own and what c_a changed since c_a's.
+    const history = () => JSON.parse(readFileSync(join(dir, '.siteorigin', 'history', 'history.json'), 'utf8'));
+    await checkout(s, 'c_a');
+    chatFile(dir, 'c_g');
+    await s.forkRecord(await s.forkStart('c_a'), 'c_a', 'c_g', null, null);
+    chatFile(dir, 'c_f');
+    await s.forkRecord(await s.forkStart('c_g'), 'c_g', 'c_f', null, null);
+    expect(commonBase(history(), 'c_f', 'c_a')).toBe(heads(dir).c_g.base);
+    expect(commonBase(history(), 'c_a', 'c_f')).toBe(heads(dir).c_g.base);
+    await edit(s, 'c_f', [{ type: 'token.set', tokenId: 'color.brand', value: '#123456' }]);
+    await edit(s, 'c_a', [{ type: 'token.set', tokenId: 'color.text', value: '#222222' }]);
+    await checkout(s, 'c_a');
+    const down = await review(s, 'c_f');
+    expect(down.sides?.tokens).toEqual({ 'color.brand': 'source', 'color.text': 'destination' });
+    // One forked at c_b's head after c_b changed its colours started from a design that descends from c_b's base: compared
+    // with c_a from there, c_b's colours coming with it as its own, and still so once c_b has moved on.
+    chatFile(dir, 'c_h');
+    await s.forkRecord(await s.forkStart('c_b'), 'c_b', 'c_h', null, null);
+    expect(heads(dir).c_h).toMatchObject({ parent: 'c_b', fromHead: true });
+    expect(commonBase(history(), 'c_h', 'c_a')).toBe(heads(dir).c_b.base);
+    expect(commonBase(history(), 'c_h', 'c_b')).toBe(heads(dir).c_h.base);
+    await edit(s, 'c_b', [{ type: 'token.set', tokenId: 'color.text', value: '#333333' }]);
+    expect(commonBase(history(), 'c_h', 'c_a')).toBe(heads(dir).c_b.base);
+    // An export while c_b is open records what was published, not a change to its design: a fork after it is c_b's still.
+    await checkout(s, 'c_b');
+    expect(await s.recordPublished(s.state)).toBeNull();
+    chatFile(dir, 'c_p');
+    await s.forkRecord(await s.forkStart('c_b'), 'c_b', 'c_p', null, null);
+    expect(heads(dir).c_p).toMatchObject({ base: heads(dir).c_b.head, parent: 'c_b', fromHead: true });
+    // Another fork of that design after it starts from the same state, so the two share it.
+    chatFile(dir, 'c_p2');
+    await s.forkRecord(await s.forkStart('c_b'), 'c_b', 'c_p2', null, null);
+    expect(heads(dir).c_p2.base).toBe(heads(dir).c_p.base);
+    expect(commonBase(history(), 'c_p', 'c_p2')).toBe(heads(dir).c_p.base);
+    expect(commonBase(history(), 'c_p', 'c_a')).toBe(heads(dir).c_b.base);
+    // A design direction from c_b's latest reply starts at its head; a second from that reply after c_b changed again
+    // starts where the first did, and so from c_b's head as it was then.
+    chatFile(dir, 'c_d1');
+    await s.forkRecord(await s.directionSeed('c_b', { latest: true }), 'c_b', 'c_d1', null, null);
+    expect(heads(dir).c_d1).toMatchObject({ parent: 'c_b', fromHead: true });
+    await edit(s, 'c_b', [{ type: 'token.set', tokenId: 'color.text', value: '#444444' }]);
+    chatFile(dir, 'c_d2');
+    await s.forkRecord(await s.directionSeed('c_b', { latest: true, sibling: 'c_d1' }), 'c_b', 'c_d2', null, null);
+    expect(heads(dir).c_d2).toMatchObject({ base: heads(dir).c_d1.base, parent: 'c_b', fromHead: true });
+    expect(commonBase(history(), 'c_d2', 'c_d1')).toBe(heads(dir).c_d1.base);
+    await checkout(s, 'c_b');
+    // Variations tried from c_b's latest reply start at its head too.
+    chatFile(dir, 'c_v');
+    const seed = await s.variationSeed('c_b', 'run_try');
+    await s.forkRecord(seed, 'c_b', 'c_v', { runId: 'run_try' }, null);
+    expect(heads(dir).c_v).toMatchObject({ parent: 'c_b', fromHead: true });
+    expect(commonBase(history(), 'c_v', 'c_a')).toBe(heads(dir).c_b.base);
+    await checkout(s, 'c_a');
+    const fromEdited = await review(s, 'c_h');
+    expect(fromEdited.sides?.tokens).toMatchObject({
+      'color.brand': 'source',
+      'color.accent': 'source',
+      'color.background': 'destination'
+    });
+    await checkout(s, 'c_b');
+    // A conversation never forked from either shares no starting design with them: compared as they are now.
+    chatFile(dir, 'c_d');
+    await s.ownBranch('c_d');
+    await ok(s.apply({ operations: [{ type: 'token.set', tokenId: 'color.text', value: '#111111' }] }, { label: 'Ink' }));
+    await checkout(s, 'c_a');
+    const direct = await review(s, 'c_d');
+    expect(direct.diff.tokens.color.length).toBeGreaterThan(0);
+    expect(direct.sides).toBeUndefined();
+  });
+
+  it('compares a fork of a fork through it only from a design that fork had made its own', () => {
+    // c_c forked from c_b at a reply c_b inherited from c_a, older than c_b's base: no base claimed with c_a.
+    const h = (c: object): HistoryFile =>
+      ({
+        branches: { c_a: { base: null, head: 'r_a' }, c_b: { base: 'r_1', head: 'r_2', parent: 'c_a' }, c_c: c as BranchState }
+      }) as unknown as HistoryFile;
+    expect(commonBase(h({ base: 'r_0', head: 'r_3', parent: 'c_b' }), 'c_c', 'c_a')).toBeNull();
+    expect(commonBase(h({ base: 'r_0', head: 'r_3', parent: 'c_b' }), 'c_a', 'c_c')).toBeNull();
+    // Forked at c_b's head, or at c_b's base before c_b changed anything: from where c_b was forked.
+    expect(commonBase(h({ base: 'r_2', head: 'r_3', parent: 'c_b', fromHead: true }), 'c_c', 'c_a')).toBe('r_1');
+    expect(commonBase(h({ base: 'r_1', head: 'r_3', parent: 'c_b' }), 'c_c', 'c_a')).toBe('r_1');
+    // With c_b, from where c_c was forked, whichever.
+    expect(commonBase(h({ base: 'r_0', head: 'r_3', parent: 'c_b' }), 'c_c', 'c_b')).toBe('r_0');
+    // Down a longer chain, and across two lines from one conversation at the same design (and not at another).
+    const long = {
+      branches: {
+        c_a: { base: null, head: 'r_a' },
+        c_b: { base: 'r_1', head: 'r_2', parent: 'c_a' },
+        c_c: { base: 'r_2', head: 'r_4', parent: 'c_b', fromHead: true },
+        c_d: { base: 'r_4', head: 'r_5', parent: 'c_c', fromHead: true },
+        c_e: { base: 'r_1', head: 'r_6', parent: 'c_a' },
+        c_f: { base: 'r_7', head: 'r_8', parent: 'c_a' }
+      }
+    } as unknown as HistoryFile;
+    expect(commonBase(long, 'c_d', 'c_a')).toBe('r_1');
+    expect(commonBase(long, 'c_d', 'c_b')).toBe('r_2');
+    expect(commonBase(long, 'c_d', 'c_e')).toBe('r_1');
+    expect(commonBase(long, 'c_e', 'c_d')).toBe('r_1');
+    expect(commonBase(long, 'c_d', 'c_f')).toBeNull();
+    // Two forks of c_b at different designs of it share no base, though both descend from c_a's at c_b's fork.
+    const apart = {
+      branches: {
+        c_a: { base: null, head: 'r_a' },
+        c_b: { base: 'r_1', head: 'r_9', parent: 'c_a' },
+        c_c: { base: 'r_2', head: 'r_3', parent: 'c_b', fromHead: true },
+        c_d: { base: 'r_4', head: 'r_5', parent: 'c_b', fromHead: true }
+      }
+    } as unknown as HistoryFile;
+    expect(commonBase(apart, 'c_c', 'c_d')).toBeNull();
+    // So too one generation down.
+    const below = {
+      branches: {
+        ...apart.branches,
+        c_e: { base: 'r_3', head: 'r_6', parent: 'c_c', fromHead: true },
+        c_f: { base: 'r_5', head: 'r_7', parent: 'c_d', fromHead: true }
+      }
+    } as unknown as HistoryFile;
+    expect(commonBase(below, 'c_e', 'c_f')).toBeNull();
+    expect(commonBase(below, 'c_e', 'c_b')).toBe('r_2');
+    // Kept as read back only with a parent, and only as true.
+    const ref = (c: string) => c.repeat(64);
+    const read = usableDesignStates({
+      branches: {
+        c_a: { base: null, head: ref('a') },
+        c_b: { base: ref('b'), head: ref('b'), parent: 'c_a', fromHead: true },
+        c_c: { base: ref('c'), head: ref('c'), fromHead: true },
+        c_d: { base: ref('d'), head: ref('d'), parent: 'c_a', fromHead: 'yes' }
+      }
+    } as unknown as HistoryFile).branches!;
+    expect(read.c_b).toEqual({ base: ref('b'), head: ref('b'), parent: 'c_a', fromHead: true });
+    expect(read.c_c).toEqual({ base: ref('c'), head: ref('c') });
+    expect(read.c_d).toEqual({ base: ref('d'), head: ref('d'), parent: 'c_a' });
+  });
+
+  it('compares directly when the design both started from can’t be read', async () => {
+    const { dir, s } = await variations();
+    await edit(s, 'c_a', [{ type: 'token.set', tokenId: 'color.background', value: '#fdf6e3' }]);
+    const base = heads(dir).c_b.base!;
+    // The base's own styles document (each branch has changed its styles since) is gone from History's store.
+    const blobs = join(dir, '.siteorigin', 'history', 'blobs');
+    const manifest = JSON.parse(readFileSync(join(blobs, `${base}.json`), 'utf8')) as { docs: Record<string, string> };
+    const tokens = manifest.docs['siteorigin/tokens.json'];
+    for (const id of ['c_a', 'c_b'])
+      expect(
+        (JSON.parse(readFileSync(join(blobs, `${heads(dir)[id].head}.json`), 'utf8')) as typeof manifest).docs['siteorigin/tokens.json']
+      ).not.toBe(tokens);
+    rmSync(join(blobs, `${tokens}.json`));
+    const r = await review(s, 'c_b');
+    expect(r.sides).toBeUndefined();
+    expect(r.diff.tokens.color.map((t) => t.id).sort()).toEqual(['color.accent', 'color.background', 'color.brand']);
+  });
+
+  it('refuses a pick that would bring a style changed here since over that change, unless it is ticked too', async () => {
+    const { s } = await variations();
+    // c_b's accent follows its surface colour, which c_b left as it was; c_a changed the surface since.
+    await edit(s, 'c_b', [{ type: 'token.set', tokenId: 'color.accent', value: { token: 'color.surface' } }]);
+    await edit(s, 'c_a', [{ type: 'token.set', tokenId: 'color.surface', value: '#ffeeee' }]);
+    const r = await review(s, 'c_b');
+    expect(r.sides?.tokens['color.surface']).toBe('destination');
+    const before = s.revision;
+    const refused = await s.checkVariation(r.stamp, { tokens: ['color.accent'] }, 'Bold');
+    expect(refused.ok).toBe(false);
+    expect(refused.message).toMatch(
+      /^What was picked needs the “[^”]+” style as “Bold” has it, which would undo a change made to it here since the two branched\. Tick “[^”]+” as well to take it anyway, or leave out what needs it\.$/
+    );
+    expect(await s.adoptVariation(r.stamp, { tokens: ['color.accent'] }, 'Bold')).toMatchObject({ ok: false });
+    expect(s.revision).toBe(before);
+    expect(s.state.tokens.overrides['color.surface']).toBe('#ffeeee');
+    // Ticked as well, it is the author's choice.
+    expect(await s.adoptVariation(r.stamp, { tokens: ['color.accent', 'color.surface'] }, 'Bold')).toMatchObject({ ok: true });
+    expect(s.state.tokens.overrides['color.accent']).toEqual({ token: 'color.surface' });
+  });
+
+  it('marks a style of the variation’s own as changed here too when picking it would bring one changed here', async () => {
+    const { dir, s } = await variations();
+    // Both start with a dark palette whose accent mixes in the brand colour by its CSS variable; c_a changes the dark
+    // brand, c_x the light accent. Picking the accent brings the brand along, so a kind ticked whole leaves it out.
+    await edit(s, 'c_a', [
+      { type: 'token.setColorScheme', mode: 'system' },
+      { type: 'token.set', tokenId: 'color.accent', scheme: 'dark', value: 'color-mix(in srgb, var(--so-color-brand) 50%, white)' }
+    ]);
+    await checkout(s, 'c_a');
+    chatFile(dir, 'c_x');
+    await s.forkRecord(await s.forkStart('c_a'), 'c_a', 'c_x', null, null);
+    await edit(s, 'c_x', [
+      { type: 'token.set', tokenId: 'color.accent', value: '#e07a1f' },
+      { type: 'token.set', tokenId: 'color.brand', scheme: 'dark', value: '#556677' }
+    ]);
+    // The brand it brings, changed only in c_x, undoes nothing here: the accent is c_x's own.
+    await checkout(s, 'c_a');
+    expect((await review(s, 'c_x')).sides?.tokens['color.accent']).toBe('source');
+    await edit(s, 'c_a', [{ type: 'token.set', tokenId: 'color.brand', scheme: 'dark', value: '#334455' }]);
+    const r = await review(s, 'c_x');
+    expect(r.sides?.tokens['color.accent']).toBe('both');
+    expect((await s.checkVariation(r.stamp, { tokens: ['color.accent'] }, 'Bold')).ok).toBe(false);
+  });
+
+  it('never asks for the palettes when they wouldn’t settle what a pick would undo', async () => {
+    const { dir, s } = await variations();
+    // Both start with a dark palette and a colour of the site's own; c_x's accent follows it; c_a renamed it, then
+    // turned its dark palette off.
+    await edit(s, 'c_a', [
+      { type: 'token.setColorScheme', mode: 'system' },
+      { type: 'token.create', group: 'color', label: 'Mist', value: '#ccddee' }
+    ]);
+    const mist = s.state.tokens.custom.find((t) => t.label === 'Mist')!.id;
+    await checkout(s, 'c_a');
+    chatFile(dir, 'c_x');
+    await s.forkRecord(await s.forkStart('c_a'), 'c_a', 'c_x', null, null);
+    await edit(s, 'c_x', [{ type: 'token.set', tokenId: 'color.accent', value: { token: mist } }]);
+    await edit(s, 'c_a', [
+      { type: 'token.rename', tokenId: mist, label: 'Fog' },
+      { type: 'token.setColorScheme', mode: 'single' }
+    ]);
+    const r = await review(s, 'c_x');
+    for (const pick of [{ tokens: ['color.accent'] }, { tokens: ['color.accent'], colorScheme: true }]) {
+      const refused = await s.checkVariation(r.stamp, pick, 'Bold');
+      expect(refused.ok).toBe(false);
+      expect(refused.message).toMatch(/would undo a change made to it here since the two branched\./);
+      expect(refused.message).not.toContain('Palettes');
+    }
+  });
+
+  it('asks for the palettes to pick a style whose dark colour, changed here, comes with them', async () => {
+    const { dir, s } = await variations();
+    // Both start with a dark palette; c_x's accent follows its surface; c_a gave the surface another dark colour, then
+    // turned its dark palette off. Its dark colours come with the palettes then, so the surface has no row.
+    await edit(s, 'c_a', [{ type: 'token.setColorScheme', mode: 'system' }]);
+    await checkout(s, 'c_a');
+    chatFile(dir, 'c_x');
+    await s.forkRecord(await s.forkStart('c_a'), 'c_a', 'c_x', null, null);
+    await edit(s, 'c_x', [{ type: 'token.set', tokenId: 'color.accent', value: { token: 'color.surface' } }]);
+    await edit(s, 'c_a', [
+      { type: 'token.set', tokenId: 'color.surface', scheme: 'dark', value: '#101820' },
+      { type: 'token.setColorScheme', mode: 'single' }
+    ]);
+    const r = await review(s, 'c_x');
+    expect(listedStyleChanges(r.diff, 'color.surface')).toEqual([]);
+    const refused = await s.checkVariation(r.stamp, { tokens: ['color.accent'] }, 'Bold');
+    expect(refused.ok).toBe(false);
+    expect(refused.message).toMatch(
+      /needs the “[^”]+” style as “Bold” has it, .* Tick “Palettes” as well to take “Bold”’s dark colors, “[^”]+”’s among them, or leave out what needs it\.$/
+    );
+    // With the palettes ticked, their dark colours are the choice made.
+    expect(await s.adoptVariation(r.stamp, { tokens: ['color.accent'], colorScheme: true }, 'Bold')).toMatchObject({ ok: true });
+    expect(s.state.tokens.darkOverrides?.['color.surface']).not.toBe('#101820');
   });
 });
 

@@ -10,7 +10,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ChevronDown, ChevronRight, CircleAlert } from 'lucide-react';
 import type { TokenChange } from '@shared/design-diff';
-import { otherThemeRefusal, type AdoptVariationResult, type VariationReview } from '@shared/variation-adopt';
+import { otherThemeRefusal, type AdoptVariationResult, type VariationReview, type VariationSide } from '@shared/variation-adopt';
 import { api, toast, undoAction, useStore } from '../store';
 import { Modal, Spinner } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
@@ -20,13 +20,17 @@ import {
   adoptRows,
   appliedMessage,
   bringsMessage,
+  comparisonNote,
   groupCount,
   groupState,
+  groupTickable,
   keptPicks,
   pickOf,
   pickedCount,
   sectionHint,
   sectionKey,
+  removedNote,
+  sideHint,
   toggleGroup,
   togglePage,
   toggleSection,
@@ -87,6 +91,8 @@ export function AdoptVariation({
   // Asked again for the same ticks, when the author has put right outside the app what a refusal named.
   const [recheck, setRecheck] = useState(0);
 
+  // Whether the list showed a review before this one: then a tick on a change made here is let go (#5437).
+  const reviewed = useRef(false);
   // Compared as it opens, and again as the canvas changes or a review turns out to have moved on.
   useEffect(() => {
     let live = true;
@@ -95,7 +101,11 @@ export function AdoptVariation({
         if (!live) return;
         setReview(r);
         setReviewedFor(wanted);
-        if (r.ok) setPicks((was) => keptPicks(was, adoptRows(r.diff), !!r.otherTheme));
+        if (r.ok) {
+          const again = reviewed.current;
+          reviewed.current = true;
+          setPicks((picked) => keptPicks(picked, adoptRows(r.diff, r.sides), !!r.otherTheme, again));
+        }
       },
       (e: Error) => {
         if (!live) return;
@@ -108,7 +118,7 @@ export function AdoptVariation({
     };
   }, [conversationId, into, opening, wanted]);
 
-  const rows = useMemo(() => (review?.ok ? adoptRows(review.diff) : null), [review]);
+  const rows = useMemo(() => (review?.ok ? adoptRows(review.diff, review.sides) : null), [review]);
   const count = pickedCount(picks);
   const stylesHeld = review?.ok && review.otherTheme ? otherThemeRefusal(title) : null;
   const current = reviewedFor === wanted;
@@ -198,6 +208,7 @@ export function AdoptVariation({
           nothing
         )
       : null;
+  const compared = review?.ok && rows ? comparisonNote(title, intoTitle, rows, review.sides) : null;
   const brings = check?.ok ? (check.unchanged ? `“${intoTitle}” already has those changes.` : bringsMessage(check.carried)) : null;
   const footer = (
     <>
@@ -242,6 +253,11 @@ export function AdoptVariation({
           rows && (
             // Held still while the ticked changes are applied, so what is ticked is what goes.
             <fieldset className="adopt-fields" disabled={busy}>
+              {compared && (
+                <p className="adopt-note" data-adopt-compared={review?.ok && review.sides ? 'base' : 'direct'}>
+                  {compared}
+                </p>
+              )}
               {wholeOnly && (
                 <p className="adopt-note adopt-whole-only" data-adopt-whole-only>
                   {wholeOnly}
@@ -264,7 +280,8 @@ export function AdoptVariation({
                               checked={state === 'all'}
                               mixed={state === 'some'}
                               // A legend's own controls are left out of its fieldset's disabling, so it says so itself.
-                              disabled={!!stylesHeld || busy}
+                              // Ticked whole it takes only the variation's own changes (#5437): with none, nothing.
+                              disabled={!!stylesHeld || busy || !groupTickable(group)}
                               onChange={() => setPicks((p) => toggleGroup(group, p))}
                             />
                             <span className="adopt-name">All {group.label.toLowerCase()}</span>
@@ -292,14 +309,16 @@ export function AdoptVariation({
                         </legend>
                         {/* Kept mounted when collapsed, so what is ticked stays ticked. */}
                         <ul id={listId} hidden={!open}>
-                          {group.styles.map((s) => (
+                          {group.styles.map((s, at) => (
                             <li key={s.id}>
-                              <label className="adopt-row" data-adopt-style={s.id}>
+                              <label className="adopt-row" data-adopt-style={s.id} data-adopt-side={s.side}>
                                 <input
                                   type="checkbox"
                                   checked={picks.tokens.has(s.id)}
+                                  aria-describedby={sideHint(s.side, intoTitle) ? `${listId}-${at}-side` : undefined}
                                   onChange={() => setPicks((p) => toggleStyle(p, s.id))}
                                 />
+                                <SideBadge side={s.side} />
                                 <span className="adopt-name">{s.label}</span>
                                 <span className="adopt-values">
                                   {s.changes.map((c) => (
@@ -307,16 +326,19 @@ export function AdoptVariation({
                                   ))}
                                 </span>
                               </label>
+                              <SideHint side={s.side} into={intoTitle} id={`${listId}-${at}-side`} of={s.id} />
                             </li>
                           ))}
                           {group.colorScheme && (
                             <li>
-                              <label className="adopt-row" data-adopt-palettes>
+                              <label className="adopt-row" data-adopt-palettes data-adopt-side={group.colorScheme.side}>
                                 <input
                                   type="checkbox"
                                   checked={picks.colorScheme}
+                                  aria-describedby={sideHint(group.colorScheme.side, intoTitle) ? `${listId}-palettes-side` : undefined}
                                   onChange={() => setPicks((p) => ({ ...p, colorScheme: !p.colorScheme }))}
                                 />
+                                <SideBadge side={group.colorScheme.side} />
                                 <span className="adopt-name">Palettes</span>
                                 <span className="adopt-values">
                                   <span className="adopt-value">
@@ -325,6 +347,7 @@ export function AdoptVariation({
                                   </span>
                                 </span>
                               </label>
+                              <SideHint side={group.colorScheme.side} into={intoTitle} id={`${listId}-palettes-side`} of="palettes" />
                             </li>
                           )}
                         </ul>
@@ -337,13 +360,19 @@ export function AdoptVariation({
                 <section className="adopt-section" aria-labelledby={`${uid}-pages`}>
                   <h3 id={`${uid}-pages`}>Pages</h3>
                   <ul className="adopt-pages">
-                    {rows.pages.map(({ page, sections, removed }, pageAt) => {
+                    {rows.pages.map(({ page, sections, removed, side, sides }, pageAt) => {
                       const whole = picks.pages.has(page.id);
                       return (
                         <li key={page.id}>
-                          <label className="adopt-row" data-adopt-page={page.id}>
-                            <input type="checkbox" checked={whole} onChange={() => setPicks((p) => togglePage(p, page.id))} />
-                            {page.change === 'added' && <span className="badge">New page</span>}
+                          <label className="adopt-row" data-adopt-page={page.id} data-adopt-side={side}>
+                            <input
+                              type="checkbox"
+                              checked={whole}
+                              aria-describedby={sideHint(side, intoTitle) ? `${uid}-p${pageAt}-side` : undefined}
+                              onChange={() => setPicks((p) => togglePage(p, page.id))}
+                            />
+                            <SideBadge side={side} />
+                            {page.change === 'added' && side !== 'destination' && <span className="badge">New page</span>}
                             <span className="adopt-name">{page.title}</span>
                             <span className="adopt-values">
                               {page.renamed && (
@@ -364,26 +393,33 @@ export function AdoptVariation({
                               )}
                             </span>
                           </label>
+                          <SideHint side={side} into={intoTitle} what="page" id={`${uid}-p${pageAt}-side`} of={page.id} />
                           {(sections.length > 0 || removed.length > 0) && (
                             <ul className="adopt-sections" aria-label={`Sections of “${page.title}”`}>
                               {sections.map((sec, at) => {
                                 // Named by its badge and name, with what changed in it said after (#5407).
                                 const id = `${uid}-p${pageAt}-s${at}`;
                                 const hint = sec.change === 'added' ? null : sectionHint(sec);
+                                const secSide = sides?.[sec.id];
                                 return (
                                   <li key={sec.id}>
-                                    <label className="adopt-row" data-adopt-section={sec.id}>
+                                    <label className="adopt-row" data-adopt-section={sec.id} data-adopt-side={secSide}>
                                       <input
                                         type="checkbox"
                                         checked={whole || picks.sections.has(sectionKey(page.id, sec.id))}
                                         disabled={whole}
-                                        aria-labelledby={sec.change === 'added' ? `${id}-new ${id}-name` : `${id}-name`}
+                                        aria-labelledby={
+                                          sec.change === 'added' && secSide !== 'destination' ? `${id}-new ${id}-name` : `${id}-name`
+                                        }
                                         aria-describedby={
-                                          [hint && `${id}-hint`, whole && `${id}-note`].filter(Boolean).join(' ') || undefined
+                                          [hint && `${id}-hint`, sideHint(secSide, intoTitle) && `${id}-side`, whole && `${id}-note`]
+                                            .filter(Boolean)
+                                            .join(' ') || undefined
                                         }
                                         onChange={() => setPicks((p) => toggleSection(p, page.id, sec.id))}
                                       />
-                                      {sec.change === 'added' && (
+                                      <SideBadge side={secSide} />
+                                      {sec.change === 'added' && secSide !== 'destination' && (
                                         <span className="badge" id={`${id}-new`}>
                                           New
                                         </span>
@@ -396,6 +432,7 @@ export function AdoptVariation({
                                           {hint}
                                         </span>
                                       )}
+                                      <SideHint side={secSide} into={intoTitle} id={`${id}-side`} of={sec.id} />
                                       {whole && (
                                         <span className="adopt-note-inline" id={`${id}-note`}>
                                           Comes with the page
@@ -409,7 +446,7 @@ export function AdoptVariation({
                                 <li key={sec.id} className="adopt-row adopt-removed" data-adopt-removed={sec.id}>
                                   <span className="badge">Removed</span>
                                   <span className="adopt-name">{sec.label}</span>
-                                  <span className="adopt-note-inline">Goes only with the whole page</span>
+                                  <span className="adopt-note-inline">{removedNote(sides?.[sec.id], intoTitle)}</span>
                                 </li>
                               ))}
                             </ul>
@@ -441,6 +478,21 @@ export function AdoptVariation({
       </div>
     </Modal>
   );
+}
+
+/** Marks a change made on both branches (#5437): ticked, it replaces the open branch's own change. */
+function SideBadge({ side }: { side?: VariationSide }) {
+  return side === 'both' ? <span className="badge amber">Changed in both</span> : null;
+}
+
+/** What ticking a change made on the branch open in the chat, `into`, would do (#5437). */
+function SideHint({ side, into, what, id, of }: { side?: VariationSide; into: string; what?: 'page'; id: string; of: string }) {
+  const hint = sideHint(side, into, what);
+  return hint ? (
+    <span className="adopt-hint adopt-side" id={id} data-adopt-side-hint={of}>
+      {hint}
+    </span>
+  ) : null;
 }
 
 /** A checkbox that also shows part of its group ticked. */

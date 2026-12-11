@@ -110,6 +110,15 @@ function resolved(tokens: TokenDef[], t: TokenDef): { value: unknown; family: st
   return { value: v, family: t.group === 'font' ? familyName(v) : null };
 }
 
+/**
+ * Each colour's dark value on a side as it keeps it (#5437), its links followed, whatever palettes its visitors see:
+ * what a dark palette turned on there shows, and what taking a style with its dark colour takes.
+ */
+export function keptDarkColours(side: DesignSide): Map<string, unknown> {
+  const tokens = tokensOf(side, 'dark');
+  return new Map(tokens.filter((t) => t.group === 'color').map((t) => [t.id, resolved(tokens, t).value]));
+}
+
 /** A resolved value as short text: CSS as it is, or a text style as `Family weight size/line-height`. */
 function valueText(group: TokenDef['group'], v: unknown): string {
   if (typeof v === 'string') return v.trim();

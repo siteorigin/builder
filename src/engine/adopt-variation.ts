@@ -26,7 +26,7 @@ import { clone } from './install';
 import { isDocumentLink, own } from './apply-helpers';
 import { definitionIconTokens, iconTokenPlaces } from './image-uses';
 import { codeImports } from './code-imports';
-import { assertNoTokenCycles, tokenSetColorScheme } from './apply-site';
+import { assertNoTokenCycles, madeDarkPalette, tokenSetColorScheme } from './apply-site';
 import { settleTranslationReview } from './translation-review';
 import { placePage } from './page-place';
 import { effectiveTokens, siteTokens } from './effective-tokens';
@@ -35,7 +35,7 @@ import { elementDefaultUses, literalTokenUses } from './tokens';
 /** What adopting picked items leaves: the site, and what came with the items that was not picked, by ID. */
 export interface AdoptedPick {
   state: ProjectState;
-  carried: { components: string[]; assets: string[]; tokens: string[] };
+  carried: { components: string[]; assets: string[]; tokens: string[]; presets: string[] };
   /** Every library item the picked items use, carried or the site's already: each one's files must be there. */
   used: string[];
 }
@@ -259,7 +259,7 @@ export function adoptPicked(
 ): AdoptedPick {
   const next = clone(current);
   const picked = new Set<string>(pick.tokens ?? []);
-  const carried = { components: new Set<string>(), assets: new Set<string>(), tokens: new Set<string>() };
+  const carried = { components: new Set<string>(), assets: new Set<string>(), tokens: new Set<string>(), presets: new Set<string>() };
   // As the variation shows its styles: those left at its theme's value as the release it was made with had them.
   const shown = opts.themeTokens ? siteTokens(source.site.themeId, source.tokens, 'light', opts.themeTokens) : effectiveTokens(source);
   const ctx: Ctx = {
@@ -353,7 +353,12 @@ export function adoptPicked(
   assertNoTokenCycles(next);
   return {
     state: next,
-    carried: { components: [...carried.components], assets: [...carried.assets], tokens: [...carried.tokens] },
+    carried: {
+      components: [...carried.components],
+      assets: [...carried.assets],
+      tokens: [...carried.tokens],
+      presets: [...carried.presets]
+    },
     used: [...ctx.used]
   };
 }
@@ -376,7 +381,7 @@ interface Ctx {
   from: string;
   /** The picked item whose needs are being brought, as the author knows it. */
   item?: string;
-  carried: { components: Set<string>; assets: Set<string>; tokens: Set<string> };
+  carried: { components: Set<string>; assets: Set<string>; tokens: Set<string>; presets: Set<string> };
   picked: ReadonlySet<string>;
   /** The library media the picked items use, whether the site had them already or they came with the items. */
   used: Set<string>;
@@ -395,6 +400,47 @@ interface Ctx {
 
 /** Whether a site shows its visitors a dark palette. */
 const darkOn = (s: ProjectState) => s.tokens.colorSchemeMode === 'system' || s.tokens.colorSchemeMode === 'toggle';
+
+/**
+ * Of the styles `carried` (brought along unpicked when picking from `source`), those `current` sets otherwise than
+ * `base`, the design both started from (#5437): taking one would undo a change made on `current`'s branch since. Its
+ * dark colour counts only where it is taken: `source` shows a dark palette, or takes the style away.
+ */
+/**
+ * `state` with its dark palette as it keeps one, or as turning one on would first make it from its colours (with the
+ * colours staged for it), for telling a dark colour changed from one only made (#5437). Never changes `state`.
+ */
+export function withDarkPalette(state: ProjectState): ProjectState {
+  const t = state.tokens;
+  const kept = record(t.darkOverrides) ? t.darkOverrides : null;
+  // One showing a dark palette shows what it keeps (its light colours, with none kept): never one it never made.
+  if ((kept && !t.darkPending) || darkOn(state)) return state;
+  const made = { ...madeDarkPalette(state), ...kept };
+  const tokens = { ...t, darkOverrides: made };
+  delete tokens.darkPending;
+  return { ...state, tokens };
+}
+
+export function carriedOverEdits(
+  base: ProjectState,
+  current: ProjectState,
+  source: ProjectState,
+  carried: readonly string[],
+  palettes = false
+): string[] {
+  // The palettes picked turn a dark palette on here with the variation's whole dark palette: that decides the dark
+  // colours, ticked as a change of their own.
+  const paletteDark = palettes && darkOn(source) && !darkOn(current);
+  // A style the variation doesn't define, where the site does, is taken away with its dark colour too (takeToken).
+  const takesDark = (id: string) =>
+    !paletteDark && (darkOn(source) || (!tokenEntry(source.tokens, id).custom && !!tokenEntry(current.tokens, id).custom));
+  const entry = (s: ProjectState, id: string) => {
+    const e = tokenEntry(s.tokens, id);
+    return takesDark(id) ? e : { ...e, dark: undefined };
+  };
+  // Changed here since, and taken as something else: one the variation has as the site has it now undoes nothing.
+  return carried.filter((id) => !sameJson(entry(base, id), entry(current, id)) && !sameJson(entry(source, id), entry(current, id)));
+}
 
 /** What a site's documents say of one style: its own definition, its override of the theme's, and its dark colour. */
 function tokenEntry(t: TokensDoc, id: string) {
@@ -716,6 +762,7 @@ function takePreset(ctx: Ctx, id: string): StylePreset | undefined {
       `${quoted(ctx.item ?? ctx.from)} uses the style preset ${quoted(src.name)}, and this site has the most style presets it can keep (${MAX_STYLE_PRESETS}). Remove one first.`
     );
   ctx.next.tokens.stylePresets = { ...sitePresets(ctx.next.tokens), [id]: clone(src) };
+  ctx.carried.presets.add(id);
   return src;
 }
 
