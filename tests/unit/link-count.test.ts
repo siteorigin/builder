@@ -687,7 +687,7 @@ describe('a counted link on the published site', () => {
     expect(resolveLink({ type: 'page', target: aboutOf(s).id, count: {} } as LinkValue, { state: s })).toEqual({ href: '/about/' });
   });
 
-  /** The Home page server-rendered as the exported site renders it (see button-width.test.ts). */
+  /** The Home page server-rendered as the exported site renders it (see button-width-browser.test.ts). */
   async function renderHome(state: ProjectState): Promise<string> {
     mkdirSync(resolve('.tmp'), { recursive: true });
     const dir = mkdtempSync(join(resolve('.tmp'), 'link-count-'));

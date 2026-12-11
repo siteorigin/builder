@@ -107,7 +107,7 @@ function computed(rules: Rule[], el: El, width: number, property: string): strin
 const SIZES = ['phone', 'tablet', 'desktop'] as const;
 const WIDTH = { phone: VIEWPORT_PRESETS.phone, tablet: VIEWPORT_PRESETS.tablet, desktop: VIEWPORT_PRESETS.desktop };
 const cssOf = (prop: string, value: unknown) => {
-  // A span's own declaration is its end line; its first two compose the start (grid-column-placement.test.ts).
+  // A span's own declaration is its end line; its first two compose the start (grid-column-placement-browser.test.ts).
   const decl = styleToCss(prop, value as never).at(-1)!;
   return decl.slice(decl.indexOf(':') + 1).trim();
 };

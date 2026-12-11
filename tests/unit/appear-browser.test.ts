@@ -271,7 +271,7 @@ describe('a theme section’s entrance, prerendered (#1790)', () => {
 if (!ENGINES.length) describe.skip('entrances in a browser (needs Chromium or WebKit)', () => it('runs in a browser', () => {}));
 
 /*
- * What runs in the page is written as source, as in motion.test.ts: these tests compile without the DOM's types.
+ * What runs in the page is written as source, as in motion-browser.test.ts: these tests compile without the DOM's types.
  */
 type Read = {
   state: string | null;

@@ -2,7 +2,7 @@
  * A website built as a Node.js server (#1481, shared/deploy-target.ts): its export checks adapter-node's layout (pages
  * in prerendered/, files in client/, each under the site's base path), opens its pages on the server the build wrote,
  * its API endpoints answering, and delivers the server ready to start. A static website whose build stops at an
- * endpoint says why and how to go on. The build is a stand-in, as in export-page-check.test.ts; the server is the
+ * endpoint says why and how to go on. The build is a stand-in, as in export-page-check-browser.test.ts; the server is the
  * stand-in's handler.js, served by the app's own runtime/serve-built.ts in this process instead of a worker.
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync, cpSync } from 'node:fs';

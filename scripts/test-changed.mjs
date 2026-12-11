@@ -9,6 +9,9 @@
  * because a spotexec slot gets a one-commit `.git` that has no base to compare against; only the chosen files go to
  * `sx test`.
  *
+ * Only the unit suite runs (vitest.config.ts): the browser and slow tests the change reaches are named, not run. They
+ * belong to the stabilize pass and the release workflows (`npm run test:browser`, `npm run test:slow`).
+ *
  * A change to a force-rerun trigger (package.json, the lockfile, the Vitest config, the setup file, the committed packs:
  * vitest.config.ts) selects the whole suite. That is stabilize's job, so the script stops with exit 3 and says so,
  * unless `--all` asks for it anyway.
@@ -45,8 +48,12 @@ const lines = (text) =>
     .split('\n')
     .map((l) => l.trim())
     .filter(Boolean);
-// Vitest prints paths relative to the root; keep only test files, whatever else it logs.
-const testFiles = (text) => lines(text).filter((l) => /^tests\/unit\/.+\.test\.ts$/.test(l));
+// Vitest prints paths relative to the root, each after its project's name in brackets; keep only test files, whatever
+// else it logs.
+const testFiles = (text) =>
+  lines(text)
+    .map((l) => l.replace(/^\[[\w-]+\] /, ''))
+    .filter((l) => /^tests\/unit\/.+\.test\.ts$/.test(l));
 
 let base;
 try {
@@ -59,13 +66,18 @@ try {
   process.exit(2);
 }
 
+/** The browser and slow suites' files (vitest.config.ts), which a change never runs. */
+const SEPARATE = /-(?:browser|slow)\.test\.ts$/;
 let selected;
+let separate;
 let total;
 try {
-  const changed = testFiles(run('npx', ['vitest', 'list', '--filesOnly', '--changed', base]));
+  const changed = testFiles(run('npx', ['vitest', 'list', '--filesOnly', '--changed', base, '--project', 'unit']));
   const renderer = testFiles(run('node', ['scripts/renderer-tests.mjs', base]));
-  selected = [...new Set([...changed, ...renderer])].sort();
-  total = testFiles(run('npx', ['vitest', 'list', '--filesOnly'])).length;
+  const reached = [...new Set([...changed, ...renderer])].sort();
+  selected = reached.filter((t) => !SEPARATE.test(t));
+  separate = reached.filter((t) => SEPARATE.test(t));
+  total = testFiles(run('npx', ['vitest', 'list', '--filesOnly', '--project', 'unit'])).length;
 } catch (error) {
   console.error(`test-changed: the selection failed: ${error.message}`);
   process.exit(2);
@@ -75,7 +87,12 @@ if (flag('--list')) {
   process.stdout.write(selected.map((t) => `${t}\n`).join(''));
   process.exit(0);
 }
-console.error(`test-changed: ${selected.length} of ${total} test files, against ${base.slice(0, 10)}.`);
+console.error(`test-changed: ${selected.length} of ${total} unit test files, against ${base.slice(0, 10)}.`);
+if (separate.length)
+  console.error(
+    `test-changed: the change also reaches ${separate.length} browser or slow test files, left to stabilize ` +
+      '(`npm run test:browser`, `npm run test:slow`).'
+  );
 if (!selected.length) process.exit(0);
 if (selected.length >= total && !flag('--all')) {
   console.error(
@@ -86,9 +103,11 @@ if (selected.length >= total && !flag('--all')) {
 }
 
 // The files by path: never an empty list, which would run the whole suite. Locally through scripts/test-unit.mjs, for its
-// RSS ceiling (#4569); `sx test` runs it there too.
+// RSS ceiling (#4569); `sx test` runs it there too. A shared spotexec slot has a quarter of a VM's CPUs (vitest.config.ts
+// sizes the workers to it), where a large selection ran past its timeout: past EXCLUSIVE_FROM files it takes a whole VM.
+const EXCLUSIVE_FROM = 150;
 const [cmd, cmdArgs] = flag('--sx')
-  ? ['sx', ['test', ...selected]]
+  ? ['sx', [...(selected.length >= EXCLUSIVE_FROM ? ['--exclusive'] : []), 'test', ...selected]]
   : [process.execPath, ['scripts/test-unit.mjs', 'run', '--passWithNoTests', ...selected]];
 const result = spawnSync(cmd, cmdArgs, { cwd: root, stdio: 'inherit' });
 process.exit(result.status ?? 1);

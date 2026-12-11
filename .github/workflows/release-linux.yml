@@ -1,7 +1,7 @@
 name: Release (Linux)
 
 # The Linux half of a release (the release skill, .agents/skills/release, runs
-# all three): on a `vX.Y.Z` tag, the whole unit suite, then an x64 AppImage, its update
+# all three): on a `vX.Y.Z` tag, every Vitest suite (unit, browser and slow), then an x64 AppImage, its update
 # feed, and the publish to R2 (downloads.siteorigin.com). Each OS's workflow
 # publishes the moment its own run is green, so one OS failing only delays that
 # OS. A manual run with dry_run builds the same way and publishes nothing.
@@ -50,7 +50,7 @@ jobs:
       # that fails all four still stops the release.
       - run: npx playwright install --with-deps chromium
       # Through scripts/test-unit.mjs, which stops a worker past its RSS ceiling (#4569).
-      - run: node scripts/test-unit.mjs run --retry=3
+      - run: node scripts/test-unit.mjs run --project unit --project browser --project slow --retry=3
 
   build:
     name: Build (x64)

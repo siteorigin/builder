@@ -641,7 +641,7 @@ export const INTERACTIONS: Interaction[] = [
       },
       { test: 'tests/e2e/lifecycle.mjs', kind: 'e2e', step: 'from Welcome too: a damaged project names its file, and opens once repaired' },
       { test: 'tests/unit/open-project.test.ts', kind: 'unit', step: 'reports a truncated manifest by file and folder' },
-      { test: 'tests/unit/crash-durability.test.ts', kind: 'unit' },
+      { test: 'tests/unit/crash-durability-slow.test.ts', kind: 'unit' },
       { test: 'tests/unit/session-recovery.test.ts', kind: 'unit' },
       { test: 'tests/e2e/menu.mjs', kind: 'e2e', step: 'a crashed editor is loaded again for a File command, which it then carries out' }
     ],
@@ -1271,7 +1271,7 @@ export const INTERACTIONS: Interaction[] = [
         kind: 'unit',
         step: 'offers Edit header menu… in the Command menu, with the same result'
       },
-      { test: 'tests/unit/header-menu.test.ts', kind: 'unit' }
+      { test: 'tests/unit/header-menu-browser.test.ts', kind: 'unit' }
     ]
   },
   {
@@ -1616,7 +1616,7 @@ export const INTERACTIONS: Interaction[] = [
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/unit/app-menu.test.ts', kind: 'unit' },
-      { test: 'tests/unit/open-in-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/preview-browser-url.test.ts', kind: 'unit' },
       { test: 'tests/unit/engine.test.ts', kind: 'unit' }
     ],
     gaps: [
@@ -1778,7 +1778,7 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/reveal.mjs', kind: 'e2e', step: 'open the FAQ on Contact from Layers' },
       { test: 'tests/unit/layers-panel-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/layers.test.ts', kind: 'unit' },
-      { test: 'tests/unit/keep-selection.test.ts', kind: 'unit' }
+      { test: 'tests/unit/keep-selection-browser.test.ts', kind: 'unit' }
     ],
     gaps: [
       {
@@ -2194,7 +2194,7 @@ export const INTERACTIONS: Interaction[] = [
         kind: 'e2e',
         step: 'click another section on the canvas: the hero keeps what was typed, the section clicked keeps its own'
       },
-      { test: 'tests/unit/inspector-leave.test.ts', kind: 'unit' },
+      { test: 'tests/unit/inspector-leave-browser.test.ts', kind: 'unit' },
       { test: 'tests/e2e/flows.mjs', kind: 'e2e', step: 'rich text the project refuses goes back to what was saved' },
       { test: 'tests/e2e/first-edit.mjs', kind: 'e2e', step: 'one click on the main heading puts the caret in it, at the same scale' },
       {
@@ -2207,7 +2207,7 @@ export const INTERACTIONS: Interaction[] = [
         kind: 'e2e',
         step: 'a press back on the heading saves the paragraph and edits the heading again'
       },
-      { test: 'tests/unit/canvas-writing.test.ts', kind: 'unit' },
+      { test: 'tests/unit/canvas-writing-browser.test.ts', kind: 'unit' },
       { test: 'tests/e2e/flows.mjs', kind: 'e2e', step: 'inline rich text: bold, italic and a page link' },
       {
         test: 'tests/e2e/flows.mjs',
@@ -2221,8 +2221,8 @@ export const INTERACTIONS: Interaction[] = [
       },
       { test: 'tests/unit/richtext.test.ts', kind: 'unit' },
       { test: 'tests/unit/richtext-commands.test.ts', kind: 'unit' },
-      { test: 'tests/unit/rich-toolbar.test.ts', kind: 'unit' },
-      { test: 'tests/unit/inline-link.test.ts', kind: 'unit' }
+      { test: 'tests/unit/rich-toolbar-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/inline-link-browser.test.ts', kind: 'unit' }
     ]
   },
   {
@@ -2283,7 +2283,7 @@ export const INTERACTIONS: Interaction[] = [
         kind: 'e2e',
         step: 'the answer shows as it is typed, at phone and desktop widths, with the caret kept in the field'
       },
-      { test: 'tests/unit/reveal-item.test.ts', kind: 'unit' }
+      { test: 'tests/unit/reveal-item-browser.test.ts', kind: 'unit' }
     ]
   },
   {
@@ -2348,7 +2348,7 @@ export const INTERACTIONS: Interaction[] = [
       },
       { test: 'tests/unit/inspector-scroll-motion-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/scroll-motion.test.ts', kind: 'unit' },
-      { test: 'tests/unit/scroll-motion-preview-bridge.test.ts', kind: 'unit' }
+      { test: 'tests/unit/scroll-motion-preview-bridge-browser.test.ts', kind: 'unit' }
     ]
   },
   {
@@ -2378,7 +2378,7 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/style-states.mjs', kind: 'e2e', step: 'choose Hover and give the card a red hover background' },
       { test: 'tests/e2e/style-states.mjs', kind: 'e2e', step: 'the site gets a plain hover rule; nothing of the forced state' },
       { test: 'tests/e2e/style-states.mjs', kind: 'e2e', step: 'a hover and a focus background, both reset at once' },
-      { test: 'tests/unit/style-states.test.ts', kind: 'unit' },
+      { test: 'tests/unit/style-states-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/inspector-states.test.ts', kind: 'unit' }
     ]
   },
@@ -2518,7 +2518,7 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/size-handles.mjs', kind: 'e2e', step: 'release: one Aspect ratio edit' },
       { test: 'tests/e2e/size-handles.mjs', kind: 'e2e', step: 'a part that declares no size' },
       { test: 'tests/unit/spacing-drag.test.ts', kind: 'unit' },
-      { test: 'tests/unit/code-part-size-bridge.test.ts', kind: 'unit' }
+      { test: 'tests/unit/code-part-size-bridge-browser.test.ts', kind: 'unit' }
     ]
   },
   {
@@ -2553,12 +2553,12 @@ export const INTERACTIONS: Interaction[] = [
         kind: 'e2e',
         step: 'a contact form asks a single-choice question whose choices the author names, orders and removes (issue #238)'
       },
-      { test: 'tests/unit/contact-form.test.ts', kind: 'unit' },
+      { test: 'tests/unit/contact-form-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/form-service.test.ts', kind: 'unit' },
       { test: 'tests/unit/form-choices.test.ts', kind: 'unit' },
       { test: 'tests/e2e/flows.mjs', kind: 'e2e', step: 'a contact form practises its sends in Preview' },
       { test: 'tests/unit/form-practice.test.ts', kind: 'unit' },
-      { test: 'tests/unit/form-rehearsal.test.ts', kind: 'unit' }
+      { test: 'tests/unit/form-rehearsal-browser.test.ts', kind: 'unit' }
     ]
   },
   {
@@ -2831,7 +2831,7 @@ export const INTERACTIONS: Interaction[] = [
         kind: 'e2e',
         step: 'a Paragraph dragged from Insert drops into Secondary, which stays on the right while Primary is empty'
       },
-      { test: 'tests/unit/split-layout.test.ts', kind: 'unit' },
+      { test: 'tests/unit/split-layout-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/insert-drop.test.ts', kind: 'unit' }
     ]
   },
@@ -4086,7 +4086,7 @@ export const INTERACTIONS: Interaction[] = [
         step: '#246: the second proof finds the renamed page at its new address, and neither the removed nor the hidden one'
       },
       { test: 'tests/unit/site-search.test.ts', kind: 'unit' },
-      { test: 'tests/unit/site-search-visitor.test.ts', kind: 'unit' }
+      { test: 'tests/unit/site-search-visitor-browser.test.ts', kind: 'unit' }
     ]
   },
   // ---- history ----
@@ -4360,7 +4360,7 @@ export const INTERACTIONS: Interaction[] = [
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/unit/column-grid.test.ts', kind: 'unit' },
-      { test: 'tests/unit/column-grid-bridge.test.ts', kind: 'unit' },
+      { test: 'tests/unit/column-grid-bridge-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/column-grid-canvas-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/toolbar-zoom-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/canvas-keys.test.ts', kind: 'unit' }
@@ -4397,7 +4397,7 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/preview-history.mjs', kind: 'e2e', step: 'the Back and Forward keys step once each, from the page' },
       { test: 'tests/e2e/child-pages.mjs', kind: 'e2e', step: 'in Preview, the editor follows a visitor to the page, and back' },
       { test: 'tests/unit/preview-history.test.ts', kind: 'unit' },
-      { test: 'tests/unit/preview-journey.test.ts', kind: 'unit' }
+      { test: 'tests/unit/preview-journey-browser.test.ts', kind: 'unit' }
     ]
   },
   {
@@ -4469,7 +4469,7 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/render-error.mjs', kind: 'e2e', step: 'Open source opens the component that threw' },
       { test: 'tests/e2e/render-error.mjs', kind: 'e2e', step: 'fixed in its source, the component comes back and the problem clears' },
       { test: 'tests/unit/preview-error.test.ts', kind: 'unit' },
-      { test: 'tests/unit/render-error-bridge.test.ts', kind: 'unit' }
+      { test: 'tests/unit/render-error-bridge-browser.test.ts', kind: 'unit' }
     ]
   },
   {
@@ -5256,7 +5256,7 @@ export const INTERACTIONS: Interaction[] = [
         step: 'a selected element is edited; the target stays the one sent when the selection changes mid-run'
       },
       { test: 'tests/e2e/local.mjs', kind: 'e2e', step: 'a chat edit through the local model' },
-      { test: 'tests/unit/agent.test.ts', kind: 'unit' },
+      { test: 'tests/unit/agent-orchestrator.test.ts', kind: 'unit' },
       { test: 'tests/unit/chat-target.test.ts', kind: 'unit' },
       { test: 'tests/unit/driver-assistant.test.ts', kind: 'unit' },
       { test: 'tests/unit/app-menu.test.ts', kind: 'unit' },
@@ -5829,7 +5829,7 @@ export const INTERACTIONS: Interaction[] = [
         kind: 'unit',
         step: 'zooms the stage by a pinch or Ctrl/Cmd+wheel, over its own surface or over a page, as its zoom bar does (#5408)'
       },
-      { test: 'tests/unit/board-zoom-bridge.test.ts', kind: 'unit' },
+      { test: 'tests/unit/board-zoom-bridge-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/board-zoom.test.ts', kind: 'unit' },
       { test: 'tests/unit/branch-handoff.test.ts', kind: 'unit' },
       {
@@ -5853,7 +5853,7 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/adopt-variation.test.ts', kind: 'unit' },
       { test: 'tests/unit/session-adopt.test.ts', kind: 'unit' },
       { test: 'tests/unit/branch-preview-loader.test.ts', kind: 'unit' },
-      { test: 'tests/unit/sync-scroll-bridge.test.ts', kind: 'unit' }
+      { test: 'tests/unit/sync-scroll-bridge-browser.test.ts', kind: 'unit' }
     ]
   },
   {
@@ -6292,7 +6292,7 @@ export const INTERACTIONS: Interaction[] = [
       },
       { test: 'tests/e2e/inspect-layout.mjs', kind: 'e2e', step: 'each defect is reported on the element to change' },
       { test: 'tests/e2e/inspect-layout.mjs', kind: 'e2e', step: 'fixed through the references it gave, the page reports nothing again' },
-      { test: 'tests/unit/inspect-layout.test.ts', kind: 'unit' }
+      { test: 'tests/unit/inspect-layout-browser.test.ts', kind: 'unit' }
     ],
     gaps: [{ missing: 'No e2e script presses Fix with AI in Project health or the Export dialog', owner: 'assistant' }]
   },

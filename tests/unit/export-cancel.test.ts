@@ -46,7 +46,7 @@ const filesIn = (dir: string): string[] =>
         .sort()
     : [];
 
-// The website build without SvelteKit, as in export-page-check.test.ts: each page module becomes the HTML file a static
+// The website build without SvelteKit, as in export-page-check-browser.test.ts: each page module becomes the HTML file a static
 // host serves at its address. A build called off ends at once, as the real worker is stopped (runtime.test.ts).
 vi.mock('../../src/main/runtime/manager', async (original) => ({
   ...(await original<typeof import('../../src/main/runtime/manager')>()),

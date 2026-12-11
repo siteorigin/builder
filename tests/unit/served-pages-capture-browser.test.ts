@@ -4,7 +4,7 @@
  * moved or a page is missing. Opt-in: it runs only with DESIGN_CAPTURE_DIR set, and writes one PNG per state, width
  * and theme there (`<state>--<width>--<theme>.png`). It never runs in CI.
  *
- *   DESIGN_CAPTURE_DIR=/abs/dir npx vitest run tests/unit/served-pages-capture.test.ts
+ *   DESIGN_CAPTURE_DIR=/abs/dir npx vitest run tests/unit/served-pages-capture-browser.test.ts
  *   DESIGN_CAPTURE_ONLY=relay-not-found,export-moved narrows it to some states.
  *
  * Every page is the real one: the relay answers from Cloudflare's local simulator and the export preview from

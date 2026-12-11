@@ -1323,7 +1323,7 @@ A sample whose check fails, whose trigger never reached its handlers, that ran n
 in which the page threw, or that does not finish fails the run (exit 1) rather than reporting less work; a run that cannot start
 exits 2. `--json` prints the whole run, every sample and the message types, in place of the table: run it as
 `npm run --silent perf:bridge -- --json` so npm adds nothing before it. `--scenario` picks scenarios and `--nodes` the
-page sizes, each a comma-separated list. `tests/unit/perf-bridge.test.ts` runs every scenario on a small page, so a
+page sizes, each a comma-separated list. `tests/unit/perf-bridge-browser.test.ts` runs every scenario on a small page, so a
 change that leaves the benchmark measuring nothing fails there.
 
 ## Editor panel renders
@@ -1378,7 +1378,7 @@ which must show it unrendered fails the run (exit 1) rather than reporting less 
 preload call with no answer, or a scenario that does not finish; a run that cannot start (Chromium missing, the page
 never loading) exits 2. `--json` prints the whole run, every sample and the preload calls each page made, in place of
 the tables: run it as `npm run --silent perf:render -- --json` so npm adds nothing before it. `--scenario` picks
-scenarios, a comma-separated list. `tests/unit/perf-render.test.ts` runs every scenario, so a change that leaves the
+scenarios, a comma-separated list. `tests/unit/perf-render-browser.test.ts` runs every scenario, so a change that leaves the
 benchmark measuring nothing fails there.
 
 ## The trace format

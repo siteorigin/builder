@@ -1,6 +1,6 @@
 /**
  * A connected site's storefront (#3219): the two templates the author edits, the links to it, and the routes the
- * generator writes for a site with a server and for a static one. Real builds of both are in starter-host-build.test.ts.
+ * generator writes for a site with a server and for a static one. Real builds of both are in starter-host-build-browser.test.ts.
  */
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

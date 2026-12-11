@@ -5,7 +5,7 @@
  * DESIGN_CAPTURE_DIR set, and writes one PNG per width and theme there (`home--<width>--<theme>.png`). It never runs in
  * CI.
  *
- *   DESIGN_CAPTURE_DIR=/abs/dir npx vitest run tests/unit/relay-home-capture.test.ts
+ *   DESIGN_CAPTURE_DIR=/abs/dir npx vitest run tests/unit/relay-home-capture-browser.test.ts
  *
  * The page is the relay's own, served by the relay in Cloudflare's local simulator with its Content Security Policy.
  */

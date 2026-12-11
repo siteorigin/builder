@@ -4,7 +4,7 @@
  * when it can't send the browser on (signin/src/index.ts). Opt-in: it runs only with DESIGN_CAPTURE_DIR set, and
  * writes one PNG per state, width and theme there (`<state>--<width>--<theme>.png`). It never runs in CI.
  *
- *   DESIGN_CAPTURE_DIR=/abs/dir npx vitest run tests/unit/signin-pages-capture.test.ts
+ *   DESIGN_CAPTURE_DIR=/abs/dir npx vitest run tests/unit/signin-pages-capture-browser.test.ts
  *   DESIGN_CAPTURE_ONLY=loopback-received-cloudflare,worker-expired narrows it to some states.
  *
  * Every page is the real one: a real listener on 127.0.0.1 and the Worker in Cloudflare's local simulator, each

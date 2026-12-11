@@ -1,9 +1,11 @@
 /**
  * Runs the Vitest unit suite under an RSS ceiling (scripts/rss-guard.mjs, #4569).
  *
- * With no arguments: the general suite in one run, then the filesystem-sensitive files one at a time. With arguments:
- * one run of `vitest <arguments>`, so other entry points (`sx test`, `npm run test:changed`, the release workflows)
- * get the same guard: `node scripts/test-unit.mjs run tests/unit/foo.test.ts`.
+ * With no arguments: the unit suite (vitest.config.ts) in one run, then its filesystem-sensitive files one at a time.
+ * `--suite browser` or `--suite slow` does the same for that suite (`npm run test:browser`, `npm run test:slow`), and
+ * `--shard <i>/<n>` after it runs one part of the suite, as spotexec's sharded tasks do (.spotexec.toml). With
+ * other arguments: one run of `vitest <arguments>`, so other entry points (`sx test`, `npm run test:changed`, the release
+ * workflows) get the same guard: `node scripts/test-unit.mjs run tests/unit/foo.test.ts`.
  *
  * Any worker whose process tree passes the ceiling (`SITEORIGIN_TEST_RSS_LIMIT_MB`, 4096 by default, `0` for none) is
  * killed and named with its peak, the rest of the run finishes, and the script exits 1. A signal ends the run with the
@@ -25,10 +27,10 @@ const serial = [
   'tests/unit/duplicate-project.test.ts',
   'tests/unit/folder-gone.test.ts',
   'tests/unit/folder-watch.test.ts',
-  'tests/unit/inline-edit-header.test.ts',
+  'tests/unit/inline-edit-header-browser.test.ts',
   'tests/unit/open-project.test.ts',
   'tests/unit/read-only-controller.test.ts',
-  'tests/unit/rich-toolbar.test.ts'
+  'tests/unit/rich-toolbar-browser.test.ts'
 ];
 
 /** How long a SIGINT is left to reach Vitest from the terminal before this script sends it on. */
@@ -62,8 +64,9 @@ function killTree(root) {
  * One Vitest run with the guard watching it. Resolves with the status to exit with: Vitest's, or 1 when the guard
  * stopped a worker.
  * @param {string[]} args
+ * @param {Record<string, string>} [extra] environment for this run alone
  */
-async function run(args) {
+async function run(args, extra = {}) {
   const limit = limitFrom();
   const guarded = limit !== null && supported();
   mkdirSync(join(root, '.tmp'), { recursive: true });
@@ -71,7 +74,7 @@ async function run(args) {
   const child = spawn(process.execPath, [vitest, ...args], {
     cwd: root,
     stdio: 'inherit',
-    env: markerDir ? { ...process.env, [MARKER_ENV]: markerDir } : process.env
+    env: { ...process.env, ...extra, ...(markerDir ? { [MARKER_ENV]: markerDir } : {}) }
   });
   const exited = new Promise((resolveExit, reject) => {
     child.once('error', reject);
@@ -129,12 +132,35 @@ async function run(args) {
 }
 
 const given = process.argv.slice(2);
-const runs = given.length
-  ? [given]
-  : [['run', ...serial.flatMap((file) => ['--exclude', file])], ...serial.map((file) => ['run', file, '--maxWorkers', '1'])];
+const suite = given[0] === '--suite' ? given[1] : given.length ? null : 'unit';
+// `--shard <i>/<n>`: this part of the suite, serial files included (a spotexec sharded task, .spotexec.toml).
+const shard = suite !== null && given[2] === '--shard' ? given[3] : null;
+if (
+  suite !== null &&
+  (!['unit', 'browser', 'slow'].includes(suite) ||
+    given.length !== (shard === null ? (given.length ? 2 : 0) : 4) ||
+    (shard !== null && !/^\d+\/\d+$/.test(shard)))
+) {
+  console.error('Usage: node scripts/test-unit.mjs [--suite unit|browser|slow [--shard <i>/<n>]] | [vitest arguments]');
+  process.exit(2);
+}
+// A shard holds some of the files: a run with none of them passes.
+const part = shard === null ? [] : ['--shard', shard, '--passWithNoTests'];
+/** The suite a test file belongs to, by its name (vitest.config.ts). */
+const suiteOf = (file) => (file.endsWith('-browser.test.ts') ? 'browser' : file.endsWith('-slow.test.ts') ? 'slow' : 'unit');
+const own = serial.filter((file) => suiteOf(file) === suite);
+const runs =
+  suite === null
+    ? [{ args: given }]
+    : [
+        // The serial files are left out of the suite's run (vitest.config.ts reads SITEORIGIN_TEST_APART: a project
+        // ignores `--exclude`), then run one at a time.
+        { args: ['run', '--project', suite, ...part], env: { SITEORIGIN_TEST_APART: own.join(',') } },
+        ...own.map((file) => ({ args: ['run', '--project', suite, ...part, file, '--maxWorkers', '1'] }))
+      ];
 
 // Set rather than exited with, so the guard's report reaches a piped stderr in full.
-for (const args of runs) {
-  process.exitCode = await run(args);
+for (const { args, env } of runs) {
+  process.exitCode = await run(args, env);
   if (process.exitCode !== 0) break;
 }

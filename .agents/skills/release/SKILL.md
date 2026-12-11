@@ -15,7 +15,7 @@ Autonomy isn't silence. Post a short status line at every phase change, when a l
 
 ## The time budget, and why the tag run must be the last run
 
-A clean release takes about an hour and a half from the question to all three feeds: the changelog and the readiness checks side by side, then about an hour of tag runs. Each OS's run is the whole unit suite (about 20 minutes) and then its build; macOS is the long pole, because it signs and notarizes the app and then the DMG, two round trips to Apple for each architecture. Every restart of a tag run costs another hour.
+A clean release takes about an hour and a half from the question to all three feeds: the changelog and the readiness checks side by side, then about an hour of tag runs. Each OS's run is every Vitest suite, unit, browser and slow (about 20 minutes) and then its build; macOS is the long pole, because it signs and notarizes the app and then the DMG, two round trips to Apple for each architecture. Every restart of a tag run costs another hour.
 
 So the whole skill is organised around two rules:
 
