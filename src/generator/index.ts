@@ -44,7 +44,7 @@ import {
   VERCEL_CONFIG_FILE
 } from './host-redirects';
 import { FONT_LICENSES_FILE } from '@shared/fonts';
-import { entryRoute, siteEntries } from '@shared/collections';
+import { entryRoute, scheduleClock, siteEntries } from '@shared/collections';
 import { TODAY_FILE, TODAY_JS } from './today';
 import { SITE_ADDRESS_FILE, siteAddressJs } from './site-address';
 import {
@@ -116,7 +116,7 @@ import { WEB_MANIFEST } from '@shared/site-icons';
 import { webMcpOn } from '@shared/webmcp';
 import { adaptedForm, declaresFormTool, WEBMCP_SEARCH_FILE, webMcpSearchJs } from './webmcp';
 import { inGenerationRun } from './structured-data';
-import { inGenerationDay } from '@shared/generation-day';
+import { inGenerationDay, scheduleNow } from '@shared/generation-day';
 import { todayDate } from '@shared/dates';
 import { RSS_PATH, collectionFeedPath, feedCollectionIds, generateCollectionRssFeed, generateRssFeed } from './rss';
 import {
@@ -523,13 +523,15 @@ export function generateProject(state: ProjectState, opts: GenerateOptions = {},
   const site = websiteState(state);
   // One day for the whole run, so every file lists dated entries alike (#4227), even when it runs past midnight.
   const day = opts.today ?? todayDate();
+  // One moment too, so every file agrees on which scheduled entries are on the website (#5504), as a time passes during it.
+  const at = opts.at ?? scheduleNow();
   // Every page's and entry's structured data reads the same documents: the run works them out once (structured-data.ts).
-  return inGenerationDay(day, () => inGenerationRun(() => generateFiles(site, opts, day, cache)));
+  return inGenerationDay(day, () => inGenerationRun(() => generateFiles(site, opts, day, at, cache)), at);
 }
 
-function generateFiles(state: ProjectState, opts: GenerateOptions, day: string, cache?: GenerationCache): FileMap {
+function generateFiles(state: ProjectState, opts: GenerateOptions, day: string, at: number, cache?: GenerationCache): FileMap {
   const files: FileMap = new Map();
-  const run = cache?.run(state, !!opts.instrument, day);
+  const run = cache?.run(state, !!opts.instrument, day, scheduleClock(state, at));
   // Content that differs between the clean and instrumented output is kept apart by its key; the rest is shared.
   const mode = opts.instrument ? '#dev' : '#clean';
   const file = (key: string, make: (state: ProjectState) => string): string => (run ? run.file(key, make) : make(state));

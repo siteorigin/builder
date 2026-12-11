@@ -8,15 +8,22 @@ import { todayDate } from './dates';
 
 /** The day the generator run in progress lists entries on (inGenerationDay); null outside one. */
 let runDay: string | null = null;
+/** The moment (ms) the generator run in progress publishes scheduled entries as of (#5504); null outside one. */
+let runAt: number | null = null;
 
-/** Runs `generate` as a generator run listing entries on `day`, unless it is inside one already, which keeps its own. */
-export function inGenerationDay<T>(day: string, generate: () => T): T {
+/**
+ * Runs `generate` as a generator run listing entries on `day`, and publishing the entries scheduled by `at` (#5504,
+ * scheduleNow), unless it is inside one already, which keeps its own.
+ */
+export function inGenerationDay<T>(day: string, generate: () => T, at: number = scheduleNow()): T {
   if (runDay !== null) return generate();
   runDay = day;
+  runAt = at;
   try {
     return generate();
   } finally {
     runDay = null;
+    runAt = null;
   }
 }
 
@@ -33,6 +40,21 @@ export function readDaysFrom(read: (() => string | undefined) | null): void {
 
 /** The day now: the run's, else the export's in progress, else this computer's. */
 export const thisDay = (): string => runDay ?? pinnedDay?.() ?? todayDate();
+
+/** Where the moment comes from outside a generator run while the process pins one (readMomentsFrom). */
+let pinnedAt: (() => number | undefined) | null = null;
+
+/** Have the moment outside a generator run come from `read` when it names one: the export's in progress (main/export-day.ts). */
+export function readMomentsFrom(read: (() => number | undefined) | null): void {
+  pinnedAt = read;
+}
+
+/**
+ * The moment scheduled entries are published as of (#5504, isDraftEntry): the generator run's, so every file of one run
+ * agrees on which entries are on the website even as a time passes during it; else the export's in progress, so what
+ * it stages, checks and records agree; else now.
+ */
+export const scheduleNow = (): number => runAt ?? pinnedAt?.() ?? Date.now();
 
 /** How a state's day is worked out: the generator sets one that records it as a derived value (installDayReader). */
 let readDay: (state: ProjectState) => string = () => thisDay();

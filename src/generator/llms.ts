@@ -19,7 +19,7 @@ import { agentDiscovery, LLMS_FULL_FILE, markdownMirrorRoute, oneLine } from '@s
 import { publicUrl } from '@shared/public-url';
 import { routeUrl } from '@shared/routes';
 import { isCalendarDate } from '@shared/dates';
-import { entryRoute, isDraftEntry } from '@shared/collections';
+import { eachStateClock, entryRoute, isDraftEntry } from '@shared/collections';
 import { derived, isTracked } from './cache';
 import { archiveMetadata, createSeoResolver } from './seo-metadata';
 import { escapeLineStart, inlineMarkdown, pageMarkdown, type MarkdownContext } from './markdown';
@@ -128,13 +128,14 @@ function ownDescription(state: ProjectState, subject: ListedSubject): string {
   return oneLine(state.collections[subject.collectionId]?.entries[subject.entryId]?.excerpt);
 }
 
-/** Each state's published projection, so describing every entry works it out (and each entry's neighbours) once. */
-const published = new WeakMap<ProjectState, ProjectState>();
+/**
+ * Each state's published projection, so describing every entry works it out (and each entry's neighbours) once: again
+ * once a scheduled entry's time comes (#5504).
+ */
+const published = eachStateClock<ProjectState>();
 
 function publishedOnce(state: ProjectState): ProjectState {
-  let found = published.get(state);
-  if (!found) published.set(state, (found = publishedState(state)));
-  return found;
+  return published(state, () => publishedState(state));
 }
 
 /**

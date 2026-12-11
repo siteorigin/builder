@@ -6,15 +6,21 @@
  * asynchronous work alone: an edit made meanwhile, and the project's own files, follow today.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { readDaysFrom } from '@shared/generation-day';
+import { readDaysFrom, readMomentsFrom } from '@shared/generation-day';
 import { todayDate } from '@shared/dates';
 
-const exporting = new AsyncLocalStorage<string>();
-readDaysFrom(() => exporting.getStore());
+/** The export's day, and the moment it publishes scheduled entries as of (#5504): read once, as it starts. */
+const exporting = new AsyncLocalStorage<{ day: string; at: number }>();
+readDaysFrom(() => exporting.getStore()?.day);
+readMomentsFrom(() => exporting.getStore()?.at);
 
-/** Runs `work` as an export built for `day` (today when absent), unless it runs inside one already, which keeps its own. */
+/**
+ * Runs `work` as an export built for `day` (today when absent) and for this moment, unless it runs inside one already,
+ * which keeps its own. A scheduled entry whose time comes while it runs (#5504) is left out of all of it, staged copy,
+ * checks and the record of what it delivered alike, and goes out with the next.
+ */
 export function onExportDay<T>(day: string | undefined, work: () => Promise<T>): Promise<T> {
-  return exporting.getStore() === undefined ? exporting.run(day ?? todayDate(), work) : work();
+  return exporting.getStore() === undefined ? exporting.run({ day: day ?? todayDate(), at: Date.now() }, work) : work();
 }
 
 /**
@@ -27,5 +33,5 @@ export function outsideExportDay<T>(work: () => T): T {
 
 /** The day of the export in progress, if any. */
 export function exportDay(): string | undefined {
-  return exporting.getStore();
+  return exporting.getStore()?.day;
 }

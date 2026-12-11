@@ -78,7 +78,8 @@ import {
   generateProject,
   redirectFile
 } from '@generator/index';
-import { siteEntries, isDraftEntry } from '@shared/collections';
+import { siteEntries, isDraftEntry, scheduleClock } from '@shared/collections';
+import { scheduleNow } from '@shared/generation-day';
 import { liveRedirects } from '@shared/redirects';
 import { creditedAuthorsOnly, publishedState } from '@engine/published-state';
 import { authorAvatarIds } from '@shared/authors';
@@ -2233,22 +2234,27 @@ function replacedServerHook(dir: string): boolean {
  *
  * `days` are the dates the copy's generated files list dated entries on (#4227): `made`, the day they were made on, and
  * `built`, the day the website is built for (both today when absent). Made on another day, they are first made as they
- * are on the build's, so an index listing entries by date goes out as it is that day.
+ * are on the build's, so an index listing entries by date goes out as it is that day. So too with `madeAt`, the moment
+ * they were made (#5504): made before a scheduled entry's time came, they are made as they are now (scheduleNow, the
+ * export's moment), its page and every list showing it.
  */
 export async function leaveOutDrafts(
   dir: string,
   state: ProjectState,
   live: ProjectState = publishedState(state),
   drafts?: Map<string, string>,
-  days: { made?: string; built?: string } = {}
+  days: { made?: string; built?: string; madeAt?: number } = {}
 ): Promise<void> {
   const built = days.built ?? todayDate();
   const made = days.made ?? built;
-  if (live === state && made === built) return;
-  const full = generateProject(state, { instrument: false, today: built });
-  if (made !== built) await regenerateStaged(dir, generateProject(state, { instrument: false, today: made }), full);
+  const at = scheduleNow();
+  const madeAt = days.madeAt !== undefined && scheduleClock(state, days.madeAt) !== scheduleClock(state, at) ? days.madeAt : at;
+  if (live === state && made === built && madeAt === at) return;
+  const full = generateProject(state, { instrument: false, today: built, at });
+  if (made !== built || madeAt !== at)
+    await regenerateStaged(dir, generateProject(state, { instrument: false, today: made, at: madeAt }), full);
   if (live === state) return;
-  await regenerateStaged(dir, full, generateProject(live, { instrument: false, today: built }), drafts);
+  await regenerateStaged(dir, full, generateProject(live, { instrument: false, today: built, at }), drafts);
 }
 
 /**

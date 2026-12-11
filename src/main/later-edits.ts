@@ -1,6 +1,7 @@
 import { entryAuthorIds, entryByline } from '@shared/authors';
 import { createHash } from 'node:crypto';
 import { publishedState } from '@engine/published-state';
+import { eachStateClock } from '@shared/collections';
 import type { UnexportedChanges, WebsiteChanges } from '@shared/api';
 import type { AssetRecord, CollectionDoc, ComponentDefinition, ProjectState } from '@shared/types';
 import type { EndpointDigest } from './project/endpoints';
@@ -85,12 +86,15 @@ const assetPart = ({
 /** A collection's settings as their part: without who new posts are credited to (#4327), which no page shows. */
 const settingsPart = ({ defaultAuthorId: _defaultAuthorId, ...own }: CollectionDoc) => (void _defaultAuthorId, own);
 
-const prints = new WeakMap<ProjectState, WebsitePrint>();
+/** Kept for each state while its scheduled entries stay as they are on the website (#5504): one whose time comes is in it. */
+const prints = eachStateClock<WebsitePrint>();
 
 /** The print of the website `state` would build now (see WebsitePrint). */
 export function websitePrint(state: ProjectState): WebsitePrint {
-  const known = prints.get(state);
-  if (known) return known;
+  return prints(state, () => printOf(state));
+}
+
+function printOf(state: ProjectState): WebsitePrint {
   const live = publishedState(state);
   const print: WebsitePrint = {};
   for (const id of Object.keys(live.pages)) {
@@ -133,7 +137,6 @@ export function websitePrint(state: ProjectState): WebsitePrint {
     if (!asset || typeof asset !== 'object') continue;
     print[`asset:${id}`] = { h: digestOf(asset, assetPart), n: asset.name, ...(asset.kind === 'font' ? { f: true as const } : {}) };
   }
-  prints.set(state, print);
   return print;
 }
 

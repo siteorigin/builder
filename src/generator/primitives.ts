@@ -30,6 +30,11 @@ export interface GenerateOptions {
    * this computer, read once as the run starts.
    */
   today?: string;
+  /**
+   * The moment (ms) the run publishes scheduled entries as of (#5504, isDraftEntry): the moment the files it is staged
+   * beside were made, so the run agrees with them. Absent: the export's in progress, else now, read once as it starts.
+   */
+  at?: number;
 }
 
 export type FileMap = Map<string, string>;

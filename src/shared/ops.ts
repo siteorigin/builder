@@ -6,6 +6,7 @@ import { DOCUMENT_EXTENSIONS, DOCUMENT_FORMATS } from './document-files';
 import { VIDEO_EXTENSIONS, VIDEO_FORMATS } from './video-files';
 import { AUDIO_EXTENSIONS, AUDIO_FORMATS } from './audio-files';
 import { sha256Hex } from './sha256';
+import { instantMs } from './dates';
 import {
   APPEAR_PRESETS,
   COMPONENT_CATEGORIES,
@@ -1108,6 +1109,14 @@ const ENTRY_FIELDS = {
     .boolean()
     .optional()
     .describe('true keeps it out of the website while it stays in the project; false publishes it. New entries are drafts.'),
+  publishAt: z
+    .string()
+    .refine((v) => instantMs(v) !== undefined, 'An ISO 8601 time with its offset, such as 2027-03-01T09:00:00+10:00.')
+    .nullable()
+    .optional()
+    .describe(
+      'Schedules it: when it goes on the website, an ISO 8601 time with its offset from UTC ("2027-03-01T09:00:00+10:00"). Until then an entry out of drafts is left out of the website as a draft is, and the next publish after it includes it. A draft keeps it for when it comes out of drafts. null: as soon as it is out of drafts. Apart from publishedAt, the date it shows.'
+    ),
   authors: ENTRY_AUTHORS.nullable()
     .optional()
     .describe(

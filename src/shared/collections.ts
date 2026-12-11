@@ -7,6 +7,8 @@
 import type { Collection, CollectionKind, EntryDoc, ProjectState, SiteRedirect } from './types';
 import { isDeviceName, numberedSlug, slugify, validateRoute, validateSegment } from './routes';
 import { addressesLeft } from './published';
+import { instantMs } from './dates';
+import { scheduleNow } from './generation-day';
 
 /** A collection's ID and folder name: a lowercase slug ("posts", "case-studies"). */
 export const COLLECTION_ID_RE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
@@ -306,9 +308,55 @@ export function siteEntries(state: ProjectState): SiteEntry[] {
   return out;
 }
 
-/** Is the entry a draft, left out of the website? */
-export function isDraftEntry(entry: EntryDoc): boolean {
-  return entry.draft !== false;
+/**
+ * Is the entry left out of the website: a draft, or out of drafts but scheduled for a time still ahead of `now`
+ * (#5504)? A scheduled one is left out as a draft is everywhere the website is worked out, its address kept. `now` is
+ * the generator run's or export's moment when one is in progress (scheduleNow), so all of it agrees.
+ */
+export function isDraftEntry(entry: EntryDoc, now: number = scheduleNow()): boolean {
+  return entry.draft !== false || isScheduledEntry(entry, now);
+}
+
+/**
+ * Is the entry out of drafts but scheduled for later than `now` (#5504)? One whose stored time names no moment is held
+ * back too, until it is scheduled again: a time that can't be read never arrives.
+ */
+export function isScheduledEntry(entry: Pick<EntryDoc, 'draft' | 'publishAt'>, now: number = scheduleNow()): boolean {
+  if (entry.draft !== false || entry.publishAt === undefined) return false;
+  const at = instantMs(entry.publishAt);
+  return at === undefined || at > now;
+}
+
+/**
+ * Which of the project's scheduled entries are on the website as of `now` (#5504), in one string: the entries out of
+ * drafts whose time has come, by ID. What is made from the project for a moment is made again once it changes, as
+ * for a new day (generator/cache.ts, the files the session last wrote, the record a reopening takes them from). Empty
+ * while no entry out of drafts is scheduled, so a project that schedules nothing never sees it change.
+ */
+export function scheduleClock(state: ProjectState, now: number = scheduleNow()): string {
+  const come: string[] = [];
+  for (const c of Object.values(state.collections ?? {})) {
+    const entries = c && typeof c === 'object' && c.entries && typeof c.entries === 'object' ? c.entries : {};
+    for (const e of Object.values(entries)) {
+      if (!e || typeof e !== 'object' || e.draft !== false || e.publishAt === undefined) continue;
+      if (!isScheduledEntry(e, now)) come.push(e.id);
+    }
+  }
+  return come.sort().join(',');
+}
+
+/**
+ * One value for each state, worked out again once which of its scheduled entries are on the website changes (#5504,
+ * scheduleClock): for what reads the website a state builds, kept while the state stays the same object.
+ */
+export function eachStateClock<V>(): (state: ProjectState, compute: () => V) => V {
+  const known = new WeakMap<ProjectState, { clock: string; value: V }>();
+  return (state, compute) => {
+    const clock = scheduleClock(state);
+    let hit = known.get(state);
+    if (hit?.clock !== clock) known.set(state, (hit = { clock, value: compute() }));
+    return hit.value;
+  };
 }
 
 /** Something that holds an address of the site. */

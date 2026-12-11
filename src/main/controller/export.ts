@@ -2133,7 +2133,7 @@ export class ExportCoordinator {
             ? holdingState(target || publishedState(s.state))
             : undefined;
         // The files copied are those the session last made, on the day it made them.
-        const days = { made: s.filesDay ?? day, built: day };
+        const days = { made: s.filesDay ?? day, built: day, ...(s.filesAt !== undefined ? { madeAt: s.filesAt } : {}) };
         await timed('export.leaveOutDrafts', () => leaveOutDrafts(dest, s.state, held ?? target, drafts, days))();
         if (held) await timed('export.leaveOutOwnPages', () => leaveOutOwnPages(dest, held))();
         // Not the files kept only for the project's undo and saved versions (#1391), as Duplicate project leaves them out

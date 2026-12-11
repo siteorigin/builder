@@ -182,7 +182,10 @@ export function reviewState(state: ProjectState, live: ProjectState, drafts: Rev
       collections[key] = { ...collections[key], entries: { ...collections[key].entries } };
       copied.add(key);
     }
-    collections[key].entries[id] = { ...entry, draft: false };
+    // Shown as published now, a scheduled one too (#5504): its time is the website's to wait for, not the review's.
+    const { publishAt: _publishAt, ...shownEntry } = entry;
+    void _publishAt;
+    collections[key].entries[id] = { ...shownEntry, draft: false };
   }
   return { state: { ...state, pages, collections }, shown };
 }

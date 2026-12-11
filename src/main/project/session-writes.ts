@@ -28,6 +28,7 @@ import { STATIC_PAGE_JS } from '@generator/static-pages';
 import { importsStorefront } from '@generator/storefront';
 import type { GenerationCache } from '@generator/cache';
 import { todayDate } from '@shared/dates';
+import { scheduleNow } from '@shared/generation-day';
 import { packFileInfo, readPackFile } from '../packs/files';
 import { type IconInput, SITE_ICON_PATHS, type SiteIconMaker, siteIconRecord } from './site-icons';
 import { ownServerHook as ownServerHookOf } from './server-hook';
@@ -191,6 +192,8 @@ export interface Pregenerated {
   clean: Map<string, string>;
   dev: Map<string, string>;
   day: string;
+  /** The moment both publish scheduled entries as of (#5504). */
+  at: number;
   packs: number;
 }
 
@@ -218,12 +221,13 @@ export interface WritesHost {
   failedSave: { label: string; message: string } | null;
   finishSave: (documents: StagedWrite[], files: Array<{ path: string; data: string }>) => Promise<void>;
   gcCountdown: number;
-  generate: (state: ProjectState, instrument: boolean, today?: string) => Map<string, string>;
+  generate: (state: ProjectState, instrument: boolean, today?: string, at?: number) => Map<string, string>;
   generated: GeneratedManifest;
   generatedContent: (path: string) => Promise<string | Buffer | undefined>;
-  generateTimed: (state: ProjectState, instrument: boolean, today?: string) => Map<string, string>;
+  generateTimed: (state: ProjectState, instrument: boolean, today?: string, at?: number) => Map<string, string>;
   readonly generation: GenerationCache & { timing: boolean };
   filesDay: string | undefined;
+  filesAt: number | undefined;
   history: HistoryFile;
   readonly branchOwner: string | null;
   /** Whose design the site held was not known as the project opened (session-branches.ts settleBranch). */
@@ -402,12 +406,14 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
   // Generate first: a generator failure must not leave canonical documents half-published.
   // One day for both (#4227), which the files on disk list dated entries on once they are written (publishGeneratedNow).
   const day = todayDate();
+  // And one moment, which scheduled entries are on the website as of (#5504).
+  const at = scheduleNow();
   const packs = packsGeneration();
   const generatingClean = perf.span('session.generate', { variant: 'clean' });
-  const clean = session.generate(next, false, day);
+  const clean = session.generate(next, false, day, at);
   generatingClean();
   const generatingDev = perf.span('session.generate', { variant: 'dev' });
-  const generated: Pregenerated = { clean, dev: session.generate(next, true, day), day, packs };
+  const generated: Pregenerated = { clean, dev: session.generate(next, true, day, at), day, at, packs };
   generatingDev();
   // The documents the change rewrites, adds and removes: every document serialized, each compared with its last text.
   const finding = perf.span('session.changedDocs');
@@ -984,8 +990,14 @@ export function draftModules(session: WritesHost, source: string, definitionId?:
 }
 
 /** Every generated file for `state`, reusing what earlier generations made from inputs that are unchanged. */
-export function generate(session: WritesHost, state: ProjectState, instrument: boolean, today?: string): Map<string, string> {
-  const files = generateProject(state, { instrument, ...(today ? { today } : {}) }, session.generation);
+export function generate(
+  session: WritesHost,
+  state: ProjectState,
+  instrument: boolean,
+  today?: string,
+  at?: number
+): Map<string, string> {
+  const files = generateProject(state, { instrument, ...(today ? { today } : {}), ...(at !== undefined ? { at } : {}) }, session.generation);
   // How long the generation cache spent finding which files' inputs are unchanged (src/generator/cache.ts).
   if (perf.on)
     perf.mark('session.generateCheck', {
@@ -1007,9 +1019,15 @@ export function websiteFiles(session: WritesHost): Map<string, string> {
 }
 
 /** `generate`, timed as a save's generations are (writeState), for a publication that generates its own. */
-export function generateTimed(session: WritesHost, state: ProjectState, instrument: boolean, today?: string): Map<string, string> {
+export function generateTimed(
+  session: WritesHost,
+  state: ProjectState,
+  instrument: boolean,
+  today?: string,
+  at?: number
+): Map<string, string> {
   const generating = perf.span('session.generate', { variant: instrument ? 'dev' : 'clean' });
-  const files = session.generate(state, instrument, today);
+  const files = session.generate(state, instrument, today, at);
   generating();
   return files;
 }
@@ -1119,10 +1137,12 @@ export async function publishGeneratedNow(session: WritesHost, initial: boolean,
   if (!pre) await session.siteIcons.prepare(session.dir, session.state, recalled);
   // The day the files list dated entries on (#4227), one for both, theirs on disk once they are all in place below.
   const day = pre?.day ?? todayDate();
+  // The moment they publish scheduled entries as of (#5504), one for both too.
+  const at = pre?.at ?? scheduleNow();
   // The packs the files are generated under: a record of them is kept only while those are still the packs.
   const packs = pre?.packs ?? packsGeneration();
-  const clean = new Map(pre?.clean ?? session.generateTimed(session.state, false, day));
-  const dev = new Map(pre?.dev ?? session.generateTimed(session.state, true, day));
+  const clean = new Map(pre?.clean ?? session.generateTimed(session.state, false, day, at));
+  const dev = new Map(pre?.dev ?? session.generateTimed(session.state, true, day, at));
   const devRoot = session.local('cache', 'dev');
   const changedFiles: string[] = [];
   const prev = session.generated.files;
@@ -1672,6 +1692,7 @@ export async function publishGeneratedNow(session: WritesHost, initial: boolean,
     );
   await session.writeManifest(nextFiles);
   session.filesDay = day;
+  session.filesAt = at;
   // The icons count as published only now, once every file and the manifest claiming them are in place.
   if (icons.files) {
     session.iconsPublished = { key: icons.key, id: icons.id };
@@ -1694,6 +1715,7 @@ export async function publishGeneratedNow(session: WritesHost, initial: boolean,
   const absOf = new Map(project.map((f) => [f.path, f.abs]));
   await recordReopen(session, {
     day,
+    at,
     packs,
     clean: Object.entries(nextFiles).map(([path, hash]) => ({ path, abs: absOf.get(path) ?? '', hash })),
     dev: variantsPublished,

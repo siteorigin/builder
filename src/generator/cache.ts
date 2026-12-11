@@ -329,6 +329,8 @@ export class GenerationCache {
    * a run on another day numbers every state afresh, so nothing worked out for a state stands for it unchecked.
    */
   day: string | undefined;
+  /** Which scheduled entries the last run had on the website (#5504, scheduleClock). */
+  private clock = '';
   private ids = new WeakMap<object, number>();
   /** Keys of the files the last run had to make, for tests and timing. */
   made: string[] = [];
@@ -571,12 +573,19 @@ export class GenerationCache {
    * run made under the same key when everything it read is the same. `finish()` forgets files this run did not make
    * or reuse, of its own kind: keys ending in `#dev` or `#clean` belong to one kind of run, every other key to both.
    */
-  run(state: ProjectState, instrument: boolean, day = todayDate()) {
+  run(state: ProjectState, instrument: boolean, day = todayDate(), clock = '') {
     // Files and derived values read what the theme packs hold as well as the state: all made again once they are replaced.
     const packs = packsGeneration();
     if (packs !== this.packs) {
       this.clear();
       this.packs = packs;
+    }
+    // And once a scheduled entry's time has come (#5504, scheduleClock): which entries are on the website is read
+    // wherever an entry is, in no form a read records, so everything is made again for the moment it went on. Rare: once
+    // for each entry scheduled.
+    if (clock !== this.clock) {
+      this.clear();
+      this.clock = clock;
     }
     if (day !== this.day) {
       this.day = day;

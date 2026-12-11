@@ -28,6 +28,7 @@ import { stateToDocs } from './documents';
 import { LOCAL_DIR, manifestText } from './session-shared';
 import type { Conflict, GeneratedManifest, ReadOnlyInfo } from './session-types';
 import { perf } from '../perf';
+import { scheduleClock } from '@shared/collections';
 
 /** The record's file in the project's cache folder. */
 export const REOPEN_RECORD = 'reopen-publication.json';
@@ -93,6 +94,7 @@ export interface ReopenHost {
   cleanRecord: string | null;
   keptPageModules: string[];
   filesDay: string | undefined;
+  filesAt: number | undefined;
   lateConflict: boolean;
   iconsAsked: string | null;
   iconsPublished: { key: string; id: number | null } | null;
@@ -128,7 +130,13 @@ export class ReopenMemo {
  * that order), and the code components' files that were missing as they were read. Null when there is no build to
  * name, or a pack has no digest to name it by.
  */
-export function reopenKey(memo: ReopenMemo, state: ProjectState, absentSources: Iterable<string>, day: string): string | null {
+export function reopenKey(
+  memo: ReopenMemo,
+  state: ProjectState,
+  absentSources: Iterable<string>,
+  day: string,
+  at: number = Date.now()
+): string | null {
   if (!keeping) return null;
   const packs = listThemes();
   if (packs.some((p) => !p.digest)) return null;
@@ -139,6 +147,8 @@ export function reopenKey(memo: ReopenMemo, state: ProjectState, absentSources: 
   line(`generator ${GENERATOR_VERSION}`);
   line(`build ${JSON.stringify(keeping.id)}`);
   line(`day ${day}`);
+  // Which scheduled entries the files have on the website (#5504): one whose time has come since makes them again.
+  line(`schedule ${scheduleClock(state, at)}`);
   line(`collation ${new Intl.Collator().resolvedOptions().locale} ${process.versions.icu ?? ''}`);
   line(`packs ${JSON.stringify(packs.map((p) => [p.id, p.version, p.digest, p.source ?? null, p.signed === true]))}`);
   line(
@@ -480,6 +490,8 @@ export async function reopenPublished(host: ReopenHost, cleanHashesFile: string)
   host.cleanRecord = cleanRecord.text;
   host.keptPageModules = kept;
   host.filesDay = day;
+  // Made for a moment with the same scheduled entries on the website as now (the key says so).
+  host.filesAt = Date.now();
   host.lateConflict = false;
   host.iconsAsked = input.key;
   host.iconsPublished = { key: input.key, id: null };
@@ -548,6 +560,8 @@ async function writeRecord(host: ReopenHost, record: ReopenRecord): Promise<void
 /** What a full publication published, for its record (recordReopen). */
 export interface Published {
   day: string;
+  /** The moment the files publish scheduled entries as of (#5504). */
+  at: number;
   /** packsGeneration() as the files were generated. */
   packs: number;
   /** The generated files the manifest now claims, and their preview variants, each with its path and hash. */
@@ -586,7 +600,7 @@ export async function recordReopen(host: ReopenHost, p: Published): Promise<void
     !host.generated.pending &&
     packsGeneration() === p.packs &&
     todayDate() === p.day
-      ? reopenKey(memo, host.state, host.absentSources, p.day)
+      ? reopenKey(memo, host.state, host.absentSources, p.day, p.at)
       : null;
   if (key === null) {
     // A record of an earlier publication no longer describes the files: it goes, as one that cannot be taken anyway.

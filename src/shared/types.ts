@@ -3214,6 +3214,12 @@ export interface EntryDoc {
   /** A draft stays in the project and keeps its address, but is left out of the website. */
   draft: boolean;
   /**
+   * When it goes on the website (#5504), as ISO 8601 in UTC: until then it is left out as a draft is, though it is
+   * out of drafts. Apart from `publishedAt`, the date it shows; a draft keeps it for when it comes out of drafts.
+   * Absent: as soon as it is out of drafts. A stored value that names no moment holds the entry back.
+   */
+  publishAt?: string;
+  /**
    * Who it is credited to, in order (#4327, shared/authors): a profile of the site's author directory by its ID, or a
    * credit written out once ("Guest post by the Harbour Trust"). Absent: no one. Read as one line through entryByline.
    */
