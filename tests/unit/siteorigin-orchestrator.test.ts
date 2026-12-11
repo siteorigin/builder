@@ -199,8 +199,14 @@ describe('the hosted tier’s prefix cache (#5497)', () => {
     expect(menu(second)).not.toContain('"performance"');
     // The page tool, typed with the site's components, goes after the tools that stay as they are, not first.
     expect(before.indexOf('upsert_page_with_sections')).toBeGreaterThan(before.indexOf('read_project'));
-    // Its schema goes out with its repeated shapes shared.
+    // Its schema takes the compact form (#5494): one shape for every section, its componentId from the site's catalogue
+    // and its props open (read_component gives them), inline where sharing a shape this small would save nothing.
     const page = first.tools.find((t) => t.function.name === 'upsert_page_with_sections')!;
-    expect(page.function.parameters.$defs).toBeDefined();
+    type Section = { required: string[]; properties: { componentId: { enum: string[] }; props: Record<string, unknown> } };
+    const section = (page.function.parameters.properties as { sections: { items: Section } }).sections.items;
+    expect(section.required).toContain('componentId');
+    expect(section.properties.componentId.enum.length).toBeGreaterThan(0);
+    expect(section.properties.props).toMatchObject({ type: 'object' });
+    expect(section.properties.props.properties).toBeUndefined();
   });
 });
