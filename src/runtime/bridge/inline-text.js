@@ -40,6 +40,25 @@ export function textAt(x, y) {
 
 const isInline = (el) => getComputedStyle(el).display.startsWith('inline');
 
+/** The longest run of words a place in the text is named by (textAt's `text`): a longer one is not passed on. */
+export const PLACE_TEXT_MAX = 2000;
+
+/** A place in the text named by its words, as textAt names one (`text`, `caret`, `char`), when it is well formed. */
+function placeOf(p) {
+  if (!p || typeof p !== 'object' || typeof p.text !== 'string' || !p.text || p.text.length > PLACE_TEXT_MAX) return null;
+  const { text, caret, char } = p;
+  if (!Number.isInteger(caret) || caret < 0 || caret > text.length) return null;
+  if (!Number.isInteger(char) || char < -1 || char >= text.length) return null;
+  return { text, caret, char };
+}
+
+/** The first text node inside `el` holding exactly `text`. */
+function textNodeIn(el, text) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.nodeValue === text) return n;
+  return null;
+}
+
 /**
  * The word at a text position inside `el`, as a double-click selects it: the word may run across marks
  * (`co<strong>oper</strong>ate`), but not across a line break or another block. A caret where the position is not
@@ -103,9 +122,12 @@ function wordRange(el, node, at) {
  * `copyOnly`: a live session's copy editor (#1318), who rewords text but never adds, retargets or removes its links or
  * lists. `keep`: what is typed is reported as it is typed, for the editor to keep through a crash (#3839). `seed`: text
  * kept from an edit a crash ended, put back in the element to carry on with: `{ text }`, or `{ rich }` as richCopy made
- * it. The element's own text is what the edit goes back to (Escape) and was typed over.
+ * it. The element's own text is what the edit goes back to (Escape) and was typed over. `from`: an edit asked for by a
+ * double-click in another frame of the same page (Compare sizes, #5506), with no double-click of this page's to answer:
+ * which copy of the text it was (`nth`, as findAll lists them), while that copy shows here, and the word to begin on,
+ * named by its words as textAt names one (`place`).
  */
-export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, keep, seed, selectAll) {
+export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, keep, seed, selectAll, from) {
   // An answer to an older double-click leaves the newer one waiting for its own answer. A press (clickHit) is answered
   // the same way: a later press has moved on from it.
   const hit = !hitId
@@ -146,8 +168,10 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
   const ok = desc && desc.bind ? typeableText : shownText;
   const offered =
     desc && desc.bind && typeof wantRich === 'boolean' && bridge.offeredTexts ? bridge.offeredTexts.get(`${desc.bind} ${wantRich}`) : null;
+  const nth = !clicked && from && Number.isInteger(from.nth) && from.nth >= 0 ? all[from.nth] : null;
   const el =
     clicked ||
+    (nth && ok(nth) ? nth : null) ||
     (offered && inScope.includes(offered) && ok(offered) && offered.classList.contains('so-rich') === wantRich ? offered : null) ||
     inScope.find(ok) ||
     all.find(ok) ||
@@ -210,12 +234,17 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
   // Focus alone would scroll the text under a sticky header: showEdited does the scrolling.
   el.focus({ preventScroll: true });
   let range;
+  // The word double-clicked in another frame of the page (Compare sizes, #5506): the same words here, where that frame's
+  // text first shows them.
+  const told = !hit && from ? placeOf(from.place) : null;
+  const placed = told ? textNodeIn(el, told.text) : null;
   if (node && el.contains(node) && hit.click) {
     // A press puts the caret where it landed, as a click in any text does.
     range = document.createRange();
     range.setStart(node, Math.min(hit.at.caret, node.length));
     range.collapse(true);
   } else if (node && el.contains(node)) range = wordRange(el, node, hit.at);
+  else if (placed) range = wordRange(el, placed, told);
   else {
     // `selectAll`: the whole text selected, to type over (Get started's Rewrite the main heading, #4994); else a caret
     // at its end.

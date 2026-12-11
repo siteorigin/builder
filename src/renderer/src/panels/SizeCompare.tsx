@@ -10,11 +10,16 @@
  * loading them again. A new page or server gives each a new frame, once a run of page changes settles; another
  * project's or server's page is never shown meanwhile.
  *
- * The wheel over a size scrolls its page; its Show on canvas button shows that size on the canvas, to edit there.
+ * The wheel over a size scrolls its page; its Show on canvas button shows that size on the canvas, to edit there. In
+ * Edit, a press on a size's page does that and more (#5506, lib/compare-pick): the page is asked what is under the
+ * pointer, and the canvas takes it as a pick of its own at that size, showing the size, styling it, and selecting what
+ * was pressed, or for a double-click on text, editing it there. The page itself takes no pointer, so it stays as visitors
+ * see it. The size the canvas shows is the one being edited, and is marked so; every size outlines the selection.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { CircleAlert, X } from 'lucide-react';
-import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '@shared/bridge';
+import { acceptMessage, newSessionId, postToFrame, staleFor, viewAfter, type FrameView } from '@shared/bridge';
+import type { BridgeDesc } from '@shared/model';
 import { MEASURING_SESSION_PREFIX } from '@shared/measuring-frame';
 import { shownView } from '@shared/template-view';
 import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
@@ -22,12 +27,17 @@ import { api, previewSize, setState, useStore } from '../store';
 import { Spinner } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { COMPARE_SETTLE_MS, COMPARE_SIZES, compareLayout, compareTarget, type CompareCard } from '../lib/size-compare';
+import { comparePick, useCompareSelection } from '../lib/compare-pick';
+import { commentModeOn } from '../lib/comment-pins';
+import { rectList, sameRects, type FrameRect } from '../lib/payload';
 import './SizeCompare.css';
 
 /** How long a size's page gets to say it is ready before its card says it did not load. */
 const LOAD_MS = 15_000;
 /** A wheel's lines and pages, in pixels, for one that does not count in pixels. */
 const LINE_PX = 16;
+/** Each press's question to its page, numbered across the pane's frames. */
+let asked = 0;
 
 type Target = NonNullable<ReturnType<typeof compareTarget>>;
 
@@ -63,6 +73,12 @@ export function SizeCompare({ width }: { width: number }) {
   }, [targetKey, canvasReady]);
   // Never a page of another opening or server, for as long as the next one takes to settle.
   const now = shown && target && shown.opening === target.opening && shown.url === target.url ? shown : null;
+  // In Edit, with no comment pin's place being chosen, a press on a size's page is a pick on the canvas (#5506), but
+  // only on the page the canvas shows now, never one kept while the next settles in. The size the canvas shows is the
+  // one being edited, and each size outlines what is selected.
+  const editing = useStore((s) => s.mode === 'edit' && !commentModeOn(s));
+  const pickable = editing && canvasReady && !!now && now.key === target?.key;
+  const selected = useCompareSelection();
 
   const body = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState({ w: 0, h: 0 });
@@ -118,6 +134,9 @@ export function SizeCompare({ width }: { width: number }) {
               shown={now}
               body={body}
               onCanvas={canvasWidth === card.width}
+              editing={editing}
+              pickable={pickable}
+              selected={editing ? selected : null}
               scheme={scheme}
               // Laid out from the pane's own width, never wider.
               room={room.w}
@@ -133,6 +152,9 @@ function CompareSizeCard({
   card,
   shown,
   onCanvas,
+  editing,
+  pickable,
+  selected,
   scheme,
   room,
   body
@@ -140,13 +162,23 @@ function CompareSizeCard({
   card: CompareCard;
   shown: Target | null;
   onCanvas: boolean;
+  editing: boolean;
+  pickable: boolean;
+  selected: BridgeDesc | null;
   scheme: PaletteScheme | undefined;
   room: number;
   body: RefObject<HTMLDivElement | null>;
 }) {
   const nameId = `size-compare-${card.size}`;
+  // The size being edited: the one the canvas shows, while editing. One at a time, or none at a width of the author's own.
+  const active = editing && onCanvas;
   return (
-    <section className="size-compare-card" aria-labelledby={nameId} data-size={card.size}>
+    <section
+      className={`size-compare-card${active ? ' active' : ''}`}
+      aria-labelledby={nameId}
+      aria-current={active || undefined}
+      data-size={card.size}
+    >
       <div className="size-compare-label">
         <span id={nameId} className="size-compare-name">
           {card.name}
@@ -166,7 +198,7 @@ function CompareSizeCard({
       </div>
       <div className="size-compare-frame" style={{ width: Math.min(room, Math.ceil(card.width * card.scale)), height: card.shownHeight }}>
         {shown ? (
-          <CompareFrame key={shown.key} src={shown.src} card={card} scheme={scheme} body={body} />
+          <CompareFrame key={shown.key} src={shown.src} card={card} scheme={scheme} body={body} pickable={pickable} selected={selected} />
         ) : (
           <p className="size-compare-state">
             <Spinner decorative /> Waiting for the page…
@@ -177,17 +209,24 @@ function CompareSizeCard({
   );
 }
 
-/** One size's page: a measuring frame of its own, its own session, its own listeners, gone with it. */
+/**
+ * One size's page: a measuring frame of its own, its own session, its own listeners, gone with it. `pickable`: a press
+ * on it is a pick on the canvas (#5506). `selected`: the canvas's selection as the page names it, outlined here.
+ */
 function CompareFrame({
   src,
   card,
   scheme,
-  body
+  body,
+  pickable,
+  selected
 }: {
   src: string;
   card: CompareCard;
   scheme: PaletteScheme | undefined;
   body: RefObject<HTMLDivElement | null>;
+  pickable: boolean;
+  selected: BridgeDesc | null;
 }) {
   const [session] = useState(() => MEASURING_SESSION_PREFIX + newSessionId());
   const origin = new URL(src).origin;
@@ -202,6 +241,15 @@ function CompareFrame({
   height.current = card.pageHeight;
   // Whether the page is at its top or bottom, as it last said after a scroll: a page starts at its top.
   const edges = useRef({ top: true, bottom: false });
+  // The selection's boxes on this page, in the page's pixels, as it last measured them for the selection asked about.
+  const [boxes, setBoxes] = useState<FrameRect[]>([]);
+  const want = useRef(selected);
+  want.current = selected;
+  const wantKey = JSON.stringify(selected ?? null);
+  const takes = useRef(pickable);
+  takes.current = pickable;
+  // The presses asked about, by request: whether each was a double-click's, and went deep.
+  const asks = useRef(new Map<string, { double: boolean; deep: boolean }>());
 
   useEffect(() => {
     // A page that never says it is ready (its script failed before the bridge started) says so, never spins on.
@@ -214,12 +262,44 @@ function CompareFrame({
         edges.current = { top: m.payload.top === true, bottom: m.payload.bottom === true };
         return;
       }
+      // Where the selection is on this page, from a report measured for the selection the canvas has now; one hidden
+      // at this width has no box. (One about a page or revision since left never reaches here: acceptMessage.)
+      if (m.type === 'rects') {
+        if (JSON.stringify(m.payload.selectedDesc ?? null) !== JSON.stringify(want.current ?? null)) return;
+        const next = want.current ? rectList(m.payload.selected).filter((r) => !r.anchor) : [];
+        setBoxes((was) => sameRects(next, was));
+        return;
+      }
+      // What a press was on, on the page this frame shows now, handed to the canvas to pick.
+      if (m.type === 'pointed') {
+        const id = String(m.payload.requestId);
+        const ask = asks.current.get(id);
+        if (!ask) return;
+        asks.current.delete(id);
+        if (m.payload.unmeasured === true || staleFor(m, view.current) || !takes.current) return;
+        const p = m.payload;
+        comparePick({
+          size: card.size,
+          double: ask.double,
+          deep: ask.deep,
+          chain: p.chain,
+          nths: p.nths,
+          bind: p.bind,
+          bindNth: p.bindNth,
+          place: p.place
+        });
+        return;
+      }
       if (m.type !== 'ready') return;
       edges.current = { top: true, bottom: false };
+      // A press asked about the page before this load is about nothing here now.
+      asks.current.clear();
       // Nothing here asks whether the page is still there: the port it hands over is let go of.
       e.ports?.[0]?.close();
       // Shown as visitors see it, again after every full load (an update that loads the page again).
       postToFrame(el.current, origin, session, 'mode', { mode: 'preview' }, view.current);
+      // The selection to measure, also after a full load, whose page starts knowing of none.
+      if (want.current) postToFrame(el.current, origin, session, 'track', { selected: want.current }, view.current);
       clearTimeout(deadline);
       setFailed(false);
       setReady(true);
@@ -228,12 +308,54 @@ function CompareFrame({
     const off = api.on('preview:load-failed', (f) => {
       if (f && f.frame === session) setFailed(true);
     });
+    const pending = asks.current;
     return () => {
       clearTimeout(deadline);
       window.removeEventListener('message', onMsg);
       off();
+      pending.clear();
     };
+    // card.size is the card's own, which keys it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [origin, session]);
+
+  // Another selection: the page measures that one, and nothing is outlined until it says where it is. A page not yet
+  // ready is told with its `ready`.
+  useEffect(() => {
+    setBoxes([]);
+    if (view.current) postToFrame(el.current, origin, session, 'track', { selected: want.current }, view.current);
+  }, [wantKey, origin, session]);
+
+  // In Edit, a press on the page asks it what is there, at the page's own scale: the canvas picks it (#5506). Each press
+  // of a double-click is asked about, then the double-click, as the canvas's own page reports them.
+  useEffect(() => {
+    const target = box.current;
+    if (!target || !pickable) return;
+    const ask = (e: MouseEvent, double: boolean) => {
+      const frame = el.current;
+      if (e.button !== 0 || !frame || !view.current || !ready || failed) return;
+      const at = frame.getBoundingClientRect();
+      const s = Math.max(scale.current, 0.01);
+      const requestId = `${session}:${++asked}`;
+      asks.current.set(requestId, { double, deep: e.altKey || e.metaKey || e.ctrlKey });
+      postToFrame(
+        frame,
+        origin,
+        session,
+        'pointAt',
+        { requestId, x: (e.clientX - at.left) / s, y: (e.clientY - at.top) / s, parts: true },
+        view.current
+      );
+    };
+    const onClick = (e: MouseEvent) => ask(e, false);
+    const onDouble = (e: MouseEvent) => ask(e, true);
+    target.addEventListener('click', onClick);
+    target.addEventListener('dblclick', onDouble);
+    return () => {
+      target.removeEventListener('click', onClick);
+      target.removeEventListener('dblclick', onDouble);
+    };
+  }, [origin, session, pickable, ready, failed]);
 
   // The wheel over the size scrolls its page, at the page's own scale. A pinch or a modified wheel is left alone.
   useEffect(() => {
@@ -267,7 +389,12 @@ function CompareFrame({
   }, [origin, session]);
 
   return (
-    <div className="size-compare-page" ref={box} data-state={failed ? 'failed' : ready ? 'ready' : 'loading'}>
+    <div
+      className="size-compare-page"
+      ref={box}
+      data-state={failed ? 'failed' : ready ? 'ready' : 'loading'}
+      data-pickable={(pickable && ready && !failed) || undefined}
+    >
       <iframe
         ref={el}
         name={session}
@@ -279,6 +406,16 @@ function CompareFrame({
         sandbox="allow-scripts allow-same-origin"
         style={{ width: card.width, height: card.pageHeight, transform: `scale(${card.scale})`, colorScheme: scheme }}
       />
+      {ready &&
+        !failed &&
+        boxes.map((r, i) => (
+          <div
+            key={i}
+            className="size-compare-selected"
+            aria-hidden="true"
+            style={{ left: r.x * card.scale, top: r.y * card.scale, width: r.width * card.scale, height: r.height * card.scale }}
+          />
+        ))}
       {failed ? (
         <p className="size-compare-state" role="alert">
           <CircleAlert aria-hidden="true" /> The page did not load at this size.

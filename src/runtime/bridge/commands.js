@@ -18,7 +18,8 @@ import {
   sameDesc,
   send,
   setEmptySpace,
-  TEXT_ATTR
+  TEXT_ATTR,
+  textBindAt
 } from './dom.js';
 import { dropGhost, ghostSpecOf, ghostWanted } from './ghost.js';
 import { marksOf, sameMarks, scheduleRects, sendRects } from './rects.js';
@@ -51,7 +52,7 @@ import { reconcileReveal, setReveal, setTyped } from './reveal.js';
 import { askHidden, hiddenWatched, reconcileHidden, selectionChanged } from './hidden-reveal.js';
 import { liveTestForm } from './forms.js';
 import { pastePlain } from './paste.js';
-import { beginTextEdit, commitEdit, committed, editedForm, noteChanged } from './inline-text.js';
+import { beginTextEdit, commitEdit, committed, editedForm, noteChanged, PLACE_TEXT_MAX, textAt } from './inline-text.js';
 import { setChrome } from './chrome.js';
 import { closeLinkEditor, linkChecked } from './link-editor.js';
 import { atWidth, firstScreenShown, picturesHeld, settled } from './layout.js';
@@ -370,7 +371,8 @@ export function installCommands() {
               m.payload.within,
               m.payload.keep,
               m.payload.seed,
-              m.payload.all
+              m.payload.all,
+              m.payload.from
             );
             break;
           case 'chromeScale':
@@ -530,9 +532,23 @@ export function installCommands() {
                 inside: own.includes(so)
               };
             }
+            // A pick asked of a frame that takes no pointer itself (Compare sizes, #5506): named as a click there would name
+            // it (edit-mode.js), its parts and empty slots included, with the text its code placement marks there and the
+            // word under the point, for a double-click to begin its edit on in the canvas.
+            // Each element named with which of its copies on the page it is (`nths`, as findAll lists them), so an edit begun
+            // in the canvas is of the copy pressed, wherever another copy shows first.
+            const asPick = m.payload.parts === true;
+            const els = [];
+            const chain = hit ? chainFrom(hit, asPick, els) : [];
+            const word = asPick && hit ? textAt(x, y) : null;
+            const bind = asPick && hit ? textBindAt(hit) : null;
+            const marked = bind ? findAll(bind).findIndex((t) => t === hit || Node.prototype.contains.call(t, hit)) : -1;
             send('pointed', {
               requestId: m.payload.requestId,
-              chain: hit ? chainFrom(hit) : [],
+              chain,
+              ...(asPick ? { nths: els.map((e, i) => findAll(chain[i]).indexOf(e)) } : {}),
+              ...(bind ? { bind, ...(marked >= 0 ? { bindNth: marked } : {}) } : {}),
+              ...(word && word.text.length <= PLACE_TEXT_MAX ? { place: { text: word.text, caret: word.caret, char: word.char } } : {}),
               rect: el ? rectOf(el) : null,
               picture,
               // A comment pin let go here (#4547): every element at the point, parts too, with each one's box.
