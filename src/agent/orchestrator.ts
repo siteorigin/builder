@@ -260,7 +260,7 @@ import { FORM_ROUTING_PROPS } from '@engine/form-destinations';
 import { guestEditProblem } from '@engine/guest-edits';
 import { recordedAdapter, recordedStream, withoutPictures, type CallContext, type ChatRecord } from './learning';
 import { askCodeWriter, codeWriterName, codeWriterOutside, type CodeWriterAnswer } from './code-writer';
-import { teacherCapabilities, teacherFor, teacherNote, teacherRefusal } from './teacher';
+import { teacherCapabilities, teacherFor, teacherNote, teacherRefusal, teacherTools } from './teacher';
 import { checkEditBatch } from '@shared/live/capabilities';
 import { sourceHash } from '@pipeline/apply';
 import { getTree } from '@engine/tree';
@@ -2937,14 +2937,19 @@ export class Orchestrator extends ConversationStore {
     };
     /** The groups the model opened with request_tools in this run, with those they bring: never carried to the next request. */
     const requested = new Set<ToolGroup>();
+    /** The groups request_tools offered on a teacher's first request (#5498): what its recording says the run chose from. */
+    let firstMenu: ToolGroup[] | undefined;
     /**
      * A small model's run (#3863): it chooses its domains itself, through request_tools, so its first step's tools never
      * hang on the words a request happens to use, in English or any other language ("Watch our videos" asks for no
      * blocks). A larger model's run keeps the shortcut, as its tools for them cost its window little.
      */
     const smallRun = () => onlyFocused || constrainedJson || capabilities.contextWindowTokens < FOCUSED_WINDOW_TOKENS;
-    /** The groups the author's words open from the first step. */
-    const wordsOpen = (g: ToolGroup): boolean => groupAsked[g] && !(DOMAIN_GROUPS.has(g) && smallRun());
+    /**
+     * The groups the author's words open from the first step. None in a teacher's run (#4919, #5498): its recordings teach
+     * the student to choose every group itself, through request_tools, whatever words or language a request uses.
+     */
+    const wordsOpen = (g: ToolGroup): boolean => !teacher && groupAsked[g] && !(DOMAIN_GROUPS.has(g) && smallRun());
     /**
      * The edit groups the design branches the request names changed (#5178): their sections and components, open from
      * the first step whatever words the request uses ("Merge @A and @B"), a small model's run's too, as the branches say
@@ -6222,16 +6227,31 @@ export class Orchestrator extends ConversationStore {
         if (budget.overflow && (turns > 1 || caps.contextWindowKnown)) budget = fit(true);
         /**
          * A teacher (#4919) is sent the full system message for the tools the request offers, made from the same project
-         * state, brief and tools as the student's it was fitted with (nothing has been awaited since), and the request's
-         * record keeps the student's beside it with what the request was offered.
+         * state, brief and tools as the student's it was fitted with (nothing has been awaited since), and request_tools
+         * naming what its groups are for (teacherTools, #5498). The request's record keeps the student's system message
+         * and tools beside it, with where each open group came from.
          */
+        const sentTools = teacher ? teacherTools(tools) : tools;
+        if (teacher) firstMenu ??= offeredGroups(tools.find((t) => t.name === 'request_tools'));
         const taught = teacher
           ? {
               system: systemSplit(readState(), current, destination, constrainedJson, briefShown, mentioned, false),
-              note: teacherNote(teacher, { text: system, stable: stableSystem }, current, TOOL_GROUPS.filter(groupOpen), tools)
+              note: teacherNote(
+                teacher,
+                { text: system, stable: stableSystem, tools },
+                current,
+                TOOL_GROUPS.filter(groupOpen),
+                {
+                  wordsOpenedGroups: TOOL_GROUPS.filter((g) => groupPossible(g) && wordsOpen(g)),
+                  branchGroups: TOOL_GROUPS.filter((g) => groupPossible(g) && branchOpen(g)),
+                  requestedGroups: TOOL_GROUPS.filter((g) => groupPossible(g) && requested.has(g)),
+                  initialMenu: firstMenu
+                },
+                sentTools
+              )
             }
           : null;
-        /** The system message the request went out with, which a provider's refusal of it is about. */
+        /** The system message the request went out with, which a provider's refusal of it is about, as it is of `sentTools`. */
         const sentSystem = taught?.system.text ?? system;
         // With only a guessed window the first request goes out regardless, as does the first with tools the model asked
         // for: only the server knows its exact count.
@@ -6286,7 +6306,7 @@ export class Orchestrator extends ConversationStore {
               system: sentSystem,
               stableSystem: taught?.system.stable ?? stableSystem,
               items,
-              tools,
+              tools: sentTools,
               stableTools,
               maxOutputTokens: budget.maxOutputTokens
             };
@@ -6425,7 +6445,7 @@ export class Orchestrator extends ConversationStore {
           }
           // Then the earlier conversation, summarised further and the same step asked again, as long as each refusal
           // leaves it smaller. Nothing has changed yet, so a refusal after that still loses no work.
-          if (tooLong && foldForRefusal(sentSystem, tools, failed.context)) {
+          if (tooLong && foldForRefusal(sentSystem, sentTools, failed.context)) {
             turns--;
             msg.text = finalText;
             this.emitText(run, msg);
@@ -6452,7 +6472,7 @@ export class Orchestrator extends ConversationStore {
             continue outer;
           }
           if (tooLong && failed.context) {
-            await failForContext(sentSystem, tools, failed.message, failed.context);
+            await failForContext(sentSystem, sentTools, failed.message, failed.context);
             return;
           }
           // A rejected key, or a server or model that is not usable as set up, is fixed in AI settings; an account with

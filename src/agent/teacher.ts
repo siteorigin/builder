@@ -3,8 +3,9 @@
  * learning mode (#1566) records turns to fine-tune that model on. The run is held to the hosted tier's contract: its
  * capabilities (window, output cap, no pictures, and the fine-tuned profile's tools in their short descriptions with
  * an editor context written without indentation), request_tools for its domains, and the budget its requests are
- * fitted to. Only the system message differs: the teacher is sent the full instructions for the tools it has, and each
- * request's record keeps beside it the short one the student would have been sent from the same project state.
+ * fitted to. Only the system message and request_tools differ: the teacher is sent the full instructions for the tools it
+ * has, and request_tools naming what each group it offers is for, and each request's record keeps beside them the short
+ * system message and the tools the student would have been sent from the same project state (#5498).
  *
  * Only a frontier model teaches. A run on the hosted tier itself, a local model or a code fix is recorded as usual.
  */
@@ -15,6 +16,7 @@ import { sha256Hex } from '@shared/sha256';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import { noVisionMessage } from './models';
 import { siteOriginCapabilities } from './siteorigin';
+import { offeredGroups, requestToolsTool } from './tool-groups';
 import type { CanonicalModelRequest, ModelCapabilities, ModelEvent, ToolDefinition } from './types';
 
 /** The models a teacher run can stand in for: the free SiteOrigin tier's. */
@@ -25,7 +27,7 @@ export const TEACHER_TARGETS: readonly TeacherTarget[] = ['siteorigin'];
 export const isTeacherTarget = (v: unknown): v is TeacherTarget => TEACHER_TARGETS.includes(v as TeacherTarget);
 
 /** The version of a request record's `teacher` block: raised whenever its fields, or what they mean, change. */
-export const TEACHER_RECORD_VERSION = 1;
+export const TEACHER_RECORD_VERSION = 2;
 
 /** The target a run sent to `provider` teaches for, or null: only a frontier model teaches. */
 export function teacherFor(target: TeacherTarget | null | undefined, provider: ProviderId): TeacherTarget | null {
@@ -57,10 +59,35 @@ export function toolsDigest(tools: readonly ToolDefinition[]): string {
   return `sha256:${sha256Hex(canonicalJson(tools.map((t) => [t.name, t.description, t.parameters])))}`;
 }
 
+/**
+ * The tools a teacher is sent for the student's `tools`: the same tools, in the same order and words, but request_tools
+ * names what each group it offers is for (#5498). The student's compact form names them alone, which its fine-tuning
+ * teaches it to read; the frontier teacher has never been taught them, and would otherwise guess from the names.
+ */
+export function teacherTools(tools: readonly ToolDefinition[]): ToolDefinition[] {
+  return tools.map((t) => (t.name === 'request_tools' ? requestToolsTool(offeredGroups(t)) : t));
+}
+
+/** Where a request's open tool groups came from (#5498), each sorted, and the menu the run started from. A group can come from more than one. */
+export interface GroupProvenance {
+  /** Opened from the first step by the author's words (never in a teacher's run, which asks with request_tools). */
+  wordsOpenedGroups: string[];
+  /** Opened by the design branches the request names (#5178). */
+  branchGroups: string[];
+  /** Opened by the run's own request_tools calls, with the groups they bring. */
+  requestedGroups: string[];
+  /** The groups request_tools offered on the run's first recorded request, in its order (none when it offered no request_tools). */
+  initialMenu: string[];
+}
+
 /** What a teacher request's record carries beside the request itself. */
 export interface TeacherNote {
-  /** The system message the student would have been sent, with its stable part's length (CanonicalModelRequest.stableSystem). */
-  student: { system: string; stableSystem: number };
+  /**
+   * What the student would have been sent: its system message, with its stable part's length
+   * (CanonicalModelRequest.stableSystem), and its tools, which differ from the request's in request_tools alone
+   * (teacherTools), with their toolsDigest.
+   */
+  student: { system: string; stableSystem: number; tools: ToolDefinition[]; toolsDigest: string };
   teacher: {
     v: typeof TEACHER_RECORD_VERSION;
     /** The profile the run was held to. */
@@ -71,30 +98,37 @@ export interface TeacherNote {
     toolMode: string;
     /** Only the small tool set was offered (RunTools.focused). */
     focused: boolean;
-    /** The tool groups open for the request, sorted: those the request's words opened and those request_tools did. */
+    /** The tool groups open for the request, sorted, whatever opened them (see the provenance below). */
     groups: string[];
-    /** toolsDigest of the request's tools. */
+    /** toolsDigest of the request's own tools: the teacher's. */
     toolsDigest: string;
-  };
+  } & GroupProvenance;
 }
+
+const sorted = (groups: readonly string[]) => [...new Set(groups)].sort();
 
 export function teacherNote(
   target: TeacherTarget,
-  student: { text: string; stable: number },
+  student: { text: string; stable: number; tools: readonly ToolDefinition[] },
   run: { mode: string; focused: boolean },
   groups: readonly string[],
+  provenance: GroupProvenance,
   tools: readonly ToolDefinition[]
 ): TeacherNote {
   return {
-    student: { system: student.text, stableSystem: student.stable },
+    student: { system: student.text, stableSystem: student.stable, tools: [...student.tools], toolsDigest: toolsDigest(student.tools) },
     teacher: {
       v: TEACHER_RECORD_VERSION,
       target,
       studentModel: studentModel(target),
       toolMode: run.mode,
       focused: run.focused,
-      groups: [...groups].sort(),
-      toolsDigest: toolsDigest(tools)
+      groups: sorted(groups),
+      toolsDigest: toolsDigest(tools),
+      wordsOpenedGroups: sorted(provenance.wordsOpenedGroups),
+      branchGroups: sorted(provenance.branchGroups),
+      requestedGroups: sorted(provenance.requestedGroups),
+      initialMenu: [...provenance.initialMenu]
     }
   };
 }

@@ -10,7 +10,8 @@ import { createStarterState } from '@catalogue/starters';
 import { Orchestrator } from '@agent/orchestrator';
 import { siteOriginCapabilities } from '@agent/siteorigin';
 import { applyContextBudget, estimateRequestTokens } from '@agent/budget';
-import { teacherFor, teacherRefusal, toolsDigest } from '@agent/teacher';
+import { teacherFor, teacherRefusal, teacherTools, toolsDigest } from '@agent/teacher';
+import { REQUEST_TOOLS_BRIEF, REQUEST_TOOLS_DESCRIPTION, requestToolsTool } from '@agent/tool-groups';
 import type { ChatRecord, ChatRecorder } from '@agent/learning';
 import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelCapabilities, ModelEvent, ToolDefinition } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
@@ -153,6 +154,11 @@ const menu = (req: CanonicalModelRequest) =>
   (req.tools.find((t) => t.name === 'request_tools')?.parameters.properties as { groups: { items: { enum: string[] } } } | undefined)
     ?.groups.items.enum ?? [];
 const names = (req: CanonicalModelRequest) => req.tools.map((t) => t.name);
+/** request_tools as `tools` offer it, with its groups parameter. */
+const requestTools = (tools: readonly ToolDefinition[]) => {
+  const tool = tools.find((t) => t.name === 'request_tools')!;
+  return { tool, groups: (tool.parameters.properties as { groups: { description?: string } }).groups };
+};
 const userText = (req: CanonicalModelRequest) => (req.items.find((i) => i.kind === 'user') as { text: string }).text;
 
 const SCRIPT = (): Turn[] => [() => call('t', 'request_tools', { groups: ['collections'] }), () => finish('Done.')];
@@ -182,8 +188,10 @@ describe('teacher mode on a frontier model (#4919)', () => {
     expect(records).toHaveLength(2);
     for (const i of [0, 1]) {
       const [h, t, record] = [hosted[i], taught[i], records[i]];
-      // The same tools, in the same order and words, the same group menu, editor context, history and output cap.
-      expect(t.tools, `step ${i}`).toEqual(h.tools);
+      // The same tools, in the same order and words but request_tools (#5498), the same group menu, editor context,
+      // history and output cap.
+      expect(t.tools, `step ${i}`).toEqual(teacherTools(h.tools));
+      expect(names(t), `step ${i}`).toEqual(names(h));
       expect(t.stableTools, `step ${i}`).toEqual(h.stableTools);
       expect(menu(t), `step ${i}`).toEqual(menu(h));
       expect(userText(h)).toContain('<editor_context>');
@@ -199,18 +207,32 @@ describe('teacher mode on a frontier model (#4919)', () => {
       expect(record.request.system).toBe(t.system);
       expect(record.request.tools).toEqual(t.tools);
       expect(record.request.items).toEqual(t.items);
-      expect(record.student).toEqual({ system: h.system, stableSystem: h.stableSystem });
+      expect(record.student).toEqual({ system: h.system, stableSystem: h.stableSystem, tools: h.tools, toolsDigest: toolsDigest(h.tools) });
       expect(record.teacher).toEqual({
-        v: 1,
+        v: 2,
         target: 'siteorigin',
         studentModel: 'siteorigin-qwen4-35b-a4b',
         toolMode: 'site',
         focused: true,
         groups: i === 0 ? [] : ['collections'],
-        toolsDigest: toolsDigest(h.tools)
+        toolsDigest: toolsDigest(t.tools),
+        wordsOpenedGroups: [],
+        branchGroups: [],
+        requestedGroups: i === 0 ? [] : ['collections'],
+        initialMenu: menu(hosted[0])
       });
+      // The teacher is told what each group it may ask for is for; the student names them alone, in brief.
+      const [teacherOffer, studentOffer] = [requestTools(t.tools), requestTools(h.tools)];
+      expect(teacherOffer.tool.description).toBe(REQUEST_TOOLS_DESCRIPTION);
+      expect(teacherOffer.groups.description).toContain('open_page: go to a page');
+      expect(teacherOffer.tool).toEqual(requestToolsTool(menu(h) as never));
+      expect(studentOffer.tool.description).toBe(REQUEST_TOOLS_BRIEF);
+      expect(studentOffer.groups.description).toBeUndefined();
     }
     expect(records[0].teacher.toolsDigest).not.toBe(records[1].teacher.toolsDigest);
+    expect(records[0].student.toolsDigest).not.toBe(records[0].teacher.toolsDigest);
+    // The menu the run started from, on every request of it.
+    expect(records[1].teacher.initialMenu).toEqual(menu(hosted[0]));
     // The file says which model it teaches for.
     expect(lines(teacherDir)[0]).toMatchObject({ type: 'header', teacher: 'siteorigin' });
     // The hosted run's own lines are recorded as any run's are.
@@ -233,13 +255,62 @@ describe('teacher mode on a frontier model (#4919)', () => {
     const [plain] = (await runOn(state, 'openai', FULL_FOCUSED, [() => finish('Here.')], QUESTION, ask)).requests;
     expect(names(plain)).toContain('describe_image');
     expect(names(hosted)).not.toContain('describe_image');
-    expect(taught.tools).toEqual(hosted.tools);
+    expect(taught.tools).toEqual(teacherTools(hosted.tools));
     expect(taught.items).toEqual(hosted.items);
     const [record] = lines(dir).filter((r) => r.type === 'request');
     expect(record.student.system).toBe(hosted.system);
     expect(record.student.system).toContain('SiteOrigin AI');
     expect(taught.system).toContain('OpenAI');
+    expect(record.student.tools).toEqual(hosted.tools);
     expect(record.teacher).toMatchObject({ toolMode: 'ask', groups: [] });
+  });
+
+  it("opens no group for the author's words, which the teacher asks for itself, and records where each came from (#5498)", async () => {
+    const state = createStarterState('business', 'Test', false);
+    const dir = join(scratch('so-teacher-words'), 'learning');
+    const GO = 'Go to the About page.';
+    // The hosted tier is given open_page from the first step for these English words.
+    const [hosted] = (await runOn(state, 'siteorigin', siteOriginCapabilities(), [() => finish('There.')], GO)).requests;
+    expect(names(hosted)).toContain('open_page');
+    expect(menu(hosted)).not.toContain('open_page');
+    // The teacher is not: it asks for it, and for the import views, which bring the editor views with them.
+    const taught = (
+      await runOn(
+        state,
+        'openai',
+        FRONTIER,
+        [() => call('t', 'request_tools', { groups: ['open_page', 'import_posts'] }), () => finish('There.')],
+        GO,
+        { learning: recorder(dir, 'siteorigin') }
+      )
+    ).requests;
+    expect(taught).toHaveLength(2);
+    expect(names(taught[0])).not.toContain('open_page');
+    expect(menu(taught[0])).toEqual(expect.arrayContaining(['open_page', 'import_posts', 'editor_views']));
+    expect(names(taught[1])).toEqual(expect.arrayContaining(['open_page', 'open_in_editor']));
+    const records = lines(dir).filter((r) => r.type === 'request');
+    expect(records).toHaveLength(2);
+    expect(records[0].teacher).toMatchObject({
+      groups: [],
+      wordsOpenedGroups: [],
+      branchGroups: [],
+      requestedGroups: [],
+      initialMenu: menu(taught[0])
+    });
+    const opened = ['editor_views', 'import_posts', 'open_page'];
+    expect(records[1].teacher).toMatchObject({
+      groups: opened,
+      wordsOpenedGroups: [],
+      branchGroups: [],
+      requestedGroups: opened,
+      initialMenu: menu(taught[0])
+    });
+    // Each record keeps the student's own tools beside the teacher's.
+    for (const [i, r] of records.entries()) {
+      expect(r.student.tools.map((t: ToolDefinition) => t.name)).toEqual(names(taught[i]));
+      expect(r.student.toolsDigest).toBe(toolsDigest(r.student.tools));
+      expect(teacherTools(r.student.tools)).toEqual(taught[i].tools);
+    }
   });
 
   it('refuses a message that shows pictures before the frontier model is sent anything, and records the refusal', async () => {

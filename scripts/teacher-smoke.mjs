@@ -190,12 +190,22 @@ for (const r of requests) {
   if (MODEL) assert.equal(r.model, MODEL);
   assert.ok(typeof r.student?.system === 'string' && r.student.system.trim(), "the request carries the student's system message");
   assert.ok(typeof r.request?.system === 'string' && r.request.system !== r.student.system, 'the teacher was sent its own');
-  assert.equal(r.teacher?.v, 1);
+  assert.equal(r.teacher?.v, 2);
   assert.equal(r.teacher?.target, TEACHER_TARGET);
   assert.equal(r.teacher?.studentModel, 'siteorigin-qwen4-35b-a4b');
   assert.equal(r.teacher?.toolMode, 'ask');
   assert.equal(r.teacher?.focused, true);
   assert.match(r.teacher?.toolsDigest ?? '', /^sha256:[0-9a-f]{64}$/);
+  assert.ok(Array.isArray(r.student?.tools) && r.student.tools.length, "the request carries the student's tools");
+  assert.match(r.student?.toolsDigest ?? '', /^sha256:[0-9a-f]{64}$/);
+  assert.deepEqual(
+    r.student.tools.map((t) => t.name),
+    r.request.tools.map((t) => t.name),
+    'the student is offered the tools the teacher was'
+  );
+  for (const k of ['wordsOpenedGroups', 'branchGroups', 'requestedGroups', 'initialMenu'])
+    assert.ok(Array.isArray(r.teacher?.[k]), `the teacher block records ${k}`);
+  assert.deepEqual(r.teacher.wordsOpenedGroups, [], "a teacher's words open no group");
 }
 assert.ok(
   records.some((r) => r.type === 'response' && r.runId === runId && r.call === 'turn' && r.reply),
