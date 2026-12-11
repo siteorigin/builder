@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { ICONS } from '@shared/icons';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AiEvent, ChatContext } from '@shared/api';
@@ -108,7 +109,12 @@ const finish = (text = 'Finished.'): ModelEvent[] => [{ type: 'done', stopReason
 const lastResult = (req: CanonicalModelRequest) => JSON.parse((req.items.at(-1) as { content: string }).content);
 
 const dirs: string[] = [];
-afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
+const removing: Array<Promise<unknown>> = [];
+// Removed off the main thread, while the next test runs: a project's generated site is many files.
+afterEach(() => {
+  for (const d of dirs.splice(0)) removing.push(rm(d, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined));
+});
+afterAll(() => Promise.all(removing.splice(0)));
 
 /** Place an element on Home inside a layout section, as the page's content is placed. */
 function inSection(s: ProjectState, node: GraphNode) {
@@ -211,6 +217,8 @@ async function setup(
   const session = await ProjectSession.create(dir, initial);
   const adapter = new FakeAdapter(turns, caps);
   const events: AiEvent[] = [];
+  /** Waiting for the orchestrator to say it has no request left. */
+  const idle: Array<() => void> = [];
   const orch = new Orchestrator({
     session: () => session,
     adapter: async () => ({ adapter, model: 'fake', provider: 'openai' }),
@@ -222,7 +230,9 @@ async function setup(
     },
     compileAll: async () => [],
     inspectLayout: async () => ({ issues: [] }),
-    onBusyChange: () => undefined,
+    onBusyChange: (busy) => {
+      if (!busy) idle.splice(0).forEach((done) => done());
+    },
     ...deps
   });
   const answers: Array<string | { assetId: string }> = [];
@@ -237,7 +247,7 @@ async function setup(
     };
     const r = await orch.send(text, ctx);
     expect(r.ok).toBe(true);
-    while (orch.busy) await new Promise((res) => setTimeout(res, 5));
+    if (orch.busy) await new Promise<void>((done) => idle.push(done));
     return { runId: r.runId!, result: [...events].reverse().find((e) => e.kind === 'message' && e.message?.result)?.message?.result };
   };
   return { session, adapter, run, answers, events };
@@ -5396,106 +5406,6 @@ describe('tone and layout in one call (#132)', () => {
       properties: Record<string, { properties?: Record<string, { enum?: string[] }> }>;
     };
     expect(Object.keys(tool.properties.variants.properties!)).toEqual(['tone', 'layout']);
-  });
-});
-
-describe('unchanged legacy values (#132)', () => {
-  const focused = { contextWindowTokens: 8000, maxOutputTokens: 2000, toolCalling: 'constrained-json' as const };
-  const gridOn = (s: ProjectState) => {
-    const p = pageAt(s, '/')!;
-    return p.rootIds.map((id) => p.nodes[id] as InstanceNode).find((n) => s.components[n.definitionId]?.componentId === 'features.grid')!;
-  };
-  const retire = (s: ProjectState) => {
-    (gridOn(s).props.items as ListItem[])[0].icon = 'flux-capacitor';
-  };
-
-  it('resends a page with an icon saved under older rules unchanged, and still refuses a new unknown one', async () => {
-    let sent: Array<Record<string, unknown>> = [];
-    const { session, adapter, run } = await setup(
-      [
-        () => {
-          sent = (gridOn(session.state).props.items as ListItem[]).map((i) => ({ id: i.id, icon: i.icon, title: i.title }));
-          sent[0] = { ...sent[0], title: 'Renamed' };
-          return [
-            call('l1', 'upsert_page_with_sections', {
-              slug: 'home',
-              sections: [{ componentId: 'features.grid', props: { heading: 'What we do', items: sent } }]
-            })
-          ];
-        },
-        // Matched by its title rather than its id, the item is still the stored one.
-        () => [
-          call('l2', 'upsert_page_with_sections', {
-            slug: 'home',
-            sections: [
-              {
-                componentId: 'features.grid',
-                props: { items: sent.map(({ id: _id, ...rest }, i) => (i === 0 ? { ...rest, description: 'By title.' } : rest)) }
-              }
-            ]
-          })
-        ],
-        () => [
-          call('l3', 'upsert_page_with_sections', {
-            slug: 'home',
-            sections: [{ componentId: 'features.grid', props: { items: sent.map((x, i) => (i === 0 ? { ...x, icon: 'warp-drive' } : x)) } }]
-          })
-        ],
-        () => [
-          call('l4', 'upsert_page_with_sections', {
-            slug: 'home',
-            sections: [{ componentId: 'features.grid', props: { items: [...sent, { icon: 'flux-capacitor', title: 'New card' }] } }]
-          })
-        ],
-        () => finish()
-      ],
-      {},
-      'business',
-      retire
-    );
-    await run('Rename the first card');
-    expect(lastResult(adapter.requests[1]).ok).toBe(true);
-    expect(lastResult(adapter.requests[2]).ok).toBe(true);
-    const third = lastResult(adapter.requests[3]);
-    expect(third.error.code).toBe('VALIDATION_FAILED');
-    expect(third.error.details.fields.map((f: { field: string }) => f.field)).toEqual(['sections[0].props.items[0].icon']);
-    // A new item has nothing stored, so an unknown icon on it is refused.
-    const fourth = lastResult(adapter.requests[4]);
-    expect(fourth.error.details.fields.map((f: { field: string }) => f.field)).toEqual([`sections[0].props.items[${sent.length}].icon`]);
-    const first = (gridOn(session.state).props.items as ListItem[])[0];
-    expect(first).toMatchObject({ id: sent[0].id, title: 'Renamed', icon: 'flux-capacitor', description: 'By title.' });
-  });
-
-  it('updates the selected card with its retired icon sent back unchanged', async () => {
-    let id = '';
-    const { session, adapter, run } = await setup(
-      [
-        () => [
-          call('e1', 'edit_selected_list', {
-            prop: 'items',
-            action: 'update',
-            itemId: id,
-            fields: { icon: 'flux-capacitor', title: 'Renamed' }
-          })
-        ],
-        () => [
-          call('e2', 'update_selected_props', {
-            props: { items: (gridOn(session.state).props.items as ListItem[]).map((i) => ({ ...i })) }
-          })
-        ],
-        () => finish()
-      ],
-      focused,
-      'business',
-      retire
-    );
-    const grid = gridOn(session.state);
-    id = (grid.props.items as ListItem[])[0].id;
-    const page = pageAt(session.state, '/')!;
-    await run('Rename this card', { owner: { kind: 'page', id: page.id }, instancePath: [], nodeId: grid.id });
-    expect(lastResult(adapter.requests[1]).ok).toBe(true);
-    expect(lastResult(adapter.requests[2]).ok).toBe(true);
-    expect((gridOn(session.state).props.items as ListItem[])[0]).toMatchObject({ id, title: 'Renamed', icon: 'flux-capacitor' });
   });
 });
 

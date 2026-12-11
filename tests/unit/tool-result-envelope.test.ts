@@ -1,12 +1,14 @@
 /**
  * One result envelope from every AI tool (#744): every result the model receives, success or failure, has `ok` and the
  * `revision` it reflects, and every failure an `error` object with a code from one set, a message and `recoverable`.
- * Each tool is called once to succeed and once to fail, directly and through a run, and the orchestrator's own
- * refusals (a second change in one step, a tool not offered, a write in a question, a stopped run) are held to it too.
+ * Each tool is called once to succeed and once to fail, directly, and one of each kind of tool through a run too
+ * (RUN_CASES). The orchestrator's own refusals (a second change in one step, a tool not offered, a write in a question,
+ * a stopped run) are held to it as well.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AiEvent, ChatContext, ChatMention } from '@shared/api';
@@ -57,6 +59,8 @@ vi.mock('@agent/tools', async (importOriginal) => {
     ...mod,
     toolsForRun: (opts: Parameters<typeof mod.toolsForRun>[0]) => {
       const r = mod.toolsForRun(opts);
+      // Every tool's schema is made again on each call, which costs a run more than anything else: only when asked.
+      if (!hooks.offer.length) return r;
       const extra = mod
         .toolDefinitions({ codeEnabled: true, definitionOps: true })
         .filter((t) => hooks.offer.includes(t.name) && !r.tools.some((x) => x.name === t.name));
@@ -71,8 +75,11 @@ vi.mock('@agent/tools', async (importOriginal) => {
 });
 
 const dirs: string[] = [];
+const removing: Array<Promise<unknown>> = [];
+afterAll(() => Promise.all(removing.splice(0)));
 afterEach(() => {
-  dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
+  // Removed off the main thread, while the next test runs: a project's generated site is many files.
+  for (const d of dirs.splice(0)) removing.push(rm(d, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined));
   hooks.offer = [];
   hooks.outcomes = [];
 });
@@ -1214,14 +1221,16 @@ const pickDocs = (s: ProjectState) => ({
  * brand, made by a chat of its own; the site is given back to the conversation it was forked from afterwards.
  */
 async function variationOf(session: ProjectSession): Promise<{ root: string; variation: string }> {
-  let busy = false;
+  const idle: Array<() => void> = [];
   const orch = new Orchestrator({
     session: () => session,
     adapter: async () => ({ adapter: new FakeAdapter([]), model: 'fake', provider: 'openai' }),
     emit: () => undefined,
     compileAll: async () => [],
     inspectLayout: async () => ({ issues: [], images: { total: 0, loaded: 0, failed: 0, unverified: 0 } }),
-    onBusyChange: (b) => (busy = b)
+    onBusyChange: (b) => {
+      if (!b) idle.splice(0).forEach((done) => done());
+    }
   });
   const home = session.state.site.homePageId;
   const ctx: ChatContext = {
@@ -1235,7 +1244,7 @@ async function variationOf(session: ProjectSession): Promise<{ root: string; var
   };
   const send = async (text: string) => {
     expect(await orch.send(text, ctx)).toMatchObject({ ok: true });
-    while (orch.busy || busy) await new Promise((res) => setTimeout(res, 5));
+    if (orch.busy) await new Promise<void>((done) => idle.push(done));
   };
   await send('Start the refresh');
   const root = orch.conversation!.id;
@@ -1251,11 +1260,28 @@ async function variationOf(session: ProjectSession): Promise<{ root: string; var
   return { root, variation: fork.id };
 }
 
-async function sessionFor() {
+/**
+ * One session that the direct calls that change nothing share (readSession), made the first time one asks: its folder
+ * goes after the last test.
+ */
+let shared: ReturnType<typeof sessionFor> | undefined;
+const sharedDirs: string[] = [];
+afterAll(() => Promise.all(sharedDirs.map((d) => rm(d, { recursive: true, force: true, maxRetries: 3 }))));
+function readSession() {
+  shared ??= sessionFor(sharedDirs);
+  return shared;
+}
+/** Tools that change no document but leave a run open on the session (as the author's own run saves a version). */
+const LEAVES_A_RUN = new Set<ToolName>(['save_version']);
+
+/** The project every test starts from, made once: each session gets a copy of its own. */
+let made: ReturnType<typeof project> | undefined;
+async function sessionFor(removeAfter = dirs) {
   const dir = mkdtempSync(join(tmpdir(), 'so-envelope-'));
-  dirs.push(dir);
-  const { state, note, design } = project();
-  return { session: await ProjectSession.create(dir, state), ids: { note, design } };
+  removeAfter.push(dir);
+  made ??= project();
+  const { state, note, design } = made;
+  return { session: await ProjectSession.create(dir, structuredClone(state)), ids: { note, design } };
 }
 
 const SEARCH_ENDPOINT = 'src/routes/api/search/+server.ts';
@@ -1583,6 +1609,29 @@ function hostFor(session: ProjectSession, where: Where, design: string): ToolHos
   };
 }
 
+/**
+ * The tools sent through a whole run as well. A run hands every call to executeTool, whose results the direct calls
+ * above hold every tool to, and sends the model what it returns: one of each kind of call stands for the rest. A change,
+ * a read, a staged note write and a file write; a routed run's frontier model, a design branch another chat made and a
+ * failure sent in the same step; a selection, a small model's tool, a component's design and a question; and the run's
+ * own History and library.
+ */
+const RUN_CASES: ToolName[] = [
+  'update_site_brand',
+  'read_page',
+  'pin_note',
+  'create_endpoint',
+  'write_component_code',
+  'inspect_variation',
+  'remove_external_source',
+  'request_wider_scope',
+  'delete_page',
+  'edit_definition_node',
+  'describe_image',
+  'step_history',
+  'insert_saved_component'
+];
+
 /** The envelope every result has, whichever tool or refusal made it. */
 function expectEnvelope(result: unknown, ok: boolean, where: string) {
   const r = result as Record<string, unknown>;
@@ -1611,7 +1660,10 @@ describe('one result envelope for every tool (#744)', () => {
 
   it.each(Object.keys(CASES) as ToolName[])('%s: a direct call succeeds and fails in the envelope', async (name) => {
     const c: Case = CASES[name];
-    const { session, ids } = await sessionFor();
+    const { session, ids } =
+      MUTATING_TOOLS.has(name as never) || c.seed || LEAVES_A_RUN.has(name) ? await sessionFor() : await readSession();
+    // A call on the shared session finds it as it was made: no call before it changed it or left a run open on it.
+    expect([session.revision, session.activeRun]).toEqual([0, null]);
     await c.seed?.(session);
     const host = hostFor(session, c.where, ids.design);
     const before = session.revision;
@@ -1636,7 +1688,7 @@ describe('one result envelope for every tool (#744)', () => {
     expect(JSON.parse(serializeResult(bad.content, name))).toEqual(bad.content);
   });
 
-  it.each(Object.keys(CASES) as ToolName[])('%s: a run sends its success and its failure to the model in the envelope', async (name) => {
+  it.each(RUN_CASES)('%s: a run sends its success and its failure to the model in the envelope', async (name) => {
     const c: Case = CASES[name];
     const { session, ids } = await sessionFor();
     await c.seed?.(session);
@@ -1788,6 +1840,8 @@ function runner(
 ) {
   const adapter = new FakeAdapter(turns, caps);
   const events: AiEvent[] = [];
+  /** Waiting for the orchestrator to say it has no request left. */
+  const idle: Array<() => void> = [];
   const hosted = { provider: 'siteorigin' as const, model: SITEORIGIN_AI_MODEL.id };
   const orch: Orchestrator = new Orchestrator({
     session: () => session,
@@ -1808,7 +1862,9 @@ function runner(
     inspectLayout: async () => ({ issues: [], images: { total: 0, loaded: 0, failed: 0, unverified: 0 } }),
     inspectComponent: async (steps) => steps.map(measured),
     codeEnabled: async () => true,
-    onBusyChange: () => undefined,
+    onBusyChange: (busy) => {
+      if (!busy) idle.splice(0).forEach((done) => done());
+    },
     sources: (_signal, runId) => sourcesOf(session, runId),
     endpoints: () => endpointsOf(),
     shopify: () => shopifyOf(),
@@ -1840,7 +1896,7 @@ function runner(
       frontier ? { ...hosted, routed: true } : undefined
     );
     expect(r.ok).toBe(true);
-    while (orch.busy) await new Promise((res) => setTimeout(res, 5));
+    if (orch.busy) await new Promise<void>((done) => idle.push(done));
     return { runId: r.runId!, result: [...events].reverse().find((e) => e.kind === 'message' && e.message?.result)?.message?.result };
   };
   return { adapter, orch, run, events };
