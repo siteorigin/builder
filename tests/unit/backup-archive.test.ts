@@ -401,6 +401,20 @@ describe('keeping the number of backups set', () => {
     const r = await pruneBackups(folder, files, 1);
     expect(r.files).toEqual(files);
     expect(r.problem).toBeNull();
+    // Or unplugged after they were looked at, as each is read.
+    mkdirSync(folder);
+    const again = [put(folder, 'v1.zip', 1), put(folder, 'v2.zip', 2), put(folder, 'v3.zip', 3)];
+    const real = fsp.open.bind(fsp);
+    const spy = vi.spyOn(fsp, 'open').mockImplementation(((p: string, ...rest: unknown[]) => {
+      if (basename(p) !== 'v2.zip') return (real as (...a: unknown[]) => Promise<unknown>)(p, ...rest);
+      rmSync(folder, { recursive: true });
+      return Promise.reject(Object.assign(new Error('gone'), { code: 'ENOENT' }));
+    }) as typeof fsp.open);
+    try {
+      expect((await pruneBackups(folder, again, 1)).files).toEqual(again);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('clears the staging copies a backup the app quit during left in its own folder, and nothing else', async () => {

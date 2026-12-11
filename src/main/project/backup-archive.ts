@@ -397,6 +397,8 @@ export async function pruneBackups(
       same = await sameFile(file, f.sha256);
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'ENOENT') kept.push(f);
+      // Gone as it was read: forgotten, unless the folder went with it (a drive unplugged), as above.
+      else if (!(await folderThere(folder))) return { files: [...files], problem: null };
       continue;
     }
     if (!same) continue;
