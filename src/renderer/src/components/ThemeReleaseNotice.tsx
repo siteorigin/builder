@@ -112,24 +112,30 @@ export function ThemeReleaseNotice() {
   const theme = offer?.theme ?? known?.facts.themeId;
   const { run, failure } = useInstall(theme);
   // A release downloaded from here, until Project health offers it: then Project health opens at it. Only in the opening
-  // that asked for it.
-  const [waiting, setWaiting] = useState<{ opening: string; version: string; offer: ThemeReleaseOffer } | null>(null);
+  // that asked for it, and only until the project is next heard from (`seen`, the snapshot as the download ended): the
+  // themes registered are followed by the project as it stands with them, and one that offers nothing of the release
+  // ends the wait.
+  const [waiting, setWaiting] = useState<{ opening: string; version: string; offer: ThemeReleaseOffer; seen: unknown } | null>(null);
+  const snapshot = useStore((s) => s.snapshot);
   const opening = known?.opening;
   const offeredVersion = known?.facts.installed?.version;
   useEffect(() => {
     if (!waiting) return;
     if (waiting.opening !== opening) return setWaiting(null);
-    if (offeredVersion !== waiting.version) return;
+    if (offeredVersion !== waiting.version) {
+      if (snapshot !== waiting.seen) setWaiting(null);
+      return;
+    }
     setWaiting(null);
     if (!getState().modal) reviewUpdate();
-  }, [waiting, opening, offeredVersion]);
+  }, [waiting, opening, offeredVersion, snapshot]);
   // Between the release going in and the project hearing of it, the notice stays as it was rather than flicker away.
-  const shown = offer ?? (waiting && waiting.opening === opening ? waiting.offer : null);
+  const shown = offer ?? (waiting && waiting.opening === opening && waiting.seen === snapshot ? waiting.offer : null);
   if (!known || !shown) return null;
   const download = async () => {
     const at = known.opening;
     const version = await downloadRelease(shown);
-    if (version) setWaiting({ opening: at, version, offer: shown });
+    if (version) setWaiting({ opening: at, version, offer: shown, seen: getState().snapshot });
   };
   const dismiss = () => {
     dismissThemeRelease(known.projectId, shown.theme, shown.version);
