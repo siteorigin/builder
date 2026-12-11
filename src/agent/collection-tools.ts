@@ -485,6 +485,9 @@ function linkAddress(l: LinkValue, pages: ProjectState['pages']): string | null 
       return `tel:${l.target}`;
     case 'anchor':
       return `#${l.target}`;
+    case 'payment':
+      // A hosted checkout keeps its price and its kind, which an address alone can't say: the editor's to change.
+      return null;
     default:
       return l.target;
   }

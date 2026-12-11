@@ -5063,6 +5063,41 @@ export interface DraftLink {
   at?: ContentField;
 }
 
+/** A payment link (#5508) a tree renders, as Project health reports it before the site goes out. */
+export interface RenderedPaymentLink {
+  link: LinkValue;
+  /** The words visitors see on it, or a field's or element's name standing in for them. */
+  label: string;
+  /** The node that holds it (a placement in a layout is its own). */
+  nodeId: string;
+  /** Tells apart links of the same node: its list item and field. */
+  key: string;
+  /** The content field of its node that holds it, when one does. */
+  at?: ContentField;
+}
+
+/**
+ * Every payment link (#5508) `tree` renders, in every state of its panels and toggles (a pricing toggle's yearly plans
+ * as well as its monthly ones), each with the field holding it where one can be found, so Project health leads to it.
+ */
+export function paymentLinksIn(state: ProjectState, owner: OwnerRef, tree: NodeTree): RenderedPaymentLink[] {
+  const out: RenderedPaymentLink[] = [];
+  const seen = new Set<string>();
+  for (const r of renderedLinks(state, tree, true)) {
+    if (r.link.type !== 'payment') continue;
+    const id = JSON.stringify([r.reportId, r.key]);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    // The field holding it, found by the link itself (a code placement's by its own key), on the node the tree has.
+    const node = Object.hasOwn(tree.nodes, r.reportId) ? tree.nodes[r.reportId] : undefined;
+    const keyed = node?.kind === 'instance' && state.components[node.definitionId]?.kind === 'code';
+    const fields = contentFieldsHolding(state, node, (x) => sameLink(x, r.link));
+    const at = keyed ? linkField(fields, r.key) : fields[0];
+    out.push({ link: r.link, label: r.label, nodeId: r.reportId, key: r.key, ...(at ? { at } : {}) });
+  }
+  return out;
+}
+
 /** Whether `x` is a stored link going where `link` goes. */
 const sameLink = (x: unknown, link: LinkValue) =>
   !!x && typeof x === 'object' && (x as LinkValue).type === link.type && (x as LinkValue).target === link.target;

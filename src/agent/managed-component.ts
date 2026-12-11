@@ -661,6 +661,14 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
  */
 function keptLinkOptions(link: LinkValue, was: unknown): LinkValue {
   const term = (t: unknown) => (isRecord(t) ? `${String(t.taxonomy)}/${String(t.id)}` : undefined);
+  // A hosted checkout (#5508) reads back as its address: the same address sent back keeps it a checkout, with its price.
+  if (isRecord(was) && was.type === 'payment' && link.type === 'url' && was.target === link.target)
+    return {
+      type: 'payment',
+      target: link.target,
+      ...(typeof was.price === 'string' && was.price ? { price: was.price } : {}),
+      ...(was.newTab === true || link.newTab ? { newTab: true } : {})
+    };
   if (
     !isRecord(was) ||
     was.type !== link.type ||

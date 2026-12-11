@@ -951,6 +951,29 @@ describe('upsert_managed_component: building in one call (#359)', () => {
     expect((s.state.components[id].tree!.nodes.cta as { link: unknown }).link).toEqual({ type: 'url', target: 'https://other.example/' });
   });
 
+  it('keeps a hosted checkout a checkout through a rebuild that sends back its address, with its price (#5508)', async () => {
+    const { s, call } = await session();
+    const STRIPE = 'https://buy.stripe.com/9AQ5mN1gH2';
+    const args = pricing();
+    args.nodes = args.nodes.map((n) => ((n as { id: string }).id === 'cta' ? { ...n, link: STRIPE } : n)) as never;
+    const made = await call(args);
+    expect(made.ok).toBe(true);
+    const id = made.content.definitionId;
+    const changed = structuredClone(s.state);
+    changed.components[id].tree!.nodes.cta = {
+      ...changed.components[id].tree!.nodes.cta,
+      link: { type: 'payment', target: STRIPE, price: 'USD 50', newTab: true }
+    } as never;
+    s.state = changed;
+    expect((await call(pricing({ definitionId: id, nodes: args.nodes }))).ok).toBe(true);
+    expect((s.state.components[id].tree!.nodes.cta as { link: unknown }).link).toEqual({
+      type: 'payment',
+      target: STRIPE,
+      price: 'USD 50',
+      newTab: true
+    });
+  });
+
   it("keeps through a rebuild what the tool has no field for: a slot's categories", async () => {
     const { s, call } = await session();
     const args = pricing();

@@ -3,6 +3,7 @@ import { ChevronRight, Search, Check } from 'lucide-react';
 import type { LinkValue, ProjectState, LinkRel } from '@shared/types';
 import { hasStorefront } from '@engine/storefront-templates';
 import { storefrontPath } from '@shared/storefront/routes';
+import { checkPaymentLink, PAYMENT_PRICE_MAX, PAYMENT_PROVIDERS, paymentLinkCaution, priceText, providerList } from '@shared/payment-links';
 import { type PendingEdit, toast, useStore } from '../../store';
 import { isImeComposing } from '../../lib/ime';
 import { linkFieldProblem } from '../../lib/link-problems';
@@ -134,6 +135,8 @@ export function LinkEditor({
   );
   const archiveId = `${pendingId}-archive`;
   const termNoteId = `${pendingId}-term`;
+  const priceId = `${pendingId}-price`;
+  const priceHintId = `${pendingId}-price-hint`;
   const linkedTerm =
     v.type === 'collection' && v.term
       ? termGroups.find((g) => g.taxonomy === v.term!.taxonomy)?.terms.find((t) => t.id === v.term!.id)
@@ -246,11 +249,13 @@ export function LinkEditor({
               ? 'Feed'
               : type === 'storefront'
                 ? 'Page'
-                : type === 'anchor'
-                  ? 'Section'
-                  : type === 'tel'
-                    ? 'Number'
-                    : 'Address';
+                : type === 'payment'
+                  ? 'Checkout'
+                  : type === 'anchor'
+                    ? 'Section'
+                    : type === 'tel'
+                      ? 'Number'
+                      : 'Address';
   const destMissing = !pending && v.type === 'collection' && !indexes.some((x) => x.id === v.target);
   // An entry link whose entry is gone, or has no page of its own any more.
   const linkedEntry = v.type === 'entry' ? findEntry(state, v.target) : undefined;
@@ -296,6 +301,8 @@ export function LinkEditor({
           </optgroup>
           <optgroup label="Elsewhere">
             <option value="url">Web address</option>
+            {/* A hosted checkout (#5508): a button that takes a payment, without a store. */}
+            {(!sameTab || type === 'payment') && <option value="payment">Payment link</option>}
             {(!sameTab || type === 'email') && <option value="email">Email</option>}
             {(!sameTab || type === 'tel') && <option value="tel">Phone</option>}
           </optgroup>
@@ -476,23 +483,35 @@ export function LinkEditor({
                   ariaLabel={named(
                     type === 'storefront'
                       ? 'Storefront page'
-                      : type === 'url'
-                        ? 'Web address'
-                        : type === 'email'
-                          ? 'Email address'
-                          : 'Phone number'
+                      : type === 'payment'
+                        ? 'Checkout link'
+                        : type === 'url'
+                          ? 'Web address'
+                          : type === 'email'
+                            ? 'Email address'
+                            : 'Phone number'
                   )}
                   placeholder={
                     type === 'storefront'
                       ? 'products/handle'
-                      : type === 'url'
-                        ? 'https://example.com'
-                        : type === 'email'
-                          ? 'hello@example.com'
-                          : '+1 555 0100'
+                      : type === 'payment'
+                        ? 'https://buy.stripe.com/…'
+                        : type === 'url'
+                          ? 'https://example.com'
+                          : type === 'email'
+                            ? 'hello@example.com'
+                            : '+1 555 0100'
                   }
                   onCommit={(t) => {
                     if (!t.trim()) return;
+                    // A checkout link typed over another keeps its price and whether it opens a new tab.
+                    if (type === 'payment')
+                      return onChange({
+                        type,
+                        target: t.trim(),
+                        ...(v.type === 'payment' && v.price ? { price: v.price } : {}),
+                        ...(v.newTab ? { newTab: true } : {})
+                      });
                     // A web address typed over another keeps what the author said about the site, and whether its
                     // clicks are counted; any other kind has neither.
                     onChange(
@@ -514,6 +533,7 @@ export function LinkEditor({
                     : 'The site is no longer connected to a Shopify store, so the link shows its words alone.'}
                 </div>
               )}
+              {type === 'payment' && !problem && <div className="field-hint">{paymentHint(v)}</div>}
               {/* Mounted with a page link, so the note a page change leaves is announced. */}
               {type === 'page' && (
                 <div className="field-hint insp-link-status" role="status">
@@ -595,6 +615,33 @@ export function LinkEditor({
             </div>
           </>
         )}
+        {type === 'payment' && !pending && v.type === 'payment' && (
+          <>
+            <label className="insp-link-sub" htmlFor={priceId}>
+              Price
+            </label>
+            <div className="insp-link-control">
+              <DraftInput
+                id={priceId}
+                className="input sm"
+                value={v.price ?? ''}
+                limit={PAYMENT_PRICE_MAX}
+                quietCount
+                ariaLabel={named('Price')}
+                placeholder="Optional, such as USD 50"
+                aria-describedby={priceHintId}
+                onCommit={(t) => {
+                  const price = priceText(t);
+                  const { price: _was, ...rest } = v;
+                  onChange(price ? { ...rest, price } : rest);
+                }}
+              />
+              <div className="field-hint" id={priceHintId}>
+                Shown after the button’s words. Your payment provider decides what is charged.
+              </div>
+            </div>
+          </>
+        )}
         {type === 'page' && (
           <>
             <label className="insp-link-sub" htmlFor={sectionId}>
@@ -636,7 +683,8 @@ export function LinkEditor({
           v.type === 'collection' ||
           v.type === 'entry' ||
           v.type === 'feed' ||
-          v.type === 'storefront') && (
+          v.type === 'storefront' ||
+          v.type === 'payment') && (
           <SwitchRow checked={!!v.newTab} onChange={(n) => onChange({ ...v, newTab: n })} label="Open in a new tab" />
         )}
       {/* A form's next page is gone to by script, never by a link: nothing there is read by search engines. */}
@@ -912,6 +960,18 @@ function savedDestination(v: LinkValue, state: ProjectState, sectionGone: boolea
       : 'goes nowhere';
   if (v.type === 'feed') return siteFeedGap(state) ? 'goes nowhere' : 'goes to the RSS feed';
   if (v.type === 'storefront') return hasStorefront(state.site) ? `goes to ${storefrontPath(v.target) ?? v.target}` : 'goes nowhere';
+  if (v.type === 'payment') {
+    const c = checkPaymentLink(v.target);
+    // As the site renders it: a stand-in that is no https:// address (`TODO`) goes nowhere.
+    if (typeof v.target !== 'string' || !/^https:\/\//i.test(v.target.trim())) return 'goes nowhere';
+    return c.status === 'ok'
+      ? `goes to the ${PAYMENT_PROVIDERS[c.provider]} checkout`
+      : c.status === 'test'
+        ? `goes to the ${PAYMENT_PROVIDERS[c.provider]} checkout in test mode`
+        : c.status === 'placeholder'
+          ? 'goes to a placeholder checkout'
+          : 'goes nowhere';
+  }
   if (v.type === 'email') return `emails ${v.target}`;
   if (v.type === 'tel') return `calls ${v.target}`;
   // In a shared header or footer, a section some of its pages lack still works on the ones that have it.
@@ -919,4 +979,16 @@ function savedDestination(v: LinkValue, state: ProjectState, sectionGone: boolea
     return !sectionGone ? `goes to #${v.target}` : shellPart ? `goes to #${v.target} on the pages that have it` : 'does nothing';
   if (v.type === 'url' && v.target) return `goes to ${v.target}`;
   return 'goes nowhere';
+}
+
+/**
+ * What a payment link's field says under it (#5508): which providers it takes while none is set, the provider a set one
+ * checks out with, and a stand-in or test-mode link's caution, which Project health repeats before publishing.
+ */
+function paymentHint(v: LinkValue): string {
+  if (v.type !== 'payment' || typeof v.target !== 'string' || !v.target) return `A checkout link from ${providerList()}.`;
+  const caution = paymentLinkCaution(v.target);
+  if (caution) return caution;
+  const c = checkPaymentLink(v.target);
+  return c.status === 'ok' ? `Visitors check out with ${PAYMENT_PROVIDERS[c.provider]}.` : `A checkout link from ${providerList()}.`;
 }

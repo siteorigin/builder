@@ -13,6 +13,7 @@
  * page's are (shared/page-structured-data.ts). The entity is written only once the facts it needs are there; the SEO
  * audit and the editor say which are missing.
  */
+import { checkPaymentLink } from './payment-links';
 import type {
   CollectionDoc,
   CollectionFieldSchema,
@@ -377,6 +378,11 @@ function checkEntryFact(fact: EntryStructuredFact, value: unknown, site: EntrySi
               'The offer address links to a store page the site doesn’t have: connect the site to its store, or link to a published page instead.'
             );
     }
+    // A checkout is held to the payment link's rules: one that takes no real payment is no offer to publish.
+    if (value.type === 'payment')
+      return checkPaymentLink(value.target).status === 'ok'
+        ? ok(value.target.trim())
+        : no('The offer address is a payment link that takes no real payment yet: paste the live checkout link.');
     if (value.type !== 'url')
       return no('The offer address is a web page: link to a page or entry of this site, or to a full web address (https://…).');
     return checkProfileUrl(value.target, 'The offer address');

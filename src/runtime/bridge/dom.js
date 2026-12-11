@@ -346,13 +346,24 @@ let plainSheet = null;
  * The text of `el` as its words are, laid out (lines run apart as they show) but not as a style shows them: `innerText`
  * applies `text-transform`, so an element shown in capitals would read, and be saved, in capitals (#4057). The reading
  * is made with a constructed style sheet that sets the transform aside for the page, taken off straight after: nothing
- * in the page's own markup is touched, so no observer of it hears of the reading.
+ * in the page's own markup is touched, so no observer of it hears of the reading. What the site shows beside the words
+ * (a payment link's price, marked `data-so-aside`) is left out of them.
  */
 export function plainText(el) {
+  // An element no longer in the page (one an update replaced mid-edit) is read as its text, which no style sheet
+  // reaches: what the site shows beside its words is taken out of a copy first.
+  if (!el.isConnected && el.querySelector && el.querySelector('[data-so-aside]')) {
+    const copy = el.cloneNode(true);
+    for (const aside of copy.querySelectorAll('[data-so-aside]')) aside.remove();
+    return copy.textContent || '';
+  }
   const doc = el.ownerDocument;
   try {
     plainSheet ??= new CSSStyleSheet();
-    plainSheet.replaceSync('*, *::before, *::after, *::first-line, *::first-letter { text-transform: none !important; }');
+    // What the site shows beside an element's own words (a payment link's price, `data-so-aside`) is no part of them.
+    plainSheet.replaceSync(
+      '*, *::before, *::after, *::first-line, *::first-letter { text-transform: none !important; } [data-so-aside] { display: none !important; }'
+    );
     doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, plainSheet];
   } catch {
     return el.innerText || '';

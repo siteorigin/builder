@@ -5,6 +5,7 @@
 import type { LinkValue, ProjectState } from '@shared/types';
 import { linkFromTarget, type RichIndexes, type RichPages, type RichRoutes } from '@shared/richtext';
 import { normalizeLink } from '@engine/values';
+import { paymentLinkProblem } from '@shared/payment-links';
 
 const SECTION = /^[A-Za-z][\w-]*$/;
 /** A bare domain ("example.com", "example.com/about"): the start of a web address without its https://. */
@@ -35,11 +36,13 @@ export function inlineLinkProblem(href: string, pages: RichPages, indexes: RichI
 }
 
 /**
- * A destination typed in the Inspector for a web address, email or phone link. Null when the project can store
+ * A destination typed in the Inspector for a web address, email, phone, storefront or payment link. Null when the project can store
  * it; an empty field is not a problem (it changes nothing).
  */
 export function linkFieldProblem(type: LinkValue['type'], target: string, state: ProjectState): string | null {
   const t = target.trim();
+  // A hosted checkout says what kind of address it needs (#5508).
+  if (t && type === 'payment') return paymentLinkProblem(t);
   if (!t || (type !== 'url' && type !== 'email' && type !== 'tel' && type !== 'storefront')) return null;
   try {
     normalizeLink({ type, target: t }, state, 'Link');

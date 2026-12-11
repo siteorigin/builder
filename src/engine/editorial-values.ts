@@ -13,7 +13,8 @@ export type ResolveImage = (source: ImageSource) => string | null;
 
 /** A link as a brief carries it, or undefined for one that goes nowhere. */
 export function toEditorialLink(link: LinkValue | undefined): EditorialLink | undefined {
-  if (!link || link.type === 'none' || !link.target) return undefined;
+  // A hosted checkout is a button's (#5508), never words in text, which is all a brief carries.
+  if (!link || link.type === 'none' || link.type === 'payment' || !link.target) return undefined;
   return {
     type: link.type,
     target: link.target,

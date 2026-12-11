@@ -8,6 +8,7 @@ import { isTransitionValue } from '@shared/transitions';
 import { healthRulesOf, withoutTurnedOff } from '@shared/health-rules';
 import { ASSET_ALT_UNCHECKED, altUnchecked } from '@shared/asset-alt';
 import { isLinkedFileKind } from '@shared/document-files';
+import { checkPaymentLink, PAYMENT_PROVIDERS, providerList } from '@shared/payment-links';
 import { recordedVariation } from '@shared/style-variation';
 import { isCalendarDate, isDateFieldValue } from '@shared/dates';
 import { danglingAuthorReferences, projectAuthors } from '@shared/authors';
@@ -27,6 +28,7 @@ import type {
   GraphNode,
   ImageValue,
   InstanceNode,
+  LinkValue,
   NodeTree,
   OwnerRef,
   PageDoc,
@@ -133,6 +135,7 @@ import {
   netlifyFormClashes,
   layoutOutline,
   pageHeadings,
+  paymentLinksIn,
   publicationPlan,
   shownArchiveLayouts,
   unfilledImages,
@@ -1472,15 +1475,31 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
       }
     }
   if (owner.kind !== 'component') {
+    // A payment button that goes nowhere is the payment check's to report in Project health (PAYMENT_LINK, #5508),
+    // which says why; the Inspector and the export's receipt still name it a button with no link.
+    const payment = (b: { nodeId: string; link?: ContentField }) => {
+      const n = Object.hasOwn(tree.nodes, b.nodeId) ? tree.nodes[b.nodeId] : undefined;
+      const v =
+        n?.kind === 'link'
+          ? n.link
+          : n?.kind === 'instance' && b.link && !b.link.itemId && !b.link.field
+            ? // The placement's own value, else (left out) the component's default, as the button shows it.
+              Object.hasOwn(n.props, b.link.prop)
+              ? n.props[b.link.prop]
+              : (state.components[n.definitionId]?.properties[b.link.prop] as { default?: unknown } | undefined)?.default
+            : undefined;
+      return !!v && typeof v === 'object' && (v as LinkValue).type === 'payment';
+    };
     for (const b of unlinkedButtons(state, tree))
-      out.push({
-        severity: 'warning',
-        code: 'BUTTON_UNLINKED',
-        message: `${label}: the “${b.label}” button has no link, so visitors won’t see it. Choose where it goes, or hide the button.`,
-        owner,
-        nodeId: b.nodeId,
-        ...withField(b.link ?? (tree.nodes[b.nodeId]?.kind === 'link' ? { prop: 'link' } : undefined))
-      });
+      if (!payment(b))
+        out.push({
+          severity: 'warning',
+          code: 'BUTTON_UNLINKED',
+          message: `${label}: the “${b.label}” button has no link, so visitors won’t see it. Choose where it goes, or hide the button.`,
+          owner,
+          nodeId: b.nodeId,
+          ...withField(b.link ?? (tree.nodes[b.nodeId]?.kind === 'link' ? { prop: 'link' } : undefined))
+        });
     for (const m of unlinkedMenuLinks(state, tree))
       out.push({
         severity: 'warning',
@@ -1910,6 +1929,7 @@ export function adviceValidation(state: ProjectState, cache?: ValidationCache): 
   const live = publishedState(state);
   append(rest, sampleContentDiagnostics(state, live, websiteTrees(live), keep));
   append(rest, localUrlDiagnostics(state));
+  append(rest, paymentLinkDiagnostics(state));
   append(rest, apiActionDiagnostics(state));
   return [links, rest];
 }
@@ -2296,6 +2316,77 @@ export function turnstileKeyDiagnostic(state: ProjectState, owner: OwnerRef, lab
         nodeId: node.id
       }
     : undefined;
+}
+
+/** A payment link the published website shows that takes no one to a real checkout yet (#5508). */
+export const PAYMENT_LINK_CODE = 'PAYMENT_LINK';
+
+/**
+ * The payment links (#5508) the published website shows that won't take a real payment: one with no checkout link,
+ * one a hand edit or a theme's default left that is no provider's checkout (the site shows its words alone), a stand-in
+ * (`buy.stripe.com/TODO`, an example host) or a provider's test-mode link. One warning per link, leading to its field,
+ * on the website's pages, shared parts and collection layouts, in every state of their panels and toggles. A warning,
+ * never a stop: a test export may mean it. The address itself is left out of the words, since it can carry an
+ * invoice's or a customer's details. Drafts are left out, as the website leaves them out.
+ */
+export function paymentLinkDiagnostics(state: ProjectState): Diagnostic[] {
+  const live = publishedState(state);
+  const out: Diagnostic[] = [];
+  // Each finding: where it is, the link and its words, and what the warning is keyed and led by.
+  const found: Array<{
+    owner: OwnerRef | { kind: 'entry'; id: string };
+    label: string;
+    link: LinkValue;
+    words: string;
+    nodeId?: string;
+    key: string;
+    at?: ContentField;
+  }> = [];
+  for (const { owner, tree, label } of websiteTrees(live))
+    for (const l of paymentLinksIn(live, owner, tree))
+      found.push({ owner, label, link: l.link, words: l.label, nodeId: l.nodeId, key: l.key, ...(l.at ? { at: l.at } : {}) });
+  // And each published entry's own link fields and list rows, in every collection (one with no pages of its own feeds
+  // the site's lists too), which its layout's buttons and the site's lists of entries take their checkout from: the
+  // layout alone holds no address.
+  for (const collection of Object.values(live.collections ?? {}))
+    for (const entry of Object.values(collection.entries ?? {})) {
+      if (isDraftEntry(entry)) continue;
+      const label = `${entry.title} (${collection.settings.name})`;
+      const visit = (v: unknown, path: string, depth: number): void => {
+        if (!v || typeof v !== 'object' || depth > 6) return;
+        if ((v as LinkValue).type === 'payment' && typeof (v as LinkValue).target === 'string') {
+          found.push({ owner: { kind: 'entry', id: entry.id }, label, link: v as LinkValue, words: '', key: path });
+          return;
+        }
+        for (const [k, x] of Object.entries(v)) visit(x, `${path}:${k}`, depth + 1);
+      };
+      for (const [field, v] of Object.entries(entry.values ?? {})) visit(v, field, 0);
+    }
+  for (const l of found) {
+    const c = checkPaymentLink(l.link.target);
+    const what = l.words ? `the “${l.words}” payment link` : 'a payment link';
+    const problem =
+      c.status === 'missing'
+        ? 'has no checkout link yet, so it takes no one to checkout. Paste the checkout link from your payment provider.'
+        : c.status === 'unsafe' || c.status === 'unsupported'
+          ? `isn’t a checkout link from ${providerList()}, so it shows its words alone. Paste the checkout link from your payment provider.`
+          : c.status === 'placeholder'
+            ? 'is a placeholder, not a real checkout link. Replace it with your payment provider’s checkout link before publishing.'
+            : c.status === 'test'
+              ? `is a ${PAYMENT_PROVIDERS[c.provider]} test-mode link, which takes no real payment. Replace it with the live link before publishing.`
+              : null;
+    if (!problem) continue;
+    out.push({
+      severity: 'warning',
+      code: PAYMENT_LINK_CODE,
+      message: `${l.label}: ${what} ${problem}`,
+      owner: l.owner,
+      ...(l.nodeId ? { nodeId: l.nodeId } : {}),
+      site: JSON.stringify([l.nodeId ?? null, l.key, c.status]),
+      ...(l.at ? { at: l.at } : {})
+    });
+  }
+  return out;
 }
 
 /** A code component's text or web address property the published website uses that points at this computer (#3042). */

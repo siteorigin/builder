@@ -67,7 +67,14 @@ import { afterEditsSettle, refusedTarget, type Refocusable } from '../lib/pendin
 import type { SampleContactGroup, SampleIdentityField } from '@shared/find-content';
 import { neverPublished, reviewBeforePublishing, sampleWhere, unkeptSampleValues } from '../lib/sample-review';
 import { openContentMatch } from './FindReplace';
-import { API_ACTION_STATIC_CODE, LOCAL_URL_CODE, websiteFormNotes, websiteFormProblems, websiteTrees } from '@pipeline/validate';
+import {
+  API_ACTION_STATIC_CODE,
+  LOCAL_URL_CODE,
+  PAYMENT_LINK_CODE,
+  websiteFormNotes,
+  websiteFormProblems,
+  websiteTrees
+} from '@pipeline/validate';
 import { hostFormNotes, withHostFormNotes } from '@pipeline/website-forms';
 import { publishedState } from '@engine/published-state';
 import { holdingStatus, isPasswordHost, passwordProtected, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
@@ -159,6 +166,7 @@ const FOCUS_AT: Record<Exclude<PublishFocus, 'target' | 'public-url' | 'outcome'
   search: '[data-testid="export-search-note"]',
   'local-urls': '[data-testid="export-local-url-review"]',
   'api-actions': '[data-testid="export-api-action-review"]',
+  'payment-links': '[data-testid="export-payment-link-review"]',
   samples: '[data-testid="export-sample-contacts"] .export-samples-list > li',
   notices: '[data-testid="export-notice-review"]',
   'source-sync': '[data-testid="export-source-sync-review"]',
@@ -180,6 +188,7 @@ const EMPTY_READINESS: ReadinessContent = {
   noticeNotes: NO_NOTES,
   localUrlNotes: NO_NOTES,
   apiActionNotes: NO_NOTES,
+  paymentLinkNotes: NO_NOTES,
   sourceSyncs: NO_SYNCS
 };
 /** What Publish changes may stop at inside the Before you publish fold: the fold opens to show it. */
@@ -188,6 +197,7 @@ const IN_CHECKS: ReadonlySet<PublishFocus> = new Set<PublishFocus>([
   'search',
   'local-urls',
   'api-actions',
+  'payment-links',
   'samples',
   'notices',
   'source-sync'
@@ -1276,6 +1286,9 @@ export function ExportModal() {
   // Buttons that call the site's API while it is built as a static site (#5392), each leading to its button: none while
   // the holding page is all the website shows.
   const apiActionNotes = (!readiness?.held && readiness?.apiActionNotes) || NO_NOTES;
+  // Payment links with no real checkout yet (#5508), each leading to its field: none while the holding page is all the
+  // website shows.
+  const paymentLinkNotes = (!readiness?.held && readiness?.paymentLinkNotes) || NO_NOTES;
   // What the website files will leave out with no usable Public URL (#4214), said before they are exported: the same
   // words as the note after the export, leading to the Public URL field. Not while the holding page is all there is.
   const publicUrlBefore = useMemo(() => (state && !readiness?.held ? publicUrlNote(state, true) : null), [state, readiness?.held]);
@@ -1292,7 +1305,9 @@ export function ExportModal() {
       state
         ? healthNotesOf(
             state,
-            (diagnostics ?? []).filter((d) => d.code !== LOCAL_URL_CODE && d.code !== API_ACTION_STATIC_CODE),
+            (diagnostics ?? []).filter(
+              (d) => d.code !== LOCAL_URL_CODE && d.code !== API_ACTION_STATIC_CODE && d.code !== PAYMENT_LINK_CODE
+            ),
             unpublished,
             seoReport
           )
@@ -1875,6 +1890,7 @@ export function ExportModal() {
     search: !!searchNote,
     localUrls: localUrlNotes.length,
     apiActions: apiActionNotes.length,
+    paymentLinks: paymentLinkNotes.length,
     notices: noticeNotes.length,
     sourceSyncs: sourceSyncs.length,
     publicUrl: tab === 'files' && !!publicUrlBefore,
@@ -2935,6 +2951,16 @@ export function ExportModal() {
               }
               testId="export-api-action-review"
               noteTestId="export-api-action-note"
+              disabled={locked}
+              flat
+            />
+            <ReviewNotes
+              notes={paymentLinkNotes}
+              heading={
+                paymentLinkNotes.length === 1 ? 'A payment link has no real checkout yet' : 'Payment links have no real checkout yet'
+              }
+              testId="export-payment-link-review"
+              noteTestId="export-payment-link-note"
               disabled={locked}
               flat
             />

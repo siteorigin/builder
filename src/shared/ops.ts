@@ -468,11 +468,11 @@ const uiStateDecl = z.object({
 export const DIVIDER_SHAPE_TEXT =
   'How the divider is drawn: "line" (default) is a plain rule, which screen readers announce as a separator. The others are decorative rules inside content, drawn in the divider\'s text color (its "color" style) and hidden from screen readers: "wave" a fine wavy line, "angle" a fine zigzag line, "icon" a hairline either side of an icon. None is a full-width edge between two sections.';
 const link = z.object({
-  type: z.enum(['none', 'page', 'url', 'email', 'tel', 'anchor', 'document', 'collection', 'entry', 'feed', 'storefront']),
+  type: z.enum(['none', 'page', 'url', 'email', 'tel', 'anchor', 'document', 'collection', 'entry', 'feed', 'storefront', 'payment']),
   target: z
     .string()
     .describe(
-      'Page ID for page links, https URL, email address, phone number, anchor ID, a document asset ID, a collection ID for a link to that collection\'s index (such as the blog\'s list of posts), an entry ID, "/rss.xml" for a feed link to the site\'s RSS feed, or, on a site connected to a Shopify store, "shop", "search", "cart", "products/<handle>" or "collections/<handle>" for a storefront link.'
+      'Page ID for page links, https URL, email address, phone number, anchor ID, a document asset ID, a collection ID for a link to that collection\'s index (such as the blog\'s list of posts), an entry ID, "/rss.xml" for a feed link to the site\'s RSS feed, or, on a site connected to a Shopify store, "shop", "search", "cart", "products/<handle>" or "collections/<handle>" for a storefront link, or for a payment link the https:// checkout link of a Stripe Payment Link, PayPal, Square, Lemon Squeezy or Gumroad.'
     ),
   anchor: z.string().optional(),
   query: z.string().optional(),
@@ -484,6 +484,13 @@ const link = z.object({
     .optional()
     .describe(
       "url and document only: each click records one event in the site's analytics, named event, or the link's own words when event is left out. Leave count out to stop counting."
+    ),
+  price: z
+    .string()
+    .max(40)
+    .optional()
+    .describe(
+      'payment only: what checkout costs, shown after the button\'s words ("USD 50", "From €120"). The provider decides what is charged.'
     )
 });
 
