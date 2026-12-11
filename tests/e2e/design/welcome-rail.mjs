@@ -107,12 +107,12 @@ await shot('rail-first-run', '.welcome-side .welcome-action');
 // Returning: New project is the rail's one primary action.
 await fresh(RECENTS);
 await shot('window-recents', '.recent-item.latest', { rail: false });
-await shot('rail-recents', '.welcome-side .welcome-action.primary');
+await shot('rail-recents', '.welcome-side .welcome-action.welcome-new-project');
 
 // Under the pointer: the primary, then a secondary.
 await action(/^New project/).hover();
 await pause(250);
-await shot('rail-hover-new', '.welcome-side .welcome-action.primary:hover', { themes: LIGHT });
+await shot('rail-hover-new', '.welcome-side .welcome-action.welcome-new-project:hover', { themes: LIGHT });
 await action(/^Open project/).hover();
 await pause(250);
 await shot('rail-hover-open', '.welcome-side button:hover', { themes: LIGHT });
@@ -135,7 +135,7 @@ await shot('rail-focus', '.welcome-side button:focus-visible');
 // The filled primary's ring, drawn outside it, whole at the top of the part that scrolls.
 await win.keyboard.press('Shift+Tab');
 await pause(150);
-await shot('rail-focus-new', '.welcome-side .welcome-action.primary:focus-visible', { themes: LIGHT });
+await shot('rail-focus-new', '.welcome-side .welcome-action.welcome-new-project:focus-visible', { themes: LIGHT });
 
 // Open project… on its way: its action says so, the rest wait.
 await fresh(RECENTS);
@@ -155,8 +155,8 @@ await shot('rail-wordpress-choosing', '.welcome-side [aria-busy="true"]', { them
 
 // The window's smallest size (the narrower rail), and a wide monitor's tall rail.
 await fresh(RECENTS, SMALLEST);
-await shot('window-smallest', '.welcome-side .welcome-action.primary', { themes: LIGHT, rail: false });
-await shot('rail-smallest', '.welcome-side .welcome-action.primary', { themes: ['dark'] });
+await shot('window-smallest', '.welcome-side .welcome-action.welcome-new-project', { themes: LIGHT, rail: false });
+await shot('rail-smallest', '.welcome-side .welcome-action.welcome-new-project', { themes: ['dark'] });
 // Windows and Linux spell their keys out: drawn here by giving the hints those labels, at the narrow rail.
 await fresh(RECENTS, SMALLEST);
 await win.evaluate(() => {
@@ -168,7 +168,7 @@ await win.evaluate(() => {
 await pause(150);
 await shot('rail-word-keys', '.welcome-side .kbd[data-keys="words"]', { themes: LIGHT });
 await fresh(RECENTS, WIDE);
-await shot('rail-wide', '.welcome-side .welcome-action.primary', { themes: LIGHT });
+await shot('rail-wide', '.welcome-side .welcome-action.welcome-new-project', { themes: LIGHT });
 await fresh([], WIDE);
 await shot('rail-wide-first-run', '.welcome-hero', { themes: ['dark'] });
 

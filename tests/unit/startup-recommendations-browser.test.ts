@@ -3,9 +3,10 @@
  * over a stand-in for the preload whose startup chat (#5337) the test drives, with Foundation installed and a catalogue
  * offering Harbor. A card shows its design's cover in the style recommended, its name, its theme (Installed only for one
  * on this computer), that style by its colours and why it fits; an answer without recommendations shows none. Start
- * with this design opens New project on naming the site with the design, its style and the suggested name, and so does
- * Preview, then Start with this design in the Themes view. A design to download from a saved copy of the catalogue can
- * be previewed but not started until Try again finds the catalogue; one no longer offered says so.
+ * with {design} opens New project on naming the site with the design, its style and the suggested name, and so does
+ * Preview, then Start with {design} in the Themes view, which shows it in Welcome's pane in place of Home, Back going
+ * Home. A design to download from a saved copy of the catalogue can be previewed but not started until Try again finds
+ * the catalogue; one no longer offered says so.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -30,7 +31,10 @@ const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://startup-recommendations.test';
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
 
-/** Welcome, with the Themes view's host beside it as the app has it, and the installed themes registered. */
+/**
+ * Welcome, with the Themes view's host beside it as the app has it over Welcome (which draws Themes in its own pane, so
+ * the host draws no dialog of its own), and the installed themes registered.
+ */
 const ENTRY = [
   "import { createElement as h } from 'react';",
   "import { createRoot } from 'react-dom/client';",
@@ -41,7 +45,7 @@ const ENTRY = [
   'registerPacks(window.__packs);',
   "useStore.setState({ packs: { ready: true, refused: [], userDir: '', devDirs: [] }, settings: window.__settings, providers: window.__providers });",
   'window.__store = useStore;',
-  "createRoot(document.getElementById('root')).render(h('div', { className: 'app-root' }, h(Welcome), h(ThemesHost)));"
+  "createRoot(document.getElementById('root')).render(h('div', { className: 'app-root' }, h(Welcome), h(ThemesHost, { onWelcome: true })));"
 ].join('\n');
 
 /**
@@ -325,8 +329,9 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
           })
     );
     await page.goto(`${SITE}/`);
-    await page.getByRole('button', { name: 'Find a design with AI', exact: true }).click();
-    await finder().waitFor();
+    // A first run in a window wide enough for it: the finder is a column beside Home from the start, nothing to open.
+    await finder().getByRole('textbox', { name: 'Describe the site you want' }).waitFor();
+    expect(await page.locator('.welcome-finder-show').count()).toBe(0);
   }
 
   const finder = () => page.locator('.welcome-finder');
@@ -350,6 +355,10 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
   }
   const card = (name: string) => finder().getByRole('listitem', { name, exact: true });
   const newProject = () => page.getByRole('dialog', { name: 'New project' });
+  /** A design's preview, in Welcome's pane where Home was: a place beside the rail and the finder, not a dialog. */
+  const themes = (design: string) => page.getByRole('region', { name: `${design} preview`, exact: true });
+  /** The rail's Home, which stays the place on show while a design opened from beside it is previewed. */
+  const home = () => page.getByRole('navigation', { name: 'Welcome' }).getByRole('button', { name: 'Home', exact: true });
   const nameField = () => page.locator('#new-project-name');
 
   it('shows each design as a card with its cover, theme, style and why it fits, and none for an answer that recommends nothing', async () => {
@@ -390,9 +399,12 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     await expect.poll(async () => (await calls('app.catalogueImage')).map((c) => c.args[0])).toContain(HASH(11));
     await cafe.locator('.kit-cover img').first().waitFor();
     // Each has its two actions, named by the design they act on.
-    for (const c of [studio, cafe]) {
+    for (const [c, name] of [
+      [studio, 'Studio'],
+      [cafe, 'Café']
+    ] as const) {
       expect(await c.getByRole('button', { name: 'Preview', exact: true }).isEnabled()).toBe(true);
-      expect(await c.getByRole('button', { name: 'Start with this design', exact: true }).isEnabled()).toBe(true);
+      expect(await c.getByRole('button', { name: `Start with ${name}`, exact: true }).isEnabled()).toBe(true);
     }
     expect(await cafe.getByRole('button', { name: 'Preview' }).getAttribute('aria-describedby')).toBe(
       await cafe.locator('.design-name strong').getAttribute('id')
@@ -402,18 +414,16 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
   it('starts a site from a card on naming it, with the design, its style and the name suggested', async () => {
     await open();
     await answer('Studio fits.', [STUDIO]);
-    await card('Studio').getByRole('button', { name: 'Start with this design' }).click();
+    await card('Studio').getByRole('button', { name: 'Start with Studio', exact: true }).click();
     await newProject().waitFor();
     expect(await newProject().getByText('Step 2 of 2: Name your site').count()).toBe(1);
     expect(await nameField().inputValue()).toBe('Clay & Kiln');
     // Back closes it: the card is where the design was chosen.
     await newProject().getByRole('button', { name: 'Back', exact: true }).click();
     await newProject().waitFor({ state: 'detached' });
-    await expect
-      .poll(() => page.evaluate<string | undefined>('document.activeElement?.textContent?.trim()'))
-      .toBe('Start with this design');
+    await expect.poll(() => page.evaluate<string | undefined>('document.activeElement?.textContent?.trim()')).toBe('Start with Studio');
     // Again, and made: from the installed theme, in the style recommended, under the name suggested.
-    await card('Studio').getByRole('button', { name: 'Start with this design' }).click();
+    await card('Studio').getByRole('button', { name: 'Start with Studio', exact: true }).click();
     await newProject().waitFor();
     await nameField().press('Enter');
     await expect.poll(async () => (await calls('projects.create')).length).toBe(1);
@@ -435,7 +445,7 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     it('is shown on naming the site, and goes into the project made', async () => {
       await open();
       await answer('Studio fits.', [STUDIO], BRIEF);
-      await card('Studio').getByRole('button', { name: 'Start with this design' }).click();
+      await card('Studio').getByRole('button', { name: 'Start with Studio', exact: true }).click();
       await newProject().waitFor();
       expect(await bring().getAttribute('aria-checked')).toBe('true');
       expect(await rows().allInnerTexts()).toEqual([BRIEF.purpose, BRIEF.audience, BRIEF.visitorGoal]);
@@ -447,7 +457,7 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     it('is left out when the author turns it off, and there is none for an answer without one', async () => {
       await open();
       await answer('Studio fits.', [STUDIO], BRIEF);
-      await card('Studio').getByRole('button', { name: 'Start with this design' }).click();
+      await card('Studio').getByRole('button', { name: 'Start with Studio', exact: true }).click();
       await newProject().waitFor();
       await bring().click();
       expect(await bring().getAttribute('aria-checked')).toBe('false');
@@ -460,9 +470,8 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
       await open();
       await answer('Studio fits.', [STUDIO], BRIEF);
       await card('Studio').getByRole('button', { name: 'Preview' }).click();
-      const themes = page.getByRole('dialog', { name: 'Themes' });
-      await themes.waitFor();
-      await themes.getByRole('button', { name: 'Start with this design' }).click();
+      await themes('Studio').waitFor();
+      await themes('Studio').getByRole('button', { name: 'Start with Studio', exact: true }).click();
       await newProject().waitFor();
       expect(await bring().getAttribute('aria-checked')).toBe('true');
       // Another design chosen on the way: the brief was for this one.
@@ -474,7 +483,7 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     it('is not offered for a card of an answer without one', async () => {
       await open();
       await answer('Studio fits.', [STUDIO]);
-      await card('Studio').getByRole('button', { name: 'Start with this design' }).click();
+      await card('Studio').getByRole('button', { name: 'Start with Studio', exact: true }).click();
       await newProject().waitFor();
       expect(await bring().count()).toBe(0);
       await nameField().press('Enter');
@@ -487,13 +496,33 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     await open();
     await answer('Studio fits.', [STUDIO, CAFE]);
     await card('Studio').getByRole('button', { name: 'Preview' }).click();
-    const themes = page.getByRole('dialog', { name: 'Themes' });
-    await themes.waitFor();
+    const preview = themes('Studio');
+    await preview.waitFor();
+    // In Welcome's pane, where Home was, not over the window: the finder and its card stay beside it, and it is a look
+    // at something on Home, which stays the place on show.
+    expect(await page.getByRole('dialog', { name: 'Themes' }).count()).toBe(0);
+    expect(await page.locator('.welcome-main').getByRole('region', { name: 'Studio preview', exact: true }).count()).toBe(1);
+    expect(await card('Studio').count()).toBe(1);
+    expect(await home().getAttribute('aria-current')).toBe('page');
     // The design's stage, in the style recommended.
-    await expect.poll(() => themes.getByRole('radio', { name: 'Night' }).getAttribute('aria-checked')).toBe('true');
-    // Closed, focus goes back to the card's Preview it was opened from.
-    await themes.getByRole('button', { name: 'Close', exact: true }).first().click();
-    await themes.waitFor({ state: 'detached' });
+    await expect.poll(() => preview.getByRole('radio', { name: 'Night' }).getAttribute('aria-checked')).toBe('true');
+    // Back goes Home, where it was opened from, and the focus goes back to the card's Preview it was opened from.
+    await preview.getByRole('button', { name: 'Back to Home', exact: true }).click();
+    await preview.waitFor({ state: 'detached' });
+    expect(await page.locator('.themes-view').count()).toBe(0);
+    await expect
+      .poll(() =>
+        page.evaluate<string | undefined>(
+          'document.activeElement?.closest(".finder-rec")?.dataset.design + " " + document.activeElement?.textContent?.trim()'
+        )
+      )
+      .toBe('foundation/studio Preview');
+    // Escape goes Home from it too, the focus back on the same Preview.
+    await card('Studio').getByRole('button', { name: 'Preview' }).click();
+    await preview.waitFor();
+    await preview.getByRole('button', { name: 'Back to Home', exact: true }).focus();
+    await page.keyboard.press('Escape');
+    await preview.waitFor({ state: 'detached' });
     await expect
       .poll(() =>
         page.evaluate<string | undefined>(
@@ -502,8 +531,8 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
       )
       .toBe('foundation/studio Preview');
     await card('Studio').getByRole('button', { name: 'Preview' }).click();
-    await themes.waitFor();
-    await themes.getByRole('button', { name: 'Start with this design' }).click();
+    await preview.waitFor();
+    await preview.getByRole('button', { name: 'Start with Studio', exact: true }).click();
     await newProject().waitFor();
     expect(await nameField().inputValue()).toBe('Clay & Kiln');
     await nameField().press('Enter');
@@ -521,12 +550,12 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     await open({ catalogue: view({ themes: [HARBOR_NEWER] }) });
     await answer('Café fits.', [CAFE]);
     await card('Café').getByRole('button', { name: 'Preview' }).click();
-    const themes = page.getByRole('dialog', { name: 'Themes' });
-    await themes.waitFor();
-    await expect.poll(() => themes.getByRole('radio', { name: 'Night' }).getAttribute('aria-checked')).toBe('true');
+    const preview = themes('Café');
+    await preview.waitFor();
+    await expect.poll(() => preview.getByRole('radio', { name: 'Night' }).getAttribute('aria-checked')).toBe('true');
     // Another style chosen in the preview is the one started from.
-    await themes.getByRole('radio', { name: /default/i }).click();
-    await themes.getByRole('button', { name: 'Start with this design' }).click();
+    await preview.getByRole('radio', { name: /default/i }).click();
+    await preview.getByRole('button', { name: 'Start with Café', exact: true }).click();
     await newProject().waitFor();
     expect(await nameField().inputValue()).toBe('');
     await nameField().fill('Harbour Rooms');
@@ -538,7 +567,7 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
   it('starts from a catalogue design at the release recommended when the catalogue offers a newer one', async () => {
     await open({ catalogue: view({ themes: [HARBOR_NEWER] }) });
     await answer('Café fits.', [CAFE]);
-    await card('Café').getByRole('button', { name: 'Start with this design' }).click();
+    await card('Café').getByRole('button', { name: 'Start with Café', exact: true }).click();
     await newProject().waitFor();
     await nameField().fill('Harbour Rooms');
     await nameField().press('Enter');
@@ -553,16 +582,16 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     await cafe.locator('[data-blocked]').waitFor();
     // An installed design isn't held up by the catalogue.
     expect(await card('Studio').locator('[data-blocked]').count()).toBe(0);
-    expect(await card('Studio').getByRole('button', { name: 'Start with this design' }).isEnabled()).toBe(true);
+    expect(await card('Studio').getByRole('button', { name: 'Start with Studio', exact: true }).isEnabled()).toBe(true);
     expect(await cafe.locator('[data-blocked]').innerText()).toContain('Downloading the Harbor theme needs a connection');
     expect(await cafe.getByRole('button', { name: 'Preview' }).isEnabled()).toBe(true);
-    expect(await cafe.getByRole('button', { name: 'Start with this design' }).isDisabled()).toBe(true);
+    expect(await cafe.getByRole('button', { name: 'Start with Café', exact: true }).isDisabled()).toBe(true);
     // It can be looked at meanwhile: its preview says the same.
     await cafe.getByRole('button', { name: 'Preview' }).click();
-    const themes = page.getByRole('dialog', { name: 'Themes' });
-    await themes.locator('[data-blocked]').waitFor();
-    await themes.getByRole('button', { name: 'Close', exact: true }).first().click();
-    await themes.waitFor({ state: 'detached' });
+    const preview = themes('Café');
+    await preview.locator('[data-blocked]').waitFor();
+    await preview.getByRole('button', { name: 'Back to Home', exact: true }).click();
+    await preview.waitFor({ state: 'detached' });
     // Focus was in the other card, then nowhere (a click on the conversation's words): it is Café's Try again that went.
     await card('Studio').getByRole('button', { name: 'Preview' }).focus();
     await finder().locator('.msg-user').last().click();
@@ -572,14 +601,14 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     await cafe.getByRole('button', { name: 'Try again' }).focus();
     await page.keyboard.down('Enter');
     await expect.poll(() => cafe.locator('[data-blocked]').count()).toBe(0);
-    expect(await cafe.getByRole('button', { name: 'Start with this design' }).isEnabled()).toBe(true);
+    expect(await cafe.getByRole('button', { name: 'Start with Café', exact: true }).isEnabled()).toBe(true);
     await expect
       .poll(() =>
         page.evaluate<string | undefined>(
           'document.activeElement?.closest(".finder-rec")?.dataset.design + " " + document.activeElement?.textContent?.trim()'
         )
       )
-      .toBe('harbor/cafe Start with this design');
+      .toBe('harbor/cafe Start with Café');
     // The key still held repeats on Start, which takes no press from it; a fresh press starts the site.
     await page.keyboard.down('Enter');
     await page.keyboard.up('Enter');
@@ -614,7 +643,7 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
           'document.activeElement?.closest(".finder-rec")?.dataset.design + " " + document.activeElement?.textContent?.trim()'
         )
       )
-      .toBe('harbor/cafe Start with this design');
+      .toBe('harbor/cafe Start with Café');
   });
 
   it('says a design is no longer available when its release went, keeping why it was recommended', async () => {

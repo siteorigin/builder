@@ -240,21 +240,22 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Browse every design, installed and from the theme catalogue, without starting anything, then start a site from one',
     start: 'Welcome, or a project already open',
     routes: [
-      'welcome:Themes',
-      'menu:File > Browse Themes…',
+      'welcome:Browse themes',
+      'welcome:Design card › Preview',
+      'menu:File > Browse Themes',
       'command:browsethemes',
       'item:Toolbar:Browse themes',
       'dialog:Themes › Design',
-      'dialog:Themes › Back to designs',
-      'dialog:Themes › Start with this design',
+      'dialog:Themes › Back to themes',
+      'dialog:Themes › Start with <design>',
       'dialog:Themes › Install',
       'dialog:Themes › Escape'
     ],
     outcome:
-      'The Themes view fills the window over Welcome or the project, which stays as it was; a design opens its preview and Back returns to its card; Start with this design opens New project on naming the site with that design and style, and the project made from it opens with the view gone; a theme with no site kit is listed and installs from the view',
+      'On Welcome the Themes view is a place in the pane, the rail and the AI finder kept beside it, and a design opened from Home previews in place with Back going Home; over a project it is a dialog filling the window, the project staying as it was; a design opens its preview and Back returns to its card; Start with <design> opens New project on naming the site with that design and style, and the project made from it opens with the view gone; a theme with no designs is listed and installs from the view',
     scenario: 'gallery catalogue fixture · none',
     proof: [
-      { test: 'tests/e2e/themes-view.mjs', kind: 'e2e', step: 'Welcome’s side rail opens the Themes view over the whole window' },
+      { test: 'tests/e2e/themes-view.mjs', kind: 'e2e', step: 'Welcome’s rail opens Browse themes in the pane, the rail kept beside it' },
       {
         test: 'tests/e2e/themes-view.mjs',
         kind: 'e2e',
@@ -264,11 +265,11 @@ export const INTERACTIONS: Interaction[] = [
       {
         test: 'tests/e2e/themes-view.mjs',
         kind: 'e2e',
-        step: 'File → Browse Themes… opens it over the open project, and closing it leaves the project as it was'
+        step: 'File → Browse Themes opens it over the open project, and closing it leaves the project as it was'
       },
       { test: 'tests/e2e/themes-view.mjs', kind: 'e2e', step: 'the command menu opens it too' },
       { test: 'tests/unit/themes-view-browser.test.ts', kind: 'unit' },
-      { test: 'tests/unit/app-menu.test.ts', kind: 'unit', step: 'offers File → Browse Themes…' }
+      { test: 'tests/unit/app-menu.test.ts', kind: 'unit', step: 'offers File → Browse Themes' }
     ],
     gaps: [{ missing: 'Browse themes in the toolbar’s project menu is never chosen by a test', owner: 'projects' }]
   },
@@ -6215,45 +6216,46 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Describe the site I want before there is a project, and have AI suggest designs to start from',
     start: 'Welcome, no project open, AI features on',
     routes: [
-      'welcome:Find a design with AI',
-      'welcome:Or describe your site, and AI suggests designs to start from',
+      'welcome:Find a theme with AI',
+      'welcome:Find a theme with AI › Hide the AI panel',
+      'welcome:Or describe your site, and AI suggests a design to start from',
       'item:StartupFinder:<data>',
       'item:StartupFinder:Default model and providers…'
     ],
     outcome:
-      'The conversation streams its answer beside Welcome. A recommended design can be previewed in its suggested style and used to create a project with the suggested name. The finder’s model choice leaves Settings alone. With no model set up it offers setup, and the finder is hidden when AI features are off.',
+      'The finder is a column beside Home and Themes from the start (hidden to a strip when asked, remembered; an overlay in a narrow window), and the conversation streams its answer there. A recommended design can be previewed in its suggested style and used to create a project with the suggested name. The finder’s model choice leaves Settings alone. With no model set up it offers setup, and the finder is hidden when AI features are off.',
     scenario: 'Welcome · scripted model server and fake bridge',
     proof: [
       { test: 'tests/e2e/startup-recommendations.mjs', kind: 'e2e', step: 'the assistant recommends a design, shown as a card' },
       {
         test: 'tests/e2e/startup-recommendations.mjs',
         kind: 'e2e',
-        step: 'Preview opens it in the Themes view in its style, and Start with this design there names the site as suggested'
+        step: 'Preview opens it in place beside Home in its style, and Start with Studio there names the site as suggested'
       },
       {
         test: 'tests/e2e/startup-recommendations.mjs',
         kind: 'e2e',
-        step: 'the card’s Start with this design names the site, and Create opens the project in the editor'
+        step: 'the card’s Start with Studio names the site, and Create opens the project in the editor'
       },
       {
         test: 'tests/unit/welcome-startup-chat-browser.test.ts',
         kind: 'unit',
-        step: 'takes the site from the first-run hero while the on-device model is ready, and streams the answer with its steps; Stop and Start over'
+        step: 'takes the site from the first-run hero while the on-device model is ready and the finder hidden, and streams the answer with its steps; Stop and Clear conversation'
       },
       {
         test: 'tests/unit/welcome-startup-chat-browser.test.ts',
         kind: 'unit',
-        step: 'opens from the rail beside the recent projects, and a model chosen in it goes with the next message, never to Settings'
+        step: 'shows beside the recent projects as a column, hidden to a strip that is remembered, and a model chosen in it goes with the next message, never to Settings'
       },
       {
         test: 'tests/unit/welcome-startup-chat-browser.test.ts',
         kind: 'unit',
-        step: 'leaves a first run as it was with no model set up, and opens on the ways to set one up'
+        step: 'leaves a first run’s focus as it was with no model set up, and the finder beside it shows the ways to set one up'
       },
       {
         test: 'tests/unit/welcome-startup-chat-browser.test.ts',
         kind: 'unit',
-        step: 'offers no way in while AI features are off, and goes when they are turned off'
+        step: 'offers no way in while AI features are off, goes when they are turned off, and comes back as it was left'
       },
       {
         test: 'tests/unit/welcome-startup-chat-browser.test.ts',

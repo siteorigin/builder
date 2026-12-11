@@ -1,9 +1,11 @@
 /**
  * The Welcome screen's design finder (#5339): the real Welcome in a real browser over a stand-in for the preload whose
- * startup chat (#5337) the test drives, sending main's events itself. It covers the four ways Welcome offers it (a model
- * ready, on a first run and for a returning author; nothing set up; a local server that failed; AI features off) and the
- * conversation's controls: Enter to send, streamed words and steps, Stop, Start over, the finder's own model, and the
- * question before messages answered on this computer go elsewhere.
+ * startup chat (#5337) the test drives, sending main's events itself. The finder is part of Welcome: a column beside the
+ * pane in a window wide enough for it, hidden to a strip at the window's edge (which is remembered), and over the pane
+ * from that strip in a narrower window. It covers the four ways Welcome offers it (a model ready, on a first run and for
+ * a returning author; nothing set up; a local server that failed; AI features off) and the conversation's controls:
+ * Enter to send, streamed words and steps, Stop, Clear conversation, Hide, the finder's own model, and the question
+ * before messages answered on this computer go elsewhere.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -134,6 +136,9 @@ const OPENAI = [provider('siteorigin', true), provider('openai', true), provider
 const READY = { state: 'ready', model: 'Tiny model' };
 const NONE = { state: 'unavailable' };
 
+/** Where Welcome remembers that the finder was hidden. */
+const HIDDEN = 'siteorigin.welcome.finderHidden';
+
 const project = (n: number): RecentProject => ({
   dir: `/Users/test/Sites/site-${n}`,
   name: `Site ${n}`,
@@ -196,6 +201,8 @@ interface Setup {
   settings?: ReturnType<typeof settings>;
   providers?: ProviderStatus[];
   bundled?: { state: string; model?: string };
+  /** The finder hidden to its strip on an earlier visit, as Welcome remembers it on this computer. */
+  finderHidden?: boolean;
 }
 type Call = { path: string; args: unknown[] };
 
@@ -220,7 +227,8 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       `window.__recents = ${json(setup.recents)};`,
       `window.__settings = ${json(setup.settings ?? settings())};`,
       `window.__providers = ${json(setup.providers ?? FRESH)};`,
-      `window.__bundled = ${json(setup.bundled ?? NONE)};`
+      `window.__bundled = ${json(setup.bundled ?? NONE)};`,
+      setup.finderHidden ? `localStorage.setItem(${json(HIDDEN)}, '1');` : ''
     ].join('');
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
@@ -244,21 +252,30 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
     for (const e of events) await page.evaluate(`window.__emit('ai:startupChat', ${json({ ...e, sequence: ++sequence })})`);
   };
   const finder = (page: Page) => page.locator('.welcome-finder');
-  const entry = (page: Page) => page.getByRole('button', { name: 'Find a design with AI', exact: true });
+  /** The strip's button at the window's edge, which shows the finder when it is hidden or the window is narrow. */
+  const entry = (page: Page) => page.getByRole('button', { name: 'Find a theme with AI', exact: true });
+  const hide = (page: Page) => finder(page).getByRole('button', { name: 'Hide the AI panel', exact: true });
+  /** Whether the focus is on the strip's button. */
+  const onStrip = (page: Page) => page.evaluate(`document.activeElement?.classList.contains('welcome-finder-show') ?? false`);
+  const remembered = (page: Page) => page.evaluate(`localStorage.getItem(${json(HIDDEN)})`);
   const box = (page: Page) => finder(page).getByRole('textbox', { name: 'Describe the site you want' });
   const focused = (page: Page) =>
     page.evaluate(`document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent?.trim()`);
 
-  it('takes the site from the first-run hero while the on-device model is ready, and streams the answer with its steps; Stop and Start over', async () => {
+  it('takes the site from the first-run hero while the on-device model is ready and the finder hidden, and streams the answer with its steps; Stop and Clear conversation', async () => {
     sequence = 0;
-    const { page, errors, close } = await open({ recents: [], bundled: READY });
+    const { page, errors, close } = await open({ recents: [], bundled: READY, finderHidden: true });
     try {
-      // Browse designs keeps the focus a first run starts on, with the prompt under it.
-      await expect.poll(() => focused(page)).toMatch(/^Browse (all \d+ )?designs$/);
+      // Browse themes keeps the focus a first run starts on, with the prompt under it.
+      await expect.poll(() => focused(page)).toMatch(/^Browse (all )?themes$/);
       const hero = page.locator('.hero-finder');
       await hero.waitFor();
+      // The finder was hidden: its strip at the window's edge, and the hero offers the prompt in its place.
+      expect(await finder(page).count()).toBe(0);
+      expect(await entry(page).getAttribute('aria-expanded')).toBe('false');
+      expect(await hero.locator('.hero-finder-label').innerText()).toBe('Or describe your site, and AI suggests a design to start from');
       // It says where the description goes, and the box is described by it.
-      expect(await hero.locator('.hero-finder-model').innerText()).toBe('Answered by the on-device model');
+      expect(await hero.locator('.hero-finder-model').innerText()).toBe('Uses the on-device model');
       expect(await hero.getByRole('textbox').getAttribute('aria-describedby')).toBe(
         await hero.locator('.hero-finder-model').getAttribute('id')
       );
@@ -268,8 +285,11 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       await expect.poll(() => sent(page)).toEqual([{ text: 'A bakery with online orders', model: 'bundled' }]);
       await finder(page).waitFor();
       await expect.poll(() => focused(page)).toBe('Describe the site you want');
-      // The conversation goes on in the finder: the hero's prompt steps aside meanwhile.
+      // The conversation goes on in the finder, shown as its column again (and remembered so): the hero's prompt and the
+      // strip step aside meanwhile.
       expect(await hero.count()).toBe(0);
+      expect(await entry(page).count()).toBe(0);
+      expect(await remembered(page)).toBeNull();
       await emit(
         page,
         { type: 'started', runId: 'run-1', user: { role: 'user', runId: 'run-1', text: 'A bakery with online orders' } },
@@ -295,40 +315,61 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       expect(await finder(page).locator('.activity.stopped').count()).toBe(1);
       expect(await finder(page).locator('.activity-list .spinner, .activity.running').count()).toBe(0);
       expect(await finder(page).getByRole('log').getAttribute('aria-busy')).toBeNull();
-      // Start over clears the conversation and what was being written, and the box keeps the focus.
+      // Clear conversation clears the conversation and what was being written, and the box keeps the focus.
       await box(page).fill('Half a thought');
-      await finder(page).getByRole('button', { name: 'Start over', exact: true }).click();
+      await finder(page).getByRole('button', { name: 'Clear conversation', exact: true }).click();
       await expect.poll(async () => (await calls(page, 'ai.startupChatReset')).length).toBe(1);
       await expect.poll(() => finder(page).locator('.msg-user').count()).toBe(0);
       await expect.poll(() => finder(page).getByRole('heading', { name: 'Describe the site you want' }).count()).toBe(1);
       expect(await box(page).inputValue()).toBe('');
       await expect.poll(() => focused(page)).toBe('Describe the site you want');
-      // Closed, the hero's prompt is back, with the focus.
-      await finder(page).getByRole('button', { name: 'Close Find a design', exact: true }).click();
+      // Hidden, the hero's prompt is back, with the focus, the strip with it, and the finder is remembered as hidden.
+      expect(await hide(page).getAttribute('aria-expanded')).toBe('true');
+      await hide(page).click();
       await expect
         .poll(() => page.evaluate(`document.activeElement?.id === document.querySelector('.hero-finder textarea')?.id`))
         .toBe(true);
+      expect(await finder(page).count()).toBe(0);
+      expect(await entry(page).getAttribute('aria-expanded')).toBe('false');
+      expect(await remembered(page)).toBe('1');
       expect(errors).toEqual([]);
     } finally {
       await close();
     }
   });
 
-  it('opens from the rail beside the recent projects, and a model chosen in it goes with the next message, never to Settings', async () => {
+  it('shows beside the recent projects as a column, hidden to a strip that is remembered, and a model chosen in it goes with the next message, never to Settings', async () => {
     sequence = 0;
     const { page, errors, close } = await open({ recents: [project(1), project(2)], providers: OPENAI });
     try {
-      // A returning author's Welcome has no hero: the rail's entry opens the finder, and the projects stay as they were.
+      // A returning author's Welcome has no hero: the finder is a column beside the projects from the start, nothing to
+      // open it with, and the projects stay as they were.
       expect(await page.locator('.hero-finder').count()).toBe(0);
+      await box(page).waitFor();
+      expect(await entry(page).count()).toBe(0);
+      expect(await finder(page).getByRole('heading', { name: 'Find a theme with AI', exact: true }).count()).toBe(1);
+      expect(await hide(page).getAttribute('aria-expanded')).toBe('true');
+      // Hidden, it is a strip at the window's edge, which takes the focus and is remembered on this computer.
+      await hide(page).click();
+      await expect.poll(() => finder(page).count()).toBe(0);
       expect(await entry(page).getAttribute('aria-expanded')).toBe('false');
+      await expect.poll(() => onStrip(page)).toBe(true);
+      expect(await remembered(page)).toBe('1');
+      await page.reload();
+      await page.locator('.recents').waitFor();
+      await entry(page).waitFor();
+      expect(await finder(page).count()).toBe(0);
+      // The strip shows it again, the box taking the focus, and that is remembered too.
       await entry(page).click();
       await finder(page).waitFor();
-      expect(await entry(page).getAttribute('aria-expanded')).toBe('true');
       await expect.poll(() => focused(page)).toBe('Describe the site you want');
+      expect(await entry(page).count()).toBe(0);
+      expect(await remembered(page)).toBeNull();
       expect(await page.locator('.recent-card').count()).toBe(2);
       expect(await page.locator('.recent-card:disabled').count()).toBe(0);
-      for (const name of ['New project…', 'Themes', 'Open project…'])
-        expect(await page.getByRole('button', { name, exact: true }).isEnabled(), name).toBe(true);
+      // The rail's own (Home has a Browse themes of its own too).
+      for (const name of ['New project…', 'Browse themes', 'Open project…'])
+        expect(await page.locator('.welcome-side').getByRole('button', { name, exact: true }).isEnabled(), name).toBe(true);
       // The finder takes its own column: the projects' pane keeps its own room beside it.
       const [pane, panel] = await Promise.all([page.locator('.welcome-main').boundingBox(), finder(page).boundingBox()]);
       expect(pane!.x + pane!.width).toBeLessThanOrEqual(panel!.x + 0.5);
@@ -401,25 +442,51 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       await page.dispatchEvent('.welcome-drop', 'dragleave', { dataTransfer, bubbles: true, cancelable: true });
       await expect.poll(() => page.locator('.welcome-drop').count()).toBe(0);
 
-      // Escape in the finder closes it, and the focus goes back to the rail's entry.
+      // Beside the pane it is part of the screen: Escape in it leaves it where it is, the box keeping the focus. Its Hide
+      // puts it away, the focus going to the strip that shows it again.
       await box(page).focus();
       await page.keyboard.press('Escape');
+      await page.waitForTimeout(100);
+      expect(await finder(page).count()).toBe(1);
+      expect(await focused(page)).toBe('Describe the site you want');
+      await hide(page).click();
       await expect.poll(() => finder(page).count()).toBe(0);
-      await expect.poll(() => focused(page)).toBe('Find a design with AI');
+      await expect.poll(() => onStrip(page)).toBe(true);
 
-      // Too narrow for three columns, it lies over the pane, which is out of reach until a click there closes it: the
-      // window narrowed while the focus was in the pane, the finder takes it.
+      // Too narrow for three columns, it is not a column: the window narrowed with it shown, it gives way to the strip, and
+      // the pane, where the focus was, stays in reach.
       await entry(page).click();
       await finder(page).waitFor();
       await page.locator('.recent-card').first().focus();
       await page.setViewportSize({ width: 900, height: 700 });
+      await expect.poll(() => finder(page).count()).toBe(0);
+      expect(await entry(page).getAttribute('aria-expanded')).toBe('false');
+      expect(await page.locator('.welcome-main').getAttribute('inert')).toBeNull();
+      expect(await page.evaluate(`document.activeElement?.classList.contains('recent-card')`)).toBe(true);
+      // The strip shows it over the pane, which is out of reach (the strip too) until a click there puts it away.
+      await entry(page).click();
+      await finder(page).waitFor();
       await expect.poll(() => page.locator('.welcome-main').getAttribute('inert')).not.toBeNull();
       await expect.poll(() => focused(page)).toBe('Describe the site you want');
+      expect(await page.locator('.welcome-finder-strip').getAttribute('inert')).not.toBeNull();
       const [over, side] = await Promise.all([finder(page).boundingBox(), page.locator('.welcome-side').boundingBox()]);
       expect(over!.x).toBeGreaterThanOrEqual(side!.x + side!.width - 0.5);
-      expect(await entry(page).isEnabled()).toBe(true);
       await page.mouse.click(side!.x + side!.width + 40, 400);
       await expect.poll(() => finder(page).count()).toBe(0);
+      expect(await page.locator('.welcome-main').getAttribute('inert')).toBeNull();
+      expect(await page.locator('.welcome-finder-strip').getAttribute('inert')).toBeNull();
+      // Over the pane, Escape puts it away as it would a dialog, the focus back on the strip.
+      await entry(page).click();
+      await box(page).waitFor();
+      await expect.poll(() => focused(page)).toBe('Describe the site you want');
+      await page.keyboard.press('Escape');
+      await expect.poll(() => finder(page).count()).toBe(0);
+      await expect.poll(() => onStrip(page)).toBe(true);
+      expect(await page.locator('.welcome-main').getAttribute('inert')).toBeNull();
+      // Wide again, the column is back as it was left (shown), and the strip goes.
+      await page.setViewportSize({ width: 1280, height: 860 });
+      await finder(page).waitFor();
+      expect(await entry(page).count()).toBe(0);
       expect(await page.locator('.welcome-main').getAttribute('inert')).toBeNull();
       expect(errors).toEqual([]);
     } finally {
@@ -427,18 +494,26 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
     }
   });
 
-  it('leaves a first run as it was with no model set up, and opens on the ways to set one up', async () => {
+  it('leaves a first run’s focus as it was with no model set up, and the finder beside it shows the ways to set one up', async () => {
     sequence = 0;
     const { page, errors, close } = await open({ recents: [], providers: FRESH });
     try {
-      await expect.poll(() => focused(page)).toMatch(/^Browse (all \d+ )?designs$/);
+      await expect.poll(() => focused(page)).toMatch(/^Browse (all )?themes$/);
+      expect(await page.locator('.hero-finder').count()).toBe(0);
+      // The finder is beside the hero from the start, on the ways to set a model up, and leaves the focus where it was.
+      await finder(page).getByRole('heading', { name: 'Connect an AI provider' }).waitFor();
+      expect(await entry(page).count()).toBe(0);
+      expect(await box(page).count()).toBe(0);
+      expect(await focused(page)).toMatch(/^Browse (all )?themes$/);
+      // Hidden and shown again, with no box, the finder's heading takes the focus; the hero offers no prompt meanwhile.
+      await hide(page).click();
+      await entry(page).waitFor();
       expect(await page.locator('.hero-finder').count()).toBe(0);
       await entry(page).click();
-      await finder(page).waitFor();
       await finder(page).getByRole('heading', { name: 'Connect an AI provider' }).waitFor();
-      expect(await box(page).count()).toBe(0);
-      // With no box, the finder's heading takes the focus.
-      await expect.poll(() => focused(page)).toBe('Find a design');
+      await expect
+        .poll(() => page.evaluate(`document.activeElement?.tagName + ' ' + document.activeElement?.textContent?.trim()`))
+        .toBe('H2 Find a theme with AI');
       for (const name of ['Use free SiteOrigin AI', 'Connect a provider', 'Set up a local server', 'Turn off AI features'])
         expect(await finder(page).getByRole('button', { name, exact: true }).count(), name).toBe(1);
       // The free tier is the finder's own choice: the box comes, and Settings stay as they are.
@@ -466,7 +541,8 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       providers: [...OPENAI.slice(0, 3), failed]
     });
     try {
-      await entry(page).click();
+      // Beside the recent projects from the start.
+      expect(await entry(page).count()).toBe(0);
       const notice = finder(page).locator('.finder-not-ready');
       await notice.waitFor();
       expect(await notice.innerText()).toContain('Can’t use your local model server.');
@@ -493,7 +569,7 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
     }
   });
 
-  it('offers no way in while AI features are off, and goes when they are turned off', async () => {
+  it('offers no way in while AI features are off, goes when they are turned off, and comes back as it was left', async () => {
     sequence = 0;
     // A hosted model is ready, so nothing but AI features being off keeps the hero's prompt away.
     const off = await open({ recents: [], settings: settings({ enabled: false }), providers: OPENAI, bundled: READY });
@@ -507,8 +583,8 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
     }
     const { page, errors, close } = await open({ recents: [project(1)], providers: OPENAI });
     try {
-      await entry(page).click();
-      await finder(page).waitFor();
+      await box(page).waitFor();
+      expect(await entry(page).count()).toBe(0);
       await box(page).fill('A bakery');
       await box(page).press('Enter');
       await emit(page, { type: 'started', runId: 'run-1', user: { role: 'user', runId: 'run-1', text: 'A bakery' } });
@@ -522,7 +598,16 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       await emit(page, { type: 'stopped', runId: 'run-1', reason: 'ai-off' });
       await expect.poll(() => finder(page).count()).toBe(0);
       expect(await entry(page).count()).toBe(0);
-      // Turned on again, the way in is back, and the finder stays closed until it is used.
+      // Turned on again, the finder is back as it was left: shown as Welcome's column, with no strip.
+      await setAi(true);
+      await box(page).waitFor();
+      expect(await entry(page).count()).toBe(0);
+      // Hidden, then AI features off and on again: the strip is back, and the finder stays hidden until it is shown.
+      await hide(page).click();
+      await entry(page).waitFor();
+      await setAi(false);
+      await expect.poll(() => entry(page).count()).toBe(0);
+      expect(await finder(page).count()).toBe(0);
       await setAi(true);
       await entry(page).waitFor();
       await page.waitForTimeout(100);
@@ -537,7 +622,7 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
     sequence = 0;
     const { page, errors, close } = await open({ recents: [project(1)], providers: OPENAI, bundled: READY });
     try {
-      await entry(page).click();
+      expect(await entry(page).count()).toBe(0);
       await box(page).fill('A bakery');
       await box(page).press('Enter');
       await expect.poll(() => sent(page)).toEqual([{ text: 'A bakery', model: 'bundled' }]);
@@ -604,7 +689,7 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
     sequence = 0;
     const { page, errors, close } = await open({ recents: [project(1)], providers: OPENAI, bundled: READY });
     try {
-      await entry(page).click();
+      expect(await entry(page).count()).toBe(0);
       await box(page).fill('A bakery');
       await box(page).press('Enter');
       await expect.poll(() => sent(page)).toEqual([{ text: 'A bakery', model: 'bundled' }]);
@@ -641,7 +726,7 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
     sequence = 0;
     const { page, errors, close } = await open({ recents: [project(1)], providers: FRESH, bundled: READY });
     try {
-      await entry(page).click();
+      expect(await entry(page).count()).toBe(0);
       await box(page).fill('A bakery');
       await box(page).press('Enter');
       await expect.poll(() => sent(page)).toEqual([{ text: 'A bakery', model: 'bundled' }]);

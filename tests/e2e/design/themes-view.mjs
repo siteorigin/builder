@@ -98,7 +98,7 @@ async function session(name, env) {
   }
 
   async function openThemes() {
-    await win.locator('.welcome-side').getByRole('button', { name: 'Themes', exact: true }).click();
+    await win.locator('.welcome-side').getByRole('button', { name: 'Browse themes', exact: true }).click();
     await themes.waitFor();
     await win.waitForFunction(() => document.querySelector('.themes-view')?.getAttribute('data-step') === 'gallery');
   }
@@ -119,7 +119,7 @@ async function session(name, env) {
     return name;
   }
   async function back() {
-    await themes.getByRole('button', { name: 'Back to designs' }).click();
+    await themes.getByRole('button', { name: 'Back to themes' }).click();
     await win.waitForFunction(() => document.querySelector('.themes-view')?.getAttribute('data-step') === 'gallery');
   }
   await setTheme('light');
@@ -141,7 +141,7 @@ async function session(name, env) {
   await shot('gallery-many', '.themes-view .design-grid .design-card');
 
   // Keyboard: Tab from the search to the first design, so its ring is drawn.
-  await themes.getByRole('searchbox', { name: 'Search designs' }).focus();
+  await themes.getByRole('searchbox', { name: 'Search theme designs' }).focus();
   for (let i = 0; i < 30; i++) {
     if (await win.evaluate(() => document.activeElement?.classList.contains('design-card'))) break;
     await win.keyboard.press('Tab');
@@ -167,10 +167,10 @@ async function session(name, env) {
   await themes.locator('.np-types .np-type').first().click();
 
   // A search that finds nothing.
-  await themes.getByRole('searchbox', { name: 'Search designs' }).fill('zzzz');
+  await themes.getByRole('searchbox', { name: 'Search theme designs' }).fill('zzzz');
   await pause(300);
   await shot('gallery-no-match', '.themes-view .np-empty', { themes: LIGHT });
-  await themes.getByRole('searchbox', { name: 'Search designs' }).fill('');
+  await themes.getByRole('searchbox', { name: 'Search theme designs' }).fill('');
 
   // A design from the catalogue on its stage, on a desktop.
   await s.openCard({ hasNot: win.locator('.badge', { hasText: 'Installed' }) });
@@ -189,7 +189,7 @@ async function session(name, env) {
   await themes.getByRole('button', { name: 'Design details' }).click();
 
   // The hand-off: New project on naming the site, over the view.
-  await themes.getByRole('button', { name: 'Start with this design' }).click();
+  await themes.getByRole('button', { name: /^Start with / }).click();
   await win.locator('.new-project-form[data-step="name"]').waitFor();
   await pause(300);
   await shot('handoff-name', '.new-project-form[data-step="name"] #new-project-name');

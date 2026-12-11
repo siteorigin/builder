@@ -91,18 +91,18 @@ try {
   const dialog = await eventually(async () => {
     const c = (await snapshot({ scope: 'editor', maxNodes: 20 })).context;
     assert.equal(c.dialog?.name, 'New project');
-    assert.equal(c.focus?.name, 'Search designs', 'the dialog puts the focus on the design search');
+    assert.equal(c.focus?.name, 'Search theme designs', 'the dialog puts the focus on the design search');
     return c.dialog;
   });
   const workspaceBefore = readdirSync(session.paths.workspace).sort();
   await press('Shift+Tab');
   const back = (await snapshot({ scope: 'editor', maxNodes: 5 })).context;
-  assert.notEqual(back.focus?.name, 'Search designs', 'Shift+Tab moved the focus');
+  assert.notEqual(back.focus?.name, 'Search theme designs', 'Shift+Tab moved the focus');
   assert.equal(back.dialog?.name, 'New project', 'and it stayed in the dialog');
   await press('Tab');
   assert.equal(
     (await snapshot({ scope: 'editor', maxNodes: 5 })).context.focus?.name,
-    'Search designs',
+    'Search theme designs',
     'Tab brought it back to the design search'
   );
   await press('Escape');

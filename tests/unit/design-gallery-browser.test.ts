@@ -437,7 +437,7 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     await open(1280, 800, NONE, kitNames.length);
     expect(await page.evaluate<string | null>(`document.querySelector('.design-grid').dataset.layout`)).toBe('showcase');
     // A search at any number of designs (#5146); no kind of site or theme to narrow a showcase of one theme by.
-    expect(await page.getByRole('searchbox', { name: 'Search designs' }).count()).toBe(1);
+    expect(await page.getByRole('searchbox', { name: 'Search theme designs' }).count()).toBe(1);
     expect(await page.getByRole('group', { name: 'Kind of site' }).count()).toBe(0);
     expect(await page.getByRole('combobox', { name: 'Theme' }).count()).toBe(0);
     // Each says what it is and pictures the styles it comes in; every one is installed, so no badge says so on any.
@@ -456,7 +456,7 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
       expect(w).toBeLessThanOrEqual(561);
     }
     // Focus starts in the search; the first design is the installed theme's default.
-    await expect.poll(focused).toBe('Search designs');
+    await expect.poll(focused).toBe('Search theme designs');
     expect(await page.locator('.design-card').first().getAttribute('data-design')).toBe(`foundation\n${firstKit.id}`);
   });
 
@@ -465,16 +465,16 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     // Nothing to start on yet: the gallery holds focus itself.
     await expect.poll(() => page.evaluate<boolean>(`document.activeElement === document.querySelector('.np-gallery')`)).toBe(true);
     await page.evaluate('window.__releaseView()');
-    await expect.poll(focused).toBe('Search designs');
+    await expect.poll(focused).toBe('Search theme designs');
     // A theme picked, then the catalogue out of reach: the installed designs alone, a showcase with its search and no
     // theme filter, and focus, which was in the search, still there.
     await page.getByRole('combobox', { name: 'Theme' }).selectOption({ label: 'Harbor' });
-    await page.getByRole('searchbox', { name: 'Search designs' }).focus();
+    await page.getByRole('searchbox', { name: 'Search theme designs' }).focus();
     await page.evaluate(`window.__emit('theme-catalog:changed', ${json(NONE)})`);
     await expect.poll(async () => (await cards()).length).toBe(kitNames.length);
     expect(await page.locator('.design-grid').getAttribute('data-layout')).toBe('showcase');
     expect(await page.getByRole('combobox', { name: 'Theme' }).count()).toBe(0);
-    await expect.poll(focused).toBe('Search designs');
+    await expect.poll(focused).toBe('Search theme designs');
     // On the first design as the catalogue comes back, every design shows: the theme picked before went with its control.
     await page.locator('.design-card').first().focus();
     await expect.poll(focusedDesign).toBe(`foundation\n${firstKit.id}`);
@@ -491,8 +491,8 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     // Focus starts in the search.
     await expect
       .poll(() => page.evaluate<string | null>(`document.activeElement?.getAttribute('aria-label') ?? null`))
-      .toBe('Search designs');
-    const search = page.getByRole('searchbox', { name: 'Search designs' });
+      .toBe('Search theme designs');
+    const search = page.getByRole('searchbox', { name: 'Search theme designs' });
     await search.fill('bakery');
     await expect.poll(cards).toEqual(['Café']);
     // A font the installed theme brings and Harbor doesn't, and a style variation only it has.
@@ -515,7 +515,7 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     expect(await themeFilter.inputValue()).toBe('');
     await expect
       .poll(() => page.evaluate<string | null>(`document.activeElement?.getAttribute('aria-label') ?? null`))
-      .toBe('Search designs');
+      .toBe('Search theme designs');
     // Installed and downloaded designs are told apart on their cards: the installed say so, the rest carry no badge.
     expect(await page.locator('.design-card').filter({ hasText: 'Installed' }).count()).toBe(kitNames.length);
     expect(await page.locator('.design-card').filter({ hasNotText: 'Installed' }).count()).toBe(MANY_KITS);
@@ -599,7 +599,7 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     expect(await page.getByRole('group', { name: 'Night style' }).count()).toBe(1);
     expect(await page.locator('.np-details .np-specimen').count()).toBe(0);
     // Café was drawn in its own style only: its card shows that cover, named as Harbor's default, not a bare mark.
-    const cafe = page.getByRole('group', { name: 'More from Harbor' }).getByRole('button', { name: 'Café', exact: true });
+    const cafe = page.getByRole('group', { name: 'More designs from Harbor' }).getByRole('button', { name: 'Café', exact: true });
     await cafe.locator('.kit-cover-card').waitFor();
     expect(await cafe.locator('.design-none').count()).toBe(0);
     expect(await cafe.locator('.kit-variation-name').innerText()).toBe('Harbor default');
@@ -619,8 +619,8 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     // Café's card opens Café's preview, still in Night, which its release didn't draw either; in its own style, its pictures.
     await cafe.click();
     await page.getByRole('heading', { name: 'Café' }).waitFor();
-    // More from lists the theme's other designs, the one on show left out: Gallery now, not Café.
-    const more = page.getByRole('group', { name: 'More from Harbor' });
+    // More designs from lists the theme's other designs, the one on show left out: Gallery now, not Café.
+    const more = page.getByRole('group', { name: 'More designs from Harbor' });
     expect(await more.getByRole('button', { name: 'Café', exact: true }).count()).toBe(0);
     expect(await more.getByRole('button', { name: 'Gallery', exact: true }).count()).toBe(1);
     await page.locator('.np-stage').getByRole('group', { name: 'Night style' }).waitFor();
