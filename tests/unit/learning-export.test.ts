@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { exportHostedTeacher, formatExportReport, type ExportResult, type HostedExample } from '@agent/learning-export';
 import { wireMessages, wireTools } from '@agent/siteorigin';
-import { toolsDigest } from '@agent/teacher';
+import { teacherTools, toolsDigest } from '@agent/teacher';
+import { requestToolsTool } from '@agent/tool-groups';
 import type { CanonicalItem, ToolDefinition } from '@agent/types';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import { ASK_LOCATE_NUDGE, UNAPPLIED_EDIT_NUDGE } from '@agent/orchestrator-prompts';
@@ -19,10 +20,13 @@ const tool = (name: string, properties: Record<string, unknown> = {}, required: 
   parameters: { type: 'object', properties, required, additionalProperties: false }
 });
 const READ = tool('read_page', { pageId: { type: 'string' }, nodeId: { type: 'string' } }, ['pageId']);
-const REQUEST_TOOLS = tool('request_tools', { groups: { type: 'array', items: { type: 'string' } } }, ['groups']);
+/** request_tools as the student is offered it: the groups by name alone (the teacher's says what each is for). */
+const REQUEST_TOOLS = requestToolsTool(['collections', 'data_sources'], true);
 const LIST_COLLECTIONS = tool('list_collections');
 const PATCH = tool('apply_source_patch', { definitionId: { type: 'string' }, source: { type: 'string' } }, ['definitionId']);
 const BASE_TOOLS = [READ, REQUEST_TOOLS, PATCH];
+/** Words of GROUP_TEXT.collections that only the teacher's request_tools carries. */
+const GROUP_HINT = 'collections: ';
 
 /**
  * One conversation's recording, built as learning mode writes it (docs/learning-mode.md): each record stamped with
@@ -70,6 +74,7 @@ class Run {
     step: number;
     attempt?: number;
     items: CanonicalItem[];
+    /** The student's tools: the teacher is sent them as teacherTools makes them. */
     tools?: ToolDefinition[];
     groups?: string[];
     reply?: { text?: string; calls?: Array<{ id: string; name: string; args: unknown }>; stopReason?: string };
@@ -80,20 +85,25 @@ class Run {
   }) {
     const ctx = { call: 'turn', provider: 'openai', requestIndex: this.rec.nextIndex(), step: opts.step, attempt: opts.attempt ?? 0 };
     const tools = opts.tools ?? BASE_TOOLS;
-    const request = { model: 'gpt-6.2-sol', system: TEACHER_SYSTEM, items: opts.items, tools, maxOutputTokens: 4096 };
+    const sent = teacherTools(tools);
+    const request = { model: 'gpt-6.2-sol', system: TEACHER_SYSTEM, items: opts.items, tools: sent, maxOutputTokens: 4096 };
     const teacher =
       opts.teacher === false
         ? {}
         : {
-            student: { system: STUDENT_SYSTEM, stableSystem: 10 },
+            student: { system: STUDENT_SYSTEM, stableSystem: 10, tools, toolsDigest: toolsDigest(tools) },
             teacher: {
-              v: 1,
+              v: 2,
               target: 'siteorigin',
               studentModel: SITEORIGIN_AI_MODEL.id,
               toolMode: 'site',
               focused: true,
               groups: opts.groups ?? [],
-              toolsDigest: toolsDigest(tools)
+              toolsDigest: toolsDigest(sent),
+              wordsOpenedGroups: [],
+              branchGroups: [],
+              requestedGroups: opts.groups ?? [],
+              initialMenu: ['data_sources', 'collections']
             }
           };
     this.add({ type: 'request', ...ctx, model: 'gpt-6.2-sol', request, ...teacher });
@@ -284,7 +294,19 @@ describe('hosted teacher export (#4922)', () => {
       // The provider's own state never reaches the example.
       expect(JSON.stringify(ex.messages)).not.toContain('provider state');
     }
+    // The student's tools (#5498): its request_tools names the groups alone, where the teacher's said what each is for.
     expect(one.tools).toEqual(wireTools(BASE_TOOLS));
+    expect(JSON.stringify(examples.map((e) => e.tools))).not.toContain(GROUP_HINT);
+    expect(rec.jsonl).toContain(GROUP_HINT);
+    expect(one.meta).toMatchObject({
+      toolsDigest: toolsDigest(BASE_TOOLS),
+      teacherToolsDigest: toolsDigest(teacherTools(BASE_TOOLS)),
+      wordsOpenedGroups: [],
+      branchGroups: [],
+      requestedGroups: [],
+      initialMenu: ['data_sources', 'collections']
+    });
+    expect(one.meta.toolsDigest).not.toBe(one.meta.teacherToolsDigest);
     expect(one.messages.at(-1)).toEqual({
       role: 'assistant',
       content: 'Opening the collection tools.',
@@ -293,6 +315,7 @@ describe('hosted teacher export (#4922)', () => {
     // The group request_tools opened is in the next step's tools, and its history is the request's own.
     expect(two.tools).toEqual(wireTools([...BASE_TOOLS, LIST_COLLECTIONS]));
     expect(two.meta.groups).toEqual(['collections']);
+    expect(two.meta.requestedGroups).toEqual(['collections']);
     expect(two.messages.slice(0, -1)).toEqual(wireMessages(STUDENT_SYSTEM, items2));
     expect(three.messages).toEqual(
       wireMessages(STUDENT_SYSTEM, [...items3, { kind: 'assistant', text: 'You have one: posts.', toolCalls: [] }])
@@ -309,6 +332,80 @@ describe('hosted teacher export (#4922)', () => {
       repairReasons: [],
       source: { file: 'groups.jsonl' }
     });
+  });
+
+  it("holds each request to the student's own tools, and rejects a record whose two tool lists disagree (#5498)", () => {
+    /** The request_tools run with its first request's record changed by `change`. */
+    const changed = (change: (r: Record<string, any>) => Record<string, any>) => {
+      const rec = new Recording('c_split_tools');
+      requestToolsRun(rec);
+      let first = true;
+      const lines = rec.lines.map((l) => {
+        const r = JSON.parse(l);
+        if (r.type !== 'request' || !first) return l;
+        first = false;
+        return JSON.stringify(change(r));
+      });
+      const r = exportHostedTeacher([{ file: 'split.jsonl', jsonl: lines.join('\n') }]);
+      return findings(r, 'run_groups').map((f) => f.code);
+    };
+    const studentTools = (r: Record<string, any>, tools: ToolDefinition[]) => ({
+      ...r,
+      student: { ...r.student, tools, toolsDigest: toolsDigest(tools) }
+    });
+    expect(changed((r) => r)).toEqual([]);
+    // The student's digest no longer names its tools.
+    expect(changed((r) => ({ ...r, student: { ...r.student, toolsDigest: 'sha256:0' } }))).toEqual(['tools_digest_mismatch']);
+    // Self-consistent, but the student is offered another tool than the teacher was.
+    expect(changed((r) => studentTools(r, [READ, REQUEST_TOOLS, LIST_COLLECTIONS]))).toEqual(['tools_digest_mismatch']);
+    // Or request_tools offers the student other groups.
+    expect(changed((r) => studentTools(r, [READ, requestToolsTool(['collections'], true), PATCH]))).toEqual(['tools_digest_mismatch']);
+    // A record of the first version, or without the student's tools or where its groups came from, is not read.
+    // An enum value the app no longer knows is still a group the student was offered and the teacher was not.
+    expect(
+      changed((r) =>
+        studentTools(r, [
+          READ,
+          { ...REQUEST_TOOLS, parameters: requestToolsTool(['collections', 'data_sources', 'retired' as never], true).parameters },
+          PATCH
+        ])
+      )
+    ).toEqual(['tools_digest_mismatch']);
+    expect(changed((r) => ({ ...r, teacher: { ...r.teacher, v: 1 } }))).toEqual(['unsupported_teacher_record']);
+    for (const k of ['wordsOpenedGroups', 'branchGroups', 'requestedGroups'])
+      expect(
+        changed((r) => ({ ...r, teacher: { ...r.teacher, [k]: undefined } })),
+        k
+      ).toEqual(['unsupported_teacher_record']);
+    expect(changed((r) => ({ ...r, teacher: { ...r.teacher, initialMenu: [null] } }))).toEqual(['unsupported_teacher_record']);
+    expect(changed((r) => ({ ...r, student: { system: r.student.system, stableSystem: 10 } }))).toEqual(['unsupported_teacher_record']);
+    expect(changed((r) => ({ ...r, teacher: { ...r.teacher, initialMenu: undefined } }))).toEqual(['unsupported_teacher_record']);
+  });
+
+  it("rejects a call that fits the teacher's tool but not the student's (#5498)", () => {
+    const rec = new Recording('c_narrow');
+    const run = rec.run('run_narrow', 'Read the home page.');
+    run.turn({
+      step: 1,
+      items: [{ kind: 'user', text: 'Read the home page.' }],
+      reply: { calls: [{ id: 'r1', name: 'read_page', args: { pageId: 'home', nodeId: 'n1' } }] },
+      results: [{ id: 'r1', ok: true, content: { ok: true } }]
+    });
+    run.turn({ step: 2, items: [{ kind: 'user', text: 'Read the home page.' }], reply: { text: 'Read.' } });
+    run.end();
+    const narrow = { ...READ, parameters: { ...READ.parameters, properties: { pageId: { type: 'string' } } } };
+    const lines = rec.lines.map((l) => {
+      const r = JSON.parse(l);
+      if (r.type !== 'request' || r.requestIndex !== 1) return l;
+      const tools = [narrow, REQUEST_TOOLS, PATCH];
+      return JSON.stringify({ ...r, student: { ...r.student, tools, toolsDigest: toolsDigest(tools) } });
+    });
+    const r = exportHostedTeacher([{ file: 'narrow.jsonl', jsonl: lines.join('\n') }]);
+    expect(
+      findings(r, 'run_narrow')
+        .filter((f) => f.requestIndex === 1)
+        .map((f) => f.code)
+    ).toEqual(['invalid_tool_call']);
   });
 
   it('keeps repaired and retried turns, marked apart from first-pass ones, and rejects the failed ones', () => {
@@ -823,7 +920,7 @@ describe('hosted teacher export: what the recording shows of a run', () => {
     // A student system message left empty: nothing the student could be trained to answer to.
     rec.lines = rec.lines.map((l) => {
       const r = JSON.parse(l);
-      return r.type === 'request' ? JSON.stringify({ ...r, student: { system: '' } }) : l;
+      return r.type === 'request' ? JSON.stringify({ ...r, student: { ...r.student, system: '' } }) : l;
     });
     run.end();
     const r = exported(rec);

@@ -3,10 +3,10 @@
  * docs/learning-mode.md) read back and turned into fine-tuning examples for the hosted SiteOrigin AI model's native
  * tool calling (siteorigin.ts, OpenAI-style chat completions with function tools).
  *
- * One example per teacher request the model answered well: the student's system message recorded beside the request
- * (`student.system`), the request's own items and tools exactly as recorded, and the reply as the final assistant
- * message. Everything the recording shows about how that reply went is weighed before it is kept: its tool calls
- * against the tools the request offered, their results (a source patch that compiled with errors, a refused call),
+ * One example per teacher request the model answered well: the student's system message and tools recorded beside the
+ * request (`student.system`, `student.tools`, #5498), the request's own items exactly as recorded, and the reply as the
+ * final assistant message. Everything the recording shows about how that reply went is weighed before it is kept: its
+ * tool calls against the tools the student was offered, their results (a source patch that compiled with errors, a refused call),
  * how the run ended, whether it was handed off and rolled back, and whether its changes were later undone.
  *
  * Nothing here reads or writes a file: the caller hands in each file's text (scripts/learning/export.ts), so the
@@ -29,7 +29,7 @@ import { decodeToolArgs } from './tools';
 import type { CanonicalItem, ToolCall, ToolDefinition } from './types';
 
 /** The version of an exported example's `meta` and of the report: raised whenever their fields, or what they mean, change. */
-export const LEARNING_EXPORT_VERSION = 1;
+export const LEARNING_EXPORT_VERSION = 2;
 
 /** One recording: its path (for the report only) and its text. */
 export interface LearningInput {
@@ -42,13 +42,14 @@ export interface LearningInput {
  * Why a request was left out, or why its run was. A request may have several; each is counted once for it.
  *
  * - `unreadable_line`, `unreadable_record`: a line that is not JSON, or not a record the exporter knows.
- * - `unsupported_teacher_record`: a teacher block of another version or target, or no student system message.
- * - `tools_digest_mismatch`: the request's tools are not the ones its teacher block's digest names.
+ * - `unsupported_teacher_record`: a teacher block of another version or target, or no student system message or tools.
+ * - `tools_digest_mismatch`: the request's tools are not the ones its teacher block's digest names, the student's are
+ *   not the ones the student block's digest names, or the two lists do not name the same tools in the same order.
  * - `image_dependent`: the request showed pictures, whose bytes were never recorded (or it was refused for them).
  * - `model_error`, `incomplete_reply`: the model answered with an error, or the stream ended without an answer.
  * - `truncated_reply`, `refused_reply`, `unfinished_reply`, `empty_reply`: a reply cut off at its output cap, refused,
  *   ended for another reason, or with neither text nor tool calls.
- * - `invalid_tool_call`: a call to a tool the request did not offer, with arguments that are not a JSON object or
+ * - `invalid_tool_call`: a call to a tool the student was not offered, with arguments that are not a JSON object or
  *   that its schema refuses, or with an ID used twice in the reply.
  * - `missing_tool_result`: a call with no recorded result.
  * - `tool_error`: a call the app refused or that failed.
@@ -146,7 +147,15 @@ export interface HostedExampleMeta {
   toolMode: string;
   focused: boolean;
   groups: string[];
+  /** toolsDigest of the student's tools, which the example offers. */
   toolsDigest: string;
+  /** toolsDigest of the tools the teacher was sent. */
+  teacherToolsDigest: string;
+  /** Where the request's open groups came from, and the groups request_tools offered on the run's first request. */
+  wordsOpenedGroups: string[];
+  branchGroups: string[];
+  requestedGroups: string[];
+  initialMenu: string[];
   /** How the run ended (`completed` or `no-changes`). */
   outcome: string;
   stopReason: string;
@@ -259,6 +268,25 @@ function readItems(v: unknown): CanonicalItem[] | null {
 function isCall(c: unknown): c is ToolCall {
   return isObj(c) && typeof c.id === 'string' && typeof c.name === 'string' && typeof c.arguments === 'string';
 }
+
+/** The teacher block's record of where a request's groups came from (teacher.ts, GroupProvenance). */
+const PROVENANCE = ['wordsOpenedGroups', 'branchGroups', 'requestedGroups', 'initialMenu'] as const;
+
+/**
+ * The teacher's tools and the student's name the same tools in the same order, and request_tools offers both the same
+ * groups in the same order: its enum as recorded, any value it lists included.
+ */
+function sameOffer(sent: readonly ToolDefinition[], student: readonly ToolDefinition[]): boolean {
+  const menu = (tools: readonly ToolDefinition[]) => {
+    const props = tools.find((t) => t.name === 'request_tools')?.parameters.properties as
+      { groups?: { items?: { enum?: unknown } } } | undefined;
+    return canonicalJson(props?.groups?.items?.enum ?? null);
+  };
+  return canonicalJson(sent.map((t) => t.name)) === canonicalJson(student.map((t) => t.name)) && menu(sent) === menu(student);
+}
+
+/** The strings of a recorded list, or none. */
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((g): g is string => typeof g === 'string') : []);
 
 function readTools(v: unknown): ToolDefinition[] | null {
   if (!Array.isArray(v)) return null;
@@ -633,16 +661,34 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
     const student = isObj(r.student) ? r.student : {};
     const request = isObj(r.request) ? r.request : {};
     const items = readItems(request.items);
-    const tools = readTools(request.tools);
+    const sent = readTools(request.tools);
+    // The student's tools (#5498): the example offers them, and the teacher's calls are held to them.
+    const tools = readTools(student.tools);
     const studentSystem = str(student.system);
-    if (teacher.v !== TEACHER_RECORD_VERSION || teacher.target !== 'siteorigin' || !studentSystem?.trim() || !items || !tools)
+    if (
+      teacher.v !== TEACHER_RECORD_VERSION ||
+      teacher.target !== 'siteorigin' ||
+      !studentSystem?.trim() ||
+      !items ||
+      !sent ||
+      !tools ||
+      !PROVENANCE.every((k) => Array.isArray(teacher[k]) && teacher[k].every((g) => typeof g === 'string'))
+    )
       reject(
         'unsupported_teacher_record',
         req.no,
-        `The request's teacher record is not one this exporter reads (teacher block version ${TEACHER_RECORD_VERSION} for siteorigin, a student system message, items and tools).`
+        `The request's teacher record is not one this exporter reads (teacher block version ${TEACHER_RECORD_VERSION} for siteorigin with where its groups came from, a student system message and tools, items and tools).`
       );
-    else if (teacher.toolsDigest !== toolsDigest(tools))
+    else if (teacher.toolsDigest !== toolsDigest(sent))
       reject('tools_digest_mismatch', req.no, "The request's tools are not the ones its teacher block's digest names.");
+    else if (student.toolsDigest !== toolsDigest(tools))
+      reject('tools_digest_mismatch', req.no, "The student's tools are not the ones its student block's digest names.");
+    else if (!sameOffer(sent, tools))
+      reject(
+        'tools_digest_mismatch',
+        req.no,
+        'The teacher was sent other tools, or another request_tools menu, than the student would have been.'
+      );
     if (items?.some(pictured)) reject('image_dependent', req.no, 'The request shows pictures, whose bytes were not recorded.');
 
     const reply = response && isObj(response.record.reply) ? response.record.reply : null;
@@ -667,7 +713,7 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
       else if (stopReason === 'tool_use' && !calls.length)
         reject('unfinished_reply', response.no, 'The reply stopped for tool calls but made none.');
 
-      // Each call against the tools this request offered, as the student would be held to them.
+      // Each call against the tools the student would have been offered, as it would be held to them.
       const offered = new Map((tools ?? []).map((t) => [t.name, t]));
       const ids = new Set<string>();
       for (const c of calls) {
@@ -675,7 +721,8 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
         ids.add(c.id);
         const tool = offered.get(c.name);
         if (!tool) {
-          reject('invalid_tool_call', response.no, `${c.name} is not a tool the request offered.`, c.id);
+          // Without the student's tools, already rejected above, no call can be weighed against them.
+          if (tools) reject('invalid_tool_call', response.no, `${c.name} is not a tool the student was offered.`, c.id);
           continue;
         }
         let args: unknown;
@@ -786,8 +833,13 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
         target: 'siteorigin',
         toolMode: str(teacher.toolMode) ?? '',
         focused: teacher.focused === true,
-        groups: Array.isArray(teacher.groups) ? teacher.groups.filter((g): g is string => typeof g === 'string') : [],
-        toolsDigest: str(teacher.toolsDigest) ?? '',
+        groups: strings(teacher.groups),
+        toolsDigest: str(student.toolsDigest) ?? '',
+        teacherToolsDigest: str(teacher.toolsDigest) ?? '',
+        wordsOpenedGroups: strings(teacher.wordsOpenedGroups),
+        branchGroups: strings(teacher.branchGroups),
+        requestedGroups: strings(teacher.requestedGroups),
+        initialMenu: strings(teacher.initialMenu),
         outcome,
         stopReason,
         repaired: repairReasons.length > 0,
