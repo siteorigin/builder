@@ -91,6 +91,12 @@ export interface DeployRequest {
    * adapters ignore it.
    */
   netlifyForms?: true;
+  /**
+   * The static website carries the handler of its built-in forms, written for this host (pages-form-worker.ts, #5509):
+   * on Cloudflare Pages its `_worker.js`, with the password check while `passwordGate`, and a `_routes.json` without
+   * it, go live with it. Other adapters ignore it.
+   */
+  pagesForms?: true;
   /** Said with the publish's outcome, whatever it is: something the author has to do at the host. */
   warn?(message: string): void;
   /**

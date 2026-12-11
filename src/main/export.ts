@@ -4564,7 +4564,7 @@ function cpanelNote(base: string): string {
 }
 
 /** The files at the top of a built website that are read only at the root of what the host publishes, or of the domain (#2291). */
-const ROOT_ONLY_FILES = ['_headers', '_redirects', '_worker.js', VERCEL_CONFIG_FILE, 'robots.txt'];
+const ROOT_ONLY_FILES = ['_headers', '_redirects', '_worker.js', '_routes.json', VERCEL_CONFIG_FILE, 'robots.txt'];
 
 /** Which of the files read only at a root (ROOT_ONLY_FILES) the website built in `out` has, for notFoundHostNote. */
 export function rootOnlyFiles(out: string): string[] {
@@ -4591,12 +4591,16 @@ function rootPlacementNote(base: string, files: string[]): string {
     parts.push(
       `Vercel reads vercel.json only at the root of what you deploy: when the website goes into ${base}/ there, put the file at that root, or add its headers and redirects to the vercel.json already there (${named}).`
     );
-  // A password-protected website's check (#2619) runs only from the root of what Cloudflare Pages publishes, and a
-  // project runs one: it can't be merged with another.
-  if (files.includes('_worker.js'))
+  // A password-protected website's check (#2619), or its built-in forms' handler with its routes (#5509), runs only
+  // from the root of what Cloudflare Pages publishes, and a project runs one: it can't be merged with another.
+  if (files.includes('_worker.js')) {
+    const routes = files.includes('_routes.json');
     parts.push(
-      `Cloudflare Pages runs _worker.js, the password check, only from the root of what it publishes, and only one: when the website goes into ${base}/ there, move it up to that root, where no other _worker.js may be.`
+      routes
+        ? `Cloudflare Pages runs _worker.js, the site’s form handler, by _routes.json, and reads both only from the root of what it publishes, and only one of each: when the website goes into ${base}/ there, move them up to that root, where no other _worker.js or _routes.json may be.`
+        : `Cloudflare Pages runs _worker.js, the password check, only from the root of what it publishes, and only one: when the website goes into ${base}/ there, move it up to that root, where no other _worker.js may be.`
     );
+  }
   if (files.includes('robots.txt'))
     parts.push(
       `Crawlers read robots.txt only at the root of the domain (/robots.txt): put it there, or merge its lines into the domain’s own robots.txt and give each crawler group the domain’s own rules for that crawler too.`

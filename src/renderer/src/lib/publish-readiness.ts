@@ -13,7 +13,7 @@ import {
   searchSocketNote,
   websiteFormNotes
 } from '@pipeline/validate';
-import { hostFormNotes, withHostFormNotes } from '@pipeline/website-forms';
+import { hostFormNotes, pagesRunsForms, withHostFormNotes } from '@pipeline/website-forms';
 import { isRuleOff } from '@shared/health-rules';
 import type { HostingProviderId } from '@shared/hosting';
 import { holdingMode, type HoldingMode } from '@shared/site-visibility';
@@ -64,7 +64,10 @@ export function websiteReadiness(state: ProjectState, today: string, host?: Host
     held,
     draftsStopWebsite: !held && plan.draftLinks.length > 0,
     formNotes: host
-      ? withHostFormNotes(websiteFormNotes(state, { ruled: true }), hostFormNotes(state, host))
+      ? withHostFormNotes(
+          websiteFormNotes(state, { ruled: true, pagesForms: pagesRunsForms(host, state.site) }),
+          hostFormNotes(state, host)
+        )
       : websiteFormNotes(state, { ruled: true }),
     searchNote: searchSocketNote(state),
     samples: off('SAMPLE_CONTACT') ? [] : sampleGroups(state),

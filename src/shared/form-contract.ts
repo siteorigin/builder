@@ -173,6 +173,8 @@ interface EndpointReach {
   node: boolean;
   /** The form's code sends with the site's built-in form handler (sendsToBuiltIn). */
   builtin?: boolean;
+  /** The static website goes to Cloudflare Pages, which runs the built-in form handler for it (#5509). */
+  pages?: boolean;
 }
 
 /**
@@ -183,8 +185,9 @@ export function formConnected(props: Record<string, unknown>, reach: EndpointRea
   const provider = String(props.provider ?? 'endpoint');
   if (provider === 'netlify') return !!String(props.formName ?? '').trim();
   if (provider === 'web3forms') return !!String(props.accessKey ?? '').trim();
-  // The handler is the website's own: there while the site runs on a server, for a form whose code sends to it.
-  if (provider === 'builtin') return !!reach.builtin && reach.node;
+  // The handler is the website's own: there while the site runs on a server, or goes to Cloudflare Pages as a static
+  // website (#5509), for a form whose code sends to it.
+  if (provider === 'builtin') return !!reach.builtin && (reach.node || !!reach.pages);
   if (provider !== 'endpoint') return false;
   if (reach.project && reach.node && projectEndpointPath(props.endpoint)) return true;
   return isHttpsEndpoint(props.endpoint);
@@ -244,10 +247,10 @@ export const FORM_SERVICES: Record<
   builtin: {
     prop: 'formName',
     setup:
-      'Messages go to the site’s own server, which emails each one to you or passes it on to a webhook, with no form service account. On the host where the site runs, set SITEORIGIN_FORM_EMAIL_TO, SITEORIGIN_FORM_EMAIL_FROM and SITEORIGIN_FORM_RESEND_API_KEY to email them through Resend, or SITEORIGIN_FORM_WEBHOOK_URL to send them to a webhook. The form’s name below heads each message.',
+      'Messages go to the site’s own server, or a static website’s worker on Cloudflare Pages, which emails each one to you or passes it on to a webhook, with no form service account. On the host where the site runs (for Cloudflare Pages, under Variables and Secrets in the Pages project’s settings), set SITEORIGIN_FORM_EMAIL_TO, SITEORIGIN_FORM_EMAIL_FROM and SITEORIGIN_FORM_RESEND_API_KEY to email them through Resend, or SITEORIGIN_FORM_WEBHOOK_URL to send them to a webhook. The form’s name below heads each message.',
     links: [{ name: 'Resend', url: 'https://resend.com' }],
     missing:
-      'The built-in form handler runs on the site’s server: Publish to web publishes the site with one by itself, and an export as a Node.js server needs Site with server under Deployment in Site settings. Or choose a form service.'
+      'The built-in form handler runs on the site’s server, or on Cloudflare Pages: Publish to web publishes the site with a server by itself, an export as a Node.js server needs Site with server under Deployment in Site settings, and a static website exported for Cloudflare Pages runs it there. Or choose a form service.'
   }
 };
 
@@ -275,13 +278,18 @@ export const PROJECT_ENDPOINT_WORDS = {
 export const PROJECT_ENDPOINT_STATIC =
   'Only a site with a server runs the site’s own API endpoints, such as /api/contact: Publish to web publishes the site with one by itself, and an export as a Node.js server needs Site with server under Deployment in Site settings. Or use the HTTPS endpoint your form service gives you.';
 
-/** The site a form is placed in, as far as its sending goes: how the site is deployed, and its Public URL. */
-export type FormSite = Pick<SiteDoc, 'deployTarget' | 'baseUrl'>;
+/**
+ * The site a form is placed in, as far as its sending goes: how the site is deployed, and its Public URL. `pagesForms`
+ * says a static website goes to Cloudflare Pages, which runs its built-in form handler (#5509): never kept with the
+ * site, only said by what knows where it goes (a publish, an export for Pages).
+ */
+export type FormSite = Pick<SiteDoc, 'deployTarget' | 'baseUrl'> & { pagesForms?: boolean };
 
 const reachOf = (def: ComponentDefinition, site: FormSite): EndpointReach => ({
   project: sendsToProjectEndpoints(def),
   node: runsOnNode(site),
-  builtin: sendsToBuiltIn(def)
+  builtin: sendsToBuiltIn(def),
+  pages: !runsOnNode(site) && site.pagesForms === true
 });
 
 /** A service's words for this form on this site: the endpoint's mention the site's own API endpoints where they work. */
@@ -353,7 +361,7 @@ export function formConnectionProblem(def: ComponentDefinition, props: Record<st
 /** Why a form with the built-in service chosen can't send with it, or undefined once it can. */
 function builtinProblem(def: ComponentDefinition, props: Record<string, unknown>, reach: EndpointReach): string | undefined {
   if (!reach.builtin) return BUILTIN_FORM_WORDS.unsupported;
-  if (!reach.node) return FORM_SERVICES.builtin.missing;
+  if (!reach.node && !reach.pages) return FORM_SERVICES.builtin.missing;
   return asksForFile(def, props) ? BUILTIN_FORM_WORDS.files : undefined;
 }
 

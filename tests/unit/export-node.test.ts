@@ -177,6 +177,9 @@ const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
 const { applyOperations } = await import('@pipeline/apply');
 const { hashSitePassword } = await import('@shared/site-visibility');
+const { installComponent, makeInstance } = await import('@engine/install');
+const { withBuiltin } = await import('./helpers/builtin-form');
+const { builtinFormRuntimeJs, isPagesFormWorker, pagesFormRoutesJson } = await import('@generator/builtin-forms');
 type PageCheck = import('../../src/main/page-check').PageCheck;
 
 /** A website export for Cloudflare Pages, which carries its password check (#3101). */
@@ -217,6 +220,8 @@ async function site(
     password?: string;
     /** A button on Home that calls this route of the site's API when clicked (#5392). */
     calls?: string;
+    /** A contact form on Home that sends with the site's built-in form handler (#5503, #5509). */
+    builtinForm?: boolean;
   } = {}
 ) {
   const dir = temp('project');
@@ -239,6 +244,14 @@ async function site(
       { type: 'node.insert', owner, primitive: 'button', newNodeId: 'n_check', text: 'Check stock' },
       { type: 'node.setContent', owner, nodeId: 'n_check', field: 'clickAction', value: { kind: 'api', route: opts.calls } }
     ] as EditOperation[]).state;
+  }
+  if (opts.builtinForm) {
+    const id = installComponent(state, 'contact.form');
+    state.components[id] = { ...withBuiltin(state.components[id]), id };
+    const node = makeInstance(state.components[id], { provider: 'builtin', formName: 'contact' });
+    const home = state.pages[state.site.homePageId];
+    home.nodes[node.id] = node;
+    home.rootIds.push(node.id);
   }
   await (await ProjectSession.create(dir, state)).close();
   if (opts.manifest) writeFileSync(join(dir, 'package.json'), opts.manifest);
@@ -551,7 +564,7 @@ describe('a Node.js server that is Password protected (#2618)', () => {
     writeFileSync(join(dest, PAGES_GATE_FILE), `${gate}// edited\n`);
     expect(await c.buildStaticTo(dest)).toMatchObject({
       ok: false,
-      message: expect.stringContaining(`still holds the password check exported for Cloudflare Pages (${PAGES_GATE_FILE})`)
+      message: expect.stringContaining(`still holds the ${PAGES_GATE_FILE} exported for Cloudflare Pages, changed since`)
     });
     expect(readFileSync(join(dest, PAGES_GATE_FILE), 'utf8')).toBe(`${gate}// edited\n`);
     // As it was exported, the check goes, with the password's hash and the session key it holds.
@@ -597,6 +610,72 @@ describe('a Password protected static website exported for any host (#2620, #310
     expect(await c.buildStaticTo(join(temp('out'), 'unset'))).toMatchObject({ ok: true });
     // Updated in place as any website folder is: no server is expected there.
     expect(await c.buildStaticTo(dest)).toMatchObject({ ok: true, message: expect.stringContaining('Updated the website folder') });
+  });
+});
+
+describe('a static website with built-in forms exported for Cloudflare Pages (#5509)', () => {
+  const ACTION = 'src/lib/siteorigin/runtime/builtin-form.js';
+
+  it('goes with the handler its forms send to and the routes that run it there, and without them for any other host', async () => {
+    const { c, dir } = await site('static', { builtinForm: true });
+    const dest = join(temp('out'), 'site');
+    const r = await c.buildStaticTo(dest, 'folder', undefined, undefined, PAGES);
+    expect(r).toMatchObject({ ok: true });
+    expect(isPagesFormWorker(readFileSync(join(dest, PAGES_GATE_FILE), 'utf8'))).toBe(true);
+    expect(readFileSync(join(dest, '_routes.json'), 'utf8')).toBe(pagesFormRoutesJson(''));
+    const said = r.notes!.map((n) => n.message).join('\n');
+    expect(said).toContain('Variables and Secrets');
+    expect(said).toContain('upload the whole folder to a Pages project');
+    expect(said).not.toContain('not connected to a form service');
+    // The project's own copy of the form still sends nowhere: it has no server, and goes nowhere by itself.
+    expect(readFileSync(join(dir, ACTION), 'utf8')).toBe(builtinFormRuntimeJs(false));
+    // Exported for Cloudflare Pages again, the folder is updated in place; for any other host, both go.
+    expect(await c.buildStaticTo(dest, 'folder', undefined, undefined, PAGES)).toMatchObject({
+      ok: true,
+      message: expect.stringContaining('Updated the website folder')
+    });
+    const other = await c.buildStaticTo(dest);
+    expect(other).toMatchObject({ ok: true, message: expect.stringContaining('Updated the website folder') });
+    expect(existsSync(join(dest, PAGES_GATE_FILE))).toBe(false);
+    expect(existsSync(join(dest, '_routes.json'))).toBe(false);
+    expect(other.notes!.map((n) => n.message).join('\n')).toContain('not connected to a form service');
+  });
+
+  it('never updates a folder whose routes would send pages around a password check added since', async () => {
+    const { c } = await site('static', { builtinForm: true });
+    const dest = join(temp('out'), 'site');
+    expect(await c.buildStaticTo(dest, 'folder', undefined, undefined, PAGES)).toMatchObject({ ok: true });
+    expect(
+      (await c.apply({ operations: [{ type: 'site.update', visibility: 'password', password: await hashSitePassword('harbour-pass') }] }))
+        .ok
+    ).toBe(true);
+    expect(await c.buildStaticTo(dest, 'folder', undefined, undefined, PAGES)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('this folder holds _routes.json')
+    });
+    expect(isPagesFormWorker(readFileSync(join(dest, PAGES_GATE_FILE), 'utf8'))).toBe(true);
+    // A new folder takes it: the check, with the handler inside it, and no routes around it.
+    const fresh = join(temp('out'), 'site');
+    expect(await c.buildStaticTo(fresh, 'folder', undefined, undefined, PAGES)).toMatchObject({ ok: true });
+    const gate = readFileSync(join(fresh, PAGES_GATE_FILE), 'utf8');
+    expect(isWorkerGate(gate)).toBe(true);
+    expect(gate).toContain('const FORM_PATH = "/api/siteorigin/forms";');
+    expect(existsSync(join(fresh, '_routes.json'))).toBe(false);
+  });
+
+  it('refuses a website with a _worker.js of its own, delivering nothing', async () => {
+    const { c, dir } = await site('static', { builtinForm: true });
+    mkdirSync(join(dir, 'static'), { recursive: true });
+    writeFileSync(
+      join(dir, 'static/_worker.js'),
+      "// Written by SiteOrigin Builder: the site's built-in forms send to this worker on Cloudflare Pages.\n"
+    );
+    const dest = join(temp('out'), 'site');
+    expect(await c.buildStaticTo(dest, 'folder', undefined, undefined, PAGES)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('has its own _worker.js (in static/)')
+    });
+    expect(existsSync(dest)).toBe(false);
   });
 });
 

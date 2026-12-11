@@ -56,7 +56,9 @@ const env = vi.hoisted(() => ({
   duringBuild: null as null | ((signal?: AbortSignal) => Promise<void>),
   builds: 0,
   /** What each build was asked for, in order. */
-  asked: [] as unknown[]
+  asked: [] as unknown[],
+  /** The copy the last build was made from, while it is built. */
+  buildDir: ''
 }));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
@@ -83,6 +85,7 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
   buildProject: async (dir: string, signal?: AbortSignal, options?: unknown) => {
     env.builds++;
     env.asked.push(options);
+    env.buildDir = dir;
     await env.duringBuild?.(signal);
     if (signal?.aborted) return { ok: false, cancelled: true, error: 'The build was called off.', logs: [], exited: true };
     const out = join(dir, 'build');
@@ -138,6 +141,8 @@ const CF_SCOPES = ['account-settings.read', 'offline_access', 'page.write', 'wor
 const { fakeCloudflare } = await import('./fake-cloudflare');
 const { hashSitePassword } = await import('@shared/site-visibility');
 const { isWorkerGate } = await import('../../src/main/password-gate-worker');
+const { builtinFormRuntimeJs, isPagesFormWorker, pagesFormRoutesJson } = await import('@generator/builtin-forms');
+const { withBuiltin } = await import('./helpers/builtin-form');
 type HostingProgress = import('@shared/hosting').HostingProgress;
 type HostingPublishMode = import('@shared/hosting').HostingPublishMode;
 type StagedServerBuild = import('../../src/main/hosting/provider').StagedServerBuild;
@@ -203,10 +208,11 @@ const holds = (dir: string, needle: string) => filesIn(dir).filter((f) => readFi
  * under a sub-path, `redirect` keeps an old address working (/old/ to /contact/), and `form` puts a contact form on
  * Contact, posting to an endpoint.
  */
-async function site(opts: { node?: boolean; base?: string; redirect?: boolean; form?: boolean; password?: string } = {}) {
+type SiteOptions = { node?: boolean; base?: string; redirect?: boolean; form?: boolean; password?: string; builtinForm?: boolean };
+async function site(opts: SiteOptions = {}) {
   return open(await created(`site ${JSON.stringify(opts)}`, () => siteState(opts)));
 }
-async function siteState(opts: { node?: boolean; base?: string; redirect?: boolean; form?: boolean; password?: string }) {
+async function siteState(opts: SiteOptions) {
   let state = createStarterState('business', 'Bookshop', false);
   state.site.baseUrl = `https://books.example${opts.base ?? ''}`;
   if (opts.node) state.site.deployTarget = 'node';
@@ -221,6 +227,15 @@ async function siteState(opts: { node?: boolean; base?: string; redirect?: boole
       provider: 'endpoint',
       endpoint: 'https://forms.example.com/f/one'
     });
+    contact.nodes[node.id] = node;
+    contact.rootIds.push(node.id);
+  }
+  // A contact form that sends with the site's built-in form handler (#5503), as builder-themes will write it.
+  if (opts.builtinForm) {
+    const contact = Object.values(state.pages).find((p) => p.route === '/contact/')!;
+    const id = installComponent(state, 'contact.form');
+    state.components[id] = { ...withBuiltin(state.components[id]), id };
+    const node = makeInstance(state.components[id], { provider: 'builtin', formName: 'contact' });
     contact.nodes[node.id] = node;
     contact.rootIds.push(node.id);
   }
@@ -2721,6 +2736,87 @@ describe('publishing a password-protected website to Cloudflare Pages (#2619)', 
       message: expect.stringContaining('only Netlify’s own protection can check a password for this website, so nothing was published')
     });
     expect(host.deploys).toEqual([]);
+  });
+});
+
+describe('publishing a static website’s built-in forms to Cloudflare Pages (#5509)', () => {
+  const CF_TOKEN = 'cfut_Q7m2Xv9Lk4Rb8Nw3Hc6Tz1Jp5Fd0Gs8Ya';
+  const ACCOUNT = '9a7806061c88ada191ed06f989cc3dac';
+  const ACTION = 'src/lib/siteorigin/runtime/builtin-form.js';
+
+  /** A static site of a developer's choice, with a built-in contact form, bound to a Pages project at the fake Cloudflare. */
+  async function formsOnPages(password?: string) {
+    const cf = fakeCloudflare({ token: CF_TOKEN });
+    cf.accounts.push({ id: ACCOUNT, name: 'Bookshop Ltd' });
+    cf.projects.set(ACCOUNT, [{ name: 'bookshop', subdomain: 'bookshop-7qx.pages.dev' }]);
+    vi.stubGlobal('fetch', cf.fetch);
+    const at = await site({ builtinForm: true, ...(password ? { password } : {}) });
+    const fresh = new Controller(() => null);
+    controllers.push(fresh);
+    at.c.hostingProviders = { cloudflare: fresh.hostingProviders.cloudflare! };
+    // Live, the worker that was deployed answers every request, in front of the files.
+    const live = async (url: string, init?: RequestInit) => {
+      const file = join(temp('pages-worker'), 'worker.mjs');
+      writeFileSync(file, cf.deployments.at(-1)!.worker!.modules['_worker.js'].text);
+      const worker = (await import(pathToFileURL(file).href)) as { default: { fetch: (r: Request, env: unknown) => Promise<Response> } };
+      const files = { fetch: async () => new Response('<h1>Home</h1>', { headers: { 'content-type': 'text/html' } }) };
+      return worker.default.fetch(new Request(url, init), { ASSETS: files });
+    };
+    at.c.hostingSmoke = { fetch: live as typeof fetch, budgetMs: 0, backoffMs: [0] };
+    expect((await at.c.apply({ operations: [{ type: 'site.update', deployTarget: 'static' }] })).ok).toBe(true);
+    await updateSettings({ developerMode: true });
+    expect(await at.c.hostingConnect('cloudflare', CF_TOKEN)).toMatchObject({ ok: true });
+    const set = await at.c.hostingSetBinding({
+      provider: 'cloudflare',
+      accountId: ACCOUNT,
+      kind: 'pages',
+      siteId: 'bookshop',
+      siteName: 'bookshop',
+      mode: 'static'
+    });
+    if (!set.ok || !set.binding) throw new Error('not bound');
+    // The form's action as the copy is built: the handler's address.
+    const actions: string[] = [];
+    env.duringBuild = async () => void actions.push(readFileSync(join(env.buildDir, ACTION), 'utf8'));
+    return { ...at, cf, actions };
+  }
+
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    await updateSettings({ developerMode: false });
+  });
+
+  it('builds the forms to send to the handler, and deploys it with routes that send only its address to it', async () => {
+    const { c, cf, actions, dir } = await formsOnPages();
+    // The project itself has no server, so its own copy of the form sends nowhere.
+    expect(readFileSync(join(dir, ACTION), 'utf8')).toBe(builtinFormRuntimeJs(false));
+    const r = await publish(c, 'cf-forms');
+    if (!r.ok) throw new Error(r.message);
+    expect(actions).toEqual([builtinFormRuntimeJs(true)]);
+    const [deployed] = cf.deployments;
+    expect(isPagesFormWorker(deployed.worker!.modules['_worker.js'].text)).toBe(true);
+    expect(deployed.parts['_routes.json']).toBe(pagesFormRoutesJson(''));
+    expect(Object.keys(deployed.manifest)).not.toContain('/_worker.js');
+    expect(Object.keys(deployed.manifest)).not.toContain('/_routes.json');
+    // The project is left as it was: Pages runs the worker for the handler's address alone.
+    expect(cf.projects.get(ACCOUNT)![0].failOpen).not.toBe(false);
+    // Where messages go is the Pages project's to say, and the form is not said to send nowhere.
+    const said = (r.notes ?? []).map((n) => n.message).join('\n');
+    expect(said).toContain('Variables and Secrets');
+    expect(said).not.toContain('not connected to a form service');
+    expect(readFileSync(join(dir, ACTION), 'utf8')).toBe(builtinFormRuntimeJs(false));
+  });
+
+  it('puts the handler inside a protected website’s password check, with no routes around it', async () => {
+    const { c, cf } = await formsOnPages('harbour-pass');
+    const r = await publish(c, 'cf-forms-locked');
+    if (!r.ok) throw new Error(r.message);
+    const [deployed] = cf.deployments;
+    const gate = deployed.worker!.modules['_worker.js'].text;
+    expect(isWorkerGate(gate)).toBe(true);
+    expect(gate).toContain('const FORM_PATH = "/api/siteorigin/forms";');
+    expect(deployed.fields).not.toContain('_routes.json');
+    expect(cf.projects.get(ACCOUNT)![0].failOpen).toBe(false);
   });
 });
 

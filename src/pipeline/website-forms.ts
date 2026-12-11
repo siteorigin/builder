@@ -6,7 +6,7 @@
 import type { ExportNote } from '@shared/api';
 import { siteEntries } from '@shared/collections';
 import { archivePages, isIndexArchive } from '@shared/archives';
-import { formNoun, formUnsendable, netlifyFormName, readsFormServices, sendsToBuiltIn } from '@shared/form-contract';
+import { formNoun, formUnsendable, netlifyFormName, readsFormServices, sendsToBuiltIn, type FormSite } from '@shared/form-contract';
 import { runsOnNode } from '@shared/deploy-target';
 import { pagesShowing } from '@shared/page-shell';
 import { HOSTING_PROVIDER_LABELS, isHostingProvider, type HostingFormPage, type HostingFormTest } from '@shared/hosting';
@@ -134,8 +134,16 @@ export function hostInSentence(provider: string): string {
 }
 
 /**
+ * Whether a static website (`site`) published to `provider` runs its built-in form handler there: a static website
+ * published to Cloudflare goes to a Pages project, which runs it as the website's worker (#5509).
+ */
+export const pagesRunsForms = (provider: string | null | undefined, site: Pick<ProjectState['site'], 'deployTarget'>): boolean =>
+  provider === 'cloudflare' && !runsOnNode(site);
+
+/**
  * Whether a form's service can't take its messages on `provider`: Netlify Forms anywhere but Netlify, and the site's
- * built-in form handler (#5503) on a static website (`site`), which has no server to run it.
+ * built-in form handler (#5503) on a static website (`site`), which has no server to run it, unless it goes to
+ * Cloudflare Pages, which runs the handler for it (#5509).
  */
 export function sendsNowhereOn(
   f: Pick<WebsiteForm, 'def' | 'props'>,
@@ -143,7 +151,7 @@ export function sendsNowhereOn(
   site?: Pick<ProjectState['site'], 'deployTarget'>
 ): boolean {
   if (!provider) return false;
-  if (serviceOf(f) === 'builtin') return !!site && !runsOnNode(site) && sendsToBuiltIn(f.def);
+  if (serviceOf(f) === 'builtin') return !!site && !runsOnNode(site) && !pagesRunsForms(provider, site) && sendsToBuiltIn(f.def);
   return provider !== 'netlify' && serviceOf(f) === 'netlify';
 }
 
@@ -179,8 +187,8 @@ export function formServiceHostWarning(
 /**
  * The website's forms whose service can't work on the host it is published to (`provider`, the project's target), as
  * notes leading to each form's choice of service. Netlify Forms takes messages only for a site Netlify serves: on any
- * other host its form sends nowhere. The site's built-in form handler runs only on a site with a server: a static
- * website, wherever it is published, has none. None without a target. `state` is the project, drafts and all.
+ * other host its form sends nowhere. The site's built-in form handler runs only on a site with a server, or for a
+ * static website on Cloudflare Pages. None without a target. `state` is the project, drafts and all.
  */
 export function hostFormNotes(state: ProjectState, provider: string | null | undefined): ExportNote[] {
   if (!provider) return [];
@@ -240,7 +248,10 @@ const formsToTest = (
 ): WebsiteForm[] =>
   now
     .filter(({ form, print }) => !before || before[form.key] !== print)
-    .filter(({ form }) => !sendsNowhereOn(form, provider, site) && !unsendable(form, site))
+    // Live on Cloudflare Pages, a static website's built-in forms send to the handler it runs there (#5509).
+    .filter(
+      ({ form }) => !sendsNowhereOn(form, provider, site) && !unsendable(form, { ...site, pagesForms: pagesRunsForms(provider, site) })
+    )
     .map(({ form }) => form);
 
 /** The kind of form a test from it is: a signup from a signup form, an inquiry from any other. */
@@ -313,4 +324,4 @@ export function formPageAt(page: FormTestPage, receiptUrl: string, site: Project
  * Whether a form can't send yet (not connected to a service, two fields sent under one name, a question with no
  * choices), as its own `ready` reads it: no test would reach anyone.
  */
-const unsendable = (f: WebsiteForm, site: ProjectState['site']): boolean => !!formUnsendable(f.def, f.props, site);
+const unsendable = (f: WebsiteForm, site: FormSite): boolean => !!formUnsendable(f.def, f.props, site);
