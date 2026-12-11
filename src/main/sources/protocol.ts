@@ -504,23 +504,6 @@ export function pathSigned(url: string): boolean {
  */
 export const PATH_SIGNED_STAND_IN = 'https://airtableusercontent.com/';
 
-/**
- * An Airtable-signed address given whole inside another (a picture service's `?url=`), as it is: up to the parameter's
- * end. The stand-in matches too, and is written as itself.
- */
-const NESTED_PATH_SIGNED = /(?:https?:)?\/\/(?:[A-Za-z0-9-]+\.)*airtableusercontent\.com\/[^&#\s"'<>()[\]{}\\`]*/gi;
-/** The same, percent-encoded once or twice: up to the parameter's end. */
-const ENCODED_PATH_SIGNED =
-  /(?:https?(?:%3A|%253A))?(?:%2F|%252F){2}(?:[A-Za-z0-9-]+\.)*airtableusercontent\.com(?:%2F|%252F|\/)[^&#\s"'<>()[\]{}\\`]*/gi;
-/** Text that may hold an encoded address: two encoded slashes, encoded once or twice. */
-const ENCODED_SLASHES = /%(?:25)?2F%(?:25)?2F/i;
-
-/**
- * Whether text holds an address Airtable signs in its path (pathSigned), anywhere in it and however it is written:
- * what no record's ID may be, its stand-in being every such address's.
- */
-export const pathSignedIn = (text: string): boolean => /(?:\/\/|%2F|\.)airtableusercontent\.com(?:[/:?#]|%2F|%3A|$)/i.test(text);
-
 /** Half a UTF-16 pair with no other half, which encodeURIComponent refuses: written back as the replacement character. */
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
@@ -564,6 +547,26 @@ export function unsignedUrl(url: string, depth = 0): string | null {
   return changed ? `${read.base}${kept.length ? `?${kept.join('')}` : ''}${read.rest}` : null;
 }
 
+/**
+ * An address with each Airtable-signed address given whole as one of its query's values (a picture service's `?url=`,
+ * as it is or encoded) in its stand-in (PATH_SIGNED_STAND_IN), every other part as it was written; or null when it
+ * gives none. Read NESTED_DEPTH addresses deep, as unsignedUrl reads them.
+ */
+function withoutNestedPathSigned(url: string, depth = 0): string | null {
+  const read = signedQuery(url);
+  if (!read || depth >= NESTED_DEPTH) return null;
+  let changed = false;
+  const parts = read.parts.map((p) => {
+    const value = paramValue(p);
+    if (!/^(?:https?:)?\/\//i.test(value)) return p;
+    const inner = pathSigned(value) ? PATH_SIGNED_STAND_IN : withoutNestedPathSigned(value, depth + 1);
+    if (inner === null) return p;
+    changed = true;
+    return `${p.split('=')[0]}=${encodeURIComponent(inner.replace(LONE_SURROGATE, '\uFFFD'))}`;
+  });
+  return changed ? `${read.base}?${parts.map((p, i) => `${read.seps[i]}${p}`).join('')}${read.rest}` : null;
+}
+
 /** A derived picture ID: a tag and the SHA-256 of what names the picture, so it is one length whatever it is made from. */
 export const derivedImageId = (tag: string, parts: readonly unknown[]) =>
   `${tag}:${createHash('sha256').update(JSON.stringify(parts)).digest('hex')}`;
@@ -592,27 +595,30 @@ const WHOLE_ADDRESS = /^(\$image:(?:id:[^:]*:)?)?((?:https?:)?\/\/\S+)$/i;
  * it in its path (PATH_SIGNED_STAND_IN), and what ends a sentence after one left after it. Text that is one address (WHOLE_ADDRESS) loses its signature whole first, then any address inside it.
  */
 export function unsignedText(text: string, paths = true): string {
-  if (!text.includes('//') && !(paths && ENCODED_SLASHES.test(text))) return text;
+  if (!text.includes('//')) return text;
+  // An address Airtable signs in its path has no signature to take out: all of it goes (PATH_SIGNED_STAND_IN), as does
+  // one given inside another, unless `paths` is false (a picture's own ID, which the stand-in would make every such
+  // picture's).
+  const clean = (u: string) => {
+    if (paths && pathSigned(u)) return PATH_SIGNED_STAND_IN;
+    const unsigned = unsignedUrl(u) ?? u;
+    return paths ? (withoutNestedPathSigned(unsigned) ?? unsigned) : unsigned;
+  };
   const whole = WHOLE_ADDRESS.exec(text);
-  // An address Airtable signs in its path has no signature to take out: all of it goes (PATH_SIGNED_STAND_IN), unless
-  // `paths` is false (a picture's own ID, which the stand-in would make every such picture's).
-  const standIn = (u: string) => paths && pathSigned(u);
-  const unsigned = whole ? `${whole[1] ?? ''}${standIn(whole[2]) ? PATH_SIGNED_STAND_IN : (unsignedUrl(whole[2]) ?? whole[2])}` : text;
-  const out = unsigned.replace(URL_IN_TEXT, (found) => {
+  const unsigned = whole ? `${whole[1] ?? ''}${clean(whole[2])}` : text;
+  return unsigned.replace(URL_IN_TEXT, (found) => {
     // The punctuation that ends a sentence after an address is the sentence's, never the address's: read from the end.
     let cut = found.length;
     while (cut > 0 && '.,;:!?'.includes(found[cut - 1])) cut--;
-    const u = found.slice(0, cut);
-    return `${standIn(u) ? PATH_SIGNED_STAND_IN : (unsignedUrl(u) ?? u)}${found.slice(cut)}`;
+    return `${clean(found.slice(0, cut))}${found.slice(cut)}`;
   });
-  if (!paths) return out;
-  // One given inside another address, as it is or encoded once or twice, goes as well.
-  return out
-    .replace(NESTED_PATH_SIGNED, PATH_SIGNED_STAND_IN)
-    .replace(ENCODED_PATH_SIGNED, (m) =>
-      /%25/i.test(m) ? encodeURIComponent(encodeURIComponent(PATH_SIGNED_STAND_IN)) : encodeURIComponent(PATH_SIGNED_STAND_IN)
-    );
 }
+
+/**
+ * Whether text holds an address Airtable signs in its path, whole or inside another (what unsignedText puts its
+ * stand-in in place of): what no record's ID may be, the stand-in being every such address's.
+ */
+export const holdsPathSigned = (text: string): boolean => unsignedText(text) !== unsignedText(text, false);
 
 /**
  * `v` (what a Test or the assistant is shown) with every signed web address in its text and its keys without its

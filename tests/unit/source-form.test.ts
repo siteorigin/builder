@@ -390,6 +390,9 @@ describe('the Connect dialog’s settings', () => {
       baseId: `https://airtable.com/${base}`
     });
     expect(textChange({ ...form, baseId: link.slice(0, -1) }, 'baseId', link)).toEqual({ baseId: link });
+    // Pasted into the table beside another base's ID, it stays as pasted, and the draft says they disagree.
+    const otherBase = { ...form, baseId: 'appOtherBase00000' };
+    expect(textChange(otherBase, 'table', link)).toEqual({ table: link });
     expect(textChange(form, 'baseId', 'app')).toEqual({ baseId: 'app' });
     // Another kind's fields are its own.
     expect(textChange({ ...form, adapter: 'rest' }, 'url', link)).toEqual({ url: link });

@@ -153,7 +153,8 @@ export const airtable: SourceAdapter = {
           !RECORD_ID.test(x.id) ||
           !isPlain(x.fields) ||
           typeof x.createdTime !== 'string' ||
-          !CREATED.test(x.createdTime)
+          !CREATED.test(x.createdTime) ||
+          Number.isNaN(Date.parse(x.createdTime))
         )
           throw new AdapterError('invalid', 'Airtable sent a record that cannot be read');
         // A record read twice means records came or went between pages.

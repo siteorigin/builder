@@ -468,6 +468,9 @@ export function textChange(f: SourceForm, k: keyof SourceForm, value: string): P
   // author's hands while they type.
   const link = value.length - String(f[k] ?? '').length > 1 ? airtableLink(value) : null;
   if (!link?.table) return { [k]: value } as Partial<SourceForm>;
+  // Pasted into the table beside another base's ID, it stays as pasted, for the draft to say the two disagree.
+  const base = k === 'table' && f.baseId.trim() ? airtableSettings(f.baseId, undefined) : null;
+  if (base && !('problem' in base) && base.baseId !== link.baseId) return { [k]: value } as Partial<SourceForm>;
   return { baseId: link.baseId, table: link.table };
 }
 

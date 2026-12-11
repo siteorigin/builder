@@ -42,7 +42,6 @@ import {
   signedImageId,
   textWithoutSignatures,
   pathSigned,
-  pathSignedIn,
   unsignedText,
   unsignedUrl,
   type SourceImageRef,
@@ -674,11 +673,6 @@ export function mapRecord(
     mapping[k] !== undefined ? readPath(item, mapping[k]!) : undefined;
   const id = text(at('externalId'));
   if (!id?.trim()) throw new MappingError(`${where} has no ID at ${mapping.externalId ?? 'the path its ID is read from'}`);
-  // An address Airtable signs anew on every read is no record's ID: each read would be other records.
-  if (pathSignedIn(id))
-    throw new MappingError(
-      `${where}’s ID at ${mapping.externalId ?? 'the path its ID is read from'} is an address Airtable signs anew on every read: read its ID from id`
-    );
   const title = text(at('title'));
   if (!title?.trim()) throw new MappingError(`${where} has no title at ${mapping.title ?? 'the path its title is read from'}`);
   // An ID is never cut short: two records whose IDs began alike would be one entry.

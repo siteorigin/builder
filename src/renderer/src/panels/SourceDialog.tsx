@@ -31,6 +31,7 @@ import { tags as t } from '@lezer/highlight';
 import { Check, KeyRound, Link2, PenLine, Plug, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import type { SourceSampleResult, SourceSettingsDraft } from '@shared/api';
 import type { CollectionDoc, CollectionFieldSchema, ListFieldSchema, SourceDoc } from '@shared/types';
+import { airtableSettings } from '@shared/airtable-source';
 import {
   CONVERTER_FILE,
   SOURCE_ADAPTERS,
@@ -1580,7 +1581,13 @@ export function SourceDialog({
   /** Secrets with a new value typed over the one they have, not kept yet: a Test would sign in with the old one. */
   const unkept = secretNames.filter((n) => typedSecrets.includes(n) && !missingSecrets.includes(n));
   /** The first required setting left empty, by its form key: a Test would only fail without it. */
-  const missingSetting = spec.required.find((k) => Object.hasOwn(form, k) && !String(form[k as keyof SourceForm] ?? '').trim());
+  // An Airtable base and table as the draft takes them (#5365): a link in either names both.
+  const resolved = form.adapter === 'airtable' ? airtableSettings(form.baseId, form.table) : null;
+  const missingSetting = spec.required.find((k) =>
+    resolved && !('problem' in resolved)
+      ? (k === 'baseId' || k === 'table') && resolved[k] === undefined
+      : Object.hasOwn(form, k) && !String(form[k as keyof SourceForm] ?? '').trim()
+  );
   /** What is wrong with the address given, said at its field: a Test would be refused before it asked anything. */
   const unusableAddress = addressProblem(form);
   /** Takes the person to the control a prerequisite names. */
@@ -2710,7 +2717,8 @@ export function SourceDialog({
                   Its ID, starting with tbl, or its name. Each field is read at <code>fields.</code> and its name, such as{' '}
                   <code>fields.Tags</code>, with a dot in a name written <code>%2E</code> (<code>fields.Price%2EUSD</code>). Airtable leaves
                   out a field a record has empty, which is read as nothing, and a checkbox not ticked, read as false. An attachment field is
-                  read as a picture by its first image, such as <code>fields.Photo</code>, and synced pictures are saved in Assets.
+                  read as a picture by its first JPEG, PNG, WebP, GIF or AVIF image, such as <code>fields.Photo</code>, and synced pictures
+                  are saved in Assets.
                 </>
               )}
             </>

@@ -66,7 +66,7 @@ export function airtableTableProblem(v: unknown): string | null {
     HIDDEN.test(v) ||
     v === '.' ||
     v === '..' ||
-    /^https?:\/\//i.test(v)
+    /^https?:/i.test(v)
   )
     return `its table is not a table’s ID or name of up to ${MAX_AIRTABLE_TABLE} characters, such as tblXXXXXXXXXXXXXX or Projects.`;
   return null;

@@ -15,7 +15,7 @@ import { recordHash } from '../../src/main/sources/hash';
 import { mapRecord } from '../../src/main/sources/mapping';
 import {
   PATH_SIGNED_STAND_IN,
-  pathSignedIn,
+  holdsPathSigned,
   unsignedText,
   withoutSignedUrls,
   withoutTextSignatures
@@ -318,19 +318,24 @@ describe('an Airtable table', () => {
     expect(unsignedText(`https://img.example/fit?url=${encodeURIComponent(signed)}&w=200`)).toBe(
       `https://img.example/fit?url=${encodeURIComponent(PATH_SIGNED_STAND_IN)}&w=200`
     );
-    // As it is, encoded twice, and encoded with no address around it.
-    expect(unsignedText(`https://img.example/fit?url=${signed}&w=200`)).toBe(`https://img.example/fit?url=${PATH_SIGNED_STAND_IN}&w=200`);
-    const twice = encodeURIComponent(encodeURIComponent(signed));
-    expect(unsignedText(`https://img.example/fit?u=${twice}&w=1`)).toBe(
-      `https://img.example/fit?u=${encodeURIComponent(encodeURIComponent(PATH_SIGNED_STAND_IN))}&w=1`
+    // As it is, at its port, and among other values, which stay as they were; and a sentence's end stays its own.
+    expect(unsignedText(`https://img.example/fit?url=${signed}&w=200`)).toBe(
+      `https://img.example/fit?url=${encodeURIComponent(PATH_SIGNED_STAND_IN)}&w=200`
     );
-    expect(unsignedText(`file=${encodeURIComponent(signed)}`)).toBe(`file=${encodeURIComponent(PATH_SIGNED_STAND_IN)}`);
+    const ported = signed.replace('.com/', '.com:443/');
+    expect(unsignedText(`see https://img.example/fit?w=1&url=${encodeURIComponent(ported)}!`)).toBe(
+      `see https://img.example/fit?w=1&url=${encodeURIComponent(PATH_SIGNED_STAND_IN)}!`
+    );
+    expect(unsignedText(`See ${signed}!`)).toBe(`See ${PATH_SIGNED_STAND_IN}!`);
+    // An address that only names Airtable's host in its path is its own.
+    const plain = 'https://example.com/archive//airtableusercontent.com/ref?x=1';
+    expect(unsignedText(plain)).toBe(plain);
     // A picture's own ID keeps its address, so two are never one.
     expect(unsignedText(signed, false)).toBe(signed);
-    expect([signed, encodeURIComponent(signed), 'https://x.airtableusercontent.com', 'recAirtable'].map(pathSignedIn)).toEqual([
+    expect([signed, `https://img.example/fit?url=${encodeURIComponent(signed)}`, plain, 'recAirtable'].map(holdsPathSigned)).toEqual([
       true,
       true,
-      true,
+      false,
       false
     ]);
     // Each thumbnail's address is the stand-in in what Airtable sent.
@@ -352,7 +357,8 @@ describe('an Airtable table', () => {
     // A table gone, or the token's access to it, part way through.
     for (const [status, code, words] of [
       [404, 'failed', 'stopped finding the table'],
-      [403, 'auth', 'stopped letting the token read']
+      [403, 'auth', 'stopped letting the token read'],
+      [401, 'auth', 'did not accept the personal access token']
     ] as const) {
       const gone = await airtableApi(
         () => [record(1), record(2), record(3)],
@@ -417,7 +423,7 @@ describe('an Airtable table', () => {
     const api = await airtableApi(() => [1, 2, 3, 4, 5, 6].map((n) => record(n)), 1);
     recordsOf(await run(api.origin));
     expect(api.seen).toHaveLength(6);
-    for (let i = 1; i < api.seen.length; i++) expect(api.seen[i].at - api.seen[i - 1].at).toBeGreaterThanOrEqual(200);
+    for (let i = 1; i < api.seen.length; i++) expect(api.seen[i].at - api.seen[i - 1].at).toBeGreaterThanOrEqual(240);
   });
 });
 
@@ -466,6 +472,8 @@ describe('an Airtable source’s settings', () => {
     expect(airtableSettings(link, other)).toEqual({ problem: 'conflict' });
     expect(airtableSettings('app1', 'Team')).toEqual({ problem: 'base' });
     expect(airtableSettings(BASE, `https://airtable.com/${BASE}`)).toEqual({ problem: 'table' });
+    expect(airtableSettings(link, link)).toEqual({ baseId: BASE, table });
+    expect(airtableTable('https:example.com/table')).toBeNull();
   });
 
   it('is a source the project keeps, shown as the base and table it reads', () => {
