@@ -539,8 +539,8 @@ theme it uses is an installed one, and the catalogue is how themes arrive.
   lock to that release and reopens it (`missingThemeOffer` and `writeAdoptedThemeLock` in
   `src/main/packs/missing-theme.ts`), never silently. A newer release the catalogue offers in place of
   a missing one updates the project the same way once it is downloaded. The command line and the sync script take the newest installed
-  release, as before (`themePinProblem`'s `newer`), and a project's export carries the release it adopted for its sync
-  script when that is not the current one.
+  release, as before (`themePinProblem`'s `newer`), and a project's export gives its sync script the release it adopted
+  as the project's theme (#5351).
 - **First-party features follow the release a section is from (#5352).** A section is read against every first-party
   release of its theme on this computer, loaded or kept (`shippedCandidates` in `src/engine/shipped-copy.ts`), so one
   placed from release N keeps its copy editing, outlines, guest code, `paint` and plain-HTML eligibility after N+1
@@ -550,6 +550,17 @@ theme it uses is an installed one, and the catalogue is how themes arrive.
   definition came from (`themeLock.components[id].theme` and `.digest`), and collection keeps those releases like the
   theme's own (`lockPins` in `src/main/packs/kept-releases.ts`). The export's sync file carries the kept releases the
   project's sections are from (`kept`), with only the sections it uses.
+- **Projects are made from the release they adopted (#5351).** Everything a project takes from its own theme is read
+  from the release it adopted (`siteTheme` and `findSiteTheme` in `src/catalogue/index.ts`), not the newer one
+  installed under the ID: the base stylesheet, the token defaults it doesn't override, its fonts (their `@font-face`
+  rules, preloads and notice, and the files copied into the project, read by that release's digest:
+  `packFileCopies` in `src/generator/tokens.ts`), its motion defaults and contrast pairs, the layout guardrails and
+  element contrast checks, the components placed later (`installComponent`) and what Insert, the Components tab and
+  the assistant offer from its catalogue. Installing a newer release changes nothing in an existing project's output
+  until the project takes it; a project made after the install uses the newer one. Taking a component's update
+  (`theme.refresh`) moves that component only: the theme lock's release stays the one the site is styled with.
+  Listing, installing and offering themes, the missing-theme repair and new projects still read the release loaded
+  under the ID.
 - **Collecting kept releases.** After each load, and whenever the revocations grow, the app works out which kept releases no project needs (`keptReleasesToDrop` in `src/main/packs/kept-releases.ts`). One is needed while the open project or an AI run's checkpoint uses it, or while a project in the recent list records it and its theme is installed (its folder is there, whether or not it loaded this time), unless SiteOrigin withdrew it. A recent project's release is read from its theme lock, or, when its folder can't be read (a drive that isn't connected), from the pin the recent list records for it, kept current while it is open. When a lock doesn't answer within two seconds, or the settings couldn't be read, every kept release counts as recorded that round. A first-party release is also needed while an unsigned theme reuses code that only it brings. A withdrawn release nothing open uses goes at once; any other goes only once it has stayed unneeded for 30 days (`dropUnneededKept` in `src/main/packs/install-recovery.ts`, which records when each was first found unneeded beside it), so a lock that couldn't be read, a load that failed once or a project put right after a crash never costs a project its only copy. Settings → Themes lists each theme once, says which releases it keeps for projects, and Remove deletes the theme with every release kept for it. A theme whose release the open project adopted can still be updated, since that release is kept, unless an AI edit is under way.
 
 ## The theme catalogue index

@@ -309,11 +309,9 @@ export function themePinProblem(
  * and the release the project's theme lock records. Null for a release this copy was built with, or a development
  * release, which no installed release stands in for.
  */
-export function installedThemeRequirement(state: {
-  site: { themeId: string };
-  themeLock?: { theme?: { id: string; version: string } };
-}): { id: string; name: string; version: string } | null {
-  const pack = findTheme(state.site.themeId);
+export function installedThemeRequirement(state: OnTheme): { id: string; name: string; version: string } | null {
+  // Named as the release the project adopted names itself (#5351), not a newer one installed since.
+  const pack = findSiteTheme(state);
   // A development release (#3781) is pinned by no digest, so installing a release of it would not open the project:
   // the README and the export name only installed themes.
   if (pack?.source !== 'user') return null;

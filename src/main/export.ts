@@ -31,7 +31,7 @@ import { declaredDirection, declaredLanguage, pageDirection, pageLanguage, sameL
 import { HOST_TOOL_VERSIONS, type HostToolsHost } from '@shared/starter-packages';
 import { publicUrl } from '@shared/public-url';
 import { BUNDLED_SAMPLE_LICENSE } from '@catalogue/content';
-import { findSiteTheme, findTheme, installedThemeRequirement, listThemes, type ThemePack, siteTheme } from '@catalogue/index';
+import { findSiteTheme, findTheme, installedThemeRequirement, keptReleases, listThemes, type ThemePack, siteTheme } from '@catalogue/index';
 import { shippedReleases } from '@engine/shipped-copy';
 import { codeNeeds } from '@engine/definitions';
 import {
@@ -3227,7 +3227,10 @@ export function isGeneratedReadme(text: string): boolean {
   if (title === undefined) return false;
   // The notices name the site's theme: one written for any installed theme, word for word, is still the app's. An
   // owner's change to them (another licence, say) makes the README theirs.
-  const notices = [...new Set([NOTICE, ...listThemes().flatMap((t) => NOTICE_FILE_VARIANTS.map((f) => themeNotice(t, f)))])];
+  // A release kept beside a newer one is the one a project on it is exported with (#5351), so its notices are too.
+  const notices = [
+    ...new Set([NOTICE, ...[...listThemes(), ...keptReleases()].flatMap((t) => NOTICE_FILE_VARIANTS.map((f) => themeNotice(t, f)))])
+  ];
   // The installed theme it names is whatever the project used when it was written, installed here or not: read back
   // from the section, which is the app's only when it says exactly what the app would for that theme.
   const named = normalized.match(

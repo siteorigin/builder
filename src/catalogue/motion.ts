@@ -6,7 +6,7 @@
  */
 import { siteMotion } from '@shared/motion';
 import type { ProjectState, SiteMotion } from '@shared/types';
-import { findSiteTheme } from './index';
+import { findSiteTheme, findTheme } from './index';
 
 export interface ResolvedSiteMotion {
   motion: SiteMotion;
@@ -18,11 +18,11 @@ export interface ResolvedSiteMotion {
 type OnTheme = Pick<ProjectState, 'site'> & Partial<Pick<ProjectState, 'themeLock'>>;
 
 /**
- * The motion style the site's theme declares, when it is installed and declares one the editor knows: the release the
- * project adopted's (#5351), not a newer one installed since.
+ * The motion style a theme declares, when it is installed and declares one the editor knows: the theme by its ID, or a
+ * site's, as the release the project adopted declares it (#5351), not a newer one installed since.
  */
-export function themeMotion(state: OnTheme): SiteMotion | undefined {
-  return siteMotion({ motion: findSiteTheme(state)?.defaults?.motion });
+export function themeMotion(theme: string | OnTheme): SiteMotion | undefined {
+  return siteMotion({ motion: (typeof theme === 'string' ? findTheme(theme) : findSiteTheme(theme))?.defaults?.motion });
 }
 
 /** The site's motion style and where it comes from, or undefined when neither the site nor its theme has one. */

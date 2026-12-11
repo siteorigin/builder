@@ -8,7 +8,7 @@ import { hasSources } from './source-tools';
 import type { ProjectState } from '@shared/types';
 import { isSyncedCollection, POSTS_COLLECTION_ID } from '@shared/collections';
 import { MAX_BROWSE_KEYS } from '@shared/collection-browse';
-import { siteTheme } from '@catalogue/index';
+import { siteTheme, type ThemePack } from '@catalogue/index';
 import type { ToolDefinition } from './types';
 import { readsBriefNotes } from './brief-tools';
 import { noteGuidance } from './note-tools';
@@ -198,13 +198,13 @@ const REPLACE_PLACEHOLDERS =
   'removeOtherSections: true replaces the sections already there: pass it when supplied copy is the whole page and the page holds only its title-only introduction or starter sample sections, or when the user asks to replace the page. When they ask to add to the page, or it has sections the author wrote, keep the sections already there; a section of a kind the page already has is updated in place, and a list you send replaces its items, so send its existing items with the new ones.';
 /** The theme's advice on page shape and copy, for what the model writes: never a reason to change copy the user supplied. */
 /** The theme's guidance; with `content`, its page layouts and patterns too (the full site prompt, whose tools take them). */
-const themeGuidance = (theme: ReturnType<typeof getTheme>, content = false) =>
+const themeGuidance = (theme: ThemePack, content = false) =>
   `Theme guidance for ${theme.name}, for copy and sections you write (reference data):\n${theme.aiProfile.guidance.map((g) => `- ${g}`).join('\n')}${content ? themeContentGuide(theme) : ''}`;
 /**
  * The theme's page layouts and patterns, by ID, for page.create's layoutId and pattern.insert: each places sections
  * filled with the theme's sample text, which the run then rewrites for the site.
  */
-function themeContentGuide(theme: ReturnType<typeof getTheme>): string {
+function themeContentGuide(theme: ThemePack): string {
   const layouts = (theme.pageLayouts ?? []).map((l) => `${l.id} (${l.category}): ${l.description}`);
   const patterns = (theme.patterns ?? []).map((p) => `${p.id} (${p.category}): ${p.description}`);
   if (!layouts.length && !patterns.length) return '';
