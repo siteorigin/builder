@@ -1784,7 +1784,12 @@ describe('pairSidesOverridden: the sides a spacing pair does not reach', () => {
 
   it('names a side saved beside its pair in the same rule, at every size', () => {
     const over = pairSidesOverridden(own({ base: { paddingBlock: '24px', paddingBlockStart: '32px' } }), 'paddingBlock');
-    expect(over).toEqual({ phone: ['paddingBlockStart'], tablet: ['paddingBlockStart'], desktop: ['paddingBlockStart'] });
+    expect(over).toEqual({
+      phone: ['paddingBlockStart'],
+      tablet: ['paddingBlockStart'],
+      desktop: ['paddingBlockStart'],
+      wide: ['paddingBlockStart']
+    });
   });
 
   it('names both sides, and each pair on its own axis', () => {
@@ -1799,7 +1804,7 @@ describe('pairSidesOverridden: the sides a spacing pair does not reach', () => {
   it('leaves out a size whose own pair beats a side set for all sizes, and names a size whose own side beats the pair', () => {
     expect(
       pairSidesOverridden(own({ base: { paddingBlockStart: '32px', paddingBlock: '8px' }, phone: { paddingBlock: '4px' } }), 'paddingBlock')
-    ).toEqual({ tablet: ['paddingBlockStart'], desktop: ['paddingBlockStart'] });
+    ).toEqual({ tablet: ['paddingBlockStart'], desktop: ['paddingBlockStart'], wide: ['paddingBlockStart'] });
     expect(pairSidesOverridden(own({ base: { paddingBlock: '8px' }, phone: { paddingBlockEnd: '0' } }), 'paddingBlock')).toEqual({
       phone: ['paddingBlockEnd']
     });

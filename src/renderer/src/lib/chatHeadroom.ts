@@ -53,9 +53,9 @@ export const NARROW_OVERHEAD_TOKENS = 4741;
  * About what a small model's request about one selected element the small selection tools cover takes before its
  * message (smallToolsCover): its style tool offers the core properties alone until the run asks for advanced_styles
  * (#5306), down from NARROW_OVERHEAD_TOKENS. Measured as that one was, on an edit of Home's first section with the small
- * native tools, and rounded up (3106 measured).
+ * native tools, and rounded up (3106 measured), and to 3156 (3142 measured) with the Wide screen size (#5384).
  */
-export const SMALL_OVERHEAD_TOKENS = 3120;
+export const SMALL_OVERHEAD_TOKENS = 3156;
 /**
  * What a request with the page tools is charged with the small native set (a window under FOCUSED_WINDOW_TOKENS): a
  * fine-tuned model's page or site request its own reserve, and a general model's This page request in a small window the

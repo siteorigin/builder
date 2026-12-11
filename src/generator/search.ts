@@ -14,6 +14,8 @@
  * or hidden, by its own settings. Old addresses kept for renamed pages and posts
  * only send visitors on, so they are never results; a page found always links to where it is now.
  */
+import { SCREEN_SIZES, responsiveScopesAt } from '@shared/responsive-scopes';
+import { customDisplay } from '@shared/styles';
 import type {
   Collection,
   ComponentDefinition,
@@ -91,11 +93,18 @@ export function searchHidden(page: PageDoc): boolean {
   return !!page.seo?.searchHidden;
 }
 
-const SIZES = ['phone', 'tablet', 'desktop'] as const;
+const SIZES = SCREEN_SIZES;
 
 /** Whether a size's own rule says anything about how the layer displays: a hide or show, an arrangement, or custom CSS. */
 const touchesDisplay = (props: ResponsiveStyles['base']) =>
   !!props && (props.hidden !== undefined || props.layout !== undefined || props.customCss !== undefined);
+
+/**
+ * Whether a size's own rule writes a display of its own: a show, an arrangement, or custom CSS naming display. Other
+ * custom CSS (a colour) leaves a narrower size's hide reaching it in force.
+ */
+const setsDisplay = (props: ResponsiveStyles['base']) =>
+  !!props && (props.hidden !== undefined || props.layout !== undefined || customDisplay(props.customCss) !== undefined);
 
 /**
  * Whether a layer's own styles certainly hide it at every size, in the two ways the generated CSS leaves no doubt:
@@ -105,7 +114,13 @@ const touchesDisplay = (props: ResponsiveStyles['base']) =>
  */
 export function hiddenEverywhere(styles: ResponsiveStyles | undefined): boolean {
   if (!styles) return false;
-  if (SIZES.every((size) => styles[size]?.hidden === true)) return true;
+  // Each size hidden by the last of its sizes' rules to say anything of its display (Desktop's reach a Wide screen).
+  const sizeHides = (size: (typeof SIZES)[number]) =>
+    responsiveScopesAt(size).reduce<boolean | undefined>(
+      (h, s) => (s === 'base' ? h : styles[s]?.hidden === true ? true : setsDisplay(styles[s]) ? false : h),
+      undefined
+    ) === true;
+  if (SIZES.every(sizeHides)) return true;
   const baseCss = styles.base?.customCss;
   return (
     styles.base?.hidden === true &&

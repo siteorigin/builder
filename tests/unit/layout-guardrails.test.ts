@@ -128,7 +128,7 @@ describe('a sticky element inside a container that hides overflow', () => {
     expect(guardrails(clipped({ base: { layout: 'grid', overflow: 'hidden' } }))[0].message).toMatch(/: “Sidebar” is set to stick/);
     let s = clipped({ base: { layout: 'grid', overflow: 'hidden' } });
     s = setStyle(s, 'n_side', 'phone', 'hidden', true);
-    expect(guardrails(s)[0].message).toMatch(/: on tablets and desktops, “Sidebar” is set to stick/);
+    expect(guardrails(s)[0].message).toMatch(/: on tablets, desktops and wide screens, “Sidebar” is set to stick/);
     // Inside a container hidden on every size, it never shows to go wrong.
     s = setStyle(s, 'n_wrap', 'base', 'hidden', true);
     expect(guardrails(s)).toEqual([]);
@@ -299,13 +299,13 @@ describe('a grid child spanning more columns than its grid has', () => {
   it('counts the columns column sizes make', () => {
     const at = (gridTemplate: string, columnSpan: string) =>
       guardrails(bento({ base: { columnSpan } }, { base: { layout: 'grid', gridTemplate } }), SPAN).map((d) =>
-        d.message.match(/: (on [a-z ]+, )?“Feature” spans \d+ columns, but its grid has only (\d+)/)?.slice(1)
+        d.message.match(/: (on [a-z, ]+?, )?“Feature” spans \d+ columns, but its grid has only (\d+)/)?.slice(1)
       );
     // Column sizes for all sizes apply from tablet up, like the span; phones keep their own (here, none).
-    expect(at('16rem 1fr 14rem', '4')).toEqual([['on tablets and desktops, ', '3']]);
+    expect(at('16rem 1fr 14rem', '4')).toEqual([['on tablets, desktops and wide screens, ', '3']]);
     expect(at('16rem 1fr 14rem', '3')).toEqual([]);
     expect(at('repeat(2, 12rem 1fr)', '4')).toEqual([]);
-    expect(at('repeat(2, 12rem 1fr)', '5')).toEqual([['on tablets and desktops, ', '4']]);
+    expect(at('repeat(2, 12rem 1fr)', '5')).toEqual([['on tablets, desktops and wide screens, ', '4']]);
     // As many as fit: how many there are is up to the screen.
     expect(at('auto-fit-md', '6')).toEqual([]);
     expect(at('repeat(auto-fill, minmax(10rem, 1fr))', '6')).toEqual([]);
@@ -364,7 +364,7 @@ describe('a grid child spanning more columns than its grid has', () => {
     const [d, ...rest] = guardrails(s);
     expect(rest).toEqual([]);
     expect(d).toMatchObject({ code: SPAN, nodeId: 'n_feature' });
-    expect(d.message).toMatch(/: on tablets and desktops, “Feature” spans 3 columns, but its grid has only 2 columns/);
+    expect(d.message).toMatch(/: on tablets, desktops and wide screens, “Feature” spans 3 columns, but its grid has only 2 columns/);
 
     // A section placed in an authored grid, spanning through its own change to its root.
     const t = fresh();
@@ -567,12 +567,12 @@ describe('an absolutely positioned element with nothing positioned around it', (
     // Normal is no position at all.
     expect(guardrails(loose(undefined, { base: { position: 'static' } })).map((d) => d.nodeId)).toEqual(['n_badge']);
     expect(guardrails(loose({ base: { layout: 'stack' }, tablet: { position: 'relative' } }))[0].message).toMatch(
-      /: on phones and desktops, “Badge” is positioned absolutely/
+      /: on phones, desktops and wide screens, “Badge” is positioned absolutely/
     );
     // Hidden on phones, it is placed nowhere there.
     let s = loose({ base: { layout: 'stack' }, tablet: { position: 'relative' } });
     s = setStyle(s, 'n_badge', 'phone', 'hidden', true);
-    expect(guardrails(s)[0].message).toMatch(/: on desktops, “Badge” is positioned absolutely/);
+    expect(guardrails(s)[0].message).toMatch(/: on desktops and wide screens, “Badge” is positioned absolutely/);
   });
 
   it('is anchored by a shift, scale, turn or blur on a container, even one that changes nothing', () => {
@@ -862,7 +862,7 @@ describe('a grid child starting where its columns run out (#1136)', () => {
 
   it('is a warning when its start and span pass the last column, and not when they end on it', () => {
     expect(at({ desktop: { columnStart: '3', columnSpan: '2' } })).toEqual([
-      'on desktops, “Card” starts on line 3 and spans 2 columns, but its grid has only 3 columns, so the grid adds a column of its own to fit it, squeezing the others. Lower its Column start or Column span, or give the grid more columns.'
+      'on desktops and wide screens, “Card” starts on line 3 and spans 2 columns, but its grid has only 3 columns, so the grid adds a column of its own to fit it, squeezing the others. Lower its Column start or Column span, or give the grid more columns.'
     ]);
     expect(at({ desktop: { columnStart: '2', columnSpan: '2' } })).toEqual([]);
     expect(at({ desktop: { columnStart: '3' } })).toEqual([]);

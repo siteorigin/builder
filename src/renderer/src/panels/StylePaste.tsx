@@ -16,7 +16,14 @@ import {
 import type { ProjectSnapshot } from '@shared/api';
 import type { ElementRef, StyleValue, TokenDef } from '@shared/types';
 import { STYLE_PROP_MAP, cssRivals } from '@shared/styles';
-import { RESPONSIVE_SCOPES, SCOPE_LABELS } from '@shared/responsive-scopes';
+import {
+  RESPONSIVE_SCOPES,
+  SCOPE_LABELS,
+  SCREEN_SIZES,
+  responsiveScopesAt,
+  scopeAppliesAt,
+  type ResponsiveScope
+} from '@shared/responsive-scopes';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { ChoiceField, Modal, type MenuItem } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
@@ -59,6 +66,10 @@ export function copyStyle(ref: ElementRef) {
   const what = parts.length ? `${copy.label} and its ${listJoin(parts)}` : copy.label;
   toast(`Copied the style of ${what}. Select another section, part or element and choose Paste style.`, 'info');
 }
+
+/** The narrower sizes whose rules reach a size: Desktop's, at Wide. */
+const narrowerReaching = (size: ResponsiveScope) =>
+  size === 'base' || isContainerScope(size) ? [] : responsiveScopesAt(size).filter((s) => s !== 'base' && s !== size);
 
 const listJoin = (items: string[]) =>
   items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
@@ -420,6 +431,8 @@ export function PasteStyleModal({ targets, label, opening }: { targets: ElementR
       const now = (sz: PasteRow['changes'][number]['scope'], property = r.property) => at?.styles?.[styleScopeKey(sz, state)]?.[property];
       const all = now('base');
       if (all === undefined || CONTAINER_SCOPES.some((c) => now(c) !== undefined)) return undefined;
+      // A narrower size's own value reaching this one (Desktop's, on a Wide screen) shows there instead.
+      if (narrowerReaching(size).some((s) => now(s) !== undefined)) return undefined;
       return cssRivals(r.property).some((rv) => now(size, rv) !== undefined) ||
         !allSizesReach(r.property, all, size, at?.partId !== undefined)
         ? undefined
@@ -431,6 +444,7 @@ export function PasteStyleModal({ targets, label, opening }: { targets: ElementR
       // over All sizes wherever it holds.
       if (isContainerScope(size)) return false;
       if (CONTAINER_SCOPES.some((c) => valueAfter(r, r.property, c, state) !== undefined)) return false;
+      if (narrowerReaching(size).some((s) => valueAfter(r, r.property, s, state) !== undefined)) return false;
       const at = targetOf(r);
       const rivalHere = cssRivals(r.property).some((rv) => valueAfter(r, rv, size, state) !== undefined);
       return !rivalHere && allSizesReach(r.property, allSizesAfter(r, state), size, at?.partId !== undefined);
@@ -551,6 +565,13 @@ export function PasteStyleModal({ targets, label, opening }: { targets: ElementR
       </li>
     );
   };
+  // The wider sizes a size's values reach where they set nothing of their own: Desktop's reach Wide screens.
+  const reachedBy = (at: ResponsiveScope) => {
+    const wider = SCREEN_SIZES.filter((s) => s !== at && at !== 'base' && scopeAppliesAt(at, s));
+    return wider.length
+      ? ` ${listJoin(wider.map((s) => SCOPE_LABELS[s]))} ${wider.length > 1 ? 'use' : 'uses'} them too, unless set there.`
+      : '';
+  };
   const cleared = changing.reduce((n, r) => n + r.changes.filter((c) => c.to === undefined).length, 0);
   // What the chosen sizes do, in one line, with this paste's own consequence: how many values it clears.
   const scopeHint =
@@ -560,7 +581,7 @@ export function PasteStyleModal({ targets, label, opening }: { targets: ElementR
         : 'Matches the copy at every size. Nothing set here is cleared.'
       : scope === 'base'
         ? 'Pastes the All sizes values. Other sizes use them, unless they have values of their own.'
-        : `Pastes only what the copy sets for ${SCOPE_LABELS[scope]}. Other sizes stay as they are.`;
+        : `Pastes only what the copy sets for ${SCOPE_LABELS[scope]}.${reachedBy(scope)} Other sizes stay as they are.`;
   // What a screen reader hears when the sizes change the review: the counts, or that nothing will change.
   const status = !destination
     ? ''

@@ -1,5 +1,5 @@
 // The preview's preset widths by name (#4730): Wide desktop at 1920px beside Desktop, Tablet and Phone, known by name
-// wherever a width is recognised as a preset rather than said in pixels, and a desktop width, never a size of its own.
+// wherever a width is recognised as a preset rather than said in pixels, and in Wide, the size from 1440px (#5384).
 import { describe, expect, it, vi } from 'vitest';
 import { VIEWPORT_PRESETS, VIEWPORT_PRESET_NAMES, presetForWidth, scopeForWidth } from '@shared/styles';
 
@@ -10,10 +10,11 @@ const load = (path: string) => import(/* @vite-ignore */ path);
 const { noteWidthLabel } = (await load('../../src/renderer/src/lib/notes')) as { noteWidthLabel: (width: number) => string };
 
 describe('the preview width presets', () => {
-  it('names Wide desktop at 1920px, a desktop width, and keeps Desktop the 1280px it was', () => {
+  it('names Wide desktop at 1920px, in Wide, and keeps Desktop the 1280px it was', () => {
     expect(VIEWPORT_PRESETS).toEqual({ wide: 1920, desktop: 1280, tablet: 834, phone: 390 });
     expect(VIEWPORT_PRESET_NAMES.wide).toBe('Wide desktop');
-    expect(scopeForWidth(VIEWPORT_PRESETS.wide)).toBe('desktop');
+    expect(scopeForWidth(VIEWPORT_PRESETS.wide)).toBe('wide');
+    expect(scopeForWidth(VIEWPORT_PRESETS.desktop)).toBe('desktop');
   });
 
   it('finds the preset a width is, and none for a width beside one', () => {

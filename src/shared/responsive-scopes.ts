@@ -6,13 +6,14 @@
  * Each size is a breakpoint: its rules apply from `minWidth` up to, but not including, `maxWidth` (every wider screen
  * when there is none). The canvas classes a width by the widest breakpoint it reaches (`scopeForWidth`), so a size's
  * band ends where the next one starts even when its rules reach further: a size that overlaps a wider one, as Desktop's
- * open-ended rules will overlap a wider breakpoint, applies across both bands, and the wider one's own rules, written
- * after it, win there.
+ * open-ended rules overlap Wide (#5384), applies across both bands, and the wider one's own rules, written after it,
+ * win there. So a Wide desktop screen takes what Desktop sets unless Wide sets its own.
  */
 export const SCREEN_BREAKPOINTS = [
   { scope: 'phone', label: 'Phone', minWidth: 0, maxWidth: 768 },
   { scope: 'tablet', label: 'Tablet', minWidth: 768, maxWidth: 1024 },
-  { scope: 'desktop', label: 'Desktop', minWidth: 1024, maxWidth: null }
+  { scope: 'desktop', label: 'Desktop', minWidth: 1024, maxWidth: null },
+  { scope: 'wide', label: 'Wide', minWidth: 1440, maxWidth: null }
 ] as const satisfies readonly { scope: string; label: string; minWidth: number; maxWidth: number | null }[];
 
 type Breakpoint = (typeof SCREEN_BREAKPOINTS)[number];
@@ -51,8 +52,18 @@ export const MEDIA_QUERIES: Readonly<Record<ScreenSize, string>> = Object.fromEn
   SCREEN_BREAKPOINTS.map((b) => [b.scope, mediaQuery(b.minWidth, b.maxWidth)])
 ) as Record<ScreenSize, string>;
 
+/**
+ * The media query of each screen size's own band: from its breakpoint up to where the next one starts, so the bands
+ * never overlap. For CSS worked out per size (a size the cascade leaves hidden, a container rule shown at some sizes),
+ * where a size's open-ended query would also reach the wider sizes its value doesn't hold for.
+ */
+export const BAND_QUERIES: Readonly<Record<ScreenSize, string>> = Object.fromEntries(
+  SCREEN_BREAKPOINTS.map((b, i) => [b.scope, mediaQuery(b.minWidth, SCREEN_BREAKPOINTS[i + 1]?.minWidth ?? null)])
+) as Record<ScreenSize, string>;
+
 /** The screen size a canvas `width` wide shows: the widest breakpoint it reaches (Desktop for any width not a number). */
 export function scopeForWidth(width: number): ScreenSize {
+  if (Number.isNaN(width)) return 'desktop';
   for (let i = SCREEN_BREAKPOINTS.length - 1; i > 0; i--) if (!(width < SCREEN_BREAKPOINTS[i].minWidth)) return SCREEN_BREAKPOINTS[i].scope;
   return SCREEN_BREAKPOINTS[0].scope;
 }

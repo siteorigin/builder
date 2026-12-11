@@ -3,6 +3,7 @@
  * item's Column start, Column span and Row span show in the Layout group itself rather than behind its "more" toggle,
  * and an item of a grid or stack offers Order.
  */
+import { SCREEN_SIZES, TABLET_AND_UP, scopeAppliesAt, type ResponsiveScope, type ScreenSize } from '@shared/responsive-scopes';
 import type {
   Binding,
   ComponentDefinition,
@@ -163,7 +164,7 @@ function inQueryContainer(walk: Walk, frame: Frame, nodeId: string, depth = 0): 
   if (!node) return false;
   if (node.kind === 'element') {
     const styles = cascadeStyles(boxLayers(walk, frame, node));
-    if ((['phone', 'tablet', 'desktop'] as const).some((size) => styles[size]?.containerType === 'inline-size')) return true;
+    if (SCREEN_SIZES.some((size) => styles[size]?.containerType === 'inline-size')) return true;
   }
   // Content in a placement's slot renders inside whatever the placement's design puts around that slot.
   const design = node.kind === 'instance' ? inside(walk, frame, node) : null;
@@ -216,7 +217,7 @@ function parentLayoutIs(
   frame: Frame,
   nodeId: string,
   wanted: readonly string[],
-  sizes: ReadonlyArray<'phone' | 'tablet' | 'desktop'>,
+  sizes: ReadonlyArray<ScreenSize>,
   ranged = false
 ): boolean {
   return someParentBox(walk, frame, nodeId, (layers, at, node) => {
@@ -273,7 +274,7 @@ function isChildOf(wanted: readonly string[], state: ProjectState, ref: ElementR
       at.frame,
       at.node.id,
       wanted,
-      scope === 'base' || isContainerScope(scope) ? ['phone', 'tablet', 'desktop'] : [scope],
+      scope === 'base' || isContainerScope(scope) ? SCREEN_SIZES : SCREEN_SIZES.filter((z) => scopeAppliesAt(scope as ResponsiveScope, z)),
       isContainerScope(scope)
     )
   );
@@ -300,14 +301,14 @@ function styledNode(state: ProjectState, ref: ElementRef, look?: EditedLook): { 
 
 /**
  * The named areas of the grid the element `ref` styles sits directly in, at the sizes an edit at `scope` reaches: All
- * sizes reaches tablet and desktop only, as a Grid area set there applies from tablet up (and so do areas). Names come
+ * sizes reaches tablet and up only, as a Grid area set there applies from tablet up (and so do areas). Names come
  * in the order the grid first gives them, each once.
  */
 export function gridAreasAround(state: ProjectState, ref: ElementRef, scope: StyleScope, look?: EditedLook): string[] {
   const at = styledNode(state, ref, look);
   if (!at) return [];
   const range = isContainerScope(scope) ? scope : undefined;
-  const sizes = scope === 'base' ? (['tablet', 'desktop'] as const) : range ? SIZES : ([scope as 'phone' | 'tablet' | 'desktop'] as const);
+  const sizes = scope === 'base' ? TABLET_AND_UP.sizes : range ? SIZES : SIZES.filter((z) => scopeAppliesAt(scope as ResponsiveScope, z));
   const names = new Set<string>();
   someParentBox(at.walk, at.frame, at.node.id, (layers) => {
     const styles = cascadeStyles(layers);
@@ -325,7 +326,7 @@ export function gridAreasAround(state: ProjectState, ref: ElementRef, scope: Sty
   return [...names];
 }
 
-const SIZES = ['phone', 'tablet', 'desktop'] as const;
+const SIZES = SCREEN_SIZES;
 
 /** Whether the element `ref` styles is a direct item of a grid, so its column and row placement does something. */
 export function isGridChild(state: ProjectState, ref: ElementRef, scope: StyleScope, look?: EditedLook): boolean {

@@ -16,7 +16,8 @@ import { propBindingSchema, propBindingValue } from '@shared/bindings';
 import { codePartTextProps } from '@shared/code-text';
 import { placementValue } from '@shared/prop-rules';
 import { isBinding, refKey } from '@shared/types';
-import { SCREEN_SIZES, type ScreenSize } from '@shared/responsive-scopes';
+import { SCREEN_SIZES, responsiveScopesAt, type ScreenSize } from '@shared/responsive-scopes';
+import { hideKeptToBand, resolveVisibility } from '@shared/styles';
 import { richTextToPlain, toRichText } from '@shared/richtext';
 import { sectionHeading } from '@shared/section-heading';
 import { selectedVariantStyles } from '@shared/variants';
@@ -343,7 +344,9 @@ function visibilityStyles(state: ProjectState, n: GraphNode, partId?: string): L
 }
 
 /** A display the generated CSS gives the layer at one size: `none`, or one that shows it. */
-type Decl = { tier: number; media: boolean; order: number; shown: boolean; by: 'base' | 'size' };
+/** `media`: the block a rule is written in, 0 for all sizes and then each size's, narrowest first: a Wide rule comes
+ *  after every Desktop one, whatever layer either is from. */
+type Decl = { tier: number; media: number; order: number; shown: boolean; by: 'base' | 'size' };
 
 /**
  * The displays a rule's other values write, in the order the rule writes them (an arrangement, then custom
@@ -366,19 +369,26 @@ function otherDisplays(props: ResponsiveStyles['base']): boolean[] {
 function displaysAt(layers: Layer[], size: Size): Decl[] {
   const out: Decl[] = [];
   let order = 0;
-  const add = (l: Layer, media: boolean, shown: boolean, by: Decl['by']) => out.push({ tier: l.tier, media, order: order++, shown, by });
+  const add = (l: Layer, at: Size | null, shown: boolean, by: Decl['by']) =>
+    out.push({ tier: l.tier, media: at === null ? 0 : 1 + SIZES.indexOf(at), order: order++, shown, by });
   for (const l of layers) {
     const input = l.styles;
     if (!input) continue;
-    const weakerHides = !!l.weaker?.some((w) => w.base?.hidden === true || w[size]?.hidden === true);
+    // The sizes whose rules reach this one, narrowest first: Desktop's reach a Wide screen, before Wide's own.
+    const reaching = responsiveScopesAt(size).filter((s): s is Size => s !== 'base');
+    const weakerHides = !!l.weaker?.some((w) => responsiveScopesAt(size).some((s) => w[s]?.hidden === true));
     const split = SIZES.some((z) => input[z]?.hidden === false);
-    for (const shown of otherDisplays(input.base)) add(l, false, shown, 'base');
-    if (input.base?.hidden === true && !split) add(l, false, false, 'base');
-    if (input.base?.hidden === false && input[size]?.hidden === undefined && weakerHides) add(l, true, true, 'base');
-    if (input[size]?.hidden === false && weakerHides) add(l, true, true, 'size');
-    for (const shown of otherDisplays(input[size])) add(l, true, shown, 'size');
-    if (input[size]?.hidden === true) add(l, true, false, 'size');
-    else if (split && input.base?.hidden === true && input[size]?.hidden !== false) add(l, true, false, 'base');
+    const folded = resolveVisibility(input);
+    for (const shown of otherDisplays(input.base)) add(l, null, shown, 'base');
+    if (input.base?.hidden === true && !split) add(l, null, false, 'base');
+    if (input.base?.hidden === false && reaching.every((s) => input[s]?.hidden === undefined) && weakerHides) add(l, size, true, 'base');
+    for (const s of reaching) {
+      if (input[s]?.hidden === false && weakerHides) add(l, s, true, 'size');
+      for (const shown of otherDisplays(input[s])) add(l, s, shown, 'size');
+      // The hide the stylesheet writes here, folded: a narrower size's own stops short of a wider size shown again.
+      if (folded[s]?.hidden === true && (s === size || !hideKeptToBand(folded, s)))
+        add(l, s, false, input[s]?.hidden === true ? 'size' : 'base');
+    }
   }
   return out;
 }
@@ -485,6 +495,9 @@ function plan(
   const ownSizes = (l: Layer) => (set: Set, edits: VisibilityEdit[]) => {
     const now = after(edits);
     for (const z of sizes) if (now.includes(z) !== hide) set(l, z, hide);
+    // A size's own setting reaches the wider sizes after it (Desktop's, Wide): each of those that moved is kept as it was.
+    const moved = after(edits);
+    for (const z of SIZES) if (!sizes.includes(z) && moved.includes(z) !== before.includes(z)) set(l, z, before.includes(z));
   };
   const order = [main, ...writable.filter((l) => l !== main).reverse()];
   const candidates = [
@@ -596,9 +609,12 @@ export function slotHiddenBy(state: ProjectState, tree: NodeTree, n: InstanceNod
 const listJoin = (items: string[]) =>
   items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 
+/** A screen size in a command's or a note's words: "phone", "wide screens". */
+export const sizeWords = (size: Size) => (size === 'wide' ? 'wide screens' : size);
+
 /** "on phone", "on phone and tablet", or "at every size". */
 export function sizesText(sizes: Size[]): string {
-  return sizes.length === SIZES.length ? 'at every size' : `on ${listJoin(sizes)}`;
+  return sizes.length === SIZES.length ? 'at every size' : `on ${listJoin(sizes.map(sizeWords))}`;
 }
 
 export interface RowVisibility {
@@ -663,6 +679,7 @@ export function eyeAction(state: ProjectState, n: GraphNode, size: Size): EyeAct
  * a click makes): a row shows its eye on every render, and plans what it does only when it is clicked.
  */
 export function eyeFace(own: OwnVisibility, size: Size): Omit<EyeAction, 'edits'> {
-  if (own.hiddenAt.includes(size)) return { pressed: true, action: own.by[size] === 'size' ? `Show on ${size}` : 'Show at every size' };
+  if (own.hiddenAt.includes(size))
+    return { pressed: true, action: own.by[size] === 'size' ? `Show on ${sizeWords(size)}` : 'Show at every size' };
   return { pressed: false, action: 'Hide at every size' };
 }

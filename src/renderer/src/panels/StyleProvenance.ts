@@ -1,9 +1,10 @@
 import type { StyleScope, StyleState, StyleValue } from '@shared/types';
+import { SCOPE_LABELS } from '@shared/responsive-scopes';
 import { isContainerScope } from '@shared/types';
 import { CONTAINER_SCOPE_LABEL, CONTAINER_SCOPE_RANGE, SPACING_PAIRS, STATE_WORDS } from '@shared/styles';
 import type { ProvenanceEntry, ProvenanceLoss } from '../lib/style-provenance';
 
-const SIZE_NAME = { base: 'All sizes', phone: 'Phone', tablet: 'Tablet', desktop: 'Desktop' } as const;
+const SIZE_NAME = SCOPE_LABELS;
 
 /** Where a rule is for: "All sizes", "Desktop", "Narrow container". */
 export const whereName = (scope: StyleScope) => (isContainerScope(scope) ? CONTAINER_SCOPE_LABEL[scope] : SIZE_NAME[scope]);

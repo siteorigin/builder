@@ -1,10 +1,20 @@
 import { Eye, EyeOff, Monitor, Smartphone, Tablet } from 'lucide-react';
 import type { ElementRef, GraphNode, OwnerRef, ProjectState } from '@shared/types';
 import { codeTakesOverrides, displayName } from '@engine/tree';
-import { everySizeEdits, hideHereEdits, layerLabel, rowVisibility, showHereEdits, type Size, type VisibilityEdit } from '@shared/layers';
+import {
+  everySizeEdits,
+  hideHereEdits,
+  layerLabel,
+  rowVisibility,
+  showHereEdits,
+  sizeWords,
+  type Size,
+  type VisibilityEdit
+} from '@shared/layers';
 import { resolveRef, treeFor } from '@shared/model';
 import { scopeForWidth } from '@shared/styles';
 import { applyOps, getState } from '../store';
+import { WideMonitor } from '../components/WideMonitor';
 import type { MenuItem } from '../components/ui';
 import { placeWords } from './edit-label';
 import { structuralLockWhy } from './locks';
@@ -12,7 +22,8 @@ import { contentMode } from './content-mode';
 import { structureOffered } from './remote-session';
 
 /** The icon for a screen size, as the toolbar's size buttons show it. */
-export const sizeIcon = (size: Size) => (size === 'phone' ? <Smartphone /> : size === 'tablet' ? <Tablet /> : <Monitor />);
+export const sizeIcon = (size: Size) =>
+  size === 'phone' ? <Smartphone /> : size === 'tablet' ? <Tablet /> : size === 'wide' ? <WideMonitor /> : <Monitor />;
 
 /** Whether hiding a layer can work: not a repeat or slot, and not a code component that ignores the classes it is given. */
 export function hideable(state: ProjectState, n: GraphNode) {
@@ -59,11 +70,12 @@ export function visibilityCommands(
     if (edits.length) into.push({ label: menuLabel, icon, onSelect: () => applyVisibility(owner, node.id, edits, label) });
   };
   const who = `${name} ${placeWords(state, owner)}`;
-  edit(show, showHereEdits(state, node, size), `Show ${who} on ${size}`, `Show on ${size}`, sizeIcon(size));
+  const on = sizeWords(size);
+  edit(show, showHereEdits(state, node, size), `Show ${who} on ${on}`, `Show on ${on}`, sizeIcon(size));
   edit(show, everySizeEdits(state, node, false), `Show ${who}`, 'Show at every size', <Eye />);
   // Already hidden here by a layer above: these add the layer's own setting, and say so.
   const also = hiddenBy ? 'Also hide' : 'Hide';
-  edit(hide, hideHereEdits(state, node, size), `Hide ${who} on ${size}`, `${also} on ${size} only`, sizeIcon(size));
+  edit(hide, hideHereEdits(state, node, size), `Hide ${who} on ${on}`, `${also} on ${on} only`, sizeIcon(size));
   edit(hide, everySizeEdits(state, node, true), `Hide ${who}`, `${also} at every size`, <EyeOff />);
   return { show, hide };
 }

@@ -10,6 +10,7 @@
  * width, items wrapping onto a second row on desktops, a design's looks styling it) is offered the switch alone, since a
  * column added or removed there could land anywhere.
  */
+import { RESPONSIVE_SCOPES, responsiveScopesAt } from './responsive-scopes';
 import type { EditOperation } from '@shared/ops';
 import type {
   ComponentDefinition,
@@ -53,8 +54,9 @@ export interface LayoutOffers {
   } | null;
 }
 
+/** The sizes that lay a grid's columns side by side: tablet and desktop, whose rules reach wide screens too. */
 type Wide = 'tablet' | 'desktop';
-const RESTING = ['base', 'phone', 'tablet', 'desktop', ...CONTAINER_SCOPES] as const;
+const RESTING = [...RESPONSIVE_SCOPES, ...CONTAINER_SCOPES] as const;
 const WIDE: Wide[] = ['tablet', 'desktop'];
 /** A grid's own track settings, which mean nothing to a Stack or Row. */
 const GRID_TRACK_PROPS = [
@@ -93,12 +95,12 @@ const count = (v: StyleValue | undefined): number | null => {
   return Number.isInteger(n) && n >= 1 ? n : null;
 };
 
-/** What `prop` is at one screen size: its own value there, else the one for all sizes. */
-const atSize = (styles: ResponsiveStyles | undefined, size: 'phone' | Wide, prop: string) =>
-  stored(styles, size, prop) ?? stored(styles, 'base', prop);
+/** What `prop` is at one screen size: the value of the widest of the sizes reaching it that sets one, else All sizes'. */
+const atSize = (styles: ResponsiveStyles | undefined, size: 'phone' | Wide | 'wide', prop: string) =>
+  responsiveScopesAt(size).reduce<StyleValue | undefined>((v, s) => stored(styles, s, prop) ?? v, undefined);
 
 /** How many tracks a grid lays at one screen size (one when nothing says). */
-const tracksAt = (styles: ResponsiveStyles | undefined, size: 'phone' | Wide) => count(atSize(styles, size, 'columns')) ?? 1;
+const tracksAt = (styles: ResponsiveStyles | undefined, size: 'phone' | Wide | 'wide') => count(atSize(styles, size, 'columns')) ?? 1;
 
 /** The editable container `nodeId` names in `owner`'s tree, or null when it is not a plain element container. */
 function containerAt(state: ProjectState, owner: OwnerRef, nodeId: string): { tree: NodeTree; node: ElementNode } | null {
@@ -158,6 +160,8 @@ function columnModel(state: ProjectState, owner: OwnerRef, tree: NodeTree, node:
   const spanned = kids.some((k) =>
     (['base', 'tablet', 'desktop'] as const).some((s) => stored(itemStyles(k), s, 'columnSpan') !== undefined)
   );
+  // A column count of Wide's own under spans set for narrower sizes is a placement no column action can follow.
+  if (spanned && stored(styles, 'wide', 'columns') !== undefined) return null;
   const template = stored(styles, 'base', 'gridTemplate');
   if (template !== undefined) {
     if (spanned || typeof template !== 'string') return null;
@@ -221,9 +225,17 @@ function splitColumn(tree: NodeTree, model: ColumnModel): string | null | undefi
   return best;
 }
 
-/** The wide sizes whose items sit one to a track, and how many tracks each lays. */
+/**
+ * The wide sizes whose items sit one to a track, and how many tracks each lays. Wide counts with a column count of its
+ * own: otherwise Desktop's reaches it, and changes with it.
+ */
 const evenSizes = (node: ElementNode, model: ColumnModel) =>
-  model.template ? [] : WIDE.filter((s) => !model.spanSizes.includes(s)).map((s) => [s, tracksAt(node.styles, s)] as const);
+  model.template
+    ? []
+    : [
+        ...WIDE.filter((s) => !model.spanSizes.includes(s)),
+        ...(stored(node.styles, 'wide', 'columns') !== undefined ? (['wide'] as const) : [])
+      ].map((s) => [s, tracksAt(node.styles, s)] as const);
 
 /** Whether Add column can add one: room for one more track where every column has its own, and a tag a Stack can go in. */
 function addable(tree: NodeTree, node: ElementNode, model: ColumnModel): boolean {

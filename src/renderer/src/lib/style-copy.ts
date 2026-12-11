@@ -25,7 +25,7 @@ import type {
   TokenDef
 } from '@shared/types';
 import { CONTAINER_SCOPES, STYLE_STATES, isContainerScope, parseStyleScopeKey, styleScopeKey } from '@shared/types';
-import { RESPONSIVE_SCOPES, SCOPE_LABELS } from '@shared/responsive-scopes';
+import { RESPONSIVE_SCOPES, SCOPE_LABELS, responsiveScopesAt } from '@shared/responsive-scopes';
 import {
   CONTAINER_SCOPE_LABEL,
   STYLE_PROP_MAP,
@@ -567,13 +567,27 @@ function sharedShown(
   const at = parseStyleScopeKey(sc)!;
   const base = styleScopeKey('base', at.state);
   if (!t.itemId || isContainerScope(at.scope) || (at.scope !== 'base' && own(base) !== undefined)) return undefined;
+  // The sizes reaching this one besides All sizes, widest first: Desktop's, at Wide.
+  const sized =
+    at.scope === 'base'
+      ? []
+      : responsiveScopesAt(at.scope)
+          .filter((s) => s !== 'base')
+          .reverse();
+  // A card's own value for a narrower size reaching this one shows here, over the shared style.
+  if (sized.some((s) => s !== at.scope && own(styleScopeKey(s, at.state)) !== undefined)) return undefined;
   if (
     CONTAINER_SCOPES.some(
       (c) => own(styleScopeKey(c, at.state)) !== undefined || t.shared?.[styleScopeKey(c, at.state)]?.[property] !== undefined
     )
   )
     return undefined;
-  return t.shared?.[sc]?.[property] ?? (at.scope === 'base' ? undefined : t.shared?.[base]?.[property]);
+  if (at.scope === 'base') return t.shared?.[sc]?.[property];
+  for (const s of sized) {
+    const v = t.shared?.[styleScopeKey(s, at.state)]?.[property];
+    if (v !== undefined) return v;
+  }
+  return t.shared?.[base]?.[property];
 }
 
 /**
@@ -600,9 +614,19 @@ function keptOver(
       );
       for (const size of [...RESPONSIVE_SCOPES, ...widths]) {
         const k = styleScopeKey(size, st);
-        const used = (read: (k: StyleScopeKey) => StyleValue | undefined) => (size === 'base' ? read(k) : (read(k) ?? read(base)));
+        // The keys whose rules reach this one, the strongest first: its own, a narrower size's reaching it (Desktop's on
+        // a Wide screen), then All sizes'.
+        const reaching =
+          size === 'base'
+            ? [k]
+            : isContainerScope(size)
+              ? [k, base]
+              : responsiveScopesAt(size)
+                  .reverse()
+                  .map((s) => styleScopeKey(s, st));
+        const used = (read: (k: StyleScopeKey) => StyleValue | undefined) => reaching.map(read).find((v) => v !== undefined);
         if (sameValue(used(before), used(after))) continue;
-        const mine = it.styles[k]?.[property] !== undefined ? k : it.styles[base]?.[property] !== undefined ? base : undefined;
+        const mine = reaching.find((key) => it.styles[key]?.[property] !== undefined);
         if (!mine || seen.has(mine)) continue;
         seen.add(mine);
         const at = parseStyleScopeKey(mine)!;

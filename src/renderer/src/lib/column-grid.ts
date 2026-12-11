@@ -48,10 +48,10 @@ export const COLUMN_GRID_LIMITS = {
 
 type Sized = 'columns' | 'gutter' | 'margin' | 'maxWidth';
 
-/** The most columns a width gets when none is set: 12 on a desktop, 8 on a tablet and 4 on a phone. */
+/** The most columns a width gets when none is set: 12 on a desktop or wide screen, 8 on a tablet and 4 on a phone. */
 export function autoColumns(width: number): number {
   const size = scopeForWidth(width);
-  return size === 'desktop' ? 12 : size === 'tablet' ? 8 : 4;
+  return size === 'desktop' || size === 'wide' ? 12 : size === 'tablet' ? 8 : 4;
 }
 
 const HEX = /^#[0-9a-f]{6}$/i;

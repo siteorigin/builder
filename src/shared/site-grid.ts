@@ -49,9 +49,9 @@ export const SITE_GRID_PRESET = 'site';
 
 /**
  * The most of the site's columns each screen size lays out, as the canvas's column grid draws them: all of them on a
- * desktop, no more than 8 on a tablet and 4 on a phone.
+ * desktop or a wide screen, no more than 8 on a tablet and 4 on a phone.
  */
-export const SITE_GRID_SIZE_CAPS = { phone: 4, tablet: 8, desktop: GRID_COLUMNS_RANGE.max } as const;
+export const SITE_GRID_SIZE_CAPS = { phone: 4, tablet: 8, desktop: GRID_COLUMNS_RANGE.max, wide: GRID_COLUMNS_RANGE.max } as const;
 
 /** The site's count at one screen size: its own, capped for that size. */
 export const siteGridColumnsAt = (size: keyof typeof SITE_GRID_SIZE_CAPS, own: number): number => Math.min(own, SITE_GRID_SIZE_CAPS[size]);

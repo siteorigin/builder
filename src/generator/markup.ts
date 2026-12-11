@@ -60,7 +60,7 @@ import {
 import { INTERACTION_GROUP_CLASS, isInteractionGroup } from '@shared/interaction-groups';
 import { hasConditionalDefaults, propRuleState, UNKNOWN, type PropRuleState } from '@shared/prop-rules';
 import { gridTemplateShares, wideOnlyStyle, withColumnSizes, stylePropVar, STYLE_BINDING_KINDS, INSET_SIDES } from '@shared/styles';
-import { screenBucketAppliesAt } from '@shared/responsive-scopes';
+import { SCREEN_SIZES, responsiveScopesAt, screenBucketAppliesAt, type ScreenSize } from '@shared/responsive-scopes';
 import { ICONS } from '@shared/icons';
 import { resolveAssetIcon } from '@shared/asset-icons';
 import { pickImagesField } from '@shared/image-lists';
@@ -1904,13 +1904,14 @@ function headingIdExpr(ctx: EmitCtx, heading: GraphNode): string {
   return `\`\${uid}-${heading.id}\``;
 }
 
-type SizeRange = 'phone' | 'tablet' | 'desktop';
+type SizeRange = ScreenSize;
 /**
  * The widest viewport each range covers, rounded up past the fractional edges of MEDIA_QUERIES, and the narrowest
- * (for phones, the narrowest in common use).
+ * (for phones, the narrowest in common use). Desktop's ends where Wide's starts only when the image is sized for Wide
+ * on its own (see imageSizes); otherwise Desktop covers every wider screen.
  */
-const RANGE_MAX: Record<SizeRange, number> = { phone: 768, tablet: 1024, desktop: Infinity };
-const RANGE_MIN: Record<SizeRange, number> = { phone: 280, tablet: 768, desktop: 1024 };
+const RANGE_MAX: Record<SizeRange, number> = { phone: 768, tablet: 1024, desktop: 1440, wide: Infinity };
+const RANGE_MIN: Record<SizeRange, number> = { phone: 280, tablet: 768, desktop: 1024, wide: 1440 };
 
 /**
  * One style layer of a rendered element. `tier` is how strongly its rules bind in the generated CSS: the element's
@@ -1935,14 +1936,18 @@ function boxStyle(box: SizingBox, prop: string, range: SizeRange): unknown {
     const styles = withColumnSizes(own);
     let block = -1;
     let value: unknown;
-    if (styles[range]?.[prop] !== undefined) {
-      block = 2;
-      value = styles[range]![prop];
+    // The sizes whose rules reach this range, the wider last: Desktop's reach Wide, whose own win there.
+    const sized = responsiveScopesAt(range).filter((s) => s !== 'base' && styles[s]?.[prop] !== undefined);
+    if (sized.length) {
+      // Each size's block comes after the narrower ones', in every layer: a Wide rule beats a later layer's Desktop one.
+      const at = sized[sized.length - 1] as ScreenSize;
+      block = 2 + SCREEN_SIZES.indexOf(at);
+      value = styles[at]![prop];
     } else if (styles.base?.[prop] !== undefined) {
       value = styles.base[prop];
       block = wideOnlyStyle(prop, value, tier > 0) ? (screenBucketAppliesAt('tabletAndUp', range) ? 1 : -1) : 0;
     }
-    const r = block < 0 ? -1 : (tier * 3 + block) * 1000 + order;
+    const r = block < 0 ? -1 : (tier * 10 + block) * 1000 + order;
     if (r > rank) [rank, best] = [r, value];
   });
   return best;
@@ -2175,7 +2180,14 @@ export function imageSizes(ctx: EmitCtx, node: GraphNode): string | null {
   const aspect = asset?.width && asset.height ? asset.width / asset.height : null;
   let gridded = false;
   let ownBound = false;
-  const at = (['desktop', 'tablet', 'phone'] as const).map((range): string | null => {
+  // Wide screens get a hint of their own only where a box on the way is styled for Wide: otherwise they size as
+  // Desktop's, which then covers every wider screen.
+  const forWide = [...boxes, ...(unreadParent ? [unreadParent] : [])].some((box) =>
+    box.some(({ styles }) => Object.keys(styles.wide ?? {}).length > 0)
+  );
+  const rangeMax = (range: SizeRange) => (range === 'desktop' && !forWide ? Infinity : RANGE_MAX[range]);
+  const ranges: SizeRange[] = forWide ? ['wide', 'desktop', 'tablet', 'phone'] : ['desktop', 'tablet', 'phone'];
+  const at = ranges.map((range): string | null => {
     // `share` of the viewport the image can take and `cap` the most it can take in pixels; `frozen` once a box's
     // own width decides it, after which outer boxes are only checked.
     let share = 1;
@@ -2188,7 +2200,7 @@ export function imageSizes(ctx: EmitCtx, node: GraphNode): string | null {
       const get = (prop: string) => boxStyle(box, prop, range);
       if (!['static', 'relative', 'sticky', undefined].includes(get('position') as string | undefined)) return null;
       for (const l of box)
-        for (const css of [l.styles.base?.customCss, l.styles[range]?.customCss])
+        for (const css of responsiveScopesAt(range).map((s) => l.styles[s]?.customCss))
           if (typeof css === 'string' && css.split(';').some((d) => d.trim() && !PAINT_ONLY_CSS.test(d.split(':')[0].trim().toLowerCase())))
             return null;
       for (const side of ['marginInlineStart', 'marginInlineEnd'])
@@ -2281,16 +2293,17 @@ export function imageSizes(ctx: EmitCtx, node: GraphNode): string | null {
     // A floor wider than the share on the range's narrowest screen is covered by the share on its widest, or on
     // desktops (which have no widest) by a larger share. Rounded up, never down, past float noise.
     const toPx = (v: number) => `${Math.ceil(v - 1e-6)}px`;
-    if (cap < Infinity && cap <= share * RANGE_MAX[range]) return toPx(Math.max(cap, floor));
+    if (cap < Infinity && cap <= share * rangeMax(range)) return toPx(Math.max(cap, floor));
     if (!Number.isFinite(share)) return null;
-    if (floor > share * RANGE_MIN[range] && RANGE_MAX[range] < Infinity)
-      return toPx(Math.max(floor, Math.min(cap, share * RANGE_MAX[range])));
+    if (floor > share * RANGE_MIN[range] && rangeMax(range) < Infinity)
+      return toPx(Math.max(floor, Math.min(cap, share * rangeMax(range))));
     return `${Math.ceil(Math.max(share, floor / RANGE_MIN[range]) * 10000 - 1e-6) / 100}vw`;
   });
   if (at.includes(null) || (ctx.def && !gridded && !ownBound)) return null;
-  const [desktop, tablet, phone] = at;
-  if (desktop === tablet && tablet === phone) return phone === '100vw' ? null : phone;
-  return `(min-width: 1024px) ${desktop}, (min-width: 768px) ${tablet}, ${phone}`;
+  const [desktop, tablet, phone] = forWide ? at.slice(1) : at;
+  const wide = forWide && at[0] !== desktop ? `(min-width: 1440px) ${at[0]}, ` : '';
+  if (!wide && desktop === tablet && tablet === phone) return phone === '100vw' ? null : phone;
+  return `${wide}(min-width: 1024px) ${desktop}, (min-width: 768px) ${tablet}, ${phone}`;
 }
 
 /** Part IDs the editor's preview can name in a class (see the part marks given to a code placement). */

@@ -19,6 +19,7 @@
  * bundledPaint). tests/unit/section-paint.test.ts reads every bundled release's Svelte source and holds each
  * declaration to its markup and its stylesheet; the pack loader refuses one it can't read (paintProblems).
  */
+import type { ScreenSize } from './responsive-scopes';
 import { TEXT_TAGS, type ComponentDefinition, type StyleProps, type StyleValue } from './types';
 import { validateStyleValue } from './styles';
 
@@ -44,8 +45,11 @@ export interface PaintNode {
   children?: PaintNode[];
 }
 
-type Size = 'phone' | 'tablet' | 'desktop';
-/** The screen sizes a rule for one applies at: a rule from tablet up applies on desktops too. */
+type Size = ScreenSize;
+/**
+ * The screen sizes a rule for one is written at: a rule from tablet up applies on desktops too. Desktop's styles reach
+ * wide screens as they read, so none is written for Wide.
+ */
 const FROM: Record<string, readonly Size[]> = { phone: ['phone'], tablet: ['tablet', 'desktop'], desktop: ['desktop'] };
 
 /** A rule's key read: the options it needs, as `[axis, option]` (none for `base`), and the sizes it applies at (none: every size). Null when it can't be read. */

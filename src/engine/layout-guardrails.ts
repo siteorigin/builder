@@ -1,3 +1,4 @@
+import { RESPONSIVE_SCOPES, SCREEN_SIZES, type ScreenSize } from '@shared/responsive-scopes';
 import type {
   ComponentDefinition,
   GraphNode,
@@ -37,10 +38,10 @@ import type { Keeper } from './validation-cache';
  * content that may not render, and everything outside a component's design, which may be placed anywhere.
  */
 
-type Size = 'phone' | 'tablet' | 'desktop';
-const SIZES: readonly Size[] = ['phone', 'tablet', 'desktop'];
+type Size = ScreenSize;
+const SIZES: readonly Size[] = SCREEN_SIZES;
 /** The keys of resting rules: what shows before any hover, focus or press. */
-const RESTING = ['base', 'phone', 'tablet', 'desktop'] as const;
+const RESTING = RESPONSIVE_SCOPES;
 
 /** A rendered box whose rules are known. */
 interface KnownBox {
@@ -210,9 +211,11 @@ function unanchored(chain: Box[], size: Size): boolean {
   return false;
 }
 
-const SIZE_WORDS: Record<Size, string> = { phone: 'phones', tablet: 'tablets', desktop: 'desktops' };
-/** "on tablets, ", "on tablets and desktops, ", or nothing at every size. */
-const onSizes = (sizes: Size[]) => (sizes.length === SIZES.length ? '' : `on ${sizes.map((s) => SIZE_WORDS[s]).join(' and ')}, `);
+const SIZE_WORDS: Record<Size, string> = { phone: 'phones', tablet: 'tablets', desktop: 'desktops', wide: 'wide screens' };
+/** "on tablets, ", "on tablets and desktops, ", "on phones, desktops and wide screens, ", or nothing at every size. */
+const onSizes = (sizes: Size[]) => (sizes.length === SIZES.length ? '' : `on ${andList(sizes.map((s) => SIZE_WORDS[s]))}, `);
+const andList = (words: string[]) =>
+  words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
 
 interface Finding {
   code: string;
@@ -352,7 +355,7 @@ function treeGuardrails(
       }
     if (custom.has('display')) return null;
     const won = cascadeStyles(layers);
-    const at = { phone: won.phone ?? {}, tablet: won.tablet ?? {}, desktop: won.desktop ?? {} };
+    const at = Object.fromEntries(SIZES.map((s) => [s, won[s] ?? {}])) as Record<Size, StyleProps>;
     if (layers.length > 1 && layers.some((l) => showsAgain(l.styles)))
       return { kind: 'unknown', hidden: new Set(SIZES.filter((s) => at[s].hidden === true)) };
     const inline = typeof tag !== 'string' || isBinding(tag) ? 'maybe' : INLINE_TAGS.has(tag);

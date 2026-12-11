@@ -42,6 +42,7 @@ import type {
 } from './review-edition';
 import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, AssetRecord, ComponentCategory, ElementDefaultTag, ElementRef, OwnerRef, ProjectState, ValuePlace } from './types';
+import type { ResponsiveScope } from './responsive-scopes';
 import type { ImageEdit } from './image-edit';
 import type { ConvertMime } from './picture-formats';
 import type { StockQuery, StockSearchResult } from './stock-photos';
@@ -1978,7 +1979,7 @@ export type EditorDestination =
       /** One item of the list the part repeats over, styled on its own (#4083): its Style opens on that item alone. */
       itemId?: string;
       prop?: 'color' | 'background';
-      scope?: 'base' | 'phone' | 'tablet' | 'desktop';
+      scope?: ResponsiveScope;
     };
 
 /** One note about an export, in the order the export said it, with where to fix what it describes when it can be fixed. */

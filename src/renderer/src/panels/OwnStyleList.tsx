@@ -1,4 +1,5 @@
 import { useId, useMemo } from 'react';
+import { RESPONSIVE_SCOPES } from '@shared/responsive-scopes';
 import { refLabel } from '@shared/model';
 import type { OwnerRef, ProjectState, ResponsiveScope } from '@shared/types';
 import { parseStyleScopeKey } from '@shared/types';
@@ -12,7 +13,7 @@ import { styleDesignAt } from './inspector/definition-parts';
 import { changeLabel } from '../lib/style-copy';
 import { Facts } from '../components/ui';
 
-const RESPONSIVE: readonly string[] = ['base', 'phone', 'tablet', 'desktop'];
+const RESPONSIVE: readonly string[] = RESPONSIVE_SCOPES;
 
 /** What the entry is: the element, or a part of a placement, or one item's part. "Card (item 2) in Pricing". */
 export const entryTitle = (e: OwnStyleEntry) =>

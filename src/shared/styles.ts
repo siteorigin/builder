@@ -3608,8 +3608,8 @@ export function containerStyleError(prop: string): string | null {
 }
 
 /**
- * The preview's preset widths, widest first. Wide desktop (#4730) is a width to check a page at, not a screen size of
- * its own: 1920 falls in desktop (scopeForWidth), so choosing it styles what Desktop styles. Desktop stays the default.
+ * The preview's preset widths, widest first, each in the screen size it is named for (scopeForWidth): Wide desktop's
+ * 1920 is a Wide screen (1440px and over, #5384), Desktop's 1280 a Desktop one. Desktop stays the default.
  */
 export const VIEWPORT_PRESETS = {
   wide: 1920,
@@ -3689,20 +3689,44 @@ export function withColumnSizes(styles: ResponsiveStyles): ResponsiveStyles {
 /**
  * "Hidden at all sizes" plus "visible on phone" is expressed by hiding only in the other ranges,
  * so the element keeps whatever display mode its own styles give it.
+ *
+ * A size whose rules reach a wider one (Desktop's reach Wide) writes its hide there too, so where the wider size is
+ * shown again its `hidden: false` stays: the stylesheet then writes the narrower size's hide for its own band only
+ * (see `hideKeptToBand`).
  */
 export function resolveVisibility(styles: ResponsiveStyles): ResponsiveStyles {
   const ranges = SCREEN_SIZES;
   if (!ranges.some((r) => styles[r]?.hidden === false)) return styles;
   const out: ResponsiveStyles = structuredClone(styles);
-  const hiddenBase = out.base?.hidden === true;
   if (out.base) delete out.base.hidden;
+  // What the element's own rules settle at a size: its sizes reaching it, the wider last, over All sizes.
+  const hiddenAt = (r: ScreenSize) =>
+    responsiveScopesAt(r).reduce<boolean | undefined>(
+      (h, s) => (styles[s]?.hidden !== undefined ? styles[s]!.hidden === true : h),
+      undefined
+    ) === true;
+  const hidden = new Map(ranges.map((r) => [r, hiddenAt(r)]));
+  for (const r of ranges) if (out[r]) delete out[r]!.hidden;
   for (const r of ranges) {
-    const visible = out[r]?.hidden === false;
-    const hidden = out[r]?.hidden === true;
-    if (out[r]) delete out[r]!.hidden;
-    if (hidden || (hiddenBase && !visible)) out[r] = { ...(out[r] ?? {}), hidden: true };
+    const reached = ranges.some((s) => s !== r && scopeAppliesAt(s, r) && out[s]?.hidden === true);
+    // A size's own hide stays where a narrower one reaches it too, so a display its own rule writes (a layout) can't
+    // show it again.
+    if (hidden.get(r) && (!reached || styles[r]?.hidden === true)) out[r] = { ...(out[r] ?? {}), hidden: true };
+    else if (!hidden.get(r) && reached) out[r] = { ...(out[r] ?? {}), hidden: false };
   }
   return out;
+}
+
+/**
+ * Whether the hide folded styles write at `scope` is written for that size's own band only: a wider size it reaches is
+ * shown again (see resolveVisibility).
+ */
+export function hideKeptToBand(folded: ResponsiveStyles, scope: ResponsiveScope): boolean {
+  return (
+    scope !== 'base' &&
+    folded[scope]?.hidden === true &&
+    SCREEN_SIZES.some((s) => s !== scope && scopeAppliesAt(scope, s) && folded[s]?.hidden === false)
+  );
 }
 
 /** One layer of style rules on an element. Layers are given weakest first, in the order the stylesheet writes them. */
@@ -3778,7 +3802,21 @@ export function styleDeclOrder(prop: string): number {
  */
 export const SELECTED_STATE_BOOST = 100;
 
-type CascadeDecl = { prop: string; value: StyleValue; bucket: Bucket; strength: number; block: number; index: number; seq: number };
+/** `bucket`: where it applies; `rank`: the block it is written in, when that differs (a band inside Desktop's block). */
+type CascadeDecl = {
+  prop: string;
+  value: StyleValue;
+  bucket: Bucket;
+  rank?: Bucket;
+  strength: number;
+  block: number;
+  index: number;
+  seq: number;
+};
+
+/** The scope whose visibility setting decides a screen size in one layer's own rules: the last reaching it to set one. */
+const decidesVisibility = (styles: ResponsiveStyles, size: Size) =>
+  responsiveScopesAt(size).findLast((s) => styles[s]?.hidden !== undefined);
 
 /** Every declaration layers of rules write for one element, and how they rank, as the generated CSS cascades them. */
 function cascadeOf(layers: StyleLayer[], { inertShows = true, range }: { inertShows?: boolean; range?: ContainerScope } = {}) {
@@ -3788,26 +3826,36 @@ function cascadeOf(layers: StyleLayer[], { inertShows = true, range }: { inertSh
     if (!raw) return;
     // Stylesheet blocks are told apart only with a container width in play, where a definition's container rules come
     // after its screen sizes but before the next definition's block.
-    const push = (prop: string, value: StyleValue, bucket: Bucket) =>
-      decls.push({ prop, value, bucket, strength: layer.strength, block: range ? (layer.block ?? 0) : 0, index, seq: decls.length });
+    const push = (prop: string, value: StyleValue, bucket: Bucket, rank?: Bucket) =>
+      decls.push({ prop, value, bucket, rank, strength: layer.strength, block: range ? (layer.block ?? 0) : 0, index, seq: decls.length });
     // Where a weaker rule hides the element, so a `hidden: false` here writes a display that shows it again.
-    const weakerHides = (size: Size) => !!layer.unhides?.some((l) => l?.base?.hidden === true || l?.[size]?.hidden === true);
+    const weakerHides = (size: Size) => !!layer.unhides?.some((l) => responsiveScopesAt(size).some((s) => l?.[s]?.hidden === true));
     // Visibility is folded the way the stylesheet writes it: a hide with sizes shown again hides in the others.
     const folded = resolveVisibility(withColumnSizes(raw));
     for (const scope of RESPONSIVE_SCOPES) {
       for (const [prop, value] of Object.entries(folded[scope] ?? {})) {
         if (value === undefined) continue;
-        // A `hidden: false` that undoes no weaker hide writes nothing: it decides nothing in the stylesheet.
-        if (!inertShows && prop === 'hidden' && value === false && !layer.marks) continue;
+        // A `hidden: false` that undoes no weaker hide writes nothing: it decides nothing in the stylesheet. One left at a
+        // size by the folding stops a narrower size's own hide reaching it (see resolveVisibility), so it shows it.
+        if (!inertShows && prop === 'hidden' && value === false && !layer.marks && scope === 'base') continue;
         push(prop, value, scope === 'base' && wideOnlyStyle(prop, value, layer.wideColumns) ? 'tabletAndUp' : scope);
       }
-      // A size shown again (the folding removed the value): a display that undoes a weaker hide there.
-      if (scope !== 'base' && raw[scope]?.hidden === false && (weakerHides(scope) || layer.marks)) push('hidden', false, scope);
+      // A size shown again (the folding removed the value): a display that undoes a weaker hide there. One reaching a
+      // wider size it decides (Desktop's, on a Wide screen) undoes a weaker hide there too, as the generator writes it.
+      if (scope !== 'base' && raw[scope]?.hidden === false) {
+        if (weakerHides(scope) || layer.marks) push('hidden', false, scope);
+        else
+          for (const size of CASCADE_SIZES)
+            if (size !== scope && scopeAppliesAt(scope, size) && decidesVisibility(raw, size) === scope && weakerHides(size))
+              // Written in a band inside the show's own block (see addRules), where it ranks.
+              push('hidden', false, size, scope);
+      }
     }
     // Shown at every size: in each size it does not set itself, a display that undoes a weaker hide there.
     if (raw.base?.hidden === false)
       for (const size of CASCADE_SIZES)
-        if (raw[size]?.hidden === undefined && (weakerHides(size) || layer.marks)) push('hidden', false, size);
+        if (responsiveScopesAt(size).every((s) => s === 'base' || raw[s]?.hidden === undefined) && (weakerHides(size) || layer.marks))
+          push('hidden', false, size);
     // A container width range in play: its rules, written after every screen size of the same stylesheet. They never
     // hide or show (see containerStyleError).
     if (range)
@@ -3816,14 +3864,14 @@ function cascadeOf(layers: StyleLayer[], { inertShows = true, range }: { inertSh
   });
   // Within one rule, declarations are written in the generator's order, so the later one wins a shared CSS property.
   const inRule = (a: CascadeDecl, b: CascadeDecl) => styleDeclOrder(a.prop) - styleDeclOrder(b.prop) || a.prop.localeCompare(b.prop);
+  const rankOf = (d: CascadeDecl) => BUCKET_ORDER[d.rank ?? d.bucket];
   const beats = (a: CascadeDecl, b: CascadeDecl | undefined) =>
     !b ||
     a.strength > b.strength ||
     (a.strength === b.strength &&
       (a.block > b.block ||
         (a.block === b.block &&
-          (BUCKET_ORDER[a.bucket] > BUCKET_ORDER[b.bucket] ||
-            (BUCKET_ORDER[a.bucket] === BUCKET_ORDER[b.bucket] && (a.index > b.index || (a.index === b.index && inRule(a, b) >= 0)))))));
+          (rankOf(a) > rankOf(b) || (rankOf(a) === rankOf(b) && (a.index > b.index || (a.index === b.index && inRule(a, b) >= 0)))))));
   // One shown-again result per hide a layout overrides, so a value for every size is recognised at each size too.
   const unhidden = new Map<CascadeDecl, CascadeDecl>();
   const winners = (applies: (bucket: Bucket) => boolean) => {
@@ -4241,7 +4289,7 @@ export function flattenStyles(layers: StyleLayer[], opts: FlattenOptions = {}): 
         candidates.push({ d, order: -1, value: layers[d.index]?.marks ? 'shown' : v });
       }
     }
-    const rank = (c: Display) => [c.d.strength, BUCKET_ORDER[c.d.bucket], c.d.index, c.order];
+    const rank = (c: Display) => [c.d.strength, BUCKET_ORDER[c.d.rank ?? c.d.bucket], c.d.index, c.order];
     const later = (a: Display, b: Display) => {
       const [x, y] = [rank(a), rank(b)];
       for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] > y[i];
@@ -4625,30 +4673,47 @@ function packSizes(bySize: Record<Size, StyleProps>, wideColumns: boolean): Resp
   const find = (p: string): string => (group.get(p) === p ? p : find(group.get(p)!));
   for (const a of props) for (const b of props) if (a < b && overlap(css.get(a)!, css.get(b)!)) group.set(find(a), find(b));
   const set = (s: ResponsiveScope, prop: string, v: StyleValue) => ((out[s] ??= {})[prop] = v);
-  const perSize = (prop: string) => CASCADE_SIZES.forEach((s, i) => values(prop)[i] !== undefined && set(s, prop, values(prop)[i]!));
+  // What the rules written so far give a size: its narrower sizes reaching it (Desktop's on a Wide screen) over All
+  // sizes'. Sizes are written narrowest first, so a size's own is never written yet.
+  const reaching = (s: Size, prop: string, from: ResponsiveStyles = out) =>
+    responsiveScopesAt(s).reduce<StyleValue | undefined>((v, scope) => from[scope]?.[prop] ?? v, undefined);
+  // Each size's values, as a whole for properties that share a CSS property (one rule keeps their order), except at a
+  // size the rules already reaching it give exactly them.
+  const perSize = (members: string[]) =>
+    CASCADE_SIZES.forEach((s, i) => {
+      if (members.every((p) => key(values(p)[i]) === key(reaching(s, p)))) return;
+      for (const p of members) if (values(p)[i] !== undefined) set(s, p, values(p)[i]!);
+    });
   const groups = new Map<string, string[]>();
   for (const p of props) groups.set(find(p), [...(groups.get(find(p)) ?? []), p]);
   for (const members of groups.values()) {
     const constant = (p: string) =>
       values(p).every((v) => v !== undefined && key(v) === key(values(p)[0])) && !wideOnlyStyle(p, values(p)[0], wideColumns);
     if (members.length > 1) {
-      const together = members.every(constant);
-      for (const p of members) {
-        if (together) set('base', p, values(p)[0]!);
-        else perSize(p);
-      }
+      if (members.every(constant)) for (const p of members) set('base', p, values(p)[0]!);
+      else perSize(members);
       continue;
     }
     const prop = members[0];
     const vals = values(prop);
-    const count = (v: StyleValue | undefined) => vals.filter((x) => key(x) === key(v)).length;
-    const common = vals.every((v) => v !== undefined) ? [...vals].reverse().reduce((a, b) => (count(b) > count(a) ? b : a)) : undefined;
+    // The sizes that need a value of their own once `common` is written for all sizes.
+    const exceptions = (common: StyleValue) => {
+      const trial: ResponsiveStyles = { base: { [prop]: common } };
+      return CASCADE_SIZES.filter((s, i) => key(vals[i]) !== key(reaching(s, prop, trial)) && ((trial[s] = { [prop]: vals[i]! }), true))
+        .length;
+    };
+    // The value for all sizes that leaves the fewest exceptions, the widest size's on a tie.
+    const common = vals.every((v) => v !== undefined)
+      ? [...vals].reverse().reduce((a, b) => (exceptions(b!) < exceptions(a!) ? b : a))
+      : undefined;
     if (common === undefined || wideOnlyStyle(prop, common, wideColumns)) {
-      perSize(prop);
+      perSize([prop]);
       continue;
     }
     set('base', prop, common);
-    CASCADE_SIZES.forEach((s, i) => key(vals[i]) !== key(common) && set(s, prop, vals[i]!));
+    // Each size against what already reaches it: Desktop's value carries to a Wide screen, so Wide writes the common
+    // value again where it differs from Desktop's.
+    CASCADE_SIZES.forEach((s, i) => key(vals[i]) !== key(reaching(s, prop)) && set(s, prop, vals[i]!));
   }
   return out;
 }

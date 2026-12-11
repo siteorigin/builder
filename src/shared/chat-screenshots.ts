@@ -6,6 +6,7 @@
  * that attached it, and told only what it showed in the turns after.
  */
 import { scopeForWidth } from './styles';
+import { SCOPE_LABELS, type ScreenSize } from './responsive-scopes';
 
 /** A rectangle in CSS pixels. */
 export interface ScreenshotRect {
@@ -26,7 +27,7 @@ export interface ChatScreenshot {
   /** The page on the canvas when it was taken, by ID, with its title and address then. */
   page?: { id: string; title: string; route?: string };
   /** The canvas's width and height in CSS pixels then, and the site's breakpoint at that width. */
-  viewport: { width: number; height: number; breakpoint: 'desktop' | 'tablet' | 'phone' };
+  viewport: { width: number; height: number; breakpoint: ScreenSize };
   /** The region taken, in the page's CSS pixels from its top left corner (its scroll included). */
   region: ScreenshotRect;
   /** When it was taken (ISO 8601). */
@@ -227,7 +228,7 @@ export function fittedSize(width: number, height: number, maxEdge = SCREENSHOT_M
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 }
 
-const BREAKPOINT: Record<ChatScreenshot['viewport']['breakpoint'], string> = { desktop: 'Desktop', tablet: 'Tablet', phone: 'Phone' };
+const BREAKPOINT: Readonly<Record<ScreenSize, string>> = SCOPE_LABELS;
 
 /** What a screenshot shows, on one line, as the chip's tooltip and the transcript name it: "Home, Desktop (1280 px)". */
 export function screenshotCaption(s: ChatScreenshot): string {

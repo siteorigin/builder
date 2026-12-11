@@ -49,6 +49,8 @@ import type {
   TokenDef
 } from '@shared/types';
 import { CONTAINER_SCOPES, isContainerScope, isGroupStyleState, parseStyleScopeKey, styleScopeKey } from '@shared/types';
+import { SCOPE_LABELS, SCREEN_SIZES, responsiveScopesAt, scopeAppliesAt, scopeForWidth } from '@shared/responsive-scopes';
+import { WideMonitor } from '../components/WideMonitor';
 import type { PartVariable } from '@shared/types';
 import { VariableField } from './VariableField';
 import { variableValueProblem } from '@shared/part-variables';
@@ -168,12 +170,18 @@ const TokenExprField = deferred(
 );
 
 type Size = Exclude<ResponsiveScope, 'base'>;
-const SIZES: Size[] = ['phone', 'tablet', 'desktop'];
+const SIZES: Size[] = [...SCREEN_SIZES];
 /** The sizes as the band shows them: the toolbar's order, widest first. */
-const TRAY_SIZES: Size[] = ['desktop', 'tablet', 'phone'];
-const SCOPE_LABEL: Record<ResponsiveScope, string> = { base: 'All sizes', phone: 'Phone', tablet: 'Tablet', desktop: 'Desktop' };
-const SIZE_ICON: Record<Size, typeof Monitor> = { phone: Smartphone, tablet: Tablet, desktop: Monitor };
-const SIZE_RANGE: Record<Size, string> = { phone: 'under 768px wide', tablet: '768 to 1023px wide', desktop: '1024px wide and over' };
+const TRAY_SIZES: Size[] = [...SCREEN_SIZES].reverse();
+const SCOPE_LABEL: Readonly<Record<ResponsiveScope, string>> = SCOPE_LABELS;
+const SIZE_ICON: Record<Size, typeof Monitor> = { phone: Smartphone, tablet: Tablet, desktop: Monitor, wide: WideMonitor };
+/** Where each size's rules apply: Desktop's reach Wide screens too, where Wide's own win. */
+const SIZE_RANGE: Record<Size, string> = {
+  phone: 'under 768px wide',
+  tablet: '768 to 1023px wide',
+  desktop: '1024px wide and over, unless Wide sets its own',
+  wide: '1440px wide and over'
+};
 /** The container width range a query container this wide is in (CONTAINER_QUERIES). */
 const containerScopeAt = (w: number): ContainerScope => (w < 480 ? 'cq-narrow' : w < 720 ? 'cq-medium' : 'cq-wide');
 /** A container width range's own option, under the screen sizes: "Narrow", with "container" said to screen readers. */
@@ -253,7 +261,7 @@ function HintedControl({ prop, children }: { prop: string | null; children: Reac
   );
 }
 
-const sizeForWidth = (w: number): Size => (w < 768 ? 'phone' : w < 1024 ? 'tablet' : 'desktop');
+const sizeForWidth = (w: number): Size => scopeForWidth(w);
 /**
  * Whether a size has changes of its own: resting, or in a hover, focus or pressed state there (which its reset clears).
  * Only the chosen state's changes count (at rest, only resting ones), so following a size's mark always lands on rows
@@ -321,6 +329,19 @@ const unitText = (def: StylePropDef) => (def.unit === 'deg' ? '°' : def.id === 
  * How a value reads in the panel: a site style by name (with its size when short), an option by its label, a component
  * property it follows by the property's label (from `properties`, else its name).
  */
+/**
+ * An element's own styles under the scope being edited: All sizes', and at a size the narrower sizes' reaching it
+ * (Desktop's, at Wide). A container width keeps All sizes' alone.
+ */
+function ownUnder(own: ResponsiveStyles | undefined, scope: StyleScope): ResponsiveStyles {
+  if (isContainerScope(scope) || scope === 'base') return { base: own?.base };
+  return Object.fromEntries(
+    responsiveScopesAt(scope)
+      .filter((s) => s !== scope)
+      .map((s) => [s, own?.[s]])
+  );
+}
+
 export function describeStyleValue(
   def: StylePropDef,
   raw: StyleValue | undefined,
@@ -1041,7 +1062,9 @@ export function StyleControls({
     range
       ? (styles?.[range]?.layout ?? rangeUnder('layout', z).value)
       : styleEffective({ prop: 'layout', scope: z, styles, inherited, designSizesWin, wideColumns });
-  const stacked = !(scope === 'phone' || scope === 'tablet' || scope === 'desktop' ? [scope] : SIZES).some((z) => {
+  const stacked = !(
+    scope === 'base' || isContainerScope(scope) ? SIZES : SIZES.filter((z) => scopeAppliesAt(scope as ResponsiveScope, z))
+  ).some((z) => {
     const v = layoutAt(z);
     return v === 'block' || (v === undefined && !stacksInCode);
   });
@@ -1122,7 +1145,7 @@ export function StyleControls({
         : shows.from === 'all-sizes'
           ? 'From All sizes'
           : shows.from === 'size'
-            ? `From ${SCOPE_LABEL[preview]}`
+            ? `From ${SCOPE_LABEL[(shows as { fromScope?: Size }).fromScope ?? preview]}`
             : shows.from === 'design'
               ? `From ${inheritedFrom}`
               : shows.from === 'default'
@@ -1209,7 +1232,8 @@ export function StyleControls({
     // still moves the other side, so the side keeping its own value is named, size by size when they differ.
     if (!state && Object.hasOwn(SPACING_PAIRS, p.id)) {
       const over = pairSidesOverridden(cascadeLayers, p.id);
-      const reach = scope === 'base' ? SIZES : SIZES.filter((s) => s === scope);
+      const reach =
+        scope === 'base' ? SIZES : isContainerScope(scope) ? [] : SIZES.filter((s) => scopeAppliesAt(scope as ResponsiveScope, s));
       const named = (sides: string[]) => sides.map(rivalName).join(' and ');
       const each = reach.map((s) => ({ s, sides: over[s] ?? [] }));
       const same = each.every((e) => named(e.sides) === named(each[0].sides));
@@ -1638,8 +1662,8 @@ export function StyleControls({
       const v = inRange(z, 'aspectRatio');
       return parseRatio(v !== undefined && readable(v) ? v : cascadedStyle(tiers, z, 'aspectRatio', readable));
     };
-    // The rules that can reach a size: in a container width, that width's too.
-    const reach = (z: Size): StyleScope[] => (range ? [z, 'base', range] : [z, 'base']);
+    // The rules that can reach a size (Desktop's, at Wide): in a container width, that width's too.
+    const reach = (z: Size): StyleScope[] => [...responsiveScopesAt(z), ...(range ? [range] : [])];
     const has = (z: Size, keys: string[]) =>
       tiers.some((t) => t.some((l) => reach(z).some((sc) => keys.some((k) => l?.[sc]?.[k] !== undefined))));
     // Among the sizes it reaches, one its ratio crops, so the pad has a crop to show.
@@ -1648,7 +1672,7 @@ export function StyleControls({
       const r = declaredAt(z);
       return r !== null && fitCrops(fitAt(z)) && (sourceRatio === null || cropAxis(sourceRatio, r) !== null);
     };
-    const reachable = (['desktop', 'tablet', 'phone'] as const).filter((z) => !keepsOwn(z));
+    const reachable = TRAY_SIZES.filter((z) => !keepsOwn(z));
     const reached = edited ?? (range || !keepsOwn(preview) ? preview : (reachable.find(crops) ?? reachable[0]));
     const size = reached ?? preview;
     // The box's shape: a declared ratio; else, when a height can crop the picture, the box the canvas shows for
@@ -1672,7 +1696,7 @@ export function StyleControls({
     const under =
       (current !== undefined && validFocus(current) ? current : undefined) ??
       rangeUnderFocus ??
-      cascadedStyle([[scope === 'base' ? undefined : { base: own?.base }], ...below], size, p.id, validFocus);
+      cascadedStyle([[scope === 'base' ? undefined : ownUnder(own, scope)], ...below], size, p.id, validFocus);
     return (
       <FocusEditor
         label={label}
@@ -1867,7 +1891,13 @@ export function StyleControls({
               spec={spec}
               value={own[name]}
               under={shows.value}
-              underFrom={shows.from === 'all-sizes' ? 'From All sizes' : shows.from === 'size' ? `From ${SCOPE_LABEL[preview]}` : undefined}
+              underFrom={
+                shows.from === 'all-sizes'
+                  ? 'From All sizes'
+                  : shows.from === 'size'
+                    ? `From ${SCOPE_LABEL[(shows as { fromScope?: Size }).fromScope ?? preview]}`
+                    : undefined
+              }
               onSet={(v) => onSet(name, v)}
               onPreview={onPreview ? (v) => onPreview(name, v) : undefined}
             />

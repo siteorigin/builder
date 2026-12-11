@@ -2,6 +2,7 @@
  * The heading outline: the headings a page, a shared header or footer, or a collection layout renders, in the order a
  * screen reader reads them, with the review of that outline.
  */
+import { SCREEN_SIZES } from '@shared/responsive-scopes';
 import type { ComponentDefinition, GraphNode, NodeTree, OwnerRef, ProjectState, ResponsiveStyles } from '@shared/types';
 import { propBindingSchema } from '@shared/bindings';
 import { TEXT_TAGS, conditionRef, isBinding, isBindingRef, isEntryBinding } from '@shared/types';
@@ -83,7 +84,7 @@ export interface OutlineHeading {
 
 const levelOf = (tag: unknown) => (typeof tag === 'string' && HEADING.test(tag) ? Number(tag[1]) : 0);
 const TEXT_TAG_SET = new Set<string>(TEXT_TAGS);
-export const SIZES = ['phone', 'tablet', 'desktop'] as const;
+export const SIZES = SCREEN_SIZES;
 
 /** Whether one size's styles show an element the base hides: unhidden, or given a display by a layout or custom CSS. */
 export function showsAt(at: unknown): boolean {

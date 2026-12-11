@@ -13,6 +13,7 @@ import {
   DIVIDER_SHAPES,
   IMAGE_APPEAR_PRESETS,
   STYLE_SCOPES,
+  RESPONSIVE_SCOPES,
   STYLE_STATES,
   TEXT_TAGS,
   isBinding,
@@ -184,7 +185,7 @@ export const SELECTION_ARGS = {
 
 /** What style_selected_element says before and after the group states, which only a selection a group can reach is offered. */
 const STYLE_DESCRIPTION_HEAD =
-  'Style the selected element. Use scope "phone", "tablet" or "desktop" for one screen size, and prefer token values such as {"token":"space.lg"}. Add state "hover", "focus" (keyboard) or "active" (pressed) to style that state only (' +
+  'Style the selected element. Use scope "phone", "tablet", "desktop" or "wide" for one screen size (desktop\'s reach wide, 1440px up, unless wide sets its own), and prefer token values such as {"token":"space.lg"}. Add state "hover", "focus" (keyboard) or "active" (pressed) to style that state only (' +
   STATE_STYLE_WORDS +
   '); ';
 const STYLE_DESCRIPTION_TAIL =
@@ -288,7 +289,7 @@ export const CORE_STYLE_PROPS: readonly string[] = [
 const ADVANCED_STYLES_NUDGE =
   ' To set or clear any other style property (a background photo or layered background, frosted glass, filters, blend modes, clip shapes, one corner\'s radius, outlines, moving, scaling or rotating, transitions, text decoration or shadows, text columns, grid areas, float or font features), first call request_tools with "advanced_styles": they come in your next step.';
 const COMPACT_STYLE_DESCRIPTION_HEAD =
-  'Style the selected element. Use scope "phone", "tablet" or "desktop" for one screen size, and prefer token values such as {"token":"space.lg"}. Add state "hover", "focus" (keyboard) or "active" (pressed) to style that state only; ';
+  'Style the selected element. Use scope "phone", "tablet", "desktop" or "wide" for one screen size (desktop\'s reach wide, 1440px up, unless wide sets its own), and prefer token values such as {"token":"space.lg"}. Add state "hover", "focus" (keyboard) or "active" (pressed) to style that state only; ';
 const COMPACT_STYLE_DESCRIPTION_TAIL =
   'null values clear a value. For a see-through surface, give color or background a color token with alpha, {"token":"color.surface","alpha":0.7} for 70%. For a cropped image, objectPosition takes the focal point as "X% Y%" across and down, each 0 to 100, such as "50% 20%". A grid child takes columnStart (1 to 12 or auto), columnSpan (1 to 12 or full) and rowSpan (1 to 6). A repeated part (a card) is styled for every item unless itemId names the one item to style.' +
   ADVANCED_STYLES_NUDGE;
@@ -875,7 +876,7 @@ export function selectionTools(
       presetParts.some((part) => {
         const at = hoverPresetTarget(state.components, r.tree, r.node, part);
         return !!at && !hoverPresetProblem(p, at);
-      }) || presetBuckets.some((b) => (['base', 'phone', 'tablet', 'desktop'] as const).some((sc) => hoverPresetMatch(b, p, sc) !== 'none'))
+      }) || presetBuckets.some((b) => RESPONSIVE_SCOPES.some((sc) => hoverPresetMatch(b, p, sc) !== 'none'))
   );
   const compact = !!opts.compact;
   // A code component's parts' own variables (shared/part-variables.ts), set like a style of the part that declares them.
