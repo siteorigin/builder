@@ -21,10 +21,7 @@ import { findTheme, registerPacks, themePinProblem, type ThemePack } from '@cata
 import { generateProject } from '@generator/index';
 import { publishedState } from '@engine/published-state';
 import { scheduledSiteAt } from '@engine/publication-state';
-import { publishedGalleryFiles } from '@engine/published-files';
-import { isSvgIconAsset, namesSvgIcon } from '@shared/asset-icons';
-import { RUNTIME_DIR } from '@generator/primitives';
-import { SEARCH_INDEX_FILE } from '@generator/search';
+import { libraryFilesUsed } from '@generator/library-use';
 import { atScheduleMoment, inGenerationDay, scheduleClock } from '@shared/generation-day';
 import { instantMs, todayDate } from '@shared/dates';
 import { DUE_FLAG, SCHEDULED_KEY, scheduledMoment, type ScheduledRecord } from '@shared/scheduled-publish';
@@ -625,35 +622,16 @@ function recordOf(manifest: Record<string, unknown>): ScheduledRecord | null {
 
 /**
  * The library files held back in siteorigin/draft-assets/ for scheduled entries (#5510) that the website `live` now
- * uses, put back in static/assets/, as the app judges a file the website uses (namingText in main/export.ts): those
- * its generated files (`site`) name by address, but for the search index, which names what its entries say, and the
- * icon module's list of every SVG fit to be an icon; a library SVG a generated file shows as an icon (`asset:<id>`);
- * and those a published entry's gallery, recording or list field holds (publishedGalleryFiles). A held file's name
- * carries its hash, so no other text names it.
+ * uses (libraryFilesUsed, of what the generator made of it: `site`), put back in static/assets/.
  */
 async function dueHeldFiles(dir: string, live: ProjectState, site: ReadonlyMap<string, string>): Promise<PlannedWrite[]> {
-  const kept = publishedGalleryFiles(live);
-  const texts = [...site]
-    .filter(([rel]) => rel !== `${RUNTIME_DIR}/${SEARCH_INDEX_FILE}`)
-    .map(([rel, text]) => (rel === `${RUNTIME_DIR}/icons.js` ? text.replace(/export const ASSET_ICONS = [\s\S]*$/, '') : text));
-  const icons = new Set(
-    Object.values(live.assets.assets).flatMap((a) => (isSvgIconAsset(a) && texts.some((t) => namesSvgIcon(t, a.id)) ? [a.file] : []))
-  );
-  const named = (file: string) => {
-    const address = `assets/${file.slice('static/assets/'.length)}`;
-    return icons.has(file) || texts.some((t) => ['/', '"', "'", '`'].some((q) => t.includes(`${q}${address}`)));
-  };
+  const used = libraryFilesUsed(live, site);
   const out: PlannedWrite[] = [];
-  const seen = new Set<string>();
-  for (const a of Object.values(live.assets.assets))
-    for (const file of [a.file, ...(Array.isArray(a.variants) ? a.variants.map((v) => v?.file) : [])]) {
-      if (typeof file !== 'string' || seen.has(file) || !isLibraryPath(file) || !file.startsWith('static/assets/')) continue;
-      seen.add(file);
-      if (await fs.lstat(await inside(dir, file)).catch(() => null)) continue;
-      if (!kept.has(file) && !named(file)) continue;
-      const bytes = await readHeld(dir, file);
-      if (bytes) out.push({ rel: file, data: bytes });
-    }
+  for (const file of [...used].sort()) {
+    if (!isLibraryPath(file) || (await fs.lstat(await inside(dir, file)).catch(() => null))) continue;
+    const bytes = await readHeld(dir, file);
+    if (bytes) out.push({ rel: file, data: bytes });
+  }
   return out;
 }
 

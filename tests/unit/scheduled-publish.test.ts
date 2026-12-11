@@ -526,6 +526,18 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
     });
   });
 
+  it('publishes when a waiting post only spells the ID of a library item it doesn’t show, whose file is missing', async () => {
+    const dir = await project(Date.now() + 30 * 86_400_000);
+    const assets = JSON.parse(readFileSync(join(dir, 'siteorigin/assets.json'), 'utf8'));
+    assets.assets.ghost = image('ghost', 'Ghost', 'static/assets/ghost-66666666.svg', KILN_SVG);
+    writeFileSync(join(dir, 'siteorigin/assets.json'), JSON.stringify(assets, null, 2));
+    const entry = join(dir, 'siteorigin/collections/posts/entries/en_kiln.json');
+    writeFileSync(entry, JSON.stringify({ ...JSON.parse(readFileSync(entry, 'utf8')), excerpt: 'ghost' }, null, 2));
+    const { c, repo } = await open(dir);
+    await repo.init();
+    expect(await c.preparePublication()).toMatchObject({ ok: true });
+  });
+
   it('carries nothing of it once no scheduled post is waiting for its time', async () => {
     // Its time has come already: the website shows it, and there is nothing for a workflow to do.
     const dir = await project(Date.now() - 60_000);
