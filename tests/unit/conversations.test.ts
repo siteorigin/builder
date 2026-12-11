@@ -304,6 +304,8 @@ describe('finding a conversation', () => {
     const fresh = summarize({ ...fork, messages: fork.messages.slice(0, 5) });
     expect(fresh.inherited).toBe(fresh.prompts.length);
     expect(fresh.inherited).toBe(2);
+    // A fork of the family's first conversation, with no ancestors before its parent, counts the same.
+    expect(summarize({ ...fork, lineage: { ...lineage, parentId: 'c_root', ancestorIds: [] } }).inherited).toBe(2);
     // A reply it no longer holds (a damaged record) takes nothing for inherited; one never forked has none.
     expect(summarize({ ...fork, lineage: { ...lineage, throughMessageId: 'm_gone' } }).inherited).toBeUndefined();
     expect(summarize({ ...fork, lineage: undefined }).inherited).toBeUndefined();

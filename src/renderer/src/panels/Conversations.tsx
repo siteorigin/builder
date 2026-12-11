@@ -463,15 +463,25 @@ export function ConversationsModal({
     setError(null);
     const claim = claimNavigation(opening);
     const mine = ++cycles.current;
-    const onScreen = await Promise.resolve()
+    const read = await Promise.resolve()
       .then(() => api.ai.shownConversation(opening))
-      .catch(() => null);
-    // Put away meanwhile, or overtaken by a move asked for since: nothing is compared.
-    if (!shown.current) return;
+      .then(
+        (conv) => ({ conv }),
+        (err: unknown) => ({ conv: null, message: errorText(err) })
+      );
+    const latest = () => claim() && mine === cycles.current;
+    // Put away meanwhile: the chat shows what main does, should a Ctrl+Tab this overtook have reached it.
+    if (!shown.current) return void (claim() && recoverOpened(opening, claim));
     setBusy(null);
-    if (!claim() || mine !== cycles.current) return;
+    if (!latest()) return;
+    const onScreen = read.conv;
+    if (!onScreen) {
+      recoverOpened(opening, latest);
+      setError(`“${shownTitle(c)}” couldn’t be compared. ${('message' in read && read.message) || 'Try again.'}`);
+      return focusAction(c.id, 'compare');
+    }
     // Its design is the family's own business on the stage: what the site has is not said again here.
-    if (onScreen && familyOf(onScreen) === familyOf(c)) return onCompare({ ...onScreen, checkout: undefined });
+    if (familyOf(onScreen) === familyOf(c)) return onCompare({ ...onScreen, checkout: undefined });
     // Main moved on to another family meanwhile (a Ctrl+Tab that reached it first): this one is opened.
     void open(c, 'compare');
   };

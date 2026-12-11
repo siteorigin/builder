@@ -54,8 +54,13 @@ const BRIDGE = `
       const thread = { id, title: 'Thread ' + id, createdAt: '2026-12-01T00:00:00.000Z', messages: [] };
       return id === window.holdOpen ? new Promise((r) => (window.release = () => r(thread))) : thread;
     },
-    // What main shows once its moves are done: the conversation the page opened on.
-    'ai.shownConversation': () => ({ id: 'c_a', title: 'Thread c_a', createdAt: '2026-12-01T00:00:00.000Z', messages: [] }),
+    // What main shows once its moves are done: the conversation the page opened on, unless window.mainShows says
+    // another, or 'fail' for a read that fails.
+    'ai.shownConversation': () => {
+      const id = window.mainShows || 'c_a';
+      if (id === 'fail') return Promise.reject(new Error('The project is closing.'));
+      return { id, title: 'Thread ' + id, createdAt: '2026-12-01T00:00:00.000Z', messages: [], lineage: id === 'c_a' ? undefined : { rootId: 'c_a' } };
+    },
     // Thread a's own design is off the canvas, and no other conversation keeps it (#5429).
     'ai.designsLost': (id) => (id === 'c_a' ? ['c_a'] : [])
   };
@@ -428,16 +433,25 @@ describe.skipIf(!browserInstalled)('organizing conversations in the manager (#45
     // A narrowed list keeps Compare on a branch whose family is partly hidden.
     await page.getByRole('searchbox', { name: 'Find a conversation' }).fill('coastal');
     await expect.poll(async () => (await listed()).flatMap((g) => g.rows)).toEqual(['c_b']);
-    // The family on screen (Thread a's) is compared as main shows it: nothing is opened, so nothing goes on the canvas.
+    // The family on screen (Thread a's) is compared as main shows it, a sibling main went on to included: nothing is
+    // opened, so nothing goes on the canvas.
+    await page.evaluate("window.mainShows = 'c_e'");
     await row('c_b').locator('[data-col="compare"]').click();
     const compared = () => page.evaluate(() => (globalThis as unknown as { compared: string[] }).compared);
-    await expect.poll(compared).toEqual(['c_a']);
+    await expect.poll(compared).toEqual(['c_e']);
     const opened = () => page.evaluate("window.calls.filter((c) => c[0] === 'ai.openConversation').map((c) => c[1][0])");
     await expect(opened()).resolves.toEqual([]);
+    // A read of what main shows that fails says so and compares nothing, never opening the branch instead.
+    await page.evaluate("window.mainShows = 'fail'");
+    await row('c_b').locator('[data-col="compare"]').click();
+    await expect(page.getByText('“Bakery” couldn’t be compared. The project is closing.').waitFor()).resolves.toBeUndefined();
+    await expect(compared()).resolves.toEqual(['c_e']);
+    await expect(opened()).resolves.toEqual([]);
+    await page.evaluate("window.mainShows = ''");
     // Another family's conversation is opened first, as Open would, then compared.
     await page.getByRole('searchbox', { name: 'Find a conversation' }).fill('');
     await row('c_y').locator('[data-col="compare"]').click();
-    await expect.poll(compared).toEqual(['c_a', 'c_y']);
+    await expect.poll(compared).toEqual(['c_e', 'c_y']);
     await expect(opened()).resolves.toEqual(['c_y']);
     await context.close();
 
