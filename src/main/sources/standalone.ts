@@ -629,7 +629,7 @@ async function dueHeldFiles(dir: string, live: ProjectState, site: ReadonlyMap<s
   const { named, kept } = libraryFilesUsed(live, site);
   const out: PlannedWrite[] = [];
   for (const file of [...named, ...kept].sort()) {
-    if (!isLibraryPath(file) || (await fs.lstat(await inside(dir, file)).catch(() => null))) continue;
+    if (!isLibraryPath(file) || (await fs.lstat(await inside(dir, file)).catch(() => null))?.isFile()) continue;
     const bytes = await readHeld(dir, file);
     if (bytes) out.push({ rel: file, data: bytes });
     else if (named.has(file))

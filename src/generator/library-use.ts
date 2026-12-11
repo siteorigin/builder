@@ -39,33 +39,44 @@ export function libraryFilesUsed(site: ProjectState, generated: ReadonlyMap<stri
   const named = new Set<string>();
   const kept = new Set<string>();
   for (const file of publishedGalleryFiles(site)) (originals.has(file) ? named : kept).add(file);
+  const loaded = (file: unknown): file is string =>
+    typeof file === 'string' && file.startsWith('static/assets/') && loads.has(file.slice('static/assets/'.length));
   for (const a of Object.values(site.assets.assets)) {
-    if (isSvgIconAsset(a) && texts.some((t) => namesSvgIcon(t, a.id))) named.add(a.file);
-    for (const file of [a.file, ...(Array.isArray(a.variants) ? a.variants.map((v) => v?.file) : [])])
-      if (typeof file === 'string' && file.startsWith('static/assets/') && loads.has(file.slice('static/assets/'.length))) named.add(file);
+    if (loaded(a.file) || (isSvgIconAsset(a) && texts.some((t) => namesSvgIcon(t, a.id)))) named.add(a.file);
+    for (const v of Array.isArray(a.variants) ? a.variants : []) {
+      if (!loaded(v?.file)) continue;
+      named.add(v.file);
+      // A JPEG or PNG copy's credits come from its original (a WebP or AVIF copy carries its own).
+      if (/\.(jpg|png)$/.test(v.file)) named.add(a.file);
+    }
   }
   for (const file of named) kept.delete(file);
   return { named, kept };
 }
 
 /**
- * What of a collection's browse index loads files: each row without its words and values (`text`, `values`), which
- * its controls read (a sorted text field may hold any file's name), and whole when it doesn't read as the generator
+ * What of a collection's browse index loads files, as the app reads it: of each row only what its card or its index's
+ * own design shows (its picture's `src`, `srcset` and `sources`, its `loops`), never its words and values or any other
+ * text (a sorted text field may hold any file's name); and the whole index when it doesn't read as the generator
  * writes it (edited by hand), so nothing it may load is left out.
  */
 function browseRows(text: string): string {
   try {
     const rows: unknown = JSON.parse(text.slice(text.indexOf('['), text.lastIndexOf(']') + 1));
     if (!Array.isArray(rows)) return text;
-    return JSON.stringify(
-      rows.map((r) => {
-        if (!r || typeof r !== 'object') return r;
-        const { text: _text, values: _values, ...rest } = r as Record<string, unknown>;
-        void _text;
-        void _values;
-        return rest;
-      })
-    );
+    const out: string[] = [];
+    const take = (v: unknown) => typeof v === 'string' && out.push(v);
+    for (const row of rows) {
+      const loops = (row as { loops?: unknown } | null)?.loops;
+      if (loops !== undefined) out.push(JSON.stringify(loops));
+      const image = (row as { image?: { src?: unknown; srcset?: unknown; sources?: unknown } } | null)?.image;
+      if (!image || typeof image !== 'object') continue;
+      take(image.src);
+      take(image.srcset);
+      if (Array.isArray(image.sources)) for (const src of image.sources) take((src as { srcset?: unknown } | null)?.srcset);
+    }
+    // Each on its own line, read as a file names it.
+    return out.map((v) => ` ${v}`).join('\n');
   } catch {
     return text;
   }
