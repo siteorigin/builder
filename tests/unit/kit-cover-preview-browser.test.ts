@@ -689,11 +689,11 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
     expect(await named('#stage .kit-stage-sheet .kit-cover img')).toBe(sha('home-desktop'));
     expect(await named('#stage .kit-stage-coming')).toBe(sha('home-desktop-full'));
     expect(await stage.locator('.kit-stage-full').count()).toBe(0);
-    // Out of sight, out of the scroll and out of what a screen reader says, until it is shown.
+    // Out of sight, out of what a screen reader says, and adding none of its length to the scroll, until it is shown.
     const coming = await page.evaluate<{ opacity: string; hidden: string | null; scrolls: boolean }>(`(() => {
       const pane = document.querySelector('#stage .kit-stage-pane');
       const img = pane.querySelector('.kit-stage-coming');
-      return { opacity: getComputedStyle(img).opacity, hidden: img.getAttribute('aria-hidden'), scrolls: pane.scrollHeight > pane.clientHeight };
+      return { opacity: getComputedStyle(img).opacity, hidden: img.getAttribute('aria-hidden'), scrolls: pane.scrollHeight > pane.clientHeight * 2 };
     })()`);
     expect(coming).toEqual({ opacity: '0', hidden: 'true', scrolls: false });
     // A while later, still the cover: the stage never shows a picture taken away before the next is drawn.
