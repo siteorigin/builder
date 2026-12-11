@@ -16,7 +16,16 @@ import { promises as fs } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { AutomaticBackup, BackupStatus, OffMachineCopy } from '@shared/backup';
 import { DEFAULT_BACKUP_INTERVAL, DEFAULT_BACKUP_KEEP, isBackupInterval, isBackupKeep } from '@shared/backup';
-import { backupKey, backupName, filesIn, pruneBackups, writeBackup, type BackupRecord, type BackupStore } from '../project/backup-archive';
+import {
+  asWritten,
+  backupKey,
+  backupName,
+  filesIn,
+  pruneBackups,
+  writeBackup,
+  type BackupRecord,
+  type BackupStore
+} from '../project/backup-archive';
 import { isWithin } from '../project/backup-status';
 
 /** What a backup reads of the open project (ProjectSession has all of it). */
@@ -98,8 +107,11 @@ interface Opening {
 
 export class ProjectBackups {
   private current: Opening | null = null;
-  /** The opening followed last, once it is not: a write landing as it closed still leaves a backup owed. */
-  private closed: { session: BackupSession; key: string } | null = null;
+  /**
+   * The opening followed last, once it is not: a write landing as it closed still leaves a backup owed. Held weakly, so
+   * a closed project's session is never kept for it.
+   */
+  private closed: { session: WeakRef<BackupSession>; key: string } | null = null;
 
   constructor(private readonly deps: BackupDeps) {}
 
@@ -138,7 +150,7 @@ export class ProjectBackups {
     const o = this.current;
     if (!o) return;
     this.current = null;
-    this.closed = { session: o.session, key: o.key };
+    this.closed = { session: new WeakRef(o.session), key: o.key };
     this.stop(o);
     if (o.recheck) clearTimeout(o.recheck);
     o.recheck = null;
@@ -158,7 +170,7 @@ export class ProjectBackups {
     if (o?.session !== s) {
       // Closed as the write landed: owed in the next opening, and in one that has read the record already.
       const closed = this.closed;
-      if (closed?.session !== s) return;
+      if (!closed || closed.session.deref() !== s) return;
       void this.deps.store.update(closed.key, (r) => (r && !r.pending ? { ...r, pending: true } : r)).catch(() => undefined);
       if (o && o.key === closed.key && !o.pending) {
         o.pending = true;
@@ -391,7 +403,8 @@ export class ProjectBackups {
     if (this.current !== o) return;
     const was = { present: o.present, record: o.record, copies: JSON.stringify(o.copies), ...o.folder };
     o.copies = copies;
-    const looked = !o.running && (await this.look(o));
+    // While a backup is made too: the newest look is kept, the run's own after it (look).
+    const looked = await this.look(o);
     const moved =
       was.copies !== JSON.stringify(o.copies) ||
       (looked &&
@@ -547,15 +560,9 @@ export class ProjectBackups {
   }
 }
 
-/**
- * How many of the backups recorded in `folder` are there now, as they were written: the same size and modification
- * time, so one changed in place since isn't counted. (Reading each in whole, every look, would cost too much.)
- */
+/** How many of the backups recorded in `folder` are there now, as they were written (asWritten). */
 async function countPresent(r: BackupRecord, folder: string): Promise<number> {
   let n = 0;
-  for (const f of filesIn(r, folder)) {
-    const st = await fs.lstat(join(folder, f.name)).catch(() => null);
-    if (st?.isFile() && st.size === f.size && st.mtimeMs === f.mtime) n++;
-  }
+  for (const f of filesIn(r, folder)) if (asWritten(await fs.lstat(join(folder, f.name)).catch(() => null), f)) n++;
   return n;
 }

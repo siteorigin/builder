@@ -14,6 +14,7 @@ import {
   realpathSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -30,7 +31,7 @@ const { createStarterState } = await import('@catalogue/starters');
 const { copyProjectSource } = await import('../../src/main/export');
 const { readProjectZip, unpackProject } = await import('../../src/main/unzip');
 const { readProject } = await import('../../src/main/project/documents');
-const { BackupStore, backupKey, backupName, changedDuringCopy, folderProblem, pruneBackups, writeBackup } =
+const { BackupStore, asWritten, backupKey, backupName, changedDuringCopy, folderProblem, pruneBackups, writeBackup } =
   await import('../../src/main/project/backup-archive');
 
 const dirs: string[] = [];
@@ -145,9 +146,11 @@ describe('a backup ZIP file', () => {
       '{"generator":"x","files":[]}',
       '{"generator":"x","files":"x"}',
       '[]',
-      // A generated file outside the project, which generating the website refuses.
-      '{"generator":"x","files":{"../outside.svelte":"abc"}}',
-      '{"generator":"x","files":{"/etc/hosts":"abc"}}'
+      // A generated file outside the project, which generating the website refuses, recorded or being written.
+      '{"generator":"x","files":{"src/routes/+page.svelte":"abc","../outside.svelte":"abc"}}',
+      '{"generator":"x","files":{"/etc/hosts":"abc"}}',
+      '{"generator":"x","files":{},"pending":{"../outside.svelte":"abc"}}',
+      '{"generator":"x","files":{},"pending":[]}'
     ];
     for (const [i, text] of damaged.entries()) {
       writeFileSync(join(project, 'siteorigin', 'generated-manifest.json'), text);
@@ -277,6 +280,31 @@ describe('keeping the number of backups set', () => {
     expect(readFileSync(join(folder, 'b1.zip'), 'utf8')).toBe('bbbb');
   });
 
+  it('never keeps a backup changed in place since as one of the newest, in place of an older one as written', async () => {
+    const folder = temp('folder');
+    const files = [put(folder, 'c1.zip', 1), put(folder, 'c2.zip', 2), put(folder, 'c3.zip', 3)];
+    // c2 damaged in place since: the same size, a later time.
+    writeFileSync(join(folder, 'c2.zip'), 'xx.zip');
+    utimesSync(join(folder, 'c2.zip'), new Date(Date.now() + 86_400_000), new Date(Date.now() + 86_400_000));
+    const r = await pruneBackups(folder, files, 2);
+    // c1 and c3 are the two kept; c2 is forgotten and left where it is.
+    expect(r.files.map((f) => f.name)).toEqual(['c1.zip', 'c3.zip']);
+    expect(readdirSync(folder).sort()).toEqual(['c1.zip', 'c2.zip', 'c3.zip']);
+  });
+
+  it('takes a backup as written within the two seconds a FAT drive rounds its time to, and not past them', () => {
+    const f = { folder: '/f', name: 'a.zip', size: 3, mtime: 10_000, sha256: 'x', at: 1 };
+    const st = (size: number, mtimeMs: number) => ({ isFile: () => true, size, mtimeMs });
+    expect(asWritten(st(3, 10_000), f)).toBe(true);
+    expect(asWritten(st(3, 8_000), f)).toBe(true);
+    expect(asWritten(st(3, 12_000), f)).toBe(true);
+    expect(asWritten(st(3, 12_001), f)).toBe(false);
+    expect(asWritten(st(3, 7_999), f)).toBe(false);
+    expect(asWritten(st(4, 10_000), f)).toBe(false);
+    expect(asWritten({ isFile: () => false, size: 3, mtimeMs: 10_000 }, f)).toBe(false);
+    expect(asWritten(null, f)).toBe(false);
+  });
+
   it('stops removing once called off', async () => {
     const folder = temp('folder');
     const files = [put(folder, 'b1.zip', 1), put(folder, 'b2.zip', 2), put(folder, 'b3.zip', 3)];
@@ -348,7 +376,8 @@ describe('keeping the number of backups set', () => {
       { ...record, folder: 3 },
       { ...record, pending: 'yes' },
       { ...record, files: [{ ...record.files[0], sha256: undefined }] },
-      { ...record, files: [{ ...record.files[0], mtime: undefined }] }
+      { ...record, files: [{ ...record.files[0], mtime: undefined }] },
+      { ...record, files: [{ ...record.files[0], mtime: '1' }] }
     ]) {
       writeFileSync(file, JSON.stringify({ projects: { [key]: bad } }));
       expect(await new BackupStore(() => file).get(key)).toBeNull();

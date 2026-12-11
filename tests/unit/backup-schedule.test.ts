@@ -625,10 +625,33 @@ describe('automatic backups', () => {
     expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
     const file = join(t.folder, archive.writes[0]!.name);
     writeFileSync(file, 'ZIP');
-    utimesSync(file, new Date(2020, 0, 1), new Date(2020, 0, 1));
+    // Earlier or later than it was written, past what a drive rounds a time to.
+    for (const when of [new Date(2020, 0, 1), new Date(Date.now() + 86_400_000)]) {
+      utimesSync(file, when, when);
+      await vi.advanceTimersByTimeAsync(BACKUP_RECHECK_MS);
+      await settle();
+      expect(t.backups.status(t.session)!.automatic!.count).toBe(0);
+    }
+  });
+
+  it('look at the folder again while a slow backup is being made', async () => {
+    const t = setUp();
+    await t.backups.attach(t.session, 'o1');
+    await t.backups.setFolder('o1', t.folder);
+    expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
+    archive.auto = false;
+    await vi.advanceTimersByTimeAsync(24 * HOUR);
+    const making = t.backups.backUpNow('o1');
+    await settle();
+    expect(archive.writes).toHaveLength(2);
+    // The only backup there is moved away while the next is still being made.
+    rmSync(join(t.folder, archive.writes[0]!.name));
     await vi.advanceTimersByTimeAsync(BACKUP_RECHECK_MS);
     await settle();
     expect(t.backups.status(t.session)!.automatic!.count).toBe(0);
+    archive.writes[1]!.resolve();
+    expect(await making).toEqual({ ok: true });
+    expect(t.backups.status(t.session)!.automatic!.count).toBe(1);
   });
 
   it('look again at the copies kept off this computer, with no backup folder', async () => {
@@ -644,6 +667,11 @@ describe('automatic backups', () => {
     await settle();
     expect(t.backups.status(t.session)!.copies).toEqual([]);
     expect(t.broadcasts()).toBeGreaterThan(told);
+    // And every while after.
+    copies = [{ kind: 'git', host: 'gitlab.com' }];
+    await vi.advanceTimersByTimeAsync(BACKUP_RECHECK_MS);
+    await settle();
+    expect(t.backups.status(t.session)!.copies).toEqual([{ kind: 'git', host: 'gitlab.com' }]);
   });
 
   it('make no more backups for one whose record couldn’t be written', async () => {

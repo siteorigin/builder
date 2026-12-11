@@ -163,21 +163,25 @@ async function checkOpens(dir: string): Promise<void> {
       parsed = undefined;
     }
     const files = (parsed as { files?: unknown } | null)?.files;
+    const pending = (parsed as { pending?: unknown } | null)?.pending;
+    // Each a file in the project, as generating the website reads them.
+    const inProject = (paths: object) =>
+      Object.keys(paths).every((path) => {
+        try {
+          safeJoin(dir, path);
+          return true;
+        } catch {
+          return false;
+        }
+      });
     const usable =
       parsed === null ||
       (typeof parsed === 'object' &&
         !!files &&
         typeof files === 'object' &&
         !Array.isArray(files) &&
-        // Each a file in the project, as generating the website reads them.
-        Object.keys(files).every((path) => {
-          try {
-            safeJoin(dir, path);
-            return true;
-          } catch {
-            return false;
-          }
-        }));
+        inProject(files) &&
+        (pending === undefined || (!!pending && typeof pending === 'object' && !Array.isArray(pending) && inProject(pending))));
     if (!usable)
       throw new Error(
         'siteorigin/generated-manifest.json is damaged, so the backup wouldn’t open. Open Project health to repair the project.'
@@ -287,6 +291,15 @@ export async function writeBackup(opts: {
  * app's to remove, and is forgotten, not removed. Stops once `signal` aborts (backups turned off or moved meanwhile).
  * Returns every file still recorded, and why any couldn't be removed.
  */
+/**
+ * Whether what is at a backup's name now is that backup as it was written: a file of its size, modified when it was (to
+ * within the two seconds a FAT or exFAT drive rounds a time to). One changed in place since, or replaced, isn't.
+ * (Reading each in whole every time would cost too much; its bytes are compared before it is removed.)
+ */
+export function asWritten(st: { isFile(): boolean; size: number; mtimeMs: number } | null, f: BackupFile): boolean {
+  return !!st && st.isFile() && st.size === f.size && Math.abs(st.mtimeMs - f.mtime) <= 2000;
+}
+
 export async function pruneBackups(
   folder: string,
   files: readonly BackupFile[],
@@ -298,8 +311,8 @@ export async function pruneBackups(
   for (const f of files.filter((x) => x.folder === folder).sort((a, b) => a.at - b.at)) {
     if (basename(f.name) !== f.name || f.name.startsWith('.') || f.name.includes('\\')) continue;
     const st = await fs.lstat(join(folder, f.name)).catch(() => null);
-    // By its size here (a cloud drive or a FAT drive may give a file another time), and by its bytes before it goes.
-    if (st?.isFile() && st.size === f.size) present.push(f);
+    // Changed or replaced since: forgotten, neither kept as one of the newest nor removed (asWritten).
+    if (asWritten(st, f)) present.push(f);
   }
   const kept: BackupFile[] = [];
   let failed = 0;
