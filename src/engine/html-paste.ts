@@ -95,8 +95,8 @@ const CONVERTED = new Set([
 ]);
 /** A whole opening tag of any element, as a snippet starts. */
 const OPENS = /^(?:<!doctype\s[^>]*>\s*)?<[a-z][a-z0-9-]*(?:\s(?:[^<>"']|"[^"]*"|'[^']*')*)?\/?>/i;
-/** Each whole tag, in order: an end tag's name (nothing else is in an end tag), or an opening tag's, its quoted attribute values inside the match. */
-const TAGS = /<(?:\/([a-z][a-z0-9-]*)\s*|([a-z][a-z0-9-]*)(?:\s(?:[^<>"']|"[^"]*"|'[^']*')*)?\/?)>/gi;
+/** Each whole tag, in order: an end tag's name and anything after it, or an opening tag's name; quoted values are inside the match. */
+const TAGS = /<(?:\/([a-z][a-z0-9-]*)(\s*|\s(?:[^<>"']|"[^"]*"|'[^']*')*)|([a-z][a-z0-9-]*)(?:\s(?:[^<>"']|"[^"]*"|'[^']*')*)?\/?)>/gi;
 const VOID = new Set(['img', 'hr', 'br']);
 
 /**
@@ -106,9 +106,10 @@ const VOID = new Set(['img', 'hr', 'br']);
 function scan(text: string, opened: Set<string>): { converted: boolean; closed: boolean } {
   let converted = false;
   let closed = false;
-  for (const [, end, open] of text.matchAll(TAGS)) {
+  for (const [, end, rest, open] of text.matchAll(TAGS)) {
     const name = (end ?? open).toLowerCase();
-    if (end) closed ||= opened.has(name);
+    // An end tag with more than its name in it (words about one) closes nothing; read whole, its quotes hide no tags.
+    if (end) closed ||= !rest.trim() && opened.has(name);
     else {
       converted ||= CONVERTED.has(name);
       closed ||= VOID.has(name);
