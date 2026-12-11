@@ -109,6 +109,7 @@ import type {
   GitRemotePullRequest,
   GitRemotePullResult,
   GitRemoteResult,
+  GitRemoteScheduledRequest,
   GitSetPublicationAuthorResult
 } from './git-publish';
 import type { ThemeUpdates } from '@engine/theme-updates';
@@ -5576,6 +5577,12 @@ export interface BuilderApi {
     gitRemoteConnect(request: GitRemoteConnectRequest): Promise<GitRemoteResult>;
     /** Disconnect the open project from its Git repository, forgetting the credential kept for it. */
     gitRemoteDisconnect(): Promise<GitRemoteResult>;
+    /**
+     * Turn publishing scheduled entries from the repository on or off for connection `bindingId` (#5510): on, each
+     * publication carries the approved scheduled entries and a GitHub Actions workflow that publishes each once its
+     * time comes. Takes effect at the next push.
+     */
+    gitRemoteSetScheduled(request: GitRemoteScheduledRequest): Promise<GitRemoteResult>;
     /**
      * Ask the host what the branch of connection `bindingId` holds against this project's publications. Sends and writes
      * nothing. `background`: a refresh while Git Publish is open (#4622), which gives way to any publication asked for

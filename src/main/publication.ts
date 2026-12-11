@@ -18,19 +18,23 @@
  * without writing anything, so an edit to the brief, or an edit undone, changes nothing, and a picture replaced on
  * disk does.
  */
+import { todayDate } from '@shared/dates';
 import { holdingMode, passwordDeliveryStop, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
-import { assetIconValue } from '@shared/asset-icons';
+import { namesSvgIcon } from '@shared/asset-icons';
 import { isShopifyConnection } from '@shared/shopify/connection';
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
-import { basename, dirname, join, sep } from 'node:path';
+import { basename, dirname, join, relative, sep } from 'node:path';
 import type { ComponentDefinition, NodeTree, ProjectState } from '@shared/types';
 import { MIN_SECRET_LENGTH } from '@shared/sources';
-import { keptPublishedAddresses } from '@shared/collections';
 import { siteTheme } from '@catalogue/index';
 import { redirectKey } from '@generator/checks';
 import { webMcpFormFile } from '@generator/index';
-import { creditedAuthorsOnly, publishedState } from '@engine/published-state';
+import { publishedState } from '@engine/published-state';
+import { publicationState } from '@engine/publication-state';
+import { atScheduleMoment, inGenerationDay, nextScheduledTime, scheduleClock, scheduleNow, thisDay } from '@shared/generation-day';
+import { SCHEDULED_KEY, SCHEDULED_WORKFLOW, scheduledMoment, scheduledWorkflow, type ScheduledRecord } from '@shared/scheduled-publish';
+import { DRAFT_ASSETS_DIR } from './project/draft-assets';
 import { defFile } from '@shared/component-paths';
 import { runsOnNode } from '@shared/deploy-target';
 import { holdsSecret } from './sources/sync';
@@ -57,8 +61,8 @@ import {
   type Oid
 } from './git/protocol';
 import { developerOnly, snapshotPlace } from './project/snapshot-inventory';
-import { CUSTOM_SOURCE_RE, isCanonicalPath, isCloudCopyDocument, stateToDocs } from './project/documents';
-import { readIfExists, sha } from './project/fsutil';
+import { CUSTOM_SOURCE_RE, isCanonicalPath, isCloudCopyDocument, readState, stateToDocs } from './project/documents';
+import { readIfExists, sha, toJson } from './project/fsutil';
 import { sameContent } from './project/session';
 import {
   answeredAddressFile,
@@ -77,8 +81,10 @@ import {
   pruneWebsiteAssets,
   settleServerHook,
   settlePageModules,
+  MANIFEST_PATH,
   SYNC_COMMAND,
   SYNC_SCRIPT,
+  SYNC_THEME,
   themeNotice,
   componentThemesNotice,
   noticeFilesIn,
@@ -88,17 +94,11 @@ import {
   uncleanableMessage,
   unusedComponents,
   variantCredits,
+  websiteUse,
   withheldRoutes,
-  withheldStaticFiles
+  withheldStaticFiles,
+  writeScheduledScript
 } from './export';
-import { withoutShopSamples } from '@shared/shop-samples';
-
-/**
- * Whether a text names library asset `id` as an icon (#2112): `asset:<id>` as a whole string, in any quotes (code writes
- * it in any), its closing quote escaped too where code sits inside a document's JSON.
- */
-const namesSvgIcon = (text: string, id: string) =>
-  ['"', "'", '`'].some((q) => text.includes(`${q}${assetIconValue(id)}${q}`) || text.includes(`${q}${assetIconValue(id)}\\${q}`));
 
 /** The publication's history in the versions repository: a branch of its own, never one with a saved version in it. */
 export { PUBLISH_BRANCH };
@@ -183,84 +183,8 @@ export function generatedWithSources(projected: ProjectState, live: ProjectState
   return { ...projected, collections };
 }
 
-/**
- * The project as it is published: the published pages and entries alone (publishedState), every collection detached
- * from its external source as Detach does it (no `sourceId`, no entry's `source`), so its entries read as the site's
- * own and nothing names a connector the publication does not carry; no sources, no brief; the author directory as
- * its published entries credit it, with no collection's default author for new posts (#4327); and the library without
- * the records `omitted` names (asset IDs none of whose files the website uses).
- */
-export function publicationState(state: ProjectState): ProjectState {
-  // The author's own name for this copy, and the addresses earlier exports delivered, are the project's, not the site's.
-  // So is how this working copy opens for editing (Content mode, #2403), and whether its writer publishes the site (#3069).
-  const { workingCopyName: _workingCopyName, editingMode: _editingMode, publishPostsLive: _publishPostsLive, ...manifest } = state.manifest;
-  void _workingCopyName;
-  void _editingMode;
-  void _publishPostsLive;
-  // The author directory as the published site credits it (#4327), the rest staying in the project.
-  const live = creditedAuthorsOnly(publishedState(state));
-  // A reference field naming an entry kept back names none: the entry is not in the publication.
-  const shown = new Set(Object.values(live.collections ?? {}).flatMap((c) => Object.keys(c.entries)));
-  const withheld = new Set(
-    Object.values(state.collections ?? {}).flatMap((c) => Object.keys(c.entries ?? {}).filter((id) => !shown.has(id)))
-  );
-  const named = (v: unknown) => (typeof v === 'string' ? withheld.has(v) : Array.isArray(v) && v.some((x) => withheld.has(x)));
-  const unnamed = <T>(v: T): T => (typeof v === 'string' ? ('' as T) : ((v as unknown[]).filter((x) => !withheld.has(x as string)) as T));
-  const collections = Object.fromEntries(
-    Object.entries(live.collections ?? {}).map(([id, c]) => {
-      // Nor who new posts are credited to (#4327): a setting of the editor's, naming an author no post may credit.
-      const { sourceId: _sourceId, defaultAuthorId: _defaultAuthorId, ...settings } = c.settings;
-      void _sourceId;
-      void _defaultAuthorId;
-      const refs = Object.entries(settings.fields ?? {}).flatMap(([k, f]) => (f?.type === 'reference' ? [k] : []));
-      if (refs.some((k) => named((settings.fields[k] as { default: unknown }).default)))
-        settings.fields = Object.fromEntries(
-          Object.entries(settings.fields).map(([k, f]) => [
-            k,
-            refs.includes(k) && named((f as { default: unknown }).default)
-              ? { ...f, default: unnamed((f as { default: string | string[] }).default) }
-              : f
-          ])
-        ) as typeof settings.fields;
-      const entries = Object.fromEntries(
-        Object.entries(c.entries).map(([eid, e]) => {
-          const { source: _source, ...entry } = e;
-          void _source;
-          if (refs.some((k) => named(entry.values?.[k])))
-            entry.values = Object.fromEntries(
-              Object.entries(entry.values).map(([k, v]) => [k, refs.includes(k) && named(v) ? unnamed(v) : v])
-            );
-          return [eid, entry];
-        })
-      );
-      return [id, { settings, entries }];
-    })
-  );
-  // An old address publishedState kept as it was is the very redirect the project has, so its document reads the same.
-  const kept = new Map((state.site.redirects ?? []).map((r) => [r.from, r]));
-  const same = (a: object, b: object) => JSON.stringify({ ...a, custom: undefined }) === JSON.stringify({ ...b, custom: undefined });
-  // The addresses earlier exports delivered that the site keeps working only by its record (see shared/published) are
-  // the publication's redirects, since it carries no record; which ones the author dropped is the project's.
-  // Nor the password's hash (#2618), kept for the next time the site is protected: a public repository would let anyone
-  // guess at it.
-  // Nor its sample shop (#5045), which only the editor shows.
-  const { droppedAddresses: _dropped, password: _password, ...shownSite } = withoutShopSamples(live).site;
-  void _dropped;
-  void _password;
-  const redirects = [
-    ...(live.site.redirects ?? []).map((r) => (kept.has(r.from) && same(kept.get(r.from)!, r) ? kept.get(r.from)! : r)),
-    ...keptPublishedAddresses(live)
-  ];
-  const site = redirects.length ? { ...shownSite, redirects } : shownSite;
-  // Nor the handover note (#2406), which is for whoever edits the project, never for visitors.
-  const { brief: _brief, tasks: _tasks, handover: _handover, sources: _sources, published: _published, ...rest } = live;
-  void _handover;
-  void _brief;
-  void _tasks;
-  void _sources;
-  void _published;
-  return { ...rest, manifest, site, collections };
-}
+/** The project as it is published (publicationState): kept in the engine, for the script a publication runs (#5510). */
+export { publicationState };
 
 /** The text of `state`'s canonical documents other than its library's, where a record in use is named by its ID. */
 const namingDocsText = (state: ProjectState) =>
@@ -574,6 +498,112 @@ async function draftAddressFileStop(
     : null;
 }
 
+/**
+ * A publication that publishes its scheduled entries itself (#5510): pushed to `branch`, with `cli` the sync script it
+ * runs (scripts/sync-cli.ts); none in a build that has no script, which then stops a publication with entries waiting.
+ */
+export interface ScheduledPublication {
+  branch: string;
+  cli: string | null;
+}
+
+/** A library file's path in static/assets/ by plain names: one held back goes to the same path below draft-assets/. */
+const heldLibraryPath = (f: unknown): f is string =>
+  typeof f === 'string' &&
+  f.startsWith('static/assets/') &&
+  f.split('/').every((p) => p !== '' && p !== '.' && p !== '..' && !/[\\:\0]/.test(p));
+
+/**
+ * The library files in static/assets/ (originals and copies) that the scheduled entries `approved` keeps call for and
+ * the website now makes no use of (`used`, its portraits among them): those of every record its documents name by ID
+ * or as an icon, as libraryAsShipped keeps one, and the portraits of the authors they credit.
+ */
+function waitingFiles(approved: ProjectState, used: ReadonlySet<string>): Set<string> {
+  const text = namingDocsText(approved);
+  const out = new Set(portraitFiles(approved));
+  for (const [id, a] of Object.entries(approved.assets.assets))
+    if (text.includes(JSON.stringify(id)) || namesSvgIcon(text, id))
+      for (const f of [a.file, ...(a.variants ?? []).map((v) => v.file)]) out.add(f);
+  return new Set([...out].filter((f) => heldLibraryPath(f) && !used.has(f)));
+}
+
+/** The ID each synced entry of `state` that `approved` keeps has in its source, by entry ID: what a template can show of it. */
+function externalIdsOf(state: ProjectState, approved: ProjectState): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [cid, c] of Object.entries(approved.collections ?? {}))
+    for (const eid of Object.keys(c.entries)) {
+      const id = state.collections?.[cid]?.entries?.[eid]?.source?.externalId;
+      if (typeof id === 'string') out[eid] = id;
+    }
+  return Object.fromEntries(Object.entries(out).sort(([a], [b]) => (a < b ? -1 : 1)));
+}
+
+/**
+ * Give the staged publication in `dir` what publishes its scheduled entries (#5510), its documents written: the
+ * library files `waiting` names held in siteorigin/draft-assets/ (out of static/, which the host serves), the sync
+ * script and the theme it makes pages with, the workflow that runs it every hour, and what its files show recorded in
+ * generated-manifest.json (ScheduledRecord): the scheduled entries on the website at `at`, and the hash of each file
+ * the generator makes of those documents for it on `day`, as the script works them out. The paths it adds beyond what a
+ * publication carries; or, when a file the website uses (`used`) or a waiting one is reached by a spelling other than its
+ * own on the disk, so that two paths could be one file (`taken`), nothing, for the publication to stop.
+ */
+async function carryScheduled(
+  dir: string,
+  waiting: ReadonlySet<string>,
+  used: ReadonlySet<string>,
+  scheduled: ScheduledPublication,
+  externalIds: Record<string, string>,
+  at: number,
+  day: string
+): Promise<{ extra: string[] } | { taken: string }> {
+  const extra: string[] = [];
+  // Every file below static/ by its own spelling on the disk. A path that reaches a file under another spelling (a disk
+  // that ignores case or Unicode form) may be one file with another path: a waiting one can't be held back safely, and a
+  // used one would go out under the disk's spelling alone, so the website would ask for it by a name the host doesn't
+  // have. Either stops the publication before anything moves.
+  const spelled = new Set(
+    (await fs.readdir(join(dir, 'static'), { recursive: true, withFileTypes: true }).catch(() => []))
+      .filter((e) => e.isFile())
+      .map((e) => relative(dir, join(e.parentPath, e.name)).split(sep).join('/'))
+  );
+  const reaches = async (rel: string) => (await fs.lstat(join(dir, rel)).catch(() => null)) !== null;
+  const otherwise = async (rels: Iterable<string>) => {
+    const out: string[] = [];
+    for (const rel of [...rels].sort())
+      if (rel.normalize('NFKC').toLowerCase().startsWith('static/') && !spelled.has(rel) && (await reaches(rel))) out.push(rel);
+    return out;
+  };
+  const [alias] = await otherwise(new Set([...waiting, ...used]));
+  if (alias !== undefined) return { taken: alias };
+  for (const rel of [...waiting].sort()) {
+    const from = join(dir, rel);
+    const st = await fs.lstat(from).catch(() => null);
+    if (!st?.isFile()) continue;
+    const held = `${DRAFT_ASSETS_DIR}/${rel.slice('static/assets/'.length)}`;
+    await fs.mkdir(dirname(join(dir, held)), { recursive: true });
+    await fs.rename(from, join(dir, held));
+    extra.push(held);
+  }
+  // The documents as the script reads them back.
+  const docs = await readState(dir);
+  await writeScheduledScript(dir, docs, scheduled.cli!);
+  extra.push(SYNC_THEME);
+  await fs.mkdir(dirname(join(dir, SCHEDULED_WORKFLOW)), { recursive: true });
+  await fs.writeFile(join(dir, SCHEDULED_WORKFLOW), scheduledWorkflow(scheduled.branch));
+  extra.push(SCHEDULED_WORKFLOW);
+  const clock = scheduleClock(docs, at);
+  const record: ScheduledRecord = {
+    live: clock ? clock.split(',') : [],
+    at: scheduledMoment(docs, at),
+    day,
+    ...(Object.keys(externalIds).length ? { externalIds } : {})
+  };
+  const path = join(dir, MANIFEST_PATH);
+  const manifest = JSON.parse((await readIfExists(path)) ?? '{}') as Record<string, unknown>;
+  await fs.writeFile(path, toJson({ ...manifest, [SCHEDULED_KEY]: record }));
+  return { extra };
+}
+
 export type Projection =
   { ok: true; state: ProjectState; files: StagedFile[] } | { ok: false; message: string; warnings: string[]; assetId?: string };
 
@@ -641,7 +671,12 @@ async function documentsUnread(dir: string, state: ProjectState): Promise<boolea
  * website uses and its photos cleaned; then the published state's canonical documents, the sync script gone, and the
  * README for a site without drafts. `day` is the one its generated files list dated entries on (#4227).
  */
-export async function projectPublication(dir: string, state: ProjectState, day?: string): Promise<Projection> {
+export async function projectPublication(
+  dir: string,
+  state: ProjectState,
+  day?: string,
+  scheduled?: ScheduledPublication
+): Promise<Projection> {
   const stop = (message: string, warnings: string[] = []): Projection => ({ ok: false, message, warnings });
   // A publication carries the whole website's source for a host to build, which a holding page can't keep visitors out
   // of (#2616): it waits until the site is Public again.
@@ -674,8 +709,33 @@ export async function projectPublication(dir: string, state: ProjectState, day?:
   // The copy's generated files are the published site's (leaveOutDrafts): what they import is what the website uses.
   const live = publishedState(state);
   let projected = publicationState(state);
-  const placed = placedComponents(projected);
-  const dropped = new Set((await unusedComponents(dir, live)).filter((id) => !placed.has(id)));
+  // Publishing its scheduled entries itself (#5510), the publication's documents are those the author approved: the
+  // entries out of drafts, each whatever its time (one that can't be read still kept back), while its files show the
+  // website as it is now. Only while one of them is still waiting for its time, with the script to publish it.
+  const at = scheduleNow();
+  let approved: ProjectState | null = scheduled ? atScheduleMoment(Infinity, () => publicationState(state)) : null;
+  if (approved && nextScheduledTime(approved, at) === undefined) approved = null;
+  // Never quietly without it: the publication would take the workflow off the branch while the switch still says it publishes them.
+  if (approved && !scheduled?.cli)
+    return stop(
+      'The script that publishes scheduled posts from the repository is missing from this copy of SiteOrigin Builder. Reinstall it, or turn off publishing scheduled posts while the app is closed, then push again.'
+    );
+  // An old address the website keeps now that an entry still waiting would take over stays among them, for the script to
+  // let go of once that entry is published.
+  if (approved) {
+    // Those it keeps between two entries' times too. The generator leaves out, at any moment, one a page or an entry
+    // holds the address of then, or that leads nowhere then.
+    const times: number[] = [];
+    for (let t = nextScheduledTime(approved, at); t !== undefined; t = nextScheduledTime(approved, t)) times.push(t);
+    const redirects = new Map((approved.site.redirects ?? []).map((r) => [r.from, r] as const));
+    // Each on the day of its time, as a run then makes it (an archive of what's coming reads the day).
+    const onItsDay = (t: number) => inGenerationDay(todayDate(new Date(t)), () => publicationState(state), t);
+    for (const site of [projected, ...times.map(onItsDay)])
+      for (const r of site.site.redirects ?? []) if (!redirects.has(r.from)) redirects.set(r.from, r);
+    approved = { ...approved, site: { ...approved.site, ...(redirects.size ? { redirects: [...redirects.values()] } : {}) } };
+  }
+  const placed = placedComponents(approved ?? projected);
+  const dropped = new Set((await unusedComponents(dir, live, approved ? placed : [])).filter((id) => !placed.has(id)));
   // Their files go before anything reads the copy for what the website uses: a picture only their code named goes too.
   for (const id of dropped)
     for (const rel of new Set([defFile(live.components[id]), webMcpFormFile(live.components[id])]))
@@ -686,6 +746,14 @@ export async function projectPublication(dir: string, state: ProjectState, day?:
       `The code of ${cleaned.marked.name} could not be read, so the editor's markers could not be taken out of it. Fix its code, then prepare the publication again.`
     );
   projected = cleaned.state;
+  if (approved) {
+    const kept = await withoutEditorMarkers(withoutComponents(approved, dropped));
+    if (kept.marked)
+      return stop(
+        `The code of ${kept.marked.name} could not be read, so the editor's markers could not be taken out of it. Fix its code, then prepare the publication again.`
+      );
+    approved = kept.state;
+  }
   await leaveOutDrafts(dir, live, generatedWithSources(projected, live), undefined, { made: day, built: day });
   await settleServerHook(dir);
   await settlePageModules(dir);
@@ -699,18 +767,33 @@ export async function projectPublication(dir: string, state: ProjectState, day?:
   if (atDraft) return stop(atDraft);
   const missing = (await missingWebsiteAssets(dir, projected)).filter((m) => m.used);
   if (missing.length) return { ok: false, ...missingAssetsStop(missing), assetId: missing[0].asset.id };
-  const credits = await variantCredits(dir, projected);
+  // Scheduled entries waiting for their time keep the library files only they show (#5510): cleaned as the website's
+  // are, and then held out of static/, where the host would serve them before their entries are published.
+  const portraits = portraitFiles(projected);
+  const used = approved ? new Set([...(await websiteUse(dir, projected)).used, ...portraits]) : new Set<string>();
+  const waiting = approved ? waitingFiles(approved, used) : new Set<string>();
+  const shown = approved ?? projected;
+  const credits = await variantCredits(dir, shown);
   // The author directory goes with the site, as the published posts credit it (#4327), so their portraits do too,
   // though no page shows one yet (#4325); one only a pruned profile showed goes unless the site uses it elsewhere.
-  await pruneWebsiteAssets(dir, projected, portraitFiles(projected));
-  const photos = await cleanWebsitePhotos(dir, projected, credits);
-  const unclean = uncleanableMessage(photos, await cleanWebsiteMedia(dir, projected));
+  await pruneWebsiteAssets(dir, projected, new Set([...portraits, ...waiting]));
+  const photos = await cleanWebsitePhotos(dir, shown, credits);
+  const unclean = uncleanableMessage(photos, await cleanWebsiteMedia(dir, shown));
   if (unclean) return stop(unclean);
   // The feed says each episode's size as its recording now ships (#2207), as the library below does.
   await shipFeedSizes(dir, projected);
   projected = await libraryAsShipped(dir, projected);
-  await writePublicationDocs(dir, projected);
+  if (approved) approved = await libraryAsShipped(dir, approved);
+  await writePublicationDocs(dir, approved ?? projected);
   await leaveOutSyncScript(dir);
+  const scheduledFiles = approved
+    ? await carryScheduled(dir, waiting, used, scheduled!, externalIdsOf(state, approved), at, day ?? thisDay())
+    : { extra: [] };
+  if ('taken' in scheduledFiles)
+    return stop(
+      `${scheduledFiles.taken} is stored on this computer under another spelling of its name, so it could be the same file as another of the website's, and the scheduled entries' files could not be held back until their time. Replace ${basename(scheduledFiles.taken)} in Assets, or give the file the spelling the website uses, then prepare the publication again.`
+    );
+  const { extra } = scheduledFiles;
   // The sample pictures' notice the library as shipped calls for (#3803), before the README that names it.
   await writeSamplePicturesNotice(dir, projected);
   // And the stock photos' credits (#5205), for the photos that ship.
@@ -732,7 +815,7 @@ export async function projectPublication(dir: string, state: ProjectState, day?:
         isShopifyConnection(projected.site.shopify)
       )
     );
-  const listed = await publicationFiles(dir);
+  const listed = await publicationFiles(dir, extra);
   if (!listed.ok) return stop(listed.message);
   return { ok: true, state: projected, files: listed.files };
 }
@@ -771,10 +854,14 @@ const executableMode = (mode: number) => process.platform !== 'win32' && (mode &
  * cannot be one (too large, or too many), told by their sizes before any is read. publicationContents reads and names
  * each.
  */
-export async function publicationFiles(dir: string): Promise<{ ok: true; files: StagedFile[] } | { ok: false; message: string }> {
+export async function publicationFiles(
+  dir: string,
+  extra: readonly string[] = []
+): Promise<{ ok: true; files: StagedFile[] } | { ok: false; message: string }> {
   const listed: StagedFile[] = [];
+  const also = new Set(extra);
   for (const path of await stagedFiles(dir)) {
-    if (!carried(path)) continue;
+    if (!carried(path) && !also.has(path)) continue;
     const abs = join(dir, path);
     const st = await fs.lstat(abs);
     if (!st.isFile()) return { ok: false, message: changedMessage(path) };

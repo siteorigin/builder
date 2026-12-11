@@ -5,8 +5,6 @@
 import { todayDate } from '@shared/dates';
 import { isSvgIconAsset } from '@shared/asset-icons';
 import { isShopifyConnection } from '@shared/shopify/connection';
-import { galleryAssetIds } from '@shared/gallery-field';
-import { listFieldReferences } from '@shared/list-field';
 import { markdownMirrorRoute } from '@shared/llms';
 import { randomUUID } from 'node:crypto';
 import { constants as fsConstants, existsSync, lstatSync, promises as fs, readdirSync, statSync, type Dirent } from 'node:fs';
@@ -25,7 +23,8 @@ import {
 import { documentFormat } from '@shared/document-files';
 import { stockLicenseName, stockSourceName } from '@shared/stock-photos';
 import { audioFormat } from '@shared/audio-files';
-import { audioAssetId, audioAssetPath } from '@shared/audio';
+import { NameMatcher, namesFile, namesIn, namesWholeFile } from '@shared/name-matcher';
+import { audioAssetPath } from '@shared/audio';
 import { VIDEO_LARGE_BYTES, largeVideoMessage, videoFormat } from '@shared/video-files';
 import { declaredDirection, declaredLanguage, pageDirection, pageLanguage, sameLanguage, siteLanguage } from '@shared/languages';
 import { HOST_TOOL_VERSIONS, type HostToolsHost } from '@shared/starter-packages';
@@ -82,6 +81,7 @@ import { siteEntries, isDraftEntry, scheduleClock } from '@shared/collections';
 import { scheduleNow } from '@shared/generation-day';
 import { liveRedirects } from '@shared/redirects';
 import { creditedAuthorsOnly, publishedState } from '@engine/published-state';
+import { publishedGalleryFiles } from '@engine/published-files';
 import { authorAvatarIds } from '@shared/authors';
 import { GENERATED_DIR, defFile } from '@shared/component-paths';
 import { isFileAddress } from '@shared/routes';
@@ -529,64 +529,14 @@ export function sourcePathKept(root: string, p: string): boolean {
   return !isPrivateFileName(basename(p));
 }
 
+export { publishedGalleryFiles };
+
 /** Project files (static/assets/…) of every asset record in the library and its responsive variants, used or not. */
 export function libraryAssetFiles(state: ProjectState): Set<string> {
   const out = new Set<string>();
   for (const a of Object.values(state.assets.assets)) {
     out.add(a.file);
     for (const v of a.variants ?? []) out.add(v.file);
-  }
-  return out;
-}
-
-/**
- * The files of the photos published entries' gallery fields hold (#1320), each original and its responsive copies,
- * of the recordings their audio fields play (#2207), and of the pictures, recordings and documents their list
- * fields' rows hold (#2935): the website keeps them even where no page shows them (a
- * layout that leaves the gallery or the player out, a collection outside the feed), as the entry's own, and the
- * library it publishes names every one. Drafts' are not the website's. Each is spelled as the record has it:
- * keptFiles finds them among a staged copy's files.
- */
-export function publishedGalleryFiles(state: ProjectState): Set<string> {
-  const live = publishedState(state);
-  const out = new Set<string>();
-  for (const c of Object.values(live.collections ?? {})) {
-    const galleries = Object.entries(c?.settings?.fields ?? {}).filter(([, f]) => f?.type === 'gallery');
-    const recordings = Object.entries(c?.settings?.fields ?? {}).filter(([, f]) => f?.type === 'audio');
-    // A list's rows (#2935): the pictures, recordings and documents of each, as each row reads them.
-    const lists = Object.entries(c?.settings?.fields ?? {}).flatMap(([name, f]) => (f?.type === 'list' ? [[name, f] as const] : []));
-    const asset = (id: string) => (Object.hasOwn(live.assets.assets, id) ? live.assets.assets[id] : undefined);
-    for (const e of Object.values(c.entries ?? {}))
-      for (const [name, f] of lists) {
-        const refs = listFieldReferences(f, e?.values && Object.hasOwn(e.values, name) ? e.values[name] : undefined);
-        for (const id of refs.pictures) {
-          const a = asset(id);
-          if (a?.kind === 'image')
-            for (const file of [a.file, ...(a.variants ?? []).map((v) => v.file)]) if (typeof file === 'string') out.add(file);
-        }
-        for (const id of refs.recordings) {
-          const a = asset(id);
-          if (audioAssetPath(a)) out.add(a!.file);
-        }
-        for (const l of refs.links) {
-          const a = l.type === 'document' ? asset(l.target) : undefined;
-          if (a?.kind === 'document' && typeof a.file === 'string') out.add(a.file);
-        }
-      }
-    for (const e of Object.values(c.entries ?? {}))
-      for (const [name] of recordings) {
-        const id = audioAssetId(e?.values && Object.hasOwn(e.values, name) ? e.values[name] : undefined);
-        const a = id && Object.hasOwn(live.assets.assets, id) ? live.assets.assets[id] : undefined;
-        if (audioAssetPath(a)) out.add(a!.file);
-      }
-    if (!galleries.length) continue;
-    for (const e of Object.values(c.entries ?? {}))
-      for (const [name] of galleries)
-        for (const id of galleryAssetIds(e?.values && Object.hasOwn(e.values, name) ? e.values[name] : undefined)) {
-          const a = Object.hasOwn(live.assets.assets, id) ? live.assets.assets[id] : undefined;
-          if (a?.kind !== 'image') continue;
-          for (const f of [a.file, ...(a.variants ?? []).map((v) => v.file)]) if (typeof f === 'string') out.add(f);
-        }
   }
   return out;
 }
@@ -769,14 +719,10 @@ async function leaveOutRetired(copy: string, dir: string, listed: Set<string>, s
   return gone;
 }
 
+export { NameMatcher, namesFile, namesIn, namesWholeFile };
+
 /** Files the website build reads as text, searched for the asset file names they use. */
 const TEXT_FILE = /\.(svelte|svx|[cm]?[jt]sx?|css|s[ac]ss|less|styl|html?|json|webmanifest|xml|txt|svg|mdx?|csv|tsv|ya?ml|toml)$/i;
-
-/** Does `text` name `file` as a whole file name, so that `a-1234abcd.svg` is not found inside `ba-1234abcd.svg`? */
-export function namesFile(text: string, file: string): boolean {
-  for (let i = text.indexOf(file); i >= 0; i = text.indexOf(file, i + 1)) if (i === 0 || !/[\w.-]/.test(text[i - 1])) return true;
-  return false;
-}
 
 /**
  * Remove the library files the public website does not use from a staged copy of the project, before it is
@@ -1002,9 +948,10 @@ export function importSpecifiers(text: string, opts: { runtime?: boolean } = {})
  * the hooks, hand-written source), each component file one of them imports is taken in, with its declared dependencies
  * and the design converted code was made from, and what it imports in turn, until nothing new is imported. Only an
  * import counts, so a comment or a word that mentions a component's file keeps nothing. A component with no file in
- * the copy is imported by nothing.
+ * the copy is imported by nothing. `placed` are taken in too, with what they import: the components a publication keeps
+ * for its scheduled entries (#5510), which no page imports yet.
  */
-export async function unusedComponents(project: string, state: ProjectState): Promise<string[]> {
+export async function unusedComponents(project: string, state: ProjectState, placed: Iterable<string> = []): Promise<string[]> {
   const forms = webMcpOn(state.site);
   const owner = new Map<string, string>();
   for (const def of Object.values(state.components)) {
@@ -1035,6 +982,7 @@ export async function unusedComponents(project: string, state: ProjectState): Pr
     else seeds.push(text);
   }
   pending.push(...seeds);
+  for (const id of placed) take(id);
   while (pending.length) {
     const text = pending.pop()!;
     for (const spec of importSpecifiers(text)) for (const rel of byName.get(basename(spec)) ?? []) take(owner.get(rel)!);
@@ -1057,19 +1005,12 @@ const namesAsset = (named: NameMatcher, rel: string) =>
  * documents still name, #2140).
  */
 export async function pruneWebsiteAssets(project: string, state: ProjectState, keep?: ReadonlySet<string>): Promise<AssetRecord[]> {
-  const site = await websiteFiles(project, state);
-  const candidates = site.files.filter(site.candidate);
+  const { candidates, used } = await websiteUse(project, state);
   if (!candidates.length) return [];
-  const named = await websiteNames(
-    project,
-    site,
-    candidates.map((rel) => basename(rel))
-  );
-  const photos = keptFiles(publishedGalleryFiles(state), candidates, libraryAssetFiles(state));
   const shipped = new Set<string>();
   const removed = new Set<string>();
   for (const rel of candidates) {
-    if (namesAsset(named, rel) || photos.has(rel) || keep?.has(rel)) shipped.add(rel);
+    if (used.has(rel) || keep?.has(rel)) shipped.add(rel);
     else {
       await fs.rm(join(project, rel));
       removed.add(rel);
@@ -1079,6 +1020,23 @@ export async function pruneWebsiteAssets(project: string, state: ProjectState, k
     const own = [a.file, ...(a.variants ?? []).map((v) => v.file)];
     return own.some((f) => removed.has(f)) && !own.some((f) => shipped.has(f));
   });
+}
+
+/**
+ * The files in static/ of the staged copy `project` that pruneWebsiteAssets could take away (`candidates`), and those
+ * of them the website of `state` uses (`used`): named by its files, or a published gallery's.
+ */
+export async function websiteUse(project: string, state: ProjectState): Promise<{ candidates: string[]; used: Set<string> }> {
+  const site = await websiteFiles(project, state);
+  const candidates = site.files.filter(site.candidate);
+  if (!candidates.length) return { candidates, used: new Set() };
+  const named = await websiteNames(
+    project,
+    site,
+    candidates.map((rel) => basename(rel))
+  );
+  const photos = keptFiles(publishedGalleryFiles(state), candidates, libraryAssetFiles(state));
+  return { candidates, used: new Set(candidates.filter((rel) => namesAsset(named, rel) || photos.has(rel))) };
 }
 
 /** The files of the library images the author directory shows as portraits (#4325): each one's original and its copies. */
@@ -1264,80 +1222,6 @@ export async function missingWebsiteAssets(project: string, state: ProjectState)
       used: direct.some(named) || copies.some(named) || (m.original && photos.has(state.assets.assets[m.assetId].file))
     };
   });
-}
-
-/** Characters namesFile reads as part of a file name, around one. */
-const NAME_RUN = /[\w.-]+/g;
-const NAME_CHARS = /^[\w.-]+$/;
-
-/**
- * namesFile and namesWholeFile for many names over one text or several, each read once. A name made only of the
- * characters that namesFile reads as part of a name is named exactly when some run of those characters in a text starts
- * with it (its start then has none before it), and named whole when, within that run, nothing that namesWholeFile reads
- * as going on follows it. Any other name is searched for on its own, in each text.
- */
-export class NameMatcher {
-  /** The names by length, each kept as it was given: a name found is recorded as that string, never as a piece cut
-   *  from a text, which V8 can keep as a view of the whole text. */
-  private readonly lengths = new Map<number, Map<string, string>>();
-  private readonly others = new Set<string>();
-  private readonly named = new Set<string>();
-  private readonly namedWhole = new Set<string>();
-
-  constructor(names: Iterable<string>) {
-    for (const name of names)
-      if (NAME_CHARS.test(name))
-        (this.lengths.get(name.length) ?? this.lengths.set(name.length, new Map()).get(name.length)!).set(name, name);
-      else this.others.add(name);
-  }
-
-  /** Search one more text. */
-  scan(text: string): void {
-    if (this.lengths.size)
-      for (const [run] of text.matchAll(NAME_RUN))
-        for (const [length, given] of this.lengths) {
-          if (length > run.length) continue;
-          const name = given.get(length === run.length ? run : run.slice(0, length));
-          if (name === undefined) continue;
-          this.named.add(name);
-          const next = run[length];
-          if (next === undefined || (next === '.' && !/\w/.test(run[length + 1] ?? ''))) this.namedWhole.add(name);
-        }
-    for (const name of this.others) {
-      if (!this.named.has(name) && namesFile(text, name)) this.named.add(name);
-      if (!this.namedWhole.has(name) && namesWholeFile(text, name)) this.namedWhole.add(name);
-    }
-  }
-
-  /** Whether a text searched so far names `name` (namesFile), of the names the matcher was made for. */
-  readonly file = (name: string): boolean => this.named.has(name);
-
-  /** Whether a text searched so far names `name` whole (namesWholeFile), of the names the matcher was made for. */
-  readonly whole = (name: string): boolean => this.namedWhole.has(name);
-}
-
-/** NameMatcher over one text; a name it was not made for is searched for in the text when asked. */
-export function namesIn(text: string, names: string[]): { file: (name: string) => boolean; whole: (name: string) => boolean } {
-  const matcher = new NameMatcher(names.filter((name) => NAME_CHARS.test(name)));
-  matcher.scan(text);
-  const listed = (name: string) => NAME_CHARS.test(name);
-  return {
-    file: (name) => (listed(name) ? matcher.file(name) : namesFile(text, name)),
-    whole: (name) => (listed(name) ? matcher.whole(name) : namesWholeFile(text, name))
-  };
-}
-
-/** Like namesFile, and the name also ends there: `a-1234abcd.jpg` is not found inside `a-1234abcd.jpg.webp`. */
-export function namesWholeFile(text: string, file: string): boolean {
-  for (let i = text.indexOf(file); i >= 0; i = text.indexOf(file, i + 1)) {
-    const end = i + file.length;
-    if (
-      (i === 0 || !/[\w.-]/.test(text[i - 1])) &&
-      (end === text.length || (!/[\w-]/.test(text[end]) && !(text[end] === '.' && /[\w]/.test(text[end + 1] ?? ''))))
-    )
-      return true;
-  }
-  return false;
 }
 
 /** The export notes for library files with missing files that nothing on the site names, so the export went ahead. */
@@ -2880,6 +2764,18 @@ export async function writeSyncScript(dest: string, state: ProjectState, cli: st
     await write({ ...pkg, scripts: rest });
   }
   return false;
+}
+
+/**
+ * Give a Git publication that publishes its scheduled entries itself (#5510) the sync script, `cli` its text, and the
+ * theme it makes the website's pages with, as a sourced export has them, for its workflow to run with DUE_FLAG. No
+ * `npm run sync`: the publication has no sources to sync.
+ */
+export async function writeScheduledScript(dest: string, state: ProjectState, cli: string): Promise<void> {
+  const file = join(dest, SYNC_SCRIPT);
+  await fs.mkdir(dirname(file), { recursive: true });
+  await fs.writeFile(file, cli);
+  await writeSyncTheme(dest, state);
 }
 
 /** `value` as JSON written the way `text` was: its own indentation (the template's tabs), its line ends, and a line end after. */

@@ -78,6 +78,14 @@ export interface GitRemote {
   username?: string | null;
   /** The publication the host last said its branch holds, and when. */
   acknowledged: { commit: string; at: string } | null;
+  /** Whether the publication publishes its scheduled entries itself once their time comes (#5510, gitRemoteSetScheduled). */
+  scheduledRebuild: boolean;
+}
+
+/** Turn publishing scheduled entries from the repository (#5510) on or off for connection `bindingId`. */
+export interface GitRemoteScheduledRequest {
+  bindingId: string;
+  on: boolean;
 }
 
 /** The open project's connection to a Git repository (null: none), or why it could not be read or changed. */

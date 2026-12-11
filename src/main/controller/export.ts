@@ -3,6 +3,7 @@
  * a folder or ZIP file, the builds behind them and their page checks, review editions, the publication prepared for
  * a Git repository or host, and what the open project last published where.
  */
+import { isGitHubRepository } from '@shared/scheduled-publish';
 import { designMoved, DESIGN_MOVED, designSeen, onDesignAsked } from '../design-asked';
 import { app, dialog } from 'electron';
 import { hostRuleMessages } from '@generator/host-redirects';
@@ -288,7 +289,8 @@ import {
   treeOid,
   type PreparedPublication,
   type Projection,
-  type PublicationStatus
+  type PublicationStatus,
+  type ScheduledPublication
 } from '../publication';
 import { redactSecrets } from '../sources/redact';
 import { findMissingAssetFiles } from '../project/asset-files';
@@ -580,7 +582,30 @@ const stagedServerHook = (dir: string): string | undefined => ownServerHook(dir,
  */
 async function syncCliText(state: ProjectState): Promise<string | null> {
   if (!Object.keys(state.sources ?? {}).length) return null;
-  return fs.readFile(join(dirname(fileURLToPath(import.meta.url)), 'sync-sources.mjs'), 'utf8').catch(() => null);
+  return builtSyncCli();
+}
+
+/** The sync script this build ships beside the main process (scripts/sync-cli.ts), or null when it has none. */
+const builtSyncCli = (): Promise<string | null> =>
+  fs.readFile(join(dirname(fileURLToPath(import.meta.url)), 'sync-sources.mjs'), 'utf8').catch(() => null);
+
+/**
+ * Whether the open project's Git publication publishes its scheduled entries itself (#5510): its connection says so,
+ * with the branch it is pushed to and the script that does it. Null when it doesn't, or isn't connected.
+ */
+async function scheduledPublication(dir: string): Promise<ScheduledPublication | null> {
+  const remote = await readRemoteState(dir).catch(() => null);
+  // A repository outside GitHub would run no workflow (isGitHubRepository), whatever the binding says.
+  if (!remote?.binding.scheduledRebuild || !isGitHubRepository(remote.binding.url)) return null;
+  return { branch: remote.binding.branch, cli: await scheduledCli() };
+}
+
+/** Where the sync script a scheduled publication carries is read from (#5510): this build's, unless a test gives its own. */
+let scheduledCli: () => Promise<string | null> = builtSyncCli;
+
+/** Have scheduled publications carry `read`'s script (null: this build's): for tests, which build no main process. */
+export function setScheduledCli(read: (() => Promise<string | null>) | null): void {
+  scheduledCli = read ?? builtSyncCli;
 }
 
 /**
@@ -1755,7 +1780,7 @@ export class ExportCoordinator {
       publishing.day = snap.day;
       if (snap.unsaved) publishing.warnings.push(snap.unsaved);
     }
-    return projectPublication(project, snap.state, snap.day);
+    return projectPublication(project, snap.state, snap.day, (await scheduledPublication(s.dir)) ?? undefined);
   }
 
   /**

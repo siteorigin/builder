@@ -20,6 +20,11 @@ import { applyOperations } from '@pipeline/apply';
 import { findTheme, registerPacks, themePinProblem, type ThemePack } from '@catalogue/index';
 import { generateProject } from '@generator/index';
 import { publishedState } from '@engine/published-state';
+import { scheduledSiteAt } from '@engine/publication-state';
+import { libraryFilesUsed } from '@generator/library-use';
+import { atScheduleMoment, inGenerationDay, scheduleClock } from '@shared/generation-day';
+import { instantMs, todayDate } from '@shared/dates';
+import { DUE_FLAG, SCHEDULED_KEY, scheduledMoment, type ScheduledRecord } from '@shared/scheduled-publish';
 import { STATIC_PAGE_JS } from '@generator/static-pages';
 import { GenerationCache } from '@generator/cache';
 import { SERVER_HEADERS_FILE, VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
@@ -452,18 +457,7 @@ export async function syncProject(
     opts.log?.('This project has no external sources.');
     return [];
   }
-  // Checked against the project and made into pages with its theme, which the export put beside the script: without
-  // it, nothing is read.
-  if (!findTheme(start.site.themeId))
-    throw new SyncCliError(
-      `Nothing was synced: scripts/${SYNC_THEME_FILE} does not hold the project's theme (${start.site.themeId}), which the sync needs to check the entries and make the website's pages. Export the project from SiteOrigin Builder again, which writes it there (first moving a file of your own at that name out of the way).`
-    );
-  // The release the project's theme lock pins, or a newer one, as the app holds it (themePinProblem): the sync has no way
-  // to offer the update, and makes pages with the release the export used, as the app does (#5350).
-  if (themePinProblem(start, { newer: true }))
-    throw new SyncCliError(
-      `Nothing was synced: scripts/${SYNC_THEME_FILE} holds a release of the project's theme (${start.site.themeId}) that its theme lock does not take. Export the project from SiteOrigin Builder again, which writes the one it uses there.`
-    );
+  themeProblem(start, 'synced', 'Export the project from SiteOrigin Builder again');
   const secrets = secretsFromEnv(sources, opts.env);
   const values = [...new Set(Object.values(secrets))];
   // Whatever stops it is said without the secrets it signs in with: a file's name, a source's, a server's reply.
@@ -472,6 +466,23 @@ export async function syncProject(
   } catch (e) {
     throw new SyncCliError(redactSecrets(e instanceof Error ? e.message : String(e), values));
   }
+}
+
+/**
+ * Stop with `nothing` said (`synced`, `published`) unless the theme the export put beside the script is the project's,
+ * in the release its theme lock takes: checked against it and made into pages with it, without it nothing is read. The
+ * release the theme lock pins, or a newer one, as the app holds it (themePinProblem): the script has no way to offer the
+ * update, and makes pages with the release the export used, as the app does (#5350). `again` says how to write it again, `needs` what it is needed for.
+ */
+function themeProblem(start: ProjectState, nothing: string, again: string, needs = 'the sync needs to check the entries and make'): void {
+  if (!findTheme(start.site.themeId))
+    throw new SyncCliError(
+      `Nothing was ${nothing}: scripts/${SYNC_THEME_FILE} does not hold the project's theme (${start.site.themeId}), which ${needs} the website's pages. ${again}, which writes it there (first moving a file of your own at that name out of the way).`
+    );
+  if (themePinProblem(start, { newer: true }))
+    throw new SyncCliError(
+      `Nothing was ${nothing}: scripts/${SYNC_THEME_FILE} holds a release of the project's theme (${start.site.themeId}) that its theme lock does not take. ${again}, which writes the one it uses there.`
+    );
 }
 
 /** syncProject's work once the secrets are known. */
@@ -597,6 +608,147 @@ async function syncSources(
   return out;
 }
 
+const isStrings = (v: unknown): v is Record<string, string> =>
+  !!v && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every((h) => typeof h === 'string');
+
+/** What a manifest records of the scheduled entries (SCHEDULED_KEY), its list sorted, or null when it records nothing. */
+function recordOf(manifest: Record<string, unknown>): ScheduledRecord | null {
+  const r = manifest[SCHEDULED_KEY] as Partial<ScheduledRecord> | undefined;
+  if (!r || typeof r !== 'object' || !Array.isArray(r.live) || !r.live.every((id) => typeof id === 'string')) return null;
+  if (typeof r.at !== 'number' || !Number.isFinite(r.at) || typeof r.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(r.day)) return null;
+  if (r.externalIds !== undefined && !isStrings(r.externalIds)) return null;
+  return { live: [...r.live].sort(), at: r.at, day: r.day, ...(r.externalIds ? { externalIds: r.externalIds } : {}) };
+}
+
+/**
+ * The library files held back in siteorigin/draft-assets/ for scheduled entries (#5510) that the website `live` now
+ * uses (libraryFilesUsed, of what the generator made of it: `site`), put back in static/assets/. One a page loads that
+ * is neither there nor held stops the run before it writes anything: the entry would go out without it.
+ */
+async function dueHeldFiles(dir: string, live: ProjectState, site: ReadonlyMap<string, string>): Promise<PlannedWrite[]> {
+  // Read at once, while the moment the run publishes for is the schedule's.
+  const { named, kept } = libraryFilesUsed(live, site);
+  const out: PlannedWrite[] = [];
+  const missing = (file: string) =>
+    new SyncCliError(
+      `${file}, which the website uses once the scheduled entries due now are on it, is missing, so nothing was published. Put it back in the project's Assets in SiteOrigin Builder and publish the website again.`
+    );
+  for (const file of [...named, ...kept].sort()) {
+    if (!isLibraryPath(file)) continue;
+    // A place outside the project (through a link): only a file the website needs stops the run.
+    const at = await inside(dir, file).catch((e: unknown) => {
+      if (named.has(file)) throw e;
+      return null;
+    });
+    if (at === null) continue;
+    // Something else in its place, or on the way to it: the website can't load it, and only a file it needs stops the run.
+    const there = await placeOf(dir, file);
+    if (there === 'other' && named.has(file)) throw missing(file);
+    if (there !== 'none') continue;
+    const bytes = await readHeld(dir, file);
+    if (bytes) out.push({ rel: file, data: bytes });
+    else if (named.has(file)) throw missing(file);
+  }
+  return out;
+}
+
+/** What publishDue did: the scheduled entries it put on the website, and how many are still waiting, the next at `next`. */
+export interface DueResult {
+  published: Array<{ id: string; title: string }>;
+  waiting: number;
+  next?: number;
+}
+
+/**
+ * Publish the scheduled entries of the publication in `dir` whose time has come (#5510, DUE_FLAG), as the app's
+ * publication would show them at `now`: every generated file their pages, lists, sitemap, feeds, agent files and
+ * search index change, made again from the publication's own documents (which hold no draft), the pictures held back
+ * for them put in place, and the manifest recording them as on the website, all landing at once. Nothing is written
+ * when no entry has come since the files were made (none waiting, or the time not yet come), so a run then changes
+ * nothing to deploy. A file SiteOrigin Builder wrote that was changed since stops it, nothing written.
+ */
+export async function publishDue(
+  dir: string,
+  opts: { now?: number; today?: string; log?: (line: string) => void } = {}
+): Promise<DueResult> {
+  const log = opts.log ?? (() => undefined);
+  const now = opts.now ?? Date.now();
+  const today = opts.today ?? todayDate(new Date(now));
+  const other = await foreignDocument(dir);
+  if (other) throw new SyncCliError(formatRefusal(other.path, other.version));
+  if (await finishPending(dir, (rel) => log(keptNote(rel)))) log('Finished the files of a run that was cut short.');
+  const docs = await readState(dir);
+  const manifest = await readManifest(dir);
+  const record = recordOf(manifest);
+  const recorded = record?.live ?? null;
+  const waitingAt = (at: number) => {
+    const times = Object.values(docs.collections ?? {}).flatMap((c) =>
+      Object.values(c?.entries ?? {}).flatMap((e) => {
+        const t = e && typeof e === 'object' && e.draft === false && e.publishAt !== undefined ? instantMs(e.publishAt) : undefined;
+        return t !== undefined && t > at ? [t] : [];
+      })
+    );
+    return { waiting: times.length, ...(times.length ? { next: Math.min(...times) } : {}) };
+  };
+  if (!record || !recorded) {
+    log('This website does not publish its scheduled entries on its own, so nothing was published.');
+    return { published: [], waiting: 0 };
+  }
+  const clock = scheduleClock(docs, now);
+  const due = clock ? clock.split(',') : [];
+  const came = due.filter((id) => !recorded.includes(id));
+  const left = waitingAt(now);
+  const said = () =>
+    log(
+      left.next === undefined
+        ? 'No scheduled entry is waiting for its time.'
+        : `${left.waiting} scheduled ${left.waiting === 1 ? 'entry is' : 'entries are'} waiting, the next at ${new Date(left.next).toISOString()}.`
+    );
+  // Only ever forward: a clock behind the one that made the files takes nothing off the website.
+  if (!came.length || recorded.some((id) => !due.includes(id))) {
+    log('No scheduled entry has come since the website was made, so nothing was published.');
+    said();
+    return { published: [], ...left };
+  }
+  themeProblem(docs, 'published', 'Publish the website from SiteOrigin Builder again', 'the script needs to make');
+  // The website as it was made (the moment and day the record names) and as it is now, both of the same documents with
+  // the same theme: every file that differs is written, the archives a day changes among them, and nothing else.
+  const externalIds = record.externalIds ?? {};
+  const cache = new GenerationCache();
+  // Each made on its own day throughout, the documents' projection too (an archive of what's coming reads the day).
+  const before = inGenerationDay(
+    record.day,
+    () => generateProject(scheduledSiteAt(docs, record.at, externalIds), { instrument: false, today: record.day, at: record.at }, cache),
+    record.at
+  );
+  const live = inGenerationDay(today, () => scheduledSiteAt(docs, now, externalIds), now);
+  const after = inGenerationDay(today, () => generateProject(live, { instrument: false, today, at: now }, cache), now);
+  const changed = [...after].filter(([rel, text]) => before.get(rel) !== text);
+  const gone = [...before.keys()].filter((rel) => !after.has(rel));
+  const next: ScheduledRecord = {
+    live: due,
+    at: scheduledMoment(docs, now),
+    day: today,
+    ...(record.externalIds ? { externalIds } : {})
+  };
+  const writes = await siteWrites(dir, changed, gone, live, log, () => atScheduleMoment(now, () => dueHeldFiles(dir, live, after)), next);
+  // Pictures first, then the pages that show them, the taken-away pages after, and the list of generated files last.
+  const ordered = [
+    ...writes.filter((w) => w.data instanceof Uint8Array),
+    ...writes.filter((w) => typeof w.data === 'string' && w.rel !== MANIFEST_PATH),
+    ...writes.filter((w) => w.data === null),
+    ...writes.filter((w) => w.rel === MANIFEST_PATH)
+  ];
+  if (ordered.length) await commitWrites(dir, ordered, (rel) => log(keptNote(rel)));
+  const titles = new Map(
+    Object.values(docs.collections ?? {}).flatMap((c) => Object.values(c?.entries ?? {}).map((e) => [e.id, e.title] as const))
+  );
+  const published = came.map((id) => ({ id, title: titles.get(id) ?? id }));
+  for (const p of published) log(`Published “${p.title}”.`);
+  said();
+  return { published, ...left };
+}
+
 /** The generated-manifest.json of the project, or why it cannot be read. */
 async function readManifest(
   dir: string
@@ -636,10 +788,29 @@ async function generatedWrites(
   if (state === start) return [];
   const cache = new GenerationCache();
   const before = generateProject(publishedState(start), { instrument: false }, cache);
-  const after = generateProject(publishedState(state), { instrument: false }, cache);
+  const live = publishedState(state);
+  const after = generateProject(live, { instrument: false }, cache);
   const changed = [...after].filter(([rel, text]) => before.get(rel) !== text);
   const gone = [...before.keys()].filter((rel) => !after.has(rel));
-  if (!changed.length && !gone.length) return [];
+  return siteWrites(dir, changed, gone, live, log, (writes) => heldLibraryFiles(dir, live, writes));
+}
+
+/**
+ * The writes of the website's generated files `changed` (each with the text it now has) and `gone`, as generatedWrites
+ * says, `live` being the published site they are made from, and `held` the library files held back that they put back.
+ * With `scheduled`, what a publication publishing its scheduled entries records of them (#5510): the list is written
+ * whatever else changes, recording it.
+ */
+async function siteWrites(
+  dir: string,
+  changed: ReadonlyArray<readonly [string, string]>,
+  gone: readonly string[],
+  live: ProjectState,
+  log: (line: string) => void,
+  held: (writes: readonly PlannedWrite[]) => Promise<PlannedWrite[]>,
+  scheduled?: ScheduledRecord
+): Promise<PlannedWrite[]> {
+  if (!changed.length && !gone.length && !scheduled) return [];
   const manifest = await readManifest(dir);
   const files = { ...manifest.files };
   const pending = { ...(manifest.pending ?? {}) };
@@ -684,14 +855,19 @@ async function generatedWrites(
     delete pending[rel];
     claims = true;
   }
-  if (!claims) return [];
-  writes.push(...(await heldLibraryFiles(dir, state, writes)));
+  if (!claims && !scheduled) return [];
+  if (claims || scheduled) writes.push(...(await held(writes)));
   const sorted = (r: Record<string, string>) => Object.fromEntries(Object.entries(r).sort());
   const { pending: _pending, ...rest } = manifest;
   void _pending;
   writes.push({
     rel: MANIFEST_PATH,
-    data: toJson({ ...rest, files: sorted(files), ...(Object.keys(pending).length ? { pending: sorted(pending) } : {}) })
+    data: toJson({
+      ...rest,
+      ...(scheduled ? { [SCHEDULED_KEY]: scheduled } : {}),
+      files: sorted(files),
+      ...(Object.keys(pending).length ? { pending: sorted(pending) } : {})
+    })
   });
   return writes;
 }
@@ -714,6 +890,22 @@ async function hashOnDisk(dir: string, rel: string): Promise<string | null> {
 }
 
 /**
+ * What is at a library file's place in `dir`: a plain file (`file`), nothing, with only folders on the way to it
+ * (`none`, where a file can go), or anything else (`other`: a folder, a link, or a file or link where a folder is).
+ */
+async function placeOf(dir: string, file: string): Promise<'file' | 'none' | 'other'> {
+  const parts = file.split('/');
+  for (let i = 1; i <= parts.length; i++) {
+    const st = await fs.lstat(join(dir, ...parts.slice(0, i))).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : 'other'));
+    if (st === 'other') return 'other';
+    if (!st) return 'none';
+    if (i === parts.length) return st.isFile() ? 'file' : 'other';
+    if (!st.isDirectory()) return 'other';
+  }
+  return 'other';
+}
+
+/**
  * The bytes of a library file an export holds for drafts alone (#1450), at the same path below siteorigin/draft-assets/:
  * only a plain file of the project's own (no link, no pipe a read would wait on), else null.
  */
@@ -733,19 +925,20 @@ async function readHeld(dir: string, file: string): Promise<Buffer | null> {
 /**
  * The library files the written pages show that an export held out of static/assets/ for drafts alone (#1450), put
  * back from siteorigin/draft-assets/: an entry a sync publishes again can show a picture only a draft used when the
- * project was exported. The held copy stays, as the app's opening finds it.
+ * project was exported, and a scheduled entry whose time has come one a publication held for it (#5510). The held copy
+ * stays, as the app's opening finds it.
  */
-async function heldLibraryFiles(dir: string, state: ProjectState, writes: readonly PlannedWrite[]): Promise<PlannedWrite[]> {
+async function heldLibraryFiles(dir: string, live: ProjectState, writes: readonly PlannedWrite[]): Promise<PlannedWrite[]> {
   const shown = writes.flatMap((w) => (typeof w.data === 'string' ? [w.data] : [])).join('\n');
   // Only a library item the published site's documents name by its ID: words that merely spell out its address never
   // bring a draft's picture into the website.
   // Never the sample shop (#5045), which only the editor shows.
-  const { assets: _assets, ...documents } = withoutShopSamples(publishedState(state));
+  const { assets: _assets, ...documents } = withoutShopSamples(live);
   void _assets;
   const named = JSON.stringify(documents);
   const out: PlannedWrite[] = [];
   const seen = new Set<string>();
-  for (const a of Object.values(state.assets.assets)) {
+  for (const a of Object.values(live.assets.assets)) {
     if (!named.includes(JSON.stringify(a.id))) continue;
     for (const file of [a.file, ...(Array.isArray(a.variants) ? a.variants.map((v) => v?.file) : [])]) {
       if (typeof file !== 'string' || seen.has(file) || !isLibraryPath(file) || !shown.includes(`/${file.slice('static/'.length)}`))
@@ -880,9 +1073,13 @@ export async function readSyncTheme(dir: string): Promise<ThemePack | undefined>
   return (await readSyncThemes(dir))[0];
 }
 
-/** `node scripts/sync-sources.mjs [project folder]`. */
+/**
+ * `node scripts/sync-sources.mjs [project folder]`, or `node scripts/sync-sources.mjs --due [publication folder]` to
+ * publish the scheduled entries whose time has come (#5510, publishDue).
+ */
 export async function cli(argv: readonly string[], script: string): Promise<number> {
-  const dir = resolve(argv[0] ?? process.cwd());
+  const due = argv[0] === DUE_FLAG;
+  const dir = resolve((due ? argv[1] : argv[0]) ?? process.cwd());
   try {
     await fs.access(join(dir, 'siteorigin.project.json'));
   } catch {
@@ -897,10 +1094,13 @@ export async function cli(argv: readonly string[], script: string): Promise<numb
     return 1;
   }
   try {
-    await syncProject(dir, { env: process.env, runner: childRunner(script), log: (line) => console.log(line) });
+    if (due) await publishDue(dir, { log: (line) => console.log(line) });
+    else await syncProject(dir, { env: process.env, runner: childRunner(script), log: (line) => console.log(line) });
     return 0;
   } catch (e) {
-    console.error(e instanceof SyncCliError ? e.message : `The sync failed: ${(e as Error).message}`);
+    console.error(
+      e instanceof SyncCliError ? e.message : `${due ? 'Publishing the scheduled entries' : 'The sync'} failed: ${(e as Error).message}`
+    );
     return 1;
   }
 }

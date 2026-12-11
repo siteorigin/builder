@@ -15,6 +15,7 @@ const METHODS = [
   'gitRemoteStatus',
   'gitRemoteConnect',
   'gitRemoteDisconnect',
+  'gitRemoteSetScheduled',
   'gitRemoteCheck',
   'gitRemotePublish',
   'gitRemotePull',
@@ -37,7 +38,7 @@ describe('the Git repository IPC', () => {
   });
 
   it('refuses connecting, disconnecting and publishing in a project open read-only, before the controller is asked', () => {
-    for (const method of ['gitRemoteConnect', 'gitRemoteDisconnect', 'gitRemotePublish', 'gitRemotePull'])
+    for (const method of ['gitRemoteConnect', 'gitRemoteDisconnect', 'gitRemoteSetScheduled', 'gitRemotePublish', 'gitRemotePull'])
       expect(body(method).replace(/\s+/g, ' '), method).toMatch(
         new RegExp(`=> unlessReadOnly\\(READ_ONLY, \\(\\) => controller\\.${method}\\(`)
       );

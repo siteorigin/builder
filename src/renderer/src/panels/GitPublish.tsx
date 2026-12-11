@@ -15,7 +15,9 @@ import {
 import { runsOnNode } from '@shared/deploy-target';
 import type { CloudHostingProviderId } from '@shared/hosting';
 import { api, confirmDialog, confirmRemembering, getState, useStore, withdrawConfirm } from '../store';
-import { Spinner } from '../components/ui';
+import { Spinner, SwitchRow } from '../components/ui';
+import { nextScheduledTime } from '@shared/generation-day';
+import { DEPLOY_HOOK_SECRET, SCHEDULED_WORKFLOW, isGitHubRepository } from '@shared/scheduled-publish';
 import { settleEdits } from '../lib/leave';
 import { afterEditsSettle } from '../lib/pending';
 import { noteSiteOnline } from './FirstSteps';
@@ -23,7 +25,7 @@ import { Disclosure } from '../components/Disclosure';
 import { HostBlocked, HostHead, HostLink, HostProblem, HostStatus, refusedStatus, TOKEN_KEPT } from './HostPanelParts';
 
 /** What the Git repository section is doing: connecting, asking the host, publishing, pulling (#3896), disconnecting, or saving who publishes. */
-export type GitBusy = 'connect' | 'check' | 'publish' | 'pull' | 'disconnect' | 'author';
+export type GitBusy = 'connect' | 'check' | 'publish' | 'pull' | 'disconnect' | 'author' | 'scheduled';
 
 /**
  * The hosts that can build the website from the repository and publish it on every push (#2662), each with the page
@@ -286,6 +288,9 @@ export function GitPublish({
   const [author, setAuthor] = useState<GitPublicationAuthor | null | undefined>(undefined);
   // A site with a server is built by the host with that host's own build tools (#3820): importing it pushes them first.
   const server = useStore((s) => (s.snapshot ? runsOnNode(s.snapshot.state.site) : false));
+  // Whether a scheduled entry is waiting for its time (#5510): the switch that publishes them from the repository is
+  // offered then, and kept while it is on, so it can be turned off once none is.
+  const waitingEntries = useStore((s) => (s.snapshot ? nextScheduledTime(s.snapshot.state) !== undefined : false));
   // The host a push is for, while Push and import runs.
   const [importing, setImporting] = useState<(typeof GIT_HOSTS)[number] | null>(null);
   // A push checking the branch again and asking about it before it writes anything (#4623).
@@ -1119,6 +1124,30 @@ export function GitPublish({
     }
   };
 
+  /** Turn publishing scheduled entries from the repository on or off (#5510): kept with the connection, for the next push. */
+  const setScheduled = async (on: boolean) => {
+    if (anyBusy || readOnly || !remote) return;
+    const opening = workspaceKey;
+    setBusy('scheduled');
+    try {
+      const r = await api.project.gitRemoteSetScheduled({ bindingId: remote.bindingId, on });
+      if (key.current !== opening) return;
+      if (r.ok) {
+        setRemote(r.remote);
+        say({
+          tone: 'info',
+          message: on
+            ? `The next push includes the scheduled posts and the GitHub Actions workflow that publishes them. GitHub runs it from the repository’s default branch only: if that isn’t “${remote.branch}”, copy ${SCHEDULED_WORKFLOW} there.`
+            : 'The next push leaves the scheduled posts and their workflow out.'
+        });
+      } else say({ tone: 'danger', message: r.message });
+    } catch {
+      if (key.current === opening) say({ tone: 'danger', message: 'Publishing scheduled posts from the repository could not be changed.' });
+    } finally {
+      setBusy(null);
+    }
+  };
+
   /** Open the field for another branch, from the line that names the branch or from a branch that holds history of its own. */
   const editBranch = () => {
     if (anyBusy || readOnly || !remote || branchEdit !== null || askingAuthor || replacing || refusedSaved) return;
@@ -1275,7 +1304,7 @@ export function GitPublish({
   };
 
   const busyText =
-    busy === 'author'
+    busy === 'author' || busy === 'scheduled'
       ? 'Saving…'
       : busy === 'connect'
         ? '' // Shown on the button that connects; announced quietly below.
@@ -1645,6 +1674,33 @@ export function GitPublish({
               </p>
             )}
             {author === undefined ? null : askingAuthor ? authorForm : authorLine}
+            {((waitingEntries && isGitHubRepository(remote.url)) || remote.scheduledRebuild) && !editorOpen && (
+              <div className="git-publish-scheduled" data-testid="git-publish-scheduled">
+                <SwitchRow
+                  id={`${formId}-scheduled`}
+                  checked={remote.scheduledRebuild}
+                  onChange={(on) => void setScheduled(on)}
+                  disabled={anyBusy || readOnly}
+                  label="Publish scheduled posts while the app is closed"
+                  hint={
+                    <>
+                      Each push includes the scheduled posts and a GitHub Actions workflow that publishes each one when its time comes.
+                      Anyone who can read the repository can read them before then.
+                    </>
+                  }
+                  info={
+                    <>
+                      GitHub runs the workflow from the repository’s default branch only. If that isn’t “{remote.branch}”, copy{' '}
+                      <code>{SCHEDULED_WORKFLOW}</code> to the default branch. The access token needs permission to change workflows, and
+                      drafts are never pushed. A host that deploys from a deploy hook, rather than from each push, needs the hook’s address
+                      as the repository secret <code>{DEPLOY_HOOK_SECRET}</code>. On a public repository GitHub turns the schedule off after
+                      60 days without activity: turn it on again in the repository’s Actions tab.
+                    </>
+                  }
+                  infoLabel="About publishing scheduled posts"
+                />
+              </div>
+            )}
             {replaceForm}
             {refusedSaved && !editorOpen && (
               <HostBlocked

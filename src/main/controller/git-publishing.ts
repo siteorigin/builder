@@ -2,6 +2,7 @@
  * Publishing to a Git repository, moved out of the Controller (#3714): the remote a project's publication is pushed
  * to (#1157), its credentials and receipts, and the editor's way to publish there (#2289).
  */
+import { isGitHubRepository } from '@shared/scheduled-publish';
 import { designSeen, onDesignAsked } from '../design-asked';
 import { app } from 'electron';
 import { join } from 'node:path';
@@ -103,7 +104,14 @@ const SHARED_UNCONFIRMED = (branch: string) =>
 /** A Git repository's binding as the editor is shown it (#2289): never a credential. */
 const shownRemote = (state: RemoteState | null, username: string | null = null): GitRemote | null =>
   state
-    ? { bindingId: state.binding.id, url: state.binding.url, branch: state.binding.branch, username, acknowledged: state.acknowledged }
+    ? {
+        bindingId: state.binding.id,
+        url: state.binding.url,
+        branch: state.binding.branch,
+        username,
+        acknowledged: state.acknowledged,
+        scheduledRebuild: state.binding.scheduledRebuild === true
+      }
     : null;
 
 /** A failure as the editor is sent it: only its code, words and the commit it names. */
@@ -638,6 +646,48 @@ export class GitPublishing {
         ? { ok: false, code: 'invalid', message: (e as Error).message }
         : { ok: false, code: 'failed', message: 'Who you push as could not be saved.' };
     }
+  }
+
+  /**
+   * Turn publishing scheduled entries from the repository (#5510) on or off for the open project's connection
+   * `bindingId`: kept with the connection, and carried out by the next publication prepared. Only while the project is
+   * open writable, and connected through that connection still.
+   */
+  async gitRemoteSetScheduled(request: unknown): Promise<GitRemoteResult> {
+    const r = (request && typeof request === 'object' ? request : {}) as Record<string, unknown>;
+    if (typeof r.bindingId !== 'string' || typeof r.on !== 'boolean')
+      return { ok: false, code: 'invalid', message: 'Say which connection, and whether to publish scheduled entries from it.' };
+    const s = this.context.session;
+    const blocked = await this.remoteBlocked(s);
+    if (blocked) return shownRemoteFailure(blocked);
+    const on = r.on;
+    return this.exports.onePublication(async () => {
+      let state: RemoteState | null;
+      try {
+        state = await readRemoteState(s!.dir);
+      } catch (e) {
+        return shownRemoteFailure(remoteFailed(e));
+      }
+      if (!state || state.binding.id !== r.bindingId)
+        return {
+          ok: false,
+          code: 'conflict',
+          message: 'The project is connected to another repository now. Check the connection, then try again.'
+        };
+      if (on && !isGitHubRepository(state.binding.url))
+        return {
+          ok: false,
+          code: 'invalid',
+          message: 'Scheduled posts can be published from a GitHub repository only, by a GitHub Actions workflow.'
+        };
+      const { scheduledRebuild: _was, ...binding } = state.binding;
+      void _was;
+      const next = { ...state, binding: on ? { ...binding, scheduledRebuild: true as const } : binding };
+      if (!(await this.recordRemote(s!, state.binding, () => next)))
+        return { ok: false, code: 'failed', message: 'Whether to publish scheduled entries from the repository could not be saved.' };
+      const here = await this.remoteCredentials.resolve(next.binding.id, this.credentialOwner(s!, next.binding)).catch(() => null);
+      return { ok: true, remote: shownRemote(next, here?.username ?? null) };
+    });
   }
 
   /** Disconnect the open project from its Git repository (unbindRemote), forgetting the credential kept for it. */

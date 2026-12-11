@@ -36,6 +36,11 @@ export interface RemoteBinding {
   branch: string;
   /** The provider's own name for the site, opaque to the app, or null. */
   site: string | null;
+  /**
+   * The publication publishes its scheduled entries itself (#5510): it carries the approved ones and a workflow that
+   * puts each on the website once its time comes. Left out while the author hasn't turned it on.
+   */
+  scheduledRebuild?: true;
 }
 
 export type DeploymentStatus = 'building' | 'live' | 'failed';
@@ -94,7 +99,8 @@ function stateOk(v: unknown): v is RemoteState {
     !PROVIDERS.includes(b.provider as string) ||
     !urlOk(b.url) ||
     !publishBranchOk(b.branch) ||
-    !(b.site === null || opaqueOk(b.site))
+    !(b.site === null || opaqueOk(b.site)) ||
+    !(b.scheduledRebuild === undefined || b.scheduledRebuild === true)
   )
     return false;
   const c = v.content;
@@ -123,7 +129,9 @@ export async function readRemoteState(dir: string): Promise<RemoteState | null> 
   }
   if (!stateOk(parsed)) throw damaged();
   const { binding: b, content, acknowledged, receipt } = parsed;
-  return { binding: { id: b.id, provider: b.provider, url: b.url, branch: b.branch, site: b.site }, content, acknowledged, receipt };
+  const binding: RemoteBinding = { id: b.id, provider: b.provider, url: b.url, branch: b.branch, site: b.site };
+  if (b.scheduledRebuild) binding.scheduledRebuild = true;
+  return { binding, content, acknowledged, receipt };
 }
 
 /** Write the project's remote state, or remove it (null). */
