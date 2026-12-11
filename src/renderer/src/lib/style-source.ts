@@ -57,7 +57,11 @@ export function styleUnder({ prop, scope, styles, inherited, designSizesWin, wid
 } {
   // The last of the narrower sizes whose rules reach this one that sets the property in `src`.
   const narrower = (src: ResponsiveStyles | undefined) =>
-    scope === 'base' ? undefined : responsiveScopesAt(scope).filter((s): s is ScreenSize => s !== 'base' && s !== scope && src?.[s]?.[prop] !== undefined).at(-1);
+    scope === 'base'
+      ? undefined
+      : responsiveScopesAt(scope)
+          .filter((s): s is ScreenSize => s !== 'base' && s !== scope && src?.[s]?.[prop] !== undefined)
+          .at(-1);
   // A placement's own values beat its design at every size. With the value at this size taken away, they are
   // cascaded the way the stylesheet writes them: one of them for All sizes may reach this size, or a property
   // writing the same CSS (a grid template, for columns) may win here, leaving nothing of this one to show.
@@ -99,9 +103,7 @@ export function styleUnder({ prop, scope, styles, inherited, designSizesWin, wid
   const designHere = scope !== 'base' ? inherited?.[scope]?.[prop] : undefined;
   // Editing a design, a narrower size's value reaching this one (Desktop's, on a Wide screen) beats All sizes'.
   if (designSizesWin && designHere === undefined && scope !== 'base') {
-    const merged = Object.fromEntries(
-      responsiveScopesAt(scope).map((s) => [s, { ...inherited?.[s], ...styles?.[s] }])
-    ) as ResponsiveStyles;
+    const merged = Object.fromEntries(responsiveScopesAt(scope).map((s) => [s, { ...inherited?.[s], ...styles?.[s] }])) as ResponsiveStyles;
     const size = narrower(merged);
     if (size) return { value: merged[size]![prop], from: 'size', fromScope: size };
   }

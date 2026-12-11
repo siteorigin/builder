@@ -236,7 +236,9 @@ const IMAGE_USE = z.discriminatedUnion('kind', [
 
 const scope = z
   .enum(STYLE_SCOPES)
-  .describe(`Responsive scope. "base" applies at all sizes; "phone", "tablet", "desktop" and "wide" at one screen size. "desktop" applies from 1024px wide up, wide screens included, and "wide" from 1440px, where it wins over "desktop". ${CONTAINER_SCOPE_HELP}`);
+  .describe(
+    `Responsive scope. "base" applies at all sizes; "phone", "tablet", "desktop" and "wide" at one screen size. "desktop" applies from 1024px wide up, wide screens included, and "wide" from 1440px, where it wins over "desktop". ${CONTAINER_SCOPE_HELP}`
+  );
 const styleState = z
   .enum(STYLE_STATES)
   .describe(

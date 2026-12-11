@@ -603,7 +603,13 @@ function keptOver(
         // The keys whose rules reach this one, the strongest first: its own, a narrower size's reaching it (Desktop's on
         // a Wide screen), then All sizes'.
         const reaching =
-          size === 'base' ? [k] : isContainerScope(size) ? [k, base] : responsiveScopesAt(size).reverse().map((s) => styleScopeKey(s, st));
+          size === 'base'
+            ? [k]
+            : isContainerScope(size)
+              ? [k, base]
+              : responsiveScopesAt(size)
+                  .reverse()
+                  .map((s) => styleScopeKey(s, st));
         const used = (read: (k: StyleScopeKey) => StyleValue | undefined) => reaching.map(read).find((v) => v !== undefined);
         if (sameValue(used(before), used(after))) continue;
         const mine = reaching.find((key) => it.styles[key]?.[property] !== undefined);

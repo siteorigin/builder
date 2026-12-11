@@ -168,7 +168,9 @@ export function presetsShown(
     for (const scope of scopes) drop(out, own[scope]);
     return out;
   };
-  return Object.fromEntries(RESPONSIVE_SCOPES.map((scope) => [scope, at(scope === 'base' ? ['base'] : responsiveScopesAt(scope))])) as ResponsiveStyles;
+  return Object.fromEntries(
+    RESPONSIVE_SCOPES.map((scope) => [scope, at(scope === 'base' ? ['base'] : responsiveScopesAt(scope))])
+  ) as ResponsiveStyles;
 }
 
 /** One element linked to a preset. */

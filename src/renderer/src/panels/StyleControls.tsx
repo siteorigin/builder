@@ -1049,7 +1049,9 @@ export function StyleControls({
     range
       ? (styles?.[range]?.layout ?? rangeUnder('layout', z).value)
       : styleEffective({ prop: 'layout', scope: z, styles, inherited, designSizesWin, wideColumns });
-  const stacked = !(scope === 'base' || isContainerScope(scope) ? SIZES : SIZES.filter((z) => scopeAppliesAt(scope as ResponsiveScope, z))).some((z) => {
+  const stacked = !(
+    scope === 'base' || isContainerScope(scope) ? SIZES : SIZES.filter((z) => scopeAppliesAt(scope as ResponsiveScope, z))
+  ).some((z) => {
     const v = layoutAt(z);
     return v === 'block' || (v === undefined && !stacksInCode);
   });
@@ -1217,7 +1219,8 @@ export function StyleControls({
     // still moves the other side, so the side keeping its own value is named, size by size when they differ.
     if (!state && Object.hasOwn(SPACING_PAIRS, p.id)) {
       const over = pairSidesOverridden(cascadeLayers, p.id);
-      const reach = scope === 'base' ? SIZES : isContainerScope(scope) ? [] : SIZES.filter((s) => scopeAppliesAt(scope as ResponsiveScope, s));
+      const reach =
+        scope === 'base' ? SIZES : isContainerScope(scope) ? [] : SIZES.filter((s) => scopeAppliesAt(scope as ResponsiveScope, s));
       const named = (sides: string[]) => sides.map(rivalName).join(' and ');
       const each = reach.map((s) => ({ s, sides: over[s] ?? [] }));
       const same = each.every((e) => named(e.sides) === named(each[0].sides));

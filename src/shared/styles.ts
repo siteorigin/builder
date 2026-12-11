@@ -3701,8 +3701,10 @@ export function resolveVisibility(styles: ResponsiveStyles): ResponsiveStyles {
   if (out.base) delete out.base.hidden;
   // What the element's own rules settle at a size: its sizes reaching it, the wider last, over All sizes.
   const hiddenAt = (r: ScreenSize) =>
-    responsiveScopesAt(r).reduce<boolean | undefined>((h, s) => (styles[s]?.hidden !== undefined ? styles[s]!.hidden === true : h), undefined) ===
-    true;
+    responsiveScopesAt(r).reduce<boolean | undefined>(
+      (h, s) => (styles[s]?.hidden !== undefined ? styles[s]!.hidden === true : h),
+      undefined
+    ) === true;
   const hidden = new Map(ranges.map((r) => [r, hiddenAt(r)]));
   for (const r of ranges) if (out[r]) delete out[r]!.hidden;
   for (const r of ranges) {

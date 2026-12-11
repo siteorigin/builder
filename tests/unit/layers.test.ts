@@ -236,7 +236,10 @@ describe('visibility at the previewed size', () => {
     hide(t, t.para, 'phone', null);
     hide(t, t.para, 'base');
     const everywhere = row(t, t.para, 'desktop');
-    expect(everywhere.own).toEqual({ hiddenAt: ['phone', 'tablet', 'desktop', 'wide'], by: { phone: 'base', tablet: 'base', desktop: 'base', wide: 'base' } });
+    expect(everywhere.own).toEqual({
+      hiddenAt: ['phone', 'tablet', 'desktop', 'wide'],
+      by: { phone: 'base', tablet: 'base', desktop: 'base', wide: 'base' }
+    });
     expect(everywhere.note).toBe('hidden at every size');
   });
 

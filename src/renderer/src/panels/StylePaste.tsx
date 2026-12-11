@@ -554,7 +554,9 @@ export function PasteStyleModal({ targets, label, opening }: { targets: ElementR
   // The wider sizes a size's values reach where they set nothing of their own: Desktop's reach Wide screens.
   const reachedBy = (at: ResponsiveScope) => {
     const wider = SCREEN_SIZES.filter((s) => s !== at && at !== 'base' && scopeAppliesAt(at, s));
-    return wider.length ? ` ${andJoin(wider.map((s) => SCOPE_LABELS[s]))} ${wider.length > 1 ? 'use' : 'uses'} them too, unless set there.` : '';
+    return wider.length
+      ? ` ${andJoin(wider.map((s) => SCOPE_LABELS[s]))} ${wider.length > 1 ? 'use' : 'uses'} them too, unless set there.`
+      : '';
   };
   const cleared = changing.reduce((n, r) => n + r.changes.filter((c) => c.to === undefined).length, 0);
   // What the chosen sizes do, in one line, with this paste's own consequence: how many values it clears.
