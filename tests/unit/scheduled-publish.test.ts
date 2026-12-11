@@ -50,7 +50,8 @@ const { cli: runScript, publishDue, readSyncFile, registerSyncPacks } = await im
 const cli = runScript;
 const { buildSyncCli } = await import('../../scripts/sync-cli');
 const { listThemes, registerPacks } = await import('@catalogue/index');
-const { DUE_COMMITTER, DUE_FLAG, SCHEDULED_KEY, SCHEDULED_WORKFLOW, scheduledWorkflow } = await import('@shared/scheduled-publish');
+const { DUE_COMMITTER, DUE_FLAG, SCHEDULED_KEY, SCHEDULED_WORKFLOW, isGitHubRepository, scheduledWorkflow } =
+  await import('@shared/scheduled-publish');
 const { scheduledSiteAt } = await import('@engine/publication-state');
 const { todayDate } = await import('@shared/dates');
 type GitRepository = import('../../src/main/git/protocol').GitRepository;
@@ -280,7 +281,8 @@ describe('the scheduled publishing workflow', () => {
     expect(wf.concurrency).toEqual({ group: 'siteorigin-scheduled-publish', 'cancel-in-progress': false });
     const job = wf.jobs.publish;
     expect(job.env.PUBLISH_BRANCH).toBe('siteorigin-publish');
-    const [checkout, , make, push] = job.steps;
+    const [checkout, node, make, push] = job.steps;
+    expect(node).toMatchObject({ uses: 'actions/setup-node@v5', with: { 'node-version': 22 } });
     // The branch by its full name, never a tag of the same name.
     expect(checkout.with).toMatchObject({ ref: 'refs/heads/siteorigin-publish', 'fetch-depth': 1 });
     // Every file the run wrote, whatever the branch's ignore rules say.
@@ -291,16 +293,21 @@ describe('the scheduled publishing workflow', () => {
       /if \[ ! -f scripts\/sync-sources\.mjs \] \|\| \[ ! -f \.github\/workflows\/siteorigin-scheduled-publish\.yml \]; then[\s\S]*exit 0/
     );
     // Nothing changed is nothing pushed; one commit after the tip it read, never forced, by the app's marker.
-    expect(push.run).toMatch(/if \[ -z "\$\(git status --porcelain\)" \]; then[\s\S]*exit 0/);
+    expect(push.run).toMatch(/if \[ -z "\$\(git status --porcelain\)" \]; then\n\s*echo "Nothing was pushed\."\n\s*else\n/);
     expect(push.run).toContain('git push origin "HEAD:refs/heads/$PUBLISH_BRANCH"');
-    expect(push.run.split('\n').filter((l: string) => l.includes('git push'))).toEqual([
-      'git push origin "HEAD:refs/heads/$PUBLISH_BRANCH"'
-    ]);
+    expect(
+      push.run
+        .split('\n')
+        .filter((l: string) => l.includes('git push'))
+        .map((l: string) => l.trim())
+    ).toEqual(['git push origin "HEAD:refs/heads/$PUBLISH_BRANCH"']);
     expect(push.run).toContain(`GIT_COMMITTER_EMAIL="${PUBLISH_EMAIL}"`);
     expect(DUE_COMMITTER.email).toBe(PUBLISH_EMAIL);
-    // A deploy hook, when the repository has one as a secret, is called after the push and only then.
+    // A deploy hook, when the repository has one as a secret, is called after a push, and on every run by hand.
     expect(push.env).toEqual({ DEPLOY_HOOK: '${{ secrets.SITEORIGIN_DEPLOY_HOOK }}' });
-    expect(push.run).toMatch(/git push origin[^\n]*\n\s*if \[ -n "\$DEPLOY_HOOK" \]; then\n\s*curl -fsS -X POST "\$DEPLOY_HOOK"/);
+    expect(push.run).toMatch(/git push origin[^\n]*\n\s*pushed=1\n\s*fi\n/);
+    expect(push.run).toContain('if [ -n "$DEPLOY_HOOK" ] && { [ -n "$pushed" ] || [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; }; then');
+    expect(push.run).toContain('curl -fsS --retry 5 --retry-all-errors --retry-delay 10 -X POST "$DEPLOY_HOOK"');
   });
 
   it('names a branch GitHub would read as an expression literally', () => {
@@ -315,6 +322,16 @@ describe('the scheduled publishing workflow', () => {
     expect(text.split('\n').filter((l) => !l.startsWith('#') && l.includes('${{') && !l.includes("${{ '${{' }}"))).toEqual([
       '          DEPLOY_HOOK: ${{ secrets.SITEORIGIN_DEPLOY_HOOK }}'
     ]);
+  });
+});
+
+describe('where scheduled posts can be published from', () => {
+  it('is a GitHub repository only, whose workflows the publication carries', () => {
+    expect(isGitHubRepository('https://github.com/example/pottery.git')).toBe(true);
+    expect(isGitHubRepository('https://GitHub.com/example/pottery')).toBe(true);
+    expect(isGitHubRepository('https://gitlab.com/example/pottery.git')).toBe(false);
+    expect(isGitHubRepository('https://github.com.example.net/pottery.git')).toBe(false);
+    expect(isGitHubRepository('not a url')).toBe(false);
   });
 });
 
@@ -389,7 +406,8 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
       vi.setSystemTime(at - 1);
       expect(await cli([DUE_FLAG, site], join(site, 'scripts/sync-sources.mjs'))).toBe(0);
       expect(tree(site)).toEqual(untouched);
-      vi.setSystemTime(at);
+      // A second after it: the record names the post's time, not the run's, so the app's next publication matches.
+      vi.setSystemTime(at + 1000);
       expect(await cli([DUE_FLAG, site], join(site, 'scripts/sync-sources.mjs'))).toBe(0);
     } finally {
       vi.useRealTimers();
@@ -413,7 +431,7 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
     for (const rel of ['src/routes/blog/+page.svelte', 'static/sitemap.xml', 'static/rss.xml', 'static/llms.txt', SEARCH])
       expect(readFileSync(join(site, rel), 'utf8'), rel).toContain(rel === 'static/sitemap.xml' ? SLUG : TITLE);
     expect(readFileSync(join(site, KILN_FILE), 'utf8')).toBe(KILN_SVG);
-    expect(manifestOf(site)[SCHEDULED_KEY]).toEqual({ live: ['en_kiln'], at, day: todayDate(new Date(at)) });
+    expect(manifestOf(site)[SCHEDULED_KEY]).toEqual({ live: ['en_kiln'], at, day: todayDate(new Date(at + 1000)) });
     expect(manifestOf(site).files[PAGE]).toBeDefined();
     expect(saying(site, DRAFT_PHRASE)).toEqual([]);
     // Run again, or later, it has nothing more to do.
@@ -446,6 +464,11 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
       code: 'conflict'
     });
     expect(await c.gitRemoteSetScheduled({ bindingId: BINDING, on: 'true' })).toMatchObject({ ok: false, code: 'invalid' });
+    // A repository elsewhere would run no GitHub Actions workflow.
+    const state = (await readRemoteState(dir))!;
+    await writeRemoteState(dir, { ...state, binding: { ...state.binding, url: 'https://gitlab.com/example/pottery.git' } });
+    expect(await c.gitRemoteSetScheduled({ bindingId: BINDING, on: true })).toMatchObject({ ok: false, code: 'invalid' });
+    await writeRemoteState(dir, state);
     expect((await readRemoteState(dir))!.binding.scheduledRebuild).toBeUndefined();
     expect(await c.gitRemoteSetScheduled({ bindingId: BINDING, on: true })).toMatchObject({ ok: true, remote: { scheduledRebuild: true } });
     expect((await readRemoteState(dir))!.binding.scheduledRebuild).toBe(true);

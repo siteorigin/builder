@@ -21,10 +21,10 @@ import { findTheme, registerPacks, themePinProblem, type ThemePack } from '@cata
 import { generateProject } from '@generator/index';
 import { publishedState } from '@engine/published-state';
 import { scheduledSiteAt } from '@engine/publication-state';
-import { scheduleClock } from '@shared/generation-day';
+import { publishedGalleryFiles } from '@engine/published-files';
+import { atScheduleMoment, inGenerationDay, scheduleClock } from '@shared/generation-day';
 import { instantMs, todayDate } from '@shared/dates';
 import { DUE_FLAG, SCHEDULED_KEY, scheduledMoment, type ScheduledRecord } from '@shared/scheduled-publish';
-import { namesSvgIcon } from '@shared/asset-icons';
 import { STATIC_PAGE_JS } from '@generator/static-pages';
 import { GenerationCache } from '@generator/cache';
 import { SERVER_HEADERS_FILE, VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
@@ -622,30 +622,28 @@ function recordOf(manifest: Record<string, unknown>): ScheduledRecord | null {
 
 /**
  * The library files held back in siteorigin/draft-assets/ for scheduled entries (#5510) that the website `live` now
- * shows, put back in static/assets/: those the written pages show (heldLibraryFiles), and every file of a record the
- * entries published by this run (`came`) name by ID or as an icon, a gallery's or an icon's among them, which no page
- * names by address. A record only an entry already on the website names, and none of its pages shows, stays held.
+ * uses, put back in static/assets/: those its generated files (`site`) name by address, and those a published entry's
+ * gallery, recording or list field holds (publishedGalleryFiles), as the app judges a file the website uses. A held
+ * file's name carries its hash, so no other text names it.
  */
-async function dueHeldFiles(
-  dir: string,
-  live: ProjectState,
-  writes: readonly PlannedWrite[],
-  came: readonly string[]
-): Promise<PlannedWrite[]> {
-  const out = await heldLibraryFiles(dir, live, writes);
-  const seen = new Set(out.map((w) => w.rel));
-  const ids = new Set(came);
-  const named = JSON.stringify(Object.values(live.collections ?? {}).flatMap((c) => Object.values(c.entries).filter((e) => ids.has(e.id))));
-  for (const a of Object.values(live.assets.assets)) {
-    if (!named.includes(JSON.stringify(a.id)) && !namesSvgIcon(named, a.id)) continue;
+async function dueHeldFiles(dir: string, live: ProjectState, site: ReadonlyMap<string, string>): Promise<PlannedWrite[]> {
+  const kept = publishedGalleryFiles(live);
+  const texts = [...site.values()];
+  const named = (file: string) => {
+    const address = `assets/${file.slice('static/assets/'.length)}`;
+    return texts.some((t) => ['/', '"', "'", '`'].some((q) => t.includes(`${q}${address}`)));
+  };
+  const out: PlannedWrite[] = [];
+  const seen = new Set<string>();
+  for (const a of Object.values(live.assets.assets))
     for (const file of [a.file, ...(Array.isArray(a.variants) ? a.variants.map((v) => v?.file) : [])]) {
-      if (typeof file !== 'string' || seen.has(file) || !isLibraryPath(file)) continue;
+      if (typeof file !== 'string' || seen.has(file) || !isLibraryPath(file) || !file.startsWith('static/assets/')) continue;
       seen.add(file);
       if (await fs.lstat(await inside(dir, file)).catch(() => null)) continue;
+      if (!kept.has(file) && !named(file)) continue;
       const bytes = await readHeld(dir, file);
       if (bytes) out.push({ rel: file, data: bytes });
     }
-  }
   return out;
 }
 
@@ -712,17 +710,18 @@ export async function publishDue(
   // the same theme: every file that differs is written, the archives a day changes among them, and nothing else.
   const externalIds = record.externalIds ?? {};
   const cache = new GenerationCache();
-  const before = generateProject(
-    scheduledSiteAt(docs, record.at, externalIds),
-    { instrument: false, today: record.day, at: record.at },
-    cache
+  // Each made on its own day throughout, the documents' projection too (an archive of what's coming reads the day).
+  const before = inGenerationDay(
+    record.day,
+    () => generateProject(scheduledSiteAt(docs, record.at, externalIds), { instrument: false, today: record.day, at: record.at }, cache),
+    record.at
   );
-  const live = scheduledSiteAt(docs, now, externalIds);
-  const after = generateProject(live, { instrument: false, today, at: now }, cache);
+  const live = inGenerationDay(today, () => scheduledSiteAt(docs, now, externalIds), now);
+  const after = inGenerationDay(today, () => generateProject(live, { instrument: false, today, at: now }, cache), now);
   const changed = [...after].filter(([rel, text]) => before.get(rel) !== text);
   const gone = [...before.keys()].filter((rel) => !after.has(rel));
   const next: ScheduledRecord = { live: due, at: scheduledMoment(docs, now), day: today, ...(record.externalIds ? { externalIds } : {}) };
-  const writes = await siteWrites(dir, changed, gone, live, log, (w) => dueHeldFiles(dir, live, w, came), next);
+  const writes = await siteWrites(dir, changed, gone, live, log, () => atScheduleMoment(now, () => dueHeldFiles(dir, live, after)), next);
   // Pictures first, then the pages that show them, the taken-away pages after, and the list of generated files last.
   const ordered = [
     ...writes.filter((w) => w.data instanceof Uint8Array),

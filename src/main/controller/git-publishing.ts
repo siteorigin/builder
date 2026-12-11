@@ -2,6 +2,7 @@
  * Publishing to a Git repository, moved out of the Controller (#3714): the remote a project's publication is pushed
  * to (#1157), its credentials and receipts, and the editor's way to publish there (#2289).
  */
+import { isGitHubRepository } from '@shared/scheduled-publish';
 import { designSeen, onDesignAsked } from '../design-asked';
 import { app } from 'electron';
 import { join } from 'node:path';
@@ -672,6 +673,12 @@ export class GitPublishing {
           ok: false,
           code: 'conflict',
           message: 'The project is connected to another repository now. Check the connection, then try again.'
+        };
+      if (on && !isGitHubRepository(state.binding.url))
+        return {
+          ok: false,
+          code: 'invalid',
+          message: 'Scheduled posts can be published from a GitHub repository only, by a GitHub Actions workflow.'
         };
       const { scheduledRebuild: _was, ...binding } = state.binding;
       void _was;

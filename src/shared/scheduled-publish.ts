@@ -49,6 +49,18 @@ export function scheduledMoment(state: ProjectState, now: number): number {
   return latest;
 }
 
+/**
+ * Whether the repository at `url` is on GitHub, the one host whose scheduled workflows the publication carries: a
+ * repository elsewhere would run nothing.
+ */
+export function isGitHubRepository(url: string): boolean {
+  try {
+    return new URL(url).hostname.toLowerCase() === 'github.com';
+  } catch {
+    return false;
+  }
+}
+
 /** The repository secret holding a deploy hook's address, which the workflow calls after each push (#5510). */
 export const DEPLOY_HOOK_SECRET = 'SITEORIGIN_DEPLOY_HOOK';
 
@@ -86,7 +98,8 @@ export function scheduledWorkflow(branch: string): string {
 #
 # Hosts that deploy from their own connection to the repository (Vercel, Netlify, Cloudflare Pages) see the push. A
 # push from a workflow starts no other GitHub Actions workflow, so for a host that deploys from one, or from a deploy
-# hook, add the hook's address as the repository secret ${DEPLOY_HOOK_SECRET}: each push then calls it.
+# hook, add the hook's address as the repository secret ${DEPLOY_HOOK_SECRET}: each push then calls it, and so does
+# running this workflow by hand.
 name: Publish scheduled entries
 on:
   schedule:
@@ -122,15 +135,17 @@ jobs:
         run: |
           if [ -z "$(git status --porcelain)" ]; then
             echo "Nothing was pushed."
-            exit 0
+          else
+            git add -A --force -- . ':!.siteorigin'
+            GIT_AUTHOR_NAME="$(git log -1 --format=%an)" GIT_AUTHOR_EMAIL="$(git log -1 --format=%ae)" \\
+              GIT_COMMITTER_NAME=${literal(DUE_COMMITTER.name)} GIT_COMMITTER_EMAIL=${literal(DUE_COMMITTER.email)} \\
+              git commit -q -m "Publish scheduled entries"
+            git push origin "HEAD:refs/heads/$PUBLISH_BRANCH"
+            pushed=1
           fi
-          git add -A --force -- . ':!.siteorigin'
-          GIT_AUTHOR_NAME="$(git log -1 --format=%an)" GIT_AUTHOR_EMAIL="$(git log -1 --format=%ae)" \\
-            GIT_COMMITTER_NAME=${literal(DUE_COMMITTER.name)} GIT_COMMITTER_EMAIL=${literal(DUE_COMMITTER.email)} \\
-            git commit -q -m "Publish scheduled entries"
-          git push origin "HEAD:refs/heads/$PUBLISH_BRANCH"
-          if [ -n "$DEPLOY_HOOK" ]; then
-            curl -fsS -X POST "$DEPLOY_HOOK" > /dev/null
+          # After a push, and whenever the workflow is run by hand (so a deploy that failed can be asked for again).
+          if [ -n "$DEPLOY_HOOK" ] && { [ -n "$pushed" ] || [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; }; then
+            curl -fsS --retry 5 --retry-all-errors --retry-delay 10 -X POST "$DEPLOY_HOOK" > /dev/null
             echo "Called the deploy hook."
           fi
         env:

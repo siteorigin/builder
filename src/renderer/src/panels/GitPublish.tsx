@@ -17,7 +17,7 @@ import type { CloudHostingProviderId } from '@shared/hosting';
 import { api, confirmDialog, confirmRemembering, getState, useStore, withdrawConfirm } from '../store';
 import { Spinner, SwitchRow } from '../components/ui';
 import { nextScheduledTime } from '@shared/generation-day';
-import { DEPLOY_HOOK_SECRET, SCHEDULED_WORKFLOW } from '@shared/scheduled-publish';
+import { DEPLOY_HOOK_SECRET, SCHEDULED_WORKFLOW, isGitHubRepository } from '@shared/scheduled-publish';
 import { settleEdits } from '../lib/leave';
 import { afterEditsSettle } from '../lib/pending';
 import { noteSiteOnline } from './FirstSteps';
@@ -1674,7 +1674,7 @@ export function GitPublish({
               </p>
             )}
             {author === undefined ? null : askingAuthor ? authorForm : authorLine}
-            {(waitingEntries || remote.scheduledRebuild) && !editorOpen && (
+            {((waitingEntries && isGitHubRepository(remote.url)) || remote.scheduledRebuild) && !editorOpen && (
               <div className="git-publish-scheduled" data-testid="git-publish-scheduled">
                 <SwitchRow
                   id={`${formId}-scheduled`}
