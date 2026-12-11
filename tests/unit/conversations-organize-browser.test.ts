@@ -13,7 +13,14 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://conversations-organize.test';
 const src = (path: string) => JSON.stringify(resolve('src', path));
-const CSS = ['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'panels/Dialogs.css', 'panels/Conversations.css']
+const CSS = [
+  'styles/tokens.css',
+  'styles/reset.css',
+  'styles/primitives.css',
+  'panels/Dialogs.css',
+  'panels/Conversations.css',
+  'components/DesignGlance.css'
+]
   .map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))
   .join('\n');
 
@@ -26,13 +33,15 @@ const ENTRY = [
   'window.confirming = () => { const c = getConfirm(); return c ? { title: c.title, body: c.body, details: c.details } : null; };',
   'window.answer = (ok) => getConfirm()?.resolve(ok);',
   'window.switched = [];',
+  'window.compared = [];',
   'window.mount = (listing, unread) => {',
   "  const thread = (id) => ({ id, title: 'Thread ' + id, createdAt: '2026-12-01T00:00:00.000Z', messages: [] });",
   "  flushSync(() => useStore.setState({ screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', revision: 1 }, conversation: thread('c_a'), runStatus: null, runConversationId: null }));",
   // Unread once the project shows: a project's opening starts with none.
   '  flushSync(() => useStore.setState({ chatUnread: unread || {} }));',
   '  const onSwitched = (c) => (window.switched.push(c.id), useStore.setState({ conversation: c }));',
-  "  flushSync(() => createRoot(document.getElementById('root')).render(h(ConversationsModal, { listing, opening: 'w', onOpened: () => {}, onSwitched, onClose: () => {} })));",
+  '  const onCompare = (c) => window.compared.push(c ? c.id : null);',
+  "  flushSync(() => createRoot(document.getElementById('root')).render(h(ConversationsModal, { listing, opening: 'w', onOpened: () => {}, onSwitched, onCompare, onClose: () => {} })));",
   '};'
 ].join('\n');
 
@@ -317,5 +326,100 @@ describe.skipIf(!browserInstalled)('organizing conversations in the manager (#45
     await page.locator('.modal [aria-label="Close"]').focus();
     await page.keyboard.press('Control+Shift+Tab');
     await expect.poll(() => row('c_b').getAttribute('aria-current')).toBe('true');
+  });
+  it('tells a family’s branches apart by their own requests and designs, and compares a family from any of its rows (#5433)', async () => {
+    const lineage = (rootId: string, parentId: string, parentTitle: string) => ({
+      rootId,
+      parentId,
+      parentTitle,
+      throughMessageId: 'm_1',
+      turnNumber: 1,
+      ancestorIds: []
+    });
+    const row0 = (id: string, title: string, prompts: string[], i: number) => ({
+      id,
+      title,
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: new Date(Date.UTC(2026, 11, 8, 12) - i * 60_000).toISOString(),
+      prompts,
+      replies: [],
+      changes: []
+    });
+    const design = {
+      colors: [{ id: 'primary', value: '#0a6e8a', changed: true }],
+      fonts: ['Georgia'],
+      counts: { color: 2, typography: 1, spacing: 0, shape: 0, pages: 0, sections: 0, components: 0 }
+    };
+    // Three branches of “Bakery”, each holding the request it was forked after; another family; one on its own.
+    const list = [
+      row0('c_a', 'Bakery', ['Make a bakery site'], 0),
+      {
+        ...row0('c_b', 'Bakery', ['Make a bakery site', 'Try a coastal palette'], 1),
+        inherited: 1,
+        lineage: lineage('c_a', 'c_a', 'Bakery'),
+        design
+      },
+      {
+        ...row0('c_c', 'Bakery', ['Make a bakery site', 'Go darker', 'Bigger type'], 2),
+        inherited: 1,
+        lineage: lineage('c_a', 'c_a', 'Bakery')
+      },
+      { ...row0('c_e', 'Bakery', ['Make a bakery site'], 3), inherited: 1, lineage: lineage('c_a', 'c_a', 'Bakery') },
+      row0('c_x', 'Florist', ['Make a florist site'], 4),
+      { ...row0('c_y', 'Florist', ['Make a florist site', 'Softer'], 5), inherited: 1, lineage: lineage('c_x', 'c_x', 'Florist') },
+      row0('c_s', 'Solo', ['Just one'], 6)
+    ];
+    await open(EMPTY, {}, list);
+    // Each branch shows the first request it was asked after it was forked, never the one it took from its parent.
+    await expect(row('c_b').getByTestId('conversation-own-prompt').textContent()).resolves.toBe('Try a coastal palette');
+    await expect(row('c_c').getByTestId('conversation-own-prompt').textContent()).resolves.toBe('Go darker');
+    // A fork with nothing asked in it yet says so, and counts only its own requests.
+    await expect(row('c_e').getByTestId('conversation-own-prompt').textContent()).resolves.toBe('No requests since it was forked');
+    await expect(row('c_e').locator('.conversation-meta').textContent()).resolves.toContain('0 requests since the fork');
+    await expect(row('c_c').locator('.conversation-meta').textContent()).resolves.toContain('2 requests since the fork');
+    // A conversation never forked shows its first request and every request, as before.
+    await expect(row('c_a').locator('.conversation-prompt').textContent()).resolves.toBe('Make a bakery site');
+    await expect(row('c_s').locator('.conversation-meta').textContent()).resolves.toContain('1 request,');
+    // Its design at a glance since the fork, its breakdown for a screen reader, as the switcher has it.
+    await expect(row('c_b').locator('.branch-swatch').count()).resolves.toBe(1);
+    await expect(row('c_b').locator('.branch-summary').textContent()).resolves.toBe('3 changes');
+    await expect(row('c_b').locator('.branch-design .sr-only').textContent()).resolves.toBe(
+      '2 colors changed, 1 type change. 1 font: Georgia'
+    );
+    await expect(row('c_c').locator('.branch-design').count()).resolves.toBe(0);
+    // What opening a branch does to the canvas is said before it is done, and describes the Open of every row of a
+    // family with branches; never of one on its own.
+    const note = page.getByTestId('conversation-canvas-note');
+    await expect(note.textContent()).resolves.toContain('puts its design on the canvas');
+    const noteId = await note.getAttribute('id');
+    await expect(page.getByRole('button', { name: 'Open “Bakery”' }).first().getAttribute('aria-describedby')).resolves.toContain(noteId);
+    await expect(page.getByRole('button', { name: 'Open “Solo”' }).getAttribute('aria-describedby')).resolves.not.toContain(noteId);
+    // Compare on every row of a family with branches, and on none other.
+    await expect(row('c_s').locator('[data-col="compare"]').count()).resolves.toBe(0);
+    for (const id of ['c_a', 'c_b', 'c_c', 'c_e', 'c_x', 'c_y'])
+      await expect(row(id).locator('[data-col="compare"]').count()).resolves.toBe(1);
+    // After Open on the keyboard's way along the row.
+    await row('c_b').locator('[data-col="open"]').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.evaluate<string | null>("document.activeElement?.getAttribute('data-col') ?? null")).resolves.toBe('compare');
+
+    // Search still reads the whole transcript: the request every branch took from its parent finds them all.
+    await page.getByRole('searchbox', { name: 'Find a conversation' }).fill('bakery');
+    await expect.poll(async () => (await listed()).flatMap((g) => g.rows)).toEqual(['c_a', 'c_b', 'c_c', 'c_e']);
+    // A narrowed list keeps Compare on a branch whose family is partly hidden.
+    await page.getByRole('searchbox', { name: 'Find a conversation' }).fill('coastal');
+    await expect.poll(async () => (await listed()).flatMap((g) => g.rows)).toEqual(['c_b']);
+    // The family on screen (Thread a's) is compared as it is: nothing is opened first.
+    await row('c_b').locator('[data-col="compare"]').click();
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as { compared: Array<string | null> }).compared)).toEqual([null]);
+    const opened = () => page.evaluate("window.calls.filter((c) => c[0] === 'ai.openConversation').map((c) => c[1][0])");
+    await expect(opened()).resolves.toEqual([]);
+    // Another family's conversation is opened first, as Open would, then compared.
+    await page.getByRole('searchbox', { name: 'Find a conversation' }).fill('');
+    await row('c_y').locator('[data-col="compare"]').click();
+    await expect
+      .poll(() => page.evaluate(() => (globalThis as unknown as { compared: Array<string | null> }).compared))
+      .toEqual([null, 'c_y']);
+    await expect(opened()).resolves.toEqual(['c_y']);
   });
 });

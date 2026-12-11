@@ -264,6 +264,45 @@ describe('finding a conversation', () => {
       changes: []
     });
   });
+
+  it('counts the requests a fork took from its parent, so the list shows its own and search still reads them all (#5433)', () => {
+    const lineage = {
+      rootId: 'c_root',
+      parentId: 'c_mid',
+      parentTitle: 'Bakery',
+      throughMessageId: 'm_4',
+      turnNumber: 2,
+      ancestorIds: ['c_root']
+    };
+    const at = (n: number) => `2026-11-20T08:00:0${n}.000Z`;
+    const fork: Conversation = {
+      id: 'c_f',
+      title: 'Bakery',
+      createdAt: at(0),
+      lineage,
+      messages: [
+        // Taken from its parent, a blank request among them that no list counts.
+        { id: 'm_1', role: 'user', text: 'Make a bakery site', time: at(1) },
+        { id: 'm_2', role: 'assistant', text: 'Done', time: at(2) },
+        { id: 'm_3', role: 'user', text: ' ', time: at(3) },
+        { id: 'm_4', role: 'assistant', text: 'Done again', time: at(4) },
+        // Its own.
+        { id: 'm_5', role: 'user', text: 'Try a coastal palette', time: at(5) },
+        { id: 'm_6', role: 'assistant', text: 'Coastal now', time: at(6) }
+      ]
+    };
+    const s = summarize(fork);
+    expect(s.prompts).toEqual(['Make a bakery site', 'Try a coastal palette']);
+    expect(s.inherited).toBe(1);
+    expect(s.prompts.slice(s.inherited)).toEqual(['Try a coastal palette']);
+    // What it took from its parent is still found.
+    expect(matchConversation(s, 'bakery site')?.in).toBe('prompt');
+    // Fresh from its parent: every request is its parent's.
+    expect(summarize({ ...fork, messages: fork.messages.slice(0, 4) }).inherited).toBe(1);
+    // A reply it no longer holds (a damaged record) takes nothing for inherited; one never forked has none.
+    expect(summarize({ ...fork, lineage: { ...lineage, throughMessageId: 'm_gone' } }).inherited).toBeUndefined();
+    expect(summarize({ ...fork, lineage: undefined }).inherited).toBeUndefined();
+  });
 });
 
 describe('how the list words a conversation', () => {

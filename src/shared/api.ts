@@ -2985,6 +2985,11 @@ export interface ConversationSummary {
   updatedAt: string;
   /** Every request the author wrote in it, oldest first: shown to tell it apart, and searched. */
   prompts: string[];
+  /**
+   * How many of `prompts`, from the first, a fork took from the conversation it was forked from (#5433): its own
+   * requests start after them. Absent for none.
+   */
+  inherited?: number;
   /** The assistant's replies and result summaries in it, oldest first: searched, never shown in the list. */
   replies: string[];
   /** The label of every change the assistant recorded in it: searched, never shown in the list. */

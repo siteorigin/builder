@@ -56,6 +56,15 @@ export function promptsOf(messages: ChatMessage[]): string[] {
   return messages.filter((m) => m?.role === 'user' && typeof m.text === 'string' && m.text.trim()).map((m) => m.text);
 }
 
+/**
+ * How many of a fork's requests it took from the conversation it was forked from (#5433): those in its messages up to
+ * and including `throughMessageId`, which are its parent's. None when that message isn't among them.
+ */
+export function inheritedPromptCount(messages: ChatMessage[], throughMessageId: string): number {
+  const at = messages.findIndex((m) => m?.id === throughMessageId);
+  return at < 0 ? 0 : promptsOf(messages.slice(0, at + 1)).length;
+}
+
 /** What the assistant said in a conversation, in order: each reply and each run's result summary. */
 export function repliesOf(messages: ChatMessage[]): string[] {
   const out: string[] = [];
@@ -120,6 +129,7 @@ export function readLineage(raw: unknown): ConversationLineage | null {
 export function summarize(c: Conversation): ConversationSummary {
   const plain = (texts: string[]) => texts.map(plainMentions);
   const lineage = readLineage(c.lineage);
+  const inherited = lineage ? inheritedPromptCount(c.messages, lineage.throughMessageId) : 0;
   return {
     id: c.id,
     title: storedTitle(c),
@@ -129,7 +139,8 @@ export function summarize(c: Conversation): ConversationSummary {
     replies: plain(repliesOf(c.messages)),
     changes: plain(changesOf(c.messages)),
     ...(c.named ? { named: true } : {}),
-    ...(lineage ? { lineage } : {})
+    ...(lineage ? { lineage } : {}),
+    ...(inherited ? { inherited } : {})
   };
 }
 
