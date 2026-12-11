@@ -3608,8 +3608,8 @@ export function containerStyleError(prop: string): string | null {
 }
 
 /**
- * The preview's preset widths, widest first. Wide desktop (#4730) is a width to check a page at, not a screen size of
- * its own: 1920 falls in desktop (scopeForWidth), so choosing it styles what Desktop styles. Desktop stays the default.
+ * The preview's preset widths, widest first, each in the screen size it is named for (scopeForWidth): Wide desktop's
+ * 1920 is a Wide screen (1440px and over, #5384), Desktop's 1280 a Desktop one. Desktop stays the default.
  */
 export const VIEWPORT_PRESETS = {
   wide: 1920,

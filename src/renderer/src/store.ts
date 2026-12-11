@@ -2405,8 +2405,9 @@ export function scopeAtWidth(scope: StyleScope, width: number): StyleScope {
  * Style section styles what is shown, chosen in Preview as in Edit, so looking at a size and styling it is one step
  * (#4139). Phone and Tablet style that size alone, from All sizes too and when the size is already shown. Desktop goes
  * back to All sizes, where a page is designed, unless Desktop alone is being styled: coming back to the desktop never
- * leaves later changes on desktops alone. Wide desktop is a desktop width (#4730) and styles just what Desktop does. A
- * container width being edited stays: it applies at every screen size.
+ * leaves later changes on desktops alone. Wide desktop's width is in Wide (1440px and over,
+ * #5384), which it styles alone as Phone and Tablet do theirs. A container width being edited stays: it applies at every
+ * screen size.
  */
 export function previewSize(size: ViewportPreset) {
   setViewport(VIEWPORT_PRESETS[size]);

@@ -463,18 +463,19 @@ export function Toolbar() {
   const page = pageId ? state.pages[pageId] : null;
   const preset = presetForWidth(viewport);
   // Choosing a preview size also chooses what the Style section styles (previewSize), in Preview as in Edit: Phone and
-  // Tablet that size alone, Desktop and Wide desktop all sizes unless Desktop alone is being styled. A container width
+  // Tablet and Wide desktop that size alone, Desktop all sizes unless Desktop alone is being styled. A container width
   // being edited stays.
   const containerStyled = isContainerScope(styleScope);
   // Where changes go now, and where they would go after a click, when that differs: a preset's tooltip says both.
-  const styledNow = styleScope === 'base' ? 'all sizes' : `${styleScope}s only`;
-  // The screen size a preset falls in: Wide desktop is a desktop width, not a size of its own (#4730).
+  const only = (scope: string) => (scope === 'wide' ? 'wide screens only' : `${scope}s only`);
+  const styledNow = styleScope === 'base' ? 'all sizes' : only(styleScope);
+  // The screen size a preset falls in: Wide desktop's 1920 px is in Wide (#5384), Desktop's 1280 px in Desktop.
   const presetScope = (size: ViewportPreset) => scopeForWidth(VIEWPORT_PRESETS[size]);
   const presetTip = (size: ViewportPreset) => {
     const px = `${VIEWPORT_PRESETS[size]} px`;
     if (containerStyled) return px;
     const scope = presetScope(size);
-    const after = scope !== 'desktop' || styleScope === 'desktop' ? `${scope}s only` : 'all sizes';
+    const after = scope !== 'desktop' || styleScope === 'desktop' ? only(scope) : 'all sizes';
     if (preset !== size) return `${px}. Choosing it styles ${after}`;
     return after === styledNow
       ? `${px}. Style changes go to ${styledNow}`

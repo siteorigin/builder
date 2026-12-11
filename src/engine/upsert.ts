@@ -60,7 +60,8 @@ import {
   isRichHeading,
   isTextAppearPreset,
   isStateRef,
-  parseStyleScopeKey
+  parseStyleScopeKey,
+  RESPONSIVE_SCOPES
 } from '@shared/types';
 import type { Op } from '@shared/ops';
 import { STYLE_PROP_MAP, isStylePropRef, partStyleControls, styleSetFor } from '@shared/styles';
@@ -1099,7 +1100,7 @@ function applyStyles(
   const rules = keys.length && keys.every((k) => parseStyleScopeKey(k)) ? raw : { base: raw };
   for (const [key, props] of Object.entries(rules)) {
     const scope = parseStyleScopeKey(key);
-    if (!scope) fail(`${at}: "${key}" is neither a screen size (base, phone, tablet, desktop) nor one with a state ("base:hover").`);
+    if (!scope) fail(`${at}: "${key}" is neither a screen size (${RESPONSIVE_SCOPES.join(', ')}) nor one with a state ("base:hover").`);
     if (!props || typeof props !== 'object' || Array.isArray(props))
       fail(`${at}: the rules for "${key}" are not a set of style properties.`);
     for (const [property, value] of Object.entries(props as Record<string, unknown>)) {
