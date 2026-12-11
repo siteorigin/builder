@@ -207,7 +207,6 @@ describe('the endpoint a site is generated with', () => {
     // Nothing of the editor, and no secret: those are read from the environment as a message arrives.
     expect(endpoint).toContain("from '$env/dynamic/private'");
     expect(endpoint).not.toMatch(/siteorigin\/(?:bridge|cache)/);
-    expect(endpoint).toContain('const EVERY_FORM_CHECKED = false;');
     // The editor's preview runs it too.
     expect(generateProject(s, { instrument: true }).get(BUILTIN_FORM_ENDPOINT_FILE)).toBe(endpoint);
     // An export as a Node.js server names what to set where it runs.
@@ -219,43 +218,37 @@ describe('the endpoint a site is generated with', () => {
     ]);
   });
 
-  it('asks every message for a token where every built-in form has the check', () => {
+  it('names Turnstile’s secret for a site where a form has the check, or may', () => {
     const s = siteWith({ provider: 'builtin', fields: FIELDS, turnstileSiteKey: '0x4AAAAAAA' }, 'node');
-    expect(builtinForms(s)).toEqual({ placed: true, someChecked: true, shown: true, allChecked: true });
-    expect(generateProject(s).get(BUILTIN_FORM_ENDPOINT_FILE)).toContain('const EVERY_FORM_CHECKED = true;');
+    expect(builtinForms(s)).toEqual({ placed: true, someChecked: true });
     expect(builtinFormEnvNames(s)).toContain('SITEORIGIN_TURNSTILE_SECRET_KEY');
-    // One without it, anywhere, leaves it to each message's own form.
-    const def = Object.values(s.components).find((d) => sendsToBuiltIn(d))!;
-    const page = s.pages[s.site.homePageId];
-    const other = makeInstance(def, { provider: 'builtin', fields: FIELDS });
-    page.nodes[other.id] = other;
-    page.rootIds.push(other.id);
-    expect(builtinForms(s)).toEqual({ placed: true, someChecked: true, shown: true, allChecked: false });
-  });
-
-  it('asks for a token by what the website shows: a form in a design nothing places, or on a draft, doesn’t count', () => {
-    const s = siteWith({ provider: 'builtin', fields: FIELDS, turnstileSiteKey: '0x4AAAAAAA' }, 'node');
-    const def = Object.values(s.components).find((d) => sendsToBuiltIn(d))!;
-    const unchecked = makeInstance(def, { provider: 'builtin' });
-    s.components.unused = {
-      ...def,
-      id: 'unused',
-      kind: 'managed',
-      source: undefined,
-      tree: { rootIds: [unchecked.id], nodes: { [unchecked.id]: unchecked } }
-    } as ComponentDefinition;
-    expect(builtinForms(s)).toMatchObject({ placed: true, shown: true, allChecked: true });
-    // A site key bound from outside may be empty, so its form may show no check.
+    // A site key bound from outside may be one.
     const bound = siteWith({ provider: 'builtin', turnstileSiteKey: { $prop: 'siteKey' } }, 'node');
-    expect(builtinForms(bound)).toMatchObject({ shown: true, someChecked: true, allChecked: false });
+    expect(builtinForms(bound)).toEqual({ placed: true, someChecked: true });
+    expect(builtinForms(siteWith({ provider: 'builtin', turnstileSiteKey: '  ' }, 'node'))).toEqual({ placed: true, someChecked: false });
   });
 
-  it('publishes with a server only for what the website shows', () => {
+  it('publishes with a server for a form anywhere the published website has it', () => {
     const s = siteWith({ provider: 'builtin', fields: FIELDS });
     expect(publishesBuiltinForms(s)).toBe(true);
-    // Coming soon: visitors get the holding page alone, which has no forms.
-    s.site.visibility = 'coming-soon';
-    expect(publishesBuiltinForms(s)).toBe(false);
+    // Coming soon and Maintenance: visitors get the holding page alone, which has no forms.
+    for (const mode of ['coming-soon', 'maintenance'] as const) {
+      const holding = siteWith({ provider: 'builtin', fields: FIELDS });
+      holding.site.visibility = mode;
+      expect(publishesBuiltinForms(holding), mode).toBe(false);
+    }
+    // A form on a draft page alone: the editor's preview runs the handler, the website doesn't need it.
+    const draft = siteWith({ provider: 'endpoint', endpoint: 'https://formspree.io/f/abc' });
+    const def = Object.values(draft.components).find((d) => sendsToBuiltIn(d))!;
+    const page = Object.values(draft.pages).find((p) => p.id !== draft.site.homePageId)!;
+    const form = makeInstance(def, { provider: 'builtin' });
+    page.nodes[form.id] = form;
+    page.rootIds.push(form.id);
+    expect(publishesBuiltinForms(draft)).toBe(true);
+    page.draft = true;
+    const drafted = structuredClone(draft);
+    expect(publishesBuiltinForms(drafted)).toBe(false);
+    expect(placesBuiltinForms(drafted)).toBe(true);
   });
 
   it('finds a form however it is placed: inside a design too', () => {
@@ -543,33 +536,38 @@ describe('the endpoint with a message', () => {
     expect(((await failed.json()) as { error: { code: string } }).error.code).toBe('delivery_failed');
   });
 
-  it('verifies Cloudflare Turnstile’s token for a form with the check', async () => {
-    const env = { ...EMAIL, SITEORIGIN_TURNSTILE_SECRET_KEY: 'secret' };
-    const POST = await endpoint(env, { turnstileSiteKey: '0x4AAAAAAA' });
+  it('takes only messages that pass Turnstile’s check once the server has its secret, whatever a message says', async () => {
+    const POST = await endpoint({ ...EMAIL, SITEORIGIN_TURNSTILE_SECRET_KEY: 'secret' }, { turnstileSiteKey: '0x4AAAAAAA' });
     let verdict = () => Response.json({ success: false });
     const calls = outbound((url) => (url.includes('siteverify') ? verdict() : Response.json({ id: 'sent' })));
-    // Every form of the site has the check, so even a message that says it has none needs a token.
+    // A message that says its form has no check still needs a token.
     expect((await POST(post(good))).status).toBe(403);
     const checked = { ...good, 'form-name': specOf('contact', FIELDS, true), 'cf-turnstile-response': 'token' };
-    expect((await POST(post(checked, { from: '2' }))).status).toBe(403);
+    expect((await POST(post({ ...good, 'cf-turnstile-response': 'token' }, { from: '2' }))).status).toBe(403);
     verdict = () => new Response('down', { status: 500 });
     expect((await POST(post(checked, { from: '3' }))).status).toBe(503);
     verdict = () => Response.json({ success: false, 'error-codes': ['internal-error'] });
     expect((await POST(post(checked, { from: '5' }))).status).toBe(503);
     verdict = () => Response.json({ success: true });
-    // A token longer than any Turnstile gives is never sent on.
+    // A token longer than any Turnstile gives is never sent on, nor is a second one.
     expect((await POST(post({ ...checked, 'cf-turnstile-response': 'x'.repeat(2049) }, { from: '6' }))).status).toBe(403);
+    expect((await POST(post([...Object.entries(checked), ['cf-turnstile-response', 'again']], { from: '7' }))).status).toBe(403);
+    expect((await POST(post({ ...checked, 'cf-turnstile-response': 'x'.repeat(2048) }, { from: '8' }))).status).toBe(200);
     expect((await POST(post(checked, { from: '4' }))).status).toBe(200);
-    expect(calls.filter((c) => c.url.includes('resend'))).toHaveLength(1);
-    expect(calls.filter((c) => c.url.includes('siteverify'))).toHaveLength(4);
+    expect(calls.filter((c) => c.url.includes('resend'))).toHaveLength(2);
+    expect(calls.filter((c) => c.url.includes('siteverify'))).toHaveLength(5);
     const asked = calls.find((c) => c.url.includes('siteverify'))!.body as URLSearchParams;
     expect(String(asked)).toBe('secret=secret&response=token&remoteip=2');
   });
 
-  it('verifies the token of a message whose form has the check, where not every form has it', async () => {
-    const POST = await endpoint({ ...EMAIL, SITEORIGIN_TURNSTILE_SECRET_KEY: 'secret' });
-    const calls = outbound((url) => (url.includes('siteverify') ? Response.json({ success: false }) : Response.json({ id: 'sent' })));
-    expect((await POST(post({ ...good, 'form-name': specOf('contact', FIELDS, true) }))).status).toBe(403);
+  it('says a form with the check can’t send from a server without Turnstile’s secret, and takes the rest', async () => {
+    const POST = await endpoint(EMAIL);
+    const calls = outbound();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const refused = await POST(post({ ...good, 'form-name': specOf('contact', FIELDS, true), 'cf-turnstile-response': 'token' }));
+    expect(refused.status).toBe(503);
+    expect(((await refused.json()) as { error: { code: string } }).error.code).toBe('not_configured');
+    expect(error.mock.calls[0][0]).toContain('SITEORIGIN_TURNSTILE_SECRET_KEY');
     expect((await POST(post(good, { from: '2' }))).status).toBe(200);
     expect(calls.filter((c) => c.url.includes('siteverify'))).toHaveLength(0);
   });

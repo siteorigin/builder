@@ -487,7 +487,7 @@ function turnstileSetup(provider: string, endpoint: unknown): string {
     'Optional: visitors pass Cloudflare Turnstile’s check before this form sends. Paste the widget’s site key from the Cloudflare dashboard. ';
   if (provider === 'web3forms') return `${start}The secret key goes in the form’s settings at Web3Forms, which needs a paid plan for it.`;
   if (provider === 'builtin')
-    return `${start}The secret key goes on the host where the site runs, as SITEORIGIN_TURNSTILE_SECRET_KEY, never here: the site’s server checks each message with it.`;
+    return `${start}The secret key goes on the host where the site runs, as SITEORIGIN_TURNSTILE_SECRET_KEY, never here. Once it is set, the site’s server takes only messages that pass the check, so give every built-in form on the site the site key.`;
   let host = '';
   try {
     host = new URL(text(endpoint ?? '').trim()).hostname;

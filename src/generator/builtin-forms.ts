@@ -4,7 +4,7 @@ import { runsOnNode } from '@shared/deploy-target';
 import { BUILTIN_FORM_ROUTE, BUILTIN_FORM_RUNTIME_FILE, readsFormServices, sendsToBuiltIn, TURNSTILE_PROP } from '@shared/form-contract';
 import { holdingMode } from '@shared/site-visibility';
 import { allTrees } from '@engine/tree';
-import { siteShowsCode } from './checks';
+import { publishedState } from '@engine/published-state';
 import { derived } from './cache';
 
 /**
@@ -16,7 +16,9 @@ import { derived } from './cache';
  *
  * Each message says which form it is from, and what that form asks (BUILTIN_SPEC_SOURCE): the handler needs no list
  * of the site's forms, so a form wherever it is placed (a list's rows, an entry's layout, a design, code) sends with it
- * alike. The site decides only what a sender could gain from lying about: whether every message needs a Turnstile token.
+ * alike. Nothing a sender could gain from lying about is the message's to say: whether a message needs a Turnstile
+ * token is the server's (its secret key is set), where messages go is its environment's, and what a message says of its
+ * form only heads and labels what is delivered.
  *
  * The forms send to it through a module of the website's runtime that holds its address, "" on a site without it.
  */
@@ -36,33 +38,18 @@ export const BUILTIN_FORM_ENV = {
 /** The site's built-in forms, as far as the handler needs them. */
 export interface BuiltinForms {
   /**
-   * Whether a form anywhere in the project sends with the handler (or may, its service bound from outside): a page or
-   * a draft, which the editor's preview shows, the header and footer, a collection's layouts, a design.
+   * Whether a form anywhere in the state sends with the handler (or may, its service bound from outside): a page, the
+   * header and footer, a collection's layouts, a design, whatever decides whether it shows. Counting one that never
+   * shows costs a server it didn't need; missing one would leave a form with nowhere to send.
    */
   placed: boolean;
   /** Whether some of them ask for Turnstile's check (or may). */
   someChecked: boolean;
-  /** Whether the published website shows one. */
-  shown: boolean;
-  /**
-   * Whether every one the published website shows asks for Turnstile's check: every message then needs a token,
-   * whatever it says of itself. One whose site key is bound from outside may show none, so it doesn't count as asking.
-   */
-  allChecked: boolean;
 }
 
 /** A placed form's value for a setting: its own, else the schema default. */
 function valueOf(def: ComponentDefinition, props: Record<string, unknown>, key: string): unknown {
   return Object.hasOwn(def.properties, key) ? (props[key] ?? def.properties[key].default) : undefined;
-}
-
-/** Whether a placement sends with the handler, or may: null when it doesn't, else whether it asks for Turnstile's check ('maybe' when bound). */
-function placement(def: ComponentDefinition, props: Record<string, unknown>): null | boolean | 'maybe' {
-  if (!sendsToBuiltIn(def) || !readsFormServices(def)) return null;
-  const provider = valueOf(def, props, 'provider');
-  if (provider !== 'builtin' && !isBinding(provider)) return null;
-  const key = valueOf(def, props, TURNSTILE_PROP);
-  return isBinding(key) ? 'maybe' : typeof key === 'string' && !!key.trim();
 }
 
 function findBuiltinForms(state: ProjectState): BuiltinForms {
@@ -71,42 +58,33 @@ function findBuiltinForms(state: ProjectState): BuiltinForms {
   for (const { tree } of allTrees(state))
     for (const node of Object.values(tree?.nodes ?? {})) {
       if (node?.kind !== 'instance' || !Object.hasOwn(state.components, node.definitionId)) continue;
-      const checked = placement(state.components[node.definitionId], (node.props ?? {}) as Record<string, unknown>);
-      if (checked === null) continue;
+      const def = state.components[node.definitionId];
+      if (!sendsToBuiltIn(def) || !readsFormServices(def)) continue;
+      const props = (node.props ?? {}) as Record<string, unknown>;
+      const provider = valueOf(def, props, 'provider');
+      if (provider !== 'builtin' && !isBinding(provider)) continue;
       placed = true;
-      if (checked) someChecked = true;
+      const key = valueOf(def, props, TURNSTILE_PROP);
+      if (isBinding(key) || (typeof key === 'string' && key.trim())) someChecked = true;
     }
-  let shown = false;
-  let allChecked = true;
-  if (placed)
-    siteShowsCode(
-      state,
-      (def, props) => {
-        // Asked without values: whether a placement of it could be one, so the walk looks.
-        if (!props) return sendsToBuiltIn(def);
-        const checked = placement(def, props);
-        if (checked === null) return false;
-        shown = true;
-        if (checked !== true) allChecked = false;
-        // Never found: the walk goes on to every form.
-        return false;
-      },
-      { everyState: true }
-    );
-  return { placed, someChecked, shown, allChecked: shown && allChecked };
+  return { placed, someChecked };
 }
 
 /** The site's built-in forms, worked out once per state of a cached run. */
 export const builtinForms = (state: ProjectState): BuiltinForms => derived(state, 'builtin-forms', findBuiltinForms);
 
-/** Whether the project places a form that sends with the built-in handler, so a site with a server runs it. */
+/**
+ * Whether the state places a form that sends with the built-in handler, so a site with a server runs it: the editor's
+ * whole project for its preview (drafts too), the published one for the website.
+ */
 export const placesBuiltinForms = (state: ProjectState): boolean => builtinForms(state).placed;
 
 /**
- * Whether the website as published shows a form that sends with the built-in handler, which needs a server to run it:
- * none while it is Coming soon or in Maintenance, whose holding page has no forms.
+ * Whether the website as published places a form that sends with the built-in handler, which needs a server to run
+ * it: drafts left out, and none while it is Coming soon or in Maintenance, whose holding page has no forms.
  */
-export const publishesBuiltinForms = (state: ProjectState): boolean => !holdingMode(state.site) && builtinForms(state).shown;
+export const publishesBuiltinForms = (state: ProjectState): boolean =>
+  !holdingMode(state.site) && derived(state, 'builtin-forms-published', (s) => placesBuiltinForms(publishedState(s)));
 
 /** Whether the website runs the built-in handler: a site with a server that places a form sending with it. */
 export const servesBuiltinForms = (state: ProjectState): boolean => runsOnNode(state.site) && placesBuiltinForms(state);
@@ -146,7 +124,7 @@ export const builtinFormAction = '';
 }
 
 /** The handler's endpoint. */
-export function builtinFormEndpointJs(state: ProjectState): string {
+export function builtinFormEndpointJs(): string {
   const E = BUILTIN_FORM_ENV;
   return `// Generated by SiteOrigin Builder. Do not edit: changes are overwritten.
 // The site's built-in form handler: takes a message from one of the site's built-in forms, checks it, and delivers it
@@ -156,7 +134,8 @@ export function builtinFormEndpointJs(state: ProjectState): string {
 //   ${E.emailFrom}        who it is from: an address at a domain verified at Resend
 //   ${E.resendKey}    a Resend API key that can send email
 //   ${E.webhook}       or (and) an https:// address each message is posted to, as JSON
-//   ${E.turnstileSecret}   Cloudflare Turnstile's secret key, for a form with Turnstile's check
+//   ${E.turnstileSecret}   Cloudflare Turnstile's secret key: once it is set, every message needs Turnstile's
+//                                     token, so every built-in form of the site needs the check
 //
 // Behind a proxy, a Node.js server needs to know the visitor's address to limit how often each visitor sends: see
 // ADDRESS_HEADER in SvelteKit's adapter-node documentation.
@@ -166,8 +145,6 @@ import { resolve } from '$app/paths';
 export const prerender = false;
 export const trailingSlash = 'never';
 
-/** Whether every built-in form the site shows asks for Turnstile's check, so every message needs a token. */
-const EVERY_FORM_CHECKED = ${builtinForms(state).allChecked};
 /** The largest message, in bytes. */
 const MAX_BODY = 65536;
 /** How long a message may take, from its arrival to its delivery. */
@@ -471,8 +448,10 @@ export async function POST({ request, url, getClientAddress }) {
 	if (missing.length) return refuse(request, url, 422, 'required_fields', 'Fill in the required fields.', { fields: missing });
 	const mail = !!(env.${E.emailTo} && env.${E.emailFrom} && env.${E.resendKey});
 	const hookAt = env.${E.webhook} ? webhookAddress(env.${E.webhook}) : null;
-	const checked = EVERY_FORM_CHECKED || form.checked;
-	if ((!mail && !hookAt) || (checked && !env.${E.turnstileSecret})) {
+	// The server's secret says the site takes messages that pass Turnstile's check alone: what a message says of its
+	// own form can't loosen that. A form that shows the check, on a server without the secret, can't be checked.
+	const checked = !!env.${E.turnstileSecret};
+	if ((!mail && !hookAt) || (form.checked && !checked)) {
 		console.error(
 			'The form handler has nowhere to deliver messages: set ${E.emailTo}, ${E.emailFrom} and ${E.resendKey}, or ${E.webhook} (an https:// address), and for a form with Turnstile’s check ${E.turnstileSecret}, where the site runs.'
 		);
