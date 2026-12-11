@@ -1,0 +1,360 @@
+/**
+ * Publishing scheduled entries from the Git repository (#5510): a publication whose connection opts in carries the
+ * approved scheduled entries' documents (never a draft's), holds their pictures out of static/, and carries the sync
+ * script, its theme and a GitHub Actions workflow. The script's `--due` run, with nothing of SiteOrigin Builder
+ * installed, writes nothing until an entry's time comes, then puts it on every surface at once: its page, the blog's
+ * list, the sitemap, the feed, llms.txt and the search index.
+ */
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { load } from 'js-yaml';
+import type { AssetRecord, ProjectState } from '@shared/types';
+import { partOf } from './controller-parts';
+
+const env = vi.hoisted(() => ({ userData: '' }));
+vi.mock('electron', () => ({
+  app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
+  BrowserWindow: class {},
+  shell: { showItemInFolder: () => undefined },
+  nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
+  dialog: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }), showSaveDialog: async () => ({ canceled: true }) },
+  utilityProcess: { fork: () => undefined }
+}));
+
+const { Controller } = await import('../../src/main/controller');
+const { ProjectSession } = await import('../../src/main/project/session');
+const { createStarterState } = await import('@catalogue/starters');
+const { applyOperations } = await import('@pipeline/apply');
+const { createGitClient } = await import('../../src/main/git/client');
+const { createGitService } = await import('../../src/main/git/service');
+const { PUBLISH_EMAIL } = await import('../../src/main/git/protocol');
+const { PUBLISH_BRANCH } = await import('../../src/main/publication');
+const { setScheduledCli } = await import('../../src/main/controller/export');
+const { readRemoteState, writeRemoteState } = await import('../../src/main/remote/binding');
+const { publishDue, readSyncFile, registerSyncPacks } = await import('../../src/main/sources/standalone');
+const { buildSyncCli } = await import('../../scripts/sync-cli');
+const { listThemes, registerPacks } = await import('@catalogue/index');
+const { DUE_COMMITTER, SCHEDULED_KEY, SCHEDULED_WORKFLOW, scheduledWorkflow } = await import('@shared/scheduled-publish');
+type GitRepository = import('../../src/main/git/protocol').GitRepository;
+type GitWorkerHandle = import('../../src/main/git/client').GitWorkerHandle;
+
+/** What only the draft says, and its picture. */
+const DRAFT_PHRASE = 'Embargoed glaze recipe 9KQ4';
+const DRAFT_SVG = '<svg xmlns="http://www.w3.org/2000/svg"><rect id="draft-glaze-only"/></svg>';
+/** The scheduled post, and the picture only it shows. */
+const TITLE = 'Kiln opening night';
+const SLUG = 'kiln-opening-night';
+const KILN_SVG = '<svg xmlns="http://www.w3.org/2000/svg"><rect id="kiln-firing"/></svg>';
+const KILN_FILE = 'static/assets/kiln-33333333.svg';
+const DRAFT_FILE = 'static/assets/glaze-44444444.svg';
+const PAGE = `src/routes/blog/${SLUG}/+page.svelte`;
+const SEARCH = 'src/lib/siteorigin/runtime/search-index.js';
+const BINDING = 'rb_0123456789abcdef01234567';
+
+const dirs: string[] = [];
+const controllers: Array<InstanceType<typeof Controller>> = [];
+const clients: Array<ReturnType<typeof createGitClient>> = [];
+const temp = (name: string) => {
+  const d = realpathSync(mkdtempSync(join(tmpdir(), `so-scheduled-${name}-`)));
+  dirs.push(d);
+  return d;
+};
+let cli = '';
+beforeAll(async () => {
+  cli = await buildSyncCli();
+  setScheduledCli(async () => cli);
+}, 120_000);
+afterAll(() => {
+  setScheduledCli(null);
+  registerPacks(listThemes());
+});
+beforeEach(() => {
+  env.userData = temp('userdata');
+});
+afterEach(async () => {
+  for (const c of controllers.splice(0)) await c.close();
+  for (const g of clients.splice(0)) g.stop();
+  dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
+});
+
+/** The Git worker's service in this process, behind the real client. */
+function inProcessGit() {
+  const client = createGitClient(() => {
+    const on: Record<string, Array<(x?: unknown) => void>> = {};
+    const emit = (e: string, x?: unknown) => (on[e] ?? []).forEach((l) => l(x));
+    const service = createGitService((reply) => setImmediate(() => emit('message', structuredClone(reply))));
+    let alive = true;
+    return {
+      postMessage: (m) => {
+        if (!alive) throw new Error('gone');
+        void service.handle(structuredClone(m));
+      },
+      on: (e: string, l: (x?: unknown) => void) => ((on[e] ??= []).push(l), undefined),
+      kill: () => {
+        if (!alive) return false;
+        alive = false;
+        setImmediate(() => emit('exit', 0));
+        return true;
+      }
+    } as GitWorkerHandle;
+  });
+  clients.push(client);
+  return client;
+}
+
+const image = (id: string, name: string, file: string, svg: string): AssetRecord => ({
+  id,
+  name,
+  file,
+  mime: 'image/svg+xml',
+  bytes: svg.length,
+  hash: id,
+  kind: 'image',
+  createdAt: '2026-01-01T00:00:00.000Z'
+});
+
+/**
+ * A business site with a blog: a published post, a post scheduled for `at` showing a picture only it shows, and a draft
+ * with a phrase and picture of its own; connected to a Git repository, publishing scheduled entries from it when `on`.
+ */
+async function project(at: number, on = true) {
+  const dir = temp('project');
+  let state = createStarterState('business', 'Pottery', false);
+  state.site.baseUrl = 'https://pottery.example';
+  state.assets.assets.kiln = image('kiln', 'Kiln', KILN_FILE, KILN_SVG);
+  state.assets.assets.glaze = image('glaze', 'Glaze', DRAFT_FILE, DRAFT_SVG);
+  state = applyOperations(state, [
+    // The site's search, which indexes every published post.
+    { type: 'node.insert', owner: { kind: 'page', id: state.site.homePageId }, componentId: 'site.search' },
+    { type: 'collection.create', collectionId: 'posts' },
+    { type: 'entry.create', collectionId: 'posts', entryId: 'en_open', title: 'Open day', draft: false, publishedAt: '2026-01-05' },
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_kiln',
+      title: TITLE,
+      draft: false,
+      publishedAt: new Date(at).toISOString().slice(0, 10),
+      publishAt: new Date(at).toISOString(),
+      excerpt: 'The new kiln’s first firing.',
+      featuredImage: 'kiln'
+    },
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_glaze',
+      title: DRAFT_PHRASE,
+      draft: true,
+      // A draft with a time already passed is still a draft.
+      publishAt: new Date(at - 86_400_000 * 60).toISOString(),
+      featuredImage: 'glaze'
+    }
+  ]).state;
+  cpSync(join(process.cwd(), 'templates/sveltekit-brochure/files'), dir, { recursive: true });
+  await (await ProjectSession.create(dir, state)).close();
+  mkdirSync(join(dir, 'static/assets'), { recursive: true });
+  writeFileSync(join(dir, KILN_FILE), KILN_SVG);
+  writeFileSync(join(dir, DRAFT_FILE), DRAFT_SVG);
+  await writeRemoteState(dir, {
+    binding: {
+      id: BINDING,
+      provider: 'https-git',
+      url: 'https://github.com/example/pottery.git',
+      branch: 'main',
+      site: null,
+      ...(on ? { scheduledRebuild: true as const } : {})
+    },
+    content: null,
+    acknowledged: null,
+    receipt: null
+  });
+  return dir;
+}
+
+async function open(dir: string) {
+  const c = new Controller(() => null);
+  c.send = () => undefined;
+  partOf(c, 'lifecycle').startRuntime = async () => undefined;
+  controllers.push(c);
+  const git = inProcessGit();
+  c.repository = (root) => git.repository(root);
+  expect((await c.trustAndOpen(dir)).ok).toBe(true);
+  await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
+  return { c, repo: git.repository(dir) };
+}
+
+/** The files of the publication branch's tip, written into a new folder, as a checkout of it would be. */
+async function checkout(repo: GitRepository): Promise<string> {
+  const dir = temp('checkout');
+  const walk = async (tree: string, base: string) => {
+    for (const e of await repo.readTree(tree)) {
+      const p = join(base, e.path);
+      if (e.type === 'tree') {
+        mkdirSync(p, { recursive: true });
+        await walk(e.oid, p);
+      } else writeFileSync(p, await repo.readBlob(e.oid));
+    }
+  };
+  await walk((await repo.readCommit((await repo.listCommits(PUBLISH_BRANCH, 1))[0].oid)).tree, dir);
+  return dir;
+}
+
+/** Every file below `dir`, by its path, with its bytes' hash. */
+function tree(dir: string, base = ''): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const name of readdirSync(join(dir, base))) {
+    const rel = base ? `${base}/${name}` : name;
+    if (statSync(join(dir, rel)).isDirectory()) for (const [k, v] of tree(dir, rel)) out.set(k, v);
+    else out.set(rel, createHash('sha256').update(readFileSync(join(dir, rel))).digest('hex'));
+  }
+  return out;
+}
+
+/** Every text file below `dir` that says `phrase`. */
+const saying = (dir: string, phrase: string) =>
+  [...tree(dir).keys()].filter((rel) => !rel.endsWith('.mjs') && readFileSync(join(dir, rel), 'utf8').includes(phrase));
+
+const manifestOf = (dir: string) => JSON.parse(readFileSync(join(dir, 'siteorigin/generated-manifest.json'), 'utf8'));
+
+describe('the scheduled publishing workflow', () => {
+  it('runs every hour and by hand, on the publication’s branch, and pushes as a publication of the app’s', () => {
+    const wf = (load as (t: string) => any)(scheduledWorkflow('siteorigin-publish'));
+    expect(wf.on.schedule).toEqual([{ cron: '7 * * * *' }]);
+    expect(Object.hasOwn(wf.on, 'workflow_dispatch')).toBe(true);
+    // Never on a push: only what the scheduled run makes goes out.
+    expect(Object.keys(wf.on).sort()).toEqual(['schedule', 'workflow_dispatch']);
+    expect(wf.permissions).toEqual({ contents: 'write' });
+    expect(wf.concurrency).toMatchObject({ 'cancel-in-progress': false });
+    const job = wf.jobs.publish;
+    expect(job.env.PUBLISH_BRANCH).toBe('siteorigin-publish');
+    const [checkout, , make, push] = job.steps;
+    expect(checkout.with).toMatchObject({ ref: 'siteorigin-publish', 'fetch-depth': 1 });
+    expect(make.run).toContain('node scripts/sync-sources.mjs --due');
+    // A branch without the workflow or the script any more (turned off, nothing scheduled) does nothing.
+    expect(make.run).toMatch(/if \[ ! -f scripts\/sync-sources\.mjs \] \|\| \[ ! -f \.github\/workflows\/siteorigin-scheduled-publish\.yml \]; then[\s\S]*exit 0/);
+    // Nothing changed is nothing pushed; one commit after the tip it read, never forced, by the app's marker.
+    expect(push.run).toMatch(/if \[ -z "\$\(git status --porcelain\)" \]; then[\s\S]*exit 0/);
+    expect(push.run).toContain('git push origin "HEAD:refs/heads/$PUBLISH_BRANCH"');
+    expect(push.run).not.toMatch(/--force|\+HEAD/);
+    expect(push.run).toContain(`GIT_COMMITTER_EMAIL="${PUBLISH_EMAIL}"`);
+    expect(DUE_COMMITTER.email).toBe(PUBLISH_EMAIL);
+  });
+
+  it('names a branch GitHub would read as an expression literally', () => {
+    const odd = 'release/${{github.token}}';
+    const text = scheduledWorkflow(odd);
+    const wf = (load as (t: string) => any)(text);
+    // GitHub reads `${{ '${{' }}` as the characters `${{`, so the value is the branch's name as it is.
+    expect(wf.jobs.publish.env.PUBLISH_BRANCH).toBe("release/${{ '${{' }}github.token}}");
+    expect(wf.jobs.publish.steps[0].with.ref).toBe("release/${{ '${{' }}github.token}}");
+    // Only its comments, which GitHub never reads as expressions, name it as it is.
+    expect(text.split('\n').filter((l) => !l.startsWith('#') && l.includes('${{') && !l.includes("${{ '${{' }}"))).toEqual([]);
+  });
+});
+
+describe('a publication that publishes its scheduled entries', { timeout: 120_000 }, () => {
+  it('carries the scheduled post’s documents and held picture, never the draft, and publishes it once its time comes', async () => {
+    const at = Date.now() + 30 * 86_400_000;
+    const dir = await project(at);
+    const { c, repo } = await open(dir);
+    await repo.init();
+    expect(await c.preparePublication()).toMatchObject({ ok: true, changed: true });
+    const site = await checkout(repo);
+    // The approved post's document is there; the website it builds doesn't show it yet, nor serve its picture.
+    expect(existsSync(join(site, 'siteorigin/collections/posts/entries/en_kiln.json'))).toBe(true);
+    expect(existsSync(join(site, PAGE))).toBe(false);
+    expect(saying(site, TITLE).filter((rel) => !rel.startsWith('siteorigin/'))).toEqual([]);
+    expect(existsSync(join(site, KILN_FILE))).toBe(false);
+    expect(readFileSync(join(site, 'siteorigin/draft-assets/kiln-33333333.svg'), 'utf8')).toBe(KILN_SVG);
+    // The draft, its picture and its document never go.
+    expect(saying(site, DRAFT_PHRASE)).toEqual([]);
+    expect(saying(site, 'en_glaze')).toEqual([]);
+    expect([...tree(site).keys()].filter((rel) => rel.includes('glaze-44444444'))).toEqual([]);
+    // What runs it, recorded as showing no scheduled entry yet.
+    expect(readFileSync(join(site, SCHEDULED_WORKFLOW), 'utf8')).toBe(scheduledWorkflow('main'));
+    expect(readFileSync(join(site, 'scripts/sync-sources.mjs'), 'utf8')).toBe(cli);
+    expect(existsSync(join(site, 'scripts/sync-theme.json'))).toBe(true);
+    expect(manifestOf(site)[SCHEDULED_KEY]).toEqual({ live: [] });
+    // Nothing else of the project's own setup goes with it: no `npm run sync`, no sources.
+    expect(JSON.parse(readFileSync(join(site, 'package.json'), 'utf8')).scripts?.sync).toBeUndefined();
+    expect(existsSync(join(site, 'siteorigin/sources'))).toBe(false);
+    // Preparing it again, nothing having changed, makes no new publication.
+    expect(await c.preparePublication()).toMatchObject({ ok: true, changed: false });
+
+    // Before its time, the script run on its own (nothing installed, as a workflow runs it) changes nothing.
+    const untouched = tree(site);
+    const run = await new Promise<{ code: number; out: string }>((resolve) =>
+      execFile(process.execPath, [join(site, 'scripts/sync-sources.mjs'), '--due', site], { cwd: site }, (e, stdout, stderr) =>
+        resolve({ code: e ? ((e as { code?: number }).code ?? 1) : 0, out: stdout + stderr })
+      )
+    );
+    expect(run, run.out).toMatchObject({ code: 0 });
+    expect(run.out).toContain('1 scheduled entry is waiting');
+    expect(tree(site)).toEqual(untouched);
+
+    // At its time, every surface shows it in one run, its picture put in place, and the draft still nowhere.
+    registerSyncPacks((await readSyncFile(site)).themes, (await readSyncFile(site)).kept);
+    expect(await publishDue(site, { now: at - 1 })).toMatchObject({ published: [], waiting: 1, next: at });
+    expect(tree(site)).toEqual(untouched);
+    const due = await publishDue(site, { now: at });
+    expect(due).toMatchObject({ published: [{ id: 'en_kiln', title: TITLE }], waiting: 0 });
+    expect(readFileSync(join(site, PAGE), 'utf8')).toContain(TITLE);
+    for (const rel of ['src/routes/blog/+page.svelte', 'static/sitemap.xml', 'static/rss.xml', 'static/llms.txt', SEARCH])
+      expect(readFileSync(join(site, rel), 'utf8'), rel).toContain(rel === 'static/sitemap.xml' ? SLUG : TITLE);
+    expect(readFileSync(join(site, KILN_FILE), 'utf8')).toBe(KILN_SVG);
+    expect(manifestOf(site)[SCHEDULED_KEY]).toEqual({ live: ['en_kiln'] });
+    expect(manifestOf(site).files[PAGE]).toBeDefined();
+    expect(saying(site, DRAFT_PHRASE)).toEqual([]);
+    // Run again, or later, it has nothing more to do.
+    const published = tree(site);
+    expect(await publishDue(site, { now: at + 3_600_000 })).toMatchObject({ published: [], waiting: 0 });
+    expect(tree(site)).toEqual(published);
+    // A clock behind the one that made the files takes nothing off the website.
+    expect(await publishDue(site, { now: at - 1 })).toMatchObject({ published: [] });
+    expect(tree(site)).toEqual(published);
+  });
+
+  it('leaves the scheduled post, its picture and the workflow out until the connection opts in, and when nothing is waiting', async () => {
+    const at = Date.now() + 30 * 86_400_000;
+    const dir = await project(at, false);
+    const { c, repo } = await open(dir);
+    await repo.init();
+    expect(await c.preparePublication()).toMatchObject({ ok: true, changed: true });
+    const off = await checkout(repo);
+    expect(existsSync(join(off, 'siteorigin/collections/posts/entries/en_kiln.json'))).toBe(false);
+    expect(existsSync(join(off, SCHEDULED_WORKFLOW))).toBe(false);
+    expect(existsSync(join(off, 'scripts/sync-sources.mjs'))).toBe(false);
+    expect([...tree(off).keys()].filter((rel) => rel.includes('kiln-33333333'))).toEqual([]);
+    expect(manifestOf(off)[SCHEDULED_KEY]).toBeUndefined();
+
+    // Turned on through the editor's request, the next publication carries them.
+    expect(await c.gitRemoteSetScheduled({ bindingId: 'rb_ffffffffffffffffffffffff', on: true })).toMatchObject({ ok: false });
+    expect(await c.gitRemoteSetScheduled({ bindingId: BINDING, on: true })).toMatchObject({ ok: true, remote: { scheduledRebuild: true } });
+    expect((await readRemoteState(dir))!.binding.scheduledRebuild).toBe(true);
+    expect(await c.preparePublication()).toMatchObject({ ok: true, changed: true });
+    expect(existsSync(join(await checkout(repo), SCHEDULED_WORKFLOW))).toBe(true);
+    // And off again, they go.
+    expect(await c.gitRemoteSetScheduled({ bindingId: BINDING, on: false })).toMatchObject({ ok: true, remote: { scheduledRebuild: false } });
+    expect((await readRemoteState(dir))!.binding.scheduledRebuild).toBeUndefined();
+    expect(await c.preparePublication()).toMatchObject({ ok: true, changed: true });
+    expect(existsSync(join(await checkout(repo), SCHEDULED_WORKFLOW))).toBe(false);
+  });
+
+  it('carries nothing of it once no scheduled post is waiting for its time', async () => {
+    // Its time has come already: the website shows it, and there is nothing for a workflow to do.
+    const dir = await project(Date.now() - 60_000);
+    const { c, repo } = await open(dir);
+    await repo.init();
+    expect(await c.preparePublication()).toMatchObject({ ok: true, changed: true });
+    const site = await checkout(repo);
+    expect(readFileSync(join(site, PAGE), 'utf8')).toContain(TITLE);
+    expect(existsSync(join(site, SCHEDULED_WORKFLOW))).toBe(false);
+    expect(existsSync(join(site, 'scripts/sync-sources.mjs'))).toBe(false);
+    expect(manifestOf(site)[SCHEDULED_KEY]).toBeUndefined();
+    expect(saying(site, DRAFT_PHRASE)).toEqual([]);
+  });
+});

@@ -220,6 +220,8 @@ const HOST_ONLY_METHODS = [
   'project.gitRemoteStatus',
   'project.gitRemoteConnect',
   'project.gitRemoteDisconnect',
+  // Publishing scheduled entries from the repository (#5510): the connection's own setting.
+  'project.gitRemoteSetScheduled',
   'project.gitRemoteCheck',
   'project.gitRemotePublish',
   'project.gitRemotePull',
