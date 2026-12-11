@@ -110,7 +110,7 @@ import {
   type AssetAim,
   type ImageTarget
 } from '../lib/image-drop';
-import { askFrame, newFrameNav, samePath, sendsFrame } from '../lib/frame-nav';
+import { askFrame, atFrame, newFrameNav, samePath, sendsFrame } from '../lib/frame-nav';
 import { arrivedRestored, documentOf, leaving, newScrollMemory, reloadingFrame } from '../lib/scroll-memory';
 import { revealTarget, sameTarget, typedTarget, type RevealTarget } from '../lib/reveal';
 import { setStylePreviewSink } from '../lib/style-preview';
@@ -212,7 +212,7 @@ import { CanvasSkeleton } from '../components/EditorSkeleton';
 import { useRoutingReviewShown } from '../components/FormRoutingHost';
 import { isRemoteOpening } from '@shared/remote-snapshot';
 import { outlinesFirstPage, showsKeptPage, startupProgress } from '../lib/first-page';
-import { HANDOFF_MS, leavingLoad, shownLoad, type FrameLoad } from '../lib/frame-handoff';
+import { canHandoffPage, HANDOFF_MS, leavingLoad, shownLoad, type FrameLoad } from '../lib/frame-handoff';
 import { releaseKeptPage, releaseStarterPicture, useKeptPicture, useStarterPicture } from '../lib/kept-page';
 import { placeOn } from '../lib/page-place';
 import { KeptPage } from './KeptPage';
@@ -424,15 +424,37 @@ export function Canvas() {
   const endedFrame = useRef<string | null>(null);
   /** The session of a kept page let go because its replacement never said it was ready (HANDOFF_MS). */
   const [handoffExpired, setHandoffExpired] = useState<string | null>(null);
+  const handoffExpiredRef = useRef<string | null>(null);
+  handoffExpiredRef.current = handoffExpired;
+  /** Selection already scrolled on arrival while hidden under a leaving frame, so releasing the hold does not re-scroll. */
+  const arrivalScrolled = useRef<{ session: string; key: string } | null>(null);
+  /** The load kept on screen while another replaces it, for bridge handlers that run before React re-renders. */
+  const leavingFrameRef = useRef(false);
+  /** The route a page-switch handoff asked the next frame session to open directly. */
+  const handoffRoute = useRef<{ session: string; route: string } | null>(null);
   /**
    * Load the page again in a frame of its own (a new session), the page shown staying on screen, out of reach, until
    * the new frame's page says it is ready (#4508). Focus in the page leaving goes back to the canvas.
    */
   const reloadFrame = () => {
+    handoffRoute.current = null;
     keepFrom.current = shownNow.current?.session ?? null;
     keptError.current = getState().previewIssue;
     if (frameRef.current && document.activeElement === frameRef.current) canvasRef.current?.focus({ preventScroll: true });
     setSession(newSessionId());
+  };
+  /**
+   * Open `route` in a fresh hidden frame while keeping the current page on screen until the new page's first screen
+   * (fonts, visible images, and any arrival scroll) has painted, then swap in one render.
+   */
+  const handoffFrame = (route: string): string => {
+    const next = newSessionId();
+    handoffRoute.current = { session: next, route };
+    keepFrom.current = shownNow.current?.session ?? null;
+    keptError.current = getState().previewIssue;
+    if (frameRef.current && document.activeElement === frameRef.current) canvasRef.current?.focus({ preventScroll: true });
+    setSession(next);
+    return next;
   };
   /** The element the page was asked about for the next opening (`placeAtTop`), and the page and opening it is of. */
   const placeAsked = useRef<{ opening: string; frame: KeptFrame; key: string } | null>(null);
@@ -939,10 +961,12 @@ export function Canvas() {
     const id = s.definitionMode?.definitionId;
     return id && s.snapshot && Object.hasOwn(s.snapshot.state.components, id) ? s.snapshot.state.components[id].name : undefined;
   };
-  const initialSrc = useMemo(
-    () => (url && studioAt.current?.url === url ? url + studioAt.current.path : url && initialRoute ? url + initialRoute : null),
-    [url, session]
-  ); // eslint-disable-line react-hooks/exhaustive-deps
+  const initialSrc = useMemo(() => {
+    if (!url) return null;
+    if (studioAt.current?.url === url) return url + studioAt.current.path;
+    const target = handoffRoute.current?.session === session ? handoffRoute.current.route : initialRoute;
+    return target ? url + target : null;
+  }, [url, session]); // eslint-disable-line react-hooks/exhaustive-deps
   // A new frame (another server, or Try again) is not ready until it says so: nothing is sent to it before then.
   useEffect(() => {
     setState({ frameReady: false });
@@ -984,12 +1008,13 @@ export function Canvas() {
   if (shown !== shownState && !serverChanging) setShownState(shown);
   if (!serverChanging) shownNow.current = shown;
   const leavingFrame = leavingLoad(shown, currentLoad);
+  leavingFrameRef.current = !!leavingFrame;
   const serverStarting = runtime.state === 'starting' || runtime.state === 'preparing';
   useEffect(() => {
     if (!leavingFrame || serverStarting) return;
     const t = setTimeout(() => setHandoffExpired(leavingFrame.session), HANDOFF_MS);
     return () => clearTimeout(t);
-  }, [leavingFrame?.session, serverStarting]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [leavingFrame?.session, session, serverStarting]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useLayoutEffect(() => {
     const el = scrollRef.current;
@@ -1398,12 +1423,8 @@ export function Canvas() {
       frameView.current.view?.navigationId === held.navigationId;
     // Never while Component Studio prepares a preview of its own. A page with a problem reported after it said it was
     // ready is ready as it would be without the picture, under its problem's card, so its recovery has a page to show.
-    const wanted =
-      !frameLoadFailed.current &&
-      !s.definitionMode?.studio &&
-      frameAt.current === held.path &&
-      !!intended?.route &&
-      samePath(intended.route, held.path);
+    const accepted = (!!intended?.route && samePath(intended.route, held.path)) || (!!visitWanted && samePath(visitWanted, held.path));
+    const wanted = !frameLoadFailed.current && !s.definitionMode?.studio && frameAt.current === held.path && accepted;
     if (same && wanted) setState({ frameReady: true });
   }
   const recoverRoute = (route: string, revision: number, openingSession: string) => {
@@ -1423,6 +1444,21 @@ export function Canvas() {
         const target = recovering() ? recoveryTarget() : null;
         if (target && samePath(route, targetRoute(target))) return;
         frameLoadFailed.current = false;
+        const now = getState();
+        if (
+          canHandoffPage({
+            url: live.url,
+            shown: shownNow.current,
+            opening: now.snapshot?.workspaceKey ?? null,
+            previewing: now.mode === 'preview',
+            studio: showsStudio() || !!now.definitionMode?.studio,
+            expired: handoffExpiredRef.current,
+            ended: endedFrame.current
+          })
+        ) {
+          handoffFrame(route);
+          return;
+        }
         // The same page, loaded again: it comes back where the author had it (#4511).
         reloadingFrame(scrollMemory.current, openingSession);
         frame.src = live.url + route;
@@ -1922,6 +1958,7 @@ export function Canvas() {
   useEffect(() => {
     frameAt.current = null;
     nav.current = newFrameNav();
+    arrivalScrolled.current = null;
     // Where the old frame's visitor went is not where the new one is (it opens the editor's page, or the address visited).
     if (getState().sitePreviewAt !== null) setState({ sitePreviewAt: null });
     frameTextFocus.active = false;
@@ -2182,6 +2219,7 @@ export function Canvas() {
     session,
     view,
     arrivals,
+    arrivalScrolled,
     assetDrag,
     buildIssue,
     buildWhere,
@@ -2200,6 +2238,7 @@ export function Canvas() {
     hoverTimed,
     journeyRef,
     keptShownRef,
+    leavingFrameRef,
     lastReport,
     liveRequestRef,
     markBoxesSeen,
@@ -2672,7 +2711,10 @@ export function Canvas() {
     // A page loaded again and taken back to where the author had it (#4511) stays there: only a Show asked for now moves it.
     // Asked of every selection, none included, so one made since ends what the arrival kept from it.
     const restored = arrivedRestored(scrollMemory.current, documentOf(session, viewNow()?.navigationId), key) && !show && !!desc;
-    if (desc && (show || !quiet) && !restored) post('scrollTo', show ? { desc, show } : { desc });
+    // A page-switch handoff already scrolled to this selection before revealing the frame: do not re-scroll on release.
+    const alreadyScrolled = !show && !!key && arrivalScrolled.current?.session === session && arrivalScrolled.current?.key === key;
+    if (arrivalScrolled.current && (alreadyScrolled || arrivalScrolled.current.key !== key)) arrivalScrolled.current = null;
+    if (desc && (show || !quiet) && !restored && !alreadyScrolled) post('scrollTo', show ? { desc, show } : { desc });
   }, [ready, selection && refKey(selection), showSelection, keptHolding]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A selection moved from the keyboard (issue #902) is shown where it went. The page may still show it in its old
@@ -3080,8 +3122,9 @@ export function Canvas() {
     if (!shown?.route) return;
     const request = nav.current.request;
     if (request && nav.current.asked === shown.key && samePath(shown.route, request.path)) return;
-    // The page already went there itself (a link clicked while previewing): leave it where it is.
-    if (samePath(shown.route, frameAt.current)) return void askFrame(nav.current, shown.key, null);
+    // The page already went there itself (a link clicked while previewing, or a handoff frame that opened straight on
+    // this route): leave it where it is and lock the Edit-mode route.
+    if (samePath(shown.route, frameAt.current)) return void atFrame(nav.current, shown.key, shown.route);
     // A page the editor opens while previewing (a new address, a page picked) is where the visitor starts again; Edit
     // no longer returns to a selection on another page.
     if (getState().mode === 'preview') {
@@ -3113,9 +3156,27 @@ export function Canvas() {
       .then((canServe) => {
         // Another page asked for meanwhile, or another frame since: a late answer sends neither frame back here.
         if (nav.current !== asked || asked.request?.id !== navId) return;
-        if (sendsFrame(canServe, remote)) post('navigate', { path: shown.route, navId, fullReload: true });
+        let openingSession = session;
+        if (sendsFrame(canServe, remote)) {
+          const now = getState();
+          if (
+            canHandoffPage({
+              url: urlNow.current,
+              shown: shownNow.current,
+              opening: now.snapshot?.workspaceKey ?? null,
+              previewing: now.mode === 'preview',
+              studio: showsStudio() || !!now.definitionMode?.studio,
+              expired: handoffExpiredRef.current,
+              ended: endedFrame.current
+            })
+          ) {
+            openingSession = handoffFrame(shown.route!);
+          } else {
+            post('navigate', { path: shown.route, navId, fullReload: true });
+          }
+        }
         perfMark('canvas.pageNavigate', { navId, path: shown.route, canServe, sends: sendsFrame(canServe, remote) });
-        recoverRoute(shown.route!, s.snapshot!.revision, session);
+        recoverRoute(shown.route!, s.snapshot!.revision, openingSession);
       });
   }
   // Navigate when the current page changes. A frame that has just become ready while a post is visited (the preview
@@ -3128,7 +3189,10 @@ export function Canvas() {
     shownBefore.current = key;
     // Another page chosen is what the frame shows from now on, even before it is ready.
     if (moved && !first) clearWantedVisit();
-    if (ready && view?.route && !showsStudio() && (moved || !visitWanted)) openShownPage();
+    // Switching again while a previous handoff is still loading starts the new page immediately without waiting for
+    // the superseded hidden frame to finish.
+    if (view?.route && !showsStudio() && ((ready && (moved || !visitWanted)) || (moved && !first && !!leavingFrame && !!url)))
+      openShownPage();
   }, [view?.key, view?.route, ready]); // eslint-disable-line react-hooks/exhaustive-deps
   // The page shown ready to edit, however it arrived (loaded in full, or in place): where switching pages is timed to
   // (scripts/perf: pageSwitch).
@@ -4736,10 +4800,12 @@ export function Canvas() {
   // Pictured as this computer's setting shows the page: never in place of one shown with reduced motion (#3491).
   const keptShown = !reducedMotion && showsKeptPage(firstWait, standing, keptNow, !!standingBitmap, selection ? refKey(selection) : '');
   keptShownRef.current = keptShown;
-  // The picture gone another way (Preview, a page problem, the canvas resized): a page waiting under it is ready now.
+  // The picture or leaving frame gone another way (Preview, a page problem, the canvas resized): a page waiting under
+  // it is ready now.
+  const holdingCover = keptShown || !!leavingFrame;
   useEffect(() => {
-    if (!keptShown) endKeptHold(true);
-  }, [keptShown]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!holdingCover) endKeptHold(true);
+  }, [holdingCover]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => endKeptHold(false), []); // eslint-disable-line react-hooks/exhaustive-deps
   // Once the first page has shown, the picture has done its part.
   useEffect(() => {
