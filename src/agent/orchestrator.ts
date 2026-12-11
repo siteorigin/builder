@@ -59,6 +59,7 @@ import { MAX_DIRECTIONS, storedDirections } from '@shared/design-directions';
 import type { ComponentPreviewStep } from '@shared/component-preview';
 import type { PreviewControlSettings } from '@shared/preview-control';
 import { newId } from '@shared/ids';
+import { STARTUP_BRIEF_NOTE, type StartupBrief } from '@shared/startup-brief';
 import {
   generatedFilesDir,
   generatedFileStoredName,
@@ -427,6 +428,12 @@ export {
   CONTENT_MODE_GUIDANCE
 } from './orchestrator-prompts';
 
+/** The startup brief one Try variations shares among its variations (#5341): taken once, as the first is admitted. */
+interface SharedStartupBrief {
+  taken: boolean;
+  brief: StartupBrief | null;
+}
+
 /**
  * Why an edit that waited its turn (#5169) can no longer change what it was sent about, or null when it still can: the
  * component design it edits everywhere is gone, or the element it was limited to is gone from where it was selected,
@@ -525,6 +532,16 @@ export class Orchestrator extends ConversationStore {
    * The host a request admitted in `session` works on (RunHost): the one `deps.host` binds, or `session` with the tools
    * the deps name. Null turns the request away.
    */
+  /** The startup brief the project keeps, taken; or, for a variation, the one its Try variations took for them all. */
+  private takeStartupBrief(session: RunSession, shared?: SharedStartupBrief): StartupBrief | null {
+    if (!shared) return this.deps.takeStartupBrief?.(session) ?? null;
+    if (!shared.taken) {
+      shared.taken = true;
+      shared.brief = this.deps.takeStartupBrief?.(session) ?? null;
+    }
+    return shared.brief;
+  }
+
   private hostFor(session: RunSession): RunHost | null {
     const d = this.deps;
     if (d.host) return d.host(session);
@@ -803,7 +820,7 @@ export class Orchestrator extends ConversationStore {
     conversationId?: string,
     recipient?: unknown,
     delegation?: RunDelegation,
-    variation?: { conv: Conversation }
+    variation?: { conv: Conversation; startupBrief?: SharedStartupBrief }
   ): Promise<{ ok: boolean; runId?: string; message?: string }> {
     // What a stop or a close turns away: a request still being admitted when either comes is never admitted after it.
     const generation = this.generation;
@@ -1340,6 +1357,9 @@ export class Orchestrator extends ConversationStore {
     // between taking it and installing it, so nothing the host decides meanwhile can slip past.
     const refusal = delegation?.accept(runId);
     if (refusal) return handBack({ ok: false, message: refusal });
+    // What the author told the startup chat (#5341) goes with their first request admitted from here, once: never a
+    // collaborator's. The variations of one Try variations share it, taken as the first of them is admitted.
+    const startupBrief = delegation ? null : this.takeStartupBrief(session, variation?.startupBrief);
     // Sent in, it is the conversation whose design the site holds, whichever was shown as the project opened.
     if (!elsewhere && !asIs && !draft) this.knownOwner(conv);
     conv.messages.push(userMsg, assistant);
@@ -1394,6 +1414,7 @@ export class Orchestrator extends ConversationStore {
       lane,
       seq: this.admissions++,
       prefix: [...earlier.map((m) => m.id), userMsg.id, assistant.id],
+      ...(startupBrief ? { startupBrief } : {}),
       finish: () => ended()
     };
     // What an edit is limited to, as the project is now: one that waits its turn checks it again as it starts.
@@ -1584,13 +1605,16 @@ export class Orchestrator extends ConversationStore {
     }
     const variations: Array<{ conversationId: string; runId?: string }> = [];
     const unsent: string[] = [];
+    // The startup brief (#5341) goes with every variation of this request, or none: taken as the first is admitted.
+    const startupBrief: SharedStartupBrief = { taken: false, brief: null };
     try {
       for (const [i, conv] of children.entries()) {
         // A Stop asked for during the fan-out stops the variations not sent yet too.
         const r = !going()
           ? { ok: false, message: 'The AI was stopped, so it was not sent.', runId: undefined }
           : await this.send(variationAsk(i + 1, children.length), structuredClone(context), undefined, recipient, undefined, {
-              conv
+              conv,
+              startupBrief
             }).catch((e: unknown) => ({ ok: false, message: e instanceof Error ? e.message : String(e), runId: undefined }));
         this.variationsSending.delete(conv.id);
         variations.push({ conversationId: conv.id, ...(r.runId ? { runId: r.runId } : {}) });
@@ -3686,6 +3710,8 @@ export class Orchestrator extends ConversationStore {
                           ? { id: ctx.pageId, title: ctx.pageTitle }
                           : null)
                   }),
+          // What the author told the startup chat before the project was made (#5341): background, with the first request alone.
+          ...(run.startupBrief ? { startupBrief: { note: STARTUP_BRIEF_NOTE, ...run.startupBrief } } : {}),
           // Edit everywhere: the request is about this component's design, shown through a placement on currentPage.
           ...(ctx?.component ? { editingComponent: editingComponent(readState(), ctx.component) } : {}),
           selection: selection ? { label: ctx?.selectionLabel, ...selection } : null,

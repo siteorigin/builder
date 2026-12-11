@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Component, Expand, FileText, Plus, X } from 'lucide-react';
+import { Check, Component, Expand, FileText, Plus, Sparkles, X } from 'lucide-react';
 import type { ChatCopiedComponent, ChatImageRef, ChatTextFile } from '@shared/api';
 import { sizeLabel, textBytes, textFileKind } from '@shared/chat-text-files';
+import type { StartupBrief } from '@shared/startup-brief';
 import type { AssetRecord } from '@shared/types';
 import { useStore } from '../store';
 import { imageLabels } from '../lib/chatQuestions';
@@ -513,6 +514,33 @@ export function CopiedComponentChip({ copy, onRemove }: { copy: ChatCopiedCompon
             </button>
           </Tooltip>
         )}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * The site brief the startup chat on Welcome gave this project (#5341), which goes with the author's next request to the
+ * assistant and no other, unless they remove it first.
+ */
+export function StartupBriefChip({ brief, onRemove }: { brief: StartupBrief; onRemove: () => void }) {
+  return (
+    <div className="image-chips" role="group" aria-label="Site brief in your next message">
+      <span className="image-chip document-chip startup-brief-chip removable">
+        <Tooltip label={brief.purpose}>
+          <span className="image-chip-open">
+            <Sparkles className="document-chip-icon" aria-hidden="true" />
+            <span className="image-chip-text">
+              <span className="ellipsis">Site brief</span>
+              <span className="image-chip-id">From the design finder</span>
+            </span>
+          </span>
+        </Tooltip>
+        <Tooltip label="Remove from message">
+          <button type="button" className="image-chip-remove" aria-label="Remove the site brief from the message" onClick={onRemove}>
+            <X />
+          </button>
+        </Tooltip>
       </span>
     </div>
   );

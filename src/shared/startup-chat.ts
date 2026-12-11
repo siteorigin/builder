@@ -9,6 +9,7 @@
 import type { AiTier } from './ai-routing';
 import type { ProviderId } from './api';
 import { SITEORIGIN_AI_MODEL } from './siteorigin-ai';
+import type { StartupBrief } from './startup-brief';
 import { readRecipient, type Recipient } from './turn-model';
 
 /**
@@ -131,6 +132,11 @@ export interface StartupChatAssistantMessage {
    * each checked against the designs on offer when it was made. Empty when the answer recommends none.
    */
   recommendations: RecommendedDesign[];
+  /**
+   * What the author said about the site, as the recommendation that gave these designs summed it up (#5341): a project
+   * made from one of them keeps it. Absent when the answer recommends none, or its recommendation gave no brief.
+   */
+  brief?: StartupBrief;
 }
 
 export type StartupChatMessage = StartupChatUserMessage | StartupChatAssistantMessage;

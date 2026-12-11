@@ -48,6 +48,7 @@ import { NEW_CONVERSATION, storedTitle } from '@shared/conversations';
 import { arrange, cycleFrom } from '@shared/conversation-organization';
 import { type ProjectState } from '@shared/types';
 import { refLabel } from '@shared/model';
+import { readStartupBrief } from '@shared/startup-brief';
 import { setAiFeatures } from '../lib/ai-switch';
 import {
   api,
@@ -243,6 +244,7 @@ import {
   AttachCopyOffer,
   CopiedComponentChip,
   ImageChips,
+  StartupBriefChip,
   ImageChoices,
   MissingImageChoices,
   TextFileChips
@@ -682,6 +684,9 @@ export function Chat() {
   // in the composer must not render them all again.
   const asking = useMemo(() => waitingQuestion(conversation, activeRunId, runStatus), [conversation, activeRunId, runStatus]);
   const askingKey = asking ? `${asking.runId}:${asking.question.id}` : null;
+  // The site brief from Welcome's startup chat (#5341), while the project keeps it for the next request: main takes it.
+  const rawStartupBrief = useStore((s) => (s.snapshot?.readOnly ? undefined : s.snapshot?.localState.startupBrief));
+  const startupBrief = useMemo(() => readStartupBrief(rawStartupBrief), [rawStartupBrief]);
   // The form-routing review open over the chat (#1322): the card's hint points at it, not at the covered answer field.
   const reviewing = useRoutingReviewShown();
   // Summarising a long conversation's older messages is for the length warning alone, which a local model shows while
@@ -5552,8 +5557,24 @@ export function Chat() {
               composer only answers it, and both come back afterwards. */}
           {/* What goes with the message, under its text: its images and documents, then its text files. */}
           {!asking &&
-            (images.length > 0 || textFiles.length > 0 || shots.length > 0 || !!attachedCopy || (!!offerCopyId && !!conversation)) && (
+            (images.length > 0 ||
+              textFiles.length > 0 ||
+              shots.length > 0 ||
+              !!attachedCopy ||
+              (!!offerCopyId && !!conversation) ||
+              !!startupBrief) && (
               <div className="composer-attachments">
+                {startupBrief && (
+                  <StartupBriefChip
+                    brief={startupBrief}
+                    onRemove={() => {
+                      const opening = getState().snapshot?.workspaceKey;
+                      if (opening) void api.project.dismissStartupBrief(opening).catch(() => undefined);
+                      setAnnounce('The site brief will not go with your message.');
+                      focusComposer();
+                    }}
+                  />
+                )}
                 <ImageChips
                   images={images.map(chipRef)}
                   label="Images and documents in your next message"

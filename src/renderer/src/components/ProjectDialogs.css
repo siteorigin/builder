@@ -259,6 +259,40 @@
     font-size: 12px;
     color: var(--text-3);
   }
+  /* The site brief a recommendation brought (#5341): whether it goes into the project, then what it says. */
+  .np-brief {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .np-brief > .switch-row {
+    justify-content: flex-start;
+    gap: 12px;
+  }
+  .np-brief-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+  }
+  .np-brief-row {
+    display: grid;
+    grid-template-columns: minmax(96px, 150px) minmax(0, 1fr);
+    gap: 8px;
+    font-size: 12px;
+  }
+  .np-brief-row dt {
+    color: var(--text-3);
+  }
+  .np-brief-row dd {
+    min-width: 0;
+    margin: 0;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  .np-brief[data-left-out] .np-brief-rows {
+    opacity: 0.55;
+  }
   /* What Create does about the website tools, then, when it downloads them, what happens offline. The footer keeps two
      lines' room whichever it says, so it never grows as the check settles. */
   .tools-note {

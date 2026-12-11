@@ -291,6 +291,8 @@ const localWorkspaceState = shape({
   pagePlaces: opt(recordOf(elementRef)),
   firstSteps: opt(firstStepsRecord),
   personalize: opt(shape({ closed: opt(bool), drafted: opt(bool), doing: opt(briefAnswer), next: opt(briefAnswer) })),
+  // Main's alone (#5341): taken by the first request to the assistant, or removed by dismissStartupBrief.
+  startupBrief: absent,
   altReviews: opt(arrayOf(shape({ entryId: str, assetId: str, withId: str, review: arrayOf(altReview), picture: opt(str) })))
 });
 /** What the author asked the assistant about, and where (ChatContext). */
@@ -341,7 +343,9 @@ const createProject = shape({
   redesignOpening: opt(str),
   attempt: opt(str),
   source: opt(str),
-  wordpressStart: opt(str)
+  wordpressStart: opt(str),
+  // Checked in full by the controller (readStartupBrief), which refuses the project for one it can't keep.
+  startupBrief: opt(obj)
 });
 /** A dictation model's quality tier (DictationTier). */
 const dictationTier = oneOf('fast', 'balanced', 'best');
@@ -926,6 +930,7 @@ export const IPC = {
   'project:setPublishPostsLive': ch('project.setPublishPostsLive', str, bool),
   'project:setProjectName': ch('project.setProjectName', str, str),
   'project:saveLocalState': ch('project.saveLocalState', saved(localWorkspaceState), str),
+  'project:dismissStartupBrief': ch('project.dismissStartupBrief', str),
   'project:keptDrafts': ch('project.keptDrafts', str),
   'project:keepDraft': ch('project.keepDraft', str, shape({ id: str, kind: str, seq: num, at: num, data: anything })),
   'project:dropDraft': ch('project.dropDraft', str, str, opt(num)),

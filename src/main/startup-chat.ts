@@ -23,6 +23,7 @@ import {
   type StartupChatToolStep,
   type StartupChatUserMessage
 } from '@shared/startup-chat';
+import type { StartupBrief } from '@shared/startup-brief';
 import { MAX_REPLAYED_ANSWER, remoteServerHost } from '@shared/turn-model';
 import { resolveStartupModel, type StartupModelDeps } from './startup-chat-model';
 
@@ -275,6 +276,8 @@ export function createStartupChat(deps: StartupChatDeps) {
 
     const said: string[] = [];
     let recommendations: RecommendedDesign[] = [];
+    // The brief given with them: a later recommendation replaces both, so a card never carries another answer's brief.
+    let brief: StartupBrief | undefined;
     let calls = 0;
     /** How many of `items` the run's requests so far carried: a picture among them the model has seen. */
     let sent = 0;
@@ -284,7 +287,8 @@ export function createStartupChat(deps: StartupChatDeps) {
         runId: run.id,
         text: said.join('\n\n'),
         model,
-        recommendations: structuredClone(recommendations)
+        recommendations: structuredClone(recommendations),
+        ...(recommendations.length && brief ? { brief: { ...brief } } : {})
       };
       messages = [...messages, run.user, message];
       end(run, { type: 'answer', message });
@@ -390,7 +394,10 @@ export function createStartupChat(deps: StartupChatDeps) {
         if (++calls > MAX_TOOL_CALLS) outcome = toolError('BUSY', TOOLS_SPENT, { recoverable: false });
         else outcome = await runTool(call, offered, signal);
         if (!live(run)) return;
-        if (outcome.ok && call.name === 'recommend_designs' && outcome.recommendations) recommendations = outcome.recommendations;
+        if (outcome.ok && call.name === 'recommend_designs' && outcome.recommendations) {
+          recommendations = outcome.recommendations;
+          brief = outcome.startupBrief;
+        }
         items.push({
           kind: 'tool_result',
           callId: call.id,

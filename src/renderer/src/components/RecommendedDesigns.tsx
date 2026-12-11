@@ -12,6 +12,7 @@
 import { useEffect, useId, useMemo, useRef, type FocusEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import { Eye, Info } from 'lucide-react';
 import { findTheme } from '@catalogue/index';
+import type { StartupBrief } from '@shared/startup-brief';
 import type { RecommendedDesign } from '@shared/startup-chat';
 import { setState } from '../store';
 import { chosenDesignTheme, designDownloadsFirst } from '../lib/design-gallery';
@@ -35,28 +36,35 @@ const oncePerPress = (e: KeyboardEvent) => {
 /** What a card says of a recommended design that isn't on offer any more. */
 export const RECOMMENDATION_GONE = 'This design is no longer available.';
 
-/** The design a recommendation names, as the Themes view and New project are handed it. */
-export function recommendedChoice(d: RecommendedDesign): ChosenDesign {
+/**
+ * The design a recommendation names, as the Themes view and New project are handed it, with the brief its answer gave
+ * (#5341).
+ */
+export function recommendedChoice(d: RecommendedDesign, brief?: StartupBrief): ChosenDesign {
   return {
     themeId: d.themeId,
     starter: d.kitId,
     release: d.version,
     ...(d.digest !== undefined ? { digest: d.digest } : {}),
     ...(d.variation ? { variation: d.variation } : {}),
-    ...(d.suggestedSiteName?.trim() ? { siteName: d.suggestedSiteName.trim() } : {})
+    ...(d.suggestedSiteName?.trim() ? { siteName: d.suggestedSiteName.trim() } : {}),
+    ...(brief ? { startupBrief: brief } : {})
   };
 }
 
 /**
  * The cards of one answer's recommendations, best first. `disabled`: nothing here is acted on (Welcome is covered by a
- * project opening). `onStart`: New project, on naming the site, for the design chosen.
+ * project opening). `onStart`: New project, on naming the site, for the design chosen. `brief`: what the author said
+ * about the site, as the answer summed it up (#5341), which goes with each design chosen.
  */
 export function RecommendedDesigns({
   designs,
+  brief,
   disabled,
   onStart
 }: {
   designs: readonly RecommendedDesign[];
+  brief?: StartupBrief;
   disabled?: boolean;
   onStart(design: ChosenDesign): void;
 }) {
@@ -71,6 +79,7 @@ export function RecommendedDesigns({
           <RecommendedCard
             key={`${d.themeId}/${d.kitId}/${d.variation ?? ''}`}
             d={d}
+            brief={brief}
             id={`${uid}-${i}`}
             offered={offered}
             refused={refused}
@@ -89,6 +98,7 @@ type Offered = ReturnType<typeof useProjectThemes>;
 
 function RecommendedCard({
   d,
+  brief,
   id,
   offered,
   refused,
@@ -98,6 +108,7 @@ function RecommendedCard({
   onStart
 }: {
   d: RecommendedDesign;
+  brief?: StartupBrief;
   id: string;
   offered: Offered['themes'];
   refused: ReadonlyMap<string, ReadonlySet<string>>;
@@ -106,7 +117,7 @@ function RecommendedCard({
   disabled?: boolean;
   onStart(design: ChosenDesign): void;
 }) {
-  const choice = useMemo(() => recommendedChoice(d), [d]);
+  const choice = useMemo(() => recommendedChoice(d, brief), [d, brief]);
   // The design as it is offered now: its theme at the release recommended, in the style recommended, with the kit.
   const theme = useMemo(
     () => (offered ? chosenDesignTheme(offered.choices, choice, refused, revoked) : null),

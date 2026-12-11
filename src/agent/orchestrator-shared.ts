@@ -38,6 +38,7 @@ import type { AgentModelAdapter } from './types';
 import type { Route, RouteOptions } from './routing';
 import type { RunLane } from './run-scheduler';
 import type { BriefWriteGrant } from '@shared/brief';
+import type { StartupBrief } from '@shared/startup-brief';
 import type { TaskWriteGrant } from '@shared/tasks';
 import type { ShopifyWriteGrant } from '@shared/shopify-setup';
 import type { AuthorWriteGrant } from '@shared/authors';
@@ -580,6 +581,11 @@ export interface OrchestratorDeps {
   perf?: AgentPerf;
   /** Learning mode's recorder (#1566), asked as each request is admitted: null or absent while it is off. */
   learning?: () => ChatRecorder | null;
+  /**
+   * The startup brief (#5341) `session` keeps for the author's first request, taken: what is answered goes with that
+   * request alone, and the project no longer keeps it. Null when it keeps none, or is no longer the open project.
+   */
+  takeStartupBrief?(session: RunSession): StartupBrief | null;
   /** The open project's client review editions, newest first (#1984); without it and captureReviewEdition, neither review tool is offered. */
   reviewEditions?(): Promise<ReviewEditionManifest[]>;
   /**
@@ -669,6 +675,11 @@ export const guestRunLabel = (label: string, guestName: string) => label.replace
 
 export interface ActiveRun {
   id: string;
+  /**
+   * What the author told the startup chat about the site (#5341), taken from the project as this request was admitted
+   * (the first after it was made): background its request message carries, on every step and attempt of this run alone.
+   */
+  startupBrief?: StartupBrief;
   /** Its model is reached over the network (#5178), not served on this computer: an offline computer can't reach it. */
   remote?: boolean;
   /** Where its steps reach the project and its preview (RunHost), bound when it was admitted. */

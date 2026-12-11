@@ -11,6 +11,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SiteType } from '@catalogue/content';
 import { listThemes } from '@catalogue/index';
 import type { StarterId } from '@catalogue/starter-options';
+import type { StartupBrief } from '@shared/startup-brief';
 import { api, errorText, toast, useStore } from '../store';
 import {
   blankTheme,
@@ -47,12 +48,14 @@ export interface DesignPick {
  * startup assistant (#5340): the dialog opens on its name step. `variation` is the style chosen, the kit's own when left
  * out; `release`, for a theme the catalogue offers, the version whose pages were shown, which is the one downloaded.
  * `siteName`: a name for the site to start the name step with, which the author can change (one the assistant
- * suggested).
+ * suggested). `startupBrief`: what the author told the assistant about the site (#5341), which the name step offers to
+ * carry into the project.
  */
 export interface ChosenDesign extends DesignPick {
   variation?: string;
   release?: string;
   siteName?: string;
+  startupBrief?: StartupBrief;
 }
 
 export interface DesignGalleryOptions {

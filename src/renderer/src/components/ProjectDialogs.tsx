@@ -1202,6 +1202,10 @@ function NewProjectForm({
     chosenVariation,
     setVariation
   } = gallery;
+  // What the author told the startup assistant (#5341), when the design arrived from one of its recommendations and is
+  // still the one chosen (a design picked in the gallery since has none), and whether it goes into the project.
+  const startupBrief = !redesign && !wordpress && !website ? arrival?.startupBrief : undefined;
+  const [carryBrief, setCarryBrief] = useState(true);
   // The step on show. Back in the gallery from a design, the card it was opened from, where it was. A design chosen
   // before the dialog opened (#5141) opens on naming the site.
   const [view, setView] = useState<'gallery' | 'preview' | 'name'>(design ? 'name' : 'gallery');
@@ -1482,6 +1486,7 @@ function NewProjectForm({
           starter: picked.starter,
           sampleImages: images,
           ...(variationNow && picked.starter !== 'showcase' ? { variation: variationNow } : {}),
+          ...(startupBrief && carryBrief ? { startupBrief } : {}),
           ...(source ? { source } : {}),
           ...(wordpress ? { wordpressStart: wordpress.path } : {})
         },
@@ -1970,6 +1975,35 @@ function NewProjectForm({
           </Field>
           {shown && shown.about !== 'location' && error}
           {blockedNote}
+          {startupBrief && (
+            <div className="np-brief" data-left-out={carryBrief ? undefined : ''}>
+              <SwitchRow
+                checked={carryBrief}
+                onChange={setCarryBrief}
+                label="Bring your site brief"
+                hint="What you told the design finder fills in Personalize with AI and goes with your first message to the AI."
+                disabled={running}
+              />
+              <dl className="np-brief-rows" aria-label="Your site brief">
+                <div className="np-brief-row">
+                  <dt>What it’s for</dt>
+                  <dd>{startupBrief.purpose}</dd>
+                </div>
+                {startupBrief.audience && (
+                  <div className="np-brief-row">
+                    <dt>Who it’s for</dt>
+                    <dd>{startupBrief.audience}</dd>
+                  </div>
+                )}
+                {startupBrief.visitorGoal && (
+                  <div className="np-brief-row">
+                    <dt>What visitors should do</dt>
+                    <dd>{startupBrief.visitorGoal}</dd>
+                  </div>
+                )}
+              </dl>
+            </div>
+          )}
           <div className="np-options">
             <button
               type="button"
