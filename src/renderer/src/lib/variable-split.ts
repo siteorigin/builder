@@ -33,7 +33,6 @@ import type { ScreenSize as Size } from '@shared/responsive-scopes';
 import type { FrameHandlePart, FrameRect, FrameTrack } from './payload';
 import type { SpacingTarget } from './spacing-drag';
 
-
 /** A split the selection offers now: the handle, its variable, where a drag writes, and the value the page shows. */
 export interface VariableSplitPlan {
   handle: SplitHandle;
