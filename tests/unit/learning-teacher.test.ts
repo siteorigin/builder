@@ -8,9 +8,10 @@ import type { ProjectState } from '@shared/types';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import { createStarterState } from '@catalogue/starters';
 import { Orchestrator } from '@agent/orchestrator';
-import { siteOriginCapabilities } from '@agent/siteorigin';
+import { siteOriginCapabilities, wireTools } from '@agent/siteorigin';
+import { exportHostedTeacher } from '@agent/learning-export';
 import { applyContextBudget, estimateRequestTokens } from '@agent/budget';
-import { TEACHER_RECORD_VERSION, teacherFor, teacherRefusal, teacherTools, toolsDigest } from '@agent/teacher';
+import { teacherFor, teacherRefusal, teacherTools, toolsDigest } from '@agent/teacher';
 import { withoutDescriptions } from '@agent/wire-schema';
 import { REQUEST_TOOLS_BRIEF, REQUEST_TOOLS_DESCRIPTION, requestToolsTool } from '@agent/tool-groups';
 import type { ChatRecord, ChatRecorder } from '@agent/learning';
@@ -206,8 +207,13 @@ describe('teacher mode on a frontier model (#4919)', () => {
       // The student is sent no parameter descriptions; the teacher is sent them all, as the full profile is.
       expect(described(h.tools), `step ${i}`).toBe(false);
       expect(described(t.tools), `step ${i}`).toBe(true);
-      // What the hosted tier's window was measured with is what it is sent: the stripped schemas.
-      expect(estimateRequestTokens('', h.tools, []), `step ${i}`).toBeLessThan(estimateRequestTokens('', t.tools, []));
+      // Each teacher tool's parameters are the full profile's for the same step, descriptions and all: never the
+      // student's, nor another step's.
+      const reference = new Map(fullFocused[i].tools.map((x) => [x.name, x.parameters]));
+      const shared = t.tools.filter((x) => x.name !== 'request_tools' && reference.has(x.name));
+      expect(shared.length, `step ${i}`).toBeGreaterThan(5);
+      if (i === 1) expect(shared.map((x) => x.name)).toContain('define_collection');
+      for (const x of shared) expect(x.parameters, `step ${i} ${x.name}`).toEqual(reference.get(x.name));
       expect(names(t), `step ${i}`).toEqual(names(h));
       expect(t.stableTools, `step ${i}`).toEqual(h.stableTools);
       expect(menu(t), `step ${i}`).toEqual(menu(h));
@@ -226,7 +232,7 @@ describe('teacher mode on a frontier model (#4919)', () => {
       expect(record.request.items).toEqual(t.items);
       expect(record.student).toEqual({ system: h.system, stableSystem: h.stableSystem, tools: h.tools, toolsDigest: toolsDigest(h.tools) });
       expect(record.teacher).toEqual({
-        v: TEACHER_RECORD_VERSION,
+        v: 3,
         target: 'siteorigin',
         studentModel: 'siteorigin-qwen4-35b-a4b',
         toolMode: 'site',
@@ -247,6 +253,13 @@ describe('teacher mode on a frontier model (#4919)', () => {
       expect(studentOffer.tool.description).toBe(REQUEST_TOOLS_BRIEF);
       expect(studentOffer.groups.description).toBeUndefined();
     }
+    // Exported, each step offers exactly the bytes the hosted tier's adapter sends for the same step (#5499).
+    const { examples } = exportHostedTeacher([
+      { file: 'taught.jsonl', jsonl: readFileSync(join(teacherDir, readdirSync(teacherDir)[0]), 'utf8') }
+    ]);
+    expect(examples).toHaveLength(2);
+    for (const [i, ex] of examples.entries())
+      expect(JSON.stringify(ex.tools), `step ${i}`).toBe(JSON.stringify(wireTools(hosted[i].tools)));
     expect(records[0].teacher.toolsDigest).not.toBe(records[1].teacher.toolsDigest);
     expect(records[0].student.toolsDigest).not.toBe(records[0].teacher.toolsDigest);
     // The menu the run started from, on every request of it.

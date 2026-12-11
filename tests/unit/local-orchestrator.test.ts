@@ -2180,6 +2180,30 @@ describe('a model fine-tuned for Builder (#3862)', () => {
     expect(JSON.stringify(lean.body).length).toBeLessThan(JSON.stringify(full.body).length - 4000);
   });
 
+  it('sizes the reply beside the stripped schemas it sends, not the described ones (#5499)', async () => {
+    const window = 12_288;
+    const full = await pageRun({ toolMode: 'native', contextWindow: window }, {});
+    const lean = await pageRun({ toolMode: 'native', contextWindow: window }, minimal);
+    const estimate = (body: Record<string, any>) =>
+      estimateRequestTokens(
+        body.messages[0].content,
+        body.tools.map((t: { function: ToolDefinition }) => t.function),
+        body.messages.slice(1).map((m: { content: string }) => ({ kind: 'user' as const, text: m.content }))
+      );
+    const described = new Map(full.body.tools.map((t: { function: ToolDefinition }) => [t.function.name, t.function.parameters]));
+    const asDescribed = {
+      ...lean.body,
+      tools: lean.body.tools.map((t: { function: ToolDefinition }) => ({
+        function: { ...t.function, parameters: described.get(t.function.name) ?? t.function.parameters }
+      }))
+    };
+    // The window binds: the reply was made smaller to fit beside the request.
+    expect(lean.body.max_tokens).toBeLessThan(DEFAULT_LOCAL_PROFILE.maxOutput);
+    expect(estimate(lean.body) + lean.body.max_tokens).toBeLessThanOrEqual(window);
+    // Counted with their descriptions, the same tools would have left the reply less room than it was given.
+    expect(estimate(asDescribed) + lean.body.max_tokens).toBeGreaterThan(window);
+  });
+
   it('keeps the signatures and the closed grammar of a constrained run', async () => {
     const { body, system } = await pageRun({ toolMode: 'constrained-json' }, minimal);
     const at = system.indexOf('\n- upsert_page_with_sections ');

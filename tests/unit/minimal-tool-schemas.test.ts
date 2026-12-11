@@ -20,6 +20,8 @@ const siteTools = (): ToolDefinition[] =>
     state: createStarterState('business', 'Test', false),
     selection: null,
     capabilities: { toolCalling: 'native', contextWindowTokens: 400_000 },
+    codeEnabled: false,
+    definitionOps: false,
     collectionRequest: true,
     componentRequest: true
   }).tools;
@@ -49,6 +51,17 @@ function onlyDescriptionsGone(original: unknown, stripped: unknown, removed: { n
   removed.n += gone.length;
   expect(kept, path).toEqual(Object.keys(original).filter((k) => kept.includes(k)));
   for (const k of kept) onlyDescriptionsGone(original[k], (stripped as Json)[k], removed, `${path}/${k}`);
+}
+
+/** Every string `description` left in `value`, read as plain JSON apart from the literal values a schema holds. */
+function leftDescriptions(value: unknown, path = '#'): string[] {
+  if (Array.isArray(value)) return value.flatMap((v, i) => leftDescriptions(v, `${path}/${i}`));
+  if (!isRecord(value)) return [];
+  return Object.entries(value).flatMap(([k, v]) => {
+    if (['const', 'enum', 'default', 'examples'].includes(k)) return [];
+    // Under `properties` a key names a field, whose value is its schema, never a string.
+    return k === 'description' && typeof v === 'string' ? [`${path}/${k}`] : leftDescriptions(v, `${path}/${k}`);
+  });
 }
 
 /** A value made from the schema's first choices: often valid, and a basis for invalid ones. */
@@ -198,8 +211,17 @@ describe('a minimal-profile tool schema (#5499)', () => {
           values.push(rest, { ...base, [k]: { wrong: [1] } });
         }
       for (const v of values) expect(lean(v), `${tool.name} ${JSON.stringify(v)}`).toBe(full(v));
+      // The sample is valid, so the check covers acceptance as well as refusal.
+      expect(full(base), tool.name).toBe(true);
+      expect(leftDescriptions(stripped), tool.name).toEqual([]);
     }
     expect(removed).toBeGreaterThan(100);
+    // A field named description is still checked as it was.
+    const seo = tools.find((t) => t.name === 'update_site_seo')!;
+    const [full, lean] = [ajv.compile(seo.parameters), ajv.compile(withoutDescriptions(seo.parameters))];
+    for (const v of [{ description: 'An accounting firm in Leeds.' }, { description: 42 }]) expect(lean(v)).toBe(full(v));
+    expect(full({ description: 42 })).toBe(false);
+    expect(Object.keys((withoutDescriptions(seo.parameters).properties ?? {}) as object)).toContain('description');
   });
 
   it('sends the key tools in far fewer tokens, natively and with repeats shared, as the budget counts them', () => {
