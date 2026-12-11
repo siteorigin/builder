@@ -8,7 +8,7 @@ import type { ComponentDefinition, ElementRef, NodeTree, OwnerRef, ProjectState 
 import type { Diagnostic } from '@pipeline/validate';
 import { childLists } from '@engine/tree';
 import { shownOnceSlots, slotDecl } from '@engine/slots';
-import { catalogueEntries, CATEGORY_LABELS, getTheme } from '@catalogue/index';
+import { catalogueEntries, CATEGORY_LABELS, siteTheme } from '@catalogue/index';
 import { catalogueRole, definitionRole, heldSlots, insertOps, slotRefuses, type InsertAt, type InsertRole } from '@shared/insert-at';
 import { dropRefusal, savingProblems } from './insert-drop';
 import { BASICS, basicHay, basicSpec, projectInsertDefinitions, searchedAs, type InsertSpec } from '@shared/insert-search';
@@ -260,7 +260,7 @@ function componentItem(d: ComponentDefinition): QuickItem {
  * that `only` names.
  */
 function themeItems(state: ProjectState, role: InsertRole | null, only?: readonly string[]): QuickItem[] {
-  return catalogueEntries(state.site.themeId).flatMap((e): QuickItem[] => {
+  return catalogueEntries(state).flatMap((e): QuickItem[] => {
     const block = catalogueRole(state, e.componentId) === 'element';
     if ((only && !only.includes(e.componentId)) || (role && block !== (role === 'element'))) return [];
     return [
@@ -287,7 +287,7 @@ function namedIds(state: ProjectState, at: InsertAt): string[] {
 /** The designs the slot at `at` names by definition ID that neither the project's own components nor the theme's list
  *  holds: one kept from a theme the site no longer uses, which goes in as the project has it. */
 function keptDesignItems(state: ProjectState, at: InsertAt): QuickItem[] {
-  const theme = getTheme(state.site.themeId).components;
+  const theme = siteTheme(state).components;
   return namedIds(state, at).flatMap((id) => {
     const d = own(state.components, id);
     return d && d.owner === 'theme' && d.category !== 'shell' && !theme.some((c) => c.id === id)
@@ -304,7 +304,7 @@ function keptDesignItems(state: ProjectState, at: InsertAt): QuickItem[] {
 function namedItems(state: ProjectState, at: InsertAt, dev: boolean): QuickItem[] {
   const ids = namedIds(state, at);
   if (!ids.length) return [];
-  const theme = getTheme(state.site.themeId).components;
+  const theme = siteTheme(state).components;
   const contracts = ids.map((id) => {
     const d = Object.hasOwn(state.components, id) ? state.components[id] : theme.find((c) => c.id === id);
     return d ? (d.owner === 'theme' ? d.componentId : undefined) : id;

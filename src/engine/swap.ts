@@ -27,7 +27,7 @@ import { newId } from '@shared/ids';
 import { isWebMcpForm, toolOverrides } from '@shared/webmcp';
 import { takesChoiceSources } from '@shared/form-choice-sources';
 import { postsHiddenProps } from '@shared/posts-section';
-import { catalogueComponent, getTheme } from '@catalogue/index';
+import { catalogueComponent, siteTheme } from '@catalogue/index';
 import { EngineError, anchorCapable, entranceCapable, entranceModifiers, findParent } from './tree';
 import { clone } from './install';
 import { normalizeProp, normalizeScalar } from './values';
@@ -387,7 +387,7 @@ function rootAnchor(state: ProjectState, def: ComponentDefinition | undefined, d
 export function swapTarget(state: ProjectState, target: { componentId?: string; definitionId?: string }): ComponentDefinition | undefined {
   if (target.definitionId !== undefined) return own(state.components, target.definitionId);
   if (target.componentId === undefined) return undefined;
-  const src = catalogueComponent(state.site.themeId, target.componentId);
+  const src = catalogueComponent(state, target.componentId);
   return src ? (own(state.components, src.id) ?? src) : undefined;
 }
 
@@ -601,7 +601,7 @@ export function planSwap(state: ProjectState, owner: OwnerRef, tree: NodeTree, n
     ? state
     : {
         ...state,
-        components: { ...Object.fromEntries(getTheme(state.site.themeId).components.map((c) => [c.id, c])), ...state.components }
+        components: { ...Object.fromEntries(siteTheme(state).components.map((c) => [c.id, c])), ...state.components }
       };
   const anchors = anchorCapable(designs, target);
   const anchor = node.anchor ?? rootAnchor(state, source);

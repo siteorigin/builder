@@ -4,7 +4,7 @@ import { installComponent, makeInstance } from '@engine/install';
 import { newId } from '@shared/ids';
 import { fillSiteName } from '@shared/site-name';
 import { sha256Hex } from '@shared/sha256';
-import { defaultTheme, findTheme, getTheme, NO_THEME, themeLockEntry } from './index';
+import { defaultTheme, findTheme, getTheme, NO_THEME, themeLockEntry, siteTheme } from './index';
 import { startersFor, type StarterId } from './starter-options';
 import { canonicalJson, starterSiteMark } from './starter-mark';
 import { applyVariation, notePlacements, sampleAssetId } from '@engine/theme-content';
@@ -149,7 +149,7 @@ export function starterProblem(starter: StarterId, themeId?: string): string | n
 
 /** The theme's shared header or footer component, when it has one (`shell.header`, `shell.footer`). */
 const shellComponent = (state: ProjectState, part: 'header' | 'footer') =>
-  getTheme(state.site.themeId).components.find((c) => c.category === 'shell' && c.componentId === `shell.${part}`);
+  siteTheme(state).components.find((c) => c.category === 'shell' && c.componentId === `shell.${part}`);
 
 /**
  * A new project's state from a starter, on `themeId` (the default theme when it is not given or not installed): one of
@@ -164,7 +164,7 @@ export function createStarterState(
   variation?: string | null
 ): ProjectState {
   const s = emptyState(siteName, themeId);
-  const pack = getTheme(s.site.themeId);
+  const pack = siteTheme(s);
   const home = newId('pg');
 
   if (starter === 'blank') {
@@ -242,7 +242,7 @@ export function createStarterState(
  * project counts as the author's change of colour.
  */
 export function starterBaseTokens(state: ProjectState, starter: StarterId): ProjectState['tokens'] {
-  const pack = getTheme(state.site.themeId);
+  const pack = siteTheme(state);
   const base = { ...state, tokens: { ...state.tokens, overrides: { ...state.tokens.overrides } } };
   const own = starter === 'blank' || starter === 'showcase' ? undefined : findKit(pack, starter).variation;
   applyVariation(base, pack, own ?? null);

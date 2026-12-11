@@ -8,7 +8,7 @@
 import type { ProjectState } from '@shared/types';
 import type { ThemePack } from '@catalogue/pack';
 import type { PageLayout, Pattern, PackTree } from '@catalogue/content';
-import { findTheme, listThemes } from '@catalogue/index';
+import { listThemes, findSiteTheme } from '@catalogue/index';
 
 /** One theme's content of a kind, with the theme it comes from. */
 export interface ThemeOffer<T> {
@@ -20,7 +20,7 @@ export interface ThemeOffer<T> {
 
 /** Installed themes the editor offers content from: the site's own first, then every other one a project may use. */
 export function offeredThemes(state: ProjectState): ThemePack[] {
-  const own = findTheme(state.site.themeId);
+  const own = findSiteTheme(state);
   const others = listThemes().filter((t) => t.id !== state.site.themeId && !t.devOnly);
   return own ? [own, ...others] : others;
 }

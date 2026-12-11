@@ -68,7 +68,7 @@ const FONT_TYPES: Record<string, string> = { woff2: 'font/woff2', woff: 'font/wo
 export async function inlinePackFonts(
   files: FileMap,
   state: ProjectState,
-  read: (pack: string, file: string) => Promise<Buffer>
+  read: (pack: string, file: string, digest?: string) => Promise<Buffer>
 ): Promise<{ files: FileMap } | { error: string }> {
   const copies = new Map(packFileCopies(state).map((c) => [c.path, c]));
   if (!copies.size) return { files };
@@ -82,7 +82,7 @@ export async function inlinePackFonts(
       if (!copy || inline.has(rel)) continue;
       let bytes: Buffer;
       try {
-        bytes = await read(copy.pack, copy.file);
+        bytes = await read(copy.pack, copy.file, copy.digest);
       } catch (e) {
         return { error: `A font of the site could not be read: ${(e as Error).message}` };
       }

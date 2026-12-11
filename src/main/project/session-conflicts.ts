@@ -1097,7 +1097,7 @@ export async function generatedContent(session: ConflictsHost, path: string): Pr
   const copy = packFileCopies(session.state).find((c) => c.path === path);
   if (!clean.has(path) && !copy && SITE_ICON_PATHS.includes(path))
     return (await session.siteIcons.make(session.dir, session.state)).files?.get(path);
-  return clean.get(path) ?? (copy ? await readPackFile(copy.pack, copy.file) : undefined);
+  return clean.get(path) ?? (copy ? await readPackFile(copy.pack, copy.file, copy.digest) : undefined);
 }
 
 /**

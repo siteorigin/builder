@@ -431,7 +431,7 @@ export function InstanceInspector({
   const themeCode = isThemeCode(def);
   // The site's theme's own section: Insert makes its copy that moves nothing. Another installed theme's (placed with
   // one of its patterns) has no tile there, so its Duplicate stays here.
-  const insertCopies = themeCode && catalogueComponent(state.site.themeId, def.componentId)?.id === def.id;
+  const insertCopies = themeCode && catalogueComponent(state, def.componentId)?.id === def.id;
   const canMakeUnique = def.kind === 'managed' || dev || themeCode;
   // A theme code component's copy for every placement, a choice of its own that names how many switch (editReach).
   const switchAll = themeCode && !shell ? editReach(state, def).count : 0;

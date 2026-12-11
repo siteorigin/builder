@@ -406,8 +406,8 @@ export async function reopenPublished(host: ReopenHost, cleanHashesFile: string)
   // The theme's font copies are still what their pack supplies, read and checked as the publication reads them
   // (readPackFile), and held as it holds them, so the next save copies them from those bytes as it would.
   const copies = packFileCopies(host.state, host.generation).filter((c) => known(c.path));
-  if (copies.some((c) => packFileInfo(c.pack, c.file)?.sha256 !== files[c.path])) return false;
-  const copied = await inBatches(copies, (c) => readPackFile(c.pack, c.file).catch(() => null));
+  if (copies.some((c) => packFileInfo(c.pack, c.file, c.digest)?.sha256 !== files[c.path])) return false;
+  const copied = await inBatches(copies, (c) => readPackFile(c.pack, c.file, c.digest).catch(() => null));
   if (copied.some((bytes) => !bytes)) return false;
   const fonts = new Map(copies.map((c, i) => [c.path, copied[i]!]));
   // The icons are made from what they were, and the record of them names that drawing.

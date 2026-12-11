@@ -9,7 +9,7 @@ import type { SavedComponent } from '@shared/api';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import { placesOf } from '@engine/tree';
 import { dependentsOf } from '@engine/definitions';
-import { findTheme } from '@catalogue/index';
+import { findSiteTheme } from '@catalogue/index';
 import { lineageOf, type ComponentLineage } from '@shared/component-lineage';
 import { reachOf } from './component-reach';
 
@@ -178,7 +178,7 @@ export function componentLibrary(st: ProjectState, input: LibraryInput = {}): Li
   );
   // The site's own theme only: one that isn't installed here (the project opens read-only) has no catalogue to offer.
   if (want.has('catalog'))
-    for (const def of (findTheme(st.site.themeId)?.components ?? [])
+    for (const def of (findSiteTheme(st)?.components ?? [])
       .filter((c) => c.category !== 'shell' && !Object.hasOwn(st.components, c.id))
       .sort(byName))
       out.push({

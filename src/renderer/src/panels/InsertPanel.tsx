@@ -493,7 +493,7 @@ export function DesignSketch({ def, st }: { def: ComponentDefinition; st: Projec
   const marks = def.tree ? treeMarks(def.tree.rootIds, def.tree.nodes) : codeMarks(def.source ?? '');
   // A copy of a theme section whose design says too little to draw keeps that section's shape.
   const from = def.provenance?.componentId;
-  if (marks.length < 2 && from && catalogueComponent(st.site.themeId, from)) return <SectionSketch id={from} />;
+  if (marks.length < 2 && from && catalogueComponent(st, from)) return <SectionSketch id={from} />;
   return (
     <span className="sketch design">
       {marks.length
@@ -1503,7 +1503,11 @@ export function InsertPanel() {
     if (now && figmaAsk.opening === now.workspaceKey && !guest && !now.readOnly) setFigmaFor(now.workspaceKey);
   }, [figmaAsk]); // eslint-disable-line react-hooks/exhaustive-deps
   const themeScope = snap ? `${snap.workspaceKey}\u0000${snap.state.site.themeId}` : '';
-  const offered = useMemo(() => (snap ? insertThemes(snap.state, guest) : []), [snap?.state.site.themeId, packs, guest]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The release the site adopted too (#5351): its own theme is offered as that release ships it.
+  const offered = useMemo(
+    () => (snap ? insertThemes(snap.state, guest) : []),
+    [snap?.state.site.themeId, snap?.state.themeLock?.theme, packs, guest]
+  ); // eslint-disable-line react-hooks/exhaustive-deps
   const themeItems = useMemo(
     () => (snap ? themeComponentItems(snap.state, offered, showVariants) : []),
     [snap?.state, offered, showVariants]
@@ -2496,7 +2500,7 @@ export function InsertPanel() {
   // placed yet gets too (installed with its copy, as one step). A code one needs Developer mode, which its dialog says.
   const themeMenu = (it: Item, themeId: string | null): MenuItem[] => {
     if (st.site.themeId !== themeId) return [];
-    const def = catalogueComponent(st.site.themeId, it.spec.componentId!);
+    const def = catalogueComponent(st, it.spec.componentId!);
     if (!def || !canDuplicate(def, true)) return [];
     const code = def.kind === 'code';
     const open = () =>

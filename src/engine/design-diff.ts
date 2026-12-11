@@ -37,6 +37,7 @@ import {
 import { sameValue } from '@shared/same';
 import { followToken, linkOf } from '@shared/styles';
 import { fontStackEntries, isGenericEntry, stackEntryName } from '@shared/fonts';
+import { siteTheme, type OnTheme } from '@catalogue/index';
 import { siteTokens } from './effective-tokens';
 import { childLists } from './tree';
 
@@ -77,8 +78,17 @@ export function tokensOf(side: DesignSide, scheme: 'light' | 'dark'): TokenDef[]
     overrides: record(doc.overrides) ? doc.overrides : {},
     custom: Array.isArray(doc.custom) ? doc.custom.filter((t) => record(t) && typeof t.id === 'string') : []
   };
-  const theme = Array.isArray(side.themeTokens) ? side.themeTokens : undefined;
+  const theme = Array.isArray(side.themeTokens) ? side.themeTokens : siteTheme(designTheme(side)).tokens;
   return siteTokens(str(side.site?.themeId), safe, scheme, theme);
+}
+
+/**
+ * A side as far as the release of its theme goes: its theme's ID and its theme lock, whose release (#5351) its tokens
+ * resolve against when it was stored without its theme's tokens.
+ */
+export function designTheme(side: { site?: { themeId?: unknown } | null; themeLock?: unknown }): OnTheme {
+  const lock = record(side.themeLock) && record(side.themeLock.theme) ? (side.themeLock as OnTheme['themeLock']) : undefined;
+  return { site: { themeId: str(side.site?.themeId) }, ...(lock ? { themeLock: lock } : {}) };
 }
 
 /** How a side gives its visitors colour palettes: absent is one palette. */

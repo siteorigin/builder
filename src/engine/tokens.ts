@@ -2,7 +2,7 @@ import { variantOptions } from '@shared/variants';
 import type { NodeTree, OwnerRef, ProjectState, PropSchema, ResponsiveStyles, TokenDef } from '@shared/types';
 import { ELEMENT_DEFAULT_TAGS, isBinding } from '@shared/types';
 import { ELEMENT_DEFAULT_LABELS } from '@shared/element-defaults';
-import { getTheme } from '@catalogue/index';
+import { siteTheme } from '@catalogue/index';
 import { effectiveTokens, scrimColorVars } from './effective-tokens';
 import { colorAtStrength, linkOf, scrimVars, TEXT_VAR_SUFFIXES, tokenVar } from '@shared/styles';
 import { ruleToken } from '@shared/start-styles';
@@ -424,7 +424,7 @@ export function missingScrimColor(state: ProjectState, scrim: string): string | 
 
 /** Theme tokens plus the project's custom tokens, without overrides applied. */
 export function declaredTokens(state: ProjectState): TokenDef[] {
-  return [...getTheme(state.site.themeId).tokens, ...state.tokens.custom];
+  return [...siteTheme(state).tokens, ...state.tokens.custom];
 }
 
 /**
@@ -433,7 +433,7 @@ export function declaredTokens(state: ProjectState): TokenDef[] {
  * when the site has no such style.
  */
 export function styleSection(state: ProjectState, tokenId: string): SiteStylesSection | null {
-  const theme = getTheme(state.site.themeId).tokens;
+  const theme = siteTheme(state).tokens;
   const t = declaredTokens(state).find((d) => d.id === tokenId);
   if (!t) return null;
   const buttons = buttonStyleIds(theme);

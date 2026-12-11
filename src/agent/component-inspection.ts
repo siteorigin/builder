@@ -108,7 +108,7 @@ export function resolveInspectTarget(state: ProjectState, a: InspectArgs): Inspe
     return { def, select: { definitionId: def.id }, values: defaultProps(def), variants: {}, notes: codeNote(def) };
   }
   if (a.componentId !== undefined) {
-    const source = catalogueComponent(state.site.themeId, a.componentId);
+    const source = catalogueComponent(state, a.componentId);
     if (!source) return { error: `The theme has no component "${a.componentId}". search_components finds them.` };
     // The project's copy, with any changes made to it, when it has one.
     const installed = own(state.components, source.id);

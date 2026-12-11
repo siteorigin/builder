@@ -21,7 +21,7 @@ import type {
 } from '@shared/api';
 import { presetIsEmpty, type SavedStyle } from '@shared/style-preset';
 import { captureStylePreset } from '@engine/style-preset';
-import { getTheme } from '@catalogue/index';
+import { siteTheme, packFileDigest } from '@catalogue/index';
 import { listSavedStyles, removeSavedStyle, renameSavedStyle, saveStyle, savedStyleName } from '../saved-styles';
 import type { ApplyResult, EditBatch, EditOperation } from '@shared/ops';
 import { formRoutingReview } from '@engine/form-routing';
@@ -566,8 +566,8 @@ export class LibraryCoordinator {
     const ops: Array<Extract<EditOperation, { type: 'asset.add' }>> = [];
     for (const id of media) {
       const m = pack.media?.find((x) => x.id === id);
-      if (!m || !packFileInfo(pack.id, m.file)) continue;
-      const bytes = await readPackFile(pack.id, m.file);
+      if (!m || !packFileInfo(pack.id, m.file, packFileDigest(pack))) continue;
+      const bytes = await readPackFile(pack.id, m.file, packFileDigest(pack));
       const made = await importImageBytes(
         s.dir,
         `${m.id}.webp`,
@@ -1016,7 +1016,7 @@ export class LibraryCoordinator {
       return { ok: false, message: 'This site uses its theme’s styles as they are, so there is nothing of its own to save yet.' };
     if (!savedStyleName(name)) return { ok: false, message: 'Give the saved styles a name.' };
     try {
-      const theme = getTheme(state.site.themeId);
+      const theme = siteTheme(state);
       const { style, replaced } = await saveStyle(this.styleRoot(), {
         name,
         styles,

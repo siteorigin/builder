@@ -25,7 +25,7 @@ import { toHex6 } from '@shared/color';
 import { resolveCssColor } from '../lib/color';
 import { ColorSchemeControls } from './ColorSchemeControls';
 import { PaletteHarmony } from './PaletteHarmony';
-import { getTheme, listThemes, recordsRelease, themePinProblem, type ThemePack } from '@catalogue/index';
+import { getTheme, listThemes, recordsRelease, themePinProblem, type ThemePack, siteTheme } from '@catalogue/index';
 import { comparePackVersions, PACK_VERSION_RE } from '@catalogue/pack';
 import { usePackPreview } from '../components/PackPreview';
 import { catalogueVariation, defaultKitCovers, installedVariation, KitCoverCard, KitCoverDialog } from '../components/KitCoverPreview';
@@ -2118,7 +2118,7 @@ function ThemedSiteStyles() {
   // Which paired colours the theme sets against each other, and whether they are readable as they stand, in the
   // palette shown; and in the other one, so a pair spoiled there is never out of sight.
   // The theme's pairs, and those the site's element defaults make (#5386), checked alike.
-  const themePairs = snap ? getTheme(snap.state.site.themeId).contrastPairs : undefined;
+  const themePairs = snap ? siteTheme(snap.state).contrastPairs : undefined;
   const elementTokens = snap?.state.tokens.elementDefaults;
   const pairs = useMemo(
     () =>
@@ -2148,10 +2148,7 @@ function ThemedSiteStyles() {
   // What a reset just did, for the status region; a repeat of the same words still changes the text, so it is read again.
   const [said, setSaid] = useState('');
   const packs = useStore((s) => s.packs);
-  const themeButtons = useMemo(
-    () => buttonStyleIds(snap ? getTheme(snap.state.site.themeId).tokens : []),
-    [snap?.state.site.themeId, packs]
-  ); // eslint-disable-line react-hooks/exhaustive-deps
+  const themeButtons = useMemo(() => buttonStyleIds(snap ? siteTheme(snap.state).tokens : []), [snap?.state.site.themeId, packs]); // eslint-disable-line react-hooks/exhaustive-deps
   const hasButtons = hasButtonStyles(themeButtons);
   const tabs = useMemo(() => tabsFor(hasButtons), [hasButtons]);
   const frameRef = useRef<HTMLDivElement>(null);
@@ -2238,7 +2235,7 @@ function ThemedSiteStyles() {
   const shownStack = usePreviewStack();
   if (!snap) return null;
   const st = snap.state;
-  const theme = getTheme(st.site.themeId);
+  const theme = siteTheme(st);
   const overrides = st.tokens.overrides;
   const byId = (id: string) => tokens.find((t) => t.id === id);
   // The style variation the site's styles start from (TokensDoc.variation, #4064): the values it gave are where the
@@ -2391,7 +2388,7 @@ function ThemedSiteStyles() {
     return !!row && typeof row === 'object' && Object.keys(row).length > 0;
   });
   const changesCount = changedIds.length + (ownMotion ? 1 : 0) + (loadingChoices.length ? 1 : 0) + (ownElements.length ? 1 : 0);
-  const themeMotionWords = ((m) => (m ? describeMotion(m) : 'none'))(themeMotion(st.site.themeId));
+  const themeMotionWords = ((m) => (m ? describeMotion(m) : 'none'))(themeMotion(st));
   // A dark palette that was made (shown, or kept while the site has one palette) is made again by Reset all. Colours
   // only brought by imported components, for a palette never turned on, are not one.
   const remakesDark = !!st.tokens.darkOverrides && !st.tokens.darkPending;
@@ -3678,7 +3675,7 @@ function ThemedSiteStyles() {
         }
         const now = getState().snapshot;
         if (!now || now.workspaceKey !== opening || !newest()) return;
-        const themeNow = getTheme(now.state.site.themeId);
+        const themeNow = siteTheme(now.state);
         const tokensNow = effectiveTokens(now.state);
         const { ops, unscalable } = typeScaleOps(tokensNow, themeNow.tokens, now.state.tokens.overrides, c);
         const kept = unscalable.map((id) => tokensNow.find((t) => t.id === id)?.label ?? id);

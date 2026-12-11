@@ -496,11 +496,11 @@ describe('exporting a project with a draft', () => {
       await (
         await ProjectSession.create(dir, applyOperations(cleanSite(), [{ type: 'theme.apply', themeId: 'foundation-alt' }]).state)
       ).close();
-      // A newer release installed since, with the one the project adopted kept beside it (#5350), opens it, and the newer
-      // one's name, on one line, is the one shown; the release is the recorded one.
+      // A newer release installed since, with the one the project adopted kept beside it (#5350), opens it, and the
+      // project's own release is the one named (#5351), on one line, at the version recorded.
       registerPacks(
-        [...packs.filter((p) => p.id !== 'foundation-alt'), harbour('1.3.0', 'Harbour\nStudio')],
-        [harbour('1.2.0', 'Harbour')]
+        [...packs.filter((p) => p.id !== 'foundation-alt'), harbour('1.3.0', 'Harbour Next')],
+        [harbour('1.2.0', 'Harbour\nStudio')]
       );
       const c = await open(dir);
       expect(c.snapshot()!.state.themeLock.theme).toMatchObject({ id: 'foundation-alt', version: '1.2.0' });

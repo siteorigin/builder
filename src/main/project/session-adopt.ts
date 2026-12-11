@@ -30,7 +30,7 @@ import {
   type VariationStamp
 } from '@shared/variation-adopt';
 import type { DesignDiff } from '@shared/design-diff';
-import { getTheme, themePinProblem } from '@catalogue/index';
+import { themePinProblem, siteTheme } from '@catalogue/index';
 import { presetById } from '@shared/element-presets';
 import { CONTENT_MODE_UNLOCK, contentModeOn } from '@pipeline/content-mode';
 import { introducedDiagnostics, refusalText } from '@pipeline/validate';
@@ -194,7 +194,7 @@ function sidesOf(
   if (otherTheme) return sides;
   // Only a style the variation sets by naming another (a link, or a CSS variable) can bring one along: each other is
   // never picked again here, as the project is copied for each.
-  const theme = read.themeTokens ?? getTheme(read.state.site.themeId).tokens;
+  const theme = read.themeTokens ?? siteTheme(read.state).tokens;
   const names = (id: string) =>
     /"token"|var\(\s*--so-/i.test(JSON.stringify([tokenSet(read.state, id), theme.find((t) => t.id === id)?.value]) ?? '');
   for (const [id, side] of Object.entries(sides.tokens)) {
@@ -477,7 +477,7 @@ function carriedNames(
   source: ProjectState,
   ids: { components: string[]; assets: string[]; tokens: string[]; presets?: string[] }
 ) {
-  const theme = getTheme(source.site.themeId).tokens;
+  const theme = siteTheme(source).tokens;
   const tokenLabel = (id: string) => source.tokens.custom.find((t) => t.id === id)?.label ?? theme.find((t) => t.id === id)?.label ?? id;
   const out: VariationCarried = {
     components: ids.components.map((id) => next.components[id]?.name ?? id),

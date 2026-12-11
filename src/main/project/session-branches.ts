@@ -36,7 +36,8 @@ import {
   withTheme,
   withTurnState
 } from './design-state';
-import { getTheme } from '@catalogue/index';
+import { siteTheme } from '@catalogue/index';
+import { designTheme } from '@engine/design-diff';
 import { endpointNaming } from './endpoints';
 import { sha, toJson } from './fsutil';
 import { readFileAt } from './stable-read';
@@ -73,6 +74,17 @@ export interface ForkStart extends DesignPin {
 }
 
 const SITE_DOC = 'siteorigin/site.json';
+const THEME_LOCK_DOC = 'siteorigin/theme-lock.json';
+
+/** A theme lock document's text, parsed; undefined when there is none or it can't be read (designTheme checks its shape). */
+function parsedLock(text: string | undefined): unknown {
+  if (text === undefined) return undefined;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * A design state held from every sweep, and from Free up space, while something uses it: a fork being made (ForkStart),
@@ -180,9 +192,11 @@ export async function designStateOf(session: BranchesHost, docs: ReadonlyMap<str
       await session.putBlob(docs.get(path)!);
       cache.stored.add(hash);
     }
-  // The theme's own tokens as the pack installed now gives them (#5171): a state compared later resolves its tokens as
-  // the site showed them, whatever release is installed by then. One blob per release, written once.
-  const pack = getTheme(cache.themeOf(docs.get(SITE_DOC)));
+  // The theme's own tokens as the release the site is on gives them (#5171, #5351): a state compared later resolves its
+  // tokens as the site showed them, whatever release is installed by then. One blob per release, written once.
+  const pack = siteTheme(
+    designTheme({ site: { themeId: cache.themeOf(docs.get(SITE_DOC)) }, themeLock: parsedLock(docs.get(THEME_LOCK_DOC)) })
+  );
   let theme = cache.themeTokens.get(pack);
   if (!theme) {
     const text = JSON.stringify(pack.tokens);

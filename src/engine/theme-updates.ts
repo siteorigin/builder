@@ -14,7 +14,7 @@ import type { ComponentDefinition, GraphNode, InstanceNode, NodeTree, OwnerRef, 
 import { conditionRef, repeatProp, isBinding, isBindingRef, sameValueType, slotChildren, slotFallback } from '@shared/types';
 import type { Op } from '@shared/ops';
 import type { ApplyContext } from './apply-types';
-import { findTheme, getTheme, themeLockEntry } from '@catalogue/index';
+import { findTheme, getTheme, themeLockEntry, findSiteTheme } from '@catalogue/index';
 import { PACK_VERSION_RE, comparePackVersions, type ThemePack } from '@catalogue/pack';
 import { definitionHash } from '@shared/definition-hash';
 import { variantOptions } from '@shared/variants';
@@ -516,6 +516,8 @@ export function themeUpdates(state: ProjectState, codeNames?: CodeReader): Theme
   const latest = new Map<string, ComponentDefinition>();
   // The release each current version ships in, so a project placed from a newer one is never moved back to it.
   const release = new Map<string, { name: string; version: string }>();
+  /** The pack each current version ships in. */
+  const latestOf = new Map<string, ThemePack>();
   for (const d of Object.values(state.components)) {
     const v = themeVersionOf(d);
     const next = v?.next;
@@ -523,10 +525,13 @@ export function themeUpdates(state: ProjectState, codeNames?: CodeReader): Theme
     if (v && next && catalogueText(next) !== JSON.stringify(d)) {
       latest.set(d.id, next);
       release.set(d.id, { name: v.pack.name, version: v.pack.version });
+      latestOf.set(d.id, v.pack);
     }
   }
   const outdated = Object.values(state.components).filter((d) => latest.has(d.id));
   if (!outdated.length) return out;
+  // The release of its theme the site is styled with (#5351).
+  const siteRelease = findSiteTheme(state);
   const pinned = pinnedByProject(state);
   let broken: Set<string> | undefined;
   const brokenNow = () => (broken ??= new Set(cardLinkProblems(state).map(problemKey)));
@@ -553,6 +558,14 @@ export function themeUpdates(state: ProjectState, codeNames?: CodeReader): Theme
         reason: `It comes from ${installed.name} ${placedVersion}, newer than the ${installed.version} installed, which would take it back to an older version.`,
         newer: true
       });
+      continue;
+    }
+    // A section of the site's own theme from a newer release than the one the site adopted (#5351): it is written for
+    // that release's stylesheet and tokens, which the site doesn't have until it takes the release as a whole.
+    if (def.provenance?.pack === state.site.themeId && siteRelease && siteRelease !== latestOf.get(def.id)) {
+      keep(
+        `It comes with ${installed.name} ${installed.version}, which this site hasn’t moved to yet: its styles are still ${siteRelease.name} ${siteRelease.version}’s.`
+      );
       continue;
     }
     const from = definitionHash(def);
@@ -645,8 +658,12 @@ export function themeRefresh(
     state.components[id] = clone(next);
     state.themeLock.components[id] = componentLockEntry(pack, next);
   }
-  // The lock's pack version says the whole installed set is current, so it moves only once nothing is left behind.
+  // The lock's pack version says the whole installed set is current, so it moves only once nothing is left behind. And
+  // never off a release the project adopted that is still here (#5351): the lock names the release the whole site is
+  // styled with, which taking its components' updates doesn't change.
   const left = themeUpdates(state, codeNames);
-  if (!left.available.length && !left.kept.length) state.themeLock.theme = themeLockEntry(theme, state.themeLock.theme);
+  const adopted = findSiteTheme(state);
+  if (!left.available.length && !left.kept.length && (!adopted || adopted === theme))
+    state.themeLock.theme = themeLockEntry(theme, state.themeLock.theme);
   return { updated: targets, kept: updates.kept };
 }

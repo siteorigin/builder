@@ -13,7 +13,7 @@ import { DTCG_MAX_TEXT, dtcgThemeTokens, readDtcgRoot, type DtcgDark } from '@sh
 import { figmaChoice, importFigmaVariables, type FigmaChoice, type FigmaVariables } from '@shared/figma-variables';
 import { readTokenSource } from '@shared/token-file';
 import { colorSchemeMode } from '@shared/color-scheme';
-import { getTheme } from '@catalogue/index';
+import { siteTheme } from '@catalogue/index';
 import { reviewStylePreset } from '../lib/project-worker/queries/style-preset';
 import { sameProject, useProjectAnswer, useShownProject } from '../lib/project-worker/use-answer';
 import { api, commitOps, getState, setState, toast, undoAction, useStore } from '../store';
@@ -59,6 +59,7 @@ function TokenImportDialog({
   const uid = useId();
   const shown = useShownProject();
   const themeId = (shown?.state ?? state).site.themeId;
+  const release = (shown?.state ?? state).themeLock?.theme;
   const packs = shown?.packs ?? 0;
   // The file's JSON, parsed once (a companion dark file aside): a Figma export, then, is read again for each collection
   // and mode picked.
@@ -88,12 +89,13 @@ function TokenImportDialog({
   const darkMode = siteMode === 'toggle' ? 'toggle' : 'system';
   const read = useMemo(() => {
     if ('error' in source) return source;
-    const theme = dtcgThemeTokens(getTheme(themeId).tokens, overrides);
+    // The release the site adopted (#5351): its tokens are the ones a path can override.
+    const theme = dtcgThemeTokens(siteTheme(shown?.state ?? state).tokens, overrides);
     if (source.kind === 'dtcg') return readDtcgRoot(source.root, theme, file.dark ? { text: file.dark.text, mode: darkMode } : undefined);
     return collectionId && modeId
       ? importFigmaVariables(source.figma, { collectionId, modeId, darkModeId }, theme, darkMode)
       : { error: 'The file has no variable collections to import.' };
-  }, [source, file.dark, collectionId, modeId, darkModeId, themeId, packs, overrides, darkMode]);
+  }, [source, file.dark, collectionId, modeId, darkModeId, themeId, release, packs, overrides, darkMode]);
   const parsed = 'error' in read ? null : read;
   // Everything the styles reviewed were read from: an answer to another file or pick is not this one's.
   const asked = JSON.stringify([file.n, themeId, packs, collectionId ?? null, modeId ?? null, darkModeId]);

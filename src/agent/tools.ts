@@ -4133,7 +4133,7 @@ function readComponent(
   const themed = a.componentId
     ? pack
       ? pack.components.find((c) => c.componentId === a.componentId && c.category !== 'shell')
-      : catalogueComponent(state.site.themeId, a.componentId)
+      : catalogueComponent(state, a.componentId)
     : undefined;
   if (pack && !themed)
     return toolError(
@@ -4864,7 +4864,7 @@ async function runTool(
         const presets = Object.entries(sitePresets(state.tokens));
         if (presets.length) out.stylePresets = presets.map(([presetId, p]) => ({ presetId, name: p.name, styles: p.styles }));
       }
-      if (a.sections?.includes('catalogue')) out.catalogue = catalogueIndex(state.site.themeId);
+      if (a.sections?.includes('catalogue')) out.catalogue = catalogueIndex(state);
       if (a.sections?.includes('components'))
         out.installedComponents = Object.values(state.components).map((d) => ({
           definitionId: d.id,
@@ -4964,7 +4964,7 @@ async function runTool(
         score: searchScore(a.query, e.name, `${e.description} ${e.tags.join(' ')} ${e.category} ${e.componentId}`),
         hit: { componentId: e.componentId, name: e.name, description: e.description, variants: e.axes, ...(e.block ? { block: true } : {}) }
       });
-      const themed = searchCatalogue(state.site.themeId, a.query, limit).map(hit);
+      const themed = searchCatalogue(state, a.query, limit).map(hit);
       // Every other installed theme's components too (#3800), as Insert offers them: each names its theme, since two
       // themes can each ship their own design under one component ID, and a bare ID always means the site theme's.
       // Its theme's name counts as words about it too, so "Kowhai pricing" finds that theme's pricing, and "Kowhai" its

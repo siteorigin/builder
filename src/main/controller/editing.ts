@@ -24,7 +24,7 @@ import type { ApplyResult, EditBatch, EditOperation, ToolError } from '@shared/o
 import type { AdoptVariationResult, VariationReview, VariationSelection, VariationStamp } from '@shared/variation-adopt';
 import type { ProjectState } from '@shared/types';
 import { componentCopy, type ComponentCapture } from '../app-clipboard';
-import { findTheme } from '@catalogue/index';
+import { findSiteTheme, findTheme } from '@catalogue/index';
 import { heldSummary } from '@shared/held';
 import { ProjectSession, operationsRefusal } from '../project/session';
 import type { CommitOptions } from '../project/session-types';
@@ -668,7 +668,9 @@ export class EditingCoordinator {
         ok: false,
         message: `Nothing was pasted. This project’s ${here.name} was changed outside the ${theme.packName} theme, so it is no longer the theme’s own ${copy.label}.`
       };
-    const source = here ? undefined : findTheme(theme.packId)?.components.find((c) => c.componentId === theme.componentId);
+    // The site's own theme's from the release the project adopted (#5351), as placing it installs it.
+    const pack = theme.packId === state.site.themeId ? findSiteTheme(state) : findTheme(theme.packId);
+    const source = here ? undefined : pack?.components.find((c) => c.componentId === theme.componentId);
     const def = here ?? source;
     if (!def) return { ok: false, message: `Nothing was pasted. The ${theme.packName} theme in this app has no ${copy.label}.` };
     const nodeId = newId('n');

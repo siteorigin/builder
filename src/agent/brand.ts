@@ -38,7 +38,7 @@ import {
 import { fontFamilies, installedFonts, resolveFontStack } from '@catalogue/fonts';
 import { FONT_LIBRARY, type LibraryFamily } from '@catalogue/font-library';
 import { effectiveTokens } from '@engine/effective-tokens';
-import { getTheme, listThemes } from '@catalogue/index';
+import { listThemes, siteTheme } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
 import { TYPE_SCALE_CHOICES, scaleRoles, typeScaleOps } from '@shared/type-scale';
 import { normalizeLink } from '@engine/values';
@@ -480,7 +480,7 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
     if (args.brandColor === undefined && !seed)
       issues.push({ field: 'brandColor', message: "this site's brand color cannot be read; send brandColor with the palette mood" });
     if (seed && (args.accentColor === undefined || accent)) {
-      const pairs = getTheme(state.site.themeId).contrastPairs ?? [];
+      const pairs = siteTheme(state).contrastPairs ?? [];
       const palette = harmonizePalette({
         brand: seed,
         mood: args.paletteMood,
@@ -529,7 +529,7 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
           const before = host.state();
           // Only pairs that read before and do not now: one that could not be measured before has no change to report.
           const was = new Set(
-            evaluatePairs(effectiveTokens(before, 'dark'), getTheme(before.site.themeId).contrastPairs ?? [])
+            evaluatePairs(effectiveTokens(before, 'dark'), siteTheme(before).contrastPairs ?? [])
               .filter((r) => r.status !== 'pass')
               .map((r) => r.pair.id)
           );
@@ -600,7 +600,7 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
     else if (!(unknownKind && typeof current === 'string' && stackLeadsWith(current, unknownKind.family))) setToken(tokenId, font.stack);
   }
   if (args.typeScale !== undefined) {
-    const themeTokens = getTheme(state.site.themeId).tokens;
+    const themeTokens = siteTheme(state).tokens;
     // The scale keeps each style's font, so a font changed in this same call still shows in every style.
     const scale = typeScaleOps([...tokens.values()], themeTokens, state.tokens.overrides, args.typeScale);
     const names = scale.unscalable.map((id) => `"${tokens.get(id)?.label ?? id}"`).join(', ');

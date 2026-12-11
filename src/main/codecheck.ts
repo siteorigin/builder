@@ -20,7 +20,7 @@ import { codeTakesBlocks } from '@shared/component-props';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { slotIdent } from '@shared/component-names';
 import { SO_STAGGER_ATTR, codeTakesDelay, codeTakesEntrance, codeTakesFrom } from '@engine/tree';
-import { getTheme } from '@catalogue/index';
+import { siteTheme } from '@catalogue/index';
 import { axesOf } from '@shared/variants';
 import { richTextToParagraphs, toRichText } from '@shared/richtext';
 import { tokenVar } from '@shared/styles';
@@ -91,8 +91,7 @@ export function componentSources(components: Record<string, ComponentDefinition>
 }
 
 /** The CSS variables a project's theme and own tokens define, for CheckOptions.tokens. */
-export const projectTokenVars = (state: ProjectState): Set<string> =>
-  themeTokenVars(effectiveTokens(state), getTheme(state.site.themeId).baseCss);
+export const projectTokenVars = (state: ProjectState): Set<string> => themeTokenVars(effectiveTokens(state), siteTheme(state).baseCss);
 
 /** An npm package name: `zod`, `chart.js`, `@scope/name`, `@scope/_name`, and the capitals of an old one (`JSONStream`). */
 const PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._~-]*\/(?!\.)[a-z0-9._~-]+|[a-z0-9][a-z0-9._~-]*)$/i;

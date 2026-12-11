@@ -12,6 +12,7 @@ import { createPack } from '@catalogue/dsl';
 import { findTheme, listThemes, registerPacks } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
+import type { PackMeta } from '@catalogue/pack';
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 import { buildPack, writeRelease } from '../../../src/main/packs/build';
 import { loadPackDir } from '../../../src/main/packs/loader';
@@ -24,31 +25,32 @@ export const TEST_KEYS = newPackKeyPair();
 
 /**
  * Write the release `id` at `version` into `<root>/<id>`, signed, and return its folder and digest (the SHA-256 of
- * its pack.json, which a project's theme lock records). `change` alters each section as the release ships it.
+ * its pack.json, which a project's theme lock records). `change` alters each section as the release ships it, and
+ * `meta` the release's design data (its base stylesheet, tokens, fonts, defaults) from Foundation's.
  */
 export function writeSignedRelease(
   root: string,
   id = 'studio',
   version = '1.0.0',
-  change: (c: ComponentDefinition) => ComponentDefinition = (c) => c
+  change: (c: ComponentDefinition) => ComponentDefinition = (c) => c,
+  meta: (foundation: PackMeta) => Partial<PackMeta> = () => ({})
 ): { dir: string; digest: string } {
   const foundation = findTheme('foundation');
   if (!foundation) throw new Error('Foundation is not registered.');
-  const author = createPack(
-    metaOf(foundation, {
-      id,
-      name: 'Studio',
-      version,
-      license: 'MIT',
-      devOnly: undefined,
-      fonts: [builtinFont('Lora')],
-      pageLayouts: undefined,
-      patterns: undefined,
-      siteKits: undefined,
-      collectionLayouts: undefined,
-      defaults: undefined
-    })
-  );
+  const base = metaOf(foundation, {
+    id,
+    name: 'Studio',
+    version,
+    license: 'MIT',
+    devOnly: undefined,
+    fonts: [builtinFont('Lora')],
+    pageLayouts: undefined,
+    patterns: undefined,
+    siteKits: undefined,
+    collectionLayouts: undefined,
+    defaults: undefined
+  });
+  const author = createPack({ ...base, ...meta(base) });
   const { pack, files } = buildPack(author.define(foundation.components.map((c) => change(author.adopt(c)))), ROOT);
   const dir = join(root, id);
   const digest = writeRelease(dir, pack, files);

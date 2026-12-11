@@ -1,14 +1,15 @@
 import type { ProjectState, TokenDef, TokensDoc } from '@shared/types';
-import { getTheme } from '@catalogue/index';
+import { getTheme, siteTheme } from '@catalogue/index';
 import { withDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { tokenVar } from '@shared/styles';
 
 /**
- * The site's tokens: the theme's and the project's own, with the project's values. The dark palette (see
+ * The site's tokens: the theme's and the project's own, with the project's values. The theme's are those of the
+ * release the project adopted (siteTheme, #5351), not a newer one installed since. The dark palette (see
  * shared/color-scheme.ts) lays its own colours over them, whether or not visitors can see it.
  */
 export function effectiveTokens(state: ProjectState, scheme: PaletteScheme = 'light'): TokenDef[] {
-  return siteTokens(state.site.themeId, state.tokens, scheme);
+  return siteTokens(state.site.themeId, state.tokens, scheme, siteTheme(state).tokens);
 }
 
 /**

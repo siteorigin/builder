@@ -35,7 +35,7 @@ import { parseColor, type Rgba } from '@shared/color';
 import { compositeOver, contrastBetween, formatRatio, relativeLuminance, TEXT_CONTRAST } from '@shared/contrast';
 import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { isImageBlock, richTextToPlain, toRichText, type RichBlock } from '@shared/richtext';
-import { getTheme } from '@catalogue/index';
+import { siteTheme } from '@catalogue/index';
 import { showsPart } from '@shared/page-shell';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { elementDefaults, elementTextStyle } from '@shared/element-defaults';
@@ -685,7 +685,7 @@ function pageRules(css: string): { doc: PageRules; main: PageRules } {
  */
 export function elementContrastDiagnostics(state: ProjectState, keep?: Keeper): Diagnostic[] {
   const shared = (): Context | null => {
-    const css = getTheme(state.site.themeId).baseCss ?? '';
+    const css = siteTheme(state).baseCss ?? '';
     // The author's own stylesheet, as the site ships it, loaded after every other (SiteDoc.globalCss).
     const site = siteGlobalCss(state.site);
     // One that sets a site style's variable paints every colour that follows it otherwise than the palette says: nothing
@@ -747,7 +747,8 @@ export function elementContrastDiagnostics(state: ProjectState, keep?: Keeper): 
   };
   const out: Diagnostic[] = [];
   try {
-    const styles = [state.site.themeId, state.site.globalCss, state.tokens];
+    // The release the theme's stylesheet and palette come from too (#5351): a project that takes a newer one reads its own.
+    const styles = [state.site.themeId, siteTheme(state), state.site.globalCss, state.tokens];
     const context = keep ? keep.sharedReading('elementContrast', styles, shared) : shared();
     if (!context) return out;
     const reads = [...styles, state.components, state.assets];

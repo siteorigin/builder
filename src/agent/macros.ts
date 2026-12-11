@@ -332,7 +332,7 @@ function themeDesign(state: ProjectState, componentId: string, packId?: string):
   // Another theme is looked up strictly: never the default theme in place of one this app doesn't have.
   const themed =
     packId === undefined
-      ? catalogueComponent(state.site.themeId, componentId)
+      ? catalogueComponent(state, componentId)
       : findTheme(packId)?.components.find((c) => c.componentId === componentId);
   return themed && Object.hasOwn(state.components, themed.id) ? state.components[themed.id] : themed;
 }
@@ -375,7 +375,7 @@ function blockDefinition(state: ProjectState, id: string, packId?: string): { de
 /** The blocks the page tool may place in slots: the theme's blocks it offers, and the project's element components. */
 function slotBlocks(state: ProjectState, offered: (d: ComponentDefinition) => boolean = () => true): ComponentDefinition[] {
   return [
-    ...catalogueEntries(state.site.themeId).flatMap((e) => {
+    ...catalogueEntries(state).flatMap((e) => {
       const d = themeDesign(state, e.componentId);
       return d && d.category !== 'shell' && isThemeBlock(d) && offered(d) ? [d] : [];
     }),
@@ -398,7 +398,7 @@ const usableSlot = (def: ComponentDefinition, name: string): SlotDef | undefined
 /** Where a block goes instead of the page's sections. Shop blocks and ordinary blocks each prefer their own context. */
 function slotHome(state: ProjectState, block: ComponentDefinition): { componentId: string; slot: string } | null {
   let fallback: { componentId: string; slot: string } | null = null;
-  for (const e of catalogueEntries(state.site.themeId)) {
+  for (const e of catalogueEntries(state)) {
     const d = sectionDefinition(state, e.componentId)?.def;
     if (!d) continue;
     const slot = Object.keys(d.slots ?? {}).find((name) => {
@@ -1538,7 +1538,7 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
         issues.push({ field: `${at}.componentId`, message: blockAsSection(scratch, block.def, s.componentId, pack) });
         return null;
       }
-      const names = catalogueEntries(state.site.themeId)
+      const names = catalogueEntries(state)
         .filter((e) => !e.block)
         .map((e) => e.componentId)
         .join(', ');
@@ -2128,7 +2128,7 @@ export function upsertToolSchema(
   const defs: ComponentDefinition[] = [
     // A theme component already in the project is typed as installed, as the section check reads it: a newer
     // theme's properties (a heading level, say) are not there until Project health updates it.
-    ...catalogueEntries(state.site.themeId).flatMap((e) => {
+    ...catalogueEntries(state).flatMap((e) => {
       const d = themeDesign(state, e.componentId);
       // A block goes inside a section, not among the page's sections.
       return d && offered(d) && !isThemeBlock(d) ? listed(d) : [];

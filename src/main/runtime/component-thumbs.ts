@@ -17,7 +17,7 @@ import type { PreparedComponentPreview } from '@shared/component-preview';
 import type { ComponentThumb } from '@shared/component-thumbs';
 import { siteDirection, siteLanguage } from '@shared/languages';
 import { entryRow, listsEntries, publishedEntries } from '@shared/entry-feed';
-import { getTheme } from '@catalogue/index';
+import { siteTheme } from '@catalogue/index';
 import { codeNeeds, directDependencies } from '@engine/definitions';
 import { axesOf } from '@shared/variants';
 import { generateTokensCss, globalCssFile, themeCss } from '@generator/index';
@@ -110,7 +110,7 @@ export interface BrandParts {
 }
 
 export function brandParts(state: ProjectState): BrandParts {
-  const theme = getTheme(state.site.themeId);
+  const theme = siteTheme(state);
   const fonts = Object.values(state.assets.assets)
     .filter((a) => a.kind === 'font')
     .map((a) => [a.id, a.file, a.hash])
@@ -526,7 +526,7 @@ export class ComponentThumbs {
   constructor(private host: ThumbHost) {}
 
   private memo(state: ProjectState) {
-    const theme = getTheme(state.site.themeId);
+    const theme = siteTheme(state);
     let k = this.keys;
     if (!k || k.state !== state || k.theme !== theme) {
       const started = perf.on ? performance.now() : 0;

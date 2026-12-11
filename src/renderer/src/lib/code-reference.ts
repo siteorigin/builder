@@ -7,7 +7,7 @@
 import type { ProjectState, TokenGroup } from '@shared/types';
 import { tokenVarNames } from '@shared/styles';
 import { effectiveTokens } from '@engine/effective-tokens';
-import { getTheme } from '@catalogue/index';
+import { siteTheme } from '@catalogue/index';
 import { themeTokenVars } from '@catalogue/token-reads';
 
 const GROUPS: ReadonlyArray<[TokenGroup, string]> = [
@@ -38,7 +38,7 @@ export function codeTokenGroups(state: ProjectState): TokenVarGroup[] {
     vars.forEach((v) => listed.add(v));
     if (vars.length) out.push({ label, vars });
   }
-  const theme = getTheme(state.site.themeId);
+  const theme = siteTheme(state);
   const rest = [...themeTokenVars(tokens, theme.baseCss)].filter((v) => !listed.has(v));
   if (rest.length) out.push({ label: 'Theme stylesheet', vars: rest, scoped: true });
   return out;

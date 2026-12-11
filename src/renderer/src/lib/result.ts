@@ -5,7 +5,7 @@ import { entryNoun, hasArchivePages, hasDetailPages, inSentence, postEntryNoun, 
 import { isLocatedDestination, locate, locateField } from '@engine/locate';
 import { styleSection } from '@engine/tokens';
 import { buttonStyleIds, hasButtonStyles } from '@shared/button-styles';
-import { getTheme } from '@catalogue/index';
+import { siteTheme } from '@catalogue/index';
 import { hasDarkPalette } from '@shared/color-scheme';
 import { refExists, resolveRef } from '@shared/model';
 import { pageShowing, partName } from '@shared/page-shell';
@@ -89,7 +89,7 @@ function viewTarget(state: ProjectState, v: ChatChangeView): ChangeTarget {
   const at = own ? 'tok-custom' : v.tokenId ? styleSection(state, v.tokenId) : null;
   if (v.tokenId && !at) notes.push('That style is no longer in the site. Showing Site styles instead.');
   // Buttons shows only while the theme has button styles: without them, the section is gone too.
-  const buttons = buttonStyleIds(getTheme(state.site.themeId).tokens);
+  const buttons = buttonStyleIds(siteTheme(state).tokens);
   const section = at ?? (v.section === 'tok-buttons' && !hasButtonStyles(buttons) ? 'tok-basics' : v.section);
   const dark = v.scheme === 'dark' && hasDarkPalette(state.tokens);
   if (v.scheme === 'dark' && !dark) notes.push('The site no longer has a dark palette.');

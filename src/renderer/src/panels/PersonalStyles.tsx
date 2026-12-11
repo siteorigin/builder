@@ -13,7 +13,7 @@ import type { PresetPlan } from '@engine/style-preset';
 import { reviewStylePreset } from '../lib/project-worker/queries/style-preset';
 import { sameProject, useProjectAnswer, useShownProject } from '../lib/project-worker/use-answer';
 import { projectDisplayName } from '@shared/project-name';
-import { getTheme } from '@catalogue/index';
+import { siteTheme } from '@catalogue/index';
 import { api, commitOps, toast, undoAction, useStore } from '../store';
 import { libraryChanged } from '../lib/saved-components';
 import { isRemoteShell } from '../lib/remote-session';
@@ -162,7 +162,7 @@ function SavedStylesDialog({ state, onClose, say }: { state: ProjectState; onClo
   const revision = current ? answer.of.revision : undefined;
   const readOnly = !!snap?.readOnly;
   const aiBusy = !!snap?.aiBusy;
-  const theme = getTheme(state.site.themeId);
+  const theme = siteTheme(state);
   const save = async () => {
     const opening = snap?.workspaceKey;
     if (!opening) return;

@@ -21,7 +21,7 @@ import {
   syncedEntryChange
 } from '@engine/collections';
 import { termCreate, termRename, termRemove } from '@engine/terms';
-import { getTheme } from '@catalogue/index';
+import { siteTheme } from '@catalogue/index';
 import { batchTagProblem } from '@engine/semantic-tags';
 import { menuBefore, keepHeaderOrder, pageHeaderMenu, dropPageHeaderLinks, followsPageOrder } from '@engine/header-order';
 import { instanceSetListSource, instanceSetChoiceSource, nodeSetRepeatSource, collectionSourceProblems } from '@engine/collection-sources';
@@ -589,7 +589,7 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
     case 'theme.apply':
       return themeApply(state, op.themeId, ctx);
     case 'theme.applyVariation': {
-      const pack = getTheme(state.site.themeId);
+      const pack = siteTheme(state);
       applyVariation(state, pack, op.variationId);
       // The theme's own value of a token a variation set can link to a style that now links back.
       assertNoTokenCycles(state);

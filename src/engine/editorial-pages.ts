@@ -864,7 +864,7 @@ function proseSections(blocks: RichText): { heading: string | null; body: RichTe
 function pageTextProps(state: ProjectState): Record<string, string> | null {
   let def;
   try {
-    def = catalogueComponent(state.site.themeId, PAGE_TEXT_SECTION);
+    def = catalogueComponent(state, PAGE_TEXT_SECTION);
   } catch {
     return null;
   }

@@ -12,7 +12,7 @@ import type {
 import { isBinding, isBindingRef } from '@shared/types';
 import { cascadeStyles, parseCustomCss, parseGridTemplate, styleToCss, type StyleLayer } from '@shared/styles';
 import { axesOf, designLayers, selectedVariants } from '@shared/variants';
-import { getTheme } from '@catalogue/index';
+import { siteTheme } from '@catalogue/index';
 import { isCarouselTrack } from '@engine/card-links';
 import { detachedClasses, nodeAxes, nodeClass, pageNodeClass, variantClass } from '@shared/component-names';
 import { allTrees, childLists, displayName } from './tree';
@@ -290,14 +290,15 @@ export function layoutGuardrailDiagnostics(state: ProjectState, themeCss?: strin
   const out: Diagnostic[] = [];
   let theme: ThemeLayoutRules;
   try {
-    theme = themeLayoutRules(themeCss ?? getTheme(state.site.themeId).baseCss ?? '');
+    theme = themeLayoutRules(themeCss ?? siteTheme(state).baseCss ?? '');
   } catch {
     // A stylesheet this cannot read may position anything: say nothing about what is placed against the page.
     theme = { page: true, reaches: () => true };
   }
   const shared: Shared = { theme, parents: new Map(), slotPaths: new Map() };
   // All a document's own read beyond its tree, its owner and its name (#4292).
-  const reads = [state.site?.themeId, state.components];
+  // The release the theme's stylesheet comes from too (#5351): a project that takes a newer one reads its stylesheet.
+  const reads = [state.site?.themeId, siteTheme(state), state.components];
   for (const { owner, tree, label } of allTrees(state)) {
     const def = owner.kind === 'component' ? state.components[owner.id] : undefined;
     // Theme components are fixed theme data, though their styles count where they are placed; a code component

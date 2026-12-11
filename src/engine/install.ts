@@ -8,7 +8,7 @@ import {
   type PropSchema,
   type ThemeLock
 } from '@shared/types';
-import { findTheme, getTheme, type ThemePack } from '@catalogue/index';
+import { findSiteTheme, findTheme, type ThemePack, siteTheme } from '@catalogue/index';
 import { newId, stableHash } from '@shared/ids';
 import { definitionHash } from '@shared/definition-hash';
 import { findVariant } from '@shared/variants';
@@ -42,7 +42,8 @@ export function componentLockEntry(pack: ThemePack, def: ComponentDefinition): T
  * components, which read the site's own tokens and base styles (the theme contract, CORE_TOKEN_IDS).
  */
 export function installComponent(state: ProjectState, componentId: string, packId: string = state.site.themeId): string {
-  const pack = packId === state.site.themeId ? getTheme(packId) : findTheme(packId);
+  // The site's own theme's from the release the project adopted (#5351), not a newer one installed since.
+  const pack = packId === state.site.themeId ? siteTheme(state) : findTheme(packId);
   if (!pack) throw new Error(`The theme "${packId}" is not installed.`);
   const src = pack.components.find((c) => c.componentId === componentId);
   if (!src) throw new Error(`Unknown component "${componentId}" in theme ${pack.id}.`);
@@ -64,7 +65,7 @@ export function installComponent(state: ProjectState, componentId: string, packI
  */
 export function themeDefinition(state: ProjectState, id: string): ComponentDefinition | undefined {
   if (Object.hasOwn(state.components, id)) return state.components[id];
-  return getTheme(state.site.themeId).components.find((d) => d.id === id);
+  return siteTheme(state).components.find((d) => d.id === id);
 }
 
 /**
@@ -74,7 +75,7 @@ export function themeDefinition(state: ProjectState, id: string): ComponentDefin
  */
 export function catalogueDefinition(state: ProjectState, id: string): ComponentDefinition | undefined {
   if (Object.hasOwn(state.components, id)) return undefined;
-  return findTheme(state.site.themeId)?.components.find((d) => d.id === id);
+  return findSiteTheme(state)?.components.find((d) => d.id === id);
 }
 
 /** The project's definition by its ID, installing it (with what it needs) from the site's theme when only the catalogue has it. */

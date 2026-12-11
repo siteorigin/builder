@@ -12,8 +12,9 @@
  */
 import type { ComponentDefinition, InstanceNode, ProjectState, PropSchema, SiteDoc } from '@shared/types';
 import { SCHEMA_VERSION } from '@shared/types';
-import { defaultTheme, findTheme, packsGeneration, type ThemePack } from '@catalogue/index';
+import { defaultTheme, findSiteTheme, packsGeneration, type ThemePack } from '@catalogue/index';
 import { installComponent } from './install';
+import { definitionHash } from '@shared/definition-hash';
 import { isShopifyConnection } from '@shared/shopify/connection';
 import type { CatalogueKind } from '@shared/storefront/routes';
 import { P, TreeBuilder, item, prop, tok } from '@catalogue/dsl';
@@ -151,7 +152,10 @@ const takesPageProduct = (def: ComponentDefinition | undefined): def is Componen
  * else the default theme's (a site may place any installed theme's components), else none, and the template shows the
  * product without buying it. Null for the Collection template, which has none.
  */
-function buyControls(state: Pick<ProjectState, 'site'>, kind: CatalogueKind): { pack: ThemePack; def: ComponentDefinition } | null {
+function buyControls(
+  state: Pick<ProjectState, 'site'> & Partial<Pick<ProjectState, 'themeLock'>>,
+  kind: CatalogueKind
+): { pack: ThemePack; def: ComponentDefinition } | null {
   if (kind !== 'product') return null;
   let fallback: ThemePack | undefined;
   try {
@@ -159,7 +163,10 @@ function buyControls(state: Pick<ProjectState, 'site'>, kind: CatalogueKind): { 
   } catch {
     // No packs are loaded: there is nothing to place.
   }
-  for (const pack of [findTheme(state.site.themeId), fallback]) {
+  // The site's own theme's from the release the project adopted (#5351), and never another release of it in its place:
+  // what is placed from the site's theme is installed from that release.
+  const own = findSiteTheme(state);
+  for (const pack of [own, fallback?.id === state.site.themeId ? undefined : fallback]) {
     const def = pack?.components.find((c) => c.componentId === BUY_CONTROLS);
     if (pack && takesPageProduct(def)) return { pack, def };
   }
@@ -182,7 +189,8 @@ export function shownDefault(kind: CatalogueKind, details?: ComponentDefinition)
     defaults.clear();
     defaultsFor = packsGeneration();
   }
-  const key = `${kind}\u0000${details?.id ?? ''}`;
+  // By its definition, not only its ID: two releases of a theme may each ship their own (#5351).
+  const key = `${kind}\u0000${details ? definitionHash(details) : ''}`;
   let def = defaults.get(key);
   if (!def) defaults.set(key, (def = defaultTemplate(kind, details)));
   return def;

@@ -8,7 +8,7 @@ import { tableCell } from '@engine/values';
 import type { TableEdit } from '@engine/table';
 import { keptPublishedAddresses } from '@shared/collections';
 import { groupingName } from '@shared/archives';
-import { getTheme } from '@catalogue/index';
+import { siteTheme } from '@catalogue/index';
 import { displayName, enclosingRepeatProp, getTree } from '@engine/tree';
 import { loopMembers, loopScope } from '@engine/collection-sources';
 import { entryFieldSchema } from '@shared/entry-fields';
@@ -557,7 +557,7 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
       // A theme style's value is its override over the theme's default, so the theme is part of the field.
       // A custom style is read whole: one deleted and created again under the same ID is not the same style.
       const custom = state.tokens.custom.find((t) => t.id === op.tokenId);
-      if (!custom && !getTheme(state.site.themeId).tokens.some((t) => t.id === op.tokenId)) return gone('site style');
+      if (!custom && !siteTheme(state).tokens.some((t) => t.id === op.tokenId)) return gone('site style');
       // A colour of the dark palette is its own field: its dark value over the light one, read whole.
       if (op.scheme === 'dark')
         return found({
@@ -1070,7 +1070,7 @@ export function placeOf(state: ProjectState, op: EditOperation): string {
     return has(state.components, owner.id)?.name ?? 'Component';
   }
   if (typeof o.tokenId === 'string')
-    return [...getTheme(state.site.themeId).tokens, ...state.tokens.custom].find((t) => t.id === o.tokenId)?.label ?? 'Site style';
+    return [...siteTheme(state).tokens, ...state.tokens.custom].find((t) => t.id === o.tokenId)?.label ?? 'Site style';
   if (typeof o.assetId === 'string') return has(state.assets.assets, o.assetId)?.name ?? 'File';
   if (typeof o.definitionId === 'string') return has(state.components, o.definitionId)?.name ?? 'Component';
   if (op.type === 'brief.update') return 'Project brief';

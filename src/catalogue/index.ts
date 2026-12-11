@@ -84,6 +84,35 @@ export function adoptedRelease(state: {
   return exact?.version === lock.version ? exact : undefined;
 }
 
+/** A project, as far as which release of its theme it is on: its theme's ID and its theme lock (findSiteTheme). */
+export interface OnTheme {
+  site: { themeId: string };
+  themeLock?: { theme?: { id: string; version: string; digest?: string } };
+}
+
+/**
+ * The release of its theme a project is made, styled and checked with (#5351): the one it adopted (adoptedRelease),
+ * whatever newer release of the theme is installed, until the project takes the update; the release loaded under the
+ * ID when the adopted one is not here (a project that then opens read-only, or the command line and an exported site's
+ * sync, which accept a newer release). Undefined when the theme is not installed at all.
+ */
+export function findSiteTheme(state: OnTheme): ThemePack | undefined {
+  return adoptedRelease(state) ?? findTheme(state.site.themeId);
+}
+
+/** The release a project is made with (findSiteTheme), or getTheme's stand-in when its theme is not installed. */
+export function siteTheme(state: OnTheme): ThemePack {
+  return findSiteTheme(state) ?? getTheme(state.site.themeId);
+}
+
+/**
+ * The digest a file of `theme` is read by (main/packs/files.ts readPackFile): none for the release loaded under its ID,
+ * read as ever, and its own for a release kept beside a newer one (#5351), whose files are registered by digest alone.
+ */
+export function packFileDigest(theme: ThemePack): string | undefined {
+  return byId.get(theme.id) === theme ? undefined : theme.digest;
+}
+
 /**
  * Packs as releases, each by ID, version and `pack.json` digest, in their loaded order, in one string that is the same
  * in every process that loaded the same releases: what a check of a starting point was made under (#5142). A starting
@@ -149,14 +178,17 @@ function entryLayoutOf(pack: ThemePack | undefined): CollectionLayout | undefine
 }
 
 /**
- * The layout a new collection's entries start with under this theme, and the pack it comes from: the pack's own, or
- * (for a pack without one) the first loaded pack's that has one. Undefined only when no loaded pack has any.
+ * The layout a new collection's entries start with under this theme (by ID, or a project's, from the release it adopted),
+ * and the pack it comes from: the pack's own, or (for a pack without one) the first loaded pack's that has one. Undefined
+ * only when no loaded pack has any.
  */
-export function entryLayoutFor(themeId: string): { pack: ThemePack; layout: CollectionLayout } | undefined {
-  const pack = findTheme(themeId);
+export function entryLayoutFor(theme: string | OnTheme): { pack: ThemePack; layout: CollectionLayout } | undefined {
+  const pack = typeof theme === 'string' ? findTheme(theme) : findSiteTheme(theme);
   const mine = entryLayoutOf(pack);
   if (pack && mine) return { pack, layout: mine };
   for (const p of registry) {
+    // Never another release of the project's own theme (#5351): what it places is installed from the one it adopted.
+    if (pack && p.id === pack.id && p !== pack) continue;
     const layout = entryLayoutOf(p);
     if (layout) return { pack: p, layout };
   }
@@ -279,11 +311,9 @@ export function themePinProblem(
  * and the release the project's theme lock records. Null for a release this copy was built with, or a development
  * release, which no installed release stands in for.
  */
-export function installedThemeRequirement(state: {
-  site: { themeId: string };
-  themeLock?: { theme?: { id: string; version: string } };
-}): { id: string; name: string; version: string } | null {
-  const pack = findTheme(state.site.themeId);
+export function installedThemeRequirement(state: OnTheme): { id: string; name: string; version: string } | null {
+  // Named as the release the project adopted names itself (#5351), not a newer one installed since.
+  const pack = findSiteTheme(state);
   // A development release (#3781) is pinned by no digest, so installing a release of it would not open the project:
   // the README and the export name only installed themes.
   if (pack?.source !== 'user') return null;
@@ -297,8 +327,12 @@ export function installedThemeNote(theme: { id: string; name: string; version: s
   return `This project uses the installed theme ${theme.name} (${theme.id}) ${theme.version}. Anyone who opens it in SiteOrigin Builder needs that theme installed first, the same copy of ${theme.version}, or the project opens read-only until they download that release or update the project to a newer one: send them a copy of the theme pack with it.`;
 }
 
-export function catalogueComponent(themeId: string, componentId: string): ComponentDefinition | undefined {
-  return getTheme(themeId).components.find((c) => c.componentId === componentId);
+/** The pack a catalogue lookup reads: the theme with this ID, or a project's theme as the release it adopted (siteTheme). */
+const catalogueOf = (theme: string | OnTheme): ThemePack => (typeof theme === 'string' ? getTheme(theme) : siteTheme(theme));
+
+/** The theme's component with this component ID: the theme by its ID, or a project's, from the release it adopted (#5351). */
+export function catalogueComponent(theme: string | OnTheme, componentId: string): ComponentDefinition | undefined {
+  return catalogueOf(theme).components.find((c) => c.componentId === componentId);
 }
 
 export interface CatalogueEntry {
@@ -314,9 +348,12 @@ export interface CatalogueEntry {
   block?: true;
 }
 
-/** The theme's components an author or the assistant can place: its sections and blocks, less the shell. */
-export function catalogueEntries(themeId: string): CatalogueEntry[] {
-  return getTheme(themeId)
+/**
+ * The theme's components an author or the assistant can place: its sections and blocks, less the shell. The theme by its
+ * ID, or a project's, from the release it adopted (#5351).
+ */
+export function catalogueEntries(theme: string | OnTheme): CatalogueEntry[] {
+  return catalogueOf(theme)
     .components.filter((c) => c.category !== 'shell')
     .map((c) => ({
       componentId: c.componentId,
@@ -330,9 +367,9 @@ export function catalogueEntries(themeId: string): CatalogueEntry[] {
     }));
 }
 
-export function searchCatalogue(themeId: string, query: string, limit = 10): CatalogueEntry[] {
+export function searchCatalogue(theme: string | OnTheme, query: string, limit = 10): CatalogueEntry[] {
   const q = query.toLowerCase().trim();
-  const entries = catalogueEntries(themeId);
+  const entries = catalogueEntries(theme);
   if (!q) return entries.slice(0, limit);
   const words = q.split(/\s+/);
   return entries

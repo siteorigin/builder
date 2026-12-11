@@ -8,7 +8,7 @@ import type { MissingAssetFiles } from '@shared/api';
 import { familyCategory, familyUses, importedFontStack, sameFontFamily, type FontUse } from '@shared/fonts';
 import { scriptLabels } from '@shared/font-scripts';
 import { effectiveTokens } from '@engine/effective-tokens';
-import { getTheme } from '@catalogue/index';
+import { siteTheme } from '@catalogue/index';
 import { api, applyOps, commitOps, toast, undoAction, useStore } from '../store';
 import { DisclosureMark, DraftInput, Modal } from '../components/ui';
 import { openSiteStyles } from '../lib/actions';
@@ -119,7 +119,7 @@ const familyKey = (faces: AssetRecord[]) => faces.reduce((min, a) => (a.id < min
 /** Where a family is used, as briefly as a family header can say it: the site styles by name, everything else counted. */
 function usedFor(state: ProjectState, family: string): string | null {
   const fontTokens = new Set(
-    getTheme(state.site.themeId)
+    siteTheme(state)
       .tokens.filter((t) => t.group === 'font')
       .map((t) => t.id)
   );
@@ -668,7 +668,7 @@ function RemoveFontDialog({ a, onClose, onRemoved }: { a: AssetRecord; onClose: 
   if (!snap) return null;
   const family = a.font!.family;
   const fontTokens = new Set(
-    getTheme(snap.state.site.themeId)
+    siteTheme(snap.state)
       .tokens.filter((t) => t.group === 'font')
       .map((t) => t.id)
   );
