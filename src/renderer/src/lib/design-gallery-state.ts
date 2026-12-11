@@ -152,8 +152,12 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
   // Picked, a design keeps the release it was shown from: one installed meanwhile at that release is the same design,
   // but another release in its place (an update taken back once the catalogue can't be reached, an update installed
   // from App settings) may have other kits, styles and pages, so it is a design no longer offered, never made unseen.
+  // The design opened from elsewhere at the release it names (a recommendation, #5340), until another is picked: that
+  // release exactly, whichever the gallery shows of its theme. A pick in the gallery is of the release the gallery shows.
+  const [pinned, setPinned] = useState(!design && opened?.release !== undefined);
   const setPicked = (pick: DesignPick | null) => {
     const shown = pick && pick.release === undefined ? themes.find((t) => t.id === pick.themeId) : undefined;
+    setPinned(false);
     setPickedAs(pick && shown ? { ...pick, release: designRelease(shown) } : pick);
   };
   // A design chosen before the dialog opened (#5141), until the gallery is shown: made from the release that was shown.
@@ -175,16 +179,18 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
         !starterOk(shownDesign, arrival.starter) &&
         checking));
   const arrived = unsure ? null : shownDesign;
-  // A pick of another release than the gallery shows of its theme (a recommendation of the release installed, which the
-  // catalogue offers a newer one of) is that release while it is still installed or offered.
-  // One that names its very copy is that copy alone.
-  const pickedNow = arrival
-    ? arrived
-    : picked
-      ? ((picked.digest === undefined ? pickedDesignTheme(themes, picked) : null) ??
-        (picked.release !== undefined && offered ? chosenDesignTheme(offered.choices, picked, refused, revoked) : null))
-      : null;
+  // The design opened at its release is that release (and, when it names one, that very copy) while it is still
+  // installed or offered, also when the gallery shows another of its theme (a recommendation of the release installed,
+  // which the catalogue offers a newer one of).
+  const pinnedTheme = useMemo(
+    () => (pinned && picked && offered ? chosenDesignTheme(offered.choices, picked, refused, revoked) : null),
+    [pinned, picked, offered, refused, revoked]
+  );
+  const pickedNow = arrival ? arrived : pinned ? pinnedTheme : picked ? pickedDesignTheme(themes, picked) : null;
   const pickedTheme = picked && starterOk(pickedNow, picked.starter) ? pickedNow : null;
+  // Whether it can't be told yet if the design opened at its release is still offered: until the themes are read, and
+  // while a check that may bring it back is under way.
+  const openedUnsure = pinned && !pickedTheme && (!offered || checking);
   // The design's style variation; the kit's own until one is chosen.
   const [variation, setVariation] = useState(design?.variation ?? opened?.variation ?? '');
   const chosenVariation = pickedTheme?.variations.some((v) => v.id === variation) ? variation : '';
@@ -260,6 +266,8 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
     endArrival: () => setArrival(null),
     /** It can't be told yet whether the design chosen before the dialog opened is still offered. */
     unsure,
+    /** It can't be told yet whether the design opened at its release (`opened`) is still offered. */
+    openedUnsure,
     pickedTheme,
     pickedKit,
     starterOk,

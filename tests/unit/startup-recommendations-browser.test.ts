@@ -189,6 +189,12 @@ const HARBOR: ThemeCatalogueEntry = {
   ]
 } as unknown as ThemeCatalogueEntry;
 
+/** Harbor's newer release, which the gallery shows of it: the recommendation names the older one, still listed. */
+const HARBOR_NEWER: ThemeCatalogueEntry = {
+  ...HARBOR,
+  releases: [{ ...HARBOR.releases[0], version: '1.3.0', digest: HASH(2) }, ...HARBOR.releases]
+};
+
 const view = (state: Partial<ThemeCatalogueView> = {}): ThemeCatalogueView =>
   ({
     state: 'fresh',
@@ -349,11 +355,13 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     await open();
     await answer('Tell me more about the studio.', []);
     // An ordinary answer has no cards.
-    expect(await finder().locator('.finder-recs').count()).toBe(0);
+    expect(await finder().getByRole('region', { name: 'Recommended designs' }).count()).toBe(0);
 
     await answer('Two designs fit.', [STUDIO, CAFE]);
     const cards = finder().getByRole('region', { name: 'Recommended designs' }).getByRole('listitem');
     await expect.poll(() => cards.count()).toBe(2);
+    // Best first, as the answer gave them.
+    expect(await cards.locator('.design-name strong').allInnerTexts()).toEqual(['Studio', 'Café']);
     // Best first, in the gallery's own words: the design, its theme, the style recommended, and why.
     const studio = card('Studio');
     await expect.poll(() => studio.locator('.design-theme-name').innerText()).toBe('Foundation theme');
@@ -370,6 +378,12 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     await expect.poll(() => cafe.locator('.design-theme-name').innerText()).toBe('Harbor theme');
     expect(await cafe.locator('.design-installed').count()).toBe(0);
     expect(await cafe.locator('.finder-rec-style-name').innerText()).toBe('In its Night style');
+    // The style's own colours: its surface behind the type, its ink for it.
+    expect(
+      await cafe
+        .locator('.finder-rec-swatch')
+        .evaluate('(el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color].join(" ")')
+    ).toBe('rgb(16, 16, 16) rgb(250, 250, 250)');
     expect(await cafe.locator('.finder-rec-why').innerText()).toBe(CAFE.rationale);
     // Its cover in the style recommended: the night picture of its Home, fetched from the catalogue.
     await expect.poll(async () => (await calls('app.catalogueImage')).map((c) => c.args[0])).toContain(HASH(11));
@@ -419,6 +433,18 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     await themes.waitFor();
     // The design's stage, in the style recommended.
     await expect.poll(() => themes.getByRole('radio', { name: 'Night' }).getAttribute('aria-checked')).toBe('true');
+    // Closed, focus goes back to the card's Preview it was opened from.
+    await themes.getByRole('button', { name: 'Close', exact: true }).first().click();
+    await themes.waitFor({ state: 'detached' });
+    await expect
+      .poll(() =>
+        page.evaluate<string | undefined>(
+          'document.activeElement?.closest(".finder-rec")?.dataset.design + " " + document.activeElement?.textContent?.trim()'
+        )
+      )
+      .toBe('foundation/studio Preview');
+    await card('Studio').getByRole('button', { name: 'Preview' }).click();
+    await themes.waitFor();
     await themes.getByRole('button', { name: 'Start with this design' }).click();
     await newProject().waitFor();
     expect(await nameField().inputValue()).toBe('Clay & Kiln');
@@ -433,7 +459,8 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
   });
 
   it('previews a catalogue design at the release recommended, and starts from it with no name suggested', async () => {
-    await open();
+    // The catalogue offers a newer release than the one recommended: the older one, still listed, is what is shown and made.
+    await open({ catalogue: view({ themes: [HARBOR_NEWER] }) });
     await answer('Café fits.', [CAFE]);
     await card('Café').getByRole('button', { name: 'Preview' }).click();
     const themes = page.getByRole('dialog', { name: 'Themes' });
@@ -447,20 +474,47 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     await nameField().fill('Harbour Rooms');
     await nameField().press('Enter');
     await expect.poll(async () => (await calls('app.installCatalogueTheme')).length).toBe(1);
-    expect((await calls('app.installCatalogueTheme'))[0].args[0]).toMatchObject({ theme: 'harbor', version: '1.2.0' });
+    expect((await calls('app.installCatalogueTheme'))[0].args[0]).toMatchObject({ theme: 'harbor', version: '1.2.0', digest: HASH(1) });
+  });
+
+  it('starts from a catalogue design at the release recommended when the catalogue offers a newer one', async () => {
+    await open({ catalogue: view({ themes: [HARBOR_NEWER] }) });
+    await answer('Café fits.', [CAFE]);
+    await card('Café').getByRole('button', { name: 'Start with this design' }).click();
+    await newProject().waitFor();
+    await nameField().fill('Harbour Rooms');
+    await nameField().press('Enter');
+    await expect.poll(async () => (await calls('app.installCatalogueTheme')).length).toBe(1);
+    expect((await calls('app.installCatalogueTheme'))[0].args[0]).toMatchObject({ theme: 'harbor', version: '1.2.0', digest: HASH(1) });
   });
 
   it('keeps Preview for a design a saved catalogue lists, and starts from it once Try again finds the catalogue', async () => {
-    await open({ catalogue: SAVED, checked: view() });
-    await answer('Café fits.', [CAFE]);
+    await open({ catalogue: SAVED });
+    await answer('Café fits.', [{ ...CAFE, availability: 'saved-only' }]);
     const cafe = card('Café');
     await cafe.locator('[data-blocked]').waitFor();
     expect(await cafe.locator('[data-blocked]').innerText()).toContain('Downloading the Harbor theme needs a connection');
     expect(await cafe.getByRole('button', { name: 'Preview' }).isEnabled()).toBe(true);
     expect(await cafe.getByRole('button', { name: 'Start with this design' }).isDisabled()).toBe(true);
-    await cafe.getByRole('button', { name: 'Try again' }).click();
+    // It can be looked at meanwhile: its preview says the same.
+    await cafe.getByRole('button', { name: 'Preview' }).click();
+    const themes = page.getByRole('dialog', { name: 'Themes' });
+    await themes.locator('[data-blocked]').waitFor();
+    await themes.getByRole('button', { name: 'Close', exact: true }).first().click();
+    await themes.waitFor({ state: 'detached' });
+    // Try again by keyboard: once the catalogue is found, the note goes and focus goes on to Start in the same card.
+    await page.evaluate(`window.__checked = ${json(view())}`);
+    await cafe.getByRole('button', { name: 'Try again' }).focus();
+    await page.keyboard.press('Enter');
     await expect.poll(() => cafe.locator('[data-blocked]').count()).toBe(0);
     expect(await cafe.getByRole('button', { name: 'Start with this design' }).isEnabled()).toBe(true);
+    await expect
+      .poll(() =>
+        page.evaluate<string | undefined>(
+          'document.activeElement?.closest(".finder-rec")?.dataset.design + " " + document.activeElement?.textContent?.trim()'
+        )
+      )
+      .toBe('harbor/cafe Start with this design');
   });
 
   it('says a design is no longer available when its release went, keeping why it was recommended', async () => {

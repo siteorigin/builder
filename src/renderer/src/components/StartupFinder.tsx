@@ -75,6 +75,8 @@ export interface StartupFinderProps {
   /** Changed each time the finder is opened or a message was sent from the hero: the message box takes the focus. */
   focusRequest: number;
   onClose(): void;
+  /** A project or a site to start from is being opened: no recommended design can be started meanwhile. */
+  opening?: boolean;
   /** New project, on naming the site, for a recommended design chosen with Start with this design (#5340). */
   onStart(design: ChosenDesign): void;
 }
@@ -85,7 +87,18 @@ export interface StartupFinderProps {
  * the messages, their steps and the composer, with a model menu of its own that never changes Settings. Until a model can
  * take a message it offers the ways to set one up, as the editor's chat does.
  */
-export function StartupFinder({ id, chat, choice, onChoose, bundled, covered, focusRequest, onClose, onStart }: StartupFinderProps) {
+export function StartupFinder({
+  id,
+  chat,
+  choice,
+  onChoose,
+  bundled,
+  covered,
+  focusRequest,
+  onClose,
+  opening,
+  onStart
+}: StartupFinderProps) {
   const settings = useStore((s) => s.settings);
   const providers = useStore((s) => s.providers);
   // Settings being saved: main may already send by the new ones, which the composer doesn't show yet (as Chat waits).
@@ -451,7 +464,7 @@ export function StartupFinder({ id, chat, choice, onChoose, bundled, covered, fo
               <span className="sr-only">You: </span>
               {user.text}
             </div>
-            {answer && <Answer m={answer} steps={view.steps[answer.runId] ?? []} covered={covered} onStart={onStart} />}
+            {answer && <Answer m={answer} steps={view.steps[answer.runId] ?? []} covered={covered || !!opening} onStart={onStart} />}
           </Fragment>
         ))}
         {view.active && (

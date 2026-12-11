@@ -112,8 +112,12 @@
   .finder-rec > .kit-cover-card > .kit-cover > img {
     object-position: center top;
   }
-  .finder-rec-copy {
+  .finder-rec > .finder-rec-copy {
     gap: 4px;
+  }
+  /* Focus given to the card itself (what it was on went) is said by a screen reader, not drawn. */
+  .finder-rec:focus:not(:focus-visible) {
+    outline: none;
   }
   /* A card with no picture (still being read, or gone) has no edge above its words. */
   .finder-rec-gone > .finder-rec-copy {
@@ -144,6 +148,10 @@
     width: 5px;
     height: 5px;
     border-radius: 50%;
+  }
+  .finder-rec-why,
+  .finder-rec-style-name {
+    overflow-wrap: anywhere;
   }
   .finder-rec-why {
     margin: 2px 0 0;

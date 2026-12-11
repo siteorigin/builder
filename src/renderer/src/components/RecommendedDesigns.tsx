@@ -9,7 +9,7 @@
  * with why it was recommended. A theme to download that can't be now (a saved copy of the catalogue) can still be
  * previewed, and says why it can't be started from yet, with Try again, as the gallery's preview does (#5137).
  */
-import { useId, useMemo, type MouseEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, type FocusEvent, type MouseEvent } from 'react';
 import { Eye, Info } from 'lucide-react';
 import { findTheme } from '@catalogue/index';
 import type { RecommendedDesign } from '@shared/startup-chat';
@@ -106,12 +106,42 @@ function RecommendedCard({
   const themeId = `${id}-theme`;
   const styleId = `${id}-style`;
   const whyId = `${id}-why`;
+  // A theme to download that can't be now: it can be looked at, and started from once the catalogue is found again.
+  const blocked = !!offered && !!theme && designDownloadsFirst(theme, (t) => !!findTheme(t)) && !offered.canDownload;
+  const ready = !!theme && !!kit;
+
+  // Whether keyboard focus is in the card, or went nowhere from it (a control it was on removed or disabled).
+  const ref = useRef<HTMLLIElement>(null);
+  const inside = useRef(false);
+  const onFocus = () => {
+    inside.current = true;
+  };
+  const onBlur = (e: FocusEvent<HTMLLIElement>) => {
+    if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) inside.current = false;
+  };
+  // The catalogue found again (Try again gone), lost (Start disabled), or the design gone: focus left nowhere stays in
+  // the card, on Start when it can be pressed, else Preview, else the card itself.
+  useEffect(() => {
+    const card = ref.current;
+    if (!inside.current || disabled || !card) return;
+    const at = document.activeElement;
+    if (at && at !== document.body) return;
+    const target =
+      card.querySelector<HTMLButtonElement>('.finder-rec-actions .btn-primary:not(:disabled)') ??
+      card.querySelector<HTMLButtonElement>('.finder-rec-actions .btn:not(:disabled)') ??
+      card;
+    target.focus();
+  }, [blocked, ready, disabled]);
 
   if (!theme || !kit) {
     // Still being read, or gone: the card keeps what the answer said of it.
     const loading = !offered;
     return (
       <li
+        ref={ref}
+        tabIndex={-1}
+        onFocus={onFocus}
+        onBlur={onBlur}
         className="finder-rec finder-rec-gone"
         aria-labelledby={nameId}
         aria-describedby={`${themeId} ${whyId}`}
@@ -148,12 +178,19 @@ function RecommendedCard({
   }
 
   const variation = d.variation ? shownVariation(theme, kit, d.variation) : undefined;
-  // A theme to download that can't be now: it can be looked at, and started from once the catalogue is found again.
-  const blocked = !!offered && designDownloadsFirst(theme, (t) => !!findTheme(t)) && !offered.canDownload;
   const preview = (e: MouseEvent<HTMLButtonElement>) => setState({ themesOpen: true, themesOpener: e.currentTarget, themesDesign: choice });
   const described = [themeId, variation ? styleId : '', d.rationale ? whyId : ''].filter(Boolean).join(' ');
   return (
-    <li className="finder-rec" aria-labelledby={nameId} aria-describedby={described} data-design={`${d.themeId}/${d.kitId}`}>
+    <li
+      ref={ref}
+      tabIndex={-1}
+      onFocus={onFocus}
+      onBlur={onBlur}
+      className="finder-rec"
+      aria-labelledby={nameId}
+      aria-describedby={described}
+      data-design={`${d.themeId}/${d.kitId}`}
+    >
       <DesignPicture theme={theme} starter={kit.id} variation={d.variation ?? kit.variation} anyStyle />
       <div className="design-copy finder-rec-copy">
         <DesignName name={kit.name} id={nameId} newId={`${id}-new`} />

@@ -194,10 +194,10 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
   // The design looked at went (its theme removed, the catalogue out of reach, or a kit its new release hasn't): back to
   // the gallery, saying so. While New project is over the view, it says so itself.
   useEffect(() => {
-    if (view !== 'preview' || !loaded || pickedTheme || starting) return;
+    if (view !== 'preview' || !loaded || pickedTheme || starting || gallery.openedUnsure) return;
     setView('gallery');
     setLost(LOST_DESIGN);
-  }, [view, loaded, pickedTheme, starting]);
+  }, [view, loaded, pickedTheme, starting, gallery.openedUnsure]);
 
   // A preview with its design to show: one the view opened on waits for the themes to be read (below).
   const staged = view === 'preview' && !!pickedTheme && !!picked;
@@ -295,7 +295,7 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
   }, [view, offer?.theme.id, !!offerRun, offerRun?.canceling, !!offerFailed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The design the view opened on, until the themes have been read and it can be told whether it is still offered.
-  const waiting = !ready || (view === 'preview' && !shown && !loaded);
+  const waiting = !ready || (view === 'preview' && !shown && (!loaded || gallery.openedUnsure));
   let body;
   if (waiting)
     body = (
