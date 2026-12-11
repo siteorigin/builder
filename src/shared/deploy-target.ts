@@ -48,10 +48,12 @@ export const DEPLOY_TARGET_DETAILS: Record<DeployTarget, string> = {
 export interface ServerCode {
   routes: readonly string[];
   hook?: string;
+  /** The website places a form that sends with the site's built-in form handler (#5503), which runs on its server. */
+  forms?: boolean;
 }
 
 /** The way SiteOrigin Builder picks for a site from what it contains (#2798): with a server while it has server code. */
-export const pickedDeployTarget = (code: ServerCode): DeployTarget => (code.routes.length || code.hook ? 'node' : 'static');
+export const pickedDeployTarget = (code: ServerCode): DeployTarget => (code.routes.length || code.hook || code.forms ? 'node' : 'static');
 
 /**
  * Whether the author chooses how the site is published: in Developer mode, and on a site connected to a Shopify store

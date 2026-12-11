@@ -34,7 +34,8 @@ export const formNoun = (def: Pick<ComponentDefinition, 'componentId' | 'provena
 export const FORM_PROVIDERS: Array<[string, string]> = [
   ['endpoint', 'Form endpoint (Formspree, Basin, Getform…)'],
   ['web3forms', 'Web3Forms'],
-  ['netlify', 'Netlify Forms']
+  ['netlify', 'Netlify Forms'],
+  ['builtin', 'Built-in (the site’s own server)']
 ];
 
 /**
@@ -89,11 +90,87 @@ export const ENDPOINT_ACTION_SOURCE = `	function endpointAction(value) {
 export const CONNECTED_SOURCE = `provider === 'netlify' ? !!netlifyName : provider === 'web3forms' ? !!key : !!action`;
 
 /**
+ * The site's built-in form handler (#5503): a form whose service is `builtin` sends to an endpoint the website itself
+ * runs (generator/builtin-forms.ts), which checks the message and delivers it by email or to a webhook, as the host's
+ * environment says. Only a site with a server has one. The theme's form takes part in it with the four snippets below:
+ *
+ * - BUILTIN_IMPORT: the handler's address, from the website's own runtime: "" on a site without one, so the form
+ *   is not connected there;
+ * - BUILTIN_SERVICE_SOURCE: the action, which is that address for the built-in service;
+ * - BUILTIN_SITE_KEY_SOURCE: a built-in form takes Cloudflare Turnstile's check, which the handler verifies;
+ * - BUILTIN_ID_SOURCE: the form's ID, which it sends as its hidden `form-name` field (a name no field can take): the
+ *   handler knows each of the site's built-in forms by it, and with it which fields are required, what each is
+ *   called and whether a Turnstile token must come with the message. `builtinFormId` below is the same rule for the
+ *   editor.
+ *
+ * The form also marks a built-in form as sending to one of the site's own endpoints (`data-project-endpoint`), so the
+ * editor's preview practises its sends as it does for those; and for a visitor without JavaScript it sends the page of
+ * the site to go to after sending as its hidden `redirect` field, which the handler takes them to (a page of the same
+ * site alone).
+ */
+export const BUILTIN_FORM_ROUTE = '/api/siteorigin/forms';
+/** The website's module that holds the handler's address (generator/builtin-forms.ts). */
+export const BUILTIN_FORM_RUNTIME_FILE = 'builtin-form.js';
+export const BUILTIN_IMPORT = `import { builtinFormAction } from '../runtime/${BUILTIN_FORM_RUNTIME_FILE}';`;
+export const BUILTIN_SERVICE_SOURCE = `${SETTINGS_SOURCE}
+	const action = $derived(provider === 'web3forms' ? 'https://api.web3forms.com/submit' : provider === 'endpoint' ? endpointAction(endpoint) : provider === 'builtin' ? builtinFormAction || undefined : undefined);`;
+export const BUILTIN_SITE_KEY_SOURCE = `	const siteKey = $derived(connected && (provider === 'builtin' || /^https:\/\//i.test(action ?? '')) ? String(turnstileSiteKey ?? '').trim() : '');`;
+export const BUILTIN_ID_SOURCE = `	function builtinFormId(name, fields, names, checked) {
+		const spec = JSON.stringify([String(name ?? '').trim(), !!checked, (fields ?? []).map((field, i) => [names[i], String(field?.type || 'text'), field?.type !== 'hidden' && !!field?.required, String(field?.label ?? '').trim()])]);
+		let a = 5381;
+		let b = 2166136261;
+		for (let i = 0; i < spec.length; i++) {
+			a = (Math.imul(a, 33) ^ spec.charCodeAt(i)) >>> 0;
+			b = Math.imul(b ^ spec.charCodeAt(i), 16777619) >>> 0;
+		}
+		return 'f' + a.toString(36) + '-' + b.toString(36);
+	}`;
+
+/**
  * Whether a definition's form sends to one of the site's own API endpoints when its endpoint is a path such as
  * `/api/contact` (#1879). Forms before it, and copies of them, take only a full HTTPS address.
  */
 export function sendsToProjectEndpoints(def: Pick<ComponentDefinition, 'source'> | undefined): boolean {
-  return !!def?.source?.includes(PROJECT_SERVICE_SOURCE) && def.source.includes(ENDPOINT_ACTION_SOURCE);
+  return (
+    (!!def?.source?.includes(PROJECT_SERVICE_SOURCE) || !!def?.source?.includes(BUILTIN_SERVICE_SOURCE)) &&
+    !!def.source?.includes(ENDPOINT_ACTION_SOURCE)
+  );
+}
+
+/**
+ * Whether a definition's form can send with the site's built-in form handler: it offers the service, and its code
+ * carries every part of the handler's contract (BUILTIN_FORM_ROUTE). Forms before it, and copies of them, cannot.
+ */
+export function sendsToBuiltIn(def: Pick<ComponentDefinition, 'kind' | 'source' | 'properties'> | undefined): boolean {
+  if (!def || def.kind !== 'code' || typeof def.source !== 'string') return false;
+  const provider = def.properties.provider;
+  if (provider?.type !== 'enum' || !provider.options.some((o) => o.value === 'builtin')) return false;
+  return [BUILTIN_IMPORT, BUILTIN_SERVICE_SOURCE, BUILTIN_SITE_KEY_SOURCE, BUILTIN_ID_SOURCE].every((part) => def.source!.includes(part));
+}
+
+/**
+ * The ID a built-in form sends itself under: the form's `builtinFormId`, exactly, from its name, its fields (as it sends
+ * them, formFieldsAsSent), the key each is sent under and whether it asks for Turnstile's check. Two forms that would
+ * be checked alike share one; any difference the handler checks makes another.
+ */
+export function builtinFormId(name: unknown, fields: readonly FormField[], names: readonly string[], checked: boolean): string {
+  const spec = JSON.stringify([
+    text(name ?? '').trim(),
+    !!checked,
+    fields.map((field, i) => [
+      names[i],
+      text(field?.type || 'text'),
+      field?.type !== 'hidden' && !!field?.required,
+      text(field?.label ?? '').trim()
+    ])
+  ]);
+  let a = 5381;
+  let b = 2166136261;
+  for (let i = 0; i < spec.length; i++) {
+    a = (Math.imul(a, 33) ^ spec.charCodeAt(i)) >>> 0;
+    b = Math.imul(b ^ spec.charCodeAt(i), 16777619) >>> 0;
+  }
+  return 'f' + a.toString(36) + '-' + b.toString(36);
 }
 
 /**
@@ -125,6 +202,8 @@ interface EndpointReach {
   project: boolean;
   /** The site is built as a Node.js server, which runs its endpoints. */
   node: boolean;
+  /** The form's code sends with the site's built-in form handler (sendsToBuiltIn). */
+  builtin?: boolean;
 }
 
 /**
@@ -135,6 +214,8 @@ export function formConnected(props: Record<string, unknown>, reach: EndpointRea
   const provider = String(props.provider ?? 'endpoint');
   if (provider === 'netlify') return !!String(props.formName ?? '').trim();
   if (provider === 'web3forms') return !!String(props.accessKey ?? '').trim();
+  // The handler is the website's own: there while the site runs on a server, for a form whose code sends to it.
+  if (provider === 'builtin') return !!reach.builtin && reach.node;
   if (provider !== 'endpoint') return false;
   if (reach.project && reach.node && projectEndpointPath(props.endpoint)) return true;
   return isHttpsEndpoint(props.endpoint);
@@ -190,7 +271,24 @@ export const FORM_SERVICES: Record<
     setup:
       'Works when the site is hosted on Netlify with form detection on: publishing to Netlify from SiteOrigin Builder turns it on, and for a site deployed another way, turn on form detection under Forms in the site’s Netlify settings, then deploy. Messages are listed there under this name, so give each form on the site its own.',
     missing: 'Add a form name for Netlify Forms.'
+  },
+  builtin: {
+    prop: 'formName',
+    setup:
+      'Messages go to the site’s own server, which emails each one to you or passes it on to a webhook, with no form service account. On the host where the site runs, set SITEORIGIN_FORM_EMAIL_TO, SITEORIGIN_FORM_EMAIL_FROM and SITEORIGIN_FORM_RESEND_API_KEY to email them through Resend, or SITEORIGIN_FORM_WEBHOOK_URL to send them to a webhook. The form’s name below heads each message.',
+    links: [{ name: 'Resend', url: 'https://resend.com' }],
+    missing:
+      'The built-in form handler runs on the site’s server: Publish to web publishes the site with one by itself, and an export as a Node.js server needs Site with server under Deployment in Site settings. Or choose a form service.'
   }
+};
+
+/** Why a form can't send with the site's built-in form handler, where it has the service chosen. */
+export const BUILTIN_FORM_WORDS = {
+  /** The form's code doesn't take part in the handler's contract: a copy of an older form, say. */
+  unsupported: 'This form’s code can’t send with the built-in form handler. Choose a form service.',
+  /** The handler takes no files: a message travels in the email or webhook body. */
+  files:
+    'The built-in form handler doesn’t take files, and this form asks for one. Remove the File upload field, or choose a form service that takes files.'
 };
 
 /**
@@ -213,7 +311,8 @@ export type FormSite = Pick<SiteDoc, 'deployTarget' | 'baseUrl'>;
 
 const reachOf = (def: ComponentDefinition, site: FormSite): EndpointReach => ({
   project: sendsToProjectEndpoints(def),
-  node: runsOnNode(site)
+  node: runsOnNode(site),
+  builtin: sendsToBuiltIn(def)
 });
 
 /** A service's words for this form on this site: the endpoint's mention the site's own API endpoints where they work. */
@@ -239,7 +338,8 @@ export function readsFormServices(def: ComponentDefinition | undefined): def is 
   if (!isFormContract(def.componentId) && !isFormContract(def.provenance?.componentId)) return false;
   if (SERVICE_SETTINGS.some((p) => def.properties[p]?.type !== 'string')) return false;
   return (
-    (!!def.source?.includes(SERVICE_SOURCE) || !!def.source?.includes(PROJECT_SERVICE_SOURCE)) && def.source.includes(CONNECTED_SOURCE)
+    (!!def.source?.includes(SERVICE_SOURCE) || !!def.source?.includes(PROJECT_SERVICE_SOURCE) || !!def.source?.includes(BUILTIN_SERVICE_SOURCE)) &&
+    def.source.includes(CONNECTED_SOURCE)
   );
 }
 
@@ -269,6 +369,7 @@ export function formConnectionProblem(def: ComponentDefinition, props: Record<st
   if (isBinding(provider)) return undefined;
   if (typeof provider !== 'string' || !Object.hasOwn(FORM_SERVICES, provider)) return 'Choose a form service and add the setting it needs.';
   const reach = reachOf(def, site);
+  if (provider === 'builtin') return builtinProblem(def, props, reach);
   const service = serviceWords(provider, reach);
   const value = exported(def, props, service.prop);
   if (isBinding(value)) return undefined;
@@ -278,6 +379,24 @@ export function formConnectionProblem(def: ComponentDefinition, props: Record<st
   return service.invalid && text(value ?? '').trim() ? service.invalid : service.missing;
 }
 
+/** Why a form with the built-in service chosen can't send with it, or undefined once it can. */
+function builtinProblem(def: ComponentDefinition, props: Record<string, unknown>, reach: EndpointReach): string | undefined {
+  if (!reach.builtin) return BUILTIN_FORM_WORDS.unsupported;
+  if (!reach.node) return FORM_SERVICES.builtin.missing;
+  return asksForFile(def, props) ? BUILTIN_FORM_WORDS.files : undefined;
+}
+
+/** Whether a placed form asks for a file, by its fields as it sends them. Fields bound from outside or unreadable ask for none known. */
+function asksForFile(def: ComponentDefinition, props: Record<string, unknown>): boolean {
+  const fields = exported(def, props, 'fields');
+  try {
+    return !isBinding(fields) && formFieldsAsSent(def, fields).some((field) => field.type === 'file');
+  } catch {
+    // A field list written by hand that cannot be read: the form's own notice says what is wrong.
+    return false;
+  }
+}
+
 /**
  * Why a placed contact or signup form cannot send yet, in a few words, as its own `ready` reads it: not connected to a
  * form service, two fields sent under one name, or a question with no choices. Undefined once it can send, or when
@@ -285,7 +404,9 @@ export function formConnectionProblem(def: ComponentDefinition, props: Record<st
  */
 export function formUnsendable(def: ComponentDefinition, props: Record<string, unknown>, site: FormSite): string | undefined {
   try {
-    if (readsFormServices(def) && formConnectionProblem(def, props, site)) return 'it is not connected to a form service yet';
+    const problem = readsFormServices(def) ? formConnectionProblem(def, props, site) : undefined;
+    if (problem === BUILTIN_FORM_WORDS.files) return 'it asks for a file, which the built-in form handler doesn’t take';
+    if (problem) return 'it is not connected to a form service yet';
     if (turnstileProblem(def, props)) return 'its Cloudflare Turnstile site key is not one';
     if (def.properties.fields?.type !== 'list' || isBinding(props.fields)) return undefined;
     const fields = formFieldsAsSent(def, props.fields);
@@ -328,6 +449,8 @@ export const asksTurnstile = (def: ComponentDefinition | undefined): boolean =>
 function takesTurnstile(def: ComponentDefinition, props: Record<string, unknown>): boolean {
   const provider = exported(def, props, 'provider');
   if (isBinding(provider) || provider === 'web3forms') return true;
+  // The site's built-in form handler verifies the token itself.
+  if (provider === 'builtin') return sendsToBuiltIn(def);
   return provider === 'endpoint' && !projectEndpointPath(exported(def, props, 'endpoint'));
 }
 
@@ -344,7 +467,9 @@ export function turnstileOn(def: ComponentDefinition, props: Record<string, unkn
   if (!set(TURNSTILE_PROP, (v) => !!text(v ?? '').trim()) || !takesTurnstile(def, props)) return false;
   const provider = exported(def, props, 'provider');
   return (
-    isBinding(provider) || (provider === 'web3forms' ? set('accessKey', (v) => !!text(v ?? '').trim()) : set('endpoint', isHttpsEndpoint))
+    isBinding(provider) ||
+    provider === 'builtin' ||
+    (provider === 'web3forms' ? set('accessKey', (v) => !!text(v ?? '').trim()) : set('endpoint', isHttpsEndpoint))
   );
 }
 
@@ -390,6 +515,8 @@ function turnstileSetup(provider: string, endpoint: unknown): string {
   const start =
     'Optional: visitors pass Cloudflare Turnstile’s check before this form sends. Paste the widget’s site key from the Cloudflare dashboard. ';
   if (provider === 'web3forms') return `${start}The secret key goes in the form’s settings at Web3Forms, which needs a paid plan for it.`;
+  if (provider === 'builtin')
+    return `${start}The secret key goes on the host where the site runs, as SITEORIGIN_TURNSTILE_SECRET_KEY, never here: the site’s server checks each message with it.`;
   let host = '';
   try {
     host = new URL(text(endpoint ?? '').trim()).hostname;
@@ -567,6 +694,7 @@ export interface FormField {
   label?: unknown;
   type?: unknown;
   options?: unknown;
+  required?: unknown;
   [PLACEHOLDER_NAME]?: unknown;
 }
 
@@ -669,6 +797,7 @@ export function formFieldsAsSent(def: ComponentDefinition, value: unknown): Form
     label: it?.label ?? f.label?.default,
     type: it?.type ?? f.type?.default,
     options: it?.options ?? f.options?.default,
+    required: it?.required ?? f.required?.default,
     ...(it?.[PLACEHOLDER_NAME] === true ? { [PLACEHOLDER_NAME]: true } : {})
   }));
 }

@@ -243,7 +243,9 @@ export function pickedModeText(code: ServerCode, chosen?: HostingPublishMode): s
   const n = code.routes.length;
   const endpoints = n ? `${n} API ${n === 1 ? 'endpoint' : 'endpoints'}, ${listEndpointRoutes([...code.routes])},` : '';
   const hook = code.hook ? `its own server hook, ${code.hook},` : '';
-  const has = endpoints && hook ? `${endpoints} and ${hook}` : endpoints || hook;
+  const forms = code.forms ? 'a form that sends with the built-in form handler,' : '';
+  const parts = [endpoints, hook, forms].filter(Boolean);
+  const has = parts.length < 2 ? (parts[0] ?? '') : `${parts.slice(0, -1).join(' ')} and ${parts[parts.length - 1]}`;
   const what = has ? `your site has ${has.replace(/,$/, '')}` : 'your site has no code of its own that runs on each visit';
   if (chosen) return `${PUBLISH_MODE_LABELS[picked]} is recommended because ${what}.`;
   return `${what[0].toUpperCase()}${what.slice(1)}, so it publishes ${picked === 'full' ? 'with a server' : 'as a static site'}.`;

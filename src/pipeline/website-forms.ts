@@ -6,7 +6,8 @@
 import type { ExportNote } from '@shared/api';
 import { siteEntries } from '@shared/collections';
 import { archivePages, isIndexArchive } from '@shared/archives';
-import { formNoun, formUnsendable, netlifyFormName, readsFormServices } from '@shared/form-contract';
+import { formNoun, formUnsendable, netlifyFormName, readsFormServices, sendsToBuiltIn } from '@shared/form-contract';
+import { runsOnNode } from '@shared/deploy-target';
 import { pagesShowing } from '@shared/page-shell';
 import { HOSTING_PROVIDER_LABELS, isHostingProvider, type HostingFormPage, type HostingFormTest } from '@shared/hosting';
 import { siteMount } from '@shared/public-url';
@@ -132,9 +133,31 @@ export function hostInSentence(provider: string): string {
   return isHostingProvider(provider) ? HOSTING_PROVIDER_LABELS[provider] : provider;
 }
 
-/** Whether a form's service can't take its messages on `provider`: Netlify Forms anywhere but Netlify. */
-export function sendsNowhereOn(f: Pick<WebsiteForm, 'def' | 'props'>, provider: string | null | undefined): boolean {
-  return !!provider && provider !== 'netlify' && serviceOf(f) === 'netlify';
+/**
+ * Whether a form's service can't take its messages on `provider`: Netlify Forms anywhere but Netlify, and the site's
+ * built-in form handler (#5503) on a static website (`site`), which has no server to run it.
+ */
+export function sendsNowhereOn(
+  f: Pick<WebsiteForm, 'def' | 'props'>,
+  provider: string | null | undefined,
+  site?: Pick<ProjectState['site'], 'deployTarget'>
+): boolean {
+  if (!provider) return false;
+  if (serviceOf(f) === 'builtin') return !!site && !runsOnNode(site) && sendsToBuiltIn(f.def);
+  return provider !== 'netlify' && serviceOf(f) === 'netlify';
+}
+
+/** Why a form's service can't work on the host, in the words of its service: the built-in handler's, or Netlify Forms'. */
+function nowhereWords(f: Pick<WebsiteForm, 'def' | 'props'>, host: string): { why: string; fix: string } {
+  return serviceOf(f) === 'builtin'
+    ? {
+        why: `sends with the site’s built-in form handler, which runs on a server, and this site publishes to ${host} as a static site`,
+        fix: 'Publish it as a site with a server (Site with server under Deployment in Site settings), or choose a form service in its settings.'
+      }
+    : {
+        why: `sends to Netlify Forms, which only takes messages for a site hosted on Netlify, so visitors’ messages won’t reach you on ${host}`,
+        fix: 'Choose another form service in its settings.'
+      };
 }
 
 /**
@@ -142,26 +165,34 @@ export function sendsNowhereOn(f: Pick<WebsiteForm, 'def' | 'props'>, provider: 
  * project's bound host), decided as hostFormNotes decides its publish note. Undefined with no host, on Netlify, or for
  * any other service, or a form whose code doesn't read its service the theme's way. `props` are the placement's own values.
  */
-export function formServiceHostWarning(f: Pick<WebsiteForm, 'def' | 'props'>, provider: string | null | undefined): string | undefined {
-  if (!provider || !readsFormServices(f.def) || !sendsNowhereOn(f, provider)) return undefined;
+export function formServiceHostWarning(
+  f: Pick<WebsiteForm, 'def' | 'props'>,
+  provider: string | null | undefined,
+  site?: Pick<ProjectState['site'], 'deployTarget'>
+): string | undefined {
+  if (!provider || !readsFormServices(f.def) || !sendsNowhereOn(f, provider, site)) return undefined;
+  if (serviceOf(f) === 'builtin')
+    return `This site publishes to ${hostInSentence(provider)} as a static site, with no server to run the built-in form handler, so visitors’ messages won’t reach you. Publish it as a site with a server, or choose a form service.`;
   return `This site publishes to ${hostInSentence(provider)}. Netlify Forms can’t receive messages here, so visitors’ messages won’t reach you. Choose another form service.`;
 }
 
 /**
  * The website's forms whose service can't work on the host it is published to (`provider`, the project's target), as
  * notes leading to each form's choice of service. Netlify Forms takes messages only for a site Netlify serves: on any
- * other host its form sends nowhere. None without a target, or on Netlify. `state` is the project, drafts and all.
+ * other host its form sends nowhere. The site's built-in form handler runs only on a site with a server: a static
+ * website, wherever it is published, has none. None without a target. `state` is the project, drafts and all.
  */
 export function hostFormNotes(state: ProjectState, provider: string | null | undefined): ExportNote[] {
-  if (!provider || provider === 'netlify') return [];
+  if (!provider) return [];
   const host = hostInSentence(provider);
   const said = new Set<string>();
   return websiteForms(publishedState(state))
-    .filter((f) => sendsNowhereOn(f, provider))
+    .filter((f) => sendsNowhereOn(f, provider, state.site))
     .flatMap((f): ExportNote[] => {
       const name = netlifyFormName(f.def, f.props);
       const what = `the ${formNoun(f.def)}${name ? ` “${name}”` : ''}`;
-      const message = `${f.label}: ${what} sends to Netlify Forms, which only takes messages for a site hosted on Netlify, so visitors’ messages won’t reach you on ${host}. Choose another form service in its settings.`;
+      const words = nowhereWords(f, host);
+      const message = `${f.label}: ${what} ${words.why}. ${words.fix}`;
       // A form inside a component's design is changed in the component: the note names it, with nothing to open here,
       // and once however many of its rows or copies the page shows.
       const at = f.direct ? `${message}\u0000${f.owner.kind}:${f.owner.id}:${f.nodeId}` : message;
@@ -209,7 +240,7 @@ const formsToTest = (
 ): WebsiteForm[] =>
   now
     .filter(({ form, print }) => !before || before[form.key] !== print)
-    .filter(({ form }) => !sendsNowhereOn(form, provider) && !unsendable(form, site))
+    .filter(({ form }) => !sendsNowhereOn(form, provider, site) && !unsendable(form, site))
     .map(({ form }) => form);
 
 /** The kind of form a test from it is: a signup from a signup form, an inquiry from any other. */
