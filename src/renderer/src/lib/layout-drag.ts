@@ -1006,7 +1006,8 @@ export function planSplit(
   // own scope sizes only that size.
   if (scope === 'base')
     for (const other of TABLET_AND_UP.sizes) {
-      if (other === shown) continue;
+      // Column sizes of its own there are written after the ones for All sizes, and keep its columns.
+      if (other === shown || rulesAt(target.styles, other).gridTemplate !== undefined) continue;
       const there = shownShares(state, target, other);
       if (there && there.length !== shares.length) return null;
     }

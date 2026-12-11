@@ -3800,7 +3800,17 @@ export function styleDeclOrder(prop: string): number {
  */
 export const SELECTED_STATE_BOOST = 100;
 
-type CascadeDecl = { prop: string; value: StyleValue; bucket: Bucket; strength: number; block: number; index: number; seq: number };
+/** `bucket`: where it applies; `rank`: the block it is written in, when that differs (a band inside Desktop's block). */
+type CascadeDecl = {
+  prop: string;
+  value: StyleValue;
+  bucket: Bucket;
+  rank?: Bucket;
+  strength: number;
+  block: number;
+  index: number;
+  seq: number;
+};
 
 /** The scope whose visibility setting decides a screen size in one layer's own rules: the last reaching it to set one. */
 const decidesVisibility = (styles: ResponsiveStyles, size: Size) =>
@@ -3814,8 +3824,8 @@ function cascadeOf(layers: StyleLayer[], { inertShows = true, range }: { inertSh
     if (!raw) return;
     // Stylesheet blocks are told apart only with a container width in play, where a definition's container rules come
     // after its screen sizes but before the next definition's block.
-    const push = (prop: string, value: StyleValue, bucket: Bucket) =>
-      decls.push({ prop, value, bucket, strength: layer.strength, block: range ? (layer.block ?? 0) : 0, index, seq: decls.length });
+    const push = (prop: string, value: StyleValue, bucket: Bucket, rank?: Bucket) =>
+      decls.push({ prop, value, bucket, rank, strength: layer.strength, block: range ? (layer.block ?? 0) : 0, index, seq: decls.length });
     // Where a weaker rule hides the element, so a `hidden: false` here writes a display that shows it again.
     const weakerHides = (size: Size) => !!layer.unhides?.some((l) => responsiveScopesAt(size).some((s) => l?.[s]?.hidden === true));
     // Visibility is folded the way the stylesheet writes it: a hide with sizes shown again hides in the others.
@@ -3835,7 +3845,8 @@ function cascadeOf(layers: StyleLayer[], { inertShows = true, range }: { inertSh
         else
           for (const size of CASCADE_SIZES)
             if (size !== scope && scopeAppliesAt(scope, size) && decidesVisibility(raw, size) === scope && weakerHides(size))
-              push('hidden', false, size);
+              // Written in a band inside the show's own block (see addRules), where it ranks.
+              push('hidden', false, size, scope);
       }
     }
     // Shown at every size: in each size it does not set itself, a display that undoes a weaker hide there.
@@ -3851,14 +3862,14 @@ function cascadeOf(layers: StyleLayer[], { inertShows = true, range }: { inertSh
   });
   // Within one rule, declarations are written in the generator's order, so the later one wins a shared CSS property.
   const inRule = (a: CascadeDecl, b: CascadeDecl) => styleDeclOrder(a.prop) - styleDeclOrder(b.prop) || a.prop.localeCompare(b.prop);
+  const rankOf = (d: CascadeDecl) => BUCKET_ORDER[d.rank ?? d.bucket];
   const beats = (a: CascadeDecl, b: CascadeDecl | undefined) =>
     !b ||
     a.strength > b.strength ||
     (a.strength === b.strength &&
       (a.block > b.block ||
         (a.block === b.block &&
-          (BUCKET_ORDER[a.bucket] > BUCKET_ORDER[b.bucket] ||
-            (BUCKET_ORDER[a.bucket] === BUCKET_ORDER[b.bucket] && (a.index > b.index || (a.index === b.index && inRule(a, b) >= 0)))))));
+          (rankOf(a) > rankOf(b) || (rankOf(a) === rankOf(b) && (a.index > b.index || (a.index === b.index && inRule(a, b) >= 0)))))));
   // One shown-again result per hide a layout overrides, so a value for every size is recognised at each size too.
   const unhidden = new Map<CascadeDecl, CascadeDecl>();
   const winners = (applies: (bucket: Bucket) => boolean) => {
@@ -4276,7 +4287,7 @@ export function flattenStyles(layers: StyleLayer[], opts: FlattenOptions = {}): 
         candidates.push({ d, order: -1, value: layers[d.index]?.marks ? 'shown' : v });
       }
     }
-    const rank = (c: Display) => [c.d.strength, BUCKET_ORDER[c.d.bucket], c.d.index, c.order];
+    const rank = (c: Display) => [c.d.strength, BUCKET_ORDER[c.d.rank ?? c.d.bucket], c.d.index, c.order];
     const later = (a: Display, b: Display) => {
       const [x, y] = [rank(a), rank(b)];
       for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] > y[i];

@@ -91,6 +91,15 @@ describe('Wide in the cascade a detach writes', () => {
     expect(at.wide?.hidden).not.toBe(true);
     expect(at.desktop?.hidden).not.toBe(true);
   });
+
+  it('ranks that show in Desktop’s block, where a later Wide hide of the same strength still wins', () => {
+    const earlier: ResponsiveStyles = { wide: { hidden: true } };
+    const at = cascadeStyles([
+      { styles: earlier, strength: 2 },
+      { styles: { desktop: { hidden: false } }, strength: 2, unhides: [earlier] }
+    ]);
+    expect(at.wide?.hidden).toBe(true);
+  });
 });
 
 describe('Wide in Layers’ visibility commands', () => {
