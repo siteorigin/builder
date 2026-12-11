@@ -237,7 +237,7 @@ const IMAGE_USE = z.discriminatedUnion('kind', [
 const scope = z
   .enum(STYLE_SCOPES)
   .describe(
-    `Responsive scope. "base" applies at all sizes; "phone", "tablet", "desktop" and "wide" at one screen size. "wide" (1440px up) falls back to "desktop". ${CONTAINER_SCOPE_HELP}`
+    `Responsive scope. "base" applies at all sizes; "phone", "tablet", "desktop" and "wide" at one screen size; wide (1440px up) falls back to desktop. ${CONTAINER_SCOPE_HELP}`
   );
 const styleState = z
   .enum(STYLE_STATES)
