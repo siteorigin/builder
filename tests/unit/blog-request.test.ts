@@ -102,9 +102,20 @@ async function run(
   return { adapter, session };
 }
 
-/** A grammar-constrained (small) model asks for the collection tools first (#3863): its next request has them. */
-const asksForCollections = (toolCalling?: 'constrained-json') =>
-  toolCalling ? { turns: [() => [call('t1', 'request_tools', { groups: ['collections'] })]] } : {};
+/**
+ * A grammar-constrained (small) model asks for the collection tools first (#3863): its next request has them. A site with
+ * no collection yet needs the tools that make one (collection_schema); one with its posts, those that write them (#5496).
+ */
+const asksForCollections = (toolCalling: 'constrained-json' | undefined, state: ProjectState) =>
+  toolCalling
+    ? {
+        turns: [
+          () => [
+            call('t1', 'request_tools', { groups: [Object.keys(state.collections).length ? 'collection_entries' : 'collection_schema'] })
+          ]
+        ]
+      }
+    : {};
 
 const toolText = (req: CanonicalModelRequest, name: string) => {
   const t = req.tools.find((x) => x.name === name);
@@ -131,14 +142,14 @@ describe('a request for a blog (#1423)', () => {
     ])
       expect(asksForCollection(text), text).toBe(false);
     const small = { toolCalling: 'constrained-json' as const, contextWindowTokens: 8000 };
-    const tools = (collectionRequest: boolean) =>
+    const tools = (collectionSchemaRequest: boolean) =>
       toolsForRun({
         state: blank(),
         selection: null,
         capabilities: small,
         codeEnabled: false,
         definitionOps: false,
-        collectionRequest
+        collectionSchemaRequest
       }).tools.map((t) => t.name);
     expect(tools(asksForCollection(REQUEST))).toContain('define_collection');
     expect(tools(false)).not.toContain('define_collection');
@@ -148,7 +159,7 @@ describe('a request for a blog (#1423)', () => {
     ['a native model', undefined],
     ['a grammar-constrained model', 'constrained-json' as const]
   ])('tells %s on the whole site that a blog is the posts collection, never article pages', async (_, toolCalling) => {
-    const { adapter } = await run(blank(), REQUEST, { scope: 'site' }, { toolCalling, ...asksForCollections(toolCalling) });
+    const { adapter } = await run(blank(), REQUEST, { scope: 'site' }, { toolCalling, ...asksForCollections(toolCalling, blank()) });
     if (toolCalling) expect(adapter.requests[0].tools.map((t) => t.name)).not.toContain('define_collection');
     const req = adapter.requests[toolCalling ? 1 : 0];
     expect(req.tools.map((t) => t.name)).toContain('define_collection');
@@ -298,7 +309,8 @@ describe('a request for news or announcements (#2318)', () => {
       capabilities: small,
       codeEnabled: false,
       definitionOps: false,
-      collectionRequest: asksForCollection(NEWS)
+      collectionSchemaRequest: asksForCollection(NEWS),
+      collectionEntriesRequest: asksForCollection(NEWS)
     }).tools.map((t) => t.name);
     expect(tools).toContain('define_collection');
     expect(tools).toContain('upsert_collection_entry');
@@ -309,7 +321,7 @@ describe('a request for news or announcements (#2318)', () => {
     ['a grammar-constrained model', 'constrained-json' as const]
   ])('tells %s that news and announcements are posts, never pages, and offers no article starter', async (_, toolCalling) => {
     for (const start of [blank(), withPosts(blank())]) {
-      const { adapter } = await run(start, NEWS, { scope: 'site' }, { toolCalling, ...asksForCollections(toolCalling) });
+      const { adapter } = await run(start, NEWS, { scope: 'site' }, { toolCalling, ...asksForCollections(toolCalling, start) });
       const req = adapter.requests[toolCalling ? 1 : 0];
       expect(req.system).toMatch(/^(?=[^\n]*\bnews\b)(?=[^\n]*announcements?)(?=[^\n]*"posts")(?=[^\n]*never[^\n]*pages)[^\n]*$/im);
       expect(toolText(req, 'upsert_page_with_sections')).toMatch(/news[^\n]*entries of the "posts" collection/i);

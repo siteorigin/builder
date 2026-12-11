@@ -58,7 +58,23 @@ describe('the page and redirect tools a small model is offered', () => {
   it('are offered to a small model’s whole-site run alone, closed and plain for its grammar', () => {
     const state = createStarterState('business', 'Riverside Studio', false);
     const names = (r: ReturnType<typeof toolsForRun>) => r.tools.map((t) => t.name);
-    const small = toolsForRun({ state, selection: null, capabilities: constrained, codeEnabled: false, definitionOps: false });
+    // Each only once the run opens its group (#5496): page_manage for the pages, seo for the redirects.
+    const closed = toolsForRun({ state, selection: null, capabilities: constrained, codeEnabled: false, definitionOps: false });
+    for (const n of ['delete_page', 'manage_pages', 'manage_redirects']) expect(names(closed), n).not.toContain(n);
+    const pagesOnly = names(
+      toolsForRun({ state, selection: null, capabilities: constrained, codeEnabled: false, definitionOps: false, pageManageRequest: true })
+    );
+    expect(pagesOnly).toEqual(expect.arrayContaining(['delete_page', 'manage_pages']));
+    expect(pagesOnly).not.toContain('manage_redirects');
+    const small = toolsForRun({
+      state,
+      selection: null,
+      capabilities: constrained,
+      codeEnabled: false,
+      definitionOps: false,
+      pageManageRequest: true,
+      seoRequest: true
+    });
     expect([small.mode, small.focused]).toEqual(['site', true]);
     expect(names(small)).toEqual(expect.arrayContaining(['delete_page', 'manage_pages', 'manage_redirects']));
     expect(names(small)).not.toContain('apply_operations');
@@ -71,7 +87,9 @@ describe('the page and redirect tools a small model is offered', () => {
         capabilities: constrained,
         codeEnabled: false,
         definitionOps: false,
-        page: { route: '/about/' }
+        page: { route: '/about/' },
+        pageManageRequest: true,
+        seoRequest: true
       })
     ]) {
       expect(names(other)).not.toContain('delete_page');
@@ -94,7 +112,22 @@ describe('the page and redirect tools a small model is offered', () => {
       update_site_seo: ['favicon', 'search'],
       upsert_page_with_sections: ['showHeader', 'showFooter', 'searchHidden', 'preferStaticHtml']
     };
-    const small = toolsForRun({ state, selection: null, capabilities: constrained, codeEnabled: false, definitionOps: false });
+    // A small model's site run sets them once it opens brand and seo (#5496), and is offered neither tool before.
+    const closed = toolsForRun({ state, selection: null, capabilities: constrained, codeEnabled: false, definitionOps: false });
+    for (const name of ['update_site_brand', 'update_site_seo', 'update_page_seo'])
+      expect(
+        closed.tools.map((t) => t.name),
+        name
+      ).not.toContain(name);
+    const small = toolsForRun({
+      state,
+      selection: null,
+      capabilities: constrained,
+      codeEnabled: false,
+      definitionOps: false,
+      brandRequest: true,
+      seoRequest: true
+    });
     // A large model sends them as operations, so its window keeps the room for reads.
     const large = toolsForRun({ state, selection: null, capabilities: native, codeEnabled: true, definitionOps: true });
     expect([small.focused, large.focused]).toEqual([true, false]);
@@ -112,9 +145,14 @@ describe('the page and redirect tools a small model is offered', () => {
     const offered = (s: ProjectState) =>
       Object.keys(
         (
-          toolsForRun({ state: s, selection: null, capabilities: constrained, codeEnabled: false, definitionOps: false }).tools.find(
-            (t) => t.name === 'update_site_brand'
-          )!.parameters as { properties: Record<string, unknown> }
+          toolsForRun({
+            state: s,
+            selection: null,
+            capabilities: constrained,
+            codeEnabled: false,
+            definitionOps: false,
+            brandRequest: true
+          }).tools.find((t) => t.name === 'update_site_brand')!.parameters as { properties: Record<string, unknown> }
         ).properties
       ).includes('languageSelector');
     // A single-language site has no page it would show on, so its window keeps the room.

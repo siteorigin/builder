@@ -387,7 +387,10 @@ describe('audit_seo', () => {
       const label = `${capabilities.toolCalling} ${capabilities.contextWindowTokens}`;
       expect(names(toolsForRun({ ...base, ask: true })), label).toContain('audit_seo');
       expect(names(toolsForRun({ ...base, ask: true, selection })), label).toContain('audit_seo');
-      expect(names(toolsForRun(base)), label).toContain('audit_seo');
+      // A small model's whole-site run has it once it opens seo (#5496); a larger model's always.
+      expect(names(toolsForRun({ ...base, seoRequest: true })), label).toContain('audit_seo');
+      if (capabilities.contextWindowTokens < FOCUSED_WINDOW_TOKENS) expect(names(toolsForRun(base)), label).not.toContain('audit_seo');
+      else expect(names(toolsForRun(base)), label).toContain('audit_seo');
       expect(names(toolsForRun({ ...base, page: { route: '/' } })), label).toContain('audit_seo');
       expect(names(toolsForRun({ ...base, definition: true })), label).toContain('audit_seo');
       expect(names(toolsForRun({ ...base, codeEnabled: true, ask: true })), label).toContain('audit_seo');
@@ -397,7 +400,11 @@ describe('audit_seo', () => {
         expect(names(toolsForRun({ ...base, definitionTarget: { definitionId: def.id } })), label).not.toContain('audit_seo');
         expect(names(toolsForRun({ ...base, task: 'component' })), label).not.toContain('audit_seo');
       }
-      for (const run of [toolsForRun({ ...base, ask: true }), toolsForRun(base), toolsForRun({ ...base, page: { route: '/' } })]) {
+      for (const run of [
+        toolsForRun({ ...base, ask: true }),
+        toolsForRun({ ...base, seoRequest: true }),
+        toolsForRun({ ...base, page: { route: '/' } })
+      ]) {
         const tool = run.tools.find((t) => t.name === 'audit_seo')!;
         expect(findForbiddenShapes(toStrictSchema(tool.parameters)), label).toEqual([]);
         expect(tool.parameters).toMatchObject({
