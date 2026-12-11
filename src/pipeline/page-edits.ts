@@ -218,6 +218,12 @@ export function pageRemove(state: ProjectState, op: Op<'page.remove'>): OpResult
     delete marks[page.id];
     if (!Object.keys(marks).length) delete state.manifest.starterPages;
   }
+  // So do the marks of its sections and search settings (#5507).
+  const parts = state.manifest.starterParts;
+  if (parts && typeof parts === 'object') {
+    for (const key of Object.keys(parts)) if (key === `seo:${page.id}` || key.startsWith(`section:${page.id}:`)) delete parts[key];
+    if (!Object.keys(parts).length) delete state.manifest.starterParts;
+  }
   // The blank Home stands where the removed Home stood in the list.
   state.site.pageOrder = state.site.pageOrder.flatMap((id) => (id !== page.id ? [id] : blank ? [blank.id] : []));
   // Where each removed card was, for the change summary: what this removal did, not what the batch started with.

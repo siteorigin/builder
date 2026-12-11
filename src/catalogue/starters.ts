@@ -7,6 +7,7 @@ import { sha256Hex } from '@shared/sha256';
 import { defaultTheme, findTheme, getTheme, NO_THEME, themeLockEntry, siteTheme } from './index';
 import { startersFor, type StarterId } from './starter-options';
 import { canonicalJson, starterSiteMark } from './starter-mark';
+import { starterPartMarks } from '@shared/starter-parts';
 import { applyVariation, notePlacements, sampleAssetId } from '@engine/theme-content';
 import { buildKit, findKit, provisionalSamples } from '@pipeline/site-kits';
 import { canonicalRich } from './dsl';
@@ -232,6 +233,8 @@ export function createStarterState(
   s.manifest.starterKit = { theme: pack.id, kit: kit.id };
   buildKit(s, pack, kit, { siteName, withSampleImages, variation });
   markStarterPages(s);
+  // Each part as the kit made it, so Personalize with AI knows which still hold only the kit's words (#5507).
+  s.manifest.starterParts = starterPartMarks(s);
   s.manifest.starterSite = starterSiteMark(s);
   return s;
 }

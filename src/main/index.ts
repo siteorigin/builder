@@ -1554,7 +1554,11 @@ const refreshAutoAlt = () => void autoAlt.refresh().catch(() => undefined);
  */
 const bundledModel = createBundledModel();
 bundledModel.subscribe((status) => controller.send('ai:bundledModel', status));
-const personalizer = createPersonalizer({ model: bundledModel, aiOn: async () => !(await aiFeaturesOff()) });
+const personalizer = createPersonalizer({
+  model: bundledModel,
+  aiOn: async () => !(await aiFeaturesOff()),
+  progress: (p) => controller.send('ai:personalizeProgress', p)
+});
 /** The designs New project's gallery offers now are read from: the theme catalogue's view and the themes installed. */
 const startupDesigns = async () => ({ view: await themeCatalogueService().view(), installed: installedCatalogue().packs });
 

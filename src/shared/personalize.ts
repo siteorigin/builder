@@ -1,5 +1,6 @@
 import type { EditOperation } from './ops';
 import type { GraphNode, LinkValue, ProjectState } from './types';
+import { isUntouchedStarterPart, type StarterPart } from './starter-parts';
 
 /**
  * Personalize with AI (#4996): a quick brief on a new starter, answered by the model bundled with the app on this
@@ -56,11 +57,76 @@ export interface PersonalizeBrief {
   next: string;
 }
 
+/**
+ * What a draft rewrites (#5507). `hero`: the home page's opening alone. `site`: every section, page's search settings
+ * and shared header and footer the kit made that still holds only the kit's words.
+ */
+export type PersonalizeScope = 'hero' | 'site';
+
 /** A request for a draft: for the opening `opening`, of the project at `revision`. */
 export interface PersonalizeRequest extends PersonalizeBrief {
   requestId: string;
   opening: string;
   revision: number;
+  /** The home page's opening when not given. */
+  scope?: PersonalizeScope;
+}
+
+/** How far a whole-site draft has got: the parts of the site drafted so far, of `total`. */
+export interface PersonalizeProgress {
+  requestId: string;
+  done: number;
+  total: number;
+}
+
+/** The business's own contact details, given with a whole-site draft: never sent to the model, set in Site details. */
+export interface PersonalizeContact {
+  email?: string;
+  phone?: string;
+  address?: string;
+}
+
+/** One piece of a section's words a whole-site draft rewrote: a property, or one field of a list item. */
+export interface SiteFieldDraft {
+  prop: string;
+  itemId?: string;
+  field?: string;
+  /** Text, or a rich text's paragraphs. */
+  value: string | string[];
+}
+
+/** A section, or the shared header or footer, with the words a whole-site draft wrote for it. */
+export interface SiteSectionDraft {
+  part: Extract<StarterPart, { kind: 'section' | 'shell' }>;
+  /** The placement the words are written into. */
+  nodeId: string;
+  fields: SiteFieldDraft[];
+}
+
+/** A page's search title and description, as a whole-site draft wrote them. */
+export interface SiteSeoDraft {
+  pageId: string;
+  seoTitle?: string;
+  description?: string;
+}
+
+/**
+ * Why parts of the site were left as they are: `edited`, changed since the kit made them, so the author's own; `details`,
+ * a section whose words are facts only the author has (testimonials, team members, figures, questions and answers);
+ * `failed`, the model's words for it couldn't be used.
+ */
+export interface SiteSkips {
+  edited: number;
+  details: number;
+  failed: number;
+}
+
+/** A whole-site draft: what it wrote, for the site under the name it was written with, and what it left. */
+export interface SiteDraft {
+  name: string;
+  sections: SiteSectionDraft[];
+  seo: SiteSeoDraft[];
+  skipped: SiteSkips;
 }
 
 /**
@@ -70,6 +136,7 @@ export interface PersonalizeRequest extends PersonalizeBrief {
  */
 export type PersonalizeResult =
   | { ok: true; draft: PersonalizeDraft; target: PersonalizeTarget; revision: number }
+  | { ok: true; site: SiteDraft; revision: number }
   | { ok: false; reason: 'unavailable' | 'changed' | 'invalid' | 'cancelled' | 'failed'; message: string };
 
 /** What a project keeps of its card, in its workspace state (never in the site). */
@@ -81,7 +148,14 @@ export interface PersonalizeRecord {
   next?: string;
   /** A draft was written with them: the card isn't offered again on reopening, though the answers stay for its Undo. */
   drafted?: boolean;
+  /** The contact details given for a whole-site draft, kept for a retry. */
+  email?: string;
+  phone?: string;
+  address?: string;
 }
+
+/** How long each contact detail the card takes may be, in characters. */
+export const PERSONALIZE_CONTACT_MAX = 200;
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
@@ -94,6 +168,8 @@ export function readPersonalizeRecord(v: unknown): PersonalizeRecord | null {
   if (r.drafted === true) out.drafted = true;
   if (typeof r.doing === 'string') out.doing = r.doing.slice(0, PERSONALIZE_ANSWER_MAX);
   if (typeof r.next === 'string') out.next = r.next.slice(0, PERSONALIZE_ANSWER_MAX);
+  for (const k of ['email', 'phone', 'address'] as const)
+    if (typeof r[k] === 'string') out[k] = (r[k] as string).slice(0, PERSONALIZE_CONTACT_MAX);
   return out;
 }
 
@@ -114,7 +190,7 @@ function shownLink(state: ProjectState, node: Extract<GraphNode, { kind: 'instan
 }
 
 /** Where a link leads, in words a model can write a button for. */
-function linkWords(state: ProjectState, link: LinkValue): string {
+export function linkWords(state: ProjectState, link: LinkValue): string {
   const t = link.target;
   switch (link.type) {
     case 'page': {
@@ -170,7 +246,7 @@ export function personalizeLanguage(state: ProjectState, pageId: string): string
 }
 
 /** Text a field can take: one line, its spacing evened out, and any quotes the model wrapped it in taken off. */
-function cleanField(v: unknown): string {
+export function cleanField(v: unknown): string {
   return str(v)
     .replace(/\s+/g, ' ')
     .trim()
@@ -181,21 +257,29 @@ function cleanField(v: unknown): string {
 const THINK_END = '</think>';
 
 /**
- * The draft in a model's reply, checked: after any finished thinking, the reply is one JSON object (in a code fence or
- * not) with every field the target writes, each one line of text within its limit; the eyebrow may be left out. A
- * string says why the reply can't be used.
+ * The JSON object a model's reply answers with, after any finished thinking (in a code fence or not); a string says
+ * why the reply can't be used.
  */
-export function readPersonalizeDraft(reply: string, target: PersonalizeTarget): PersonalizeDraft | string {
+export function readReplyObject(reply: string): Record<string, unknown> | string {
   // A reply that is just the answer is read as it is, so a tag inside the answer's own words is left alone. Otherwise
   // thinking comes first (its opening tag may have been in the prompt), and the answer is what follows it.
   const whole = readObject(reply.trim());
-  if (typeof whole !== 'string') return fieldsOf(whole, target);
+  if (typeof whole !== 'string') return whole;
   const thought = reply.indexOf(THINK_END);
   if (thought < 0) return reply.trim().startsWith('<think>') ? 'The reply ended before its answer.' : whole;
   const after = reply.slice(thought + THINK_END.length).trim();
   // Thinking that never finished: whatever it drafted along the way is not the answer.
   if (after.startsWith('<think>')) return 'The reply ended before its answer.';
-  const answer = readObject(after);
+  return readObject(after);
+}
+
+/**
+ * The draft in a model's reply, checked: after any finished thinking, the reply is one JSON object (in a code fence or
+ * not) with every field the target writes, each one line of text within its limit; the eyebrow may be left out. A
+ * string says why the reply can't be used.
+ */
+export function readPersonalizeDraft(reply: string, target: PersonalizeTarget): PersonalizeDraft | string {
+  const answer = readReplyObject(reply);
   return typeof answer === 'string' ? answer : fieldsOf(answer, target);
 }
 
@@ -244,4 +328,129 @@ export function personalizeOps(target: PersonalizeTarget, draft: PersonalizeDraf
 export function sameTarget(a: PersonalizeTarget, b: PersonalizeTarget | undefined): boolean {
   if (!b || a.pageId !== b.pageId || a.nodeId !== b.nodeId) return false;
   return PERSONALIZE_FIELDS.every((f) => a.current[f] === b.current[f]);
+}
+
+// ---------------------------------------------------------------------------
+// The whole site (#5507)
+// ---------------------------------------------------------------------------
+
+const ownerOf = (part: SiteSectionDraft['part']) =>
+  part.kind === 'shell' ? ({ kind: 'shell', id: part.part } as const) : ({ kind: 'page', id: part.pageId } as const);
+
+/** A rich text's paragraphs, as the blocks it stores. */
+const paragraphs = (lines: string[]) => lines.map((text) => ({ type: 'p', spans: [{ text }] }));
+
+/** What a whole-site draft changed, as its summary says it. */
+export interface SiteSummary {
+  /** Sections rewritten on each page, by its title, in the site's order. */
+  pages: Array<{ title: string; sections: number }>;
+  header: boolean;
+  footer: boolean;
+  /** Pages whose search title or description was written. */
+  seo: number;
+  contact: boolean;
+  skipped: SiteSkips;
+}
+
+/**
+ * The edit that writes a whole-site draft into the project as it is now (`state`): one batch, one Undo. Each part is
+ * written only while it is still exactly as the kit made it, so an author's edit made while the draft was written keeps
+ * that part theirs; the contact details given are set in Site details, which carries them to every place still showing
+ * the sample ones. Null when the site has been renamed meanwhile (the words name it as it was called).
+ */
+export function personalizeSitePlan(
+  state: ProjectState,
+  draft: SiteDraft,
+  contact: PersonalizeContact = {}
+): { operations: EditOperation[]; summary: SiteSummary } | null {
+  if (state.site.name !== draft.name) return null;
+  const operations: EditOperation[] = [];
+  const skipped = { ...draft.skipped };
+  const byPage = new Map<string, number>();
+  let header = false;
+  let footer = false;
+  for (const d of draft.sections) {
+    if (!d.fields.length) continue;
+    if (!isUntouchedStarterPart(state, d.part)) {
+      skipped.edited++;
+      continue;
+    }
+    const owner = ownerOf(d.part);
+    for (const f of d.fields)
+      operations.push({
+        type: 'instance.setProp',
+        owner,
+        nodeId: d.nodeId,
+        prop: f.prop,
+        ...(f.itemId !== undefined ? { itemId: f.itemId } : {}),
+        ...(f.field !== undefined ? { field: f.field } : {}),
+        value: Array.isArray(f.value) ? paragraphs(f.value) : f.value
+      });
+    if (d.part.kind === 'shell') {
+      if (d.part.part === 'header') header = true;
+      else footer = true;
+    } else byPage.set(d.part.pageId, (byPage.get(d.part.pageId) ?? 0) + 1);
+  }
+  let seo = 0;
+  for (const d of draft.seo) {
+    if (d.seoTitle === undefined && d.description === undefined) continue;
+    if (!isUntouchedStarterPart(state, { kind: 'seo', pageId: d.pageId })) continue;
+    operations.push({
+      type: 'page.update',
+      pageId: d.pageId,
+      ...(d.seoTitle !== undefined ? { seoTitle: d.seoTitle } : {}),
+      ...(d.description !== undefined ? { description: d.description } : {})
+    });
+    seo++;
+  }
+  const identity = contactIdentity(contact);
+  if (identity) operations.push({ type: 'site.update', identity });
+  const pages = state.site.pageOrder.flatMap((id) =>
+    byPage.has(id) && Object.hasOwn(state.pages, id) ? [{ title: state.pages[id].title, sections: byPage.get(id)! }] : []
+  );
+  return { operations, summary: { pages, header, footer, seo, contact: !!identity, skipped } };
+}
+
+/** The contact details given, as Site details takes them; null when none was. */
+export function contactIdentity(contact: PersonalizeContact): { email?: string; telephone?: string; address?: string } | null {
+  const email = contact.email?.trim();
+  const telephone = contact.phone?.trim();
+  const address = contact.address?.replace(/\s+/g, ' ').trim();
+  if (!email && !telephone && !address) return null;
+  return { ...(email ? { email } : {}), ...(telephone ? { telephone } : {}), ...(address ? { address } : {}) };
+}
+
+const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** "A, B and C". */
+const inWords = (items: string[]) => (items.length < 2 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
+
+/**
+ * What a whole-site draft did, in a sentence or two: the sections it rewrote and where, the header and footer, the
+ * search settings and the contact details; then what it left as it was, and why.
+ */
+export function siteSummaryText(summary: SiteSummary): string {
+  const sections = summary.pages.reduce((n, p) => n + p.sections, 0);
+  const done: string[] = [];
+  if (sections)
+    done.push(
+      summary.pages.length === 1
+        ? `${count(sections, 'section')} on ${summary.pages[0].title}`
+        : `${count(sections, 'section')} on ${summary.pages.length} pages`
+    );
+  if (summary.header && summary.footer) done.push('the header and footer');
+  else if (summary.header) done.push('the header');
+  else if (summary.footer) done.push('the footer');
+  if (summary.seo) done.push(`${summary.seo === 1 ? 'one page’s' : `${summary.seo} pages’`} search title and description`);
+  const said: string[] = [];
+  if (done.length) said.push(`Rewrote ${inWords(done)}.`);
+  if (summary.contact) said.push('Your contact details are set in Site details.');
+  const { edited, details, failed } = summary.skipped;
+  const left: string[] = [];
+  if (edited) left.push(`${count(edited, 'part')} you had already changed`);
+  if (details)
+    left.push(`${count(details, 'section')} that need${details === 1 ? 's' : ''} your own details, such as testimonials or team members`);
+  if (failed) left.push(`${count(failed, 'part')} the AI couldn’t write`);
+  if (left.length) said.push(`Left as ${left.length === 1 && edited + details + failed === 1 ? 'it was' : 'they were'}: ${inWords(left)}.`);
+  return said.join(' ') || 'Nothing needed rewriting.';
 }

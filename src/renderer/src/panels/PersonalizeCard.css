@@ -5,8 +5,9 @@
   .personalize {
     display: contents;
   }
-  /* A long site name wraps rather than running into Start. */
-  .personalize-offer .canvas-notice-more {
+  /* A long site name wraps rather than running into Start, and a whole-site draft's summary is read in full. */
+  .personalize-offer .canvas-notice-more,
+  .personalize-done .canvas-notice-more {
     white-space: normal;
     overflow-wrap: anywhere;
   }
@@ -88,7 +89,28 @@
   }
   .personalize-actions {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
     gap: 6px;
+  }
+  /* The optional contact details (#5507), folded away until asked for. */
+  .personalize-contact {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .personalize-contact > summary {
+    cursor: pointer;
+    font-weight: 500;
+  }
+  .personalize-contact[open] > summary {
+    margin-bottom: 4px;
+  }
+  .personalize-contact .personalize-question + .personalize-question {
+    margin-top: 6px;
+  }
+  .personalize-note {
+    margin: 0 0 4px;
+    color: var(--text-2);
   }
 }

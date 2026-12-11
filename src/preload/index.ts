@@ -49,6 +49,7 @@ const ALLOWED_EVENTS = new Set([
   'ai:event',
   'ai:followSite',
   'ai:bundledModel',
+  'ai:personalizeProgress',
   'ai:startupChat',
   'appearance',
   'locale',

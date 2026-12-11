@@ -4,10 +4,13 @@ import {
   PERSONALIZE_ANSWER_MAX,
   personalizeLanguage,
   personalizeTarget,
+  type PersonalizeProgress,
   type PersonalizeRequest,
-  type PersonalizeResult
+  type PersonalizeResult,
+  type SiteDraft
 } from '@shared/personalize';
-import { draftPersonalization } from '@agent/personalize';
+import { askSite, draftPersonalization, readSiteSection, readSiteSeo, siteSectionPrompt, siteSeoPrompt } from '@agent/personalize';
+import { planSitePersonalization } from '@pipeline/personalize-site';
 import type { BundledModel } from './bundled-model';
 
 /**
@@ -27,12 +30,15 @@ export interface PersonalizerDeps {
   model: BundledModel;
   /** Whether AI features are on now. */
   aiOn(): boolean | Promise<boolean>;
+  /** How far a whole-site draft has got, after each part of the site it drafts. */
+  progress?(p: PersonalizeProgress): void;
 }
 
 const UNAVAILABLE = 'The AI model on this computer isn’t ready, so nothing was sent. Your answers are kept: try again once it is.';
 const LOST = 'The AI model on this computer stopped before it finished. Your answers are kept: try again once it is ready.';
 const CHANGED = 'The home page changed while the draft was written, so nothing was changed. Try again.';
 const CLOSED = 'The project was closed before the draft was written.';
+const NOTHING = 'Nothing on the site still has only the starter’s words, so there is nothing to rewrite.';
 
 export type Personalizer = ReturnType<typeof createPersonalizer>;
 
@@ -61,6 +67,7 @@ export function createPersonalizer(deps: PersonalizerDeps) {
     if (running.has(request.requestId)) return { ok: false, reason: 'failed', message: 'That draft is already being written.' };
     if (session.readOnly) return { ok: false, reason: 'failed', message: 'This project is open read-only.' };
     if (session.revision !== request.revision) return { ok: false, reason: 'changed', message: CHANGED };
+    if (request.scope === 'site') return draftSite(session, request, { doing, next }, current);
     // The starter's own eyebrow is rewritten too, only while the site is exactly as the starter made it.
     const target = personalizeTarget(session.state, { eyebrow: isUntouchedStarterSite(session.state) });
     if (!target)
@@ -107,6 +114,95 @@ export function createPersonalizer(deps: PersonalizerDeps) {
       // Read again: the editor checks it once more when it writes, against the revision named here.
       if (session.revision !== request.revision) return { ok: false, reason: 'changed', message: CHANGED };
       return { ok: true, draft: result.draft, target, revision: request.revision };
+    } finally {
+      if (running.get(request.requestId) === entry) running.delete(request.requestId);
+    }
+  }
+
+  /**
+   * A whole-site draft (#5507): each part of the site still as its kit made it, one request at a time, then each page's
+   * search settings with what its sections say once rewritten. A part whose reply can't be used is left as it is and
+   * counted; the model stopping, Cancel or the project closing ends the whole draft. Unlike the home page's opening, it
+   * is not held to the revision it was asked at: it takes a while, the author may keep editing meanwhile, and the editor
+   * writes only the parts still as the kit made them when it arrives.
+   */
+  async function draftSite(
+    session: PersonalizeSession,
+    request: PersonalizeRequest,
+    brief: { doing: string; next: string },
+    current: () => boolean
+  ): Promise<PersonalizeResult> {
+    const plan = planSitePersonalization(session.state);
+    if (!plan.jobs.length && !plan.seo.length) return { ok: false, reason: 'changed', message: NOTHING };
+    const input = { name: session.state.site.name, brief };
+    const ctl = new AbortController();
+    const entry = { ctl, opened: false };
+    running.set(request.requestId, entry);
+    const cancelled = (): PersonalizeResult => ({ ok: false, reason: 'cancelled', message: current() ? 'Canceled' : CLOSED });
+    try {
+      if (!(await deps.aiOn())) return { ok: false, reason: 'unavailable', message: 'AI features are off.' };
+      if (ctl.signal.aborted || !current()) return cancelled();
+      let opened: ReturnType<BundledModel['open']>;
+      try {
+        opened = deps.model.open();
+      } catch {
+        opened = null;
+      }
+      if (!opened) return { ok: false, reason: 'unavailable', message: UNAVAILABLE };
+      entry.opened = true;
+      const model = opened;
+      const total = plan.jobs.length + plan.seo.length;
+      let done = 0;
+      let lastProblem = '';
+      const site: SiteDraft = { name: input.name, sections: [], seo: [], skipped: { ...plan.skipped } };
+      // One request, answered; null when the whole draft ends (the model stopped, Cancel, the project closed).
+      const ask = async <T>(prompt: string, read: (parsed: Record<string, unknown>) => T): Promise<{ value?: T } | null> => {
+        let r: Awaited<ReturnType<typeof askSite<T>>>;
+        try {
+          r = await askSite(model.adapter, model.model, prompt, read, ctl.signal, current);
+        } catch (e) {
+          r = { ok: false, reason: 'failed', message: e instanceof Error ? e.message : String(e) };
+        }
+        if (deps.model.generation() !== model.generation || deps.model.status().state !== 'ready') return null;
+        if (ctl.signal.aborted || !current() || (!r.ok && r.reason === 'cancelled')) return null;
+        done++;
+        deps.progress?.({ requestId: request.requestId, done, total });
+        if (r.ok) return { value: r.value };
+        lastProblem = r.message;
+        return {};
+      };
+      const stopped = (): PersonalizeResult =>
+        deps.model.generation() !== model.generation || deps.model.status().state !== 'ready'
+          ? { ok: false, reason: 'unavailable', message: LOST }
+          : cancelled();
+      // What each page's sections are headed once rewritten, for its search settings.
+      const headings = new Map<string, string[]>();
+      for (const job of plan.jobs) {
+        const got = await ask(siteSectionPrompt(input, job), (parsed) => readSiteSection(parsed, job, input));
+        if (!got) return stopped();
+        if (!got.value) {
+          site.skipped.failed++;
+          continue;
+        }
+        if (got.value.length) site.sections.push({ part: job.part, nodeId: job.nodeId, fields: got.value });
+        if (job.part.kind === 'section') {
+          const heading = job.fields.find((f) => f.prop === 'heading' && f.itemId === undefined);
+          const now = got.value.find((f) => f.prop === 'heading' && f.itemId === undefined)?.value ?? heading?.current;
+          if (typeof now === 'string') headings.set(job.part.pageId, [...(headings.get(job.part.pageId) ?? []), now]);
+        }
+      }
+      for (const job of plan.seo) {
+        const got = await ask(siteSeoPrompt(input, job, headings.get(job.pageId) ?? []), (parsed) => readSiteSeo(parsed, job, input));
+        if (!got) return stopped();
+        if (got.value && (got.value.seoTitle !== undefined || got.value.description !== undefined))
+          site.seo.push({ pageId: job.pageId, ...got.value });
+      }
+      if (deps.model.generation() !== model.generation || deps.model.status().state !== 'ready') return stopped();
+      if (ctl.signal.aborted || !current()) return cancelled();
+      // Every request failed: nothing the model wrote could be used, and why is said.
+      if (!site.sections.length && !site.seo.length && site.skipped.failed)
+        return { ok: false, reason: 'invalid', message: lastProblem || 'The model’s replies could not be used.' };
+      return { ok: true, site, revision: request.revision };
     } finally {
       if (running.get(request.requestId) === entry) running.delete(request.requestId);
     }
