@@ -13,6 +13,7 @@ import { VARIATION_STALE, type VariationReview } from '@shared/variation-adopt';
 import { createStarterState } from '@catalogue/starters';
 import { ProjectSession } from '../../src/main/project/session';
 import type { BranchState, HistoryFile } from '../../src/main/project/session-types';
+import { usableDesignStates } from '../../src/main/project/design-state';
 import { readProject } from '../../src/main/project/documents';
 import {
   CANVAS_ELSEWHERE,
@@ -498,6 +499,19 @@ describe('choosing changes made since two branches started (#5437)', () => {
     expect(commonBase(history(), 'c_h', 'c_b')).toBe(heads(dir).c_h.base);
     await edit(s, 'c_b', [{ type: 'token.set', tokenId: 'color.text', value: '#333333' }]);
     expect(commonBase(history(), 'c_h', 'c_a')).toBe(heads(dir).c_b.base);
+    // An export while c_b is open records what was published, not a change to its design: a fork after it is c_b's still.
+    await checkout(s, 'c_b');
+    expect(await s.recordPublished(s.state)).toBeNull();
+    chatFile(dir, 'c_p');
+    await s.forkRecord(await s.forkStart('c_b'), 'c_b', 'c_p', null, null);
+    expect(heads(dir).c_p).toMatchObject({ parent: 'c_b', fromHead: true });
+    expect(commonBase(history(), 'c_p', 'c_a')).toBe(heads(dir).c_b.base);
+    // Variations tried from c_b's latest reply start at its head too.
+    chatFile(dir, 'c_v');
+    const seed = await s.variationSeed('c_b', 'run_try');
+    await s.forkRecord(seed, 'c_b', 'c_v', { runId: 'run_try' }, null);
+    expect(heads(dir).c_v).toMatchObject({ parent: 'c_b', fromHead: true });
+    expect(commonBase(history(), 'c_v', 'c_a')).toBe(heads(dir).c_b.base);
     await checkout(s, 'c_a');
     const fromEdited = await review(s, 'c_h');
     expect(fromEdited.sides?.tokens).toMatchObject({
@@ -521,7 +535,7 @@ describe('choosing changes made since two branches started (#5437)', () => {
     const h = (c: object): HistoryFile =>
       ({
         branches: { c_a: { base: null, head: 'r_a' }, c_b: { base: 'r_1', head: 'r_2', parent: 'c_a' }, c_c: c as BranchState }
-      }) as HistoryFile;
+      }) as unknown as HistoryFile;
     expect(commonBase(h({ base: 'r_0', head: 'r_3', parent: 'c_b' }), 'c_c', 'c_a')).toBeNull();
     expect(commonBase(h({ base: 'r_0', head: 'r_3', parent: 'c_b' }), 'c_a', 'c_c')).toBeNull();
     // Forked at c_b's head, or at c_b's base before c_b changed anything: from where c_b was forked.
@@ -529,6 +543,35 @@ describe('choosing changes made since two branches started (#5437)', () => {
     expect(commonBase(h({ base: 'r_1', head: 'r_3', parent: 'c_b' }), 'c_c', 'c_a')).toBe('r_1');
     // With c_b, from where c_c was forked, whichever.
     expect(commonBase(h({ base: 'r_0', head: 'r_3', parent: 'c_b' }), 'c_c', 'c_b')).toBe('r_0');
+    // Down a longer chain, and across two lines from one conversation at the same design (and not at another).
+    const long = {
+      branches: {
+        c_a: { base: null, head: 'r_a' },
+        c_b: { base: 'r_1', head: 'r_2', parent: 'c_a' },
+        c_c: { base: 'r_2', head: 'r_4', parent: 'c_b', fromHead: true },
+        c_d: { base: 'r_4', head: 'r_5', parent: 'c_c', fromHead: true },
+        c_e: { base: 'r_1', head: 'r_6', parent: 'c_a' },
+        c_f: { base: 'r_7', head: 'r_8', parent: 'c_a' }
+      }
+    } as unknown as HistoryFile;
+    expect(commonBase(long, 'c_d', 'c_a')).toBe('r_1');
+    expect(commonBase(long, 'c_d', 'c_b')).toBe('r_2');
+    expect(commonBase(long, 'c_d', 'c_e')).toBe('r_1');
+    expect(commonBase(long, 'c_e', 'c_d')).toBe('r_1');
+    expect(commonBase(long, 'c_d', 'c_f')).toBeNull();
+    // Kept as read back only with a parent, and only as true.
+    const ref = (c: string) => c.repeat(64);
+    const read = usableDesignStates({
+      branches: {
+        c_a: { base: null, head: ref('a') },
+        c_b: { base: ref('b'), head: ref('b'), parent: 'c_a', fromHead: true },
+        c_c: { base: ref('c'), head: ref('c'), fromHead: true },
+        c_d: { base: ref('d'), head: ref('d'), parent: 'c_a', fromHead: 'yes' }
+      }
+    } as unknown as HistoryFile).branches!;
+    expect(read.c_b).toEqual({ base: ref('b'), head: ref('b'), parent: 'c_a', fromHead: true });
+    expect(read.c_c).toEqual({ base: ref('c'), head: ref('c') });
+    expect(read.c_d).toEqual({ base: ref('d'), head: ref('d'), parent: 'c_a' });
   });
 
   it('compares directly when the design both started from can’t be read', async () => {
@@ -560,7 +603,7 @@ describe('choosing changes made since two branches started (#5437)', () => {
     const refused = await s.checkVariation(r.stamp, { tokens: ['color.accent'] }, 'Bold');
     expect(refused.ok).toBe(false);
     expect(refused.message).toMatch(
-      /^What was picked needs the “[^”]+” style as “Bold” has it, which would undo a change made to it here since the two branched\./
+      /^What was picked needs the “[^”]+” style as “Bold” has it, which would undo a change made to it here since the two branched\. Tick “[^”]+” as well to take it anyway, or leave out what needs it\.$/
     );
     expect(await s.adoptVariation(r.stamp, { tokens: ['color.accent'] }, 'Bold')).toMatchObject({ ok: false });
     expect(s.revision).toBe(before);
@@ -568,6 +611,28 @@ describe('choosing changes made since two branches started (#5437)', () => {
     // Ticked as well, it is the author's choice.
     expect(await s.adoptVariation(r.stamp, { tokens: ['color.accent', 'color.surface'] }, 'Bold')).toMatchObject({ ok: true });
     expect(s.state.tokens.overrides['color.accent']).toEqual({ token: 'color.surface' });
+  });
+
+  it('offers a style whose dark colour only was changed here while the dark palette was off, to tick with what needs it', async () => {
+    const { dir, s } = await variations();
+    // Both start with a dark palette; c_x's accent follows its surface; c_a gave the surface another dark colour, then
+    // turned its dark palette off. c_x still shows one, so the list compares dark colours and offers the surface.
+    await edit(s, 'c_a', [{ type: 'token.setColorScheme', mode: 'system' }]);
+    await checkout(s, 'c_a');
+    chatFile(dir, 'c_x');
+    await s.forkRecord(await s.forkStart('c_a'), 'c_a', 'c_x', null, null);
+    await edit(s, 'c_x', [{ type: 'token.set', tokenId: 'color.accent', value: { token: 'color.surface' } }]);
+    await edit(s, 'c_a', [
+      { type: 'token.set', tokenId: 'color.surface', scheme: 'dark', value: '#101820' },
+      { type: 'token.setColorScheme', mode: 'single' }
+    ]);
+    const r = await review(s, 'c_x');
+    expect(r.diff.tokens.color.map((t) => t.id)).toContain('color.surface');
+    expect(r.sides?.tokens['color.surface']).toBe('destination');
+    const refused = await s.checkVariation(r.stamp, { tokens: ['color.accent'] }, 'Bold');
+    expect(refused.ok).toBe(false);
+    expect(refused.message).toMatch(/Tick “[^”]+” as well to take it anyway, or leave out what needs it\.$/);
+    expect(await s.checkVariation(r.stamp, { tokens: ['color.accent', 'color.surface'] }, 'Bold')).toMatchObject({ ok: true });
   });
 });
 

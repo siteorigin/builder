@@ -1176,5 +1176,7 @@ describe('which branch made each change since both started (#5437)', () => {
     // A variation showing a dark palette takes dark colours too: Brand's, and every other the dark palette made here.
     const dark = apply(base, [{ type: 'token.setColorScheme', mode: 'system' }]);
     expect(carriedOverEdits(base, current, dark, ['color.surface', 'color.brand'])).toEqual(['color.surface', 'color.brand']);
+    // One the variation has as the site has it now undoes nothing.
+    expect(carriedOverEdits(base, current, current, ['color.surface', 'color.brand'])).toEqual([]);
   });
 });

@@ -408,7 +408,8 @@ export function carriedOverEdits(base: ProjectState, current: ProjectState, sour
     const e = tokenEntry(s.tokens, id);
     return takesDark(id) ? e : { ...e, dark: undefined };
   };
-  return carried.filter((id) => !sameJson(entry(base, id), entry(current, id)));
+  // Changed here since, and taken as something else: one the variation has as the site has it now undoes nothing.
+  return carried.filter((id) => !sameJson(entry(base, id), entry(current, id)) && !sameJson(entry(source, id), entry(current, id)));
 }
 
 /** What a site's documents say of one style: its own definition, its override of the theme's, and its dark colour. */

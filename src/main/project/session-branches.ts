@@ -344,6 +344,15 @@ function refOf(session: BranchesHost, docs: ReadonlyMap<string, string>): string
   return sha(manifestText(session.designCache.leaves(docs)));
 }
 
+/**
+ * Whether design state `ref`, taken to start a fork from (#5437), is branch head `head` as a design: the same ref, or,
+ * for one read from the site (`onSite`), its design (an export since changes the site's record of what was published,
+ * never its design).
+ */
+async function isHead(session: BranchesHost, head: string | null | undefined, ref: string, onSite: boolean): Promise<boolean> {
+  return !!head && (head === ref || (onSite && (await sameDesign(session, head, session.committedDocs(), ref))));
+}
+
 /** The manifest as a design has it: what the site keeps as it is (the fields saved outside History, its ID) left out. */
 function designManifestOf(text: string): Record<string, unknown> {
   const m = historyManifest(text);
@@ -967,14 +976,15 @@ export function forkStart(session: BranchesHost, parentId: string): Promise<Fork
     const head = owns ? null : (branchOf(session.history, parentId)?.head ?? null);
     const ref = head ?? (await session.designStateOf(session.committedDocs()));
     const held = branchOf(session.history, parentId);
+    const atHead = await isHead(session, held?.head, ref, owns);
     const start: ForkStart = {
       ref,
       enrolled: null,
       checkouts: session.checkouts,
       ...(head ? {} : { fromSite: true as const }),
       ...(owns || head ? {} : { borrowed: true as const }),
-      ...(owns && held && held.head !== ref ? { unclaimed: true as const } : {}),
-      ...(held?.head === ref ? { atHead: true as const } : {})
+      ...(owns && held && !atHead ? { unclaimed: true as const } : {}),
+      ...(atHead ? { atHead: true as const } : {})
     };
     if (owns && !branchOf(session.history, parentId)) {
       await installOrUndo(
@@ -1044,7 +1054,7 @@ export function forkRecord(
       if ('ref' in at && !unclaimed && (!start.borrowed || branches[parentId]?.head === at.ref)) {
         child.parent = parentId;
         // Forked at the parent's head as it was then, not a reply it inherited: a fork of a fork compares through it.
-        if (start.atHead && turn === null && at.ref === start.ref) child.fromHead = true;
+        if (start.atHead && at.ref === start.ref) child.fromHead = true;
       }
       await installOrUndo(session, withBranches(session.history, branches));
       if (enrolled) start.enrolled = enrolled;
@@ -1306,7 +1316,8 @@ export function variationSeed(session: BranchesHost, parentId: string, runId: st
     }
     const branches = enrolled ? { ...session.history.branches, [parentId]: { base: null, head: enrolled } } : session.history.branches;
     await installOrUndo(session, withTurnState(withBranches(session.history, branches ?? {}), runId, ref));
-    const start: ForkStart = { ref, enrolled, checkouts: session.checkouts };
+    const atHead = await isHead(session, branch?.head, ref, owns);
+    const start: ForkStart = { ref, enrolled, checkouts: session.checkouts, ...(atHead ? { atHead: true as const } : {}) };
     session.designPins.add(start);
     return start;
   });
@@ -1363,7 +1374,8 @@ export function directionSeed(
         session,
         withBranches(session.history, { ...session.history.branches, [parentId]: { base: null, head: enrolled } })
       );
-    const start: ForkStart = { ref, enrolled, checkouts: session.checkouts, fixed: true };
+    const atHead = await isHead(session, branch?.head, ref, ref === site);
+    const start: ForkStart = { ref, enrolled, checkouts: session.checkouts, fixed: true, ...(atHead ? { atHead: true as const } : {}) };
     session.designPins.add(start);
     return start;
   });

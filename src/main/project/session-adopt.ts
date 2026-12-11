@@ -12,6 +12,7 @@
 import type { ProjectState, TokenDef } from '@shared/types';
 import type { DesignSide } from '@engine/design-diff';
 import { diffDesign } from '@engine/design-diff';
+import { DESIGN_DOMAINS } from '@shared/design-diff';
 import { adoptPicked, adoptWhole, carriedOverEdits, wholeOnlyChanges } from '@engine/adopt-variation';
 import { variationSides } from '@engine/variation-sides';
 import { EngineError } from '@engine/tree';
@@ -102,37 +103,35 @@ async function storedThemeTokens(session: AdoptHost, manifest: Manifest): Promis
 }
 
 /**
- * The design of `to` that branch `from` descends from (#5437), when `from` was forked from `to`'s own design, directly or
- * through forks of forks each started from the design the fork before it started from or from that fork's head as it
- * was then (`fromHead`), so from a design that descends from the fork's own base: that base. One forked from a reply a
- * fork inherited may have started from an older design of `to`'s than the fork's base, so none is claimed.
+ * Each conversation branch `from` can be compared through, with the design of it `from` descends from (#5437): its
+ * parent, at the design it was forked at, and on through each fork before it that started from the design the one
+ * before it started from, or from that fork's head as it then was (`fromHead`): that fork's own base, at its parent.
+ * One forked from a reply a fork inherited may have started from an older design than the fork's base, so the walk
+ * stops there.
  */
-function ancestorBase(h: HistoryFile, from: string, to: string): string | null {
-  const seen = new Set<string>([from]);
+function lineage(h: HistoryFile, from: string): Map<string, string> {
+  const out = new Map<string, string>();
   let b = branchOf(h, from);
-  while (b?.base && b.parent) {
-    if (b.parent === to) return b.base;
-    if (seen.has(b.parent)) return null;
-    seen.add(b.parent);
+  while (b?.base && b.parent && b.parent !== from && !out.has(b.parent)) {
+    out.set(b.parent, b.base);
     const up = branchOf(h, b.parent);
-    if (!up || (up.base !== b.base && !b.fromHead)) return null;
+    if (!up?.base || (up.base !== b.base && !b.fromHead)) break;
     b = up;
   }
-  return null;
+  return out;
 }
 
 /**
- * The design branches `source` and `into` both started from (#5437), when History records one: the state one was forked
- * at from the other's own design (ancestorBase), or the one both were forked at from the same parent. Null otherwise
- * (two branches forked from one parent at different times, say), when only their designs as they are now can be
- * compared.
+ * The design branches `source` and `into` both started from (#5437), when History records one: the design one descends
+ * from of the other's own (lineage), or of a conversation both descend from at the same design. Null otherwise (two
+ * branches forked from one parent at different times, say), when only their designs as they are now can be compared.
  */
 export function commonBase(h: HistoryFile, source: string, into: string): string | null {
-  const up = ancestorBase(h, source, into) ?? ancestorBase(h, into, source);
+  const s = lineage(h, source);
+  const d = lineage(h, into);
+  const up = s.get(into) ?? d.get(source);
   if (up) return up;
-  const s = branchOf(h, source);
-  const d = branchOf(h, into);
-  if (s?.base && s.parent && s.parent === d?.parent && s.base === d.base) return s.base;
+  for (const [id, ref] of s) if (d.get(id) === ref) return ref;
   return null;
 }
 
@@ -398,10 +397,19 @@ async function editedHere(session: AdoptHost, stamp: VariationStamp, source: Pro
   return base?.ok ? (carriedOverEdits(base.state, session.state, source, carried)[0] ?? null) : null;
 }
 
-/** Said of style `id`, which picked items would bring from variation `from` over a change made to it here (#5437). */
-function overwrittenStyle(source: ProjectState, id: string, from: string): string {
+/**
+ * Said of style `id`, which picked items would bring from variation `from` over a change made to it here (#5437): to
+ * tick it as well, when the list offers it. One the list doesn't offer looks the same in both (it is set otherwise, say
+ * linked to another style of the same value), so it has no row to tick.
+ */
+function overwrittenStyle(source: ProjectState, current: ProjectState, id: string, from: string): string {
   const label = carriedNames(source, source, { components: [], assets: [], tokens: [id] }).styles[0];
-  return `What was picked needs the ${quoted(label)} style as ${quoted(from)} has it, which would undo a change made to it here since the two branched. Tick ${quoted(label)} as well to take it anyway, or leave out what needs it.`;
+  const diff = diffDesign(sideOf(current), sideOf(source));
+  const listed = DESIGN_DOMAINS.some((d) => diff.tokens[d].some((t) => t.id === id));
+  const take = listed
+    ? `Tick ${quoted(label)} as well to take it anyway, or leave out what needs it.`
+    : `${quoted(label)} looks the same in both, so it has no change of its own to tick: leave out what needs it.`;
+  return `What was picked needs the ${quoted(label)} style as ${quoted(from)} has it, which would undo a change made to it here since the two branched. ${take}`;
 }
 
 /** What came with the picked items, by the names the author knows them by. */
@@ -475,7 +483,7 @@ async function planAdopt(session: AdoptHost, stamp: VariationStamp, selection: V
       // A style that comes with what was picked, unpicked, never undoes a change made to it here since the two branches
       // started (#5437): the review marks that change as this branch's, so it is taken only when ticked.
       const overwritten = await editedHere(session, stamp, read.state, r.carried.tokens);
-      if (overwritten) return refuse(overwrittenStyle(read.state, overwritten, name));
+      if (overwritten) return refuse(overwrittenStyle(read.state, state, overwritten, name));
       next = r.state;
       used = r.used;
       carried = carriedNames(r.state, read.state, r.carried);
