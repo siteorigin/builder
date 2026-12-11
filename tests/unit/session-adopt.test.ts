@@ -17,6 +17,7 @@ import {
   CANVAS_ELSEWHERE,
   CHAT_MOVED,
   caseOnlyFile,
+  commonBase,
   caseOnlyOnDisk,
   sectionLinkBroken,
   variationStamp
@@ -407,6 +408,108 @@ describe('adopting a design variation (#5177)', () => {
     const both = await s.adoptVariation(r.stamp, { sections: [shore, { pageId: about, sectionId: 'n_team' }] }, 'Shore');
     expect(both).toMatchObject({ ok: true });
     expect(s.state.pages[about].rootIds).toContain('n_team');
+  });
+});
+
+describe('choosing changes made since two branches started (#5437)', () => {
+  /** Conversation `id`'s design changed on the canvas, with it open. */
+  async function edit(s: ProjectSession, id: string, operations: EditOperation[]) {
+    await checkout(s, id);
+    await ok(s.apply({ operations }, { label: 'Edit' }));
+  }
+
+  it('says which branch made each change, so a sibling’s old colour is never taken as its own', async () => {
+    const { dir, s, home } = await variations();
+    // Since c_b branched, c_a (open in the chat) changed the background, and the accent c_b changed too.
+    await edit(s, 'c_a', [
+      { type: 'token.set', tokenId: 'color.background', value: '#fdf6e3' },
+      { type: 'token.set', tokenId: 'color.accent', value: '#5b2a86' },
+      {
+        type: 'node.insert',
+        owner: { kind: 'page', id: home },
+        parentId: null,
+        index: 0,
+        newNodeId: 'n_here',
+        componentId: 'layout.section'
+      }
+    ]);
+    expect(commonBase(JSON.parse(readFileSync(join(dir, '.siteorigin', 'history', 'history.json'), 'utf8')), 'c_b', 'c_a')).toBe(
+      heads(dir).c_b.base
+    );
+    const r = await review(s, 'c_b');
+    // The two-way list holds all three, the background among them, as before.
+    expect(r.diff.tokens.color.map((t) => t.id).sort()).toEqual(['color.accent', 'color.background', 'color.brand']);
+    expect(r.sides?.tokens).toEqual({ 'color.brand': 'source', 'color.accent': 'both', 'color.background': 'destination' });
+    expect(r.sides?.pages[home]).toEqual({ side: 'destination', sections: { n_here: 'destination' } });
+    // The section c_c added is its own; the one c_a added since is c_a's, and the page changed on both.
+    const c = await review(s, 'c_c');
+    expect(c.sides?.pages[home]).toEqual({ side: 'both', sections: { n_shore: 'source', n_here: 'destination' } });
+    // Taking c_b's own change leaves c_a's background and accent as c_a has them.
+    expect(await s.adoptVariation(r.stamp, { tokens: ['color.brand'] }, 'Bold')).toMatchObject({ ok: true });
+    expect(s.state.tokens.overrides['color.background']).toBe('#fdf6e3');
+    expect(s.state.tokens.overrides['color.accent']).toBe('#5b2a86');
+  });
+
+  it('compares from where either was forked from the other, or both from one parent at once, and directly otherwise', async () => {
+    const { dir, s } = await variations();
+    await edit(s, 'c_a', [{ type: 'token.set', tokenId: 'color.background', value: '#fdf6e3' }]);
+    // Into c_b, forked from c_a: what c_a changed since is c_a's (the variation's), what c_b changed is c_b's.
+    await checkout(s, 'c_b');
+    const up = await s.reviewVariation('c_a', 'c_b');
+    if (!up.ok) throw new Error(up.message);
+    expect(up.sides?.tokens).toEqual({ 'color.brand': 'destination', 'color.accent': 'destination', 'color.background': 'source' });
+    // Into c_b from c_c, forked from c_a at the same design: c_c's section is its own, c_b's colours c_b's.
+    const sib = await s.reviewVariation('c_c', 'c_b');
+    if (!sib.ok) throw new Error(sib.message);
+    expect(sib.sides?.tokens).toEqual({ 'color.brand': 'destination', 'color.accent': 'destination' });
+    expect(Object.values(sib.sides!.pages).map((p) => p.side)).toEqual(['source']);
+    // A conversation never forked from either shares no starting design with them: compared as they are now.
+    chatFile(dir, 'c_d');
+    await s.ownBranch('c_d');
+    await ok(s.apply({ operations: [{ type: 'token.set', tokenId: 'color.text', value: '#111111' }] }, { label: 'Ink' }));
+    await checkout(s, 'c_a');
+    const direct = await review(s, 'c_d');
+    expect(direct.diff.tokens.color.length).toBeGreaterThan(0);
+    expect(direct.sides).toBeUndefined();
+  });
+
+  it('compares directly when the design both started from can’t be read', async () => {
+    const { dir, s } = await variations();
+    await edit(s, 'c_a', [{ type: 'token.set', tokenId: 'color.background', value: '#fdf6e3' }]);
+    const base = heads(dir).c_b.base!;
+    // The base's own styles document (each branch has changed its styles since) is gone from History's store.
+    const blobs = join(dir, '.siteorigin', 'history', 'blobs');
+    const manifest = JSON.parse(readFileSync(join(blobs, `${base}.json`), 'utf8')) as { docs: Record<string, string> };
+    const tokens = manifest.docs['siteorigin/tokens.json'];
+    for (const id of ['c_a', 'c_b'])
+      expect(
+        (JSON.parse(readFileSync(join(blobs, `${heads(dir)[id].head}.json`), 'utf8')) as typeof manifest).docs['siteorigin/tokens.json']
+      ).not.toBe(tokens);
+    rmSync(join(blobs, `${tokens}.json`));
+    const r = await review(s, 'c_b');
+    expect(r.sides).toBeUndefined();
+    expect(r.diff.tokens.color.map((t) => t.id).sort()).toEqual(['color.accent', 'color.background', 'color.brand']);
+  });
+
+  it('refuses a pick that would bring a style changed here since over that change, unless it is ticked too', async () => {
+    const { s } = await variations();
+    // c_b's accent follows its surface colour, which c_b left as it was; c_a changed the surface since.
+    await edit(s, 'c_b', [{ type: 'token.set', tokenId: 'color.accent', value: { token: 'color.surface' } }]);
+    await edit(s, 'c_a', [{ type: 'token.set', tokenId: 'color.surface', value: '#ffeeee' }]);
+    const r = await review(s, 'c_b');
+    expect(r.sides?.tokens['color.surface']).toBe('destination');
+    const before = s.revision;
+    const refused = await s.checkVariation(r.stamp, { tokens: ['color.accent'] }, 'Bold');
+    expect(refused.ok).toBe(false);
+    expect(refused.message).toMatch(
+      /^What was picked needs the “[^”]+” style as “Bold” has it, which would undo a change made to it here since the two branched\./
+    );
+    expect(await s.adoptVariation(r.stamp, { tokens: ['color.accent'] }, 'Bold')).toMatchObject({ ok: false });
+    expect(s.revision).toBe(before);
+    expect(s.state.tokens.overrides['color.surface']).toBe('#ffeeee');
+    // Ticked as well, it is the author's choice.
+    expect(await s.adoptVariation(r.stamp, { tokens: ['color.accent', 'color.surface'] }, 'Bold')).toMatchObject({ ok: true });
+    expect(s.state.tokens.overrides['color.accent']).toEqual({ token: 'color.surface' });
   });
 });
 
