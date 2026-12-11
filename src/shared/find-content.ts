@@ -1019,6 +1019,8 @@ function linkPart(state: ProjectState, link: LinkValue, path: string): Part | nu
     case 'email':
     case 'tel':
     case 'url':
+    // A hosted checkout's address (#5508), found and replaced as a web address is; the project checks what replaces it.
+    case 'payment':
       return link.target ? { path, kind: 'link', text: link.target } : null;
     case 'anchor':
       return { path, kind: 'link', text: `#${link.target}`, offset: 1 };

@@ -377,7 +377,8 @@ function checkEntryFact(fact: EntryStructuredFact, value: unknown, site: EntrySi
               'The offer address links to a store page the site doesn’t have: connect the site to its store, or link to a published page instead.'
             );
     }
-    if (value.type !== 'url')
+    // A web address, or a hosted checkout (#5508), which is where the offer is bought.
+    if (value.type !== 'url' && value.type !== 'payment')
       return no('The offer address is a web page: link to a page or entry of this site, or to a full web address (https://…).');
     return checkProfileUrl(value.target, 'The offer address');
   }
