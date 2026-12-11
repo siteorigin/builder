@@ -617,16 +617,31 @@ function recordOf(manifest: Record<string, unknown>): ScheduledRecord | null {
   if (!r || typeof r !== 'object' || !Array.isArray(r.live) || !r.live.every((id) => typeof id === 'string')) return null;
   if (typeof r.at !== 'number' || !Number.isFinite(r.at) || typeof r.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(r.day)) return null;
   if (r.externalIds !== undefined && !isStrings(r.externalIds)) return null;
-  return { live: [...r.live].sort(), at: r.at, day: r.day, ...(r.externalIds ? { externalIds: r.externalIds } : {}) };
+  if (r.held !== undefined && (!Array.isArray(r.held) || !r.held.every((f) => typeof f === 'string' && isLibraryPath(f)))) return null;
+  return {
+    live: [...r.live].sort(),
+    at: r.at,
+    day: r.day,
+    ...(r.externalIds ? { externalIds: r.externalIds } : {}),
+    ...(r.held ? { held: [...r.held].sort() } : {})
+  };
 }
 
 /**
  * The library files held back in siteorigin/draft-assets/ for scheduled entries (#5510) that the website `live` now
- * uses (libraryFilesUsed, of what the generator made of it: `site`), put back in static/assets/. One a page loads that
- * is neither there nor held stops the run before it writes anything: the entry would go out without it.
+ * uses (libraryFilesUsed, of what the generator made of it: `site`), put back in static/assets/: its records' files and
+ * those the publication recorded holding (`held`, a download an entry links to by its address among them, which the
+ * library leaves out). One a page loads that is neither there nor held stops the run before it writes anything: the
+ * entry would go out without it.
  */
-async function dueHeldFiles(dir: string, live: ProjectState, site: ReadonlyMap<string, string>): Promise<PlannedWrite[]> {
-  const { named, kept } = libraryFilesUsed(live, site, await heldFiles(dir));
+async function dueHeldFiles(
+  dir: string,
+  live: ProjectState,
+  site: ReadonlyMap<string, string>,
+  held: readonly string[]
+): Promise<PlannedWrite[]> {
+  // Read at once, while the moment the run publishes for is the schedule's.
+  const { named, kept } = libraryFilesUsed(live, site, held);
   const out: PlannedWrite[] = [];
   const missing = (file: string) =>
     new SyncCliError(
@@ -641,10 +656,7 @@ async function dueHeldFiles(dir: string, live: ProjectState, site: ReadonlyMap<s
     });
     if (at === null) continue;
     // Something else in its place, or on the way to it: the website can't load it, and only a file it needs stops the run.
-    const there = await fs.lstat(at).then(
-      (st) => (st.isFile() ? 'file' : 'other'),
-      (e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? 'none' : 'other')
-    );
+    const there = await placeOf(dir, file);
     if (there === 'other' && named.has(file)) throw missing(file);
     if (there !== 'none') continue;
     const bytes = await readHeld(dir, file);
@@ -727,8 +739,22 @@ export async function publishDue(
   const after = inGenerationDay(today, () => generateProject(live, { instrument: false, today, at: now }, cache), now);
   const changed = [...after].filter(([rel, text]) => before.get(rel) !== text);
   const gone = [...before.keys()].filter((rel) => !after.has(rel));
-  const next: ScheduledRecord = { live: due, at: scheduledMoment(docs, now), day: today, ...(record.externalIds ? { externalIds } : {}) };
-  const writes = await siteWrites(dir, changed, gone, live, log, () => atScheduleMoment(now, () => dueHeldFiles(dir, live, after)), next);
+  const next: ScheduledRecord = {
+    live: due,
+    at: scheduledMoment(docs, now),
+    day: today,
+    ...(record.externalIds ? { externalIds } : {}),
+    ...(record.held ? { held: record.held } : {})
+  };
+  const writes = await siteWrites(
+    dir,
+    changed,
+    gone,
+    live,
+    log,
+    () => atScheduleMoment(now, () => dueHeldFiles(dir, live, after, record.held ?? [])),
+    next
+  );
   // Pictures first, then the pages that show them, the taken-away pages after, and the list of generated files last.
   const ordered = [
     ...writes.filter((w) => w.data instanceof Uint8Array),
@@ -886,15 +912,19 @@ async function hashOnDisk(dir: string, rel: string): Promise<string | null> {
   return sha(await fs.readFile(abs));
 }
 
-/** The library files held in siteorigin/draft-assets/, as the paths in static/assets/ they go back to: plain files only. */
-async function heldFiles(dir: string): Promise<string[]> {
-  const root = join(dir, DRAFT_ASSETS_DIR);
-  const entries = await fs.readdir(root, { recursive: true, withFileTypes: true }).catch(() => []);
-  return entries
-    .filter((e) => e.isFile())
-    .map((e) => `${ASSETS_DIR}/${relative(root, join(e.parentPath, e.name)).split(sep).join('/')}`)
-    .filter(isLibraryPath)
-    .sort();
+/**
+ * What is at a library file's place in `dir`: a plain file (`file`), nothing, with only folders on the way to it
+ * (`none`, where a file can go), or anything else (`other`: a folder, a link, or a file or link where a folder is).
+ */
+async function placeOf(dir: string, file: string): Promise<'file' | 'none' | 'other'> {
+  const parts = file.split('/');
+  for (let i = 1; i <= parts.length; i++) {
+    const st = await fs.lstat(join(dir, ...parts.slice(0, i))).catch(() => null);
+    if (!st) return 'none';
+    if (i === parts.length) return st.isFile() ? 'file' : 'other';
+    if (!st.isDirectory()) return 'other';
+  }
+  return 'other';
 }
 
 /**

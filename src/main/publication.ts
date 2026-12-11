@@ -586,7 +586,8 @@ async function carryScheduled(
     live: clock ? clock.split(',') : [],
     at: scheduledMoment(docs, at),
     day,
-    ...(Object.keys(externalIds).length ? { externalIds } : {})
+    ...(Object.keys(externalIds).length ? { externalIds } : {}),
+    ...(waiting.size ? { held: [...waiting].sort() } : {})
   };
   const path = join(dir, MANIFEST_PATH);
   const manifest = JSON.parse((await readIfExists(path)) ?? '{}') as Record<string, unknown>;

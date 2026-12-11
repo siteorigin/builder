@@ -24,14 +24,16 @@ export const SCHEDULED_KEY = 'scheduled';
 /**
  * What SCHEDULED_KEY records of the website's files: the scheduled entries on it (`live`, by ID), the moment and day
  * they were made for (`at`, `day`), so a run makes the website as it was then and as it is now with the same theme and
- * writes what differs, and the ID its source gives each synced entry (`externalIds`), which the documents carry no
- * source for.
+ * writes what differs, the ID its source gives each synced entry (`externalIds`), which the documents carry no
+ * source for, and the library files the entries waiting called for that the website didn't use (`held`, by their paths
+ * in static/assets/), held in siteorigin/draft-assets/ when the publication had them.
  */
 export interface ScheduledRecord {
   live: string[];
   at: number;
   day: string;
   externalIds?: Record<string, string>;
+  held?: string[];
 }
 
 /**

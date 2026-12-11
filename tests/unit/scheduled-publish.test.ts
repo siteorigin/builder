@@ -448,7 +448,13 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
     // With the moment and day the files were made for (no scheduled post's time has come), for the next run to make
     // them again as they were.
     const record = manifestOf(site)[SCHEDULED_KEY];
-    expect(record).toEqual({ live: [], at: expect.any(Number), day: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
+    // And the files it holds, for a run to check what it puts back against.
+    expect(record).toEqual({
+      live: [],
+      at: expect.any(Number),
+      day: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      held: [KILN_FILE, WHEEL_FILE]
+    });
     expect(record.at).toBe(0);
     // Nothing else of the project's own setup goes with it: no `npm run sync`, no sources.
     expect(JSON.parse(readFileSync(join(site, 'package.json'), 'utf8')).scripts?.sync).toBeUndefined();
@@ -502,7 +508,12 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
     for (const rel of ['src/routes/blog/+page.svelte', 'static/sitemap.xml', 'static/rss.xml', 'static/llms.txt', SEARCH])
       expect(readFileSync(join(site, rel), 'utf8'), rel).toContain(rel === 'static/sitemap.xml' ? SLUG : TITLE);
     expect(readFileSync(join(site, KILN_FILE), 'utf8')).toBe(KILN_SVG);
-    expect(manifestOf(site)[SCHEDULED_KEY]).toEqual({ live: ['en_kiln'], at, day: todayDate(new Date(at + 1000)) });
+    expect(manifestOf(site)[SCHEDULED_KEY]).toEqual({
+      live: ['en_kiln'],
+      at,
+      day: todayDate(new Date(at + 1000)),
+      held: [KILN_FILE, WHEEL_FILE]
+    });
     expect(manifestOf(site).files[PAGE]).toBeDefined();
     expect(saying(site, DRAFT_PHRASE)).toEqual([]);
     // Run again, or later, it has nothing more to do.
@@ -641,6 +652,13 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
     const synced = await readSyncFile(site);
     registerSyncPacks(synced.themes, synced.kept);
     try {
+      // Its held copy gone, the post's link would lead nowhere: nothing is published.
+      const bare = temp('bare');
+      cpSync(site, bare, { recursive: true });
+      rmSync(join(bare, 'siteorigin/draft-assets/guide-88888888.pdf'));
+      const before = tree(bare);
+      await expect(publishDue(bare, { now: at })).rejects.toThrow(`${GUIDE}, which the website uses once the scheduled entries due now`);
+      expect(tree(bare)).toEqual(before);
       await publishDue(site, { now: at });
     } finally {
       registerPacks(listThemes());
