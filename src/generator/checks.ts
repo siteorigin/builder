@@ -3,6 +3,7 @@
  */
 import { workingClickAction } from '@shared/button-actions';
 import { withEnclosingParts } from '@shared/code-part-nesting';
+import { responsiveScopesAt } from '@shared/responsive-scopes';
 import { hasConditionalDefaults, placementDefault, UNKNOWN } from '@shared/prop-rules';
 import { formPlacing } from '@engine/form-destinations';
 import { backgroundAssetIds, backgroundPaints } from '@shared/background-image';
@@ -836,11 +837,14 @@ function hiddenSizes(layers: Array<ResponsiveStyles | undefined>): Set<Size> {
     const base = l.base && typeof l.base === 'object' ? (l.base as Record<string, unknown>) : undefined;
     if (base?.hidden === true) for (const z of SIZES) hidden.set(z, true);
     else if (showsAt(base)) for (const z of SIZES) hidden.set(z, false);
-    for (const z of SIZES) {
-      const at = l[z] as Record<string, unknown> | undefined;
-      if (at && typeof at === 'object' && at.hidden === true) hidden.set(z, true);
-      else if (showsAt(at)) hidden.set(z, false);
-    }
+    // Each size's own rule, after the narrower ones reaching it (Desktop's, on a Wide screen).
+    for (const z of SIZES)
+      for (const sc of responsiveScopesAt(z)) {
+        if (sc === 'base') continue;
+        const at = l[sc] as Record<string, unknown> | undefined;
+        if (at && typeof at === 'object' && at.hidden === true) hidden.set(z, true);
+        else if (showsAt(at)) hidden.set(z, false);
+      }
     // A display for a container width shows it there, at every size where this layer does not hide it itself (the
     // stylesheet hides it again after that display where it does): it may be shown, so it is kept.
     if (CONTAINER_SCOPES.some((c) => rangeDisplay(l[c]) === 'shown'))
