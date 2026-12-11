@@ -544,42 +544,38 @@ function externalIdsOf(state: ProjectState, approved: ProjectState): Record<stri
  * script and the theme it makes pages with, the workflow that runs it every hour, and what its files show recorded in
  * generated-manifest.json (ScheduledRecord): the scheduled entries on the website at `at`, and the hash of each file
  * the generator makes of those documents for it on `day`, as the script works them out. The paths it adds beyond what a
- * publication carries; or, when holding them took away a file the website uses (`taken`: a disk that ignores case or
- * Unicode form found it by another spelling of its name), nothing more, for the publication to stop.
+ * publication carries; or, when a file the website uses (`used`) or a waiting one is reached by a spelling other than its
+ * own on the disk, so that two paths could be one file (`taken`), nothing, for the publication to stop.
  */
 async function carryScheduled(
   dir: string,
   waiting: ReadonlySet<string>,
+  used: ReadonlySet<string>,
   scheduled: ScheduledPublication,
   externalIds: Record<string, string>,
   at: number,
   day: string
 ): Promise<{ extra: string[] } | { taken: string }> {
   const extra: string[] = [];
-  // Every file in the library's folder, before anything moves: a disk that ignores case or Unicode form can find one by
-  // a waiting path's other spelling of it, and a move that takes away any but the one it names stops the publication.
-  const files = async () =>
-    (await fs.readdir(join(dir, 'static/assets'), { recursive: true, withFileTypes: true }).catch(() => []))
+  // Every file below static/ by its own spelling on the disk. A path the website uses or a waiting one that reaches a
+  // file under any other spelling (a disk that ignores case or Unicode form) could be one file with another path, so
+  // nothing is moved; when every one is its file's own spelling, two paths are two files.
+  const spelled = new Set(
+    (await fs.readdir(join(dir, 'static'), { recursive: true, withFileTypes: true }).catch(() => []))
       .filter((e) => e.isFile())
-      .map((e) => relative(dir, join(e.parentPath, e.name)).split(sep).join('/'));
-  const before = await files();
-  const there = new Set(before);
+      .map((e) => relative(dir, join(e.parentPath, e.name)).split(sep).join('/'))
+  );
+  for (const rel of [...new Set([...used, ...waiting])].sort())
+    if (rel.startsWith('static/') && !spelled.has(rel) && (await fs.lstat(join(dir, rel)).catch(() => null))) return { taken: rel };
   for (const rel of [...waiting].sort()) {
     const from = join(dir, rel);
     const st = await fs.lstat(from).catch(() => null);
-    if (!st?.isFile()) {
-      // There before anything moved: an earlier waiting path took it.
-      if (there.has(rel)) return { taken: rel };
-      continue;
-    }
+    if (!st?.isFile()) continue;
     const held = `${DRAFT_ASSETS_DIR}/${rel.slice('static/assets/'.length)}`;
     await fs.mkdir(dirname(join(dir, held)), { recursive: true });
     await fs.rename(from, join(dir, held));
     extra.push(held);
   }
-  const after = new Set(await files());
-  const taken = before.find((rel) => !waiting.has(rel) && !after.has(rel));
-  if (taken !== undefined) return { taken };
   // The documents as the script reads them back.
   const docs = await readState(dir);
   await writeScheduledScript(dir, docs, scheduled.cli!);
@@ -783,11 +779,11 @@ export async function projectPublication(
   await writePublicationDocs(dir, approved ?? projected);
   await leaveOutSyncScript(dir);
   const scheduledFiles = approved
-    ? await carryScheduled(dir, waiting, scheduled!, externalIdsOf(state, approved), at, day ?? thisDay())
+    ? await carryScheduled(dir, waiting, used, scheduled!, externalIdsOf(state, approved), at, day ?? thisDay())
     : { extra: [] };
   if ('taken' in scheduledFiles)
     return stop(
-      `${basename(scheduledFiles.taken)} is the same file on this computer as another file in the website's library, its name spelled another way, so the scheduled entries' files could not be held back until their time. Replace ${basename(scheduledFiles.taken)} in Assets, then prepare the publication again.`
+      `${scheduledFiles.taken} is stored on this computer under another spelling of its name, so it could be the same file as another of the website's, and the scheduled entries' files could not be held back until their time. Replace ${basename(scheduledFiles.taken)} in Assets, or give the file the spelling the website uses, then prepare the publication again.`
     );
   const { extra } = scheduledFiles;
   // The sample pictures' notice the library as shipped calls for (#3803), before the README that names it.

@@ -689,13 +689,46 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
       // The two are one file here: holding one back would take the other off the website, so nothing is published.
       expect(result).toMatchObject({
         ok: false,
-        message: expect.stringContaining('LOGO-12121212.svg is the same file on this computer as another file')
+        message: expect.stringContaining('static/assets/logo-12121212.svg is stored on this computer under another spelling')
       });
       expect(await repo.listCommits(PUBLISH_BRANCH, 1).catch(() => [])).toEqual([]);
     } else {
       expect(result).toMatchObject({ ok: true });
       expect([...tree(await checkout(repo)).keys()].filter((rel) => rel.includes('static/assets/LOGO-12121212.svg'))).toEqual([
         'static/assets/LOGO-12121212.svg'
+      ]);
+    }
+  });
+
+  it('stops when two scheduled posts’ files are one file on a disk that ignores case', async () => {
+    const at = Date.now() + 30 * 86_400_000;
+    const dir = await project(at, true, true);
+    const assets = JSON.parse(readFileSync(join(dir, 'siteorigin/assets.json'), 'utf8'));
+    // Two records named by hand, in a folder of their own, whose paths differ only in case: one file on such a disk.
+    assets.assets.upper = image('upper', 'Upper', 'static/assets/art/Poster-13131313.svg', KILN_SVG);
+    assets.assets.lower = image('lower', 'Lower', 'static/assets/art/poster-13131313.svg', KILN_SVG);
+    writeFileSync(join(dir, 'siteorigin/assets.json'), JSON.stringify(assets, null, 2));
+    mkdirSync(join(dir, 'static/assets/art'), { recursive: true });
+    writeFileSync(join(dir, 'static/assets/art/Poster-13131313.svg'), KILN_SVG);
+    const set = (id: string, excerpt: string) => {
+      const entry = join(dir, `siteorigin/collections/posts/entries/${id}.json`);
+      writeFileSync(entry, JSON.stringify({ ...JSON.parse(readFileSync(entry, 'utf8')), excerpt }, null, 2));
+    };
+    set('en_kiln', 'upper');
+    set('en_wheel', 'lower');
+    const oneFile = existsSync(join(dir, 'static/assets/art/poster-13131313.svg'));
+    const { c, repo } = await open(dir);
+    await repo.init();
+    const result = await c.preparePublication();
+    if (oneFile)
+      expect(result).toMatchObject({
+        ok: false,
+        message: expect.stringContaining('static/assets/art/poster-13131313.svg is stored on this computer under another spelling')
+      });
+    else {
+      expect(result).toMatchObject({ ok: true });
+      expect([...tree(await checkout(repo)).keys()].filter((rel) => rel.includes('13131313'))).toEqual([
+        'siteorigin/draft-assets/art/Poster-13131313.svg'
       ]);
     }
   });
