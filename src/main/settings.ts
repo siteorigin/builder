@@ -522,8 +522,8 @@ type RecentEntry = RecentProject & {
    */
   themeReleases?: { id: string; digest: string }[];
   /**
-   * The releases the project's History can take it back or forward to that its lock doesn't name (#5353): a release
-   * of its theme it moved off, which its Undo puts back. Kept for it whether or not its folder can be read.
+   * The releases of its theme the project has moved off while listed (#5353), which its History or a branch can take it
+   * back to: kept for it whether or not its folder can be read, until it leaves the list.
    */
   historyReleases?: { id: string; digest: string }[];
 };
@@ -610,8 +610,11 @@ export async function addRecent(
   const folderId = folderIdentity(dir);
   // What its card said of its publish target (#5310) stays until it is closed again: its project's, in this folder.
   const waiting = same.some((r) => r.editsWaiting === true && r.projectId === projectId);
-  // The releases its History can return to (#5353) stay with it too, until the project records them again.
-  const history = same.find((r) => r.projectId === projectId && Array.isArray(r.historyReleases))?.historyReleases;
+  // The releases it moved off (#5353) stay with it too, from the entry of a folder it moved from included.
+  const history = [...same, ...(replaces === undefined ? [] : rest.filter((r) => r.dir === replaces))]
+    .filter((r) => r.projectId === projectId)
+    .flatMap((r) => r.historyReleases ?? [])
+    .filter((p, i, all) => all.findIndex((q) => q.id === p.id && q.digest === p.digest) === i);
   const entry: RecentEntry = {
     dir,
     name,
@@ -746,7 +749,7 @@ export async function renameRecent(dir: string, name: string, editsWaiting?: boo
 export async function setRecentThemeReleases(
   dir: string,
   pins: readonly { id: string; digest: string }[],
-  history: readonly { id: string; digest: string }[] = []
+  movedOff: readonly { id: string; digest: string }[] = []
 ) {
   const s = await loadSettings();
   // The entry the project was listed under, by its own folder first: resolving every entry's folder could wait on a share.
@@ -757,6 +760,9 @@ export async function setRecentThemeReleases(
   }
   if (at < 0) return;
   const key = (list: readonly { id: string; digest: string }[] | undefined) => (list ?? []).map((p) => `${p.id}\n${p.digest}`).join('\n');
+  // Added to, never taken from (#5353): a release a write while it was open didn't name is still one its Undo needs.
+  const was = s.recents[at].historyReleases ?? [];
+  const history = [...was, ...movedOff.filter((p) => !was.some((q) => q.id === p.id && q.digest === p.digest))];
   if (key(s.recents[at].themeReleases) !== key(pins) || key(s.recents[at].historyReleases) !== key(history)) {
     s.recents = s.recents.map((r, i) => {
       if (i !== at) return r;

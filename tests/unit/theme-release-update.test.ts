@@ -316,9 +316,8 @@ describe('moving a project onto a newer release of its theme (#5353)', () => {
       expect(lockFile().theme).toMatchObject({ version: '1.1.0', digest: next.pack.digest });
       // The release it moved off is kept while Undo can take it back there.
       expect(s.themeReleasesInUse()).toContainEqual({ id: 'studio', digest: n.pack.digest });
-      // And History names it as what its Undo puts back, for the recent list to keep once the project closes.
-      expect(await s.historyReleases()).toContainEqual({ id: 'studio', digest: n.pack.digest });
-      expect(await s.historyReleases()).not.toContainEqual({ id: 'studio', digest: next.pack.digest });
+      // And as one it moved off, for the recent list to keep once the project closes.
+      expect(s.releasesMovedOff()).toEqual([{ id: 'studio', digest: n.pack.digest }]);
       expect(styling(s.state).css).toContain('studio 1.1.0');
       expect(s.state.components[offer.available[0].id]).not.toEqual(components[offer.available[0].id]);
 
@@ -327,9 +326,12 @@ describe('moving a project onto a newer release of its theme (#5353)', () => {
       expect(styling(s.state)).toEqual(before);
       for (const id of Object.keys(components)) expect(definitionHash(s.state.components[id]), id).toBe(definitionHash(components[id]));
       expect(themeUpdates(s.state).release?.version).toBe('1.1.0');
-      // Undone, its Redo puts the newer release back: that one is History's now.
-      expect(await s.historyReleases()).toContainEqual({ id: 'studio', digest: next.pack.digest });
-      expect(await s.historyReleases()).not.toContainEqual({ id: 'studio', digest: n.pack.digest });
+      // Undone, its Redo puts the newer release back: that one is kept for it too.
+      expect(s.releasesMovedOff()).toEqual([
+        { id: 'studio', digest: n.pack.digest },
+        { id: 'studio', digest: next.pack.digest }
+      ]);
+      expect(s.themeReleasesInUse()).toContainEqual({ id: 'studio', digest: next.pack.digest });
     });
   });
   it('lists a section the newer release no longer has as held, and leaves it as it is', async () => {
@@ -426,6 +428,13 @@ describe('moving a project onto a newer release of its theme (#5353)', () => {
       ]);
       // The same section moving with the release takes its font question with it.
       expect(themeUpdates(state).release!.blocked).toEqual([]);
+      // Held, but naming the font only in a comment: nothing of it uses the font.
+      const mentions: ProjectState = {
+        ...state,
+        components: { ...state.components, [edited.id]: { ...edited, source: `${edited.source}\n<!-- set in ${lora} once -->` } }
+      };
+      expect(themeUpdates(mentions).release!.kept.map((k) => k.id)).toContain(edited.id);
+      expect(themeUpdates(mentions).release!.blocked).toEqual([]);
     });
   });
 

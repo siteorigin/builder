@@ -32,7 +32,8 @@ import { themeUpdatePreview, type ThemeUpdatePreview } from './theme-update-chan
 import { collectionSourceProblems } from './collection-sources';
 import { entryBindingProblems } from './entry-bindings';
 import { bindingSlots } from './schema';
-import { projectFontFamilies, siteChoosesFamily } from '@shared/fonts';
+import { projectFontFamilies, siteChoosesFamily, stackUsesFamily } from '@shared/fonts';
+import { cssVarTexts, forEachTokenPropRef, forEachTokenRef, literalTokenUses } from './tokens';
 import { siteMotion } from '@shared/motion';
 
 /** How the code check reads a code component's source (ApplyContext['codeNames']). */
@@ -668,7 +669,7 @@ function fontsDropped(state: ProjectState, from: ThemePack, to: ThemePack, stayi
       out.push(`${f.name}: your site uses this font, which ${to.name} ${to.version} doesn’t include. Choose another font first.`);
       continue;
     }
-    const users = held.filter((d) => siteChoosesFamily(state, f.family, fontTokens, [d]));
+    const users = held.filter((d) => definitionUsesFamily(d, f.family));
     if (users.length)
       out.push(
         `${f.name}: ${andList(users.map((d) => `“${d.name}”`))} ${users.length === 1 ? 'uses' : 'use'} this font and ${users.length === 1 ? 'stays' : 'stay'} as ${users.length === 1 ? 'it is' : 'they are'}, but ${to.name} ${to.version} doesn’t include it. Remove ${users.length === 1 ? 'it' : 'them'} from your site, or choose another font in ${users.length === 1 ? 'it' : 'them'}, first.`
@@ -679,23 +680,32 @@ function fontsDropped(state: ProjectState, from: ThemePack, to: ThemePack, stayi
 
 /**
  * Site styles of release `from` that `to` no longer has and the site set a value of its own for (in either palette, a
- * style variation's included): that value would stop showing anywhere. So is one anything that stays follows (another
- * site style, an element's style, a component's property: `{ token }`), which would follow nothing. A project's own
- * styles are its own.
+ * style variation's included): that value would stop showing anywhere. So is one anything that stays follows, which
+ * would then follow nothing: the project's own styles, overrides, presets, dark palette and placements' style
+ * properties (read as Site styles counts a style's uses), CSS that names its variable, and the theme's own definitions
+ * that stay on their version (`staying`). A project's own styles are its own.
  */
 function tokensDropped(state: ProjectState, from: ThemePack, to: ThemePack, staying: readonly ComponentDefinition[]): string[] {
   const custom = new Set(state.tokens.custom.map((t) => t.id));
   const dropped = from.tokens.filter((t) => !custom.has(t.id) && !to.tokens.some((n) => n.id === t.id));
   if (!dropped.length) return [];
-  const followed = tokensFollowed(
-    [state.tokens, state.site.shell, state.pages, state.collections, staying],
-    new Set(dropped.map((t) => t.id))
+  const ids = new Set(dropped.map((t) => t.id));
+  const followed = new Set<string>();
+  const follows = (id: string) => {
+    if (ids.has(id)) followed.add(id);
+  };
+  forEachTokenRef(state, follows);
+  forEachTokenPropRef(state, follows);
+  heldTokenLinks(
+    staying.filter((d) => d.owner === 'theme'),
+    follows
   );
+  const texts = cssVarTexts(state);
   const out: string[] = [];
   for (const t of dropped)
     if (Object.hasOwn(state.tokens.overrides, t.id) || Object.hasOwn(state.tokens.darkOverrides ?? {}, t.id))
       out.push(`${t.label}: your site sets this style, which ${to.name} ${to.version} doesn’t have. Reset it to the theme’s value first.`);
-    else if (followed.has(t.id))
+    else if (followed.has(t.id) || literalTokenUses(state, t.id, texts).length)
       out.push(
         `${t.label}: part of your site follows this style, which ${to.name} ${to.version} doesn’t have. Choose another style there first.`
       );
@@ -706,19 +716,36 @@ function tokensDropped(state: ProjectState, from: ThemePack, to: ThemePack, stay
 const andList = (names: readonly string[]) =>
   names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : (names[0] ?? '');
 
-/** Which of `ids` anything in `docs` follows: a `{ token }` link to it, at any depth. */
-function tokensFollowed(docs: readonly unknown[], ids: ReadonlySet<string>): Set<string> {
-  const found = new Set<string>();
+/**
+ * The style links theme definitions hold (`{ token }`, at any depth: their styles, variants and defaults). Theme data
+ * carries no author's content, so a `token` key in it is a link; the project's own data is read by its schemas instead.
+ */
+function heldTokenLinks(defs: readonly ComponentDefinition[], fn: (id: string) => void) {
   const walk = (v: unknown): void => {
     if (Array.isArray(v)) v.forEach(walk);
     else if (v && typeof v === 'object') {
       const token = (v as { token?: unknown }).token;
-      if (typeof token === 'string' && ids.has(token)) found.add(token);
+      if (typeof token === 'string') fn(token);
       for (const x of Object.values(v)) walk(x);
     }
   };
-  docs.forEach(walk);
-  return found;
+  defs.forEach(walk);
+}
+
+/** Whether a definition names `family` itself: as an element's font, or in a `font-family` declaration of its code. */
+function definitionUsesFamily(d: ComponentDefinition, family: string): boolean {
+  let found = false;
+  const walk = (v: unknown): void => {
+    if (found) return;
+    if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === 'object')
+      for (const [k, x] of Object.entries(v))
+        if (k === 'fontFamily' && typeof x === 'string') found ||= stackUsesFamily(x, family);
+        else if (k !== 'source') walk(x);
+  };
+  walk(d);
+  if (found || d.kind !== 'code' || typeof d.source !== 'string') return found;
+  return [...d.source.matchAll(/font-family\s*:\s*([^;}{]+)/gi)].some((m) => stackUsesFamily(m[1], family));
 }
 
 /**

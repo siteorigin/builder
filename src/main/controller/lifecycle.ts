@@ -2930,7 +2930,7 @@ export class ProjectLifecycle {
         .then(async () => {
           while (pinKey() !== listedPin) {
             const recorded = pinKey();
-            await setRecentThemeReleases(session.dir, lockPins(session.state), await session.historyReleases());
+            await setRecentThemeReleases(session.dir, lockPins(session.state), session.releasesMovedOff());
             listedPin = recorded;
           }
         })
@@ -6401,14 +6401,12 @@ export class ProjectLifecycle {
       await checksEnded;
       // Its export history is written in full while this app still holds the folder (#2137).
       await this.peers.exports.exportHistoryWrites;
-      // The releases its History can return to (#5353), read while its store is open.
-      const historyReleases = s.readOnly ? [] : await s.historyReleases().catch(() => []);
       await s.close();
       // Its entry in Recent projects leaves with the name it has now, whichever way it was left: back to Welcome or
       // for another project. A list that cannot be saved never stops the close.
       if (!s.readOnly) await renameRecent(s.dir, projectDisplayName(s.state), editsWaiting).catch(() => undefined);
       // And with the releases it uses now (#5350, #5352), whatever a write while it was open left recorded.
-      if (!s.readOnly) await setRecentThemeReleases(s.dir, lockPins(s.state), historyReleases).catch(() => undefined);
+      if (!s.readOnly) await setRecentThemeReleases(s.dir, lockPins(s.state), s.releasesMovedOff()).catch(() => undefined);
     } finally {
       // The next project loads its own workspace state, or starts empty. Nothing of this one is kept for guests (the
       // live session has ended, which let go of it too).

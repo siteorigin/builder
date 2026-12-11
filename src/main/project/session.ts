@@ -2127,32 +2127,12 @@ export class ProjectSession extends EventEmitter {
   }
 
   /**
-   * The releases History can take the project to that its lock doesn't name now (#5353): those each theme lock an
-   * Undo or a Redo would put back names, read from the entries' stored locks. The recent list records them, so a
-   * release the project moved off is kept for its Undo once it is closed too. A lock that can't be read restores
-   * nothing, so it pins nothing.
+   * The releases of its theme the project moved off while open (#5353), whichever way (an update, an Undo, a branch
+   * checked out): its History or a branch may take it back to each. The recent list adds them to those it records for
+   * the project, so each is kept for it once it is closed too.
    */
-  async historyReleases(): Promise<ReleasePin[]> {
-    const now = new Set(lockPins(this.state).map((p) => `${p.id}\n${p.digest}`));
-    const locks = new Set<string>();
-    this.history.entries.forEach((e, i) => {
-      const doc = e.docs[`${DOC_DIR}/theme-lock.json`];
-      // An applied entry's Undo puts back the lock it had before; one undone, its Redo the lock it made.
-      const hash = i < this.history.cursor ? doc?.before : doc?.after;
-      if (hash) locks.add(hash);
-    });
-    const pins = new Map<string, ReleasePin>();
-    for (const hash of locks) {
-      let lock: unknown;
-      try {
-        lock = JSON.parse(await this.getBlob(hash));
-      } catch {
-        continue;
-      }
-      for (const p of lockPins({ themeLock: lock as NonNullable<Parameters<typeof lockPins>[0]>['themeLock'] }))
-        if (!now.has(`${p.id}\n${p.digest}`)) pins.set(`${p.id}\n${p.digest}`, p);
-    }
-    return [...pins.values()];
+  releasesMovedOff(): ReleasePin[] {
+    return [...this.releasesLeft];
   }
 
   recordPublished(live: ProjectState, day?: string): Promise<string | null> {
