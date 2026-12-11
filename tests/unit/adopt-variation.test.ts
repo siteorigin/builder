@@ -354,7 +354,12 @@ describe('adopting picked sections and pages (#5177)', () => {
     expect(carried.presets).toEqual(['sp_framed00']);
     const had = apply(current, [
       { type: 'token.create', group: 'color', label: 'Sea', value: '#0a4d68' },
-      { type: 'stylePreset.create', presetId: 'sp_framed00', name: 'Framed', styles: source.tokens.stylePresets!.sp_framed00.styles }
+      {
+        type: 'stylePreset.create',
+        presetId: 'sp_framed00',
+        name: 'Framed',
+        styles: { radius: '12px', background: { token: 'color.custom-sea' } }
+      }
     ]);
     expect(adoptPicked(had, source, pick, 'Bold').carried.presets).toEqual([]);
     expect(state.tokens.stylePresets?.sp_framed00).toEqual(source.tokens.stylePresets!.sp_framed00);

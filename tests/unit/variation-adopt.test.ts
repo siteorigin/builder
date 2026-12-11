@@ -176,6 +176,9 @@ describe('choosing changes from a variation (#5177)', () => {
     expect(bringsMessage({ components: [], media: [], styles: [], presets: ['Framed'] })).toBe(
       'They also bring what they need: the “Framed” style preset.'
     );
+    expect(bringsMessage({ components: [], media: ['shore'], styles: ['Brand'], presets: ['Framed', 'Soft'] })).toBe(
+      'They also bring what they need: “shore” from the media library, the “Brand” style, the “Framed” style preset and the “Soft” style preset.'
+    );
   });
 
   it('says what came with the changes applied', () => {
