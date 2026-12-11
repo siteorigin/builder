@@ -383,6 +383,22 @@ describe('planning a proposal', () => {
     });
   });
 
+  it('counts an entry scheduled for later as published, so what is accepted into it waits for approval (#5504)', async () => {
+    const state = run(storyState(), {
+      type: 'entry.update',
+      collectionId: 'stories',
+      entryId: 'en_story1',
+      publishAt: '2999-01-01T00:00:00Z'
+    } as EditOperation);
+    const brief = (await issueEntryBrief(state, request({ entryId: 'en_story1' }))) as EntryBrief;
+    const draft = structuredClone(brief.snapshot) as EntryDraft;
+    draft.title = 'Spring open day, scheduled';
+    const plan = await planEntryProposal(state, input(brief, draft));
+    expect(plan.status).toBe('apply');
+    // Out of drafts, waiting for its time: accepted as a draft, the revision is staged, never written into it.
+    expect(plan.status === 'apply' && plan.published).toBe(true);
+  });
+
   it('changes only what the writer changed, keeping terms the brief did not offer', async () => {
     const state = storyState();
     const brief = (await issueEntryBrief(state, request({ entryId: 'en_story1', terms: { categories: ['news'] } }))) as EntryBrief;

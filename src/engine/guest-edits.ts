@@ -155,7 +155,7 @@ const own = <T>(record: Record<string, T> | undefined, key: string): T | undefin
   record && typeof record === 'object' && Object.hasOwn(record, key) ? record[key] : undefined;
 
 /** What only the host decides of an entry: its address, its dates, whether it is published, where it came from. */
-const HOST_ENTRY_FIELDS = ['slug', 'publishedAt', 'updatedAt', 'draft', 'source', 'imported'] as const;
+const HOST_ENTRY_FIELDS = ['slug', 'publishedAt', 'updatedAt', 'publishAt', 'draft', 'source', 'imported'] as const;
 /** And how search engines and the site's own search treat it. */
 const HOST_ENTRY_SEO = ['noindex', 'searchHidden', 'canonical', 'structuredType'] as const;
 
@@ -205,7 +205,7 @@ export function guestEntryChange(before: ProjectState, after: ProjectState): str
         if (entry.draft !== true) return 'Only the host can publish an entry.';
         if (named.has(id)) return 'That entry’s ID is taken. Try again.';
         if (
-          (['updatedAt', 'source', 'imported'] as const).some((k) => entry[k] !== undefined) ||
+          (['updatedAt', 'publishAt', 'source', 'imported'] as const).some((k) => entry[k] !== undefined) ||
           HOST_ENTRY_SEO.some((k) => entry.seo?.[k] !== undefined)
         )
           return 'Only the host can set that on a new entry.';

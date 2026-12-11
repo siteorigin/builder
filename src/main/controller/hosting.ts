@@ -3938,6 +3938,8 @@ export class HostingPublishing {
       // The day a preview is built for, and so the day it is built for again when published live: dated lists of
       // entries go live as they were previewed, whichever day that is.
       const buildDay = preview ? calendarDay() : promoted?.day;
+      // And the moment (#5504): a scheduled entry whose time came since the preview goes live with the next publish.
+      const buildAt = preview ? Date.now() : promoted?.at;
       // A target chosen for the other way of publishing is never published to this way: the author chooses one again.
       if (binding.mode !== mode)
         return fail(
@@ -4336,7 +4338,8 @@ export class HostingPublishing {
             digest: p.digest,
             revision,
             createdAt: new Date().toISOString(),
-            day: buildDay!
+            day: buildDay!,
+            at: buildAt!
           };
           const kept = await this.recordHostingPreview(s, owner, sameTarget, made);
           if (!kept.saved)
@@ -4858,7 +4861,8 @@ export class HostingPublishing {
               publicUrl,
               hostProtected,
               ...(checked !== undefined ? { checked } : {}),
-              ...(buildDay ? { buildDay } : {})
+              ...(buildDay ? { buildDay } : {}),
+              ...(buildAt !== undefined ? { buildAt } : {})
             }
           })
         )

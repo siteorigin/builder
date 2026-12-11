@@ -15,12 +15,13 @@ readDaysFrom(() => exporting.getStore()?.day);
 readMomentsFrom(() => exporting.getStore()?.at);
 
 /**
- * Runs `work` as an export built for `day` (today when absent) and for this moment, unless it runs inside one already,
- * which keeps its own. A scheduled entry whose time comes while it runs (#5504) is left out of all of it, staged copy,
- * checks and the record of what it delivered alike, and goes out with the next.
+ * Runs `work` as an export built for `day` (today when absent) and for the moment `at` (now when absent: a preview's
+ * when it is published live), unless it runs inside one already, which keeps its own. A scheduled entry whose time
+ * comes while it runs (#5504) is left out of all of it, staged copy, checks and the record of what it delivered alike,
+ * and goes out with the next.
  */
-export function onExportDay<T>(day: string | undefined, work: () => Promise<T>): Promise<T> {
-  return exporting.getStore() === undefined ? exporting.run({ day: day ?? todayDate(), at: Date.now() }, work) : work();
+export function onExportDay<T>(day: string | undefined, work: () => Promise<T>, at?: number): Promise<T> {
+  return exporting.getStore() === undefined ? exporting.run({ day: day ?? todayDate(), at: at ?? Date.now() }, work) : work();
 }
 
 /**

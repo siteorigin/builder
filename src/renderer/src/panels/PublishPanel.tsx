@@ -21,6 +21,7 @@ import {
 import { formTestLine } from '../lib/form-tests';
 import { PublishLinks } from './PublishLinks';
 import { dueEntries, dueEntriesNotice } from '../lib/posts';
+import { useScheduleTick } from '../lib/schedule-tick';
 import {
   CircleAlert,
   CircleCheck,
@@ -1312,7 +1313,12 @@ export function PublishPanel({
   const onRevealDomain = useCallback((reveal: (() => void) | null) => setRevealDomain(() => reveal), []);
   const hostTarget = useStore((s) => s.snapshot?.publishStatus?.hostTarget);
   // Scheduled entries whose time has come and the last publish can't have carried (#5504), said beside Publish.
-  const dueNotice = useStore((s) => (s.snapshot ? dueEntriesNotice(dueEntries(s.snapshot.state, s.snapshot.publishStatus)) : null));
+  // As the destination shown knows them: the host's, or Git's; and again once another scheduled entry's time comes.
+  const dueVia = gitChosen ? 'git' : 'host';
+  useScheduleTick();
+  const dueNotice = useStore((s) =>
+    s.snapshot ? dueEntriesNotice(dueEntries(s.snapshot.state, s.snapshot.publishStatus, Date.now(), dueVia)) : null
+  );
   // Password protected makes no preview (#3882).
   const siteSettings = useStore((s) => s.snapshot?.state.site);
   // Publish steps aside while it publishes (the card shows how far it is): focus it held goes to Cancel publish.

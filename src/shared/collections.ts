@@ -7,7 +7,7 @@
 import type { Collection, CollectionKind, EntryDoc, ProjectState, SiteRedirect } from './types';
 import { isDeviceName, numberedSlug, slugify, validateRoute, validateSegment } from './routes';
 import { addressesLeft } from './published';
-import { isScheduledEntry, scheduleClock, scheduleNow } from './generation-day';
+import { atScheduleMoment, isScheduledEntry, scheduleClock, scheduleNow } from './generation-day';
 
 export { isScheduledEntry, scheduleClock, schedulesEntries } from './generation-day';
 
@@ -325,9 +325,11 @@ export function isDraftEntry(entry: EntryDoc, now: number = scheduleNow()): bool
 export function eachStateClock<V>(): (state: ProjectState, compute: () => V) => V {
   const known = new WeakMap<ProjectState, { clock: string; value: V }>();
   return (state, compute) => {
-    const clock = scheduleClock(state);
+    // One moment for the key and the value, so one worked out as a time passes is never kept for the set before it.
+    const now = scheduleNow();
+    const clock = scheduleClock(state, now);
     let hit = known.get(state);
-    if (hit?.clock !== clock) known.set(state, (hit = { clock, value: compute() }));
+    if (hit?.clock !== clock) known.set(state, (hit = { clock, value: atScheduleMoment(now, compute) }));
     return hit.value;
   };
 }

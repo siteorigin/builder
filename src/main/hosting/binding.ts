@@ -223,7 +223,9 @@ export function previewOk(v: unknown): v is HostingPreview {
     (v.revision as number) >= 0 &&
     isTime(v.createdAt) &&
     typeof v.day === 'string' &&
-    /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(v.day)
+    /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(v.day) &&
+    Number.isSafeInteger(v.at) &&
+    (v.at as number) >= 0
   );
 }
 
@@ -234,7 +236,8 @@ const plainPreview = (p: HostingPreview): HostingPreview => ({
   digest: p.digest,
   revision: p.revision,
   createdAt: p.createdAt,
-  day: p.day
+  day: p.day,
+  at: p.at
 });
 
 /** Only the fields a check has: what it expected, and what is still to ask (#3340) as it can be kept. */

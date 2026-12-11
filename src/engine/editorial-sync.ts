@@ -6,7 +6,6 @@
  */
 import type { ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { isDraftEntry } from '@shared/collections';
 
 /** The one entry a decision writes. A page's proposal (#4337) is another kind of target. */
 export interface EditorialEntryTarget {
@@ -69,7 +68,8 @@ export function editorialSyncRefusal(state: ProjectState, ops: readonly EditOper
     const entry = state.collections?.[target.collectionId]?.entries?.[target.entryId];
     if (!entry || !Object.hasOwn(state.collections[target.collectionId].entries, target.entryId))
       return 'The entry the decision writes is no longer there.';
-    if (last.draft === true && !isDraftEntry(entry)) return 'A decision never takes a published entry off the website.';
+    // Nor a scheduled one (#5504): out of drafts, it is the owner's to hold back.
+    if (last.draft === true && entry.draft === false) return 'A decision never takes a published entry off the website.';
   }
   return null;
 }

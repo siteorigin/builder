@@ -371,6 +371,8 @@ export async function reopenPublished(host: ReopenHost, cleanHashesFile: string)
   const memo = host.reopen;
   if (!keeping || host.readOnly || host.unsettled || host.conflicts.length || host.pending.size) return false;
   const day = todayDate();
+  // And one moment (#5504): the files are taken as made for it, so the key is checked for it and it is theirs.
+  const moment = Date.now();
   const packs = packsGeneration();
   const manifest = host.manifestRead;
   const { files, pending } = host.generated;
@@ -386,7 +388,7 @@ export async function reopenPublished(host: ReopenHost, cleanHashesFile: string)
   memo.text = read && signed && sha(read.text) === signed.hash ? read.text : null;
   if (memo.text === null) return false;
   const rec = parseRecord(memo.text);
-  if (!rec || rec.day !== day || rec.key !== reopenKey(memo, host.state, host.absentSources, day)) return false;
+  if (!rec || rec.day !== day || rec.key !== reopenKey(memo, host.state, host.absentSources, day, moment)) return false;
   // The manifest claims exactly the files the record lists, each as the record has it.
   const clean = Object.entries(rec.clean);
   if (clean.length !== Object.keys(files).length || clean.some(([path, [hash]]) => files[path] !== hash)) return false;
@@ -490,8 +492,8 @@ export async function reopenPublished(host: ReopenHost, cleanHashesFile: string)
   host.cleanRecord = cleanRecord.text;
   host.keptPageModules = kept;
   host.filesDay = day;
-  // Made for a moment with the same scheduled entries on the website as now (the key says so).
-  host.filesAt = Date.now();
+  // Made for a moment with the same scheduled entries on the website as `moment` (the key says so).
+  host.filesAt = moment;
   host.lateConflict = false;
   host.iconsAsked = input.key;
   host.iconsPublished = { key: input.key, id: null };

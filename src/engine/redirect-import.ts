@@ -7,7 +7,7 @@
 import type { ProjectState, SiteRedirect } from '@shared/types';
 import { validateOperation, type Op } from '@shared/ops';
 import type { ImportLine } from '@shared/redirect-import';
-import { isDraftEntry, siteEntries } from '@shared/collections';
+import { isDraftEntry, isScheduledEntry, siteEntries } from '@shared/collections';
 import { oldAddressPath, pastedDestination, resolveRedirects, splitRedirectTarget } from '@shared/redirects';
 import { RSS_HREF } from '@shared/rss-files';
 import { redirectAdd } from './apply-redirects';
@@ -39,7 +39,10 @@ export function* redirectImportSteps(state: ProjectState, lines: readonly Import
   const pageAt = new Map(
     Object.values(state.pages).flatMap((p) => (isDraftPage(state, p) ? [] : [[p.route.toLowerCase(), p.id] as const]))
   );
-  const entryAt = new Map(siteEntries(state).flatMap((e) => (isDraftEntry(e.entry) ? [] : [[e.route.toLowerCase(), e.entry.id] as const])));
+  // One scheduled (#5504) is out of drafts already: named too, so the redirect follows it to wherever it is by its time.
+  const entryAt = new Map(
+    siteEntries(state).flatMap((e) => (e.entry.draft !== false ? [] : [[e.route.toLowerCase(), e.entry.id] as const]))
+  );
   const rows: ImportRow[] = [];
   const ops: Op<'redirect.add'>[] = [];
   for (const l of lines) {
@@ -109,7 +112,9 @@ export function* redirectImportSteps(state: ProjectState, lines: readonly Import
       const key = r.from.toLowerCase();
       if (!added.has(key) || notes.has(key)) continue;
       const draft = r.page ? isDraftPage(working, r.page) : r.entry ? isDraftEntry(r.entry.entry) : false;
-      if (draft) notes.set(key, `${r.title} is a draft, so the website leaves this out until it is published.`);
+      if (draft && r.entry && isScheduledEntry(r.entry.entry))
+        notes.set(key, `${r.title} is scheduled, so the website leaves this out until its time comes.`);
+      else if (draft) notes.set(key, `${r.title} is a draft, so the website leaves this out until it is published.`);
     }
     for (const r of rows) {
       const note = r.from !== undefined ? notes.get(r.from.toLowerCase()) : undefined;

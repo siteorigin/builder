@@ -40,6 +40,7 @@ import { perf } from '../perf';
 import { packsGeneration } from '@catalogue/index';
 import { outsideExportDay } from '../export-day';
 import { todayDate } from '@shared/dates';
+import { nextScheduledTime } from '@shared/generation-day';
 import type { ControllerContext, Coordinators } from './context';
 import { VersionMatch } from './version-match';
 
@@ -129,6 +130,9 @@ interface AdviceHold {
 }
 
 const matching = (ids: string[] | undefined): Pick<ProjectSnapshot, 'matchingVersions'> => (ids ? { matchingVersions: ids } : {});
+
+/** The longest a timer waits at once (#5504): one further off is armed again when it fires. */
+const SCHEDULE_WAIT_MAX_MS = 24 * 60 * 60 * 1000;
 
 /** The open project as the editor and a live session's guests see it. */
 export class SnapshotFeed {
@@ -387,6 +391,7 @@ export class SnapshotFeed {
   private sendSnapshotNow(): boolean {
     const snap = this.snapshot(true);
     if (!snap) return false;
+    if (this.context.session) this.followSchedule(this.context.session);
     const w = this.context.getWindow();
     const to = w && !w.isDestroyed() ? w.webContents : null;
     if (this.feedTo !== to) {
@@ -409,6 +414,44 @@ export class SnapshotFeed {
     this.feed.reset();
     this.forgetAdvice();
     this.dropHold();
+    this.dropSchedule();
+  }
+
+  /** The timer for the next scheduled entry's time while the project sits open (followSchedule), and that time. */
+  private scheduleWait: { session: ProjectSession; at: number; timer: NodeJS.Timeout } | null = null;
+
+  /**
+   * Follow the time the next of `s`'s scheduled entries goes on the website (#5504), as the editor is sent the project:
+   * once it comes, the working files are made again (the preview shows the entry, in its lists and feeds) and the editor
+   * is sent the project, whose publish status and due notice then count it, with nothing edited meanwhile.
+   */
+  private followSchedule(s: ProjectSession) {
+    const at = nextScheduledTime(s.state);
+    if (this.scheduleWait?.session === s && this.scheduleWait.at === at) return;
+    this.dropSchedule();
+    if (at === undefined) return;
+    const timer = setTimeout(
+      () => {
+        this.scheduleWait = null;
+        if (this.context.session !== s) return;
+        // Armed for at most a day at once: one further off waits again.
+        if (Date.now() < at) return this.followSchedule(s);
+        void s
+          .followToday()
+          .catch(() => false)
+          .then(() => {
+            if (this.context.session === s) this.broadcast();
+          });
+      },
+      Math.min(Math.max(at - Date.now(), 0) + 1, SCHEDULE_WAIT_MAX_MS)
+    );
+    timer.unref?.();
+    this.scheduleWait = { session: s, at, timer };
+  }
+
+  private dropSchedule() {
+    if (this.scheduleWait) clearTimeout(this.scheduleWait.timer);
+    this.scheduleWait = null;
   }
 
   /**

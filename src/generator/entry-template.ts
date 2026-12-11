@@ -33,7 +33,7 @@ import {
 } from '@shared/entry-fields';
 import { entryListField, listBindingItems, listBindingMap, listBindingProblem, storedListMap } from '@shared/entry-list-binding';
 import { collectionLanguage } from '@shared/languages';
-import { isDraftEntry, siteEntries } from '@shared/collections';
+import { eachStateClock, isDraftEntry, siteEntries } from '@shared/collections';
 import { collectionHasBody } from '@shared/collections';
 import { derived } from './cache';
 
@@ -69,12 +69,12 @@ function pairsByEntry(state: ProjectState, collectionId: string): Record<string,
 }
 /**
  * Every entry's neighbours in one collection, by entry ID: the nearest published entries before and after it among
- * those the site has a page for. Worked out in one pass per state and collection, however many entries ask.
+ * those the site has a page for. Worked out in one pass per state and collection, however many entries ask, and again
+ * once a scheduled entry's time has come (#5504), for a check that reads them outside a generator run.
  */
-const pairs = new WeakMap<object, Map<string, Map<string, Pair>>>();
+const pairs = eachStateClock<Map<string, Map<string, Pair>>>();
 function collectionPairs(state: ProjectState, collectionId: string): Map<string, Pair> {
-  let byCollection = pairs.get(state);
-  if (!byCollection) pairs.set(state, (byCollection = new Map()));
+  const byCollection = pairs(state, () => new Map());
   let out = byCollection.get(collectionId);
   if (out) return out;
   const order = siteEntries(state)

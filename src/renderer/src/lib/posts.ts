@@ -77,13 +77,16 @@ export function localTimeValue(publishAt: string | undefined): string {
 
 /**
  * What a date-and-time field's value (YYYY-MM-DDTHH:MM, on this computer's clock) schedules, as `publishAt` takes it
- * with this computer's offset from UTC then, or undefined when it is no such time.
+ * with this computer's offset from UTC then, or undefined when it is no such time: one the clock skips as it goes
+ * forward an hour is never moved to another, nor a year before 100 to the 1900s.
  */
 export function scheduledTimeOf(value: string): string | undefined {
   if (!isCalendarDateTime(value)) return undefined;
-  const [y, m, d] = value.slice(0, 10).split('-').map(Number);
-  const local = new Date(y, m - 1, d, Number(value.slice(11, 13)), Number(value.slice(14, 16)));
-  return Number.isFinite(local.getTime()) ? instantText(local.getTime()) : undefined;
+  const local = new Date(0);
+  local.setFullYear(Number(value.slice(0, 4)), Number(value.slice(5, 7)) - 1, Number(value.slice(8, 10)));
+  local.setHours(Number(value.slice(11, 13)), Number(value.slice(14, 16)), 0, 0);
+  const ms = local.getTime();
+  return Number.isFinite(ms) && localTimeValue(instantText(ms)) === value.slice(0, 16) ? instantText(ms) : undefined;
 }
 
 /** A scheduled time (#5504) as the author reads it, on this computer's clock ("3 March 2027, 9:00 am"), or '' for none. */
@@ -117,18 +120,23 @@ export function dueEntries(
   state: ProjectState,
   status:
     | {
+        by?: 'host' | 'git';
         publishedAt?: string;
         changes?: { entries: Array<{ id: string; added?: true }> };
         hostTarget?: { publishedAt?: string; entries?: Record<string, 'new' | 'changed' | 'removed'> };
       }
     | null
     | undefined,
-  now = Date.now()
+  now = Date.now(),
+  via?: 'host' | 'git'
 ): DueEntry[] {
-  const host = status?.hostTarget;
-  const last = Date.parse((host ? host.publishedAt : status?.publishedAt) ?? '');
-  const missing = (id: string) =>
-    host ? !!host.entries && Object.hasOwn(host.entries, id) : !!status?.changes?.entries.some((e) => e.id === id && e.added);
+  // The host's record when one is bound, unless Publish shows Git; else the target published to last, when that is
+  // the one shown. Nothing known of the target: the time alone says.
+  const host = via === 'git' ? undefined : status?.hostTarget;
+  const top = via === 'git' && status?.by !== 'git' ? undefined : status;
+  const last = Date.parse((host ? host.publishedAt : top?.publishedAt) ?? '');
+  // Missing there: new to the host's next build (one changed since is there already), or added since the last publish.
+  const missing = (id: string) => (host ? host.entries?.[id] === 'new' : !!top?.changes?.entries.some((e) => e.id === id && e.added));
   const out: DueEntry[] = [];
   for (const [collectionId, c] of Object.entries(state.collections ?? {})) {
     if (!c?.entries || typeof c.entries !== 'object') continue;
@@ -756,7 +764,8 @@ export function postLive(
     // Published there before, with no record of what that delivery held: whether it is still there can't be said.
     if (host && !host.entries && host.state === 'changes') return scheduled ? 'scheduled' : 'draft-unknown';
     if (!host?.entries || host.entries[entryId] !== 'removed') return scheduled ? 'scheduled' : 'draft';
-    return running ? 'removing' : 'still-live';
+    // Live there, and scheduled again for later: never said to be moved to drafts, which it is not.
+    return running ? 'removing' : scheduled ? 'scheduled' : 'still-live';
   }
   let at: PostLive;
   if (!host && status?.by === 'git') at = status.state === 'live' ? 'published' : status.state === 'never' ? 'queued' : 'unknown';
@@ -972,6 +981,17 @@ export function publishReview(
   // go ahead anyway; suggestions alone are a note, and the action keeps the bar's name for it. Keep as draft says the
   // other way. With the project's live setting on (#3069) the answer publishes the site too, and says so.
   const risky = details.some((d) => d.kind === 'risk');
+  // Scheduled, the answer publishes nothing now, whatever the live setting: it says when the post goes on the website.
+  if (waits)
+    return {
+      title: risky ? `Schedule this ${noun} as it is?` : `Schedule this ${noun}?`,
+      body: `The website leaves it out until ${formatScheduledTime(entry.publishAt, language)}, and the first publish after that includes it.`,
+      confirmLabel: risky ? 'Schedule anyway' : 'Schedule',
+      cancelLabel: 'Keep as draft',
+      tone: 'neutral',
+      icon: risky ? 'warning' : 'publish',
+      details
+    };
   if (live)
     return {
       title: risky ? `Publish this ${noun} and the site as it is?` : `Publish this ${noun} and the site?`,
@@ -1138,13 +1158,18 @@ export function bulkStatusOps(
   ids: readonly string[],
   draft: boolean,
   today = ''
-): { ops: EditOperation[]; future: Array<{ id: string; title: string; date: string }> } {
+): { ops: EditOperation[]; future: Array<{ id: string; title: string; date: string }>; scheduled: number } {
   const changing = pickedEntries(state, collectionId, ids).filter((e) => (e.draft !== false) !== draft);
+  // Taken out of drafts for a time still ahead (#5504), one waits for it: its date ahead is no question then.
+  const waits = (e: EntryDoc) => !draft && isScheduledEntry({ draft: false, publishAt: e.publishAt });
   return {
     ops: changing.map((e) => ({ type: 'entry.update', collectionId, entryId: e.id, draft })),
     future: draft
       ? []
-      : changing.flatMap((e) => (isFutureDay(e.publishedAt, today) ? [{ id: e.id, title: e.title, date: e.publishedAt }] : []))
+      : changing.flatMap((e) =>
+          !waits(e) && isFutureDay(e.publishedAt, today) ? [{ id: e.id, title: e.title, date: e.publishedAt }] : []
+        ),
+    scheduled: changing.filter(waits).length
   };
 }
 

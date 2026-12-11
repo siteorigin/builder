@@ -54,11 +54,13 @@ import {
   hasTermArchives,
   inSiteFeed,
   isCollectionId,
+  isScheduledEntry,
   isSyncedCollection,
   isTermId,
   orderedEntries,
   termIdFor
 } from '@shared/collections';
+import { instantMs } from '@shared/dates';
 import { archivePages } from '@shared/archives';
 import { syncedRefusal, type CollectionWriteGrant, type SchemaRemoval } from '@shared/collection-grant';
 import { effectiveMapping, sourceOfCollection } from '@shared/sources';
@@ -226,7 +228,14 @@ export const UPSERT_ENTRY_ARGS = z
     title: z.string().min(1).max(200).optional().describe('Required for a new entry.'),
     publishedAt: z.string().max(10).optional().describe('YYYY-MM-DD.'),
     updatedAt: z.string().max(10).optional().describe('When it was last revised, YYYY-MM-DD. "" removes it.'),
-    draft: z.boolean().optional().describe('false publishes it.'),
+    draft: z.boolean().optional().describe('false publishes it: at once, or at publishAt when that is still ahead.'),
+    publishAt: z
+      .string()
+      .max(40)
+      .optional()
+      .describe(
+        'When it goes on the website: an ISO 8601 time with its offset from UTC, e.g. 2027-03-10T09:00:00+10:00. Out of drafts with this time ahead, it is scheduled: left off the website until then, and on it with the first publish after. "" removes it, so one out of drafts is on the website at once. publishedAt is only the date it shows.'
+      ),
     authors: z
       .array(
         z.union([
@@ -615,9 +624,14 @@ export function runListEntries(args: ListEntriesArgs, host: ToolHost): ToolOutco
   if ('error' in found) return fieldError([found.error], 'Nothing was read.');
   const all = orderedEntries(found.collection).filter((e) => !!e && typeof e === 'object');
   const start = Math.min(args.offset ?? 0, all.length);
-  const rows = all
-    .slice(start, start + ENTRY_LIST_PAGE)
-    .map((e) => ({ entryId: e.id, title: e.title, publishedAt: e.publishedAt, ...(e.draft !== false ? { draft: true } : {}) }));
+  const rows = all.slice(start, start + ENTRY_LIST_PAGE).map((e) => ({
+    entryId: e.id,
+    title: e.title,
+    publishedAt: e.publishedAt,
+    ...(e.draft !== false ? { draft: true } : {}),
+    // Out of drafts, but waiting for its time to go on the website (#5504).
+    ...(isScheduledEntry(e) ? { scheduled: true } : {})
+  }));
   const end = start + rows.length;
   return {
     ok: true,
@@ -824,6 +838,8 @@ export function runReadEntry(args: ReadEntryArgs, host: ToolHost): ToolOutcome {
             ...(entryByline(state, entry) ? { byline: entryByline(state, entry) } : {}),
             ...(Array.isArray(entry.authors) && entry.authors.length ? { authors: creditsRead(entry.authors) } : {}),
             draft: entry.draft !== false,
+            // When it goes on the website (#5504), and whether it is still waiting for that.
+            ...(entry.publishAt ? { publishAt: entry.publishAt, ...(isScheduledEntry(entry) ? { scheduled: true } : {}) } : {}),
             ...(entry.excerpt ? { excerpt: entry.excerpt } : {}),
             // Its own search settings, where it has them: without one, its title or excerpt is shown.
             ...(entry.seo?.title ? { seoTitle: entry.seo.title } : {}),
@@ -1520,6 +1536,12 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
   if (translationOf !== undefined) fields.linkTranslationTo = translationOf;
   if (fields.publishedAt !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(String(fields.publishedAt)))
     issues.push({ field: 'publishedAt', message: `"${String(fields.publishedAt)}" is not a date written YYYY-MM-DD` });
+  if (fields.publishAt !== undefined) {
+    // "" removes the scheduled time (#5504): the operation's null.
+    if (!String(fields.publishAt).trim()) fields.publishAt = null;
+    else if (instantMs(String(fields.publishAt)) === undefined)
+      issues.push({ field: 'publishAt', message: `"${String(fields.publishAt)}" is not an ISO 8601 time with its offset from UTC` });
+  }
   if (fields.updatedAt !== undefined) {
     // "" removes the revision date: the operation's null.
     if (!String(fields.updatedAt).trim()) fields.updatedAt = null;

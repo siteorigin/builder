@@ -18,7 +18,6 @@
  * the sync sends it; an acceptance as a draft is not, since it is not the last word.
  */
 import type { ProjectState } from '@shared/types';
-import { isDraftEntry } from '@shared/collections';
 import { canonicalJson } from '@shared/editorial/bytes';
 import type { Brief, DocumentPageBrief, EntryBrief, EntryDraft, PageCopyBrief, SubmissionBody } from '@shared/editorial/briefs';
 import { compareRevision, type DiffRow, type DiffSection, type PhotoInfo, type Revision } from '@shared/editorial/diff';
@@ -343,7 +342,8 @@ function publishesOf(state: ProjectState, brief: Brief, ref: ReviewRef): boolean
     case 'entry': {
       const entries = own(state.collections, brief.collection.id)?.entries;
       const entry = own(entries, brief.mode === 'create' ? editorialEntryId(ref) : brief.entryId!);
-      return brief.mode === 'create' ? !entry || isDraftEntry(entry) : !!entry && isDraftEntry(entry);
+      // By the author's own draft flag (#5504): a scheduled entry is out of drafts already.
+      return brief.mode === 'create' ? !entry || entry.draft !== false : !!entry && entry.draft !== false;
     }
     case 'document-page': {
       const page = own(state.pages, brief.mode === 'create' ? acceptedPageId(ref) : brief.pageId!);
@@ -402,7 +402,7 @@ async function judgeEntry(state: ProjectState, k: Kept, accepted: boolean): Prom
       effect: 'The entry it changes is no longer in the project.'
     };
   const entry = own(state.collections, brief.collection.id)!.entries[brief.entryId!];
-  const draftNow = isDraftEntry(entry);
+  const draftNow = entry.draft !== false;
   // What approving leaves, the writer's change shown at every place they made one.
   const proposedAt = (p: string) =>
     p.startsWith('terms.') && entryDraftAt(body.draft, p) === undefined ? entryDraftAt(brief.snapshot, p) : entryDraftAt(body.draft, p);

@@ -1241,7 +1241,8 @@ describe('the project’s deployment target', () => {
       digest: 'b'.repeat(64),
       revision: 3,
       createdAt: '2026-12-01T09:00:00.000Z',
-      day: '2026-12-01'
+      day: '2026-12-01',
+      at: Date.parse('2026-12-01T09:00:00.000Z')
     };
     const withPreview: HostingBinding = { ...binding, preview };
     await writeDeployBinding(dir, owner, withPreview);
@@ -1262,6 +1263,8 @@ describe('the project’s deployment target', () => {
       { ...binding, preview: { ...preview, day: '2026-13-01' } },
       { ...binding, preview: { ...preview, day: '2026-12-32' } },
       { ...binding, preview: { ...preview, day: undefined } },
+      { ...binding, preview: { ...preview, at: undefined } },
+      { ...binding, preview: { ...preview, at: 1.5 } },
       { ...binding, preview: { ...preview, createdAt: 'yesterday' } },
       { ...binding, preview: { ...preview, deployId: '' } },
       { ...binding, preview: null },

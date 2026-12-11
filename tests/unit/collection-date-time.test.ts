@@ -338,6 +338,55 @@ describe('a date and time written by a writer or the assistant', () => {
     expect(fieldValueSchema(ends).safeParse('2027-05-14T19:30').success).toBe(false);
   });
 
+  it('lets the assistant schedule an entry, read its time back, and clear it (#5504)', async () => {
+    const { h, now } = toolHost(createStarterState('business', 'Riverside Studio', false));
+    const made = await executeTool(
+      'define_collection',
+      JSON.stringify({
+        action: 'create',
+        collectionId: 'classes',
+        name: 'Classes',
+        kind: 'structured',
+        pages: { detail: true, archive: true },
+        fields: [{ name: 'room', type: 'string' }]
+      }),
+      h,
+      'call_1'
+    );
+    expect(made.ok, JSON.stringify(made.content)).toBe(true);
+    const wrote = await executeTool(
+      'upsert_collection_entry',
+      JSON.stringify({ collectionId: 'classes', title: 'Life drawing', draft: false, publishAt: '2999-05-14T18:45:00+10:00' }),
+      h,
+      'call_2'
+    );
+    expect(wrote.ok, JSON.stringify(wrote.content)).toBe(true);
+    const [entry] = Object.values(now().collections.classes.entries);
+    expect(entry).toMatchObject({ draft: false, publishAt: '2999-05-14T08:45:00.000Z' });
+    const read = await executeTool('read_collection_entry', JSON.stringify({ collectionId: 'classes', entryId: entry.id }), h, 'call_3');
+    expect(read.content).toMatchObject({ draft: false, publishAt: '2999-05-14T08:45:00.000Z', scheduled: true });
+    const listed = await executeTool('list_collection_entries', JSON.stringify({ collectionId: 'classes' }), h, 'call_4');
+    expect(JSON.stringify(listed.content)).toContain('"scheduled":true');
+    // A time without its offset names no one moment.
+    const bad = await executeTool(
+      'upsert_collection_entry',
+      JSON.stringify({ collectionId: 'classes', entryId: entry.id, publishAt: '2999-05-14T18:45' }),
+      h,
+      'call_5'
+    );
+    expect(bad.ok).toBe(false);
+    expect(JSON.stringify(bad.content)).toMatch(/offset from UTC/);
+    // "" clears it: on the website at once.
+    const cleared = await executeTool(
+      'upsert_collection_entry',
+      JSON.stringify({ collectionId: 'classes', entryId: entry.id, publishAt: '' }),
+      h,
+      'call_6'
+    );
+    expect(cleared.ok, JSON.stringify(cleared.content)).toBe(true);
+    expect(now().collections.classes.entries[entry.id].publishAt).toBeUndefined();
+  });
+
   it('lets the assistant make a date field with a time, and fill it, but leaves turning it off to the author', async () => {
     const { h, now } = toolHost(createStarterState('business', 'Riverside Studio', false));
     const made = await executeTool(

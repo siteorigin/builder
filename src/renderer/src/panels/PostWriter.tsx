@@ -2306,6 +2306,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   };
   const publish = async (draftOn: boolean) => {
     const noun = entryNounLower(collection);
+    // Pressed as Schedule (#5504): nothing is published now, even once its time has come while the post was saved.
+    const scheduling = !draftOn && waitsForTime;
     // The project it is published in: a reply landing once another is open says nothing there, nor offers its site.
     const opening = getState().snapshot?.workspaceKey;
     // The site the bar said its action would publish too, as it was clicked (#3069): only that one is published after it.
@@ -2387,7 +2389,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     // setting publishes nothing for it either.
     const atNow = getState().snapshot;
     const savedNow = atNow ? postAt(atNow.state, post) : undefined;
-    const waits = !draftOn && !!savedNow && isScheduledEntry({ draft: false, publishAt: savedNow.publishAt });
+    const waits = scheduling || (!draftOn && !!savedNow && isScheduledEntry({ draft: false, publishAt: savedNow.publishAt }));
     // Tracked so Save and leaving wait for it, but not counted as a field's refusal: a stale revision says so itself.
     const op = { type: 'entry.update', collectionId: post.collectionId, entryId: post.entryId, draft: draftOn } as never;
     const r = await track(

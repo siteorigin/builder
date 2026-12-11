@@ -285,7 +285,7 @@ import { findMissingAssetFiles } from '../project/asset-files';
 import { heldDraftAssetFiles, heldDraftAssetsStop, holdDraftAssets } from '../project/draft-assets';
 import { readIfExists, sha, toJson } from '../project/fsutil';
 import { PUBLISHED_FILE, publishedDocProblem, withPublished } from '@shared/published';
-import { collectionRouteOwner, deliveredEntries, entryRoute, findEntry, isDraftEntry } from '@shared/collections';
+import { collectionRouteOwner, deliveredEntries, entryRoute, findEntry, isDraftEntry, scheduleClock } from '@shared/collections';
 import { EXTERNAL_TOOLS_UNSET, buildProject, copyServed, serveBuiltServer, type BuildOutcome } from '../runtime/manager';
 import { type BuildTools, KeptTools } from '../runtime/stage';
 import { placeTools, toolsLocation } from '../runtime/project-tools';
@@ -538,6 +538,8 @@ interface DeployRun {
   hostProtected?: boolean;
   /** The day a static website is built for (YYYY-MM-DD), in place of today: a preview's, and its own when published live (#3882). */
   buildDay?: string;
+  /** And the moment it publishes scheduled entries as of (#5504), in place of now: a preview's, and its own when published live. */
+  buildAt?: number;
   /**
    * The project's own publish scripts run (#4560): the staged copy keeps its packages until it has been handed over.
    * `before` runs those to run before publishing, in the staged copy, once its build succeeded and before anything in
@@ -693,6 +695,8 @@ export class ExportCoordinator {
     state: ProjectState;
     baseline: WebsiteBaseline;
     endpoints: WebsitePrint | null;
+    /** The scheduled entries on the website as it was worked out (#5504): one whose time came since is a change too. */
+    clock: string;
     changes: UnexportedChanges | null;
   } | null = null;
 
@@ -2205,7 +2209,7 @@ export class ExportCoordinator {
    * the day it starts on), every step of it: what it stages, checks, delivers and records (main/export-day.ts).
    */
   buildFromStaging(...args: Parameters<ExportCoordinator['buildFromStagingOnDay']>): Promise<ExportResult> {
-    return onExportDay(args[5]?.deploy?.buildDay, () => this.buildFromStagingOnDay(...args));
+    return onExportDay(args[5]?.deploy?.buildDay, () => this.buildFromStagingOnDay(...args), args[5]?.deploy?.buildAt);
   }
 
   private async buildFromStagingOnDay(
@@ -3789,10 +3793,12 @@ export class ExportCoordinator {
     if (!baseline) return null;
     const known = this.unexportedFor;
     const endpoints = this.endpointPrint?.session === s ? this.endpointPrint.parts : null;
-    if (known && known.state === s.state && known.baseline === baseline && known.endpoints === endpoints) return known.changes;
+    const clock = scheduleClock(s.state);
+    if (known && known.state === s.state && known.baseline === baseline && known.endpoints === endpoints && known.clock === clock)
+      return known.changes;
     const found = unexportedChanges(baseline.print, this.exportPrint(s, baseline.print));
     const changes = found && { exportedAt: baseline.exportedAt, path: baseline.path, format: baseline.format, ...found };
-    this.unexportedFor = { state: s.state, baseline, endpoints, changes };
+    this.unexportedFor = { state: s.state, baseline, endpoints, clock, changes };
     return changes;
   }
 

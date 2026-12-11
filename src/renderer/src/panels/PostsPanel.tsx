@@ -46,7 +46,9 @@ import {
   POST_LIVE_WORDS,
   postLive,
   POST_SORTS,
+  postStatusOf,
   postStatuses,
+  formatScheduledTime,
   rowCounts,
   changeDatePlan,
   futureDateWarning,
@@ -76,6 +78,7 @@ import {
   type PostSummary,
   type PostStatus
 } from '../lib/posts';
+import { useScheduleTick } from '../lib/schedule-tick';
 import { TermsManager, postTaxonomies, termsManagerTitle, termsOf } from './PostTerms';
 import { AuthorsManager } from './AuthorsManager';
 import { SHOW_AUTHOR_EVENT, takeShownAuthor, type ShowAuthor } from '../lib/open-destination';
@@ -111,7 +114,7 @@ import {
   isArticleCollection
 } from '@shared/content';
 import { contentChoiceCount, noteContentChoice, openLayout, openSeoChat, showContentIndex, toggleAddCollection } from '../lib/actions';
-import { POSTS_COLLECTION_ID, collectionKind, hasDetailPages } from '@shared/collections';
+import { POSTS_COLLECTION_ID, collectionKind, hasDetailPages, isScheduledEntry } from '@shared/collections';
 import type { AssetRecord, Collection, EntryDoc, ImageValue, ProjectState } from '@shared/types';
 import { saveOpenPost, savePostIfOpen } from '../lib/post-draft';
 import { entryMarkdown } from '@generator/entry-markdown';
@@ -691,6 +694,7 @@ const sameRow = (a: PostListRowProps, b: PostListRowProps): boolean => {
     x.title === y.title &&
     x.date === y.date &&
     x.draft === y.draft &&
+    x.scheduled === y.scheduled &&
     x.route === y.route &&
     x.matched === y.matched &&
     x.matchedText === y.matchedText &&
@@ -776,12 +780,14 @@ const PostListRow = memo(function PostListRow({
 }: PostListRowProps) {
   const date = dated && r.date ? shortDate(r.date, language) : null;
   // The row's name says the date with its year, which the row itself leaves out for this year's.
-  const status = [r.draft && 'draft', dated && r.date && shortDate(r.date, language, { withYear: true })].filter(Boolean).join(', ');
+  const status = [r.draft ? 'draft' : r.scheduled && 'scheduled', dated && r.date && shortDate(r.date, language, { withYear: true })]
+    .filter(Boolean)
+    .join(', ');
   const cls = ['list-item', 'post-row', r.draft && 'draft', current && 'selected', isPicked && 'picked', menuOpen && 'menu-open']
     .filter(Boolean)
     .join(' ');
   const why = findReason(r, words);
-  const meta = r.draft || !!date || !!summary;
+  const meta = r.draft || r.scheduled || !!date || !!summary;
   // On a dated row (or a record with facts) the … sits at the end of the Draft and date (or facts) line, so the title keeps the row's whole width;
   // a row with no such line keeps it in a slot of its own.
   // The row as it is now, for the options button, which is drawn again only when what it shows changes.
@@ -833,6 +839,7 @@ const PostListRow = memo(function PostListRow({
         {meta && (
           <span className="post-meta">
             {r.draft && <span className="badge post-status">Draft</span>}
+            {r.scheduled && <span className="badge post-status">Scheduled</span>}
             {date && <time dateTime={r.date}>{date}</time>}
             {summary && <span className="post-summary">{summary.text}</span>}
             {more}
@@ -1094,6 +1101,8 @@ export function PostsPanel() {
   });
   const projectCollections = state?.collections;
   const projectAuthors = state?.authors;
+  // Made again once a scheduled post's time comes (#5504): it leaves Scheduled for Published.
+  const scheduleTick = useScheduleTick();
   const rows = useMemo(
     () =>
       collection
@@ -1101,7 +1110,7 @@ export function PostsPanel() {
             authors: projectAuthors
           })
         : [],
-    [collection, projectCollections, projectAuthors, query, sort, status, groupKey]
+    [collection, projectCollections, projectAuthors, query, sort, status, groupKey, scheduleTick]
   );
   /** Each listed post's place in the list. */
   const rowIndex = useMemo(() => new Map(rows.map((r, i) => [r.id, i])), [rows]);
@@ -1173,8 +1182,8 @@ export function PostsPanel() {
     if (!collection || post.collectionId !== collection.settings.id || rows.some((r) => r.id === post.entryId)) return;
     const e = Object.hasOwn(collection.entries, post.entryId) ? collection.entries[post.entryId] : undefined;
     if (!e) return;
-    const draft = e.draft !== false;
-    if ((status === 'published' && draft) || (status === 'drafts' && !draft)) setStatus('all');
+    // Under another status than the list shows (a draft, scheduled for later #5504, or published): every post then.
+    if (status !== 'all' && postStatusOf(e) !== status) setStatus('all');
     if (grouping && !filedUnder(e, grouping)) setGroup('');
     if (query.trim() && !postRows(collection, query, sort, {}, state?.collections, state ?? {}).some((r) => r.id === post.entryId))
       setQuery('');
@@ -1745,10 +1754,14 @@ export function PostsPanel() {
       // Said of the host the project publishes to now, if any (#3068); the action stays Undo.
       const when = websiteUpdate(boundSite(getState()));
       const site = boundSite(getState());
+      // Those scheduled for later (#5504) wait for their times, whatever the next publish does.
+      const waiting = plan.scheduled;
       toast(
         draft
           ? `Moved ${many(n)} to drafts: they come off the website ${when.at}.`
-          : `Added ${many(n)} to the next publish: ${site ? `they go live ${when.from}` : `they are included ${when.inNext}`}.`,
+          : waiting === n
+            ? `Scheduled ${many(n)}: the website leaves each out until its time, and the first publish after that includes it.`
+            : `Added ${many(n)} to the next publish: ${site ? `they go live ${when.from}` : `they are included ${when.inNext}`}${waiting ? `, but for ${waiting} scheduled for later, which wait for their times` : ''}.`,
         'success',
         undoOf(r)
       );
@@ -1786,12 +1799,16 @@ export function PostsPanel() {
         }
         done = true;
         const fresh = postAt(getState().snapshot?.state ?? s.state, target);
-        const ahead = fresh && fresh.draft === false && next > todayDate();
+        // Scheduled (#5504), it waits for its time whatever its date.
+        const waits = !!fresh && isScheduledEntry(fresh);
+        const ahead = !waits && fresh && fresh.draft === false && next > todayDate();
         const when = websiteUpdate(boundSite(getState()));
         toast(
           ahead
             ? `Changed the date. It isn’t a draft, so it is still ${when.inNext}, dated ${formatCalendarDate(next, language)}. ${when.schedule}`
-            : `Changed the ${noun}’s date to ${formatCalendarDate(next, language)}.`,
+            : waits
+              ? `Changed the ${noun}’s date to ${formatCalendarDate(next, language)}. It is still scheduled for ${formatScheduledTime(fresh.publishAt, language)}.`
+              : `Changed the ${noun}’s date to ${formatCalendarDate(next, language)}.`,
           ahead ? 'info' : 'success',
           undoOf(r)
         );
@@ -2540,7 +2557,8 @@ export function PostsPanel() {
   };
   const showFind = all >= 6 || !!query;
   const kinds = [totals.published, totals.scheduled, totals.drafts].filter((n) => n > 0).length;
-  const showStatus = (all >= 4 && kinds > 1) || status !== 'all';
+  // Scheduled posts (#5504) are always worth finding, however few the posts.
+  const showStatus = (all >= 4 && kinds > 1) || (kinds > 1 && totals.scheduled > 0) || status !== 'all';
   const showGroups = filterGroups.length > 0 && (all >= 4 || !!groupKey);
 
   return (

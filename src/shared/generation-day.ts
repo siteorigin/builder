@@ -17,12 +17,28 @@ let runAt: number | null = null;
  */
 export function inGenerationDay<T>(day: string, generate: () => T, at: number = scheduleNow()): T {
   if (runDay !== null) return generate();
+  const outer = runAt;
   runDay = day;
   runAt = at;
   try {
     return generate();
   } finally {
     runDay = null;
+    runAt = outer;
+  }
+}
+
+/**
+ * Runs `read` with scheduled entries published as of `at` (#5504), unless a moment is pinned already, which it keeps:
+ * so a value kept for a set of entries on the website (eachStateDay, eachStateClock) is worked out for that set, even
+ * as a time passes while it is.
+ */
+export function atScheduleMoment<T>(at: number, read: () => T): T {
+  if (runAt !== null) return read();
+  runAt = at;
+  try {
+    return read();
+  } finally {
     runAt = null;
   }
 }
@@ -83,9 +99,10 @@ export function eachStateDay<V>(): (state: ProjectState, compute: () => V) => V 
   const known = new WeakMap<ProjectState, { day: string; value: V }>();
   return (state, compute) => {
     // And for the scheduled entries on the website (#5504): a list shows one once its time has come.
-    const day = `${generationDay(state)} ${scheduleClock(state)}`;
+    const now = scheduleNow();
+    const day = `${generationDay(state)} ${scheduleClock(state, now)}`;
     let hit = known.get(state);
-    if (hit?.day !== day) known.set(state, (hit = { day, value: compute() }));
+    if (hit?.day !== day) known.set(state, (hit = { day, value: atScheduleMoment(now, compute) }));
     return hit.value;
   };
 }
@@ -114,6 +131,19 @@ function scheduled(state: ProjectState): EntryDoc[] {
 /** Whether any of the project's entries out of drafts is scheduled (#5504), so what the website is depends on the moment. */
 export function schedulesEntries(state: ProjectState): boolean {
   return scheduled(state).length > 0;
+}
+
+/**
+ * The time (ms) the next of the project's scheduled entries goes on the website after `now` (#5504), or undefined while
+ * none is waiting: for what follows it while the project is open.
+ */
+export function nextScheduledTime(state: ProjectState, now: number = Date.now()): number | undefined {
+  let next: number | undefined;
+  for (const e of scheduled(state)) {
+    const at = instantMs(e.publishAt!);
+    if (at !== undefined && at > now && (next === undefined || at < next)) next = at;
+  }
+  return next;
 }
 
 /**
