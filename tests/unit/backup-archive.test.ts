@@ -61,6 +61,11 @@ async function makeProject(): Promise<string> {
   mkdirSync(join(dir, 'keys'), { recursive: true });
   writeFileSync(join(dir, 'keys', 'client.pem~'), 'KEY');
   writeFileSync(join(dir, 'keys', '#.npmrc#'), 'TOKEN');
+  writeFileSync(join(dir, '..env.swp'), 'SECRET=1\n');
+  writeFileSync(join(dir, 'keys', '.client.pem.swo'), 'KEY');
+  // A file of the site's own, only named like the app's credential files.
+  mkdirSync(join(dir, 'src', 'lib', 'data'), { recursive: true });
+  writeFileSync(join(dir, 'src', 'lib', 'data', 'example-api-keys.json'), '[]');
   mkdirSync(join(dir, 'node_modules', 'x'), { recursive: true });
   writeFileSync(join(dir, 'node_modules', 'x', 'index.js'), '');
   // A vendored checkout with its own Git history and remotes.
@@ -105,7 +110,9 @@ describe('a backup ZIP file', () => {
     expect(paths.some((p) => p.startsWith('node_modules/'))).toBe(false);
     expect(paths.some((p) => p.split('/').includes('.git'))).toBe(false);
     expect(paths).not.toContain('.env');
-    for (const copy of ['.env~', 'keys/client.pem~', 'keys/#.npmrc#']) expect(paths).not.toContain(copy);
+    for (const copy of ['.env~', 'keys/client.pem~', 'keys/#.npmrc#', '..env.swp', 'keys/.client.pem.swo'])
+      expect(paths).not.toContain(copy);
+    expect(paths).toContain('src/lib/data/example-api-keys.json');
 
     // File › Open Project's own unpacking, then the project read from it.
     const opened = await unpackProject(join(folder, name), read, temp('restore'), 'storefront');
