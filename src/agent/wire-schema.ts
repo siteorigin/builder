@@ -133,9 +133,6 @@ const DEF_MAPS = [DEFS, 'definitions'] as const;
 const mapEntries = (v: Json, map: (child: Json) => Json): Json =>
   Object.fromEntries(Object.entries(v).map(([n, s]) => [n, isRecord(s) ? map(s) : s]));
 
-/** Schemas already stripped, by the schema itself: most tools' parameters are the same object every turn. */
-const stripped = new WeakMap<Json, Json>();
-
 /**
  * The schema with every annotation `description` left out (#5499), at any depth and in its definitions: what a model
  * on the `minimal` prompt profile is sent, which its fine-tuning taught the fields' meaning, so the words are only
@@ -144,8 +141,6 @@ const stripped = new WeakMap<Json, Json>();
  * property named `description`, and a `description` inside a value (`default`, `const`, `enum`, `examples`), stay.
  */
 export function withoutDescriptions(schema: Json): Json {
-  const hit = stripped.get(schema);
-  if (hit) return hit;
   const strip = (node: Json): Json => {
     const out = mapChildren(node, strip);
     if (typeof out.description === 'string') delete out.description;
@@ -157,9 +152,7 @@ export function withoutDescriptions(schema: Json): Json {
     if (isRecord(node.dependencies)) out.dependencies = mapEntries(node.dependencies as Json, strip);
     return out;
   };
-  const out = strip(schema);
-  stripped.set(schema, out);
-  return out;
+  return strip(schema);
 }
 
 /**
