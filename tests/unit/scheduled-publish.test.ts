@@ -285,12 +285,7 @@ describe('the scheduled publishing workflow', () => {
     const [checkout, node, make, push] = job.steps;
     expect(node).toMatchObject({ uses: 'actions/setup-node@v5', with: { 'node-version': 22 } });
     // The branch by its full name, never a tag of the same name.
-    // With the repository's push token when it has one, so the push starts the host's own workflows.
-    expect(checkout.with).toEqual({
-      ref: 'refs/heads/siteorigin-publish',
-      'fetch-depth': 1,
-      token: '${{ secrets.SITEORIGIN_PUSH_TOKEN || github.token }}'
-    });
+    expect(checkout.with).toEqual({ ref: 'refs/heads/siteorigin-publish', 'fetch-depth': 1 });
     // Every file the run wrote, whatever the branch's ignore rules say.
     expect(push.run).toContain("git add -A --force -- . ':!.siteorigin'");
     expect(make.run).toContain('node scripts/sync-sources.mjs --due');
@@ -316,19 +311,20 @@ describe('the scheduled publishing workflow', () => {
     expect(push.run).toContain('curl -fsS --retry 5 --retry-all-errors --retry-delay 10 -X POST "$DEPLOY_HOOK" > /dev/null\n');
     // A failure anywhere fails the run, where the author sees it.
     expect(push.run).not.toContain('|| true');
+    expect(Object.keys(push).sort()).toEqual(['env', 'name', 'run']);
+    expect(Object.keys(make).sort()).toEqual(['name', 'run']);
   });
 
   it('names a branch GitHub would read as an expression literally', () => {
-    const odd = 'Release/${{github.token}}/${{secrets.x}}';
+    const odd = 'Release/${{github.token}}/${{secrets.x}}/${{vars.NAME}}';
     const text = scheduledWorkflow(odd);
     const wf = (load as (t: string) => any)(text);
     // GitHub reads `${{ '${{' }}` as the characters `${{`, so the value is the branch's name as it is.
-    const escaped = "Release/${{ '${{' }}github.token}}/${{ '${{' }}secrets.x}}";
+    const escaped = "Release/${{ '${{' }}github.token}}/${{ '${{' }}secrets.x}}/${{ '${{' }}vars.NAME}}";
     expect(wf.jobs.publish.env.PUBLISH_BRANCH).toBe(escaped);
     expect(wf.jobs.publish.steps[0].with.ref).toBe(`refs/heads/${escaped}`);
     // Only its comments, which GitHub never reads as expressions, name it as it is; the one expression is the deploy hook's.
     expect(text.split('\n').filter((l) => !l.startsWith('#') && l.includes('${{') && !l.includes("${{ '${{' }}"))).toEqual([
-      '          token: ${{ secrets.SITEORIGIN_PUSH_TOKEN || github.token }}',
       '          DEPLOY_HOOK: ${{ secrets.SITEORIGIN_DEPLOY_HOOK }}'
     ]);
   });
@@ -340,6 +336,7 @@ describe('where scheduled posts can be published from', () => {
     expect(isGitHubRepository('https://GitHub.com/example/pottery')).toBe(true);
     expect(isGitHubRepository('https://gitlab.com/example/pottery.git')).toBe(false);
     expect(isGitHubRepository('https://bitbucket.org/example/pottery.git')).toBe(false);
+    expect(isGitHubRepository('https://gist.github.com/example/abc.git')).toBe(false);
     expect(isGitHubRepository('https://github.com.example.net/pottery.git')).toBe(false);
     expect(isGitHubRepository('not a url')).toBe(false);
   });
@@ -480,6 +477,13 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
     expect(await c.gitRemoteSetScheduled({ bindingId: BINDING, on: true })).toMatchObject({ ok: false, code: 'invalid' });
     // Turning it off always works.
     expect(await c.gitRemoteSetScheduled({ bindingId: BINDING, on: false })).toMatchObject({ ok: true });
+    // And a connection there that says it is on carries nothing of it.
+    await writeRemoteState(dir, {
+      ...state,
+      binding: { ...state.binding, url: 'https://gitlab.com/example/pottery.git', scheduledRebuild: true }
+    });
+    expect(await c.preparePublication()).toMatchObject({ ok: true });
+    expect(existsSync(join(await checkout(repo), SCHEDULED_WORKFLOW))).toBe(false);
     await writeRemoteState(dir, state);
     expect((await readRemoteState(dir))!.binding.scheduledRebuild).toBeUndefined();
     expect(await c.gitRemoteSetScheduled({ bindingId: BINDING, on: true })).toMatchObject({ ok: true, remote: { scheduledRebuild: true } });

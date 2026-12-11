@@ -761,14 +761,21 @@ export async function projectPublication(
   if (approved) approved = await libraryAsShipped(dir, approved);
   await writePublicationDocs(dir, approved ?? projected);
   await leaveOutSyncScript(dir);
-  // A file a scheduled post uses that the project lacks would be missing from the website once the post is published.
+  // A file a scheduled post uses that the project lacks would be missing from the website once the post is published:
+  // the original or a copy of a library item a post still waiting names.
   if (approved) {
-    const originals = new Set(Object.values(approved.assets.assets).map((a) => a.file));
-    for (const rel of [...waiting].sort())
-      if (originals.has(rel) && !(await fs.lstat(join(dir, rel)).catch(() => null))?.isFile())
-        return stop(
-          `${rel}, which a scheduled post uses, is missing from the project. Put the file back, or take it out of the post, then push again.`
-        );
+    const now = new Set(Object.values(projected.collections ?? {}).flatMap((c) => Object.keys(c.entries)));
+    const posts = JSON.stringify(
+      Object.values(approved.collections ?? {}).flatMap((c) => Object.values(c.entries).filter((e) => !now.has(e.id)))
+    );
+    for (const a of Object.values(approved.assets.assets)) {
+      if (!posts.includes(JSON.stringify(a.id)) && !namesSvgIcon(posts, a.id)) continue;
+      for (const rel of [a.file, ...(a.variants ?? []).map((v) => v.file)])
+        if (waiting.has(rel) && !(await fs.lstat(join(dir, rel)).catch(() => null))?.isFile())
+          return stop(
+            `${rel}, which a scheduled post uses, is missing from the project. Put the file back, or take it out of the post, then push again.`
+          );
+    }
   }
   const extra = approved ? await carryScheduled(dir, waiting, scheduled!, externalIdsOf(state, approved), at, day ?? thisDay()) : [];
   // The sample pictures' notice the library as shipped calls for (#3803), before the README that names it.
