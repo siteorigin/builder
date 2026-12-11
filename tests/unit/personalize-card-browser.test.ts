@@ -36,8 +36,9 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { PersonalizeCard } from ${src('renderer/src/panels/PersonalizeCard')};`,
-  `import { useStore } from ${src('renderer/src/store')};`,
+  `import { saveSettings, useStore } from ${src('renderer/src/store')};`,
   'window.useStore = useStore;',
+  'window.saveSettings = saveSettings;',
   "const snapshot = (state, revision) => ({ workspaceKey: 'w', dir: '/project', state, revision, history: { canUndo: false, canRedo: false, entries: [] }, diagnostics: [], recoveryNotes: [], aiBusy: false, assetUsage: {}, missingAssets: [], conflicts: [], localState: {}, recentExports: [], runtime: { state: 'ready', url: 'http://preview.test' } });",
   'window.show = (state, record, local) => {',
   "  flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', snapshot: { ...snapshot(state, 1), localState: local ?? {} }, pageId: state.site.homePageId, personalize: record }));",
@@ -55,7 +56,7 @@ const BRIDGE = `
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
     apply: () => Promise.resolve(undefined)
   });
-  window.t = { status: { state: 'unavailable' }, listeners: {}, requests: [], cancels: [], answer: null, applied: [], saved: [], undone: [], applyLater: false, applyResults: [], landApply: null, undoAnswer: { ok: true, revision: 3 } };
+  window.t = { status: { state: 'unavailable' }, listeners: {}, requests: [], cancels: [], answer: null, applied: [], saved: [], undone: [], applyLater: false, applyResults: [], settingsSaves: [], landApply: null, undoAnswer: { ok: true, revision: 3 } };
   // A cancel is only recorded: a reply that comes after it anyway is the test's to send.
   const ai = new Proxy({
     bundledModel: () => Promise.resolve(window.t.status),
@@ -74,8 +75,12 @@ const BRIDGE = `
   }, { get: (o, key) => (key in o ? o[key] : any('project.' + String(key))) });
   const on = (channel, cb) => { (window.t.listeners[channel] ??= []).push(cb); return () => {}; };
   window.emit = (channel, payload) => { for (const cb of window.t.listeners[channel] ?? []) cb(payload); };
+  // A settings change is saved when the test says: main's reply is the settings it holds then.
+  const app = new Proxy({
+    setSettings: (patch) => new Promise((resolve) => { window.t.settingsSaves.push({ patch, resolve }); })
+  }, { get: (o, key) => (key in o ? o[key] : any('app.' + String(key))) });
   const root = any('');
-  window.builder = new Proxy({}, { get: (_, key) => (key === 'ai' ? ai : key === 'project' ? project : key === 'on' ? on : root[key]) });
+  window.builder = new Proxy({}, { get: (_, key) => (key === 'ai' ? ai : key === 'project' ? project : key === 'app' ? app : key === 'on' ? on : root[key]) });
 `;
 
 async function bundle(): Promise<string> {
@@ -701,11 +706,18 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
       await page.getByRole('button', { name: 'Personalize my site' }).click();
       await expect.poll(async () => (await t()).requests.length).toBe(1);
       // AI features turned off, and on again, saved together: main may answer both with AI features on.
-      await set({ settingsSaving: 2, aiTurnedOff: 1 });
+      await page.evaluate(() => {
+        const g = globalThis as unknown as { saveSettings(p: unknown): Promise<unknown> };
+        void g.saveSettings({ ai: { enabled: false } });
+        void g.saveSettings({ ai: { enabled: true } });
+      });
       await answer({ ok: true, site: siteDraft(), revision: 1 });
       await new Promise((r) => setTimeout(r, 200));
       expect((await t()).applied).toHaveLength(0);
-      await set({ settingsSaving: 0 });
+      await page.evaluate(() => {
+        const g = globalThis as unknown as { t: { settingsSaves: Array<{ resolve(v: unknown): void }> } };
+        for (const save of g.t.settingsSaves) save.resolve({ ai: { enabled: true } });
+      });
       await expect.poll(() => line('AI features were turned off as the draft arrived')).toBe(1);
       expect((await t()).applied).toHaveLength(0);
     });
