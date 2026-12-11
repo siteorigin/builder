@@ -524,9 +524,7 @@ function waitingFiles(approved: ProjectState, used: ReadonlySet<string>): Set<st
   for (const [id, a] of Object.entries(approved.assets.assets))
     if (text.includes(JSON.stringify(id)) || namesSvgIcon(text, id))
       for (const f of [a.file, ...(a.variants ?? []).map((v) => v.file)]) out.add(f);
-  // A disk that ignores case finds a file the website uses by any spelling of its path: none such is moved.
-  const inUse = new Set([...used].map((f) => f.toLowerCase()));
-  return new Set([...out].filter((f) => heldLibraryPath(f) && !inUse.has(f.toLowerCase())));
+  return new Set([...out].filter((f) => heldLibraryPath(f) && !used.has(f)));
 }
 
 /** The ID each synced entry of `state` that `approved` keeps has in its source, by entry ID: what a template can show of it. */
@@ -551,16 +549,25 @@ function externalIdsOf(state: ProjectState, approved: ProjectState): Record<stri
 async function carryScheduled(
   dir: string,
   waiting: ReadonlySet<string>,
+  used: ReadonlySet<string>,
   scheduled: ScheduledPublication,
   externalIds: Record<string, string>,
   at: number,
   day: string
 ): Promise<string[]> {
   const extra: string[] = [];
+  // The files the website uses, by what they are on the disk: a disk that ignores case or Unicode form finds one by
+  // another spelling of its path, and that file stays where the website loads it.
+  const identity = (rel: string) =>
+    fs.lstat(join(dir, rel), { bigint: true }).then(
+      (st) => `${st.dev}:${st.ino}`,
+      () => null
+    );
+  const staying = new Set(await Promise.all([...used].filter((rel) => !waiting.has(rel)).map(identity)));
   for (const rel of [...waiting].sort()) {
     const from = join(dir, rel);
     const st = await fs.lstat(from).catch(() => null);
-    if (!st?.isFile()) continue;
+    if (!st?.isFile() || staying.has(await identity(rel))) continue;
     const held = `${DRAFT_ASSETS_DIR}/${rel.slice('static/assets/'.length)}`;
     await fs.mkdir(dirname(join(dir, held)), { recursive: true });
     await fs.rename(from, join(dir, held));
@@ -752,9 +759,8 @@ export async function projectPublication(
   // Scheduled entries waiting for their time keep the library files only they show (#5510): cleaned as the website's
   // are, and then held out of static/, where the host would serve them before their entries are published.
   const portraits = portraitFiles(projected);
-  const waiting = approved
-    ? waitingFiles(approved, new Set([...(await websiteUse(dir, projected)).used, ...portraits]))
-    : new Set<string>();
+  const used = approved ? new Set([...(await websiteUse(dir, projected)).used, ...portraits]) : new Set<string>();
+  const waiting = approved ? waitingFiles(approved, used) : new Set<string>();
   const shown = approved ?? projected;
   const credits = await variantCredits(dir, shown);
   // The author directory goes with the site, as the published posts credit it (#4327), so their portraits do too,
@@ -769,7 +775,7 @@ export async function projectPublication(
   if (approved) approved = await libraryAsShipped(dir, approved);
   await writePublicationDocs(dir, approved ?? projected);
   await leaveOutSyncScript(dir);
-  const extra = approved ? await carryScheduled(dir, waiting, scheduled!, externalIdsOf(state, approved), at, day ?? thisDay()) : [];
+  const extra = approved ? await carryScheduled(dir, waiting, used, scheduled!, externalIdsOf(state, approved), at, day ?? thisDay()) : [];
   // The sample pictures' notice the library as shipped calls for (#3803), before the README that names it.
   await writeSamplePicturesNotice(dir, projected);
   // And the stock photos' credits (#5205), for the photos that ship.

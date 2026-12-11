@@ -662,6 +662,10 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
     const files = [...tree(await checkout(repo)).keys()];
     expect(files.filter((rel) => rel.includes('kiln-99999999'))).toEqual(['static/escape/kiln-99999999.svg']);
     expect(files.filter((rel) => /logo-12121212/i.test(rel))).toEqual(['static/assets/logo-12121212.svg']);
+    // While what the waiting posts show is held as ever.
+    expect(files).toEqual(
+      expect.arrayContaining(['siteorigin/draft-assets/kiln-33333333.svg', 'siteorigin/draft-assets/wheel-55555555.svg'])
+    );
   });
 
   it('carries nothing of it once no scheduled post is waiting for its time', async () => {
