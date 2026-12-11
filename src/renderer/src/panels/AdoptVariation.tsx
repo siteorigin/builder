@@ -91,8 +91,8 @@ export function AdoptVariation({
   // Asked again for the same ticks, when the author has put right outside the app what a refusal named.
   const [recheck, setRecheck] = useState(0);
 
-  // The rows of the review the list showed last, so a tick on a change made here since is let go (#5437).
-  const shownRows = useRef<ReturnType<typeof adoptRows> | undefined>(undefined);
+  // Whether the list showed a review before this one: then a tick on a change made here is let go (#5437).
+  const reviewed = useRef(false);
   // Compared as it opens, and again as the canvas changes or a review turns out to have moved on.
   useEffect(() => {
     let live = true;
@@ -102,10 +102,9 @@ export function AdoptVariation({
         setReview(r);
         setReviewedFor(wanted);
         if (r.ok) {
-          const next = adoptRows(r.diff, r.sides);
-          const was = shownRows.current;
-          shownRows.current = next;
-          setPicks((picked) => keptPicks(picked, next, !!r.otherTheme, was));
+          const again = reviewed.current;
+          reviewed.current = true;
+          setPicks((picked) => keptPicks(picked, adoptRows(r.diff, r.sides), !!r.otherTheme, again));
         }
       },
       (e: Error) => {

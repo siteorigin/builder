@@ -329,48 +329,43 @@ export function pickedCount(picks: Picks): number {
 
 type Rows = { styles: StyleGroup[]; pages: PageRow[] };
 
-/** A change as the list shows it: which branch made it, and what it changes. */
-type Shown = { side: VariationSide | undefined; what: string };
+/** A change the list shows, by which branch made it. */
+type Shown = { side: VariationSide | undefined };
 
-/** Each change of `rows` by its key among the picks, with which branch made it and what it changes. */
+/** Each change of `rows` by its key among the picks, with which branch made it. */
 function shownOf(rows: Rows) {
-  const shown = (side: VariationSide | undefined, what: unknown): Shown => ({ side, what: JSON.stringify(what) });
-  const tokens = new Map(rows.styles.flatMap((g) => g.styles.map((s) => [s.id, shown(s.side, s.changes)] as const)));
+  const tokens = new Map(rows.styles.flatMap((g) => g.styles.map((s): [string, Shown] => [s.id, { side: s.side }])));
   const scheme = rows.styles.find((g) => !!g.colorScheme)?.colorScheme;
-  const pages = new Map(rows.pages.map((r) => [r.page.id, shown(r.side, r.page)] as const));
+  const pages = new Map(rows.pages.map((r): [string, Shown] => [r.page.id, { side: r.side }]));
   const sections = new Map(
-    rows.pages.flatMap((r) => r.sections.map((sec) => [sectionKey(r.page.id, sec.id), shown(r.sides?.[sec.id], sec)] as const))
+    rows.pages.flatMap((r) => r.sections.map((sec): [string, Shown] => [sectionKey(r.page.id, sec.id), { side: r.sides?.[sec.id] }]))
   );
-  return { tokens, scheme: scheme && shown(scheme.side, scheme), pages, sections };
+  return { tokens, scheme: scheme && { side: scheme.side }, pages, sections };
 }
 
 /**
- * Whether a tick on a change stays as the review is made again: it is still listed, and when it was made on the branch
- * open in the chat (#5437), alone or as well, it is the very change it was when ticked. One that became that branch's
- * since, or that it changed again, undoes what the author never saw when ticking it.
+ * Whether a tick on a change stays as the review is made again: it is still listed, and it is the variation's own
+ * change (#5437). One made on the branch open in the chat, alone or as well, is let go: the canvas changed since it
+ * was ticked, and what ticking it undoes may have changed with it, in a way the list can't always show.
  */
-function stillTicked(now: Shown | undefined, before: Shown | undefined, compared: boolean): boolean {
-  if (!now) return false;
-  if (fromVariation(now.side) || !compared) return true;
-  return !!before && before.side === now.side && before.what === now.what;
+function stillTicked(now: Shown | undefined, compared: boolean): boolean {
+  return !!now && (fromVariation(now.side) || !compared);
 }
 
 /**
- * Only what the review still lists: a tick on something it no longer offers is let go, and so is one on a change made
- * on the branch open in the chat (#5437) that wasn't that same change in the review before (`was`), so a tick never
- * undoes an edit made after it was ticked.
+ * Only what the review still lists: a tick on something it no longer offers is let go, and once the review is made
+ * again after one before it (`again`), so is every tick on a change made on the branch open in the chat (#5437), so a
+ * tick never undoes an edit made after it was ticked.
  */
-export function keptPicks(picks: Picks, rows: Rows, otherTheme = false, was?: Rows): Picks {
+export function keptPicks(picks: Picks, rows: Rows, otherTheme = false, again = false): Picks {
   const now = shownOf(rows);
-  const before = was ? shownOf(was) : null;
-  const keeps = <K>(map: ReadonlyMap<K, Shown>, beforeMap: ReadonlyMap<K, Shown> | undefined, key: K) =>
-    stillTicked(map.get(key), beforeMap?.get(key), !!before);
+  const keeps = <K>(map: ReadonlyMap<K, Shown>, key: K) => stillTicked(map.get(key), again);
   return {
     // A branch on another theme offers no styles to pick: one ticked before it changed theme can't stay ticked.
-    tokens: new Set(otherTheme ? [] : [...picks.tokens].filter((id) => keeps(now.tokens, before?.tokens, id))),
-    colorScheme: picks.colorScheme && !otherTheme && stillTicked(now.scheme, before?.scheme, !!before),
-    pages: new Set([...picks.pages].filter((id) => keeps(now.pages, before?.pages, id))),
-    sections: new Set([...picks.sections].filter((k) => keeps(now.sections, before?.sections, k)))
+    tokens: new Set(otherTheme ? [] : [...picks.tokens].filter((id) => keeps(now.tokens, id))),
+    colorScheme: picks.colorScheme && !otherTheme && stillTicked(now.scheme, again),
+    pages: new Set([...picks.pages].filter((id) => keeps(now.pages, id))),
+    sections: new Set([...picks.sections].filter((k) => keeps(now.sections, k)))
   };
 }
 

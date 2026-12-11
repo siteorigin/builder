@@ -348,44 +348,25 @@ describe('choosing changes made since two branches started (#5437)', () => {
     expect(all.colorScheme).toBe(true);
   });
 
-  it('lets go of a tick on a change that is now made on the open branch as well, and keeps the rest', () => {
-    const before = adoptRows(DIFF, SIDES);
-    const ticked = toggleSection(
-      toggleSection(toggleStyle(toggleStyle(NO_PICKS, 'color.accent'), 'color.brand'), 'p_home', 'n_hero'),
-      'p_home',
-      'n_shifted'
-    );
-    // Accent and Hero were edited here too since they were ticked.
-    const now = adoptRows(DIFF, {
-      ...SIDES,
-      tokens: { ...SIDES.tokens, 'color.accent': 'both' },
-      pages: { ...SIDES.pages, p_home: { ...SIDES.pages.p_home, sections: { ...SIDES.pages.p_home.sections, n_hero: 'both' } } }
-    });
-    const kept = keptPicks(ticked, now, false, before);
-    expect([...kept.tokens]).toEqual(['color.brand']);
-    expect([...kept.sections]).toEqual(['p_home\nn_shifted']);
-    // With nothing to compare with, what is still listed stays ticked.
-    expect([...keptPicks(ticked, now).tokens].sort()).toEqual(['color.accent', 'color.brand']);
-    // A change of the open branch's ticked on its own, then changed there again: the tick is for the old change.
-    const again: DesignDiff = {
-      ...DIFF,
-      tokens: {
-        ...DIFF.tokens,
-        color: DIFF.tokens.color.map((t) => (t.id === 'color.brand' && !t.scheme ? { ...t, before: '#000000' } : t))
-      }
+  it('lets go of every tick on a change made on the open branch once the review is made again, and keeps the rest', () => {
+    const ticked = {
+      ...toggleSection(
+        toggleSection(togglePage(toggleStyle(toggleStyle(NO_PICKS, 'color.accent'), 'color.brand'), 'p_home'), 'p_home', 'n_hero'),
+        'p_home',
+        'n_shifted'
+      ),
+      colorScheme: true
     };
-    expect([...keptPicks(ticked, adoptRows(again, SIDES), false, before).tokens]).toEqual(['color.accent']);
-    // The palettes and a whole page ticked, then made on the open branch too: let go; still the variation's: kept.
-    const whole = { ...togglePage(NO_PICKS, 'p_faq'), colorScheme: true };
-    const fromHere: VariationSides = {
-      ...SIDES,
-      colorScheme: 'source',
-      pages: { ...SIDES.pages, p_faq: { side: 'source', sections: {} } }
-    };
-    const was = adoptRows(DIFF, fromHere);
-    const both: VariationSides = { ...fromHere, colorScheme: 'both', pages: { ...fromHere.pages, p_faq: { side: 'both', sections: {} } } };
-    expect(keptPicks(whole, adoptRows(DIFF, both), false, was)).toMatchObject({ colorScheme: false, pages: new Set() });
-    expect(keptPicks(whole, was, false, was)).toMatchObject({ colorScheme: true, pages: new Set(['p_faq']) });
+    // Made again (the canvas changed): Accent and Hero, still the variation's own, stay; Brand, the palettes, Home and
+    // Testimonials, made on Bold alone or as well, are let go, whatever changed in them since.
+    const kept = keptPicks(ticked, adoptRows(DIFF, SIDES), false, true);
+    expect([...kept.tokens]).toEqual(['color.accent']);
+    expect(kept.colorScheme).toBe(false);
+    expect([...kept.pages]).toEqual([]);
+    expect([...kept.sections]).toEqual(['p_home\nn_hero']);
+    // The first review, or one that can't tell which branch made each change, keeps what is still listed.
+    expect(keptPicks(ticked, adoptRows(DIFF, SIDES))).toEqual(ticked);
+    expect(keptPicks(ticked, adoptRows(DIFF), false, true)).toEqual(ticked);
   });
 
   it('ticks a kind whose only change of the variation’s own is the palettes', () => {

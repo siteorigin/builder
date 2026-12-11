@@ -19,15 +19,18 @@ const tokenIds = (diff: DesignDiff) => new Set(DESIGN_DOMAINS.flatMap((d) => dif
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /**
- * What a styles document says of style `id` itself: its own definition, its override and its dark colour. Two sides
- * can resolve a style alike and still set it otherwise (one links it to another of the same value), and taking it
- * takes what the document says.
+ * What a styles document says of style `id` itself: its own definition, its override and, with `dark`, its dark colour.
+ * Two sides can resolve a style alike and still set it otherwise (one links it to another of the same value), and
+ * taking it takes what the document says: its dark colour only from a variation that shows a dark palette.
  */
-function entry(t: TokensDoc | null, id: string) {
+function entry(t: TokensDoc | null, id: string, dark: boolean) {
   const custom = Array.isArray(t?.custom) ? t.custom.find((d) => d.id === id) : undefined;
   const of = (r: unknown) => (record(r) && Object.hasOwn(r, id) ? r[id] : undefined);
-  return { custom, override: of(t?.overrides), dark: of(t?.darkOverrides) };
+  return { custom, override: of(t?.overrides), dark: dark ? of(t?.darkOverrides) : undefined };
 }
+
+/** Whether a side shows visitors a dark palette. */
+const darkOn = (side: DesignSide) => side.tokens?.colorSchemeMode === 'system' || side.tokens?.colorSchemeMode === 'toggle';
 
 /** A section that changed inside, was added or was removed: one only moved among the others keeps what it holds. */
 const touched = (s: SectionChange) => s.change !== 'moved' || s.edits > 0 || s.components.length > 0;
@@ -55,10 +58,13 @@ export function variationSides(base: DesignSide, source: DesignSide, destination
   const tokensS = tokenIds(bySource);
   const tokensD = tokenIds(byDestination);
   const tokens: VariationSides['tokens'] = {};
-  const set = (side: DesignSide, id: string) => !sameValue(entry(base.tokens, id), entry(side.tokens, id));
+  const withDark = darkOn(source);
+  const set = (side: DesignSide, id: string) => !sameValue(entry(base.tokens, id, withDark), entry(side.tokens, id, withDark));
   for (const id of tokenIds(diff)) tokens[id] = sideOf(tokensS.has(id) || set(source, id), tokensD.has(id) || set(destination, id));
-  // Ticking the palettes takes the variation's whole dark palette with them: one changed while it was off counts too.
-  const dark = (side: DesignSide) => !sameValue(base.tokens?.darkOverrides ?? {}, side.tokens?.darkOverrides ?? {});
+  // Ticking the palettes turns a dark palette on here with the variation's whole dark palette, so then one changed while
+  // it was off counts too, on either side. Otherwise the site keeps its own dark colours, and only the mode counts.
+  const copiesDark = withDark && !darkOn(destination);
+  const dark = (side: DesignSide) => copiesDark && !sameValue(base.tokens?.darkOverrides ?? {}, side.tokens?.darkOverrides ?? {});
   const palettes = (by: DesignDiff, side: DesignSide) => !!by.colorScheme || dark(side);
   const sectionsS = sectionKeys(bySource);
   const sectionsD = sectionKeys(byDestination);

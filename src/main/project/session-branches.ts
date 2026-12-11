@@ -63,6 +63,11 @@ export interface ForkStart extends DesignPin {
    * directions branch from, resolved once for all of them (directionSeed).
    */
   fixed?: true;
+  /**
+   * `ref` is the site's design as the fork started, which the parent's branch doesn't hold (#5437): one changed outside
+   * the app, say. A fork from it is never recorded as starting from the parent's own design.
+   */
+  unclaimed?: true;
 }
 
 const SITE_DOC = 'siteorigin/site.json';
@@ -958,12 +963,15 @@ export function forkStart(session: BranchesHost, parentId: string): Promise<Fork
     // A parent the site doesn't hold now (another conversation's design is on it, its own read beside it, #5173) forks
     // from its own branch's head: the design it has, never the one on the site.
     const head = owns ? null : (branchOf(session.history, parentId)?.head ?? null);
+    const ref = head ?? (await session.designStateOf(session.committedDocs()));
+    const held = branchOf(session.history, parentId);
     const start: ForkStart = {
-      ref: head ?? (await session.designStateOf(session.committedDocs())),
+      ref,
       enrolled: null,
       checkouts: session.checkouts,
       ...(head ? {} : { fromSite: true as const }),
-      ...(owns || head ? {} : { borrowed: true as const })
+      ...(owns || head ? {} : { borrowed: true as const }),
+      ...(owns && held && held.head !== ref ? { unclaimed: true as const } : {})
     };
     if (owns && !branchOf(session.history, parentId)) {
       await installOrUndo(
@@ -1026,11 +1034,11 @@ export function forkRecord(
         enrolled = own && 'ref' in own ? own.ref : start.ref;
         branches[parentId] = { base: null, head: enrolled };
       }
-      // Its base is its parent's own design as it was then (#5437). One taken from the site counts only while it is the
-      // parent's head: never another conversation's design a parent with none of its own borrowed, nor a site the
-      // parent's branch doesn't hold (one changed outside the app, say), unless the parent takes it as its own here.
-      const siteTaken = !!start.borrowed || (!!start.fromSite && turn === null && 'ref' in at && at.ref === start.ref);
-      if ('ref' in at && (!siteTaken || branches[parentId]?.head === at.ref)) child.parent = parentId;
+      // Its base is its parent's own design as it was then (#5437): never a site the parent's branch didn't hold as the
+      // fork started (one changed outside the app, say), nor another conversation's design a parent with none of its
+      // own borrowed, unless the parent takes that as its own here.
+      const unclaimed = !!start.unclaimed && turn === null && 'ref' in at && at.ref === start.ref;
+      if ('ref' in at && !unclaimed && (!start.borrowed || branches[parentId]?.head === at.ref)) child.parent = parentId;
       await installOrUndo(session, withBranches(session.history, branches));
       if (enrolled) start.enrolled = enrolled;
       return 'ref' in at

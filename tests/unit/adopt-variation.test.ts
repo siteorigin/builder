@@ -1061,6 +1061,23 @@ describe('which branch made each change since both started (#5437)', () => {
     const source = apply(base, [{ type: 'token.setColorScheme', mode: 'system' }]);
     expect(sides(base, source, destination).colorScheme).toBe('both');
     expect(sides(base, source, base).colorScheme).toBe('source');
+    // With its dark palette on, the site keeps its own dark colours when another mode is taken: only the mode counts.
+    const on = apply(base, [{ type: 'token.setColorScheme', mode: 'system' }]);
+    const edited = apply(on, [{ type: 'token.set', tokenId: 'color.brand', scheme: 'dark', value: '#010203' }]);
+    const toggle = apply(on, [{ type: 'token.setColorScheme', mode: 'toggle' }]);
+    expect(sides(on, toggle, edited).colorScheme).toBe('source');
+  });
+
+  it('counts a dark colour toward a style only when the variation shows a dark palette, as only then is it taken', () => {
+    const base = site();
+    // A dark Brand saved here while the dark palette was on; the variation, with one palette, changes the light Brand.
+    const destination = apply(base, [
+      { type: 'token.setColorScheme', mode: 'system' },
+      { type: 'token.set', tokenId: 'color.brand', scheme: 'dark', value: '#010203' },
+      { type: 'token.setColorScheme', mode: 'single' }
+    ]);
+    const source = apply(base, [{ type: 'token.set', tokenId: 'color.brand', value: '#0b3d2e' }]);
+    expect(sides(base, source, destination).tokens['color.brand']).toBe('source');
   });
 
   it('leaves out a section only moved, and counts a page changed anywhere in it', () => {
@@ -1089,7 +1106,8 @@ describe('which branch made each change since both started (#5437)', () => {
       { type: 'token.setColorScheme', mode: 'single' }
     ]);
     expect(carriedOverEdits(base, current, base, ['color.surface', 'color.brand', 'color.text'])).toEqual(['color.surface']);
+    // A variation showing a dark palette takes dark colours too: Brand's, and every other the dark palette made here.
     const dark = apply(base, [{ type: 'token.setColorScheme', mode: 'system' }]);
-    expect(carriedOverEdits(base, current, dark, ['color.surface', 'color.brand', 'color.text'])).toEqual(['color.surface', 'color.brand']);
+    expect(carriedOverEdits(base, current, dark, ['color.surface', 'color.brand'])).toEqual(['color.surface', 'color.brand']);
   });
 });
