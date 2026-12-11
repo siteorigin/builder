@@ -733,6 +733,32 @@ describe('a publication that publishes its scheduled entries', { timeout: 120_00
     }
   });
 
+  it('stops when the published post’s picture, recorded in another case than it is stored, is a scheduled post’s file', async () => {
+    const at = Date.now() + 30 * 86_400_000;
+    const dir = await project(at);
+    const assets = JSON.parse(readFileSync(join(dir, 'siteorigin/assets.json'), 'utf8'));
+    // The published post's picture is recorded in capitals but stored in lower case, as the scheduled post's is.
+    assets.assets.logo = image('logo', 'Logo', 'static/assets/LOGO-12121212.svg', KILN_SVG);
+    assets.assets.shout = image('shout', 'Shout', 'static/assets/logo-12121212.svg', KILN_SVG);
+    writeFileSync(join(dir, 'siteorigin/assets.json'), JSON.stringify(assets, null, 2));
+    writeFileSync(join(dir, 'static/assets/logo-12121212.svg'), KILN_SVG);
+    const set = (id: string, fields: Record<string, string>) => {
+      const entry = join(dir, `siteorigin/collections/posts/entries/${id}.json`);
+      writeFileSync(entry, JSON.stringify({ ...JSON.parse(readFileSync(entry, 'utf8')), ...fields }, null, 2));
+    };
+    set('en_open', { featuredImage: 'logo' });
+    set('en_kiln', { excerpt: 'shout' });
+    // Only a disk that ignores case makes the two one file; elsewhere the published post's picture is missing.
+    if (!existsSync(join(dir, 'static/assets/LOGO-12121212.svg'))) return;
+    const { c, repo } = await open(dir);
+    await repo.init();
+    expect(await c.preparePublication()).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('static/assets/LOGO-12121212.svg is stored on this computer under another spelling')
+    });
+    expect(await repo.listCommits(PUBLISH_BRANCH, 1).catch(() => [])).toEqual([]);
+  });
+
   it('carries nothing of it once no scheduled post is waiting for its time', async () => {
     // Its time has come already: the website shows it, and there is nothing for a workflow to do.
     const dir = await project(Date.now() - 60_000);
