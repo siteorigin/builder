@@ -1,6 +1,7 @@
 import type { ExportNote } from '@shared/api';
 import { clickActionConflict, clickActionProblem, workingClickAction } from '@shared/button-actions';
 import { runsOnNode } from '@shared/deploy-target';
+import { pageProtected, protectedDocuments, routeProtectionApplies } from '@shared/route-protection';
 import { DATA_ATTRIBUTE_KINDS, dataAttributesProblem } from '@shared/data-attributes';
 import { filterColors } from '@shared/filters';
 import { textShadowColors } from '@shared/text-shadows';
@@ -156,7 +157,9 @@ import { contentFieldHolding, type ContentField } from '@engine/content-field';
 import { collectionSourceProblems, loopMembers } from '@engine/collection-sources';
 import { formDestinationLookup, formPlacing } from '@engine/form-destinations';
 import { SHELL_PARTS, showsPart } from '@shared/page-shell';
-import { isDraftEntry, siteEntries } from '@shared/collections';
+import { hasArchivePages, hasDetailPages, isDraftEntry, siteEntries } from '@shared/collections';
+import { HOSTING_PROVIDER_LABELS, type HostingProviderId } from '@shared/hosting';
+import { sitePassword } from '@shared/site-visibility';
 import { liveRedirects } from '@shared/redirects';
 import { headerLogoBesideName } from '@shared/header-logo';
 import { isDraftPage } from '@engine/published-state';
@@ -1932,6 +1935,7 @@ export function adviceValidation(state: ProjectState, cache?: ValidationCache): 
   append(rest, localUrlDiagnostics(state));
   append(rest, paymentLinkDiagnostics(state));
   append(rest, apiActionDiagnostics(state));
+  append(rest, protectedPageDiagnostics(state));
   return [links, rest];
 }
 
@@ -2467,6 +2471,66 @@ function renderedTrees(live: ProjectState): Array<{ owner: OwnerRef; tree: NodeT
     if (def.kind !== 'code' && def.tree) trees.push({ owner: { kind: 'component', id }, tree: def.tree, label: def.name });
   }
   return trees;
+}
+
+/** A password protected page or collection the website goes out without a check for (#5515). */
+export const PAGE_PASSWORD_CODE = 'PAGE_PASSWORD_UNCHECKED';
+
+/**
+ * The password protected pages and collections of a Public site (#5515) whose password the website, as it is built,
+ * can't check: a static website is plain files, and a full site published to `host` (when given) runs on the host's own
+ * server code, where SiteOrigin Builder adds no check yet; only a Node.js server export does. Each goes out open to
+ * anyone with its address, though still left out of search engines, the sitemap, the feeds and site search. A warning,
+ * never a stop, as the author may protect it at the host. A Node.js server with no password set is warned of too, as
+ * its export stops; and a protected page whose version in another language is public, which gives it away.
+ */
+export function protectedPageDiagnostics(state: ProjectState, host?: HostingProviderId): Diagnostic[] {
+  if (!routeProtectionApplies(state.site)) return [];
+  const live = publishedState(state);
+  const { pages, collections } = protectedDocuments(live);
+  const shown = collections.filter((c) => hasDetailPages(c) || hasArchivePages(c));
+  if (!pages.length && !shown.length) return [];
+  const out: Diagnostic[] = [];
+  const named = [
+    ...pages.map((p) => ({ name: `“${p.title || p.route}”`, owner: { kind: 'page', id: p.id } })),
+    ...shown.map((c) => ({ name: `The “${c.name || c.id}” collection`, owner: { kind: 'collection', id: c.id } }))
+  ];
+  const checked = runsOnNode(state.site) && !host;
+  if (!checked)
+    for (const { name, owner } of named)
+      out.push({
+        severity: 'warning',
+        code: PAGE_PASSWORD_CODE,
+        message: `${name} asks for a password, but ${
+          host && runsOnNode(state.site)
+            ? `SiteOrigin Builder can’t check one on ${HOSTING_PROVIDER_LABELS[host]} yet`
+            : 'a static website is plain files that can’t check one'
+        }, so anyone with its address can open it. It is still left out of search engines, the sitemap, the feeds and site search. To check the password, choose Site with server in Site settings, under Deployment, and export the site as a Node.js server.`,
+        owner
+      });
+  else if (!sitePassword(state.site))
+    out.push({
+      severity: 'warning',
+      code: PAGE_PASSWORD_CODE,
+      message: `${named.length === 1 ? `${named[0].name} asks` : 'Some pages ask'} for a password, but none is set, so the website can’t be exported. Set one in Site settings, under Site visibility.`,
+      site: 'visibility'
+    });
+  // A protected page whose other-language version is public shows its words there.
+  for (const page of pages) {
+    const group = page.translationGroup;
+    if (!group) continue;
+    const open = live.site.pageOrder
+      .map((id) => live.pages[id])
+      .find((other) => other && other.id !== page.id && other.translationGroup === group && !pageProtected(live, other));
+    if (open)
+      out.push({
+        severity: 'warning',
+        code: PAGE_PASSWORD_CODE,
+        message: `“${page.title || page.route}” asks for a password, but its version in another language, “${open.title || open.route}”, doesn’t, so anyone can read that one. Protect it too, or unlink the two.`,
+        owner: { kind: 'page', id: open.id }
+      });
+  }
+  return out;
 }
 
 /** A button the published website shows that calls the site's API, on a site built without its server (#5392). */

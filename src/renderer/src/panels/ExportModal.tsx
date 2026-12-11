@@ -71,6 +71,7 @@ import { openContentMatch } from './FindReplace';
 import {
   API_ACTION_STATIC_CODE,
   LOCAL_URL_CODE,
+  PAGE_PASSWORD_CODE,
   PAYMENT_LINK_CODE,
   websiteFormNotes,
   websiteFormProblems,
@@ -123,6 +124,7 @@ import { BuildDetails } from './BuildDetails';
 import {
   contentFacts,
   failedSourceSyncs,
+  protectedNotes,
   publishStops,
   websiteReadiness,
   type FailedSourceSync,
@@ -1346,7 +1348,7 @@ export function ExportModal() {
         ? healthNotesOf(
             state,
             (diagnostics ?? []).filter(
-              (d) => d.code !== LOCAL_URL_CODE && d.code !== API_ACTION_STATIC_CODE && d.code !== PAYMENT_LINK_CODE
+              (d) => d.code !== LOCAL_URL_CODE && d.code !== API_ACTION_STATIC_CODE && d.code !== PAYMENT_LINK_CODE && d.code !== PAGE_PASSWORD_CODE
             ),
             unpublished,
             seoReport
@@ -1641,6 +1643,12 @@ export function ExportModal() {
     [state, pagesFormsRun]
   );
   const visitorForms = useMemo(() => withHostFormNotes(pagesFormNotes ?? formNotes, hostNotes), [pagesFormNotes, formNotes, hostNotes]);
+  // Password protected pages the website goes out without a check for (#5515): on a static website, or a full site
+  // published to a host, where nothing checks the password yet. None while the holding page is all there is.
+  const protectedPageNotes = useMemo(
+    () => (state && !readiness?.held ? protectedNotes(state, boundHost) : NO_NOTES),
+    [state, readiness?.held, boundHost]
+  );
   const tabsId = useId();
   // Another tab chosen: an item Publish changes asked for and not yet shown is the author's to find now.
   const chooseTab = (next: PublishTab) => void (!locked && ((focusAsked.current = null), setTab(next)));
@@ -2993,6 +3001,18 @@ export function ExportModal() {
               heading={localUrlNotes.length === 1 ? 'A code component uses a local address' : 'Code components use local addresses'}
               testId="export-local-url-review"
               noteTestId="export-local-url-note"
+              disabled={locked}
+              flat
+            />
+            <ReviewNotes
+              notes={protectedPageNotes}
+              heading={
+                protectedPageNotes.length === 1
+                  ? 'A password protected page goes out without its password check'
+                  : 'Password protected pages go out without their password check'
+              }
+              testId="export-protected-review"
+              noteTestId="export-protected-note"
               disabled={locked}
               flat
             />

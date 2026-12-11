@@ -68,6 +68,7 @@ export const HEALTH_RULES: Readonly<Record<string, string>> = {
   ASSET_FILE_MISSING: 'Library files missing from the folder',
   CODE_PROP_LOCAL_URL: 'Code components linking to this computer',
   PAYMENT_LINK: 'Payment links to check before publishing',
+  PAGE_PASSWORD_UNCHECKED: 'Password protected pages the website can’t check',
   // Collections and posts.
   STRUCTURED_DATA_INVALID: 'Structured data that can’t be used',
   ENTRY_ORDER_INVALID: 'Collection order that can’t be read',

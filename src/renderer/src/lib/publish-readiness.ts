@@ -8,8 +8,10 @@ import {
   API_ACTION_STATIC_CODE,
   apiActionDiagnostics,
   localUrlDiagnostics,
+  PAGE_PASSWORD_CODE,
   PAYMENT_LINK_CODE,
   paymentLinkDiagnostics,
+  protectedPageDiagnostics,
   searchSocketNote,
   websiteFormNotes
 } from '@pipeline/validate';
@@ -48,6 +50,8 @@ export interface WebsiteReadiness {
   apiActionNotes: ExportNote[];
   /** Payment links with no real checkout yet (#5508): a placeholder, a test-mode link or one that goes nowhere, each leading to its field. */
   paymentLinkNotes: ExportNote[];
+  /** Password protected pages and collections the website goes out without a check for (#5515), each leading to it. */
+  protectedNotes: ExportNote[];
 }
 
 /**
@@ -79,8 +83,17 @@ export function websiteReadiness(state: ProjectState, today: string, host?: Host
         }),
     localUrlNotes: off('CODE_PROP_LOCAL_URL') ? [] : localUrlNotes(state),
     apiActionNotes: off(API_ACTION_STATIC_CODE) ? [] : apiActionNotes(state),
-    paymentLinkNotes: off(PAYMENT_LINK_CODE) ? [] : paymentLinkNotes(state)
+    paymentLinkNotes: off(PAYMENT_LINK_CODE) ? [] : paymentLinkNotes(state),
+    protectedNotes: off(PAGE_PASSWORD_CODE) ? [] : protectedNotes(state, host)
   };
+}
+
+/** The password protected pages the website, published to `host` (or exported), can't check (#5515), each leading to it. */
+export function protectedNotes(state: ProjectState, host?: HostingProviderId): ExportNote[] {
+  return protectedPageDiagnostics(state, host).map((d): ExportNote => {
+    const destination = destinationForDiagnostic(state, d);
+    return destination ? { message: d.message, destination } : { message: d.message };
+  });
 }
 
 /** The website's buttons that call its API while it is built as a static site (apiActionDiagnostics), each leading to its button. */
