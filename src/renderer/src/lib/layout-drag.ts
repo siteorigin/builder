@@ -3,7 +3,7 @@
  * each handle sits on the selected box, which style it writes, and the value a drag reaches. Pure, for the canvas
  * overlay to drive.
  */
-import { SCREEN_SIZES } from '@shared/responsive-scopes';
+import { TABLET_AND_UP } from '@shared/responsive-scopes';
 import { parseRatioPair } from '@shared/ratio';
 import type { InstanceNode, ProjectState, ResponsiveScope, StyleValue } from '@shared/types';
 import { CONTAINER_SCOPES } from '@shared/types';
@@ -1001,12 +1001,13 @@ export function planSplit(
   if (!target.offered.includes('gridTemplate') || layout?.kind !== 'grid' || layout.columnGap === null) return null;
   const shares = shownShares(state, target, shown);
   if (!shares || shares.length < 2 || shares.length !== layout.cols.length) return null;
-  // Column sizes for All sizes apply from tablet up, so dragged at a size with fewer columns than a wider size has
-  // (desktop, under a tablet, or Wide's own count), they would take that size's column count away. A size's own scope
-  // sizes only that size.
+  // Column sizes for All sizes apply from tablet up, so dragged at a size whose column count another of those sizes
+  // does not share (tablet beside desktop, or Wide's own count), they would take that size's columns away. A size's
+  // own scope sizes only that size.
   if (scope === 'base')
-    for (const wider of SCREEN_SIZES.slice(SCREEN_SIZES.indexOf(shown) + 1)) {
-      const there = shownShares(state, target, wider);
+    for (const other of TABLET_AND_UP.sizes) {
+      if (other === shown) continue;
+      const there = shownShares(state, target, other);
       if (there && there.length !== shares.length) return null;
     }
   // The page shows each column as wide as its share makes it, so nothing else (Custom CSS, a stronger rule) sizes

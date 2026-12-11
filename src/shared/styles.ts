@@ -3802,6 +3802,10 @@ export const SELECTED_STATE_BOOST = 100;
 
 type CascadeDecl = { prop: string; value: StyleValue; bucket: Bucket; strength: number; block: number; index: number; seq: number };
 
+/** The scope whose visibility setting decides a screen size in one layer's own rules: the last reaching it to set one. */
+const decidesVisibility = (styles: ResponsiveStyles, size: Size) =>
+  responsiveScopesAt(size).findLast((s) => styles[s]?.hidden !== undefined);
+
 /** Every declaration layers of rules write for one element, and how they rank, as the generated CSS cascades them. */
 function cascadeOf(layers: StyleLayer[], { inertShows = true, range }: { inertShows?: boolean; range?: ContainerScope } = {}) {
   const decls: CascadeDecl[] = [];
@@ -3824,8 +3828,15 @@ function cascadeOf(layers: StyleLayer[], { inertShows = true, range }: { inertSh
         if (!inertShows && prop === 'hidden' && value === false && !layer.marks && scope === 'base') continue;
         push(prop, value, scope === 'base' && wideOnlyStyle(prop, value, layer.wideColumns) ? 'tabletAndUp' : scope);
       }
-      // A size shown again (the folding removed the value): a display that undoes a weaker hide there.
-      if (scope !== 'base' && raw[scope]?.hidden === false && (weakerHides(scope) || layer.marks)) push('hidden', false, scope);
+      // A size shown again (the folding removed the value): a display that undoes a weaker hide there. One reaching a
+      // wider size it decides (Desktop's, on a Wide screen) undoes a weaker hide there too, as the generator writes it.
+      if (scope !== 'base' && raw[scope]?.hidden === false) {
+        if (weakerHides(scope) || layer.marks) push('hidden', false, scope);
+        else
+          for (const size of CASCADE_SIZES)
+            if (size !== scope && scopeAppliesAt(scope, size) && decidesVisibility(raw, size) === scope && weakerHides(size))
+              push('hidden', false, size);
+      }
     }
     // Shown at every size: in each size it does not set itself, a display that undoes a weaker hide there.
     if (raw.base?.hidden === false)

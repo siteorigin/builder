@@ -703,6 +703,7 @@ describe('the preview check before a changed run finishes (#742)', () => {
     expect(requestedWidths('Check Wide-Desktops and phones')).toEqual(new Set(['phone', 'wide']));
     expect(requestedWidths('Compare wide desktop with desktop')).toEqual(new Set(['wide', 'desktop']));
     expect(requestedWidths('It looks off on wide screens')).toEqual(new Set(['wide']));
+    expect(requestedWidths('Check it on a wide screen')).toEqual(new Set(['wide']));
     expect(requestedWidths('Make the hero wider on widescreens and large screens')).toEqual(new Set(['wide', 'desktop']));
     // A number is a width being set, or a price, as often as a screen.
     expect(requestedWidths('Make the container 1920px wide')).toEqual(new Set());
@@ -731,13 +732,19 @@ describe('the preview check before a changed run finishes (#742)', () => {
     const second = await again.run('Give the hero more room', { viewport: 1920 });
     expect(second.result?.status).toBe('completed');
     expect(seen.map(([, w]) => w)).toEqual([1920, 390, 1920]);
-    // A width no preset names checks at the size it falls in, as before.
+    // A width no preset names checks at the size it falls in: 1500px is in Wide (#5384), 1300px in Desktop.
     const other: number[] = [];
     const third = await setup([() => [restyle(third.session)], () => finish('Gave the hero more room.')], {
       inspectLayout: async (_pageId, width) => (other.push(width), clean(width))
     });
     await third.run('Give the hero more room', { viewport: 1500 });
-    expect(other).toEqual([1280, 390, 1280]);
+    expect(other).toEqual([1920, 390, 1920]);
+    const desk: number[] = [];
+    const fourth = await setup([() => [restyle(fourth.session)], () => finish('Gave the hero more room.')], {
+      inspectLayout: async (_pageId, width) => (desk.push(width), clean(width))
+    });
+    await fourth.run('Give the hero more room', { viewport: 1300 });
+    expect(desk).toEqual([1280, 390, 1280]);
   });
 
   it('sends overflow the run brought in back to the model, and finishes once it is fixed', async () => {

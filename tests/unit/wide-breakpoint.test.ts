@@ -81,6 +81,18 @@ describe('Wide in folded styles', () => {
   });
 });
 
+describe('Wide in the cascade a detach writes', () => {
+  it('keeps a placement’s Desktop show over a design hiding Wide alone, as the stylesheet shows it', () => {
+    const design: ResponsiveStyles = { wide: { hidden: true } };
+    const at = cascadeStyles([
+      { styles: design, strength: 1 },
+      { styles: { desktop: { hidden: false } }, strength: 3, wideColumns: true, unhides: [design] }
+    ]);
+    expect(at.wide?.hidden).not.toBe(true);
+    expect(at.desktop?.hidden).not.toBe(true);
+  });
+});
+
 describe('Wide in Layers’ visibility commands', () => {
   it('hides on Desktop only by showing Wide again, and reads each size', () => {
     const s = site({ n_x: {} });
@@ -149,7 +161,8 @@ describe('Wide where other features read sizes', () => {
   it('keeps text hidden at every size out of search when Wide only colours it', () => {
     const hidden = { phone: { hidden: true }, tablet: { hidden: true }, desktop: { hidden: true } };
     expect(hiddenEverywhere({ ...hidden, wide: { customCss: 'color: red' } })).toBe(true);
-    expect(hiddenEverywhere({ ...hidden, wide: { customCss: 'display: block' } })).toBe(false);
+    expect(hiddenEverywhere({ ...hidden, wide: { customCss: 'transition-property: display' } })).toBe(true);
+    expect(hiddenEverywhere({ ...hidden, wide: { customCss: 'display: grid' } })).toBe(false);
     expect(hiddenEverywhere({ ...hidden, wide: { hidden: false } })).toBe(false);
   });
 

@@ -15,6 +15,7 @@
  * only send visitors on, so they are never results; a page found always links to where it is now.
  */
 import { SCREEN_SIZES, responsiveScopesAt } from '@shared/responsive-scopes';
+import { customDisplay } from '@shared/styles';
 import type {
   Collection,
   ComponentDefinition,
@@ -103,7 +104,7 @@ const touchesDisplay = (props: ResponsiveStyles['base']) =>
  * custom CSS (a colour) leaves a narrower size's hide reaching it in force.
  */
 const setsDisplay = (props: ResponsiveStyles['base']) =>
-  !!props && (props.hidden !== undefined || props.layout !== undefined || /display/i.test(String(props.customCss ?? '')));
+  !!props && (props.hidden !== undefined || props.layout !== undefined || customDisplay(props.customCss) !== undefined);
 
 /**
  * Whether a layer's own styles certainly hide it at every size, in the two ways the generated CSS leaves no doubt:

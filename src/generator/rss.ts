@@ -28,6 +28,7 @@
  * same project always gives the same bytes.
  */
 import { SCREEN_SIZES, responsiveScopesAt, type ScreenSize } from '@shared/responsive-scopes';
+import { customDisplay } from '@shared/styles';
 import { entryCreditNames } from '@shared/authors';
 import type { Collection, EntryDoc, NodeTree, ProjectState, ResponsiveStyles } from '@shared/types';
 import { isCalendarDate } from '@shared/dates';
@@ -274,7 +275,7 @@ function hiddenAt(styles: ResponsiveStyles | undefined, size: Size): boolean {
   // the display decides it.
   // Custom CSS that names no display (a colour) leaves a narrower size's hide reaching it in force.
   const says = (own: ResponsiveStyles['base']) =>
-    !!own && (own.hidden !== undefined || own.layout !== undefined || /display/i.test(String(own.customCss ?? '')));
+    !!own && (own.hidden !== undefined || own.layout !== undefined || customDisplay(own.customCss) !== undefined);
   const own = responsiveScopesAt(size).reduce<boolean | undefined>(
     (h, s) => (s === 'base' ? h : styles[s]?.hidden === true ? true : says(styles[s]) ? false : h),
     undefined

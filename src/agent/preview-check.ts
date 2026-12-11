@@ -298,7 +298,7 @@ const isPhoneScoped = (op: EditOperation) =>
 
 /** Styles set or reset for Wide alone: what they change shows at Wide desktop and no other preset width. */
 const isWideScoped = (op: EditOperation) =>
-  op.type === 'node.setStyle' || op.type === 'node.resetStyles'
+  op.type === 'node.setStyle' || op.type === 'node.resetStyles' || op.type === 'node.setHoverPreset'
     ? op.scope === 'wide'
     : op.type.startsWith('component.') && LOOK[op.type] !== 'none' && sizeStyles(op, 'wide');
 
