@@ -24,13 +24,14 @@ import { replayedWords } from '@shared/earlier-summary';
  */
 export const LOCAL_OVERHEAD_TOKENS = { constrained: 4608, focused: 11_264, compactPage: 9216 } as const;
 /**
- * The same for a model fine-tuned for Builder (the `minimal` prompt profile) calling tools natively under
- * FOCUSED_WINDOW_TOKENS, as the free SiteOrigin tier and a tuned local model do: its short system message and short tool
- * descriptions, with the page tool's compact form in a This page request (`page`) and a Whole site one (`site`) alike
- * (#5494). Measured as LOCAL_OVERHEAD_TOKENS are, the site one with nothing open, and rounded up (6,907 and 9,714
- * measured; tests/unit/chat-headroom.test.ts).
+ * The same for a model fine-tuned for Builder (the `minimal` prompt profile) calling tools natively, as the free
+ * SiteOrigin tier and a tuned local model do: its short system message and short tool descriptions, with the page tool's
+ * compact form in a This page request (`page`) and a Whole site one (`site`) alike (#5494). Under FOCUSED_WINDOW_TOKENS
+ * with the small native set, measured as LOCAL_OVERHEAD_TOKENS are and rounded up (6,907 and 9,714 measured); from there
+ * up with the larger set, measured as FULL_OVERHEAD_TOKENS is (18,865 and 68,794 measured). The site ones with nothing
+ * selected (tests/unit/chat-headroom.test.ts).
  */
-export const MINIMAL_OVERHEAD_TOKENS = { page: 7168, site: 9984 } as const;
+export const MINIMAL_OVERHEAD_TOKENS = { page: 7168, site: 9984, widePage: 19_456, wideSite: 69_632 } as const;
 /**
  * About what a request without the page tools takes before its message: a component's, a post's, a layout's or a
  * question's, and a selection's with the full style tool (a native model's from FOCUSED_WINDOW_TOKENS up).
@@ -227,8 +228,12 @@ export function requestOverhead(
 ): number {
   if (!pageTools) return narrowOverhead(windowTokens, toolMode, selection);
   if (toolMode !== 'native') return LOCAL_OVERHEAD_TOKENS.constrained;
-  // From the focused cutoff up a fine-tuned model's request is smaller than these, which hold as an upper bound.
-  if (windowTokens >= FOCUSED_WINDOW_TOKENS) return site ? SITE_OVERHEAD_TOKENS : FULL_OVERHEAD_TOKENS;
+  if (windowTokens >= FOCUSED_WINDOW_TOKENS) {
+    // A fine-tuned model's page and site requests take the compact page tool and short descriptions (#5494).
+    if (prompt === 'minimal' && site) return MINIMAL_OVERHEAD_TOKENS.wideSite;
+    if (prompt === 'minimal' && pageOnly) return MINIMAL_OVERHEAD_TOKENS.widePage;
+    return site ? SITE_OVERHEAD_TOKENS : FULL_OVERHEAD_TOKENS;
+  }
   return smallPageOverhead(windowTokens, pageOnly, site, prompt);
 }
 
