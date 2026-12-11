@@ -5,7 +5,8 @@ import { type AgentImages, type AgentLibrary, type RunDelegation } from '@agent/
 import type { AgentModelAdapter } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
 import { type EditOperation } from '@shared/ops';
-import type { AssetRecord, InstanceNode } from '@shared/types';
+import type { AssetRecord, InstanceNode, ProjectState } from '@shared/types';
+import { applyOperations } from '@pipeline/apply';
 import { STYLE_PROPS } from '@shared/styles';
 import { CORE_STYLE_PROPS, CORE_STYLE_VALUE, STYLE_VALUE } from '@agent/selection';
 import { setup, FakeAdapter, call, calls, finish, useTempDirs } from './helpers/agent-harness';
