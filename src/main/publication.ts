@@ -507,11 +507,12 @@ export interface ScheduledPublication {
   cli: string | null;
 }
 
-/** A library file's path in static/assets/ by plain names: one held back goes to the same path below draft-assets/. */
-const heldLibraryPath = (f: unknown): f is string =>
-  typeof f === 'string' &&
-  f.startsWith('static/assets/') &&
-  f.split('/').every((p) => p !== '' && p !== '.' && p !== '..' && !/[\\:\0]/.test(p));
+/**
+ * A library file's path in static/assets/ as the app names one (lowercase ASCII letters, digits, `.`, `_` and `-`, in
+ * the folder itself): one held back goes to the same path below draft-assets/. No two such paths are one file on any
+ * disk, and one a record edited by hand spells otherwise is never moved.
+ */
+const heldLibraryPath = (f: unknown): f is string => typeof f === 'string' && /^static\/assets\/[a-z0-9][a-z0-9._-]*$/.test(f);
 
 /**
  * The library files in static/assets/ (originals and copies) that the scheduled entries `approved` keeps call for and
@@ -524,7 +525,9 @@ function waitingFiles(approved: ProjectState, used: ReadonlySet<string>): Set<st
   for (const [id, a] of Object.entries(approved.assets.assets))
     if (text.includes(JSON.stringify(id)) || namesSvgIcon(text, id))
       for (const f of [a.file, ...(a.variants ?? []).map((v) => v.file)]) out.add(f);
-  return new Set([...out].filter((f) => heldLibraryPath(f) && !used.has(f)));
+  // A disk that ignores case or Unicode form finds a file the website uses by such a path too: that one stays.
+  const inUse = new Set([...used].map((f) => f.normalize('NFKC').toLowerCase()));
+  return new Set([...out].filter((f) => heldLibraryPath(f) && !inUse.has(f)));
 }
 
 /** The ID each synced entry of `state` that `approved` keeps has in its source, by entry ID: what a template can show of it. */
@@ -549,27 +552,12 @@ function externalIdsOf(state: ProjectState, approved: ProjectState): Record<stri
 async function carryScheduled(
   dir: string,
   waiting: ReadonlySet<string>,
-  used: ReadonlySet<string>,
   scheduled: ScheduledPublication,
   externalIds: Record<string, string>,
   at: number,
   day: string
 ): Promise<string[]> {
   const extra: string[] = [];
-  const present = async (rels: readonly string[]) =>
-    (
-      await Promise.all(
-        rels.map((rel) =>
-          fs.lstat(join(dir, rel)).then(
-            () => rel,
-            () => null
-          )
-        )
-      )
-    ).filter((rel) => rel !== null);
-  // The files the website uses that stay: a disk that ignores case or Unicode form can find one by a waiting path's other
-  // spelling of it, so a move that takes one away is put back, under the website's spelling, and nothing is held.
-  const staying = await present([...used].filter((rel) => !waiting.has(rel)));
   for (const rel of [...waiting].sort()) {
     const from = join(dir, rel);
     const st = await fs.lstat(from).catch(() => null);
@@ -577,10 +565,7 @@ async function carryScheduled(
     const held = `${DRAFT_ASSETS_DIR}/${rel.slice('static/assets/'.length)}`;
     await fs.mkdir(dirname(join(dir, held)), { recursive: true });
     await fs.rename(from, join(dir, held));
-    const kept = new Set(await present(staying));
-    const taken = staying.find((s) => !kept.has(s));
-    if (taken !== undefined) await fs.rename(join(dir, held), join(dir, taken));
-    else extra.push(held);
+    extra.push(held);
   }
   // The documents as the script reads them back.
   const docs = await readState(dir);
@@ -784,7 +769,7 @@ export async function projectPublication(
   if (approved) approved = await libraryAsShipped(dir, approved);
   await writePublicationDocs(dir, approved ?? projected);
   await leaveOutSyncScript(dir);
-  const extra = approved ? await carryScheduled(dir, waiting, used, scheduled!, externalIdsOf(state, approved), at, day ?? thisDay()) : [];
+  const extra = approved ? await carryScheduled(dir, waiting, scheduled!, externalIdsOf(state, approved), at, day ?? thisDay()) : [];
   // The sample pictures' notice the library as shipped calls for (#3803), before the README that names it.
   await writeSamplePicturesNotice(dir, projected);
   // And the stock photos' credits (#5205), for the photos that ship.
