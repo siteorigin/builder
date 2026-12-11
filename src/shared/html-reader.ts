@@ -410,7 +410,7 @@ const VOID = new Set([
   'keygen'
 ]);
 /** Elements whose text a dropped element's end tag written in it never ends. */
-const RAW_IN_DROP = new Set(['script', 'style', 'xmp', 'noscript', 'noembed', 'noframes', 'iframe']);
+const RAW_IN_DROP = new Set(['script', 'style', 'textarea', 'xmp', 'noscript', 'noembed', 'noframes', 'iframe']);
 /** Elements whose content is text up to their own end tag, never markup. */
 const RAW = new Set(['script', 'style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes', 'noscript', 'plaintext']);
 /** Elements dropped with everything inside them. */

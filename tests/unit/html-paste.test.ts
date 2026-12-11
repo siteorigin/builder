@@ -16,6 +16,8 @@ import { generateProject } from '@generator/index';
 import type { InsertAt } from '@shared/insert-at';
 import { HTML_TOO_LARGE, htmlImagesText, htmlSkippedText, libraryImages, looksLikeHtml, readHtmlSnippet } from '@engine/html-paste';
 import { webflowOps, WEBFLOW_LIMITS } from '@engine/webflow-paste';
+import { makeInstance } from '@engine/install';
+import { FOUNDATION_AUTHOR } from './fixtures/packs';
 import { ProjectSession } from '../../src/main/project/session';
 
 const dirs: string[] = [];
@@ -175,11 +177,36 @@ describe('reading an HTML snippet', () => {
     ]);
   });
 
-  it('drops a header’s or footer’s tag in a component’s slot, whose outside this page doesn’t say', () => {
-    const { state, owner } = homePage();
-    const section = state.pages[owner.id].rootIds[0];
-    const ops = webflowOps(state, { owner, parentId: section, slot: 'content' }, readOk('<footer><p>Small print</p></footer>'), 'n_slot');
-    expect(ops.some((op) => op.type === 'node.setContent' && op.field === 'tag' && op.value === 'footer')).toBe(false);
+  it('drops a footer’s tag only in a component slot that renders inside a header', () => {
+    for (const [tag, kept] of [
+      ['header', false],
+      ['div', true]
+    ] as const) {
+      const { state, owner } = homePage();
+      const def = {
+        ...FOUNDATION_AUTHOR.managed({
+          componentId: `test.around-${tag}`,
+          name: 'Around',
+          category: 'content',
+          tags: [],
+          icon: 'sparkles',
+          description: '',
+          properties: {},
+          parts: {},
+          slots: { body: { label: 'Body' } },
+          build: (b) => b.el('root', tag, {}, [b.slot('body-slot', 'body')])
+        }),
+        owner: 'project' as const
+      };
+      state.components[def.id] = def;
+      const placed = makeInstance(def, {});
+      state.pages[owner.id].nodes[placed.id] = placed;
+      state.pages[owner.id].rootIds.push(placed.id);
+      const at: InsertAt = { owner, parentId: placed.id, slot: 'body' };
+      const out = applyOperations(state, webflowOps(state, at, readOk('<footer><p>Small print</p></footer>'), 'n_slot'));
+      expect(introducedDiagnostics(validateState(state), validateState(out.state)).filter(blocksSaving), tag).toEqual([]);
+      expect(outline(out.state.pages[owner.id].nodes, 'n_slot'), tag).toEqual({ [kept ? 'footer' : 'div']: ['p: Small print'] });
+    }
   });
 
   it('drops a header’s or footer’s tag where it would sit inside another one', () => {
@@ -259,10 +286,12 @@ describe('reading an HTML snippet', () => {
   });
 
   it('never lets a script’s text out of an element it drops, whatever end tag the script spells out', () => {
-    const r = readHtmlSnippet('<object><script>const s = "</object><p>Leaked</p>";</script></object><p>Keep</p>');
-    if (!r.ok) throw new Error(r.error);
-    expect(JSON.stringify(r.blocks)).not.toContain('Leaked');
-    expect(r.blocks).toEqual([{ kind: 'paragraph', text: 'Keep' }]);
+    for (const raw of ['script', 'style', 'textarea']) {
+      const r = readHtmlSnippet(`<object><${raw}>const s = "</object><p>Leaked</p>";</${raw}></object><p>Keep</p>`);
+      if (!r.ok) throw new Error(r.error);
+      expect(JSON.stringify(r.blocks), raw).not.toContain('Leaked');
+      expect(r.blocks, raw).toEqual([{ kind: 'paragraph', text: 'Keep' }]);
+    }
   });
 
   it('keeps what follows an SVG whose title closes itself, and reads markup that leaves its end tags out', () => {
@@ -270,9 +299,10 @@ describe('reading an HTML snippet', () => {
       ok: true,
       blocks: [{ kind: 'container', children: [{ kind: 'paragraph', text: 'After' }] }]
     });
-    expect(looksLikeHtml('<p>One<p>Two')).toBe(true);
-    expect(looksLikeHtml('<ul><li>One<li>Two')).toBe(true);
-    expect(looksLikeHtml('<div> is a generic container')).toBe(false);
+    // Words about tags aren't markup: without an end tag, ⌘V leaves it to Insert's Paste HTML.
+    expect(looksLikeHtml('<p> is for paragraphs and <div> is a generic container.')).toBe(false);
+    expect(looksLikeHtml('<p>One<p>Two')).toBe(false);
+    expect(readHtmlSnippet('<p>One<p>Two')).toMatchObject({ ok: true, blocks: [{ text: 'One' }, { text: 'Two' }] });
   });
 
   it('refuses links whose addresses would be written past what a paste carries, and reads a long style quickly', () => {

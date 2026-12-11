@@ -612,11 +612,28 @@ export function insertsInline(state: ProjectState, owner: OwnerRef, parentId: st
  * null for neither.
  */
 export function inlineHolder(state: ProjectState, owner: OwnerRef, parentId: string, slot?: string): 'p' | 'span' | null {
+  const tags = tagsAround(state, owner, parentId, slot);
+  return tags.some((t) => some(t, ['p'])) ? 'p' : tags.some((t) => some(t, ['span'])) ? 'span' : null;
+}
+
+/**
+ * Whether content placed in `parentId` (in its `slot`, for a placed component) renders inside a header or footer, where
+ * another header or footer can't go.
+ */
+export function insertsInLandmark(state: ProjectState, owner: OwnerRef, parentId: string, slot?: string): boolean {
+  return tagsAround(state, owner, parentId, slot).some((t) => some(t, LANDMARK_ENDS));
+}
+
+/**
+ * The tags each element content placed in `parentId` (in its `slot`, for a placed component) renders inside may have:
+ * the element itself and its ancestors, or what a repeat, a slot or a component's outlet renders in.
+ */
+function tagsAround(state: ProjectState, owner: OwnerRef, parentId: string, slot?: string): Array<readonly string[] | null | undefined> {
   const structure = new Structure(state);
   const reader = new Reader(structure);
   const ctx = structure.ctx(owner, getTree(state, owner));
   const node = Object.hasOwn(ctx.tree.nodes, parentId) ? ctx.tree.nodes[parentId] : undefined;
-  if (!node) return null;
+  if (!node) return [];
   let around: Around[] = [];
   if (node.kind === 'element') around = [{ ctx, id: parentId }, ...structure.ancestors(ctx, parentId)];
   else if (node.kind === 'repeat' || node.kind === 'slot') around = structure.ancestors(ctx, parentId);
@@ -625,8 +642,7 @@ export function inlineHolder(state: ProjectState, owner: OwnerRef, parentId: str
     for (const outlet of Object.values(inner?.tree.nodes ?? {}))
       if (inner && outlet.kind === 'slot' && outlet.slot === slot) around.push(...structure.ancestors(inner, outlet.id));
   }
-  const tags = around.map((a) => reader.around(a).tags);
-  return tags.some((t) => some(t, ['p'])) ? 'p' : tags.some((t) => some(t, ['span'])) ? 'span' : null;
+  return around.map((a) => reader.around(a).tags);
 }
 
 /**

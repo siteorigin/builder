@@ -21,8 +21,7 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import { linkFromTarget, type RichPages } from '@shared/richtext';
 import { blocksFromDom, type RichDomNode } from '@shared/richtext-tree';
 import { declaredTokens } from '@engine/tokens';
-import { findParent, getTree } from '@engine/tree';
-import { insertsInList } from '@engine/semantic-tags';
+import { insertsInLandmark, insertsInList } from '@engine/semantic-tags';
 import { checkedStyleValue } from '@engine/apply-nodes';
 import {
   stylesFor,
@@ -686,17 +685,10 @@ export function webflowOps(state: ProjectState, at: InsertAt, blocks: WebflowBlo
             ...inside(c, cid, landmark || isLandmark(c))
           ];
         });
-  // Whether it goes inside a header or footer already, or may: in a component's slot or the site's header, footer or a
-  // component's design, whose outside renders somewhere this tree doesn't say.
-  let landmark = !!at.slot || (owner.kind !== 'page' && owner.kind !== 'template' && owner.kind !== 'archive');
+  // Whether it goes inside a header or footer already, as the nesting rules read where it goes.
+  let landmark = false;
   try {
-    const tree = getTree(state, owner);
-    const seen = new Set<string>();
-    for (let id = at.parentId ?? null; id && !landmark && !seen.has(id); id = findParent(tree, id)?.parentId ?? null) {
-      seen.add(id);
-      const node = Object.hasOwn(tree.nodes, id) ? tree.nodes[id] : undefined;
-      if (node?.kind === 'instance' || (node?.kind === 'element' && (node.tag === 'header' || node.tag === 'footer'))) landmark = true;
-    }
+    landmark = !!at.parentId && insertsInLandmark(state, owner, at.parentId, at.slot);
   } catch {
     // Where it goes is checked again as it is inserted.
   }
