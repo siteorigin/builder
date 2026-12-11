@@ -463,6 +463,16 @@ describe('choosing changes made since two branches started (#5437)', () => {
     if (!sib.ok) throw new Error(sib.message);
     expect(sib.sides?.tokens).toEqual({ 'color.brand': 'destination', 'color.accent': 'destination' });
     expect(Object.values(sib.sides!.pages).map((p) => p.side)).toEqual(['source']);
+    // A sibling forked from c_a after c_a changed started from another design than c_b: compared as they are now.
+    await checkout(s, 'c_a');
+    chatFile(dir, 'c_e');
+    const late = await s.forkStart('c_a');
+    await s.forkRecord(late, 'c_a', 'c_e', null, null);
+    expect(heads(dir).c_e.base).not.toBe(heads(dir).c_b.base);
+    await checkout(s, 'c_b');
+    const apart = await s.reviewVariation('c_e', 'c_b');
+    if (!apart.ok) throw new Error(apart.message);
+    expect(apart.sides).toBeUndefined();
     // A conversation never forked from either shares no starting design with them: compared as they are now.
     chatFile(dir, 'c_d');
     await s.ownBranch('c_d');

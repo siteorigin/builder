@@ -5,7 +5,7 @@
  */
 import { DESIGN_DOMAINS, type DesignDiff, type SectionChange } from '@shared/design-diff';
 import type { VariationSide, VariationSides } from '@shared/variation-adopt';
-import type { PageDoc } from '@shared/types';
+import type { PageDoc, TokensDoc } from '@shared/types';
 import { diffDesign, type DesignSide } from './design-diff';
 import { sameValue } from './restore';
 
@@ -15,6 +15,19 @@ const sideOf = (source: boolean, destination: boolean): VariationSide =>
 
 /** The IDs of the styles a diff changes, in either palette. */
 const tokenIds = (diff: DesignDiff) => new Set(DESIGN_DOMAINS.flatMap((d) => diff.tokens[d].map((t) => t.id)));
+
+const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * What a styles document says of style `id` itself: its own definition, its override and its dark colour. Two sides
+ * can resolve a style alike and still set it otherwise (one links it to another of the same value), and taking it
+ * takes what the document says.
+ */
+function entry(t: TokensDoc | null, id: string) {
+  const custom = Array.isArray(t?.custom) ? t.custom.find((d) => d.id === id) : undefined;
+  const of = (r: unknown) => (record(r) && Object.hasOwn(r, id) ? r[id] : undefined);
+  return { custom, override: of(t?.overrides), dark: of(t?.darkOverrides) };
+}
 
 /** A section that changed inside, was added or was removed: one only moved among the others keeps what it holds. */
 const touched = (s: SectionChange) => s.change !== 'moved' || s.edits > 0 || s.components.length > 0;
@@ -42,7 +55,11 @@ export function variationSides(base: DesignSide, source: DesignSide, destination
   const tokensS = tokenIds(bySource);
   const tokensD = tokenIds(byDestination);
   const tokens: VariationSides['tokens'] = {};
-  for (const id of tokenIds(diff)) tokens[id] = sideOf(tokensS.has(id), tokensD.has(id));
+  const set = (side: DesignSide, id: string) => !sameValue(entry(base.tokens, id), entry(side.tokens, id));
+  for (const id of tokenIds(diff)) tokens[id] = sideOf(tokensS.has(id) || set(source, id), tokensD.has(id) || set(destination, id));
+  // Ticking the palettes takes the variation's whole dark palette with them: one changed while it was off counts too.
+  const dark = (side: DesignSide) => !sameValue(base.tokens?.darkOverrides ?? {}, side.tokens?.darkOverrides ?? {});
+  const palettes = (by: DesignDiff, side: DesignSide) => !!by.colorScheme || dark(side);
   const sectionsS = sectionKeys(bySource);
   const sectionsD = sectionKeys(byDestination);
   const pageChanged = (side: DesignSide, id: string) => !sameValue(settled(own(base.pages, id)), settled(own(side.pages, id)));
@@ -57,7 +74,7 @@ export function variationSides(base: DesignSide, source: DesignSide, destination
   }
   return {
     tokens,
-    ...(diff.colorScheme ? { colorScheme: sideOf(!!bySource.colorScheme, !!byDestination.colorScheme) } : {}),
+    ...(diff.colorScheme ? { colorScheme: sideOf(palettes(bySource, source), palettes(byDestination, destination)) } : {}),
     pages
   };
 }

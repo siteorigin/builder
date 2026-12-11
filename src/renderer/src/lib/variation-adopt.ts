@@ -329,37 +329,46 @@ export function pickedCount(picks: Picks): number {
 
 type Rows = { styles: StyleGroup[]; pages: PageRow[] };
 
-/** Each change of `rows` by its key among the picks, with which branch made it. */
-function sidesOf(rows: Rows) {
-  const tokens = new Map(rows.styles.flatMap((g) => g.styles.map((s) => [s.id, s.side] as const)));
+/** A change as the list shows it: which branch made it, and what it changes. */
+type Shown = { side: VariationSide | undefined; what: string };
+
+/** Each change of `rows` by its key among the picks, with which branch made it and what it changes. */
+function shownOf(rows: Rows) {
+  const shown = (side: VariationSide | undefined, what: unknown): Shown => ({ side, what: JSON.stringify(what) });
+  const tokens = new Map(rows.styles.flatMap((g) => g.styles.map((s) => [s.id, shown(s.side, s.changes)] as const)));
   const scheme = rows.styles.find((g) => !!g.colorScheme)?.colorScheme;
-  const pages = new Map(rows.pages.map((r) => [r.page.id, r.side] as const));
-  const sections = new Map(rows.pages.flatMap((r) => r.sections.map((s) => [sectionKey(r.page.id, s.id), r.sides?.[s.id]] as const)));
-  return { tokens, scheme, pages, sections };
+  const pages = new Map(rows.pages.map((r) => [r.page.id, shown(r.side, r.page)] as const));
+  const sections = new Map(
+    rows.pages.flatMap((r) => r.sections.map((sec) => [sectionKey(r.page.id, sec.id), shown(r.sides?.[sec.id], sec)] as const))
+  );
+  return { tokens, scheme: scheme && shown(scheme.side, scheme), pages, sections };
 }
 
 /**
- * Only what the review still lists: a tick on something it no longer offers is let go, and so is one on a change that
- * was the variation's own in the review before (`was`) and is now one made on the branch open in the chat as well
- * (#5437), so a tick never undoes an edit made after it was ticked.
+ * Whether a tick on a change stays as the review is made again: it is still listed, and when it was made on the branch
+ * open in the chat (#5437), alone or as well, it is the very change it was when ticked. One that became that branch's
+ * since, or that it changed again, undoes what the author never saw when ticking it.
+ */
+function stillTicked(now: Shown | undefined, before: Shown | undefined, compared: boolean): boolean {
+  if (!now) return false;
+  if (fromVariation(now.side) || !compared) return true;
+  return !!before && before.side === now.side && before.what === now.what;
+}
+
+/**
+ * Only what the review still lists: a tick on something it no longer offers is let go, and so is one on a change made
+ * on the branch open in the chat (#5437) that wasn't that same change in the review before (`was`), so a tick never
+ * undoes an edit made after it was ticked.
  */
 export function keptPicks(picks: Picks, rows: Rows, otherTheme = false, was?: Rows): Picks {
-  const now = sidesOf(rows);
-  const before = was ? sidesOf(was) : null;
-  // Listed now, and not turned from the variation's own change into one made here too.
-  const keeps = <K>(
-    map: ReadonlyMap<K, VariationSide | undefined>,
-    beforeMap: ReadonlyMap<K, VariationSide | undefined> | undefined,
-    key: K
-  ) => map.has(key) && !(beforeMap?.has(key) && fromVariation(beforeMap.get(key)) && !fromVariation(map.get(key)));
+  const now = shownOf(rows);
+  const before = was ? shownOf(was) : null;
+  const keeps = <K>(map: ReadonlyMap<K, Shown>, beforeMap: ReadonlyMap<K, Shown> | undefined, key: K) =>
+    stillTicked(map.get(key), beforeMap?.get(key), !!before);
   return {
     // A branch on another theme offers no styles to pick: one ticked before it changed theme can't stay ticked.
     tokens: new Set(otherTheme ? [] : [...picks.tokens].filter((id) => keeps(now.tokens, before?.tokens, id))),
-    colorScheme:
-      picks.colorScheme &&
-      !otherTheme &&
-      !!now.scheme &&
-      !(before?.scheme && fromVariation(before.scheme.side) && !fromVariation(now.scheme.side)),
+    colorScheme: picks.colorScheme && !otherTheme && stillTicked(now.scheme, before?.scheme, !!before),
     pages: new Set([...picks.pages].filter((id) => keeps(now.pages, before?.pages, id))),
     sections: new Set([...picks.sections].filter((k) => keeps(now.sections, before?.sections, k)))
   };
@@ -383,6 +392,17 @@ export function sideHint(side: VariationSide | undefined, into: string, what: 'c
 }
 
 /**
+ * What the list says of a section the variation doesn't have, which goes only with its whole page (#5437): one added
+ * or changed on the branch open in the chat, `into`, since the two branched is removed by ticking the page.
+ */
+export const removedNote = (side: VariationSide | undefined, into: string) =>
+  side === 'destination'
+    ? `Added in “${into}”. Ticking the whole page removes it.`
+    : side === 'both'
+      ? `Changed in “${into}”. Ticking the whole page removes it.`
+      : 'Goes only with the whole page';
+
+/**
  * What the list says first of how it compared variation `from` with `into` (#5437): that it compares their designs as
  * they are now when it couldn't tell which branch made each change; that every change listed was made in `into` when
  * the variation made none; or that those made there are marked. Null when there is nothing to say.
@@ -390,7 +410,7 @@ export function sideHint(side: VariationSide | undefined, into: string, what: 'c
 export function comparisonNote(from: string, into: string, rows: Rows, sides: VariationSides | undefined): string | null {
   if (!rows.styles.length && !rows.pages.length) return null;
   if (!sides)
-    return `“${from}” and “${into}” have no starting design on record that both share, so this compares their designs as they are now. A change listed may be one made in “${into}”, which ticking it would undo.`;
+    return `“${from}” and “${into}” can’t be compared from a starting design both share, so this compares their designs as they are now. A change listed may be one made in “${into}”, which ticking it would undo.`;
   const all = [
     ...rows.styles.flatMap((g) => [...g.styles.map((s) => s.side), ...(g.colorScheme ? [g.colorScheme.side] : [])]),
     ...rows.pages.flatMap((r) => [r.side, ...r.sections.map((s) => r.sides?.[s.id])])

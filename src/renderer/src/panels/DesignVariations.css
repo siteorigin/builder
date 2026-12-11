@@ -502,10 +502,15 @@
     font-size: 12px;
     overflow-wrap: anywhere;
   }
-  /* What ticking a change made on the open branch would do (#5437): on its own line, under the row's name. */
+  /* What ticking a change made on the open branch would do (#5437): on its own line, under the row's name (a
+     section's inside its row, a style's or page's after it). */
   .adopt-side {
+    display: block;
     flex-basis: 100%;
     padding-inline-start: 21px;
+  }
+  .adopt-row + .adopt-side {
+    margin-block-end: 4px;
   }
   .adopt-values {
     display: inline-flex;

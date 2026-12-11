@@ -1026,9 +1026,11 @@ export function forkRecord(
         enrolled = own && 'ref' in own ? own.ref : start.ref;
         branches[parentId] = { base: null, head: enrolled };
       }
-      // Its base is its parent's own design as it was then (#5437): never another conversation's a parent with no design
-      // of its own borrowed from the site, unless the parent takes that design as its own here.
-      if ('ref' in at && (!start.borrowed || branches[parentId]?.head === at.ref)) child.parent = parentId;
+      // Its base is its parent's own design as it was then (#5437). One taken from the site counts only while it is the
+      // parent's head: never another conversation's design a parent with none of its own borrowed, nor a site the
+      // parent's branch doesn't hold (one changed outside the app, say), unless the parent takes it as its own here.
+      const siteTaken = !!start.borrowed || (!!start.fromSite && turn === null && 'ref' in at && at.ref === start.ref);
+      if ('ref' in at && (!siteTaken || branches[parentId]?.head === at.ref)) child.parent = parentId;
       await installOrUndo(session, withBranches(session.history, branches));
       if (enrolled) start.enrolled = enrolled;
       return 'ref' in at

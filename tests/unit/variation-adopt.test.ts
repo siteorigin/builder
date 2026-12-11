@@ -21,6 +21,7 @@ import {
   togglePage,
   toggleSection,
   toggleStyle,
+  removedNote,
   sideHint,
   wholeOnlyMessage
 } from '../../src/renderer/src/lib/variation-adopt';
@@ -365,6 +366,35 @@ describe('choosing changes made since two branches started (#5437)', () => {
     expect([...kept.sections]).toEqual(['p_home\nn_shifted']);
     // With nothing to compare with, what is still listed stays ticked.
     expect([...keptPicks(ticked, now).tokens].sort()).toEqual(['color.accent', 'color.brand']);
+    // A change of the open branch's ticked on its own, then changed there again: the tick is for the old change.
+    const again: DesignDiff = {
+      ...DIFF,
+      tokens: {
+        ...DIFF.tokens,
+        color: DIFF.tokens.color.map((t) => (t.id === 'color.brand' && !t.scheme ? { ...t, before: '#000000' } : t))
+      }
+    };
+    expect([...keptPicks(ticked, adoptRows(again, SIDES), false, before).tokens]).toEqual(['color.accent']);
+    // The palettes and a whole page ticked, then made on the open branch too: let go; still the variation's: kept.
+    const whole = { ...togglePage(NO_PICKS, 'p_faq'), colorScheme: true };
+    const fromHere: VariationSides = {
+      ...SIDES,
+      colorScheme: 'source',
+      pages: { ...SIDES.pages, p_faq: { side: 'source', sections: {} } }
+    };
+    const was = adoptRows(DIFF, fromHere);
+    const both: VariationSides = { ...fromHere, colorScheme: 'both', pages: { ...fromHere.pages, p_faq: { side: 'both', sections: {} } } };
+    expect(keptPicks(whole, adoptRows(DIFF, both), false, was)).toMatchObject({ colorScheme: false, pages: new Set() });
+    expect(keptPicks(whole, was, false, was)).toMatchObject({ colorScheme: true, pages: new Set(['p_faq']) });
+  });
+
+  it('ticks a kind whose only change of the variation’s own is the palettes', () => {
+    const colors = adoptRows(DIFF, { ...SIDES, colorScheme: 'source', tokens: { ...SIDES.tokens, 'color.accent': 'both' } }).styles[0];
+    expect(groupTickable(colors)).toBe(true);
+    const all = toggleGroup(colors, NO_PICKS);
+    expect(all.colorScheme).toBe(true);
+    expect([...all.tokens]).toEqual([]);
+    expect(toggleGroup(colors, all).colorScheme).toBe(false);
   });
 
   it('says what ticking a change made on the open branch does, and how the two designs were compared', () => {
@@ -372,12 +402,16 @@ describe('choosing changes made since two branches started (#5437)', () => {
     expect(sideHint(undefined, 'Bold')).toBeNull();
     expect(sideHint('destination', 'Bold')).toBe('Changed only in “Bold”. Ticked, it goes back to how both started.');
     expect(sideHint('both', 'Bold', 'page')).toBe('Changed in “Bold” too. Ticked, this version of the page replaces those changes.');
+    expect(sideHint('destination', 'Bold', 'page')).toBe('Changed only in “Bold”. Ticked, the page goes back to how both started.');
+    expect(removedNote('destination', 'Bold')).toBe('Added in “Bold”. Ticking the whole page removes it.');
+    expect(removedNote('both', 'Bold')).toBe('Changed in “Bold”. Ticking the whole page removes it.');
+    expect(removedNote('source', 'Bold')).toBe('Goes only with the whole page');
     const rows = adoptRows(DIFF, SIDES);
     expect(comparisonNote('Coastal', 'Bold', rows, SIDES)).toBe(
       'Changes made in “Bold” since the two branched are marked. Ticking a whole kind of style leaves them out, so they stay unless ticked one at a time.'
     );
     expect(comparisonNote('Coastal', 'Bold', adoptRows(DIFF), undefined)).toMatch(
-      /^“Coastal” and “Bold” have no starting design on record that both share, so this compares their designs as they are now\./
+      /^“Coastal” and “Bold” can’t be compared from a starting design both share, so this compares their designs as they are now\./
     );
     const onlyHere: VariationSides = {
       tokens: { 'color.brand': 'destination', 'color.accent': 'destination', 'font.display': 'destination' },
