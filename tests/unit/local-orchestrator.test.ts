@@ -1485,6 +1485,10 @@ describe('what a constrained local run sends first (#364)', () => {
     if (site)
       for (const name of ['"audit_seo"', '"update_page_seo"', '"update_site_seo"', '"update_site_brand"'])
         expect(JSON.stringify(first.response_format).includes(name), `${label}: ${name}`).toBe(false);
+    // The first step itself is still the strict grammar in its compact form.
+    expect(first.response_format.type).toBe('json_schema');
+    expect(JSON.stringify(first.response_format.json_schema.schema)).not.toContain('"type":"string","enum"');
+    expect(findForbiddenShapes(first.response_format.json_schema.schema)).toEqual([]);
     const body = site ? (await firstRequest(label, code, ['brand', 'seo'])).body : first;
     // The room is made only where the tool is offered.
     expect(JSON.stringify(body.response_format).includes('"audit_seo"'), label).toBe(audit > 0);

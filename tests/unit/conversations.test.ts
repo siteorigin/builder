@@ -1404,7 +1404,7 @@ describe('compacting a conversation (#4543)', () => {
     const share = (r: CanonicalModelRequest, window: number) => (estimateRequestTokens(r.system, r.tools, r.items, false) / window) * 100;
     // Just over the cutoff, nothing chosen leaves the conversation alone, though the request takes more than the share a
     // small window compacts at.
-    env.adapter.window = 20_000;
+    env.adapter.window = 17_000;
     env.adapter.seen = [];
     await env.ask('First follow-up');
     expect(share(env.adapter.seen[0], env.adapter.window)).toBeGreaterThan(80);

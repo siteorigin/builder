@@ -111,6 +111,7 @@ import {
   GROUP_IMPLIES,
   GROUP_TOOLS,
   offeredGroups,
+  groupHint,
   requestToolsTool,
   SCHEMA_GROUPS,
   TOOL_GROUPS,
@@ -3696,6 +3697,11 @@ export class Orchestrator extends ConversationStore {
         return { owner: r.owner, nodeId: r.nodeId, details: 'not shown here: inspect_element reads it' };
       });
     };
+    /**
+     * Whether the SEO view's note may name the post writer: a small site run has it only with its entries (#5496), and
+     * until then the note points to request_tools.
+     */
+    const seoPosts = () => !(current.focused && current.mode === 'site') || current.tools.some((t) => t.name === 'upsert_collection_entry');
     /** This request's own message: what a new conversation would still have to send. */
     const requestMessage = () =>
       `${userMsg.text}\n\n<editor_context>\n${JSON.stringify(
@@ -3725,11 +3731,7 @@ export class Orchestrator extends ConversationStore {
               : ctx?.seo
                 ? // The SEO view's Overview or an archive (#1962): no page is in front, so none is named as the one in view.
                   {
-                    seoView: seoViewGlance(
-                      readState(),
-                      ctx.seo,
-                      !(current.focused && current.mode === 'site') || current.tools.some((t) => t.name === 'upsert_collection_entry')
-                    )
+                    seoView: seoViewGlance(readState(), ctx.seo, seoPosts())
                   }
                 : {
                     currentPage:
@@ -3847,9 +3849,12 @@ export class Orchestrator extends ConversationStore {
     const openedGroups = () =>
       requested.size +
       TOOL_GROUPS.filter((g) => groupPossible(g) && branchOpen(g) && !requested.has(g)).length +
+      // And the editor view's own group (#5496), which a run widened to the whole site part way through opens then.
+      TOOL_GROUPS.filter((g) => groupPossible(g) && viewOpen(g) && !requested.has(g) && !branchOpen(g)).length +
       // inspect_variation, which a message sent into the run brings when it names the first branch.
       (branchSources.size && !delegation ? 1 : 0);
     let contextGroups = openedGroups();
+    let seoPostsShown = seoPosts();
     let groupsTurn = 0;
     items.push(requestItem);
     /** A message the author sent into the run (#4540), as the model hears it, with the items it names as they are now. */
@@ -6130,8 +6135,11 @@ export class Orchestrator extends ConversationStore {
         if (opened) {
           contextGroups = openedGroups();
           const historyNow = !historyShown && current.tools.some((t) => t.name === 'step_history');
+          // The SEO view's note names the post writer once the entries' group brought it.
+          const postsNow = !!ctx?.seo && seoPosts() !== seoPostsShown;
           const [nextExamples, nextBlueprints] = [examplesNow(), blueprintsNow()];
-          if (historyNow || JSON.stringify([nextExamples, nextBlueprints]) !== JSON.stringify([examples, blueprints])) {
+          if (historyNow || postsNow || JSON.stringify([nextExamples, nextBlueprints]) !== JSON.stringify([examples, blueprints])) {
+            seoPostsShown = seoPosts();
             historyShown = current.tools.some((t) => t.name === 'step_history');
             [examples, blueprints] = [nextExamples, nextBlueprints];
             requestItem.text = requestMessage();
@@ -7375,7 +7383,9 @@ export class Orchestrator extends ConversationStore {
                 : !offered
                   ? // A question is never offered a change, so none can be made in it; elsewhere one may be offered once the scope widens.
                     stamp(
-                      toolError('INVALID_ARGUMENT', `Unknown tool "${call.name}".`, { recoverable: !(ask && mutating) }),
+                      toolError('INVALID_ARGUMENT', `Unknown tool "${call.name}".${groupHint(tools, call.name)}`, {
+                        recoverable: !(ask && mutating)
+                      }),
                       readRevision()
                     )
                   : outside

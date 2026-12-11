@@ -10,7 +10,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { toolsForRun } from '@agent/tools';
 import { systemPrompt } from '@agent/orchestrator-prompts';
-import { DOMAIN_GROUPS, GROUP_TOOLS, SCHEMA_GROUPS, TOOL_GROUPS, requestToolsTool, offeredGroups } from '@agent/tool-groups';
+import { DOMAIN_GROUPS, GROUP_TOOLS, SCHEMA_GROUPS, TOOL_GROUPS, groupHint, requestToolsTool, offeredGroups } from '@agent/tool-groups';
 
 type Opts = Partial<Parameters<typeof toolsForRun>[0]>;
 
@@ -88,15 +88,41 @@ describe('the groups a small model’s whole-site run opens (#5496)', () => {
     expect(run(capabilities).mode).toBe('site');
   });
 
-  it.each(SMALL)('opens each group alone for %s with exactly its own tools', (_, capabilities) => {
-    const first = new Set(names(capabilities));
-    const added = (opts: Opts) => names(capabilities, opts).filter((n) => !first.has(n));
-    expect(added({ brandRequest: true })).toEqual(BRAND);
-    expect(added({ seoRequest: true }).sort()).toEqual([...SEO].sort());
-    expect(added({ pageManageRequest: true }).sort()).toEqual([...PAGES].sort());
-    expect(added({ collectionEntriesRequest: true }).sort()).toEqual([...ENTRIES].sort());
-    expect(added({ collectionSchemaRequest: true }).sort()).toEqual([...SCHEMA].sort());
-    expect(added({ collectionLayoutRequest: true }).sort()).toEqual([...LAYOUTS].sort());
+  it.each(SMALL)('opens each group alone for %s with exactly its own tools, beside the first step’s', (_, capabilities) => {
+    const first = names(capabilities);
+    // No tool twice, on the first step or once any group opens.
+    expect(new Set(first).size).toBe(first.length);
+    for (const [opts, own] of [
+      [{ brandRequest: true }, BRAND],
+      [{ seoRequest: true }, SEO],
+      [{ pageManageRequest: true }, PAGES],
+      [{ collectionEntriesRequest: true }, ENTRIES],
+      [{ collectionSchemaRequest: true }, SCHEMA],
+      [{ collectionLayoutRequest: true }, LAYOUTS]
+    ] as Array<[Opts, string[]]>) {
+      const opened = names(capabilities, opts);
+      expect(new Set(opened).size, JSON.stringify(opts)).toBe(opened.length);
+      expect([...opened].sort(), JSON.stringify(opts)).toEqual([...first, ...own].sort());
+    }
+  });
+
+  it.each(SMALL)('changes nothing in %s’s page run or question but what a page run may connect', (_, capabilities) => {
+    const state = blog();
+    const home = state.pages[state.site.homePageId];
+    const all: Opts = {
+      brandRequest: true,
+      seoRequest: true,
+      pageManageRequest: true,
+      collectionEntriesRequest: true,
+      collectionLayoutRequest: true
+    };
+    for (const scope of [{ page: { route: home.route } }, { ask: true }] as Opts[]) {
+      const plain = JSON.stringify(run(capabilities, scope, state).tools);
+      expect(JSON.stringify(run(capabilities, { ...scope, ...all }, state).tools), JSON.stringify(scope)).toBe(plain);
+    }
+    expect(JSON.stringify(run(capabilities, { ask: true, collectionSchemaRequest: true }, state).tools)).toBe(
+      JSON.stringify(run(capabilities, { ask: true }, state).tools)
+    );
   });
 
   it.each(SMALL)('names only the collections the site has until %s can make one', (_, capabilities) => {
@@ -105,10 +131,23 @@ describe('the groups a small model’s whole-site run opens (#5496)', () => {
         run(capabilities, opts).tools.find((t) => t.name === tool)?.parameters.properties as
           { collectionId?: { enum?: string[] } } | undefined
       )?.collectionId?.enum;
-    // Entries alone name the blog, as one it holds.
-    expect(ids({ collectionEntriesRequest: true }, 'upsert_collection_entry')).toEqual(['posts']);
+    const props = (opts: Opts, tool: string) =>
+      run(capabilities, opts).tools.find((t) => t.name === tool)?.parameters.properties as Record<string, unknown> | undefined;
+    const owner = (opts: Opts) =>
+      (props(opts, 'edit_collection_layout') as { owner?: { properties?: { id?: { enum?: string[] } } } } | undefined)?.owner?.properties
+        ?.id;
+    // Entries alone name the blog, as one it holds; so do its reads and its layouts.
+    for (const tool of ['upsert_collection_entry', 'list_collection_entries', 'reorder_collection_entries'])
+      expect(ids({ collectionEntriesRequest: true }, tool), tool).toEqual(['posts']);
+    expect(owner({ collectionLayoutRequest: true })?.enum).toEqual(['posts']);
     // Beside define_collection they may name the one it makes.
-    expect(ids({ collectionEntriesRequest: true, collectionSchemaRequest: true }, 'upsert_collection_entry')).toBeUndefined();
+    const both: Opts = { collectionEntriesRequest: true, collectionSchemaRequest: true, collectionLayoutRequest: true };
+    for (const tool of ['upsert_collection_entry', 'list_collection_entries', 'reorder_collection_entries', 'update_collection_term']) {
+      expect(props(both, tool)?.collectionId, tool).toBeDefined();
+      expect(ids(both, tool), tool).toBeUndefined();
+    }
+    expect(owner(both)).toBeDefined();
+    expect(owner(both)?.enum).toBeUndefined();
   });
 
   it.each(SMALL)('offers %s no entry or layout tool on a site with no collection until it may make one', (_, capabilities) => {
@@ -153,30 +192,55 @@ describe('the groups a small model’s whole-site run opens (#5496)', () => {
     expect(names(capabilities, { page: { route: home.route }, collectionSchemaRequest: true }, state)).toContain('connect_collection_list');
   });
 
-  it.each(SMALL)('tells %s only of the tools its groups have brought', (_, capabilities) => {
+  it.each(SMALL)('tells %s only of the tools its groups have brought, each group on its own', (_, capabilities) => {
     const constrained = capabilities.toolCalling === 'constrained-json';
-    const prompt = (opts: Opts, state = blog()) => {
+    const CLOSED = ['collection_entries', 'collection_schema', 'collection_layouts', 'brand', 'seo', 'page_manage'] as const;
+    /** The prompt with `opts` open, and the menu the orchestrator appends of the groups still closed (`menu`). */
+    const prompt = (opts: Opts, state = blog(), menu: readonly (typeof CLOSED)[number][] = CLOSED) => {
       const r = run(capabilities, opts, state);
-      // The menu the orchestrator appends, of every group still closed.
-      const menu = requestToolsTool(['collection_entries', 'collection_schema', 'brand', 'seo', 'page_manage'], true);
-      return systemPrompt(state, { ...r, tools: [...r.tools, menu] }, 'the cloud', constrained);
+      return systemPrompt(state, { ...r, tools: [...r.tools, requestToolsTool(menu, true)] }, 'the cloud', constrained);
     };
-    const first = prompt({});
-    for (const name of ['update_site_seo', 'update_page_seo', 'manage_pages', 'delete_page', 'manage_redirects', 'update_collection_term'])
-      expect(first, name).not.toContain(name);
-    if (!constrained) expect(first).not.toContain('update_site_brand');
-    const opened = prompt({ brandRequest: true, seoRequest: true, pageManageRequest: true });
-    for (const name of ['update_site_seo', 'update_page_seo', 'manage_pages', 'delete_page', 'manage_redirects'])
-      expect(opened, name).toContain(name);
-    if (!constrained) expect(opened).toContain('update_site_brand');
-    // Entries alone: reordering, never the term tool their group does not bring.
+    // Each group's own instructions, by the words only it brings.
+    const said = {
+      seo: ['update_site_seo the site', 'update_page_seo sets'],
+      pages: ['delete_page deletes a page', 'manage_pages'],
+      redirects: ['manage_redirects'],
+      ...(constrained ? {} : { brand: ['update_site_brand sets'] })
+    } as Record<string, string[]>;
+    const tells = (text: string) => Object.keys(said).filter((k) => said[k].every((w) => text.includes(w)));
+    const none = (text: string) => Object.keys(said).filter((k) => said[k].some((w) => text.includes(w)));
+    expect(none(prompt({}))).toEqual([]);
+    expect(prompt({})).not.toContain('update_collection_term');
+    expect(tells(prompt({ seoRequest: true })).sort()).toEqual(['redirects', 'seo']);
+    expect(none(prompt({ seoRequest: true })).sort()).toEqual(['redirects', 'seo']);
+    expect(tells(prompt({ pageManageRequest: true }))).toEqual(['pages']);
+    expect(none(prompt({ pageManageRequest: true }))).toEqual(['pages']);
+    if (!constrained) {
+      expect(tells(prompt({ brandRequest: true }))).toEqual(['brand']);
+      expect(none(prompt({ brandRequest: true }))).toEqual(['brand']);
+    }
+    // Entries alone: reordering, never the term tool their group does not bring; with the shape too, both.
     const entries = prompt({ collectionEntriesRequest: true });
     expect(entries).toContain('reorder_collection_entries puts entries first');
     expect(entries).not.toContain('update_collection_term');
-    // The shape alone: where its entries' tools come from.
+    expect(prompt({ collectionEntriesRequest: true, collectionSchemaRequest: true })).toContain(
+      'update_collection_term renames or removes a category'
+    );
+    // The shape alone: where its entries' tools come from, while the menu offers them.
     expect(prompt({ collectionSchemaRequest: true }, blank())).toContain('request_tools collection_entries');
+    expect(prompt({ collectionSchemaRequest: true }, blank(), ['brand'])).not.toContain('request_tools collection_entries');
     expect(prompt({ collectionSchemaRequest: true, collectionEntriesRequest: true }, blank())).not.toContain(
       'request_tools collection_entries'
     );
+  });
+
+  it('tells a call to a tool the step was not sent which group on its menu brings it', () => {
+    const menu = requestToolsTool(['seo', 'brand'], true);
+    expect(groupHint([menu], 'manage_redirects')).toContain('request_tools (groups: "seo")');
+    expect(groupHint([menu], 'update_site_brand')).toContain('"brand"');
+    // Not on the menu, or no group brings it: nothing to add.
+    expect(groupHint([menu], 'delete_page')).toBe('');
+    expect(groupHint([], 'manage_redirects')).toBe('');
+    expect(groupHint([menu], 'apply_operations')).toBe('');
   });
 });

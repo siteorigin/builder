@@ -6569,8 +6569,7 @@ describe('a run limited to one page (#513)', () => {
           definitionOps: false,
           capabilities,
           // A small site run's search settings come with the seo group (#5496); a page run has its own from the start.
-          seoRequest: true,
-          ...(page ? { page } : {})
+          ...(page ? { page } : { seoRequest: true })
         }).tools;
         expect(props(tools.find((t) => t.name === 'update_page_seo'))).toHaveProperty('structuredData');
         expect(props(tools.find((t) => t.name === 'upsert_page_with_sections'))).toHaveProperty('structuredData');

@@ -606,28 +606,49 @@ describe('the tools a small model chooses for itself, in any language (#3863)', 
       for (const name of GROUPS[group]) expect(offered(env.adapter, 2), name).not.toContain(name);
     });
 
-    it('opens the group the editor view a whole-site request comes from is about, from its first step', async () => {
+    it('opens the group the editor view a whole-site request comes from is about, from its first step, and only it', async () => {
+      /** The deferred tools a step was sent, and the groups on its menu, of these six. */
+      const deferred = (adapter: FakeAdapter, i = 0) =>
+        offered(adapter, i)
+          .filter((n) => DEFERRED.includes(n))
+          .sort();
+      const closed = (adapter: FakeAdapter, i = 0) =>
+        menu(adapter, i)
+          .filter((g) => g in GROUPS)
+          .sort();
+      const others = (g: string) =>
+        Object.keys(GROUPS)
+          .filter((x) => x !== g)
+          .sort();
+      /** The editor context of the request the step sent. */
+      const sent = (adapter: FakeAdapter, i: number) =>
+        (adapter.requests[i].items.find((it) => it.kind === 'user' && it.text.includes('<editor_context>')) as { text: string }).text;
       // The SEO view's Overview: its search settings.
-      const seo = await setup([() => finish('OK.')], { capabilities: SMALL, prepare: blogged });
+      const seo = await setup([() => [call('t', 'request_tools', { groups: ['collection_entries'] })], () => finish('OK.')], {
+        capabilities: SMALL,
+        prepare: blogged
+      });
       await seo.run('Fix the findings', { scope: 'site', seo: { view: 'overview' } });
-      for (const name of GROUPS.seo) expect(offered(seo.adapter), name).toContain(name);
-      expect(menu(seo.adapter)).not.toContain('seo');
-      for (const name of [...GROUPS.brand, ...GROUPS.collection_schema]) expect(offered(seo.adapter), name).not.toContain(name);
+      expect(deferred(seo.adapter)).toEqual([...GROUPS.seo].sort());
+      expect(closed(seo.adapter)).toEqual(others('seo'));
+      // Its note points to the group that brings the post writer, and names the writer once it has come.
+      expect(sent(seo.adapter, 0)).toContain('request_tools collection_entries');
+      expect(sent(seo.adapter, 0)).not.toContain('upsert_collection_entry a post');
+      expect(sent(seo.adapter, 1)).toContain('upsert_collection_entry a post');
+      expect(sent(seo.adapter, 1)).not.toContain('request_tools collection_entries');
       // A post open in the Posts workspace, widened to the whole site: its entries, not the collection's shape.
       const post = await setup([() => finish('OK.')], { capabilities: SMALL, prepare: blogged });
       await post.run('Tidy this post', { scope: 'site', post: { collectionId: 'posts', entryId: 'en_one', title: 'Opening day' } });
-      for (const name of GROUPS.collection_entries) expect(offered(post.adapter), name).toContain(name);
-      for (const name of [...GROUPS.collection_schema, ...GROUPS.collection_layouts])
-        expect(offered(post.adapter), name).not.toContain(name);
+      expect(deferred(post.adapter)).toEqual([...GROUPS.collection_entries].sort());
+      expect(closed(post.adapter)).toEqual(others('collection_entries'));
       // The posts' entry layout open on the canvas, widened to the whole site: its layouts.
       const layout = await setup([() => finish('OK.')], { capabilities: SMALL, prepare: blogged });
       await layout.run('Tighten the layout', {
         scope: 'site',
         template: { collectionId: 'posts', entryId: 'en_one', name: 'Posts' }
       });
-      for (const name of GROUPS.collection_layouts) expect(offered(layout.adapter), name).toContain(name);
-      for (const name of [...GROUPS.collection_schema, 'upsert_collection_entry'])
-        expect(offered(layout.adapter), name).not.toContain(name);
+      expect(deferred(layout.adapter)).toEqual([...GROUPS.collection_layouts].sort());
+      expect(closed(layout.adapter)).toEqual(others('collection_layouts'));
     });
 
     it('keeps a larger model’s site run as it was: every one of these tools from its first step', async () => {

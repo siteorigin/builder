@@ -281,3 +281,14 @@ export function offeredGroups(tool: ToolDefinition | undefined): ToolGroup[] {
   const items = (tool?.parameters.properties as { groups?: { items?: { enum?: unknown[] } } } | undefined)?.groups?.items?.enum;
   return Array.isArray(items) ? (items.filter((g) => (TOOL_GROUPS as readonly unknown[]).includes(g)) as ToolGroup[]) : [];
 }
+
+/**
+ * What a call to a tool the step was not sent is told when a group on the step's menu brings it (#5496): a tool
+ * description or result can name a tool of a group still closed (delete_page's redirects, say).
+ */
+export function groupHint(tools: readonly ToolDefinition[], name: string): string {
+  const groups = offeredGroups(tools.find((t) => t.name === 'request_tools')).filter((g) => GROUP_TOOLS[g].includes(name));
+  return groups.length
+    ? ` Get it first with request_tools (groups: ${groups.map((g) => `"${g}"`).join(', ')}), then call it in your next step.`
+    : '';
+}
