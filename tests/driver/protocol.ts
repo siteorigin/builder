@@ -285,6 +285,12 @@ export interface StartArgs {
   /** The state the app opens in: the Welcome screen (default) or a named, reproducible project fixture. */
   fixture?: FixtureName;
   /**
+   * A new project made from a loaded theme instead of a fixture (theme authors' checks: docs/themes.md, "Checking a
+   * theme"): its ID, one of its site kits (or `blank`, or `showcase`, which places every component), and optionally one
+   * of its style variations and the kit's sample pictures. The themes a session loaded are in session.describe.
+   */
+  project?: StartProject;
+  /**
    * The AI provider the app is set up with: a scripted local server that costs nothing (default), none, or a real
    * provider (`configured`, with `live`), which also needs SITEORIGIN_DRIVER_LIVE=1 in the driver's own environment.
    */
@@ -300,6 +306,35 @@ export interface StartArgs {
 }
 
 export type FixtureName = 'welcome' | 'business-v1';
+
+/** A new project for session.start (StartArgs.project). */
+export interface StartProject {
+  theme: string;
+  starter: string;
+  variation?: string;
+  sampleImages?: boolean;
+}
+
+/** A theme the session's app loaded, as session.describe reports it. */
+export interface LoadedTheme {
+  id: string;
+  name: string;
+  version: string;
+  /** `dev`: from a development folder (SITEORIGIN_DRIVER_DEV_PACKS); `bundled`: committed to this checkout. */
+  source: string | null;
+  /** A development fixture (foundation-alt): loaded, but no project starts with it. */
+  devOnly: boolean;
+  /** Its site kits, the one New project selects first leading, then `blank` and `showcase`. */
+  starters: { id: string; name: string; pages: string[] }[];
+  variations: { id: string; name: string }[];
+}
+
+/** The themes the session's app loaded when it started, those it refused and why, and the development folders it read. */
+export interface SessionThemes {
+  loaded: LoadedTheme[];
+  refused: { dir: string; packId: string | null; reason: string; dev: boolean }[];
+  devDirs: string[];
+}
 export type KeepArtifacts = 'always' | 'on-failure' | 'never';
 
 /** What `session.close` accepts. Only the first close decides; a later one gets the same result. */

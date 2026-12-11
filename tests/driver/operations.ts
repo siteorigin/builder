@@ -27,7 +27,7 @@ const OPS = {
     needsApp: false,
     usesWindow: false,
     summary:
-      'Start the built app headless in a new profile and workspace, at Welcome or with a named fixture project. Its deadline covers the whole start; one that passes ends the session.'
+      "Start the built app headless in a new profile and workspace, at Welcome, with a named fixture project, or with a new project made from a loaded theme (project: its theme, starter and variation; the driver's SITEORIGIN_DRIVER_DEV_PACKS names development theme folders). The reply lists the themes the app loaded and refused. Its deadline covers the whole start; one that passes ends the session."
   },
   'session.describe': {
     kind: 'session',

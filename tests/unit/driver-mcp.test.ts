@@ -175,7 +175,7 @@ describe('tool discovery', () => {
       expect(() => ajv.compile(s), t.name).not.toThrow();
     }
     const start = tools.find((t) => t.name === 'session_start')!.inputSchema as { properties: Record<string, unknown> };
-    expect(Object.keys(start.properties).sort()).toEqual(['fixture', 'keepArtifacts', 'live', 'provider', 'timeoutMs']);
+    expect(Object.keys(start.properties).sort()).toEqual(['fixture', 'keepArtifacts', 'live', 'project', 'provider', 'timeoutMs']);
   });
 
   // Each sample is one the schema and the driver's own parser agree on: accepted by both, or refused by both. (Rules

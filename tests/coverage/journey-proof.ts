@@ -18,7 +18,7 @@ import type { JournalEntry } from '../driver/evidence.ts';
 
 /** The part of a replay record the proof reads. */
 export interface JourneyRecord {
-  scenario: { fixture: string; provider: string };
+  scenario: { fixture: string; project?: { theme: string }; provider: string };
   complete: boolean;
   steps: JournalEntry[];
 }
@@ -132,9 +132,11 @@ export function proveJourney(record: JourneyRecord, expect: JourneyExpectations)
   const fresh = record.scenario.fixture === 'welcome' && record.scenario.provider === 'scripted' && record.complete;
   const why = !record.complete
     ? 'the record lost its first steps'
-    : record.scenario.fixture !== 'welcome'
-      ? `it started with the ${record.scenario.fixture} fixture`
-      : `its assistant was ${record.scenario.provider}, not scripted`;
+    : record.scenario.fixture === 'project'
+      ? `it started in a project made from ${record.scenario.project?.theme ?? 'a theme'}, not at Welcome`
+      : record.scenario.fixture !== 'welcome'
+        ? `it started with the ${record.scenario.fixture} fixture`
+        : `its assistant was ${record.scenario.provider}, not scripted`;
   witnesses.push({
     id: 'fresh',
     what: 'a fresh session at Welcome with the scripted assistant, recorded from its start',

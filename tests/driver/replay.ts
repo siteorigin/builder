@@ -92,6 +92,13 @@ export function isReplayRecord(v: unknown): v is ReplayRecord {
     Array.isArray(r.steps) &&
     !!r.scenario &&
     typeof r.scenario.fixture === 'string' &&
+    // A project start carries the project it made, and only a project start does.
+    (r.scenario.fixture === 'project'
+      ? !!r.scenario.project &&
+        typeof r.scenario.project === 'object' &&
+        typeof r.scenario.project.theme === 'string' &&
+        typeof r.scenario.project.starter === 'string'
+      : r.scenario.project === undefined) &&
     (r.scenario.provider === 'scripted' || r.scenario.provider === 'none') &&
     typeof r.complete === 'boolean'
   );
@@ -165,7 +172,11 @@ export async function replay(record: unknown, opts: ReplayOptions = {}): Promise
   }
   const started = await call(
     'session.start',
-    { fixture: record.scenario.fixture, provider: record.scenario.provider, ...opts.start },
+    {
+      ...(record.scenario.project ? { project: record.scenario.project } : { fixture: record.scenario.fixture }),
+      provider: record.scenario.provider,
+      ...opts.start
+    },
     { timeoutMs: 240_000 }
   );
   if (!started.ok) {
