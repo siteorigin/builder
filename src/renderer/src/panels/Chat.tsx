@@ -1472,6 +1472,7 @@ export function Chat() {
           toolMode: settings.ai.local.toolMode,
           pageTools,
           pageOnly,
+          site: wide || chosen === 'site',
           selection: smallSelection
         })
       : null;

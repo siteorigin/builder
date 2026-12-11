@@ -5194,6 +5194,77 @@ describe('ai-profile examples', () => {
   });
 });
 
+describe('the page tool’s compact form for a fine-tuned model (#5494)', () => {
+  type Sections = {
+    properties: {
+      slug: { description: string };
+      translationOf?: unknown;
+      sections: { items: { oneOf?: unknown[]; properties?: { componentId: { enum: string[] }; slots?: unknown } } };
+    };
+  };
+  const upsert = (run: { tools: ToolDefinition[] }) =>
+    run.tools.find((t) => t.name === 'upsert_page_with_sections')!.parameters as Sections;
+  const compact = (run: { tools: ToolDefinition[] }) => !upsert(run).properties.sections.items.oneOf;
+  const PROFILES: Array<[string, Pick<ModelCapabilities, 'toolCalling' | 'contextWindowTokens' | 'prompt'>, boolean, boolean]> = [
+    // [name, capabilities, compact in a page run, compact in a site run]
+    ['the free SiteOrigin tier', { toolCalling: 'native', contextWindowTokens: 65_536, prompt: 'minimal' }, true, true],
+    ['a tuned local model, native in 16K', { toolCalling: 'native', contextWindowTokens: 16_384, prompt: 'minimal' }, true, true],
+    ['a tuned local model, native in a large window', { toolCalling: 'native', contextWindowTokens: 131_072, prompt: 'minimal' }, true, true],
+    ['a tuned local model, constrained in 16K', { toolCalling: 'constrained-json', contextWindowTokens: 16_384, prompt: 'minimal' }, false, false],
+    ['a general model, native in 16K', { toolCalling: 'native', contextWindowTokens: 16_384, prompt: 'full' }, true, false],
+    ['a general model, native in 64K', { toolCalling: 'native', contextWindowTokens: 65_536 }, false, false],
+    ['a frontier model', { toolCalling: 'native', contextWindowTokens: 400_000, prompt: 'full' }, false, false]
+  ];
+
+  it.each(PROFILES)('gives %s the right sections shape in a page and a site run', (_, capabilities, page, site) => {
+    const state = createStarterState('business', 'Test', false);
+    const base = { state, codeEnabled: false, definitionOps: false, selection: null, capabilities };
+    for (const groups of [{}, { blockRequest: true, shopRequest: true }]) {
+      const pageRun = toolsForRun({ ...base, ...groups, page: { route: '/' } });
+      const siteRun = toolsForRun({ ...base, ...groups });
+      expect(pageRun.mode).toBe('page');
+      expect(compact(pageRun), `page ${JSON.stringify(groups)}`).toBe(page);
+      expect(compact(siteRun), `site ${JSON.stringify(groups)}`).toBe(site);
+      // A page run still builds only its own page; a site run may link a translation.
+      expect(upsert(pageRun).properties.slug.description).toContain('/');
+      expect(upsert(pageRun).properties.translationOf).toBeUndefined();
+      expect(upsert(siteRun).properties.translationOf).toBeDefined();
+    }
+  });
+
+  it('names the blocks and the shop sections a compact page tool takes once those groups are open', () => {
+    const state = createStarterState('business', 'Test', false);
+    const capabilities = { toolCalling: 'native' as const, contextWindowTokens: 65_536, prompt: 'minimal' as const };
+    const base = { state, codeEnabled: false, definitionOps: false, selection: null, capabilities };
+    const commerce = listThemes()[0]
+      .components.map((c) => c.componentId)
+      .filter((id) => catalogueComponent(state.site.themeId, id)?.category === 'commerce');
+    expect(commerce.length).toBeGreaterThan(0);
+    for (const page of [undefined, { route: '/' }]) {
+      const closed = upsert(toolsForRun({ ...base, page })).properties.sections.items;
+      expect(closed.properties!.slots, 'no blocks asked for').toBeUndefined();
+      for (const id of commerce) expect(closed.properties!.componentId.enum).not.toContain(id);
+      const open = upsert(toolsForRun({ ...base, page, blockRequest: true, shopRequest: true })).properties.sections.items;
+      expect(open.oneOf).toBeUndefined();
+      expect(open.properties!.slots).toBeDefined();
+      // The shop's sections (its blocks go in their slots, not among the sections).
+      expect(open.properties!.componentId.enum.filter((id) => commerce.includes(id))).toEqual(
+        expect.arrayContaining(['shop.product-card', 'shop.collection-grid'])
+      );
+    }
+  });
+  it('tells a run whose compact page tool takes blocks to place them in its slots', async () => {
+    const { systemPrompt } = await import('@agent/orchestrator-prompts');
+    const state = createStarterState('business', 'Test', false);
+    // A tuned model in a large window: the full instructions' block guidance, beside the compact page tool.
+    const capabilities = { toolCalling: 'native' as const, contextWindowTokens: 131_072, prompt: 'minimal' as const };
+    const base = { state, codeEnabled: false, definitionOps: false, selection: null, capabilities };
+    const slots = "upsert_page_with_sections places it in a section's slots";
+    expect(systemPrompt(state, toolsForRun({ ...base, blockRequest: true }), 'the site')).toContain(slots);
+    expect(systemPrompt(state, toolsForRun(base), 'the site')).not.toContain(slots);
+  });
+});
+
 describe('sections only a full run lists (fullListingOnly)', () => {
   type Listing = {
     properties: {

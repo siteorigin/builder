@@ -29,3 +29,19 @@ export const FOCUSED_WINDOW_TOKENS = 96_000;
  * section's props when the model needs them; the page check still refuses a prop or variant the section does not have.
  */
 export const COMPACT_PAGE_TOOL_WINDOW_TOKENS = 16_384;
+
+/**
+ * Whether a run's page tool takes its compact form (#5494): every native run of a model fine-tuned for Builder (the
+ * `minimal` prompt profile), in a page run and a whole-site run alike and at any window, since its tool schema then
+ * costs some 1,500 tokens where each section's closed props take 6,500 to 8,600 more; and any other native page run in
+ * a window of COMPACT_PAGE_TOOL_WINDOW_TOKENS or less (#3862). A grammar-constrained model keeps the closed shapes,
+ * which its grammar needs to write valid props, and a general model in a larger window keeps them to read each
+ * section's props without read_component.
+ */
+export function compactPageTool(
+  capabilities: { toolCalling: 'native' | 'constrained-json'; contextWindowTokens: number; prompt?: 'full' | 'minimal' },
+  scope: 'page' | 'site'
+): boolean {
+  if (capabilities.toolCalling !== 'native') return false;
+  return capabilities.prompt === 'minimal' || (scope === 'page' && capabilities.contextWindowTokens <= COMPACT_PAGE_TOOL_WINDOW_TOKENS);
+}

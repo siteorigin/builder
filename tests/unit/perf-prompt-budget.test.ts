@@ -208,4 +208,14 @@ describe('first-turn budget through the local adapter', () => {
     // The body measured is the one first sent, the same request the orchestrator handed over.
     expect(JSON.parse(lean.turn.body).messages[0].content).toContain(lean.turn.request.system);
   });
+
+  it('fits a tuned native model’s whole-site request in 16K with the compact page tool (#5494)', async () => {
+    const site = await firstTurn('native', 'minimal', 'site', 16_384);
+    const m = values(firstTurnBudget(site.turn));
+    expect(m.windowTokens).toBe(16_384);
+    expect(m.firstTurnTokens + 1024).toBeLessThanOrEqual(16_384);
+    const sent = JSON.parse(site.turn.body).tools as Array<{ function: { name: string; parameters: { properties: { sections: { items: object } } } } }>;
+    const upsert = sent.find((t) => t.function.name === 'upsert_page_with_sections')!;
+    expect(upsert.function.parameters.properties.sections.items).not.toHaveProperty('oneOf');
+  });
 });

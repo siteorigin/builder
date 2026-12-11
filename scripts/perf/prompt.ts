@@ -32,8 +32,9 @@
  * `/chat/completions` server that ends the run with a final answer (#3867): `local-lean`, a model fine-tuned for
  * Builder on the minimal system message (#3862) with grammar-constrained JSON, as the bundled Qwen3.5 profiles call
  * tools, in a 12,288-token window; `local-lean-native`, the same model calling tools natively in a 16,384-token window,
- * the largest that gets the compact page tool, measured on the scenarios whose first request is limited to a page or
- * reads only (a whole-site request's native tool schemas do not fit that window, and the app refuses it); `local-json`,
+ * with the compact page tool in a page and a whole-site request alike (#5494), measured on every scenario, though on the
+ * whole-site ones (`site`, `state`) on the small fixture only: the large one's collection entry tool and editor context
+ * still take a first request past that window, and the app refuses it; `local-json`,
  * a general model on the full prompt with grammar-constrained JSON in 12,288 tokens; and `local-json-32k`, the same at
  * the default local window. Every profile reports its first turn's budget (prompt-budget.ts): `systemTokens`,
  * `selectedTools` and `toolTokens`, `firstTurnTokens` (the model's input as the app estimates it to fit the window),
@@ -73,7 +74,6 @@ import { caseTable, median, summarizeCase, type CaseResult, type Iteration, type
 import { capturingFirstTurn, finalChatReply, firstTurnBudget, type FirstTurn } from './prompt-budget';
 import { DEFAULT_LOCAL_PROFILE, type PromptProfile } from '../../src/shared/local-models';
 import { DEFAULT_LOCAL_CONTEXT_WINDOW } from '../../src/shared/local';
-import { COMPACT_PAGE_TOOL_WINDOW_TOKENS } from '../../src/shared/tokens';
 
 const { values } = parseArgs({
   options: {
@@ -104,15 +104,23 @@ const LOCAL_PROFILES = {
   'local-lean-native': {
     model: 'builder-fine-tuned-2b',
     toolMode: 'native',
-    contextWindow: COMPACT_PAGE_TOOL_WINDOW_TOKENS,
+    contextWindow: 16_384,
     prompt: 'minimal',
-    scenarios: ['page', 'selection', 'ask', 'grant']
+    // A whole-site first request on the large fixture is about 17,000 tokens, its page tool compact (#5494).
+    fixtures: { site: ['small'], state: ['small'] }
   },
   'local-json': { model: 'general-local', toolMode: 'constrained-json', contextWindow: 12_288, prompt: 'full' },
   'local-json-32k': { model: 'general-local', toolMode: 'constrained-json', contextWindow: DEFAULT_LOCAL_CONTEXT_WINDOW, prompt: 'full' }
 } as const satisfies Record<
   string,
-  { model: string; toolMode: 'native' | 'constrained-json'; contextWindow: number; prompt: PromptProfile; scenarios?: readonly string[] }
+  {
+    model: string;
+    toolMode: 'native' | 'constrained-json';
+    contextWindow: number;
+    prompt: PromptProfile;
+    /** The fixtures a scenario is measured on, where not every one. */
+    fixtures?: Partial<Record<string, readonly FixtureName[]>>;
+  }
 >;
 type LocalProfile = keyof typeof LOCAL_PROFILES;
 type Profile = Provider | LocalProfile;
@@ -1018,8 +1026,10 @@ async function main() {
     const hash = fixtureHash(base.state, base.files);
     for (const name of scenarios)
       for (const provider of profiles) {
-        const only = isLocal(provider) ? (LOCAL_PROFILES[provider] as { scenarios?: readonly string[] }).scenarios : undefined;
-        if (only && !only.includes(name)) {
+        const only = isLocal(provider)
+          ? (LOCAL_PROFILES[provider] as { fixtures?: Partial<Record<string, readonly FixtureName[]>> }).fixtures?.[name]
+          : undefined;
+        if (only && !only.includes(fixture)) {
           console.log(`perf: prompt.${name}.${provider} ${fixture}: skipped (measured on ${only.join(', ')} only)`);
           continue;
         }
