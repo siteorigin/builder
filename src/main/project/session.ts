@@ -25,6 +25,7 @@ import type {
   MissingAssetFiles,
   PackageUsage,
   RestoreVersionItemResult,
+  RestoreReviewed,
   RestoreVersionResult,
   RetrySaveResult,
   SavedCopy,
@@ -3746,8 +3747,11 @@ export class ProjectSession extends EventEmitter {
   private captureGitVersion(git: VersionsGit, name: string, opts: CaptureOptions): Promise<SavedVersion> {
     return savedVersions.captureGitVersion(this.host, git, name, opts);
   }
-  saveVersion(name: string): Promise<{ ok: boolean; message?: string; id?: string; name?: string; missing?: string[] }> {
-    return savedVersions.saveVersion(this.host, name);
+  saveVersion(
+    name: string,
+    designSeen?: number
+  ): Promise<{ ok: boolean; message?: string; id?: string; name?: string; missing?: string[] }> {
+    return savedVersions.saveVersion(this.host, name, designSeen);
   }
   saveVersionForRun(
     runId: string,
@@ -3883,11 +3887,7 @@ export class ProjectSession extends EventEmitter {
   matchingVersions(hashes: Map<string, { text: string; hash: string }>, stop: () => boolean): Promise<string[] | null> {
     return savedVersions.matchingVersions(this.host, hashes, stop);
   }
-  restoreVersion(
-    id: string,
-    expectedRevision: number,
-    reviewed?: { files: string[]; replaced: string[]; others?: string[] }
-  ): Promise<RestoreVersionResult> {
+  restoreVersion(id: string, expectedRevision: number, reviewed?: RestoreReviewed): Promise<RestoreVersionResult> {
     return savedVersions.restoreVersion(this.host, id, expectedRevision, reviewed);
   }
   restoreVersionForRun(
@@ -4425,6 +4425,7 @@ type SessionSees = {
   arrivingOwner: ProjectSession['arrivingOwner'];
   arrivingUnknown: ProjectSession['arrivingUnknown'];
   designPuts: ProjectSession['designPuts'];
+  designOwner: ProjectSession['designOwner'];
   branchWanted: ProjectSession['branchWanted'];
   ownerUnknown: ProjectSession['ownerUnknown'];
   tookFrom: ProjectSession['tookFrom'];

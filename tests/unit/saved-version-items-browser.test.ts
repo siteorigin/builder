@@ -264,7 +264,9 @@ describe.skipIf(!browserInstalled)('restoring one item from a saved version’s 
   it('puts back a page as the review saw it, with Undo, and stays on the review', async () => {
     await open();
     await button('Restore page “About”').click();
-    await expect.poll(restores).toEqual([['restore', 'v1', 1, { path: items[0].path, current: items[0].current }, 'w1']]);
+    await expect
+      .poll(restores)
+      .toEqual([['restore', 'v1', 1, { path: items[0].path, current: items[0].current, designOwner: null }, 'w1']]);
     await expect.poll(() => run('window.toasts()')).toEqual([['success', 'Restored “About” from “Before launch”.', true]]);
     expect(await page.getByTestId('version-review').count()).toBe(1);
     // The new revision brings the review up to date by itself.
@@ -284,7 +286,9 @@ describe.skipIf(!browserInstalled)('restoring one item from a saved version’s 
     await button('Restore file logo.png').click();
     await expect.poll(() => run('window.question()')).toBe('Replace this file?');
     await run('window.answer(true)');
-    await expect.poll(restores).toEqual([['restore', 'v1', 1, { path: 'static/assets/logo.png', current: HASH, replace: true }, 'w1']]);
+    await expect
+      .poll(restores)
+      .toEqual([['restore', 'v1', 1, { path: 'static/assets/logo.png', current: HASH, replace: true, designOwner: null }, 'w1']]);
     await expect
       .poll(() => run('window.toasts()'))
       .toEqual([['success', 'Restored logo.png from “Before launch”. The file it replaced is kept in Saved versions.', false]]);
@@ -297,7 +301,9 @@ describe.skipIf(!browserInstalled)('restoring one item from a saved version’s 
     await run('window.holdReview = true');
     await run('window.restored = { ok: true, revision: 1 }');
     await button('Restore file brand.woff2').click();
-    await expect.poll(restores).toEqual([['restore', 'v1', 1, { path: 'static/fonts/brand.woff2', current: null }, 'w1']]);
+    await expect
+      .poll(restores)
+      .toEqual([['restore', 'v1', 1, { path: 'static/fonts/brand.woff2', current: null, designOwner: null }, 'w1']]);
     expect(await run('window.question()')).toBeNull();
     await expect.poll(async () => (await calls()).filter((c) => c[0] === 'review').length).toBe(2);
     // The rows shown are from before the restore until the review lands: nothing can be restored from them meanwhile.
@@ -321,7 +327,9 @@ describe.skipIf(!browserInstalled)('restoring one item from a saved version’s 
     await run('window.restored = { ok: true, revision: 2 }');
     await run('window.answer(true)');
     // Sent as the review it was asked from saw it: the main process says if that has changed since.
-    await expect.poll(restores).toEqual([['restore', 'v1', 1, { path: 'static/assets/logo.png', current: HASH, replace: true }, 'w1']]);
+    await expect
+      .poll(restores)
+      .toEqual([['restore', 'v1', 1, { path: 'static/assets/logo.png', current: HASH, replace: true, designOwner: null }, 'w1']]);
   });
 
   it('takes the question back when another version’s review takes its place', async () => {

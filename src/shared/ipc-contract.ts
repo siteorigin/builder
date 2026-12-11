@@ -733,7 +733,7 @@ export const IPC = {
   'project:checkEndpoint': ch('project.checkEndpoint', str, oneOf('ts', 'js'), nullable(strings)),
   'project:storage': ch('project.storage', str),
   'project:reclaimStorage': ch('project.reclaimStorage', str, str),
-  'project:saveVersion': ch('project.saveVersion', str, str),
+  'project:saveVersion': ch('project.saveVersion', str, str, opt(num)),
   'project:reviewVersion': ch('project.reviewVersion', str, str),
   'project:versionDiff': ch('project.versionDiff', str, str, str),
   'project:cancelVersionDiffs': ch('project.cancelVersionDiffs', str),
@@ -760,7 +760,7 @@ export const IPC = {
     'project.restoreVersionItem',
     str,
     int,
-    shape({ path: str, current: nullable(str), replace: opt(bool) }),
+    shape({ path: str, current: nullable(str), replace: opt(bool), designOwner: opt(nullable(str)) }),
     str
   ),
   'project:renameVersion': ch('project.renameVersion', str, str, str),

@@ -3248,9 +3248,9 @@ function registerIpc() {
     typeof plan === 'string' && typeof key === 'string' ? controller.reclaimStorage(plan, key) : { ok: false, message: 'Nothing to free.' }
   );
   // Saved versions (issue 260).
-  handle('project:saveVersion', (name: unknown, key: unknown) =>
+  handle('project:saveVersion', (name: unknown, key: unknown, seen?: unknown) =>
     typeof name === 'string' && typeof key === 'string'
-      ? controller.saveVersion(name, key)
+      ? controller.saveVersion(name, key, designSeen(seen))
       : { ok: false, message: 'Give the version a name.' }
   );
   handle('project:reviewVersion', (id: unknown, key: unknown) =>
@@ -3298,35 +3298,47 @@ function registerIpc() {
   });
   const paths = (v: unknown): v is string[] => Array.isArray(v) && v.every((f) => typeof f === 'string');
   handle('project:restoreVersion', (id: unknown, revision: unknown, reviewed: unknown, key: unknown) => {
-    const r = reviewed as { files?: unknown; replaced?: unknown; others?: unknown } | null;
+    const r = reviewed as { files?: unknown; replaced?: unknown; others?: unknown; designOwner?: unknown } | null;
     return typeof id === 'string' &&
       Number.isInteger(revision) &&
       r &&
       paths(r.files) &&
       paths(r.replaced) &&
       (r.others === undefined || paths(r.others)) &&
+      (r.designOwner === undefined || r.designOwner === null || typeof r.designOwner === 'string') &&
       typeof key === 'string'
       ? controller.restoreVersion(
           id,
           revision as number,
-          { files: r.files, replaced: r.replaced, ...(r.others ? { others: r.others } : {}) },
+          {
+            files: r.files,
+            replaced: r.replaced,
+            ...(r.others ? { others: r.others } : {}),
+            ...(r.designOwner !== undefined ? { designOwner: r.designOwner as string | null } : {})
+          },
           key
         )
       : { ok: false, message: 'That saved version is no longer there.' };
   });
   handle('project:restoreVersionItem', (id: unknown, revision: unknown, target: unknown, key: unknown) => {
-    const t = target as { path?: unknown; current?: unknown; replace?: unknown } | null;
+    const t = target as { path?: unknown; current?: unknown; replace?: unknown; designOwner?: unknown } | null;
     return typeof id === 'string' &&
       Number.isSafeInteger(revision) &&
       t &&
       typeof t.path === 'string' &&
       (t.current === null || (typeof t.current === 'string' && /^[a-f0-9]{64}$/.test(t.current))) &&
       (t.replace === undefined || typeof t.replace === 'boolean') &&
+      (t.designOwner === undefined || t.designOwner === null || typeof t.designOwner === 'string') &&
       typeof key === 'string'
       ? controller.restoreVersionItem(
           id,
           revision as number,
-          { path: t.path, current: t.current, ...(t.replace ? { replace: true } : {}) },
+          {
+            path: t.path,
+            current: t.current,
+            ...(t.replace ? { replace: true } : {}),
+            ...(t.designOwner !== undefined ? { designOwner: t.designOwner as string | null } : {})
+          },
           key
         )
       : { ok: false, message: 'That saved version is no longer there.' };

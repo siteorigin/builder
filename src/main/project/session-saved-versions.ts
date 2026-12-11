@@ -17,6 +17,7 @@ import type {
   AiTurnReview,
   CloudCopy,
   RestoreVersionItemResult,
+  RestoreReviewed,
   RestoreVersionResult,
   TurnLaterChange,
   FileText,
@@ -284,6 +285,10 @@ export interface SavedVersionsHost {
   arrivingOwner: string | null;
   /** Set while a switch whose design no conversation is known to have is on its way (#5406). */
   arrivingUnknown: boolean | null;
+  /** How many times another design has been put on the site in this opening (ProjectSession.designPuts, #5406). */
+  designPuts: number;
+  /** The conversation whose design the site holds, as the editor is told it (ProjectSession.designOwner, #5406). */
+  readonly designOwner: string | null;
   stoppedSwitch: StoppedSwitch | null;
   stopMidSwitch: (to: string | null, docs: ReadonlyMap<string, string>, before: ReadonlyMap<string, string>, toUnknown?: boolean) => void;
   conversationKept: (id: string) => Promise<boolean>;
@@ -767,13 +772,36 @@ export async function captureGitVersion(
 /**
  * Save the site as it is now as a named version, kept until the author deletes it. A file its documents name that
  * is missing from the folder does not stop the save: it is listed in `missing`, and the version records it as such.
+ * `designSeen`: the snapshot's designPuts as Save was pressed, when the editor named the design it saves (#5438). A
+ * version is never captured of another design put on the site since (a switch's Undo still under way, say).
  */
 export function saveVersion(
   session: SavedVersionsHost,
-  name: string
+  name: string,
+  designSeen?: number
 ): Promise<{ ok: boolean; message?: string; id?: string; name?: string; missing?: string[] }> {
-  return session.serialize(async () => session.storeVersion(name, await session.versionsBlocked()));
+  return session.serialize(async () =>
+    designSeen !== undefined && designSeen !== session.designPuts
+      ? { ok: false, message: VERSION_DESIGN_MOVED }
+      : session.storeVersion(name, await session.versionsBlocked())
+  );
 }
+
+/** What a save says when another design was put on the canvas after Save was pressed (#5438). */
+export const VERSION_DESIGN_MOVED =
+  'Another design was put on the canvas before this version was saved, so nothing was saved. Check it, then save again.';
+
+/**
+ * Whether the site passed to another conversation than the one the editor named as Restore was pressed (#5438), when it
+ * named one: a branch handed a design the same as the site's takes it with no change to the revision, so only this tells.
+ */
+function ownerMoved(session: SavedVersionsHost, named: string | null | undefined): boolean {
+  return named !== undefined && named !== session.designOwner;
+}
+
+/** What a restore says when another conversation's design branch holds the canvas than the review named (#5438). */
+export const RESTORE_OWNER_MOVED =
+  'The design branch on the canvas changed before this version could be restored, so nothing was restored. Check the review, then restore again.';
 
 /**
  * Save a named version for the AI request `runId`, which the author asked for (#1406). Only a run that has changed
@@ -1659,6 +1687,7 @@ export function restoreVersionItem(
     const v = session.versions.versions.find((x) => x.id === id);
     if (!v) return { ok: false, message: 'That saved version is no longer there.' };
     if (expectedRevision !== session.revision) return ITEM_STALE;
+    if (ownerMoved(session, target.designOwner)) return { ok: false, stale: true, message: RESTORE_OWNER_MOVED };
     const page = target.path.match(PAGE_DOC)?.[1];
     const entry = collectionPathOf(target.path);
     if (page !== undefined || entry?.entryId !== undefined) return restoreDocItem(session, v, target);
@@ -2012,12 +2041,15 @@ export function restoreVersion(
   session: SavedVersionsHost,
   id: string,
   expectedRevision: number,
-  reviewed?: { files: string[]; replaced: string[]; others?: string[] }
+  reviewed?: RestoreReviewed
 ): Promise<RestoreVersionResult> {
   return session.serialize(async () => {
     const why = (await session.versionsBlocked()) ?? (await session.pendingVersionBlocks());
     if (why) return { ok: false, message: why };
-    return session.restoreNow(id, expectedRevision, reviewed);
+    if (ownerMoved(session, reviewed?.designOwner)) return { ok: false, stale: true, message: RESTORE_OWNER_MOVED };
+    if (!reviewed) return session.restoreNow(id, expectedRevision);
+    const { designOwner: _named, ...files } = reviewed;
+    return session.restoreNow(id, expectedRevision, files);
   });
 }
 

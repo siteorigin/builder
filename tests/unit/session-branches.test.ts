@@ -24,6 +24,7 @@ import { manifestText, readManifest, withTheme } from '../../src/main/project/de
 import { getTheme } from '@catalogue/index';
 import { BRANCH_STATE_DAMAGED, BRANCH_STATE_GONE } from '../../src/main/project/session-branches';
 import { asRequest } from '../../src/main/project/asked-branch';
+import { RESTORE_OWNER_MOVED, VERSION_DESIGN_MOVED } from '../../src/main/project/session-saved-versions';
 import { MOVED_WHILE_WAITING } from '../../src/main/project/session-branches';
 import { reviewPlan } from '../../src/renderer/src/lib/turn-review';
 import { stateToDocs } from '../../src/main/project/documents';
@@ -1046,6 +1047,60 @@ describe('checking out a conversation’s design (#5170)', () => {
     expect(await open(s, 'c_b')).toEqual({ status: 'unchanged' });
     await settled();
     expect(told).toEqual(['c_b', 'c_a', 'c_b']);
+  });
+
+  it('saves no version of a design put on the site after Save was pressed on another (#5438)', async () => {
+    const { s } = await diverged();
+    expect((await open(s, 'c_b')).status).toBe('applied');
+    const before = s.versionsInfo().list.length;
+    // Save pressed while the canvas named B's design, with the switch's Undo already under way: the Undo lands first.
+    const seen = s.designPuts;
+    const undone = s.undo();
+    const saved = await s.saveVersion('Branch B', seen);
+    await ok(undone);
+    expect(s.designOwner).toBe('c_a');
+    expect(saved).toEqual({ ok: false, message: VERSION_DESIGN_MOVED });
+    expect(s.versionsInfo().list.length).toBe(before);
+    // Pressed again on the design there now, or asked with no design named, it is saved.
+    expect((await s.saveVersion('Branch A', s.designPuts)).ok).toBe(true);
+    expect((await s.saveVersion('Unattended')).ok).toBe(true);
+    expect(s.versionsInfo().list.map((v) => v.name)).toEqual(expect.arrayContaining(['Branch A', 'Unattended']));
+    expect(s.versionsInfo().list.length).toBe(before + 2);
+  });
+
+  it('restores nothing into a branch other than the one named, even one handed the same design (#5438)', async () => {
+    const { dir, s } = await make();
+    for (const id of ['c_a', 'c_b']) chatFile(dir, id);
+    await s.ownBranch('c_a');
+    const saved = await s.saveVersion('First');
+    expect(saved.ok).toBe(true);
+    await rename(s, 'Shared');
+    await fork(s, 'c_a', 'c_b');
+    const reviewed = await s.reviewVersion(saved.id!);
+    const review = reviewed.review!;
+    const files = { files: review.files, replaced: review.replaced, others: review.others };
+    expect(s.designOwner).toBe('c_a');
+    // B was forked at the site as it is: opening it hands it the site with no change to the revision.
+    const revision = s.revision;
+    expect(await open(s, 'c_b')).toEqual({ status: 'unchanged' });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(s.designOwner).toBe('c_b');
+    expect(s.revision).toBe(revision);
+    // Restore pressed while the review named A: refused as stale, whole or one item at a time, and nothing written.
+    expect(await s.restoreVersion(saved.id!, review.revision, { ...files, designOwner: 'c_a' })).toEqual({
+      ok: false,
+      stale: true,
+      message: RESTORE_OWNER_MOVED
+    });
+    expect(
+      await s.restoreVersionItem(saved.id!, review.revision, { path: 'siteorigin/pages/pg_home.json', current: null, designOwner: 'c_a' })
+    ).toEqual({ ok: false, stale: true, message: RESTORE_OWNER_MOVED });
+    expect(s.state.site.name).toBe('Shared');
+    expect(s.revision).toBe(revision);
+    // Named as the branch holding the site now, it restores into that one.
+    await ok(s.restoreVersion(saved.id!, review.revision, { ...files, designOwner: 'c_b' }));
+    expect(s.state.site.name).toBe('Branches');
+    expect(siteName(dir, history(dir).branches!.c_b.head!)).toBe('Branches');
   });
 
   it('tells a design no conversation was known to have as such when a switch from it is taken back (#5406)', async () => {
