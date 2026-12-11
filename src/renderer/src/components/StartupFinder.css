@@ -1,22 +1,47 @@
 @layer components {
   /* The Welcome screen's design finder (#5339): a title row, the conversation, and the composer at the foot, laid out as
      the editor's AI column is. Its messages, steps and composer are the editor chat's own (Chat.css). */
+  /* The column's head is its title bar: in the window's top band, the toolbar's height, as a theme's preview bar is, and
+     the window's drag strip there, its title and buttons excepted. */
   .welcome-finder > .finder-head {
     flex: none;
     display: flex;
     align-items: center;
     gap: 2px;
-    padding: 4px 8px 4px 16px;
+    min-height: max(var(--toolbar-h), env(titlebar-area-height, 0px));
+    padding: 1px calc(8px + var(--chrome-end, 0px)) 0 16px;
     border-bottom: 1px solid var(--border);
+    -webkit-app-region: drag;
+  }
+  /* The title is words, not a control: it and the band's empty run beside it still move the window. */
+  .welcome-finder > .finder-head > :not(h2) {
+    -webkit-app-region: no-drag;
   }
   .welcome-finder .finder-head h2 {
-    flex: 1;
+    display: flex;
+    flex: 0 1 auto;
+    margin-inline-end: auto;
+    align-items: center;
+    gap: 6px;
     min-width: 0;
-    margin: 0;
+    margin-block: 0;
     font-size: 13px;
     font-weight: 600;
     line-height: 30px;
     color: var(--text);
+  }
+  /* The AI's mark, as the rail's toggle and the editor chat's empty state carry it. */
+  .welcome-finder .finder-head h2 > svg {
+    flex: none;
+    width: 15px;
+    height: 15px;
+    color: var(--accent-text);
+  }
+  .welcome-finder .finder-head .finder-title-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .welcome-finder .finder-head h2:focus {
     outline: none;
@@ -29,8 +54,28 @@
   .welcome-finder .finder-log {
     flex: 1;
   }
+  /* A log with turns is a Tab stop. The editor draws its ring on the body around the log (Chat.css), which the finder has
+     none of, so it is drawn on the log itself, inside, with the edge fade off while it shows so the ring stays whole. */
+  .welcome-finder .finder-log:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+    mask-image: none;
+  }
+  /* The finder's column is the panel's quieter face (Welcome.css), which the steps and notes wear in the editor: here
+     they take the panel's own, so they still stand off the column. */
+  /* Lying over the pane (a narrow window) the column takes the panel itself, so there they keep the chat's own. */
+  @media (min-width: 1200px) {
+    :where(:root:not([data-appearance='dark'])) .welcome-finder :is(.activity-list, .reply-details, .chat-connect, .md pre, .md th) {
+      background: var(--panel);
+    }
+  }
   .welcome-finder .chat-empty-head {
     padding: 0 10px;
+  }
+  /* With the box under it, the starters sit at the log's foot, just over the box they fill, and the heading stays at the
+     top: three cards stranded at the top over an empty column read as a page, not a conversation. */
+  .welcome-finder .finder-empty.composing > .suggestions {
+    margin-top: auto;
   }
   .finder-connect {
     margin-top: 12px;
@@ -72,6 +117,14 @@
     align-items: center;
     justify-content: space-between;
     gap: 2px 8px;
+  }
+  /* Plumbing, not the answer: in the quiet ink, as the editor chat sets its model line, and its toggle flush with the
+     card's edge. */
+  .finder-turn-foot :is(.turn-handled, .steps-earlier) {
+    color: var(--text-3);
+  }
+  .finder-turn-foot .steps-earlier {
+    margin-inline: 0 -4px;
   }
   /* The designs an answer recommends, best first (#5340): one card under another, each the gallery's card (its cover,
      name and theme, DesignGallery.css) with the style recommended, why it fits and its two actions under its picture. */
@@ -223,8 +276,11 @@
     margin-top: 8px;
   }
   /* A long message scrolls in its box before the box pushes Send out of a short window (the smallest under View zoom). */
+  /* The box has no target row over its text, as the editor's has: its text keeps the same inset from the top edge as the
+     editor's has from that row. */
   .welcome-finder .finder-composer textarea {
     max-height: min(240px, 28vh);
+    padding-top: 10px;
   }
   .finder-stop svg {
     width: 11px;

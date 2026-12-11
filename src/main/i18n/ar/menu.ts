@@ -5,7 +5,7 @@ import type { Translation } from '@shared/i18n/types';
 export default {
   file: 'ملف',
   'file.new': 'مشروع جديد…',
-  'file.browseThemes': 'تصفّح القوالب…',
+  'file.browseThemes': 'تصفّح القوالب',
   'file.newFromWordPress': 'مشروع جديد من موقع WordPress…',
   'file.newFromWebsite': 'مشروع جديد من مجلد موقع…',
   'file.open': 'فتح مشروع…',

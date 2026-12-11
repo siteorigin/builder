@@ -5,7 +5,7 @@ import type { Translation } from '@shared/i18n/types';
 export default {
   file: '文件',
   'file.new': '新建项目…',
-  'file.browseThemes': '浏览主题…',
+  'file.browseThemes': '浏览主题',
   'file.newFromWordPress': '从 WordPress 网站新建项目…',
   'file.newFromWebsite': '从网站文件夹新建项目…',
   'file.open': '打开项目…',

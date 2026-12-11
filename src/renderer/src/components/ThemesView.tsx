@@ -1,8 +1,8 @@
 /**
  * The Themes view (#5145): every design a site can be started from, the installed themes' and those the theme catalogue
- * offers, in a view of its own that fills the window, to browse without starting anything. It is reached from Welcome's
- * side rail, File → Browse Themes…, the editor's App menu and its command menu, over Welcome or the open project, which
- * stays as it is underneath.
+ * offers, in a view of its own, to browse without starting anything. On Welcome it is one of the rail's two places, drawn
+ * in the pane beside the rail (Home is the other); over an open project (File → Browse Themes, the editor's App menu and
+ * its command menu) it fills the window, the project staying as it is underneath.
  *
  * It holds the shared gallery and preview (DesignGallery.tsx, useDesignGallery, #5142): a card opens its design's preview,
  * and "Start with this design" opens New project on naming the site, with that design, its style and, for a theme the
@@ -36,13 +36,13 @@ import {
   designDownloadsFirst,
   designKey,
   designRelease,
-  rankGallery,
   searchDesignThemes,
   type Design,
   type DesignTheme
 } from '../lib/design-gallery';
 import { useDesignGallery, type ChosenDesign } from '../lib/design-gallery-state';
-import { DESIGN_SORTS, hasDesignDates, listedDesignKeys, newDesignKeys, sortDesigns, type DesignSort } from '../lib/design-order';
+import { listedDesignKeys, newDesignKeys } from '../lib/design-order';
+import { useGallerySort } from '../lib/design-gallery-sort';
 import { markDesignsSeen, seenDesigns } from '../lib/design-seen';
 import { installProgressText } from '../lib/settings-themes';
 import { useRefusedStarters } from '../lib/starter-refusals';
@@ -51,11 +51,13 @@ import { DesignGallery, DesignPreview, DownloadBlocked, galleryStart } from './D
 import { NewProjectModal } from './ProjectDialogs';
 import { Tooltip } from './Tooltip';
 import { claimDialogFocus, Spinner, useDialogFocus } from './ui';
-import { useI18n } from '../lib/i18n';
+import { isImeComposing } from '../lib/ime';
 import './ThemesView.css';
 
 /** What the gallery says when the design being looked at went (its theme removed, or the catalogue out of reach). */
 const LOST_DESIGN = 'The design you were looking at is no longer available.';
+/** The narrowest an embedded view keeps a preview's details beside its stage. */
+const ROOMY_PREVIEW = 960;
 
 /**
  * What the gallery offers, in a sentence under its heading: how many designs from which themes, and what opening one
@@ -65,9 +67,12 @@ export function galleryLede(designs: readonly Design[]): string {
   const themes = [...new Map(designs.map((d) => [d.theme.id, d.theme.name])).values()];
   const from = themes.length === 1 ? `the ${themes[0]} theme` : `${themes.length} themes`;
   // A grid's tools say how many designs there are, so its lede doesn't, and keeps to one line over them.
-  if (designs.length > GALLERY_SHOWCASE_MAX) return `Designs from ${from}. Open one to see its pages in each of its styles.`;
-  const count = designs.length === 1 ? '1 design' : `${designs.length} designs`;
-  return `${count} from ${from}, ready to make your own. Open one to see its pages on a desktop and a phone, in each of its styles.`;
+  // It says once how the two relate: a theme comes with designs, ready-made sites, and a design is what a site starts from.
+  const each = themes.length === 1 ? `The ${themes[0]} theme comes` : `Each of these ${themes.length} themes comes`;
+  if (designs.length > GALLERY_SHOWCASE_MAX)
+    return `${each} with ready-made designs to start your site from. Open a design to see its pages in each of its styles.`;
+  const count = designs.length === 1 ? '1 ready-made design' : `${designs.length} ready-made designs`;
+  return `${count} from ${from} to start your site from. Open a design to see its pages on a desktop and a phone, in each of its styles.`;
 }
 
 /** Whether a theme makes no card of the gallery: it has no site kit the gallery can offer. */
@@ -84,21 +89,47 @@ const oncePerPress = (e: KeyboardEvent) => {
   if ((e.key === 'Enter' || e.key === ' ') && e.repeat) e.preventDefault();
 };
 
-/** The Themes view while the store says it is open. */
-export function ThemesHost() {
+/** Closes the Themes view, wherever it is shown. */
+export const closeThemes = () => setState({ themesOpen: false, themesOpener: null, themesDesign: null });
+
+/**
+ * The Designs view over the window while the store says it is open. On Welcome (`onWelcome`) it is drawn in Welcome's
+ * own pane instead, beside the rail (Welcome.tsx), so nothing is drawn here.
+ */
+export function ThemesHost({ onWelcome = false }: { onWelcome?: boolean }) {
   const open = useStore((s) => s.themesOpen);
   const opener = useStore((s) => s.themesOpener);
   const design = useStore((s) => s.themesDesign);
-  return open ? (
-    <ThemesView opener={opener} design={design} onClose={() => setState({ themesOpen: false, themesOpener: null, themesDesign: null })} />
-  ) : null;
+  return open && !onWelcome ? <ThemesView opener={opener} design={design} onClose={closeThemes} /> : null;
 }
 
 /**
- * `design`: the design to open on, its preview (Welcome's showcase, #5151), as the gallery would open it. Back to designs
- * goes on to the whole gallery.
+ * `design`: the design to open on, its preview (Welcome's showcase, #5151), as the gallery would open it. Back goes on to
+ * the whole gallery. `embedded`: drawn in Welcome's pane, one of its places beside Home, rather than over the window: no
+ * dialog, nothing under it inert, no Close (the rail's Home goes back), and Escape steps back from a preview to the
+ * gallery, then to Home. `fromHome`: the preview on show was opened from Home (a card, a recommendation), so Back goes
+ * Home, where it came from. A design given while the view is open (a recommendation's Preview beside the gallery) opens
+ * its preview in place, the gallery's search and filters kept for Back. `galleryRequest`: counted up when the rail's
+ * Browse themes is chosen again, which brings a preview back to the gallery, its search and filters as they were.
  */
-function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; design: ChosenDesign | null; onClose: () => void }) {
+export function ThemesView({
+  opener,
+  design,
+  onClose,
+  embedded = false,
+  fromHome = false,
+  onLeaveHome,
+  galleryRequest = 0
+}: {
+  opener: HTMLElement | null;
+  design: ChosenDesign | null;
+  onClose: () => void;
+  embedded?: boolean;
+  fromHome?: boolean;
+  /** A preview opened from Home that gave way to the gallery (its design gone): the gallery is Themes' place again. */
+  onLeaveHome?: () => void;
+  galleryRequest?: number;
+}) {
   const ready = useStore((s) => s.packs.ready);
   const refused = useRefusedStarters();
   const gallery = useDesignGallery({ refused, opened: design ?? undefined });
@@ -124,26 +155,8 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
     discovery,
     controls
   } = gallery;
-  // The order the designs are in (#5149): Featured until another is chosen, once there are two designs to order; Newest
-  // is offered while some design has a date. One that goes (the designs changed) is Featured again once no check is under
-  // way, so a check that brings it back finds it as it was.
-  const [chosenSort, setSort] = useState<DesignSort>('featured');
-  const sorts = useMemo<readonly DesignSort[]>(
-    () => (designs.length > 1 ? DESIGN_SORTS.filter((s) => s !== 'newest' || hasDesignDates(designs, discovery)) : ['featured']),
-    [designs, discovery]
-  );
-  const sortGone = !sorts.includes(chosenSort);
-  useEffect(() => {
-    if (!checking && sortGone) setSort('featured');
-  }, [checking, sortGone]);
-  const sort = sortGone ? 'featured' : chosenSort;
-  // A search puts the designs it names first in the Featured order; an order chosen by hand (by name, newest first) is
-  // kept as chosen.
-  const { t } = useI18n('welcome');
-  const ordered = useMemo(() => {
-    const sorted = sortDesigns(found, sort, discovery);
-    return sort === 'featured' ? rankGallery(sorted, gallery.query, (id) => t(`siteType.${id}`)) : sorted;
-  }, [found, sort, discovery, gallery.query, t]);
+  // The order the designs are in (#5149), as New project's gallery has it: lib/design-gallery-sort.ts.
+  const { sort, options: sorts, setSort, ordered } = useGallerySort({ designs, found, discovery, checking, query: gallery.query });
   // The designs seen as the view opened: what marks a design New for as long as it is open (#5149). Whether one appeared
   // recently is asked of the clock as the designs come, so one published after the view opened is recent too.
   const [seenBefore] = useState(seenDesigns);
@@ -154,6 +167,18 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
   // Why the design being looked at went, said in the gallery it went back to.
   const [lost, setLost] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
+  // A preview has its details beside the stage while the view is wide enough for both; narrower (a place on Welcome beside
+  // the rail and the finder) they fold under it, so the stage keeps the width a design is judged at.
+  const [roomy, setRoomy] = useState(true);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!embedded || !el || typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(() => setRoomy(el.clientWidth >= ROOMY_PREVIEW));
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [embedded]);
+  // Embedded, the view is a place on Welcome, not a dialog: the dialog's focus trap is handed a ref that never holds one.
+  const noDialog = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -173,15 +198,48 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
       if (found.some((d) => d.key === key)) returnTo.current = { key, scroll: null };
     }
     setView('gallery');
+    // The design that was given is let go, so the same recommendation's Preview opens it again.
+    setState({ themesDesign: null });
   };
-  // Escape goes back a step: from a preview to the gallery, from the gallery out of the view.
-  const onKeyDown = useDialogFocus(ref, () => (view === 'preview' ? backToGallery() : onClose()), opener);
+  const back = () => (fromHome ? onClose() : backToGallery());
+  // A design given while the view is open: its preview, in place, Back finding the gallery's search as it was left.
+  const given = useRef(design);
+  useEffect(() => {
+    if (given.current === design) return;
+    given.current = design;
+    if (!design) return;
+    returnTo.current = null;
+    choose(design.themeId, design.starter);
+    setVariation(design.variation ?? '');
+    setLost(null);
+    setView('preview');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a newly given design moves it
+  }, [design]);
+  // Browse themes chosen again: a preview gives way to the gallery.
+  const asked = useRef(galleryRequest);
+  useEffect(() => {
+    if (asked.current === galleryRequest) return;
+    asked.current = galleryRequest;
+    if (view === 'preview') backToGallery();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new request moves it
+  }, [galleryRequest]);
+  // Escape goes back a step: from a preview to where it came from, from the gallery out of the view.
+  const onDialogKeyDown = useDialogFocus(embedded ? noDialog : ref, () => (view === 'preview' ? back() : onClose()), opener);
+  const onKeyDown = embedded
+    ? (e: KeyboardEvent) => {
+        // A place on Welcome, not a dialog: Escape steps back out of a preview, and the gallery itself stays.
+        if (e.key !== 'Escape' || e.defaultPrevented || isImeComposing(e) || view !== 'preview') return;
+        e.preventDefault();
+        if (!e.repeat) back();
+      }
+    : onDialogKeyDown;
 
   const openDesign = (d: Design) => {
     returnTo.current = { key: d.key, scroll: bodyRef.current?.scrollTop ?? 0 };
     choose(d.theme.id, d.kit.id);
     setLost(null);
     setView('preview');
+    setState({ themesDesign: null });
   };
   const openStarter = (theme: DesignTheme | null, starter: 'blank' | 'showcase') => {
     if (!theme) return;
@@ -189,6 +247,7 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
     choose(theme.id, starter);
     setLost(null);
     setView('preview');
+    setState({ themesDesign: null });
   };
 
   // The design looked at went (its theme removed, the catalogue out of reach, or a kit its new release hasn't): back to
@@ -197,6 +256,9 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
     if (view !== 'preview' || !loaded || pickedTheme || starting || gallery.openedUnsure) return;
     setView('gallery');
     setLost(LOST_DESIGN);
+    setState({ themesDesign: null });
+    onLeaveHome?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the callback's identity moves nothing
   }, [view, loaded, pickedTheme, starting, gallery.openedUnsure]);
 
   // A preview with its design to show: one the view opened on waits for the themes to be read (below).
@@ -326,7 +388,7 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
         installable={shown.theme.choice.kind === 'available'}
         barClassName="themes-bar drag"
         oneRow
-        aside
+        aside={roomy}
         asideActions={
           offer && (
             <div className="themes-offer">
@@ -389,12 +451,10 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
         }
         actions={{
           leading: (
-            <button type="button" className="btn themes-back" onClick={backToGallery}>
+            // It says where it goes, in a word that fits any width: Home, when the preview was opened there.
+            <button type="button" className="btn themes-back" aria-label={fromHome ? 'Back to Home' : 'Back to themes'} onClick={back}>
               <ArrowLeft aria-hidden="true" />
-              {/* On a narrow window it says Back, and is still named Back to designs. */}
-              <span>
-                Back<span className="themes-back-more"> to designs</span>
-              </span>
+              <span>{fromHome ? 'Home' : 'Themes'}</span>
             </button>
           ),
           trailing: (
@@ -411,14 +471,23 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
                 disabled={!starterOk(pickedNow, shown.picked.starter) || downloadBlocked || !!offerRun || guest}
                 onClick={start}
               >
-                Start with this design
+                {/* Named for what it starts, as a recommendation's Start is, so two beside each other are never taken for one. */}
+                {generic === 'blank'
+                  ? 'Start with a blank site'
+                  : generic === 'showcase'
+                    ? 'Start with the showcase'
+                    : `Start with ${gallery.pickedKit?.name ?? 'this design'}`}
               </button>
-              <span className="themes-bar-rule" aria-hidden="true" />
-              <Tooltip label="Close">
-                <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
-                  <X />
-                </button>
-              </Tooltip>
+              {!embedded && (
+                <>
+                  <span className="themes-bar-rule" aria-hidden="true" />
+                  <Tooltip label="Close">
+                    <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
+                      <X />
+                    </button>
+                  </Tooltip>
+                </>
+              )}
             </>
           )
         }}
@@ -440,9 +509,27 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
     body = (
       <>
         <header className="themes-head">
-          <h2 id={titleId} className="themes-title">
-            Themes
-          </h2>
+          <div className="themes-title-row">
+            <h2 id={titleId} className="themes-title">
+              Themes
+            </h2>
+            {/* The other ways to start, beside the title rather than among the filters: they start something, they
+                narrow nothing. */}
+            {(blankFrom || showcaseFrom) && (
+              <div className="themes-other-starts">
+                {blankFrom && (
+                  <button type="button" className="btn btn-sm" onClick={() => openStarter(blankFrom, 'blank')}>
+                    Start from a blank site
+                  </button>
+                )}
+                {showcaseFrom && (
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => openStarter(showcaseFrom, 'showcase')}>
+                    Component showcase
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
           {designs.length > 0 && <p className="themes-lede">{galleryLede(designs)}</p>}
         </header>
         {lost && (
@@ -470,8 +557,6 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
           installing={gallery.installing}
           noneInstalled={gallery.noneInstalled}
           onOpen={openDesign}
-          onBlank={blankFrom ? () => openStarter(blankFrom, 'blank') : undefined}
-          onShowcase={showcaseFrom ? () => openStarter(showcaseFrom, 'showcase') : undefined}
           searchRef={searchRef}
           sort={{ value: sort, options: sorts, onChange: setSort }}
           fresh={fresh}
@@ -479,6 +564,55 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
         />
         {plain.length > 0 && <KitlessThemes themes={plain} />}
       </>
+    );
+
+  const newProject = starting && (
+    <NewProjectModal
+      design={starting}
+      // Back, or closed: the preview the design was chosen in, as it was.
+      onBack={() => setStarting(null)}
+      onClose={() => setStarting(null)}
+      // Made: the view goes with the dialog, and the new project takes the focus.
+      onCreated={() => {
+        claimDialogFocus();
+        setStarting(null);
+        onClose();
+      }}
+      // The open project kept, to finish what is being edited: both make way for it.
+      onKeepEditing={() => {
+        setStarting(null);
+        onClose();
+      }}
+    />
+  );
+  const step = waiting ? 'loading' : shown ? 'preview' : 'gallery';
+  // A design on its stage (#5147): its own bar, with the way back, the page, the device and the one action, stays in view
+  // over the page, which takes the rest of the view.
+  const stage = <div className="themes-stage">{body}</div>;
+  const galleryPane = (
+    <div className="themes-body" ref={bodyRef}>
+      <div className="themes-content">{body}</div>
+    </div>
+  );
+
+  // On Welcome, a place of its own in the pane beside the rail: named by its heading, nothing under it made inert.
+  if (embedded)
+    return (
+      <div
+        ref={ref}
+        tabIndex={-1}
+        className="themes-view embedded"
+        role="region"
+        aria-labelledby={shown || waiting ? undefined : titleId}
+        // A preview is named for its design, which may have been opened from Home: the pane is not the gallery then.
+        aria-label={shown ? `${gallery.pickedKit?.name ?? shown.theme.name} preview` : waiting ? 'Themes' : undefined}
+        data-step={step}
+        aria-busy={!ready || (checking && !loaded) || undefined}
+        onKeyDown={onKeyDown}
+      >
+        {shown ? stage : galleryPane}
+        {newProject}
+      </div>
     );
 
   return createPortal(
@@ -491,14 +625,12 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
         aria-modal="true"
         aria-labelledby={shown || waiting ? undefined : titleId}
         aria-label={shown || waiting ? 'Themes' : undefined}
-        data-step={waiting ? 'loading' : shown ? 'preview' : 'gallery'}
+        data-step={step}
         aria-busy={!ready || (checking && !loaded) || undefined}
         onKeyDown={onKeyDown}
       >
         {shown ? (
-          // A design on its stage (#5147): its own bar, with the way back, the page, the device and the one action,
-          // stays in view over the page, which takes the rest of the window.
-          <div className="themes-stage">{body}</div>
+          stage
         ) : (
           <>
             {/* The window's drag strip, holding Close: the view's title is the gallery's heading, on the cards' edge. */}
@@ -509,31 +641,11 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
                 </button>
               </Tooltip>
             </header>
-            <div className="themes-body" ref={bodyRef}>
-              <div className="themes-content">{body}</div>
-            </div>
+            {galleryPane}
           </>
         )}
       </div>
-      {starting && (
-        <NewProjectModal
-          design={starting}
-          // Back, or closed: the preview the design was chosen in, as it was.
-          onBack={() => setStarting(null)}
-          onClose={() => setStarting(null)}
-          // Made: the view goes with the dialog, and the new project takes the focus.
-          onCreated={() => {
-            claimDialogFocus();
-            setStarting(null);
-            onClose();
-          }}
-          // The open project kept, to finish what is being edited: both make way for it.
-          onKeepEditing={() => {
-            setStarting(null);
-            onClose();
-          }}
-        />
-      )}
+      {newProject}
     </div>,
     document.body
   );
@@ -617,10 +729,10 @@ function KitlessThemes({ themes }: { themes: readonly DesignTheme[] }) {
   return (
     <section className="themes-kitless" aria-labelledby={id}>
       <h3 id={id} className="themes-section-title">
-        Themes without site kits
+        Themes without designs
       </h3>
       <p className="themes-section-note">
-        These themes have no ready-made sites. Install one to use its patterns and layouts in any project, or start a blank site with it.
+        These themes have no ready-made designs. Install one to use its patterns and layouts in any project, or start a blank site with it.
       </p>
       <ul className="themes-kitless-list" aria-labelledby={id}>
         {themes.map((t) => (

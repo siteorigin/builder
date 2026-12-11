@@ -65,11 +65,22 @@
     padding: 4px 12px 16px;
     overflow: hidden auto;
   }
+  .welcome-create,
+  .welcome-places,
   .welcome-actions,
   .welcome-import {
     display: flex;
     flex-direction: column;
     gap: 2px;
+  }
+  /* Where you are, set off by a hairline from the commands under it, which open a chooser or a form. */
+  .welcome-places {
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  /* New project and the places under it read as one block: the button, then where you are. */
+  .welcome-create {
+    margin-bottom: -8px;
   }
   /* A group's title, set as the sidebar's other headings are: small, quiet, on the text line's start. */
   .welcome-rail-title {
@@ -145,35 +156,55 @@
   .welcome-side .welcome-action .kbd[data-keys='words'] {
     letter-spacing: 0;
   }
-  /* With recent projects, New project is the screen's one primary action: the accent's fill, a little taller and set
-     apart from the rows under it, without a glow, so the newest project keeps the first glance. Enabled only: waiting
-     draws it as the rows are. Its ring is drawn outside, where the fill would hide one inside. */
-  .welcome-side .welcome-action.primary {
+  /* New project: a button, by its raised face and edge, never a row like the places under it. Never filled: opening a
+     project is what people come back here for, so nothing in the rail outshouts the latest one. A first run's own
+     welcome carries the emphasis there. Its ring is drawn outside, where the edge would hide one inside. */
+  .welcome-side .welcome-action.welcome-new-project {
     min-height: 34px;
-    margin-bottom: 6px;
   }
-  .welcome-side .welcome-action.primary:not(:disabled, [aria-disabled='true']) {
-    background: var(--accent-fill);
-    color: var(--on-accent);
-    font-weight: 600;
-    box-shadow: var(--shadow-sm);
+  .welcome-side .welcome-action.welcome-new-project:not(:disabled, [aria-disabled='true']) {
+    background: var(--raised);
+    box-shadow:
+      inset 0 0 0 1px var(--border-control),
+      var(--shadow-sm);
   }
-  .welcome-side .welcome-action.primary:hover:not(:disabled, [aria-disabled='true']) {
-    background: var(--accent-fill-hover);
+  .welcome-side .welcome-action.welcome-new-project:not(:disabled, [aria-disabled='true']):hover {
+    background: color-mix(in srgb, var(--raised) 92%, var(--text));
   }
-  .welcome-side .welcome-action.primary:focus-visible {
+  .welcome-side .welcome-action.welcome-new-project:focus-visible {
     outline-offset: 2px;
   }
-  .welcome-side .welcome-action.primary:not(:disabled, [aria-disabled='true']) :is(.ico, .kbd) {
-    color: color-mix(in srgb, var(--on-accent) 88%, var(--accent-fill));
-  }
   :where(:root[data-appearance='dark']) {
-    .welcome-side .welcome-action.primary:not(:disabled, [aria-disabled='true']) {
-      box-shadow: none;
+    .welcome-side .welcome-action.welcome-new-project:not(:disabled, [aria-disabled='true']) {
+      box-shadow: inset 0 0 0 1px var(--border-control);
     }
   }
+  /* The place on show: the rail's selected row, a neutral fill and the heavier weight, as a sidebar marks where you are.
+     The accent is kept for actions. */
+  .welcome-side .welcome-place[aria-current='page'] {
+    position: relative;
+    background: var(--active);
+    font-weight: 600;
+  }
+  /* The place on show is marked at its leading edge too, in the accent, so it reads as where you are at a glance and
+     not only as a row a shade darker than its neighbours. */
+  .welcome-side .welcome-place[aria-current='page']::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: 0;
+    inset-block: 7px;
+    width: 3px;
+    border-radius: 0 2px 2px 0;
+    background: var(--accent);
+  }
+  :where(:root[dir='rtl']) .welcome-side .welcome-place[aria-current='page']::before {
+    border-radius: 2px 0 0 2px;
+  }
+  .welcome-side .welcome-place[aria-current='page'] .ico {
+    color: var(--text);
+  }
   /* Waiting is drawn, not faded: a row with no face at rest takes the unavailable ink alone, on no fill (tokens.css);
-     the primary, which has a face, takes the unavailable face. While an open is on its way no key does anything, so
+     New project, which has a face, takes the unavailable face. While an open is on its way no key does anything, so
      the hints go, keeping their space. */
   .welcome-side .welcome-action:is(:disabled, [aria-disabled='true']) {
     opacity: 1;
@@ -183,7 +214,7 @@
   .welcome-side .welcome-action:is(:disabled, [aria-disabled='true']) :is(.ico, .sub) {
     color: var(--disabled-ink);
   }
-  .welcome-side .welcome-action.primary:is(:disabled, [aria-disabled='true']) {
+  .welcome-side .welcome-action.welcome-new-project:is(:disabled, [aria-disabled='true']) {
     background: var(--disabled-fill);
     box-shadow: inset 0 0 0 1px var(--border-strong);
   }
@@ -215,22 +246,33 @@
   .welcome-rail-body > :is(.welcome-dev-themes, .welcome-packs) + :is(.welcome-dev-themes, .welcome-packs) {
     margin-top: -12px;
   }
-  /* The foot: App settings as a rail row, and the credit on the text line. */
+  /* The foot: the app's own things on one row, App settings and, at its end, the light and dark switch. */
   .welcome-foot {
     display: flex;
     flex: none;
-    flex-direction: column;
-    gap: 4px;
+    align-items: center;
+    gap: 10px;
     margin: 0 -12px;
     padding: 8px 12px 0;
     border-top: 1px solid var(--border);
   }
-  .welcome-foot p {
-    margin: 0;
-    padding: 0 8px 0 34px;
-    font-size: 11.5px;
-    line-height: 1.4;
-    color: var(--text-3);
+  .welcome-foot > .welcome-action {
+    flex: 1;
+    min-width: 0;
+  }
+  /* The switch stands apart from App settings, past a hairline, so the settings row's ⌘, never reads as its shortcut. */
+  .welcome-foot > .appearance-toggle {
+    flex: none;
+    position: relative;
+    margin-inline-start: 6px;
+  }
+  .welcome-foot > .appearance-toggle::before {
+    content: '';
+    position: absolute;
+    inset-block: 6px;
+    inset-inline-start: -9px;
+    width: 1px;
+    background: var(--border);
   }
 
   .welcome-main {
@@ -238,6 +280,8 @@
     --measure: 880px;
     padding: 56px var(--pane-x) 40px;
     overflow: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-control) transparent;
   }
   /* In light, a pane of projects is the rail's own panel, so the window reads as one surface split by the rail's edge
      rather than a pale rail beside a grey well. The rows then sit on a surface every text token holds 4.5:1 on. */
@@ -295,6 +339,7 @@
     min-height: 0;
     overflow: auto;
     scrollbar-gutter: stable;
+    scrollbar-width: thin;
     scrollbar-color: var(--border-control) transparent;
     margin: 14px calc(-1 * var(--pane-x)) 0;
     border-top: 1px solid transparent;
@@ -735,6 +780,10 @@
   .welcome-main.sparse.one .recent-item.latest {
     --preview-max: 248px;
   }
+  /* With no picture to show, the place is a small tile beside the words rather than a large empty frame. */
+  .welcome-main.welcome-main .recent-item.latest:has(.recent-preview.none) {
+    --preview-max: 136px;
+  }
   .recent-item.latest .recent-card {
     grid-template-columns: var(--preview-w) minmax(0, 1fr);
     column-gap: 20px;
@@ -877,6 +926,26 @@
     position: absolute;
     inset-inline-end: 12px;
     bottom: 12px;
+    gap: 4px;
+    grid-auto-flow: column;
+    width: auto;
+    padding-inline: 6px;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+    opacity: 1;
+  }
+  .recent-item.latest .recent-go svg {
+    width: 16px;
+    height: 16px;
+  }
+  /* The newest project's Open is the returning page's one strong action, in the accent at rest. */
+  .recent-item.latest .recent-go {
+    color: var(--accent-text);
+    font-weight: 600;
+  }
+  .recent-item.latest .recent-card:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true']) .recent-go {
+    color: var(--accent-text);
   }
   /* The card's arrow, in the column where the rows' dates end, shown only under the pointer or the keyboard: at rest
      the card ends in its Pin and Remove alone, and the arrow never reads as a third button beside them. */
@@ -951,12 +1020,16 @@
   @container recents (max-width: 559.98px) {
     /* Set on the card, where Pin and Remove's room (--tools) is known. */
     .recent-item.latest .recent-card {
-      --preview-w: min(calc(100% - var(--tools) - 4px), 208px);
+      --preview-w: min(calc(100% - var(--tools) - 4px), var(--preview-max), 208px);
       grid-template-columns: minmax(0, 1fr);
       row-gap: 12px;
       align-items: start;
       padding-block: 14px 16px;
       padding-inline: 14px 16px;
+    }
+    /* Its last line keeps clear of Open in the card's corner. */
+    .recent-item.latest .recent-meta > :last-child {
+      padding-inline-end: 84px;
     }
   }
 
@@ -1379,6 +1452,18 @@
   .welcome {
     width: 100%;
   }
+  /* Designs, Welcome's other place, fills the pane: the gallery scrolls inside it, under the same drag strip. In light it
+     is the rail's own panel, as Home's projects are, so changing places changes only what the pane shows. */
+  .welcome-main.designs {
+    --pane-ground: var(--bg);
+    position: relative;
+    padding: 0;
+    overflow: hidden;
+    background: var(--pane-ground);
+  }
+  :where(:root:not([data-appearance='dark'])) .welcome-main.designs {
+    --pane-ground: var(--panel);
+  }
   /* The top of Welcome's main area is a window drag strip; the scrolling pane itself is not. */
   .welcome-main::before {
     content: '';
@@ -1389,12 +1474,12 @@
     height: 44px;
     -webkit-app-region: drag;
   }
-  /* The light and dark toggle sits in that strip's top right, where the editor's toolbar is once a project opens. */
-  .welcome-main .appearance-toggle {
-    position: fixed;
-    top: 7px;
-    right: calc(16px + var(--chrome-end, 0px)); /* physical: clear of the window’s own controls */
-    -webkit-app-region: no-drag;
+  /* Beside the finder or its strip, the drag strip ends at their edge: the column's head is its own. */
+  .welcome.finder-open .welcome-main::before {
+    inset-inline-end: var(--welcome-finder);
+  }
+  .welcome.finder-strip .welcome-main::before {
+    inset-inline-end: var(--welcome-strip);
   }
   /* Installed theme packs that could not be loaded: a neutral note, as Site styles gives it, folded (ui.tsx Disclosure). */
   .welcome-packs {
@@ -1514,16 +1599,17 @@
     background: none;
     box-shadow: none;
   }
-  /* The promise, and the action beside it, level with its last line: with the words it acts on, not across the pane. */
+  /* The promise, then its one action under the words it acts on, read in one line down the pane's start edge: never set
+     off to the side, where it would line up with nothing. The finder's box, when there is one, follows it. */
   .welcome-hero.has-showcase .hero-copy {
     display: grid;
-    grid-template-columns: minmax(0, auto) auto;
-    justify-content: start;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
-      'title action'
-      'pitch action';
-    align-items: end;
-    gap: 8px 40px;
+      'title'
+      'pitch'
+      'action';
+    justify-items: start;
+    gap: 8px;
   }
   .welcome-hero.has-showcase .hero-copy > h2 {
     grid-area: title;
@@ -1537,10 +1623,13 @@
   }
   .welcome-hero.has-showcase .hero-copy > .btn {
     grid-area: action;
-    align-self: end;
-    margin-top: 0;
+    margin-top: 12px;
   }
   /* A plain blank site, said once and quietly under the designs: the designs are the way in. */
+  /* Under a returning page's designs, a line apart from their cards as first run sets it. */
+  .recent-designs + .welcome-blank {
+    margin-top: 16px;
+  }
   .welcome-blank {
     display: flex;
     flex-wrap: wrap;
@@ -1563,33 +1652,9 @@
   .welcome-blank > .btn-ghost:hover {
     text-decoration-color: currentColor;
   }
-  /* The action under the words where the pane is too narrow to set it beside them (a zoomed view). */
-  @media (max-width: 1000px) {
-    .welcome-hero.has-showcase .hero-copy {
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-areas:
-        'title'
-        'pitch'
-        'action';
-      justify-items: start;
-    }
-    .welcome-hero.has-showcase .hero-copy:has(> .hero-finder) {
-      grid-template-areas:
-        'title'
-        'pitch'
-        'action'
-        'finder';
-    }
-    .welcome-hero.has-showcase .hero-copy > .btn {
-      margin-top: 12px;
-    }
-  }
   @media (max-width: 1200px) {
     .welcome-hero.has-showcase {
       gap: 24px;
-    }
-    .welcome-hero.has-showcase .hero-copy {
-      column-gap: 24px;
     }
     .welcome-hero.has-showcase .hero-copy > h2 {
       font-size: 28px;
@@ -1689,9 +1754,11 @@
   }
   /* A card here has no description, so its words are a little larger than the gallery's, with the kind of site it is
      for between its name and its theme. */
+  /* Its lines from the top, so a neighbour whose kind of site wraps never spreads this card's lines apart. */
   .welcome-design .design-copy {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
+    align-content: start;
     gap: 2px 12px;
     padding: 12px 14px 14px;
   }
@@ -1702,10 +1769,30 @@
     grid-column: 1;
     grid-row: 1;
   }
+  /* The name is what the card is: it is never cut short for the badge or Preview. A long one wraps; on a narrow card
+     (the finder open beside the pane) Preview gives way to its arrow alone. */
+  .welcome-design {
+    container-type: inline-size;
+  }
+  .welcome-design .design-name {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .welcome-design .design-name > strong {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  @container (max-width: 176px) {
+    .welcome-design-go-label {
+      display: none;
+    }
+  }
+
   /* What a card does, beside its name, quiet until it is pointed at or focused. */
   .welcome-design .design-copy > .welcome-design-go {
     grid-column: 2;
     grid-row: 1;
+    align-self: start;
     display: inline-flex;
     align-items: center;
     gap: 4px;
@@ -1735,11 +1822,10 @@
     font-size: 15px;
     line-height: 20px;
   }
+  /* The kind of site wraps rather than losing its end: "Restaurants, cafés and venues" is read whole. */
   .welcome-design-kind {
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
     font-size: 13px;
     line-height: 18px;
     color: var(--text-2);
@@ -1795,22 +1881,108 @@
      project and design, narrower, beside it. */
   .welcome {
     --welcome-finder: clamp(340px, 30vw, 400px);
+    --welcome-strip: 48px;
   }
   .welcome.finder-open {
     grid-template-columns: var(--welcome-rail) minmax(0, 1fr) var(--welcome-finder);
   }
+  /* Beside the finder on an ordinary window the pane is narrow: its sides give back some of their room to the cards. */
+  @media (max-width: 1599.98px) {
+    .welcome.finder-open .welcome-main {
+      --pane-x: 28px;
+    }
+  }
+  .welcome.finder-strip {
+    grid-template-columns: var(--welcome-rail) minmax(0, 1fr) var(--welcome-strip);
+  }
+  /* Hidden, the finder is a strip at the window's edge, its surface and edge: the title bar's band (a drag strip), then
+     the one button that shows it again, level with where its Hide was. */
+  /* Where the window draws caption buttons at its end (Windows, Linux: --chrome-end), they hold the band, so the button
+     starts under it. Only the band drags the window, as the finder's own header does. */
+  .welcome-finder-strip {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 0;
+    padding-top: calc(
+      (max(var(--toolbar-h), env(titlebar-area-height, 0px)) - 28px) / 2 +
+        clamp(0px, var(--chrome-end, 0px) * 1000, max(var(--toolbar-h), env(titlebar-area-height, 0px)))
+    );
+    background: var(--panel-2);
+    border-inline-start: 1px solid var(--border-strong);
+  }
+  .welcome-finder-strip::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: max(var(--toolbar-h), env(titlebar-area-height, 0px));
+    -webkit-app-region: drag;
+  }
+  .welcome-finder-strip > * {
+    position: relative;
+    -webkit-app-region: no-drag;
+  }
+  /* The button that shows it: its sparkle, then its name read down the edge, so the strip says what it holds. */
+  .welcome-finder-show {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    flex: 1;
+    width: 40px;
+    margin-bottom: 6px;
+    padding: 8px 0 12px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .welcome-finder-show:hover:not(:disabled) {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .welcome-finder-show:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+  .welcome-finder-show:disabled {
+    cursor: default;
+    color: var(--disabled-ink);
+  }
+  .welcome-finder-show > svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    color: var(--accent-text);
+  }
+  .welcome-finder-show-label {
+    writing-mode: vertical-rl;
+    white-space: nowrap;
+    letter-spacing: 0.01em;
+  }
+  /* A surface of its own, a step off the pane's and the rail's in both appearances, with a firmer edge: a conversation
+     beside the page, not more page. */
   .welcome-finder {
     display: flex;
     flex-direction: column;
     min-width: 0;
     min-height: 0;
-    padding-top: 44px;
+    background: var(--panel-2);
+    border-inline-start: 1px solid var(--border-strong);
+  }
+  /* In dark the pane is the darkest ground, so the finder steps up to the panel the editor's AI column is on, and its
+     raised cards keep their lift. */
+  :where(:root[data-appearance='dark']) :is(.welcome-finder, .welcome-finder-strip) {
     background: var(--panel);
-    border-inline-start: 1px solid var(--border);
   }
   /* A window too narrow for three columns (the smallest under View zoom): the finder lies over the pane instead, which
      keeps the room its projects need, and the rail stays in reach beside it. */
-  @media (max-width: 999.98px) {
+  @media (max-width: 1199.98px) {
     .welcome.finder-open {
       grid-template-columns: var(--welcome-rail) minmax(0, 1fr);
     }
@@ -1818,24 +1990,24 @@
       position: fixed;
       inset-block: 0;
       inset-inline-end: 0;
-      z-index: 5;
+      z-index: var(--z-chrome);
       width: min(380px, calc(100vw - var(--welcome-rail)));
       box-shadow: var(--shadow-lg);
     }
-    /* The light and dark toggle is under it too, and leaves the window's drag strip whole meanwhile. */
-    .welcome.finder-open .welcome-main .appearance-toggle {
-      display: none;
+    /* Lying over the pane it is the top surface, so in light it takes the panel's face, a step up from what it covers. */
+    :where(:root:not([data-appearance='dark'])) .welcome-finder {
+      background: var(--panel);
     }
     /* What it covers is out of reach until it closes, which a click there does. */
     .welcome-finder-scrim {
       position: fixed;
       inset-block: 0;
       inset-inline: var(--welcome-rail) 0;
-      z-index: 4;
-      background: color-mix(in srgb, var(--bg) 55%, transparent);
+      z-index: calc(var(--z-chrome) - 1);
+      background: var(--scrim);
     }
   }
-  @media (min-width: 1000px) {
+  @media (min-width: 1200px) {
     .welcome-finder-scrim {
       display: none;
     }
@@ -1850,9 +2022,10 @@
   }
   .welcome-hero.has-showcase .hero-copy:has(> .hero-finder) {
     grid-template-areas:
-      'title action'
-      'pitch action'
-      'finder finder';
+      'title'
+      'pitch'
+      'action'
+      'finder';
   }
   .welcome-hero.has-showcase .hero-finder {
     grid-area: finder;
@@ -1869,7 +2042,7 @@
     gap: 6px;
     margin: 0;
     font-size: 12px;
-    color: var(--text-2);
+    color: var(--text-3);
   }
   .hero-finder-model svg {
     width: 13px;
@@ -1887,9 +2060,11 @@
     box-shadow: var(--shadow-sm);
     cursor: text;
   }
-  .hero-finder-field:focus-within {
-    outline: 2px solid var(--focus);
-    outline-offset: 2px;
+  /* Focused as the editor's composer is: its own edge in the focus colour, not a ring around it. */
+  .hero-finder-field:has(textarea:focus) {
+    border-color: var(--focus);
+    outline: 1px solid var(--focus);
+    outline-offset: 0;
   }
   .hero-finder-field textarea {
     flex: 1;

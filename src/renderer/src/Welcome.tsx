@@ -26,6 +26,7 @@ import {
   FolderOpen,
   FolderX,
   Import,
+  House,
   LayoutTemplate,
   Moon,
   PanelsTopLeft,
@@ -67,6 +68,7 @@ import { AppMark } from './components/AppMark';
 import { switchScheme, useEditorScheme } from './lib/appearance';
 import { perfMark, perfMarkOnce } from './lib/perf';
 import { useWelcomeDesigns } from './lib/new-designs';
+import { closeThemes, ThemesView } from './components/ThemesView';
 import { browseDesigns, browseLabel, useFirstRunRows, useKnownDesigns, useWideWelcome, WelcomeDesigns } from './components/WelcomeDesigns';
 import { loadEditor } from './lib/editor-module';
 import { peekEarlyRecents, takeEarlyRecents, type EarlyRecents } from './lib/early-recents';
@@ -97,6 +99,24 @@ export function BrandMark() {
     </div>
   );
 }
+
+/** Whether the author hid Welcome's design finder: remembered on this computer, as a panel's open state is. */
+const FINDER_HIDDEN = 'siteorigin.welcome.finderHidden';
+const readFinderHidden = (): boolean => {
+  try {
+    return localStorage.getItem(FINDER_HIDDEN) === '1';
+  } catch {
+    return false;
+  }
+};
+const writeFinderHidden = (hidden: boolean): void => {
+  try {
+    if (hidden) localStorage.setItem(FINDER_HIDDEN, '1');
+    else localStorage.removeItem(FINDER_HIDDEN);
+  } catch {
+    // Storage refused: the choice holds for this window.
+  }
+};
 
 /**
  * One click between the editor's light and dark Appearance, without opening Settings (#554). It shows the scheme the
@@ -231,14 +251,14 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   // The catalogue's designs, to show (#5151), and whether some New ones haven't been shown in the Themes view yet (#5149):
   // its entry says so. Read as the projects are, never holding them up.
   const showcase = useWelcomeDesigns();
-  const unseenDesigns = showcase.unseen;
   const hasShowcase = showcase.designs.length > 0 || showcase.pending;
   // Three designs a row, four on a large monitor: on a first run two rows where the pane has room for them (one where
   // it hasn't, so the way to a blank site stays in sight), with projects one row under them.
   const wide = useWideWelcome();
   const perRow = wide ? 4 : 3;
-  // Under projects, in the projects' column, three a row at any width: four there would be smaller than a laptop's.
-  const moreMax = 3;
+  // Under projects, in the projects' column, three a row at any width: four there would be smaller than a laptop's. A
+  // large monitor has the height for a second row, so a returning page fills it as a first run's does.
+  const moreMax = wide ? 6 : 3;
   const designCount = useKnownDesigns(showcase.designs.length, showcase.pending) ?? showcase.designs.length;
   const themesId = useId();
   const themesEntry = useRef<HTMLButtonElement>(null);
@@ -253,20 +273,25 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   const finderTarget = settings ? startupTarget(finderChoice, settings.ai, bundled) : null;
   const finderReady = !!finderTarget && !!settings && startupReadiness(finderTarget, providers, bundled, settings.ai).kind === 'ready';
   const settingsSaving = useStore((s) => s.settingsSaving > 0);
-  const [finderOpen, setFinderOpen] = useState(false);
+  // The design finder is part of Welcome, not a panel summoned to it: a column at the window's right wherever there is room
+  // for three, unless it was hidden, which is remembered. Hidden, or in a window too narrow for three columns, a strip at
+  // the edge shows it again; in a narrow window it then lies over the pane until it is hidden.
+  const [finderHidden, setFinderHidden] = useState(readFinderHidden);
+  const [overlayOpen, setOverlayOpen] = useState(false);
   // A model chosen on a local server Settings have since moved from is no one's choice now: the default takes over.
   const finderServer = settings ? localServerKey(settings.ai.local.baseURL) : null;
   useEffect(() => {
     if (finderChoice && typeof finderChoice === 'object' && finderChoice.provider === 'local' && finderChoice.localServer !== finderServer)
       setFinderChoice(undefined);
   }, [finderChoice, finderServer, setFinderChoice]);
-  // AI features turned off close the finder (main stops its run), and turned on again leave it closed.
-  useEffect(() => {
-    if (!aiOn) setFinderOpen(false);
-  }, [aiOn]);
-  // Too narrow for three columns, the finder lies over the pane: the pane is out of reach until it closes.
-  const narrow = useMediaMatch('(max-width: 999.98px)');
-  const finderOver = aiOn && finderOpen && narrow;
+  // Too narrow for three columns, the finder lies over the pane when shown: the pane is out of reach until it is hidden.
+  const narrow = useMediaMatch('(max-width: 1199.98px)');
+  // A window narrowed or widened puts away an overlay: wide, the column is back as it was left; narrow, the pane stays in reach.
+  useEffect(() => setOverlayOpen(false), [narrow]);
+  // AI features turned off take the finder and its strip away (main stops its run).
+  const finderOpen = aiOn && (narrow ? overlayOpen : !finderHidden);
+  const finderStrip = aiOn && (narrow || finderHidden);
+  const finderOver = aiOn && narrow && overlayOpen;
   const mainPane = useRef<HTMLElement>(null);
   // The window narrowed with the finder open and the focus in the pane, which is now out of reach: the finder takes it.
   useEffect(() => {
@@ -278,18 +303,26 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   const [finderFocus, setFinderFocus] = useState(0);
   const finderId = useId();
   const finderEntry = useRef<HTMLButtonElement>(null);
-  // What opened the finder, which takes the focus back when it closes: the rail's entry, or the hero's prompt (which
-  // steps aside while the finder is open, the conversation going on there, and is back once it closes).
+  // What showed the finder, which takes the focus back when it is hidden: the strip, or the hero's prompt (which steps
+  // aside while the finder is shown, the conversation going on there, and is back once it is hidden).
   const finderFrom = useRef<'entry' | 'hero'>('entry');
   const [heroPrompt, setHeroPrompt] = useState('');
   const heroPromptBox = useRef<HTMLTextAreaElement>(null);
   const openFinder = (from: 'entry' | 'hero') => {
     finderFrom.current = from;
-    setFinderOpen(true);
+    if (narrow) setOverlayOpen(true);
+    else {
+      setFinderHidden(false);
+      writeFinderHidden(false);
+    }
     setFinderFocus((n) => n + 1);
   };
   const closeFinder = () => {
-    setFinderOpen(false);
+    if (narrow) setOverlayOpen(false);
+    else {
+      setFinderHidden(true);
+      writeFinderHidden(true);
+    }
     const from = finderFrom.current;
     requestAnimationFrame(() => ((from === 'hero' && heroPromptBox.current) || finderEntry.current)?.focus());
   };
@@ -301,25 +334,80 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     openFinder('hero');
     void finderChat.send(text, sendChoice(finderChoice, finderTarget));
   };
-  // The Themes view closed with focus nowhere (what opened it went meanwhile: the showcase gave way to the sketch, say):
-  // the rail's Themes entry takes it, after the view's own return (useDialogFocus) has had its turn.
-  const themesOpen = useStore((s) => s.themesOpen);
-  const themesWasOpen = useRef(themesOpen);
+  // Which of Welcome's places the pane shows: Themes while the store says it is open (the rail's Browse themes, Browse, a
+  // design's card or recommendation, the menu's Browse Themes), else Home.
+  const designsOpen = useStore((s) => s.themesOpen);
+  const designsOpener = useStore((s) => s.themesOpener);
+  const designsDesign = useStore((s) => s.themesDesign);
+  // Counted up when Browse themes is chosen while Themes is on show, which brings a preview back to the gallery.
+  const [designsRun, setDesignsRun] = useState(0);
+  // Where a design's preview was opened from. From Home (a card, a recommendation beside Home) it is a look at something on
+  // Home: Home stays selected in the rail, and Back goes there. Given while Themes is on show (a recommendation beside the
+  // gallery) the view opens it in place, and Back goes to the gallery.
+  const [designsFromHome, setDesignsFromHome] = useState(false);
+  const designsSeen = useRef({ design: designsDesign, open: designsOpen });
+  if (designsSeen.current.design !== designsDesign || designsSeen.current.open !== designsOpen) {
+    const was = designsSeen.current;
+    designsSeen.current = { design: designsDesign, open: designsOpen };
+    if (!designsOpen) {
+      if (designsFromHome) setDesignsFromHome(false);
+    } else if (designsDesign && designsDesign !== was.design && !was.open) setDesignsFromHome(true);
+  }
+  // The pane changing place under the finder's overlay (the rail, a recommendation's Preview, the menu): the overlay gives
+  // way, so what was chosen is in view and in reach.
   useEffect(() => {
-    const closed = themesWasOpen.current && !themesOpen;
-    themesWasOpen.current = themesOpen;
+    if (narrow) setOverlayOpen(false);
+  }, [designsOpen, designsDesign, narrow]);
+  const homeEntry = useRef<HTMLButtonElement>(null);
+  // Browse themes, from the rail or the menu: the gallery, a preview giving way to it as it was left.
+  const browseThemes = (opener: HTMLElement | null) => {
+    setOverlayOpen(false);
+    setDesignsFromHome(false);
+    if (useStore.getState().themesOpen) setDesignsRun((n) => n + 1);
+    setState({ themesOpen: true, themesOpener: opener, themesDesign: null });
+  };
+  const browseThemesRef = useRef(browseThemes);
+  browseThemesRef.current = browseThemes;
+  // The Home card a preview was opened from, by its design: Back Home puts the focus on it again, where it was.
+  // One opened from beside it (a recommendation's Preview in the finder, which stays) gets it back on its own button.
+  const homeCard = useRef<string | null>(null);
+  const homeOpener = useRef<HTMLElement | null>(null);
+  if (designsFromHome && designsOpener) {
+    homeCard.current = designsOpener.dataset.design ?? null;
+    homeOpener.current = designsOpener;
+  }
+  // Themes is Welcome's own place: a project opening from Welcome leaves it, so it never comes up over the editor that follows.
+  useEffect(() => () => void (useStore.getState().themesOpen && closeThemes()), []);
+  // Back Home with focus nowhere: the card the preview was opened from takes it, or else the rail's Home.
+  const designsWasOpen = useRef(designsOpen);
+  useEffect(() => {
+    const closed = designsWasOpen.current && !designsOpen;
+    designsWasOpen.current = designsOpen;
     if (!closed || covered) return;
     const frame = requestAnimationFrame(() => {
       const at = document.activeElement;
       // Not when a project made from the view took the focus where it led (claimDialogFocus).
-      if ((!at || at === document.body) && openDialogs.length === 0 && !dialogFocusClaimed() && !openingRef.current)
-        themesEntry.current?.focus();
+      const card = homeCard.current;
+      const opener = homeOpener.current;
+      homeCard.current = null;
+      homeOpener.current = null;
+      if ((!at || at === document.body) && openDialogs.length === 0 && !dialogFocusClaimed() && !openingRef.current) {
+        const from = card
+          ? document.querySelector<HTMLElement>(`.welcome-design[data-design="${CSS.escape(card)}"]`)
+          : opener?.isConnected
+            ? opener
+            : null;
+        (from ?? homeEntry.current)?.focus();
+      }
     });
     return () => cancelAnimationFrame(frame);
-  }, [themesOpen, covered]);
+  }, [designsOpen, covered]);
   // null until the first load, so returning users never see a flash of the first-run screen. The list asked for at
   // launch shows in the first render when it has come by then (taken once Welcome is on screen).
   const [recents, setRecents] = useState<RecentProject[] | null>(() => peekEarlyRecents()?.settled ?? null);
+  // New designs the Themes view hasn't shown yet (#5149). Nothing is new to someone who has never looked: a first run
+  // shows no New on Browse themes.
+  const unseenDesigns = showcase.unseen && !!recents?.length;
   // The first time Welcome lists its recent projects in this page (src/shared/perf.ts).
   useEffect(() => {
     if (recents !== null) perfMarkOnce('launch.recentsShown', { count: recents.length });
@@ -476,7 +564,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
         openCreating({});
       }
       // The Themes view (#5145), over Welcome.
-      if (cmd === 'browse-themes' && !openingRef.current) setState({ themesOpen: true });
+      if (cmd === 'browse-themes' && !openingRef.current) browseThemesRef.current(null);
       if (cmd === 'start-from-wordpress' && !openingRef.current) void startFrom(WORDPRESS_CHOOSER);
       if (cmd === 'start-from-website-folder' && !openingRef.current) void startFrom(WEBSITE_CHOOSER);
       if (cmd === 'open-project') void open();
@@ -811,7 +899,11 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
               // picture kept the place shows a plain page, and a folder that has gone shows as one. The place is kept the
               // same size throughout, and stays empty while the picture is asked for, so nothing moves as it arrives.
               <span
-                className={`recent-thumb recent-preview${shot ? ' shot' : ''}${tall ? ' tall' : ''}`}
+                // Known to have no picture (none kept, not still being asked for): a smaller place, so a plain page glyph
+                // never outweighs the project's name.
+                className={`recent-thumb recent-preview${shot ? ' shot' : ''}${tall ? ' tall' : ''}${
+                  !shot && !busy && picture.state !== 'pending' ? ' none' : ''
+                }`}
                 style={tall ? ({ '--shot-aspect': aspect } as CSSProperties) : undefined}
                 aria-hidden="true"
               >
@@ -941,10 +1033,12 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                 )}
               </span>
             )}
-            {/* The whole card opens the project; under the pointer or focus its end shows a quiet arrow that says so, never a
-              second button. A missing project's card finds its folder instead, which its Find folder… says beside the warning. */}
+            {/* The whole card opens the project, and says so at rest: Open and an arrow in its bottom corner, the way the theme
+              cards say Preview, never a second button. A missing project's card finds its folder instead, which its Find
+              folder… says beside the warning. */}
             {isLatest && !busy && !r.missing && (
               <span className="recent-go" aria-hidden="true">
+                <span className="recent-go-label">{t('recents.open')}</span>
                 <ArrowRight />
               </span>
             )}
@@ -1081,7 +1175,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
 
   return (
     <div
-      className={`welcome${aiOn && finderOpen ? ' finder-open' : ''}`}
+      className={`welcome${finderOpen && !narrow ? ' finder-open' : ''}${finderStrip ? ' finder-strip' : ''}`}
       hidden={covered || undefined}
       onDragEnter={dragInto}
       onDragOver={dragInto}
@@ -1096,10 +1190,11 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
           <h1>SiteOrigin Builder</h1>
         </div>
         <div className="welcome-rail-body">
-          <div className="welcome-actions no-drag">
-            {/* With recent projects this is the screen's one primary action; on first run the main pane's button is. */}
+          {/* New project: the one way to make a site, a button of its own over the places, drawn the same wherever you are.
+              It is never the screen's primary: returning people come to open a project, and a first run's welcome is its own. */}
+          <div className="welcome-create no-drag">
             <button
-              className={`welcome-action${recents?.length ? ' primary' : ''}`}
+              className="welcome-action welcome-new-project"
               disabled={!!opening}
               aria-keyshortcuts={keys.newProject.aria}
               onClick={() => {
@@ -1113,16 +1208,34 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                 {keys.newProject.label}
               </kbd>
             </button>
-            {/* Every design, installed and from the theme catalogue, to browse without starting anything (#5145). */}
+          </div>
+          {/* Welcome's two places, shown in the pane beside the rail, which stays: Home (recent projects, or the first run's
+              start) and Themes, every design to browse without starting anything (#5145). The one on show is selected. */}
+          <nav className="welcome-places no-drag" aria-label={t('places.label')}>
+            <button
+              ref={homeEntry}
+              className="welcome-action welcome-place"
+              aria-current={!designsOpen || designsFromHome ? 'page' : undefined}
+              disabled={!!opening}
+              onClick={() => {
+                setOverlayOpen(false);
+                closeThemes();
+              }}
+            >
+              <House className="ico" aria-hidden="true" />
+              <span className="label">{t('places.home')}</span>
+            </button>
             <button
               ref={themesEntry}
-              className="welcome-action"
+              className="welcome-action welcome-place"
+              aria-current={designsOpen && !designsFromHome ? 'page' : undefined}
               disabled={!!opening}
               aria-describedby={unseenDesigns ? `${themesId}-new` : undefined}
-              onClick={() => setState({ themesOpen: true })}
+              // Chosen again while Themes is on show, a preview gives way to the gallery, as it was left.
+              onClick={(e) => browseThemes(e.currentTarget)}
             >
               <LayoutTemplate className="ico" aria-hidden="true" />
-              <span className="label">{t('actions.themes')}</span>
+              <span className="label">{t('places.designs')}</span>
               {/* New designs the Themes view hasn't shown yet (#5149). */}
               {unseenDesigns && (
                 <span className="badge accent welcome-new" aria-hidden="true">
@@ -1130,26 +1243,19 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                 </span>
               )}
             </button>
-            {/* Outside the button, so its name stays "Themes": only its description. */}
+            {/* Outside the button, so its name stays "Browse themes": only its description. */}
             {unseenDesigns && (
               <span hidden id={`${themesId}-new`}>
                 {t('actions.themesNewHint')}
               </span>
             )}
-            {/* The design finder (#5339): a quiet way in on every Welcome, never in the way of the rest. */}
-            {aiOn && (
-              <button
-                ref={finderEntry}
-                className="welcome-action finder-entry"
-                disabled={!!opening}
-                aria-expanded={finderOpen}
-                aria-controls={finderOpen ? finderId : undefined}
-                onClick={() => (finderOpen ? closeFinder() : openFinder('entry'))}
-              >
-                <Sparkles className="ico" aria-hidden="true" />
-                <span className="label">{t('actions.findDesign')}</span>
-              </button>
-            )}
+          </nav>
+          {/* What opens a project that is already somewhere: a file or folder on this computer, or another computer's over a
+              live session (#766). Each asks for something first, so each ends in an ellipsis. */}
+          <section className="welcome-actions no-drag" aria-labelledby="welcome-open-title">
+            <h2 id="welcome-open-title" className="welcome-rail-title">
+              {t('groups.open')}
+            </h2>
             {/* One project opens at a time: a second open while one is on its way would not close the first. */}
             <button
               className="welcome-action"
@@ -1181,24 +1287,25 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                 {opening === 'folder-dialog' && <span className="busy">{t('actions.opening')}</span>}
               </button>
             )}
-            {/* Another computer's project, edited with its host over a live session (#766): nothing is opened here. */}
             <button className="welcome-action join-live-action" disabled={!!opening} onClick={() => setState({ joinOpen: true })}>
               <Users className="ico" aria-hidden="true" />
               <span className="label">{t('actions.joinLive')}</span>
             </button>
-          </div>
+          </section>
           {/* Sites brought in from another platform, each a new project opening on its import review (#3698). WordPress is
               the first; the kinds of file it takes are said on the row, and in full (with where to get one) in its
               tooltip, its description and the chooser (#4201). */}
           <section className="welcome-import no-drag" aria-labelledby="welcome-import-title">
             <h2 id="welcome-import-title" className="welcome-rail-title">
-              Import
+              {t('groups.import')}
             </h2>
             <Tooltip state={`Starts a project from ${WORDPRESS_SOURCE_KINDS}. ${WORDPRESS_SOURCE_WHERE}`} side="right" offset={18}>
               <button
                 className="welcome-action"
                 disabled={!!opening}
                 aria-busy={opening === WORDPRESS_CHOOSER || undefined}
+                // Named for what it does, under the Import heading; its tooltip says what it takes, so the row stays short.
+                aria-label="Import WordPress site…"
                 onClick={() => void startFrom(WORDPRESS_CHOOSER)}
               >
                 {opening === WORDPRESS_CHOOSER ? <Spinner decorative /> : <SourceMark source="wordpress" className="ico" />}
@@ -1216,6 +1323,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                 className="welcome-action"
                 disabled={!!opening}
                 aria-busy={opening === WEBSITE_CHOOSER || undefined}
+                aria-label="Import website folder…"
                 onClick={() => void startFrom(WEBSITE_CHOOSER)}
               >
                 {opening === WEBSITE_CHOOSER ? <Spinner decorative /> : <FolderInput className="ico" aria-hidden="true" />}
@@ -1280,6 +1388,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
           )}
         </div>
         {/* Outside the part that scrolls, so Settings stays in its place however much the notices above it say. */}
+        {/* App settings, and the light and dark switch beside it: the app's own things, at the foot, out of the way. */}
         <footer className="welcome-foot no-drag">
           <button
             className="welcome-action"
@@ -1293,18 +1402,29 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
               {keys.settings.label}
             </kbd>
           </button>
-          <p>{t('foot.about')}</p>
+          <AppearanceToggle disabled={!!opening} />
         </footer>
       </aside>
       <main
-        className={`welcome-main${sparse.current === 'one' || sparse.current === 'few' ? ` sparse ${sparse.current}` : ''}`}
+        className={`welcome-main${designsOpen ? ' designs' : sparse.current === 'one' || sparse.current === 'few' ? ` sparse ${sparse.current}` : ''}`}
         ref={mainPane}
         inert={finderOver || undefined}
       >
         <div className="sr-only" role="status">
           {openingNote}
         </div>
-        {recents === null || groups === null || shown === null ? null : recents.length === 0 ? (
+        {designsOpen ? (
+          // Themes, the rail's other place: the gallery and a design's preview in this pane, the rail beside it.
+          <ThemesView
+            embedded
+            fromHome={designsFromHome}
+            onLeaveHome={() => setDesignsFromHome(false)}
+            opener={designsOpener}
+            design={designsDesign}
+            galleryRequest={designsRun}
+            onClose={closeThemes}
+          />
+        ) : recents === null || groups === null || shown === null ? null : recents.length === 0 ? (
           // First run leads with the catalogue's designs (#5151): its one action is the way to every design, and a card
           // opens its own design's preview. The app's own sketch and steps, with New project, only when there are none to
           // show (offline with no saved catalogue).
@@ -1346,7 +1466,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                   }}
                 >
                   <label className="hero-finder-label" htmlFor={`${finderId}-hero`}>
-                    Or describe your site, and AI suggests designs to start from
+                    Or describe your site, and AI suggests a design to start from
                   </label>
                   <div className="hero-finder-field">
                     <textarea
@@ -1383,7 +1503,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                   {/* Where the description goes, as the finder's box says it: changed in the finder. */}
                   {finderTarget && (
                     <p className="hero-finder-model" id={`${finderId}-hero-model`}>
-                      <Cpu aria-hidden="true" /> Answered by {startupTargetPhrase(finderTarget, providers)}
+                      <Cpu aria-hidden="true" /> Uses {startupTargetPhrase(finderTarget, providers)}
                     </p>
                   )}
                 </form>
@@ -1583,17 +1703,51 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                     disabled={!!opening}
                   />
                 )}
+                {/* A blank site, said as first run says it, so starting from scratch is in sight on every Home. */}
+                {!filtering && showcase.blank && (
+                  <p className="welcome-blank">
+                    {t('hero.blankLead')}
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      disabled={!!opening}
+                      onClick={(e) => browseDesigns(e, showcase.blank)}
+                    >
+                      {t('hero.blank')}
+                    </button>
+                  </p>
+                )}
               </div>
             </div>
           </div>
         )}
-        {/* Drawn in the window's top right, but reached after the pane's content, so Tab comes to the page first. */}
-        <AppearanceToggle disabled={!!opening} />
       </main>
       {/* Beside the pane, which stays as it was: a project can be made, opened or dropped while the finder is open. */}
       {/* Over the pane in a narrow window: a click on what it covers closes it. */}
       {finderOver && <div className="welcome-finder-scrim" aria-hidden="true" onClick={closeFinder} />}
-      {aiOn && finderOpen && (
+      {/* Hidden, or a window too narrow for it beside the pane: the finder's strip at the window's edge, its title bar's
+          height of drag strip and then the one button that shows it again. */}
+      {finderStrip && (
+        // Under the finder lying over the pane, out of reach and out of the Tab order until it is put away.
+        <div className="welcome-finder-strip" inert={finderOver || undefined}>
+          <Tooltip label={finderOver ? 'Hide the AI panel' : 'Show the AI panel'} side="left">
+            <button
+              ref={finderEntry}
+              type="button"
+              className="welcome-finder-show"
+              aria-expanded={finderOver}
+              aria-controls={finderOver ? finderId : undefined}
+              disabled={!!opening}
+              onClick={() => (finderOver ? closeFinder() : openFinder('entry'))}
+            >
+              <Sparkles aria-hidden="true" />
+              {/* Its name, on the strip itself, read down the edge: a bare glyph would leave the finder unfound. */}
+              <span className="welcome-finder-show-label">Find a theme with AI</span>
+            </button>
+          </Tooltip>
+        </div>
+      )}
+      {finderOpen && (
         <Suspense fallback={<aside className="welcome-finder" aria-busy="true" />}>
           <StartupFinder
             id={finderId}
@@ -1603,7 +1757,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
             bundled={bundled}
             covered={covered}
             focusRequest={finderFocus}
-            onClose={closeFinder}
+            onHide={closeFinder}
+            over={finderOver}
             opening={!!opening}
             onStart={(design) => !opening && openCreating({ design })}
           />

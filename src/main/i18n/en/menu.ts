@@ -7,7 +7,7 @@ import type { Catalog } from '@shared/i18n/types';
 export default {
   file: 'File',
   'file.new': 'New Project…',
-  'file.browseThemes': 'Browse Themes…',
+  'file.browseThemes': 'Browse Themes',
   'file.newFromWordPress': 'New Project from WordPress Site…',
   'file.newFromWebsite': 'New Project from Website Folder…',
   'file.open': 'Open Project…',

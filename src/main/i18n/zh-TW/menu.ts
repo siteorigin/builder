@@ -5,7 +5,7 @@ import type { Translation } from '@shared/i18n/types';
 export default {
   file: '檔案',
   'file.new': '新增專案…',
-  'file.browseThemes': '瀏覽佈景主題…',
+  'file.browseThemes': '瀏覽佈景主題',
   'file.newFromWordPress': '從 WordPress 網站新增專案…',
   'file.newFromWebsite': '從網站資料夾新增專案…',
   'file.open': '開啟專案…',
