@@ -52,7 +52,7 @@ import { reconcileReveal, setReveal, setTyped } from './reveal.js';
 import { askHidden, hiddenWatched, reconcileHidden, selectionChanged } from './hidden-reveal.js';
 import { liveTestForm } from './forms.js';
 import { pastePlain } from './paste.js';
-import { beginTextEdit, commitEdit, committed, editedForm, noteChanged, PLACE_TEXT_MAX, textAt } from './inline-text.js';
+import { beginTextEdit, commitEdit, committed, editedForm, noteChanged, PLACE_TEXT_MAX, textAt, textNodeNth } from './inline-text.js';
 import { setChrome } from './chrome.js';
 import { closeLinkEditor, linkChecked } from './link-editor.js';
 import { atWidth, firstScreenShown, picturesHeld, settled } from './layout.js';
@@ -542,13 +542,32 @@ export function installCommands() {
             const chain = hit ? chainFrom(hit, asPick, els) : [];
             const word = asPick && hit ? textAt(x, y) : null;
             const bind = asPick && hit ? textBindAt(hit) : null;
-            const marked = bind ? findAll(bind).findIndex((t) => t === hit || Node.prototype.contains.call(t, hit)) : -1;
+            // The copy of the marked text pressed: the innermost one the point is in, where a copy sits inside another.
+            const copies = bind ? findAll(bind) : [];
+            let marked = -1;
+            copies.forEach((t, i) => {
+              if (t === hit || Node.prototype.contains.call(t, hit)) marked = i;
+            });
+            // Which of the text nodes with the same words the word is in, counted inside each element an edit may begin
+            // on (`within`, as `chain` names them, and `withinBind`, the copy of the marked text), so the same words
+            // twice in one text begin the edit on the pair pressed.
+            const wordNode = word ? word.node.deref() : null;
+            const place =
+              word && word.text.length <= PLACE_TEXT_MAX
+                ? {
+                    text: word.text,
+                    caret: word.caret,
+                    char: word.char,
+                    within: els.map((e) => textNodeNth(e, wordNode)),
+                    ...(marked >= 0 ? { withinBind: textNodeNth(copies[marked], wordNode) } : {})
+                  }
+                : null;
             send('pointed', {
               requestId: m.payload.requestId,
               chain,
               ...(asPick ? { nths: els.map((e, i) => findAll(chain[i]).indexOf(e)) } : {}),
               ...(bind ? { bind, ...(marked >= 0 ? { bindNth: marked } : {}) } : {}),
-              ...(word && word.text.length <= PLACE_TEXT_MAX ? { place: { text: word.text, caret: word.caret, char: word.char } } : {}),
+              ...(place ? { place } : {}),
               rect: el ? rectOf(el) : null,
               picture,
               // A comment pin let go here (#4547): every element at the point, parts too, with each one's box.

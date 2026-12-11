@@ -29,6 +29,8 @@ export interface ComparePick {
   place?: unknown;
   /** Alt or Cmd/Ctrl held: the pick goes as deep as a click with them does on the canvas. */
   deep: boolean;
+  /** Where focus was in the editor as the press was made: a double-click's edit takes focus only from there. */
+  focus?: Element | null;
 }
 
 type Taker = (pick: ComparePick) => boolean;

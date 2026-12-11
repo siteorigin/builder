@@ -310,6 +310,15 @@ function nthOf(nths: unknown, i: number): number | undefined {
   return typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < 10_000 ? n : undefined;
 }
 
+/** The word a Compare sizes press was on, for the edit it begins (`place`), with which of the text nodes holding its
+ *  words it is inside the element edited: the marked text's copy (`at` undefined) or the chain's element `at`. */
+function placeIn(place: unknown, at: number | undefined): Record<string, unknown> | undefined {
+  if (!place || typeof place !== 'object') return undefined;
+  const p = place as Record<string, unknown>;
+  const nth = at === undefined ? nthOf([p.withinBind], 0) : nthOf(p.within, at);
+  return { text: p.text, caret: p.caret, char: p.char, ...(nth !== undefined ? { nth } : {}) };
+}
+
 /**
  * Takes the preview frame's bridge messages for the canvas. The window's listener is attached once for the canvas's
  * life; what it hands each message to is bound again on every render of the canvas, as it commits, so it always reads
@@ -1649,16 +1658,13 @@ export function useBridgeMessages(ctx: BridgeContext): void {
         return true;
       }
       show(text.ref);
-      // The copy pressed: of the marked text, or of the element whose text it is.
-      const copy = text.code
-        ? nthOf([made.bindNth], 0)
-        : nthOf(
-            made.nths,
-            chain.findIndex((d) => sameMeasured(d, text.desc))
-          );
-      const from = { ...(copy !== undefined ? { nth: copy } : {}), ...(made.place ? { place: made.place } : {}) };
-      // Where the keyboard is as the edit is asked for: one taken elsewhere meanwhile (the Inspector) keeps it there.
-      const focusAt = document.activeElement;
+      // The copy pressed: of the marked text, or of the element whose text it is, and the word pressed inside it.
+      const edited = text.code ? undefined : chain.findIndex((d) => sameMeasured(d, text.desc));
+      const copy = edited === undefined ? nthOf([made.bindNth], 0) : nthOf(made.nths, edited);
+      const place = placeIn(made.place, edited);
+      const from = { ...(copy !== undefined ? { nth: copy } : {}), ...(place ? { place } : {}) };
+      // Where the keyboard was as the double-click was made: one taken elsewhere since (the Inspector) keeps it there.
+      const focusAt = made.focus !== undefined ? made.focus : document.activeElement;
       const begin = () => {
         const now = getState();
         if (now.mode !== 'edit' || !now.frameReady || now.viewport !== width || !sameRef(now.selection, text.ref) || pageBehind()) return;

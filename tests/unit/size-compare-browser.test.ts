@@ -86,11 +86,25 @@ const PREVIEW_PAGE = (path: string) => `<!doctype html><meta charset="utf-8"><ti
     window.__got.push(m.type === 'mode' ? 'mode:' + m.payload.mode : m.type === 'scrollBy' ? 'scrollBy:' + Math.round(m.payload.y) : m.type);
     // A measuring frame says where its page is after a scroll, as the bridge does (window.__atBottom: at its end).
     if (m.type === 'scrollBy') say('scrollEdges', { top: false, bottom: window.__atBottom === true });
-    // What is at a point: an element named for where it is, in the page's own pixels, as a pick there names it.
+    // What is at a point: an element named for where it is, in the page's own pixels, as a pick there names it, with the
+    // copy it is and the marked text and word there. Held while window.__hold is set, until window.__release().
     if (m.type === 'pointAt') {
       const at = Math.round(m.payload.x) + ',' + Math.round(m.payload.y);
       window.__got[window.__got.length - 1] = 'pointAt:' + at + (m.payload.parts ? ':parts' : '');
-      say('pointed', { requestId: m.payload.requestId, chain: [{ ctx: 'page', node: 'at-' + at }], nths: [0], rect: null, scroll: [0, 0] });
+      const node = { ctx: 'page', node: 'at-' + at };
+      const answer = () =>
+        say('pointed', {
+          requestId: m.payload.requestId,
+          chain: [node],
+          nths: [2],
+          bind: { ...node, bind: 'title' },
+          bindNth: 1,
+          place: { text: 'Same words', caret: 5, char: 5, within: [0], withinBind: 1 },
+          rect: null,
+          scroll: [0, 0]
+        });
+      if (window.__hold) (window.__held ??= []).push(answer);
+      else answer();
     }
     // The selection measured where this page shows it (window.__box: its box here; none where this width hides it).
     if (m.type === 'track') {
@@ -99,6 +113,12 @@ const PREVIEW_PAGE = (path: string) => `<!doctype html><meta charset="utf-8"><ti
       say('rects', { selected: m.payload.selected && box ? [box] : [], selectedDesc: m.payload.selected ?? null, viewport: { width: innerWidth } });
     }
   });
+  window.__release = () => {
+    const held = window.__held ?? [];
+    window.__hold = false;
+    window.__held = [];
+    held.forEach((answer) => answer());
+  };
   // The preview server's update for a save, sent to every page of it that is open (as Vite's hot updates are).
   new BroadcastChannel('updates').onmessage = (e) => {
     document.querySelector('main').textContent = e.data.text;
@@ -460,6 +480,18 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     const tablet = await pageBox('tablet');
     await page.mouse.click(tablet.x + 50, tablet.y + 30);
     await poll(picks).toEqual([{ size: 'tablet', double: false, deep: false, at: await onPage('tablet', 50, 30) }]);
+    // Handed on as the page named it: which copy, the marked text and its copy, the word, and where focus was.
+    expect(
+      await page.evaluate(
+        '(({ nths, bind, bindNth, place, focus }) => ({ nths, bind: bind.bind, bindNth, place, focus: focus === document.body }))(window.__picks[0])'
+      )
+    ).toEqual({
+      nths: [2],
+      bind: 'title',
+      bindNth: 1,
+      place: { text: 'Same words', caret: 5, char: 5, within: [0], withinBind: 1 },
+      focus: true
+    });
     // The page was asked as a click there names what it is on: its parts, slots and marked text too.
     expect((await insides())[1].got).toEqual(['mode:preview', expect.stringMatching(/^pointAt:\d+,\d+:parts$/)]);
     // Each press of a double-click, then the double-click, as the canvas's own page reports them.
@@ -479,7 +511,7 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     await poll(async () => (await picks()).at(-1)).toEqual({ size: 'phone', double: false, deep: true, at });
     // The pages themselves take no pointer, and nothing reached the desktop's.
     for (const el of await page.locator('.size-compare iframe').all())
-      expect(await el.evaluate((e) => getComputedStyle(e).pointerEvents)).toBe('none');
+      expect(await el.evaluate((e) => e.ownerDocument.defaultView!.getComputedStyle(e).pointerEvents)).toBe('none');
     expect((await insides())[0].got).toEqual(['mode:preview']);
   });
 
@@ -514,6 +546,35 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     await poll(async () => (await picks()).map((p) => p.size)).toEqual(['desktop']);
   });
 
+  it('lets an answer go that comes after a later press was answered, or after its page stopped taking presses', async () => {
+    await open();
+    const [, , phoneFrame] = await frames();
+    const phoneInside = page.frame({ name: phoneFrame.name })!;
+    const phone = await pageBox('phone');
+    const tablet = await pageBox('tablet');
+    // The phone's page is slow to answer; the tablet's answers the press made after it first.
+    await phoneInside.evaluate('window.__hold = true');
+    await page.mouse.click(phone.x + 20, phone.y + 24);
+    await poll(async () => (await insides())[2].got.some((g) => g.startsWith('pointAt'))).toBe(true);
+    await page.mouse.click(tablet.x + 50, tablet.y + 30);
+    await poll(async () => (await picks()).map((p) => p.size)).toEqual(['tablet']);
+    await phoneInside.evaluate('window.__release()');
+    await page.waitForTimeout(150);
+    expect((await picks()).map((p) => p.size)).toEqual(['tablet']);
+    // Asked, then Preview and back to Edit before the answer: the press was made before, and is let go.
+    await phoneInside.evaluate('window.__hold = true');
+    await page.mouse.click(phone.x + 20, phone.y + 24);
+    await poll(async () => (await insides())[2].got.filter((g) => g.startsWith('pointAt')).length).toBe(2);
+    await set({ mode: 'preview' });
+    await set({ mode: 'edit' });
+    await phoneInside.evaluate('window.__release()');
+    await page.waitForTimeout(150);
+    expect((await picks()).map((p) => p.size)).toEqual(['tablet']);
+    // A press answered in its turn is handed on.
+    await page.mouse.click(phone.x + 20, phone.y + 24);
+    await poll(async () => (await picks()).map((p) => p.size)).toEqual(['tablet', 'phone']);
+  });
+
   it('outlines the canvas’s selection where each size shows it, at that size’s scale, and none where it is hidden', async () => {
     await open();
     const [, , phone] = await frames();
@@ -529,7 +590,9 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     expect(await outlines('phone').count()).toBe(0);
     for (const size of ['desktop', 'tablet']) {
       const scale = await scaleOf(size);
-      const at = await outlines(size).evaluate((e) => [e.style.left, e.style.top, e.style.width, e.style.height].map(parseFloat));
+      const at = await outlines(size).evaluate((e: HTMLElement) =>
+        [e.style.left, e.style.top, e.style.width, e.style.height].map(parseFloat)
+      );
       expect(at).toEqual([10, 20, 200, 40].map((n) => expect.closeTo(n * scale, 3)));
     }
     // Nothing selected: the outlines go.
@@ -551,20 +614,21 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
 
   it('marks the size the canvas shows as the one being edited: one at a time, none at a width of the author’s own or in Preview', async () => {
     await open();
+    // The sizes marked, by their look and by what they tell assistive technology, each on its own.
     const active = () =>
       page.evaluate(
-        `[...document.querySelectorAll('.size-compare-card')].filter((c) => c.classList.contains('active')).map((c) => [c.dataset.size, c.getAttribute('aria-current')])`
+        `({ look: [...document.querySelectorAll('.size-compare-card.active')].map((c) => c.dataset.size), current: [...document.querySelectorAll('.size-compare-card[aria-current]')].map((c) => [c.dataset.size, c.getAttribute('aria-current')]) })`
       );
-    expect(await active()).toEqual([['desktop', 'true']]);
+    const marked = (size: string | null) => ({ look: size ? [size] : [], current: size ? [[size, 'true']] : [] });
+    expect(await active()).toEqual(marked('desktop'));
     await set({ viewport: 390 });
-    expect(await active()).toEqual([['phone', 'true']]);
+    expect(await active()).toEqual(marked('phone'));
     await set({ viewport: 1000 });
-    expect(await active()).toEqual([]);
+    expect(await active()).toEqual(marked(null));
     await set({ viewport: 834, mode: 'preview' });
-    expect(await active()).toEqual([]);
+    expect(await active()).toEqual(marked(null));
     await set({ mode: 'edit' });
-    expect(await active()).toEqual([['tablet', 'true']]);
-    expect(await page.locator('.size-compare-card[aria-current]').count()).toBe(1);
+    expect(await active()).toEqual(marked('tablet'));
   });
 
   it('says when a size’s page did not load, and only that size', async () => {

@@ -38,6 +38,8 @@ const LOAD_MS = 15_000;
 const LINE_PX = 16;
 /** Each press's question to its page, numbered across the pane's frames. */
 let asked = 0;
+/** The latest press whose answer was handed to the canvas: an earlier press's answer, from any size, comes too late. */
+let answered = 0;
 
 type Target = NonNullable<ReturnType<typeof compareTarget>>;
 
@@ -248,8 +250,9 @@ function CompareFrame({
   const wantKey = JSON.stringify(selected ?? null);
   const takes = useRef(pickable);
   takes.current = pickable;
-  // The presses asked about, by request: whether each was a double-click's, and went deep.
-  const asks = useRef(new Map<string, { double: boolean; deep: boolean }>());
+  // The presses asked about, by request: their number, whether each was a double-click's and went deep, and where focus
+  // was as it was made.
+  const asks = useRef(new Map<string, { n: number; double: boolean; deep: boolean; focus: Element | null }>());
 
   useEffect(() => {
     // A page that never says it is ready (its script failed before the bridge started) says so, never spins on.
@@ -276,12 +279,14 @@ function CompareFrame({
         const ask = asks.current.get(id);
         if (!ask) return;
         asks.current.delete(id);
-        if (m.payload.unmeasured === true || staleFor(m, view.current) || !takes.current) return;
+        if (m.payload.unmeasured === true || staleFor(m, view.current) || !takes.current || ask.n < answered) return;
+        answered = ask.n;
         const p = m.payload;
         comparePick({
           size: card.size,
           double: ask.double,
           deep: ask.deep,
+          focus: ask.focus,
           chain: p.chain,
           nths: p.nths,
           bind: p.bind,
@@ -292,8 +297,9 @@ function CompareFrame({
       }
       if (m.type !== 'ready') return;
       edges.current = { top: true, bottom: false };
-      // A press asked about the page before this load is about nothing here now.
+      // A press asked about the page before this load is about nothing here now, and nor is where the last one was.
       asks.current.clear();
+      setBoxes([]);
       // Nothing here asks whether the page is still there: the port it hands over is let go of.
       e.ports?.[0]?.close();
       // Shown as visitors see it, again after every full load (an update that loads the page again).
@@ -336,8 +342,9 @@ function CompareFrame({
       if (e.button !== 0 || !frame || !view.current || !ready || failed) return;
       const at = frame.getBoundingClientRect();
       const s = Math.max(scale.current, 0.01);
-      const requestId = `${session}:${++asked}`;
-      asks.current.set(requestId, { double, deep: e.altKey || e.metaKey || e.ctrlKey });
+      const n = ++asked;
+      const requestId = `${session}:${n}`;
+      asks.current.set(requestId, { n, double, deep: e.altKey || e.metaKey || e.ctrlKey, focus: document.activeElement });
       postToFrame(
         frame,
         origin,
@@ -351,9 +358,13 @@ function CompareFrame({
     const onDouble = (e: MouseEvent) => ask(e, true);
     target.addEventListener('click', onClick);
     target.addEventListener('dblclick', onDouble);
+    const pending = asks.current;
     return () => {
       target.removeEventListener('click', onClick);
       target.removeEventListener('dblclick', onDouble);
+      // Presses asked about while the page took them are let go once it no longer does (Preview, another page): an
+      // answer arriving after it takes them again is about a press made before.
+      pending.clear();
     };
   }, [origin, session, pickable, ready, failed]);
 

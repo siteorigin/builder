@@ -310,7 +310,10 @@ describe.skipIf(!browserInstalled)('the canvas’s side of Compare sizes (#5380)
     await ready();
     const { ref, desc } = hero();
     const bind = { ...desc, bind: 'heading' };
-    const place = { text: 'Calm, considered spaces for everyday life', caret: 7, char: 7 };
+    const words = { text: 'Calm, considered spaces for everyday life', caret: 7, char: 7 };
+    // The words are in the third of the marked text's text nodes that hold them (`withinBind`); `within` counts them in
+    // the chain's elements, which this text, marked by its code, is not edited in.
+    const place = { ...words, within: [5], withinBind: 2 };
     expect(await pickIn({ size: 'phone', double: true, deep: false, chain: [desc], bind, bindNth: 1, place })).toBe(true);
     expect(await get('viewport')).toBe(390);
     expect(await get('selection')).toEqual(ref);
@@ -321,12 +324,44 @@ describe.skipIf(!browserInstalled)('the canvas’s side of Compare sizes (#5380)
     await send(frame, 'rects', { viewport: { width: 390, height: 700, scrollY: 0 } });
     await expect.poll(() => sent('beginTextEdit')).toHaveLength(1);
     const [begun] = await sent('beginTextEdit');
-    expect(begun.payload).toMatchObject({ desc: bind, from: { nth: 1, place } });
+    expect(begun.payload).toMatchObject({ desc: bind });
+    expect(begun.payload.from).toEqual({ nth: 1, place: { ...words, nth: 2 } });
     expect(begun.payload.hit).toBeUndefined();
-    // At that width already: a double-click there begins at once.
+    // At that width already: a double-click there begins at once. Named with no word, it names none.
     expect(await pickIn({ size: 'phone', double: true, deep: false, chain: [desc], bind, bindNth: 0 })).toBe(true);
     await expect.poll(() => sent('beginTextEdit')).toHaveLength(2);
     expect((await sent('beginTextEdit'))[1].payload).toMatchObject({ desc: bind, from: { nth: 0 } });
+    expect((await sent('beginTextEdit'))[1].payload.from).toEqual({ nth: 0 });
+  });
+
+  it('begins no edit when the keyboard has moved on since the double-click was made', async () => {
+    await ready();
+    const { desc } = hero();
+    const bind = { ...desc, bind: 'heading' };
+    await send(frame, 'rects', { viewport: { width: 390, height: 700, scrollY: 0 } });
+    // A field took the keyboard after the double-click was made with it on the page: the edit leaves it there.
+    const moved = await page.evaluate(
+      ({ pick }) => {
+        const field = document.createElement('input');
+        field.id = 'moved-on';
+        document.body.append(field);
+        field.focus();
+        const taken = (globalThis as unknown as { comparePick(p: unknown): boolean }).comparePick({ ...pick, focus: document.body });
+        return { taken, still: document.activeElement === field };
+      },
+      { pick: { size: 'phone', double: true, deep: false, chain: [desc], bind } }
+    );
+    expect(moved).toEqual({ taken: true, still: true });
+    await settle();
+    expect(await sent('beginTextEdit')).toEqual([]);
+    // Made with the keyboard where it still is: the edit begins.
+    const kept = await page.evaluate(
+      ({ pick }) => (globalThis as unknown as { comparePick(p: unknown): boolean }).comparePick({ ...pick, focus: document.activeElement }),
+      { pick: { size: 'phone', double: true, deep: false, chain: [desc], bind } }
+    );
+    expect(kept).toBe(true);
+    await expect.poll(() => sent('beginTextEdit')).toHaveLength(1);
+    await page.evaluate(() => document.getElementById('moved-on')?.remove());
   });
 
   it('lets a double-click’s waiting edit go once another press comes, or the canvas never gets to that width', async () => {

@@ -49,14 +49,24 @@ function placeOf(p) {
   const { text, caret, char } = p;
   if (!Number.isInteger(caret) || caret < 0 || caret > text.length) return null;
   if (!Number.isInteger(char) || char < -1 || char >= text.length) return null;
-  return { text, caret, char };
+  return { text, caret, char, nth: Number.isInteger(p.nth) && p.nth >= 0 ? p.nth : 0 };
 }
 
-/** The first text node inside `el` holding exactly `text`. */
-function textNodeIn(el, text) {
-  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.nodeValue === text) return n;
-  return null;
+/** The text nodes inside `root` holding exactly `text`, in order. */
+function sameText(root, text) {
+  const found = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.nodeValue === text) found.push(n);
+  return found;
+}
+
+/** Which of the text nodes inside `root` holding the same words `node` is (-1: not inside it), for textNodeIn. */
+export const textNodeNth = (root, node) => (root && node ? sameText(root, node.nodeValue).indexOf(node) : -1);
+
+/** The `nth` text node inside `el` holding exactly `text`, or the first when it has fewer. */
+function textNodeIn(el, text, nth) {
+  const found = sameText(el, text);
+  return found[nth] || found[0] || null;
 }
 
 /**
@@ -125,7 +135,7 @@ function wordRange(el, node, at) {
  * it. The element's own text is what the edit goes back to (Escape) and was typed over. `from`: an edit asked for by a
  * double-click in another frame of the same page (Compare sizes, #5506), with no double-click of this page's to answer:
  * which copy of the text it was (`nth`, as findAll lists them), while that copy shows here, and the word to begin on,
- * named by its words as textAt names one (`place`).
+ * named by its words as textAt names one, with which of the text nodes holding those words it is in (`place`).
  */
 export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, keep, seed, selectAll, from) {
   // An answer to an older double-click leaves the newer one waiting for its own answer. A press (clickHit) is answered
@@ -234,10 +244,10 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
   // Focus alone would scroll the text under a sticky header: showEdited does the scrolling.
   el.focus({ preventScroll: true });
   let range;
-  // The word double-clicked in another frame of the page (Compare sizes, #5506): the same words here, where that frame's
-  // text first shows them.
+  // The word double-clicked in another frame of the page (Compare sizes, #5506): the same words here, in the same one
+  // of the text nodes that hold them (the first, where this text has fewer).
   const told = !hit && from ? placeOf(from.place) : null;
-  const placed = told ? textNodeIn(el, told.text) : null;
+  const placed = told ? textNodeIn(el, told.text, told.nth) : null;
   if (node && el.contains(node) && hit.click) {
     // A press puts the caret where it landed, as a click in any text does.
     range = document.createRange();

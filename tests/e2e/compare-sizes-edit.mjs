@@ -66,6 +66,42 @@ async function pointIn(size, selector, dx = 12) {
   const scale = box.width / inner.width;
   return { x: box.x + inner.x * scale, y: box.y + inner.y * scale };
 }
+/** Where, in the editor window, a size's page shows `word` in the first `selector` on it. */
+async function wordIn(size, selector, word) {
+  const box = await win.locator(`.size-compare-card[data-size="${size}"] iframe`).boundingBox();
+  const inner = await sizeFrame(size)
+    .locator(selector)
+    .first()
+    .evaluate((el, word) => {
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const i = n.nodeValue.indexOf(word);
+        if (i < 0) continue;
+        const r = document.createRange();
+        r.setStart(n, i);
+        r.setEnd(n, i + word.length);
+        const b = r.getBoundingClientRect();
+        return { x: b.x + b.width / 2, y: b.y + b.height / 2, width: innerWidth };
+      }
+      return null;
+    }, word);
+  assert.ok(inner, `${size} shows “${word}”`);
+  const scale = box.width / inner.width;
+  return { x: box.x + inner.x * scale, y: box.y + inner.y * scale };
+}
+/** The heading on the canvas, in every size and in the project, once each says `text`. */
+async function headingEverywhere(text, what) {
+  await eventually(() => assert.equal(savedHeading(), text, `${what}: saved`));
+  await eventually(
+    async () => assert.equal((await frame.locator(heading).first().innerText()).trim(), text, `${what}: on the canvas`),
+    20000
+  );
+  for (const size of SIZES)
+    await eventually(
+      async () => assert.equal((await sizeFrame(size).locator(heading).first().innerText()).trim(), text, `${what}: at ${size}`),
+      20000
+    );
+}
 
 step('open Compare sizes from Zoom’s menu: Desktop, Tablet and Phone beside the canvas');
 await openInspector(win);
@@ -90,8 +126,10 @@ for (const size of SIZES)
   );
 await win.screenshot({ path: join(SHOTS, 'compare-sizes-picked.png') });
 
-step('a double-click on the heading in Tablet edits it on the canvas at the tablet’s width, from the word pressed');
-const atTablet = await pointIn('tablet', heading);
+step('a double-click on a word of the heading in Tablet edits it on the canvas at the tablet’s width, from that word');
+const pressed = original.split(/\s+/)[1].replace(/\W+$/, '');
+assert.ok(pressed.length > 2, `the heading has a second word (${original})`);
+const atTablet = await wordIn('tablet', heading, pressed);
 await win.mouse.dblclick(atTablet.x, atTablet.y);
 await eventually(async () => assert.equal(await canvasWidth(), 834, 'the canvas is laid out at the tablet’s width'));
 await eventually(async () => assert.equal(await scopeRadio('Tablet').getAttribute('aria-checked'), 'true', 'Style edits Tablet'));
@@ -101,47 +139,43 @@ await eventually(async () =>
   assert.match((await canvasHeading.getAttribute('contenteditable')) ?? '', /^(true|plaintext-only)$/, 'the heading is being edited')
 );
 const word = await frame.locator('html').evaluate(() => getSelection().toString());
-assert.ok(word.length > 0 && original.split(/\s+/).some((w) => w.startsWith(word)), `the word pressed is selected (${word})`);
+assert.equal(word, pressed, 'the word pressed is selected, to type over');
 await win.screenshot({ path: join(SHOTS, 'compare-sizes-editing.png') });
-const typed = 'Rooms that work at every size';
-await win.keyboard.press(`${MOD}+a`);
-await win.keyboard.insertText(typed);
+// Typed over that word alone: the rest of the heading stays.
+const typed = original.replace(pressed, 'thoughtful');
+await win.keyboard.insertText('thoughtful');
 await win.keyboard.press('Enter');
-await eventually(() => assert.equal(savedHeading(), typed, 'the edit is saved'));
-for (const size of SIZES)
-  await eventually(
-    async () => assert.equal((await sizeFrame(size).locator(heading).first().innerText()).trim(), typed, `${size} shows the edit`),
-    20000
-  );
+await headingEverywhere(typed, 'the edit');
 await win.screenshot({ path: join(SHOTS, 'compare-sizes-edited.png') });
 
 step('Undo and Redo take the edit back and forth, on the canvas and in every size');
 await win.keyboard.press(`${MOD}+z`);
-await eventually(() => assert.equal(savedHeading(), original, 'Undo puts the heading back'));
-for (const size of SIZES)
-  await eventually(
-    async () => assert.equal((await sizeFrame(size).locator(heading).first().innerText()).trim(), original, `${size} shows it back`),
-    20000
-  );
+await headingEverywhere(original, 'Undo');
 await win.keyboard.press(`${MOD}+Shift+z`);
-await eventually(() => assert.equal(savedHeading(), typed, 'Redo makes the edit again'));
-for (const size of SIZES)
-  await eventually(
-    async () => assert.equal((await sizeFrame(size).locator(heading).first().innerText()).trim(), typed, `${size} shows it again`),
-    20000
-  );
+await headingEverywhere(typed, 'Redo');
 
 step('in Preview a press on a size picks nothing, and no size is marked as being edited');
 await sizeRadio('Desktop').click();
 await eventually(async () => assert.equal(await canvasWidth(), 1280));
+// Nothing selected: a selection made while previewing is the one Edit comes back with, so a press that picked in Preview
+// would show there.
+for (let i = 0; i < 3 && (await selected()); i++) {
+  await win.keyboard.press('Escape');
+  await new Promise((r) => setTimeout(r, 300));
+}
+await eventually(async () => assert.equal(await selected(), null, 'nothing is selected'));
+const editRadio = win.locator('.toolbar').getByRole('radio', { name: 'Edit', exact: true });
 await win.locator('.toolbar').getByRole('radio', { name: 'Preview', exact: true }).click();
 await eventually(async () => assert.deepEqual(await active(), []));
-const before = await selected();
-const inPreview = await pointIn('phone', heading, 40);
+// The hero's button: a press that picked in Preview would select it, or the hero, and show the phone's width.
+const inPreview = await pointIn('phone', `[data-so-ctx="page:${home.pageId}"][data-so-node="${home.hero}"] a`);
 await win.mouse.click(inPreview.x, inPreview.y);
 await new Promise((r) => setTimeout(r, 600));
 assert.equal(await canvasWidth(), 1280, 'the canvas keeps its width');
-assert.deepEqual(await selected(), before, 'the selection is as it was');
+await editRadio.click();
+await eventually(async () => assert.deepEqual(await active(), ['desktop']));
+await new Promise((r) => setTimeout(r, 300));
+assert.equal(await selected(), null, 'nothing was picked in Preview');
 
 assert.deepEqual(errors, [], 'no page errors');
 await app.close();
