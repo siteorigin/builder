@@ -101,7 +101,7 @@ export function backupSummary(status: BackupStatus): { tone: BackupTone; title: 
     return {
       tone: 'ok',
       title: 'Backed up to another disk.',
-      detail: `${autoLine(auto!)} A disk kept with this computer can be lost with it: a cloud drive’s folder keeps a copy elsewhere.`
+      detail: `${autoLine(auto!)} A disk kept with this computer, or another partition of its own drive, can be lost with it: a cloud drive’s folder keeps a copy elsewhere.`
     };
   }
   if (places.length)

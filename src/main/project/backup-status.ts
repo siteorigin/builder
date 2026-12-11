@@ -184,7 +184,7 @@ async function packedSize(common: string): Promise<number> {
 /**
  * Whether the remote `remote` holds this project, as far as this repository knows: one of its remote-tracking branches
  * (what was last pushed to or fetched from it, its default first) has, at the project's path, a manifest with this
- * project's ID and the site's document beside it. Nothing is asked of the remote itself.
+ * project's ID and every document opening it needs beside it. Nothing is asked of the remote itself.
  */
 async function remoteHolds(place: GitPlace, remote: string, path: string, projectId: string): Promise<boolean> {
   // Objects read once for every branch looked at.
@@ -206,11 +206,21 @@ async function remoteHolds(place: GitPlace, remote: string, path: string, projec
       continue;
     }
     if (id !== projectId) continue;
-    const site = await git.readBlob({ ...opts, oid, filepath: at('siteorigin/site.json') }).catch(() => null);
-    if (site) return true;
+    // Every document opening the project needs (documents.ts, readProject), not a partial commit of a few.
+    let whole = true;
+    for (const doc of NEEDED_DOCUMENTS) {
+      if (!(await git.readBlob({ ...opts, oid, filepath: at(doc) }).catch(() => null))) {
+        whole = false;
+        break;
+      }
+    }
+    if (whole) return true;
   }
   return false;
 }
+
+/** The documents a project can't open without (readProject): a remote that lacks one holds no editable project. */
+const NEEDED_DOCUMENTS = ['siteorigin/site.json', 'siteorigin/tokens.json', 'siteorigin/assets.json'];
 
 /**
  * The host of a remote elsewhere that holds the project, or null: the Git repository the project's folder is in has a

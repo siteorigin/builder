@@ -25,7 +25,7 @@ import { zipDirectory } from '../zip';
 import { extractEntries, isLocalState, readProjectZip } from '../unzip';
 import { coreValidation } from '../../pipeline/validate';
 import { readProject } from './documents';
-import { atomicWrite, syncDir } from './fsutil';
+import { atomicWrite, safeJoin, syncDir } from './fsutil';
 import { FATAL_CODES } from './session-shared';
 
 /** One backup this computer wrote and recorded: the folder it went to, its name there, its size and its SHA-256. */
@@ -33,6 +33,8 @@ export interface BackupFile {
   folder: string;
   name: string;
   size: number;
+  /** Its modification time as written: a backup changed in place since (same size) isn't counted. */
+  mtime: number;
   sha256: string;
   at: number;
 }
@@ -161,7 +163,22 @@ async function checkOpens(dir: string): Promise<void> {
       parsed = undefined;
     }
     const files = (parsed as { files?: unknown } | null)?.files;
-    if (parsed !== null && (typeof parsed !== 'object' || !files || typeof files !== 'object' || Array.isArray(files)))
+    const usable =
+      parsed === null ||
+      (typeof parsed === 'object' &&
+        !!files &&
+        typeof files === 'object' &&
+        !Array.isArray(files) &&
+        // Each a file in the project, as generating the website reads them.
+        Object.keys(files).every((path) => {
+          try {
+            safeJoin(dir, path);
+            return true;
+          } catch {
+            return false;
+          }
+        }));
+    if (!usable)
       throw new Error(
         'siteorigin/generated-manifest.json is damaged, so the backup wouldn’t open. Open Project health to repair the project.'
       );
@@ -257,7 +274,7 @@ export async function writeBackup(opts: {
       () => false
     );
     const st = await fs.stat(final);
-    return { folder, name, size: st.size, sha256: digest, at: Date.now(), synced };
+    return { folder, name, size: st.size, mtime: st.mtimeMs, sha256: digest, at: Date.now(), synced };
   } finally {
     await fs.rm(staging, { recursive: true, force: true }).catch(() => undefined);
   }
@@ -332,14 +349,26 @@ export class BackupStore {
   constructor(private readonly file: () => string) {}
 
   private load(): Promise<Record<string, BackupRecord>> {
-    this.cache ??= fs
-      .readFile(this.file(), 'utf8')
-      .then((text) => {
-        const parsed = JSON.parse(text) as { projects?: unknown };
+    this.cache ??= fs.readFile(this.file(), 'utf8').then(
+      (text) => {
+        let parsed: { projects?: unknown } | null = null;
+        try {
+          parsed = JSON.parse(text) as { projects?: unknown };
+        } catch {
+          // Damaged: read as no records, as a missing file is.
+        }
         const projects = parsed && typeof parsed.projects === 'object' && parsed.projects ? parsed.projects : {};
         return Object.fromEntries(Object.entries(projects).filter(([, r]) => validRecord(r))) as Record<string, BackupRecord>;
-      })
-      .catch(() => ({}));
+      },
+      (e: NodeJS.ErrnoException) => {
+        // None there (no such file, or a file where a folder of its path would be): no records yet.
+        if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return {};
+        // Couldn't be read now: read again next time, never taken as no records (writing those would lose every
+        // other project's).
+        this.cache = null;
+        throw e;
+      }
+    );
     return this.cache;
   }
 
@@ -392,6 +421,7 @@ function validRecord(r: unknown): r is BackupRecord {
         typeof f.folder === 'string' &&
         typeof f.name === 'string' &&
         typeof f.size === 'number' &&
+        typeof f.mtime === 'number' &&
         typeof f.sha256 === 'string' &&
         typeof f.at === 'number'
     )

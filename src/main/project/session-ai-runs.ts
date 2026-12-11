@@ -323,12 +323,13 @@ export function writeRunFiles(
 ): Promise<{ ok: true } | { ok: false; message: string; conflict?: string; written?: string[] }> {
   // Files besides the documents changed, which no 'changed' event tells: the project's automatic backup follows them
   // (#5514). Said when some were written, and when it stopped part way.
-  const told = <T extends { ok: boolean; written?: string[] }>(r: T): T => {
+  type Written = { ok: true } | { ok: false; message: string; conflict?: string; written?: string[] };
+  const told = (r: Written): Written => {
     if (r.ok || r.written?.length) session.emit('run-files-written');
     return r;
   };
   return session
-    .serialize(async () => {
+    .serialize(async (): Promise<Written> => {
       const run = session.activeRun;
       if (!run || run.id !== runId) return { ok: false, message: 'That AI request is no longer running.' };
       if (session.unsettled) return { ok: false, message: UNSETTLED };

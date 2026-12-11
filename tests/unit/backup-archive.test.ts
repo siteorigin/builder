@@ -77,6 +77,7 @@ describe('a backup ZIP file', () => {
       folder,
       name,
       size: statSync(join(folder, name)).size,
+      mtime: statSync(join(folder, name)).mtimeMs,
       sha256: digest(join(folder, name)),
       at: expect.any(Number),
       synced: true
@@ -139,53 +140,16 @@ describe('a backup ZIP file', () => {
   it('is not kept when the generated files’ manifest isn’t one, though it parses', async () => {
     const project = await makeProject();
     const folder = temp('folder');
-    for (const [i, text] of ['{}', '{"generator":"x","files":[]}', '{"generator":"x","files":"x"}', '[]'].entries()) {
-      writeFileSync(join(project, 'siteorigin', 'generated-manifest.json'), text);
-      await expect(writeBackup({ folder, name: `x${i}.zip`, scratch: temp('scratch'), capture: capture(project) })).rejects.toThrow(
-        /generated-manifest\.json is damaged/
-      );
-    }
-    // Empty, opening starts from none: kept.
-    writeFileSync(join(project, 'siteorigin', 'generated-manifest.json'), '');
-    await expect(writeBackup({ folder, name: 'y.zip', scratch: temp('scratch'), capture: capture(project) })).resolves.toMatchObject({
-      name: 'y.zip'
-    });
-  });
-
-  it('is not kept when its documents stop the project opening, though each reads', async () => {
-    const project = await makeProject();
-    const folder = temp('folder');
-    // The site names a home page there is no document for.
-    const site = JSON.parse(readFileSync(join(project, 'siteorigin', 'site.json'), 'utf8'));
-    site.homePageId = 'no-such-page';
-    writeFileSync(join(project, 'siteorigin', 'site.json'), JSON.stringify(site));
-    await expect(writeBackup({ folder, name: 'x.zip', scratch: temp('scratch'), capture: capture(project) })).rejects.toThrow(
-      /inconsistent, so the backup wouldn’t open/
-    );
-    expect(readdirSync(folder)).toEqual([]);
-  });
-
-  it('is not written once the folder is found unfit just before', async () => {
-    const project = await makeProject();
-    const folder = temp('folder');
-    await expect(
-      writeBackup({
-        folder,
-        name: 'x.zip',
-        scratch: temp('scratch'),
-        capture: capture(project),
-        beforeWrite: async () => {
-          throw new Error('Choose a folder outside the project.');
-        }
-      })
-    ).rejects.toThrow('Choose a folder outside the project.');
-    expect(readdirSync(folder)).toEqual([]);
-  });
-
-  it('is not kept when the generated files’ manifest isn’t one, though it parses', async () => {
-    const project = await makeProject();
-    const folder = temp('folder');
-    for (const [i, text] of ['{}', '{"generator":"x","files":[]}', '{"generator":"x","files":"x"}', '[]'].entries()) {
+    const damaged = [
+      '{}',
+      '{"generator":"x","files":[]}',
+      '{"generator":"x","files":"x"}',
+      '[]',
+      // A generated file outside the project, which generating the website refuses.
+      '{"generator":"x","files":{"../outside.svelte":"abc"}}',
+      '{"generator":"x","files":{"/etc/hosts":"abc"}}'
+    ];
+    for (const [i, text] of damaged.entries()) {
       writeFileSync(join(project, 'siteorigin', 'generated-manifest.json'), text);
       await expect(writeBackup({ folder, name: `x${i}.zip`, scratch: temp('scratch'), capture: capture(project) })).rejects.toThrow(
         /generated-manifest\.json is damaged/
@@ -281,7 +245,8 @@ describe('a backup ZIP file', () => {
 describe('keeping the number of backups set', () => {
   const put = (folder: string, name: string, at: number, body = name) => {
     writeFileSync(join(folder, name), body);
-    return { folder, name, size: statSync(join(folder, name)).size, sha256: digest(join(folder, name)), at };
+    const st = statSync(join(folder, name));
+    return { folder, name, size: st.size, mtime: st.mtimeMs, sha256: digest(join(folder, name)), at };
   };
 
   it('removes the oldest of this app’s backups in the folder, and nothing else', async () => {
@@ -359,7 +324,7 @@ describe('keeping the number of backups set', () => {
       failure: null,
       pruneProblem: null,
       pending: true,
-      files: [{ folder: '/Volumes/Backup', name: 'a.zip', size: 1, sha256: 'ab', at: 1 }]
+      files: [{ folder: '/Volumes/Backup', name: 'a.zip', size: 1, mtime: 1, sha256: 'ab', at: 1 }]
     };
     await store.update(key, () => record);
     // A copy of the project elsewhere, or another project in the same folder, is another record.
@@ -382,7 +347,8 @@ describe('keeping the number of backups set', () => {
     for (const bad of [
       { ...record, folder: 3 },
       { ...record, pending: 'yes' },
-      { ...record, files: [{ ...record.files[0], sha256: undefined }] }
+      { ...record, files: [{ ...record.files[0], sha256: undefined }] },
+      { ...record, files: [{ ...record.files[0], mtime: undefined }] }
     ]) {
       writeFileSync(file, JSON.stringify({ projects: { [key]: bad } }));
       expect(await new BackupStore(() => file).get(key)).toBeNull();
@@ -390,43 +356,32 @@ describe('keeping the number of backups set', () => {
   });
 });
 
-describe('a copy the project changed during', () => {
-  const { changedDuringCopy } = await_import();
-  function await_import() {
-    return {
-      changedDuringCopy: (...a: Parameters<typeof import('../../src/main/project/backup-archive').changedDuringCopy>) =>
-        mod().then((m) => m.changedDuringCopy(...a))
-    };
-  }
-  const mod = () => import('../../src/main/project/backup-archive');
-
-  it('is told by any file or folder of the copy written, removed or added to since it began', async () => {
-    const source = temp('source');
-    mkdirSync(join(source, 'siteorigin', 'pages'), { recursive: true });
-    writeFileSync(join(source, 'siteorigin', 'site.json'), '{}');
-    writeFileSync(join(source, 'siteorigin', 'pages', 'home.json'), '{}');
-    const copy = temp('copy');
-    copyProjectTree(source, copy);
-    const before = Date.now() - 60_000;
-    const since = Date.now() + 60_000;
-    // Nothing written since the copy began.
-    expect(await changedDuringCopy(source, copy, since)).toBe(false);
-    // Written since (any time after the copy began).
-    expect(await changedDuringCopy(source, copy, before)).toBe(true);
-    // Removed since.
-    rmSync(join(source, 'siteorigin', 'pages', 'home.json'));
-    expect(await changedDuringCopy(source, copy, since)).toBe(true);
+describe('the records of every project’s backups', () => {
+  it('are never taken as none when their file couldn’t be read, so no change writes over the others', async () => {
+    const dir = temp('store');
+    const file = join(dir, 'project-backups.json');
+    const record = (folder: string) => ({
+      folder,
+      intervalHours: 24,
+      keep: 7,
+      lastAt: null,
+      failure: null,
+      pruneProblem: null,
+      pending: false,
+      files: []
+    });
+    // Unreadable for now (a folder where the file is).
+    mkdirSync(file);
+    const store = new BackupStore(() => file);
+    await expect(store.get('a')).rejects.toThrow();
+    // Readable again, with another project's record in it.
+    rmSync(file, { recursive: true });
+    writeFileSync(file, JSON.stringify({ projects: { a: record('/Volumes/A') } }));
+    await store.update('b', () => record('/Volumes/B'), { asked: true });
+    expect(await new BackupStore(() => file).get('a')).toEqual(record('/Volumes/A'));
+    expect(await new BackupStore(() => file).get('b')).toEqual(record('/Volumes/B'));
   });
 });
-
-function copyProjectTree(from: string, to: string) {
-  for (const e of readdirSync(from, { withFileTypes: true })) {
-    if (e.isDirectory()) {
-      mkdirSync(join(to, e.name));
-      copyProjectTree(join(from, e.name), join(to, e.name));
-    } else writeFileSync(join(to, e.name), readFileSync(join(from, e.name)));
-  }
-}
 
 describe('a copy the project changed during', () => {
   it('is told by any file or folder of the copy written, removed or added to since it began', async () => {

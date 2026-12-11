@@ -276,9 +276,14 @@ export class ProjectBackups {
     const o = this.writable(opening);
     if (typeof o === 'string') return { ok: false, message: o };
     if (!isBackupInterval(intervalHours) || !isBackupKeep(keep)) return { ok: false, message: 'That schedule can’t be used.' };
-    const next = await this.deps.store.update(o.key, (r) => (r && r.folder !== null ? { ...r, intervalHours, keep } : r), {
-      asked: true
-    });
+    let next: BackupRecord | null;
+    try {
+      next = await this.deps.store.update(o.key, (r) => (r && r.folder !== null ? { ...r, intervalHours, keep } : r), {
+        asked: true
+      });
+    } catch (e) {
+      return { ok: false, message: e instanceof Error ? e.message : String(e) };
+    }
     if (!next || next.folder === null) return { ok: false, message: 'Automatic backups are not set up for this project.' };
     if (this.current === o) {
       o.record = next;
@@ -293,11 +298,16 @@ export class ProjectBackups {
     const o = this.writable(opening);
     if (typeof o === 'string') return { ok: false, message: o };
     this.stop(o);
-    const next = await this.deps.store.update(
-      o.key,
-      (r) => (r ? { ...r, folder: null, lastAt: null, failure: null, pruneProblem: null } : r),
-      { asked: true }
-    );
+    let next: BackupRecord | null;
+    try {
+      next = await this.deps.store.update(o.key, (r) => (r ? { ...r, folder: null, lastAt: null, failure: null, pruneProblem: null } : r), {
+        asked: true
+      });
+    } catch (e) {
+      // Still on: planned again as it was.
+      if (this.current === o) await this.refresh(o);
+      return { ok: false, message: e instanceof Error ? e.message : String(e) };
+    }
     if (this.current === o) {
       o.record = next;
       await this.refresh(o);
@@ -362,11 +372,11 @@ export class ProjectBackups {
     return true;
   }
 
-  /** Look at the backup folder again a while from now, and every while after, while it is the folder. */
+  /** Look again a while from now, and every while after, at what is kept off this computer: Git, sync and the folder. */
   private planRecheck(o: Opening): void {
     if (o.recheck) clearTimeout(o.recheck);
     o.recheck = null;
-    if (this.current !== o || !o.record?.folder) return;
+    if (this.current !== o) return;
     o.recheck = setTimeout(() => {
       o.recheck = null;
       void this.recount(o);
@@ -374,15 +384,19 @@ export class ProjectBackups {
     o.recheck.unref?.();
   }
 
-  /** How many backups the folder holds now, and whether it is the drive it was: said if either changed. */
+  /** The copies off this computer, and how many backups the folder holds on which drive, again: said if any changed. */
   private async recount(o: Opening): Promise<void> {
     if (this.current !== o) return;
-    const was = { present: o.present, record: o.record, ...o.folder };
-    if (!o.running && (await this.look(o))) {
-      const moved =
-        was.present !== o.present || was.record !== o.record || was.provider !== o.folder.provider || was.sameDisk !== o.folder.sameDisk;
-      if (moved) this.deps.broadcast();
-    }
+    const copies = await this.deps.copies(o.session.dir).catch(() => o.copies);
+    if (this.current !== o) return;
+    const was = { present: o.present, record: o.record, copies: JSON.stringify(o.copies), ...o.folder };
+    o.copies = copies;
+    const looked = !o.running && (await this.look(o));
+    const moved =
+      was.copies !== JSON.stringify(o.copies) ||
+      (looked &&
+        (was.present !== o.present || was.record !== o.record || was.provider !== o.folder.provider || was.sameDisk !== o.folder.sameDisk));
+    if (moved) this.deps.broadcast();
     this.planRecheck(o);
   }
 
@@ -464,16 +478,19 @@ export class ProjectBackups {
       const { synced, ...file } = await this.write(o, folder, abort.signal, outside, asked ? 3 : 1);
       // In the folder now: recorded as this project's even if it closed or its backups were changed meanwhile, so it is
       // counted and pruned with the other backups in that folder.
-      const added = await this.deps.store.update(o.key, (x) =>
-        x
-          ? {
-              ...x,
-              files: [...x.files, file],
-              // Owed still if saved meanwhile; an opening closed since leaves it as recorded, for the next to decide.
-              ...(ours(x) ? { lastAt: file.at, failure: null, pending: this.current === o ? o.pending : x.pending } : {})
-            }
-          : x
-      );
+      const added = await this.deps.store
+        .update(o.key, (x) =>
+          x
+            ? {
+                ...x,
+                files: [...x.files, file],
+                // Owed still if saved meanwhile; an opening closed since leaves it as recorded, for the next to decide.
+                ...(ours(x) ? { lastAt: file.at, failure: null, pending: this.current === o ? o.pending : x.pending } : {})
+              }
+            : x
+        )
+        // Taken in this app run whether or not it could be written (BackupStore.update), so it isn't made again.
+        .catch(() => this.deps.store.get(o.key));
       recorded = true;
       // Older backups go only once this one's name is known to last (its folder synced); kept, they are said to be.
       if (ours(added) && !abort.signal.aborted && !synced)
@@ -530,12 +547,15 @@ export class ProjectBackups {
   }
 }
 
-/** How many of the backups recorded in `folder` are there now, as they were written (by size). */
+/**
+ * How many of the backups recorded in `folder` are there now, as they were written: the same size and modification
+ * time, so one changed in place since isn't counted. (Reading each in whole, every look, would cost too much.)
+ */
 async function countPresent(r: BackupRecord, folder: string): Promise<number> {
   let n = 0;
   for (const f of filesIn(r, folder)) {
     const st = await fs.lstat(join(folder, f.name)).catch(() => null);
-    if (st?.isFile() && st.size === f.size) n++;
+    if (st?.isFile() && st.size === f.size && st.mtimeMs === f.mtime) n++;
   }
   return n;
 }

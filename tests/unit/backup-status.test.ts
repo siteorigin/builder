@@ -43,7 +43,7 @@ const author = { name: 'Test', email: 'test@example.com' };
 async function repoWith(
   repo: string,
   project: string,
-  opts: { url?: string; tracked?: boolean; pushed?: boolean; remote?: string; pushedId?: string; pushedSite?: boolean }
+  opts: { url?: string; tracked?: boolean; pushed?: boolean; remote?: string; pushedId?: string; pushedDocs?: string[] }
 ) {
   await git.init({ fs, dir: repo, defaultBranch: 'main' });
   writeProject(project);
@@ -55,7 +55,7 @@ async function repoWith(
   if (opts.pushedId) writeFileSync(join(project, 'siteorigin.project.json'), JSON.stringify({ projectId: opts.pushedId }));
   if (opts.tracked !== false) {
     await git.add({ fs, dir: repo, filepath: at('siteorigin.project.json') });
-    if (opts.pushedSite !== false) await git.add({ fs, dir: repo, filepath: at('siteorigin/site.json') });
+    for (const doc of opts.pushedDocs ?? DOCUMENTS) await git.add({ fs, dir: repo, filepath: at(`siteorigin/${doc}`) });
   }
   const oid = await git.commit({ fs, dir: repo, message: 'first', author });
   if (opts.pushedId) writeProject(project);
@@ -64,11 +64,14 @@ async function repoWith(
   if (opts.pushed !== false) await git.writeRef({ fs, dir: repo, ref: `refs/remotes/${remote}/main`, value: oid, force: true });
 }
 
-/** A project's manifest and site document at `dir`, as this computer has it. */
+/** The documents a project can't open without. */
+const DOCUMENTS = ['site.json', 'tokens.json', 'assets.json'];
+
+/** A project's manifest and documents at `dir`, as this computer has it. */
 function writeProject(dir: string) {
   mkdir(dir, 'siteorigin');
   writeFileSync(join(dir, 'siteorigin.project.json'), JSON.stringify({ projectId: 'p-storefront' }));
-  writeFileSync(join(dir, 'siteorigin', 'site.json'), '{}');
+  for (const doc of DOCUMENTS) writeFileSync(join(dir, 'siteorigin', doc), '{}');
 }
 
 describe('a Git remote elsewhere', () => {
@@ -144,13 +147,20 @@ describe('a Git remote elsewhere', () => {
     expect(await gitRemoteHost(project)).toBeNull();
   });
 
-  it('holds nothing when what the remote has at the path is another project, or a manifest alone', async () => {
+  it('holds nothing when what the remote has at the path is another project, a manifest alone, or part of the project', async () => {
     const other = temp();
     await repoWith(other, join(other, 'site'), { url: 'https://github.com/acme/site.git', pushedId: 'p-someone-else' });
     expect(await gitRemoteHost(join(other, 'site'))).toBeNull();
     const bare = temp();
-    await repoWith(bare, join(bare, 'site'), { url: 'https://github.com/acme/site.git', pushedSite: false });
+    await repoWith(bare, join(bare, 'site'), { url: 'https://github.com/acme/site.git', pushedDocs: [] });
     expect(await gitRemoteHost(join(bare, 'site'))).toBeNull();
+    // A first commit of some of its documents: a checkout of it wouldn't open.
+    for (const missing of DOCUMENTS) {
+      const part = temp();
+      const docs = DOCUMENTS.filter((d) => d !== missing);
+      await repoWith(part, join(part, 'site'), { url: 'https://github.com/acme/site.git', pushedDocs: docs });
+      expect(await gitRemoteHost(join(part, 'site')), missing).toBeNull();
+    }
   });
 
   it('holds nothing from a remote never pushed to nor fetched from', async () => {
@@ -299,7 +309,7 @@ describe('what the status says', () => {
     // Another disk is said as one: a disk kept with this computer can be lost with it.
     const off = backupSummary(status({ automatic: auto() }));
     expect(off).toMatchObject({ tone: 'ok', title: 'Backed up to another disk.' });
-    expect(off.detail).toContain('A disk kept with this computer can be lost with it');
+    expect(off.detail).toContain('A disk kept with this computer, or another partition of its own drive, can be lost with it');
     expect(backupSummary(status({ automatic: auto({ provider: 'Dropbox' }) })).title).toBe('Backed up off this computer.');
     // With another copy off this computer as well, that is what is said first.
     expect(backupSummary(status({ automatic: auto(), copies: [{ kind: 'git', host: 'github.com' }] })).title).toBe(

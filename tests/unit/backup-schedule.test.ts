@@ -4,7 +4,7 @@
  * making one; never two at once; a failure said and tried again later without stopping anything; and nothing more once
  * the project closes.
  */
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -22,7 +22,7 @@ const archive = vi.hoisted(() => ({
 
 vi.mock('../../src/main/project/backup-archive', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/main/project/backup-archive')>();
-  const { writeFileSync: write, rmSync: rm } = await import('node:fs');
+  const { writeFileSync: write, rmSync: rm, statSync: stat } = await import('node:fs');
   const { join: at } = await import('node:path');
   return {
     ...real,
@@ -35,7 +35,8 @@ vi.mock('../../src/main/project/backup-archive', async (importOriginal) => {
       });
       if (!archive.landsAfterAbort) opts.signal?.throwIfAborted();
       write(at(opts.folder, opts.name), 'zip');
-      return { folder: opts.folder, name: opts.name, size: 3, sha256: 'x', at: Date.now(), synced: archive.synced };
+      const mtime = stat(at(opts.folder, opts.name)).mtimeMs;
+      return { folder: opts.folder, name: opts.name, size: 3, mtime, sha256: 'x', at: Date.now(), synced: archive.synced };
     },
     pruneBackups: async (folder: string, files: Array<{ folder: string; name: string; at: number }>, keep: number) => {
       const here = files.filter((f) => f.folder === folder).sort((a, b) => a.at - b.at);
@@ -79,6 +80,7 @@ function setUp(
     readOnly?: boolean;
     capture?: () => Promise<void>;
     folderFacts?: () => Promise<{ provider: string | null; sameDisk: boolean | null }>;
+    copies?: () => Promise<Array<{ kind: 'git'; host: string } | { kind: 'synced'; provider: string }>>;
   } = {}
 ) {
   const project = temp();
@@ -99,12 +101,13 @@ function setUp(
       waitReason: over.waitReason ?? (() => null),
       capture: over.capture ?? (async () => undefined),
       broadcast: () => void broadcasts++,
-      copies: async () => [],
+      copies: over.copies ?? (async () => []),
       folderFacts: over.folderFacts ?? (async () => ({ provider: null, sameDisk: false }))
     });
   const t = {
     project,
     folder,
+    storeFile,
     session,
     backups: make(),
     record: () => new BackupStore(() => storeFile).get(`p1\n${project}`),
@@ -613,6 +616,53 @@ describe('automatic backups', () => {
     await settle();
     expect(t.backups.status(t.session)!.automatic!.count).toBe(0);
     expect(t.broadcasts()).toBeGreaterThan(told);
+  });
+
+  it('stop counting a backup changed in place, though its size is the same', async () => {
+    const t = setUp();
+    await t.backups.attach(t.session, 'o1');
+    await t.backups.setFolder('o1', t.folder);
+    expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
+    const file = join(t.folder, archive.writes[0]!.name);
+    writeFileSync(file, 'ZIP');
+    utimesSync(file, new Date(2020, 0, 1), new Date(2020, 0, 1));
+    await vi.advanceTimersByTimeAsync(BACKUP_RECHECK_MS);
+    await settle();
+    expect(t.backups.status(t.session)!.automatic!.count).toBe(0);
+  });
+
+  it('look again at the copies kept off this computer, with no backup folder', async () => {
+    let copies: Array<{ kind: 'git'; host: string }> = [{ kind: 'git', host: 'github.com' }];
+    const t = setUp({ copies: async () => copies });
+    await t.backups.attach(t.session, 'o1');
+    await settle();
+    expect(t.backups.status(t.session)!.copies).toEqual([{ kind: 'git', host: 'github.com' }]);
+    // The branch holding it is gone from the remote since.
+    copies = [];
+    const told = t.broadcasts();
+    await vi.advanceTimersByTimeAsync(BACKUP_RECHECK_MS);
+    await settle();
+    expect(t.backups.status(t.session)!.copies).toEqual([]);
+    expect(t.broadcasts()).toBeGreaterThan(told);
+  });
+
+  it('make no more backups for one whose record couldn’t be written', async () => {
+    const t = setUp();
+    await t.backups.attach(t.session, 'o1');
+    await t.backups.setFolder('o1', t.folder);
+    expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
+    // The records can't be written from here on: a folder where their file was.
+    rmSync(t.storeFile);
+    mkdirSync(join(t.storeFile, 'in-the-way'), { recursive: true });
+    t.backups.changed(t.session);
+    await vi.advanceTimersByTimeAsync(24 * HOUR + BACKUP_SETTLE_MS);
+    await settle();
+    expect(archive.writes).toHaveLength(2);
+    expect(t.backups.status(t.session)!.automatic!.count).toBe(2);
+    // Not saved since: nothing more is made, however long.
+    await vi.advanceTimersByTimeAsync(3 * 24 * HOUR);
+    await settle();
+    expect(archive.writes).toHaveLength(2);
   });
 
   it('tell a project opened again while a backup of the opening before was failing that one is owed', async () => {
