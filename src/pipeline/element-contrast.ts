@@ -10,6 +10,7 @@ import type {
   StyleValue,
   TokenDef
 } from '@shared/types';
+import { RESPONSIVE_SCOPES, SCREEN_SIZES, scopeAppliesAt, type ScreenSize } from '@shared/responsive-scopes';
 import { linkedPresets, presetRules } from '@shared/element-presets';
 import { TEXT_TAGS, conditionRef, isBinding, isStateRef, parseStyleScopeKey, repeatProp, slotChildren, slotFallback } from '@shared/types';
 import {
@@ -98,8 +99,8 @@ import { itemHeadingFor } from '@shared/item-heading';
  * - Text this size needs 4.5:1; text that may be large (a heading, or a size that reaches 24px, or 18.66px bold) 3:1.
  */
 
-type Size = 'phone' | 'tablet' | 'desktop';
-const SIZES: readonly Size[] = ['phone', 'tablet', 'desktop'];
+type Size = ScreenSize;
+const SIZES: readonly Size[] = SCREEN_SIZES;
 /** The minimum for large text (WCAG 2.2 AA, 1.4.3). */
 const LARGE_TEXT_CONTRAST = 3;
 const WHITE: Rgba = { r: 255, g: 255, b: 255, a: 1 };
@@ -191,7 +192,7 @@ const READ_PROPS = new Set([
 /** Custom CSS that may paint text, or what is behind it, or change its size. */
 const PAINT_CSS =
   /^(color|-webkit-text-fill-color|background(-[a-z-]+)?|opacity|filter|backdrop-filter|-webkit-backdrop-filter|mix-blend-mode|box-shadow|font(-size|-weight)?|display|visibility|content-visibility|position|inset|top|bottom|left|right|transform|translate|rotate|scale|margin(-[a-z-]+)?)$/;
-/** The resting rules: what shows before any hover, focus or press. */
+const RESTING = RESPONSIVE_SCOPES;
 const RESTING = ['base', 'phone', 'tablet', 'desktop'] as const;
 
 /** The most CSS pixels a size can be: a length, or the upper end of a clamp(); null for one this can't read. */
@@ -474,7 +475,7 @@ function quote(n: TextView, kind: () => string): string {
   return `the text “${words.length > 40 ? `${words.slice(0, 40).trimEnd()}…` : words}”`;
 }
 
-const SIZE_WORDS: Record<Size, string> = { phone: 'phones', tablet: 'tablets', desktop: 'desktops' };
+const SIZE_WORDS: Record<Size, string> = { phone: 'phones', tablet: 'tablets', desktop: 'desktops', wide: 'wide screens' };
 const sizesText = (sizes: Size[]) => (sizes.length === SIZES.length ? '' : `on ${sizes.map((s) => SIZE_WORDS[s]).join(' and ')}`);
 
 /**
@@ -896,7 +897,8 @@ function treeContrast(
           typeof css === 'string' &&
           parseCustomCss(css).decls.some((d) => PAINT_CSS.test(d.slice(0, d.indexOf(':')).trim().toLowerCase()))
         )
-          for (const size of parsed.scope === 'base' || !resting ? SIZES : [parsed.scope as Size]) custom.add(size);
+          for (const size of parsed.scope === 'base' || !resting ? SIZES : SIZES.filter((z) => scopeAppliesAt(parsed.scope as Size, z)))
+            custom.add(size);
       }
     }
     const won = cascadeStyles(layers);

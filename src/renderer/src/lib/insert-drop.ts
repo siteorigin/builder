@@ -4,6 +4,7 @@
  * between the page's sections; elements (and components made from one) go into a container or a placed component's
  * slot, or between sections in a new Section of their own.
  */
+import { RESPONSIVE_SCOPES } from '@shared/responsive-scopes';
 import type { EditOperation } from '@shared/ops';
 import type { GraphNode, OwnerRef, ProjectState, ResponsiveScope, ResponsiveStyles } from '@shared/types';
 import { CONTAINER_SCOPES } from '@shared/types';
@@ -379,7 +380,7 @@ export function incomingOrder(state: ProjectState, spec: InsertSpec): number | n
   // An Order for a width of the container around it changes with where it lands: not known either.
   if (sources.some((styles) => CONTAINER_SCOPES.some((scope) => styles[scope] && Object.hasOwn(styles[scope]!, 'order')))) return null;
   const base = at('base') ?? 0;
-  const sizes = (['base', 'phone', 'tablet', 'desktop'] as const).map((scope) => Number(at(scope) ?? base));
+  const sizes = RESPONSIVE_SCOPES.map((scope) => Number(at(scope) ?? base));
   // One Order at every size is that Order; one that changes with the size is not known.
   return sizes.every((n) => Number.isSafeInteger(n) && n === sizes[0]) ? sizes[0] : null;
 }

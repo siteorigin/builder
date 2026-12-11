@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type RefObject } from 'react';
+import { WideMonitor } from '../components/WideMonitor';
 import { Crosshair, Monitor, Smartphone, Tablet } from 'lucide-react';
 import type { ElementRef, ResponsiveScope, ResponsiveStyles, StyleScope, StyleValue } from '@shared/types';
 import { isContainerScope } from '@shared/types';
@@ -21,8 +22,8 @@ import { Tooltip } from '../components/Tooltip';
 import { useStore } from '../store';
 
 type Size = Exclude<ResponsiveScope, 'base'>;
-const SIZE_NAME: Record<Size, string> = { phone: 'phone', tablet: 'tablet', desktop: 'desktop' };
-const SIZE_ICON: Record<Size, typeof Monitor> = { phone: Smartphone, tablet: Tablet, desktop: Monitor };
+const SIZE_NAME: Record<Size, string> = { phone: 'phone', tablet: 'tablet', desktop: 'desktop', wide: 'wide screen' };
+const SIZE_ICON: Record<Size, typeof Monitor> = { phone: Smartphone, tablet: Tablet, desktop: Monitor, wide: WideMonitor };
 
 /** The picture a focal point is chosen on, and the rules under the element's own styles. */
 export interface FocusImage {

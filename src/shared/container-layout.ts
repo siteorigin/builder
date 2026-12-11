@@ -10,6 +10,7 @@
  * width, items wrapping onto a second row on desktops, a design's looks styling it) is offered the switch alone, since a
  * column added or removed there could land anywhere.
  */
+import { RESPONSIVE_SCOPES, responsiveScopesAt } from './responsive-scopes';
 import type { EditOperation } from '@shared/ops';
 import type {
   ComponentDefinition,
@@ -53,8 +54,9 @@ export interface LayoutOffers {
   } | null;
 }
 
+/** The sizes that lay a grid's columns side by side: tablet and desktop, whose rules reach wide screens too. */
 type Wide = 'tablet' | 'desktop';
-const RESTING = ['base', 'phone', 'tablet', 'desktop', ...CONTAINER_SCOPES] as const;
+const RESTING = [...RESPONSIVE_SCOPES, ...CONTAINER_SCOPES] as const;
 const WIDE: Wide[] = ['tablet', 'desktop'];
 /** A grid's own track settings, which mean nothing to a Stack or Row. */
 const GRID_TRACK_PROPS = [
@@ -93,9 +95,9 @@ const count = (v: StyleValue | undefined): number | null => {
   return Number.isInteger(n) && n >= 1 ? n : null;
 };
 
-/** What `prop` is at one screen size: its own value there, else the one for all sizes. */
+/** What `prop` is at one screen size: the value of the widest of the sizes reaching it that sets one, else All sizes'. */
 const atSize = (styles: ResponsiveStyles | undefined, size: 'phone' | Wide, prop: string) =>
-  stored(styles, size, prop) ?? stored(styles, 'base', prop);
+  responsiveScopesAt(size).reduce<StyleValue | undefined>((v, s) => stored(styles, s, prop) ?? v, undefined);
 
 /** How many tracks a grid lays at one screen size (one when nothing says). */
 const tracksAt = (styles: ResponsiveStyles | undefined, size: 'phone' | Wide) => count(atSize(styles, size, 'columns')) ?? 1;
