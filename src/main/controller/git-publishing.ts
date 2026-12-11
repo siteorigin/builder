@@ -9,7 +9,8 @@ import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import type { ProjectState } from '@shared/types';
 import { passwordDeliveryStop } from '@shared/site-visibility';
-import { PAGE_PASSWORD_GIT_STOP, protectsAnyRoute } from '@shared/route-protection';
+import { PAGE_PASSWORD_GIT_STOP, protectedRoutes } from '@shared/route-protection';
+import { publishedState } from '@engine/published-state';
 import { runsOnNode } from '@shared/deploy-target';
 import { isCloudHostingProvider } from '@shared/hosting';
 import { ProjectSession } from '../project/session';
@@ -435,7 +436,8 @@ export class GitPublishing {
     }
     if (!tip) return { ok: false, code: 'not-prepared', message: 'Prepare the publication first, then push it.' };
     // Password protected (#2618): one prepared before the site was protected would still put it live with no password.
-    const locked = passwordDeliveryStop(s.state.site, 'git') ?? (protectsAnyRoute(s.state) ? PAGE_PASSWORD_GIT_STOP : null);
+    const locked =
+      passwordDeliveryStop(s.state.site, 'git') ?? (protectedRoutes(publishedState(s.state)).length ? PAGE_PASSWORD_GIT_STOP : null);
     if (locked) return { ok: false, code: 'failed', message: locked };
     const commit = opts.commit ?? tip;
     if (commit !== tip)

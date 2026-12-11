@@ -713,5 +713,8 @@ describe('a Node.js server with password protected pages', () => {
       ['chunks/deep.js', '']
     ]);
     expect([...lazilyOwned(cyclic, ['nodes/2.js'])].sort()).toEqual(['chunks/a.js', 'chunks/b.js', 'nodes/2.js']);
+    // A pair a public page starts some way not read here (a worker by its address) stays open: no protected page reaches it.
+    cyclic.set('workers/w.js', 'import "./x.js"').set('workers/x.js', 'import "./w.js"');
+    expect([...lazilyOwned(cyclic, ['nodes/2.js'])].sort()).toEqual(['chunks/a.js', 'chunks/b.js', 'nodes/2.js']);
   });
 });

@@ -394,7 +394,8 @@ async function clientScripts(root: string): Promise<Map<string, string>> {
  * protected collection's index loads its entries for visitors' searches and filters, #1894), or a chunk only protected
  * pages share, holds their words too. One that any other script loads, at any remove, stays open, as the pages that
  * need it do: open are the scripts nothing loads (the app's entry points, and any loaded in a way not read here) apart
- * from `guarded`, and every script those load. Chunks only protected pages reach, even ones loading each other, are guarded.
+ * from `guarded`, and every script those load. Chunks protected pages reach and nothing open does, even ones loading
+ * each other, are guarded.
  */
 export function lazilyOwned(scripts: ReadonlyMap<string, string>, guarded: Iterable<string>): Set<string> {
   const loads = new Map<string, Set<string>>();
@@ -422,7 +423,16 @@ export function lazilyOwned(scripts: ReadonlyMap<string, string>, guarded: Itera
     open.add(path);
     for (const target of loads.get(path) ?? []) queue.push(target);
   }
-  return new Set([...seed, ...[...scripts.keys()].filter((path) => !open.has(path))]);
+  // Only what the guarded scripts reach is theirs to guard: a script loaded some way not read here (a worker started by
+  // its address) is left as it is, whatever loads it.
+  const reached = new Set<string>();
+  const next = [...seed];
+  for (let path = next.pop(); path !== undefined; path = next.pop()) {
+    if (reached.has(path)) continue;
+    reached.add(path);
+    for (const target of loads.get(path) ?? []) next.push(target);
+  }
+  return new Set([...seed, ...[...reached].filter((path) => !open.has(path))]);
 }
 
 /**
