@@ -1,7 +1,7 @@
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 import { isBinding } from '@shared/types';
 import { runsOnNode } from '@shared/deploy-target';
-import { BUILTIN_FORM_ROUTE, BUILTIN_FORM_RUNTIME_FILE, readsFormServices, sendsToBuiltIn, TURNSTILE_PROP } from '@shared/form-contract';
+import { BUILTIN_FORM_ROUTE, BUILTIN_FORM_RUNTIME_FILE, sendsToBuiltIn, TURNSTILE_PROP } from '@shared/form-contract';
 import { holdingMode } from '@shared/site-visibility';
 import { allTrees } from '@engine/tree';
 import { publishedState } from '@engine/published-state';
@@ -59,7 +59,8 @@ function findBuiltinForms(state: ProjectState): BuiltinForms {
     for (const node of Object.values(tree?.nodes ?? {})) {
       if (node?.kind !== 'instance' || !Object.hasOwn(state.components, node.definitionId)) continue;
       const def = state.components[node.definitionId];
-      if (!sendsToBuiltIn(def) || !readsFormServices(def)) continue;
+      // Any form whose code takes part counts, a theme's own or not: it sends to the handler all the same.
+      if (!sendsToBuiltIn(def)) continue;
       const props = (node.props ?? {}) as Record<string, unknown>;
       const provider = valueOf(def, props, 'provider');
       if (provider !== 'builtin' && !isBinding(provider)) continue;
@@ -419,14 +420,6 @@ export async function POST({ request, url, getClientAddress }) {
 	if (!type.startsWith('multipart/form-data') && !type.startsWith('application/x-www-form-urlencoded'))
 		return refuse(request, url, 415, 'unsupported', 'Send the form’s answers as a form.');
 	if (Number(request.headers.get('content-length')) > MAX_BODY) return refuse(request, url, 413, 'too_large', 'The message is too long to send.');
-	let visitor = 'unknown';
-	try {
-		visitor = getClientAddress() || 'unknown';
-	} catch {
-		// The server can't say who is sending: every such visitor shares one count.
-	}
-	const wait = admit(visitor, Date.now());
-	if (wait) return refuse(request, url, 429, 'too_many', 'Too many messages were sent from here. Try again in a minute.', {}, { 'retry-after': String(wait) });
 	const signal = AbortSignal.timeout(DEADLINE);
 	let data;
 	try {
@@ -446,6 +439,16 @@ export async function POST({ request, url, getClientAddress }) {
 		return refuse(request, url, 400, 'unreadable', 'The message could not be read. Try sending it again.');
 	const missing = form.fields.filter((f) => f.required && !data.getAll(f.key).some((value) => value.trim())).map((f) => f.key);
 	if (missing.length) return refuse(request, url, 422, 'required_fields', 'Fill in the required fields.', { fields: missing });
+	// Only a message that would be sent counts against its visitor, so what is refused or dropped above (a bot's
+	// included) never uses up anyone's messages: behind a proxy that hides who sends, every visitor shares one count.
+	let visitor = 'unknown';
+	try {
+		visitor = getClientAddress() || 'unknown';
+	} catch {
+		// The server can't say who is sending: every such visitor shares one count.
+	}
+	const wait = admit(visitor, Date.now());
+	if (wait) return refuse(request, url, 429, 'too_many', 'Too many messages were sent from here. Try again in a minute.', {}, { 'retry-after': String(wait) });
 	const mail = !!(env.${E.emailTo} && env.${E.emailFrom} && env.${E.resendKey});
 	const hookAt = env.${E.webhook} ? webhookAddress(env.${E.webhook}) : null;
 	// The server's secret says the site takes messages that pass Turnstile's check alone: what a message says of its

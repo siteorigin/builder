@@ -101,8 +101,8 @@ export const CONNECTED_SOURCE = `provider === 'netlify' ? !!netlifyName : provid
  * - BUILTIN_SPEC_SOURCE: what the form is, which it sends as its hidden `form-name` field (a name no field can
  *   take): its name, whether it shows Turnstile's check, and each field's key, label, type and whether it must be
  *   answered. The handler checks the message against it, and heads and labels what it delivers with it. A sender can
- *   say what it likes of itself, so the site decides what matters (generator/builtin-forms.ts): where every built-in
- *   form of the site has the check, every message needs a token, whatever the message says.
+ *   say what it likes of itself, so nothing that matters is the message's to say (generator/builtin-forms.ts): once
+ *   the server has Turnstile's secret key, every message needs a token, whatever it says of its form.
  *
  * The form also marks a built-in form as sending to one of the site's own endpoints (`data-project-endpoint`), so the
  * editor's preview practises its sends as it does for those; and for a visitor without JavaScript it sends the page of

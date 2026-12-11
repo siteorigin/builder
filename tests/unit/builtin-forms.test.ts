@@ -206,6 +206,8 @@ describe('the endpoint a site is generated with', () => {
     const endpoint = files.get(BUILTIN_FORM_ENDPOINT_FILE)!;
     // Nothing of the editor, and no secret: those are read from the environment as a message arrives.
     expect(endpoint).toContain("from '$env/dynamic/private'");
+    // Every message reaches the server: no page of it is made ahead.
+    expect(endpoint).toContain('export const prerender = false;');
     expect(endpoint).not.toMatch(/siteorigin\/(?:bridge|cache)/);
     // The editor's preview runs it too.
     expect(generateProject(s, { instrument: true }).get(BUILTIN_FORM_ENDPOINT_FILE)).toBe(endpoint);
@@ -265,6 +267,17 @@ describe('the endpoint a site is generated with', () => {
     } as ComponentDefinition;
     expect(placesBuiltinForms(s)).toBe(true);
     expect(generateProject(s).has(BUILTIN_FORM_ENDPOINT_FILE)).toBe(true);
+  });
+
+  it('counts a form of another theme whose code takes part, and one in the header', () => {
+    const s = siteWith({ provider: 'endpoint', endpoint: 'https://formspree.io/f/abc' }, 'node');
+    const def = Object.values(s.components).find((d) => sendsToBuiltIn(d))!;
+    s.components.other = { ...def, id: 'other', componentId: 'acme.enquiry', provenance: undefined } as ComponentDefinition;
+    const form = makeInstance(s.components.other, { provider: 'builtin' });
+    s.site.shell.header.nodes[form.id] = form;
+    s.site.shell.header.rootIds.push(form.id);
+    expect(placesBuiltinForms(s)).toBe(true);
+    expect(publishesBuiltinForms(s)).toBe(true);
   });
 
   it('is not made for a static website, whose forms then send nowhere', () => {
@@ -453,6 +466,16 @@ describe('the endpoint with a message', () => {
     expect((await POST(post(good, { from: '198.51.100.7' }))).status).toBe(200);
   });
 
+  it('counts only what would be sent: a refused or dropped message uses up nobody’s messages', async () => {
+    const POST = await endpoint(EMAIL);
+    const calls = outbound();
+    for (let i = 0; i < 6; i++) expect((await POST(post({ 'form-name': SPEC, name: 'Ana' }))).status).toBe(422);
+    for (let i = 0; i < 6; i++) expect((await POST(post({ ...good, _gotcha: 'spam' }))).status).toBe(200);
+    expect(calls).toHaveLength(0);
+    expect((await POST(post(good))).status).toBe(200);
+    expect(calls).toHaveLength(1);
+  });
+
   it('lets a visitor send again once their minute is up', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
     const POST = await endpoint(EMAIL);
@@ -568,6 +591,8 @@ describe('the endpoint with a message', () => {
     expect(refused.status).toBe(503);
     expect(((await refused.json()) as { error: { code: string } }).error.code).toBe('not_configured');
     expect(error.mock.calls[0][0]).toContain('SITEORIGIN_TURNSTILE_SECRET_KEY');
+    // With no token either: it is the server that isn't ready.
+    expect((await POST(post({ ...good, 'form-name': specOf('contact', FIELDS, true) }, { from: '3' }))).status).toBe(503);
     expect((await POST(post(good, { from: '2' }))).status).toBe(200);
     expect(calls.filter((c) => c.url.includes('siteverify'))).toHaveLength(0);
   });
