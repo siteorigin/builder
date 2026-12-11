@@ -780,7 +780,7 @@ ${themeGuidance(theme)}`;
 - update_selected_props changes its content; send only what changes.
 - edit_selected_list changes one item of a list.
 - edit_selected_table changes one cell, row or column of a table, by the IDs in its content.
-- style_selected_element changes its look. Use scope "phone", "tablet", "desktop" or "wide" for one screen size (wide: 1440px up, else as desktop), "base" for all, or "cq-narrow", "cq-medium" or "cq-wide" for the width of the column it sits in (a box with containerType "inline-size" around it). A card or other repeated part is styled for every item; pass itemId to style one item alone (only that card, plan or testimonial). Add state "hover", "selected" (chosen tab or toggle), "focus" or "active" for how it looks hovered, selected, focused or pressed; "groupHover" or "groupFocus" while the card around it (a container with interactionGroup) is hovered or holds focus.
+- style_selected_element changes its look. Use scope "phone", "tablet", "desktop" or "wide" (1440px up) for one screen size, "base" for all, or "cq-narrow", "cq-medium" or "cq-wide" for the width of the column it sits in (a box with containerType "inline-size" around it). A card or other repeated part is styled for every item; pass itemId to style one item alone (only that card, plan or testimonial). Add state "hover", "selected" (chosen tab or toggle), "focus" or "active" for how it looks hovered, selected, focused or pressed; "groupHover" or "groupFocus" while the card around it (a container with interactionGroup) is hovered or holds focus.
 - request_wider_scope asks the user first, when the request needs changes outside this element.${
       images
         ? `
