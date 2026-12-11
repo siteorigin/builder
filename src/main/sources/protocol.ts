@@ -489,6 +489,21 @@ function signedQuery(url: string): { base: string; parts: string[]; seps: string
   return { base: head.slice(0, q), parts, seps, families, rest: hashAt < 0 ? '' : url.slice(hashAt) };
 }
 
+/**
+ * Whether a web address is one Airtable signs in its path (#5364), a new one on every read: nothing in the address
+ * names the file, and the whole of it lets whoever holds it read the file until it expires, a couple of hours on.
+ */
+export function pathSigned(url: string): boolean {
+  const host = hostOf(url);
+  return host === 'airtableusercontent.com' || host.endsWith('.airtableusercontent.com');
+}
+
+/**
+ * What a Test, the assistant and an entry's text are given in place of an address Airtable signs in its path (#5365):
+ * the same on every read, and none that reads the file. Only a picture's own reference keeps the address, to fetch it.
+ */
+export const PATH_SIGNED_STAND_IN = 'https://airtableusercontent.com/';
+
 /** Half a UTF-16 pair with no other half, which encodeURIComponent refuses: written back as the replacement character. */
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
@@ -556,10 +571,38 @@ const URL_IN_TEXT = /(?:https?:)?\/\/[^\s"'<>()[\]{}\\`]+/gi;
 const WHOLE_ADDRESS = /^(\$image:(?:id:[^:]*:)?)?((?:https?:)?\/\/\S+)$/i;
 
 /**
+ * Any address on Airtable's attachment host (#5365), as written: to where the address ends (`&` or `#` ending it as
+ * another's query value, a comma, a space, a quote or a bracket). Text that names the host is taken to name a file,
+ * since Airtable signs its every address in the path and none of them is worth keeping past its expiry.
+ */
+const PATH_SIGNED_IN_TEXT =
+  /(?:https?:)?\/\/(?:[A-Za-z0-9-]+\.)*airtableusercontent\.com(?![A-Za-z0-9-]|\.[A-Za-z0-9]|@)(?::\d+)?[^\s"'<>()[\]{}`,&#|^~*]*/gi;
+/** The same address encoded once or twice (`%2F`, `%252F`), as another's query value: to its end, or its `%26` or `%23`. */
+const PATH_SIGNED_ENCODED =
+  /(?:https?%(?:25)?3A)?%(?:25)?2F%(?:25)?2F(?:[A-Za-z0-9-]+\.)*airtableusercontent\.com(?![A-Za-z0-9-]|\.[A-Za-z0-9]|%(?:25)?40)(?:(?!%(?:25)?2[36])[^\s"'<>()[\]{}`,&#|^~*])*/gi;
+/** What ends a sentence after an address is the sentence's: kept after the stand-in. */
+const SENTENCE_END = /[.,;:!?]*$/;
+
+/**
  * `text` with each signed web address in it without its signature (unsignedUrl), and what ends a sentence after one
  * left after it. Text that is one address (WHOLE_ADDRESS) loses its signature whole first, then any address inside it.
+ * Then each address on Airtable's attachment host, as written or encoded once or twice, is its stand-in
+ * (PATH_SIGNED_STAND_IN), unless `paths` is false: a picture's own ID, which the stand-in would make every such
+ * picture's.
  */
-export function unsignedText(text: string): string {
+export function unsignedText(text: string, paths = true): string {
+  const unsigned = withoutQuerySignatures(text);
+  if (!paths || !/airtableusercontent/i.test(unsigned)) return unsigned;
+  return unsigned
+    .replace(PATH_SIGNED_IN_TEXT, (m) => `${PATH_SIGNED_STAND_IN}${SENTENCE_END.exec(m)![0]}`)
+    .replace(PATH_SIGNED_ENCODED, (m) => {
+      const once = encodeURIComponent(PATH_SIGNED_STAND_IN);
+      // Encoded twice when its own start is (`%252F`), whatever its file's name holds.
+      return `${/^(?:https?%25|%252F)/i.test(m) ? encodeURIComponent(once) : once}${SENTENCE_END.exec(m)![0]}`;
+    });
+}
+
+function withoutQuerySignatures(text: string): string {
   if (!text.includes('//')) return text;
   const whole = WHOLE_ADDRESS.exec(text);
   const unsigned = whole ? `${whole[1] ?? ''}${unsignedUrl(whole[2]) ?? whole[2]}` : text;
@@ -571,6 +614,16 @@ export function unsignedText(text: string): string {
     return `${unsignedUrl(u) ?? u}${found.slice(cut)}`;
   });
 }
+
+/** Text with each `%XX` escape read as its byte: a stray `%` elsewhere stops none of them. */
+const decoded = (text: string) => text.replace(/%([0-9A-Fa-f]{2})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16)));
+
+/**
+ * Whether text names Airtable's attachment host, as written or decoded once or twice: what no record's ID may, since
+ * Airtable signs each of its addresses anew on every read, and its stand-in in an entry would be every such record's.
+ */
+export const namesPathSignedHost = (text: string): boolean =>
+  [text, decoded(text), decoded(decoded(text))].some((t) => /airtableusercontent/i.test(t));
 
 /**
  * `v` (what a Test or the assistant is shown) with every signed web address in its text and its keys without its

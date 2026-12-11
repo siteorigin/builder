@@ -8,6 +8,7 @@
  */
 import { FEED_ITEMS } from '@shared/feed-source';
 import { notionDataSourceId } from '@shared/notion-source';
+import { airtableSettings } from '@shared/airtable-source';
 import { z } from 'zod';
 import {
   MAX_LIST_FIELD_CELLS,
@@ -241,7 +242,8 @@ const KINDS = [
   'directus',
   'csv',
   'feed',
-  'notion'
+  'notion',
+  'airtable'
 ] as const;
 const pairs = (what: string) =>
   z
@@ -278,7 +280,7 @@ export const CONNECT_SOURCE_ARGS = z
       .enum(KINDS)
       .optional()
       .describe(
-        "The kind of source: rest (a JSON API or feed), graphql, wordpress (a WordPress site's own address), ghost (a Ghost site's API URL, read with its Content API key as token), contentful, sanity, strapi, storyblok (a space's published stories, its region's Content Delivery API), directus, or csv (a shared Google Sheet, or a CSV or TSV file at a public https:// address; each row a record, each cell read at its column's name, with a . [ ] or % in it written %2E %5B %5D %25, and a name of only digits after a %), feed (RSS or Atom), or notion (a Notion data source's pages, each property under properties by name, and each page's own text at body, read only when the mapping reads body, as the entry's body or a richtext field). Needed for a new source; a different kind starts its settings afresh."
+        "The kind of source: rest (a JSON API or feed), graphql, wordpress (a WordPress site's own address), ghost (a Ghost site's API URL, read with its Content API key as token), contentful, sanity, strapi, storyblok (a space's published stories, its region's Content Delivery API), directus, or csv (a shared Google Sheet, or a CSV or TSV file at a public https:// address; each row a record, each cell read at its column's name, with a . [ ] or % in it written %2E %5B %5D %25, and a name of only digits after a %), feed (RSS or Atom), notion (a Notion data source's pages, each property under properties by name, and each page's own text at body, read only when the mapping reads body, as the entry's body or a richtext field), or airtable (an Airtable table's records, keyed by record ID at id, each field under fields by name with a . [ ] or % in it written %2E %5B %5D %25; an attachment field such as fields.Photo is read as a picture by its first image). Needed for a new source; a different kind starts its settings afresh."
       ),
     name: z.string().min(1).max(120).optional().describe('What the author calls it. Default: the collection\'s name and "source".'),
     // A source asked with POST (what it sends may change something there) is set up by the author, in Connect external
@@ -368,7 +370,9 @@ export const CONNECT_SOURCE_ARGS = z
           .optional()
           .describe(`feed: newest items kept. Default ${FEED_ITEMS.default}.`),
         slugFrom: z.enum(['link', 'guid', 'title']).optional().describe('feed: what new addresses come from. Default link.'),
-        dataSourceId: short.optional().describe("notion: the data source's ID.")
+        dataSourceId: short.optional().describe("notion: the data source's ID."),
+        baseId: short.optional().describe("airtable: the base's ID (app…), or a link to the table, which names both."),
+        table: z.string().min(1).max(255).optional().describe("airtable: the table's ID (tbl…) or its name, or a link to it.")
       })
       .strict()
       .optional()
@@ -376,7 +380,7 @@ export const CONNECT_SOURCE_ARGS = z
     token: secretName
       .optional()
       .describe(
-        'contentful, notion, ghost and storyblok (needed; for ghost its Content API key, for storyblok a Content Delivery token), sanity, strapi, directus: the NAME of the saved secret its access token is, such as "contentful-token". Never the token itself.'
+        'contentful, notion, airtable, ghost and storyblok (needed; for airtable a personal access token with data.records:read; for ghost its Content API key, for storyblok a Content Delivery token), sanity, strapi, directus: the NAME of the saved secret its access token is, such as "contentful-token". Never the token itself.'
       ),
     removal: z
       .enum(['unpublish', 'remove', 'keep'])
@@ -394,7 +398,7 @@ export type SyncSourceArgs = z.infer<typeof SYNC_SOURCE_ARGS>;
 export type RemoveSourceArgs = z.infer<typeof REMOVE_SOURCE_ARGS>;
 
 export const CONNECT_SOURCE_DESCRIPTION =
-  'Connect a collection to an external source its entries are synced from (a JSON API read with GET, a GraphQL API, a WordPress or Ghost site, Contentful, Sanity, Strapi, Storyblok, Directus, a Google Sheet or CSV link, an RSS or Atom feed, or a Notion data source), or change the source it has, when the author asks. An API asked with POST is set up by the author in Connect external source. A secret is only ever named: as token for a CMS, or as ${secret:NAME} in a header or query value (after "Bearer " for a bearer token), never written itself. Before anything is read from an address new to the author, the app asks them; then every record it has now is read and checked against the collection, and only settings that pass are saved, as one change of this request. A secret not saved on this computer yet opens Connect external source with the settings filled in, for the author to enter it: nothing is saved then. Its entries change only with sync_external_source.';
+  'Connect a collection to an external source its entries are synced from (a JSON API read with GET, a GraphQL API, a WordPress or Ghost site, Contentful, Sanity, Strapi, Storyblok, Directus, a Google Sheet or CSV link, an RSS or Atom feed, a Notion data source, or an Airtable table), or change the source it has, when the author asks. An API asked with POST is set up by the author in Connect external source. A secret is only ever named: as token for a CMS, or as ${secret:NAME} in a header or query value (after "Bearer " for a bearer token), never written itself. Before anything is read from an address new to the author, the app asks them; then every record it has now is read and checked against the collection, and only settings that pass are saved, as one change of this request. A secret not saved on this computer yet opens Connect external source with the settings filled in, for the author to enter it: nothing is saved then. Its entries change only with sync_external_source.';
 export const CONNECT_SOURCE_BRIEF =
   "Connect or change a collection's source (kind, settings, token as a secret's name). The app asks the author before a new address is read; tested before it is saved; a missing secret opens Connect external source.";
 export const SYNC_SOURCE_DESCRIPTION =
@@ -663,6 +667,14 @@ function connectChange(args: ConnectSourceArgs, issues: SourceToolIssue[]): Sour
   const config: NonNullable<SourceConnectChange['config']> = { ...rest };
   // A Notion data source's ID as Notion's API takes it, however it was written (without hyphens, as Notion copies it).
   if (typeof rest.dataSourceId === 'string') config.dataSourceId = notionDataSourceId(rest.dataSourceId) ?? rest.dataSourceId;
+  // An Airtable base and table as its API takes them, from their IDs, a table's name, or a link to the table given as
+  // either (#5365): two that name different bases are said, never one of them kept.
+  if (typeof rest.baseId === 'string' || typeof rest.table === 'string') {
+    const got = airtableSettings(rest.baseId, rest.table);
+    if (!('problem' in got)) Object.assign(config, got);
+    else if (got.problem === 'conflict')
+      issues.push({ stage: 'settings', message: 'settings.table links to a table in another base than settings.baseId names' });
+  }
   if (headers) config.headers = pairsOf(headers, 'headers', true, issues);
   if (query) config.query = pairsOf(query, 'query', false, issues);
   if (pagination) config.pagination = pagination as SourceConfig['pagination'];

@@ -1387,3 +1387,197 @@ describe('syncing a Notion data source into a project (#5367)', () => {
     expect(spooled()).toEqual([]);
   });
 });
+
+describe('syncing an Airtable table into a project (#5365)', () => {
+  it('brings attachments into the library once, writes nothing for addresses signed anew, and lands nothing when one has expired', async () => {
+    const { createServer } = await import('node:http');
+    const { ADAPTERS } = await import('../../src/main/sources/adapters');
+    const token = 'patA1b2C3d4E5f6G7h8.0123456789abcdef';
+    const base = 'appQ4rT9xLm2KdP7v';
+    const rec = (n: number) => `rec${String(n).padStart(14, '0')}`;
+    const att = (n: number) => `att${String(n).padStart(14, 'A')}`;
+    /** Where Airtable keeps an attachment at `read`: signed in its path, a new address on every read. */
+    const signed = (n: number, read: number) =>
+      `https://v5.airtableusercontent.com/v3/u/4${read}/4${read}/17330${read}00000/SiGnAtUrE${read}/${att(n)}/hHaSh${read}`;
+    const world = {
+      read: 1,
+      names: { 1: 'Ana', 2: 'Ben' } as Record<number, string>,
+      photos: { 1: 1, 2: 2 } as Record<number, number>,
+      files: {} as Record<string, Buffer>,
+      expired: new Set<string>(),
+      fetched: [] as string[],
+      pages: 0
+    };
+    for (const n of [1, 2, 3]) world.files[att(n)] = await png(40 * n);
+    const record = (n: number) => ({
+      id: rec(n),
+      createdTime: `2026-03-0${n}T09:00:00.000Z`,
+      fields: {
+        Name: world.names[n],
+        ...(n === 1 ? { Featured: true } : {}),
+        Photo: [
+          {
+            id: att(world.photos[n]),
+            url: signed(world.photos[n], world.read),
+            filename: `photo-${world.photos[n]}.png`,
+            size: world.files[att(world.photos[n])].length,
+            type: 'image/png',
+            width: 8,
+            height: 8,
+            thumbnails: { small: { url: signed(world.photos[n], world.read), width: 8, height: 8 } }
+          }
+        ]
+      }
+    });
+    const api = createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        res.writeHead(req.headers.authorization === `Bearer ${token}` ? 200 : 401, { 'content-type': 'application/json' });
+        const offset = new URL(req.url ?? '/', 'http://x').searchParams.get('offset');
+        world.pages++;
+        // One record a page, so its offset is followed.
+        res.end(JSON.stringify(offset ? { records: [record(2)] } : { records: [record(1)], offset: 'itrA1/rec1' }));
+      });
+    });
+    await new Promise<void>((r) => api.listen(0, '127.0.0.1', r));
+    open.push({ close: () => new Promise((r) => (api.closeAllConnections(), api.close(r))) });
+    const addr = api.address();
+    const origin = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}`;
+
+    const dir = temp('so-sync-airtable-');
+    env.userData = temp('so-userdata-');
+    const s = await ProjectSession.create(dir, createStarterState('business', 'Sync', false));
+    open.push(s);
+    const made = await s.apply(
+      {
+        operations: [
+          {
+            type: 'collection.create',
+            collectionId: 'team',
+            name: 'Team',
+            kind: 'structured',
+            pages: { detail: true, archive: false },
+            route: '/team/',
+            fields: { featured: { type: 'boolean', label: 'Featured', default: true } }
+          },
+          {
+            type: 'source.upsert',
+            sourceId: 'people',
+            name: 'Team in Airtable',
+            adapter: 'airtable',
+            collectionId: 'team',
+            config: { baseId: base, table: 'Team', credentials: { token: { $secret: 'airtable-token' } } },
+            mapping: { featuredImageUrl: 'fields.Photo', values: { featured: 'fields.Featured' } }
+          }
+        ] as EditOperation[]
+      },
+      { label: 'Add the Airtable source' }
+    );
+    expect(made.error?.message).toBeUndefined();
+    const secrets = createSecretStore(() => join(env.userData, 'source-secrets.json')).in(dir);
+    await secrets.set(s.state.manifest.projectId, 'airtable-token', token);
+    const spawn = (): SyncHandle => {
+      const e = new EventEmitter();
+      return {
+        postMessage: (m: SyncRequest) =>
+          void runSync(m, {
+            adapters: ADAPTERS,
+            env: { endpoints: { airtable: origin } },
+            // Airtable's file server, as it answers an attachment's address: the file while its signature holds.
+            fetchImage: async (url: string) => {
+              world.fetched.push(url);
+              const file = /\/(att[A-Za-z0-9]{14})\//.exec(url)?.[1];
+              if (world.expired.has(url) || !file || !Object.hasOwn(world.files, file))
+                throw Object.assign(new Error('expired'), { code: 'image' });
+              return { bytes: new Uint8Array(world.files[file]), mime: 'image/png' };
+            }
+          }).then((reply: SyncReply) => e.emit('message', reply)),
+        on: (ev: string, l: (x: never) => void) => (e.on(ev, l as (x: unknown) => void), undefined),
+        kill: () => true
+      } as unknown as SyncHandle;
+    };
+    const deps = {
+      session: s,
+      runner: createSyncRunner(spawn),
+      secrets,
+      approvals: { approved: async () => true },
+      current: () => true,
+      spoolRoot: join(env.userData, 'source-sync'),
+      importImage: async (
+        img: { name: string; mime: string; ext: string; bytes: Uint8Array },
+        known: Parameters<typeof importPackageImage>[2],
+        createdAt: string
+      ) =>
+        importPackageImage(
+          dir,
+          { name: img.name, mime: img.mime, ext: img.ext, bytes: Buffer.from(img.bytes) },
+          known,
+          undefined,
+          createdAt
+        )
+    };
+    const entries = () =>
+      orderedEntries(s.state.collections.team).map((e) => [e.source?.externalId, e.title, e.values?.featured, e.featuredImage]);
+    const bytesOf = (assetId: string) => readFileSync(join(dir, s.state.assets.assets[assetId].file));
+    const entryFiles = () =>
+      readdirSync(join(dir, 'siteorigin/collections/team/entries')).map((f) =>
+        readFileSync(join(dir, 'siteorigin/collections/team/entries', f), 'utf8')
+      );
+    /** Every file of a project as it is kept, its pictures aside: where a signed address would be if one were kept. */
+    const kept = () =>
+      files(dir)
+        .filter((f) => !/\.(png|jpe?g|webp|avif|gif)$/i.test(f))
+        .map((f) => readFileSync(f, 'utf8'))
+        .join('\n');
+
+    // Fresh: both pages read, each picture brought into the library, keyed by record ID. Ben's checkbox, left out, is
+    // not ticked, whatever the field's default.
+    expect(await syncSource(deps, 'people')).toMatchObject({ ok: true, created: 2, images: 2 });
+    expect(world.pages).toBe(2);
+    expect(world.fetched).toEqual([signed(1, 1), signed(2, 1)]);
+    const first = entries();
+    expect(first.map(([id, title, featured]) => [id, title, featured])).toEqual([
+      [rec(1), 'Ana', true],
+      [rec(2), 'Ben', false]
+    ]);
+    const [anaPicture, benPicture] = first.map((e) => e[3] as string);
+    expect(bytesOf(anaPicture).equals(world.files[att(1)])).toBe(true);
+    expect(bytesOf(benPicture).equals(world.files[att(2)])).toBe(true);
+    expect(kept()).not.toMatch(/airtableusercontent|SiGnAtUrE/);
+    const revision = s.revision;
+    const files1 = entryFiles();
+
+    // Read again later, every address signed anew: nothing fetched, nothing written.
+    world.read = 2;
+    expect(await syncSource(deps, 'people')).toMatchObject({ ok: true, created: 0, updated: 0, unchanged: 2, images: 0 });
+    expect(world.fetched).toHaveLength(2);
+    expect(s.revision).toBe(revision);
+    expect(entryFiles()).toEqual(files1);
+
+    // Ana renamed, and Ben's photo replaced by one whose address has expired by the time it is fetched: nothing lands.
+    const before = structuredClone(s.state.collections.team.entries);
+    const assets = structuredClone(s.state.assets);
+    world.read = 3;
+    world.names[1] = 'Ana Ruiz';
+    world.photos[2] = 3;
+    world.expired.add(signed(3, 3));
+    expect(await syncSource(deps, 'people')).toMatchObject({ ok: false, code: 'image' });
+    expect(world.fetched.at(-1)).toBe(signed(3, 3));
+    expect(s.state.collections.team.entries).toEqual(before);
+    expect(s.state.assets).toEqual(assets);
+    expect(s.revision).toBe(revision);
+    expect(entryFiles()).toEqual(files1);
+
+    // Synced again, Airtable signs it anew and it all lands, Ana's picture kept as it was.
+    world.read = 4;
+    expect(await syncSource(deps, 'people')).toMatchObject({ ok: true, updated: 2, images: 1 });
+    const last = entries();
+    expect(last.map(([id, title]) => [id, title])).toEqual([
+      [rec(1), 'Ana Ruiz'],
+      [rec(2), 'Ben']
+    ]);
+    expect(last[0][3]).toBe(anaPicture);
+    expect(bytesOf(last[1][3] as string).equals(world.files[att(3)])).toBe(true);
+    expect(kept()).not.toMatch(/airtableusercontent|SiGnAtUrE/);
+  });
+});

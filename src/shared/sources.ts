@@ -19,6 +19,7 @@ import type { SourceDroppedLinks } from './api';
 import { csvLink } from './csv-source';
 import { feedSettingsProblem } from './feed-source';
 import { notionDataSourceId } from './notion-source';
+import { airtableBaseProblem, airtableTableProblem } from './airtable-source';
 import { isCollectionId, isTermId } from './collections';
 import { interpolatedSecretNames, isItemPath, isPath, ITEM_PATH, secretTemplateProblem } from './source-paths';
 
@@ -366,6 +367,16 @@ export const SOURCE_ADAPTERS: Readonly<Record<string, AdapterSpec>> = Object.fre
     required: ['dataSourceId'],
     credentials: { token: 'required' },
     defaults: { externalId: 'id', title: 'title', publishedAt: 'createdTime', updatedAt: 'lastEditedTime' }
+  },
+  // An Airtable table's records (#5365), each field under `fields` by its name (airtable.ts), keyed by its record ID.
+  // Its title is read from a field named Name, the one a new table's first field is called; a table whose first field is
+  // named otherwise maps its own. An attachment is read as a picture by its attachment ID, its address being signed.
+  airtable: {
+    label: 'Airtable',
+    keys: ['baseId', 'table'],
+    required: ['baseId', 'table'],
+    credentials: { token: 'required' },
+    defaults: { externalId: 'id', title: 'fields.Name', publishedAt: 'createdTime' }
   }
 });
 
@@ -723,6 +734,14 @@ function adapterConfigProblem(adapter: string, config: Record<string, unknown>):
   }
   if (adapter === 'directus') {
     const p = directusSettingsProblem(config);
+    if (p) return p;
+  }
+  if (config.baseId !== undefined) {
+    const p = airtableBaseProblem(config.baseId);
+    if (p) return p;
+  }
+  if (config.table !== undefined) {
+    const p = airtableTableProblem(config.table);
     if (p) return p;
   }
   if (config.method !== undefined && config.method !== 'GET' && config.method !== 'POST')
@@ -1177,6 +1196,8 @@ export function sourceEndpoint(doc: Pick<SourceDoc, 'adapter' | 'config'>): { ho
       };
     case 'notion':
       return { host: 'api.notion.com', where: shown(`api.notion.com, data source ${c.dataSourceId ?? ''}`) };
+    case 'airtable':
+      return { host: 'api.airtable.com', where: shown(`api.airtable.com, base ${c.baseId ?? ''}, table ${c.table ?? ''}`) };
     case 'storyblok': {
       const host = new URL(storyblokOrigin(isStoryblokRegion(c.region) ? c.region : undefined)).host;
       const which = [
@@ -1218,6 +1239,8 @@ const REQUEST_PARTS: ReadonlyArray<[keyof SourceConfig | 'converter', string]> =
   ['editing', 'whether its drafts are edited here'],
   ['resource', 'what it reads'],
   ['dataSourceId', 'its data source'],
+  ['baseId', 'its base'],
+  ['table', 'its table'],
   ['sortField', 'the field it is read in order of'],
   ['credentials', 'the secret it signs in with'],
   ['converter', 'its converter']

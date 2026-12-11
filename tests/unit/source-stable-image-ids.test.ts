@@ -267,6 +267,9 @@ describe('mapped pictures with signed, rotating addresses (#5364)', () => {
     );
     for (const shown of [JSON.stringify(tested), JSON.stringify(inspected)]) {
       expect(shown).not.toMatch(/X-Amz-(Signature|Credential|Security-Token)|deadbeef|Key-Pair-Id|sssss/);
+      // Nor an Airtable attachment's address, signed in its path (#5365): only its stand-in.
+      expect(shown).not.toMatch(/airtableusercontent\.com\/v3|sig1AbC/);
+      expect(shown).toContain('https://airtableusercontent.com/');
       expect(shown).toContain('//d.cloudfront.net/t.png"');
       // The file's own address, its other parameters as they were.
       expect(shown).toContain('https://prod-files-secure.s3.us-west-2.amazonaws.com/ws-1111/file-photo/file-photo.png?x-id=GetObject');

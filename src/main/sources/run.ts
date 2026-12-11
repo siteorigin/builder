@@ -37,6 +37,7 @@ import {
   spoolFile,
   recordImages,
   recordProblem,
+  namesPathSignedHost,
   withoutSignedUrls,
   withoutTextSignatures,
   type DroppedLinks,
@@ -419,7 +420,15 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
             // any way it can be spelled, is never read from: its query would ride along into the entry's links.
             const page = adapter.pageOf?.(item);
             const links: LinkRead = { base: page && !holdsSecretValue(addressViews(page), secrets) ? page : undefined, dropped: 0 };
-            const r = mapRecord(adapter.blankCells ? withoutBlankCells(item) : item, mapping, fields, i, links, req.taxonomies ?? {});
+            const r = mapRecord(
+              adapter.blankCells ? withoutBlankCells(item) : item,
+              mapping,
+              fields,
+              i,
+              links,
+              req.taxonomies ?? {},
+              adapter.omitsFalse === true
+            );
             if (links.dropped) {
               dropped.count += links.dropped;
               if (dropped.records++ < DROPPED_LINK_RECORDS) dropped.first.push(i);
@@ -454,6 +463,13 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
   }
   if (!Array.isArray(records)) return failed('invalid', 'the reader gave no list of records');
   if (records.length > MAX_RECORDS) return failed('too-large', `it has more than ${MAX_RECORDS} records`);
+  // An address Airtable signs anew on every read is no record's ID (#5365): its stand-in would be every such record's.
+  const signedId = records.findIndex((r) => typeof r?.externalId === 'string' && namesPathSignedHost(r.externalId));
+  if (signedId >= 0)
+    return failed(
+      'invalid',
+      `record ${signedId + 1}’s ID names Airtable’s attachment host, whose addresses Airtable signs anew on every read: read its ID from where the record keeps it, such as id`
+    );
   try {
     // No signed address in what an entry says (#5364), its ID included: only its pictures are fetched from one, and
     // keep it. Checked as it is then, so two records whose IDs differed only in a signature are two with one ID.

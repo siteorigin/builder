@@ -21,7 +21,8 @@ import {
   sourceDraft,
   sourceForm,
   sourceOfCollection,
-  syncSummary
+  syncSummary,
+  textChange
 } from '../../src/renderer/src/lib/sources';
 import { converterProblems } from '../../src/main/sources/converter';
 
@@ -354,6 +355,63 @@ describe('the Connect dialog’s settings', () => {
     expect(sourceDraft({ ...form, adapter: 'notion', dataSourceId: 'https://www.notion.so/Team-abc', token: 'n' }, 'team')).toMatch(
       /^The data source ID is not one Notion gives/
     );
+  });
+
+  it('make an Airtable source from its base and table, or a link to the table pasted into either, and read it back (#5365)', () => {
+    const state = project();
+    const form = {
+      ...sourceForm(state, state.collections.team.settings, undefined),
+      adapter: 'airtable' as const,
+      token: 'airtable-token'
+    };
+    const base = 'appQ4rT9xLm2KdP7v';
+    const table = 'tblA1b2C3d4E5f6G7';
+    const link = `https://airtable.com/${base}/${table}/viwZzzzzzzzzzzzzz?blocks=hide`;
+    const draft = sourceDraft({ ...form, baseId: ` ${base} `, table: ' Team members ' }, 'team');
+    expect(draft).toMatchObject({
+      adapter: 'airtable',
+      config: { baseId: base, table: 'Team members', credentials: { token: { $secret: 'airtable-token' } } }
+    });
+    if (typeof draft === 'string') return;
+    const { sourceId, ...rest } = draft;
+    const doc = { schemaVersion: 1, id: sourceId, ...rest };
+    expect(sourceDocProblem(doc)).toBeNull();
+    expect(sourceForm(state, state.collections.team.settings, doc as never)).toMatchObject({
+      adapter: 'airtable',
+      baseId: base,
+      table: 'Team members',
+      token: 'airtable-token'
+    });
+    // A link pasted into either field fills in both, so the dialog has both to test with.
+    expect(textChange(form, 'baseId', link)).toEqual({ baseId: base, table });
+    expect(textChange({ ...form, table: 'Old' }, 'table', link)).toEqual({ baseId: base, table });
+    // A link to no table, or one typed letter by letter, stays as it is typed.
+    expect(textChange({ ...form, table: 'Kept' }, 'baseId', `https://airtable.com/${base}`)).toEqual({
+      baseId: `https://airtable.com/${base}`
+    });
+    expect(textChange({ ...form, baseId: link.slice(0, -1) }, 'baseId', link)).toEqual({ baseId: link });
+    // Pasted into the table beside another base's ID, it stays as pasted, and the draft says they disagree.
+    const otherBase = { ...form, baseId: 'appOtherBase00000' };
+    expect(textChange(otherBase, 'table', link)).toEqual({ table: link });
+    const otherLink = { ...form, baseId: 'https://airtable.com/appOtherBase00000/tblOther000000000' };
+    expect(textChange(otherLink, 'table', link)).toEqual({ table: link });
+    expect(textChange(form, 'baseId', 'app')).toEqual({ baseId: 'app' });
+    // Another kind's fields are its own.
+    expect(textChange({ ...form, adapter: 'rest' }, 'url', link)).toEqual({ url: link });
+    // Saved as the IDs the link names, however it reaches the draft.
+    expect(sourceDraft({ ...form, baseId: link, table: '' }, 'team')).toMatchObject({ config: { baseId: base, table } });
+    expect(sourceDraft({ ...form, baseId: base, table: link }, 'team')).toMatchObject({ config: { baseId: base, table } });
+    expect(sourceDraft({ ...form, baseId: '', table: link }, 'team')).toMatchObject({ config: { baseId: base, table } });
+    expect(sourceDraft({ ...form, baseId: link, table: 'Team' }, 'team')).toMatchObject({ config: { baseId: base, table: 'Team' } });
+    expect(sourceDraft({ ...form, baseId: 'appOtherBase00000', table: link }, 'team')).toMatch(
+      /^The table’s link is to a table in another base/
+    );
+    expect(sourceDraft({ ...form, baseId: 'base', table }, 'team')).toMatch(/^The base ID is not one Airtable gives/);
+    expect(sourceDraft({ ...form, baseId: base, table: '..' }, 'team')).toMatch(/^The table is not/);
+    // An Airtable token is sent to Airtable alone.
+    expect({ ...form, ...kindChange(form, 'notion') }.token).toBe('');
+    const notion = { ...form, adapter: 'notion' as const, token: 'notion-token' };
+    expect({ ...notion, ...kindChange(notion, 'airtable') }.token).toBe('');
   });
 
   it('make a Ghost source of its posts or its pages, signed in with its Content API key, and read it back (#5361)', () => {

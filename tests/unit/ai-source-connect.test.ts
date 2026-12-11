@@ -519,6 +519,47 @@ describe('connecting a collection from chat', () => {
     });
   });
 
+  it('connects an Airtable table from a link to it, opening the dialog for its token (#5365)', async () => {
+    const p = await project();
+    const results: Record<string, any>[] = [];
+    const base = 'appQ4rT9xLm2KdP7v';
+    const table = 'tblA1b2C3d4E5f6G7';
+    const out = await run(
+      p,
+      'Connect my Airtable team table to Team',
+      [
+        () => [
+          call('c1', 'connect_external_source', {
+            collectionId: 'team',
+            adapter: 'airtable',
+            settings: { baseId: `https://airtable.com/${base}/${table}/viwZzzzzzzzzzzzzz` },
+            token: 'airtable-token',
+            mapping: { values: [{ field: 'role', path: 'fields.Role' }] }
+          })
+        ],
+        (req) => (results.push(lastResult(req)), finish('Enter your Airtable token in Connect external source.'))
+      ],
+      'allow'
+    );
+    expect(out.questions).toHaveLength(1);
+    expect(out.questions[0].text).toContain(`api.airtable.com, base ${base}, table ${table}`);
+    expect(results[0], JSON.stringify(results[0]).slice(0, 300)).toMatchObject({
+      ok: true,
+      connected: false,
+      missingSecrets: ['airtable-token']
+    });
+    expect(p.s.state.sources).toBeUndefined();
+    expect(out.opened[0]).toMatchObject({
+      kind: 'sourceSettings',
+      collectionId: 'team',
+      draft: {
+        adapter: 'airtable',
+        config: { baseId: base, table, credentials: { token: { $secret: 'airtable-token' } } },
+        mapping: { values: { role: 'fields.Role' } }
+      }
+    });
+  });
+
   it('asks again for a new address, but not for a change that sends the same requests', async () => {
     const api = await feed(() => ({ data: PEOPLE, more: { data: PEOPLE } }));
     const p = await project();

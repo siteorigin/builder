@@ -1,7 +1,7 @@
 /**
  * The kinds of source the app reads itself (#678): a REST or GraphQL API of any make, Contentful's Delivery API,
  * Sanity's Query API, Strapi (4 and 5), WordPress's REST API, Storyblok's Content Delivery API (#5366), Ghost's Content API (#5361), a Directus collection (#5362), a Google Sheet or CSV link (#4556, csv.ts), and a blog
- * or news feed (#4557, feed.ts), and a Notion data source (#5367, notion.ts). Each API
+ * or news feed (#4557, feed.ts), a Notion data source (#5367, notion.ts), and an Airtable table (#5365, airtable.ts). Each API
  * asks only its own server, through the transport, with the secrets its settings name filled in where they say, and
  * reads every record before the sync goes on.
  */
@@ -16,6 +16,7 @@ import { storyblokOrigin } from '@shared/sources';
 import { csv } from './csv';
 import { feed } from './feed';
 import { notion, pause } from './notion';
+import { airtable } from './airtable';
 
 /** Text with each `${secret:NAME}` filled in; a secret the store does not have stops the read. */
 function filled(text: string, secrets: Readonly<Record<string, string>>): string {
@@ -1137,7 +1138,8 @@ export const ADAPTERS: Readonly<Record<string, SourceAdapter>> = Object.freeze({
   ghost,
   csv,
   feed,
-  notion
+  notion,
+  airtable
 });
 
 export type { ReadContext };
