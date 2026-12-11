@@ -1068,6 +1068,16 @@ describe('which branch made each change since both started (#5437)', () => {
     expect(sides(on, toggle, edited).colorScheme).toBe('source');
   });
 
+  it('leaves a dark colour changed here out of a style a variation with one palette changes the light colour of', () => {
+    const base = apply(site(), [{ type: 'token.setColorScheme', mode: 'system' }]);
+    const destination = apply(base, [{ type: 'token.set', tokenId: 'color.brand', scheme: 'dark', value: '#010203' }]);
+    const source = apply(base, [
+      { type: 'token.setColorScheme', mode: 'single' },
+      { type: 'token.set', tokenId: 'color.brand', value: '#0b3d2e' }
+    ]);
+    expect(sides(base, source, destination).tokens['color.brand']).toBe('source');
+  });
+
   it('counts a dark colour toward a style only when the variation shows a dark palette, as only then is it taken', () => {
     const base = site();
     // A dark Brand saved here while the dark palette was on; the variation, with one palette, changes the light Brand.
@@ -1177,6 +1187,8 @@ describe('which branch made each change since both started (#5437)', () => {
     const dark = apply(base, [{ type: 'token.setColorScheme', mode: 'system' }]);
     expect(carriedOverEdits(base, current, dark, ['color.surface', 'color.brand'])).toEqual(['color.surface', 'color.brand']);
     // One the variation has as the site has it now undoes nothing.
-    expect(carriedOverEdits(base, current, current, ['color.surface', 'color.brand'])).toEqual([]);
+    expect(carriedOverEdits(base, structuredClone(current), current, ['color.surface', 'color.brand'])).toEqual([]);
+    // With the palettes picked, turning a dark palette on here, their dark colours decide Brand's: only the light counts.
+    expect(carriedOverEdits(base, current, dark, ['color.surface', 'color.brand'], true)).toEqual(['color.surface']);
   });
 });

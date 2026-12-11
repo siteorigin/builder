@@ -12,13 +12,14 @@
 import type { ProjectState, TokenDef } from '@shared/types';
 import type { DesignSide } from '@engine/design-diff';
 import { diffDesign } from '@engine/design-diff';
-import { DESIGN_DOMAINS } from '@shared/design-diff';
 import { adoptPicked, adoptWhole, carriedOverEdits, wholeOnlyChanges } from '@engine/adopt-variation';
 import { variationSides } from '@engine/variation-sides';
 import { EngineError } from '@engine/tree';
 import { newAuthorReferencesProblem } from '@shared/authors';
 import { sameValue } from '@shared/same';
 import {
+  darkFromPalettes,
+  listedStyleChanges,
   MAX_PICKED,
   VARIATION_STALE,
   offeredPick,
@@ -131,7 +132,9 @@ export function commonBase(h: HistoryFile, source: string, into: string): string
   const d = lineage(h, into);
   const up = s.get(into) ?? d.get(source);
   if (up) return up;
-  for (const [id, ref] of s) if (d.get(id) === ref) return ref;
+  // The nearest conversation both descend from, and only at one design of it: from two, a change one side made between
+  // them and the other undid would look like no change on that side.
+  for (const [id, ref] of s) if (d.has(id)) return d.get(id) === ref ? ref : null;
   return null;
 }
 
@@ -390,25 +393,27 @@ function sameDocs({ before: da, after: db }: Docs): boolean {
  * canvas changed since the design it and the variation started from (#5437). Null when there is none, or no such design
  * can be read.
  */
-async function editedHere(session: AdoptHost, stamp: VariationStamp, source: ProjectState, carried: readonly string[]) {
+async function editedHere(session: AdoptHost, stamp: VariationStamp, source: ProjectState, carried: readonly string[], palettes: boolean) {
   if (!carried.length) return null;
   const ref = commonBase(session.history, stamp.conversationId, stamp.into);
   const base = ref ? await branchDesign(session, ref) : null;
-  return base?.ok ? (carriedOverEdits(base.state, session.state, source, carried)[0] ?? null) : null;
+  return base?.ok ? (carriedOverEdits(base.state, session.state, source, carried, palettes)[0] ?? null) : null;
 }
 
 /**
  * Said of style `id`, which picked items would bring from variation `from` over a change made to it here (#5437): to
- * tick it as well, when the list offers it. One the list doesn't offer looks the same in both (it is set otherwise, say
- * linked to another style of the same value), so it has no row to tick.
+ * tick it as well, when the list offers it; to tick the palettes, when its dark colour comes with them (a dark palette
+ * shown on one side only); otherwise it looks the same in both (set otherwise, say linked to another style of the same
+ * value), with no row to tick.
  */
 function overwrittenStyle(source: ProjectState, current: ProjectState, id: string, from: string): string {
   const label = carriedNames(source, source, { components: [], assets: [], tokens: [id] }).styles[0];
   const diff = diffDesign(sideOf(current), sideOf(source));
-  const listed = DESIGN_DOMAINS.some((d) => diff.tokens[d].some((t) => t.id === id));
-  const take = listed
+  const take = listedStyleChanges(diff, id).length
     ? `Tick ${quoted(label)} as well to take it anyway, or leave out what needs it.`
-    : `${quoted(label)} looks the same in both, so it has no change of its own to tick: leave out what needs it.`;
+    : darkFromPalettes(diff)
+      ? `Tick “Palettes” as well to take ${quoted(from)}’s dark colours, ${quoted(label)}’s among them, or leave out what needs it.`
+      : `${quoted(label)} looks the same in both, so it has no change of its own to tick: leave out what needs it.`;
   return `What was picked needs the ${quoted(label)} style as ${quoted(from)} has it, which would undo a change made to it here since the two branched. ${take}`;
 }
 
@@ -482,7 +487,7 @@ async function planAdopt(session: AdoptHost, stamp: VariationStamp, selection: V
       const r = adoptPicked(state, read.state, selection, name, { themeTokens: read.themeTokens });
       // A style that comes with what was picked, unpicked, never undoes a change made to it here since the two branches
       // started (#5437): the review marks that change as this branch's, so it is taken only when ticked.
-      const overwritten = await editedHere(session, stamp, read.state, r.carried.tokens);
+      const overwritten = await editedHere(session, stamp, read.state, r.carried.tokens, !!selection.colorScheme);
       if (overwritten) return refuse(overwrittenStyle(read.state, state, overwritten, name));
       next = r.state;
       used = r.used;

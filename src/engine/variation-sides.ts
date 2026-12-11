@@ -65,12 +65,15 @@ const own = <T>(r: Readonly<Record<string, T>>, id: string) => (Object.hasOwn(r,
 export function variationSides(base: DesignSide, source: DesignSide, destination: DesignSide, diff: DesignDiff): VariationSides {
   const bySource = diffDesign(base, source);
   const byDestination = diffDesign(base, destination);
-  const tokensS = tokenIds(bySource);
-  const tokensD = tokenIds(byDestination);
   const tokens: VariationSides['tokens'] = {};
   const withDark = darkOn(source);
   // A style taken from a variation that doesn't define it, where the site does, goes with its dark colour too.
   const takesDark = (id: string) => withDark || (!defines(source, id) && defines(destination, id));
+  // What a side changed of each style, as taking it takes it: its dark colour only where that goes with it.
+  const changed = (by: DesignDiff) =>
+    new Set(DESIGN_DOMAINS.flatMap((d) => by.tokens[d].filter((t) => t.scheme !== 'dark' || takesDark(t.id)).map((t) => t.id)));
+  const tokensS = changed(bySource);
+  const tokensD = changed(byDestination);
   const set = (side: DesignSide, id: string) => !sameValue(entry(base.tokens, id, takesDark(id)), entry(side.tokens, id, takesDark(id)));
   for (const id of tokenIds(diff)) tokens[id] = sideOf(tokensS.has(id) || set(source, id), tokensD.has(id) || set(destination, id));
   // Ticking the palettes turns a dark palette on here with the variation's whole dark palette, so then one changed while

@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AssetRecord, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { VARIATION_STALE, type VariationReview } from '@shared/variation-adopt';
+import { listedStyleChanges, VARIATION_STALE, type VariationReview } from '@shared/variation-adopt';
 import { createStarterState } from '@catalogue/starters';
 import { ProjectSession } from '../../src/main/project/session';
 import type { BranchState, HistoryFile } from '../../src/main/project/session-types';
@@ -506,6 +506,17 @@ describe('choosing changes made since two branches started (#5437)', () => {
     await s.forkRecord(await s.forkStart('c_b'), 'c_b', 'c_p', null, null);
     expect(heads(dir).c_p).toMatchObject({ parent: 'c_b', fromHead: true });
     expect(commonBase(history(), 'c_p', 'c_a')).toBe(heads(dir).c_b.base);
+    // A design direction from c_b's latest reply starts at its head; a second from that reply after c_b changed again
+    // starts where the first did, and so from c_b's head as it was then.
+    chatFile(dir, 'c_d1');
+    await s.forkRecord(await s.directionSeed('c_b', { latest: true }), 'c_b', 'c_d1', null, null);
+    expect(heads(dir).c_d1).toMatchObject({ parent: 'c_b', fromHead: true });
+    await edit(s, 'c_b', [{ type: 'token.set', tokenId: 'color.text', value: '#444444' }]);
+    chatFile(dir, 'c_d2');
+    await s.forkRecord(await s.directionSeed('c_b', { latest: true, sibling: 'c_d1' }), 'c_b', 'c_d2', null, null);
+    expect(heads(dir).c_d2).toMatchObject({ base: heads(dir).c_d1.base, parent: 'c_b', fromHead: true });
+    expect(commonBase(history(), 'c_d2', 'c_d1')).toBe(heads(dir).c_d1.base);
+    await checkout(s, 'c_b');
     // Variations tried from c_b's latest reply start at its head too.
     chatFile(dir, 'c_v');
     const seed = await s.variationSeed('c_b', 'run_try');
@@ -559,6 +570,16 @@ describe('choosing changes made since two branches started (#5437)', () => {
     expect(commonBase(long, 'c_d', 'c_e')).toBe('r_1');
     expect(commonBase(long, 'c_e', 'c_d')).toBe('r_1');
     expect(commonBase(long, 'c_d', 'c_f')).toBeNull();
+    // Two forks of c_b at different designs of it share no base, though both descend from c_a's at c_b's fork.
+    const apart = {
+      branches: {
+        c_a: { base: null, head: 'r_a' },
+        c_b: { base: 'r_1', head: 'r_9', parent: 'c_a' },
+        c_c: { base: 'r_2', head: 'r_3', parent: 'c_b', fromHead: true },
+        c_d: { base: 'r_4', head: 'r_5', parent: 'c_b', fromHead: true }
+      }
+    } as unknown as HistoryFile;
+    expect(commonBase(apart, 'c_c', 'c_d')).toBeNull();
     // Kept as read back only with a parent, and only as true.
     const ref = (c: string) => c.repeat(64);
     const read = usableDesignStates({
@@ -613,10 +634,10 @@ describe('choosing changes made since two branches started (#5437)', () => {
     expect(s.state.tokens.overrides['color.accent']).toEqual({ token: 'color.surface' });
   });
 
-  it('offers a style whose dark colour only was changed here while the dark palette was off, to tick with what needs it', async () => {
+  it('asks for the palettes to pick a style whose dark colour, changed here, comes with them', async () => {
     const { dir, s } = await variations();
     // Both start with a dark palette; c_x's accent follows its surface; c_a gave the surface another dark colour, then
-    // turned its dark palette off. c_x still shows one, so the list compares dark colours and offers the surface.
+    // turned its dark palette off. Its dark colours come with the palettes then, so the surface has no row.
     await edit(s, 'c_a', [{ type: 'token.setColorScheme', mode: 'system' }]);
     await checkout(s, 'c_a');
     chatFile(dir, 'c_x');
@@ -627,12 +648,14 @@ describe('choosing changes made since two branches started (#5437)', () => {
       { type: 'token.setColorScheme', mode: 'single' }
     ]);
     const r = await review(s, 'c_x');
-    expect(r.diff.tokens.color.map((t) => t.id)).toContain('color.surface');
-    expect(r.sides?.tokens['color.surface']).toBe('destination');
+    expect(listedStyleChanges(r.diff, 'color.surface')).toEqual([]);
     const refused = await s.checkVariation(r.stamp, { tokens: ['color.accent'] }, 'Bold');
     expect(refused.ok).toBe(false);
-    expect(refused.message).toMatch(/Tick “[^”]+” as well to take it anyway, or leave out what needs it\.$/);
-    expect(await s.checkVariation(r.stamp, { tokens: ['color.accent', 'color.surface'] }, 'Bold')).toMatchObject({ ok: true });
+    expect(refused.message).toMatch(
+      /needs the “[^”]+” style as “Bold” has it, .* Tick “Palettes” as well to take “Bold”’s dark colours, “[^”]+”’s among them, or leave out what needs it\.$/
+    );
+    // With the palettes ticked, their dark colours are the choice made.
+    expect(await s.checkVariation(r.stamp, { tokens: ['color.accent'], colorScheme: true }, 'Bold')).toMatchObject({ ok: true });
   });
 });
 

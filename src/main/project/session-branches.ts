@@ -1374,7 +1374,9 @@ export function directionSeed(
         session,
         withBranches(session.history, { ...session.history.branches, [parentId]: { base: null, head: enrolled } })
       );
-    const atHead = await isHead(session, branch?.head, ref, ref === site);
+    // A direction branched before from this reply lends its start: from the parent's head, as that one recorded.
+    const first = kept ? branchOf(session.history, reply.sibling) : null;
+    const atHead = first ? first.parent === parentId && !!first.fromHead : await isHead(session, branch?.head, ref, ref === site);
     const start: ForkStart = { ref, enrolled, checkouts: session.checkouts, fixed: true, ...(atHead ? { atHead: true as const } : {}) };
     session.designPins.add(start);
     return start;

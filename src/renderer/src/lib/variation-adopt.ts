@@ -15,6 +15,7 @@ import {
 import {
   pickablePages,
   pickableSections,
+  listedStyleChanges,
   pickableTokens,
   type VariationCarried,
   type VariationPick,
@@ -83,15 +84,13 @@ export const fromVariation = (side: VariationSide | undefined) => !side || side 
  */
 export function adoptRows(diff: DesignDiff, sides?: VariationSides): { styles: StyleGroup[]; pages: PageRow[] } {
   const styles: StyleGroup[] = [];
-  // With a dark palette on one side only, the dark colours differ because of it: they come with the palettes.
-  const single = (mode: string) => mode === 'single';
-  const darkFromPalettes = !!diff.colorScheme && single(diff.colorScheme.before) !== single(diff.colorScheme.after);
   for (const domain of DESIGN_DOMAINS) {
     const rows = pickableTokens(diff, domain)
       .map((first): StyleRow => ({
         id: first.id,
         label: first.label,
-        changes: diff.tokens[domain].filter((t) => t.id === first.id && !(darkFromPalettes && t.scheme === 'dark')),
+        // With a dark palette on one side only, the dark colours differ because of it: they come with the palettes.
+        changes: listedStyleChanges(diff, first.id),
         ...(sides && Object.hasOwn(sides.tokens, first.id) ? { side: sides.tokens[first.id] } : {})
       }))
       .filter((row) => row.changes.length > 0);

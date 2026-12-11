@@ -120,6 +120,24 @@ export const VARIATION_STALE = 'That changed since it was compared. Look at the 
 export const MAX_PICKED = 2000;
 
 /** The token changes of a diff, one per token (its light and dark palette changes together), in the diff's order. */
+/**
+ * Whether `diff`'s dark colours differ because one side shows a dark palette and the other doesn't: they come with the
+ * palettes then, so no style lists them as its own.
+ */
+export function darkFromPalettes(diff: DesignDiff): boolean {
+  const single = (mode: string) => mode === 'single';
+  return !!diff.colorScheme && single(diff.colorScheme.before) !== single(diff.colorScheme.after);
+}
+
+/** The changes style `id`'s row lists (#5437): none when the list has no row for it. */
+export function listedStyleChanges(diff: DesignDiff, id: string): TokenChange[] {
+  const dark = darkFromPalettes(diff);
+  for (const domain of DESIGN_DOMAINS)
+    if (pickableTokens(diff, domain).some((t) => t.id === id))
+      return diff.tokens[domain].filter((t) => t.id === id && !(dark && t.scheme === 'dark'));
+  return [];
+}
+
 export function pickableTokens(diff: DesignDiff, domain: DesignDomain): TokenChange[] {
   const seen = new Set<string>();
   const out: TokenChange[] = [];
