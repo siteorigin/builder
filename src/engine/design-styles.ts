@@ -79,7 +79,8 @@ export function keepWeakerHides(def: ComponentDefinition, inst: InstanceNode, pa
     return own;
   let out = own;
   for (const range of SCREEN_SIZES) {
-    if (!hiddenAt(range) || own.base?.hidden !== undefined || own[range]?.hidden !== undefined) continue;
+    // The item's own visibility reaching this size (All sizes', or Desktop's on a Wide screen) decides it instead.
+    if (!hiddenAt(range) || responsiveScopesAt(range).some((s) => own[s]?.hidden !== undefined)) continue;
     if (out === own) out = structuredClone(own);
     out[range] = { ...(out[range] ?? {}), hidden: true };
   }

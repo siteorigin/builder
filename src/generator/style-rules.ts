@@ -364,7 +364,7 @@ function unhider(
 function hiddenAt(styles: ResponsiveStyles, size: ScreenSize, withBase = true): boolean | undefined {
   let hidden: boolean | undefined;
   for (const scope of responsiveScopesAt(size))
-    if ((withBase || scope !== 'base') && styles[scope]?.hidden !== undefined) hidden = styles[scope]!.hidden;
+    if ((withBase || scope !== 'base') && styles[scope]?.hidden !== undefined) hidden = styles[scope]!.hidden === true;
   return hidden;
 }
 

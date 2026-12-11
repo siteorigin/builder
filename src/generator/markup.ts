@@ -1937,10 +1937,10 @@ function boxStyle(box: SizingBox, prop: string, range: SizeRange): unknown {
     let block = -1;
     let value: unknown;
     // The sizes whose rules reach this range, the wider last: Desktop's reach Wide, whose own win there.
-    const own = responsiveScopesAt(range).filter((s) => s !== 'base' && styles[s]?.[prop] !== undefined);
-    if (own.length) {
+    const sized = responsiveScopesAt(range).filter((s) => s !== 'base' && styles[s]?.[prop] !== undefined);
+    if (sized.length) {
       block = 2;
-      value = styles[own[own.length - 1]]![prop];
+      value = styles[sized[sized.length - 1]]![prop];
     } else if (styles.base?.[prop] !== undefined) {
       value = styles.base[prop];
       block = wideOnlyStyle(prop, value, tier > 0) ? (screenBucketAppliesAt('tabletAndUp', range) ? 1 : -1) : 0;
