@@ -307,6 +307,9 @@ describe('reading an HTML snippet', () => {
     expect(looksLikeHtml('<p> is for paragraphs. </div> closes a div and <div> opens one.')).toBe(false);
     expect(looksLikeHtml('<p> ends a line with <br')).toBe(false);
     expect(looksLikeHtml('<details><summary>Details</summary><p>More</details>')).toBe(true);
+    expect(looksLikeHtml('<code title="Use <p>"> is the opening tag, and </code> closes it.')).toBe(false);
+    expect(looksLikeHtml('<p> is for paragraphs. Write </p when the paragraph ends >.')).toBe(false);
+    expect(looksLikeHtml('<div><p>Paragraph</p>')).toBe(true);
     expect(looksLikeHtml('<p>One<br>Two')).toBe(true);
     expect(looksLikeHtml('<p>One<p>Two')).toBe(false);
     expect(looksLikeHtml('<p>One<p>Two', true)).toBe(true);

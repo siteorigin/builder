@@ -88,26 +88,35 @@ const DROPPED: Record<string, HtmlSkip> = {
   canvas: 'other',
   math: 'other'
 };
-/** A whole opening tag of one of the elements a paste converts (the issue's allowlist, with a page's own wrappers). */
-const MARKUP =
-  /<(?:section|div|header|footer|nav|main|article|aside|h[1-6]|p|ul|ol|li|a|button|img|figure|blockquote|hr|html|body)(?:\s(?:[^<>"']|"[^"]*"|'[^']*')*)?\/?>/i;
+/** The elements a paste converts (the issue's allowlist, with a page's own wrappers). */
+const CONVERTED = new Set([
+  ...['section', 'div', 'header', 'footer', 'nav', 'main', 'article', 'aside', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p'],
+  ...['ul', 'ol', 'li', 'a', 'button', 'img', 'figure', 'blockquote', 'hr', 'html', 'body']
+]);
 /** A whole opening tag of any element, as a snippet starts. */
 const OPENS = /^(?:<!doctype\s[^>]*>\s*)?<[a-z][a-z0-9-]*(?:\s(?:[^<>"']|"[^"]*"|'[^']*')*)?\/?>/i;
-/** Each whole tag, in order: `/` for an end tag, and its element's name. Quoted attribute values are inside the match. */
-const TAGS = /<(\/?)([a-z][a-z0-9-]*)(?:\s(?:[^<>"']|"[^"]*"|'[^']*')*)?\/?>/gi;
+/** Each whole tag, in order: an end tag's name (nothing else is in an end tag), or an opening tag's, its quoted attribute values inside the match. */
+const TAGS = /<(?:\/([a-z][a-z0-9-]*)\s*|([a-z][a-z0-9-]*)(?:\s(?:[^<>"']|"[^"]*"|'[^']*')*)?\/?)>/gi;
 const VOID = new Set(['img', 'hr', 'br']);
 
 /**
- * Whether `text` closes an element opened before the end tag (`opened`: elements opened earlier still), or holds an
- * element that has no end tag, reading its tags in order. Updates `opened`.
+ * Reading `text`'s whole tags in order: whether it opens an element a paste converts, and whether it closes an element
+ * opened before the end tag or holds an element that has no end tag. `opened`: the elements opened so far, updated.
  */
-function closes(text: string, opened: Set<string>): boolean {
-  for (const [, end, tag] of text.matchAll(TAGS)) {
-    const name = tag.toLowerCase();
-    if (end ? opened.has(name) : VOID.has(name)) return true;
-    if (!end) opened.add(name);
+function scan(text: string, opened: Set<string>): { converted: boolean; closed: boolean } {
+  let converted = false;
+  let closed = false;
+  for (const [, end, open] of text.matchAll(TAGS)) {
+    const name = (end ?? open).toLowerCase();
+    if (end) closed ||= opened.has(name);
+    else {
+      converted ||= CONVERTED.has(name);
+      closed ||= VOID.has(name);
+      opened.add(name);
+    }
+    if (converted && closed) break;
   }
-  return false;
+  return { converted, closed };
 }
 
 /**
@@ -121,13 +130,16 @@ export function looksLikeHtml(text: string, partial = false): boolean {
   const head = text.slice(0, 65_536).trimStart();
   if (looksLikeWebflow(head)) return false;
   const bare = head.replace(/<!--[\s\S]*?(?:-->|$)/g, '').trimStart();
-  if (!OPENS.test(bare) || !MARKUP.test(bare)) return false;
-  if (partial) return true;
+  if (!OPENS.test(bare)) return false;
+  const opened = new Set<string>();
+  const { converted, closed } = scan(bare, opened);
+  if (!converted) return false;
+  if (partial || closed) return true;
   // The end tag of an element it opened first (or a whole image, rule or line break tag) is what tells markup from
   // words about tags (`<p> is for paragraphs and </span> closes a span`): markup that leaves every end tag out (`<p>One<p>Two`) goes in through
   // Insert's Paste HTML instead.
-  const opened = new Set<string>();
-  return closes(bare, opened) || (text.length > 65_536 && closes(text.slice(-4096), opened));
+  // A long one's end is read too, after where its start was read.
+  return text.length > 65_536 && scan(text.slice(Math.max(65_536, text.length - 4096)), opened).closed;
 }
 
 /** The longest address a link keeps: past it, the words stay and the link doesn't. */
