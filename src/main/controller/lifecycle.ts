@@ -10,6 +10,7 @@ import { pruneChatScreenshots } from '../chat-screenshots';
 import { pinScreenshotIds } from '@shared/comment-pins';
 import { app, dialog, shell, type OpenDialogOptions } from 'electron';
 import { firstStepsStart } from '@shared/first-steps';
+import { readStartupBrief, type StartupBrief } from '@shared/startup-brief';
 import { sampleFixtures } from '@pipeline/sample-content';
 import { constants as fsConstants, existsSync, promises as fs, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
@@ -1292,6 +1293,9 @@ export class ProjectLifecycle {
     // Sent by the editor window: a request without a name, a folder and a starter this app offers makes nothing, and
     // changes nothing open.
     if (!createOptions(opts)) return { ok: false, message: 'The project could not be created: no name, folder or starter was given.' };
+    // A startup brief (#5341) is kept only as it may be: one that can't be is never cut down to one that can.
+    if (opts.startupBrief !== undefined && !readStartupBrief(opts.startupBrief))
+      return { ok: false, message: 'The project could not be created: the site brief sent with it could not be read.' };
     // The app ends (or restarts into an update) before a project begun now could be finished: none is begun.
     if (this.context.quitting) return { ok: false, message: 'SiteOrigin Builder is quitting, so the project was not created.' };
     // An attempt names one creation, so its Cancel reaches that one alone: a second under the same name is refused, and
@@ -1697,6 +1701,13 @@ export class ProjectLifecycle {
       // The showcase's sections show their designs' defaults and the sample photos on purpose: Project health names
       // only what the author adds to it.
       const fixtures = opts.starter === 'showcase' ? { sampleFixtures: sampleFixtures(staged.state) } : {};
+      // What the author told the startup chat (#5341), kept for a site made from a kit as it is: never a redesign, which
+      // carries another site, nor a site started from a WordPress site or a website's folder.
+      const brief =
+        opts.startupBrief !== undefined && starterOption?.kit && !redesignFrom && !opts.redesign && !opts.source && !opts.wordpressStart
+          ? readStartupBrief(opts.startupBrief)
+          : null;
+      const carried = brief ? { startupBrief: brief } : {};
       // The tools are the new project's from here, in the same turn as it becomes the open project (attachShown), so a
       // close or a takeover of it stops them.
       const handed = tools as StagedDependencies | null;
@@ -1713,7 +1724,7 @@ export class ProjectLifecycle {
       const attaching = perf.span('controller.attach');
       // The opening this creation made, named in its answer: another may be open by the time the answer is read, or by
       // the time it is attached (the editor's own handling of a new opening is waited for).
-      const workspaceKey = await this.attachShown(staged, { ...firstSteps, ...fixtures }, null);
+      const workspaceKey = await this.attachShown(staged, { ...firstSteps, ...fixtures, ...carried }, null);
       releaseThemes();
       attaching({ revision: staged.revision });
       this.pictureStarterAhead(staged);
@@ -6626,6 +6637,11 @@ export class ProjectLifecycle {
    */
   saveLocalState(state: LocalWorkspaceState, key: string) {
     if (!this.context.session || !key || this.workspaceKey !== key) return;
+    // The startup brief is main's alone (takeStartupBrief): a save from the editor never brings it back, nor drops it.
+    if (Object.hasOwn(state, 'startupBrief')) {
+      const { startupBrief: _brief, ...rest } = state;
+      state = rest;
+    }
     // Hiding Get started (or undoing that) is also the author's choice for the projects made after this one.
     const hidden = state.firstSteps?.hidden;
     if (hidden !== undefined && hidden !== !!this.localState.firstSteps?.hidden)
@@ -6697,6 +6713,48 @@ export class ProjectLifecycle {
         key
       );
     };
+  }
+
+  /**
+   * The startup brief (#5341) the open project keeps for the author's first request to the assistant, taken: it is
+   * removed from the workspace state at once, so it goes with that request alone. Null when `session` is no longer the
+   * open project, it is read-only, or it keeps no brief (or one that can't be read, which goes too).
+   */
+  takeStartupBrief(session: ProjectSession): StartupBrief | null {
+    if (this.context.session !== session || session.readOnly || this.closing || !this.workspaceKey) return null;
+    if (!Object.hasOwn(this.localState, 'startupBrief')) return null;
+    const brief = readStartupBrief(this.localState.startupBrief);
+    this.dropStartupBrief();
+    return brief;
+  }
+
+  /**
+   * The author removed the startup brief (#5341) in the opening `key`: it never goes with a request. Whether it was
+   * there to remove: false once a request has taken it, or for another opening.
+   */
+  dismissStartupBrief(key: string): boolean {
+    const s = this.context.session;
+    if (!s || s.readOnly || this.closing || !key || this.workspaceKey !== key) return false;
+    if (!Object.hasOwn(this.localState, 'startupBrief')) return false;
+    this.dropStartupBrief();
+    return true;
+  }
+
+  private dropStartupBrief() {
+    const { startupBrief: _brief, ...rest } = this.localState;
+    this.localState = rest;
+    this.localDirty = true;
+    void this.flushLocalState();
+    // The composer stops showing it, once the request taking it is admitted: telling the editor never reaches that.
+    const session = this.context.session;
+    setImmediate(() => {
+      if (this.context.session !== session) return;
+      try {
+        this.peers.snapshots.sendSnapshot();
+      } catch {
+        // The next snapshot says it.
+      }
+    });
   }
 
   /** The opening of the project that is open now (see saveLocalState), or null. */

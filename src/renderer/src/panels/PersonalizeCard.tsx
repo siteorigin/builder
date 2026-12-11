@@ -4,6 +4,7 @@ import { Check, Sparkles, X } from 'lucide-react';
 import { isUntouchedStarterSite } from '@catalogue/starter-mark';
 import { newId } from '@shared/ids';
 import { PERSONALIZE_ANSWER_MAX, personalizeOps, personalizeTarget, sameTarget, type PersonalizeRecord } from '@shared/personalize';
+import { readStartupBrief, startupBriefAnswers } from '@shared/startup-brief';
 import { api, commitOps, getState, saveLocal, setState, toast, trackHistory, useStore, type UndoTarget } from '../store';
 import { setMode } from '../lib/actions';
 import { aiHandoffOffered, isRemoteShell } from '../lib/remote-session';
@@ -18,6 +19,9 @@ import { useBundledModel } from '../lib/bundled-model';
  * that model alone (main's ai.personalize), never from a provider set up in Settings, and is written as one edit,
  * checked against the project as it was asked for, so one Undo takes it back. Manual editing is never held up: a
  * model that is warming up or has stopped keeps the answers for a retry, and the card can be closed for good.
+ *
+ * A project made from a recommendation of Welcome's startup chat keeps what the author told it (#5341): with no answers
+ * of their own yet, the card opens on the two questions already answered from it, to check and draft in one go.
  */
 
 const LABEL = 'Personalize with AI';
@@ -88,8 +92,15 @@ export function PersonalizeCard() {
   const [model, latestModel] = useBundledModel(local);
   const ready = model.state === 'ready';
   const [phase, setPhase] = useState<Phase>({ kind: 'offer' });
-  const [doing, setDoing] = useState(record?.doing ?? '');
-  const [next, setNext] = useState(record?.next ?? '');
+  // The answers the startup brief gives, while the author has written none of their own: read as the card is made for
+  // this opening, so a brief the first request to the assistant takes meanwhile leaves them as they were.
+  const [prefill] = useState(() => {
+    if (record?.doing?.trim() || record?.next?.trim()) return null;
+    const brief = readStartupBrief(getState().snapshot?.localState?.startupBrief);
+    return brief ? startupBriefAnswers(brief) : null;
+  });
+  const [doing, setDoing] = useState(record?.doing || prefill?.doing || '');
+  const [next, setNext] = useState(record?.next || prefill?.next || '');
   /** The card has shown in this opening: a model that stops after that leaves it up, saying so. */
   const [seen, setSeen] = useState(false);
   /** The request the card waits on: an answer to any other is dropped. */
@@ -254,9 +265,11 @@ export function PersonalizeCard() {
       <X aria-hidden="true" />
     </button>
   );
+  // The questions answered from the startup brief, shown before Start: said, and told what stops a draft, as the open brief.
+  const shownPhase: Phase = phase.kind === 'offer' && prefill ? { kind: 'brief' } : phase;
   const said = (
     <span className="sr-only" role="status" aria-atomic="true">
-      {phaseSaid(phase, ready)}
+      {phaseSaid(shownPhase, ready)}
     </span>
   );
 
@@ -268,7 +281,8 @@ export function PersonalizeCard() {
     </div>
   );
 
-  if (phase.kind === 'offer')
+  // Answered from the startup brief already: the questions show at once, with no Start to press first.
+  if (phase.kind === 'offer' && !prefill)
     return wrap(
       <div className="canvas-notice personalize-offer" role="group" aria-labelledby={titleId}>
         <span className="canvas-notice-icon">
@@ -328,7 +342,24 @@ export function PersonalizeCard() {
 
   const drafting = phase.kind === 'drafting';
   const busy = drafting || phase.kind === 'saving';
-  const problem = phase.kind === 'brief' ? briefProblem(phase, ready) : undefined;
+  const problem = shownPhase.kind === 'brief' ? briefProblem(shownPhase, ready) : undefined;
+  // Answers changed from the brief's are the author's: the first change takes the card up, so it stays while they write
+  // (whatever happens to the site meanwhile), and a blur keeps them. Answers left as the brief gave them are not kept,
+  // so a later opening offers nothing on their account alone.
+  const edit = (set: (v: string) => void) => (v: string) => {
+    set(v);
+    if (phase.kind === 'offer') setPhase({ kind: 'brief' });
+  };
+  const keepTyped = () => {
+    const kept = getState().personalize;
+    if (kept?.closed) return;
+    // Back to the brief's own words: answers kept from an earlier change go, so they offer nothing later either.
+    if (prefill && doing === prefill.doing && next === prefill.next) {
+      if (kept?.doing !== undefined || kept?.next !== undefined) keep({});
+      return;
+    }
+    keep({ doing, next });
+  };
   return wrap(
     <form
       className="personalize-card"
@@ -357,8 +388,8 @@ export function PersonalizeCard() {
             maxLength={PERSONALIZE_ANSWER_MAX}
             readOnly={busy}
             value={doing}
-            onChange={(e) => setDoing(e.target.value)}
-            onBlur={() => !getState().personalize?.closed && keep({ doing, next })}
+            onChange={(e) => edit(setDoing)(e.target.value)}
+            onBlur={keepTyped}
           />
         </label>
         <label className="personalize-question">
@@ -369,8 +400,8 @@ export function PersonalizeCard() {
             maxLength={PERSONALIZE_ANSWER_MAX}
             readOnly={busy}
             value={next}
-            onChange={(e) => setNext(e.target.value)}
-            onBlur={() => !getState().personalize?.closed && keep({ doing, next })}
+            onChange={(e) => edit(setNext)(e.target.value)}
+            onBlur={keepTyped}
           />
         </label>
       </div>

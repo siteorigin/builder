@@ -340,9 +340,17 @@ describe('the IPC contract', () => {
       { pagePlaces: { home: { nodeId: 'n1' } } },
       { viewport: Number.NaN },
       { altReviews: [{ entryId: 'e1', assetId: 'a1', withId: 'w', review: [{ path: [], reason: 'missing', alt: '' }] }] },
-      { chatDrafts: { c1: 'Hi' }, extra: 1n }
+      { chatDrafts: { c1: 'Hi' }, extra: 1n },
+      // The startup brief is main's alone (#5341): the editor never saves it back, nor clears it by a save.
+      { startupBrief: { purpose: 'A bakery' } },
+      { startupBrief: null }
     ])
       expect(refusal('project:saveLocalState', [state, 'w1'])).toMatchObject({ issues: [{ index: 0 }] });
+    // A new project's startup brief is an object, which the controller reads in full (readStartupBrief).
+    const made = { name: 'A', parentDir: '/p', starter: 'business', sampleImages: false };
+    expect(checkIpcArgs('projects:create', [{ ...made, startupBrief: { purpose: 'A bakery' } }])).toHaveLength(1);
+    for (const startupBrief of ['A bakery', ['A bakery'], null])
+      expect(refusal('projects:create', [{ ...made, startupBrief }])).toMatchObject({ issues: [{ index: 0 }] });
     // An argument its method needs is sent, even one whose check lets anything through.
     expect(refusal('project:fontLibraryPreview', [])).toMatchObject({ issues: [{ index: 0, got: 'left out' }] });
     // Numbers are finite, revisions whole, and a list has no holes.

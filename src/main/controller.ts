@@ -77,6 +77,7 @@ import type { SavedStyle } from '@shared/style-preset';
 import type { AdoptVariationResult, VariationReview, VariationSelection, VariationStamp } from '@shared/variation-adopt';
 import type { ApplyResult, EditOperation } from '@shared/ops';
 import type { AltReview, AssetRecord, ElementRef, ProjectState } from '@shared/types';
+import type { StartupBrief } from '@shared/startup-brief';
 import type { ComponentCapture } from './app-clipboard';
 import type { ProjectChange } from '@shared/project-feed';
 import { sourceHash } from '@pipeline/apply';
@@ -1282,6 +1283,15 @@ export class Controller {
 
   saveLocalState(state: LocalWorkspaceState, key: string) {
     return this.lifecycle.saveLocalState(state, key);
+  }
+
+  /** See ProjectLifecycle.takeStartupBrief. */
+  takeStartupBrief(session: ProjectSession): StartupBrief | null {
+    return this.lifecycle.takeStartupBrief(session);
+  }
+
+  dismissStartupBrief(opening: string): boolean {
+    return this.lifecycle.dismissStartupBrief(opening);
   }
 
   forgetConversation(id: string, key: string): () => void {

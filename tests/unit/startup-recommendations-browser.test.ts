@@ -14,6 +14,7 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { AppSettings, ProviderStatus } from '@shared/api';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
+import type { StartupBrief } from '@shared/startup-brief';
 import type { RecommendedDesign, StartupChatEvent, StartupChatModel } from '@shared/startup-chat';
 import { getTheme } from '@catalogue/index';
 import type { ThemeCatalogueEntry, ThemeCatalogueView } from '@catalogue/theme-catalogue';
@@ -334,7 +335,7 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     for (const e of events) await page.evaluate(`window.__emit('ai:startupChat', ${json({ ...e, sequence: ++sequence })})`);
   };
   /** The author asks, and the answer comes with `recommendations`. */
-  async function answer(text: string, recommendations: RecommendedDesign[]) {
+  async function answer(text: string, recommendations: RecommendedDesign[], brief?: StartupBrief) {
     const box = finder().getByRole('textbox', { name: 'Describe the site you want' });
     await box.fill('A site for my pottery studio');
     await box.press('Enter');
@@ -343,7 +344,7 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     await emit(
       { type: 'started', runId, user: { role: 'user', runId, text: 'A site for my pottery studio' } },
       { type: 'model', runId, model: GPT_A },
-      { type: 'answer', runId, message: { role: 'assistant', runId, text, model: GPT_A, recommendations } }
+      { type: 'answer', runId, message: { role: 'assistant', runId, text, model: GPT_A, recommendations, ...(brief ? { brief } : {}) } }
     );
     await expect.poll(() => finder().locator('.msg-ai').count()).toBe(sequence / 3);
   }
@@ -423,6 +424,63 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
       variation: 'night'
     });
     expect(await calls('app.installCatalogueTheme')).toEqual([]);
+  });
+
+  // #5341: what the author told the assistant goes into the project made from its recommendation, if they leave it on.
+  describe('the site brief', () => {
+    const BRIEF: StartupBrief = { purpose: 'A pottery studio in Hobart', audience: 'Adults new to clay', visitorGoal: 'Book a class' };
+    const bring = () => newProject().getByRole('switch', { name: 'Bring your site brief' });
+    const rows = () => newProject().getByRole('definition');
+
+    it('is shown on naming the site, and goes into the project made', async () => {
+      await open();
+      await answer('Studio fits.', [STUDIO], BRIEF);
+      await card('Studio').getByRole('button', { name: 'Start with this design' }).click();
+      await newProject().waitFor();
+      expect(await bring().getAttribute('aria-checked')).toBe('true');
+      expect(await rows().allInnerTexts()).toEqual([BRIEF.purpose, BRIEF.audience, BRIEF.visitorGoal]);
+      await nameField().press('Enter');
+      await expect.poll(async () => (await calls('projects.create')).length).toBe(1);
+      expect((await calls('projects.create'))[0].args[0]).toMatchObject({ starter: 'studio', startupBrief: BRIEF });
+    });
+
+    it('is left out when the author turns it off, and there is none for an answer without one', async () => {
+      await open();
+      await answer('Studio fits.', [STUDIO], BRIEF);
+      await card('Studio').getByRole('button', { name: 'Start with this design' }).click();
+      await newProject().waitFor();
+      await bring().click();
+      expect(await bring().getAttribute('aria-checked')).toBe('false');
+      await nameField().press('Enter');
+      await expect.poll(async () => (await calls('projects.create')).length).toBe(1);
+      expect((await calls('projects.create'))[0].args[0]).not.toHaveProperty('startupBrief');
+    });
+
+    it('goes from the Themes view’s preview of the same design, and not with another design chosen there', async () => {
+      await open();
+      await answer('Studio fits.', [STUDIO], BRIEF);
+      await card('Studio').getByRole('button', { name: 'Preview' }).click();
+      const themes = page.getByRole('dialog', { name: 'Themes' });
+      await themes.waitFor();
+      await themes.getByRole('button', { name: 'Start with this design' }).click();
+      await newProject().waitFor();
+      expect(await bring().getAttribute('aria-checked')).toBe('true');
+      // Another design chosen on the way: the brief was for this one.
+      await newProject().getByRole('button', { name: 'Change design' }).click();
+      await newProject().getByText('Step 1 of 2: Choose a design').waitFor();
+      expect(await bring().count()).toBe(0);
+    });
+
+    it('is not offered for a card of an answer without one', async () => {
+      await open();
+      await answer('Studio fits.', [STUDIO]);
+      await card('Studio').getByRole('button', { name: 'Start with this design' }).click();
+      await newProject().waitFor();
+      expect(await bring().count()).toBe(0);
+      await nameField().press('Enter');
+      await expect.poll(async () => (await calls('projects.create')).length).toBe(1);
+      expect((await calls('projects.create'))[0].args[0]).not.toHaveProperty('startupBrief');
+    });
   });
 
   it('previews a design in the Themes view in its style, and starts from there with the name suggested', async () => {

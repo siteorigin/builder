@@ -256,8 +256,8 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
 
   const start = () => {
     if (!picked || !pickedTheme) return;
-    // Still the design the view opened on (a recommendation, #5340): the name suggested for the site goes with it, and
-    // the very copy of its release it named.
+    // Still the design the view opened on (a recommendation, #5340): the name suggested for the site goes with it, the
+    // very copy of its release it named, and what the author told the assistant (#5341), in whichever style.
     const opened = design && design.themeId === pickedTheme.id && design.starter === picked.starter ? design : null;
     setStarting({
       themeId: pickedTheme.id,
@@ -267,7 +267,8 @@ function ThemesView({ opener, design, onClose }: { opener: HTMLElement | null; d
       // newer release offered by the time New project opens is never made in its place unseen.
       release: designRelease(pickedTheme),
       ...(picked.digest !== undefined ? { digest: picked.digest } : {}),
-      ...(opened?.siteName ? { siteName: opened.siteName } : {})
+      ...(opened?.siteName ? { siteName: opened.siteName } : {}),
+      ...(opened?.startupBrief ? { startupBrief: opened.startupBrief } : {})
     });
   };
 

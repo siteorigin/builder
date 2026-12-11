@@ -5,6 +5,7 @@
  */
 import type { DesignDirection, EditorOpening, FieldLocation } from '@shared/api';
 import type { EditOperation, ToolError, ToolErrorCode } from '@shared/ops';
+import type { StartupBrief } from '@shared/startup-brief';
 import type { RecommendedDesign } from '@shared/startup-chat';
 import type { ToolImage } from './types';
 
@@ -34,6 +35,8 @@ interface Landed {
   directions?: DesignDirection[];
   /** The designs recommend_designs accepted, checked against those on offer, for the startup chat's cards (#5337). */
   recommendations?: RecommendedDesign[];
+  /** The brief recommend_designs was given beside them (#5341), as it may be kept. */
+  startupBrief?: StartupBrief;
   /** The page open_page resolved, for the editor to show (#1357). Nothing in the site changes. */
   openPage?: string;
   /** The entry, section or editor view open_in_editor resolved, for the editor to show (#1406). Nothing in the site changes. */

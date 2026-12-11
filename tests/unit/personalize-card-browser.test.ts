@@ -37,8 +37,8 @@ const ENTRY = [
   `import { useStore } from ${src('renderer/src/store')};`,
   'window.useStore = useStore;',
   "const snapshot = (state, revision) => ({ workspaceKey: 'w', dir: '/project', state, revision, history: { canUndo: false, canRedo: false, entries: [] }, diagnostics: [], recoveryNotes: [], aiBusy: false, assetUsage: {}, missingAssets: [], conflicts: [], localState: {}, recentExports: [], runtime: { state: 'ready', url: 'http://preview.test' } });",
-  'window.show = (state, record) => {',
-  "  flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', snapshot: snapshot(state, 1), pageId: state.site.homePageId, personalize: record }));",
+  'window.show = (state, record, local) => {',
+  "  flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', snapshot: { ...snapshot(state, 1), localState: local ?? {} }, pageId: state.site.homePageId, personalize: record }));",
   "  flushSync(() => createRoot(document.getElementById('root')).render(h(PersonalizeCard)));",
   '};',
   // The project moving on, as main's next snapshot would say.
@@ -150,10 +150,11 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
     expect(errors).toEqual([]);
   });
 
-  const show = (record: PersonalizeRecord | null = null, s: ProjectState = state) =>
-    page.evaluate(([s, r]) => (globalThis as unknown as { show(s: unknown, r: unknown): void }).show(s, r), [
+  const show = (record: PersonalizeRecord | null = null, s: ProjectState = state, local: Record<string, unknown> = {}) =>
+    page.evaluate(([s, r, l]) => (globalThis as unknown as { show(s: unknown, r: unknown, l: unknown): void }).show(s, r, l), [
       s as unknown,
-      record
+      record,
+      local
     ] as const);
   const model = (status: { state: string }) =>
     page.evaluate((s) => (globalThis as unknown as { emit(c: string, p: unknown): void }).emit('ai:bundledModel', s), status);
@@ -449,6 +450,108 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
     await expect.poll(() => offer().count()).toBe(1);
     await set({ personalize: { doing: 'We roast coffee', next: 'Order beans', drafted: true } });
     await expect.poll(() => offer().count()).toBe(0);
+  });
+
+  // #5341: a project made from a startup chat recommendation keeps what the author told it.
+  describe('with the startup brief', () => {
+    const startupBrief = { purpose: 'A coffee roaster in Kestrelmouth', audience: 'Home brewers', visitorGoal: 'Order a bag of beans' };
+    const doingBox = () => page.getByRole('textbox', { name: 'What do you do, and for whom?' });
+    const nextBox = () => page.getByRole('textbox', { name: 'What should visitors do next?' });
+
+    it('opens on its questions answered from the brief, once the model is ready, and sends nothing until Draft', async () => {
+      await show(null, state, { startupBrief });
+      // No bundled model: nothing is shown, and editing goes on.
+      await page.waitForTimeout(100);
+      expect(await brief().count()).toBe(0);
+      expect(await offer().count()).toBe(0);
+      await model({ state: 'ready' });
+      await expect.poll(() => brief().count()).toBe(1);
+      expect(await offer().count()).toBe(0);
+      expect(await doingBox().inputValue()).toBe('A coffee roaster in Kestrelmouth\nAudience: Home brewers');
+      expect(await nextBox().inputValue()).toBe('Order a bag of beans');
+      // Nothing is asked of the model, and nothing written, until the author says so.
+      await page.waitForTimeout(100);
+      expect((await t()).requests).toEqual([]);
+      expect((await t()).saved).toEqual([]);
+      // Reviewed and changed by the author: what they leave is what goes.
+      await nextBox().fill('Order beans online');
+      await draftButton().click();
+      await expect.poll(async () => (await t()).requests.length).toBe(1);
+      expect((await t()).requests[0]).toMatchObject({
+        doing: 'A coffee roaster in Kestrelmouth\nAudience: Home brewers',
+        next: 'Order beans online'
+      });
+    });
+
+    it('keeps answers the author changed, and none they only passed through, and stays while they write', async () => {
+      await show(null, state, { startupBrief });
+      await model({ state: 'ready' });
+      await expect.poll(() => brief().count()).toBe(1);
+      // Tabbed through as the brief gave them: nothing is kept, so a later opening offers nothing on their account.
+      await doingBox().focus();
+      await nextBox().focus();
+      await draftButton().focus();
+      await page.waitForTimeout(50);
+      expect((await t()).saved).toEqual([]);
+      // Changed: the author's own, kept as they leave the field, and the card stays though the site changes meanwhile.
+      await nextBox().fill('Order beans online');
+      const edited = structuredClone(state);
+      edited.site.name = 'Renamed meanwhile';
+      await page.evaluate(
+        (s) => {
+          const store = (globalThis as unknown as { useStore: { getState(): { snapshot: object }; setState(p: unknown): void } }).useStore;
+          store.setState({ snapshot: { ...store.getState().snapshot, state: s } });
+        },
+        edited as unknown as ProjectState
+      );
+      await page.waitForTimeout(100);
+      expect(await brief().count()).toBe(1);
+      await doingBox().focus();
+      await expect
+        .poll(async () => (await t()).saved.at(-1)?.state.personalize)
+        .toEqual({ doing: 'A coffee roaster in Kestrelmouth\nAudience: Home brewers', next: 'Order beans online' });
+      // Put back as the brief gave it: what was kept of the change goes.
+      await nextBox().fill('Order a bag of beans');
+      await doingBox().focus();
+      await expect.poll(async () => (await t()).saved.at(-1)?.state.personalize).toEqual({});
+    });
+
+    it('says the model isn’t ready when it stops before a draft is asked for', async () => {
+      await show(null, state, { startupBrief });
+      await model({ state: 'ready' });
+      await expect.poll(() => brief().count()).toBe(1);
+      await model({ state: 'unavailable' });
+      await expect.poll(() => line(/getting ready/)).toBe(1);
+    });
+
+    it('leaves a goal it doesn’t give for the author to answer', async () => {
+      await show(null, state, { startupBrief: { purpose: 'A coffee roaster' } });
+      await model({ state: 'ready' });
+      await expect.poll(() => brief().count()).toBe(1);
+      expect(await doingBox().inputValue()).toBe('A coffee roaster');
+      expect(await nextBox().inputValue()).toBe('');
+    });
+
+    it('gives way to answers of the author’s own, and offers nothing more on a site that has changed', async () => {
+      await show({ doing: 'We roast to order', next: '' }, state, { startupBrief });
+      await model({ state: 'ready' });
+      // Answers kept from before: the card offers them, as without a brief.
+      await expect.poll(() => offer().count()).toBe(1);
+      await page.getByRole('button', { name: 'Start' }).click();
+      await expect.poll(() => brief().count()).toBe(1);
+      expect(await doingBox().inputValue()).toBe('We roast to order');
+      expect(await nextBox().inputValue()).toBe('');
+    });
+
+    it('is not shown for a site already changed, brief or not', async () => {
+      const edited = structuredClone(state);
+      edited.site.name = 'Renamed';
+      await show(null, edited, { startupBrief });
+      await model({ state: 'ready' });
+      await page.waitForTimeout(150);
+      expect(await brief().count()).toBe(0);
+      expect(await offer().count()).toBe(0);
+    });
   });
 
   it('is not offered once closed, on a site whose hero was changed, or away from the home page', async () => {

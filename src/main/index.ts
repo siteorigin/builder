@@ -1890,6 +1890,9 @@ const orchestrator = new Orchestrator({
       ? variationHost(controller.session, conversationId)
       : Promise.resolve({ error: RUN_PROJECT_GONE }),
   learning: () => learning,
+  // The open project's startup brief (#5341), taken by the first request admitted to it, and only from that project.
+  takeStartupBrief: (session) =>
+    controller.session && controller.session === session ? controller.takeStartupBrief(controller.session) : null,
   ...(perf.on ? { perfSpan: (name: string) => perf.span(name) } : {}),
   adapter: markedAdapter(orchestratorDeps.adapter),
   routes: routeOptions,
@@ -3597,6 +3600,7 @@ function registerIpc() {
   handle('project:setPublishPostsLive', (opening: unknown, on: unknown) => controller.setPublishPostsLive(opening, on));
   handle('project:setProjectName', (opening: unknown, name: unknown) => controller.setProjectName(opening, name));
   handle('project:saveLocalState', (s, key) => controller.saveLocalState(s, key));
+  handle('project:dismissStartupBrief', (opening) => controller.dismissStartupBrief(opening));
   handle('project:keptDrafts', (opening: unknown) => controller.keptDraftsOf(opening));
   handle('project:keepDraft', (opening: unknown, draft: unknown) => controller.keepDraft(opening, draft));
   handle('project:dropDraft', (opening: unknown, id: unknown, upTo: unknown) => controller.dropDraft(opening, id, upTo));

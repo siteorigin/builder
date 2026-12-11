@@ -120,6 +120,8 @@ export interface SetupOptions {
   checkMotion?: ConstructorParameters<typeof Orchestrator>[0]['checkMotion'];
   /** A component shown on its own in the isolated preview, as the main process measures it (#3478). */
   inspectComponent?: ConstructorParameters<typeof Orchestrator>[0]['inspectComponent'];
+  /** The startup brief the project keeps for its first request (#5341), as the main process takes it. */
+  takeStartupBrief?: ConstructorParameters<typeof Orchestrator>[0]['takeStartupBrief'];
 }
 
 export async function setup(turns: Turn[], opts: SetupOptions = {}) {
@@ -149,7 +151,8 @@ export async function setup(turns: Turn[], opts: SetupOptions = {}) {
     ...(opts.library ? { library: () => opts.library! } : {}),
     ...(opts.images ? { images: () => opts.images!(session) } : {}),
     ...(opts.checkMotion ? { checkMotion: opts.checkMotion } : {}),
-    ...(opts.inspectComponent ? { inspectComponent: opts.inspectComponent } : {})
+    ...(opts.inspectComponent ? { inspectComponent: opts.inspectComponent } : {}),
+    ...(opts.takeStartupBrief ? { takeStartupBrief: opts.takeStartupBrief } : {})
   });
   /** Until no request is running: woken when the orchestrator says it is idle, rather than polled for. */
   const idle = async () => {

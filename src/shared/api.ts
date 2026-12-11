@@ -176,6 +176,7 @@ import type { GuestNotes, LiveNoteResult, LiveNotes, NoteDraft, NotesChangedEven
 import type { SourceTable } from './csv-source';
 import type { FeedChoice } from './feed-source';
 import type { BundledModelStatus, PersonalizeRecord, PersonalizeRequest, PersonalizeResult } from './personalize';
+import type { StartupBrief } from './startup-brief';
 import type { StartupChatEvent, StartupChatSendRequest, StartupChatSendResult, StartupChatState } from './startup-chat';
 import type { ViewAsRole } from './view-as';
 import type { ResponsiveCheckResult } from './responsive-check';
@@ -1297,6 +1298,12 @@ export interface LocalWorkspaceState {
   firstSteps?: FirstStepsRecord;
   /** The new starter's Personalize with AI card (#4996): whether it is closed for good, and the answers kept for a retry. */
   personalize?: PersonalizeRecord;
+  /**
+   * What the author told the startup chat on Welcome about the site (#5341), kept for a project made from one of its
+   * recommendations until the author's first request to the assistant takes it, or the author removes it. Only main
+   * writes it: a save from the editor never carries it.
+   */
+  startupBrief?: StartupBrief;
   /** The image replacements whose alt text checks the author has not finished (Assets), oldest first (#1864). */
   altReviews?: SavedAltReview[];
 }
@@ -1361,6 +1368,11 @@ export interface CreateProjectOptions {
    * may be deleted again (projects.discardWordPressStart, #4106), if this attempt made its folder.
    */
   wordpressStart?: string;
+  /**
+   * What the author told the startup chat about the site (#5341), for a project made from one of its recommendations
+   * (a site kit, never a redesign or a site started from elsewhere): kept in the new project's workspace state.
+   */
+  startupBrief?: StartupBrief;
 }
 
 /** A copy of the open project, made in `parentDir` in a folder named after `name` (#176). */
@@ -5735,8 +5747,17 @@ export interface BuilderApi {
      * it, and the project follows its site's name again.
      */
     setProjectName(opening: string, name: string): Promise<{ ok: boolean; message?: string }>;
-    /** `workspaceKey` is the opening of the project the state belongs to (from its snapshot); any other is dropped. */
-    saveLocalState(state: LocalWorkspaceState, workspaceKey: string): Promise<void>;
+    /**
+     * `workspaceKey` is the opening of the project the state belongs to (from its snapshot); any other is dropped. The
+     * startup brief is main's alone (#5341), so a save never carries it.
+     */
+    saveLocalState(state: Omit<LocalWorkspaceState, 'startupBrief'>, workspaceKey: string): Promise<void>;
+    /**
+     * Remove the startup brief (#5341) the project open in `opening` keeps for the author's first request to the
+     * assistant, so it never goes with one. Whether there was one to remove: false once a request has taken it, and for
+     * another opening or a read-only one.
+     */
+    dismissStartupBrief(opening: string): Promise<boolean>;
     /**
      * Text typed and not yet in the project, kept on this computer so a crash loses none of it (#3839): the drafts kept
      * for the project open in `opening` (its snapshot's workspaceKey), oldest first. None for another opening, a
