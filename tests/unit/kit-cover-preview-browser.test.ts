@@ -655,6 +655,16 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
       requestAnimationFrame(tick);
     })()`);
 
+  /** Waits for Home's cover to be drawn on the stage, then answers its whole page with its decode held. */
+  const coverDrawnThenFullAnswered = async () => {
+    await expect
+      .poll(() => page.evaluate<boolean>(`!!document.querySelector('#stage .kit-stage-sheet .kit-cover > img')?.complete`))
+      .toBe(true);
+    await holdDecodeAndCountBlanks();
+    expect(await page.evaluate<boolean>(`window.__answer(${JSON.stringify(sha('home-desktop-full'))}, { state: 'ready' })`)).toBe(true);
+    await expect.poll(() => page.evaluate<number>('window.__decoded.length')).toBe(1);
+  };
+
   /** Lets the held decode go, and says how the sheet stands in the first frame the whole page is shown. */
   const releaseDecode = () =>
     page.evaluate<{ fading: boolean; cover: number[] | null; full: number[]; scrolls: boolean }>(`new Promise((resolve) => {
@@ -672,11 +682,10 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
     })`);
 
   it('keeps a page’s cover drawn until its whole page has loaded and decoded under it, then fades the rest in below a top that holds still (#5519)', async () => {
-    await open({ [sha('home-desktop')]: [{ state: 'ready' }], [sha('home-desktop-full')]: [{ state: 'ready' }] }, { staged: true });
+    // The whole page is answered once its cover is drawn: its picture is then loaded out of sight, its decode held.
+    await open({ [sha('home-desktop')]: [{ state: 'ready' }] }, { staged: true });
     const stage = page.locator('#stage');
-    // The whole page is answered at once: its picture is loaded out of sight, its decode held.
-    await holdDecodeAndCountBlanks();
-    await expect.poll(() => page.evaluate<number>('window.__decoded.length')).toBe(1);
+    await coverDrawnThenFullAnswered();
     expect(await named('#stage .kit-stage-sheet .kit-cover img')).toBe(sha('home-desktop'));
     expect(await named('#stage .kit-stage-coming')).toBe(sha('home-desktop-full'));
     expect(await stage.locator('.kit-stage-full').count()).toBe(0);
@@ -706,12 +715,8 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
   });
 
   it('takes the cover away as the whole page is shown, with no fade, when less motion is asked for (#5519)', async () => {
-    await open(
-      { [sha('home-desktop')]: [{ state: 'ready' }], [sha('home-desktop-full')]: [{ state: 'ready' }] },
-      { staged: true, motion: 'reduce' }
-    );
-    await holdDecodeAndCountBlanks();
-    await expect.poll(() => page.evaluate<number>('window.__decoded.length')).toBe(1);
+    await open({ [sha('home-desktop')]: [{ state: 'ready' }] }, { staged: true, motion: 'reduce' });
+    await coverDrawnThenFullAnswered();
     expect(await named('#stage .kit-stage-sheet .kit-cover img')).toBe(sha('home-desktop'));
     const shown = await releaseDecode();
     expect(shown).toMatchObject({ fading: false, cover: null, scrolls: true });
