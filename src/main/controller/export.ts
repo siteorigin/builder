@@ -47,6 +47,7 @@ import type { ProjectState, PublishedDoc } from '@shared/types';
 import { EXPORT_CANCELLED } from '@shared/api';
 import { installedThemeNote, installedThemeRequirement } from '@catalogue/index';
 import { isFileAddress, routeUrl, slugify } from '@shared/routes';
+import { PAGE_PASSWORD_MISSING, protectedRoutes } from '@shared/route-protection';
 import { todayDate } from '@shared/dates';
 import { exportDay, onExportDay } from '../export-day';
 import { apiActionButtons, formNameNotes, searchSocketNote, websiteFormNotes } from '@pipeline/validate';
@@ -2362,6 +2363,11 @@ export class ExportCoordinator {
         ? passwordPublishStop(state.site, opts.deploy.provider, HOSTING_PROVIDER_LABELS[opts.deploy.provider], false)
         : passwordDeliveryStop(state.site, runsOnNode(live.site) ? 'node' : 'static');
     if (lockStop) return { ok: false, message: lockStop, warnings: [] };
+    // Password protected pages of a Public site (#5515): a Node.js server export checks the password at their addresses,
+    // and only once one is set. Anywhere else they go out open, as the pre-publish checks warn (generator/checks.ts).
+    const guardedRoutes =
+      !opts.review && !holding && !locked && runsOnNode(live.site) && opts.deploy?.mode !== 'full' ? protectedRoutes(live) : [];
+    if (guardedRoutes.length && !sitePassword(state.site)) return { ok: false, message: PAGE_PASSWORD_MISSING, warnings: [] };
     // A demo store's website (#3218), checked again on the snapshot: one connected since the request was checked stops it.
     const demoStop = opts.review ? null : shopifyDeliveryStop(state.site.shopify, this.context.shopifyDemoAllowed());
     if (demoStop) return { ok: false, message: demoStop, warnings: [] };
@@ -2605,6 +2611,23 @@ export class ExportCoordinator {
     // Password protected (#2618): the password is checked in front of everything the Node.js server sends, set up in
     // the build before anything in it is listed or checked. Its session key lets the checks below open its pages.
     let sessionKey: string | undefined;
+    // The routes a Node.js server checks the password at while only some pages are protected (#5515).
+    let pagesGuarded: string[] | undefined;
+    if (guardedRoutes.length && node && !host) {
+      try {
+        ({ key: sessionKey } = await protectNodeServer(
+          join(project, 'build'),
+          basePath(state),
+          live,
+          sitePassword(state.site)!,
+          guardedRoutes
+        ));
+        pagesGuarded = guardedRoutes;
+      } catch (e) {
+        if (e instanceof PasswordBuildError) return { ok: false, message: e.message, warnings: [] };
+        throw e;
+      }
+    }
     if (locked && (node || host)) {
       try {
         // A full site on a Cloudflare Worker (#2619): the check runs first, in front of its static assets too.
@@ -3002,7 +3025,7 @@ export class ExportCoordinator {
     let measured: PerformanceReport | null = null;
     let browserCheck: ExportBrowserCheck | undefined;
     const openPages = async () => {
-      const opened = await timed('export.verify.browser', () => this.openBuiltPages(s, out, live, node, job, unavailable, sessionKey))();
+      const opened = await timed('export.verify.browser', () => this.openBuiltPages(s, out, live, node, job, unavailable, sessionKey, pagesGuarded))();
       const unchecked: ExportBrowserCheck | undefined = opened.unchecked?.length
         ? {
             id: randomUUID(),
@@ -3354,7 +3377,8 @@ export class ExportCoordinator {
     node = false,
     parent?: SiteExportJob,
     unavailable = false,
-    sessionKey?: string
+    sessionKey?: string,
+    guarded?: readonly string[]
   ): Promise<{
     stop?: ReturnType<typeof brokenPagesStop>;
     unchecked?: ExportCheckedPage[];
@@ -3398,19 +3422,42 @@ export class ExportCoordinator {
       let cookie: PageCheckCookie | undefined;
       if (sessionKey) {
         const mount = basePath(live).split('/').filter(Boolean);
-        const file = await firstScriptFile(join(out, 'client', ...mount));
+        // Only some pages protected (#5515): one of them, at its address and its page file, is locked; the rest is open.
+        const file = guarded ? null : await firstScriptFile(join(out, 'client', ...mount));
         const locked = await unlockedAddress(
           new URL(served.url).origin + basePath(live),
-          file ? [`/${file}`] : [],
+          guarded ? guarded.slice(0, 1).flatMap((r) => [routeUrl(r), `${routeUrl(r).replace(/\/$/, '')}.html`]) : file ? [`/${file}`] : [],
           job.signal,
           fetch,
-          true
+          true,
+          !guarded
         );
         if (gone()) return {};
         if (locked)
           return {
             stop: {
-              message: `Password protected is on, but the website’s Node.js server answers ${locked.path} with ${locked.answer} instead of HTTP 401 and the lock page to a visitor without the password, so it wasn’t exported. Export again.`,
+              message: guarded
+                ? `Some pages are password protected, but the website’s Node.js server answers ${locked.path} with ${locked.answer} instead of HTTP 401 and the lock page to a visitor without the password, so it wasn’t exported. Export again.`
+                : `Password protected is on, but the website’s Node.js server answers ${locked.path} with ${locked.answer} instead of HTTP 401 and the lock page to a visitor without the password, so it wasn’t exported. Export again.`,
+              warnings: [],
+              details: ''
+            }
+          };
+        // And the home page, which is never protected, is open to everyone.
+        const open = guarded
+          ? await fetch(`${new URL(served.url).origin}${basePath(live)}/`, {
+              redirect: 'manual',
+              signal: AbortSignal.any([job.signal, AbortSignal.timeout(15_000)])
+            }).then(
+              async (res) => (await res.body?.cancel().catch(() => undefined), res.status),
+              () => null
+            )
+          : 200;
+        if (gone()) return {};
+        if (open !== 200)
+          return {
+            stop: {
+              message: `Some pages are password protected, but the website’s Node.js server answers its home page with ${open === null ? 'no answer' : `HTTP ${open}`} to a visitor without the password, so it wasn’t exported. Export again.`,
               warnings: [],
               details: ''
             }
@@ -3434,7 +3481,7 @@ export class ExportCoordinator {
         if (home !== 200)
           return {
             stop: {
-              message: `Password protected is on, but the website’s Node.js server answers its home page with ${home === null ? 'no answer' : `HTTP ${home}`} even to a visitor who gave the password, so it wasn’t exported. Export again.`,
+              message: `${guarded ? 'Some pages are password protected' : 'Password protected is on'}, but the website’s Node.js server answers its home page with ${home === null ? 'no answer' : `HTTP ${home}`} even to a visitor who gave the password, so it wasn’t exported. Export again.`,
               warnings: [],
               details: ''
             }

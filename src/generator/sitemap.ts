@@ -9,6 +9,7 @@
  * ever served in memory to the editor's development server and never written into the
  * portable project source.
  */
+import { entryProtected, pageProtected } from '@shared/route-protection';
 import type { EntryDoc, ProjectState } from '@shared/types';
 import { routeUrl } from '@shared/routes';
 import { translationGroup } from '@shared/languages';
@@ -60,7 +61,14 @@ const entryKey = (collectionId: string, entryId: string) => `entry\n${collection
 const archiveKey = (route: string) => `archive\n${route}`;
 
 /** Whether the sitemap lists an archive page, the site having a public URL and being open to search engines. */
-const archiveListed = (state: ProjectState, archive: ArchivePage) => !archiveNoindex(state, archive) && !routeClosed(state, archive.route);
+const archiveListed = (state: ProjectState, archive: ArchivePage) =>
+  !archiveNoindex(state, archive) && !entryProtected(state, archive.collectionId) && !routeClosed(state, archive.route);
+
+/** Whether a document asks visitors for the site's password (#5515). */
+const subjectProtected = (state: ProjectState, subject: SeoSubject): boolean =>
+  subject.kind === 'page'
+    ? pageProtected(state, Object.hasOwn(state.pages ?? {}, subject.pageId) ? state.pages[subject.pageId] : undefined)
+    : entryProtected(state, subject.collectionId);
 
 /**
  * The sitemap's addresses, in its order: the pages and entries it lists by the shared visibility rule (published, not
@@ -118,6 +126,8 @@ export type SitemapExclusion =
   | 'hidden'
   /** robots.txt closes its address to every crawler. */
   | 'closed'
+  /** It asks visitors for the site's password (#5515), so search engines are never sent to it. */
+  | 'protected'
   /** It has no public address: the site has no public URL, or the entry no page of its own. */
   | 'no-url'
   /** Its canonical URL names another address, which the sitemap leaves to that one. */
@@ -183,6 +193,7 @@ export function sitemapCoverage(state: ProjectState): SitemapCoverage {
   const reason = (meta: EffectiveSeo | null, draft: boolean, ownNoindex = meta?.noindex): SitemapExclusion | null => {
     if (draft) return 'draft';
     if (!meta?.visibility.website) return 'no-url';
+    if (subjectProtected(state, meta.subject)) return 'protected';
     if (ownNoindex || hidden) return 'hidden';
     if (!meta.url) return 'no-url';
     if (routeClosed(state, meta.route)) return 'closed';
@@ -264,9 +275,17 @@ export function sitemapCoverage(state: ProjectState): SitemapCoverage {
       url: base ? base + routeUrl(route) : null,
       lastmod: null,
       // Listed unless hidden, without a public URL, or closed by robots.txt (archiveListed).
-      excluded: listed.has(key) ? null : hidden || archiveNoindex(state, archive) ? 'hidden' : !base ? 'no-url' : 'closed',
+      excluded: listed.has(key)
+        ? null
+        : entryProtected(state, collectionId)
+          ? 'protected'
+          : hidden || archiveNoindex(state, archive)
+            ? 'hidden'
+            : !base
+              ? 'no-url'
+              : 'closed',
       whenShown:
-        listed.has(key) || !archiveNoindex(state, archive)
+        listed.has(key) || entryProtected(state, collectionId) || !archiveNoindex(state, archive)
           ? null
           : hidden
             ? 'hidden'

@@ -25,6 +25,7 @@ import { entryRoute, isDraftEntry, siteEntries } from '@shared/collections';
 import { entryTermLabels } from '@shared/entry-fields';
 import { archiveNoindex, archiveWords, isIndexArchive, type ArchivePage } from '@shared/archives';
 import { isDraftPage } from '@engine/published-state';
+import { entryProtected, pageProtected } from '@shared/route-protection';
 import { publishedState } from '@engine/published-state';
 
 /** One document's metadata, without where it is published: what its own page's `<head>` says. */
@@ -113,8 +114,9 @@ export function pageMetadata(state: ProjectState, pageOrId: PageDoc | string): S
     section: '',
     tags: [],
     draft: isDraftPage(state, page),
-    noindex: !!seo.noindex,
-    searchHidden: !!seo.searchHidden
+    // A password protected page (#5515) is never listed, nor found by the site's own search.
+    noindex: !!seo.noindex || pageProtected(state, page),
+    searchHidden: !!seo.searchHidden || pageProtected(state, page)
   };
 }
 
@@ -182,8 +184,9 @@ export function entryMetadata(state: ProjectState, collectionId: string, entryId
     section: entryTermLabels(collection, entry, SECTION_TAXONOMY)[0] ?? '',
     tags,
     draft: isDraftEntry(entry),
-    noindex: !!seo.noindex,
-    searchHidden: !!seo.searchHidden
+    // An entry of a password protected collection (#5515) is never listed, nor found by the site's own search.
+    noindex: !!seo.noindex || entryProtected(state, collectionId),
+    searchHidden: !!seo.searchHidden || entryProtected(state, collectionId)
   };
 }
 
@@ -197,7 +200,9 @@ export function archiveMetadata(state: ProjectState, archive: ArchivePage): Arch
   const site = state.site;
   const base = publicUrl(site) ?? null;
   const { title, description, descriptionSource } = archiveWords(state, archive);
-  const noindex = archiveNoindex(state, archive);
+  // A password protected collection's index and archives (#5515) are never listed, nor found by the site's own search.
+  const locked = entryProtected(state, archive.collectionId);
+  const noindex = archiveNoindex(state, archive) || locked;
   const siteImage = text(site.socialImage) || null;
   const found = siteImage ? own(state.assets?.assets, siteImage) : undefined;
   const image = found?.kind === 'image' ? found : undefined;
@@ -232,14 +237,14 @@ export function archiveMetadata(state: ProjectState, archive: ArchivePage): Arch
     tags: [],
     draft: false,
     noindex,
-    searchHidden: false,
+    searchHidden: locked,
     // Site search finds a collection's landing page, never its later pages or a category's or tag's archive. The files for
     // AI agents list only a collection's index (generator/llms.ts), as long as robots.txt lets crawlers there.
     visibility: {
       website: true,
       indexable: !noindex,
       sitemap: !!base && !noindex && !routeClosed(state, archive.route),
-      siteSearch: isIndexArchive(archive) && archive.page === 1,
+      siteSearch: !locked && isIndexArchive(archive) && archive.page === 1,
       jsonLd: !!base && !noindex,
       llms: !noindex && !routeClosed(state, archive.route)
     }

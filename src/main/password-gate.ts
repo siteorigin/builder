@@ -23,7 +23,8 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import type { ProjectState } from '@shared/types';
-import { holdingText, LOCK_PAGE_CLASS, PASSWORD_ITERATIONS, type SitePassword } from '@shared/site-visibility';
+import { holdingText, LOCK_PAGE_CLASS, PAGE_LOCK_TEXT, PASSWORD_ITERATIONS, type SitePassword } from '@shared/site-visibility';
+import { routeDir } from '@shared/routes';
 import { HOLDING_RULES, holdingLogo } from '@generator/holding';
 import { BASELINE_SECURITY_HEADERS } from '@generator/host-redirects';
 import { holdingPageFiles, loadedAddresses, NODE_SITE_MODULE } from './maintenance';
@@ -45,6 +46,7 @@ export const LOCK_HEADERS: Readonly<Record<string, string>> = {
 };
 
 const GATE_NOTE = '// Written by SiteOrigin Builder: Password protected is on, so every address asks for the password first.\n';
+const ROUTE_GATE_NOTE = '// Written by SiteOrigin Builder: some pages are password protected, so their addresses ask for the password first.\n';
 /** What the lock page holds where the gate writes the address the visitor asked for, and where it shows a wrong password. */
 export const NEXT_MARK = 'name="next" value="__SITEORIGIN_NEXT__"';
 export const ERROR_MARK = 'data-so-lock-error hidden';
@@ -182,8 +184,9 @@ const LOCK_RULES = `
  * Those are taken from `notFoundHtml`, the built not-found page, whose addresses are written from the root: its
  * stylesheets, fonts and icons, and nothing else of it, so no script or style of a page can change the form.
  */
-export function lockPageHtml(state: ProjectState, base: string, notFoundHtml: string): string {
-  const { title, message } = holdingText(state.site, 'password');
+export function lockPageHtml(state: ProjectState, base: string, notFoundHtml: string, scope: 'site' | 'page' = 'site'): string {
+  // A password protected page of a Public site (#5515) says so in words of its own: the holding page's are the site's.
+  const { title, message } = scope === 'page' ? PAGE_LOCK_TEXT : holdingText(state.site, 'password');
   const name = typeof state.site.name === 'string' ? state.site.name.trim() : '';
   const html = attributesOf(notFoundHtml.match(/<html(?=[\s>])[^>]*>/i)?.[0] ?? '<html>');
   const lang = html.get('lang') || (typeof state.site.language === 'string' ? state.site.language : 'en');
@@ -279,7 +282,13 @@ export function configKey(text: string): string | null {
  * from `state` under `base`, checking `password`. Throws PasswordBuildError when the build is not adapter-node's as
  * expected. Returns the session key, for the export's own checks to open its pages with.
  */
-export async function protectNodeServer(out: string, base: string, state: ProjectState, password: SitePassword): Promise<{ key: string }> {
+export async function protectNodeServer(
+  out: string,
+  base: string,
+  state: ProjectState,
+  password: SitePassword,
+  routes: readonly string[] | null = null
+): Promise<{ key: string }> {
   const own = join(out, 'adapter-node.js');
   const text = await fs.readFile(own, 'utf8').catch(() => null);
   const named = [
@@ -291,19 +300,116 @@ export async function protectNodeServer(out: string, base: string, state: Projec
     'export const assets',
     'export const prerendered_assets'
   ];
-  if (text === null || !named.every((n) => text.includes(n)) || text.startsWith(GATE_NOTE)) throw unexpected();
+  if (text === null || !named.every((n) => text.includes(n)) || text.startsWith(GATE_NOTE) || text.startsWith(ROUTE_GATE_NOTE)) throw unexpected();
   if (await fs.lstat(join(out, NODE_SITE_MODULE)).catch(() => null)) throw unexpected();
   const mount = base.split('/').filter(Boolean);
   const notFound = await fs.readFile(join(out, 'prerendered', ...mount, '404.html'), 'utf8').catch(() => null);
   if (notFound === null) throw unexpected();
-  const lock = lockPageHtml(state, base, notFound);
-  const files = await lockPageFiles([join(out, 'client', ...mount), join(out, 'prerendered', ...mount)], base, lock, unexpected);
+  const lock = lockPageHtml(state, base, notFound, routes ? 'page' : 'site');
+  // Only some pages protected (#5515): the rest of the site is served as adapter-node serves it, and the gate guards
+  // those pages' addresses and the scripts their words are built into. Otherwise only the lock page's own files are open.
+  const guard = routes ? { routes: [...routes], files: await guardedClientFiles(out, mount, routes) } : null;
+  const files = guard ? [] : await lockPageFiles([join(out, 'client', ...mount), join(out, 'prerendered', ...mount)], base, lock, unexpected);
   const key = randomBytes(32);
   const config = join(out, PASSWORD_CONFIG_FILE);
   await fs.writeFile(config, passwordConfig(password, key), { mode: 0o600 });
   await fs.rename(own, join(out, NODE_SITE_MODULE));
-  await fs.writeFile(own, nodePasswordModule(lock, files));
+  await fs.writeFile(own, nodePasswordModule(lock, files, guard));
   return { key: b64url(key) };
+}
+
+/** What the gate guards while only some pages are protected (#5515): their routes, and their pages' own client files. */
+export interface RouteGuard {
+  /** The protected routes ("/wholesale/"), each guarded at every address it is served at. */
+  routes: string[];
+  /** Files under the base path ("_app/immutable/nodes/3.abc.js") that hold a protected page's words. */
+  files: string[];
+}
+
+/**
+ * The client files of the Node.js server built in `out` that hold the words of a page at one of `routes`: each route's
+ * own page module, which SvelteKit builds the page's markup into. Its server build names it for each page
+ * (server/nodes/N.js: the page component it loads, and `imports`, whose first file is the page's own client module).
+ * A protected route whose page module isn't found there stops the build, so a page's words are never left open.
+ */
+export async function guardedClientFiles(out: string, mount: readonly string[], routes: readonly string[]): Promise<string[]> {
+  const dir = join(out, 'server', 'nodes');
+  const names = await fs.readdir(dir).catch(() => null);
+  if (!names) throw unexpected();
+  const byPage = new Map<string, string>();
+  for (const name of names) {
+    if (!/^\d+\.js$/.test(name)) continue;
+    const text = await fs.readFile(join(dir, name), 'utf8').catch(() => '');
+    const page = /['"]\.\.\/entries\/pages\/((?:[^'"]*\/)?)_page\.svelte\.js['"]/.exec(text);
+    const imports = /export\s+const\s+imports\s*=\s*(\[[^\]]*\])/.exec(text);
+    if (!page || !imports) continue;
+    let list: unknown;
+    try {
+      list = JSON.parse(imports[1]);
+    } catch {
+      continue;
+    }
+    const first = Array.isArray(list) ? list[0] : undefined;
+    if (typeof first === 'string') byPage.set(page[1].replace(/\/$/, ''), first);
+  }
+  const files = new Set<string>();
+  for (const route of routes) {
+    const file = byPage.get(routeDir(route));
+    // Within the client folder, and there: anything else is a build the gate can't vouch for.
+    if (!file || !/^[\w.-]+(?:\/[\w.-]+)*\.m?js$/.test(file) || file.split('/').includes('..')) throw unexpected();
+    if (!(await fs.stat(join(out, 'client', ...mount, ...file.split('/'))).catch(() => null))?.isFile()) throw unexpected();
+    files.add(file);
+  }
+  return [...lazilyOwned(await clientScripts(join(out, 'client', ...mount)), files)];
+}
+
+/** Every script below `root` (a site's client files), by its path from there with forward slashes, with its text. */
+async function clientScripts(root: string): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const walk = async (rel: string, depth: number): Promise<void> => {
+    if (depth > 8) return;
+    for (const e of await fs.readdir(rel ? join(root, rel) : root, { withFileTypes: true }).catch(() => [])) {
+      const path = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) await walk(path, depth + 1);
+      else if (e.isFile() && /\.m?js$/i.test(e.name)) out.set(path, await fs.readFile(join(root, path), 'utf8').catch(() => ''));
+    }
+  };
+  await walk('', 0);
+  return out;
+}
+
+/**
+ * `guarded` (paths of `scripts`), with every script only they load: one a protected page imports when it needs it (a
+ * protected collection's index loads its entries for visitors' searches and filters, #1894), or a chunk only protected
+ * pages share, holds their words too. One that any other script loads stays open, as the pages that need it do.
+ */
+export function lazilyOwned(scripts: ReadonlyMap<string, string>, guarded: Iterable<string>): Set<string> {
+  const loaders = new Map<string, Set<string>>();
+  for (const [path, text] of scripts) {
+    const dir = path.split('/').slice(0, -1);
+    // `import("./x.js")` when needed, and `import "./x.js"` or `from "./x.js"` at once: a chunk only protected pages share.
+    for (const m of text.matchAll(/(?:\bimport\s*\(\s*|\bimport\s*|\bfrom\s*)(["'`])(\.{1,2}\/[^"'`]+?)\1/g)) {
+      const parts = [...dir];
+      for (const seg of m[2].split('/')) {
+        if (seg === '..') parts.pop();
+        else if (seg !== '.') parts.push(seg);
+      }
+      const target = parts.join('/');
+      if (!scripts.has(target)) continue;
+      if (!loaders.has(target)) loaders.set(target, new Set());
+      loaders.get(target)!.add(path);
+    }
+  }
+  const out = new Set(guarded);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const [target, from] of loaders)
+      if (!out.has(target) && [...from].every((f) => out.has(f))) {
+        out.add(target);
+        grew = true;
+      }
+  }
+  return out;
 }
 
 /**
@@ -322,8 +428,8 @@ export async function lockPageFiles(roots: readonly string[], base: string, lock
 }
 
 /** The module that takes adapter-node.js's place on a Password protected site (see the top of this file). */
-export function nodePasswordModule(lock: string, files: readonly string[]): string {
-  return `${GATE_NOTE}import { createHmac, pbkdf2, timingSafeEqual } from 'node:crypto';
+export function nodePasswordModule(lock: string, files: readonly string[], guard: RouteGuard | null = null): string {
+  return `${guard ? ROUTE_GATE_NOTE : GATE_NOTE}import { createHmac, pbkdf2, timingSafeEqual } from 'node:crypto';
 import { createReadStream, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -364,12 +470,23 @@ const config = (() => {
 		if (raw.version !== 1 || raw.algorithm !== 'PBKDF2-SHA256' || !Number.isInteger(raw.iterations) || raw.iterations < 10000 || raw.iterations > ${PASSWORD_ITERATIONS}) throw new Error('not as written');
 		return { iterations: raw.iterations, salt: bytes(raw.salt, 16), hash: bytes(raw.hash, 32), key: bytes(raw.key, 32) };
 	} catch (e) {
-		console.error(\`The site's password settings (${PASSWORD_CONFIG_FILE}) could not be read, so every visitor sees the lock page: \${e instanceof Error ? e.message : e}\`);
+		console.error(\`The site's password settings (${PASSWORD_CONFIG_FILE}) could not be read, so every visitor asking for a protected address sees the lock page: \${e instanceof Error ? e.message : e}\`);
 		return null;
 	}
 })();
 
-const keep = (address) => OPEN.has(address);
+// Only some pages protected: their routes, and the client files that hold their words (null while the whole site is).
+const GUARD = ${guard ? JSON.stringify(guard) : 'null'};
+const GUARDED_ROUTES = new Set((GUARD?.routes ?? []).map((route) => \`\${site.base}\${route.replace(/\\/+$/, '')}\`));
+const GUARDED_FILES = new Set((GUARD?.files ?? []).map((file) => \`\${site.base}/\${file}\`));
+// Whether an address (decoded, as the build's tables key it) is one a protected page is served at: its route with or
+// without its trailing slash, its page file, its data for client-side navigation, or a file that holds its words.
+const guarded = (address) => {
+	if (GUARDED_FILES.has(address)) return true;
+	const route = address.replace(/\\/(?:__data\\.json|index\\.html(?:\\.md)?)$/, '').replace(/\\.html$/, '').replace(/\\/+$/, '');
+	return GUARDED_ROUTES.has(route);
+};
+const keep = (address) => (GUARD ? !guarded(address) : OPEN.has(address));
 const only = (table) => ({ ...table, entries: (table?.entries ?? []).filter(([address]) => keep(address)), aliases: (table?.aliases ?? []).filter(([alias, address]) => keep(alias) && keep(address)) });
 
 export const assets = only(site.assets);
@@ -592,10 +709,14 @@ export const server = {
 		}
 		// The password is taken only at its own address, before any session is looked at, so it never reaches the site.
 		if (url.pathname === UNLOCK) return unlock(request);
+		// Only some pages protected: every other address is answered as the site answers it, with no session needed.
+		if (GUARD && !guarded(pathname)) return site.server.respond(request, options);
 		if (!hasSession(request)) return lockPage(request, within(url.pathname + url.search), false);
 		const asset = FILES.get(pathname);
-		if (asset) return sendFile(request, asset, url.search);
-		return privately(await site.server.respond(request, options));
+		const answer = asset ? sendFile(request, asset, url.search) : privately(await site.server.respond(request, options));
+		// A protected page is never listed, even by a visitor with the password.
+		if (GUARD) answer.headers.set('x-robots-tag', 'noindex');
+		return answer;
 	}
 };
 `;
@@ -629,18 +750,22 @@ const PROBE_MS = 10_000;
 /**
  * The first of the website's addresses, served at `siteRoot` (its origin and base path), that a visitor without the
  * password is not answered at with the lock page, with what it answered instead; null when all are. `paths`, under
- * the base path: its home page, an address it does not have, and any of its files to check.
+ * the base path: its home page, an address it does not have, and any of its files to check; with `wholeSite` false
+ * (only some pages protected, #5515), `paths` alone.
  */
 export async function unlockedAddress(
   siteRoot: string,
   paths: readonly string[],
   signal?: AbortSignal,
   get: typeof fetch = fetch,
-  wrongPassword = false
+  wrongPassword = false,
+  wholeSite = true
 ): Promise<{ path: string; answer: string } | null> {
-  const asks: Array<{ path: string; init?: RequestInit }> = ['/', `/siteorigin-check-${randomBytes(6).toString('hex')}/`, ...paths].map(
-    (path) => ({ path })
-  );
+  // While only some pages are protected (#5515), only `paths` (theirs) are locked: the home page and a missing address are open.
+  const asks: Array<{ path: string; init?: RequestInit }> = [
+    ...(wholeSite ? ['/', `/siteorigin-check-${randomBytes(6).toString('hex')}/`] : []),
+    ...paths
+  ].map((path) => ({ path }));
   // With `wrongPassword`, a wrong password given at the unlock address too, which says so.
   if (wrongPassword)
     asks.push({

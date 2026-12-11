@@ -35,6 +35,7 @@ const SITEMAP_REASONS: Record<SitemapExclusion, string> = {
   draft: 'Draft',
   hidden: 'Hidden from search',
   closed: 'Closed by robots.txt',
+  protected: 'Password protected',
   'no-url': 'No public URL',
   canonical: 'Canonical points elsewhere'
 };

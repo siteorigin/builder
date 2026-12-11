@@ -36,11 +36,11 @@ import { checkPaymentLink, PAYMENT_PRICE_MAX, paymentLinkUsable, priceText } fro
 import { linkCount } from '@shared/link-count';
 import { copyMime, MODERN_FORMATS } from '@shared/picture-formats';
 import { effectiveItem } from '@shared/page-teasers';
-import { NO_QUERY, entryQuery, entryQueryKey, feedLimit, feedRows, type EntryQuery } from '@shared/entry-feed';
+import { NO_QUERY, entryQuery, entryQueryKey, feedCollection, feedLimit, feedRows, type EntryQuery } from '@shared/entry-feed';
 import { withChoiceSources } from '@shared/form-choice-sources';
 import { entryRoute, findEntry, isEntryPath } from '@shared/collections';
 // collection-loops and rss import ./index, which imports this module: what they export is read only at generation time, never while loading.
-import { connectedListItems } from './collection-loops';
+import { connectedListItems, keptBack } from './collection-loops';
 import {
   archivePages,
   authorArchiveKey,
@@ -77,6 +77,11 @@ export interface ResolveContext {
   entry?: { collectionId: string; entryId: string };
   /** The archive page being written: the collection whose page it is, and the entries it lists, in order. */
   archive?: { collectionId: string; entryIds: readonly string[] };
+  /**
+   * The page being written asks for the password (#5515): its lists may show a password protected collection's
+   * entries, which every other page's leave out (collection-loops.ts keptBack).
+   */
+  private?: true;
 }
 
 /**
@@ -94,6 +99,8 @@ export function placedRows(
   const limit = feedLimit(schema);
   const max = Number.isFinite(limit) ? limit : undefined;
   const entry = ctx.entry;
+  // A password protected collection's entries are listed only where visitors need the password too (#5515).
+  if (keptBack(ctx.state, feedCollection(ctx.state, q, { entry }), ctx)) return [];
   const key = `entryRows:${entryQueryKey(q, max)}:${entry ? `${entry.collectionId}/${entry.entryId}` : ''}`;
   // One for each entry's page a layout's feed is on, each reading its whole collection: worked out for every state.
   return derived(ctx.state, key, (s) => feedRows(s, { feed: 'entries', ...(max !== undefined ? { max } : {}) }, { entry, query: q }), {
