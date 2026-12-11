@@ -71,6 +71,7 @@ describe('which addresses are checkout links', () => {
     ['paypal', 'https://www.paypal.com/donate/?hosted_button_id=AB12CD34EF56G'],
     ['paypal', 'https://www.paypal.com/cgi-bin/webscr?cmd=_s-xclick&hosted_button_id=AB12CD34EF56G'],
     ['paypal', 'https://www.paypal.com/cgi-bin/webscr?cmd=_donations&business=studio%40riverside.test&currency_code=USD'],
+    ['paypal', 'https://www.paypal.com/cgi-bin/webscr?cmd=_xclick&business=ABCDEF1234567&amount=50'],
     ['square', 'https://square.link/u/AbCdEf12'],
     ['square', 'https://checkout.square.site/merchant/ML123/checkout/ABC123'],
     ['square', 'https://squareup.com/pay-invoice/inv_0123abc'],
@@ -130,6 +131,8 @@ describe('which addresses are checkout links', () => {
     'https://www.paypal.com/cgi-bin/webscr',
     'https://www.paypal.com/invoice/p/',
     'https://www.paypal.com/invoice#overview',
+    'https://www.paypal.com/cgi-bin/webscr?cmd=_donations&business=YOUR_PAYPAL_EMAIL',
+    'https://www.paypal.com/cgi-bin/webscr?cmd=_cart&business=studio%40riverside.test',
     'https://www.paypal.com/ncp/payment/',
     'https://square.link/x/AbCdEf12',
     'https://checkout.square.site/merchant/ML123',
@@ -145,6 +148,9 @@ describe('which addresses are checkout links', () => {
       'https://buy.stripe.com/xxxx',
       'https://buy.stripe.com/YOUR_LINK_ID',
       'https://buy.stripe.com/YOUR_STRIPE_LINK',
+      'https://your-store.lemonsqueezy.com/checkout/buy/0c6f8a1e-1234-4bcd-9abc-0123456789ab',
+      'https://gumroad.com/l/YOUR_PRODUCT',
+      'https://square.link/u/replace-me',
       'https://www.paypal.com/invoice/payerView/details/TODO#overview',
       'https://buy.stripe.com/%7BLINK_ID%7D',
       'https://square.link/u/placeholder',
@@ -294,8 +300,11 @@ describe('a payment link on the website', () => {
     expect(html({ appearance: 'primary', link: { href: STRIPE, rel: 'noopener noreferrer', price: 'USD <50>' } })).toBe(
       `<a href="${STRIPE}" class="so-btn so-btn--primary" rel="noopener noreferrer"><span>Pay deposit</span> <span class="so-link-price">(USD &lt;50>)</span></a>`
     );
-    expect(html({ appearance: 'primary', link: { href: STRIPE, newTab: true, rel: 'noopener noreferrer' } })).toBe(
-      `<a href="${STRIPE}" class="so-btn so-btn--primary" target="_blank" rel="noopener noreferrer"><span>Pay deposit</span></a>`
+    expect(html({ appearance: 'primary', link: { href: STRIPE, newTab: true, rel: 'noopener noreferrer', price: '€9' } })).toBe(
+      `<a href="${STRIPE}" class="so-btn so-btn--primary" target="_blank" rel="noopener noreferrer"><span>Pay deposit</span> <span class="so-link-price">(€9)</span></a>`
+    );
+    expect(html({ appearance: 'primary', link: { href: STRIPE, rel: 'noopener noreferrer' } })).toBe(
+      `<a href="${STRIPE}" class="so-btn so-btn--primary" rel="noopener noreferrer"><span>Pay deposit</span></a>`
     );
     // A button with nowhere to go is left out, price and all.
     expect(html({ appearance: 'primary', link: null })).toBe('');
@@ -454,5 +463,31 @@ describe('payment links an entry holds', () => {
       })
     ]);
     expect(paymentLinkDiagnostics(entry(true))).toEqual([]);
+  });
+
+  it('flags one in a collection with no pages of its own, whose entries the site’s lists show', () => {
+    const s = run(
+      fresh(),
+      {
+        type: 'collection.create',
+        collectionId: 'plans',
+        kind: 'structured',
+        singularName: 'Plan',
+        hasBody: false,
+        pages: { detail: false, archive: false },
+        fields: { checkout: { type: 'link', label: 'Checkout' } }
+      } as EditOperation,
+      {
+        type: 'entry.create',
+        collectionId: 'plans',
+        entryId: 'en_basic',
+        title: 'Basic',
+        draft: false,
+        values: { checkout: { type: 'payment', target: 'https://square.link/u/TODO' } }
+      } as EditOperation
+    );
+    expect(paymentLinkDiagnostics(s)).toEqual([
+      expect.objectContaining({ owner: { kind: 'entry', id: 'en_basic' }, message: expect.stringMatching(/is a placeholder/) })
+    ]);
   });
 });
