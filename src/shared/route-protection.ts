@@ -20,9 +20,12 @@ const own = <T>(record: Record<string, T> | undefined, key: unknown): T | undefi
 export const PAGE_PASSWORD_MISSING =
   'Some pages are password protected, but no password is set, so the site wasn’t exported. Set one under Site visibility, then export again.';
 
-/** Whether the page asks for the password: as it says, except Home, which is never protected (the lock page's way back). */
+/**
+ * Whether the page asks for the password of its own: as it says, while the site is Public (routeProtectionApplies),
+ * except Home, which is never protected (the lock page's way back).
+ */
 export function pageProtected(state: Pick<ProjectState, 'site'>, page: Pick<PageDoc, 'id' | 'passwordProtected'> | undefined): boolean {
-  return !!page && page.passwordProtected === true && page.id !== state.site?.homePageId;
+  return !!page && page.passwordProtected === true && page.id !== state.site?.homePageId && routeProtectionApplies(state.site);
 }
 
 /** Whether a collection's entries, index and archives ask for the password. */
@@ -30,9 +33,9 @@ export function collectionProtected(settings: Pick<CollectionDoc, 'passwordProte
   return settings?.passwordProtected === true;
 }
 
-/** Whether the entries of the collection `collectionId` ask for the password (their collection does). */
-export function entryProtected(state: Pick<ProjectState, 'collections'>, collectionId: string): boolean {
-  return collectionProtected(own(state.collections, collectionId)?.settings);
+/** Whether the entries of the collection `collectionId` ask for the password of their own: their collection does, while the site is Public. */
+export function entryProtected(state: Pick<ProjectState, 'collections' | 'site'>, collectionId: string): boolean {
+  return collectionProtected(own(state.collections, collectionId)?.settings) && routeProtectionApplies(state.site);
 }
 
 /**

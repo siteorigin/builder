@@ -160,6 +160,7 @@ import {
 } from '../maintenance';
 import {
   firstScriptFile,
+  folderGuardedRoutes,
   PASSWORD_CONFIG_FILE,
   PasswordBuildError,
   protectNodeServer,
@@ -3188,20 +3189,26 @@ export class ExportCoordinator {
           'Password protected is on, and this folder holds a website that doesn’t ask for the password, which may still be sending its pages as they are. Choose a new folder for the Node.js server.',
         warnings: warnings()
       };
-    // Password protected pages (#5515): a server already running in the folder may be sending a page protected since
-    // as it is, so an update goes only to a folder whose server already asks for the password.
-    if (
-      pagesGuarded &&
-      node &&
-      opts.update &&
-      !['adapter-node.js', 'server', 'prerendered', 'client', PASSWORD_CONFIG_FILE].every((name) => existsSync(join(dest, name)))
-    )
-      return {
-        ok: false,
-        message:
-          'Some pages are password protected, and this folder holds a website that doesn’t ask for a password, which may still be sending them as they are. Choose a new folder for the Node.js server.',
-        warnings: warnings()
-      };
+    // Password protected pages (#5515): a server already running in the folder keeps the addresses it was started with,
+    // and would send a page protected since as it is, so an update goes only to a folder whose server already asks
+    // for the password at every protected page's address.
+    if (pagesGuarded && node && opts.update) {
+      const before = ['adapter-node.js', 'server', 'prerendered', 'client', PASSWORD_CONFIG_FILE].every((name) =>
+        existsSync(join(dest, name))
+      )
+        ? await folderGuardedRoutes(dest)
+        : null;
+      const covered = before === 'all' || (before !== null && pagesGuarded.every((route) => before.includes(route)));
+      if (!covered)
+        return {
+          ok: false,
+          message:
+            before === null
+              ? 'Some pages are password protected, and this folder holds a website that doesn’t ask for a password, which may still be sending them as they are. Choose a new folder for the Node.js server.'
+              : 'Some pages are password protected that the Node.js server in this folder doesn’t protect yet, and while it runs it may still send them as they are. Choose a new folder for the Node.js server.',
+          warnings: warnings()
+        };
+    }
     if (opts.update && delivered?.others.length)
       return {
         ok: false,
@@ -3442,7 +3449,15 @@ export class ExportCoordinator {
         const file = guarded ? null : await firstScriptFile(join(out, 'client', ...mount));
         const locked = await unlockedAddress(
           new URL(served.url).origin + basePath(live),
-          guarded ? guarded.slice(0, 1).flatMap((r) => [routeUrl(r), `${routeUrl(r).replace(/\/$/, '')}.html`]) : file ? [`/${file}`] : [],
+          guarded
+            ? guarded.slice(0, 1).flatMap((r) => {
+                // Its page file too, unless that would be another page's (`/docs/index.html` is `/docs/`'s).
+                const plain = routeUrl(r).replace(/\/$/, '');
+                return [routeUrl(r), ...(/\/index$/i.test(plain) ? [] : [`${plain}.html`])];
+              })
+            : file
+              ? [`/${file}`]
+              : [],
           job.signal,
           fetch,
           true,
@@ -3484,8 +3499,10 @@ export class ExportCoordinator {
           value: sessionValue(sessionKey, basePath(live), Math.floor(Date.now() / 1000) + Math.min(SESSION_SECONDS, 60 * 60)),
           path: basePath(live) || '/'
         };
-        // A visitor who gave the password gets the home page: a session the server refuses would keep everyone out.
-        const home = await fetch(`${new URL(served.url).origin}${basePath(live)}/`, {
+        // A visitor who gave the password gets the home page, or with only some pages protected, the first of them: a
+        // session the server refuses would keep everyone out.
+        const signedPath = guarded?.length ? routeUrl(guarded[0]) : '/';
+        const home = await fetch(`${new URL(served.url).origin}${basePath(live)}${signedPath}`, {
           redirect: 'manual',
           headers: { cookie: `${cookie.name}=${cookie.value}` },
           signal: AbortSignal.any([job.signal, AbortSignal.timeout(15_000)])
@@ -3497,7 +3514,7 @@ export class ExportCoordinator {
         if (home !== 200)
           return {
             stop: {
-              message: `${guarded ? 'Some pages are password protected' : 'Password protected is on'}, but the website’s Node.js server answers its home page with ${home === null ? 'no answer' : `HTTP ${home}`} even to a visitor who gave the password, so it wasn’t exported. Export again.`,
+              message: `${guarded ? 'Some pages are password protected' : 'Password protected is on'}, but the website’s Node.js server answers ${guarded?.length ? signedPath : 'its home page'} with ${home === null ? 'no answer' : `HTTP ${home}`} even to a visitor who gave the password, so it wasn’t exported. Export again.`,
               warnings: [],
               details: ''
             }

@@ -1,7 +1,7 @@
 import type { ExportNote } from '@shared/api';
 import { clickActionConflict, clickActionProblem, workingClickAction } from '@shared/button-actions';
 import { runsOnNode } from '@shared/deploy-target';
-import { pageProtected, protectedDocuments, routeProtectionApplies } from '@shared/route-protection';
+import { collectionProtected, pageProtected, protectedDocuments, routeProtectionApplies } from '@shared/route-protection';
 import { DATA_ATTRIBUTE_KINDS, dataAttributesProblem } from '@shared/data-attributes';
 import { filterColors } from '@shared/filters';
 import { textShadowColors } from '@shared/text-shadows';
@@ -2515,20 +2515,36 @@ export function protectedPageDiagnostics(state: ProjectState, host?: HostingProv
       message: `${named.length === 1 ? `${named[0].name} asks` : 'Some pages ask'} for a password, but none is set, so the website can’t be exported. Set one in Site settings, under Site visibility.`,
       site: 'visibility'
     });
-  // A protected page whose other-language version is public shows its words there.
+  // A protected page or collection whose version in another language is public shows its words there: each such
+  // version is named, as each needs its own switch.
   for (const page of pages) {
     const group = page.translationGroup;
     if (!group) continue;
-    const open = live.site.pageOrder
-      .map((id) => live.pages[id])
-      .find((other) => other && other.id !== page.id && other.translationGroup === group && !pageProtected(live, other));
-    if (open)
+    for (const id of live.site.pageOrder) {
+      const other = Object.hasOwn(live.pages, id) ? live.pages[id] : undefined;
+      if (!other || other.id === page.id || other.translationGroup !== group || pageProtected(live, other)) continue;
       out.push({
         severity: 'warning',
         code: PAGE_PASSWORD_CODE,
-        message: `“${page.title || page.route}” asks for a password, but its version in another language, “${open.title || open.route}”, doesn’t, so anyone can read that one. Protect it too, or unlink the two.`,
-        owner: { kind: 'page', id: open.id }
+        message: `“${page.title || page.route}” asks for a password, but its version in another language, “${other.title || other.route}”, doesn’t, so anyone can read that one. Turn on Require a password for it too.`,
+        owner: { kind: 'page', id: other.id }
       });
+    }
+  }
+  for (const settings of shown) {
+    const group = settings.translationGroup;
+    if (!group) continue;
+    for (const other of Object.values(live.collections ?? {})) {
+      const o = other?.settings;
+      if (!o || o.id === settings.id || o.translationGroup !== group || collectionProtected(o)) continue;
+      if (!hasDetailPages(o) && !hasArchivePages(o)) continue;
+      out.push({
+        severity: 'warning',
+        code: PAGE_PASSWORD_CODE,
+        message: `The “${settings.name || settings.id}” collection asks for a password, but its version in another language, the “${o.name || o.id}” collection, doesn’t, so anyone can read its entries. Turn on Require a password for it too.`,
+        owner: { kind: 'collection', id: o.id }
+      });
+    }
   }
   return out;
 }

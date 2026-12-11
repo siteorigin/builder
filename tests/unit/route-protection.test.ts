@@ -23,7 +23,7 @@ import { createSeoResolver } from '@generator/seo-metadata';
 import { generateProject, generateSitemap, pageFile } from '@generator/index';
 import { generateAppHtml } from '@generator/routes';
 import { sitemapCoverage } from '@generator/sitemap';
-import { buildSearchIndex } from '@generator/search';
+import { buildSearchIndex, pageText } from '@generator/search';
 import { generateLlmsTxt } from '@generator/llms';
 import { feedCollectionIds, generateRssFeed } from '@generator/rss';
 import { keptBack } from '@generator/collection-loops';
@@ -77,6 +77,12 @@ describe('which addresses the website protects', () => {
   it('never protects Home, and stores the switch only while it is on', () => {
     const { s, home } = protectedSite();
     expect(() => applyOperations(s, [{ type: 'page.update', pageId: home, passwordProtected: true }])).toThrow(/Home page/);
+    // Nor does a protected page become Home, where it would go out open.
+    expect(() => applyOperations(s, [{ type: 'page.setHome', pageId: 'pg_services' }])).toThrow(/Turn off Require a password/);
+    expect(
+      run(s, { type: 'page.update', pageId: 'pg_services', passwordProtected: false }, { type: 'page.setHome', pageId: 'pg_services' }).site
+        .homePageId
+    ).toBe('pg_services');
     // A Home page protected by hand is still open: it is where the lock page leads back to.
     const byHand = structuredClone(s);
     byHand.pages[home].passwordProtected = true;
@@ -171,7 +177,25 @@ describe('lists of a protected collection', () => {
     expect(placedRows({ state: s, private: true }, { feed: 'entries' }).map((r) => r.title)).toEqual(['Spring pottery classes']);
     const open = run(s, { type: 'collection.update', collectionId: 'posts', passwordProtected: false });
     expect(keptBack(open, open.collections.posts, {})).toBe(false);
+    // With the whole site behind its password, every page lists them, and no page has a check of its own.
+    const whole = run(s, { type: 'site.update', visibility: 'password' });
+    expect(keptBack(whole, whole.collections.posts, {})).toBe(false);
+    expect(placedRows({ state: whole }, { feed: 'entries' }).map((r) => r.title)).toEqual(['Spring pottery classes']);
+    expect(pageProtected(whole, whole.pages.pg_services)).toBe(false);
+    expect(entryProtected(whole, 'posts')).toBe(false);
     expect(placedRows({ state: open }, { feed: 'entries' }).map((r) => r.title)).toEqual(['Spring pottery classes']);
+  });
+});
+
+describe('a public page’s words in site search', () => {
+  it('leave out the entries of a protected collection its list of posts would show', () => {
+    const { s, home } = protectedSite();
+    const placed = applyOperations(s, [
+      { type: 'node.insert', owner: { kind: 'page', id: home }, componentId: 'blog.posts', props: {} }
+    ]).state;
+    expect(pageText(placed, placed.pages[home])).not.toContain('Spring pottery classes');
+    const open = run(placed, { type: 'collection.update', collectionId: 'posts', passwordProtected: false });
+    expect(pageText(open, open.pages[home])).toContain('Spring pottery classes');
   });
 });
 
@@ -194,6 +218,19 @@ describe('the pre-publish checks', () => {
     const set = run(node, { type: 'site.update', password: await hashSitePassword('open sesame 1') } as never);
     expect(protectedPageDiagnostics(set)).toEqual([]);
     expect(protectedPageDiagnostics(set, 'vercel')[0].message).toMatch(/can’t check one on Vercel yet/);
+    // A protected page's version in another language that is public: each such version is named.
+    const linked = structuredClone(set);
+    const fr = structuredClone(linked.pages.pg_services);
+    Object.assign(fr, { id: 'pg_services_fr', route: '/fr/services/', title: 'Cours', language: 'fr', translationGroup: 'tg' });
+    delete fr.passwordProtected;
+    linked.pages[fr.id] = fr;
+    linked.site.pageOrder.push(fr.id);
+    linked.pages.pg_services.translationGroup = 'tg';
+    const translated = protectedPageDiagnostics(linked);
+    expect(translated.map((d) => d.owner)).toEqual([{ kind: 'page', id: 'pg_services_fr' }]);
+    expect(translated[0].message).toMatch(/“Cours”, doesn’t, so anyone can read that one/);
+    linked.pages.pg_services_fr.passwordProtected = true;
+    expect(protectedPageDiagnostics(linked)).toEqual([]);
     // Nothing to say while the whole site is behind its password, or held.
     expect(protectedPageDiagnostics(run(s, { type: 'site.update', visibility: 'password' }))).toEqual([]);
   });

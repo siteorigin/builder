@@ -192,6 +192,7 @@ export type PublishFocus =
   | 'local-urls'
   | 'api-actions'
   | 'payment-links'
+  | 'protected-pages'
   | 'samples'
   | 'notices'
   | 'source-sync'
@@ -228,6 +229,8 @@ export interface ReadinessFacts {
   apiActions: number;
   /** Payment links with no real checkout yet (#5508). */
   paymentLinks: number;
+  /** Notes about password protected pages the website goes out without a check for (#5515). */
+  protectedPages: number;
   /** Sample contact details not kept on purpose. */
   samples: number;
   notices: number;
@@ -249,6 +252,7 @@ export function publishStops(f: ReadinessFacts): PublishStop[] {
   add(f.localUrls > 0, 'local-urls', 'review');
   add(f.apiActions > 0, 'api-actions', 'review');
   add(f.paymentLinks > 0, 'payment-links', 'review');
+  add(f.protectedPages > 0, 'protected-pages', 'review');
   add(f.samples > 0, 'samples', 'review');
   add(f.notices > 0, 'notices', 'review');
   add(f.sourceSyncs > 0, 'source-sync', 'review');
@@ -286,6 +290,7 @@ export type ReadinessContent = Pick<
   | 'localUrlNotes'
   | 'apiActionNotes'
   | 'paymentLinkNotes'
+  | 'protectedNotes'
 > & { sourceSyncs: readonly FailedSourceSync[] };
 
 /**
@@ -299,7 +304,16 @@ export function contentFacts(
   kept: readonly string[]
 ): Pick<
   ReadinessFacts,
-  'draftsStopWebsite' | 'forms' | 'search' | 'localUrls' | 'apiActions' | 'paymentLinks' | 'samples' | 'notices' | 'sourceSyncs'
+  | 'draftsStopWebsite'
+  | 'forms'
+  | 'search'
+  | 'localUrls'
+  | 'apiActions'
+  | 'paymentLinks'
+  | 'protectedPages'
+  | 'samples'
+  | 'notices'
+  | 'sourceSyncs'
 > {
   const samples = r.samples.filter((g) => !kept.includes(g.value)).length;
   if (r.held)
@@ -310,6 +324,7 @@ export function contentFacts(
       localUrls: 0,
       apiActions: 0,
       paymentLinks: 0,
+      protectedPages: 0,
       samples,
       notices: 0,
       sourceSyncs: 0
@@ -321,6 +336,7 @@ export function contentFacts(
     localUrls: r.localUrlNotes.length,
     apiActions: r.apiActionNotes.length,
     paymentLinks: r.paymentLinkNotes.length,
+    protectedPages: r.protectedNotes.length,
     samples,
     notices: r.noticeNotes.length,
     sourceSyncs: r.sourceSyncs.length

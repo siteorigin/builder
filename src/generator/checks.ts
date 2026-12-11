@@ -52,7 +52,7 @@ import { entryRoute, findEntry, hasArchivePages, hasDetailPages, type SiteEntry 
 import { resolveArchivePreset } from '@shared/archive-presets';
 import { listCellLabel, listCellText, listFieldRows } from '@shared/list-field';
 import { archivePages, hasArchiveLayout } from '@shared/archives';
-import { ENTRY_QUERY_PROPS, entryQuery, feedRows, listsEntries, pinState } from '@shared/entry-feed';
+import { ENTRY_QUERY_PROPS, entryQuery, feedCollection, feedRows, listsEntries, pinState } from '@shared/entry-feed';
 import { withChoiceSources } from '@shared/form-choice-sources';
 import {
   SO_ID_ATTR,
@@ -93,7 +93,7 @@ import { embedFieldNotes, isEmbedContract, parseEmbedUrl } from '@shared/embed';
 import { isAudioContract } from '@shared/audio';
 import { derived } from './cache';
 import { entryNeighbours, materializeTemplate, showsBody } from './entry-template';
-import { connectedListItems, type LoopRows } from './collection-loops';
+import { connectedListItems, keptBack, type LoopRows } from './collection-loops';
 import { selectedVariants, selectedVariantStyles, startingVariants } from '@shared/variants';
 import { itemStylesOf, liveItemStyles, repeatedPartList } from '@shared/item-styles';
 import { CODE_TEXT_ATTR, codePartTags, codeTextField, parseCodeTextPath } from '@shared/code-text';
@@ -391,7 +391,9 @@ export function effectiveProps(
     // never bound or stored. It shows what the placement's own values chose.
     if (schema.type === 'list' && schema.feed) {
       // Shaped as the list's own items, as the generator writes them: its ID and declared fields only.
-      const rows = feedRows(state, schema, { entry, query: entryQuery(def.properties, n.props) });
+      const query = entryQuery(def.properties, n.props);
+      // A password protected collection's entries are left out where the generator leaves them out (#5515).
+      const rows = keptBack(state, feedCollection(state, query, { entry }), place) ? [] : feedRows(state, schema, { entry, query });
       props[name] = (listed ? rows.filter((row) => listed(row.pageLink)) : rows).map((row) => ({
         ...Object.fromEntries(Object.entries(schema.fields).map(([k, f]) => [k, Object.hasOwn(row, k) ? row[k] : f.default])),
         id: row.id

@@ -30,6 +30,7 @@ import { siteNoindex } from '@shared/seo';
 import { NODE_SITE_MODULE } from '../../src/main/maintenance';
 import {
   firstScriptFile,
+  folderGuardedRoutes,
   isLockHtml,
   lazilyOwned,
   lockAnswerProblem,
@@ -659,13 +660,29 @@ describe('a Node.js server with password protected pages', () => {
     expect(existsSync(join(out, NODE_SITE_MODULE))).toBe(false);
     rmSync(join(out, 'server/nodes'), { recursive: true });
     await expect(protectNodeServer(out, '/shop', publicState(), await record(), ['/about/'])).rejects.toBeInstanceOf(PasswordBuildError);
+    // A page node naming a client module the build doesn't have stops it too.
+    const gone = pagesBuild();
+    rmSync(join(gone, 'client/shop/_app/immutable/nodes/3.abc.js'));
+    await expect(protectNodeServer(gone, '/shop', publicState(), await record(), ['/about/'])).rejects.toBeInstanceOf(PasswordBuildError);
+  });
+
+  it('says which pages the server in a folder already protects, for an update to it', async () => {
+    const out = pagesBuild();
+    expect(await folderGuardedRoutes(out)).toBeNull();
+    await protectNodeServer(out, '/shop', publicState(), await record(), ['/about/']);
+    expect(await folderGuardedRoutes(out)).toEqual(['/about/']);
+    const whole = nodeBuild();
+    await protectNodeServer(whole, '/shop', state(), await record());
+    expect(await folderGuardedRoutes(whole)).toBe('all');
   });
 
   it('keeps a script any public one loads open, and one only protected ones load behind the password', () => {
     const scripts = new Map([
       ['nodes/1.js', 'import "../chunks/shared.js"; import("../chunks/both.js")'],
       ['nodes/2.js', 'import{a}from"../chunks/only.js";import("./../chunks/both.js");import(`../chunks/lazy.js`)'],
-      ['nodes/3.js', 'import("../chunks/only.js")'],
+      ['nodes/3.js', 'import("../chunks/only.js");import"../chunks/side.js";export{b}from"../chunks/reexported.js"'],
+      ['chunks/side.js', ''],
+      ['chunks/reexported.js', ''],
       ['chunks/shared.js', ''],
       ['chunks/both.js', ''],
       ['chunks/only.js', 'import("./deeper.js")'],
@@ -676,6 +693,8 @@ describe('a Node.js server with password protected pages', () => {
       'chunks/deeper.js',
       'chunks/lazy.js',
       'chunks/only.js',
+      'chunks/reexported.js',
+      'chunks/side.js',
       'nodes/2.js',
       'nodes/3.js'
     ]);

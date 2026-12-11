@@ -693,6 +693,9 @@ export function pageSetHome(state: ProjectState, pageId: string, keepOldAddress:
   const page = own(state.pages, pageId) ?? fail(`Page "${pageId}" does not exist.`);
   if (state.site.homePageId === pageId) return { moved: [] };
   if (page.draft === true) fail(`"${page.title}" is a draft. Publish it before making it the Home page.`);
+  // Home is never password protected (#5515): promoted as it is, a protected page would go out open at "/".
+  if (page.passwordProtected === true)
+    fail(`"${page.title}" asks for a password. Turn off Require a password before making it the Home page.`);
   const old = own(state.pages, state.site.homePageId);
   const vacated = page.route;
   const moved: RouteMove[] = [{ pageId, from: vacated, to: '/' }];

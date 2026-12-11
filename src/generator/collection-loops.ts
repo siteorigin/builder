@@ -15,7 +15,7 @@
  * rows are those it could list on some date, each with the dates it is compared by (`today`), and the page picks
  * those listed on the visitor's date (see ./today.ts).
  */
-import { collectionProtected, entryProtected } from '@shared/route-protection';
+import { collectionProtected, entryProtected, routeProtectionApplies } from '@shared/route-protection';
 import type {
   Collection,
   ComponentDefinition,
@@ -82,7 +82,8 @@ export function keptBack(
   collection: Pick<Collection, 'settings'> | undefined,
   place: Pick<LoopPlace, 'entry' | 'archive' | 'private'>
 ): boolean {
-  if (!collection || !collectionProtected(collection.settings) || place.private) return false;
+  // Only while the site is Public: Password protected asks for the password everywhere (routeProtectionApplies).
+  if (!collection || !collectionProtected(collection.settings) || place.private || !routeProtectionApplies(state.site)) return false;
   const at = place.entry?.collectionId ?? place.archive?.collectionId;
   return !(at !== undefined && entryProtected(state, at));
 }

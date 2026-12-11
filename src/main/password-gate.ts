@@ -807,6 +807,25 @@ export async function unlockedAddress(
   return null;
 }
 
+/**
+ * What the Node.js server in the folder `dir` already asks the password for, from the gate written into it: `'all'`
+ * for a Password protected site's, the protected pages' routes for one that protects some (#5515), and null for a
+ * folder whose server asks for none (or that holds no server, or one that can't be read).
+ */
+export async function folderGuardedRoutes(dir: string): Promise<'all' | string[] | null> {
+  const text = await fs.readFile(join(dir, 'adapter-node.js'), 'utf8').catch(() => null);
+  if (text === null) return null;
+  if (text.startsWith(GATE_NOTE)) return 'all';
+  if (!text.startsWith(ROUTE_GATE_NOTE)) return null;
+  const line = /^const GUARD = (.*);$/m.exec(text)?.[1];
+  try {
+    const guard = line ? (JSON.parse(line) as Partial<RouteGuard> | null) : null;
+    return Array.isArray(guard?.routes) ? guard.routes.filter((r): r is string => typeof r === 'string') : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The first script file below `root` (a site's client files), relative to it with forward slashes: one the check keeps behind the password. */
 export async function firstScriptFile(root: string): Promise<string | null> {
   const walk = async (rel: string, depth: number): Promise<string | null> => {
