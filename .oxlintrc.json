@@ -61,5 +61,5 @@
       }
     }
   ],
-  "ignorePatterns": ["tests/unit/fixtures/**", "**/*.generated.ts", "relay/viewer/writer.js"]
+  "ignorePatterns": ["tests/unit/fixtures/**", "tests/import-corpus/**", "**/*.generated.ts", "relay/viewer/writer.js"]
 }

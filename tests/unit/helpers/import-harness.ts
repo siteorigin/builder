@@ -4,7 +4,8 @@
  * through a real project session as one History entry, with no picture copied in (the review's pictures are checked
  * apart). The checks:
  *
- * 1. the read ends with a source, or with one of the readers' own errors, never another throw;
+ * 1. the read ends with a source, or the reader refuses the file with an error of its own saying why: never one of
+ *    JavaScript's own errors (a TypeError, say), whose text would reach the review as if it were a reason;
  * 2. the read and the plan finish within a time limit;
  * 3. the import adds no diagnostic that blocks saving;
  * 4. importing the same file again and skipping what is there changes nothing, and updating it makes no duplicates;
@@ -13,17 +14,23 @@
  *
  * What came in is returned as a summary (counts, and the review's lines on what it leaves out) for the corpus manifest
  * to compare.
+ *
+ * A suite of many small cases (html5lib's) is checked lighter, by `checkCase`: each is read, planned and applied in
+ * memory, with checks 1 to 3, so a thousand of them take seconds rather than a project session each.
  */
-import { mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { expect } from 'vitest';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { blocksSaving, introducedDiagnostics, validateState } from '@pipeline/validate';
+import { applyOperations } from '@pipeline/apply';
+import { validateOperation } from '@shared/ops';
 import { ProjectSession } from '../../../src/main/project/session';
 import { readWordPress } from '../../../src/main/posts-import/wxr';
-import { XmlError } from '../../../src/main/posts-import/xml';
+import { readMarkdownFolder } from '../../../src/main/posts-import/folder';
+import { readWebPage } from '../../../src/main/posts-import/web-page';
 import {
   knownPosts,
   planOperations,
@@ -34,8 +41,14 @@ import {
 } from '../../../src/main/posts-import/plan';
 import type { ParsedSource } from '../../../src/main/posts-import/source';
 
-/** The readers the harness drives, by the kind of file a corpus entry names. */
-export type CorpusReader = 'wxr';
+/**
+ * The readers the harness drives, by the kind of file a corpus entry names: a WordPress export, a folder of Markdown
+ * posts, or a saved web page read as if fetched from `PAGE_URL`.
+ */
+export type CorpusReader = 'wxr' | 'markdown-folder' | 'web-page';
+
+/** Where a saved web page is read as having come from. */
+export const PAGE_URL = 'https://corpus.example/notes/page/';
 
 /** What an import brought, as a corpus manifest records it: small enough to read, steady across reader changes. */
 export interface ImportSummary {
@@ -48,8 +61,11 @@ export interface ImportSummary {
   skipped: string[];
 }
 
-/** The errors a reader throws on purpose, saying what is wrong with the file. Anything else is a failure. */
-const READER_ERRORS = [XmlError];
+/** JavaScript's own errors: a reader that throws one has failed, whatever its message says. */
+const CRASHES = [TypeError, RangeError, ReferenceError, SyntaxError, EvalError, URIError];
+
+/** Check 1: whether `e` is a reader refusing a file, with its reason, rather than a failure. */
+const isRefusal = (e: unknown): e is Error => e instanceof Error && !!e.message && !CRASHES.some((E) => e instanceof E);
 
 /** How long one read and plan may take, generous enough for a slow machine running other tests. */
 export const READ_LIMIT_MS = 60_000;
@@ -61,6 +77,10 @@ async function read(reader: CorpusReader, file: string, state: ProjectState): Pr
   switch (reader) {
     case 'wxr':
       return readWordPress(file, readerPages(state), undefined, knownPosts(state), true);
+    case 'markdown-folder':
+      return readMarkdownFolder(file, readerPages(state), undefined, undefined, knownPosts(state));
+    case 'web-page':
+      return readWebPage(readFileSync(file, 'utf8'), PAGE_URL, readerPages(state));
   }
 }
 
@@ -100,8 +120,8 @@ async function readAndPlan(
   try {
     source = await read(reader, file, state);
   } catch (e) {
-    // Check 1: a reader may refuse a file, but only by saying what is wrong with it.
-    if (READER_ERRORS.some((E) => e instanceof E)) return { refused: (e as Error).message };
+    // Check 1.
+    if (isRefusal(e)) return { refused: e.message };
     throw e;
   }
   const plan = planPostImport(state, source, today);
@@ -129,14 +149,14 @@ export async function importAndCheck(
    */
   known: { reimportDuplicates?: number } = {}
 ): Promise<ImportOutcome> {
-  const around = dirname(file);
+  const around = statSync(file).isDirectory() ? file : dirname(file);
   const beside = listing(around);
   const dir = mkdtempSync(join(tmpdir(), 'so-import-corpus-'));
   const s = await ProjectSession.create(dir, createStarterState('business', 'Corpus', false));
   try {
     const first = await readAndPlan(reader, file, s.state);
     // Check 6.
-    expect(listing(around), `files beside ${file} after reading it`).toEqual(beside);
+    expect(listing(around), `files in or beside ${file} after reading it`).toEqual(beside);
     if ('refused' in first) return { refused: first.refused };
     const { plan } = first;
     expect(plan.problems, `the plan for ${file}`).toEqual([]);
@@ -203,4 +223,35 @@ export async function importAndCheck(
     await s.close();
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/** The project a case is planned against: made once, as nothing a case does changes it. */
+let caseState: ProjectState | undefined;
+
+/**
+ * Read one small case (`text`, as a file of kind `reader` would hold it), plan it and apply it in memory, with checks 1
+ * to 3. Says why the reader refused it, if it did.
+ */
+export async function checkCase(reader: 'web-page', text: string, label: string): Promise<{ refused: string } | { ok: true }> {
+  const state = (caseState ??= createStarterState('business', 'Corpus', false));
+  const started = performance.now();
+  let source: ParsedSource;
+  try {
+    source = await readWebPage(text, PAGE_URL, readerPages(state));
+  } catch (e) {
+    if (isRefusal(e)) return { refused: e.message };
+    throw new Error(`${label} crashed the ${reader} reader: ${String(e)}`, { cause: e });
+  }
+  const plan = planPostImport(state, source, today);
+  expect(performance.now() - started, `reading and planning ${label}`).toBeLessThan(READ_LIMIT_MS);
+  if (plan.problems.length) return { refused: plan.problems.join(' ') };
+  const ops = planOperations(plan, new Map(), [], { site: state.site }).map((op) => {
+    const v = validateOperation(op);
+    if (!v.ok) throw new Error(`${label} planned an operation the session refuses: ${JSON.stringify(v)}`);
+    return v.op;
+  });
+  const { state: after } = applyOperations(state, ops);
+  const blocking = introducedDiagnostics(validateState(state), validateState(after)).filter(blocksSaving);
+  expect(blocking, `diagnostics importing ${label} added`).toEqual([]);
+  return { ok: true };
 }
