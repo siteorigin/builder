@@ -11,7 +11,7 @@ import type { ComponentDefinition, InstanceNode, LinkValue, NodeTree, ProjectSta
 import { isBinding } from '@shared/types';
 import { renderedContentKnown } from '@generator/checks';
 import { isUntouchedStarterPart, starterPartKey, starterPartsOf } from '@shared/starter-parts';
-import { holdsSampleContact } from '@shared/sample-contact';
+import { SAMPLE_CONTACT, holdsSampleContact } from '@shared/sample-contact';
 import { linkWords, personalizeLanguage, type SiteSectionDraft, type SiteSkips } from '@shared/personalize';
 
 /** One piece of a section's words a draft is asked to rewrite, under a key of its own in the request. */
@@ -73,7 +73,10 @@ const own = <T>(map: Record<string, T> | undefined, k: string): T | undefined =>
 const stored = (n: InstanceNode, schema: PropSchema, prop: string): unknown =>
   Object.hasOwn(n.props, prop) ? n.props[prop] : (schema as { default?: unknown }).default;
 
-/** A rich text's paragraphs, when it is only plain paragraphs (no headings, lists, links or pictures); else null. */
+/**
+ * A rich text's paragraphs, when it is only plain paragraphs: no headings, lists, links or pictures, and no bold or
+ * other marks, which new words written as plain text would lose. Else null.
+ */
 function plainParagraphs(v: unknown): string[] | null {
   if (!Array.isArray(v) || !v.length) return null;
   const out: string[] = [];
@@ -83,7 +86,8 @@ function plainParagraphs(v: unknown): string[] | null {
     if (!Array.isArray(spans)) return null;
     let text = '';
     for (const s of spans) {
-      if (!s || typeof s !== 'object' || typeof (s as { text?: unknown }).text !== 'string' || (s as { link?: unknown }).link) return null;
+      if (!s || typeof s !== 'object' || typeof (s as { text?: unknown }).text !== 'string') return null;
+      if (Object.keys(s).some((k) => k !== 'text')) return null;
       text += (s as { text: string }).text;
     }
     if (text.trim()) out.push(text.replace(/\s+/g, ' ').trim());
@@ -91,12 +95,32 @@ function plainParagraphs(v: unknown): string[] | null {
   return out.length ? out : null;
 }
 
-/** A section whose words are facts only the author has: one of its lists holds quotes, names, figures or questions. */
+/** An item's text, when it is text. */
+const itemText = (it: unknown, field: string): string => {
+  const v = it && typeof it === 'object' ? (it as Record<string, unknown>)[field] : undefined;
+  return typeof v === 'string' ? v : '';
+};
+
+/**
+ * A section whose words are facts only the author has: one of its lists holds quotes, names, figures or questions.
+ * A list of contact rows (each value a sample contact detail or the hours beside them) isn't: Site details fills those
+ * in, and the words around them are rewritten.
+ */
 function factBound(n: InstanceNode, def: ComponentDefinition): boolean {
   return Object.entries(def.properties).some(([prop, schema]) => {
     if (schema.type !== 'list' || schema.feed) return false;
     const list = stored(n, schema, prop);
-    return Array.isArray(list) && list.length > 0 && Object.keys(schema.fields).some((f) => FACT_FIELDS.has(f));
+    if (!Array.isArray(list) || !list.length) return false;
+    const facts = Object.keys(schema.fields).filter((f) => FACT_FIELDS.has(f));
+    if (!facts.length) return false;
+    const contactRows =
+      facts.length === 1 &&
+      facts[0] === 'value' &&
+      list.every((it) => {
+        const v = itemText(it, 'value').trim();
+        return !v || holdsSampleContact(v) || v === SAMPLE_CONTACT.hours;
+      });
+    return !contactRows;
   });
 }
 
@@ -158,7 +182,7 @@ function placementFields(
       if (Object.hasOwn(n.listSources ?? {}, prop)) continue;
       const f = own(schema.fields, field);
       const v = typeof c.value === 'string' ? c.value.replace(/\s+/g, ' ').trim() : '';
-      if (f?.type !== 'string' || !v || holdsSampleContact(v)) continue;
+      if (f?.type !== 'string' || f.format || !v || holdsSampleContact(v)) continue;
       const list = stored(n, schema, prop);
       const index = Array.isArray(list) ? list.findIndex((it) => (it as { id?: unknown } | null)?.id === itemId) : -1;
       if (index < 0) continue;
@@ -228,12 +252,16 @@ export function planSitePersonalization(state: ProjectState): SitePlan {
       skipped.edited++;
       continue;
     }
-    const roots = at.roots.flatMap((id) => {
-      const n = own(at.tree.nodes, id);
-      const def = n?.kind === 'instance' ? own(state.components, n.definitionId) : undefined;
-      return n?.kind === 'instance' && def ? [{ id, n, def }] : [];
-    });
-    if (roots.some((r) => factBound(r.n, r.def))) {
+    // Every placement in the part, however deep: a section may be an element holding placements.
+    const roots = at.roots.map((id) => ({ id, nodes: under(at.tree, id) }));
+    const placed = roots.flatMap((r) =>
+      [...r.nodes].flatMap((id) => {
+        const n = own(at.tree.nodes, id);
+        const def = n?.kind === 'instance' ? own(state.components, n.definitionId) : undefined;
+        return n?.kind === 'instance' && def ? [{ n, def }] : [];
+      })
+    );
+    if (placed.some((r) => factBound(r.n, r.def))) {
       skipped.details++;
       continue;
     }
@@ -244,7 +272,7 @@ export function planSitePersonalization(state: ProjectState): SitePlan {
     const language = part.kind === 'shell' ? state.site.language || 'en' : personalizeLanguage(state, part.pageId);
     for (const r of roots) {
       const page = part.kind === 'section' ? own(state.pages, part.pageId) : undefined;
-      const found = placementFields(state, at.tree, under(at.tree, r.id), contentOf(at.tree), page);
+      const found = placementFields(state, at.tree, r.nodes, contentOf(at.tree), page);
       for (const [nodeId, pieces] of found)
         for (let i = 0; i < pieces.length; i += JOB_FIELDS_MAX)
           jobs.push({

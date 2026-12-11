@@ -4,6 +4,7 @@ import {
   PERSONALIZE_ANSWER_MAX,
   personalizeLanguage,
   personalizeTarget,
+  siteContact,
   type PersonalizeProgress,
   type PersonalizeRequest,
   type PersonalizeResult,
@@ -135,6 +136,7 @@ export function createPersonalizer(deps: PersonalizerDeps) {
     const plan = planSitePersonalization(session.state);
     if (!plan.jobs.length && !plan.seo.length) return { ok: false, reason: 'changed', message: NOTHING };
     const input = { name: session.state.site.name, brief };
+    const contact = siteContact(session.state);
     const ctl = new AbortController();
     const entry = { ctl, opened: false };
     running.set(request.requestId, entry);
@@ -154,12 +156,22 @@ export function createPersonalizer(deps: PersonalizerDeps) {
       const total = plan.jobs.length + plan.seo.length;
       let done = 0;
       let lastProblem = '';
-      const site: SiteDraft = { name: input.name, sections: [], seo: [], skipped: { ...plan.skipped } };
+      const site: SiteDraft = {
+        name: input.name,
+        contact,
+        sections: [],
+        seo: [],
+        skipped: { ...plan.skipped }
+      };
       // One request, answered; null when the whole draft ends (the model stopped, Cancel, the project closed).
-      const ask = async <T>(prompt: string, read: (parsed: Record<string, unknown>) => T): Promise<{ value?: T } | null> => {
+      const ask = async <T>(
+        prompt: string,
+        keys: readonly string[],
+        read: (parsed: Record<string, unknown>) => T
+      ): Promise<{ value?: T } | null> => {
         let r: Awaited<ReturnType<typeof askSite<T>>>;
         try {
-          r = await askSite(model.adapter, model.model, prompt, read, ctl.signal, current);
+          r = await askSite(model.adapter, model.model, prompt, keys, read, ctl.signal, current);
         } catch (e) {
           r = { ok: false, reason: 'failed', message: e instanceof Error ? e.message : String(e) };
         }
@@ -178,7 +190,11 @@ export function createPersonalizer(deps: PersonalizerDeps) {
       // What each page's sections are headed once rewritten, for its search settings.
       const headings = new Map<string, string[]>();
       for (const job of plan.jobs) {
-        const got = await ask(siteSectionPrompt(input, job), (parsed) => readSiteSection(parsed, job, input));
+        const got = await ask(
+          siteSectionPrompt(input, job),
+          job.fields.map((f) => f.key),
+          (parsed) => readSiteSection(parsed, job, input)
+        );
         if (!got) return stopped();
         if (!got.value) {
           site.skipped.failed++;
@@ -192,9 +208,12 @@ export function createPersonalizer(deps: PersonalizerDeps) {
         }
       }
       for (const job of plan.seo) {
-        const got = await ask(siteSeoPrompt(input, job, headings.get(job.pageId) ?? []), (parsed) => readSiteSeo(parsed, job, input));
+        const got = await ask(siteSeoPrompt(input, job, headings.get(job.pageId) ?? []), ['seoTitle', 'description'], (parsed) =>
+          readSiteSeo(parsed, job, input)
+        );
         if (!got) return stopped();
-        if (got.value && (got.value.seoTitle !== undefined || got.value.description !== undefined))
+        if (!got.value) site.skipped.failed++;
+        else if (got.value.seoTitle !== undefined || got.value.description !== undefined)
           site.seo.push({ pageId: job.pageId, ...got.value });
       }
       if (deps.model.generation() !== model.generation || deps.model.status().state !== 'ready') return stopped();

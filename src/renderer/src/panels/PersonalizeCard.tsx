@@ -18,6 +18,7 @@ import {
 } from '@shared/personalize';
 import { readStartupBrief, startupBriefAnswers } from '@shared/startup-brief';
 import { api, commitOps, getState, saveLocal, setState, toast, trackHistory, useStore, type UndoTarget } from '../store';
+import { checkEmail, checkTelephone } from '@shared/site-identity';
 import { setMode } from '../lib/actions';
 import { aiHandoffOffered, isRemoteShell } from '../lib/remote-session';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
@@ -45,7 +46,9 @@ const SAME = 'The draft says what the home page already says, so nothing was cha
 const SITE_CHANGED = 'The site changed while the draft was written, so nothing was changed. Try again.';
 const RENAMED = 'The site was renamed while the draft was written, so nothing was changed. Try again.';
 const SITE_SAME = 'Everything the draft wrote has been changed since, so nothing was changed.';
-/** How long a draft that has arrived waits for an edit of the author's still on its way, before it is written. */
+const NOTHING_NEW = 'The AI had nothing new to write for your site, so nothing was changed. Try again, or say more about your business.';
+const STILL_SAVING = 'An edit of yours was still saving, so nothing was changed. Try again.';
+/** How long a draft that has arrived waits for an edit of the author's still on its way, or the project to catch up. */
 const SAVE_WAIT_MS = 5000;
 
 /** Change this project's record, in the editor and its workspace file. */
@@ -76,30 +79,64 @@ function briefProblem(phase: Extract<Phase, { kind: 'brief' }>, ready: boolean):
   return phase.problem ?? (ready ? undefined : NOT_READY);
 }
 
-/** Waits, for at most `ms`, until no edit of the author's is on its way to the project; whether none is. */
-function saved(ms: number): Promise<boolean> {
-  if (getState().pendingSave === 0) return Promise.resolve(true);
+type EditorState = ReturnType<typeof getState>;
+
+/**
+ * Waits, for at most `ms`, until `holds` is true of the editor; whether it is. The wait is kept in `waits` while it
+ * lasts, so the card can end it (false) when it goes.
+ */
+function until(holds: (s: EditorState) => boolean, ms: number, waits: Set<() => void>): Promise<boolean> {
+  if (holds(getState())) return Promise.resolve(true);
   return new Promise((resolve) => {
-    const off = useStore.subscribe((s) => {
-      if (s.pendingSave > 0) return;
+    const end = (result: boolean) => {
       clearTimeout(timer);
       off();
-      resolve(true);
-    });
-    const timer = setTimeout(() => {
-      off();
-      resolve(getState().pendingSave === 0);
-    }, ms);
+      waits.delete(stop);
+      resolve(result);
+    };
+    const stop = () => end(false);
+    const off = useStore.subscribe((s) => holds(s) && end(true));
+    const timer = setTimeout(() => end(holds(getState())), ms);
+    waits.add(stop);
   });
 }
 
+/** The home page, in Edit, with nothing over the canvas: where the card shows, and the edit it makes. */
+const onHomeOf = (s: EditorState) =>
+  s.mode === 'edit' &&
+  !!s.snapshot &&
+  s.pageId === s.snapshot.state.site.homePageId &&
+  !s.definitionMode &&
+  !s.templateMode &&
+  !canvasCovered(activeWorkspace(s));
+
+/** Whether the card may write into the project now: AI features on, in this computer's own window, not read-only. */
+const writable = (s: EditorState) => aiHandoffOffered(s) && !isRemoteShell(s) && !s.snapshot?.readOnly;
+
+/** Why a contact detail given can't be set in Site details, or null when each can. */
+function contactProblem(email: string, phone: string): string | null {
+  const e = checkEmail(email);
+  if (!e.ok) return e.message;
+  const p = checkTelephone(phone);
+  return p.ok ? null : p.message;
+}
+
+/** What the card says while a draft is under way: how far a whole-site draft has got, and what is written where. */
+function workingText(phase: Extract<Phase, { kind: 'drafting' | 'saving' }>, progress: PersonalizeProgress | null): string {
+  if (phase.kind === 'saving')
+    return phase.scope === 'site' ? 'Writing the draft into your site…' : 'Writing the draft into your home page…';
+  if (phase.scope !== 'site') return 'Drafting on this computer…';
+  return progress && progress.requestId === phase.requestId && progress.total > 1
+    ? `Drafting your site on this computer, ${Math.min(progress.done + 1, progress.total)} of ${progress.total}…`
+    : 'Drafting your site on this computer…';
+}
+
 /** What the card says to a screen reader as its phase changes, from one live region that stays put. */
-function phaseSaid(phase: Phase, ready: boolean): string {
+function phaseSaid(phase: Phase, ready: boolean, progress: PersonalizeProgress | null): string {
   switch (phase.kind) {
     case 'drafting':
-      return 'Drafting on this computer…';
     case 'saving':
-      return phase.scope === 'site' ? 'Writing the draft into your site…' : 'Writing the draft into your home page…';
+      return workingText(phase, progress);
     case 'done':
       return `Drafted on this computer. Nothing was sent online.${phase.summary ? ` ${phase.summary}` : ''}`;
     case 'brief':
@@ -111,21 +148,12 @@ function phaseSaid(phase: Phase, ready: boolean): string {
 
 export function PersonalizeCard() {
   const local = useStore((s) => !isRemoteShell(s));
-  const offered = useStore((s) => aiHandoffOffered(s) && !isRemoteShell(s) && !s.snapshot?.readOnly);
+  const offered = useStore(writable);
   const state = useStore((s) => s.snapshot?.state);
   const snapshot = useStore((s) => s.snapshot);
   const opening = snapshot?.workspaceKey;
   const record = useStore((s) => s.personalize);
-  // The home page, in Edit, with nothing over the canvas: where the edit it makes shows.
-  const onHome = useStore(
-    (s) =>
-      s.mode === 'edit' &&
-      !!s.snapshot &&
-      s.pageId === s.snapshot.state.site.homePageId &&
-      !s.definitionMode &&
-      !s.templateMode &&
-      !canvasCovered(activeWorkspace(s))
-  );
+  const onHome = useStore(onHomeOf);
   const [model, latestModel] = useBundledModel(local);
   const ready = model.state === 'ready';
   const [phase, setPhase] = useState<Phase>({ kind: 'offer' });
@@ -141,6 +169,8 @@ export function PersonalizeCard() {
   const [email, setEmail] = useState(record?.email ?? '');
   const [phone, setPhone] = useState(record?.phone ?? '');
   const [address, setAddress] = useState(record?.address ?? '');
+  /** The contact details folded open: at first while any is kept, then as the author leaves it. */
+  const [contactOpen, setContactOpen] = useState(() => !!(record?.email || record?.phone || record?.address));
   /** How far the whole-site draft under way has got. */
   const [progress, setProgress] = useState<PersonalizeProgress | null>(null);
   /** The card has shown in this opening: a model that stops after that leaves it up, saying so. */
@@ -152,7 +182,9 @@ export function PersonalizeCard() {
   /** The author asked for the brief (Start, or the card's own Undo): its first question takes focus. */
   const focusBrief = useRef(false);
   /** The draft the card last wrote and saw undone: a Redo from History brings it back, whatever the brief did since. */
-  const undoneDraft = useRef<UndoTarget | null>(null);
+  const undoneDraft = useRef<{ undo: UndoTarget; summary?: string } | null>(null);
+  /** The waits of a draft on its way to the project, ended when the card goes. */
+  const waits = useRef(new Set<() => void>());
   const cardRef = useRef<HTMLDivElement>(null);
   const id = useId();
 
@@ -161,6 +193,7 @@ export function PersonalizeCard() {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      for (const stop of [...waits.current]) stop();
       const was = asked.current;
       asked.current = null;
       if (was) void api.ai.cancelPersonalize(was).catch(() => undefined);
@@ -168,8 +201,8 @@ export function PersonalizeCard() {
   }, []);
 
   const draftingId = phase.kind === 'drafting' && phase.scope === 'site' ? phase.requestId : null;
+  // Progress is kept by request: another draft's is never shown (workingText), whenever this effect runs.
   useEffect(() => {
-    setProgress(null);
     if (!draftingId) return;
     return api.on('ai:personalizeProgress', (p) => {
       if (p.requestId === draftingId && asked.current === draftingId) setProgress(p);
@@ -202,7 +235,7 @@ export function PersonalizeCard() {
   // entry History shows unapplied counts: one it no longer lists (dropped as History grew) still has its words on the
   // page. Redone: the draft is back.
   const retrying = phase.kind === 'brief' || phase.kind === 'drafting';
-  const watched = phase.kind === 'done' ? phase.undo : retrying ? undoneDraft.current : null;
+  const watched = phase.kind === 'done' ? phase.undo : retrying ? (undoneDraft.current?.undo ?? null) : null;
   const caughtUp = !!watched && snapshot?.workspaceKey === watched.workspaceKey && snapshot.revision >= watched.revision;
   const entry = caughtUp ? snapshot!.history.entries.find((e) => e.id === watched!.entryId) : undefined;
   const undone = phase.kind === 'done' && entry?.applied === false;
@@ -211,7 +244,7 @@ export function PersonalizeCard() {
   const undoGone = phase.kind === 'done' && caughtUp && !entry;
   useEffect(() => {
     if (!undone || phase.kind !== 'done') return;
-    undoneDraft.current = phase.undo;
+    undoneDraft.current = { undo: phase.undo, ...(phase.summary ? { summary: phase.summary } : {}) };
     setPhase({ kind: 'brief' });
     if (!getState().personalize?.closed) keep(answers());
   }, [undone]);
@@ -223,7 +256,7 @@ export function PersonalizeCard() {
     asked.current = null;
     if (was) void api.ai.cancelPersonalize(was).catch(() => undefined);
     undoneDraft.current = null;
-    setPhase({ kind: 'done', undo: back });
+    setPhase({ kind: 'done', undo: back.undo, ...(back.summary ? { summary: back.summary } : {}) });
     if (!getState().personalize?.closed) keep({ ...answers(), drafted: true });
   }, [redone]);
   // Focus moves only for the author's own action, or when the control it was on has gone with the phase it was in,
@@ -252,6 +285,9 @@ export function PersonalizeCard() {
     const snap = getState().snapshot;
     if (!snap || snap.workspaceKey !== opening || !doing.trim() || !next.trim()) return;
     keep(answers());
+    // The contact details go to Site details: one it wouldn't take is said now, before the model is asked.
+    const invalid = scope === 'site' ? contactProblem(email, phone) : null;
+    if (invalid) return setPhase({ kind: 'brief', problem: invalid });
     if (!ready) return setPhase({ kind: 'brief', waiting: true });
     const before = scope === 'hero' ? personalizeTarget(snap.state) : undefined;
     if (scope === 'hero' && !before) return;
@@ -305,25 +341,43 @@ export function PersonalizeCard() {
   /**
    * A whole-site draft, written into the project as it is now (#5507): each part only while it is still as the kit made
    * it, so whatever the author changed while it was drafted stays theirs. The author may have been editing all along:
-   * an edit still on its way is waited for, and a write that finds the project moved on is planned once more against it.
+   * an edit still on its way is waited for, and a write that finds the project moved on is planned once more against it,
+   * once the editor has caught up with the change.
    */
   const writeSite = async (site: SiteDraft) => {
     setPhase({ kind: 'saving', scope: 'site' });
+    let after = -1;
     for (let attempt = 0; attempt < 2; attempt++) {
-      const settled = await saved(SAVE_WAIT_MS);
+      const caught = await until(
+        (s) => s.snapshot?.workspaceKey !== opening || (s.snapshot.revision > after && s.pendingSave === 0),
+        SAVE_WAIT_MS,
+        waits.current
+      );
       if (!mounted.current) return;
-      const now = getState().snapshot;
-      if (!settled || now?.workspaceKey !== opening) return setPhase({ kind: 'brief', problem: SITE_CHANGED });
+      const state = getState();
+      const now = state.snapshot;
+      if (now?.workspaceKey !== opening) return;
+      if (!caught) return setPhase({ kind: 'brief', problem: STILL_SAVING });
+      // AI features turned off (or the project made read-only) while it waited: nothing is written.
+      if (!writable(state)) return setPhase({ kind: 'brief' });
       const plan = personalizeSitePlan(now.state, site, { email, phone, address });
       if (!plan) return setPhase({ kind: 'brief', problem: RENAMED });
-      if (!plan.operations.length) return setPhase({ kind: 'brief', problem: SITE_SAME });
+      if (!plan.operations.length)
+        return setPhase({ kind: 'brief', problem: site.sections.length || site.seo.length ? SITE_SAME : NOTHING_NEW });
       const done = await commitOps(plan.operations, `${LABEL}: whole site`, undefined, now.revision, { replanStale: true });
       if (!mounted.current || getState().snapshot?.workspaceKey !== opening) return;
       if (!done) return setPhase({ kind: 'brief', problem: 'The draft could not be written.' });
-      // The project moved on as it was written: planned once more, against the project as it is now.
-      if (!done.ok) continue;
+      // The project moved on as it was written: planned once more, once the editor has the project as it is now.
+      if (!done.ok) {
+        after = now.revision;
+        continue;
+      }
       if (!done.entryId) return setPhase({ kind: 'brief', problem: SITE_SAME });
-      return finished({ entryId: done.entryId, workspaceKey: done.workspaceKey, revision: done.revision }, siteSummaryText(plan.summary));
+      const summary = siteSummaryText(plan.summary);
+      finished({ entryId: done.entryId, workspaceKey: done.workspaceKey, revision: done.revision }, summary);
+      // Written while the author was elsewhere in the site: said where they are, with History to take it back.
+      if (!onHomeOf(getState())) toast(`Personalized with AI. ${summary} Undo it from History.`);
+      return;
     }
     setPhase({ kind: 'brief', problem: SITE_CHANGED });
   };
@@ -363,7 +417,7 @@ export function PersonalizeCard() {
   const shownPhase: Phase = phase.kind === 'offer' && prefill ? { kind: 'brief' } : phase;
   const said = (
     <span className="sr-only" role="status" aria-atomic="true">
-      {phaseSaid(shownPhase, ready)}
+      {phaseSaid(shownPhase, ready, progress)}
     </span>
   );
 
@@ -439,7 +493,6 @@ export function PersonalizeCard() {
 
   const drafting = phase.kind === 'drafting';
   const busy = drafting || phase.kind === 'saving';
-  const scope = phase.kind === 'drafting' || phase.kind === 'saving' ? phase.scope : null;
   const problem = shownPhase.kind === 'brief' ? briefProblem(shownPhase, ready) : undefined;
   // Answers changed from the brief's are the author's: the first change takes the card up, so it stays while they write
   // (whatever happens to the site meanwhile), and a blur keeps them. Answers left as the brief gave them are not kept,
@@ -459,16 +512,7 @@ export function PersonalizeCard() {
     keep(answers());
   };
   const unanswered = !doing.trim() || !next.trim();
-  const working =
-    scope === 'site'
-      ? drafting
-        ? progress && progress.total > 1
-          ? `Drafting your site on this computer, ${Math.min(progress.done + 1, progress.total)} of ${progress.total}…`
-          : 'Drafting your site on this computer…'
-        : 'Writing the draft into your site…'
-      : drafting
-        ? 'Drafting on this computer…'
-        : 'Writing the draft into your home page…';
+  const working = phase.kind === 'drafting' || phase.kind === 'saving' ? workingText(phase, progress) : '';
   // The whole site, when its starter's parts are known; the home page's opening, when it has one a draft can write.
   const primary: PersonalizeScope = siteDraftable ? 'site' : 'hero';
   const contactField = (label: string, value: string, set: (v: string) => void, type: 'email' | 'tel' | 'text', auto: string) => (
@@ -490,6 +534,8 @@ export function PersonalizeCard() {
     <form
       className="personalize-card"
       aria-labelledby={titleId}
+      // Its own checks say what is wrong (contactProblem), never the browser's, which would block an aria-disabled submit.
+      noValidate
       onSubmit={(e) => {
         e.preventDefault();
         if (!busy) void draft(primary);
@@ -533,7 +579,7 @@ export function PersonalizeCard() {
           />
         </label>
         {siteDraftable && (
-          <details className="personalize-contact" open={!!(email || phone || address) || undefined}>
+          <details className="personalize-contact" open={contactOpen} onToggle={(e) => setContactOpen(e.currentTarget.open)}>
             <summary>Contact details (optional)</summary>
             <p className="personalize-note">Set in Site details for the whole site. The AI never sees them.</p>
             {contactField('Email', email, setEmail, 'email', 'email')}

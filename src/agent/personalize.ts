@@ -243,13 +243,15 @@ export function readSiteSeo(parsed: Record<string, unknown>, job: SiteSeoJob, in
 }
 
 /**
- * Ask the model one whole-site request, and read its reply with `read`: a reply that isn't one JSON object is asked for
- * once more, saying why. `current` false (the project closed meanwhile) asks nothing more.
+ * Ask the model one whole-site request, and read its reply with `read`: a reply that isn't one JSON object, or that
+ * gives none of the `keys` asked for, is asked for once more, saying why. `current` false (the project closed
+ * meanwhile) asks nothing more.
  */
 export async function askSite<T>(
   adapter: AgentModelAdapter,
   model: string,
   prompt: string,
+  keys: readonly string[],
   read: (parsed: Record<string, unknown>) => T,
   signal: AbortSignal,
   current: () => boolean = () => true
@@ -274,9 +276,12 @@ export async function askSite<T>(
     if (signal.aborted) return cancelled;
     if (failed) return { ok: false, reason: 'failed', message: failed };
     const parsed = readReplyObject(text);
-    if (typeof parsed !== 'string') return { ok: true, value: read(parsed) };
-    problem = parsed;
-    items.push({ kind: 'assistant', text, toolCalls: [] }, { kind: 'user', text: `${parsed} Reply again with only the JSON object.` });
+    if (typeof parsed !== 'string' && keys.some((k) => Object.hasOwn(parsed, k))) return { ok: true, value: read(parsed) };
+    problem = typeof parsed === 'string' ? parsed : 'The reply gave none of the keys asked for.';
+    items.push(
+      { kind: 'assistant', text, toolCalls: [] },
+      { kind: 'user', text: `${problem} Reply again with only the JSON object, with every key asked for.` }
+    );
   }
   return { ok: false, reason: 'invalid', message: problem };
 }

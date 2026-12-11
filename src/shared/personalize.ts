@@ -121,9 +121,18 @@ export interface SiteSkips {
   failed: number;
 }
 
+/** The site's contact details in Site details, as the card sets them. */
+export interface SiteContact {
+  email?: string;
+  telephone?: string;
+  address?: string;
+}
+
 /** A whole-site draft: what it wrote, for the site under the name it was written with, and what it left. */
 export interface SiteDraft {
   name: string;
+  /** The site's contact details when the draft was asked for: one changed in Site details since is the author's. */
+  contact: SiteContact;
   sections: SiteSectionDraft[];
   seo: SiteSeoDraft[];
   skipped: SiteSkips;
@@ -401,7 +410,10 @@ export function personalizeSitePlan(
   let seo = 0;
   for (const d of draft.seo) {
     if (d.seoTitle === undefined && d.description === undefined) continue;
-    if (!isUntouchedStarterPart(state, { kind: 'seo', pageId: d.pageId })) continue;
+    if (!isUntouchedStarterPart(state, { kind: 'seo', pageId: d.pageId })) {
+      skipped.edited++;
+      continue;
+    }
     operations.push({
       type: 'page.update',
       pageId: d.pageId,
@@ -410,16 +422,29 @@ export function personalizeSitePlan(
     });
     seo++;
   }
-  const identity = contactIdentity(contact);
-  if (identity) operations.push({ type: 'site.update', identity });
+  // A detail the author changed in Site details while the draft was written is theirs: the card's is not written over it.
+  const given = contactIdentity(contact);
+  const now = siteContact(state);
+  const identity = given
+    ? Object.fromEntries(Object.entries(given).filter(([k]) => now[k as keyof SiteContact] === draft.contact[k as keyof SiteContact]))
+    : {};
+  if (Object.keys(identity).length) operations.push({ type: 'site.update', identity });
   const pages = state.site.pageOrder.flatMap((id) =>
     byPage.has(id) && Object.hasOwn(state.pages, id) ? [{ title: state.pages[id].title, sections: byPage.get(id)! }] : []
   );
-  return { operations, summary: { pages, header, footer, seo, contact: !!identity, skipped } };
+  return { operations, summary: { pages, header, footer, seo, contact: Object.keys(identity).length > 0, skipped } };
+}
+
+/** The site's contact details in Site details now. */
+export function siteContact(state: ProjectState): SiteContact {
+  const id = state.site.identity;
+  const out: SiteContact = {};
+  for (const k of ['email', 'telephone', 'address'] as const) if (typeof id?.[k] === 'string' && id[k]) out[k] = id[k];
+  return out;
 }
 
 /** The contact details given, as Site details takes them; null when none was. */
-export function contactIdentity(contact: PersonalizeContact): { email?: string; telephone?: string; address?: string } | null {
+export function contactIdentity(contact: PersonalizeContact): SiteContact | null {
   const email = contact.email?.trim();
   const telephone = contact.phone?.trim();
   const address = contact.address?.replace(/\s+/g, ' ').trim();
@@ -448,7 +473,7 @@ export function siteSummaryText(summary: SiteSummary): string {
   if (summary.header && summary.footer) done.push('the header and footer');
   else if (summary.header) done.push('the header');
   else if (summary.footer) done.push('the footer');
-  if (summary.seo) done.push(`${summary.seo === 1 ? 'one page’s' : `${summary.seo} pages’`} search title and description`);
+  if (summary.seo) done.push(`${summary.seo === 1 ? 'one page’s' : `${summary.seo} pages’`} search settings`);
   const said: string[] = [];
   if (done.length) said.push(`Rewrote ${inWords(done)}.`);
   if (summary.contact) said.push('Your contact details are set in Site details.');

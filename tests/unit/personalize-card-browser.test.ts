@@ -598,6 +598,7 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
       const plan = planSitePersonalization(site);
       return {
         name: site.site.name,
+        contact: {},
         sections: plan.jobs.map((j) => ({
           part: j.part,
           nodeId: j.nodeId,
@@ -654,7 +655,7 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
       expect(said).toContain('Rewrote');
       expect(said).toContain('the header and footer');
       expect(said).toContain('Your contact details are set in Site details.');
-      expect(said).toContain('6 sections that need your own details');
+      expect(said).toContain('5 sections that need your own details');
       expect(await page.getByRole('button', { name: 'Undo' }).count()).toBe(1);
     });
 
@@ -690,6 +691,21 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
       expect(batch.operations.filter((op) => op.type === 'instance.setProp')).toHaveLength(draft.sections.length - 1);
       await expect.poll(drafted).toBe(1);
       expect(await page.locator('.personalize-done').textContent()).toContain('1 part you had already changed');
+    });
+
+    it('says a contact detail Site details won’t take before asking the model anything', async () => {
+      await show(null, site);
+      await model({ state: 'ready' });
+      await page.getByRole('button', { name: 'Start' }).click();
+      await fill();
+      await page.getByText('Contact details (optional)').click();
+      await page.getByRole('textbox', { name: 'Email' }).fill('hello@office');
+      await page.getByRole('button', { name: 'Personalize my site' }).click();
+      await expect.poll(() => line('is not an email address')).toBe(1);
+      expect((await t()).requests).toHaveLength(0);
+      // Cleared, the field stays open to be typed into again.
+      await page.getByRole('textbox', { name: 'Email' }).fill('');
+      expect(await page.getByRole('textbox', { name: 'Email' }).isVisible()).toBe(true);
     });
 
     it('still offers the home page’s opening alone', async () => {

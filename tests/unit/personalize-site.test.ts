@@ -9,8 +9,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
-import { isUntouchedStarterPart, starterPartKey, starterPartsOf } from '@shared/starter-parts';
-import { personalizeSitePlan, siteSummaryText, type PersonalizeProgress, type SiteDraft } from '@shared/personalize';
+import { isUntouchedStarterPart, starterPartKey, starterPartMarks, starterPartsOf } from '@shared/starter-parts';
+import { personalizeSitePlan, siteContact, siteSummaryText, type PersonalizeProgress, type SiteDraft } from '@shared/personalize';
 import { planSitePersonalization, type SiteJob } from '@pipeline/personalize-site';
 import { inventsNumbers, readSiteSection, siteSectionPrompt } from '@agent/personalize';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelCapabilities, ModelEvent } from '@agent/types';
@@ -114,7 +114,7 @@ describe('what a whole-site draft rewrites', () => {
     const s = studio();
     const plan = planSitePersonalization(s);
     const pages = new Set(plan.jobs.flatMap((j) => (j.part.kind === 'section' ? [s.pages[j.part.pageId].title] : [])));
-    expect([...pages].sort()).toEqual(['About', 'Home', 'Process', 'Work']);
+    expect([...pages].sort()).toEqual(['About', 'Contact', 'Home', 'Process', 'Work']);
     expect(plan.jobs.some((j) => j.part.kind === 'shell' && j.part.part === 'header')).toBe(true);
     expect(plan.jobs.some((j) => j.part.kind === 'shell' && j.part.part === 'footer')).toBe(true);
     expect(plan.seo.map((j) => j.title).sort()).toEqual(['About', 'Contact', 'Home', 'Process', 'Work']);
@@ -141,11 +141,48 @@ describe('what a whole-site draft rewrites', () => {
       ['Home', 'stats.row'],
       ['Home', 'logos.strip'],
       ['About', 'team.grid'],
-      ['Contact', 'faq.list'],
-      ['Contact', 'contact.details']
+      ['Contact', 'faq.list']
     ])
       expect(plan.jobs.some((j) => j.nodeId === named(s, page, id).node.id)).toBe(false);
-    expect(plan.skipped).toEqual({ edited: 0, details: 6, failed: 0 });
+    expect(plan.skipped).toEqual({ edited: 0, details: 5, failed: 0 });
+  });
+
+  it('rewrites the words around the contact details, never the details themselves', () => {
+    const s = business();
+    const contact = named(s, 'Contact', 'contact.details').node;
+    const job = planSitePersonalization(s).jobs.find((j) => j.nodeId === contact.id)!;
+    expect(job.fields.map((f) => f.prop)).toContain('lead');
+    expect(job.fields.some((f) => f.prop === 'items')).toBe(false);
+  });
+
+  it('leaves a rich text with bold or other marks, which plain new words would lose', () => {
+    const s = business();
+    const { node } = named(s, 'Home', 'content.media');
+    const body = node.props.body as Array<{ spans: Array<Record<string, unknown>> }>;
+    expect(body.some((b) => b.spans.some((sp) => sp.strong))).toBe(true);
+    const fields = planSitePersonalization(s)
+      .jobs.filter((j) => j.nodeId === node.id)
+      .flatMap((j) => j.fields);
+    expect(fields.some((f) => f.prop === 'body')).toBe(false);
+    // The same words without the bold are rewritten.
+    node.props.body = body.map((b) => ({ ...b, spans: [{ text: b.spans.map((sp) => sp.text).join('') }] }));
+    s.manifest.starterParts = starterPartMarks(s);
+    const plain = planSitePersonalization(s)
+      .jobs.filter((j) => j.nodeId === node.id)
+      .flatMap((j) => j.fields);
+    expect(plain.find((f) => f.prop === 'body')?.current).toHaveLength(body.length);
+  });
+
+  it('reaches a section’s placements inside an element that holds them', () => {
+    const s = business();
+    const home = s.pages[s.site.homePageId];
+    const hero = home.rootIds[0];
+    home.nodes.n_wrap = { id: 'n_wrap', kind: 'element', tag: 'section', children: [hero] } as never;
+    home.rootIds = ['n_wrap', ...home.rootIds.slice(1)];
+    s.manifest.starterParts = starterPartMarks(s);
+    const job = planSitePersonalization(s).jobs.find((j) => j.nodeId === hero)!;
+    expect(job.part).toEqual({ kind: 'section', pageId: home.id, nodeId: 'n_wrap' });
+    expect(job.fields.map((f) => f.prop)).toContain('heading');
   });
 
   it('skips a section the author has changed, keeps its untouched siblings, and takes it back once it is restored', () => {
@@ -202,7 +239,7 @@ describe('the requests to the model', () => {
   });
 
   it('writes a rich text’s paragraphs as paragraphs', () => {
-    const s = business();
+    const s = studio();
     const j = planSitePersonalization(s).jobs.find((x) => x.fields.some((f) => Array.isArray(f.current)))!;
     const rich = j.fields.find((f) => Array.isArray(f.current))!;
     const got = readSiteSection({ [rich.key]: ['First.', 'Second.'] }, j, INPUT);
@@ -229,7 +266,7 @@ describe('main’s whole-site draft', () => {
     expect(r.site.name).toBe(NAME);
     expect(r.site.sections.length).toBe(plan.jobs.length);
     expect(r.site.seo.map((x) => x.pageId).sort()).toEqual(plan.seo.map((x) => x.pageId).sort());
-    expect(r.site.skipped).toEqual({ edited: 0, details: 6, failed: 0 });
+    expect(r.site.skipped).toEqual({ edited: 0, details: 5, failed: 0 });
     // The SEO request knows what the page's sections say once rewritten.
     const seo = adapter.requests.at(-1)!.items[0];
     expect(seo.kind === 'user' && seo.text).toContain('Kestrel');
@@ -245,6 +282,22 @@ describe('main’s whole-site draft', () => {
     if (!r.ok || !('site' in r)) throw new Error(JSON.stringify(r));
     expect(r.site.skipped.failed).toBe(1);
     expect(r.site.sections.length).toBe(planSitePersonalization(state).jobs.length - 1);
+  });
+
+  it('asks again for a reply with none of the keys asked for, and counts a search request that fails', async () => {
+    const state = business();
+    const plan = planSitePersonalization(state);
+    // The first section answers `{}` twice; the last request (a page's search settings) can't be read either time.
+    const total = plan.jobs.length + plan.seo.length;
+    const adapter = new Writer((prompt, n) => (n <= 2 ? said('{}') : n >= total + 1 ? said('no') : said(answer(prompt))));
+    const model = createBundledModel();
+    model.attach(runtimeFor(adapter));
+    const p = createPersonalizer({ model, aiOn: () => true });
+    const r = await p.draft({ state, revision: 3, readOnly: null }, request, () => true);
+    if (!r.ok || !('site' in r)) throw new Error(JSON.stringify(r));
+    expect(adapter.requests).toHaveLength(total + 2);
+    expect(r.site.skipped.failed).toBe(2);
+    expect(r.site.seo).toHaveLength(plan.seo.length - 1);
   });
 
   it('stops at once when cancelled, with nothing to write', async () => {
@@ -275,6 +328,7 @@ function draftOf(state: ProjectState): SiteDraft {
   const plan = planSitePersonalization(state);
   return {
     name: state.site.name,
+    contact: siteContact(state),
     sections: plan.jobs.map((j) => ({
       part: j.part,
       nodeId: j.nodeId,
@@ -303,6 +357,22 @@ describe('writing a whole-site draft', () => {
     expect(plan.operations.at(-1)).toEqual({ type: 'site.update', identity: { email: 'hello@kestrel.coffee' } });
     s.site.name = 'Another name';
     expect(personalizeSitePlan(s, draft)).toBeNull();
+  });
+
+  it('keeps a contact detail the author set in Site details while it drafted, and counts search settings changed meanwhile', () => {
+    const s = business();
+    const draft = draftOf(s);
+    s.site.identity = { email: 'orders@kestrel.coffee' };
+    const about = sectionsOf(s, 'About').page;
+    about.seo = { ...about.seo, description: 'Ours.' };
+    const plan = personalizeSitePlan(s, draft, { email: 'hello@kestrel.coffee', phone: '0113 496 0000' })!;
+    expect(plan.operations.at(-1)).toEqual({ type: 'site.update', identity: { telephone: '0113 496 0000' } });
+    expect(plan.operations.some((op) => op.type === 'page.update' && op.pageId === about.id)).toBe(false);
+    expect(plan.summary.skipped.edited).toBe(1);
+    // Nothing of the card's left to set: no Site details edit at all.
+    expect(personalizeSitePlan(s, draft, { email: 'hello@kestrel.coffee' })!.operations.some((op) => op.type === 'site.update')).toBe(
+      false
+    );
   });
 
   it('counts a section asked for in several requests once, written or changed', () => {
@@ -336,7 +406,7 @@ describe('writing a whole-site draft', () => {
         skipped: { edited: 1, details: 2, failed: 0 }
       })
     ).toBe(
-      'Rewrote 7 sections on 2 pages, the header and footer and 3 pages’ search title and description. Your contact details are set in Site details. Left as they were: 1 part you had already changed and 2 sections that need your own details, such as testimonials or team members.'
+      'Rewrote 7 sections on 2 pages, the header and footer and 3 pages’ search settings. Your contact details are set in Site details. Left as they were: 1 part you had already changed and 2 sections that need your own details, such as testimonials or team members.'
     );
   });
 
