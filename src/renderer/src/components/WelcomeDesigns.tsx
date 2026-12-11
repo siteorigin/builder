@@ -16,7 +16,7 @@ import type { ChosenDesign, DesignPick } from '../lib/design-gallery-state';
 
 /** A kind of site a design is for, as its kit says. */
 type SiteKind = Design['kit']['siteTypes'][number];
-import { designMarks, DesignName, DesignPicture, ThemeLine } from './DesignGallery';
+import { CoverNew, designMarks, DesignName, DesignPicture, ThemeLine } from './DesignGallery';
 
 /** The design a card opens on in the Themes view: opened there as its gallery would open it. */
 export const welcomeDesignChoice = (d: Design): DesignPick => ({ themeId: d.theme.id, starter: d.kit.id });
@@ -249,10 +249,11 @@ export function WelcomeDesigns({
                 onClick={(e) => browseDesigns(e, welcomeDesignChoice(d))}
               >
                 <DesignPicture theme={d.theme} starter={d.kit.id} variation={d.kit.variation} anyStyle />
+                {isNew && <CoverNew id={`${uid}-${i}-new`} />}
                 <span className="design-copy">
                   {/* The gallery's own name and theme line, so a design reads the same here as in the Themes view, with
                       the kind of site it is for between them: a card here has no description to say so. */}
-                  <DesignName name={d.kit.name} id={`${uid}-${i}-name`} newId={`${uid}-${i}-new`} isNew={isNew} />
+                  <DesignName name={d.kit.name} id={`${uid}-${i}-name`} newId={`${uid}-${i}-new`} />
                   {kind && (
                     <span className="welcome-design-kind" id={`${uid}-${i}-kind`}>
                       {t(`siteType.${kind}`)}
@@ -262,7 +263,7 @@ export function WelcomeDesigns({
                   <ThemeLine theme={d.theme} id={`${uid}-${i}-theme`} mark={false} pages={d.kit.pages.length} />
                   {/* Said where the choice is made, not only in the pitch: a card opens a preview, it makes nothing. */}
                   <span className="welcome-design-go" aria-hidden="true">
-                    {t('designs.preview')}
+                    <span className="welcome-design-go-label">{t('designs.preview')}</span>
                     <ArrowRight />
                   </span>
                 </span>

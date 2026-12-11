@@ -7,13 +7,14 @@ import {
   CircleAlert,
   CircleStop,
   Cpu,
+  Eraser,
   Info,
   KeyRound,
-  RotateCcw,
+  MessageSquareText,
+  PanelRightClose,
   Settings2,
   Sparkles,
-  Square,
-  X
+  Square
 } from 'lucide-react';
 import type { ProviderId } from '@shared/api';
 import type { BundledModelStatus } from '@shared/personalize';
@@ -56,6 +57,13 @@ import { RecommendedDesigns } from './RecommendedDesigns';
 import { Tooltip } from './Tooltip';
 import { openDialogs, Spinner, useMenu, watchDialogs, type MenuItem } from './ui';
 
+/** What the finder's starters fill the box with: sites of the kinds people come here to make, said the way a person would. */
+const FINDER_STARTERS = [
+  'A bakery with online orders and a menu page',
+  'A portfolio for a wedding photographer, with a page for prices',
+  'A plumber in a small town, with services and a way to ask for a quote'
+] as const;
+
 /** Why a run stopped before it answered, said under what it had written. */
 const STOPPED: Record<StartupChatStopReason, string> = {
   user: 'Stopped.',
@@ -74,7 +82,10 @@ export interface StartupFinderProps {
   covered: boolean;
   /** Changed each time the finder is opened or a message was sent from the hero: the message box takes the focus. */
   focusRequest: number;
-  onClose(): void;
+  /** Hides the column, the conversation kept: Welcome shows a strip at the window's edge to bring it back. */
+  onHide(): void;
+  /** It lies over the pane (a narrow window), where Escape hides it as it would a dialog; beside the pane it stays. */
+  over?: boolean;
   /** A project or a site to start from is being opened: no recommended design can be started meanwhile. */
   opening?: boolean;
   /** New project, on naming the site, for a recommended design chosen with Start with this design (#5340). */
@@ -95,7 +106,8 @@ export function StartupFinder({
   bundled,
   covered,
   focusRequest,
-  onClose,
+  onHide,
+  over = false,
   opening,
   onStart
 }: StartupFinderProps) {
@@ -110,6 +122,8 @@ export function StartupFinder({
   const log = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const following = useRef(true);
+  // Where the log last put itself: a scroll event landing there is its own move, not the reader's.
+  const placed = useRef<number | null>(null);
   const [checking, setChecking] = useState(false);
   // A message put back in the box while its model needs setting up: the box stays, emptied or not, until a model can
   // take it (or the finder closes).
@@ -144,11 +158,17 @@ export function StartupFinder({
     return () => cancelAnimationFrame(frame);
   }, [focusRequest]);
 
-  // The log follows its end while the answer is written, unless the reader has scrolled back.
+  // The log follows its end while the answer is written, unless the reader has scrolled back, and never past the start of
+  // the latest question: a long answer (its suggestions, best first) is read from its top, not its last card.
   const turns = view.messages.length + (view.active ? 1 : 0) + (view.ended ? 1 : 0);
   useLayoutEffect(() => {
     const el = log.current;
-    if (el && following.current) el.scrollTop = el.scrollHeight;
+    if (!el || !following.current) return;
+    const asked = el.querySelectorAll<HTMLElement>('.msg-user');
+    const last = asked[asked.length - 1];
+    const start = last ? last.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - 12 : Infinity;
+    el.scrollTop = Math.min(el.scrollHeight, Math.max(0, start));
+    placed.current = el.scrollTop;
   }, [turns, view.active?.text, view.active?.tools.length, view.ended]);
 
   useLayoutEffect(() => sizeToFit(box.current), [draft]);
@@ -405,31 +425,41 @@ export function StartupFinder({
   );
 
   return (
-    // Escape closes the finder once a menu or tooltip in it has had the key.
+    // Over the pane, Escape hides the finder once a menu or tooltip in it has had the key. Beside the pane it is part of the
+    // screen, and only its Hide puts it away.
     <aside
       id={id}
       className="welcome-finder"
       aria-labelledby={`${id}-title`}
       onKeyDown={(e) => {
-        if (e.key !== 'Escape' || e.defaultPrevented || isImeComposing(e)) return;
+        if (!over || e.key !== 'Escape' || e.defaultPrevented || isImeComposing(e)) return;
         e.preventDefault();
-        if (!e.repeat) onClose();
+        if (!e.repeat) onHide();
       }}
     >
       <header className="finder-head">
         <h2 id={`${id}-title`} ref={heading} tabIndex={-1}>
-          Find a design
+          <Sparkles aria-hidden="true" />
+          {/* One line in the title band, cut short rather than wrapped where caption buttons or zoom narrow it. */}
+          <span className="finder-title-text">Find a theme with AI</span>
         </h2>
         {(view.messages.length > 0 || view.active || view.ended) && (
-          <Tooltip label="Start over" state="Clears this conversation">
-            <button type="button" className="icon-btn" aria-label="Start over" disabled={covered} onClick={startOver}>
-              <RotateCcw aria-hidden="true" />
+          <Tooltip label="Clear conversation" state="Starts again from an empty conversation">
+            <button type="button" className="icon-btn" aria-label="Clear conversation" disabled={covered} onClick={startOver}>
+              <Eraser aria-hidden="true" />
             </button>
           </Tooltip>
         )}
-        <Tooltip label="Close">
-          <button type="button" className="icon-btn" aria-label="Close Find a design" onClick={onClose}>
-            <X aria-hidden="true" />
+        <Tooltip label="Hide the AI panel" state="The conversation is kept">
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Hide the AI panel"
+            aria-expanded="true"
+            aria-controls={id}
+            onClick={onHide}
+          >
+            <PanelRightClose aria-hidden="true" />
           </button>
         </Tooltip>
       </header>
@@ -437,24 +467,55 @@ export function StartupFinder({
         ref={log}
         className="chat-log finder-log"
         role="log"
-        aria-label="Conversation about a design"
+        aria-label="Conversation about designs for your site"
         aria-busy={running || undefined}
         tabIndex={empty ? undefined : 0}
         onScroll={(e) => {
           const el = e.currentTarget;
+          if (placed.current !== null && Math.abs(el.scrollTop - placed.current) < 2) return;
+          placed.current = null;
           following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
         }}
       >
         {empty && (
-          <div className="chat-empty finder-empty">
+          // The starters sit just above the box they fill, as the editor chat's do, the heading still at the top.
+          <div className={`chat-empty finder-empty${setupNeeded ? '' : ' composing'}`}>
             <div className="chat-empty-head">
               <h3>{setupNeeded ? (another ? 'Choose another model' : 'Connect an AI provider') : 'Describe the site you want'}</h3>
               <p>
                 {setupNeeded
                   ? 'Then describe the site you want, and the AI suggests designs to start from.'
-                  : 'The AI looks through the designs you can start from and suggests a few that fit. Nothing is made until you choose one.'}
+                  : 'The AI looks through every theme’s designs and suggests a few that fit. You can preview each before starting a site.'}
               </p>
             </div>
+            {/* Starters fill the box, as the editor chat's do; once something is written they step aside rather than replace it. */}
+            {!setupNeeded && !draft.trim() && (
+              <div className="suggestions" role="group" aria-labelledby={`${id}-starters`}>
+                <p className="suggestions-label" id={`${id}-starters`}>
+                  Choose one to fill the message box
+                </p>
+                {FINDER_STARTERS.map((text) => (
+                  <button
+                    key={text}
+                    type="button"
+                    className="suggestion"
+                    disabled={covered}
+                    onClick={() => {
+                      setDraft(text);
+                      requestAnimationFrame(() => {
+                        sizeToFit(box.current);
+                        box.current?.focus();
+                      });
+                    }}
+                  >
+                    <MessageSquareText aria-hidden="true" />
+                    <span className="suggestion-body">
+                      <span className="suggestion-text">{text}</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
             {connect}
           </div>
         )}
@@ -575,14 +636,18 @@ export function StartupFinder({
         </p>
       )}
       {composing && (
-        <form className="composer finder-composer" onSubmit={submit} onClick={(e) => e.target === e.currentTarget && box.current?.focus()}>
+        <form
+          className="composer finder-composer"
+          onSubmit={submit}
+          onClick={(e) => !(e.target instanceof Element && e.target.closest('button, textarea, select, a')) && box.current?.focus()}
+        >
           <div className="composer-field">
             <textarea
               ref={box}
               rows={1}
               value={draft}
               maxLength={STARTUP_CHAT_TEXT_MAX}
-              placeholder={view.messages.length ? 'Reply, or ask for something else' : 'A bakery with online orders and a menu page'}
+              placeholder={view.messages.length ? 'Reply, or ask for something else' : 'What is the site for, and who is it for?'}
               aria-label="Describe the site you want"
               disabled={covered}
               onChange={(e) => setDraft(e.target.value)}

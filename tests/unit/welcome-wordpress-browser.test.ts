@@ -1,8 +1,8 @@
 /**
- * Start from a WordPress site on Welcome (#3698): the entry chooses a file and opens New project for it, a WordPress
+ * Import WordPress site on Welcome (#3698): the entry chooses a file and opens New project for it, a WordPress
  * export dropped on Welcome does the same, a project ZIP file dropped there still opens as a project, and a ZIP file
  * that is neither is refused with the main process's message. Once the new project is open, its review of the export
- * opens, into the site's pages. Start from a website folder (#4562) does the same for a plain website's folder. The real
+ * opens, into the site's pages. Import website folder (#4562) does the same for a plain website's folder. The real
  * App and Welcome run in a real browser, over a stand-in for the preload.
  */
 import { existsSync, readFileSync } from 'node:fs';
@@ -165,7 +165,8 @@ describe.skipIf(!browserInstalled)('starting a new project from a WordPress site
     expect(errors).toEqual([]);
   });
 
-  const entry = () => page.getByRole('button', { name: /WordPress site/ });
+  // The rail's Import row, named for what it does under the Import heading.
+  const entry = () => page.getByRole('button', { name: 'Import WordPress site…', exact: true });
   const calls = (name: string) =>
     page.evaluate((n) => (globalThis as unknown as Dom).calls.filter((c) => Array.isArray(c) && c[0] === n), name);
   const answer = (name: string, r: unknown) =>
@@ -188,7 +189,7 @@ describe.skipIf(!browserInstalled)('starting a new project from a WordPress site
 
   // The theme packs this stand-in never loads keep New project on its loading state, under its own title; the form
   // itself (the file named, the site's name suggested) is driven in tests/e2e/wordpress-start.mjs.
-  it('offers Start from a WordPress site, which chooses a file and opens New project from WordPress for it', async () => {
+  it('offers Import WordPress site, which chooses a file and opens New project from WordPress for it', async () => {
     await entry().click();
     await expect.poll(() => calls('chooseWordPress')).toHaveLength(1);
     // Busy while the chooser is up: nothing else starts meanwhile.
@@ -282,9 +283,9 @@ describe.skipIf(!browserInstalled)('starting a new project from a WordPress site
   const SITE_FOLDER = { path: '/drops/riverside-site', folder: 'riverside-site', siteName: 'Riverside Bakery' };
   const fromWebsite = () => page.getByRole('dialog', { name: 'New project from a website' });
 
-  it('offers Start from a website folder, which chooses a folder and opens New project from a website for it, as a drop does (#4562)', async () => {
-    const start = page.getByRole('button', { name: /Website folder/ });
-    // One line, its kind of site in its description (#5458).
+  it('offers Import website folder, which chooses a folder and opens New project from a website for it, as a drop does (#4562)', async () => {
+    const start = page.getByRole('button', { name: 'Import website folder…', exact: true });
+    // One line, its kind of site in its description (#5458), named for what it does under the Import heading.
     expect((await start.innerText()).replace(/\s+/g, ' ')).toBe('Website folder…');
     expect(await start.getAttribute('aria-description')).toContain('plain HTML site');
     await start.click();

@@ -503,12 +503,17 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
   it('lists every kit of the installed themes and the catalogue’s, opens on its search, and never offers the showcase', async () => {
     await open();
     const first = foundation.siteKits!.find((k) => k.id === foundation.defaults?.siteKit) ?? foundation.siteKits![0];
-    // The installed theme's kits, its default first, then the catalogue's, its default first.
-    await expect.poll(cards).toEqual([first.name, ...kitNames.filter((n) => n !== first.name), 'Café', 'Gallery']);
-    // A search at any number of designs (#5146): focus starts in it, over the installed theme's default first.
-    await expect.poll(focused).toBe('Search designs');
-    expect(await page.getByRole('searchbox', { name: 'Search designs' }).count()).toBe(1);
-    expect(await page.locator('.design-card').first().getAttribute('data-design')).toBe(`foundation\n${first.id}`);
+    // In the Featured order, as the Themes view sorts them (#5149): the catalogue's themes in its order, its default
+    // first, then the installed theme it doesn't list, its default first.
+    await expect.poll(cards).toEqual(['Café', 'Gallery', first.name, ...kitNames.filter((n) => n !== first.name)]);
+    // Under the same Sort as the Themes view's, at Featured; Newest isn't offered while no design has a date.
+    const sort = page.getByRole('combobox', { name: 'Sort designs' });
+    expect(await sort.inputValue()).toBe('featured');
+    expect(await sort.locator('option').allInnerTexts()).toEqual(['Featured', 'Name']);
+    // A search at any number of designs (#5146): focus starts in it, over the catalogue's default first.
+    await expect.poll(focused).toBe('Search theme designs');
+    expect(await page.getByRole('searchbox', { name: 'Search theme designs' }).count()).toBe(1);
+    expect(await page.locator('.design-card').first().getAttribute('data-design')).toBe('harbor\ncafe');
     // An installed theme's design says it is installed; one the catalogue offers carries no badge (#5152).
     expect(await card('Café').locator('.badge').count()).toBe(0);
     // Read after the theme line with a pause before it (#5146).
@@ -522,14 +527,14 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
   it('filters by kind of site and searches names, tags and themes, and offers the way back when nothing matches', async () => {
     // Enough designs to search (#5146).
     await open({ catalogue: view([HARBOR, ...MORE]) });
-    await expect.poll(focused).toBe('Search designs');
+    await expect.poll(focused).toBe('Search theme designs');
     const kinds = page.getByRole('group', { name: 'Kind of site' });
     await kinds.getByRole('button', { name: 'Restaurants, cafés and venues' }).click();
     await expect.poll(cards).toEqual(['Café']);
     expect(await kinds.getByRole('button', { name: 'Restaurants, cafés and venues' }).getAttribute('aria-pressed')).toBe('true');
     await kinds.getByRole('button', { name: 'Any kind' }).click();
     expect(await kinds.getByRole('button', { name: 'Any kind' }).getAttribute('aria-pressed')).toBe('true');
-    const search = page.getByRole('searchbox', { name: 'Search designs' });
+    const search = page.getByRole('searchbox', { name: 'Search theme designs' });
     await search.fill('bakery');
     await expect.poll(cards).toEqual(['Café']);
     await search.fill('harbor');
@@ -750,14 +755,14 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect(await page.locator('.np-details .np-preview-download').innerText()).toMatch(/^A 1 byte download\. /);
     expect(await page.getByText('1 byte download', { exact: false }).count()).toBe(1);
     // The theme's other starting points as small covers, each named by its design alone, the one shown left out.
-    const more = page.getByRole('group', { name: 'More from Harbor' }).getByRole('button');
+    const more = page.getByRole('group', { name: 'More designs from Harbor' }).getByRole('button');
     const cardsOf = <T>(read: string) => page.evaluate<T[]>(`[...document.querySelectorAll('.np-more-card')].map((c) => ${read})`);
     expect(await cardsOf<string>(`c.querySelector('.np-more-name').textContent`)).toEqual(['Gallery', 'Blank site']);
     expect(await cardsOf<string | null>(`c.getAttribute('aria-pressed')`)).toEqual([null, null]);
     expect(await more.count()).toBe(2);
-    expect(await page.getByRole('group', { name: 'More from Harbor' }).getByRole('button', { name: 'Gallery', exact: true }).count()).toBe(
-      1
-    );
+    expect(
+      await page.getByRole('group', { name: 'More designs from Harbor' }).getByRole('button', { name: 'Gallery', exact: true }).count()
+    ).toBe(1);
     // Gallery, which its release drew none of, and a blank site by the mark of a page.
     expect(await cardsOf<boolean>(`!!c.querySelector('.kit-cover-card')`)).toEqual([false, false]);
     const style = page.getByRole('radiogroup', { name: 'Style' });
@@ -787,14 +792,14 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     // Escape steps back to the gallery, as Back to designs does, on the card it was opened from (#5147).
     await page.keyboard.press('Escape');
     await page.locator('.design-grid').waitFor();
-    await expect.poll(focused).toBe('CaféHarbor theme, 2 pages.');
+    await expect.poll(focused).toBe('CaféPreviewHarbor theme, 2 pages.');
     expect(await page.getByRole('dialog', { name: 'New project' }).count()).toBe(1);
     await card('Café').click();
     await page.getByRole('heading', { name: 'Café' }).waitFor();
     // Back to the gallery, on the card it was opened from.
     await page.getByRole('button', { name: 'Back to designs' }).click();
     await page.locator('.design-grid').waitFor();
-    await expect.poll(focused).toBe('CaféHarbor theme, 2 pages.');
+    await expect.poll(focused).toBe('CaféPreviewHarbor theme, 2 pages.');
     // A design its release pictured in no style is shown on the stage by a specimen of its style's colours (#5150),
     // and Café's cover card opens Café's own preview. Harbor's default lists no colours and Harbor no fonts: nothing to
     // show but the mark of a page.
@@ -819,7 +824,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect(await page.getByRole('group', { name: 'Night style' }).count()).toBe(1);
     expect(await page.locator('.np-details .np-specimen').count()).toBe(0);
     // Café, by its cover, opens Café's own preview.
-    const cafe = page.getByRole('group', { name: 'More from Harbor' }).getByRole('button', { name: 'Café', exact: true });
+    const cafe = page.getByRole('group', { name: 'More designs from Harbor' }).getByRole('button', { name: 'Café', exact: true });
     await cafe.locator('.kit-cover-card').waitFor();
     await cafe.click();
     await page.getByRole('heading', { name: 'Café' }).waitFor();
@@ -905,7 +910,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect(await pages.inputValue()).toBe(second.key);
     await expect.poll(drawn).toEqual(looked);
     // Another of the theme's kits looked at and this one chosen again, it opens on its Home, still side by side.
-    const more = page.getByRole('group', { name: `More from ${foundation.name}` });
+    const more = page.getByRole('group', { name: `More designs from ${foundation.name}` });
     await more.getByRole('button', { name: foundation.siteKits![1].name, exact: true }).click();
     await page.getByRole('heading', { name: foundation.siteKits![1].name }).waitFor();
     await more.getByRole('button', { name: kit.name, exact: true }).click();
@@ -1118,7 +1123,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     const kinds = page.getByRole('group', { name: 'Kind of site' });
     const hospitality = kinds.getByRole('button', { name: 'Restaurants, cafés and venues' });
     await hospitality.click();
-    const search = page.getByRole('searchbox', { name: 'Search designs' });
+    const search = page.getByRole('searchbox', { name: 'Search theme designs' });
     await search.fill('bakery');
     await expect.poll(cards).toEqual(['Café']);
     // It finds a new theme: listed in place, the search and the kind of site as they were, so its kit the search
@@ -1408,7 +1413,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       expect(await asked()).toEqual(before);
 
       // A search that hides them, then cleared.
-      const search = page.getByRole('searchbox', { name: 'Search designs' });
+      const search = page.getByRole('searchbox', { name: 'Search theme designs' });
       await search.fill('Kit 149');
       await expect.poll(cards).toEqual(['Kit 149']);
       await expect.poll(drawn).toEqual(['Kit 149']);

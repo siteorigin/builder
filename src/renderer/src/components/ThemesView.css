@@ -42,6 +42,20 @@
     gap: 6px;
     padding-top: 4px;
   }
+  /* The title, and at its end the other ways to start: they start something rather than narrow the gallery, so they sit
+     with the title, not among the filters. */
+  .themes-title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+  }
+  .themes-other-starts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
   .themes-title {
     margin: 0;
     font-size: 24px;
@@ -68,6 +82,8 @@
     scroll-padding-block: 116px 16px;
     /* A search that leaves the gallery short of the window doesn't move the tools sideways as its scrollbar goes. */
     scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-control) transparent;
   }
   .themes-content > .np-gallery > .np-gallery-tools {
     container-type: scroll-state;
@@ -226,16 +242,6 @@
     margin-inline: 4px;
     background: var(--border);
   }
-  @container design-preview (max-width: 1240px) {
-    .themes-back-more {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
-  }
   /* The stage has room about it, so a page's focus outline is drawn outside its edge, off the site's own pixels. */
   .themes-stage .kit-stage-pane[data-mode='scroll']:focus-visible {
     outline-offset: 2px;
@@ -251,6 +257,30 @@
   }
   .themes-stage .np-aside .themes-foot-status {
     flex: 1 1 100%;
+  }
+  /* A view too narrow for the details beside the stage folds them under it: a bar along the view's foot, on the stage's
+     own inset, its edge over it, so the style choice and Design details read as part of the preview. */
+  .themes-stage .np-preview:not([data-aside]) > .np-details {
+    padding: 8px clamp(16px, 2vw, 32px) 10px;
+    border-top: 1px solid var(--border);
+  }
+  .themes-stage .np-preview:not([data-aside]) > .np-details[data-open] {
+    padding-bottom: 14px;
+  }
+  /* The note on when the theme downloads takes the room left between the styles and Design details, wrapping in it,
+     so the trigger keeps the bar's end on the bar's one line. */
+  .themes-stage .np-preview:not([data-aside]) .np-details-bar > .np-details-note {
+    flex: 1 1 0;
+    min-inline-size: 16ch;
+    text-align: start;
+  }
+  /* Without the details beside it the bar's page and device follow the name, never squeezing it: the name is what is on
+     show, and it is cut only past a long name's worth. */
+  .themes-view.embedded .np-preview:not([data-aside]) > .np-stage-bar.themes-bar {
+    grid-template-columns: minmax(0, max-content) minmax(0, 1fr) max-content;
+  }
+  .themes-view.embedded .np-preview:not([data-aside]) .np-stage-name {
+    max-inline-size: 240px;
   }
   /* An install of the previewed theme on its own (#5148): how far it has got, or why it failed, before the actions. */
   .themes-foot-status {
@@ -332,5 +362,48 @@
   .themes-kitless-row > .btn,
   .themes-kitless-row > .badge {
     flex: none;
+  }
+
+  /* On Welcome, the view is a place in the pane beside the rail (Welcome.tsx): it fills the pane, on the pane's own
+     ground, with no bar of its own over the gallery (the rail's Home goes back). Its heading sits where Home's does. A
+     design's stage keeps its bar, which starts at the pane's edge: the window's own buttons are over the rail. */
+  .themes-view.embedded {
+    inset: 0;
+    background: var(--pane-ground, var(--bg));
+    animation: none;
+  }
+  /* The gallery scrolls below the pane's drag strip, never under it, so its sticky tools stay in reach; its heading sits
+     as high as Home's does. */
+  /* Its title where Home's is, in Home's voice: the two are places side by side, and moving between them moves nothing. */
+  .themes-view.embedded .themes-body {
+    --themes-pad: var(--pane-x, 40px);
+    margin-top: 44px;
+    padding-top: 12px;
+  }
+  .themes-view.embedded .themes-head {
+    padding-top: 0;
+  }
+  /* Beside the rail and the finder the gallery is narrow: its cards come down to Home's size, three across rather than
+     two oversized ones, so a screen shows as many designs as Home's row does. */
+  .themes-view.embedded .themes-body {
+    container: themes-body / inline-size;
+  }
+  @container themes-body (max-width: 860px) {
+    .themes-view.embedded .themes-content {
+      --design-card-min: 196px;
+    }
+  }
+
+  .themes-view.embedded .themes-title {
+    font-size: 22px;
+    line-height: 28px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .themes-view.embedded .themes-content > .np-gallery > .np-gallery-tools {
+    background: var(--pane-ground, var(--bg));
+  }
+  .themes-view.embedded .themes-bar {
+    padding-left: 16px; /* physical, as the bar's own padding is */
   }
 }

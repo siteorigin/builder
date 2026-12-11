@@ -148,7 +148,7 @@ function RecommendedCard({
     const at = document.activeElement;
     if (at && at !== document.body) return;
     const target =
-      card.querySelector<HTMLButtonElement>('.finder-rec-actions .btn-primary:not(:disabled)') ??
+      card.querySelector<HTMLButtonElement>('.finder-rec-actions .finder-rec-start:not(:disabled)') ??
       card.querySelector<HTMLButtonElement>('.finder-rec-actions .btn:not(:disabled)') ??
       card;
     target.focus();
@@ -241,14 +241,15 @@ function RecommendedCard({
           </button>
           <button
             type="button"
-            className="btn btn-sm btn-primary"
-            aria-describedby={nameId}
+            // Not filled: Welcome keeps one primary action, and the card's two actions are choices of the same weight.
+            className="btn btn-sm finder-rec-start"
             disabled={disabled || blocked}
             // Focus can land here from Try again under a held key: its repeats start nothing.
             onKeyDown={oncePerPress}
             onClick={() => onStart(choice)}
           >
-            Start with this design
+            {/* Named for its design, so it is never taken for the Start of the preview open beside it. */}
+            Start with {kit.name}
           </button>
         </div>
         {blocked && offered && <DownloadBlocked theme={theme.name} notice={offered.notice} onRetry={retry} />}

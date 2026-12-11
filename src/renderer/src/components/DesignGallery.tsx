@@ -25,6 +25,7 @@ import {
   type RefObject
 } from 'react';
 import {
+  ArrowRight,
   Check,
   CloudOff,
   Columns2,
@@ -232,6 +233,19 @@ export function DesignName({ name, id, newId, isNew }: { name: string; id: strin
           <span className="sr-only">, </span>
         </span>
       )}
+    </span>
+  );
+}
+
+/**
+ * A card's New mark, on its cover's corner rather than beside its name: the name line then holds the name and what a
+ * click does on every card alike, and the mark still reads first. Named by `id` for the card's description.
+ */
+export function CoverNew({ id }: { id: string }) {
+  return (
+    <span className="badge accent design-new design-cover-new" id={id}>
+      New
+      <span className="sr-only">, </span>
     </span>
   );
 }
@@ -583,8 +597,8 @@ export function DesignGallery({
                   ref={searchRef}
                   type="search"
                   className="input"
-                  placeholder="Search designs"
-                  aria-label="Search designs"
+                  placeholder="Search theme designs"
+                  aria-label="Search theme designs"
                   aria-controls={`${uid}-designs`}
                   value={query}
                   spellCheck={false}
@@ -661,12 +675,13 @@ export function DesignGallery({
             {others && (
               <div className="np-other-starts">
                 {onBlank && (
-                  <button type="button" className="btn btn-ghost" onClick={onBlank}>
+                  // Outlined, as the Themes view's is: a way to start, not a filter, and plainly a button.
+                  <button type="button" className="btn btn-sm" onClick={onBlank}>
                     Start from a blank site
                   </button>
                 )}
                 {onShowcase && (
-                  <button type="button" className="btn btn-ghost" onClick={onShowcase}>
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={onShowcase}>
                     Component showcase
                   </button>
                 )}
@@ -737,13 +752,16 @@ export function DesignGallery({
                 }}
               >
                 <DesignPicture theme={d.theme} starter={d.kit.id} variation={d.kit.variation} anyStyle />
+                {marks.fresh && fresh?.has(d.key) && <CoverNew id={`${uid}-${i}-new`} />}
                 <span className="design-copy">
-                  <DesignName
-                    name={d.kit.name}
-                    id={`${uid}-${i}-name`}
-                    newId={`${uid}-${i}-new`}
-                    isNew={marks.fresh && fresh?.has(d.key)}
-                  />
+                  {/* What a click does, beside the name, as Home's cards say it: a card opens a preview, it makes nothing. */}
+                  <span className="design-name-row">
+                    <DesignName name={d.kit.name} id={`${uid}-${i}-name`} newId={`${uid}-${i}-new`} />
+                    <span className="design-go" aria-hidden="true">
+                      <span className="design-go-label">{t('designs.preview')}</span>
+                      <ArrowRight />
+                    </span>
+                  </span>
                   <ThemeLine theme={d.theme} id={`${uid}-${i}-theme`} mark={marks.installed} pages={d.kit.pages.length} />
                   {showcase && d.kit.description && (
                     <span className="design-about" id={`${uid}-${i}-about`}>
@@ -1210,7 +1228,7 @@ export function DesignPreview({
   const moreSection = !showcase && moreFrom.length > 0 && (
     <section className="np-preview-section np-more-section">
       <h4 id={`${uid}-more`} className={aside ? 'np-aside-title' : 'field-label'}>
-        More from {theme.name}
+        More designs from {theme.name}
       </h4>
       <div className="np-more" role="group" aria-labelledby={`${uid}-more`}>
         {moreFrom.map((o, i) => {

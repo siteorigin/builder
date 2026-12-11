@@ -58,6 +58,7 @@ import {
   scrollingAncestor,
   THEME_SHELL
 } from './DesignGallery';
+import { useGallerySort } from '../lib/design-gallery-sort';
 import { useDesignGallery, type ChosenDesign } from '../lib/design-gallery-state';
 import { newDesignKeys } from '../lib/design-order';
 import { useSeenDesigns } from '../lib/design-seen';
@@ -1210,6 +1211,19 @@ function NewProjectForm({
     chosenVariation,
     setVariation
   } = gallery;
+  // The order the gallery is in, as the Themes view has it (#5149).
+  const {
+    sort,
+    options: sorts,
+    setSort,
+    ordered
+  } = useGallerySort({
+    designs: gallery.designs,
+    found,
+    discovery: gallery.discovery,
+    checking,
+    query: gallery.query
+  });
   // What the author told the startup assistant (#5341), when the design arrived from one of its recommendations and is
   // still the one chosen (a design picked in the gallery since has none), and whether it goes into the project.
   const startupBrief = !redesign && !wordpress && !website ? arrival?.startupBrief : undefined;
@@ -1789,7 +1803,7 @@ function NewProjectForm({
           )}
           <DesignGallery
             designs={gallery.designs}
-            found={found}
+            found={redesign ? found : ordered}
             types={gallery.types}
             type={gallery.type}
             onType={gallery.setType}
@@ -1809,6 +1823,10 @@ function NewProjectForm({
             onShowcase={showcaseFrom ? () => openStarter(showcaseFrom, 'showcase') : undefined}
             searchRef={searchRef}
             fresh={fresh}
+            // The same controls as the Themes view's, so the two show one gallery: the Sort (a redesign keeps its own
+            // order, the theme chosen for it first) and the kind of site in one row.
+            sort={redesign ? undefined : { value: sort, options: sorts, onChange: setSort }}
+            kindsRow
           />
         </div>
       </Modal>

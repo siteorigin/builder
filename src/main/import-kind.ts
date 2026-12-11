@@ -683,7 +683,8 @@ function textKind(path: string, bytes: Buffer): ImportKind {
         kind: 'other',
         looks: `${name} looks like a news feed, not a WordPress export.`,
         // A feed is read from its address, as a collection's connected source (#5458): never from a saved copy.
-        instead: 'A feed is connected rather than imported: connect an empty collection to its address, from the collection’s options in Content.'
+        instead:
+          'A feed is connected rather than imported: connect an empty collection to its address, from the collection’s options in Content.'
       };
     return { kind: 'other', looks: `${name} looks like an XML file, but not a WordPress export.`, instead: WORDPRESS_EXPORT };
   }

@@ -355,6 +355,70 @@
     flex-wrap: wrap;
     row-gap: 4px;
   }
+  /* The name, and at its end what a click does ("Preview →"), quiet until the card is pointed at or focused. The name
+     wraps before it is cut; on a narrow card the cue gives way to its arrow alone. */
+  .design-grid .design-card {
+    container-type: inline-size;
+  }
+  /* New, on the cover's top corner: a face of its own so it reads on any cover's colours. */
+  .design-card > .design-cover-new {
+    position: absolute;
+    inset-block-start: 8px;
+    inset-inline-start: 8px;
+    background: var(--raised);
+    color: var(--accent-text);
+    box-shadow: var(--shadow-sm);
+    pointer-events: none;
+  }
+  .design-name-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    min-width: 0;
+  }
+  .design-name-row > .design-name {
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .design-go {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--text-3);
+    transition: color 120ms ease;
+  }
+  .design-go > svg {
+    width: 14px;
+    height: 14px;
+    transition: transform 120ms ease;
+  }
+  .design-go > svg:dir(rtl) {
+    transform: scaleX(-1);
+  }
+  .design-card:not(:disabled):is(:hover, :focus-visible) .design-go {
+    color: var(--accent-text);
+  }
+  .design-card:not(:disabled):is(:hover, :focus-visible) .design-go > svg {
+    transform: translateX(2px);
+  }
+  .design-card:not(:disabled):is(:hover, :focus-visible) .design-go > svg:dir(rtl) {
+    transform: translateX(-2px) scaleX(-1);
+  }
+  @container (max-width: 200px) {
+    .design-go-label {
+      display: none;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .design-go,
+    .design-go > svg {
+      transition: none;
+    }
+  }
   .design-copy > .design-theme > .design-theme-name {
     flex: 1 0 auto;
     max-width: 100%;

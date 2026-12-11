@@ -128,7 +128,7 @@ async function session(name, env, { recents = [] } = {}) {
   }
 
   async function openThemes() {
-    await win.locator('.welcome-side').getByRole('button', { name: 'Themes', exact: true }).click();
+    await win.locator('.welcome-side').getByRole('button', { name: 'Browse themes', exact: true }).click();
     await themes.waitFor();
     await win.waitForFunction(() => document.querySelector('.themes-view')?.getAttribute('data-step') === 'gallery');
   }
@@ -244,7 +244,7 @@ async function session(name, env, { recents = [] } = {}) {
   await themes.locator('.design-grid .design-card').nth(8).waitFor({ timeout: 30000 });
   await shot('gallery-many', '.themes-view .design-grid .design-card', { themes: BOTH });
 
-  const search = themes.getByRole('searchbox', { name: 'Search designs' });
+  const search = themes.getByRole('searchbox', { name: 'Search theme designs' });
   await search.fill('cafe');
   await pause(300);
   await shot('gallery-many-search', '.themes-view .design-grid .design-card');

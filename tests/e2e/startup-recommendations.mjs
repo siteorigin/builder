@@ -2,8 +2,8 @@
 // (tests/e2e/fixtures/gallery-catalogue.ts) and a local OpenAI-compatible server in this process as the model,
 // scripted reply by reply: the assistant recommends Foundation's Studio in its Night style with a name for the site,
 // and the answer shows it as a card in the gallery's words. Preview opens it in the Themes view in that style, and
-// Start with this design there opens New project on naming the site with the name suggested; Back returns to the
-// preview. The card's own Start with this design does the same from Welcome, and Create makes the project, which opens
+// Start with Studio there opens New project on naming the site with the name suggested; Back returns to the
+// preview. The card's own Start with Studio does the same from Welcome, and Create makes the project, which opens
 // in the editor in the theme, kit, style and name recommended.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -61,7 +61,7 @@ try {
     }),
     textReply('Studio suits a pottery studio, in its Night style.')
   );
-  await win.getByRole('button', { name: 'Find a design with AI', exact: true }).click();
+  // The finder is a column beside Home in a window this wide, open from the start.
   const finder = win.locator('.welcome-finder');
   const box = finder.getByRole('textbox', { name: 'Describe the site you want' });
   await box.waitFor();
@@ -75,25 +75,26 @@ try {
   assert.equal(await card.locator('.finder-rec-why').innerText(), 'A calm studio site with room for your pots.', 'and why');
   await win.screenshot({ path: join(SHOTS, 'startup-recommendation-card.png') });
 
-  step('Preview opens it in the Themes view in its style, and Start with this design there names the site as suggested');
+  step('Preview opens it in place beside Home in its style, and Start with Studio there names the site as suggested');
   await card.getByRole('button', { name: 'Preview', exact: true }).click();
-  const themes = win.getByRole('dialog', { name: 'Themes' });
+  const themes = win.getByRole('region', { name: 'Studio preview' });
   await themes.waitFor();
   await eventually(async () =>
     assert.equal(await themes.getByRole('radio', { name: 'Night' }).getAttribute('aria-checked'), 'true', 'in the Night style')
   );
-  await themes.getByRole('button', { name: 'Start with this design' }).click();
+  await themes.getByRole('button', { name: 'Start with Studio' }).click();
   const newProject = win.getByRole('dialog', { name: 'New project' });
   await newProject.waitFor();
   assert.equal(await newProject.getByText('Step 2 of 2: Name your site').count(), 1, 'it opens on naming the site');
   assert.equal(await newProject.getByLabel('Project name').inputValue(), 'Clay & Kiln', 'with the name suggested');
   await newProject.getByRole('button', { name: 'Back', exact: true }).click();
   await newProject.waitFor({ state: 'detached' });
-  await themes.getByRole('button', { name: 'Close', exact: true }).first().click();
+  // Opened from Home, its Back goes Home.
+  await themes.getByRole('button', { name: 'Back to Home' }).click();
   await themes.waitFor({ state: 'detached' });
 
-  step('the card’s Start with this design names the site, and Create opens the project in the editor');
-  await card.getByRole('button', { name: 'Start with this design', exact: true }).click();
+  step('the card’s Start with Studio names the site, and Create opens the project in the editor');
+  await card.getByRole('button', { name: 'Start with Studio', exact: true }).click();
   await newProject.waitFor();
   assert.equal(await newProject.getByLabel('Project name').inputValue(), 'Clay & Kiln', 'the name suggested');
   await newProject.getByRole('button', { name: 'Create project' }).click();

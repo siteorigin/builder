@@ -531,9 +531,9 @@ export function App() {
         {openingSaid}
       </p>
       {booted && <JoinLiveDialog />}
-      {/* The Themes view (#5145), outside the screens: a project made from it, or a switch under it, leaves it standing until
-          it closes itself. */}
-      {booted && <ThemesHost />}
+      {/* The Themes view (#5145) over an open project, outside the screens: a project made from it, or a switch under it,
+          leaves it standing until it closes itself. On Welcome it is one of Welcome's places, drawn in its pane. */}
+      {booted && <ThemesHost onWelcome={shown !== 'editor' && !(shown === 'welcome' && remotePreview)} />}
       {booted && <DeepLinkDialog />}
       <UnpackingModal />
       <DownloadingModal />
