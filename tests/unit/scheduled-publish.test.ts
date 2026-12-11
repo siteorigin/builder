@@ -386,6 +386,18 @@ describe('which library files a website uses', () => {
       'static/assets/pot-77777777-640.jpg',
       'static/assets/pot-77777777.webp'
     ]);
+    site.assets.assets.pot.variants = [{ width: 640, file: 'static/assets/pot-77777777-640.png' }];
+    expect(used({ 'src/routes/+page.svelte': '<img src="/assets/pot-77777777-640.png">' })).toEqual([
+      'static/assets/pot-77777777-640.png',
+      'static/assets/pot-77777777.webp'
+    ]);
+    // A WebP copy carries its own.
+    site.assets.assets.pot.variants = [{ width: 640, file: 'static/assets/pot-77777777-640.avif' }];
+    expect(used({ 'src/routes/+page.svelte': '<img src="/assets/pot-77777777-640.avif">' })).toEqual([
+      'static/assets/pot-77777777-640.avif'
+    ]);
+    // A file's name spelled on its own, as code of the author's may put an address together from it.
+    expect(used({ 'src/lib/Photo.svelte': "<img src={`/assets/${'pot-77777777.webp'}`}>" })).toEqual(['static/assets/pot-77777777.webp']);
     delete site.assets.assets.pot;
     // An SVG shown as an icon, wherever it is shown.
     expect(used({ 'src/routes/+page.svelte': '<Icon name="asset:wheel" />' })).toEqual([WHEEL_FILE]);

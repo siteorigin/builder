@@ -628,14 +628,21 @@ function recordOf(manifest: Record<string, unknown>): ScheduledRecord | null {
 async function dueHeldFiles(dir: string, live: ProjectState, site: ReadonlyMap<string, string>): Promise<PlannedWrite[]> {
   const { named, kept } = libraryFilesUsed(live, site);
   const out: PlannedWrite[] = [];
+  const missing = (file: string) =>
+    new SyncCliError(
+      `${file}, which the website uses once the scheduled entries due now are on it, is missing, so nothing was published. Put it back in the project's Assets in SiteOrigin Builder and publish the website again.`
+    );
   for (const file of [...named, ...kept].sort()) {
-    if (!isLibraryPath(file) || (await fs.lstat(await inside(dir, file)).catch(() => null))?.isFile()) continue;
+    if (!isLibraryPath(file)) continue;
+    const there = await fs.lstat(await inside(dir, file)).catch(() => null);
+    // Something else in its place: the website can't load it, and only a file it needs stops the run.
+    if (there) {
+      if (!there.isFile() && named.has(file)) throw missing(file);
+      continue;
+    }
     const bytes = await readHeld(dir, file);
     if (bytes) out.push({ rel: file, data: bytes });
-    else if (named.has(file))
-      throw new SyncCliError(
-        `${file}, which the website uses once the scheduled entries due now are on it, is missing, so nothing was published. Put it back in the project's Assets in SiteOrigin Builder and publish the website again.`
-      );
+    else if (named.has(file)) throw missing(file);
   }
   return out;
 }
