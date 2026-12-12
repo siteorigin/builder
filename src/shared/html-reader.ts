@@ -768,16 +768,13 @@ function parseHtml(
           inner.length = at;
           continue;
         }
-        // In a page's own markup inside a drawing, an end tag of nothing open there is nothing, as a browser ignores it:
-        // only a table's, whose reach a drawing doesn't stop, ends what is around it.
-        if (!foreignNode(dropping) && hasDrawing(dropping) && tag !== 'table' && !TABLE_PARTS.has(tag)) continue;
         if (tag === dropping.tag) {
           endDrop();
           continue;
         }
         const apart = templated(dropping);
         // In a drawing, `</p>` and `</br>` break out of it as their start tags do (below).
-        if (!apart && (tag === 'p' || tag === 'br') && drawnAt(dropping)) {
+        if ((tag === 'p' || tag === 'br') && drawnAt(dropping)) {
           const keep = pageDepth(dropping);
           if (keep >= 0) {
             inner.length = keep;
@@ -991,9 +988,6 @@ function foreignNode(dropping: { tag: string; inner: string[] }): boolean {
   const n = dropping.inner.length;
   return n ? FOREIGN.has(dropping.inner[n - 1]) || drawnAt(dropping, n - 2) : FOREIGN.has(dropping.tag);
 }
-
-/** Whether a dropped element is a drawing or holds one open. */
-const hasDrawing = (dropping: { tag: string; inner: string[] }) => FOREIGN.has(dropping.tag) || dropping.inner.some((t) => FOREIGN.has(t));
 
 /** An element of markup read by parseMarkup: its tag in lower case, its attributes and what it holds. */
 export type MarkupElement = HElement;

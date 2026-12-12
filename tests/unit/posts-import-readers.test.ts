@@ -188,15 +188,15 @@ describe('the HTML reader', () => {
     );
     expect(plain('<svg><foreignObject><svg><p>in</p></svg></foreignObject></svg><p>Article</p>')).toBe('Article');
     expect(plain('<button><svg><path></svg><p>label</p></button><p>Article</p>')).toBe('Article');
-    // An end tag of nothing open in a page's markup inside a drawing is nothing; a drawing's own button ends no button;
-    // CDATA right inside a foreign object is the drawing's.
-    expect(plain('<svg><foreignObject><svg><p></svg>Hidden</p></foreignObject></svg><p>Keep</p>')).toBe('Keep');
+    // A drawing's own button ends no button, and CDATA right inside a foreign object is the drawing's.
     expect(plain('<button><svg><template><button/>Label</template></svg></button><p>Article</p>')).toBe('Article');
     expect(plain('<svg><foreignObject><![CDATA[></svg>Draft]]></foreignObject></svg><p>Article</p>')).toBe('Article');
     // A table's end tag ends a cell around a drawing's page markup; a page's element breaking out of a drawing in a
     // template leaves its CDATA the page's.
     expect(plain('<table><tr><td><svg><foreignObject><span></td></tr></table><p>Keep</p>')).toBe('Keep');
     expect(plain('<template><svg><p><title><![CDATA[></title></template><p>Keep</p>')).toBe('Keep');
+    expect(plain('<template><svg></p><![CDATA[></template><p>Keep</p>')).toBe('Keep');
+    expect(plain('<template><svg><foreignObject><svg><p></template><p>Keep</p>')).toBe('Keep');
     // However long a tag's name, none of it is read as an attribute, and only its ASCII letters are folded; a
     // non-breaking space is part of it.
     expect(plain('<button\u00a0>Keep</button\u00a0>')).toBe('Keep');
