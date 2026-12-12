@@ -2206,10 +2206,17 @@
     padding: 4px;
     border-radius: var(--r-md);
     background: var(--raised);
-    border: 1px solid var(--border-strong);
+    /* In light a white menu often opens over white (the bar, a light page), where the hairline border alone left its
+       edge faint, weaker than the open trigger's ring above it: a fifth of the control ring's ink gives the card a
+       definite edge that still reads as a surface, not a control. */
+    border: 1px solid color-mix(in srgb, var(--border-strong) 80%, var(--border-control));
     box-shadow: var(--shadow-md);
     transform-origin: var(--radix-dropdown-menu-content-transform-origin);
     outline: none;
+  }
+  /* In dark the raised face already lifts the menu off everything under it. */
+  :where(:root[data-appearance='dark']) .menu {
+    border-color: var(--border-strong);
   }
   /* A popover drawn as a menu that takes the keyboard into itself (a role="dialog" container focused on opening, before
      any control in it has the focus) shows it has the keyboard as a control does. Opened with the pointer it draws no
@@ -2315,7 +2322,17 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: 12px;
+    font-variant-numeric: tabular-nums;
     color: var(--text-3);
+  }
+  /* A row with both a hint and a shortcut reads its hint with its label (Fit to window's "100%", the scale it would
+     draw at), and the space falls after the hint, so the shortcut keeps the right-hand column every row shares and the
+     hint never floats between the two. */
+  .menu-item:has(> .hint):has(> .kbd) > .grow {
+    flex: 0 1 auto;
+  }
+  .menu-item:has(> .hint):has(> .kbd) > .hint {
+    margin-inline-end: auto;
   }
   /* An item that says what it means on a second, quieter line. */
   .menu-item.described {
@@ -2327,14 +2344,27 @@
   .menu-item.described :is(.menu-lead, .menu-trail) {
     margin-top: 1px;
   }
+  /* Its label and shortcut share the first line, and the line under them spans the row, so a shortcut never narrows the
+     description beside it into a wrap its siblings don't have. */
   .menu-item .menu-text {
     flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: baseline;
+    row-gap: 1px;
     min-width: 0;
     overflow: visible;
     white-space: normal;
+  }
+  .menu-item .menu-text:has(> .kbd) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 12px;
+  }
+  .menu-text > .menu-desc {
+    grid-column: 1 / -1;
+  }
+  .menu .menu-item .menu-text > .kbd {
+    margin-inline-start: 0;
   }
   .menu-text > :first-child {
     overflow: hidden;

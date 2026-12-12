@@ -747,7 +747,7 @@ export function Toolbar() {
   // What Zoom shows: the scale the canvas is drawn at, Fit's too (until the canvas has measured itself, just Fit).
   const zoomText = zoom === 'fit' ? (fitScale !== null ? `${fitScale}%` : 'Fit') : `${Math.round(zoom * 100)}%`;
   // Fit's scale changes with the window and the panels, so a glyph beside it says the scale is worked out, not chosen.
-  // Its room is kept in both modes (Toolbar.css), so choosing a fixed scale moves nothing.
+  // Zoom's width holds it in both modes (Toolbar.css), so choosing a fixed scale moves nothing beside Zoom.
   const fitGlyph = zoom === 'fit' && fitScale !== null ? <Scan className="zoom-fit" aria-hidden="true" /> : null;
   const zoomName = zoom === 'fit' ? `fit to window${fitScale !== null ? `, ${fitScale}%` : ''}` : `${Math.round(zoom * 100)}%`;
   const schemeLabel = SCHEMES.find(([id]) => id === previewScheme)![1];
@@ -794,15 +794,25 @@ export function Toolbar() {
       disabled: boardOpen,
       onSelect: () => setZoom(z)
     })),
-    // The canvas as a visitor who asks for reduced motion sees it (#3491): the author's view only, never saved.
+    // How the page is shown, one group: as a visitor who asks for reduced motion sees it (#3491), the author's view
+    // only and never saved, and at Desktop, Tablet and Phone beside the canvas (#5380), in Edit and Preview alike.
     { separator: true },
     {
       id: 'reduced-motion',
       label: 'Reduced motion',
       checked: reducedMotion,
       toggle: true,
-      description: 'Show the site as visitors who ask for less motion see it.',
+      description: 'As visitors who reduce motion see it.',
       onSelect: () => setState({ previewReducedMotion: !reducedMotion })
+    },
+    {
+      id: 'compare-sizes',
+      label: 'Compare sizes',
+      checked: compareSizes,
+      toggle: true,
+      disabled: !compareSizes && !compareAllowed,
+      description: compareAllowed || compareSizes ? 'Desktop, Tablet and Phone side by side.' : 'Shown beside the site’s pages only.',
+      onSelect: () => void toggleSizeCompare()
     },
     // Columns drawn over the page in Edit to check what lines up (#4514): the editor's view only, never the site's.
     { separator: true },
@@ -818,7 +828,7 @@ export function Toolbar() {
           ? 'Shown in Edit only.'
           : definitionMode?.studio
             ? 'Shown over pages, not in Component Studio.'
-            : 'Columns over the page, never part of the website.',
+            : 'Guides over the page, never on the site.',
       onSelect: () => void runCanvasCommand('column-grid')
     },
     // Its settings are the toolbar's popover (#4895), opened once the menu has handed focus back.
@@ -826,20 +836,6 @@ export function Toolbar() {
       id: 'column-grid-settings',
       label: 'Column grid settings…',
       onSelect: () => void requestAnimationFrame(() => setState({ columnGridOpen: true }))
-    },
-    // The page at Desktop, Tablet and Phone beside the canvas (#5380), in Edit and Preview alike.
-    { separator: true },
-    {
-      id: 'compare-sizes',
-      label: 'Compare sizes',
-      checked: compareSizes,
-      toggle: true,
-      disabled: !compareSizes && !compareAllowed,
-      description:
-        compareAllowed || compareSizes
-          ? 'This page at Desktop, Tablet and Phone, beside the canvas.'
-          : 'Shown beside the site’s pages only.',
-      onSelect: () => void toggleSizeCompare()
     }
   ];
   // Why the column grid can't be shown here, if it can't: the toolbar's toggle says so rather than leaving, so Edit and

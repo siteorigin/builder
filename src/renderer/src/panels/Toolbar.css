@@ -389,8 +389,8 @@
     margin: 0;
   }
   /* The rule holds its 6px either side by ink, not by box: the end region's sits between icon buttons with 6px of air
-     inside each, and in the centre Zoom keeps 5px of air past its chevron (.zoom-btn), so the Mode tray, whose edge is
-     ink, stands 6px further off. Either way the rule reads as a midpoint (11 or 12px of clear space each side). */
+     inside each, and in the centre Zoom keeps at least 6px of air past its chevron (.zoom-btn), so the Mode tray, whose
+     edge is ink, stands 6px further off. Either way the rule reads as a midpoint (11 or 12px of clear space each side). */
   .toolbar-center .toolbar-divider {
     margin-inline-end: 6px;
   }
@@ -873,15 +873,14 @@
     color: var(--text-2);
     font-variant-numeric: tabular-nums;
   }
-  /* Wide enough for "125%" with its insets, or Fit's glyph and "100%" (Fit never draws larger), so the hover and open
-     tiles hold any scale and choosing Fit or a fixed scale never moves the controls beside it. The chevron keeps one
-     place at the button's end and the scale is set against it, as a column of figures is, so a scale changing with the
-     window (Fit) never moves the chevron, and the air the narrower scales leave falls between the width field and the
-     figures. */
+  /* Wide enough for its longest content, Fit's glyph, "100%" (Fit never draws larger) and the chevron, with 6px of air
+     inside each edge, so the hover and open tiles hold any scale and choosing Fit or a fixed scale never moves the
+     controls beside it. The content is centred as one group, so the air the narrower scales leave (a fixed scale has no
+     glyph) falls evenly on both sides of the tile rather than in one gap against its edge. */
   .toolbar .zoom-btn {
-    width: 72px;
-    justify-content: flex-end;
-    padding-inline: 4px 5px;
+    width: 80px;
+    justify-content: center;
+    padding-inline: 6px;
   }
   /* Fit to window's glyph, before the scale it works out: quiet, like the chevron, so the figures still lead. */
   .toolbar .zoom-btn .zoom-fit {
@@ -899,13 +898,20 @@
   .toolbar .zoom-btn.noted::after {
     content: '';
     position: absolute;
-    top: 3px;
-    inset-inline-end: 3px;
+    top: 2px;
+    inset-inline-end: 2px;
     width: 6px;
     height: 6px;
     border-radius: 50%;
     background: var(--accent);
     pointer-events: none;
+  }
+  /* High Contrast draws the dot in the system's highlight, as the version reminder's due dot is. */
+  @media (forced-colors: active) {
+    .toolbar .zoom-btn.noted::after {
+      forced-color-adjust: none;
+      background: Highlight;
+    }
   }
   .toolbar .scheme-btn svg:first-child {
     width: 16px;
@@ -922,14 +928,14 @@
     :is(.zoom-btn, .scheme-btn, .share-btn.idle):hover:not(:disabled, [aria-disabled='true'], [aria-expanded='true']) {
     background: var(--hover);
   }
-  /* Disclosure chevrons stay quiet, as on the switcher, and step up while hovered or open. */
+  /* Disclosure chevrons stay quiet, as on the switcher, and step up while hovered or open, with Fit's glyph. */
   .toolbar :is(.zoom-btn, .scheme-btn) .chev {
     flex: none;
     width: 12px;
     height: 12px;
     color: var(--text-3);
   }
-  .toolbar :is(.zoom-btn, .scheme-btn):is(:hover, [aria-expanded='true']):not(:disabled) .chev {
+  .toolbar :is(.zoom-btn, .scheme-btn):is(:hover, [aria-expanded='true']):not(:disabled) :is(.chev, .zoom-fit) {
     color: var(--text-2);
   }
   /* Device glyphs a step larger than other segment glyphs, and the phone a size smaller than the tablet, so the two

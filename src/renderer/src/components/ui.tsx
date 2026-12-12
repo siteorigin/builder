@@ -700,6 +700,8 @@ export function Menu({
                   {it.marked && <span className="menu-dot" aria-hidden="true" />}
                   {it.badge && <span className="badge menu-badge">{it.badge}</span>}
                 </span>
+                {/* A described row's shortcut sits on its label's line, so the line under them runs the row's width. */}
+                {it.shortcut && <span className="kbd">{shortcutLabel(it.shortcut, api.platform)}</span>}
                 <span className="menu-desc" id={`${idBase}-d${i}`}>
                   {it.description}
                 </span>
@@ -714,7 +716,7 @@ export function Menu({
             {it.hint && <span className="hint">{it.hint}</span>}
             {it.action && <span className="menu-action">{it.action}</span>}
             {/* Written the Mac way (⌘D, ⌫) and named as this platform names the keys. */}
-            {it.shortcut && <span className="kbd">{shortcutLabel(it.shortcut, api.platform)}</span>}
+            {it.shortcut && !it.description && <span className="kbd">{shortcutLabel(it.shortcut, api.platform)}</span>}
             {(radio || toggle) && it.icon && <span className="menu-trail">{indicator}</span>}
           </>
         );
