@@ -35,6 +35,7 @@ import { onDeviceModels } from './on-device';
 const detach = onDeviceModels.attach({
   target: 'local-2b',
   windowTokens: runtime.allocatedContextTokens,
+  countInputTokens: (prompt, signal) => runtime.countInputTokens(prompt, signal),
   generate: (input, signal) => runtime.generate(input, signal)
 });
 
@@ -47,6 +48,8 @@ Use the `LoadedStudent` and `DeviceInput` types in [on-device.ts](../src/agent/o
 Set `canDescribeImages` only if the runtime supports the separate single-image description task. That request supplies `input.image` and no tools. Ordinary student chats and teacher examples remain text-only. The manually configured compatible-server provider is independent of this runtime.
 
 The same message and tool encoding feeds inference and training export through [student-wire.ts](../src/agent/student-wire.ts). The runtime supplies its actual window. Builder caps it at the model profile, budgets for history and tools, and reduces the reply allowance when space runs short. A smaller allocation can therefore receive a shorter history than the native-window training profile.
+
+The optional `countInputTokens` hook measures the final prompt with the runtime's tokenizer and chat template, including tool definitions, generation prefix and any image. Builder checks that count before decoding. It can lower the reply allowance or retry with less context. If tokenization happens inside `generate`, enforce both the supplied allowance and the remaining capacity there. Return an `invalid_request` error with `context: { windowTokens, promptTokens }` if the prompt cannot fit.
 
 | Target | Native context | Planned reply allowance |
 | --- | ---: | ---: |

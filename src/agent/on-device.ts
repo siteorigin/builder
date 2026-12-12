@@ -1,6 +1,7 @@
 /** Builder's loaded Qwen3.5 weights. A loader supplies one native generation function. This path
  * never opens the optional compatible-server provider or infers readiness from a model filename. */
 import { isLocalStudent, studentModel, type LocalStudent } from '@shared/ai-students';
+import { MIN_OUTPUT_TOKENS } from './budget';
 import { wireMessages, wireTools, type WireMessage, type WireTool } from './student-wire';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelCapabilities, ModelEvent, ModelImage } from './types';
 
@@ -23,12 +24,14 @@ export function deviceCapabilities(windowTokens: number = NATIVE_CONTEXT): Model
   };
 }
 
-export interface DeviceInput {
+export interface DevicePrompt {
   messages: WireMessage[];
   tools: WireTool[];
-  maxOutputTokens: number;
   /** Only on a dedicated image description request, with a single user message and no tools. */
   image?: ModelImage;
+}
+export interface DeviceInput extends DevicePrompt {
+  maxOutputTokens: number;
 }
 export interface LoadedStudent {
   readonly target: LocalStudent;
@@ -36,6 +39,9 @@ export interface LoadedStudent {
   readonly windowTokens: number;
   /** Opt in only when the loaded runtime can see the small copy supplied for alt text. */
   readonly canDescribeImages?: boolean;
+  /** Count the fully templated prompt, including tools and any image. A loader that tokenizes
+   * inside generate instead must cap the reply to the space remaining there. */
+  countInputTokens?(prompt: DevicePrompt, signal: AbortSignal): number | Promise<number>;
   generate(input: DeviceInput, signal: AbortSignal): AsyncIterable<ModelEvent>;
 }
 
@@ -52,6 +58,7 @@ export function deviceAdapter(
   caps.vision = purpose === 'description' && model.canDescribeImages === true;
   return {
     capabilities: () => ({ ...caps }),
+    contextHelp: () => 'Shorten your message or choose a model with more room from the chat menu.',
     async *streamTurn(request: CanonicalModelRequest, signal: AbortSignal): AsyncIterable<ModelEvent> {
       if (signal.aborted) return;
       if (lifetime.aborted || request.model !== studentModel(target)) {
@@ -85,14 +92,32 @@ export function deviceAdapter(
         return;
       }
       const stop = AbortSignal.any([signal, lifetime]);
-      const input = {
+      const prompt: DevicePrompt = {
         messages: wireMessages(request.system, request.items, target),
         tools: wireTools(request.tools, target),
-        ...(image ? { image } : {}),
-        maxOutputTokens: Math.min(caps.maxOutputTokens, request.maxOutputTokens)
+        ...(image ? { image } : {})
       };
+      let maxOutputTokens = Math.min(caps.maxOutputTokens, request.maxOutputTokens);
       try {
-        for await (const event of model.generate(input, stop)) {
+        if (model.countInputTokens) {
+          const promptTokens = await model.countInputTokens(prompt, stop);
+          stop.throwIfAborted();
+          if (!Number.isSafeInteger(promptTokens) || promptTokens < 0)
+            throw new Error('The on-device model returned an invalid input token count.');
+          const windowTokens = caps.contextWindowTokens;
+          const room = windowTokens - promptTokens;
+          if (room < Math.min(maxOutputTokens, MIN_OUTPUT_TOKENS)) {
+            yield {
+              type: 'error',
+              code: 'invalid_request',
+              message: 'The request leaves too little room for a reply on this device.',
+              context: { windowTokens, promptTokens }
+            };
+            return;
+          }
+          maxOutputTokens = Math.min(maxOutputTokens, room);
+        }
+        for await (const event of model.generate({ ...prompt, maxOutputTokens }, stop)) {
           if (stop.aborted) break;
           yield event;
           if (event.type === 'done' || event.type === 'error') return;

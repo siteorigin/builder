@@ -134,6 +134,59 @@ describe('Builder’s own model loader', () => {
     expect(bodies).toHaveLength(2);
   });
 
+  it('counts the templated input and tools before allocating the reply on a small device', async () => {
+    const device = new DeviceModels();
+    const outputs: number[] = [];
+    const count = vi.fn().mockResolvedValueOnce(2_128).mockResolvedValueOnce(4_096).mockResolvedValueOnce(15_900).mockResolvedValue(-1);
+    device.attach({
+      target,
+      windowTokens: 16_384,
+      countInputTokens: count,
+      async *generate(input) {
+        outputs.push(input.maxOutputTokens);
+        yield { ...reply, toolCalls: [] };
+      }
+    });
+    const adapter = open(device);
+    const tool = { name: 'read_page', description: 'Read a page.', parameters: { type: 'object' } };
+    const chat = { ...request, tools: [tool] };
+    expect(await run(adapter, chat)).toEqual([reply]);
+    expect(count.mock.calls[0][0]).toEqual({
+      messages: [
+        { role: 'system', content: 'Builder' },
+        { role: 'user', content: 'Hello' }
+      ],
+      tools: [{ type: 'function', function: tool }]
+    });
+    expect(await run(adapter, { ...chat, maxOutputTokens: 500 })).toEqual([reply]);
+    expect(await run(adapter, chat)).toMatchObject([
+      { type: 'error', code: 'invalid_request', context: { windowTokens: 16_384, promptTokens: 15_900 } }
+    ]);
+    expect(await run(adapter, chat)).toMatchObject([{ type: 'error', message: expect.stringMatching(/token count/) }]);
+    expect(outputs).toEqual([14_256, 500]);
+  });
+
+  it('never starts inference on weights released while counting the prompt', async () => {
+    const device = new DeviceModels();
+    let counting: AbortSignal | undefined;
+    const generate = vi.fn(async function* () {
+      yield { ...reply, toolCalls: [] };
+    });
+    const release = device.attach({
+      target,
+      windowTokens: 16_384,
+      async countInputTokens(_, signal) {
+        counting = signal;
+        release();
+        return 120;
+      },
+      generate
+    });
+    expect(await run(open(device))).toMatchObject([{ type: 'error', code: 'unreachable' }]);
+    expect(counting?.aborted).toBe(true);
+    expect(generate).not.toHaveBeenCalled();
+  });
+
   it('cancels old generations on replacement, including reloading the same weights', async () => {
     const device = new DeviceModels();
     let oldSignal: AbortSignal | undefined;
@@ -189,59 +242,74 @@ describe('Builder’s own model loader', () => {
   });
 
   const students = ['local-0.8b', 'local-2b'] as const;
-  it.each(students)('keeps a failed pinned %s turn off every other provider, even when online', async (student) => {
-    const dir = mkdtempSync(join(tmpdir(), 'so-pin-'));
-    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
-    const session = await ProjectSession.create(dir, createStarterState('business', 'Test', false));
-    const device = new DeviceModels();
-    const pinned = { provider: 'local', model: studentModel(student), onDevice: student };
-    const before = structuredClone(session.state);
-    device.attach({
-      target: student,
-      windowTokens: 16_384,
-      async *generate() {
-        yield { type: 'error', code: 'unreachable', message: 'Generation unavailable' };
+  const failures = students.flatMap((student) => [
+    { student, reason: 'unavailable' },
+    { student, reason: 'context' }
+  ]);
+  it.each(failures)(
+    'keeps a failed pinned $student turn off every other provider, even when online ($reason)',
+    async ({ student, reason }) => {
+      const dir = mkdtempSync(join(tmpdir(), 'so-pin-'));
+      onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+      const session = await ProjectSession.create(dir, createStarterState('business', 'Test', false));
+      const device = new DeviceModels();
+      const pinned = { provider: 'local', model: studentModel(student), onDevice: student };
+      const before = structuredClone(session.state);
+      device.attach({
+        target: student,
+        windowTokens: 16_384,
+        ...(reason === 'context' ? { countInputTokens: () => 16_380 } : {}),
+        async *generate() {
+          yield { type: 'error', code: 'unreachable', message: 'Generation unavailable' };
+        }
+      });
+      const events: AiEvent[] = [];
+      const routes = vi.fn(async () =>
+        offeredTiers({ on: true, local: student, frontier: { provider: 'openai', model: null, key: true } })
+      );
+      const adapter = vi.fn(async () => device.forChat(student, pinned.model));
+      let done!: () => void;
+      const idle = new Promise<void>((resolve) => {
+        done = resolve;
+      });
+      const orch = new Orchestrator({
+        session: () => session,
+        routes,
+        adapter,
+        emit: (event) => events.push(event),
+        compileAll: async () => [],
+        onBusyChange: (busy) => {
+          if (!busy) done();
+        }
+      });
+      const sent = await orch.send(
+        'Create a new page.',
+        {
+          pageId: session.state.site.homePageId,
+          pageTitle: 'Home',
+          viewport: 1280,
+          scope: 'site',
+          selectionLabel: null,
+          selection: null
+        },
+        undefined,
+        pinned
+      );
+      expect(sent.ok).toBe(true);
+      await idle;
+      expect(routes).not.toHaveBeenCalled();
+      expect(adapter).toHaveBeenCalledTimes(1);
+      expect(adapter).toHaveBeenCalledWith(expect.anything(), pinned);
+      const last = events.findLast((e) => e.kind === 'message' && e.message?.result);
+      expect(last).toMatchObject({ message: { result: { status: 'failed' }, model: { onDevice: student, id: pinned.model } } });
+      if (reason === 'context') {
+        const result = last?.kind === 'message' ? last.message?.result : undefined;
+        expect(result?.summary).toContain('choose a model with more room from the chat menu');
+        expect(result?.repair).toBeUndefined();
       }
-    });
-    const events: AiEvent[] = [];
-    const routes = vi.fn(async () => offeredTiers({ on: true, local: student, frontier: { provider: 'openai', model: null, key: true } }));
-    const adapter = vi.fn(async () => device.forChat(student, pinned.model));
-    let done!: () => void;
-    const idle = new Promise<void>((resolve) => {
-      done = resolve;
-    });
-    const orch = new Orchestrator({
-      session: () => session,
-      routes,
-      adapter,
-      emit: (event) => events.push(event),
-      compileAll: async () => [],
-      onBusyChange: (busy) => {
-        if (!busy) done();
-      }
-    });
-    const sent = await orch.send(
-      'Create a new page.',
-      {
-        pageId: session.state.site.homePageId,
-        pageTitle: 'Home',
-        viewport: 1280,
-        scope: 'site',
-        selectionLabel: null,
-        selection: null
-      },
-      undefined,
-      pinned
-    );
-    expect(sent.ok).toBe(true);
-    await idle;
-    expect(routes).not.toHaveBeenCalled();
-    expect(adapter).toHaveBeenCalledTimes(1);
-    expect(adapter).toHaveBeenCalledWith(expect.anything(), pinned);
-    const last = events.findLast((e) => e.kind === 'message' && e.message?.result);
-    expect(last).toMatchObject({ message: { result: { status: 'failed' }, model: { onDevice: student, id: pinned.model } } });
-    expect(session.state).toEqual(before);
-  });
+      expect(session.state).toEqual(before);
+    }
+  );
 
   async function offlineEditor(student: LocalStudent) {
     const dir = mkdtempSync(join(tmpdir(), 'so-device-'));

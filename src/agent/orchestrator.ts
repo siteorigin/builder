@@ -6172,12 +6172,12 @@ export class Orchestrator extends ConversationStore {
             : v.kind === 'run'
               ? `The model's ${size} filled up while it worked on this request${stepped || restored ? '' : ', before anything changed'}. Try a smaller request, or load the model with a larger context.`
               : `The request is too long for this model's context. If this conversation is long, start a new one. If a new conversation fails too, the model needs a larger context: ${needs} ${help}`;
-      // A model loaded with too small a context is the setup's, fixed where the server and its size are set.
+      // Only the compatible server's window is set in Settings. Builder's loader owns the device allocation.
       await revertAndFinish(
         'failed',
         summary,
         error,
-        v.kind === 'setup' && ad.provider === 'local' ? 'settings' : undefined,
+        v.kind === 'setup' && ad.provider === 'local' && !ad.onDevice ? 'settings' : undefined,
         [],
         'context'
       );

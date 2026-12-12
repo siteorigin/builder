@@ -16,15 +16,16 @@ const { app, win, errors } = await launch(WORK, {
   throw error;
 });
 try {
-  const install = (target, tool, args) =>
+  const install = (target, tool, args, promptTokens) =>
     app.evaluate(
-      (_electron, { target, tool, args }) => {
+      (_electron, { target, tool, args, promptTokens }) => {
         const models = globalThis[Symbol.for('siteorigin.test.device')];
         const old = globalThis.releaseTestStudent;
         const requests = (globalThis.studentRequests = []);
         globalThis.releaseTestStudent = models.attach({
           target,
           windowTokens: target === 'local-0.8b' ? 12288 : 16384,
+          ...(promptTokens ? { countInputTokens: () => promptTokens } : {}),
           async *generate(body, signal) {
             requests.push(body);
             if (!tool) {
@@ -49,13 +50,14 @@ try {
         });
         old?.();
       },
-      { target, tool, args }
+      { target, tool, args, promptTokens }
     );
   const status = () => win.evaluate(() => window.builder.ai.bundledModel());
   const title = 'A home to grow into';
   await win.evaluate(() => window.builder.app.setSettings({ ai: { provider: 'siteorigin', routing: 'automatic', frontier: null } }));
   assert.equal((await status()).state, 'unavailable');
-  await install('local-0.8b', 'set_selected_text', { field: 'heading', text: title });
+  // The runtime's template uses more space than the editor's estimate on this small request.
+  await install('local-0.8b', 'set_selected_text', { field: 'heading', text: title }, 2048);
   assert.deepEqual(await status(), { state: 'ready', target: 'local-0.8b', model: 'Qwen3.5 0.8B', windowTokens: 12288 });
   const { heading, initial, hero, snapshot, send, messages } = await headingChat(win, WORK);
   const checkMeter = async (size, model) => {
@@ -90,6 +92,7 @@ try {
   step('automatic editing follows the loaded model and never contacts the server for selected text or color');
   await checkMeter('12.3k', 'Qwen3.5 0.8B');
   await expectTurn(`Set this heading to "${title}".`, 'siteorigin-qwen3.5-0.8b', 'set_selected_text');
+  assert.equal(await app.evaluate(() => globalThis.studentRequests[0].maxOutputTokens), 12288 - 2048);
   const renamed = structuredClone(initial);
   hero(renamed).props.heading = title;
   assert.deepEqual(await snapshot(), renamed);

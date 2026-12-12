@@ -113,6 +113,7 @@ describe('eval:agent --device-loader', () => {
         const inputs = [];
         return {
           target: 'local-2b', windowTokens: 16384,
+          countInputTokens(prompt) { return prompt.messages.at(-1).role === 'tool' ? 3140 : 2230; },
           async *generate(input, signal) {
             if (signal.aborted) return;
             inputs.push(input);
@@ -145,6 +146,8 @@ describe('eval:agent --device-loader', () => {
     expect(inputs).toHaveLength(2);
     expect(inputs[0].maxOutputTokens).toBeGreaterThan(4096);
     expect(inputs[0].maxOutputTokens).toBeLessThan(16384);
+    expect(inputs[0].maxOutputTokens).toBe(16384 - 2230);
+    expect(inputs[1].maxOutputTokens).toBe(16384 - 3140);
     expect(inputs[0].tools).toContainEqual(expect.objectContaining({ function: expect.objectContaining({ name: 'set_selected_text' }) }));
     expect(inputs[1].messages.at(-1)).toMatchObject({ role: 'tool', name: 'set_selected_text', tool_call_id: 'edit' });
     expect(server.requests).toEqual([]);
