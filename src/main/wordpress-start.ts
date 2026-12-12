@@ -7,7 +7,8 @@
 import { basename } from 'node:path';
 import type { WordPressStart } from '@shared/api';
 import { WORDPRESS_SOURCE_KINDS } from '@shared/wordpress-sources';
-import { decodeHead, identifyImport, wordpressHead, type ImportKind } from './import-kind';
+import { identifyImport, wordpressHead, type ImportKind } from './import-kind';
+import { decodeXmlHead } from './posts-import/xml-encoding';
 
 /** What Welcome takes, said whenever something given to it is neither. */
 export const WELCOME_TAKES = `Welcome opens a SiteOrigin Builder project (its folder or ZIP file), and starts a new project from ${WORDPRESS_SOURCE_KINDS}.`;
@@ -68,9 +69,9 @@ export function wxrSiteName(head: string): string | null {
 export async function wordpressStart(path: string, kind?: ImportKind): Promise<WordPressStart | null> {
   const k = kind ?? (await identifyImport(path));
   if (!isWordPressSource(k)) return null;
-  // Read as Import tells it apart: UTF-16 when its byte order mark says so, otherwise UTF-8. One packed in a ZIP file
+  // Read in the encoding the export says it is written in, as the import reads it (#5582). One packed in a ZIP file
   // with its uploads (#3702) is named by its export's own start.
-  const head = await wordpressHead(path, k, NAME_BYTES).then(decodeHead, () => null);
+  const head = await wordpressHead(path, k, NAME_BYTES).then(decodeXmlHead, () => null);
   const siteName = head ? wxrSiteName(head) : null;
   return { path, file: basename(path), siteName };
 }

@@ -1083,7 +1083,8 @@ export async function wordpressSource(
     media: media.items,
     ...(menuRead.menus.length ? { menus: menuRead.menus } : {}),
     skipped: out,
-    ...(settings ? { settings } : {})
+    ...(settings ? { settings } : {}),
+    ...(site.readNote ? { readNote: site.readNote } : {})
   };
 }
 
@@ -1148,6 +1149,7 @@ export function keptSiteHeader(site: WordPressSite): Omit<WordPressSite, 'items'
     ...(site.siteKey !== undefined ? { siteKey: site.siteKey } : {}),
     name: site.name,
     language: site.language,
+    ...(site.readNote ? { readNote: site.readNote } : {}),
     terms: site.terms
       .filter((t) => KEPT_TAXONOMIES.has(t.taxonomy) || linked.has(`${t.taxonomy}\n${t.id}`))
       .map(({ id, taxonomy, slug, name, parent }) => ({ id, taxonomy, slug, name, ...(parent ? { parent } : {}) })),

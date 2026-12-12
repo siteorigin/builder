@@ -24,6 +24,7 @@ import { openRegularFile } from './regular-file';
 import { isWpressHead, isWpressTail, WPRESS_HEADER } from './wpress';
 import { archiveStamp } from './posts-import/files';
 import { DumpCutShort, readDump } from './posts-import/sql-dump';
+import { signedEncoding } from './posts-import/xml-encoding';
 
 export type ImportKind =
   /**
@@ -632,11 +633,14 @@ async function zipContents(name: string, archive: ZipArchive, stamp: string, uno
   return { kind: 'other', looks, instead: ZIP_TAKES };
 }
 
-/** The start of a file read as text: UTF-16 when its byte order mark says so, otherwise UTF-8; null when it is neither. */
+/**
+ * The start of a file read as text: UTF-16 when its byte order mark says so, or when it starts `<?` in UTF-16 as an XML
+ * document with none does (#5582), otherwise UTF-8; null when it is neither.
+ */
 export function decodeHead(bytes: Buffer): string | null {
-  const utf16 = bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' : bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be' : null;
+  const signed = signedEncoding(bytes);
   // A character cut off at the end of the sample is no sign of anything: it is read as a replacement character.
-  const text = new TextDecoder(utf16 ?? 'utf-8').decode(bytes);
+  const text = new TextDecoder(signed?.startsWith('utf-16') ? signed : 'utf-8').decode(bytes);
   // Text, in any encoding a spreadsheet or editor saves, has no NUL characters; other files almost always do.
   if (text.includes('\u0000')) return null;
   return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;

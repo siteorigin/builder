@@ -130,6 +130,8 @@ export interface WordPressSite {
   name: string;
   /** Its language (`en-US`); empty when the source doesn't say. */
   language: string;
+  /** What the review says of how the export's text was read, when some of its letters may have come out wrong (#5582). */
+  readNote?: string;
   /** Every item, in the site's order. A conversion may consume them (wordpressSource's `consume`). */
   items: WordPressItem[];
   terms: WordPressTerm[];
