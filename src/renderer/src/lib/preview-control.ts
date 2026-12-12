@@ -11,13 +11,12 @@ import { VIEWPORT_PRESETS, presetForWidth } from '@shared/styles';
 import { axesOf } from '@shared/variants';
 import { declaredState, stateValueFits } from '@engine/schema';
 import { api, getState, setState, setViewport, type State } from '../store';
-import { selectPage, setMode, setStudioView } from './actions';
+import { pageOutOfSight, selectPage, setMode, setStudioView } from './actions';
 import { VIEWPORT_LIMITS } from './layout';
 import { studioContent, studioStates, studioVariants, type StudioView } from '@shared/studio';
 import { STUDIO_SAMPLES, sampleChanges } from '@shared/studio-samples';
 import { itemStatePositions } from '@shared/ui-state';
 import { activeWorkspace, canvasCovered } from './workspace';
-import { assetsExpandedShown } from './asset-view';
 
 /** The component open in Component Studio and how its bar is set, while there is one. */
 function openStudio(s: State) {
@@ -142,14 +141,7 @@ export function applyPreviewControl(req: Omit<PreviewControlRequest, 'requestId'
     // Gone since the request found it: nothing asked with it applies to the page left on screen instead.
     if (!page)
       return { error: 'That page is no longer in the site, so the editor stays on the page it shows and nothing in the preview changed.' };
-    if (
-      req.pageId !== s.pageId ||
-      s.definitionMode ||
-      s.templateMode ||
-      canvasCovered(activeWorkspace(s)) ||
-      assetsExpandedShown(s) ||
-      s.postView === 'preview'
-    ) {
+    if (pageOutOfSight(s, req.pageId) || s.postView === 'preview') {
       selectPage(req.pageId);
       changed.push('page');
     } else {

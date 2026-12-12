@@ -36,7 +36,7 @@ import {
 } from '@shared/api';
 import { type EditOperation, type ToolError, type ToolErrorCode } from '@shared/ops';
 import type { LayoutOwner } from '@shared/collection-grant';
-import { type ArchiveTerm } from '@shared/archives';
+import { linkableIndexes, type ArchiveTerm } from '@shared/archives';
 import { seoArchive, seoViewGlance } from './seo-view-context';
 import { emptyShopifyIssue, emptyShopifyNudge, shopifyGuidance } from './shopify-tools';
 import { emptyShopifyChoices } from '@engine/shopify-bindings';
@@ -448,6 +448,19 @@ interface SharedStartupBrief {
   brief: StartupBrief | null;
 }
 
+/** The address and name as they are now, even when this request waited for an earlier edit. */
+function collectionPageGlance(state: ProjectState, collectionId: string) {
+  const settings = Object.hasOwn(state.collections ?? {}, collectionId) ? state.collections[collectionId].settings : null;
+  if (!settings?.route) return { collectionId, gone: true };
+  return {
+    collectionId,
+    name: settings.name,
+    route: settings.route,
+    custom: !!settings.archiveTemplate,
+    note: 'The author is previewing this collection’s index in Pages. It lists published entries. The index settings control this listing and the entry layout controls individual entries. Do not create a duplicate page.'
+  };
+}
+
 /**
  * Why an edit that waited its turn (#5169) can no longer change what it was sent about, or null when it still can: the
  * component design it edits everywhere is gone, or the element it was limited to is gone from where it was selected,
@@ -456,6 +469,8 @@ interface SharedStartupBrief {
  */
 function waitedTargetGone(state: ProjectState, ctx: ChatContext | undefined, selected: { part: boolean } | undefined): string | null {
   if (!ctx) return null;
+  if (ctx.listing && !linkableIndexes(state).some((index) => index.id === ctx.listing!.collectionId))
+    return `The ${ctx.listing.name} index is no longer on the site.`;
   // An archive of the SEO view (#1962) the website no longer publishes.
   const seo = ctx.seo;
   if (seo?.view === 'archive' && !seoArchive(state, seo.collectionId, seo.term as ArchiveTerm | undefined))
@@ -1037,6 +1052,25 @@ export class Orchestrator extends ConversationStore {
           message: `${label[0].toUpperCase()}${label.slice(1)} is no longer in the site. Open it again, or a page, then send again.`
         };
       }
+    }
+    // A ready-made listing uses the collection's settings. It names no ordinary page, selection or editable layout.
+    if (context.listing !== undefined) {
+      const listing = context.listing;
+      if (
+        !listing ||
+        typeof listing.collectionId !== 'string' ||
+        typeof listing.name !== 'string' ||
+        context.component ||
+        context.selection ||
+        context.post ||
+        context.template ||
+        context.seo ||
+        context.task ||
+        (context.mode === 'ask' ? context.scope !== undefined : context.scope !== 'site')
+      )
+        return { ok: false, message: 'Your message could not be read. Try sending it again.' };
+      if (!linkableIndexes(session.state).some((index) => index.id === listing.collectionId))
+        return { ok: false, message: `The ${listing.name} index is no longer on the site. Choose a page, then send again.` };
     }
     // A request from the SEO view's Overview or an archive (#1962) reaches the whole site, or is a question: it carries no
     // selection, component, post or layout, and an archive is one the website still publishes.
@@ -3826,6 +3860,7 @@ export class Orchestrator extends ConversationStore {
       !ask &&
       ctx &&
       !ctx.seo &&
+      !ctx.listing &&
       !ctx.post &&
       !shownLayout &&
       !(componentTask && nativeMenu) &&
@@ -3839,7 +3874,7 @@ export class Orchestrator extends ConversationStore {
      * first, within room the model's window gives them (0: none), which shrinks before any tool is given up.
      */
     const diagnosticOrder = diagnosticRank(readState(), {
-      pageId: ctx?.post ? undefined : authority.kind === 'page' ? authority.pageId : ctx?.pageId,
+      pageId: ctx?.post || ctx?.listing ? undefined : authority.kind === 'page' ? authority.pageId : ctx?.pageId,
       selection: ctx?.selection ?? null,
       definitionId: ctx?.component?.id ?? (authority.kind === 'component' ? authority.definitionId : undefined),
       post: ctx?.post ? { collectionId: ctx.post.collectionId, entryId: ctx.post.entryId } : null
@@ -3911,20 +3946,22 @@ export class Orchestrator extends ConversationStore {
             : shownLayout
               ? // A collection layout open on the canvas: what the request changes, with the collection whose entries it shows.
                 { currentLayout: layoutGlance(readState(), shownLayout.owner, shownLayout.label, layoutChars, indent) }
-              : ctx?.seo
-                ? // The SEO view's Overview or an archive (#1962): no page is in front, so none is named as the one in view.
-                  {
-                    seoView: seoViewGlance(readState(), ctx.seo, seoPosts())
-                  }
-                : {
-                    currentPage:
-                      glance ??
-                      (authority.kind === 'page' && ctx && authority.pageId !== ctx.pageId
-                        ? { id: authority.pageId, title: readState().pages[authority.pageId]?.title }
-                        : ctx
-                          ? { ...(!direct() ? { id: ctx.pageId } : {}), title: ctx.pageTitle }
-                          : null)
-                  }),
+              : ctx?.listing
+                ? { currentCollectionPage: collectionPageGlance(readState(), ctx.listing.collectionId) }
+                : ctx?.seo
+                  ? // The SEO view's Overview or an archive (#1962): no page is in front, so none is named as the one in view.
+                    {
+                      seoView: seoViewGlance(readState(), ctx.seo, seoPosts())
+                    }
+                  : {
+                      currentPage:
+                        glance ??
+                        (authority.kind === 'page' && ctx && authority.pageId !== ctx.pageId
+                          ? { id: authority.pageId, title: readState().pages[authority.pageId]?.title }
+                          : ctx
+                            ? { ...(!direct() ? { id: ctx.pageId } : {}), title: ctx.pageTitle }
+                            : null)
+                    }),
           // What the author told the startup chat before the project was made (#5341): background, with the first request alone.
           ...(run.startupBrief ? { startupBrief: { note: STARTUP_BRIEF_NOTE, ...run.startupBrief } } : {}),
           // Edit everywhere: the request is about this component's design, shown through a placement on currentPage.

@@ -23,6 +23,8 @@ import {
 } from '../../src/renderer/src/lib/chatTarget';
 import { NEW_STUDIO } from '@shared/studio';
 import { continueContext } from '../../src/renderer/src/lib/result';
+import { scopeOf } from '../../src/renderer/src/panels/chat/scope';
+import { workspaceStarters } from '@shared/chatSuggestions';
 import { makeInstance } from '@engine/install';
 import { P, prop } from '@catalogue/dsl';
 import { foundationDesign, type DesignSpec } from './fixtures/packs';
@@ -756,6 +758,44 @@ describe('the composer with a post open in the Posts workspace (#400)', () => {
     ]).state;
     return { state, home, hero, post: { collectionId: 'posts', entryId: 'en_spring' } };
   }
+
+  it('names the collection page in Preview instead of the editing page, and limits custom designs to their layout', () => {
+    const { state: start, home } = blog();
+    const state = applyOperations(start, [
+      { type: 'collection.create', collectionId: 'people', name: 'People', route: '/people/', kind: 'structured' },
+      { type: 'collection.create', collectionId: 'services', name: 'Services', route: '/services/', archiveTemplate: 'start' }
+    ]).state;
+    const view = {
+      pageId: home,
+      definitionMode: null,
+      selection: { owner: { kind: 'page' as const, id: home }, instancePath: [], nodeId: state.pages[home].rootIds[0] }
+    };
+    const scope = composerScope(state, { ...view, previewAt: '/people/' });
+    const listing = { collectionId: 'people', name: 'People' };
+    expect(scope).toMatchObject({ page: null, selection: null, empty: true, listing });
+    const opts = { enabled, viewport: 1280 };
+    const edit = chatContextFor(state, scope, opts);
+    expect(edit).toMatchObject({ listing, scope: 'site', selection: null });
+    expect(scopeOf(edit)).toBe('Whole site, from the People index');
+    const ask = chatContextFor(state, scope, { ...opts, ask: true });
+    expect(ask.scope).toBeUndefined();
+    expect(scopeOf(ask)).toBe('People index');
+    for (const question of [true, false]) {
+      const starters = workspaceStarters({ state, scope, ask: question, toSelection: false, developerMode: false });
+      expect(starters?.length).toBeGreaterThan(0);
+      for (const suggestion of starters!) expect(suggestion.text).toContain('People');
+    }
+    expect(requestTarget({ context: edit })).not.toBe(requestTarget({ context: { ...edit, listing: undefined } }));
+    expect(retryView(state, edit, view)).toMatchObject({ listing: 'people', missing: null });
+    expect(retryView(start, edit, view).missing).toContain('People');
+    expect(continueContext({ role: 'user', context: edit } as ChatMessage, start)).toHaveProperty('error');
+    const custom = composerScope(state, { ...view, previewAt: '/services/' });
+    const context = chatContextFor(state, custom, opts);
+    expect(context.template).toEqual({ collectionId: 'services', name: 'Services', archive: true });
+    expect(context.scope).toBeUndefined();
+    expect(context.listing).toBeUndefined();
+    expect(targetOf(context)).toBe('Services index layout');
+  });
 
   it('sends a change from the SEO view’s Overview or an archive to the whole site, saying what the view showed (#1962)', () => {
     const { state, home } = blog();

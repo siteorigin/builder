@@ -4,7 +4,7 @@
  * and Pages name that place in place of the page under it, which stays the page Edit returns to.
  */
 import type { ProjectState } from '@shared/types';
-import { linkableIndexes } from '@shared/archives';
+import { collectionPages } from './collection-pages';
 import { activeWorkspace } from './workspace';
 import type { PostRef } from './posts';
 import { shownView, viewAt, type TemplateMode } from '@shared/template-view';
@@ -17,21 +17,24 @@ export type PreviewPlace = { kind: 'index'; collectionId: string; name: string; 
  */
 export function previewAddress(s: {
   sitePreviewAt: string | null;
+  openingIndex?: { route: string } | null;
   mode: 'edit' | 'preview';
   workspace: string | null;
   postView: 'write' | 'preview';
   post: PostRef | null;
   definitionMode: { studio?: unknown } | null;
 }): string | null {
-  if (s.sitePreviewAt === null || s.mode !== 'preview' || !!s.definitionMode?.studio || activeWorkspace(s)) return null;
-  return s.sitePreviewAt;
+  if (s.mode !== 'preview' || !!s.definitionMode?.studio || activeWorkspace(s)) return null;
+  // A listing selected in the editor is current immediately, including while the frame is between addresses.
+  return s.openingIndex?.route ?? s.sitePreviewAt;
 }
 
 /** What the address is: a collection's index, by its name, or the address itself. */
 export function previewPlace(state: ProjectState, path: string): PreviewPlace {
   const same = (route: string) => route === path || route === `${path}/` || `${route}/` === path;
-  const index = linkableIndexes(state).find((i) => same(i.route));
-  return index ? { kind: 'index', collectionId: index.id, name: `${index.name} index`, path } : { kind: 'address', path };
+  for (const index of collectionPages(state).values())
+    if (same(index.route)) return { kind: 'index', collectionId: index.collectionId, name: `${index.title} index`, path };
+  return { kind: 'address', path };
 }
 
 /**

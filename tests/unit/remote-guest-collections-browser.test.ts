@@ -1,6 +1,6 @@
 /**
  * The Pages sidebar's Collections for a guest in another computer's live session (#2190), in a real browser: layouts
- * and collection settings are the host's, so a guest is told so and offered only View index. Content mode (#5296) holds
+ * and collection settings are the host's, so a guest is told so and offered only the page link. Content mode (#5296) holds
  * them back from the author the same way, until design editing is unlocked.
  */
 import { existsSync } from 'node:fs';
@@ -10,6 +10,7 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@pipeline/apply';
 import type { ProjectState } from '@shared/types';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -89,17 +90,11 @@ type Role = 'collaborator' | 'viewer' | 'copy-editor' | null;
 /** One collection of each shape: with an index, with entry pages only, and shown in lists only. */
 function project(): ProjectState {
   const state = createStarterState('business', 'Acme', false);
-  const collection = (name: string, route: string, pages?: { detail?: boolean; archive?: boolean }) => ({
-    settings: { name, route, fields: [], pages },
-    entries: {},
-    template: null
-  });
-  state.collections = {
-    news: collection('News', '/news'),
-    team: collection('Team', '/team', { archive: false }),
-    quotes: collection('Quotes', '/quotes', { detail: false })
-  } as unknown as ProjectState['collections'];
-  return state;
+  return applyOperations(state, [
+    { type: 'collection.create', collectionId: 'news', name: 'News', route: '/news/' },
+    { type: 'collection.create', collectionId: 'team', name: 'Team', route: '/team/', pages: { detail: true, archive: false } },
+    { type: 'collection.create', collectionId: 'quotes', name: 'Quotes', pages: { detail: false, archive: false } }
+  ]).state;
 }
 
 describe.skipIf(!browserInstalled)('the Pages sidebar’s collections for a live session’s guest (#2190)', { timeout: 60_000 }, () => {
@@ -167,7 +162,10 @@ describe.skipIf(!browserInstalled)('the Pages sidebar’s collections for a live
   it.each(['collaborator', 'viewer', 'copy-editor'] as const)('offers a %s no layout or settings, and says why', async (role) => {
     await load(role);
     expect(await rows()).toEqual(['News', 'Quotes', 'Team']);
-    expect(await buttons()).toEqual(['View index of News']);
+    const listings = page.locator('.pages-list [data-collection-page]');
+    expect(await listings.count()).toBe(1);
+    expect(await listings.getAttribute('data-collection-page')).toBe('news');
+    expect(await buttons()).toEqual(['View News page']);
     expect(await page.locator('.pages-collection-route', { hasText: 'lists only' }).count()).toBe(1);
     expect(await page.locator('.pages-collections').getByText(NOTE).count()).toBe(1);
     expect(await page.locator('.pages-collections :is(input, select, textarea)').count()).toBe(0);
@@ -176,11 +174,11 @@ describe.skipIf(!browserInstalled)('the Pages sidebar’s collections for a live
   it('shows a guest the index in Preview', async () => {
     await load('viewer');
     expect(await page.evaluate('window.__mode()')).toBe('edit');
-    await page.getByRole('button', { name: 'View index of News' }).click();
+    await page.getByRole('button', { name: 'View News page' }).click();
     expect(await page.evaluate('window.__mode()')).toBe('preview');
     // With no canvas here, the visit waits for the preview and says so.
     await page.waitForFunction('window.__toasts().length > 0');
-    expect(await page.evaluate('window.__asked')).toBe('/news');
+    expect(await page.evaluate('window.__asked')).toBe('/news/');
     expect(await page.evaluate('window.__toasts()')).toEqual(['The preview is starting: the News index opens in it once it is ready.']);
   });
 
@@ -191,9 +189,9 @@ describe.skipIf(!browserInstalled)('the Pages sidebar’s collections for a live
     await load(role, own);
     const offered = await buttons();
     for (const label of [
-      'Edit layout of News entries',
+      'Entry layout for News',
       'Index settings of News',
-      'Edit layout of Team entries',
+      'Entry layout for Team',
       'Collection settings of Team',
       'Collection settings of Quotes'
     ])
@@ -205,7 +203,7 @@ describe.skipIf(!browserInstalled)('the Pages sidebar’s collections for a live
 
   it('offers the author no layout or settings in Content mode, says why, and offers them again once unlocked (#5296)', async () => {
     await load(null, false, true);
-    expect(await buttons()).toEqual(['View index of News']);
+    expect(await buttons()).toEqual(['View News page']);
     // The index settings left open stay closed, and nothing in them can be changed.
     expect(await page.getByRole('group', { name: 'News index' }).count()).toBe(0);
     expect(await page.locator('.pages-collections :is(input, select, textarea)').count()).toBe(0);
@@ -221,7 +219,7 @@ describe.skipIf(!browserInstalled)('the Pages sidebar’s collections for a live
       'A collection’s layout is part of the site’s design. Content mode protects the site’s design: unlock design editing to change it.'
     ]);
     await page.evaluate("window.__setEditingMode('full')");
-    await page.getByRole('button', { name: 'Edit layout of News entries' }).waitFor();
+    await page.getByRole('button', { name: 'Entry layout for News' }).waitFor();
     const offered = await buttons();
     for (const label of ['Index settings of News', 'Collection settings of News', 'Collection settings of Quotes'])
       expect(offered).toContain(label);
@@ -241,7 +239,7 @@ describe.skipIf(!browserInstalled)('the Pages sidebar’s collections for a live
     await page.evaluate("window.__setEditingMode('content')");
     await page.getByRole('dialog').waitFor({ state: 'detached' });
     expect(await page.getByRole('group', { name: 'News index' }).count()).toBe(0);
-    expect(await buttons()).toEqual(['View index of News']);
+    expect(await buttons()).toEqual(['View News page']);
     // Unlocking brings the controls back, never the settings that were closed.
     await page.evaluate("window.__setEditingMode('full')");
     await page.getByRole('button', { name: 'Collection settings of Team' }).waitFor();

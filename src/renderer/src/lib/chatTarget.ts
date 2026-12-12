@@ -21,6 +21,8 @@ import type { ElementRef, ProjectState } from '@shared/types';
 import { inDefinition, placementsOn, refExists, refLabel, studioRef, withoutSlot } from '@shared/model';
 import { NEW_STUDIO, type DefinitionMode } from '@shared/studio';
 import { postAt, type PostRef } from './posts';
+import { previewPlace } from './preview-place';
+import { collectionPages, indexRowId } from './collection-pages';
 import { keepTemplateValid, type TemplateMode } from '@shared/template-view';
 import type { SeoDocument, SeoViewSubject } from './seo-view';
 import { groupOf, type LayerSet } from './layer-set';
@@ -50,6 +52,7 @@ export interface ComposerScope {
    * the writer showing no post, a change goes to the whole site, and the request says what the view showed.
    */
   seo?: ChatSeoView;
+  listing?: ChatContext['listing'];
   /** The collection layout open on the canvas, while it is: the next message is about it alone (#679). */
   template?: { collectionId: string; archive?: true; entryId?: string; name: string } | null;
 }
@@ -144,6 +147,7 @@ export function composerScope(
     post?: PostRef | null;
     writer?: boolean;
     seo?: ChatSeoView | null;
+    previewAt?: string | null;
     template?: TemplateMode | null;
   }
 ): ComposerScope {
@@ -164,6 +168,18 @@ export function composerScope(
   if (view.writer) return { page: null, component: null, selection: null, selectionLabel: null, empty: true };
   // So does the SEO view with no page or post chosen: nothing on the page out of sight under it is the target.
   if (view.seo) return { page: null, component: null, selection: null, selectionLabel: null, empty: true, seo: structuredClone(view.seo) };
+  // The listing, like the same archive in SEO, has no page document. A custom design can be targeted on its own.
+  if (view.previewAt) {
+    const place = previewPlace(state, view.previewAt);
+    if (place.kind === 'index') {
+      const { collectionId } = place;
+      const { name, archiveTemplate } = state.collections[collectionId].settings;
+      const base = { page: null, component: null, selection: null, selectionLabel: null };
+      return archiveTemplate
+        ? { ...base, template: { collectionId, name, archive: true } }
+        : { ...base, empty: true, listing: { collectionId, name } };
+    }
+  }
   // A code component is edited as a whole, through its source: it has no nodes of its own to select (#1410).
   const code = codeDesign(state, view.definitionMode?.definitionId);
   if (code) return { page, component: { id: code.id, name: code.name }, selection: null, selectionLabel: null };
@@ -393,6 +409,7 @@ export function chatContextFor(
     ...(wide ? { scope: 'site' as const } : !opts.ask && !scope.component ? { scope: chosen } : {}),
     // What the SEO view showed, when it had no page or post chosen (#1962).
     ...(scope.seo ? { seo: structuredClone(scope.seo) } : {}),
+    ...(scope.listing ? { listing: { ...scope.listing } } : {}),
     ...shown(scope, page ? page.id : home),
     viewport: opts.viewport,
     // The images go by asset ID only; the app checks they are still in Assets before anything is sent.
@@ -428,6 +445,7 @@ export function requestTarget(m: Pick<ChatMessage, 'context'> | undefined): stri
     typeof c.component?.id === 'string' ? c.component.id : null,
     c.post && typeof c.post === 'object' ? [c.post.collectionId, c.post.entryId] : null,
     ...(c.template && typeof c.template === 'object' ? [[c.template.collectionId, !!c.template.archive]] : []),
+    ...(c.listing ? [['listing', c.listing.collectionId]] : []),
     // Two archives can share a heading (a category and a tag both called "News"): told apart by what they are.
     ...(c.seo && typeof c.seo === 'object'
       ? [c.seo.view === 'archive' ? ['seo', c.seo.collectionId, c.seo.term?.taxonomy ?? null, c.seo.term?.id ?? null] : ['seo']]
@@ -469,6 +487,7 @@ export function targetOf(ctx?: ChatContext | null, state?: ProjectState): string
   if (ctx.post && typeof ctx.post === 'object' && typeof ctx.post.title === 'string')
     return `${postEntryNoun(ctx.post, state)} “${postTitle(ctx.post.title)}”`;
   if (ctx.template && typeof ctx.template === 'object' && typeof ctx.template.collectionId === 'string') return layoutName(ctx.template);
+  if (typeof ctx.listing?.name === 'string') return `${ctx.listing.name} index`;
   const seo = seoViewName(ctx.seo);
   if (seo) return seo;
   // A transcript is read back from disk: a malformed component is left out.
@@ -495,6 +514,7 @@ export function retryView(
   post?: PostRef | null;
   template?: TemplateMode | null;
   seo?: { subject: SeoViewSubject | null };
+  listing?: string;
   targetSite?: string;
 } {
   const view = retryTarget(state, ctx, now);
@@ -522,6 +542,7 @@ function retryTarget(
   post?: PostRef | null;
   template?: TemplateMode | null;
   seo?: { subject: SeoViewSubject | null };
+  listing?: string;
 } {
   const pageOk = !!ctx?.pageId && Object.hasOwn(state.pages, ctx.pageId);
   // The scope it was sent with. One sent before the scope could be chosen kept to its selection, or reached the whole
@@ -576,6 +597,17 @@ function retryTarget(
       scope: 'page',
       missing: there ? null : t ? `The ${layoutName(t)}` : 'The layout',
       template: there
+    };
+  }
+  if (typeof ctx?.listing?.collectionId === 'string') {
+    const id = ctx.listing.collectionId;
+    const there = collectionPages(state).has(indexRowId(id));
+    return {
+      definitionMode: null,
+      selection: null,
+      scope: 'selection',
+      missing: there ? null : `The ${ctx.listing.name} index`,
+      ...(there ? { listing: id } : {})
     };
   }
   // A request from the SEO view's Overview or an archive goes back to the view, on that archive while its collection

@@ -131,6 +131,36 @@ await eventually(
 );
 await emptyCard.waitFor({ timeout: 20000 });
 
+step('the index is a page even on a one-page site, with Collections folded');
+await openRail('Pages');
+const collections = win.locator('#pages-collections-head');
+await collections.click();
+assert.equal(await collections.getAttribute('aria-expanded'), 'false');
+const find = win.locator('.pages-find input');
+const listing = win.locator('.pages-list [data-collection-page="posts"]');
+assert.equal(await find.getAttribute('placeholder'), 'Find among 2 pages');
+const revision = (await snapshot()).revision;
+await find.fill(index);
+assert.equal(await listing.isVisible(), true);
+assert.equal(await listing.getAttribute('draggable'), 'false');
+await find.press('Enter');
+await eventually(async () => assert.equal(await framePath(), index), 30000);
+await eventually(async () => assert.equal(await listing.getAttribute('aria-selected'), 'true'));
+assert.equal(await find.inputValue(), '');
+assert.equal(await win.locator('.pages-list [data-page][aria-selected="true"]').count(), 0);
+assert.equal(await listing.isVisible(), true, 'Pages stays beside the preview');
+await listing.press('Shift+F10');
+const menu = win.getByRole('menu');
+assert.equal(await menu.getByText(/Rename|Duplicate|Delete/).count(), 0, 'the listing is not a page document');
+await menu.getByRole('menuitem', { name: /Index settings/ }).click();
+const toggle = win.getByRole('button', { name: 'Index settings of Posts' });
+await eventually(async () => assert.equal(await toggle.evaluate((el) => el === document.activeElement), true));
+assert.equal(await collections.getAttribute('aria-expanded'), 'true');
+assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+await win.locator(`.pages-list [data-page="${home.id}"]`).click();
+await eventually(async () => assert.equal(await framePath(), home.route), 30000);
+assert.equal((await snapshot()).revision, revision, 'viewing a ready-made listing never creates a design');
+
 assert.deepEqual(errors, [], 'no uncaught errors in the editor');
 await app.close();
 cleanup();

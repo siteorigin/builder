@@ -4,7 +4,7 @@
  * says how many the group holds, and folds the group away; folded is remembered for this viewer and project (a
  * convenience, so it may be lost). The rows wear a framed glyph tile (PagesPanel.css), never the page rows' bare glyph.
  */
-import { useState, type ReactNode } from 'react';
+import { useLayoutEffect, useState, type ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { useStore } from '../store';
 
@@ -31,6 +31,7 @@ export function PagesGroup({
   label,
   count,
   current,
+  reveal,
   note,
   testId,
   children
@@ -42,6 +43,8 @@ export function PagesGroup({
   count: number;
   /** What of the group is open on the canvas, said under the folded heading so folding never hides it. */
   current?: string | null;
+  /** A choice elsewhere in Pages needs a control inside this group. */
+  reveal?: boolean;
   /** A line under the heading while the group is open (a guest's, say). */
   note?: ReactNode;
   testId?: string;
@@ -56,6 +59,9 @@ export function PagesGroup({
     setKept({ dir, open: !open });
     saveClosed(dir, group, open);
   };
+  useLayoutEffect(() => {
+    if (reveal && !open) toggle();
+  }, [reveal]);
   return (
     <section className="pages-collections" aria-labelledby={`${headId}-label`} data-testid={testId}>
       <h4 className="pages-group-head">

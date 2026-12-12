@@ -821,6 +821,10 @@
      in a framed tile (a page row's is bare), so a collection never reads as one more page; its name has its settings at
      the end of the line, over one quieter line with its count and where its pages live, then one line of actions. The
      one open on the canvas takes the current page's filled accent tile and says what is open. */
+  /* Find shows just the matching pages. Keep any open settings mounted with their drafts. */
+  .pages-panel:has(.pages-list.finding) .pages-collections {
+    display: none;
+  }
   .pages-collections {
     margin-top: 16px;
     border-top: 1px solid var(--border);
@@ -912,12 +916,34 @@
   }
   .pages-collection {
     position: relative;
+    padding-block: 6px;
+  }
+  .pages-collection-summary {
     display: flex;
     align-items: flex-start;
     gap: 8px;
-    padding-block: 6px;
     padding-inline: 8px 0;
+  }
+  .pages-collection-view {
+    width: 100%;
+    border: 0;
     border-radius: var(--r-sm);
+    background: none;
+    padding-block: 4px;
+    margin-block: -4px;
+    text-align: start;
+    font: inherit;
+  }
+  .pages-collection-view:is(:hover, :focus-visible) {
+    background: var(--hover);
+  }
+  /* The listing in the preview is marked once, in the page list. Here the whole summary answers the pointer. */
+  .pages-collection-view:is(:hover, :focus-visible) .pages-collection-name {
+    color: var(--accent-text);
+  }
+  /* The actions line up with the name, under the 22px glyph and 8px gap. */
+  .pages-collection-body {
+    margin-inline-start: 38px;
   }
   .pages-collection-glyph {
     flex: none;
@@ -927,8 +953,6 @@
     height: 22px;
     margin-top: -1px;
     border-radius: var(--r-xs);
-    background: var(--panel-2);
-    box-shadow: inset 0 0 0 1px var(--border);
     color: var(--text-2);
   }
   .pages-collection-glyph svg {
@@ -936,12 +960,12 @@
     height: 14px;
     color: inherit;
   }
+  /* A layout of this collection open on the canvas: the page list's own mark for the page open. */
   .pages-collection.open .pages-collection-glyph {
     background: var(--accent-fill);
-    box-shadow: none;
     color: var(--on-accent);
   }
-  .pages-collection-body {
+  .pages-collection-info {
     flex: 1;
     min-width: 0;
     display: flex;
@@ -1016,6 +1040,26 @@
   .pages-collection-meta.one-line .pages-collection-path {
     display: inline;
   }
+  .pages-collection-meta.one-line > .pages-collection-link {
+    display: inline-flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: 4px;
+    margin-inline-start: 8px;
+    color: var(--text-2);
+  }
+  .pages-collection-view:is(:hover, :focus-visible) .pages-collection-link {
+    color: var(--text);
+  }
+  .pages-collection-link svg {
+    flex: none;
+    width: 13px;
+    height: 13px;
+  }
+  .pages-collection-link bdi {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .pages-collection-open {
     margin-top: 2px;
     font-size: 12px;
@@ -1035,20 +1079,24 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 4px;
+    gap: 2px;
     min-width: 0;
-    margin-top: 6px;
+    margin-top: 4px;
+    /* Quiet buttons, their words on the name's column: the summary above is the row's main target. */
+    margin-inline-start: -6px;
   }
   .pages-collection-buttons > .btn {
     max-width: 100%;
   }
-  /* Tight enough that Edit layout and Index settings share one line at the sidebar's default width. */
-  .pages-collection-toggle {
-    gap: 4px;
-    padding-inline: 4px 5px;
+  .pages-collection-action {
+    padding-inline: 6px;
     color: var(--text-2);
   }
-  .pages-collection-toggle:is(:hover, :focus-visible):not(:disabled),
+  .pages-collection-toggle {
+    gap: 4px;
+    padding-inline: 4px 6px;
+  }
+  .pages-collection-action:is(:hover, :focus-visible):not(:disabled),
   .pages-collection-toggle[aria-expanded='true'] {
     color: var(--text);
   }
@@ -1067,7 +1115,7 @@
   }
   /* The index's settings: one card under the row, reaching back to the glyph's column so its fields keep the sidebar's
      width. Four groups, each under a heading in the panel's own 12px/600 (the Inspector's sections, quieter), set off by
-     a hairline: Look (the Layout choice, which says what the index shows, with View index and Design index under it,
+     a hairline: Look (the Layout choice, which says what the index shows, with View page and Design index under it,
      then the ready-made layout's options), Entries, Visitor browsing, Search & sharing. Inside a group, 10px between
      settings; a short choice sits beside its label, every such control the same width so the column lines up, and the
      one that says what the index shows (Layout) takes the card's width. */

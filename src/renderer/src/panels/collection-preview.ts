@@ -1,17 +1,37 @@
 /**
- * Showing a collection's pages in the preview, as visitors get them: its index (View index in Pages) and one of its
+ * Showing a collection's pages in the preview, as visitors get them: its listing (in Pages) and one of its
  * entries, which a note left on them opens (#2186). Here rather than in lib, as they ask the canvas (visitAddress) for
  * an address no page of the editor's has.
  */
 import { entryNoun, entryRoute, hasArchivePages } from '@shared/collections';
 import type { LiveNote } from '@shared/live/notes';
-import { api, getState, leaveSeoView, setState, toast } from '../store';
-import { closeDesignVariations, dialogInTheWay, leaveStudio, setMode } from '../lib/actions';
-import { saveOpenPost } from '../lib/post-draft';
+import { api, getState, leaveSeoView, setState, toast, type State } from '../store';
+import {
+  OPEN_ENTRY_NOT_SAVED,
+  closeDesignVariations,
+  contentChoiceCount,
+  dialogInTheWay,
+  leaveStudio,
+  noteContentChoice,
+  setMode
+} from '../lib/actions';
+import { collectionPages, indexRowId } from '../lib/collection-pages';
+import { flushOpenPost, saveOpenPost } from '../lib/post-draft';
 import { postAt } from '../lib/posts';
-import { isRemoteShell } from '../lib/remote-session';
+import { guestEditorShown, isRemoteShell } from '../lib/remote-session';
+import { contentMode } from '../lib/content-mode';
 import { showNoteWidth } from '../lib/notes';
-import { visitAddress } from './Canvas';
+import { visitAddress } from './canvas/navigation';
+
+/** These are the host's design controls, also held back in Content mode and in a read-only project. */
+export const indexSettingsOffered = (s: State): boolean =>
+  !!s.snapshot && !s.snapshot.readOnly && !guestEditorShown(s) && !contentMode(s.snapshot);
+
+export function showIndexSettings(collectionId: string) {
+  const s = getState();
+  if (s.snapshot && indexSettingsOffered(s))
+    setState({ leftTab: 'pages', indexReveal: { opening: s.snapshot.workspaceKey, collectionId } });
+}
 
 /** Bumped by every index or note's page asked for, so a request still waiting gives way to a later one. */
 let jumps = 0;
@@ -22,6 +42,7 @@ const where = () => {
   return JSON.stringify({
     opening: s.snapshot?.workspaceKey,
     pageId: s.pageId,
+    workspace: s.workspace,
     post: s.post,
     mode: s.mode,
     template: s.templateMode,
@@ -39,35 +60,61 @@ function holds(): () => boolean {
   return () => token === jumps && where() === at && !dialogInTheWay();
 }
 
-/** Show a collection's index in the preview, as visitors get it. */
-export function viewIndex(route: string, name: string, width?: number) {
+/**
+ * Open a listing as a page, including from Content. Preview is non-destructive for both ready-made and custom
+ * designs. A layout is only created by the separate Design index action. Keep Pages beside the preview for the
+ * next choice, and leave an open writer only after saving its fields and text.
+ */
+export async function openCollectionPage(collectionId: string): Promise<boolean> {
+  if (getState().postOpening) return (toast('An entry is still opening. Try again once it has.', 'info'), false);
+  jumps++;
+  noteContentChoice();
+  if (getState().workspace === 'posts' && getState().post) {
+    const choice = contentChoiceCount();
+    const still = holds();
+    const saved = (await saveOpenPost()) && (await flushOpenPost());
+    if (!still() || choice !== contentChoiceCount() || getState().postOpening) return false;
+    if (!saved) return (toast(OPEN_ENTRY_NOT_SAVED, 'error'), false);
+  }
+  const s = getState();
+  const page = s.snapshot && collectionPages(s.snapshot.state).get(indexRowId(collectionId));
+  if (!page) return (toast('This collection has no listing page now.', 'info'), false);
+  // Switching mode while the writer is in front would preview its individual entry instead.
+  if (s.workspace || s.postView === 'preview' || s.assetsExpanded) setState({ leftTab: 'pages', postView: 'write', assetsExpanded: null });
+  return viewIndex(page.route, page.title, { pageChoice: collectionId });
+}
+
+/** Open an index as a visitor. A page choice keeps Pages open, a note can request a specific width instead. */
+async function viewIndex(route: string, name: string, { width, pageChoice }: { width?: number; pageChoice?: string }) {
   jumps++;
   // The index is a page of the website: Component Studio and a layout being edited close first, as opening a page does.
   // So does Design Variations over the canvas, already in Preview or not (#5404).
   closeDesignVariations();
   leaveStudio();
-  if (getState().templateMode)
-    setState({ templateMode: null, ...(getState().selection?.owner.kind === 'template' ? { selection: null } : {}) });
-  setMode('preview');
+  if (getState().templateMode) setState({ templateMode: null, selection: null, previewReturn: null });
+  setMode('preview', { indexRoute: pageChoice ? route : undefined });
+  const pending = getState().openingIndex;
   // Once Preview's own changes are made (leaving a component's design restores its page).
   const still = holds();
   // Once the canvas shows the preview; one still starting opens the index once it is ready.
-  requestAnimationFrame(
-    () =>
-      void (async () => {
-        // Edit (or anything else) chosen meanwhile is what the editor shows, not the index.
-        if (!still()) return;
-        const ready = await api.project.previewRouteReady(route, getState().snapshot?.revision ?? 0);
-        if (!still()) return;
-        if (ready === false) {
-          toast(`The ${name} index is still getting ready. Try View index again.`, 'info');
-          return;
-        }
-        // A note's width (#2188), once the index can open.
-        showNoteWidth({ viewportWidth: width });
-        if (!visitAddress(route, true)) toast(`The preview is starting: the ${name} index opens in it once it is ready.`, 'info');
-      })()
-  );
+  const current = () => still() && getState().openingIndex === pending;
+  try {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    if (!current()) return false;
+    const ready = await api.project.previewRouteReady(route, getState().snapshot?.revision ?? 0).catch(() => false);
+    if (!current()) return false;
+    const state = getState().snapshot?.state;
+    if (pageChoice && (!state || collectionPages(state).get(indexRowId(pageChoice))?.route !== route)) return false;
+    if (ready === false) return (toast(`The ${name} page is still getting ready. Try opening it again.`, 'info'), false);
+    showNoteWidth({ viewportWidth: width });
+    if (!visitAddress(route, true)) toast(`The preview is starting: the ${name} index opens in it once it is ready.`, 'info');
+    // The frame has been sent to this address. Hand the highlight straight to that visit, never the page beneath it.
+    if (pending && getState().openingIndex === pending) setState({ sitePreviewAt: route, openingIndex: null });
+    return true;
+  } finally {
+    // An interrupted or failed request leaves the previous address current. A later click owns its own request.
+    if (pending && getState().openingIndex === pending) setState({ openingIndex: null });
+  }
 }
 
 /**
@@ -109,7 +156,7 @@ export async function jumpToCollectionNote(note: Pick<LiveNote, 'collectionId' |
     if (!hasArchivePages(collection.settings) || !collection.settings.route)
       return toast(`${collection.settings.name} has no index page now.`, 'info');
     uncover();
-    viewIndex(collection.settings.route, collection.settings.name, note.viewportWidth);
+    void viewIndex(collection.settings.route, collection.settings.name, { width: note.viewportWidth });
     return;
   }
   const ref = { collectionId: collection.settings.id, entryId: note.entryId };

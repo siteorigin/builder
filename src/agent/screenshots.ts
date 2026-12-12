@@ -86,7 +86,8 @@ export const messagePins = (m: Pick<ChatMessage, 'context'> | null | undefined):
 export function pinsBelong(pins: readonly SentCommentPin[], context: ChatContext, images: readonly ChatImageRef[]): boolean {
   if (context.mode === 'ask' || (context.scope !== 'page' && context.scope !== 'site') || context.selection) return false;
   // Of the page on the canvas: never a component's design, a post, a template, the SEO view or a task of the AI's.
-  if (context.component || context.post || context.template || context.seo || context.task || context.rebuild) return false;
+  if (context.component || context.post || context.template || context.seo || context.listing || context.task || context.rebuild)
+    return false;
   const attached = new Set(images.map((i) => i.assetId));
   return pins.every(
     (p) =>

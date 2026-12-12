@@ -1,6 +1,7 @@
 import './EntryList.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { AlertTriangle, ChevronRight, FileDown, FileText, Newspaper, Plug, Plus, RefreshCw, Search, Settings2, X } from 'lucide-react';
+import { AlertTriangle, ChevronRight, Eye, FileDown, FileText, Newspaper, Plug, Plus, RefreshCw, Search, Settings2, X } from 'lucide-react';
+import { hasDetailPages } from '@shared/collections';
 import type { Collection } from '@shared/types';
 import { getState, setState, useStore } from '../store';
 import { guestHeld, viewRole } from '../lib/remote-session';
@@ -31,6 +32,8 @@ import {
 import { syncSourceNow, useSyncCooldown } from '../lib/source-sync';
 import { cancelNewEntry, dropEmptyNewEntry, newEntryOf, newEntryShownAt, openSaved, startNewEntry, takesNewEntry } from '../lib/new-entry';
 import { openInContent } from '../lib/actions';
+import { collectionPages, indexRowId } from '../lib/collection-pages';
+import { openCollectionPage } from './collection-preview';
 import { openImport } from './ImportDialog';
 import { entryPicture } from './PostsPanel';
 import { NewEntryForm } from './NewEntryForm';
@@ -428,6 +431,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   const access = tableAccess({ role, readOnly: lockedProject, paused, fromSource });
   const hasStatus = view.totals.drafts > 0 || view.totals.scheduled > 0;
   const total = view.totals.all;
+  const page = collectionPages(state).get(indexRowId(id));
   const needle = fold(query.trim());
   const words = needle ? [needle] : [];
   const Glyph = dated ? Newspaper : FileText;
@@ -758,7 +762,29 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
                 )}
               </p>
             )}
+            {!page && (
+              <p className="entry-list-count">
+                {hasDetailPages(collection.settings)
+                  ? 'Each entry has its own page. There’s no page listing them together.'
+                  : 'Other pages can list these entries. They have no pages of their own.'}
+              </p>
+            )}
           </div>
+          {page && (
+            <Tooltip label={`View ${page.title} page`} state="Preview the page that lists published entries">
+              <button
+                type="button"
+                className="btn entry-list-view-page"
+                aria-label={`View page for ${page.title}`}
+                onClick={() => void openCollectionPage(id)}
+              >
+                <Eye aria-hidden="true" /> View page{' '}
+                <bdi dir="ltr" className="ellipsis">
+                  {page.route}
+                </bdi>
+              </button>
+            </Tooltip>
+          )}
         </header>
         {/* Kept through the empty and listed states, so a change between them is said too. */}
         <p className="sr-only" role="status">

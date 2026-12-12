@@ -749,7 +749,7 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
                   {hasDetailPages(listed.settings) && (
                     <Tooltip state={`The layout every ${entryNounLower(listed)}’s page is shown with`}>
                       <button className="btn btn-sm btn-ghost" onClick={() => openLayout(listed.settings.id)}>
-                        <LayoutTemplate aria-hidden="true" /> Edit layout
+                        <LayoutTemplate aria-hidden="true" /> Edit entry layout
                       </button>
                     </Tooltip>
                   )}

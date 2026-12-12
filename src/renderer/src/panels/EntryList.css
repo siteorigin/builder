@@ -34,6 +34,16 @@
     gap: 4px;
     min-width: 0;
   }
+  .entry-list-view-page {
+    max-width: 100%;
+    align-self: center;
+  }
+  .entry-list-view-page bdi {
+    min-width: 0;
+    max-width: 24ch;
+    font-weight: 400;
+    color: var(--text-2);
+  }
   .entry-list-name {
     display: flex;
     flex-wrap: wrap;

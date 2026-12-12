@@ -38,6 +38,10 @@ export function scopeOf(ctx?: ChatContext | null, state?: ProjectState): string 
       : postEntryNoun(ctx.post, state);
   // So does a layout's.
   if (ctx.template && typeof ctx.template === 'object') return targetOf(ctx, state);
+  if (typeof ctx.listing?.name === 'string') {
+    const index = targetOf(ctx, state);
+    return ctx.mode === 'ask' ? index : `Whole site, from the ${index}`;
+  }
   // One sent from the SEO view's Overview or an archive reaches the whole site, from what the view showed (#1962).
   const seo = seoViewName(ctx.seo);
   if (seo) {
@@ -139,6 +143,9 @@ export function captionOf(m: ChatMessage | undefined, state: ProjectState | unde
 /** A read-only question's line, for its caption and the run strip alike. A view or a layout is "the" one, as its edit
  * caption says it ("Whole site, from the SEO overview"). */
 export function readOnlyAbout(ctx: ChatContext, scope: string): string {
-  const view = !ctx.selection && !ctx.selectionLabel && (!!seoViewName(ctx.seo) || (!!ctx.template && typeof ctx.template === 'object'));
+  const view =
+    !ctx.selection &&
+    !ctx.selectionLabel &&
+    (!!seoViewName(ctx.seo) || !!ctx.listing || (!!ctx.template && typeof ctx.template === 'object'));
   return `Read-only question about ${view ? `the ${scope}` : scope}`;
 }

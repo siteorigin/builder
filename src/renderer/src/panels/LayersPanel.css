@@ -649,6 +649,11 @@
     padding-block: 4px 12px;
     padding-inline: 33px 14px;
   }
+  /* No tree under it while the site's preview is elsewhere: the note starts on the panel heading's edge, not a row's. */
+  .layers-empty.layers-preview-note {
+    padding-block: 12px;
+    padding-inline: 14px;
+  }
   .layers-empty p {
     margin: 0;
     font-size: 12px;

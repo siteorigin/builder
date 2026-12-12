@@ -11,6 +11,7 @@ import { refExists, resolveRef } from '@shared/model';
 import { pageShowing, partName } from '@shared/page-shell';
 import { layoutName, postTitle, requestComponentId, restoredGroup, targetableDesign } from './chatTarget';
 import { keepTemplateValid } from '@shared/template-view';
+import { collectionPages, indexRowId } from './collection-pages';
 import { postAt } from './posts';
 import { canCarryOn, turnState, type TurnHistory } from '@shared/turns';
 
@@ -396,13 +397,15 @@ export function continueContext(
     if (!there)
       return { error: `${ok ? `The ${layoutName(t)}` : 'That layout'} is no longer in the site. Open a layout or page, then ${next}.` };
   }
+  if (ctx.listing !== undefined && (!ctx.listing || !collectionPages(state).has(indexRowId(ctx.listing.collectionId))))
+    return { error: `That collection page is no longer in the site. Choose a page, then ${next}.` };
   const pageOk = !!ctx.pageId && Object.hasOwn(state.pages, ctx.pageId);
   // A request about a component edited everywhere carries on with that component, wherever it was shown.
   let page: Pick<ChatContext, 'pageId' | 'pageTitle'> | null = null;
   const componentId = requestComponentId(ctx);
   // The page under the writer, or behind a layout or the SEO view (#1962), was never what a post's, layout's or SEO
   // view's request was about, so another one does as well.
-  if (ctx.post !== undefined || ctx.template !== undefined || ctx.seo !== undefined) {
+  if (ctx.post !== undefined || ctx.template !== undefined || ctx.seo !== undefined || ctx.listing !== undefined) {
     if (!pageOk) page = { pageId: state.site.homePageId, pageTitle: state.pages[state.site.homePageId]?.title ?? '' };
   } else if (componentId) {
     if (!targetableDesign(state, componentId))

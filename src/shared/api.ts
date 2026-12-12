@@ -2357,6 +2357,9 @@ export interface ChatContext {
    * site (`scope` "site"), so it carries no selection, component, post or layout; the archive is what it is about.
    */
   seo?: ChatSeoView;
+  /** A ready-made collection index in Preview. As in the SEO view, a question is about this listing and the
+   * composer shows Whole site for edits. A custom index has its own editable layout (`template`) instead. */
+  listing?: { collectionId: string; name: string };
   /**
    * The page the editor showed when the request was sent, when that is not `pageId` (the page's context was left out
    * of the request, so `pageId` names the home page). Only for finding a section the author asks to go to (#1406):

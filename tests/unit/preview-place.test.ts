@@ -83,6 +83,14 @@ describe('previewAddress', () => {
     // A component edited everywhere, outside Component Studio, still shows the page in the frame.
     expect(previewAddress({ ...s, definitionMode: {} })).toBe(index);
   });
+  it('names the listing just chosen while leaving another index and while the frame is between addresses', () => {
+    const openingIndex = { route: '/people/' };
+    expect(previewAddress({ ...s, openingIndex })).toBe('/people/');
+    expect(previewAddress({ ...s, sitePreviewAt: null, openingIndex })).toBe('/people/');
+    expect(previewAddress({ ...s, openingIndex, mode: 'edit' })).toBeNull();
+    expect(previewAddress({ ...s, openingIndex, workspace: 'posts' })).toBeNull();
+    expect(previewAddress({ ...s, openingIndex: null })).toBe(index);
+  });
   it('is nothing while editing, in Component Studio, or under a workspace', () => {
     expect(previewAddress({ ...s, mode: 'edit' })).toBeNull();
     expect(previewAddress({ ...s, definitionMode: { studio: { variants: {}, sample: 'defaults' } } })).toBeNull();

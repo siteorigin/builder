@@ -224,6 +224,7 @@ import { directionBranches, directionKey } from '../lib/design-directions';
 import { storedDirections } from '@shared/design-directions';
 import { settledReplies } from '@shared/conversation-fork';
 import { listedCollection, postShown } from '../lib/posts';
+import { previewAddress } from '../lib/preview-place';
 import { entryNounLower, isReadOnlyCollection, nothingOpenStep } from '@shared/content';
 import { activeWorkspace } from '../lib/workspace';
 import { seoDocument } from '../lib/seo-view';
@@ -430,6 +431,7 @@ export function Chat() {
   const postView = useStore((s) => s.postView);
   const editorMode = useStore((s) => s.mode);
   const postPreviewAt = useStore((s) => s.postPreviewAt);
+  const previewAt = useStore(previewAddress);
   // The document the SEO view has chosen: while the view covers the canvas, the next message is about it (#700).
   const seoSubject = useStore((s) => s.seoSubject);
   const snap = useStore((s) => s.snapshot);
@@ -1479,6 +1481,7 @@ export function Chat() {
     definitionMode: workspace ? null : definitionMode,
     writer: workspace === 'write',
     seo: seoView,
+    previewAt,
     post:
       seoChosen?.kind === 'entry'
         ? { collectionId: seoChosen.collectionId, entryId: seoChosen.entryId }
@@ -1942,14 +1945,17 @@ export function Chat() {
   const openNoun = scope.post ? entryNounLower(st.collections[scope.post.collectionId]) : entryNounLower(listedNow);
   // With none open, a change goes to the whole site (#1424): the chip says nothing is open, and its title how to change
   // one entry alone (open one from the collection shown; a synced one's entries are never changed here).
-  const emptyWhere = listedNow ? `no ${openNoun} open` : 'nothing open';
+  const listingName = scope.listing ? `${scope.listing.name} index` : null;
+  const emptyWhere = listingName ?? (listedNow ? `no ${openNoun} open` : 'nothing open');
   // From the SEO view's Overview or an archive (#1962), the chip says which, and its title how to change one page alone.
   const seoName = seoViewName(scope.seo);
-  const emptyTitle = seoName
-    ? `Whole site, from the ${scope.seo?.view === 'archive' ? `${seoName} archive` : seoName}. To change one page or entry alone, choose it in the SEO list first`
-    : listedNow && !isReadOnlyCollection(listedNow)
-      ? `Whole site, ${emptyWhere}. To change one ${openNoun} alone, ${nothingOpenStep(listedNow)} first`
-      : `Whole site, ${emptyWhere}`;
+  const emptyTitle = listingName
+    ? `Whole site, from the ${listingName}. This page uses the collection’s settings. To change one entry alone, open it in Content.`
+    : seoName
+      ? `Whole site, from the ${scope.seo?.view === 'archive' ? `${seoName} archive` : seoName}. To change one page or entry alone, choose it in the SEO list first`
+      : listedNow && !isReadOnlyCollection(listedNow)
+        ? `Whole site, ${emptyWhere}. To change one ${openNoun} alone, ${nothingOpenStep(listedNow)} first`
+        : `Whole site, ${emptyWhere}`;
   // With a post, a layout or a component's design open, an edit keeps to it unless the author chooses the whole site
   // (#1961): what is open stays what "this" means. A question changes nothing, so it is never offered.
   const openName = scope.post
@@ -1998,10 +2004,12 @@ export function Chat() {
                 label: 'Whole site',
                 description: 'Its entries and pages',
                 icon: <Globe />,
-                title: seoName
-                  ? `The whole site, from the ${scope.seo?.view === 'archive' ? `${seoName} archive` : seoName}`
-                  : 'The whole site',
-                chip: 'Whole site',
+                title: listingName
+                  ? `The ${listingName}`
+                  : seoName
+                    ? `The whole site, from the ${scope.seo?.view === 'archive' ? `${seoName} archive` : seoName}`
+                    : 'The whole site',
+                chip: listingName ?? 'Whole site',
                 ...(seoName ? { where: seoName } : {})
               }
             : {
@@ -2011,7 +2019,8 @@ export function Chat() {
                 icon: <Globe />,
                 title: emptyTitle,
                 chip: 'Whole site',
-                where: seoName ?? emptyWhere
+                where: seoName ?? emptyWhere,
+                keepWhere: !!listingName
               }
         ]
       : scope.template
@@ -2020,9 +2029,15 @@ export function Chat() {
             {
               value: 'page' as const,
               label: 'This layout',
-              description: askMode ? 'The layout you have open' : 'Every entry shown through it',
+              description: askMode
+                ? 'The layout you have open'
+                : scope.template.archive
+                  ? 'The collection’s listing page'
+                  : 'Every entry shown through it',
               icon: <LayoutTemplate />,
-              title: askMode ? `The ${layoutName(scope.template)}` : `Only the ${layoutName(scope.template)}, for every entry`,
+              title: askMode
+                ? `The ${layoutName(scope.template)}`
+                : `Only the ${layoutName(scope.template)}${scope.template.archive ? '' : ', for every entry'}`,
               chip: layoutName(scope.template),
               where: scope.template.archive ? 'the index' : 'every entry',
               keepWhere: true

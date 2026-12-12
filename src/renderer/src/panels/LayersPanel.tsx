@@ -96,6 +96,7 @@ import {
   otherPages,
   planLayers,
   selectPage,
+  showArchiveLayout,
   structuralTarget,
   ungroupLayers,
   wrapLayers,
@@ -144,6 +145,9 @@ import { sameSlotTarget, shownSlots, type SlotTarget } from '@shared/slot-target
 import { askAiHint } from '../lib/ask-ai-key';
 import { perfCount } from '../lib/perf';
 import { pageMenuItems } from '../lib/page-switch';
+import { collectionPageMenuItems } from '../lib/collection-pages';
+import { previewAddress, previewPlace } from '../lib/preview-place';
+import { indexSettingsOffered, openCollectionPage, showIndexSettings } from './collection-preview';
 import {
   countLayers,
   expandableKeys,
@@ -569,7 +573,86 @@ const SECTION_HEADS: Record<
   footer: { icon: <PanelBottom />, label: () => 'Shared footer' }
 };
 
+function LayersSubject({ subject, menu }: { subject: string; menu: ReturnType<typeof useMenu> }) {
+  /** The switcher's pages, read again while it is open so a page added, renamed or removed meanwhile shows as it is. */
+  const subjectRows = (): MenuItem[] => {
+    const s = getState();
+    const now = s.snapshot?.state;
+    if (!now) return [];
+    const at = previewAddress(s);
+    const place = at !== null && previewPlace(now, at);
+    return [
+      { heading: 'Pages' },
+      ...pageMenuItems(now, place || s.definitionMode || s.templateMode ? null : s.pageId, (id) => selectPage(id)),
+      ...collectionPageMenuItems(now, place && place.kind === 'index' ? place.collectionId : null, openCollectionPage)
+    ];
+  };
+  return (
+    <h3 className="layers-subject-head">
+      <Tooltip side="right" label={subject} clipped>
+        <button
+          className="layers-subject"
+          {...menu.triggerProps('subject')}
+          aria-label={`${subject}, switch page`}
+          onClick={(e) => menu.openAt(e.currentTarget, subjectRows, 'Pages')}
+        >
+          <span className="ellipsis">{subject}</span>
+          <ChevronDown aria-hidden="true" />
+        </button>
+      </Tooltip>
+    </h3>
+  );
+}
+
 export function LayersPanel() {
+  const at = useStore(previewAddress);
+  // Unmount the tree and its keyboard handlers while the page they act on is out of sight.
+  return at === null ? <LayersTree /> : <PreviewLayers path={at} />;
+}
+
+/** A ready-made listing has settings. Only a custom design has layers to edit. */
+function PreviewLayers({ path }: { path: string }) {
+  const state = useStore((s) => s.snapshot?.state);
+  const design = useStore(indexSettingsOffered);
+  const menu = useMenu();
+  if (!state) return null;
+  const place = previewPlace(state, path);
+  const id = place.kind === 'index' ? place.collectionId : null;
+  const settings = id ? state.collections[id].settings : null;
+  return (
+    <>
+      <div className="panel-head">
+        <LayersSubject subject={place.kind === 'index' ? place.name : path} menu={menu} />
+      </div>
+      <div className="panel-body">
+        <div className="layers-empty layers-preview-note">
+          {design && id && settings ? (
+            settings.archiveTemplate ? (
+              <>
+                <p>Open the {settings.name} index design to work with its layers.</p>
+                <button className="btn btn-sm" onClick={() => showArchiveLayout(id)}>
+                  Edit index design
+                </button>
+              </>
+            ) : (
+              <>
+                <p>This collection page uses a ready-made layout. Change it in Index settings.</p>
+                <button className="btn btn-sm" onClick={() => showIndexSettings(id)}>
+                  Index settings
+                </button>
+              </>
+            )
+          ) : (
+            <p>Choose a page to see its layers.</p>
+          )}
+        </div>
+      </div>
+      {menu.node}
+    </>
+  );
+}
+
+function LayersTree() {
   const snap = useStore((s) => s.snapshot);
   const pageId = useStore((s) => s.pageId);
   const definitionMode = useStore((s) => s.definitionMode);
@@ -582,12 +665,6 @@ export function LayersPanel() {
   // A menu open while the guest's role or AI access changes offers what it no longer has: it closes (#2778).
   const askOffered = useStore(editWithAiOffered);
   useEffect(() => menu.close(), [structure, askOffered]); // eslint-disable-line react-hooks/exhaustive-deps
-  const shownPage = useRef<string | null>(null);
-  /** The switcher's pages, read again while it is open so a page added, renamed or removed meanwhile shows as it is. */
-  const subjectRows = (): MenuItem[] => {
-    const now = getState().snapshot?.state;
-    return now ? [{ heading: 'Pages' }, ...pageMenuItems(now, shownPage.current, (id) => selectPage(id))] : [];
-  };
   const treeRef = useRef<HTMLDivElement>(null);
   const typed = useRef({ text: '', at: 0 });
   // Where focus goes once a delete from the selection bar lands: the row then in the first removed layer's place.
@@ -1326,9 +1403,6 @@ export function LayersPanel() {
     : layout && templateMode
       ? `Layout: ${st.collections[templateMode.collectionId].settings.name}${templateMode.archive ? ' index' : ''}`
       : page.title;
-  // A page is chosen in the switcher only while it is what Layers shows: one picked while a component or layout is
-  // open opens it (and leaves that), though it is the page underneath.
-  shownPage.current = defOwner || layout ? null : pageId;
 
   /** The page a section (or the sections selected together) can be moved to, at its end; the moved ones are selected there. */
   const pageMenu = (
@@ -2149,19 +2223,7 @@ export function LayersPanel() {
       {/* What the panel shows, which changes with what the canvas opens: a page, or a layout or component named with
           its kind so it is never taken for a page. It is also a page switcher, a closer way in than the toolbar's. */}
       <div className="panel-head">
-        <h3 className="layers-subject-head">
-          <Tooltip side="right" label={subject} clipped>
-            <button
-              className="layers-subject"
-              {...menu.triggerProps('subject')}
-              aria-label={`${subject}, switch page`}
-              onClick={(e) => menu.openAt(e.currentTarget, subjectRows, 'Pages')}
-            >
-              <span className="ellipsis">{subject}</span>
-              <ChevronDown aria-hidden="true" />
-            </button>
-          </Tooltip>
-        </h3>
+        <LayersSubject subject={subject} menu={menu} />
         {/* Opening and closing branches is the viewer's own, so a project that cannot be changed offers it too. */}
         {!outline && layerOptions.length > 0 && (
           <Tooltip side="right" label="Layers options">

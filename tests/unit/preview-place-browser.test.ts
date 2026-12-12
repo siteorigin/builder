@@ -128,25 +128,37 @@ describe.skipIf(!browserInstalled)('Preview at a ready-made collection index (#3
   const place = () => page.locator('.toolbar-page .page').innerText();
   const homeGlyphs = () => page.locator('.toolbar-page .page .lucide-house').count();
   const selectedRows = () =>
-    page.evaluate<string[]>(`[...document.querySelectorAll('.pages-list [aria-selected="true"]')].map((r) => r.dataset.page)`);
+    page.evaluate<string[]>(`[...document.querySelectorAll('.pages-list [aria-selected="true"]')].map((r) => r.dataset.row)`);
   const collectionRow = () => page.locator('.pages-collection', { hasText: name });
 
-  it('names the index and marks its collection, not the page under it, then the page again in Edit', async () => {
+  it('names the index and marks its row in the page list, not the page under it or its collection, then the page again in Edit', async () => {
     expect(await place()).toBe(home);
     expect(await selectedRows()).toEqual([homeId]);
 
     await set({ sitePreviewAt: index });
     expect(await place()).toBe(`${name} index`);
     expect(await homeGlyphs()).toBe(0);
-    expect(await selectedRows()).toEqual([]);
-    expect(await collectionRow().getAttribute('aria-current')).toBe('true');
-    expect(await collectionRow().innerText()).toContain('Index in the preview');
+    expect(await selectedRows()).toEqual(['index:posts']);
+    expect(await page.locator('.pages-list [data-page][aria-selected="true"]').count()).toBe(0);
+    expect(await page.locator('.pages-list [data-row="index:posts"]').getAttribute('aria-current')).toBe('page');
+    // The listing is marked once, in the page list: its collection below stays quiet.
+    expect(await collectionRow().getAttribute('aria-current')).toBeNull();
+    expect(await collectionRow().locator('[aria-current]').count()).toBe(0);
+    expect(await collectionRow().innerText()).not.toContain('Index in the preview');
 
     // The page under it is still the one Edit returns to.
     await set({ mode: 'edit' });
     expect(await place()).toBe(home);
     expect(await selectedRows()).toEqual([homeId]);
     expect(await collectionRow().getAttribute('aria-current')).toBeNull();
+  });
+
+  it('marks an index design open on the canvas once, in Collections, with no page current in the list', async () => {
+    await set({ mode: 'edit', templateMode: { collectionId: 'posts', entryId: null, archive: true } });
+    expect(await selectedRows()).toEqual([]);
+    expect(await page.locator('.pages-list [aria-current="page"]').count()).toBe(0);
+    expect(await collectionRow().getAttribute('aria-current')).toBe('true');
+    expect(await collectionRow().innerText()).toContain('Index design open');
   });
 
   it('names any other address with no page of its own by itself', async () => {

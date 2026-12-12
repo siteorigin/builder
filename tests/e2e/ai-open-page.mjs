@@ -145,6 +145,34 @@ try {
   const { turnStates: _afterDesigns, ...afterEdits } = last.history;
   assert.deepEqual(afterEdits, beforeEdits, 'the requests leave the project’s edit history unchanged');
 
+  step('a question from a collection page describes its index to Chat, never the editing page underneath');
+  const added = await apply([
+    { type: 'collection.create', collectionId: 'people', name: 'People', kind: 'structured', route: '/people/', addToNavigation: true },
+    { type: 'collection.create', collectionId: 'services', name: 'Services', route: '/services/', archiveTemplate: 'start' }
+  ]);
+  assert.ok(added.ok, added.error?.message);
+  const created = await snapshot();
+  await pagesPanel().locator('[data-collection-page="people"]').click();
+  await eventually(async () => assert.ok(canvasAt('/people/')), 30000);
+  const chip = win.locator('.composer .scope-chip');
+  assert.match(await chip.innerText(), /Whole site[\s\S]*People index/);
+  await win.getByRole('button', { name: /^What your next message does: Edit/ }).click();
+  await win.getByRole('menuitemradio', { name: /^Ask/ }).click();
+  assert.match(await chip.innerText(), /People index/);
+  asked = posts().length;
+  server.script(envelopeReply('finish', { message: 'You are viewing the People index.' }));
+  await message().fill('Which listing am I looking at?');
+  await message().press('Enter');
+  await answered(asked + 1);
+  const about = sent(posts()[asked]);
+  assert.match(about, /"currentCollectionPage"\s*:\s*\{[^}]*"collectionId"\s*:\s*"people"[^}]*"route"\s*:\s*"\/people\/"/);
+  assert.doesNotMatch(about, /"currentPage"\s*:\s*\{/);
+  await log().getByText('You are viewing the People index.').first().waitFor();
+  await pagesPanel().locator('[data-collection-page="services"]').click();
+  await eventually(async () => assert.ok(canvasAt('/services/')), 30000);
+  assert.match(await chip.innerText(), /Services index layout/);
+  assert.equal((await snapshot()).revision, created.revision, 'asking about the index leaves its design and entries alone');
+
   assert.deepEqual(errors, [], 'no page errors');
   passed = true;
   console.log('\nai-open-page: all checks passed');
