@@ -59,27 +59,61 @@ function formPairs(pairs: ReadonlyArray<readonly [string, string]>): Array<[stri
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
- * Where a word starts and ends: no letter or digit beside it, an escaped one (`%C3%A9`, part of `é`) included. An
- * escape of anything else (`%20`, a space) ends a word, whatever its own last digit is.
+ * Where a word may start and end: no letter or digit beside it, or an escape (`%20`), whatever its own last digit is.
+ * What an escape stands for is read where a word matches (escapedNeighbour): `%C3%A9` (`é`) continues a word.
  */
-const WORD_START = '(?:(?<=%[0-7][0-9A-Fa-f])|(?<![\\p{L}\\p{N}]))';
-const WORD_END = '(?![\\p{L}\\p{N}]|%[89A-Fa-f][0-9A-Fa-f])';
+const WORD_START = '(?:(?<=%[0-9A-Fa-f]{2})|(?<![\\p{L}\\p{N}]))';
+const WORD_END = '(?![\\p{L}\\p{N}])';
+const LETTER = /[\p{L}\p{N}]/u;
+
+/** The character the run of escapes (`%E2%80%99`) right before `at`, or right after it (`after`), stands for. */
+function escapedNeighbour(text: string, at: number, after: boolean): string | undefined {
+  const ESCAPE = /^%[0-9A-Fa-f]{2}$/;
+  let i = at;
+  if (after) while (ESCAPE.test(text.slice(i, i + 3))) i += 3;
+  else while (i >= 3 && ESCAPE.test(text.slice(i - 3, i))) i -= 3;
+  if (i === at) return undefined;
+  const run = after ? text.slice(at, i) : text.slice(i, at);
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(run);
+  } catch {
+    // No UTF-8: each escape a byte of its own (Latin-1).
+    decoded = run.replace(/%([0-9A-Fa-f]{2})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16)));
+  }
+  const chars = [...decoded];
+  return after ? chars[0] : chars.at(-1);
+}
 
 /** Every pair at once, the longest first where several start at one place: no text written is ever written over again. */
 interface Replacer {
   pattern: RegExp | undefined;
   to: ReadonlyMap<string, string>;
+  /** The `from`s that are words alone. */
+  words: ReadonlySet<string>;
 }
 
 function replacer(pairs: readonly Pair[]): Replacer {
   const sorted = [...pairs].filter((p) => p.from).sort((a, b) => b.from.length - a.from.length);
   const to = new Map<string, string>();
   for (const p of sorted) if (!to.has(p.from)) to.set(p.from, p.to);
+  const words = new Set(sorted.filter((p) => p.word && !sorted.some((q) => !q.word && q.from === p.from)).map((p) => p.from));
   const alternatives = sorted.map((p) => (p.word ? `${WORD_START}${escapeRegExp(p.from)}${WORD_END}` : escapeRegExp(p.from)));
-  return { pattern: alternatives.length ? new RegExp(alternatives.join('|'), 'gu') : undefined, to };
+  return { pattern: alternatives.length ? new RegExp(alternatives.join('|'), 'gu') : undefined, to, words };
 }
 
-const replaceAll = (text: string, r: Replacer) => (r.pattern ? text.replace(r.pattern, (m) => r.to.get(m) ?? m) : text);
+const replaceAll = (text: string, r: Replacer) =>
+  r.pattern
+    ? text.replace(r.pattern, (m: string, at: number) => {
+        // A word escaped beside a letter (`Caf%C3%A9Rose`) is part of a longer word, kept as it is.
+        if (r.words.has(m)) {
+          const before = escapedNeighbour(text, at, false);
+          const after = escapedNeighbour(text, at + m.length, true);
+          if ((before && LETTER.test(before)) || (after && LETTER.test(after))) return m;
+        }
+        return r.to.get(m) ?? m;
+      })
+    : text;
 
 /**
  * An address that expires, as one that does not: without its query's signature (unsignedUrl), or, signed by Airtable
@@ -98,7 +132,12 @@ function unexpiring(url: string): string {
 /** `text` with every address in it that expires as one that does not (unexpiring). */
 function unexpiringText(text: string): string {
   const query = unsignedText(text, false);
-  return /airtableusercontent/i.test(query) ? query.replace(PATH_SIGNED_IN_TEXT, (m) => unexpiring(m)) : query;
+  if (!/airtableusercontent/i.test(query)) return query;
+  // Each written out as its own stand-in, then one still encoded (a link's parameter) as the app's stand-in for all.
+  return unsignedText(
+    query.replace(PATH_SIGNED_IN_TEXT, (m) => unexpiring(m)),
+    true
+  );
 }
 
 /** Whether text holds an address that expires: one signed in its query or by Airtable in its path. */
@@ -262,7 +301,7 @@ export const isTextType = (type: string) =>
 
 /** Names of request parameters and headers that carry a credential: in a committed set, only ever a placeholder. */
 const CREDENTIAL_NAME =
-  /^(?:key|auth|authorization|sid|session[-_]?id)$|token|secret|passw(?:or)?d|api[-_]?key|access[-_]?key|bypass|credential/i;
+  /^(?:key|auth|authorization|sid|session(?:[-_]?id)?)$|token|secret|passw(?:or)?d|api[-_]?key|access[-_]?key|bypass|credential/i;
 const PLACEHOLDER = /^(?:(?:Bearer|Basic|Token) )?\$\{secret:[^}]+\}$/;
 
 /** Every file under `dir`, by its path from there. */

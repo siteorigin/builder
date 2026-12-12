@@ -127,7 +127,8 @@ async function main() {
     const replay = await replayProblems(stage, replaySettings, recorded);
     const problems = [...replySetProblems(stage, Object.values(secrets)), ...replay.problems];
     if (problems.length) throw new Error(`The recording is not safe to keep, so nothing was written:\n- ${problems.join('\n- ')}`);
-    publish(stage, dest, a.force, `${a.adapter}-${a.set}`);
+    // Two underscores, which no adapter's or set's name holds: `ghost/blog` is never taken for `ghost/blog-fr`.
+    publish(stage, dest, a.force, `${a.adapter}__${a.set}`);
     console.log(`Wrote ${dest}. Add its entry to tests/import-corpus/manifest.json's replays, checking each variant's outcome:`);
     // What the set does as it replays: an ID made from text written over is the replay's.
     console.log(JSON.stringify(manifestDraft(path, settings, replay.replayed, scrub, { replayed: true }), null, 2));
@@ -146,7 +147,7 @@ function publish(stage: string, dest: string, force: boolean, label: string) {
   if (existsSync(dest) && !force) throw new Error(`${dest} is already there: pass --force to record it again.`);
   mkdirSync(dirname(dest), { recursive: true });
   const tmp = join(ROOT, '.tmp');
-  const prefix = `import-replaced-${label}-`;
+  const prefix = `import-replaced-${label}__`;
   const left = readdirSync(tmp).filter((f) => f.startsWith(prefix));
   if (left.length) throw new Error(`An earlier recording set ${join(tmp, left[0])} aside: put it back as ${dest}, or remove it, first.`);
   const old = join(tmp, `${prefix}${process.pid}-${randomBytes(4).toString('hex')}`);

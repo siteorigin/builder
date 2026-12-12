@@ -226,7 +226,7 @@ describe('recording a connected source’s replies', () => {
     const utf16 = (t: string) => Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(t, 'utf16le')]);
     const utf16be = (t: string) => Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from(t, 'utf16le').swap16()]);
     const csv = utf16(
-      'title,by\nRosemary’s garden by Primrose,rose@realmail.test\nhttps://x.example/?who=Mrs%20Rose&in=Caf%C3%A9Rose&as=Rose%C3%A9\n'
+      'title,by\nRosemary’s garden by Primrose,rose@realmail.test\nhttps://x.example/?who=Mrs%20Rose&in=Caf%C3%A9Rose&as=Rose%C3%A9&of=Rose%E2%80%99s\n'
     );
     const heard: Heard[] = [
       {
@@ -272,8 +272,8 @@ describe('recording a connected source’s replies', () => {
     expect(c.exchanges[1].response.body).toMatch(/\.txt$/);
     expect(body.subarray(0, 2)).toEqual(Buffer.from([0xff, 0xfe]));
     expect(body.subarray(2).toString('utf16le')).toBe(
-      // An escaped space ends a word; an escaped letter (`é`) is part of one.
-      'title,by\nRosemary’s garden by Primrose,person-2@example.com\nhttps://x.example/?who=Mrs%20Person-1&in=Caf%C3%A9Rose&as=Rose%C3%A9\n'
+      // An escaped space or apostrophe ends a word; an escaped letter (`é`) is part of one.
+      'title,by\nRosemary’s garden by Primrose,person-2@example.com\nhttps://x.example/?who=Mrs%20Person-1&in=Caf%C3%A9Rose&as=Rose%C3%A9&of=Person-1%E2%80%99s\n'
     );
     // JSON a reader would not read (UTF-16) is kept as it was sent, never rewritten as UTF-8 it would.
     const who = files.get(c.exchanges[2].response.body!)!;
@@ -288,6 +288,19 @@ describe('recording a connected source’s replies', () => {
       'https://cms.example.com.test/a https://cms.example.com.test/b'
     );
     expect(scrub.json({ url: 'https://cms.example.com:443' })).toEqual({ url: 'https://cms.example.com.test' });
+    // One rule's stand-in is another's `from`: each text is written once, by the rule that found it.
+    const chained = scrubber({
+      secrets: {},
+      replace: [
+        ['alpha.test', 'beta.test'],
+        ['beta.test', 'gamma.test']
+      ]
+    });
+    expect(chained.text('alpha.test and beta.test')).toBe('beta.test and gamma.test');
+    // An Airtable address that expires, encoded in a link's parameter, as one that does not.
+    const attachment = 'https://v5.airtableusercontent.com/v3/u/1/abc/def/photo.png';
+    const link = `https://viewer.example.com/?file=${encodeURIComponent(attachment)}`;
+    expect(scrub.text(link)).toBe(`https://viewer.example.com/?file=${encodeURIComponent('https://airtableusercontent.com/')}`);
   });
 
   it('drafts a replayed set’s IDs as they replayed, never written over again', () => {
@@ -398,6 +411,10 @@ describe('a set of replies safe to commit', () => {
     write('bodies/feed.xml', `<img src="${SIGNED('http://127.0.0.1:1')}">`);
     write('bodies/echo.json', `{"next":"${escaped(`?key=${encodeURIComponent(KEY)}`)}"}`);
     write('bodies/who.json', { author: 'someone@realmail.test' });
+    write(
+      'bodies/link.html',
+      `<a href="https://viewer.example.com/?file=${encodeURIComponent('https://v5.airtableusercontent.com/v3/u/1/abc/def/photo.png')}">`
+    );
     // JSON sent labelled a picture, which a reader parses all the same.
     const unicodeEscaped = [...KEY].map((c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`).join('');
     write('bodies/labelled.png', `{"debug":"${unicodeEscaped}"}`);
@@ -422,8 +439,16 @@ describe('a set of replies safe to commit', () => {
           request: { method: 'GET', path: '/preview' },
           response: { status: 302, headers: { location: 'https://blog.example.com/feed?x-vercel-protection-bypass=b7p4ss-value' } }
         },
-        // A parameter that only reads like one (a term, by its name) is no credential.
-        { request: { method: 'GET', path: '/exports/course.csv', query: { session: 'fall-2026' } }, response: { status: 200 } }
+        // A term is no credential; a session, a key in a header, are.
+        {
+          request: {
+            method: 'GET',
+            path: '/exports/course.csv',
+            query: { term: 'fall-2026', session: 'live-bearer-value' },
+            headers: { 'x-api-key': 'raw-header-value' }
+          },
+          response: { status: 200 }
+        }
       ]
     });
     expect(replySetProblems(dir, [KEY]).sort()).toEqual(
@@ -439,7 +464,10 @@ describe('a set of replies safe to commit', () => {
         'bodies/labelled.png holds the key it was recorded with',
         'bodies/labelled-16.png holds the key it was recorded with',
         'baseline.json’s exchange 2 redirects with secret as something other than a secret’s placeholder',
-        'baseline.json’s exchange 3 redirects with x-vercel-protection-bypass as something other than a secret’s placeholder'
+        'baseline.json’s exchange 3 redirects with x-vercel-protection-bypass as something other than a secret’s placeholder',
+        'baseline.json’s exchange 4 sends session as something other than a secret’s placeholder',
+        'baseline.json’s exchange 4 sends x-api-key as something other than a secret’s placeholder',
+        'bodies/link.html holds an address that expires'
       ].sort()
     );
   });
