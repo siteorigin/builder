@@ -7,7 +7,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { identifyImport } from '../../src/main/import-kind';
-import { readWordPress } from '../../src/main/posts-import/wxr';
+import { readWordPress, readWxr } from '../../src/main/posts-import/wxr';
+import { wordpressSource } from '../../src/main/posts-import/wordpress-source';
+import { folderLookup } from '../../src/main/posts-import/pictures';
 import { readMarkdownFolder } from '../../src/main/posts-import/folder';
 import { readWpressBackup } from '../../src/main/posts-import/wpress-backup';
 import { readDuplicator } from '../../src/main/posts-import/duplicator-read';
@@ -32,14 +34,15 @@ const known = (here: Partial<KnownPosts['here']>, ids: Record<string, string> = 
 });
 const range = (from: number, n: number) => Array.from({ length: n }, (_, i) => from + i);
 
+const wxrOf = (items: string[]) =>
+  `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c"><channel><link>${SITE}</link><wp:wxr_version>1.2</wp:wxr_version>${items.join('')}</channel></rss>`;
 function exportOf(items: string[]): string {
   const file = join(temp(), 'export.xml');
-  writeFileSync(
-    file,
-    `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c"><channel><link>${SITE}</link><wp:wxr_version>1.2</wp:wxr_version>${items.join('')}</channel></rss>`
-  );
+  writeFileSync(file, wxrOf(items));
   return file;
 }
+/** The lines saying what the limits left out, of everything the review says was. */
+const overflow = (source: ParsedSource) => source.skipped.filter((line) => line.includes(': an import brings at most'));
 const item = (id: number, type: 'post' | 'page' = 'post', html = `<p>Text ${id}.</p>`) =>
   `<item><title>${type} ${id}</title><link>${SITE}/${type}-${id}/</link><content:encoded><![CDATA[${html}]]></content:encoded><wp:post_id>${id}</wp:post_id><wp:post_name>${type}-${id}</wp:post_name><wp:status>publish</wp:status><wp:post_type>${type}</wp:post_type></item>`;
 
@@ -129,16 +132,31 @@ describe('a WordPress backup past the limits (#3652)', () => {
     return read;
   };
 
+  it('says to import again whatever the site was read from, past either limit: an export, a dump or a backup (#5614)', async () => {
+    // 1,001 posts and 201 pages, converted as each reader converts the site it read.
+    const wp = readWxr(wxrOf([...range(1, 1001).map((id) => item(id)), ...range(2001, 201).map((id) => item(id, 'page'))]), 'site');
+    const dir = temp();
+    for (const readFrom of ['export', 'dump', 'backup'] as const) {
+      const source = await wordpressSource(wp, { label: 'site', pictures: folderLookup(dir, dir), pages: {}, withPages: true, readFrom });
+      expect(overflow(source), readFrom).toEqual([
+        `1 more post: an import brings at most 1,000 new ones. Import the same ${readFrom} again afterwards to bring the rest.`,
+        `1 more page: an import brings at most 200 new ones. Import the same ${readFrom} again afterwards to bring the rest.`
+      ]);
+      // Only a dump is said to be one.
+      expect(source.dump, readFrom).toBe(readFrom === 'dump' ? true : undefined);
+    }
+  });
+
   it('says to import the same All-in-One WP Migration backup again, not an export (#5614)', async () => {
     // 202 pages: About us, Team and 200 more.
     const file = join(temp(), 'riverside.wpress');
     writeFileSync(file, wpress(siteFiles({}, { morePages: 200 })));
     const source = site(await readWpressBackup(file, {}, undefined, undefined, true));
     expect(source.pages).toHaveLength(200);
-    expect(source.skipped).toContain(
+    expect(overflow(source)).toEqual([
       '2 more pages: an import brings at most 200 new ones. Import the same backup again afterwards to bring the rest.'
-    );
-    for (const line of source.skipped) expect(line).not.toMatch(/\bexport\b/);
+    ]);
+    expect(source.dump).toBeUndefined();
   });
 
   it('says to import the same Duplicator backup again, not an export (#5614)', async () => {
@@ -149,10 +167,10 @@ describe('a WordPress backup past the limits (#3652)', () => {
     if (kind.kind !== 'wordpress' || !kind.backup) throw new Error(`not a backup: ${JSON.stringify(kind)}`);
     const source = site(await readDuplicator(file, {}, undefined, undefined, true, undefined, undefined, undefined, kind.backup.stamp));
     expect(source.pages).toHaveLength(200);
-    expect(source.skipped).toContain(
+    expect(overflow(source)).toEqual([
       '1 more page: an import brings at most 200 new ones. Import the same backup again afterwards to bring the rest.'
-    );
-    for (const line of source.skipped) expect(line).not.toMatch(/\bexport\b/);
+    ]);
+    expect(source.dump).toBeUndefined();
   });
 });
 

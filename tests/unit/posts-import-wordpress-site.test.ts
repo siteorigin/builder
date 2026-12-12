@@ -206,13 +206,13 @@ describe('the WordPress site model (#3696)', () => {
       const pictured = site.items.find((i) => i.id === '12')!;
       site.items = [{ ...pictured, meta: postMeta([['_thumbnail_id', '99']]) }];
       const source = await wordpressSource(site, { label: 'riverside', pictures: folderLookup(dir, realpathSync(dir)), pages, readFrom });
-      return source.posts[0].notes;
+      return source.posts[0].notes.filter((n) => n.startsWith('Its featured picture'));
     };
-    expect(await notes('export')).toContain(
+    expect(await notes('export')).toEqual([
       'Its featured picture was left out: the export does not include it. Export All content to bring pictures’ details along.'
-    );
-    expect(await notes('dump')).toContain('Its featured picture was left out: the database does not hold it.');
-    expect(await notes('backup')).toContain('Its featured picture was left out: the backup’s database does not hold it.');
+    ]);
+    expect(await notes('dump')).toEqual(['Its featured picture was left out: the database does not hold it.']);
+    expect(await notes('backup')).toEqual(['Its featured picture was left out: the backup’s database does not hold it.']);
   });
 
   it('leaves the site as it was to be converted again, unless it is to be consumed', async () => {
