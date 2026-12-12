@@ -47,6 +47,24 @@
       "commit": "9329e64694e7835d0dcff9811e22856ef6ad16f9",
       "license": "MIT",
       "use": "copy"
+    },
+    "feedparser": {
+      "repo": "kurtmckee/feedparser",
+      "commit": "a22c5521cbb109871f1a2318948581901bd47e26",
+      "license": "BSD-2-Clause",
+      "use": "copy"
+    },
+    "csv-spectrum": {
+      "repo": "max-mapper/csv-spectrum",
+      "commit": "d30e80f8b99d2eecb3778f1d7b9ed1cb425502ec",
+      "license": "BSD-2-Clause",
+      "use": "copy"
+    },
+    "json-test-suite": {
+      "repo": "nst/JSONTestSuite",
+      "commit": "1ef36fa01286573e846ac449e8683f8833c5b26a",
+      "license": "MIT",
+      "use": "copy"
     }
   },
   "files": [
@@ -199,7 +217,43 @@
         "refused": 1214
       },
       "known": {
-        "refusesText": 5561
+        "refusals": 5561
+      }
+    },
+    {
+      "suite": "csv-spectrum",
+      "path": "csvs",
+      "format": "files",
+      "extension": ".csv",
+      "reader": "csv",
+      "expect": {
+        "cases": 12,
+        "refused": 0
+      }
+    },
+    {
+      "suite": "json-test-suite",
+      "path": "test_parsing",
+      "format": "files",
+      "extension": ".json",
+      "reader": "json",
+      "expect": {
+        "cases": 318,
+        "refused": 317
+      }
+    },
+    {
+      "suite": "feedparser",
+      "path": "tests",
+      "format": "files",
+      "extension": ".xml",
+      "reader": "feed",
+      "expect": {
+        "cases": 1768,
+        "refused": 49
+      },
+      "known": {
+        "refusals": 5563
       }
     }
   ]

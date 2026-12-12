@@ -1,0 +1,6 @@
+# The published suites are kept byte for byte as their authors wrote them: some test line endings themselves
+# (csv-spectrum's *_crlf.csv), so the repository's LF rule must never touch them.
+* -text
+.gitattributes text eol=lf
+manifest.json text eol=lf
+README.md text eol=lf

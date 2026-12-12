@@ -11,7 +11,12 @@ The files every import route is tested against, and what importing each should b
 
 Then the test compares what came in (counts, and the review's lines on what it left out) with the file's `expect`.
 
-A suite of many small cases (`cases` in the manifest, such as html5lib's HTML fragments) is checked lighter: each case is read, planned and applied in memory, with checks 1 to 3, and the test compares how many there are and how many the reader refused with `expect`. A refusal is fine when the reader says why; a crash never is.
+A suite of many small cases (`cases` in the manifest) is checked lighter: each case is read, planned and applied in memory, with checks 1 to 3, and the test compares how many there are and how many were refused with `expect`. A refusal is fine when it says why; a crash never is. The cases come as html5lib's `.dat` blocks, read as a web page, or as a folder of files, each read by its `reader`:
+
+- **csv** and **json**: as a file of records, through the same read as Import, into a collection made for it with a text field for each column. Importing the file again with **Skip them** adds each record again, since only a slug column names an entry already there (`src/pipeline/record-import.ts`).
+- **feed**: as a feed source's sync, served from a local server so it goes through the sync's own fetch and decoding, with each picture standing in as a library image. A second sync of the same feed plans nothing.
+
+The records and feed checks are in `tests/unit/helpers/import-harness-sources.ts`. The test also checks that every csv-spectrum file reads as the suite's own JSON says it does.
 
 ## Suites and their licenses
 
@@ -27,11 +32,14 @@ This repository is Apache-2.0. A published suite whose license allows it is copi
 | [withastro/astro](https://github.com/withastro/astro) (`examples/blog/src/content`) | MIT | Copy |
 | [gohugoio/hugoBasicExample](https://github.com/gohugoio/hugoBasicExample) (`content`, at the last commit before the repository was emptied) | MIT | Copy |
 | [html5lib/html5lib-tests](https://github.com/html5lib/html5lib-tests) (`tree-construction`, at the last commit before those tests moved to WPT) | MIT | Copy |
+| [max-mapper/csv-spectrum](https://github.com/max-mapper/csv-spectrum) (`csvs`, `json`) | BSD-2-Clause, as its `package.json` says (it has no license file, so `NOTICE` records it) | Copy |
+| [nst/JSONTestSuite](https://github.com/nst/JSONTestSuite) (`test_parsing`) | MIT | Copy |
+| [kurtmckee/feedparser](https://github.com/kurtmckee/feedparser) (`tests/wellformed`, `tests/illformed`) | BSD-2-Clause | Copy |
 
-A copied suite keeps only the folder the corpus reads and its `LICENSE`, at the paths it has in its own repository, under `tests/import-corpus/<suite>/`. Prettier and oxlint leave the folder alone, so its files stay exactly as published.
+A copied suite keeps only the folders the corpus reads and its license, at the paths it has in its own repository, under `tests/import-corpus/<suite>/`. Prettier and oxlint leave the folder alone, so its files stay exactly as published.
 
 ## Adding a file
 
 1. Add it to `files`, with its `suite` and `sha256` if it is downloaded, its `reader`, and an empty `expect`.
 2. Run `npx vitest run --project slow tests/unit/import-corpus-slow.test.ts`, check that what it reports matches the file, and put that in `expect`.
-3. A file that shows a bug gets its own issue. Record it under `known` with the issue's number, so whoever fixes it knows which expectation changes.
+3. A file that shows a bug gets its own issue. Record it under `known` with the issue's number, so whoever fixes it knows which expectation changes. For a suite of cases, `known.refusals` names the bug behind some of its refusals.
