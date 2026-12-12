@@ -1,0 +1,13 @@
+{
+  "posts": [],
+  "meta": {
+    "pagination": {
+      "page": 2,
+      "limit": 2,
+      "pages": 2,
+      "total": 3,
+      "next": null,
+      "prev": 1
+    }
+  }
+}

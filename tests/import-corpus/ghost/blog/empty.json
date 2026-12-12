@@ -1,0 +1,52 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/ghost/api/content/posts/",
+        "query": {
+          "include": "tags,authors",
+          "formats": "html",
+          "filter": "visibility:public",
+          "limit": "100",
+          "key": "${secret:ghost-key}",
+          "page": "1"
+        },
+        "headers": {
+          "accept-version": "v5.0"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": "bodies/posts-1.json"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/ghost/api/content/posts/",
+        "query": {
+          "include": "tags,authors",
+          "formats": "html",
+          "filter": "visibility:public",
+          "limit": "100",
+          "key": "${secret:ghost-key}",
+          "page": "2"
+        },
+        "headers": {
+          "accept-version": "v5.0"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": "bodies/posts-2-empty.json"
+      }
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <id>tag:blog.example.com,2026:feed</id>
+  <title>Printworks Studio</title>
+  <link rel="self" href="https://blog.example.com/feed.xml"/>
+  <link rel="alternate" href="https://blog.example.com/"/>
+  <updated>2026-12-01T09:00:00Z</updated>
+  <entry>
+    <id>tag:blog.example.com,2026:post-3</id>
+    <title>What we learned from the market</title>
+    <link rel="alternate" href="https://blog.example.com/post-3/"/>
+    <published>2026-12-01T09:00:00Z</published>
+    <updated>2026-12-01T09:00:00Z</updated>
+    <author><name>Mara Lindqvist</name></author>
+    <summary>Notes from the stall.</summary>
+    <content type="html"><![CDATA[<p>A weekend stall taught us more than a year of surveys.</p>]]></content>
+  </entry>
+  <entry>
+    <id>tag:blog.example.com,2026:post-2</id>
+    <title>Autumn workshop dates</title>
+    <link rel="alternate" href="https://blog.example.com/post-2/"/>
+    <published>2026-11-16T09:00:00Z</published>
+    <updated>2026-11-16T09:00:00Z</updated>
+    <author><name>Mara Lindqvist</name></author>
+    <summary>Book a place.</summary>
+    <content type="html"><![CDATA[<p>Three Saturday workshops, each limited to twelve people.</p>]]></content>
+  </entry>
+  <entry>
+    <id>tag:blog.example.com,2026:post-1</id>
+    <title>Opening the new studio</title>
+    <link rel="alternate" href="https://blog.example.com/post-1/"/>
+    <published>2026-11-02T09:00:00Z</published>
+    <updated>2026-11-02T09:00:00Z</updated>
+    <author><name>Mara Lindqvist</name></author>
+    <summary>The studio is open.</summary>
+    <content type="html"><![CDATA[<p>We moved into the old printworks on Mill Street.</p>]]></content>
+  </entry>
+</feed>

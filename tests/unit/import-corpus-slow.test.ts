@@ -1,16 +1,19 @@
 /**
  * Every file of the import corpus (#5558), imported through the harness: each passes every check an import must, and
- * brings what its manifest entry says. Each suite of small cases is read case by case with the lighter checks. A suite
+ * brings what its manifest entry says. Each suite of small cases is read case by case with the lighter checks, and each
+ * connected source's recorded replies are synced from a replay of them with every fault and variant (#5606). A suite
  * kept out of the repository by its license is downloaded on the first run, so this file needs the network once.
  */
-import { afterAll, describe, expect, it } from 'vitest';
-import { CORPUS, corpusCases, corpusManifest, corpusPath, plantedFor } from './helpers/import-corpus';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { CORPUS, corpusCases, corpusManifest, corpusPath, plantedFor, REPLAY_VARIANTS } from './helpers/import-corpus';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readCsvTable } from '@shared/record-table';
 import { checkCase, importAndCheck } from './helpers/import-harness';
 import { checkRecords, checkWebflowCsv, feedChecker, type CaseOutcome } from './helpers/import-harness-sources';
 import { checkWebflowPaste } from './helpers/import-harness-paste';
+import { replayChecker, type ReplayChecker } from './helpers/import-harness-replay';
+import { REPLAY_FAULTS } from './helpers/import-replay';
 import { closeCannedWebs } from './safe-fetch-harness';
 
 const manifest = corpusManifest();
@@ -46,6 +49,25 @@ describe('the import corpus', () => {
         if ('refused' in r) refused.push(`${c.label}: ${r.refused}`);
       }
       expect({ cases: cases.length, refused: refused.length }, refused.slice(0, 20).join('\n')).toEqual(entry.expect);
+    });
+
+  for (const entry of manifest.replays)
+    describe(`the replies of ${entry.path}`, () => {
+      let checker: ReplayChecker;
+      beforeAll(async () => {
+        checker = await replayChecker(entry);
+      });
+      afterAll(() => checker?.close());
+
+      it('sync, plan nothing when synced again, and change only the entry of the one record that changed', () => checker.checkSyncs());
+
+      for (const fault of REPLAY_FAULTS)
+        it(`recover from a ${fault} on the last reply of a sync, or fail saying why and write nothing`, () => checker.checkFault(fault));
+
+      for (const variant of REPLAY_VARIANTS)
+        it.skipIf('skip' in entry.variants[variant])(`do what the manifest says with the ${variant} variant`, async () => {
+          expect(await checker.checkVariant(variant)).toBe(true);
+        });
     });
 
   it('reads csv-spectrum’s files as the suite says they read', () => {

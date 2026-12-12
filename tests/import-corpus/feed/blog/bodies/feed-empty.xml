@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <id>tag:blog.example.com,2026:feed</id>
+  <title>Printworks Studio</title>
+  <link rel="self" href="https://blog.example.com/feed.xml"/>
+  <link rel="alternate" href="https://blog.example.com/"/>
+  <updated>2026-12-05T09:00:00Z</updated>
+</feed>

@@ -1,0 +1,17 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/feed.xml"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/atom+xml; charset=utf-8"
+        },
+        "body": "bodies/feed-field-type.xml"
+      }
+    }
+  ]
+}

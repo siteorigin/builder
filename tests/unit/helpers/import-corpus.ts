@@ -87,11 +87,49 @@ export interface CorpusPlanted {
   values: string[];
 }
 
+/**
+ * What a sync of one of a replay's captures does to the project its baseline was synced into: refuses, saying something
+ * that holds `refused` (with `code`, when given), or lands, changing exactly the entries of these records (by their
+ * external IDs) in these ways and no other: `kept` are those it keeps although the source no longer has them.
+ */
+export type ReplayOutcome =
+  | { refused: string; code?: string }
+  | { created?: string[]; updated?: string[]; unpublished?: string[]; removed?: string[]; kept?: string[] };
+
+/**
+ * The failures a source shows in its own shape, each a capture of the set's: a page sent again (or a cursor that loops
+ * back), an empty page, a field whose type changed since the last sync, and a record deleted at the source.
+ */
+export const REPLAY_VARIANTS = ['repeat', 'empty', 'field-type', 'deleted'] as const;
+export type ReplayVariant = (typeof REPLAY_VARIANTS)[number];
+
+/**
+ * A connected source's recorded replies (#5606), synced through the app's own sync from a replay of them. Its folder,
+ * `tests/import-corpus/<adapter>/<set>/`, holds `baseline.json` (a sync of the source), `changed.json` (the same with one
+ * record changed), a capture for each variant, and the bodies they answer with (import-replay.ts).
+ */
+export interface CorpusReplay {
+  /** Its folder under `tests/import-corpus/`. */
+  path: string;
+  adapter: string;
+  /** The source's settings as an author saves them, each secret named (`{ "$secret": "<name>" }`), never its value. */
+  config: Record<string, unknown>;
+  mapping?: Record<string, unknown>;
+  removal?: 'unpublish' | 'remove' | 'keep';
+  /** The custom fields of the collection it syncs into, as `collection.create` takes them, for a mapping that fills them. */
+  fields?: Record<string, unknown>;
+  /** How many entries the baseline's sync makes, and the external ID of the one record `changed.json` changes. */
+  expect: { entries: number; changed: string };
+  /** Each variant's capture and what it does, or why the source has no such shape (a feed is one reply, never paged). */
+  variants: Record<ReplayVariant, { replies: string; expect: ReplayOutcome } | { skip: string }>;
+}
+
 export interface CorpusManifest {
   suites: Record<string, CorpusSuite>;
   planted: CorpusPlanted;
   files: CorpusFile[];
   cases: CorpusCases[];
+  replays: CorpusReplay[];
 }
 
 export const corpusManifest = (): CorpusManifest => JSON.parse(readFileSync(MANIFEST, 'utf8')) as CorpusManifest;

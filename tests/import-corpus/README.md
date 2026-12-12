@@ -25,6 +25,41 @@ Their mutants in the fuzzer go to the same readers: a Webflow export's to Import
 
 The records, feed and Webflow CSV checks are in `tests/unit/helpers/import-harness-sources.ts`, and the paste's in `tests/unit/helpers/import-harness-paste.ts`. The test also checks that every csv-spectrum file reads as the suite's own JSON says it does.
 
+## Connected sources
+
+A connected source (a feed, Ghost, WordPress, Notion, a CMS) is tested from its recorded replies (`replays` in the manifest, #5606). Each set is a folder, `<adapter>/<set>/`, that a local replay serves (`tests/unit/helpers/import-replay.ts`), and the app's own sync reads it through the adapter, its paging and its checks, its pictures included, so no test calls a live service. The harness (`tests/unit/helpers/import-harness-replay.ts`) syncs it into a new project and checks:
+
+1. The sync ends with records, or fails saying why: never the bare "could not be read", never a crash.
+2. It finishes within a time limit, and what it writes adds no diagnostic that blocks saving and lands in one batch.
+3. Syncing the same replies again, asked again with the hashes the project saved, plans nothing and fetches no picture again.
+4. Syncing `changed.json`, where one record changed, changes that record's entry, what the website shows of it included, and no other, in one operation.
+5. With each fault the replay adds to the last request a sync of `changed.json` makes (a 429 with `Retry-After`, a 500, a reply that never comes, a body cut off part way), the sync asks again and recovers as in check 4, or fails saying why. The fault goes to the last page of records, never to a picture: put the changed record on an earlier page, so a fault there would show a half-written sync.
+6. Each variant does what its `expect` says.
+
+A sync that fails leaves the project exactly as it was. A capture holds every request its sync makes, pictures included: a sync fetches a record's pictures only when the record is new or changed, so `changed.json` holds the changed record's pictures and no other. Each sync must finish well within the harness's time limit, and a set's unit cases within the unit suite's 30 seconds a test, so keep a paced source's capture (Notion waits 340 ms between requests) to a few requests. `tests/unit/import-corpus-replay.test.ts` runs checks 1 to 4 and the cut-off body for every set, and the slow suite runs every fault and variant.
+
+A set holds a capture file for each sync, `baseline.json` and `changed.json` always, and the bodies they answer with, each a file beside them. A capture lists the requests the sync made, in order, with what each was answered:
+
+```json
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/ghost/api/content/posts/",
+        "query": { "page": "1", "limit": "100", "key": "${secret:ghost-key}" },
+        "headers": { "accept-version": "v5.0" }
+      },
+      "response": { "status": 200, "headers": { "content-type": "application/json" }, "body": "bodies/posts-1.json" }
+    }
+  ]
+}
+```
+
+A request is matched by its method, its path as sent, its query (in any order; a repeated parameter as a list, in the order sent) and, for a POST, its JSON body (keys in any order). It may also name its `origin` (`https://www.example.com`), for a source read from more than one host, and the `headers` that decide its reply (`accept-version`, `notion-version`), which a request must then send as given. The same request asked more than once is answered by its exchanges in the order they are listed, then by the last again. A secret is never in a capture: wherever a request or a reply holds one (Ghost's `key`, Notion's `authorization`, a link that echoes it), the capture writes `${secret:<name>}`, by the name the source's settings give it. The test signs in with a stand-in made from each name, and the replay fills each placeholder in with it: a request is matched as sent against the capture filled in, and answered with it in the placeholder's place. A response keeps the headers a reader reads (`content-type`, `x-wp-totalpages`, `location`), never its framing or compression (`content-length`, `transfer-encoding`, `content-encoding`), which the replay leaves out if a capture has them, and its body as the bytes a reader is given, a picture's included. A request no exchange matches fails the case, as a missing reply, never as a refusal.
+
+The manifest entry names the set's `path`, `adapter`, the source's `config` (each secret as `{ "$secret": "<name>" }`, its address as the service's own), and optionally its `mapping`, its `removal`, and the custom `fields` of the collection it syncs into, for a mapping that fills them. `expect` gives how many entries the baseline makes and the external ID of the record `changed.json` changes. `variants` gives, for each of `repeat` (a page sent again, or a cursor that loops back), `empty` (an empty page), `field-type` (a field whose type changed since the last sync) and `deleted` (a record deleted at the source), the capture that shows it in the source's own shape and what syncing it after the baseline does: `{ "refused": "<words its reason holds>", "code": "<its code>" }`, or the external IDs it changes by how (`created`, `updated`, `unpublished`, `removed`, and `kept` for one it keeps although the source no longer has it; `{}` changes nothing). A source that has no such shape says why instead: `{ "skip": "<why>" }`. Adding a source's replies is a manifest entry and its folder, never a new checker.
+
 ## Fuzzing
 
 `tests/unit/import-fuzz-slow.test.ts` imports every seed of the corpus again, changed by the seeded mutator in `tests/unit/helpers/import-mutator.ts`: cut short, bytes flipped or spliced in, re-encoded as Latin-1 or UTF-16, a stray BOM, nesting broken, a post or row repeated with its ID, a field oversized, elements nested thousands deep. Each whole file gets six mutants and each case of a suite one. It also builds a website's ZIP file, a WordPress export in a ZIP file, a Duplicator backup and DupArchive, an All-in-One WP Migration backup and a database dump, and imports a dozen mutants of each through `identifyImport` and the reader it picks (`tests/unit/helpers/import-harness-files.ts`), the ZIP files rebuilt with a damaged central directory, hostile or colliding names, links, high-ratio members or sizes that lie.
