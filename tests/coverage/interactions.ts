@@ -2718,7 +2718,7 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
-    id: 'styles.ownSchemes',
+    id: 'styles.own-schemes',
     area: 'styles',
     intent: 'Keep my colors as a color scheme of my own beside the theme’s style variations, and choose it again later',
     start: 'A site with its colors changed, Site styles open on Basics',
