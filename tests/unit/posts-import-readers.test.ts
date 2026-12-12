@@ -196,6 +196,7 @@ describe('the HTML reader', () => {
     expect(plain('<table><tr><td><svg><foreignObject><span></td></tr></table><p>Keep</p>')).toBe('Keep');
     expect(plain('<template><svg><p><title><![CDATA[></title></template><p>Keep</p>')).toBe('Keep');
     expect(plain('<template><svg></p><![CDATA[></template><p>Keep</p>')).toBe('Keep');
+    expect(plain('<button><template><svg></p><![CDATA[></template></button><p>Keep</p>')).toBe('Keep');
     expect(plain('<template><svg><foreignObject><svg><p></template><p>Keep</p>')).toBe('Keep');
     // A drawing's style is markup, not text; a page's element inside a drawing never closes at once; a template there
     // keeps even the drawing's end tag in it; a head left open ends at the body; a title's text is text.

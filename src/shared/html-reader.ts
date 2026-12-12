@@ -768,6 +768,13 @@ function parseHtml(
           inner.length = at;
           continue;
         }
+        // In a drawing, `</p>` and `</br>` break out of it as their start tags do (below).
+        const breaks = (tag === 'p' || tag === 'br') && drawnAt(dropping);
+        const keep = breaks ? pageDepth(dropping) : -1;
+        if (keep >= 0) {
+          inner.length = keep;
+          continue;
+        }
         const apart = templated(dropping);
         // Nothing in a template open inside it ends it, its own end tag included.
         if (apart && dropping.tag !== 'template') continue;
@@ -775,16 +782,8 @@ function parseHtml(
           endDrop();
           continue;
         }
-        // In a drawing, `</p>` and `</br>` break out of it as their start tags do (below).
-        if ((tag === 'p' || tag === 'br') && drawnAt(dropping)) {
-          const keep = pageDepth(dropping);
-          if (keep >= 0) {
-            inner.length = keep;
-            continue;
-          }
-        }
         // A stray end tag is nothing; one of an element around it ends it too, and is read as any other.
-        else if (apart || indexOfOpen([tag]) < 0) continue;
+        if (!breaks && (apart || indexOfOpen([tag]) < 0)) continue;
         endDrop();
       }
       if (tag === 'br') add({ tag: 'br', attrs: {}, children: [] });
