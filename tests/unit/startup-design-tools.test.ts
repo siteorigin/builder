@@ -91,17 +91,20 @@ function searchAll(inventory: DesignInventory, args: Record<string, unknown>): {
 describe('search_designs', () => {
   const fresh = inventoryOf('fresh');
 
-  it('finds every design on offer, installed first, read on through its pages with nothing twice and none missed', () => {
+  it('finds every design on offer in the gallery’s order, read on through its pages with nothing twice and none missed', () => {
     const { designs, total, pages } = searchAll(fresh, { limit: 12 });
     expect(total).toBe(3 + GALLERY_CATALOGUE_KITS);
     expect(designs).toHaveLength(total);
     expect(new Set(keys(designs)).size).toBe(total);
     expect(pages).toBeGreaterThan(1);
-    // Foundation's default kit leads; the development fixture is never a design, nor the retired Gallery.
-    expect(keys(designs.slice(0, 3))).toEqual(['foundation/business', 'foundation/studio', 'foundation/journal']);
+    // The catalogue's featured designs lead, as in the gallery (#5566); Foundation, installed but not listed by the
+    // catalogue, follows its themes, its default kit first. The development fixture is never a design, nor the retired
+    // Gallery.
+    expect(keys(designs.slice(0, 3))).toEqual(['atlas/conference', 'harbor/restaurant', 'quill/magazine']);
+    expect(keys(designs.slice(-3))).toEqual(['foundation/business', 'foundation/studio', 'foundation/journal']);
     expect(designs.some((d) => d.themeId === 'foundation-alt' || d.kitId === 'gallery')).toBe(false);
-    expect(designs[0]).toMatchObject({ availability: 'installed', theme: 'Foundation', kit: 'Business', siteTypes: ['business'] });
-    expect(new Set(designs.slice(3).map((d) => d.availability))).toEqual(new Set(['download']));
+    expect(designs.at(-3)).toMatchObject({ availability: 'installed', theme: 'Foundation', kit: 'Business', siteTypes: ['business'] });
+    expect(new Set(designs.slice(0, -3).map((d) => d.availability))).toEqual(new Set(['download']));
     // A page of up to twelve takes as many as its budget holds: more than the six a search gives by default.
     const page = ok(call(fresh, 'search_designs', { limit: 12 }));
     expect(page.designs.length).toBeGreaterThan(6);
@@ -111,13 +114,14 @@ describe('search_designs', () => {
 
   it('narrows by the kind of site, across installed and catalogue themes', () => {
     const { designs } = searchAll(fresh, { siteType: 'publication' });
+    // A filter keeps the gallery's order, as the gallery's own does: featured first, then the catalogue's.
     expect(keys(designs)).toEqual([
-      'foundation/journal',
-      'meadow/journal',
       'quill/magazine',
+      'meadow/journal',
       'quill/newsletter',
       'quill/podcast',
-      'tidal/travel-blog'
+      'tidal/travel-blog',
+      'foundation/journal'
     ]);
     expect(designs.every((d) => d.siteTypes.includes('publication'))).toBe(true);
     // A design for several kinds of site lists them all.
@@ -493,6 +497,81 @@ describe('read_design', () => {
   });
 });
 
+describe('search_designs and the catalogue’s ratings (#5566)', () => {
+  /** A fresh inventory whose catalogue rates its themes as `ratings` says, and lists installed Foundation when it rates it. */
+  const ratedInventory = (ratings: Record<string, number>) => {
+    const view = catalogueView('fresh');
+    const themes = view.themes.map((t) => (t.id in ratings ? { ...t, rating: ratings[t.id] } : t));
+    // The catalogue lists the theme installed too, by its ID: an older release of it, say, with the catalogue's rating.
+    if ('foundation' in ratings) themes.push({ ...themes[0], id: 'foundation', name: 'Foundation', rating: ratings.foundation });
+    return designInventory({ ...view, themes }, [foundation, foundationAlt]);
+  };
+  const at = (list: string[], key: string) => {
+    expect(list).toContain(key);
+    return list.indexOf(key);
+  };
+
+  it('carries the rating to the inventory, an installed theme’s too, at full precision', () => {
+    const inventory = ratedInventory({ tidal: 8.92, lumen: 8.91, foundation: 7.123456789 });
+    const rating = (id: string) => inventory.themes.find((t) => t.id === id)?.rating;
+    expect([rating('tidal'), rating('lumen'), rating('foundation'), rating('harbor')]).toEqual([8.92, 8.91, 7.123456789, undefined]);
+    expect(inventory.themes.find((t) => t.id === 'foundation')).toMatchObject({ availability: 'installed', listed: 8 });
+  });
+
+  it('puts the higher rated of designs that match as well as each other first, before it takes a page', () => {
+    const query = { query: 'journal' };
+    const meadowFirst = keys(searchAll(ratedInventory({ meadow: 8.92, foundation: 8.91 }), query).designs);
+    const foundationFirst = keys(searchAll(ratedInventory({ meadow: 8.91, foundation: 8.92 }), query).designs);
+    expect(at(meadowFirst, 'meadow/journal')).toBeLessThan(at(meadowFirst, 'foundation/journal'));
+    expect(at(foundationFirst, 'foundation/journal')).toBeLessThan(at(foundationFirst, 'meadow/journal'));
+    // A page of one is the highest rated; the next page reads on from it.
+    const inventory = ratedInventory({ meadow: 8.91, foundation: 8.92 });
+    const first = ok(call(inventory, 'search_designs', { ...query, limit: 1 }));
+    expect(keys(first.designs)).toEqual([foundationFirst[0]]);
+    expect(keys(ok(call(inventory, 'search_designs', { ...query, limit: 1, offset: first.nextOffset })).designs)).toEqual([
+      foundationFirst[1]
+    ]);
+  });
+
+  it('never lets a rating lift a weaker match, or a design for another kind of site', () => {
+    const inventory = ratedInventory({ tidal: 10, harbor: 9.9, lumen: 0.1 });
+    expect(keys(ok(call(inventory, 'search_designs', { query: 'coffee roaster' })).designs)).toEqual(['lumen/coffee']);
+    expect(keys(ok(call(inventory, 'search_designs', { query: 'a modern website for my bakery' })).designs)).toEqual(['harbor/bakery']);
+    const shops = keys(searchAll(inventory, { siteType: 'shop' }).designs);
+    expect(shops.some((k) => k.startsWith('tidal/'))).toBe(false);
+  });
+
+  it('browses with the featured designs first, and searches with the ratings first among equal matches', () => {
+    const inventory = ratedInventory({ tidal: 9 });
+    // A filter alone: Quill's Magazine is featured, and leads as in the gallery.
+    expect(keys(searchAll(inventory, { siteType: 'publication' }).designs)[0]).toBe('quill/magazine');
+    // The same designs searched for by a word every one of them has: Tidal, rated, leads them; the unrated keep the
+    // catalogue's order, and the theme it doesn't list follows.
+    const found = keys(searchAll(inventory, { siteType: 'publication', query: 'publication' }).designs);
+    expect(found).toEqual([
+      'tidal/travel-blog',
+      'meadow/journal',
+      'quill/magazine',
+      'quill/newsletter',
+      'quill/podcast',
+      'foundation/journal'
+    ]);
+  });
+
+  it('keeps every unrated theme’s designs on offer, and never says a rating', () => {
+    const inventory = ratedInventory({ tidal: 8.92, lumen: 8.91, foundation: 7.5 });
+    const { designs, total } = searchAll(inventory, {});
+    expect(total).toBe(3 + GALLERY_CATALOGUE_KITS);
+    expect(new Set(designs.map((d) => d.themeId))).toEqual(new Set(inventory.themes.map((t) => t.id)));
+    const said = JSON.stringify([
+      designs,
+      ok(call(inventory, 'read_design', { themeId: 'tidal', kitId: 'tours' })),
+      ok(call(inventory, 'recommend_designs', { designs: [{ themeId: 'tidal', kitId: 'tours', rationale: 'Trips.' }] }))
+    ]);
+    expect(said).not.toMatch(/rating|8\.92|8\.91|7\.5\b/);
+  });
+});
+
 describe('the catalogue out of reach', () => {
   it('searches a saved copy’s designs beside the installed ones, which can’t be downloaded until the catalogue is reached', () => {
     const stale = inventoryOf('stale');
@@ -500,12 +579,12 @@ describe('the catalogue out of reach', () => {
     expect(r.catalogue).toMatchObject({ state: 'stale', canDownload: false });
     expect(r.catalogue.note).toMatch(/last checked/);
     expect(r.designs.map((d: any) => d.availability)).toEqual([
-      'installed',
       'saved-only',
       'saved-only',
       'saved-only',
       'saved-only',
-      'saved-only'
+      'saved-only',
+      'installed'
     ]);
     const [design] = ok(
       call(stale, 'recommend_designs', { designs: [{ themeId: 'quill', kitId: 'magazine', rationale: 'Long reads.' }] })

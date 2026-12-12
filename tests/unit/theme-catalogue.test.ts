@@ -291,6 +291,32 @@ describe('checking the catalogue', () => {
     expect(store.record).toMatchObject({ seen: { sequence: 6 }, copy: { etag: '"v2"' } });
   });
 
+  it('takes a newer index that changes only a theme’s rating, at full precision, and keeps it in the saved copy (#5566)', async () => {
+    const rated = (sequence: number, rating?: number) => {
+      const i = index({ sequence });
+      if (rating !== undefined) i.themes[0].rating = rating;
+      return i;
+    };
+    const { net, published } = await publish(rated(5, 8.91));
+    const { service, store } = catalogue({ fetch: net.fetch });
+    await service.check();
+    expect((await service.view()).themes[0].rating).toBe(8.91);
+    // The same releases, a new rating: no new .sopack, only a new index.
+    Object.assign(published, { file: signed(rated(6, 8.92)), etag: '"v2"' });
+    await service.check();
+    const view = await service.view();
+    expect(view).toMatchObject({ state: 'fresh', index: { sequence: 6 } });
+    expect(view.themes[0].rating).toBe(8.92);
+    expect(view.themes[0].releases.map((r) => r.version)).toEqual(['1.1.0', '1.0.0']);
+    // A launch that reads the saved copy reads the same rating.
+    const later = catalogue({ fetch: testNetwork().fetch, store: memoryCatalogueStore(store.record!) });
+    expect((await later.service.view()).themes[0].rating).toBe(8.92);
+    // An index that stops rating it says nothing of a rating.
+    Object.assign(published, { file: signed(rated(7)), etag: '"v3"' });
+    await service.check();
+    expect((await service.view()).themes[0]).not.toHaveProperty('rating');
+  });
+
   it('shows the saved copy at an offline launch, as stale once the check fails', async () => {
     const saved = await savedAfter(index(), '"v1"', new Date(NOW.getTime() - 2 * CATALOGUE_CHECK_INTERVAL_MS).toISOString());
     const offline = testNetwork();
@@ -395,7 +421,7 @@ describe('checking the catalogue', () => {
     expect(view.revoked).toEqual(withdrawn);
     expect(store.record).toMatchObject({ seen: { sequence: 6, revoked: [digestOf('9')] } });
     // Saved, it is expired at the next launch too, and its history still holds the next index to it.
-    const next = catalogue({ fetch: testNetwork().fetch, store: memoryCatalogueStore(store.record) });
+    const next = catalogue({ fetch: testNetwork().fetch, store: memoryCatalogueStore(store.record!) });
     expect(await next.service.view()).toMatchObject({ state: 'expired', index: { sequence: 6 }, revoked: withdrawn });
   });
 

@@ -73,8 +73,7 @@ export function compareDesigns(
 ): number {
   const last = Number.MAX_SAFE_INTEGER;
   if (byFeatured) {
-    const featured =
-      (ranks.featured.get(designKey(a.theme, a.kit)) ?? last) - (ranks.featured.get(designKey(b.theme, b.kit)) ?? last);
+    const featured = (ranks.featured.get(designKey(a.theme, a.kit)) ?? last) - (ranks.featured.get(designKey(b.theme, b.kit)) ?? last);
     if (featured) return featured;
   }
   if (rated) {

@@ -10,7 +10,14 @@ import { getTheme } from '@catalogue/index';
 import { PACK_FORMAT } from '@catalogue/pack';
 import { catalogueEntries, type ThemeCatalogueEntry } from '@catalogue/theme-catalogue';
 import type { ProjectThemeChoice } from '@catalogue/theme-choices';
-import { designKey, designThemes, galleryDesigns, type Design } from '../../src/renderer/src/lib/design-gallery';
+import {
+  designKey,
+  designThemes,
+  filterGallery,
+  galleryDesigns,
+  rankGallery,
+  type Design
+} from '../../src/renderer/src/lib/design-gallery';
 import {
   designDebut,
   designDiscovery,
@@ -147,6 +154,53 @@ describe('the order of the Themes view (#5149)', () => {
     expect(newDesignKeys(foundationKits, d, new Set(), NOW.getTime()).has(designKey('foundation', kit))).toBe(false);
     const featuredIt = designDiscovery({ themes: [listed], featured: [{ theme: 'foundation', kit }] });
     expect(newDesignKeys(foundationKits, featuredIt, new Set(), NOW.getTime()).has(designKey('foundation', kit))).toBe(true);
+  });
+});
+
+describe('the order of the Themes view by the catalogue’s ratings (#5566)', () => {
+  const { view, designs, discovery } = catalogue();
+  /** The catalogue as signed, its themes rated as `ratings` says (by ID) and the rest unrated. */
+  const rated = (ratings: Record<string, number>) =>
+    designDiscovery({ ...view, themes: view.themes.map((t) => (t.id in ratings ? { ...t, rating: ratings[t.id] } : t)) });
+  const ratings = { tidal: 8.92, lumen: 8.91, juniper: 8.91, quill: 0 };
+  const byTheme = (list: readonly Design[]) => [...new Set(list.map((d) => d.theme.id))];
+  const typeLabel = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
+  it('keeps the featured designs first, then puts the higher rated themes before the unrated, each in the index order on a tie', () => {
+    const plain = sortDesigns(designs, 'featured', discovery);
+    const sorted = sortDesigns(designs, 'featured', rated(ratings));
+    expect(keys(sorted.slice(0, 6))).toEqual(keys(plain.slice(0, 6)));
+    // 8.92 before 8.91; Lumen and Juniper rated alike keep the index's order; 0 is a rating; then the unrated in the
+    // index's order, and Foundation, which the catalogue doesn't list, last: every design still there.
+    expect(byTheme(sorted.slice(6))).toEqual(['tidal', 'lumen', 'juniper', 'quill', 'harbor', 'meadow', 'atlas', 'cinder', 'foundation']);
+    expect(sorted).toHaveLength(designs.length);
+    // A theme's kits keep their own order.
+    expect(keys(sorted.filter((d) => d.theme.id === 'lumen'))).toEqual(keys(designs.filter((d) => d.theme.id === 'lumen')));
+  });
+
+  it('leaves Name and Newest as they were', () => {
+    for (const sort of ['name', 'newest'] as const)
+      expect(keys(sortDesigns(designs, sort, rated(ratings))), sort).toEqual(keys(sortDesigns(designs, sort, discovery)));
+  });
+
+  it('follows a catalogue that changes only its ratings', () => {
+    const first = byTheme(sortDesigns(designs, 'featured', rated({ tidal: 8.92, lumen: 8.91 })).slice(6));
+    const then = byTheme(sortDesigns(designs, 'featured', rated({ tidal: 8.91, lumen: 8.92 })).slice(6));
+    expect(first.slice(0, 2)).toEqual(['tidal', 'lumen']);
+    expect(then.slice(0, 2)).toEqual(['lumen', 'tidal']);
+  });
+
+  it('ranks a search by how well each design matches, the higher rated first only among equal matches', () => {
+    // As the gallery's Featured order searches (design-gallery-sort.ts): sorted as a search, then ranked.
+    const search = (query: string, d: ReturnType<typeof rated>) =>
+      keys(rankGallery(sortDesigns(filterGallery(designs, { query, typeLabel }), 'featured', d, { search: true }), query, typeLabel));
+    // Named for it: Cinder's Workshop and Lumen's Bookshop. Lumen rated above Cinder leads; Harbor, rated highest, has
+    // only a Bakery for shops, which a kind of site finds and its name doesn't, so it never passes either.
+    const found = search('shop', rated({ harbor: 9.9, lumen: 8.91, cinder: 2 }));
+    expect(found.slice(0, 2)).toEqual(['lumen/bookshop', 'cinder/workshop']);
+    expect(found.indexOf('harbor/bakery')).toBeGreaterThan(1);
+    // Unrated, the index's order settles it: Cinder first.
+    expect(search('shop', discovery).slice(0, 2)).toEqual(['cinder/workshop', 'lumen/bookshop']);
   });
 });
 

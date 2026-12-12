@@ -316,9 +316,7 @@ export function designInventory(
   const themes = choices
     .flatMap((choice): InventoryTheme[] => {
       if (choice.kind === 'available')
-        return [
-          catalogueTheme(choice.theme, listed.get(choice.theme.id)?.at, choice.release, canDownload ? 'download' : 'saved-only')
-        ];
+        return [catalogueTheme(choice.theme, listed.get(choice.theme.id)?.at, choice.release, canDownload ? 'download' : 'saved-only')];
       return [installedTheme(choice.theme, listed.get(choice.theme.id), options.refused?.get(choice.theme.id) ?? none)];
     })
     .filter((t) => t.kits.length > 0);

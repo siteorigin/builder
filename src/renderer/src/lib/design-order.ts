@@ -121,7 +121,8 @@ export function sortDesigns(
   const featured = (a: Design, b: Design) =>
     compareDesigns(discovery, pair(a), pair(b), { featured: !search }) || at.get(a.key)! - at.get(b.key)!;
   // Ties of an order chosen by hand: the featured and index order, as they always were, never a rating.
-  const settled = (a: Design, b: Design) => compareDesigns(discovery, pair(a), pair(b), { rated: false }) || at.get(a.key)! - at.get(b.key)!;
+  const settled = (a: Design, b: Design) =>
+    compareDesigns(discovery, pair(a), pair(b), { rated: false }) || at.get(a.key)! - at.get(b.key)!;
   const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
   const order =
     sort === 'newest'
