@@ -278,8 +278,7 @@
       box-shadow 140ms,
       transform 140ms;
   }
-  /* A card is its picture: the soft hairline and, under the pointer, the lift (tokens.css, Cards), its edge firmed to
-     the control edge; its picture and words are left as they are. */
+  /* Under the pointer the card lifts and its edge firms (tokens.css, Cards). Keep the page unobscured as it scrolls. */
   .design-card:hover:not(:disabled) {
     box-shadow:
       0 0 0 1px var(--border-control),

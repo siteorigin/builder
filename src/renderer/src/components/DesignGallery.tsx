@@ -19,6 +19,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ButtonHTMLAttributes,
   type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
@@ -113,7 +114,8 @@ export function DesignPicture({
   open,
   anyStyle,
   nameStyle = !anyStyle,
-  stylePreview
+  stylePreview,
+  flick
 }: {
   theme: DesignTheme;
   starter: StarterId;
@@ -137,6 +139,8 @@ export function DesignPicture({
    * blank mark.
    */
   stylePreview?: boolean;
+  /** A design card previews the rest of the pictured page while hovered. */
+  flick?: boolean;
 }) {
   const kit = theme.kits.find((k) => k.id === starter);
   if (stylePreview && kit && !hasCovers(kit.coversIn(variation))) {
@@ -155,6 +159,7 @@ export function DesignPicture({
         themeId={theme.id}
         variation={variation}
         covers={kit?.coversIn(variation) ?? []}
+        flick={flick}
         nameStyle={nameStyle}
         // A card's picture is the card (tokens.css): a kit with no cover is drawn as its Home alone, edge to edge.
         homeOnly={anyStyle}
@@ -183,7 +188,40 @@ export function DesignPicture({
     }
   }
   if (!hasCovers(covers)) return none;
-  return <KitCoverCard className="starter-art cover" pages={covers} variation={named} fallback={none} open={open} />;
+  return <KitCoverCard className="starter-art cover" pages={covers} variation={named} fallback={none} open={open} flick={flick} />;
+}
+
+/** Every button that previews a design is one hover target, including its caption. A tap opens the preview directly. */
+export function DesignCard({
+  theme,
+  starter,
+  variation,
+  children,
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & { theme: DesignTheme; starter: StarterId; variation?: string }) {
+  const [hovered, setHovered] = useState(false);
+  useEffect(() => {
+    if (!hovered) return;
+    const motion = matchMedia('(prefers-reduced-motion: reduce)');
+    const stop = () => setHovered(false);
+    motion.addEventListener('change', stop);
+    return () => motion.removeEventListener('change', stop);
+  }, [hovered]);
+  return (
+    <button
+      {...props}
+      type="button"
+      onPointerEnter={(e) => {
+        if (props.disabled || e.pointerType === 'touch' || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        setHovered(true);
+      }}
+      onPointerLeave={() => setHovered(false)}
+      onPointerCancel={() => setHovered(false)}
+    >
+      <DesignPicture theme={theme} starter={starter} variation={variation} anyStyle flick={hovered && !props.disabled} />
+      {children}
+    </button>
+  );
 }
 
 /**
@@ -813,8 +851,10 @@ export function DesignGallery({
         <ul className="design-grid" id={`${uid}-designs`} aria-label="Designs" data-layout={controls.layout}>
           {found.map((d, i) => (
             <li key={d.key}>
-              <button
-                type="button"
+              <DesignCard
+                theme={d.theme}
+                starter={d.kit.id}
+                variation={d.kit.variation}
                 className="design-card"
                 data-design={d.key}
                 aria-labelledby={`${uid}-${i}-name`}
@@ -833,7 +873,6 @@ export function DesignGallery({
                   if (e.repeat && e.key === 'Enter') e.preventDefault();
                 }}
               >
-                <DesignPicture theme={d.theme} starter={d.kit.id} variation={d.kit.variation} anyStyle />
                 {marks.fresh && fresh?.has(d.key) && <CoverNew id={`${uid}-${i}-new`} />}
                 <span className="design-copy">
                   {/* What a click does, beside the name, as Home's cards say it: a card opens a preview, it makes nothing. */}
@@ -852,7 +891,7 @@ export function DesignGallery({
                   )}
                   {showcase && <DesignStyles design={d} id={`${uid}-${i}-styles`} />}
                 </span>
-              </button>
+              </DesignCard>
             </li>
           ))}
         </ul>
@@ -1350,21 +1389,17 @@ export function DesignPreview({
               ? (shownVariation(theme, other, '')?.name ?? `${theme.name} default`)
               : null;
           return (
-            <button
+            <DesignCard
               key={o.id}
-              type="button"
+              theme={theme}
+              starter={o.id}
+              // In the style chosen for this design, else each in its own.
+              variation={variation || other?.variation}
               className="np-more-card"
               aria-labelledby={`${uid}-more-${i}`}
               aria-describedby={fallback ? `${uid}-more-${i}-style` : undefined}
               onClick={() => onStarter(o.id)}
             >
-              <DesignPicture
-                theme={theme}
-                starter={o.id}
-                // In the style chosen for this design, else each in its own.
-                variation={variation || theme.kits.find((k) => k.id === o.id)?.variation}
-                anyStyle
-              />
               <span className="np-more-name" id={`${uid}-more-${i}`}>
                 {o.name}
               </span>
@@ -1373,7 +1408,7 @@ export function DesignPreview({
                   Pictured in {fallback}
                 </span>
               )}
-            </button>
+            </DesignCard>
           );
         })}
       </div>
