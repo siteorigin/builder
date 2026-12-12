@@ -239,6 +239,8 @@ export function mapFrameSvelte(instrument = false): string {
 	.so-map__frame {
 		position: relative;
 		box-sizing: border-box;
+		/* Its own size, never one the box around it squeezes it to. */
+		flex: none;
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		grid-template-rows: minmax(0, 1fr);
@@ -351,14 +353,15 @@ export function mapFrameSvelte(instrument = false): string {
 	/* Printed, a button nobody pressed has nothing to do: only the place's name is left of it, as tall as its words,
 	   over the address. The directions link prints where it leads. A map the visitor showed keeps its frame. */
 	@media print {
-		.so-map__frame:has(> .so-map__show) {
+		/* Doubled, to outweigh a placement's important size on the frame, which repeats its class three times. */
+		.so-map__frame.so-map__frame:has(> .so-map__show) {
 			aspect-ratio: auto !important;
 			height: auto !important;
 			min-height: 0 !important;
 			border: 0;
 			background: none;
 		}
-		.so-map__frame:has(> .so-map__show)::before {
+		.so-map__frame.so-map__frame:has(> .so-map__show)::before {
 			content: none;
 		}
 		.so-map__frame > .so-map__show {

@@ -273,63 +273,101 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
   });
 
   it('sizes the map and embed frames by the frame’s own class, before and after they load, else as the placement chose (#5626)', async () => {
-    // A theme's rule on the class it passes (two classes, as its scoped styles weigh), and a placement's override
-    // (the class three times, important, as the site stylesheet writes a code part's).
-    const CSS = `#app { width: var(--w); }
-      .t-ratio.t-ratio { aspect-ratio: 3 / 1; }
+    // A theme's rules on the class it passes (two classes, as its scoped styles weigh), and a placement's override (the
+    // class three times, important, as the site stylesheet writes a code part's), loaded after the helpers' own styles.
+    const CSS = `.t-ratio.t-ratio { aspect-ratio: 3 / 1; }
       .t-height.t-height.t-height { height: 300px !important; }
-      .t-outer.t-outer { outline: 1px solid red; }`;
+      .t-short.t-short { height: 60px; }
+      .t-outer.t-outer { outline: 1px solid red; }
+      .t-squeeze.t-squeeze { height: 100px; overflow: hidden; }`;
     const at = (width: number) =>
-      `document.documentElement.style.setProperty('--w', '${width}px'); document.head.insertAdjacentHTML('beforeend', ${JSON.stringify(`<style>${CSS}</style>`)});`;
-    const cases: Array<{ props: Record<string, unknown>; width: number; height: number; dev?: boolean }> = [
+      `document.head.insertAdjacentHTML('beforeend', ${JSON.stringify(`<style>#app { width: ${width}px; }</style>`)});`;
+    const MAP_480 = (478 * 10) / 16 + 2;
+    const cases: Array<{ props: Record<string, unknown>; width: number; height: number; fallback?: number; dev?: boolean }> = [
       // Nothing on the frame: the map's 16:10 over its content width, never under 220px, and the embed's own size.
-      { props: { kind: 'map', ...PLACE }, width: 480, height: (478 * 10) / 16 + 2 },
+      { props: { kind: 'map', ...PLACE }, width: 480, height: MAP_480 },
       { props: { kind: 'map', ...PLACE }, width: 240, height: 222 },
       { props: { kind: 'embed', url: BOOKING }, width: 480, height: 270 },
       { props: { kind: 'embed', url: BOOKING, size: '4:3' }, width: 480, height: 360 },
       { props: { kind: 'embed', url: BOOKING, size: 'fixed', height: 650 }, width: 480, height: 650 },
       { props: { kind: 'embed', url: BOOKING, size: '16:9' }, width: 120, height: 100 },
+      // A class that sizes nothing leaves the helper's size, and a short outer box never squeezes the frame.
+      { props: { kind: 'map', ...PLACE, frameClass: 't-outer' }, width: 480, height: MAP_480, fallback: MAP_480 },
+      { props: { kind: 'embed', url: BOOKING, size: 'fixed', height: 650, frameClass: 't-outer' }, width: 480, height: 650, fallback: 650 },
+      { props: { kind: 'map', ...PLACE, class: 't-squeeze' }, width: 480, height: MAP_480 },
+      { props: { kind: 'embed', url: BOOKING, size: 'fixed', height: 650, class: 't-squeeze' }, width: 480, height: 650 },
       // A shape or height on the frame wins over the helper's, under its floors too.
-      { props: { kind: 'map', ...PLACE, frameClass: 't-ratio', class: 't-outer' }, width: 480, height: 160 },
-      { props: { kind: 'map', ...PLACE, frameClass: 't-ratio' }, width: 240, height: 80 },
-      { props: { kind: 'map', ...PLACE, frameClass: 't-height' }, width: 240, height: 300 },
-      { props: { kind: 'embed', url: BOOKING, size: 'fixed', height: 650, frameClass: 't-ratio' }, width: 240, height: 80 },
-      { props: { kind: 'embed', url: BOOKING, size: '16:9', frameClass: 't-height' }, width: 480, height: 300 },
-      { props: { kind: 'embed', url: BOOKING, size: 'fixed', height: 650, frameClass: 't-ratio' }, width: 480, height: 160, dev: true }
+      { props: { kind: 'map', ...PLACE, frameClass: 't-ratio', class: 't-outer' }, width: 480, height: 160, fallback: MAP_480 },
+      { props: { kind: 'map', ...PLACE, frameClass: 't-ratio' }, width: 240, height: 80, fallback: 222 },
+      { props: { kind: 'map', ...PLACE, frameClass: 't-height' }, width: 240, height: 300, fallback: 222 },
+      { props: { kind: 'map', ...PLACE, frameClass: 't-short' }, width: 480, height: 60, fallback: MAP_480 },
+      { props: { kind: 'embed', url: BOOKING, size: 'fixed', height: 650, frameClass: 't-ratio' }, width: 240, height: 80, fallback: 650 },
+      { props: { kind: 'embed', url: BOOKING, size: '4:3', frameClass: 't-ratio' }, width: 480, height: 160, fallback: 360 },
+      { props: { kind: 'embed', url: BOOKING, size: '16:9', frameClass: 't-height' }, width: 480, height: 300, fallback: 270 },
+      { props: { kind: 'embed', url: BOOKING, size: 'fixed', height: 650, frameClass: 't-short' }, width: 480, height: 60, fallback: 650 },
+      { props: { kind: 'embed', url: BOOKING, size: 'fixed', height: 650, frameClass: 't-ratio' }, width: 480, height: 160, dev: true },
+      { props: { kind: 'map', ...PLACE, frameClass: 't-ratio' }, width: 480, height: 160, dev: true }
     ];
-    for (const { props, width, height, dev } of cases) {
+    for (const { props, width, height, fallback, dev } of cases) {
       const label = `${JSON.stringify(props)} at ${width}px${dev ? ' in the editor' : ''}`;
       const { page, site } = await open({ ...props, ...(dev ? { variant: 'dev' } : {}) }, { before: at(width) });
       try {
+        await site.addStyleTag({ content: CSS });
         const root = props.kind as string;
         const frame = site.locator(`.so-${root}__frame`);
         const box = async () => (await frame.boundingBox())!;
         await settle(site);
         expect(Math.abs((await box()).height - height), label).toBeLessThan(1);
-        if (props.frameClass) expect(await frame.getAttribute('class'), label).toContain(props.frameClass as string);
+        if (props.frameClass) expect((await frame.getAttribute('class'))!.split(/\s+/), label).toContain(props.frameClass as string);
         // The outer class stays on the box that holds the links too.
         if (props.class) expect(await site.locator(`.so-${root}.${props.class as string} > .so-${root}__frame`).count(), label).toBe(1);
-        // What the frame shows fills it, its words in the middle where they fit.
+        // What the frame shows fills it, its words in the middle where they fit, else from its top and scrolling.
         const shows = (await site.locator(`.so-${root}__show`).boundingBox())!;
         const outer = await box();
         expect(Math.abs(shows.height - (outer.height - 2)), label).toBeLessThan(1);
-        const gaps = await site.evaluate<{ fits: boolean; above: number; below: number }>(
-          `(() => { const b = document.querySelector('.so-${root}__show'); const r = b.getBoundingClientRect(); const shown = [...b.children].filter((c) => c.getClientRects().length); const first = shown[0].getBoundingClientRect(); const last = shown.at(-1).getBoundingClientRect(); return { fits: b.scrollHeight <= b.clientHeight, above: first.top - r.top, below: r.bottom - last.bottom }; })()`
+        const gaps = await site.evaluate<{ fits: boolean; above: number; below: number; overflow: string }>(
+          `(() => { const b = document.querySelector('.so-${root}__show'); const r = b.getBoundingClientRect(); const shown = [...b.children].filter((c) => c.getClientRects().length); const first = shown[0].getBoundingClientRect(); const last = shown.at(-1).getBoundingClientRect(); return { fits: b.scrollHeight <= b.clientHeight, above: first.top - r.top, below: r.bottom - last.bottom, overflow: getComputedStyle(b).overflowY }; })()`
         );
         if (gaps.fits) expect(Math.abs(gaps.above - gaps.below), label).toBeLessThan(2);
-        else expect(gaps.above, label).toBeGreaterThanOrEqual(0);
+        else {
+          expect(gaps.above, label).toBeGreaterThanOrEqual(0);
+          expect(gaps.above, label).toBeLessThan(20);
+          expect(gaps.overflow, label).toBe('auto');
+        }
         if (dev) continue;
+        // Printed unpressed, a sized frame is only as tall as the content's name, as a frame of the helper's own size is.
+        await page.emulateMedia({ media: 'print' });
+        const title = (await site.locator(`.so-${root}__title`).boundingBox())!;
+        expect(Math.abs((await box()).height - title.height), label).toBeLessThan(2);
+        await page.emulateMedia({ media: 'screen' });
         // Loaded, the content fills the same frame, which keeps its size.
         await site.locator(`.so-${root}__show`).click();
-        await expect.poll(() => frames(site), label).toBe(1);
-        const loaded = (await site.locator('iframe').boundingBox())!;
-        expect(Math.abs((await box()).height - height), label).toBeLessThan(1);
-        expect(Math.abs(loaded.height - (height - 2)), label).toBeLessThan(1);
-        // Taken off, the frame is the helper's size again.
-        if (props.frameClass) {
+        await expect.poll(() => frames(site), { message: label }).toBe(1);
+        await site.frameLocator('iframe').getByRole('button', { name: 'Inside' }).waitFor();
+        const fills = async (h: number) => {
+          const f = await box();
+          const loaded = (await site.locator('iframe').boundingBox())!;
+          expect(Math.abs(f.height - h), label).toBeLessThan(1);
+          for (const [a, b] of [
+            [loaded.x, f.x + 1],
+            [loaded.y, f.y + 1],
+            [loaded.width, f.width - 2],
+            [loaded.height, f.height - 2]
+          ])
+            expect(Math.abs(a - b), label).toBeLessThan(1);
+        };
+        await fills(height);
+        // Taken off, the frame is the helper's size again, with the content still in it, and follows the placement.
+        if (fallback !== undefined) {
           await site.evaluate(`window.setProps({ frameClass: '' })`);
           await settle(site);
-          expect((await box()).height, label).not.toBeCloseTo(height, 0);
+          await fills(fallback);
+          expect(await frames(site), label).toBe(1);
+          if (root === 'embed') {
+            await site.evaluate(`window.setProps({ size: '1:1' })`);
+            await settle(site);
+            await fills(width);
+          }
         }
       } finally {
         await page.close();

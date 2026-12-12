@@ -247,6 +247,16 @@ describe('the site’s copies of the map and embed readers', () => {
     expect(embedFrameStyle('fixed', 99999)).toBe('--so-embed-height: 1600px');
     expect(embedFrameStyle('4:3', 650)).toBe('--so-embed-ratio: 4 / 3');
     expect(embedFrameStyle('toString', 650)).toBe('--so-embed-ratio: 16 / 9');
+    for (const [size, height, style] of [
+      ['1:1', 650, '--so-embed-ratio: 1 / 1'],
+      ['toString', 650, '--so-embed-ratio: 16 / 9'],
+      ['fixed', '480px', '--so-embed-height: 480px'],
+      ['fixed', 650.4, '--so-embed-height: 650px'],
+      ['fixed', 650.6, '--so-embed-height: 651px']
+    ] as const) {
+      expect(embed.embedFrameStyle(size, height)).toBe(style);
+      expect(embedFrameStyle(size, height)).toBe(style);
+    }
     expect(embed.EMBED_SANDBOX).toBe(EMBED_SANDBOX);
   });
 

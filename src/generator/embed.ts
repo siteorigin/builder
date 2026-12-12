@@ -319,6 +319,8 @@ export function embedFrameSvelte(instrument = false): string {
 	.so-embed__frame {
 		position: relative;
 		box-sizing: border-box;
+		/* Its own size, never one the box around it squeezes it to. */
+		flex: none;
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		grid-template-rows: minmax(0, 1fr);
@@ -489,14 +491,15 @@ export function embedFrameSvelte(instrument = false): string {
 	   only as tall as the content's name, whatever shape the placement gives it, and the link prints where it leads.
 	   Content that loaded keeps its frame. */
 	@media print {
-		.so-embed__frame:has(> .so-embed__viewport > .so-embed__show) {
+		/* Doubled, to outweigh a placement's important size on the frame, which repeats its class three times. */
+		.so-embed__frame.so-embed__frame:has(> .so-embed__viewport > .so-embed__show) {
 			aspect-ratio: auto !important;
 			height: auto !important;
 			min-height: 0 !important;
 			border: 0;
 			background: none;
 		}
-		.so-embed__frame:has(> .so-embed__viewport > .so-embed__show)::before {
+		.so-embed__frame.so-embed__frame:has(> .so-embed__viewport > .so-embed__show)::before {
 			content: none;
 		}
 		.so-embed__frame > .so-embed__viewport:has(> .so-embed__show) {

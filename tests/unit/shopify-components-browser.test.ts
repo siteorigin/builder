@@ -717,6 +717,7 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
       expect(await page.locator('.shop-card > .shop-card__frame.theme-frame').count()).toBe(1);
       expect(await page.locator('.shop-card > .shop-card__body.theme-body').count()).toBe(1);
       expect(await page.locator('.shop-card__frame > .shop-card__image.theme-image').count()).toBe(1);
+      for (const name of ['theme-frame', 'theme-body', 'theme-image']) expect(await page.locator(`.shop-card .${name}`).count()).toBe(1);
       const frame = (await page.locator('.shop-card__frame').boundingBox())!;
       const body = (await page.locator('.shop-card__body').boundingBox())!;
       expect(frame.x).toBeGreaterThan(body.x);
