@@ -144,7 +144,7 @@ export const GROUP_TOOLS: Record<ToolGroup, readonly string[]> = {
   preview: ['set_preview'],
   undo_redo: ['step_history'],
   // The managed component tool, and the one code operation a small site run writes one with in Developer mode (#4920).
-  components: ['upsert_managed_component', 'apply_operations', 'read_component', 'search_components'],
+  components: ['upsert_managed_component', 'apply_operations', 'read_component', 'search_components', 'write_component_code'],
   component_source: ['read_source', 'apply_source_patch', 'write_component_code'],
   performance: ['audit_performance'],
   find_replace: ['search_site_content', 'replace_site_text'],
@@ -247,7 +247,7 @@ const GROUP_TEXT: Record<ToolGroup, string> = {
   shop: 'a Shopify store: its products, collections, cart or shop sections',
   preview: 'show the preview another way: a device or width, light or dark, Edit or Preview, sample content',
   undo_redo: 'undo or redo a change',
-  components: 'create or edit reusable components and their design or code',
+  components: 'create reusable components or edit their design and properties',
   component_source: 'read or edit existing component source',
   performance: 'measure the website’s speed',
   find_replace: 'find words, or change them everywhere they are',

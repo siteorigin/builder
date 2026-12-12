@@ -866,8 +866,18 @@ const codeWriterOf = (run: RunTools): string | undefined =>
   run.tools.some((t) => t.name === 'write_component_code') ? run.codeWriter : undefined;
 
 /** What a run that may hand code on hears (#4923): when to, what goes where, and what stays its own to do. */
-const codeWriterGuidance = (writer: string): string =>
-  `Complex code: write_component_code hands one code component to ${writer}, a frontier model over the internet: it is sent the task you write and, to rewrite a component, that component's source and properties, and its code comes back saved and checked like your own. Use it for code with many parts, real logic, state or motion; write small changes yourself. Put the whole brief in task (what it shows, what authors change on each placement, how it behaves), place a new component yourself, fix what its result reports, and say in your reply that ${writer} wrote the code.`;
+function codeWriterGuidance(writer: string, run: RunTools): string {
+  const rewrite = run.tools.some((t) => t.name === 'apply_source_patch');
+  const create = offersCreateCode(run.tools);
+  return [
+    `write_component_code hands one code component to ${writer}, a frontier model over the internet.`,
+    'Use it for complex logic, state or motion. In task, describe what it shows, how it behaves and what authors can edit.',
+    ...(rewrite ? ['Rewriting sends the component’s source and properties too.'] : []),
+    'The code is saved and checked. Fix any reported errors.',
+    ...(create ? ['Place new components yourself.'] : []),
+    `Say that ${writer} wrote the code.`
+  ].join(' ');
+}
 
 /**
  * A code component open in Component Studio (#1410): its source and properties are the whole design, changed for every
@@ -1163,7 +1173,7 @@ function minimalSplit(
       ? [offeredGroups(run.tools.find((t) => t.name === 'request_tools')).includes('page_options') ? PAGE_OPTIONS_HINT : SAMPLE_PRICES]
       : []),
     ...(!ask && describerOf(run) ? [describeShort(describerOf(run)!).trim()] : []),
-    ...(!ask && codeWriterOf(run) ? [codeWriterGuidance(codeWriterOf(run)!)] : [])
+    ...(!ask && codeWriterOf(run) ? [codeWriterGuidance(codeWriterOf(run)!, run)] : [])
   ];
   const stable = `You are SiteOrigin Builder's assistant. <editor_context> shows what is open and selected, the project, and allowedScope, what this request may change.\n${lines.map((l) => `- ${l}`).join('\n')}`;
   const content =
@@ -1263,7 +1273,7 @@ function instructions(state: ProjectState, run: RunTools, constrained: boolean, 
       : run.mode !== 'ask' && describerOf(run)
         ? describeShort(describerOf(run)!)
         : '') +
-    (run.mode !== 'ask' && codeWriterOf(run) ? `\n\n${codeWriterGuidance(codeWriterOf(run)!)}` : '') +
+    (run.mode !== 'ask' && codeWriterOf(run) ? `\n\n${codeWriterGuidance(codeWriterOf(run)!, run)}` : '') +
     (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') +
     (offered('open_in_editor') ? openEditorGuidance(opensSourceViews(run)) : '') +
     (offered('connect_external_source') ? CONNECT_SOURCE_GUIDANCE : '') +

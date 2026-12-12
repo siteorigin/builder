@@ -85,6 +85,29 @@ describe('Frontier tool disclosure', () => {
     ]);
   });
 
+  it('keeps existing source separate from creating and designing a component', async () => {
+    for (const codeEnabled of [false, true]) {
+      const env = await setup(
+        [
+          () => [group('new', 'components')],
+          (req) => (menu(req).includes('component_source') ? [group('existing', 'component_source')] : finish('Here are my ideas.')),
+          () => finish('Here are my ideas.')
+        ],
+        { ...frontier, codeEnabled }
+      );
+      await env.run('What would fit here?', { scope: 'site' });
+      const [, create, edit] = env.adapter.requests;
+      expect(names(create)).toContain('upsert_managed_component');
+      expect(names(create)).not.toContain('read_source');
+      expect(names(create)).not.toContain('apply_source_patch');
+      expect(menu(create).includes('component_source')).toBe(codeEnabled);
+      if (codeEnabled) {
+        expect(names(edit)).toEqual(expect.arrayContaining(['read_source', 'apply_source_patch']));
+        expect(menu(edit)).not.toContain('component_source');
+      } else expect(edit).toBeUndefined();
+    }
+  });
+
   it('makes all authorized site tools and operations reachable, including with Developer mode off', async () => {
     for (const codeEnabled of [false, true]) {
       const env = await setup(

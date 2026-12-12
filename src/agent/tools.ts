@@ -2531,7 +2531,10 @@ function codeWriterTool(rewrite: boolean, create: boolean, pinned?: string): Too
   const args = !create
     ? base.omit({ name: true, description: true }).extend({ definitionId: z.string().describe('The project code component to rewrite.') })
     : !rewrite
-      ? base.omit({ definitionId: true, renames: true }).extend({ name: z.string().min(1).max(60).describe('The new component’s name.') })
+      ? base.omit({ definitionId: true, renames: true }).extend({
+          name: z.string().min(1).max(60).describe('The new component’s name.'),
+          task: base.shape.task.describe('Describe the whole component, its appearance, behavior and editable properties.')
+        })
       : base;
   const schema = z.toJSONSchema(args, { unrepresentable: 'any', io: 'input' }) as { properties: Record<string, unknown> } & Record<
     string,
@@ -2541,7 +2544,15 @@ function codeWriterTool(rewrite: boolean, create: boolean, pinned?: string): Too
   const parameters = pinned
     ? { ...schema, properties: { ...schema.properties, definitionId: { type: 'string', enum: [pinned] } } }
     : schema;
-  return { name: 'write_component_code', ...describe('write_component_code'), parameters };
+  const action = create ? 'write a new Svelte component' : 'rewrite an existing Svelte component';
+  const guidance =
+    create && rewrite
+      ? describe('write_component_code')
+      : {
+          description: `Ask the frontier model to ${action} from task. Use only for complex code. The result is saved and checked.`,
+          brief: `Ask the frontier model to ${action} from task. Complex code only.`
+        };
+  return { name: 'write_component_code', ...guidance, parameters };
 }
 
 /**

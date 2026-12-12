@@ -98,7 +98,7 @@ function readGroup(name: string, run: RunTools, opts: Options): ToolGroup | null
       return 'seo';
     case 'read_source':
     case 'apply_source_patch':
-      return opts.open('components') ? null : 'component_source';
+      return 'component_source';
     case 'inspect_component':
     case 'validate_project':
     case 'inspect_layout':
