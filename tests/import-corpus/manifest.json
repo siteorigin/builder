@@ -373,9 +373,6 @@
       "path": "tests/import-corpus/website/site",
       "reader": "web-address",
       "address": "https://hillside-notes.example.com/",
-      "known": {
-        "reimportDuplicates": 5617
-      },
       "expect": {
         "posts": 0,
         "pages": 1,
@@ -391,9 +388,6 @@
       "path": "tests/import-corpus/website/site",
       "reader": "web-address",
       "address": "https://hillside-notes.example.com/notes/spring-planting/",
-      "known": {
-        "reimportDuplicates": 5617
-      },
       "expect": {
         "posts": 0,
         "pages": 1,
@@ -409,9 +403,6 @@
       "path": "tests/import-corpus/website/site",
       "reader": "web-address",
       "address": "https://hillside-notes.example.com/notes/seed-swap/",
-      "known": {
-        "reimportDuplicates": 5617
-      },
       "expect": {
         "posts": 0,
         "pages": 1,
@@ -427,9 +418,6 @@
       "path": "tests/import-corpus/website/site",
       "reader": "web-address",
       "address": "https://hillside-notes.example.com/about/team/volunteers/",
-      "known": {
-        "reimportDuplicates": 5617
-      },
       "expect": {
         "posts": 0,
         "pages": 1,
