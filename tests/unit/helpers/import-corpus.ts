@@ -53,8 +53,19 @@ export interface CorpusCases {
   expect: { cases: number; refused: number };
 }
 
+/**
+ * The secrets planted in the WordPress seed's site (#3712): its leak-check markers, its wp-config salts and its users'
+ * password hashes. They may be committed only in the files under `in`, and none may reach a project those files are
+ * imported into.
+ */
+export interface CorpusPlanted {
+  in: string;
+  values: string[];
+}
+
 export interface CorpusManifest {
   suites: Record<string, CorpusSuite>;
+  planted: CorpusPlanted;
   files: CorpusFile[];
   cases: CorpusCases[];
 }

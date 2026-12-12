@@ -30,6 +30,10 @@ The pure readers have property tests in the unit suite, run by fast-check at a f
 
 Where no published suite covers a platform, its seed is made by hand from the reference content in `reference/`: the same posts, pages and pictures on every platform, so their imports can be compared. `reference/README.md` says what it covers and how a platform's seed is made from it. Its posts are also the Markdown seed, imported as `reference/posts` in `manifest.json`.
 
+Each platform's seed is in a folder of its own, with a README on how it was made and what the platform couldn't hold:
+
+- `wordpress/`: WordPress's export, a database dump and an All-in-One WP Migration backup of one site, with planted secrets that `import-corpus-scrub.test.ts` keeps from being committed anywhere else and the corpus test keeps from reaching an imported project. A file given to Import as a whole, a dump or a backup, is read with the `file` reader, which tells it apart as Import does.
+
 ## Suites and their licenses
 
 This repository is Apache-2.0. A published suite whose license allows it is copied in with its license file (`"use": "copy"`). A suite with no license, or under the GPL, is never committed (`"use": "download"`): the test downloads each of its files from GitHub at the pinned commit, checks it against its `sha256`, and keeps it in `.tmp/import-corpus/`, so only the first run needs the network.

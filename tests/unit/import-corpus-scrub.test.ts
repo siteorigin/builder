@@ -1,0 +1,58 @@
+/**
+ * Nothing secret is committed in the import corpus (#5558, #3712). Every file under `tests/import-corpus/` is searched
+ * for the leak-check markers, password hashes, wp-config salts and anything shaped like a key. The only ones allowed are
+ * the values planted in the WordPress seed's throwaway site, which the manifest lists, and only in the seed's own files
+ * and the manifest.
+ * The planted markers must be there, so the import corpus test can check that none of them reaches an imported project.
+ */
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { CORPUS, corpusManifest } from './helpers/import-corpus';
+
+const ROOT = resolve(CORPUS, '..', '..');
+const MANIFEST = 'tests/import-corpus/manifest.json';
+
+const SHAPES: Record<string, RegExp> = {
+  'a leak-check marker': /leak-check@example\.com|sk-leakcheck-123/g,
+  // WordPress's own ($wp$2y$, since 6.8), bcrypt's, phpass's ($P$) and Argon2's.
+  'a password hash': /\$(?:wp\$)?2[aby]\$\d\d\$[./A-Za-z0-9]{53}|\$[PH]\$[./A-Za-z0-9]{31}|\$argon2(?:id|i|d)\$[^\s'"]+/g,
+  'a wp-config salt': /planted-[a-z-]+-hillside-seed|define\(\s*['"](?:AUTH|SECURE_AUTH|LOGGED_IN|NONCE)_(?:KEY|SALT)['"]\s*,\s*['"](?!put your unique phrase here)[^'"]+/g,
+  'a key': /sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_\w{22,}|xox[abprs]-[A-Za-z0-9-]{10,}|-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----|AIza[0-9A-Za-z_-]{35}/g
+};
+
+/** Every file under the corpus folder, by its path from the repository's root. */
+function corpusFiles(): string[] {
+  return readdirSync(CORPUS, { recursive: true, encoding: 'utf8' })
+    .map((p) => join(CORPUS, p))
+    .filter((p) => statSync(p).isFile())
+    .map((p) => relative(ROOT, p).split('\\').join('/'));
+}
+
+describe('the import corpus', () => {
+  const { planted } = corpusManifest();
+  const files = corpusFiles();
+
+  it('commits no secret but the ones planted in the WordPress seed, and only there', () => {
+    const found: string[] = [];
+    for (const file of files) {
+      const text = readFileSync(join(ROOT, file)).toString('latin1');
+      // The manifest lists them, so it holds them too.
+      const allowed = file.startsWith(planted.in) || file === MANIFEST ? planted.values : [];
+      for (const [shape, pattern] of Object.entries(SHAPES))
+        for (const hit of new Set(text.match(pattern)))
+          if (!allowed.includes(hit)) found.push(`${file}: ${shape}, ${hit.slice(0, 12)}…`);
+    }
+    expect(found).toEqual([]);
+  });
+
+  it('keeps the planted markers in the WordPress seed', () => {
+    const seeds = files.filter((f) => f.startsWith(planted.in) && !f.endsWith('.md'));
+    expect(seeds.length).toBeGreaterThan(0);
+    for (const marker of ['leak-check@example.com', 'sk-leakcheck-123']) {
+      expect(planted.values).toContain(marker);
+      const holding = seeds.filter((f) => readFileSync(join(ROOT, f)).toString('latin1').includes(marker));
+      expect(holding, `seeds holding ${marker}`).not.toEqual([]);
+    }
+  });
+});

@@ -6,6 +6,7 @@
  * Check 6 applies too: nothing is written beside the file.
  */
 import { lstatSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { expect } from 'vitest';
 import type { ProjectState } from '@shared/types';
@@ -93,6 +94,23 @@ async function readKind(path: string, kind: ImportKind, state: ProjectState, scr
     case 'records':
     case 'other':
       throw new Error(`${kind.kind} is not read as posts.`);
+  }
+}
+
+/**
+ * The posts in `path`, told apart as Import tells it and read by the reader it picks, as a corpus entry read as a whole
+ * file is. A file Import would refuse, or read as records rather than posts, is refused here too, as a reader refuses
+ * one: a fuzzed copy of a seed may well be either.
+ */
+export async function readWhole(path: string, state: ProjectState): Promise<ParsedSource> {
+  const kind = await identifyImport(path);
+  if (kind.kind === 'other') throw new Error(`Import refused ${path}: ${kind.looks}`);
+  if (kind.kind === 'records') throw new Error(`Import reads ${path} as records, not posts.`);
+  const scratch = mkdtempSync(join(tmpdir(), 'so-import-whole-'));
+  try {
+    return await readKind(path, kind, state, scratch);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
   }
 }
 

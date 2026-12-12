@@ -10,7 +10,9 @@
  * 3. the import adds no diagnostic that blocks saving;
  * 4. importing the same file again and skipping what is there changes nothing, and updating it makes no duplicates;
  * 5. Undo returns the project exactly as it was, and Redo brings the import back;
- * 6. the reader writes nothing beside the file it reads.
+ * 6. the reader writes nothing beside the file it reads;
+ * 7. for a file holding planted secrets (a WordPress seed's leak-check markers and password hashes, #3712), none of them
+ *    reaches the imported project, in its state or in any file written to its folder.
  *
  * What came in is returned as a summary (counts, and the review's lines on what it leaves out) for the corpus manifest
  * to compare.
@@ -45,9 +47,10 @@ import type { ParsedSource } from '../../../src/main/posts-import/source';
 
 /**
  * The readers the harness drives, by the kind of file a corpus entry names: a WordPress export, a folder of Markdown
- * posts, or a saved web page read as if fetched from `PAGE_URL`.
+ * posts, a saved web page read as if fetched from `PAGE_URL`, or a file given to Import as a whole (a database dump or
+ * a backup), told apart as Import tells it and read by the reader Import picks for it.
  */
-export type CorpusReader = 'wxr' | 'markdown-folder' | 'web-page';
+export type CorpusReader = 'wxr' | 'markdown-folder' | 'web-page' | 'file';
 
 /** Where a saved web page is read as having come from. */
 export const PAGE_URL = 'https://corpus.example/notes/page/';
@@ -115,6 +118,11 @@ async function read(reader: CorpusReader, file: string, state: ProjectState): Pr
       return readMarkdownFolder(file, readerPages(state), undefined, undefined, knownPosts(state));
     case 'web-page':
       return readWebPage(readFileSync(file, 'utf8'), PAGE_URL, readerPages(state));
+    case 'file': {
+      // Imported when asked for: the files harness imports this one for its checks.
+      const { readWhole } = await import('./import-harness-files');
+      return readWhole(file, state);
+    }
   }
 }
 
@@ -182,7 +190,9 @@ export async function importAndCheck(
    * A known bug that breaks check 4 for this file: importing it again adds its posts again (#5559). The harness then
    * checks that it still does, so the fix is noticed, and runs the other checks as usual.
    */
-  known: { reimportDuplicates?: number } = {}
+  known: { reimportDuplicates?: number } = {},
+  /** The secrets planted in the file, which must not reach the project (check 7). */
+  planted: readonly string[] = []
 ): Promise<ImportOutcome> {
   const around = statSync(file).isDirectory() ? file : dirname(file);
   const beside = listing(around);
@@ -204,6 +214,15 @@ export async function importAndCheck(
     );
     expect(done, `importing ${file}`).toMatchObject({ ok: true });
     const imported = structuredClone(s.state);
+
+    // Check 7.
+    if (planted.length) {
+      const reached = (text: string) => planted.filter((v) => text.includes(v));
+      expect(reached(JSON.stringify(imported)), `planted secrets in the project ${file} was imported into`).toEqual([]);
+      for (const written of readdirSync(dir, { recursive: true, encoding: 'utf8' }))
+        if (statSync(join(dir, written)).isFile())
+          expect(reached(readFileSync(join(dir, written), 'latin1')), `planted secrets in ${written} after importing ${file}`).toEqual([]);
+    }
 
     // Check 3.
     const blocking = introducedDiagnostics(diagnosticsBefore, validateState(imported)).filter(blocksSaving);

@@ -19,7 +19,8 @@ describe('the import corpus', () => {
   for (const file of manifest.files)
     it(`imports ${file.suite ? `${file.suite}/` : ''}${file.path} as its manifest says`, { timeout: 180_000 }, async () => {
       const path = await corpusPath(manifest, file);
-      const outcome = await importAndCheck(file.reader, path, file.known);
+      const planted = !file.suite && file.path.startsWith(manifest.planted.in) ? manifest.planted.values : [];
+      const outcome = await importAndCheck(file.reader, path, file.known, planted);
       if ('refused' in outcome) throw new Error(`The reader refused ${file.path}: ${outcome.refused}`);
       expect(outcome.summary).toEqual(file.expect);
     });
