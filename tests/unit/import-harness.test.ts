@@ -17,6 +17,7 @@ import {
   checkRead,
   crashed,
   HarnessFailure,
+  harnessStep,
   importAndCheck,
   isRefusal,
   plantedLeaks,
@@ -139,6 +140,21 @@ describe('the import harness’s check 1', () => {
     checkPlan(state, plan);
     expect(plan.problems).toEqual([expect.stringMatching(/^The posts can’t be imported: /)]);
     expect(() => checkedPlan(plan, 'menu')).toThrow(/menu crashed Import’s check of its plan: TypeError/);
+  });
+
+  it('takes a step of the harness’s own failing, such as removing its scratch folder, as its failure, never a refusal', () => {
+    let thrown: unknown;
+    try {
+      harnessStep('Removing the scratch folder', () => {
+        throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
+      });
+    } catch (e) {
+      thrown = e;
+    }
+    expect(thrown).toBeInstanceOf(HarnessFailure);
+    expect((thrown as Error).message).toBe('Removing the scratch folder: EPERM: operation not permitted');
+    expect(isRefusal(thrown)).toBe(false);
+    expect(harnessStep('Counting', () => 5)).toBe(5);
   });
 
   it('fails a file given to Import whole when the harness has no scratch folder, rather than taking it as refused', async () => {
@@ -343,10 +359,13 @@ describe('the import harness’s check 7', () => {
       mkdirSync(join(dir, '.siteorigin', 'history'), { recursive: true });
       writeFileSync(join(dir, '.siteorigin', 'history', 'entry.json'), '{"note":"sk-leakcheck-123"}');
       writeFileSync(join(dir, 'site.json'), '{}');
+      writeFileSync(join(dir, 'page.html'), '<a href="https://example.org/?reply=kept%40corpus.example">Reply</a>');
       const state = { ...caseProject(), site: { ...caseProject().site, name: 'Hillside leak-check@example.com' } };
-      expect(plantedLeaks(['leak-check@example.com', 'sk-leakcheck-123', 'never-there'], state, dir)).toEqual([
+      expect(plantedLeaks(['leak-check@example.com', 'sk-leakcheck-123', 'kept@corpus.example', 'never-there'], state, dir)).toEqual([
         'the project: leak-check@example.com',
-        '.siteorigin/history/entry.json: sk-leakcheck-123'
+        '.siteorigin/history/entry.json: sk-leakcheck-123',
+        // As an address carries it.
+        'page.html: kept@corpus.example'
       ]);
       expect(plantedLeaks(['never-there'], state, dir)).toEqual([]);
       expect(plantedLeaks([], state, dir)).toEqual([]);

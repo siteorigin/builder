@@ -30,6 +30,7 @@ import { createStarterState } from '@catalogue/starters';
 import { blocksSaving, introducedDiagnostics, validateState } from '@pipeline/validate';
 import { applyOperations } from '@pipeline/apply';
 import { validateOperation } from '@shared/ops';
+import { secretForms } from '@shared/sources';
 import { ProjectSession } from '../../../src/main/project/session';
 import { readWordPress } from '../../../src/main/posts-import/wxr';
 import { readMarkdownFolder } from '../../../src/main/posts-import/folder';
@@ -71,6 +72,15 @@ const CRASHES = [TypeError, RangeError, ReferenceError, SyntaxError, EvalError, 
 
 /** A check of the harness's own failing inside a read: never a reader's refusal, whatever it says. */
 export class HarnessFailure extends Error {}
+
+/** `run`, a step of the harness's own (a scratch folder made or removed), whose failure is a HarnessFailure (check 1). */
+export function harnessStep<T>(what: string, run: () => T): T {
+  try {
+    return run();
+  } catch (e) {
+    throw new HarnessFailure(`${what}: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
+  }
+}
 
 /**
  * Check 1: whether `e` is a reader refusing a file, with its reason, rather than a failure. A failed assertion, or a
@@ -119,8 +129,10 @@ async function read(reader: CorpusReader, file: string, state: ProjectState): Pr
     case 'web-page':
       return readWebPage(readFileSync(file, 'utf8'), PAGE_URL, readerPages(state));
     case 'file': {
-      // Imported when asked for: the files harness imports this one for its checks.
-      const { readWhole } = await import('./import-harness-files');
+      // Imported when asked for: the files harness imports this one for its checks. Its failing to load is the harness's.
+      const { readWhole } = await import('./import-harness-files').catch((e: unknown) => {
+        throw new HarnessFailure(`The files harness didn't load: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
+      });
       return readWhole(file, state);
     }
   }
@@ -176,14 +188,15 @@ async function readAndPlan(
 
 /**
  * Check 7: where each of the `planted` values reached a project, in its `state` or in a file in its folder `dir`, as
- * `<where>: <value>`. None for a project they never reached. A value is looked for as it is and as JSON writes it.
+ * `<where>: <value>`. None for a project they never reached. A value is looked for as text may carry it (secretForms): as
+ * written, as JSON writes it, and encoded as an address or a form does.
  */
 export function plantedLeaks(planted: readonly string[], state: ProjectState, dir: string): string[] {
   if (!planted.length) return [];
   const leaks: string[] = [];
-  const forms = planted.map((v) => [v, JSON.stringify(v).slice(1, -1)] as const);
+  const forms = planted.map((v) => [v, secretForms(v)] as const);
   const reached = (where: string, text: string) => {
-    for (const [v, json] of forms) if (text.includes(v) || text.includes(json)) leaks.push(`${where}: ${v}`);
+    for (const [v, all] of forms) if (all.some((f) => text.includes(f))) leaks.push(`${where}: ${v}`);
   };
   reached('the project', JSON.stringify(state));
   for (const written of readdirSync(dir, { recursive: true, encoding: 'utf8' }).sort())

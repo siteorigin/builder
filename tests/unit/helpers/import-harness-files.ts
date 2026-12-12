@@ -20,7 +20,7 @@ import { readStaticSite } from '../../../src/main/posts-import/static-site';
 import { extractSiteZip } from '../../../src/main/posts-import/site-zip';
 import { knownPosts, readerPages } from '../../../src/main/posts-import/plan';
 import type { NetworkRead, ParsedSource, SourcePost } from '../../../src/main/posts-import/source';
-import { checkRead, HarnessFailure, isRefusal, READ_LIMIT_MS } from './import-harness';
+import { checkRead, HarnessFailure, harnessStep, isRefusal, READ_LIMIT_MS } from './import-harness';
 import { checkRecords } from './import-harness-sources';
 
 export type FileOutcome = { refused: string } | { ok: true; kind: ImportKind['kind'] };
@@ -67,7 +67,7 @@ async function readKind(path: string, kind: ImportKind, state: ProjectState, scr
       try {
         return await readStaticSite(site.dir, pages, undefined, { key: 'zip:fuzz', label: 'site', name: 'site.zip' });
       } finally {
-        rmSync(site.dir, { recursive: true, force: true });
+        harnessStep(`Removing what ${path} was extracted to`, () => rmSync(site.dir, { recursive: true, force: true }));
       }
     }
     case 'wordpress': {
@@ -106,17 +106,12 @@ export async function readWhole(path: string, state: ProjectState): Promise<Pars
   const kind = await identifyImport(path);
   if (kind.kind === 'other') throw new Error(`Import refused ${path}: ${kind.looks}`);
   if (kind.kind === 'records') throw new Error(`Import reads ${path} as records, not posts.`);
-  let scratch: string;
-  try {
-    scratch = mkdtempSync(join(tmpdir(), 'so-import-whole-'));
-  } catch (e) {
-    // The harness's own folder, never the reader's refusal: a full disk mustn't pass as one (check 1).
-    throw new HarnessFailure(`No scratch folder to read ${path} with: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
-  }
+  // The harness's own folder: a full disk, or one that won't let go of it, never passes as the reader's refusal.
+  const scratch = harnessStep(`No scratch folder to read ${path} with`, () => mkdtempSync(join(tmpdir(), 'so-import-whole-')));
   try {
     return await readKind(path, kind, state, scratch);
   } finally {
-    rmSync(scratch, { recursive: true, force: true });
+    harnessStep(`Removing the scratch folder ${path} was read with`, () => rmSync(scratch, { recursive: true, force: true }));
   }
 }
 

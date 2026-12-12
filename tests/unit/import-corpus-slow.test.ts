@@ -4,7 +4,7 @@
  * kept out of the repository by its license is downloaded on the first run, so this file needs the network once.
  */
 import { afterAll, describe, expect, it } from 'vitest';
-import { CORPUS, corpusCases, corpusManifest, corpusPath } from './helpers/import-corpus';
+import { CORPUS, corpusCases, corpusManifest, corpusPath, plantedFor } from './helpers/import-corpus';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readCsvTable } from '@shared/record-table';
@@ -20,13 +20,12 @@ describe('the import corpus', () => {
   for (const file of manifest.files)
     it(`imports ${file.suite ? `${file.suite}/` : ''}${file.path} as its manifest says`, { timeout: 180_000 }, async () => {
       const path = await corpusPath(manifest, file);
-      const planted = !file.suite && file.path.startsWith(manifest.planted.in) ? manifest.planted.values : [];
       const outcome =
         file.reader === 'webflow-csv'
           ? await checkWebflowCsv(path, file.path)
           : file.reader === 'webflow-paste'
             ? await checkWebflowPaste(path, file.path)
-            : await importAndCheck(file.reader, path, file.known, planted);
+            : await importAndCheck(file.reader, path, file.known, plantedFor(manifest, file));
       if ('refused' in outcome) throw new Error(`The reader refused ${file.path}: ${outcome.refused}`);
       expect(outcome.summary).toEqual(file.expect);
     });

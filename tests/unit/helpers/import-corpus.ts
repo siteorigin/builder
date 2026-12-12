@@ -96,6 +96,10 @@ export interface CorpusManifest {
 
 export const corpusManifest = (): CorpusManifest => JSON.parse(readFileSync(MANIFEST, 'utf8')) as CorpusManifest;
 
+/** The planted values `file` holds, which none of may reach a project it is imported into (check 7). */
+export const plantedFor = (manifest: CorpusManifest, file: CorpusFile): readonly string[] =>
+  !file.suite && file.path.startsWith(manifest.planted.in) ? manifest.planted.values : [];
+
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
 /**
