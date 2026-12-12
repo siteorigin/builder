@@ -349,6 +349,26 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     expect(await page.evaluate('window.__calls')).toEqual([['commit', 'r1', 'w1', false, 'update']]);
   });
 
+  it('issue 5582: says once, under where it is from, when the export’s text may have come out wrong', async () => {
+    const note =
+      'Some of the export’s text isn’t written in UTF-8 as it says, so some of its letters may have come out wrong. Check the imported text.';
+    await open(
+      preview([post('Autumn'), post('Winter', { existing: true })], {
+        source: 'export.xml',
+        site: 'https://riverside.example',
+        readNote: note
+      })
+    );
+    expect(await page.getByTestId('post-import-read-note').count()).toBe(1);
+    expect(await page.getByTestId('post-import-read-note').textContent()).toBe(` ${note}`);
+    // In the From row, after the export's own name.
+    const from = page.getByTestId('post-import-read-note').locator('xpath=..');
+    expect(await from.textContent()).toBe(`export.xml (https://riverside.example) ${note}`);
+    await page.context().close();
+    await open(preview([post('Autumn'), post('Winter', { existing: true })], { source: 'export.xml' }));
+    expect(await page.getByTestId('post-import-read-note').count()).toBe(0);
+  });
+
   it('issue 1512: counts the old category and tag addresses of the posts it imports, skipping or updating', async () => {
     const p = preview([post('Autumn'), post('Winter', { existing: true })], { redirects: 1 });
     p.archiveRedirects = { kept: 1, pending: 0, lost: [] };

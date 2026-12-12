@@ -29,7 +29,7 @@ function declaredEncoding(bytes: Uint8Array): string | undefined {
 }
 
 /** A decoder for `label`, or null when no decoder knows it. */
-function decoder(label: string, fatal: boolean): TextDecoder | null {
+function decoder(label: string, fatal: boolean): InstanceType<typeof TextDecoder> | null {
   try {
     return new TextDecoder(label, { fatal });
   } catch {
