@@ -1,7 +1,7 @@
 /**
  * The font library's files (#1916): the families the app ships under `resources/font-library/`, read and checked
- * against `library.json`, and any other variable family on Fontsource, downloaded from its pinned npm package on
- * jsDelivr. Either way a family arrives as files with the licence they come with, ready to import into a project;
+ * against `library.json`, and any other family on Fontsource, downloaded from its pinned npm package on jsDelivr: the
+ * variable build when there is one, else the static one, a file for each weight. Either way a family arrives as files with the licence they come with, ready to import into a project;
  * nothing is written here. Downloads go only to Fontsource and jsDelivr, through safeFetch over HTTPS, without
  * credentials or redirects, and are read no further than their caps.
  */
@@ -25,7 +25,7 @@ import { safeFetch, type SafeFetch, type Sniffed } from './safe-fetch';
 
 export const JSDELIVR_NPM = 'https://cdn.jsdelivr.net/npm/';
 const RESOLVE = 'https://data.jsdelivr.com/v1/packages/npm/';
-const CATALOGUE = 'https://api.fontsource.org/v1/fonts?variable=true';
+const CATALOGUE = 'https://api.fontsource.org/v1/fonts';
 /** The only hosts the library asks. */
 const HOSTS = new Set(['cdn.jsdelivr.net', 'data.jsdelivr.com', 'api.fontsource.org']);
 /** Licences that let a site serve the files: the SIL Open Font License and Apache 2.0. */
@@ -40,8 +40,15 @@ const MAX_FILES = 256;
 const DOWNLOADS = 4;
 const TIMEOUT_MS = 30_000;
 
-/** Something the library can say to the author as it is. */
-export class FontLibraryError extends Error {}
+/** Something the library can say to the author as it is, with the HTTP status a host answered when that is why. */
+export class FontLibraryError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number
+  ) {
+    super(message);
+  }
+}
 
 /** A file of a family, as its package's stylesheet declares it. */
 export interface LibraryFace {
@@ -114,7 +121,8 @@ export async function fetchLimited(
       throw new FontLibraryError(`Fontsource sent ${name} from another address, which the font library does not follow. Try again later.`);
     case 'http-status':
       throw new FontLibraryError(
-        got.status === 404 ? `Fontsource has no ${name}.` : `Fontsource could not send ${name} (error ${got.status}). Try again later.`
+        got.status === 404 ? `Fontsource has no ${name}.` : `Fontsource could not send ${name} (error ${got.status}). Try again later.`,
+        got.status
       );
     case 'too-large':
     case 'compression-ratio':
@@ -182,11 +190,100 @@ export interface FamilyPlan {
   faces: LibraryFace[];
   /** The scripts Fontsource says the family covers (`latin`, `japanese`, ...), in its order. */
   subsets: string[];
+  /** What the family arrives without, for the author: the weights a static family brings when not all of them fit. */
+  note?: string;
+}
+
+/** The newest release of an npm package on jsDelivr, or null when there is none of that name. */
+async function newestRelease(name: string, fetcher: SafeFetch, signal?: AbortSignal): Promise<string | null> {
+  let text: string;
+  try {
+    text = (await fetchLimited(`${RESOLVE}${name}/resolved`, TEXT_MAX, fetcher, signal)).toString('utf8');
+  } catch (e) {
+    // Only an answer that there is no such package says so: a failure to ask is not one.
+    if (e instanceof FontLibraryError && e.status === 404) return null;
+    throw e;
+  }
+  let version: unknown;
+  try {
+    version = (JSON.parse(text) as { version?: unknown } | null)?.version;
+  } catch {
+    throw new FontLibraryError('Fontsource sent an answer the font library cannot read. Try again later.');
+  }
+  return typeof version === 'string' && /^\d+\.\d+\.\d+$/.test(version) ? version : null;
+}
+
+/** Run `fn` on each item, `limit` at a time, the results in the items' order; the first failure is the one thrown. */
+async function pooled<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
+
+/** The order a static family's weights are taken in when not all fit: Regular and Bold, then those nearest them. */
+export function weightPriority(weights: readonly number[]): number[] {
+  const near = (w: number) => Math.min(Math.abs(w - 400), Math.abs(w - 700));
+  return [...weights].sort((a, b) => near(a) - near(b) || a - b);
+}
+
+/**
+ * The whole weights of a static family that fit the library's caps, in `weightPriority` order (each with its italic),
+ * and those left out: none when every one fits. `size` is a file's size in bytes, as its package lists it.
+ */
+export function fitWeights(
+  faces: readonly LibraryFace[],
+  size: (file: string) => number
+): { faces: LibraryFace[]; kept: number[]; dropped: number[] } {
+  const byWeight = new Map<number, LibraryFace[]>();
+  for (const f of faces) {
+    const w = Number(f.weight);
+    byWeight.set(w, [...(byWeight.get(w) ?? []), f]);
+  }
+  const kept: number[] = [];
+  const dropped: number[] = [];
+  let files = 0;
+  let bytes = 0;
+  for (const w of weightPriority([...byWeight.keys()])) {
+    const group = byWeight.get(w)!;
+    const more = group.reduce((n, f) => n + size(f.file), 0);
+    if (files + group.length <= MAX_FILES && bytes + more <= FAMILY_MAX) {
+      kept.push(w);
+      files += group.length;
+      bytes += more;
+    } else dropped.push(w);
+  }
+  // The stylesheets' order (lightest first, upright before italic) is kept for the weights that came.
+  return { faces: faces.filter((f) => kept.includes(Number(f.weight))), kept: kept.sort((a, b) => a - b), dropped: dropped.sort((a, b) => a - b) };
+}
+
+/** The size of each file of a package, by its path in the package (`files/lato-latin-400-normal.woff2`). */
+async function packageSizes(pkg: string, fetcher: SafeFetch, signal?: AbortSignal): Promise<Map<string, number>> {
+  let listed: unknown;
+  try {
+    listed = JSON.parse((await fetchLimited(`${RESOLVE}${pkg}?structure=flat`, TEXT_MAX, fetcher, signal)).toString('utf8'));
+  } catch (e) {
+    if (e instanceof FontLibraryError) throw e;
+    throw new FontLibraryError('Fontsource sent a list of files the font library cannot read. Try again later.');
+  }
+  const sizes = new Map<string, number>();
+  const files = (listed as { files?: unknown } | null)?.files;
+  if (Array.isArray(files))
+    for (const f of files as Array<{ name?: unknown; size?: unknown }>)
+      if (typeof f?.name === 'string' && typeof f.size === 'number' && f.size >= 0) sizes.set(f.name.replace(/^\//, ''), f.size);
+  return sizes;
 }
 
 /**
  * Work out a family from its package on jsDelivr: the shipped families from their pinned package and stylesheets
- * (`npm run fonts:library`), any other from the newest @fontsource-variable release, with every named subset.
+ * (`npm run fonts:library`), any other from its newest Fontsource release: the variable build when there is one, with
+ * every named subset, else the static one, with each weight and italic it has that fits the library's caps.
  */
 export async function planFamily(
   pick: { id: string; package?: string; css?: readonly string[]; subsets?: readonly string[] },
@@ -196,18 +293,20 @@ export async function planFamily(
   const { id } = pick;
   if (!FONTSOURCE_ID_RE.test(id)) throw new FontLibraryError('That is not a Fontsource font.');
   let pkg = pick.package;
+  let fixed = false;
   if (!pkg) {
-    const resolved = JSON.parse(
-      (await fetchLimited(`${RESOLVE}@fontsource-variable/${id}/resolved`, TEXT_MAX, fetcher, signal)).toString('utf8')
-    ) as { version?: unknown };
-    if (typeof resolved?.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(resolved.version))
-      throw new FontLibraryError(`Fontsource has no variable version of ${id}.`);
-    pkg = `@fontsource-variable/${id}@${resolved.version}`;
+    // A family Fontsource offers both ways comes as its variable build, which draws every weight from one file.
+    const variable = await newestRelease(`@fontsource-variable/${id}`, fetcher, signal);
+    const version = variable ?? (await newestRelease(`@fontsource/${id}`, fetcher, signal));
+    if (!version) throw new FontLibraryError(`Fontsource has no ${id}.`);
+    pkg = `${variable ? '@fontsource-variable' : '@fontsource'}/${id}@${version}`;
+    fixed = !variable;
   }
   const base = `${JSDELIVR_NPM}${pkg}/`;
   const meta = JSON.parse((await fetchLimited(`${base}metadata.json`, TEXT_MAX, fetcher, signal)).toString('utf8')) as {
     family?: unknown;
     category?: unknown;
+    weights?: unknown;
     styles?: unknown;
     subsets?: unknown;
     license?: { type?: unknown };
@@ -223,18 +322,39 @@ export async function planFamily(
     throw new FontLibraryError(
       `${meta.family.slice(0, 80)} has a name the site’s styles cannot use, so the font library cannot add it. Download its files and add them under another name.`
     );
-  const sheets = pick.css ?? ['index.css', ...(Array.isArray(meta.styles) && meta.styles.includes('italic') ? ['wght-italic.css'] : [])];
-  const faces: LibraryFace[] = [];
-  for (const sheet of sheets) {
-    const css = (await fetchLimited(`${base}${sheet}`, TEXT_MAX, fetcher, signal)).toString('utf8');
-    for (const f of facesFromCss(id, css, pick.subsets)) if (!faces.some((x) => x.file === f.file)) faces.push(f);
-  }
+  const italic = Array.isArray(meta.styles) && meta.styles.includes('italic');
+  const weights = Array.isArray(meta.weights)
+    ? [...new Set(meta.weights.filter((w): w is number => Number.isInteger(w) && w >= 1 && w <= 1000))].sort((a, b) => a - b)
+    : [];
+  if (fixed && !weights.length) throw new FontLibraryError(`${meta.family} has no files the font library can add.`);
+  // A static family has a stylesheet for each weight, upright and italic; a variable one, one for each.
+  const sheets =
+    pick.css ??
+    (fixed
+      ? weights.flatMap((w) => [`${w}.css`, ...(italic ? [`${w}-italic.css`] : [])])
+      : ['index.css', ...(italic ? ['wght-italic.css'] : [])]);
+  const css = await pooled(sheets, DOWNLOADS, async (sheet) => (await fetchLimited(`${base}${sheet}`, TEXT_MAX, fetcher, signal)).toString('utf8'));
+  let faces: LibraryFace[] = [];
+  for (const text of css) for (const f of facesFromCss(id, text, pick.subsets)) if (!faces.some((x) => x.file === f.file)) faces.push(f);
   if (!faces.length) throw new FontLibraryError(`${meta.family} has no files the font library can add.`);
+  let note: string | undefined;
+  if (fixed) {
+    // Every weight comes when they all fit; otherwise those nearest Regular and Bold, and the author is told which.
+    const sizes = await packageSizes(pkg, fetcher, signal);
+    const fit = fitWeights(faces, (file) => sizes.get(`files/${file}`) ?? FILE_MAX);
+    if (!fit.faces.length) throw new FontLibraryError(`${meta.family} is larger than the font library adds at once.`);
+    faces = fit.faces;
+    if (fit.dropped.length)
+      note = `${meta.family} came with ${listWeights(fit.kept)}. Its ${listWeights(fit.dropped)} ${fit.dropped.length > 1 ? 'weights are' : 'weight is'} more than the font library adds at once.`;
+  }
   if (faces.length > MAX_FILES) throw new FontLibraryError(`${meta.family} has more files than the font library adds at once.`);
   const category = meta.category === 'serif' || meta.category === 'sans-serif' || meta.category === 'monospace' ? meta.category : undefined;
   const subsets = Array.isArray(meta.subsets) ? meta.subsets.filter((s): s is string => typeof s === 'string').slice(0, 64) : [];
-  return { id, family: meta.family, ...(category ? { category } : {}), package: pkg, license, faces, subsets };
+  return { id, family: meta.family, ...(category ? { category } : {}), package: pkg, license, faces, subsets, ...(note ? { note } : {}) };
 }
+
+/** Weights by number, as a list a sentence can hold: "400", "400 and 700", "300, 400 and 700". */
+const listWeights = (ws: readonly number[]) => (ws.length > 1 ? `${ws.slice(0, -1).join(', ')} and ${ws[ws.length - 1]}` : String(ws[0]));
 
 const sourceOf = (plan: { package: string; license: string }, notice: string, face: LibraryFace): FontSource => ({
   package: plan.package,
@@ -335,7 +455,7 @@ export async function acquireFamily(
   const fetcher = opts.fetch ?? safeFetch;
   const plan = await cachedPlan(ref.id, fetcher);
   const files = await downloadFamily(plan, fetcher, opts.signal);
-  return { family: plan.family, ...(plan.category ? { category: plan.category } : {}), files };
+  return { family: plan.family, ...(plan.category ? { category: plan.category } : {}), files, ...(plan.note ? { note: plan.note } : {}) };
 }
 
 /** Words in a script, by its Fontsource subset name, when the library has some. */
@@ -362,7 +482,12 @@ const PREVIEW_FILES = 12;
  */
 export function previewFaces<T extends LibraryFace>(faces: readonly T[], id: string, text: string): T[] {
   const upright = faces.filter((f) => f.style === 'normal');
-  const pool = upright.length ? upright : faces;
+  // A static family is drawn in its Regular, or the weight nearest it: a variable file draws Regular whatever it covers.
+  const from400 = (f: LibraryFace) => {
+    const [lo, hi = lo] = f.weight.split(' ').map(Number);
+    return lo > 400 ? lo - 400 : hi < 400 ? 400 - hi : 0;
+  };
+  const pool = (upright.length ? upright : faces).slice().sort((a, b) => from400(a) - from400(b));
   const has = (f: LibraryFace, cp: number) => !f.unicodeRange || unicodeRangeHas(f.unicodeRange, cp);
   const latin = pool.find((f) => subsetOf(id, f.file) === 'latin');
   const out: T[] = [];
@@ -500,7 +625,7 @@ export async function previewFamily(
   };
 }
 
-/** Fontsource's variable families, fetched once a session (again after a failure). */
+/** Fontsource's families, fetched once a session (again after a failure). */
 let listing: Promise<FontsourceListing[]> | null = null;
 export function fontsourceListing(fetcher: SafeFetch = safeFetch): Promise<FontsourceListing[]> {
   if (!listing) {
@@ -510,7 +635,9 @@ export function fontsourceListing(fetcher: SafeFetch = safeFetch): Promise<Fonts
   return listing;
 }
 
-/** Fontsource's list of families, kept to the variable ones under a licence the library takes, sorted by name. */
+/**
+ * Fontsource's list of families, variable and static, kept to those under a licence the library takes, sorted by name.
+ */
 export function parseListing(text: string): FontsourceListing[] {
   let rows: unknown;
   try {
@@ -529,7 +656,7 @@ export function parseListing(text: string): FontsourceListing[] {
       !FONT_FAMILY_RE.test(r.family.trim())
     )
       continue;
-    if (r.variable !== true || typeof r.license !== 'string' || !LICENSES.has(r.license) || r.category === 'icons') continue;
+    if (typeof r.license !== 'string' || !LICENSES.has(r.license) || r.category === 'icons') continue;
     const subsets = Array.isArray(r.subsets) ? r.subsets.filter((s): s is string => typeof s === 'string') : [];
     const weights = Array.isArray(r.weights)
       ? [...new Set(r.weights.filter((w): w is number => typeof w === 'number' && w >= 1 && w <= 1000))].sort((a, b) => a - b)
@@ -540,7 +667,8 @@ export function parseListing(text: string): FontsourceListing[] {
       category: typeof r.category === 'string' ? r.category : 'other',
       subsets,
       italic: Array.isArray(r.styles) && r.styles.includes('italic'),
-      weights
+      weights,
+      variable: r.variable === true
     });
   }
   return out.sort((a, b) => (a.family < b.family ? -1 : a.family > b.family ? 1 : 0));
