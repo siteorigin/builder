@@ -1251,6 +1251,8 @@ export class PostsImport {
         });
         if (this.context.session !== s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing) return closed;
         if (!current()) return { ok: false };
+        if (s.revision !== revision)
+          return { ok: false, message: 'The project changed while the pictures were being read. Choose Import… again.' };
       }
       // The read is this review's alone: its posts' text goes as the plan takes it in. A plan that can be imported
       // waits on disk, not in memory, and is put there before the engine checks it, so the copy kept and the engine's
