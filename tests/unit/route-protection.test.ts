@@ -234,4 +234,28 @@ describe('the pre-publish checks', () => {
     // Nothing to say while the whole site is behind its password, or held.
     expect(protectedPageDiagnostics(run(s, { type: 'site.update', visibility: 'password' }))).toEqual([]);
   });
+
+  it('take Cloudflare Pages as checking the password of a static website’s protected pages (#5516)', async () => {
+    const { s } = protectedSite();
+    // Not yet sent anywhere, a static website is told where its password is checked.
+    expect(protectedPageDiagnostics(s)[0].message).toMatch(/publish the site to Cloudflare Pages or export it for Cloudflare Pages/);
+    // Going to Cloudflare Pages, its _worker.js checks it: only a missing password is said, as the delivery stops.
+    expect(protectedPageDiagnostics(s, 'cloudflare').map((d) => d.message)).toEqual([
+      expect.stringMatching(/Some pages ask for a password, but none is set, so the website can’t be published/)
+    ]);
+    const set = run(s, { type: 'site.update', password: await hashSitePassword('open sesame 1') } as never);
+    expect(protectedPageDiagnostics(set, 'cloudflare')).toEqual([]);
+    // Any other host still serves them open.
+    for (const host of ['vercel', 'netlify', 'web-server'] as const)
+      expect([host, protectedPageDiagnostics(set, host).map((d) => d.owner)]).toEqual([
+        host,
+        [
+          { kind: 'page', id: 'pg_services' },
+          { kind: 'collection', id: 'posts' }
+        ]
+      ]);
+    // A full site on a Cloudflare Worker runs the host's own server code, where nothing checks it yet.
+    const node = run(set, { type: 'site.update', deployTarget: 'node' } as never);
+    expect(protectedPageDiagnostics(node, 'cloudflare')[0].message).toMatch(/can’t check one on Cloudflare yet/);
+  });
 });

@@ -505,10 +505,16 @@ describe('the check a Public static website runs on Cloudflare Pages for its pro
     node(3, 'wholesale/', '_app/immutable/nodes/3.abc.js');
     return { project, out };
   }
+  /** The same site, Public: no visibility of its own. */
+  const publicState = (): ProjectState => {
+    const s = state();
+    delete s.site.visibility;
+    return s;
+  };
   async function guardedSite(forms = false) {
     const { project, out } = routeSite();
     const guard = await pagesRouteGuard(project, out, ['/wholesale/']);
-    const { key } = await protectPagesSite(out, '/shop', { ...state(), site: { ...state().site, visibility: 'public' } } as ProjectState, await record(), forms, guard);
+    const { key } = await protectPagesSite(out, '/shop', publicState(), await record(), forms, guard);
     const assets = assetsOf(out, '/shop');
     return { out, key, guard, assets, env: { ASSETS: assets, SITEORIGIN_FORM_WEBHOOK_URL: 'https://hooks.example.com/forms' }, worker: await load(join(out, PAGES_GATE_FILE)) };
   }

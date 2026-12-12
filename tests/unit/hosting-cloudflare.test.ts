@@ -28,7 +28,7 @@ import { HostingError, HostingUnreachable, type DeployFile, type DeployRequest }
 import { publicHttpsUrl } from '../../src/main/hosting/binding';
 import { HOSTING_CANCELLED, pagesProjectName } from '@shared/hosting';
 import { envelope, fakeCloudflare, refusal, type FakeRequest } from './fake-cloudflare';
-import { WORKER_GATE_NOTE } from '../../src/main/password-gate-worker';
+import { PAGES_ROUTE_GATE_NOTE, WORKER_GATE_NOTE } from '../../src/main/password-gate-worker';
 import { pagesFormRouteJs, pagesFormRoutesJson, pagesFormWorkerJs } from '@generator/builtin-forms';
 import { createThreadPool, spawnThread, ThreadTaskError, type ThreadPool } from '../../src/main/thread-pool';
 
@@ -798,6 +798,62 @@ describe('publishing a website by Direct Upload', () => {
         message: expect.stringContaining('fail closed')
       });
       expect(cf.requests.some((r) => r.path.startsWith('/pages/assets/'))).toBe(false);
+      expect(cf.deployments).toEqual([]);
+    });
+  });
+
+  describe('a Public website with password protected pages (#5516)', () => {
+    const ROUTE_GATE = `${PAGES_ROUTE_GATE_NOTE}export default { fetch(r, env) { return env.ASSETS.fetch(r); } };\n`;
+    const SITE_GATE = `${WORKER_GATE_NOTE}export default {}`;
+    const guarded = () => [...website(), file('_worker.js', ROUTE_GATE)];
+    const isPatch = (r: FakeRequest) => r.method === 'PATCH' && r.path.endsWith('/pages/projects/bookshop');
+
+    it('sends the check of those pages as a part of its own, with the project set to fail closed first', async () => {
+      const { cf, adapter } = setup();
+      await deploy(adapter, guarded(), { pagesRouteGate: true }).run;
+      const [made] = cf.deployments;
+      expect(made.fields).toEqual(['manifest', '_headers', '_redirects', '_worker.bundle']);
+      expect(made.worker?.modules['_worker.js'].text).toBe(ROUTE_GATE);
+      expect(Object.keys(made.manifest)).not.toContain('/_worker.js');
+      const patch = cf.requests.findIndex(isPatch);
+      expect(cf.requests[patch].json).toEqual({ deployment_configs: { production: { fail_open: false } } });
+      expect(patch).toBeLessThan(cf.requests.findIndex((r) => r.path.startsWith('/pages/assets/')));
+    });
+
+    it('refuses the website without that check, with the whole site’s or another, or with routes around it', async () => {
+      const { cf, adapter } = setup();
+      expect(await failure(deploy(adapter, website(), { pagesRouteGate: true }).run)).toMatchObject({
+        code: 'failed',
+        message: expect.stringContaining('Some pages are password protected, but the website was built without their password check')
+      });
+      for (const worker of [SITE_GATE, 'export default {}'])
+        expect(await failure(deploy(adapter, [...website(), file('_worker.js', worker)], { pagesRouteGate: true }).run)).toMatchObject({
+          code: 'unsupported-target',
+          message: expect.stringContaining('_worker.js')
+        });
+      expect(
+        await failure(
+          deploy(adapter, [...guarded(), file('_routes.json', '{"version":1,"include":["/x"],"exclude":[]}')], { pagesRouteGate: true }).run
+        )
+      ).toMatchObject({ code: 'unsupported-target', message: expect.stringContaining('_routes.json') });
+      // Nor is it taken for the whole site's check.
+      expect(await failure(deploy(adapter, guarded(), { passwordGate: true }).run)).toMatchObject({ code: 'unsupported-target' });
+      expect(cf.requests.some((r) => isPatch(r) || r.path.startsWith('/pages/assets/'))).toBe(false);
+      expect(cf.deployments).toEqual([]);
+    });
+
+    it('puts nothing live while the project would still fail open, and makes no preview', async () => {
+      const { cf, adapter } = setup();
+      cf.hook = (r) => (isPatch(r) ? refusal(403, 10000, 'Authentication error') : undefined);
+      expect(await failure(deploy(adapter, guarded(), { pagesRouteGate: true }).run)).toMatchObject({
+        code: 'failed',
+        message: expect.stringContaining('would show those pages without asking for the password')
+      });
+      cf.hook = null;
+      expect(await failure(deploy(adapter, guarded(), { pagesRouteGate: true, preview: true }).run)).toMatchObject({
+        code: 'unsupported-target',
+        message: 'A website with password protected pages can’t be published as a preview.'
+      });
       expect(cf.deployments).toEqual([]);
     });
   });
