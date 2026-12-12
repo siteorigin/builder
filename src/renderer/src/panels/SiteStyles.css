@@ -358,6 +358,62 @@
     height: 11px;
     stroke-width: 3;
   }
+  /* An author's own color scheme (#5601): its tile, with the menu that renames, updates or removes it in the corner of
+     the status line, which the tile keeps clear for it. */
+  .ss-own-variation {
+    position: relative;
+    display: grid;
+    min-width: 0;
+  }
+  .ss-own-variation .ss-variation-foot {
+    padding-inline-end: 20px;
+  }
+  .ss-own-menu {
+    position: absolute;
+    inset-inline-end: 4px;
+    bottom: 4px;
+    width: 22px;
+    height: 22px;
+  }
+  /* The add card: the same tile, its samples' line a dashed frame with a plus where a look's colours would be. */
+  .ss-variation-add .ss-variation-plus {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    height: 24px;
+    border-radius: var(--r-xs);
+    border: 1px dashed var(--border-control);
+    color: var(--text-2);
+  }
+  .ss-variation-add .ss-variation-plus svg {
+    width: 14px;
+    height: 14px;
+  }
+  .ss-variation-held {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-2);
+  }
+  .ss-scheme-form {
+    display: grid;
+    gap: 8px;
+  }
+  .ss-scheme-colors {
+    flex: none;
+    max-width: 200px;
+  }
+  .ss-scheme-hint {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+  }
+  .ss-scheme-problem {
+    margin: 0;
+    font-size: 12px;
+    color: var(--red);
+  }
   @media (forced-colors: active) {
     .ss-variation[aria-pressed='true']:not(:focus-visible) {
       outline: 2px solid Highlight;

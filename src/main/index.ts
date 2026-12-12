@@ -2911,6 +2911,17 @@ function registerIpc() {
       ? controller.saveStyleToLibrary(name, opening)
       : { ok: false, message: 'That project is no longer open.' }
   );
+  // The author's own color schemes (#5601), in the same library: the colors of the project open as `opening`.
+  handle('project:saveColorSchemeToLibrary', (name: unknown, opening: unknown) =>
+    typeof name === 'string' && typeof opening === 'string'
+      ? controller.saveColorSchemeToLibrary(name, opening)
+      : { ok: false, message: 'That project is no longer open.' }
+  );
+  handle('project:updateSavedColorScheme', (id: unknown, opening: unknown) =>
+    typeof id === 'string' && typeof opening === 'string'
+      ? controller.updateSavedColorScheme(id, opening)
+      : { ok: false, message: 'That color scheme is no longer in your library.' }
+  );
   handle('project:renameSavedStyle', (id: unknown, name: unknown) =>
     typeof id === 'string' && typeof name === 'string'
       ? controller.renameSavedStyle(id, name)

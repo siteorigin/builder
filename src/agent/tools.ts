@@ -1290,6 +1290,8 @@ const NEVER_OFFERED = new Set<OperationType>([
   'token.setElementDefault',
   // Saved styles come from the author's own library on this computer (#5312), applied from Site styles.
   'token.applyPreset',
+  // The author's own color schemes are kept in that library too (#5601), and chosen from Style variations.
+  'token.applyColorScheme',
   'collection.create',
   'collection.update',
   'collection.remove',
@@ -5505,6 +5507,11 @@ async function runTool(
         return toolError(
           'INVALID_ARGUMENT',
           "token.applyPreset is not available here. Saved styles and imported design tokens are the author's to apply from Site styles. Change the site's styles with token.set."
+        );
+      if (ops.some((o) => o.type === 'token.applyColorScheme'))
+        return toolError(
+          'INVALID_ARGUMENT',
+          "token.applyColorScheme is not available here. The author's own color schemes are theirs to choose in Site styles. Change the site's colors with token.set."
         );
       // A theme update is one component the request needs, through its own tool: never every outdated one at once.
       if (ops.some((o) => o.type === 'theme.refresh'))

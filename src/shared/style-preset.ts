@@ -45,8 +45,8 @@ export interface PresetStyles {
   elementDefaults?: ElementDefaults;
 }
 
-/** A saved style as its file keeps it. */
-export interface SavedStyle {
+/** What every entry of the personal style library has. */
+interface SavedEntry {
   id: string;
   name: string;
   savedAt: string;
@@ -54,8 +54,32 @@ export interface SavedStyle {
   from?: string;
   /** The theme of the project it was saved from. */
   theme: { id: string; name: string };
+}
+
+/** A site's styles as its file keeps them: laid over another site's with a review (token.applyPreset). */
+export interface SavedSiteStyle extends SavedEntry {
+  kind?: undefined;
   styles: PresetStyles;
 }
+
+/**
+ * An author's own color scheme (#5601): every color of a theme as a site on it had them, shown among that theme's
+ * style variations and chosen as one of them (token.applyColorScheme). A color is a value, or a link to another of the
+ * theme's colors; a link to one of the site's own colors is saved as the color it led to, so the scheme looks the same
+ * in a project whose own colors differ.
+ */
+export interface SavedColorScheme extends SavedEntry {
+  kind: 'scheme';
+  colors: SchemeColors;
+}
+
+/** A color scheme's colors, by the theme's color IDs. */
+export type SchemeColors = Record<string, string | { token: string }>;
+
+/** An entry of the personal style library as its file keeps it: a site's styles, or a color scheme. */
+export type SavedStyle = SavedSiteStyle | SavedColorScheme;
+
+export const isColorScheme = (s: SavedStyle): s is SavedColorScheme => s.kind === 'scheme';
 
 /** A saved style's ID: also its file's name, so nothing else is ever accepted as one. */
 const STYLE_ID = /^ss_[A-Za-z0-9]{8,32}$/;
@@ -236,16 +260,50 @@ export function readSavedStyle(v: unknown, id: string): SavedStyle | null {
   if (v.from !== undefined && !text(v.from, 200)) return null;
   const theme = v.theme;
   if (!isRecord(theme) || !text(theme.id, 100) || !text(theme.name, 200)) return null;
-  const styles = readPresetStyles(v.styles);
-  if (!styles) return null;
-  return {
+  const entry: SavedEntry = {
     id,
     name: v.name,
     savedAt: v.savedAt,
     ...(v.from ? { from: v.from } : {}),
-    theme: { id: theme.id, name: theme.name },
-    styles
+    theme: { id: theme.id, name: theme.name }
   };
+  if (v.kind === 'scheme') {
+    const colors = readSchemeColors(v.colors);
+    return colors ? { ...entry, kind: 'scheme', colors } : null;
+  }
+  if (v.kind !== undefined) return null;
+  const styles = readPresetStyles(v.styles);
+  return styles ? { ...entry, styles } : null;
+}
+
+/** The most colors a color scheme holds: far more than any theme has. */
+const MAX_SCHEME_COLORS = 200;
+/** The longest color value a scheme keeps: a `color-mix()` of a few colors fits many times over. */
+const MAX_SCHEME_VALUE = 400;
+
+/**
+ * A color scheme's colors read from a file or an operation, or null when they are not well formed: theme style IDs,
+ * each a color as CSS text or a link to another of them. Whether the colors are ones the site's theme has, and whether
+ * each value is a color, is the operation's to check against the site (engine/own-color-scheme.ts).
+ */
+export function readSchemeColors(v: unknown): SchemeColors | null {
+  if (!isRecord(v)) return null;
+  const keys = Object.keys(v);
+  if (!keys.length || keys.length > MAX_SCHEME_COLORS) return null;
+  const out: SchemeColors = {};
+  for (const id of keys) {
+    if (!isTokenId(id) || !id.startsWith('color.')) return null;
+    const value = v[id];
+    if (typeof value === 'string') {
+      if (!value.trim() || value.length > MAX_SCHEME_VALUE) return null;
+      out[id] = value;
+      continue;
+    }
+    const l = link(value);
+    if (!l || !l.token.startsWith('color.')) return null;
+    out[id] = l;
+  }
+  return out;
 }
 
 /** Whether a saved style holds anything to lay over a site's styles. */

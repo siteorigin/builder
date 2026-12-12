@@ -1678,6 +1678,14 @@ export class Controller {
     return this.library.saveStyleToLibrary(name, opening);
   }
 
+  saveColorSchemeToLibrary(name: string, opening: string): Promise<SaveStyleResult> {
+    return this.library.saveColorSchemeToLibrary(name, opening);
+  }
+
+  updateSavedColorScheme(id: string, opening: string): Promise<SaveStyleResult> {
+    return this.library.updateSavedColorScheme(id, opening);
+  }
+
   renameSavedStyle(id: string, name: string): Promise<SavedStyleRenameResult> {
     return this.library.renameSavedStyle(id, name);
   }

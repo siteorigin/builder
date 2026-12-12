@@ -115,6 +115,7 @@ describe('the operation policy table (#4611)', () => {
         'token.remove',
         'token.replace',
         'token.applyPreset',
+        'token.applyColorScheme',
         'stylePreset.create',
         'stylePreset.setStyle',
         'stylePreset.rename',

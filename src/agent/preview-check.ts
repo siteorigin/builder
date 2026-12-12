@@ -146,6 +146,7 @@ const LOOK: Record<OperationType, Look> = {
   'token.remove': 'shared',
   'token.replace': 'shared',
   'token.applyPreset': 'shared',
+  'token.applyColorScheme': 'shared',
   'stylePreset.create': 'none',
   'stylePreset.setStyle': 'shared',
   'stylePreset.rename': 'none',

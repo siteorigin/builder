@@ -1,0 +1,157 @@
+/**
+ * The author's own color schemes (#5601, engine/own-color-scheme.ts): the site's colors kept as a scheme, chosen as one
+ * step that replaces the palette like a style variation and records it as the look the site starts from, matched
+ * against the site's colors for Style variations' ring, and shown on the canvas before it is chosen.
+ */
+import { describe, expect, it } from 'vitest';
+import type { ProjectState } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
+import { createStarterState } from '@catalogue/starters';
+import { siteTheme } from '@catalogue/index';
+import { applyOperations } from '@pipeline/apply';
+import { validateState } from '@pipeline/validate';
+import { applyColorScheme, captureColorScheme, colorSchemeMatches } from '@engine/own-color-scheme';
+import { variationPreviewRules } from '../../src/renderer/src/lib/token-preview';
+import type { SchemeColors } from '@shared/style-preset';
+
+const ID = 'ss_0123456789abcdef';
+const site = () => createStarterState('business', 'Coast', false);
+const run = (s: ProjectState, ops: EditOperation[]) => applyOperations(s, ops).state;
+const choose = (s: ProjectState, colors: SchemeColors, name = 'Coast', schemeId = ID) =>
+  run(s, [{ type: 'token.applyColorScheme', schemeId, name, colors }]);
+const themeColors = (s: ProjectState) => siteTheme(s).tokens.filter((t) => t.group === 'color');
+
+describe('capturing a color scheme', () => {
+  it('keeps every color of the theme, the unchanged ones too, and links between its colors as links', () => {
+    const s = run(site(), [
+      { type: 'token.set', tokenId: 'color.brand', value: '#0a7a8f' },
+      { type: 'token.set', tokenId: 'color.accent', value: { token: 'color.brand' } }
+    ]);
+    const colors = captureColorScheme(s);
+    expect(Object.keys(colors).sort()).toEqual(
+      themeColors(s)
+        .map((t) => t.id)
+        .sort()
+    );
+    expect(colors['color.brand']).toBe('#0a7a8f');
+    expect(colors['color.accent']).toEqual({ token: 'color.brand' });
+    expect(colors['color.background']).toBe(themeColors(s).find((t) => t.id === 'color.background')!.value);
+    expect(colorSchemeMatches(s, colors)).toBe(true);
+  });
+
+  it('saves a color following one of the site’s own as the color it leads to', () => {
+    const s = run(site(), [
+      { type: 'token.create', group: 'color', label: 'Sea', value: '#0a7a8f' },
+      { type: 'token.set', tokenId: 'color.brand', value: { token: 'color.custom-sea' } }
+    ]);
+    expect(captureColorScheme(s)['color.brand']).toBe('#0a7a8f');
+  });
+});
+
+describe('choosing a color scheme', () => {
+  const coast = (() => {
+    const s = run(site(), [
+      { type: 'token.set', tokenId: 'color.brand', value: '#0a7a8f' },
+      { type: 'token.set', tokenId: 'color.background', value: '#f4fbfc' }
+    ]);
+    return captureColorScheme(s);
+  })();
+
+  it('replaces the palette of a style variation in one step, records the scheme as the start, and leaves the result valid', () => {
+    const night = run(site(), [{ type: 'theme.applyVariation', variationId: 'night' }]);
+    const after = choose(night, coast);
+    expect(after.tokens.overrides['color.brand']).toBe('#0a7a8f');
+    expect(after.tokens.overrides['color.background']).toBe('#f4fbfc');
+    // Night's text color is gone: the theme's own is the scheme's.
+    expect(after.tokens.overrides['color.text']).toBeUndefined();
+    // Night's display font, as Night set it, goes back to the theme's with the look it came with.
+    expect(after.tokens.overrides['font.display']).toBeUndefined();
+    expect(after.tokens.variation).toEqual({
+      id: ID,
+      name: 'Coast',
+      tokens: { 'color.brand': '#0a7a8f', 'color.background': '#f4fbfc' }
+    });
+    expect(colorSchemeMatches(after, coast)).toBe(true);
+    expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+  });
+
+  it('keeps the author’s other changes: a font changed since the variation, spacing and their own colors', () => {
+    const s = run(site(), [
+      { type: 'theme.applyVariation', variationId: 'night' },
+      { type: 'token.set', tokenId: 'font.display', value: "Georgia, 'Times New Roman', serif" },
+      { type: 'token.set', tokenId: 'space.md', value: '20px' },
+      { type: 'token.create', group: 'color', label: 'Sea', value: '#123456' }
+    ]);
+    const after = choose(s, coast);
+    expect(after.tokens.overrides['font.display']).toBe("Georgia, 'Times New Roman', serif");
+    expect(after.tokens.overrides['space.md']).toBe('20px');
+    expect(after.tokens.custom.find((t) => t.id === 'color.custom-sea')?.value).toBe('#123456');
+  });
+
+  it('is replaced whole by a variation, and by the theme’s own look, with no color of it left behind', () => {
+    const onCoast = choose(site(), coast);
+    const terracotta = run(onCoast, [{ type: 'theme.applyVariation', variationId: 'terracotta' }]);
+    expect(terracotta.tokens.overrides['color.brand']).toBe('#9a4521');
+    expect(terracotta.tokens.variation?.id).toBe('terracotta');
+    const own = run(choose(site(), coast), [{ type: 'theme.applyVariation', variationId: null }]);
+    expect(own.tokens.overrides['color.brand']).toBeUndefined();
+    expect(own.tokens.overrides['color.background']).toBeUndefined();
+    expect(own.tokens.variation).toBeUndefined();
+  });
+
+  it('puts an edited color back when chosen again (restore), and a site matching it no longer once a color changes', () => {
+    const onCoast = choose(site(), coast);
+    const edited = run(onCoast, [{ type: 'token.set', tokenId: 'color.brand', value: '#ff0000' }]);
+    expect(colorSchemeMatches(edited, coast)).toBe(false);
+    expect(edited.tokens.variation?.id).toBe(ID);
+    const restored = choose(edited, coast);
+    expect(restored.tokens.overrides['color.brand']).toBe('#0a7a8f');
+    expect(colorSchemeMatches(restored, coast)).toBe(true);
+  });
+
+  it('follows links between the theme’s colors, after its values, even where the old colors linked the other way', () => {
+    const s = run(site(), [{ type: 'token.set', tokenId: 'color.brand', value: { token: 'color.accent' } }]);
+    const linked: SchemeColors = { ...captureColorScheme(site()), 'color.accent': { token: 'color.brand' } };
+    const after = choose(s, linked);
+    expect(after.tokens.overrides['color.accent']).toEqual({ token: 'color.brand' });
+    expect(after.tokens.overrides['color.brand']).toBeUndefined();
+  });
+
+  it('refuses a scheme with none of the theme’s colors, a damaged one, or a link to a color the theme lacks, changing nothing', () => {
+    const s = site();
+    expect(() => choose(s, { 'color.nothing-here': '#000000' })).toThrow(/none of/);
+    expect(() => run(s, [{ type: 'token.applyColorScheme', schemeId: ID, name: 'Coast', colors: { 'color.brand': 7 } }])).toThrow(/damaged/);
+    expect(() => run(s, [{ type: 'token.applyColorScheme', schemeId: 'nope', name: 'Coast', colors: coast }])).toThrow(/library/);
+    expect(() => choose(s, { ...coast, 'color.brand': { token: 'color.custom-sea' } })).toThrow(/doesn't have/);
+    expect(() => choose(s, { ...coast, 'color.brand': 'not a color' })).toThrow();
+    expect(s.tokens.variation).toBeUndefined();
+    expect(s.tokens.overrides['color.brand']).toBeUndefined();
+  });
+
+  it('applies on a copy exactly as the operation does', () => {
+    const s = run(site(), [{ type: 'theme.applyVariation', variationId: 'night' }]);
+    const copy: ProjectState = { ...s, tokens: structuredClone(s.tokens) };
+    applyColorScheme(copy, { id: ID, name: 'Coast', colors: coast });
+    expect(copy.tokens).toEqual(choose(s, coast).tokens);
+  });
+});
+
+describe('showing a color scheme on the canvas before it is chosen', () => {
+  it('declares the scheme’s colors and the colors of the look it replaces, without changing the project', () => {
+    const s = run(site(), [{ type: 'theme.applyVariation', variationId: 'night' }]);
+    const before = structuredClone(s.tokens);
+    const colors = { ...captureColorScheme(site()), 'color.brand': '#0a7a8f' };
+    const rules = variationPreviewRules(s, siteTheme(s), { id: ID, name: 'Coast', colors }, { unchanged: false });
+    const decls = new Map((rules ?? []).flatMap((r) => r.decls));
+    expect(decls.get('--so-color-brand')).toBe('#0a7a8f');
+    // Night's background goes back to the theme's, which the scheme keeps.
+    expect(decls.get('--so-color-background')).toBe(themeColors(s).find((t) => t.id === 'color.background')!.value);
+    expect(s.tokens).toEqual(before);
+  });
+
+  it('shows nothing for a scheme the site already has', () => {
+    const colors = { ...captureColorScheme(site()), 'color.brand': '#0a7a8f' };
+    const s = choose(site(), colors);
+    expect(variationPreviewRules(s, siteTheme(s), { id: ID, name: 'Coast', colors }, { unchanged: false })).toBeNull();
+  });
+});

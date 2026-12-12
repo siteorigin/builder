@@ -21,8 +21,17 @@ import type {
 } from '@shared/api';
 import { presetIsEmpty, type SavedStyle } from '@shared/style-preset';
 import { captureStylePreset } from '@engine/style-preset';
+import { captureColorScheme } from '@engine/own-color-scheme';
 import { siteTheme, packFileDigest } from '@catalogue/index';
-import { listSavedStyles, removeSavedStyle, renameSavedStyle, saveStyle, savedStyleName } from '../saved-styles';
+import {
+  listSavedStyles,
+  removeSavedStyle,
+  renameSavedStyle,
+  saveColorScheme,
+  saveStyle,
+  savedStyleName,
+  updateColorScheme
+} from '../saved-styles';
 import type { ApplyResult, EditBatch, EditOperation } from '@shared/ops';
 import { formRoutingReview } from '@engine/form-routing';
 import type { AssetRecord, FontSource, ProjectState } from '@shared/types';
@@ -1045,6 +1054,50 @@ export class LibraryCoordinator {
       return { ok: true, id: style.id, name: style.name, replaced };
     } catch (e) {
       return { ok: false, message: `The styles were not saved to your library: ${(e as Error).message}` };
+    }
+  }
+
+  /**
+   * Add the colors of the project open as `opening` to the personal style library as a color scheme of its own called
+   * `name` (#5601): every color of its theme, shown among the theme's style variations from then on. A project open
+   * read-only, or a name the library already has, is refused.
+   */
+  async saveColorSchemeToLibrary(name: string, opening: string): Promise<SaveStyleResult> {
+    const s = this.peers.lifecycle.openedAs(opening);
+    if (!s) return { ok: false, message: 'That project is no longer open.' };
+    if (s.readOnly) return { ok: false, message: s.readOnly.reason };
+    const n = savedStyleName(name);
+    if (!n) return { ok: false, message: 'Give the color scheme a name.' };
+    const state = s.state;
+    const colors = captureColorScheme(state);
+    if (!Object.keys(colors).length) return { ok: false, message: 'This site’s theme has no colors to keep as a scheme.' };
+    try {
+      const theme = siteTheme(state);
+      const r = await saveColorScheme(this.styleRoot(), { name: n, colors, from: projectDisplayName(state), theme: { id: theme.id, name: theme.name } });
+      if (r === 'taken') return { ok: false, message: `Your library already has something called “${n}”. Choose another name.` };
+      this.context.send('library:changed');
+      return { ok: true, id: r.id, name: r.name };
+    } catch (e) {
+      return { ok: false, message: `The color scheme was not saved to your library: ${(e as Error).message}` };
+    }
+  }
+
+  /** Give color scheme `id` the colors the project open as `opening` has now, keeping its name. */
+  async updateSavedColorScheme(id: string, opening: string): Promise<SaveStyleResult> {
+    const s = this.peers.lifecycle.openedAs(opening);
+    if (!s) return { ok: false, message: 'That project is no longer open.' };
+    if (s.readOnly) return { ok: false, message: s.readOnly.reason };
+    const state = s.state;
+    const colors = captureColorScheme(state);
+    if (!Object.keys(colors).length) return { ok: false, message: 'This site’s theme has no colors to keep as a scheme.' };
+    try {
+      const theme = siteTheme(state);
+      const r = await updateColorScheme(this.styleRoot(), id, { colors, from: projectDisplayName(state), theme: { id: theme.id, name: theme.name } });
+      if (r === 'gone') return { ok: false, message: 'That color scheme is no longer in your library.' };
+      this.context.send('library:changed');
+      return { ok: true, id: r.id, name: r.name, replaced: true };
+    } catch (e) {
+      return { ok: false, message: `The color scheme was not updated: ${(e as Error).message}` };
     }
   }
 

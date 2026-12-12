@@ -9,14 +9,18 @@ import { join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { captureStylePreset } from '@engine/style-preset';
+import type { SavedSiteStyle } from '@shared/style-preset';
 import {
   findSavedStyle,
   listSavedStyles,
   removeSavedStyle,
   renameSavedStyle,
+  saveColorScheme,
   saveStyle,
-  savedStyleName
+  savedStyleName,
+  updateColorScheme
 } from '../../src/main/saved-styles';
+import { captureColorScheme } from '@engine/own-color-scheme';
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -47,7 +51,7 @@ describe('the personal style library', () => {
     const other = { ...styles, overrides: { 'color.brand': '#222222' } };
     const again = await saveStyle(root, { name: 'coast BRAND', styles: other, theme });
     expect(again).toMatchObject({ replaced: true, style: { id: coast.style.id, name: 'coast BRAND' } });
-    expect((await findSavedStyle(root, coast.style.id))?.styles.overrides['color.brand']).toBe('#222222');
+    expect(((await findSavedStyle(root, coast.style.id)) as SavedSiteStyle | null)?.styles.overrides['color.brand']).toBe('#222222');
     expect(await listSavedStyles(root)).toHaveLength(2);
 
     expect(await renameSavedStyle(root, alpine.style.id, 'Coast Brand')).toBe('taken');
@@ -73,6 +77,48 @@ describe('the personal style library', () => {
     expect(await findSavedStyle(root, '../outside')).toBeNull();
     await expect(saveStyle(root, { name: '   ', styles, theme })).rejects.toThrow(/name/);
     expect(readdirSync(root).filter((n) => n.endsWith('.tmp'))).toEqual([]);
+  });
+
+  it('adds, lists, updates by ID, renames and removes a color scheme beside saved styles, one set of names for both (#5601)', async () => {
+    const root = join(tmp(), 'saved-styles');
+    const colors = captureColorScheme(applyOperations(createStarterState('business', 'Coast', false), [
+      { type: 'token.set', tokenId: 'color.brand', value: '#0a7a8f' }
+    ]).state);
+    const site = await saveStyle(root, { name: 'Coast', styles, theme });
+    expect(await saveColorScheme(root, { name: 'coast', colors, theme })).toBe('taken');
+    const scheme = await saveColorScheme(root, { name: 'Coast colors', colors, from: 'Coast', theme });
+    if (scheme === 'taken') throw new Error('taken');
+    expect(scheme).toMatchObject({ kind: 'scheme', name: 'Coast colors', from: 'Coast', theme });
+    expect(await saveColorScheme(root, { name: 'COAST COLORS', colors, theme })).toBe('taken');
+    // Saved styles never replace a color scheme of the same name.
+    await expect(saveStyle(root, { name: 'Coast Colors', styles, theme })).rejects.toThrow(/color scheme/);
+    expect((await listSavedStyles(root)).map((s) => s.name)).toEqual(['Coast', 'Coast colors']);
+    expect(await findSavedStyle(root, scheme.id)).toEqual(scheme);
+
+    const blue = { ...colors, 'color.brand': '#1f4e79' };
+    const updated = await updateColorScheme(root, scheme.id, { colors: blue, theme });
+    expect(updated).toMatchObject({ id: scheme.id, name: 'Coast colors', from: 'Coast', colors: { 'color.brand': '#1f4e79' } });
+    expect(await findSavedStyle(root, scheme.id)).toEqual(updated);
+    // Only a color scheme of the same theme is updated: saved styles, another theme's scheme and a missing one are not.
+    expect(await updateColorScheme(root, site.style.id, { colors: blue, theme })).toBe('gone');
+    expect(await updateColorScheme(root, scheme.id, { colors, theme: { id: 'other', name: 'Other' } })).toBe('gone');
+    expect(await updateColorScheme(root, 'ss_missing12345', { colors, theme })).toBe('gone');
+
+    expect(await renameSavedStyle(root, scheme.id, 'coast')).toBe('taken');
+    expect(await renameSavedStyle(root, scheme.id, 'Harbour')).toBe('renamed');
+    expect((await findSavedStyle(root, scheme.id))?.name).toBe('Harbour');
+    expect(await removeSavedStyle(root, scheme.id)).toBe('removed');
+    expect((await listSavedStyles(root)).map((s) => s.name)).toEqual(['Coast']);
+  });
+
+  it('leaves out a color scheme file whose colors are damaged, or an entry of a kind it doesn’t know', async () => {
+    const root = join(tmp(), 'saved-styles');
+    const scheme = await saveColorScheme(root, { name: 'Coast', colors: { 'color.brand': '#0a7a8f' }, theme });
+    if (scheme === 'taken') throw new Error('taken');
+    writeFileSync(join(root, 'ss_badcolors1234.json'), JSON.stringify({ ...scheme, id: 'ss_badcolors1234', colors: { brand: '#000' } }));
+    writeFileSync(join(root, 'ss_nocolors12345.json'), JSON.stringify({ ...scheme, id: 'ss_nocolors12345', colors: {} }));
+    writeFileSync(join(root, 'ss_otherkind1234.json'), JSON.stringify({ ...scheme, id: 'ss_otherkind1234', kind: 'palette' }));
+    expect((await listSavedStyles(root)).map((s) => s.id)).toEqual([scheme.id]);
   });
 
   it('keeps names within the library’s limit', () => {

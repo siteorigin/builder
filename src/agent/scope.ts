@@ -611,6 +611,7 @@ export const OP_REACH: Record<OperationType, OpReach> = {
   'token.remove': 'wider',
   'token.replace': 'wider',
   'token.applyPreset': 'wider',
+  'token.applyColorScheme': 'wider',
   // A preset restyles every element linked to it, wherever they are.
   'stylePreset.create': 'wider',
   'stylePreset.setStyle': 'wider',

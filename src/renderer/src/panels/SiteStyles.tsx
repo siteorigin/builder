@@ -10,7 +10,7 @@ import {
   useState,
   type ReactNode
 } from 'react';
-import { Check, CircleAlert, Globe, Link2, RotateCcw, TriangleAlert } from 'lucide-react';
+import { Check, CircleAlert, Ellipsis, Globe, Link2, Plus, RotateCcw, TriangleAlert } from 'lucide-react';
 import type { FontDisplay, ProjectState, TextStyleValue, TokenDef } from '@shared/types';
 import { ELEMENT_DEFAULT_TAGS } from '@shared/types';
 import type { PackRefusal } from '@shared/api';
@@ -31,6 +31,9 @@ import { usePackPreview } from '../components/PackPreview';
 import { catalogueVariation, defaultKitCovers, installedVariation, KitCoverCard, KitCoverDialog } from '../components/KitCoverPreview';
 import { variationSwatches } from '@catalogue/site-look';
 import { recordedVariation } from '@shared/style-variation';
+import type { SavedColorScheme } from '@shared/style-preset';
+import { applyColorScheme, colorSchemeMatches, type ColorSchemeLook } from '@engine/own-color-scheme';
+import { SchemeDialog, useColorSchemes, type SchemeAction } from './OwnSchemes';
 import { requestRedesign } from '../lib/redesign';
 import { useProjectThemes } from '../lib/project-themes';
 import type { ProjectThemeChoice } from '@catalogue/theme-choices';
@@ -77,8 +80,10 @@ import { settleEdits } from '../lib/leave';
 import { ColorPick, opacityWords } from '../components/ColorPick';
 import { ColorTextInput } from '../components/ColorTextInput';
 import { OPEN_SECTION_EVENT } from '../lib/open-section';
-import { Disclosure, DisclosureMark, DraftInput, Facts, Field, InfoTip, Segmented, Spinner, Tabs, openSection } from '../components/ui';
+import { Disclosure, DisclosureMark, DraftInput, Facts, Field, InfoTip, Segmented, Spinner, Tabs, openSection, useMenu } from '../components/ui';
 import { onEditorEscape, Tooltip } from '../components/Tooltip';
+import { isRemoteShell } from '../lib/remote-session';
+import { projectDisplayName } from '@shared/project-name';
 import { SHOW_COLORS_EVENT, type ShowColors } from '../lib/open-destination';
 import { measuringScheme } from '@shared/measuring-frame';
 import { useDeviceDark } from '../lib/appearance';
@@ -991,25 +996,40 @@ function LookSwatch({ look }: { look: SiteLook }) {
  */
 function StyleVariations({
   theme,
+  state,
   inUse,
   startsFrom,
   say,
   disabled
 }: {
   theme: ThemePack;
-  /** The look the site's values match now: a variation's ID, '' for the theme's own, null for neither. */
+  state: ProjectState;
+  /** The theme look the site's values match now: a variation's ID, '' for the theme's own, null for neither. */
   inUse: string | null;
-  /** The look the site's styles start from: a variation's ID, '' for the theme's own. */
+  /** The look the site's styles start from: a variation's ID, a color scheme's of the author's own, '' for the theme's own. */
   startsFrom: string;
   say: (text: string) => void;
   disabled: boolean;
 }) {
   const variations = theme.styleVariations ?? [];
+  // The author's own color schemes (#5601) are kept in the personal library on this computer: a live session's guest
+  // edits the host's project, whose library it never has.
+  const guest = useStore(isRemoteShell);
+  const opening = useStore((s) => s.snapshot?.workspaceKey ?? '');
+  // The session's own reason, said where adding and changing schemes would be (lib/blocked readOnlyBlock).
+  const readOnly = useStore((s) => s.snapshot?.readOnly?.reason ?? null);
+  const own = useColorSchemes(theme.id, guest);
+  const schemes = useMemo(
+    () => new Map((own ?? []).map((s) => [s.id, { id: s.id, name: s.name, colors: s.colors } satisfies ColorSchemeLook])),
+    [own]
+  );
+  const schemesNow = useRef(schemes);
+  schemesNow.current = schemes;
   // One for the theme shown: its tiles' looks, worked out against the project as it is when each is pointed at.
   const pointer = useMemo(() => {
     const context = (): VariationContext => {
       const s = getState();
-      return { state: s.snapshot?.state ?? null, pack: theme, quiet: !!(s.snapshot?.aiBusy || s.snapshot?.readOnly) };
+      return { state: s.snapshot?.state ?? null, pack: theme, schemes: schemesNow.current, quiet: !!(s.snapshot?.aiBusy || s.snapshot?.readOnly) };
     };
     return new VariationPointer(context);
   }, [theme]);
@@ -1027,13 +1047,47 @@ function StyleVariations({
     [pointer]
   );
   // The assistant starting work (or the project turning read-only) takes the look pointed at off; it shows again after.
+  // So does a scheme changing in the library: one pointed at shows as it is now, and one removed shows nothing.
   const quiet = useStore((s) => !!(s.snapshot?.aiBusy || s.snapshot?.readOnly));
-  useEffect(() => pointer.refresh(), [pointer, quiet]);
-  if (!variations.length) return null;
+  useEffect(() => pointer.refresh(), [pointer, quiet, schemes]);
+  const menu = useMenu();
+  const [dialog, setDialog] = useState<SchemeAction | null>(null);
+  // The site's colors now, as a card shows a look's: what Add scheme keeps.
+  const nowColors = useMemo(() => variationSwatches(effectiveTokens(state)), [state]);
+  // The scheme the site starts from, chosen again, would record the colors its library entry has now: until it has
+  // them (it was updated since, here or in another project), choosing it again is a change, not nothing.
+  const recordedScheme = schemes.get(startsFrom);
+  const startCurrent = useMemo(() => {
+    if (!recordedScheme) return true;
+    const fresh: ProjectState = { ...state, tokens: structuredClone(state.tokens) };
+    try {
+      applyColorScheme(fresh, recordedScheme);
+    } catch {
+      return false;
+    }
+    return sameValue(fresh.tokens.variation?.tokens, recordedVariation(state.tokens)?.tokens);
+  }, [state, recordedScheme]);
+  // The look in use, over the theme's and the author's: the one the site starts from wins a tie, then the theme's.
+  const schemeInUse = useMemo(() => {
+    if (!own?.length) return null;
+    const matches = (s: SavedColorScheme) => colorSchemeMatches(state, s.colors);
+    if (recordedScheme && matches(own.find((s) => s.id === startsFrom)!)) return startsFrom;
+    if (inUse !== null) return null;
+    return own.find(matches)?.id ?? null;
+  }, [own, state, recordedScheme, startsFrom, inUse]);
+  const lookInUse = schemeInUse ?? inUse;
+  const showOwn = !guest;
+  if (!variations.length && !showOwn) return null;
   // The look the site started from, since changed, is put back rather than newly used, and is said so.
-  const apply = async (id: string | null, name: string, restore: boolean) => {
-    const r = await pointer.choose(id ?? '', () =>
-      commitOps([{ type: 'theme.applyVariation', variationId: id }], restore ? `Restore the ${name} style` : `Use the ${name} style`)
+  const apply = async (id: string, name: string, restore: boolean) => {
+    const scheme = schemes.get(id);
+    const r = await pointer.choose(id, () =>
+      scheme
+        ? commitOps(
+            [{ type: 'token.applyColorScheme', schemeId: scheme.id, name: scheme.name, colors: scheme.colors }],
+            restore ? `Restore the ${name} colors` : `Use the ${name} colors`
+          )
+        : commitOps([{ type: 'theme.applyVariation', variationId: id || null }], restore ? `Restore the ${name} style` : `Use the ${name} style`)
     );
     if (r?.ok) {
       const done = restore ? `${name} restored.` : `${name} applied.`;
@@ -1046,32 +1100,116 @@ function StyleVariations({
       id: '',
       name: `${theme.name} default`,
       description: `${theme.name}'s own colors, fonts and spacing.`,
-      preview: undefined,
-      tokens: undefined
+      preview: undefined as string | undefined,
+      colors: variationSwatches(theme.tokens),
+      scheme: undefined as SavedColorScheme | undefined
     },
-    ...variations
+    ...variations.map((v) => ({
+      id: v.id,
+      name: v.name,
+      description: v.description,
+      preview: v.preview,
+      colors: variationSwatches(theme.tokens, { tokens: v.tokens }),
+      scheme: undefined
+    })),
+    ...(own ?? []).map((s) => ({
+      id: s.id,
+      name: s.name,
+      description: `Your own color scheme${s.from ? `, saved from ${s.from}` : ''}. Choosing it sets ${theme.name}'s colors and keeps your fonts and spacing.`,
+      preview: undefined,
+      colors: variationSwatches(theme.tokens, { tokens: s.colors }),
+      scheme: s
+    }))
   ];
+  const manage = (el: HTMLElement, s: SavedColorScheme) =>
+    menu.openAt(
+      el,
+      [
+        { label: 'Rename…', onSelect: () => setDialog({ kind: 'rename', scheme: s }) },
+        {
+          label: 'Update from current colors…',
+          description: 'Keep the site’s colors now under this name',
+          onSelect: () => setDialog({ kind: 'update', scheme: s })
+        },
+        { label: 'Remove…', danger: true, onSelect: () => setDialog({ kind: 'remove', scheme: s }) }
+      ],
+      `${s.name} color scheme`
+    );
+  // What stands in for adding and changing schemes where neither can be done, said rather than shown as dead buttons.
+  const held = guest
+    ? 'Color schemes of your own are kept on each computer, so the host adds and changes them in their own copy of Site styles.'
+    : readOnly;
   return (
     <div ref={group} className="ss-variations" role="group" aria-label="Style variations">
       <div className="ss-eyebrow">Style variations</div>
       <div className="ss-variation-list">
-        {looks.map((v) => (
-          <VariationTile
-            key={v.id}
-            theme={theme}
-            name={v.name}
-            description={v.description}
-            preview={v.preview}
-            colors={variationSwatches(theme.tokens, v.tokens ? { tokens: v.tokens } : undefined)}
-            selected={inUse === v.id}
-            modified={inUse !== v.id && startsFrom === v.id}
-            current={inUse === v.id && startsFrom === v.id}
-            disabled={disabled}
-            onApply={() => void apply(v.id || null, v.name, inUse !== v.id && startsFrom === v.id)}
-            onPoint={(on, by) => (by === 'pointer' ? pointer.pointerOn(v.id, on) : pointer.focusOn(v.id, on))}
-          />
-        ))}
+        {looks.map((v) => {
+          const selected = lookInUse === v.id;
+          const modified = !selected && startsFrom === v.id;
+          const tile = (
+            <VariationTile
+              key={v.id}
+              theme={theme}
+              name={v.name}
+              description={v.description}
+              preview={v.preview}
+              colors={v.colors}
+              selected={selected}
+              modified={modified}
+              current={selected && startsFrom === v.id && (!v.scheme || startCurrent)}
+              disabled={disabled}
+              onApply={() => void apply(v.id, v.name, modified)}
+              onPoint={(on, by) => (by === 'pointer' ? pointer.pointerOn(v.id, on) : pointer.focusOn(v.id, on))}
+            />
+          );
+          if (!v.scheme) return tile;
+          const s = v.scheme;
+          return (
+            <div key={v.id} className="ss-own-variation" data-own-scheme={s.name}>
+              {tile}
+              {!held && (
+                <button
+                  type="button"
+                  className="icon-btn sm ss-own-menu"
+                  aria-label={`Manage ${s.name}`}
+                  {...menu.triggerProps(s.id)}
+                  onClick={(e) => manage(e.currentTarget, s)}
+                >
+                  <Ellipsis aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          );
+        })}
+        {showOwn && !held && own && (
+          <Tooltip state="Keep the site’s colors now as a scheme of your own, beside the theme’s variations.">
+            <button type="button" className="ss-variation ss-variation-add" onClick={() => setDialog({ kind: 'add' })} data-variation-add>
+              <span className="ss-variation-art">
+                <span className="ss-variation-plus" aria-hidden="true">
+                  <Plus />
+                </span>
+              </span>
+              <span className="ss-variation-foot">
+                <span className="ss-variation-name">Add scheme</span>
+                <span className="ss-variation-status" />
+              </span>
+            </button>
+          </Tooltip>
+        )}
       </div>
+      {held && <p className="ss-hint ss-variation-held">{held}</p>}
+      {menu.node}
+      {dialog && (
+        <SchemeDialog
+          action={dialog}
+          opening={opening}
+          themeName={theme.name}
+          colors={nowColors}
+          defaultName={`${projectDisplayName(state)} colors`}
+          onClose={() => setDialog(null)}
+          say={say}
+        />
+      )}
     </div>
   );
 }
@@ -3972,7 +4110,7 @@ function ThemedSiteStyles() {
               )
             }
           />
-          <StyleVariations theme={theme} inUse={lookInUse} startsFrom={start?.id ?? ''} say={say} disabled={!!snap.readOnly} />
+          <StyleVariations theme={theme} state={st} inUse={lookInUse} startsFrom={start?.id ?? ''} say={say} disabled={!!snap.readOnly} />
         </div>
         <div className="ss-pane-body">
           <div className="ss-group">

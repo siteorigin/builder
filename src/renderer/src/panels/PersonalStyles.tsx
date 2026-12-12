@@ -3,12 +3,13 @@
  * a name, kept on this computer for every project, and applies saved styles to the site open now after reviewing what
  * they change here: the styles that take new values, their own styles added (and under which name, when the site
  * already has one by it), the site-wide choices, and what this site can't take and why. Applying is one change, so one
- * Undo puts the site's styles back.
+ * Undo puts the site's styles back. The author's own color schemes (#5601) are in the same library, listed here to rename
+ * or remove, and chosen among the Style variations of a site on their theme.
  */
 import { useEffect, useId, useState } from 'react';
 import { CircleAlert, Library } from 'lucide-react';
 import type { ProjectState } from '@shared/types';
-import type { SavedStyle } from '@shared/style-preset';
+import { isColorScheme, type SavedSiteStyle, type SavedStyle } from '@shared/style-preset';
 import type { PresetPlan } from '@engine/style-preset';
 import { reviewStylePreset } from '../lib/project-worker/queries/style-preset';
 import { sameProject, useProjectAnswer, useShownProject } from '../lib/project-worker/use-answer';
@@ -23,7 +24,7 @@ import { TokenImport } from './TokenImport';
 import './PersonalStyles.css';
 
 /** What applying `style` to the site does, as the review lists it. */
-function Review({ style, plan, theme }: { style: SavedStyle; plan: PresetPlan; theme: { id: string; name: string } }) {
+function Review({ style, plan, theme }: { style: SavedSiteStyle; plan: PresetPlan; theme: { id: string; name: string } }) {
   return (
     <PlanReview plan={plan} testId="saved-style-review">
       {style.theme.id !== theme.id && (
@@ -98,6 +99,7 @@ function LibraryRow({
       <button type="button" className="ps-pick" aria-pressed={chosen} onClick={onChoose}>
         <span className="ps-item-name">{style.name}</span>
         <Facts className="ps-item-facts">
+          {isColorScheme(style) ? 'Color scheme' : ''}
           {style.from ? `From ${style.from}` : ''}
           {style.theme.name}
           {new Date(style.savedAt).toLocaleDateString()}
@@ -149,7 +151,10 @@ function SavedStylesDialog({ state, onClose, say }: { state: ProjectState; onClo
       live = false;
     };
   }, [libraryVersion]);
-  const style = list?.find((s) => s.id === chosen) ?? null;
+  const entry = list?.find((s) => s.id === chosen) ?? null;
+  // A color scheme is chosen among the Style variations, as the theme's looks are: here it is only named.
+  const scheme = entry && isColorScheme(entry) ? entry : null;
+  const style = entry && !isColorScheme(entry) ? entry : null;
   // Worked out by the project worker again whenever the site changes, so what the review says is what Apply does to the
   // site as it is: Apply waits for the answer for the project shown, and commits at the revision it was worked out for.
   const shown = useShownProject();
@@ -252,6 +257,13 @@ function SavedStylesDialog({ state, onClose, say }: { state: ProjectState; onClo
             </ul>
           )}
         </section>
+        {scheme && (
+          <p className="ps-note" role="status" data-saved-scheme-note>
+            {scheme.theme.id === theme.id
+              ? `${scheme.name} is a color scheme of your own. Choose it from Style variations, above Saved styles on the Basics tab.`
+              : `${scheme.name} is a color scheme of your own for sites on ${scheme.theme.name}, chosen from their Style variations.`}
+          </p>
+        )}
         {style && plan && <Review style={style} plan={plan} theme={theme} />}
         {style && !plan && !failure && (
           <p className="ps-note" role="status">

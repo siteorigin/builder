@@ -38,7 +38,8 @@ const ENTRY = [
   "setTokenPreviewSink({ show: (id, seq, rules, pointed) => (window.told.push(['show', look(id), seq, brand(rules), !!pointed]), true), handoff: (id, seq, revision) => window.told.push(['handoff', look(id), seq, revision]), clear: (id, seq) => window.told.push(['clear', look(id), seq]) });",
   'let revision = 0;',
   'window.palette = (previewScheme) => flushSync(() => useStore.setState({ previewScheme }));',
-  "window.show = (state) => flushSync(() => useStore.setState({ screen: 'editor', snapshot: { state, revision: ++revision, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
+  "window.show = (state, readOnly) => flushSync(() => useStore.setState({ screen: 'editor', snapshot: { state, revision: ++revision, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [], readOnly } }));",
+  "window.libraryChanged = (list) => { window.library = list; flushSync(() => useStore.setState((s) => ({ libraryVersion: s.libraryVersion + 1 }))); };",
   'window.busy = () => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, aiBusy: true } })));',
   "window.mount = (state) => { window.show(state); flushSync(() => createRoot(document.getElementById('root')).render(h('div', { className: 'panel-body', style: { height: '860px', overflow: 'auto' } }, h(SiteStyles)))); };"
 ].join('\n');
@@ -52,11 +53,14 @@ const BRIDGE = `
       if (path === 'app.info') return Promise.resolve({ dev: false });
       // Saves are recorded, and answered as window.answer says (nothing, by default).
       if (path === 'project.apply') return (window.applied.push(args[0]), Promise.resolve(window.answer));
+      // The personal style library (#5601): what window.library holds.
+      if (path === 'project.savedStyles') return Promise.resolve(window.library);
       return Promise.resolve(undefined);
     }
   });
   window.builder = any('');
   window.applied = [];
+  window.library = [];
 `;
 
 async function bundle(): Promise<{ script: string; styles: string }> {
@@ -345,6 +349,99 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
       await tile('Night').hover();
       await page.waitForTimeout(100);
       expect(await told()).toEqual([]);
+    });
+  });
+  describe('the author’s own color schemes (#5601)', () => {
+    const theme = listThemes().find((t) => t.id === 'foundation')!;
+    /** A color scheme as the library lists it: Foundation's colors with `brand`. */
+    const scheme = (name: string, brand: string, id = 'ss_0123456789abcdef') => ({
+      id,
+      name,
+      savedAt: '2026-12-12T00:00:00.000Z',
+      theme: { id: 'foundation', name: 'Foundation' },
+      kind: 'scheme',
+      colors: {
+        ...Object.fromEntries(theme.tokens.filter((t) => t.group === 'color').map((t) => [t.id, t.value])),
+        'color.brand': brand
+      }
+    });
+    const withLibrary = (list: unknown[]) => page.evaluate(`window.library = ${JSON.stringify(list)}`);
+    const ops = () => page.evaluate<{ operations: EditOperation[] }[]>('window.applied');
+
+    it('lists the theme’s schemes after its variations, then the add card, and leaves out saved styles and other themes’', async () => {
+      await withLibrary([
+        scheme('Coast', '#0a7a8f'),
+        { ...scheme('Elsewhere', '#000000', 'ss_aaaaaaaaaaaaaaaa'), theme: { id: 'other', name: 'Other' } },
+        {
+          id: 'ss_bbbbbbbbbbbbbbbb',
+          name: 'Whole site',
+          savedAt: '2026-12-12T00:00:00.000Z',
+          theme: { id: 'foundation', name: 'Foundation' },
+          styles: { overrides: {}, themeTokens: {}, custom: [] }
+        }
+      ]);
+      await call('mount', created());
+      await expect
+        .poll(() => group().locator('.ss-variation-name').allTextContents())
+        .toEqual(['Foundation default', ...theme.styleVariations!.map((v) => v.name), 'Coast', 'Add scheme']);
+      // Its samples are its colors, as a variation's are; it keeps the tiles' one height.
+      const dots = await tile('Coast')
+        .locator('.ss-variation-dots > span')
+        .evaluateAll((spans) => spans.map((d) => (d as unknown as { style: { background: string } }).style.background));
+      expect(dots).toContain('rgb(10, 122, 143)');
+      const heights = await group()
+        .locator('.ss-variation')
+        .evaluateAll((tiles) =>
+          tiles.map((t) => Math.round((t as unknown as { getBoundingClientRect(): { height: number } }).getBoundingClientRect().height))
+        );
+      expect(new Set(heights).size).toBe(1);
+      expect(await group().getByRole('button', { name: 'Manage Coast' }).getAttribute('aria-haspopup')).toBe('menu');
+    });
+
+    it('chooses a scheme as one change, marks it in use once the site has its colors, and Changed once one is edited', async () => {
+      const coast = scheme('Coast', '#0a7a8f');
+      await withLibrary([coast]);
+      await call('mount', created('night'));
+      await expect.poll(pressed).toEqual(['Night']);
+      await page.evaluate(`window.answer = ${JSON.stringify({ ok: true, revision: 9, workspaceKey: 'w1' })}`);
+      await tile('Coast').click();
+      await expect.poll(async () => (await ops()).length).toBe(1);
+      expect((await ops())[0].operations).toEqual([
+        { type: 'token.applyColorScheme', schemeId: coast.id, name: 'Coast', colors: coast.colors }
+      ]);
+      const onCoast = edit(created('night'), (await ops())[0].operations);
+      await call('show', onCoast);
+      await expect.poll(pressed).toEqual(['Coast']);
+      expect(await tile('Coast').locator('.ss-variation-mark svg').isVisible()).toBe(true);
+      await call('show', edit(onCoast, [{ type: 'token.set', tokenId: 'color.brand', value: '#123456' }]));
+      await expect.poll(pressed).toEqual([]);
+      const changed = group().getByRole('button', { name: 'Restore Coast' });
+      expect(await changed.locator('.ss-variation-badge-said').textContent()).toBe('Changed');
+      await changed.click();
+      await expect.poll(async () => (await ops()).length).toBe(2);
+      expect((await ops())[1].operations[0]).toMatchObject({ type: 'token.applyColorScheme', schemeId: coast.id });
+    });
+
+    it('shows a scheme on the canvas while it is pointed at, saving nothing, and its new colors once it is updated', async () => {
+      await withLibrary([scheme('Coast', '#0a7a8f')]);
+      await call('mount', created());
+      await expect.poll(pressed).toEqual(['Foundation default']);
+      const shown = () => page.evaluate<(string | null)[]>("window.told.filter((m) => m[0] === 'show' && m[4]).map((m) => m[3])");
+      await tile('Coast').hover();
+      await expect.poll(async () => (await shown()).at(-1)).toBe('#0a7a8f');
+      await page.evaluate(`window.libraryChanged(${JSON.stringify([scheme('Coast', '#1f4e79')])})`);
+      await expect.poll(async () => (await shown()).at(-1)).toBe('#1f4e79');
+      expect(await ops()).toEqual([]);
+    });
+
+    it('says why schemes can’t be added or changed in a project open read-only, rather than showing dead buttons', async () => {
+      await withLibrary([scheme('Coast', '#0a7a8f')]);
+      await call('mount', created());
+      await expect.poll(() => group().locator('[data-variation-add]').count()).toBe(1);
+      await page.evaluate(`window.show(${JSON.stringify(created())}, { reason: 'This project is open in another window.' })`);
+      await expect.poll(() => group().locator('[data-variation-add]').count()).toBe(0);
+      expect(await group().getByRole('button', { name: 'Manage Coast' }).count()).toBe(0);
+      expect(await group().locator('.ss-variation-held').textContent()).toBe('This project is open in another window.');
     });
   });
 });
