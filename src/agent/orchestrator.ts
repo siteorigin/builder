@@ -6461,8 +6461,13 @@ export class Orchestrator extends ConversationStore {
             caps.contextWindowTokens) *
             100 >=
             compactAt;
-        // Asked only of a first request that goes out as it is, with nothing compacted or shortened (below). Compaction is
-        // weighed on the request without the router's groups: the setting is spent on it, before the router is asked.
+        // The groups the router opened (#5501) never make the first request compact the conversation: it goes without them,
+        // and compaction is weighed on it as it would have been.
+        if (turns === 1 && routed.size && compacts() && dropRouted('compaction')) {
+          turns--;
+          continue outer;
+        }
+        // Asked only of a first request that goes out as it is, with nothing compacted or shortened (below).
         const routable = turns === 1 && !routerAsked && !compacts();
         if (setting !== undefined) {
           run.compactAt = undefined;
@@ -6491,10 +6496,15 @@ export class Orchestrator extends ConversationStore {
           // The pre-turn tool router (#5501), once, on the first request as it would go out: what it reads is what the
           // model would be sent. One that already fills the window is not given more tools up front. The step is then
           // asked again, with what it opened and the author's messages sent meanwhile, and nothing goes after a Stop.
-          if (routable && !budget.overflow && (await routeFirstStep(current, tools))) {
+          if (routable && !budget.overflow && this.deps.routeToolGroups) {
+            const asked = await routeFirstStep(current, tools);
             if (signal.aborted) throw new Error('Canceled');
-            turns--;
-            continue outer;
+            if (asked) {
+              // The step is weighed for compaction again, with what the author sent meanwhile.
+              run.compactAt = setting;
+              turns--;
+              continue outer;
+            }
           }
         }
         // The first request with the groups the router opened goes only as it is: needing anything shortened, it goes

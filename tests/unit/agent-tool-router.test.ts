@@ -6,7 +6,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { GROUP_TOOLS, offeredGroups } from '@agent/tool-groups';
 import { estimateRequestTokens, MIN_OUTPUT_TOKENS } from '@agent/budget';
-import { askToolRouter, type ToolRouter, type ToolRouterInput } from '@agent/tool-router';
+import { askToolRouter, TOOL_ROUTER_TIMEOUT_MS, type ToolRouter, type ToolRouterInput } from '@agent/tool-router';
 import type { ChatRecord } from '@agent/learning';
 import type { CanonicalModelRequest } from '@agent/types';
 import { call, finish, setup, useTempDirs, type SetupOptions, type Turn } from './helpers/agent-harness';
@@ -131,6 +131,11 @@ describe('the pre-turn tool router (#5501)', () => {
     expect(routerRecords()).toEqual([expect.objectContaining({ outcome, opened: [] })]);
   });
 
+  it('records what a failing router said', async () => {
+    const { routerRecords } = await routed(() => Promise.reject(new Error('router offline')));
+    expect(routerRecords()).toEqual([expect.objectContaining({ outcome: 'error', error: 'router offline', opened: [] })]);
+  });
+
   it('keeps what it chose from the menu and ignores the rest of a mixed answer', async () => {
     const { adapter, routerRecords } = await routed(async () => ['seo', 'seo', 'bogus', 'ask_author']);
     expect(names(adapter.requests[0])).toContain('update_page_seo');
@@ -159,6 +164,9 @@ describe('the pre-turn tool router (#5501)', () => {
     expect(aborted).toBe(true);
     expect(JSON.stringify(adapter.requests[0].tools)).toBe(JSON.stringify(before.tools));
     expect(routerRecords()).toEqual([expect.objectContaining({ outcome: 'timeout', opened: [] })]);
+    // After the router's whole allowance, and not long after it.
+    expect(routerRecords()[0].ms).toBeGreaterThanOrEqual(TOOL_ROUTER_TIMEOUT_MS - 50);
+    expect(routerRecords()[0].ms).toBeLessThan(TOOL_ROUTER_TIMEOUT_MS + 1000);
   });
 
   it('sends nothing once the run is stopped while the router reads it, whatever it answers later', async () => {
@@ -345,6 +353,14 @@ describe('askToolRouter', () => {
       outcome: 'error',
       error: 'The router failed.'
     });
+  });
+
+  it('reads an answer by index, never through an iterator a router could make throw', async () => {
+    const tricky = ['seo'];
+    tricky[Symbol.iterator] = () => {
+      throw new Error('no');
+    };
+    expect(await askToolRouter(async () => tricky, input, new AbortController().signal)).toMatchObject({ outcome: 'ok', chosen: ['seo'] });
   });
 
   it('counts a synchronous answer that held the timer back as late', async () => {

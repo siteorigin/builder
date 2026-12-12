@@ -108,12 +108,22 @@ export async function askToolRouter(
   if (signal.aborted) return 'cancelled';
   const ms = Date.now() - started;
   // A router that answers synchronously can hold the timer back past its time: the answer is late all the same.
-  if (ms > timeoutMs) return failed('timeout');
+  if (ms > timeoutMs) {
+    child.abort();
+    return failed('timeout');
+  }
   if (!Array.isArray(answer)) return { outcome: 'invalid', chosen: [], ignored: [], ms };
+  // Read by index, never through the answer's own iterator, which a router could have made throw.
+  let names: unknown[];
+  try {
+    names = Array.from({ length: Math.min(answer.length, 1000) }, (_, i) => answer[i]);
+  } catch {
+    return { outcome: 'invalid', chosen: [], ignored: [], ms };
+  }
   const chosen: ToolGroup[] = [];
   const ignored: ToolRouterDecision['ignored'] = [];
   let invalid = false;
-  for (const name of answer) {
+  for (const name of names) {
     if (typeof name === 'string' && offered.has(name)) {
       if (!chosen.includes(name as ToolGroup)) chosen.push(name as ToolGroup);
       continue;
