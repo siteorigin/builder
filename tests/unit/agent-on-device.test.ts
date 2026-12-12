@@ -366,14 +366,19 @@ describe('Builder’s own model loader', () => {
     }
   );
 
-  async function offlineEditor(student: LocalStudent) {
+  async function offlineEditor(student: LocalStudent, online = false) {
     const dir = mkdtempSync(join(tmpdir(), 'so-device-'));
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
     const session = await ProjectSession.create(dir, createStarterState('business', 'Test', false));
     const id = session.state.site.homePageId;
     const device = new DeviceModels();
     const bodies: DeviceInput[] = [];
-    const send = async (text: string, context: Partial<ChatContext>, calls: Array<{ id: string; name: string; args: object }>) => {
+    const send = async (
+      text: string,
+      context: Partial<ChatContext>,
+      calls: Array<{ id: string; name: string; args: object }>,
+      status: 'completed' | 'no-changes' = 'completed'
+    ) => {
       device.attach({
         target: student,
         windowTokens: student === 'local-0.8b' ? 12_288 : 16_384,
@@ -399,8 +404,8 @@ describe('Builder’s own model loader', () => {
       const orch = new Orchestrator({
         session: () => session,
         routes: async () =>
-          offeredTiers({ on: true, local: device.target, offline: true, frontier: { provider: 'openai', model: null, key: true } }),
-        offline: () => true,
+          offeredTiers({ on: true, local: device.target, offline: !online, frontier: { provider: 'openai', model: null, key: true } }),
+        offline: () => !online,
         adapter: async (_signal, want) => {
           if (!want?.onDevice) throw new Error('Unexpected provider');
           return device.forChat(want.onDevice, want.model);
@@ -419,11 +424,11 @@ describe('Builder’s own model loader', () => {
         undefined,
         { provider: 'siteorigin', model: SITEORIGIN_AI_MODEL.id, routed: true }
       );
-      expect(sent.ok).toBe(true);
+      expect(sent.ok, JSON.stringify(sent)).toBe(true);
       await idle;
       const turn = events.findLast((event) => event.kind === 'message' && event.message?.result);
       expect(turn).toMatchObject({
-        message: { result: { status: 'completed' }, model: { provider: 'local', id: studentModel(student), tier: 'local' } }
+        message: { result: { status }, model: { provider: 'local', id: studentModel(student), tier: 'local' } }
       });
       expect(describer).not.toHaveBeenCalled();
       return { bodies, undo: () => orch.undoTurn(sent.runId!) };
@@ -485,4 +490,17 @@ describe('Builder’s own model loader', () => {
     expect((await undo()).ok).toBe(true);
     expect(session.state).toEqual(before);
   });
+
+  it.each(students)(
+    'takes a question and one page’s edit through %s first while the larger tiers are online too (#5501)',
+    async (student) => {
+      // The adapter opens only the student: a request routed anywhere else would fail to open.
+      const question = await offlineEditor(student, true);
+      const asked = await question.send('What does the home page say?', { mode: 'ask', scope: undefined }, [], 'no-changes');
+      expect(asked.bodies).toHaveLength(1);
+      const page = await offlineEditor(student, true);
+      const edited = await page.send('Tidy up this page.', { scope: 'page', pageId: page.id }, [], 'no-changes');
+      expect(edited.bodies).toHaveLength(1);
+    }
+  );
 });

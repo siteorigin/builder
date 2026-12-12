@@ -29,6 +29,11 @@ export interface RouteFacts {
   continuesLowerTier: boolean;
   /** Characters of text files attached to the message. */
   attachedChars: number;
+  /**
+   * Characters of the message itself (#5501): a question or a page's edit starts on the local model only when it and
+   * its attachments are short enough for the smallest model to read. Absent: not counted.
+   */
+  messageChars?: number;
   /** The message shows canvas screenshots (#4538), which only a model that sees pictures can read. */
   pictures: boolean;
   /**
@@ -48,7 +53,21 @@ export const SMALL_ATTACHED_CHARS = 4000;
 /** Design branches named together that make a request synthesis (#5178): combining them goes to the frontier model first. */
 export const SYNTHESIS_BRANCHES = 2;
 
-export function preferredTiers(facts: RouteFacts): { order: AiTier[]; reason: RouteReason } {
+/** What routing knows of the local tier's model, beyond its being there. */
+export interface LocalTierProfile {
+  /**
+   * The local model's profile declares native tool calls with the compact tool set (#5501): a fine-tune that can take
+   * a question or one page's edit, not only a small selection, before the larger tiers.
+   */
+  compact?: boolean;
+}
+
+/** Whether a model's profile is one a question or a page's edit can start on locally (LocalTierProfile.compact). */
+export function compactLocalProfile(p: { toolCalling?: string; toolSelection?: string } | null | undefined): boolean {
+  return p?.toolCalling === 'native' && p.toolSelection === 'compact';
+}
+
+export function preferredTiers(facts: RouteFacts, local: LocalTierProfile = {}): { order: AiTier[]; reason: RouteReason } {
   const edit = facts.mode === 'edit';
   const reason: RouteReason = !edit
     ? 'question'
@@ -69,11 +88,11 @@ export function preferredTiers(facts: RouteFacts): { order: AiTier[]; reason: Ro
   const complex =
     reason === 'whole-site' || reason === 'build' || reason === 'code' || reason === 'continue' || reason === 'synthesis' || facts.pictures;
   // A branch's digest and what it changed are more than the smallest model is given to read, for a question too.
-  const small =
-    facts.reach === 'selection' &&
-    facts.selections <= SMALL_SELECTIONS &&
-    facts.attachedChars <= SMALL_ATTACHED_CHARS &&
-    facts.branches === 0;
+  const bounded = facts.selections <= SMALL_SELECTIONS && facts.attachedChars <= SMALL_ATTACHED_CHARS && facts.branches === 0;
+  // A local model whose profile is native and compact takes a bounded question, at any reach, and one page's edit too
+  // (#5501); any other takes only a small selection.
+  const short = facts.attachedChars + (facts.messageChars ?? 0) <= SMALL_ATTACHED_CHARS;
+  const small = bounded && (facts.reach === 'selection' || (!!local.compact && short && (reason === 'question' || reason === 'page')));
   // One that names a branch is more than the smallest model is given: the frontier before it, when the free tier is not offered.
   const order: AiTier[] = complex
     ? ['frontier', 'hosted', 'local']
@@ -92,7 +111,7 @@ export function preferredTiers(facts: RouteFacts): { order: AiTier[]; reason: Ro
  */
 export function routeFacts(
   context: ChatContext | undefined,
-  opts: { codeComponent: boolean; continuesLowerTier: boolean; conversationId?: string | null }
+  opts: { codeComponent: boolean; continuesLowerTier: boolean; conversationId?: string | null; text?: string }
 ): RouteFacts {
   const mode = context?.mode === 'ask' ? 'ask' : 'edit';
   const selections = context?.selection ? 1 + (context.additionalSelections?.length ?? 0) : 0;
@@ -124,6 +143,7 @@ export function routeFacts(
     code: opts.codeComponent,
     continuesLowerTier: opts.continuesLowerTier,
     attachedChars,
+    messageChars: typeof opts.text === 'string' ? opts.text.length : 0,
     pictures: Array.isArray(context?.screenshots) && context.screenshots.length > 0,
     branches
   };

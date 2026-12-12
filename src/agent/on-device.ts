@@ -1,6 +1,6 @@
 /** Builder's loaded Qwen3.5 weights. A loader supplies one native generation function. This path
  * never opens the optional compatible-server provider or infers readiness from a model filename. */
-import { isLocalStudent, studentModel, type LocalStudent } from '@shared/ai-students';
+import { isLocalStudent, STUDENT_PROFILE, studentModel, type LocalStudent } from '@shared/ai-students';
 import { MIN_OUTPUT_TOKENS } from './budget';
 import { InvalidStudentCall, studentCalls, wireMessages, wireTools, type WireMessage, type WireTool } from './student-wire';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelCapabilities, ModelEvent, ModelImage } from './types';
@@ -11,15 +11,15 @@ const FINAL_RESPONSE = 32_768;
 export function deviceCapabilities(windowTokens: number = NATIVE_CONTEXT): ModelCapabilities {
   if (!Number.isSafeInteger(windowTokens) || windowTokens < 1) throw new Error('The local model needs a positive context size.');
   return {
-    toolCalling: 'native',
+    toolCalling: STUDENT_PROFILE.toolCalling,
     streaming: true,
     parallelToolCalls: true,
     strictSchemas: false,
     contextWindowKnown: true,
     contextWindowTokens: Math.min(windowTokens, NATIVE_CONTEXT),
     maxOutputTokens: Math.min(windowTokens, FINAL_RESPONSE),
-    prompt: 'minimal',
-    toolSelection: 'compact',
+    prompt: STUDENT_PROFILE.prompt,
+    toolSelection: STUDENT_PROFILE.toolSelection,
     vision: false
   };
 }

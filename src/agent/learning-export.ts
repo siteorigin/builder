@@ -27,6 +27,7 @@ import {
 } from './orchestrator-prompts';
 import { GROUP_IMPLIES, groupTools, offeredGroups, TOOL_GROUPS, type ToolGroup } from './tool-groups';
 import { offeredOperationTypes } from './tool-disclosure';
+import type { ToolRouterInput } from './tool-router';
 import { decodeToolArgs } from './tools';
 import type { CanonicalItem, ToolCall, ToolDefinition } from './types';
 
@@ -193,20 +194,8 @@ export interface StudentExample {
  * the run went on to use, for a small model that opens the right tool groups up front instead of the run asking.
  */
 export interface RouterExample {
-  input: {
-    /** The author's own words, without the editor context the app wraps them in. */
-    message: string;
-    /** The <editor_context> the first request sent with them, as recorded (null when the request sent none). */
-    editorContext: unknown;
-    toolMode: string;
-    focused: boolean;
-    /** The tool groups already open for the first request, whatever opened them. */
-    openGroups: string[];
-    /** The first request's tools, by name, in order. */
-    tools: string[];
-    /** The groups its request_tools offered, in order, each with the tools it could bring or change in this view. */
-    groups: Array<{ name: string; tools: string[] }>;
-  };
+  /** What the router is asked with, as the orchestrator asks it (tool-router.ts). */
+  input: ToolRouterInput;
   labels: {
     /** Every tool the run called that succeeded, sorted, request_tools aside. */
     toolsUsed: string[];

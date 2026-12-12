@@ -122,6 +122,10 @@ export interface SetupOptions {
   inspectComponent?: ConstructorParameters<typeof Orchestrator>[0]['inspectComponent'];
   /** The startup brief the project keeps for its first request (#5341), as the main process takes it. */
   takeStartupBrief?: ConstructorParameters<typeof Orchestrator>[0]['takeStartupBrief'];
+  /** The pre-turn tool router (#5501), asked before a focused run's first step. */
+  routeToolGroups?: ConstructorParameters<typeof Orchestrator>[0]['routeToolGroups'];
+  /** Learning mode's recorder (#1566). */
+  learning?: ConstructorParameters<typeof Orchestrator>[0]['learning'];
 }
 
 export async function setup(turns: Turn[], opts: SetupOptions = {}) {
@@ -152,7 +156,9 @@ export async function setup(turns: Turn[], opts: SetupOptions = {}) {
     ...(opts.images ? { images: () => opts.images!(session) } : {}),
     ...(opts.checkMotion ? { checkMotion: opts.checkMotion } : {}),
     ...(opts.inspectComponent ? { inspectComponent: opts.inspectComponent } : {}),
-    ...(opts.takeStartupBrief ? { takeStartupBrief: opts.takeStartupBrief } : {})
+    ...(opts.takeStartupBrief ? { takeStartupBrief: opts.takeStartupBrief } : {}),
+    ...(opts.routeToolGroups ? { routeToolGroups: opts.routeToolGroups } : {}),
+    ...(opts.learning ? { learning: opts.learning } : {})
   });
   /** Until no request is running: woken when the orchestrator says it is idle, rather than polled for. */
   const idle = async () => {

@@ -37,6 +37,7 @@ import { type TurnHistory } from '@shared/turns';
 import { type Diagnostic } from '@pipeline/validate';
 import type { AgentModelAdapter } from './types';
 import type { Route, RouteOptions } from './routing';
+import type { ToolRouter } from './tool-router';
 import type { RunLane } from './run-scheduler';
 import type { BriefWriteGrant } from '@shared/brief';
 import type { StartupBrief } from '@shared/startup-brief';
@@ -480,6 +481,11 @@ export interface OrchestratorDeps {
    * no routing, and a chat that asks for it sends to its own model.
    */
   routes?(): Promise<RouteOptions>;
+  /**
+   * The pre-turn tool router (#5501, tool-router.ts): asked once, before a focused run's first step on a native model,
+   * which of the groups request_tools offers to open with that step. Absent: the first step's tools are chosen as ever.
+   */
+  routeToolGroups?: ToolRouter;
   /**
    * The model a request that names none goes to (a collaborator's, or one sent with no model chosen), as Settings name
    * it now (#5169): bound when the request is admitted, so one that waits its turn still goes there, or sends nothing,

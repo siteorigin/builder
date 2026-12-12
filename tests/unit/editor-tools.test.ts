@@ -3,7 +3,7 @@
  * the toolbar's Undo does, recorded as the author's, and "Switch to phone view in dark colors" changes the toolbar's
  * width and colors, in a question too, without a revision or a History step.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -1458,9 +1458,10 @@ describe('A small model asks for the preview and History controls itself, in any
     session: ProjectSession,
     turns: Array<(req: CanonicalModelRequest) => ModelEvent[]>,
     text: string,
-    answer: string
+    answer: string,
+    extra: Partial<ConstructorParameters<typeof Orchestrator>[0]> = {}
   ) => {
-    const r = runner(session, turns);
+    const r = runner(session, turns, extra);
     small(r.adapter);
     const home = session.state.pages[session.state.site.homePageId];
     const sent = await r.orch.send(text, { pageId: home.id, pageTitle: home.title, selection: null, selectionLabel: null, viewport: 1280 });
@@ -1528,6 +1529,31 @@ describe('A small model asks for the preview and History controls itself, in any
     );
     expect(asked.question).toBeUndefined();
     expect(homeTitle(session)).toBe('Home');
+  });
+
+  it('asks before an Undo the pre-turn router opened (#5501), and steps nothing when the author declines', async () => {
+    const session = await sessionFor();
+    await rename(session, 'Willkommen');
+    const routeToolGroups = vi.fn(async () => ['undo_redo']);
+    const declined = await answering(
+      session,
+      [() => [call('c1', 'step_history', { direction: 'undo' })], () => finish('OK.')],
+      'Mach die Überschrift blau.',
+      'Cancel',
+      { routeToolGroups }
+    );
+    expect(routeToolGroups).toHaveBeenCalledTimes(1);
+    // Its tool comes with the first step, the router's reading counting as the model's own: the author is asked.
+    expect(offered(declined.adapter, 0)).toContain('step_history');
+    expect(menu(declined.adapter, 0)).not.toContain('undo_redo');
+    // And the first request says what Undo would take back, as a run that asked for it is told on its next step.
+    expect(context(declined.adapter, 0).history).toEqual({ undoTakesBack: 'Rename Home to Willkommen', redoPutsBack: null });
+    expect(declined.question?.text).toBe('Undo “Rename Home to Willkommen”?');
+    expect(resultOf(declined.adapter, 'c1')).toMatchObject({
+      ok: false,
+      error: { code: 'CONFLICT', message: expect.stringMatching(/did not confirm undoing/) }
+    });
+    expect(homeTitle(session)).toBe('Willkommen');
   });
 
   it('asks before a Redo, or more than one step, that the author’s "undo" did not name', async () => {
