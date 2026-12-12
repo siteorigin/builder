@@ -68,8 +68,8 @@ import { switchScheme, useEditorScheme } from './lib/appearance';
 import { perfMark, perfMarkOnce } from './lib/perf';
 import { useWelcomeDesigns } from './lib/new-designs';
 import { closeThemes, ThemesView } from './components/ThemesView';
+import { acrossThemes } from './components/welcome-picks';
 import {
-  acrossThemes,
   browseDesigns,
   browseLabel,
   moreLabel,
@@ -1610,7 +1610,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                             browseDesigns(
                               e,
                               null,
-                              acrossThemes(showcase.designs, firstRunMax).map((p) => p.design.key)
+                              acrossThemes(showcase.designs, firstRunMax, showcase.featured).map((p) => p.design.key)
                             )
                           }
                         >
