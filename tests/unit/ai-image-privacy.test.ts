@@ -74,6 +74,7 @@ describe('AI image privacy notice', () => {
     const snapshot = { workspaceKey: 'w', dir: '/project', state, revision: 1, history: { canUndo: false, canRedo: false, entries: [] } };
     store.state = {
       snapshot,
+      remote: { phase: 'idle', ended: null },
       siteHeld: [],
       conversationsOpening: [],
       pageId: state.site.homePageId,
