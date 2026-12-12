@@ -5,8 +5,8 @@
  * license keeps it out is downloaded at its pinned commit, checked against its SHA-256, and kept in
  * `.tmp/import-corpus/` so later runs read it from there.
  */
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import type { CorpusReader, ImportSummary } from './import-harness';
 
@@ -82,9 +82,21 @@ export async function corpusPath(manifest: CorpusManifest, file: CorpusFile): Pr
   const got = sha256(bytes);
   if (got !== file.sha256) throw new Error(`${url} has SHA-256 ${got}, not the ${file.sha256} the manifest pins.`);
   mkdirSync(dirname(local), { recursive: true });
-  // Written beside its place and moved in, so a run stopped halfway leaves no partial file to be read as the real one.
-  writeFileSync(`${local}.part`, bytes);
-  renameSync(`${local}.part`, local);
+  // Written in a folder of its own and linked into place, so a run stopped halfway leaves no partial file to be read as
+  // the real one, and nothing appears in or changes beside a file another test file is reading at the time (the fuzzer
+  // and the corpus suite download the same files at once on a fresh machine). A copy already in place is kept.
+  const parts = join(CACHE, '.parts');
+  mkdirSync(parts, { recursive: true });
+  const part = join(parts, `${process.pid}-${randomUUID()}`);
+  writeFileSync(part, bytes);
+  try {
+    linkSync(part, local);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+    if (sha256(readFileSync(local)) !== file.sha256) renameSync(part, local);
+  } finally {
+    rmSync(part, { force: true });
+  }
   return local;
 }
 

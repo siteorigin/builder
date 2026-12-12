@@ -9,7 +9,7 @@
  * run makes the same mutants every time. A mutant that fails keeps its input in `.tmp/import-fuzz/<seed>/`, and the
  * failure names its ID, seed and mutation: `IMPORT_FUZZ_ONLY=<id>` runs that mutant alone.
  */
-import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, extname, join, resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { corpusCases, corpusManifest, corpusPath, type CorpusFile } from './helpers/import-corpus';
@@ -36,7 +36,8 @@ import { closeCannedWebs } from './safe-fetch-harness';
 const RUN = Number(process.env.IMPORT_FUZZ_SEED ?? 5558);
 const ONLY = process.env.IMPORT_FUZZ_ONLY;
 const ROOT = resolve(__dirname, '..', '..');
-const OUT = join(ROOT, '.tmp', 'import-fuzz', String(RUN));
+/** This run's mutants, under its seed: a folder of its own, so two runs at once never remove each other's evidence. */
+const OUT = join(ROOT, '.tmp', 'import-fuzz', String(RUN), String(process.pid));
 const SCRATCH = join(ROOT, '.tmp', 'import-fuzz-scratch', String(process.pid));
 
 /** How many mutants each whole file of the corpus gets, and each archive made here. */
@@ -48,6 +49,8 @@ mkdirSync(SCRATCH, { recursive: true });
 afterAll(async () => {
   await closeCannedWebs();
   rmSync(SCRATCH, { recursive: true, force: true });
+  // Nothing kept when nothing failed.
+  if (existsSync(OUT) && !readdirSync(OUT).length) rmSync(OUT, { recursive: true, force: true });
 });
 
 /** What a group of mutants came to: how many were imported, how many refused, and every failure in full. */
@@ -60,6 +63,10 @@ const tally = (): Tally => ({ imported: 0, refused: 0, failures: [] });
 
 /** A mutant's ID as a folder name. */
 const folderName = (id: string) => id.replace(/[^\w.-]+/g, '_').slice(-120);
+
+/** The command that runs mutant `id` alone. */
+const replay = (id: string) =>
+  `IMPORT_FUZZ_SEED=${RUN} IMPORT_FUZZ_ONLY='${id}' npx vitest run --project slow tests/unit/import-fuzz-slow.test.ts`;
 
 /** How many mutants ran: with IMPORT_FUZZ_ONLY, one, or its ID matched none (a typo, say) and the run fails. */
 let ran = 0;
@@ -95,6 +102,10 @@ async function trial(
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   const path = stage(dir, m.bytes);
+  // Which mutant is being read, kept until it has been: a reader that never returns stops the run with no failure to
+  // report, and this names the mutant it was reading and how to run it alone.
+  const reading = join(OUT, 'reading.txt');
+  writeFileSync(reading, `${id}\nrun ${RUN}, seed ${seed}, ${m.zipMutation ?? m.mutation}\ninput: ${path}\nreplay: ${replay(id)}\n`);
   try {
     const before = listing(dir);
     const r = await check(path, m.bytes);
@@ -106,8 +117,10 @@ async function trial(
   } catch (e) {
     t.failures.push(
       `${id} (run ${RUN}, seed ${seed}, ${m.zipMutation ?? m.mutation}): ${e instanceof Error ? (e.stack ?? e.message) : String(e)}\n` +
-        `  input: ${path}\n  replay: IMPORT_FUZZ_SEED=${RUN} IMPORT_FUZZ_ONLY='${id}' npx vitest run --project slow tests/unit/import-fuzz-slow.test.ts`
+        `  input: ${path}\n  replay: ${replay(id)}`
     );
+  } finally {
+    rmSync(reading, { force: true });
   }
 }
 

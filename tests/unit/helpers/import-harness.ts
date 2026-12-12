@@ -72,12 +72,39 @@ export class HarnessFailure extends Error {}
  * Check 1: whether `e` is a reader refusing a file, with its reason, rather than a failure. A failed assertion, or a
  * HarnessFailure, thrown inside a read is the harness's, and fails the case.
  */
-export const isRefusal = (e: unknown): e is Error =>
-  e instanceof Error &&
-  !!e.message &&
-  !CRASHES.some((E) => e instanceof E) &&
-  !(e instanceof HarnessFailure) &&
-  e.name !== 'AssertionError';
+export const isRefusal = (e: unknown): e is Error => e instanceof Error && !!e.message && !crashed(e);
+
+/** Whether `e`, or an error it was made from (its cause, as a reader keeps it when it words a refusal), is a failure. */
+function crashed(e: unknown): boolean {
+  for (let at = e, n = 0; at instanceof Error && n < 8; at = at.cause, n++)
+    if (CRASHES.some((E) => at instanceof E) || at instanceof HarnessFailure || at.name === 'AssertionError') return true;
+  return false;
+}
+
+/** The problem Import's own check of a plan words for anything that went wrong applying it (checkPlan, plan.ts). */
+const CHECK_REFUSED = 'The posts can’t be imported: ';
+
+/**
+ * `source` planned against `state`, as Import's review plans it. Import's check of the plan turns whatever stopped it
+ * into a problem, a crash included: a plan it refused is made again unchecked and applied here, and a failure behind
+ * the refusal fails the case rather than passing as one (check 1).
+ */
+function planImport(state: ProjectState, source: ParsedSource, label: string): PostImportPlan {
+  const plan = planPostImport(state, source, today);
+  if (!plan.problems.some((p) => p.startsWith(CHECK_REFUSED))) return plan;
+  try {
+    const raw = planPostImport(state, source, today, { check: false });
+    const ops = planOperations(raw, new Map(), [], { site: state.site });
+    for (const op of ops) if (!validateOperation(op).ok) return plan;
+    applyOperations(state, ops);
+  } catch (e) {
+    if (crashed(e))
+      throw new Error(`${label} crashed Import’s check of its plan: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`, {
+        cause: e
+      });
+  }
+  return plan;
+}
 
 /** How long one read and plan may take, generous enough for a slow machine running other tests. */
 export const READ_LIMIT_MS = 60_000;
@@ -133,10 +160,11 @@ async function readAndPlan(
     source = await read(reader, file, state);
   } catch (e) {
     // Check 1.
-    if (isRefusal(e)) return { refused: e.message };
-    throw e;
+    if (!isRefusal(e)) throw e;
+    expect(performance.now() - started, `reading ${file}`).toBeLessThan(READ_LIMIT_MS);
+    return { refused: e.message };
   }
-  const plan = planPostImport(state, source, today);
+  const plan = planImport(state, source, file);
   const ms = performance.now() - started;
   // Check 2.
   expect(ms, `reading and planning ${file}`).toBeLessThan(READ_LIMIT_MS);
@@ -265,7 +293,7 @@ export async function checkRead(
     }
     throw new Error(`${label} crashed its reader: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`, { cause: e });
   }
-  const plan = planPostImport(state, source, today);
+  const plan = planImport(state, source, label);
   elapsed();
   if (plan.problems.length) return { refused: plan.problems.join(' ') };
   const ops = planOperations(plan, new Map(), [], { site: state.site }).map((op) => {

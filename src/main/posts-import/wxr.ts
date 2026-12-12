@@ -75,7 +75,7 @@ async function zipExportText(archive: ZipArchive, member: string, label: string,
       progress?.({ phase: 'file', done, total: m.size });
     }
   } catch (e) {
-    throw new Error(e instanceof ZipError ? e.message : `${label} can’t be read: ${(e as Error).message}`);
+    throw new Error(e instanceof ZipError ? e.message : `${label} can’t be read: ${(e as Error).message}`, { cause: e });
   }
   return Buffer.concat(chunks).toString('utf8');
 }
@@ -157,7 +157,9 @@ export function readWxr(text: string, label: string, progress?: ReportProgress):
     progress?.({ phase: 'parse', done: 0, total: text.length });
     doc = parseXml(text, undefined, progress && ((done, total) => progress({ phase: 'parse', done, total })));
   } catch (e) {
-    throw new Error(`${label} is not a WordPress export that can be read: ${e instanceof XmlError ? e.message : 'it is damaged.'}`);
+    throw new Error(`${label} is not a WordPress export that can be read: ${e instanceof XmlError ? e.message : 'it is damaged.'}`, {
+      cause: e
+    });
   }
   const channel = doc.name === 'rss' ? childElement(doc, 'channel') : undefined;
   if (!channel || !childText(channel, 'wp:wxr_version').trim())

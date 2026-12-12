@@ -242,21 +242,39 @@ function pickle(entries: Array<[string, string]>): Uint8Array {
 
 describe('Webflow’s paste on the clipboard, in Chromium’s web custom data', () => {
   const entries = fc
-    .uniqueArray(fc.tuple(fc.stringMatching(/^[a-z]{1,8}\/[a-z.+-]{1,12}$/), wellFormed({ maxLength: 300 })), {
-      minLength: 3,
-      maxLength: 6,
-      selector: ([t]) => t
-    })
+    // A value never starts with a byte order mark, which the UTF-16 decoder takes as one rather than as text.
+    .uniqueArray(
+      fc.tuple(
+        fc.stringMatching(/^[a-z]{1,8}\/[a-z.+-]{1,12}$/),
+        wellFormed({ maxLength: 300 }).filter((v) => !v.startsWith('\ufeff'))
+      ),
+      {
+        minLength: 3,
+        maxLength: 6,
+        selector: ([t]) => t
+      }
+    )
     .chain((list) => fc.tuple(fc.constant(list), fc.nat({ max: list.length - 1 })));
 
   it('finds a type’s value wherever it is among the others', () => {
     check(
       fc.property(entries, ([list, i]) => {
         const [type, value] = list[i]!;
-        expect(pickledValue(pickle(list), type)).toEqual({ length: value.length, head: value.slice(0, 200), text: value });
+        // The head is the first 200 UTF-16 units: one that ends on the first half of a character ends in a stand-in.
+        const head = value.slice(0, 200).replace(/[\ud800-\udbff]$/, '\ufffd');
+        expect(pickledValue(pickle(list), type)).toEqual({ length: value.length, head, text: value });
         expect(pickledValue(pickle(list), 'no/such-type')).toBeNull();
       })
     );
+  });
+
+  it('reads a value whose 200th unit is the first half of a character, and one longer than its head', () => {
+    const value = `${'a'.repeat(199)}😀${'b'.repeat(10)}`;
+    expect(pickledValue(pickle([['application/json', value]]), 'application/json')).toEqual({
+      length: value.length,
+      head: `${'a'.repeat(199)}\ufffd`,
+      text: value
+    });
   });
 
   it('never claims a whole value from bytes cut short, wherever they are cut', () => {
