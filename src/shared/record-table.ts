@@ -29,8 +29,8 @@ export interface RecordTable {
 /** Why a file can't be read as records: said to the author as it is. */
 export class RecordFileError extends Error {}
 
-const fail = (message: string): never => {
-  throw new RecordFileError(message);
+const fail = (message: string, cause?: unknown): never => {
+  throw new RecordFileError(message, cause === undefined ? undefined : { cause });
 };
 
 /** A count with its noun: "1,000 rows". */
@@ -55,7 +55,7 @@ export function readCsvTable(name: string, text: string): RecordTable {
     // One past the most taken, so a file with more says so rather than losing its last rows.
     rows = parseCsv(text, { max: MAX_RECORD_ROWS + 2, at });
   } catch (e) {
-    return fail(`${name} can’t be read: ${(e as Error).message}.`);
+    return fail(`${name} can’t be read: ${(e as Error).message}.`, e);
   }
   if (!rows.length) return fail(`${name} is empty: its first row names the columns, and each row after it is one entry.`);
   // A blank first row would leave the next one, an entry, to name the columns.

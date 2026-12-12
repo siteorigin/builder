@@ -53,8 +53,8 @@ async function description(archive: ZipArchive, member: ZipMember, name: string)
   let text: string;
   try {
     text = await archive.readText(member, { maxBytes: MAX_DESCRIPTION_BYTES });
-  } catch {
-    throw refused(damagedBackup(name));
+  } catch (e) {
+    throw Object.assign(refused(damagedBackup(name)), { cause: e });
   }
   const read = readDescription(text);
   if (!read) throw refused(damagedBackup(name));
@@ -100,9 +100,12 @@ async function readBackupDump(
     // damaged. Anything else is never quoted, in case it does.
     if (e instanceof ZipError)
       throw new Error(
-        `${label} can’t be read: ${e.message.replace(/ in that ZIP file /, ' in the backup ').replace(/ Download or copy the ZIP file again/, ' Download or copy the backup again')}`
+        `${label} can’t be read: ${e.message.replace(/ in that ZIP file /, ' in the backup ').replace(/ Download or copy the ZIP file again/, ' Download or copy the backup again')}`,
+        { cause: e }
       );
-    throw new Error(`${label} holds a WordPress database that can’t be read: ${e instanceof DumpError ? e.message : 'it is damaged.'}`);
+    throw new Error(`${label} holds a WordPress database that can’t be read: ${e instanceof DumpError ? e.message : 'it is damaged.'}`, {
+      cause: e
+    });
   }
 }
 
@@ -184,7 +187,8 @@ export async function readDuplicator(
     throw new Error(
       e instanceof ArchiveChanged
         ? `${label} changed after it was chosen. Choose Import… again.`
-        : `${label} can’t be read: ${e instanceof ZipError ? e.message.replace(/^That (?:ZIP file|backup)/, 'the backup') : e.message}`
+        : `${label} can’t be read: ${e instanceof ZipError ? e.message.replace(/^That (?:ZIP file|backup)/, 'the backup') : e.message}`,
+      { cause: e }
     );
   });
   const { archive } = opened;

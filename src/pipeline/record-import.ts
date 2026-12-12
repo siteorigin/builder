@@ -1339,6 +1339,12 @@ export function planRecordImport(
   return plan;
 }
 
+/**
+ * The error behind each records plan checkRecordImport refused, by the plan. Import shows only the problem it words;
+ * this keeps what stopped it, for a test to tell the engine refusing a record from a failure.
+ */
+export const recordCheckFailures = new WeakMap<RecordImportPlan, unknown>();
+
 /** Checks `plan` as the session and the engine take it, naming the record of the first operation either refuses. */
 export function checkRecordImport(state: ProjectState, table: RecordTable, plan: RecordImportPlan): void {
   for (const r of plan.records) {
@@ -1365,6 +1371,7 @@ export function checkRecordImport(state: ProjectState, table: RecordTable, plan:
       plan.records.map((r) => r.op)
     );
   } catch (e) {
+    recordCheckFailures.set(plan, e);
     const message = (e as Error).message;
     const n = /^Operation (\d+) \([\w.]+\): /.exec(message);
     const r = n ? plan.records[Number(n[1]) - 1] : plan.records.length === 1 ? plan.records[0] : undefined;

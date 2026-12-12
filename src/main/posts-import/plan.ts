@@ -3040,6 +3040,12 @@ function oldAuthorAddress(url: string, home: string, mount: string, folders: Wor
 }
 
 /**
+ * The error behind each plan checkPlan refused, by the plan. Import shows only the problem it words; this keeps what
+ * stopped it, for a test to tell the engine refusing a plan from a failure.
+ */
+export const planCheckFailures = new WeakMap<PostImportPlan, unknown>();
+
+/**
  * What the engine would refuse of `plan`, made against `state`, found before anything changes and added to its
  * problems: every picture stands in for a library image. A plan that already has a problem is not checked. With
  * `spend`, the plan is checked by handing its posts to the engine as they are, without a copy: nothing of it may be
@@ -3080,6 +3086,7 @@ export function checkPlan(state: ProjectState, plan: PostImportPlan, opts: { spe
     const after = applyOperations(s, ops, { ownOperations: !!opts.spend }).state;
     return plan.menus ? menuOffers(after, plan.menus) : [];
   } catch (e) {
+    planCheckFailures.set(plan, e);
     plan.problems.push(`The posts can’t be imported: ${(e as Error).message.replace(/^Operation \d+ \([\w.]+\): /, '')}`);
     return [];
   }

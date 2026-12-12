@@ -16,7 +16,8 @@
  * to compare.
  *
  * A suite of many small cases (html5lib's) is checked lighter, by `checkCase`: each is read, planned and applied in
- * memory, with checks 1 to 3, so a thousand of them take seconds rather than a project session each.
+ * memory, with checks 1 to 3, so a thousand of them take seconds rather than a project session each. The fuzzer's
+ * mutants are checked the same way, by `checkRead` and `checkFile`.
  */
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -33,6 +34,7 @@ import { readMarkdownFolder } from '../../../src/main/posts-import/folder';
 import { readWebPage } from '../../../src/main/posts-import/web-page';
 import {
   knownPosts,
+  planCheckFailures,
   planOperations,
   planPostImport,
   readerPages,
@@ -64,8 +66,40 @@ export interface ImportSummary {
 /** JavaScript's own errors: a reader that throws one has failed, whatever its message says. */
 const CRASHES = [TypeError, RangeError, ReferenceError, SyntaxError, EvalError, URIError];
 
-/** Check 1: whether `e` is a reader refusing a file, with its reason, rather than a failure. */
-export const isRefusal = (e: unknown): e is Error => e instanceof Error && !!e.message && !CRASHES.some((E) => e instanceof E);
+/** A check of the harness's own failing inside a read: never a reader's refusal, whatever it says. */
+export class HarnessFailure extends Error {}
+
+/**
+ * Check 1: whether `e` is a reader refusing a file, with its reason, rather than a failure. A failed assertion, or a
+ * HarnessFailure, thrown inside a read is the harness's, and fails the case.
+ */
+export const isRefusal = (e: unknown): e is Error => e instanceof Error && !!e.message && !crashed(e);
+
+/** Whether `e`, or an error it was made from (its cause, as a reader keeps it when it words a refusal), is a failure. */
+export function crashed(e: unknown): boolean {
+  const seen = new Set<unknown>();
+  for (let at = e; at instanceof Error && !seen.has(at) && seen.size < 64; at = at.cause) {
+    seen.add(at);
+    if (CRASHES.some((E) => at instanceof E) || at instanceof HarnessFailure || at.name === 'AssertionError') return true;
+  }
+  return false;
+}
+
+/**
+ * `plan`, failing the case when Import's check of it was stopped by a failure rather than refused by the engine: the
+ * check words either as a problem (checkPlan, plan.ts), and keeps the error behind it (check 1).
+ */
+export function checkedPlan(plan: PostImportPlan, label: string): PostImportPlan {
+  const e = planCheckFailures.get(plan);
+  if (e !== undefined && crashed(e))
+    throw new Error(`${label} crashed Import’s check of its plan: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`, {
+      cause: e
+    });
+  return plan;
+}
+
+/** `source` planned against `state`, as Import's review plans it, and checked as it checks the plan. */
+const planImport = (state: ProjectState, source: ParsedSource, label: string) => checkedPlan(planPostImport(state, source, today), label);
 
 /** How long one read and plan may take, generous enough for a slow machine running other tests. */
 export const READ_LIMIT_MS = 60_000;
@@ -121,10 +155,11 @@ async function readAndPlan(
     source = await read(reader, file, state);
   } catch (e) {
     // Check 1.
-    if (isRefusal(e)) return { refused: e.message };
-    throw e;
+    if (!isRefusal(e)) throw e;
+    expect(performance.now() - started, `reading ${file}`).toBeLessThan(READ_LIMIT_MS);
+    return { refused: e.message };
   }
-  const plan = planPostImport(state, source, today);
+  const plan = planImport(state, source, file);
   const ms = performance.now() - started;
   // Check 2.
   expect(ms, `reading and planning ${file}`).toBeLessThan(READ_LIMIT_MS);
@@ -228,22 +263,33 @@ export async function importAndCheck(
 /** The project a case is planned against: made once, as nothing a case does changes it. */
 let caseState: ProjectState | undefined;
 
+/** The project every in-memory check plans against, made from a starter once. */
+export const caseProject = (): ProjectState => (caseState ??= createStarterState('business', 'Corpus', false));
+
 /**
- * Read one small case (`text`, as a file of kind `reader` would hold it), plan it and apply it in memory, with checks 1
- * to 3. Says why the reader refused it, if it did.
+ * Read a source with `read`, plan it and apply it in memory, with checks 1 to 3: the read ends with a source or a
+ * refusal of its own, both within the time limit, and the import adds no diagnostic that blocks saving. Says why the
+ * reader refused it, if it did. `read` is given the pages and posts of the project it is planned against.
  */
-export async function checkCase(reader: 'web-page', text: string, label: string): Promise<{ refused: string } | { ok: true }> {
-  const state = (caseState ??= createStarterState('business', 'Corpus', false));
+export async function checkRead(
+  read: (state: ProjectState) => Promise<ParsedSource>,
+  label: string
+): Promise<{ refused: string } | { ok: true }> {
+  const state = caseProject();
   const started = performance.now();
+  const elapsed = () => expect(performance.now() - started, `reading and planning ${label}`).toBeLessThan(READ_LIMIT_MS);
   let source: ParsedSource;
   try {
-    source = await readWebPage(text, PAGE_URL, readerPages(state));
+    source = await read(state);
   } catch (e) {
-    if (isRefusal(e)) return { refused: e.message };
-    throw new Error(`${label} crashed the ${reader} reader: ${String(e)}`, { cause: e });
+    if (isRefusal(e)) {
+      elapsed();
+      return { refused: e.message };
+    }
+    throw new Error(`${label} crashed its reader: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`, { cause: e });
   }
-  const plan = planPostImport(state, source, today);
-  expect(performance.now() - started, `reading and planning ${label}`).toBeLessThan(READ_LIMIT_MS);
+  const plan = planImport(state, source, label);
+  elapsed();
   if (plan.problems.length) return { refused: plan.problems.join(' ') };
   const ops = planOperations(plan, new Map(), [], { site: state.site }).map((op) => {
     const v = validateOperation(op);
@@ -255,3 +301,13 @@ export async function checkCase(reader: 'web-page', text: string, label: string)
   expect(blocking, `diagnostics importing ${label} added`).toEqual([]);
   return { ok: true };
 }
+
+/** Read `file` with the corpus reader `reader`, in memory, with checks 1 to 3 (checkRead). */
+export const checkFile = (reader: CorpusReader, file: string, label: string) => checkRead((state) => read(reader, file, state), label);
+
+/**
+ * Read one small case (`text`, as a file of kind `reader` would hold it), plan it and apply it in memory, with checks 1
+ * to 3. Says why the reader refused it, if it did.
+ */
+export const checkCase = (reader: 'web-page', text: string, label: string): Promise<{ refused: string } | { ok: true }> =>
+  checkRead((state) => readWebPage(text, PAGE_URL, readerPages(state)), `${label} (${reader})`);
