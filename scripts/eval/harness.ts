@@ -15,6 +15,7 @@ import { estimateRequestTokens, estimateTokens } from '@agent/budget';
 import { OpenAIAdapter } from '@agent/openai';
 import { PROVIDER_MODELS } from '@agent/models';
 import { isTeacherTarget, studentModel, teacherCapabilities, TEACHER_TARGETS, type TeacherTarget } from '@agent/teacher';
+import { isLocalStudent, type LocalStudent } from '@shared/ai-students';
 import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelCapabilities, ModelEvent } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
 import { compileProject } from '../../src/main/compile';
@@ -224,6 +225,7 @@ export function scriptedRun(profile: string): { options: RunOptions; capabilitie
       adapterName: `scripted-${profile}`,
       model,
       provider: profile === 'frontier' ? 'openai' : profile === 'siteorigin' ? 'siteorigin' : 'local',
+      ...(isLocalStudent(profile) ? { onDevice: profile } : {}),
       adapter: (c, state) => new ScriptedAdapter(c.script(state, profile), capabilities)
     },
     capabilities
@@ -317,6 +319,8 @@ export interface RunOptions {
   model: string;
   /** The provider the orchestrator is told it runs, which sets its time limit. Scripted runs count as OpenAI. */
   provider?: ProviderId;
+  /** Pin the run to Builder's own weights, including the editor's recipient and tool checks. */
+  onDevice?: LocalStudent;
   /** Builds the adapter for one case. The fake adapter uses the case's script. */
   adapter(c: EvalCase, state: () => ProjectState): AgentModelAdapter;
   /** A run that takes longer than this is stopped and graded as it stands. */
@@ -341,7 +345,7 @@ export async function runCase(c: EvalCase, opts: RunOptions): Promise<{ result: 
     let busy = false;
     const orch: Orchestrator = new Orchestrator({
       session: () => session,
-      adapter: async () => ({ adapter: recorder, model: opts.model, provider: opts.provider ?? 'openai' }),
+      adapter: async () => ({ adapter: recorder, model: opts.model, provider: opts.provider ?? 'openai', onDevice: opts.onDevice }),
       emit: (e: AiEvent) => {
         if (e.kind !== 'message' || !e.message) return;
         if (e.message.result) last = e.message;
@@ -389,7 +393,8 @@ export async function runCase(c: EvalCase, opts: RunOptions): Promise<{ result: 
                 viewport: 1280
               };
     const started = Date.now();
-    const sent = await orch.send(c.prompt, ctx);
+    const recipient = opts.onDevice ? { provider: 'local', model: opts.model, onDevice: opts.onDevice } : undefined;
+    const sent = await orch.send(c.prompt, ctx, undefined, recipient);
     if (!sent.ok) throw new Error(sent.message ?? 'The run did not start.');
     // By default the run's own time limit ends it, with a minute to check and keep its work before this steps in.
     const timeout = setTimeout(

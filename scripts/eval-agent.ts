@@ -14,7 +14,9 @@
  * --cached-input-price (USD per million tokens) set the prices the estimate and the run's cost line assume; the estimate
  * models a live run's turns and the conversation each resends, and the cost line prices the cached input the provider reported.
  *
- * A model on this computer is free, needs no key and runs without --yes:
+ * Run Builder's own weights through a local module exporting loadStudent(), without a server:
+ *   npm run eval:agent -- --live --device-loader ./my-loader.ts --cases copy-edit-hero-heading
+ * A compatible model server on this computer is free, needs no key and runs without --yes:
  *   npm run eval:agent -- --live --provider local [--base-url http://127.0.0.1:8080/v1] [--model id]
  * Without --model it uses the first model the loopback server lists. --tool-mode auto|native|constrained-json
  * overrides the model's capability profile, --prompt full|minimal the system message it is sent (minimal: a model
@@ -36,6 +38,7 @@ import { AnthropicAdapter } from '@agent/anthropic';
 import { OpenAIAdapter } from '@agent/openai';
 import { EVAL_CASES, SUITE_VERSION } from './eval/cases';
 import { resolveLocalRun } from './eval/local';
+import { runDeviceSuite } from './eval/device';
 import {
   costUsd,
   estimateLiveRun,
@@ -116,6 +119,7 @@ async function main(): Promise<number> {
       trace: { type: 'string' },
       live: { type: 'boolean' },
       'scripted-profile': { type: 'string' },
+      'device-loader': { type: 'string' },
       yes: { type: 'boolean' },
       provider: { type: 'string' },
       model: { type: 'string' },
@@ -135,6 +139,19 @@ async function main(): Promise<number> {
     }
   });
   const replay = values['scripted-profile'];
+  const deviceLoader = values['device-loader'];
+  if (deviceLoader !== undefined) {
+    if (!values.live || !deviceLoader.trim()) throw new Error('Use --live --device-loader with a local module path.');
+    if (
+      values.provider !== undefined ||
+      values.model !== undefined ||
+      values['base-url'] !== undefined ||
+      values['tool-mode'] !== undefined ||
+      values['allow-remote'] ||
+      (values.tier !== undefined && values.tier !== 'local')
+    )
+      throw new Error('--device-loader selects the local model and its tools. Omit provider, model and server options.');
+  }
   if (replay !== undefined && values.live) throw new Error('--scripted-profile is offline and cannot be combined with --live.');
   if ((values.prompt !== undefined || values['context-window'] !== undefined) && !(values.live && values.provider === 'local'))
     throw new Error('--prompt and --context-window apply only to --live --provider local.');
@@ -169,7 +186,7 @@ async function main(): Promise<number> {
   let capabilities = new ScriptedAdapter([]).capabilities();
   if (replay !== undefined) ({ options, capabilities } = scriptedRun(replay));
   let remote = false;
-  if (values.live) {
+  if (values.live && !deviceLoader) {
     if (!values.provider || (values.provider !== 'local' && !values.model)) throw new Error('--live needs --provider and --model.');
     if (values.provider !== 'local' && (values['tool-mode'] !== undefined || values['allow-remote'] || values['base-url'] !== undefined))
       throw new Error('--base-url, --tool-mode and --allow-remote apply only to --provider local.');
@@ -212,31 +229,27 @@ async function main(): Promise<number> {
     remote = local?.remote ?? false;
   }
 
-  const { report, traces } = await runSuite(
-    cases,
-    {
-      ...options,
-      onCase: (r) =>
-        console.log(
-          `${r.pass ? 'PASS' : 'FAIL'}  ${r.id}  (${r.turns} turns, ${r.toolCalls} calls, ${r.status})${
-            r.pass
-              ? ''
-              : `  ${r.checks
-                  .filter((x) => !x.pass)
-                  .map((x) => x.id)
-                  .join(', ')}`
-          }`
-        )
-    },
-    capabilities
-  );
+  const onCase: RunOptions['onCase'] = (r) =>
+    console.log(
+      `${r.pass ? 'PASS' : 'FAIL'}  ${r.id}  (${r.turns} turns, ${r.toolCalls} calls, ${r.status})${
+        r.pass
+          ? ''
+          : `  ${r.checks
+              .filter((x) => !x.pass)
+              .map((x) => x.id)
+              .join(', ')}`
+      }`
+    );
+  const { report, traces } = deviceLoader
+    ? await runDeviceSuite(deviceLoader, cases, onCase)
+    : await runSuite(cases, { ...options, onCase }, capabilities);
   // Only a run that costs money gets a cost line; the scripted fake and a model on this computer cost nothing.
-  printSummary(report, values.live && (values.provider !== 'local' || remote) ? pricesFrom(values) : null);
+  printSummary(report, values.live && !deviceLoader && (values.provider !== 'local' || remote) ? pricesFrom(values) : null);
 
   const out = resolve(values.out ?? join('.tmp', 'eval', `agent-${report.generatedAt.replace(/[:.]/g, '-')}.json`));
   mkdirSync(dirname(out), { recursive: true });
-  const runTier = tier ?? inferTier(values.live ? values.provider : undefined, remote);
-  const label = values.label || replay || runTier;
+  const runTier = deviceLoader ? 'local' : (tier ?? inferTier(values.live ? values.provider : undefined, remote));
+  const label = values.label || replay || (deviceLoader ? report.adapter.model : runTier);
   const saved: SavedReport = { suiteVersion: SUITE_VERSION, tier: runTier, label, ...report };
   writeFileSync(out, `${JSON.stringify(saved, null, 2)}\n`);
   console.log(`Report: ${out}`);
