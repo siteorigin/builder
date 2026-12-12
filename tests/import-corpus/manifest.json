@@ -325,6 +325,7 @@
         "pages": 1,
         "pictures": 1,
         "missingPictures": 1,
+        "offeredDownloads": 0,
         "skipped": [
           "1 stylesheet: the page takes the theme’s design, so the old site’s styles don’t come with it."
         ]
@@ -342,6 +343,7 @@
         "pages": 1,
         "pictures": 1,
         "missingPictures": 0,
+        "offeredDownloads": 0,
         "skipped": [
           "1 stylesheet: the page takes the theme’s design, so the old site’s styles don’t come with it."
         ]

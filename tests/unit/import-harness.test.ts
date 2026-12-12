@@ -488,10 +488,10 @@ describe('pages read by their address (#5608)', () => {
       const known = { reimportDuplicates: 5617 };
       // The home page's sign isn't saved: it answers 404, as on the web, and the review counts it missing.
       expect(await importAndCheck('web-address', SITE, known, [], HOME)).toEqual({
-        summary: { posts: 0, pages: 1, pictures: 1, missingPictures: 1, skipped: [STYLESHEET] }
+        summary: { posts: 0, pages: 1, pictures: 1, missingPictures: 1, offeredDownloads: 0, skipped: [STYLESHEET] }
       });
       expect(await importAndCheck('web-address', SITE, known, [], ABOUT)).toEqual({
-        summary: { posts: 0, pages: 1, pictures: 1, missingPictures: 0, skipped: [STYLESHEET] }
+        summary: { posts: 0, pages: 1, pictures: 1, missingPictures: 0, offeredDownloads: 0, skipped: [STYLESHEET] }
       });
     }
   );
