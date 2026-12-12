@@ -69,12 +69,16 @@ Measured on the small fixture in [the prompt benchmark](../scripts/perf/README.m
 
 The OpenAI system message for the selected heading fell from 23,697 to 1,520 characters. The three student profiles received 624 characters. The site scenario deliberately triggers component creation. Expanding the catalogue and opening more groups on later turns also costs context.
 
+On a larger fixture with 50 pages, 500 posts, 300 images and 30 project components, the selected heading request fell from 19 tools and 159,448 characters to 6 tools and 22,706 characters on OpenAI. The two local profiles still started with four tools. With 12,288 and 16,384 tokens allocated, the small fixture left them room for 11,486 and 15,582 output tokens respectively.
+
 ## Evidence and limits
 
-- Live OpenAI runs in the built editor changed only the originally selected heading while the selection moved, and created a Services page with three cards, a header link and a closing contact action. On a saved live project, the menu link was clickable and the page fit the viewport on four pages at both 390 and 1,280 pixels.
+- Live GPT-6.2 Sol and GPT-6 Luna runs in the built editor changed only the originally selected heading while the selection moved, and created a Services page with three cards, a header link and a closing contact action. On a saved Sol project, the menu link was clickable and the page fit the viewport on four pages at both 390 and 1,280 pixels.
+- In a separate live Ask test, choosing Luna in the chat menu left Sol as the default. Luna looked up the export instructions and named the correct **Published content only** option. After reopening, the chat still used Luna and the project was unchanged.
 - Scripted Electron runs exercise the actual native loader and hosted transport, including changing weights, undo, read-only questions and a shared menu edit. After the navigation fix the hosted run verified every page at both sizes. Larger sites retain the four-extra-page sampling budget and report incomplete coverage.
 - Separate exploratory runs with stock, quantized Qwen3.5 models used the optional compatible-server path. Both sizes handled a selected heading, color, follow-up text and undo after the fixes. These runs do not establish quality for the future fine-tunes. Long-form generation and factual accuracy still require evaluation.
 - A live OpenAI teacher turn targeting the 2B student exported two examples, one trajectory and one router example. The other profiles have scripted contract coverage. The production hosted endpoint and the future weights have not been certified.
+- In a separate scripted Ask test, all three student paths streamed 6,000-word replies. Each matched the complete saved text after reloading and left the project unchanged.
 - Scripted replay ran 23 graded tasks under four profiles. All 92 runs passed their state checks, validated and compiled with zero scope violations. The FAQ case deliberately sends one malformed edit per profile and checks recovery. These results cover Builder’s behavior with known calls. They cannot predict how reliably a student will choose them.
 
 ## Before training or rollout
@@ -107,3 +111,9 @@ npm run eval:agent -- --live --device-loader ./my-loader.ts --cases copy-edit-he
 ```
 
 Omit `--cases` to grade all tasks. Add `--trace .tmp/checkpoint.jsonl` to inspect prompts and actions. The live provider test in `tests/e2e/ai.mjs` is a separate paid check.
+
+## Test a listed frontier model
+
+With the provider key already in the environment and the app built, `PROVIDER=openai AI_TEST_MODEL=gpt-6-luna npm run test:ai` runs the two paid editor cases above. Use `ONLY=targeted` or `ONLY=multi` for just one. The script checks the chosen model in settings, in the composer and on the saved reply. Omitting `AI_TEST_MODEL` uses the normal provider default.
+
+[OpenAI lists GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) with a 1,050,000-token context and 128,000 maximum output tokens. Builder uses a 272,000-token working window and a 16,000-token reply budget for Luna. This keeps ordinary requests below the higher pricing band for long inputs. The adapter uses the Responses API for function calling.

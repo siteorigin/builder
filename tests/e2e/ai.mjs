@@ -1,7 +1,8 @@
 // Real-provider smoke test for the agent, against the built app (`npm run build` first). Both providers cost money, so
 // it is never part of `npm run test:e2e`. Each run takes its provider's key from the environment (development builds
-// only) and uses that provider's default model:
+// only) and uses the default unless AI_TEST_MODEL names another of the provider's listed models:
 //   OPENAI_API_KEY=... npm run test:ai                          (OpenAI)
+//   AI_TEST_MODEL=gpt-6-luna OPENAI_API_KEY=... npm run test:ai (OpenAI, GPT-6 Luna)
 //   PROVIDER=anthropic ANTHROPIC_API_KEY=... npm run test:ai    (Anthropic)
 // With ONLY unset it runs A01 and A02; ONLY=targeted or ONLY=multi runs one of them. The table release gate (#3459) runs
 // one path per launch, each only when named:
@@ -10,7 +11,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { liveCases, liveProvider } from './ai-provider.mjs';
+import { liveCases, liveModel, liveProvider } from './ai-provider.mjs';
 import {
   MOD,
   answerChoosers,
@@ -31,16 +32,19 @@ const { provider, variable, key } = liveProvider(process.env);
 const { WORK, SHOTS: OUT, cleanup } = scratch('ai');
 const { app, win, errors } = await launch(WORK, { [variable]: key });
 
-// A new profile already holds each provider's default model. The reload makes the editor read the provider.
-await win.evaluate((id) => window.builder.app.setSettings({ ai: { provider: id } }), provider);
+// A new profile already holds each provider's default. Exercise that default unless testing a named model.
+const statuses = await win.evaluate(() => window.builder.ai.providers());
+const chosen = statuses.find((s) => s.id === provider);
+const model = liveModel(process.env, chosen.models);
+await win.evaluate((ai) => window.builder.app.setSettings({ ai }), {
+  provider,
+  ...(process.env.AI_TEST_MODEL?.trim() ? { models: { [provider]: model.id } } : {})
+});
 await win.reload();
 await win.waitForSelector('.welcome');
 const ai = await win.evaluate(async () => (await window.builder.app.getSettings()).ai);
-const statuses = await win.evaluate(() => window.builder.ai.providers());
-const chosen = statuses.find((s) => s.id === provider);
-const model = chosen.models[0];
 assert.equal(ai.provider, provider, 'the app uses the provider under test');
-assert.equal(ai.models[provider], model.id, 'the app uses that provider\u2019s default model');
+assert.equal(ai.models[provider], model.id, 'the app uses the model under test');
 assert.equal(chosen.source, 'environment', 'the key comes from the environment');
 // With no other cloud key, a completed run can only have come from this provider.
 // SiteOrigin AI needs no key, so it is always set up: only the providers a key sets up are compared.
@@ -110,6 +114,8 @@ async function followRun(prompt, shot, send, whileRunning) {
   const text = await win.locator('.msg-ai').last().innerText();
   console.log(`--- ${prompt}\n(${Math.round((Date.now() - t0) / 1000)}s, ${status})\n${text}\n`);
   await win.screenshot({ path: join(OUT, shot) });
+  const answered = await win.evaluate(async () => (await window.builder.ai.conversations()).active.messages.at(-1)?.model);
+  assert.equal(answered?.id, model.id, 'the saved reply names the model under test');
   return status;
 }
 
