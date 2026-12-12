@@ -8,6 +8,7 @@ import { APPEAR_PRESETS, COMPONENT_CATEGORIES, MOTION_SPEEDS, SLOT_PRIMITIVES } 
 import { PACK_FILE_RE, PACK_FORMAT, PACK_ID_RE, PACK_VERSION_RE, STATIC_HTML_CHECK_KINDS } from '@catalogue/pack';
 import { COVER_VIEWPORTS, PAGE_LAYOUT_CATEGORIES, SITE_TYPES, type CoverViewport } from '@catalogue/content';
 import { FONT_FAMILY_RE } from '@shared/fonts';
+import { TEXT_LIMITS } from '@shared/text-limits';
 import { SHOP_SAMPLES_SCHEMA } from '@shared/shop-samples';
 
 const ID = z
@@ -237,6 +238,7 @@ const siteKit = z.strictObject({
     .optional(),
   variation: CONTENT_ID.optional(),
   siteDescription: text(400).optional(),
+  sampleSiteName: text(TEXT_LIMITS.siteName).min(1).optional(),
   header: packTree,
   footer: packTree,
   pages: z.array(kitPage).min(1).max(60),
