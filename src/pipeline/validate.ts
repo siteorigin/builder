@@ -821,14 +821,18 @@ function definitionDiagnostics(state: ProjectState): Diagnostic[] {
       });
   // A part variable or a handle that belongs to variant options (#5625) names options its component has. One that names
   // an option a hand edit took away is offered on no placement, while what placements saved for it is kept and written.
+  // Told by its component and counted (`site`), so renaming the component or putting one of them right is no new problem.
   for (const def of Object.values(state.components)) {
-    if (def.kind !== 'code' || !(def.handles || Object.values(def.parts ?? {}).some((p) => p?.variables))) continue;
+    const parts = def.parts as unknown;
+    if (def.kind !== 'code' || !parts || typeof parts !== 'object' || Array.isArray(parts)) continue;
+    if (!(def.handles || Object.values(def.parts).some((p) => p && typeof p === 'object' && p.variables))) continue;
     for (const message of [...partVariablesProblems(def), ...handlesProblems(def)])
       out.push({
         severity: 'error',
         code: 'VARIABLE_DECLARATION_INVALID',
         message: `${def.name}: ${message}`,
-        owner: { kind: 'component', id: def.id }
+        owner: { kind: 'component', id: def.id },
+        site: 'variables'
       });
   }
   // So is a default that follows a choice on any setting of a contact form or a design that places one, however deep:

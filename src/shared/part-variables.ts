@@ -85,6 +85,8 @@ export function variantsMatch(
     const axis = axes && Object.hasOwn(axes, axisId) ? axes[axisId] : undefined;
     if (!plain(axis) || !plain(axis.options) || !Array.isArray(listed)) return false;
     const options = Object.keys(axis.options);
+    // One naming an option the component no longer has (a hand edit, which Project health reports) is offered nowhere.
+    if (listed.some((o) => typeof o !== 'string' || !Object.hasOwn(axis.options, o))) return false;
     const own = chosen && Object.hasOwn(chosen, axisId) ? chosen[axisId] : undefined;
     const unknown = isBindingRef(own) || (def?.kind === 'code' && typeof own === 'string' && !Object.hasOwn(axis.options, own));
     if (unknown) return options.every((o) => listed.includes(o));
@@ -392,7 +394,8 @@ function splitProblem(def: Declaring, h: Record<string, unknown>, bound: Map<str
   const extra = Object.keys(h).find((k) => !known.includes(k));
   if (extra) return `has "${extra.slice(0, 30)}", which a split does not take`;
   if (!text(h.label, 60)) return 'has no label (up to 60 characters)';
-  const has = (id: unknown): id is string => typeof id === 'string' && Object.hasOwn(def.parts, id);
+  // A part a hand edit left damaged (not a record) is none the split can name.
+  const has = (id: unknown): id is string => typeof id === 'string' && Object.hasOwn(def.parts, id) && plain(def.parts[id]);
   if (!Number.isInteger(h.of) || (h.of as number) < SPLIT_OF.least || (h.of as number) > SPLIT_OF.most)
     return `divides by ${JSON.stringify(h.of)?.slice(0, 20)}; "of" is a whole number from ${SPLIT_OF.least} to ${SPLIT_OF.most}`;
   if (!has(h.part)) return `names the part ${JSON.stringify(h.part)?.slice(0, 62)}, which the component does not have`;

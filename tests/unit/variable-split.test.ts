@@ -353,6 +353,12 @@ describe('a split and a variable that belong to some layouts (#5625)', () => {
   it('draws the divider, and offers the variable, only on a placement showing those options, keeping its value through a switch', () => {
     const f = byLayout();
     expect(selectedSplits(f.s, whole(f))?.handles).toEqual([f.def.handles![0]]);
+    const enumOf = (st: ProjectState) =>
+      (
+        selectionTools(st, { owner: f.owner, nodeId: f.inst.id })!.find((t) => t.name === 'style_selected_element')!.parameters
+          .properties as Record<string, { items: { properties: { property: { enum?: string[] } } } }>
+      ).styles.items.properties.property.enum ?? [];
+    expect(enumOf(f.s)).toContain('var:copyShare');
     let s = setVar(f, 7).state;
     s = switchTo(s, f, 'media-start');
     // Not drawn, not offered to the assistant, not told as the placement's: the layout's CSS doesn't read it.
@@ -424,16 +430,29 @@ describe('a split and a variable that belong to some layouts (#5625)', () => {
     expect((describeSelection(s, whole(f)) as { variables?: Record<string, unknown> }).variables?.container).toBeDefined();
   });
 
+  it('reports a damaged split in Project health without stopping the check', () => {
+    const f = fresh();
+    (f.def.parts as Record<string, unknown>).figure = null;
+    expect(() => validateState(f.s)).not.toThrow();
+    expect(
+      validateState(f.s)
+        .filter((d) => d.code === 'VARIABLE_DECLARATION_INVALID')
+        .map((d) => d.message)
+        .join(' ')
+    ).toMatch(/needs "between": two different parts/);
+  });
+
   it('reports a project component whose variable names an option it no longer has, keeping what was saved', () => {
     const f = byLayout();
     const s = setVar(f, 7).state;
     // A hand edit takes the option away (the editor's own removal is refused, below).
     delete s.components[f.def.id].variantAxes!.layout.options.default;
     s.components[f.def.id].variantAxes!.layout.default = 'media-start';
-    const said = validateState(s)
-      .filter((d) => d.code === 'VARIABLE_DECLARATION_INVALID')
-      .map((d) => d.message)
-      .join(' ');
+    const found = validateState(s).filter((d) => d.code === 'VARIABLE_DECLARATION_INVALID');
+    // Once for the variable and once for its split, each told by its component.
+    expect(found).toHaveLength(2);
+    expect(found.every((d) => d.owner?.id === f.def.id && d.site === 'variables')).toBe(true);
+    const said = found.map((d) => d.message).join(' ');
     expect(said).toMatch(/the variable copyShare names the layout "default", which the component does not have/);
     expect(said).toMatch(/handle 1 \(Copy and picture\) names the layout "default"/);
     // Offered nowhere, drawn nowhere, still written.
@@ -451,6 +470,13 @@ describe('a split and a variable that belong to some layouts (#5625)', () => {
     expect(() =>
       applyOperations(f.s, [{ type: 'component.removeVariant', definitionId: f.def.id, axis: 'layout', variant: 'media-start' }])
     ).not.toThrow();
+    // An option that is not the default, too.
+    const other = fresh();
+    other.def.owner = 'project';
+    other.def.parts.container.variables = { copyShare: { ...SPLIT, variants: { layout: ['media-start'] } } };
+    expect(() =>
+      applyOperations(other.s, [{ type: 'component.removeVariant', definitionId: other.def.id, axis: 'layout', variant: 'media-start' }])
+    ).toThrow(/names the layout "media-start"/);
     // A split alone belonging to it holds it as well.
     const handleOnly = fresh();
     handleOnly.def.owner = 'project';

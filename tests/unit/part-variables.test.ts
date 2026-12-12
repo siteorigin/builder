@@ -345,6 +345,7 @@ describe('variables and handles by layout (#5625)', () => {
     expect(variantsMatch(def, { layout: ['split', 'stack', 'wide'] }, bound)).toBe(true);
     // Bound to UI state as much as to a property.
     expect(variantsMatch(def, { layout: ['split', 'wide'] }, { layout: { $state: 'open' } as never })).toBe(false);
+    expect(variantsMatch(def, { layout: ['split', 'stack', 'wide'] }, { layout: { $state: 'open' } as never })).toBe(true);
     // A code placement still naming an option the component no longer has is given nothing: the code's own fallback.
     expect(variantsMatch(def, { layout: ['split'] }, { layout: 'gone' })).toBe(false);
     expect(variantsMatch(def, { layout: ['split', 'stack', 'wide'] }, { layout: 'gone' })).toBe(true);
@@ -377,6 +378,11 @@ describe('variables and handles by layout (#5625)', () => {
     expect(handleShown(def, h, { layout: 'stack' })).toBe(false);
     expect(handleShown(def, h, { layout: 'split', density: 'tight' })).toBe(false);
     expect(handleShown(layered(), layered().handles![0], { layout: 'stack' })).toBe(true);
+    // Its own condition on more than one axis, each read.
+    const both = layered(undefined, { layout: ['split'], density: ['roomy'] });
+    expect(handleShown(both, both.handles![0], {})).toBe(true);
+    expect(handleShown(both, both.handles![0], { density: 'tight' })).toBe(false);
+    expect(handleShown(both, both.handles![0], { layout: 'wide' })).toBe(false);
   });
 
   it('refuses options the component doesn’t have, on a variable or a handle, and a handle its variable never shares', () => {
@@ -404,9 +410,14 @@ describe('variables and handles by layout (#5625)', () => {
       const def = layered(variants);
       expect(partVariable(def, 'container', 'var:copyShare'), JSON.stringify(variants)).toBeDefined();
       expect(offeredVariables(def, 'container', { layout: 'split' })).toEqual([]);
+      expect(handleShown(def, def.handles![0], { layout: 'split' })).toBe(false);
       expect(liveVariables(def, 'container', { base: { 'var:copyShare': 6 } })).toEqual({ base: { '--hero-split': 6 } });
     }
     for (const [variants] of misshapen) expect(partVariable(layered(variants), 'container', 'var:copyShare')).toBeUndefined();
+    // A split of a part a hand edit damaged is refused, never thrown over.
+    const damaged = layered();
+    (damaged.parts as Record<string, unknown>).figure = null;
+    expect(handlesProblems(damaged)[0]).toMatch(/needs "between": two different parts/);
     // An empty record names no option: every layout, as without one.
     expect(partVariablesProblems(layered({}))).toEqual([]);
     expect(handlesProblems(layered({}, {}))).toEqual([]);
