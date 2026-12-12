@@ -18,13 +18,13 @@ export interface ModelCapabilities {
   /** `minimal`: the model was fine-tuned for Builder and gets the short system message (PromptProfile, #3862). */
   prompt?: PromptProfile;
   /**
-   * How the tools offered on a turn are chosen (#3861): `all`, every tool the request may use; `intelligent`, only the
-   * ones relevant to the turn, for a fine-tuned model that expects a short list (#3863). Unset: `all`.
+   * Which tools start open. A compact model gets single-field edits even with a large context window.
+   * The hosted model uses the focused tools. Frontier models can open full operation groups on demand.
    */
   toolSelection?: ToolSelection;
 }
 
-export type ToolSelection = 'all' | 'intelligent';
+export type ToolSelection = 'all' | 'progressive' | 'intelligent' | 'compact';
 
 /**
  * A picture for a model that can see it, as base64 (#4261): JPEG, or PNG to keep transparency. Never written to a

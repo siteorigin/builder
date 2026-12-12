@@ -1947,7 +1947,7 @@ export function readField(
 export function describeSelection(
   state: ProjectState,
   ref: ElementRef | null,
-  opts: { operations?: boolean; texts?: CodePartTexts } = {}
+  opts: { operations?: boolean; texts?: CodePartTexts; textFields?: Record<string, string> } = {}
 ): Record<string, unknown> | null {
   if (!ref) return null;
   const tree: NodeTree | undefined =
@@ -1963,6 +1963,20 @@ export function describeSelection(
     lock && (ref.instancePath.length || lock.id !== ref.nodeId)
       ? { insideLocked: { nodeId: lock.id, name: displayName(state, lock) } }
       : {};
+  // The small model sees the same field names in the selection and the tool. Keep the IDs and full read path
+  // for long values so it can still request the rest before rewriting them.
+  if (opts.textFields && JSON.stringify(opts.textFields).length <= SELECTED_FULL_CHARS) {
+    const node = tree.nodes[ref.instancePath[0] ?? ref.nodeId];
+    const part = ref.partId;
+    const styles = node?.kind === 'instance' ? node.overrides?.[part ?? 'root'] : node && 'styles' in node ? node.styles : null;
+    return {
+      ...(part ? { partId: part } : {}),
+      ...(ref.itemPath?.length ? { itemId: ref.itemPath.at(-1) } : {}),
+      text: opts.textFields,
+      ...(styles ? { styles } : {}),
+      ...(lock ? { locked: true, ...insideLocked } : {})
+    };
+  }
   if (!ref.instancePath.length) {
     const node = compactNode(state, tree, ref.nodeId, 0, ref.owner);
     const selected = tree.nodes[ref.nodeId];

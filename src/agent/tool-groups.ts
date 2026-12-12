@@ -42,6 +42,7 @@ export const TOOL_GROUPS = [
   'performance',
   'find_replace',
   'section_blocks',
+  'selection_fields',
   'advanced_styles'
 ] as const;
 export type ToolGroup = (typeof TOOL_GROUPS)[number];
@@ -67,6 +68,7 @@ export const DOMAIN_GROUPS: ReadonlySet<ToolGroup> = new Set<ToolGroup>([
   'performance',
   'find_replace',
   'section_blocks',
+  'selection_fields',
   'advanced_styles'
 ]);
 
@@ -131,6 +133,7 @@ export const GROUP_TOOLS: Record<ToolGroup, readonly string[]> = {
   find_replace: ['search_site_content', 'replace_site_text'],
   // The page tool, typed with the blocks each slot takes.
   section_blocks: ['upsert_page_with_sections'],
+  selection_fields: ['update_selected_props', 'edit_selected_list', 'edit_selected_table'],
   // A small model's selection style tool with every style property and value shape, not the core ones alone (#5306).
   advanced_styles: ['style_selected_element']
 };
@@ -203,6 +206,7 @@ const GROUP_TEXT: Record<ToolGroup, string> = {
   performance: 'measure the website’s speed',
   find_replace: 'find words, or change them everywhere they are',
   section_blocks: 'put blocks inside a section’s slots',
+  selection_fields: 'change links, pictures, lists, tables, variants or other settings on the selection',
   advanced_styles:
     'style with background pictures or layers, filters, blend modes, clip shapes, corners, outlines, transforms, transitions, text shadows, text columns or grid areas'
 };

@@ -309,7 +309,17 @@ const sortedJson = (v: unknown): string =>
 
 /** An assignment can be acknowledged twice at the same revision. Two identical inserts, in contrast, add two items. */
 export function selectionAssignmentKey(name: string, args: string): string | null {
-  if (!['update_selected_props', 'style_selected_element', 'edit_selected_list', 'edit_selected_table'].includes(name)) return null;
+  if (
+    ![
+      'set_selected_text',
+      'set_selected_style',
+      'update_selected_props',
+      'style_selected_element',
+      'edit_selected_list',
+      'edit_selected_table'
+    ].includes(name)
+  )
+    return null;
   try {
     const parsed = JSON.parse(args) as { action?: string };
     if (name === 'edit_selected_list' && parsed.action !== 'update') return null;
@@ -449,6 +459,9 @@ const AMBIGUOUS_VERBS = new Set(['cut', 'put', 'set', 'split']);
 const STARTING_VERBS = EDIT_VERBS.split('|')
   .filter((v) => !AMBIGUOUS_VERBS.has(v))
   .join('|');
+// A terse completion commonly leaves out "has been": "Heading changed", "Text color set to red".
+const TERSE_EDIT =
+  /^(?:(?:the|your|this)\s+)?(?:(?:selected|primary|secondary|hero|button|text|heading|font)\s+){0,2}(?:headline|heading|title|text|label|copy|paragraph|button|colou?r|size|style|link|image|section|page)\s+(?:updated|changed|rewritten|shortened|replaced|renamed|removed|added|increased|decreased|adjusted|set to)\b(?!\s+by\b)/i;
 const CLAIM_PATTERNS = [
   // "I split the opening paragraph", "I've now updated the heading", "We moved it".
   new RegExp(
@@ -456,9 +469,10 @@ const CLAIM_PATTERNS = [
     'i'
   ),
   // "Updated the heading.", "Removed the second button."
-  new RegExp(`^(?:(?:now|also|just)\\s+)?(?:${STARTING_VERBS})\\b`, 'i'),
+  new RegExp(`^(?:(?:now|also|just|successfully)\\s+)?(?:${STARTING_VERBS})\\b`, 'i'),
   // "The heading has been updated", "Both paragraphs are now split", "The opening paragraph was split".
-  new RegExp(`\\b(?:(?:has|have|had)\\s+(?:now\\s+|also\\s+)?been|(?:is|are)\\s+now|was|were)\\s+(?:${EDIT_VERBS})\\b`, 'i')
+  new RegExp(`\\b(?:(?:has|have|had)\\s+(?:now\\s+|also\\s+)?been|(?:is|are)\\s+now|was|were)\\s+(?:${EDIT_VERBS})\\b`, 'i'),
+  TERSE_EDIT
 ];
 /** Before the change it reports, what makes a sentence deny, hedge or offer one rather than report it. */
 const NOT_A_CLAIM =
@@ -502,7 +516,8 @@ export function claimsEdit(text: string): boolean {
             !!m &&
             !NOT_A_CLAIM.test(s.slice(0, m.index + m[0].length)) &&
             !NOTHING_AFTER.test(s.slice(m.index + m[0].length)) &&
-            !(i === 1 && HEDGED.test(s.split(/\s(?:so|that|to)\s/i)[0]))
+            !(i === 1 && HEDGED.test(s.split(/\s(?:so|that|to)\s/i)[0])) &&
+            !(p === TERSE_EDIT && HEDGED.test(s))
           );
         })
       )

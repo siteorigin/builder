@@ -1900,6 +1900,8 @@ export const MUTATING_TOOLS = new Set<ToolName>([
   'update_site_authors',
   'update_theme_component',
   'update_theme_release',
+  'set_selected_style',
+  'set_selected_text',
   'update_selected_props',
   'edit_selected_list',
   'edit_selected_table',
@@ -1911,6 +1913,18 @@ export const MUTATING_TOOLS = new Set<ToolName>([
 
 /** Below this window a model only gets the focused tools: the general operation schema alone would crowd it out. */
 export { FOCUSED_WINDOW_TOKENS };
+
+type ToolCapabilities = Pick<ModelCapabilities, 'toolCalling' | 'contextWindowTokens' | 'prompt' | 'toolSelection'>;
+
+/** A long context does not give a small model the ability to choose between hundreds of operations. */
+export function focusedTools(capabilities: ToolCapabilities): boolean {
+  return (
+    capabilities.toolSelection === 'compact' ||
+    capabilities.toolSelection === 'intelligent' ||
+    capabilities.toolCalling === 'constrained-json' ||
+    capabilities.contextWindowTokens < FOCUSED_WINDOW_TOKENS
+  );
+}
 
 export type ToolMode = 'selection' | 'page' | 'site' | 'definition' | 'source' | 'general' | 'ask' | 'entry' | 'layout';
 
@@ -2522,6 +2536,7 @@ const CONTENT_MODE_WITHHELD: ReadonlySet<string> = new Set<string>([
   'insert_saved_component',
   'place_attached_component',
   'restore_version',
+  'set_selected_style',
   'style_selected_element',
   'edit_selected_list',
   'edit_selected_table',
@@ -2764,7 +2779,7 @@ function withEditorTools(run: RunTools, editor: EditorTools | undefined, ask: bo
 function runTools(opts: {
   state: ProjectState;
   selection: SelectionTarget | null;
-  capabilities: Pick<ModelCapabilities, 'toolCalling' | 'contextWindowTokens' | 'prompt'>;
+  capabilities: ToolCapabilities;
   codeEnabled: boolean;
   definitionOps: boolean;
   /** The run is about a component's own design (edited everywhere): the general tools for a larger model, and for any
@@ -2836,10 +2851,11 @@ function runTools(opts: {
    * shape, not the core ones alone.
    */
   advancedStyleRequest?: boolean;
+  /** A compact selection has asked for the placement's other fields, variants, lists or tables. */
+  selectionFields?: boolean;
 }): RunTools {
   const { state, selection, capabilities, codeEnabled, definitionOps } = opts;
-  const focused =
-    !!opts.focused || capabilities.toolCalling === 'constrained-json' || capabilities.contextWindowTokens < FOCUSED_WINDOW_TOKENS;
+  const focused = !!opts.focused || focusedTools(capabilities);
   const offerShop = !focused || !!opts.shopRequest || !!state.site.shopify;
   // A small model's selection style tool keeps to the core properties until the run asks for the rest (#5306).
   const compactStyles = focused && !opts.advancedStyleRequest;
@@ -2971,7 +2987,11 @@ function runTools(opts: {
   // it, never a live session collaborator's, whose batch the session refuses.
   const release = !opts.delegated;
   if (selection) {
-    const micro = selectionTools(state, selection, { compact: compactStyles });
+    const micro = selectionTools(state, selection, {
+      compact: compactStyles,
+      simpleText: capabilities.toolSelection === 'compact',
+      selectionFields: opts.selectionFields
+    });
     // A part of a placement never changes its component; a small model's selection tools change the selected placement alone.
     const whole = opts.selectionPart === undefined ? wholeSelection(state, selection) : !opts.selectionPart;
     const mine = (ownOnly: boolean) =>
@@ -6120,6 +6140,8 @@ async function runTool(
       return runUpdateThemeComponent(args as z.infer<typeof UPDATE_THEME_COMPONENT_ARGS>, host, callId);
     case 'update_theme_release':
       return runUpdateThemeRelease(args as z.infer<typeof UPDATE_THEME_RELEASE_ARGS>, host, callId);
+    case 'set_selected_style':
+    case 'set_selected_text':
     case 'update_selected_props':
     case 'edit_selected_list':
     case 'edit_selected_table':

@@ -587,6 +587,7 @@ export class LocalAdapter implements AgentModelAdapter {
       maxOutputTokens: this.profile.maxOutput,
       contextWindowKnown: localWindow(this.configured, this.reported, this.profile).known,
       vision: this.vision,
+      ...(this.profile.toolSelection ? { toolSelection: this.profile.toolSelection } : {}),
       ...(this.profile.prompt === 'minimal' ? { prompt: 'minimal' as const } : {})
     };
   }
@@ -664,7 +665,12 @@ export class LocalAdapter implements AgentModelAdapter {
         // A finish is replayed as an envelope too, so a repair turn still shows the format the model must use.
         const envelope = constrained ? (it.providerData as { envelope?: string } | undefined)?.envelope : undefined;
         if (envelope) out.push({ role: 'assistant', content: envelope });
-        else if (!it.toolCalls.length && constrained) {
+        else if (!it.toolCalls.length && constrained && this.profile.toolSelection === 'compact') {
+          // Only the reply survives from earlier requests, without any of the calls that made the edit.
+          // Showing just a finish action teaches tiny models to skip the edit on every follow-up. A correction
+          // within this request still replays its real envelope above.
+          if (it.text.trim()) out.push({ role: 'assistant', content: it.text });
+        } else if (!it.toolCalls.length && constrained) {
           // An earlier request's answer, read back from the transcript, is shown in the format too: prose in
           // the history leads a model to answer in prose once the server no longer enforces the schema.
           if (it.text.trim())

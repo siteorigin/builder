@@ -466,6 +466,8 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
     const what = n === 1 ? 'the latest change' : `the latest ${n} changes`;
     return a.direction === 'redo' ? `Redoing ${what.replace('latest', 'latest undone')}` : `Undoing ${what}`;
   },
+  set_selected_style: () => 'Styling the selection',
+  set_selected_text: () => 'Changing the selected text',
   update_selected_props: () => 'Updating the selection',
   edit_selected_list: () => 'Updating the selection',
   edit_selected_table: () => 'Updating the selection',

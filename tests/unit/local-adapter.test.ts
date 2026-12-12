@@ -1340,6 +1340,20 @@ describe('constrained JSON', () => {
     });
   });
 
+  it('keeps a compact model from copying a previous finish action as its next edit', async () => {
+    server.script(envelopeReply('finish', { message: 'Done.' }));
+    const small = adapter({ model: 'Qwen3.5-2B-Q4_K_M' });
+    expect(small.capabilities()).toMatchObject({ toolSelection: 'compact', toolCalling: 'constrained-json' });
+    await run(small, {
+      items: [
+        { kind: 'user', text: 'Change the heading.' },
+        { kind: 'assistant', text: 'Heading changed.', toolCalls: [] },
+        { kind: 'user', text: 'Make the text red.' }
+      ]
+    });
+    expect(posts()[0].body.messages[2]).toEqual({ role: 'assistant', content: 'Heading changed.' });
+  });
+
   it('replays an earlier request’s answer as a finish envelope, never as prose (#195)', async () => {
     // The server refuses the compact schema, the full one, then the JSON mode: every request still shows the history
     // in the format.

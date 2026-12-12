@@ -166,6 +166,7 @@ import {
   MUTATING_TOOLS,
   REVISION_BOUND_TOOLS,
   toolsForRun,
+  focusedTools,
   CONTENT_MODE_DETAILS,
   contentModeBatchRefusal,
   contentModeRun,
@@ -269,7 +270,7 @@ import { checkEditBatch } from '@shared/live/capabilities';
 import { sourceHash } from '@pipeline/apply';
 import { getTree } from '@engine/tree';
 import { refExists } from '@shared/model';
-import { selectionTarget } from './selection';
+import { selectedText, selectionTarget } from './selection';
 import { definitionTarget } from './definition';
 import {
   applyContextBudget,
@@ -2888,6 +2889,7 @@ export class Orchestrator extends ConversationStore {
         case 'seo':
         case 'page_manage':
         case 'section_blocks':
+        case 'selection_fields':
         case 'advanced_styles':
           return !ask;
         // A guest never changes a component's design (checkEditBatch), so it is never offered the tool that makes one.
@@ -2971,6 +2973,7 @@ export class Orchestrator extends ConversationStore {
       performance: performanceAsked,
       find_replace: contentAsked,
       section_blocks: blockAsked,
+      selection_fields: false,
       // Only a small model's run lacks them, and it chooses its domains itself (smallRun): no words open them.
       advanced_styles: false
     };
@@ -2983,7 +2986,7 @@ export class Orchestrator extends ConversationStore {
      * hang on the words a request happens to use, in English or any other language ("Watch our videos" asks for no
      * blocks). A larger model's run keeps the shortcut, as its tools for them cost its window little.
      */
-    const smallRun = () => onlyFocused || constrainedJson || capabilities.contextWindowTokens < FOCUSED_WINDOW_TOKENS;
+    const smallRun = () => onlyFocused || focusedTools(toolCaps);
     /**
      * The groups the author's words open from the first step. None in a teacher's run (#4919, #5498): its recordings teach
      * the student to choose every group itself, through request_tools, whatever words or language a request uses.
@@ -3420,6 +3423,7 @@ export class Orchestrator extends ConversationStore {
                 ...(open('find_replace') ? { contentRequest: true } : {}),
                 ...(open('section_blocks') ? { blockRequest: true } : {}),
                 ...(open('advanced_styles') ? { advancedStyleRequest: true } : {}),
+                ...(open('selection_fields') ? { selectionFields: true } : {}),
                 // Shop section schemas take room in a small model's request: it asks for them with the shop (#3863).
                 ...(open('shop') ? { shopRequest: true } : {}),
                 ...(endpointHost ? { endpoints: true } : {}),
@@ -3637,10 +3641,17 @@ export class Orchestrator extends ConversationStore {
       typeof t === 'string' && t.includes('](code:') && mentionSpans(t).some((x) => x.mention.kind === 'code');
     const mentioned: boolean | 'code' =
       hasCode(userMsg.text) || earlier.some((m) => m.role === 'user' && hasCode(m.text)) ? 'code' : !!ctx?.mentions?.length;
-    // A grammar-constrained edit with the selection's own tools is not told how operations it does not have would do it.
-    const selection = ctx
-      ? describeSelection(readState(), ctx.selection, { operations: !(constrainedJson && current.focused && !ask), texts: partTexts })
-      : null;
+    // What a compact model can edit now. Restore the placement's other settings when the model requests them.
+    const textOnly = () => current.tools.some((t) => t.name === 'set_selected_text') && !groupOpen('selection_fields');
+    const selectionNow = () =>
+      ctx
+        ? describeSelection(readState(), ctx.selection, {
+            operations: current.tools.some((t) => t.name === 'apply_operations'),
+            texts: partTexts,
+            ...(selected && textOnly() ? { textFields: selectedText(readState(), selected) } : {})
+          })
+        : null;
+    let selection = selectionNow();
     /** The worked examples for the request, with shop sections once the run may place them: a small one asks for them (#3863). */
     const examplesNow = () =>
       authority.kind === 'site' && !ask && !minimal
@@ -3729,9 +3740,12 @@ export class Orchestrator extends ConversationStore {
      * until then the note points to request_tools.
      */
     const seoPosts = () => !(current.focused && current.mode === 'site') || current.tools.some((t) => t.name === 'upsert_collection_entry');
+    // The flat tools take no page or node IDs. Keep unrelated IDs out of the choice and put the author's
+    // latest words next to the answer, including on follow-ups, so an earlier edit is not replayed.
+    const direct = () => textOnly() && !!selection?.text;
     /** This request's own message: what a new conversation would still have to send. */
-    const requestMessage = () =>
-      `${userMsg.text}\n\n<editor_context>\n${JSON.stringify(
+    const requestMessage = () => {
+      const context = `<editor_context>\n${JSON.stringify(
         {
           // A request handed on from a smaller model (#3866): what stopped it, so this attempt does not repeat it. The
           // app says it; nothing that model wrote is replayed.
@@ -3766,7 +3780,7 @@ export class Orchestrator extends ConversationStore {
                       (authority.kind === 'page' && ctx && authority.pageId !== ctx.pageId
                         ? { id: authority.pageId, title: readState().pages[authority.pageId]?.title }
                         : ctx
-                          ? { id: ctx.pageId, title: ctx.pageTitle }
+                          ? { ...(!direct() ? { id: ctx.pageId } : {}), title: ctx.pageTitle }
                           : null)
                   }),
           // What the author told the startup chat before the project was made (#5341): background, with the first request alone.
@@ -3827,34 +3841,40 @@ export class Orchestrator extends ConversationStore {
           ...(current.tools.some((t) => t.name === 'list_shopify_catalogue')
             ? { shopify: shopifyGuidance((n) => current.tools.some((t) => t.name === n)) }
             : {}),
-          allowedScope: ask
-            ? 'nothing: this is a read-only question'
-            : authority.kind === 'site'
-              ? 'whole site'
-              : authority.kind === 'page'
-                ? `only ${authority.label} (page ${authority.pageId}): its sections and its own settings, unless the user approves more via request_clarification with widenScope`
-                : authority.kind === 'entry'
-                  ? (() => {
-                      const stNow = readState();
-                      const col = Object.hasOwn(stNow.collections ?? {}, authority.collectionId)
-                        ? stNow.collections[authority.collectionId]
-                        : undefined;
-                      const noun = col ? entryNounLower(col) : authority.collectionId === POSTS_COLLECTION_ID ? 'post' : 'entry';
-                      return `only ${authority.label} (${authority.collectionId}/${authority.entryId}): its words and details, filed under categories the collection already has. A new ${noun}, a new category or any page needs the user's approval via request_clarification with widenScope`;
-                    })()
-                  : authority.kind === 'template'
-                    ? `only ${authority.label} (owner ${authority.owner.kind}:${authority.owner.id}): its sections and elements, for every entry it shows. A page, the shared header or footer, a component's design, the collection's fields or its entries need the user's approval via request_clarification with widenScope`
-                    : authority.kind === 'component'
-                      ? `only the ${authority.label} component's own design (owner component:${authority.definitionId}): its nodes and its properties, defaults, parts, variants and slots, unless the user approves more via request_clarification with widenScope`
-                      : authority.part
-                        ? `only the selected part${authority.part.partId ? ` "${authority.part.partId}"` : ''}${authority.part.itemId ? ` of item ${authority.part.itemId}` : ''} of ${authority.label} (owner ${authority.owner.kind}:${authority.owner.id}, node ${authority.nodeId}): the content it shows and its styles, nothing else in the component, unless the user approves more via ${current.tools.some((t) => t.name === 'request_wider_scope') ? 'request_wider_scope' : 'request_clarification with widenScope'}`
-                        : authority.others?.length
-                          ? `only ${authority.label}, the layers selected together (owner ${authority.owner.kind}:${authority.owner.id}, nodes ${selectionRoots(authority).join(', ')}, which a call's scope targetIds may name several of): each of them and what is inside it, never what holds them, unless the user approves more via ${current.tools.some((t) => t.name === 'request_wider_scope') ? 'request_wider_scope' : 'request_clarification with widenScope'}`
-                          : `only ${authority.label} (owner ${authority.owner.kind}:${authority.owner.id}, node ${authority.nodeId}) unless the user approves more via ${current.tools.some((t) => t.name === 'request_wider_scope') ? 'request_wider_scope' : 'request_clarification with widenScope'}`,
+          allowedScope: direct()
+            ? 'Only the selection. Ask with request_wider_scope to change more.'
+            : ask
+              ? 'nothing: this is a read-only question'
+              : authority.kind === 'site'
+                ? 'whole site'
+                : authority.kind === 'page'
+                  ? `only ${authority.label} (page ${authority.pageId}): its sections and its own settings, unless the user approves more via request_clarification with widenScope`
+                  : authority.kind === 'entry'
+                    ? (() => {
+                        const stNow = readState();
+                        const col = Object.hasOwn(stNow.collections ?? {}, authority.collectionId)
+                          ? stNow.collections[authority.collectionId]
+                          : undefined;
+                        const noun = col ? entryNounLower(col) : authority.collectionId === POSTS_COLLECTION_ID ? 'post' : 'entry';
+                        return `only ${authority.label} (${authority.collectionId}/${authority.entryId}): its words and details, filed under categories the collection already has. A new ${noun}, a new category or any page needs the user's approval via request_clarification with widenScope`;
+                      })()
+                    : authority.kind === 'template'
+                      ? `only ${authority.label} (owner ${authority.owner.kind}:${authority.owner.id}): its sections and elements, for every entry it shows. A page, the shared header or footer, a component's design, the collection's fields or its entries need the user's approval via request_clarification with widenScope`
+                      : authority.kind === 'component'
+                        ? `only the ${authority.label} component's own design (owner component:${authority.definitionId}): its nodes and its properties, defaults, parts, variants and slots, unless the user approves more via request_clarification with widenScope`
+                        : authority.part
+                          ? `only the selected part${authority.part.partId ? ` "${authority.part.partId}"` : ''}${authority.part.itemId ? ` of item ${authority.part.itemId}` : ''} of ${authority.label} (owner ${authority.owner.kind}:${authority.owner.id}, node ${authority.nodeId}): the content it shows and its styles, nothing else in the component, unless the user approves more via ${current.tools.some((t) => t.name === 'request_wider_scope') ? 'request_wider_scope' : 'request_clarification with widenScope'}`
+                          : authority.others?.length
+                            ? `only ${authority.label}, the layers selected together (owner ${authority.owner.kind}:${authority.owner.id}, nodes ${selectionRoots(authority).join(', ')}, which a call's scope targetIds may name several of): each of them and what is inside it, never what holds them, unless the user approves more via ${current.tools.some((t) => t.name === 'request_wider_scope') ? 'request_wider_scope' : 'request_clarification with widenScope'}`
+                            : `only ${authority.label} (owner ${authority.owner.kind}:${authority.owner.id}, node ${authority.nodeId}) unless the user approves more via ${current.tools.some((t) => t.name === 'request_wider_scope') ? 'request_wider_scope' : 'request_clarification with widenScope'}`,
           ...(diagnosticsRoom > 0 ? { diagnostics: diagnostics() } : {}),
           // A selection, page or component edit needs that, not the whole site; the rest is one read away if it is widened.
           // As the run started: a narrow one allowed more keeps its compact summary, which its window was fitted to.
-          project: !startedSite ? compactProjectSummary(readState(), readRevision()) : projectSummary(readState(), readRevision()),
+          project: textOnly()
+            ? { revision: readRevision(), site: { name: readState().site.name } }
+            : !startedSite
+              ? compactProjectSummary(readState(), readRevision())
+              : projectSummary(readState(), readRevision()),
           // A page's sections whose installed components the theme has a newer version of (a site run's are in project).
           ...(authority.kind === 'page' && !ask ? withThemeUpdates(readState(), placedOnPage(readState(), authority.pageId)) : {}),
           ...(examples.length ? { workedExamples: examples } : {}),
@@ -3864,6 +3884,8 @@ export class Orchestrator extends ConversationStore {
         slotDetails ? undefined : withoutSlotInfo,
         indent
       ).replace(/<\/editor_context\b/gi, '\\u003c/editor_context')}\n</editor_context>`;
+      return direct() ? `${context}\n\nRequest:\n${userMsg.text}` : `${userMsg.text}\n\n${context}`;
+    };
     const requestItem: Extract<CanonicalItem, { kind: 'user' }> = {
       kind: 'user',
       text: requestMessage(),
@@ -6204,7 +6226,14 @@ export class Orchestrator extends ConversationStore {
           // The SEO view's note names the post writer once the entries' group brought it.
           const postsNow = !!ctx?.seo && seoPosts() !== seoPostsShown;
           const [nextExamples, nextBlueprints] = [examplesNow(), blueprintsNow()];
-          if (historyNow || postsNow || JSON.stringify([nextExamples, nextBlueprints]) !== JSON.stringify([examples, blueprints])) {
+          const fieldsNow = !!selection?.text && !textOnly() && capabilities.toolSelection === 'compact';
+          if (fieldsNow) selection = selectionNow();
+          if (
+            fieldsNow ||
+            historyNow ||
+            postsNow ||
+            JSON.stringify([nextExamples, nextBlueprints]) !== JSON.stringify([examples, blueprints])
+          ) {
             seoPostsShown = seoPosts();
             historyShown = current.tools.some((t) => t.name === 'step_history');
             [examples, blueprints] = [nextExamples, nextBlueprints];

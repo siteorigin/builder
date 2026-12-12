@@ -21,6 +21,8 @@ export interface LocalModelProfile {
   temperature: number;
   /** The system message the model is sent: `full` unless the model was fine-tuned for Builder (see PromptProfile). */
   prompt: PromptProfile;
+  /** Parameter count and context length are independent. Even a wide-window small model gets single-field edits. */
+  toolSelection?: 'compact';
   /** The largest context the model itself takes, named when a server has loaded it with less than its profile. */
   capacity?: { name: string; tokens: number };
   /**
@@ -47,12 +49,24 @@ export const LOCAL_MODEL_PROFILES: Array<{ match: RegExp; profile: Partial<Local
   // context keeps llama.cpp's cache (about 12 KiB a token in f16) near 1.5 GiB, within an ordinary laptop's memory.
   {
     match: /(?<![a-z0-9])qwen[-_]?3\.5[-_:]2b(?![a-z0-9])(?![^\\/]*[\\/])/i,
-    profile: { contextWindow: 131_072, maxOutput: 16_384, capacity: { name: 'Qwen3.5-2B', tokens: 262_144 }, vision: true }
+    profile: {
+      contextWindow: 131_072,
+      maxOutput: 16_384,
+      capacity: { name: 'Qwen3.5-2B', tokens: 262_144 },
+      vision: true,
+      toolSelection: 'compact'
+    }
   },
   // Qwen3.5-0.8B has the 2B's attention layers, so the same context costs the same cache.
   {
     match: /(?<![a-z0-9])qwen[-_]?3\.5[-_:]0\.8b(?![a-z0-9])(?![^\\/]*[\\/])/i,
-    profile: { contextWindow: 131_072, maxOutput: 16_384, capacity: { name: 'Qwen3.5-0.8B', tokens: 262_144 }, vision: true }
+    profile: {
+      contextWindow: 131_072,
+      maxOutput: 16_384,
+      capacity: { name: 'Qwen3.5-0.8B', tokens: 262_144 },
+      vision: true,
+      toolSelection: 'compact'
+    }
   },
   // Qwen3.5-4B keeps about 32 KiB a token in f16, so a quarter of its native context holds the cache near 2 GiB.
   {

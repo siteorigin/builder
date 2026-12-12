@@ -767,6 +767,18 @@ const CASES = {
       registerPackFiles('studio', n.files, n.pack.digest, false);
     }
   },
+  set_selected_style: {
+    where: 'hero',
+    ok: () => ({ partId: 'heading', property: 'color', value: '#226688' }),
+    fail: () => ({ property: 'color', value: 'neither' }),
+    code: 'INVALID_ARGUMENT'
+  },
+  set_selected_text: {
+    where: 'hero',
+    ok: () => ({ field: 'heading', text: 'Thoughtful spaces' }),
+    fail: () => ({ field: 'headingLevel', text: 'h3' }),
+    code: 'VALIDATION_FAILED'
+  },
   update_selected_props: {
     where: 'hero',
     ok: () => ({ props: { heading: 'Thoughtful spaces' } }),
@@ -1780,9 +1792,11 @@ describe('one result envelope for every tool (#744)', () => {
     ];
     const caps: Partial<ModelCapabilities> = c.routed
       ? HOSTED_CAPS
-      : c.where === 'design' || c.small
-        ? { contextWindowTokens: 48_000, maxOutputTokens: 4000 }
-        : {};
+      : name === 'set_selected_text' || name === 'set_selected_style'
+        ? { toolSelection: 'compact' }
+        : c.where === 'design' || c.small
+          ? { contextWindowTokens: 48_000, maxOutputTokens: 4000 }
+          : {};
     const frontier = c.routed ? new FakeAdapter([() => finish(c.routed!.reply)]) : undefined;
     const { run, orch } = runner(
       session,

@@ -18,8 +18,15 @@ export const FINISH_ACTION = 'finish';
 export function finishHint(item: CanonicalItem | undefined): string {
   return item?.kind === 'tool_result' &&
     !item.isError &&
-    ['update_selected_props', 'edit_selected_list', 'edit_selected_table', 'style_selected_element'].includes(item.name)
-    ? `\nThe change is saved. If done, reply with {"brief_status":"Done","action":{"tool":"${FINISH_ACTION}","args":{"message":"<summary>"}}}. Otherwise do only the remaining work.`
+    [
+      'set_selected_text',
+      'set_selected_style',
+      'update_selected_props',
+      'edit_selected_list',
+      'edit_selected_table',
+      'style_selected_element'
+    ].includes(item.name)
+    ? `\nIf done, reply with {"brief_status":"Done","action":{"tool":"${FINISH_ACTION}","args":{"message":"<summary>"}}}. Otherwise do only the remaining work.`
     : '';
 }
 const STATUS_LIMIT = 160;
