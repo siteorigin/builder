@@ -115,12 +115,15 @@ function spotifyEmbed(u) {
 	return page ? 'https://open.spotify.com/embed/' + page[1].toLowerCase() + '/' + page[2] : null;
 }
 
-/** The frame's CSS size: its aspect ratio, or for a fixed size its height in pixels within the allowed range. */
+/**
+ * The frame's size as the placement chose it: its aspect ratio, or for a fixed size its height in pixels within the
+ * allowed range. Custom properties, which a spacer inside the frame reads, so a height or shape set on the frame itself wins.
+ */
 export function embedFrameStyle(size, height) {
 	const ratio = typeof size === 'string' && Object.hasOwn(SIZES, size) ? SIZES[size] : SIZES['16:9'];
-	if (ratio) return 'aspect-ratio: ' + ratio;
+	if (ratio) return '--so-embed-ratio: ' + ratio;
 	const n = typeof height === 'number' && Number.isFinite(height) ? Math.round(height) : HEIGHT.default;
-	return 'height: ' + Math.min(HEIGHT.max, Math.max(HEIGHT.min, n)) + 'px';
+	return '--so-embed-height: ' + Math.min(HEIGHT.max, Math.max(HEIGHT.min, n)) + 'px';
 }
 `;
 }
@@ -268,7 +271,7 @@ export function embedFrameSvelte(instrument = false): string {
 	 */
 	${instrument ? '' : "import { onMount, tick } from 'svelte';\n\t"}import { ${instrument ? '' : 'EMBED_ALLOW, EMBED_SANDBOX, EMBED_SANDBOX_OWN_SITE, WIDGETS_ASK, '}embedFrameStyle, parseEmbedUrl } from './${EMBED_HELPER_FILE}';
 	import { fill, visitorText } from './visitor-text.js';
-	let { url = '', title = '', size = '16:9', height = 480, clickToLoad = true, class: className = '' } = $props();
+	let { url = '', title = '', size = '16:9', height = 480, clickToLoad = true, class: className = '', frameClass = '' } = $props();
 	// The frame's own words, in the language of the page.
 	const text = visitorText();
 	const source = $derived(parseEmbedUrl(url));
@@ -287,7 +290,9 @@ export function embedFrameSvelte(instrument = false): string {
 			<div class="so-embed__widget" tabindex="-1" aria-label={name} role="region" bind:this={box}></div>
 		{:else}`
   }
-		<div class="so-embed__frame" {style}>${frame}
+		<div class={['so-embed__frame', frameClass]} {style}>
+			<div class="so-embed__viewport">${frame.replace(/\n/g, '\n\t')}
+			</div>
 		</div>${
       instrument
         ? ''
@@ -309,20 +314,43 @@ export function embedFrameSvelte(instrument = false): string {
 		min-width: 0;
 		align-self: start;
 	}
-	/* As wide as its column, in the shape the author chose; it never gets so short its button is cut off. */
+	/* As wide as its column, in the shape the placement chose, which the spacer below holds it to; a height or aspect
+	   ratio a theme or the author sets on the frame itself (its frameClass) wins, and what it shows fills that instead. */
 	.so-embed__frame {
 		position: relative;
 		box-sizing: border-box;
+		/* Its own size, never one the box around it squeezes it to. */
+		flex: none;
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
+		grid-template-rows: minmax(0, 1fr);
 		width: 100%;
-		min-height: 100px;
 		overflow: hidden;
-		/* The button asks how tall its frame is, so a short one can tighten itself instead of being cut off. */
-		container-type: size;
 		border-radius: var(--so-radius-lg, 0);
 		border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
 		background: color-mix(in srgb, currentColor 5%, transparent);
+	}
+	/* The placement's shape, as it has always sized the frame's border box (so across its 1px border, and that much less
+	   tall), never so short the button is cut off. */
+	.so-embed__frame::before {
+		content: '';
+		grid-area: 1 / 1;
+		width: calc(100% + 2px);
+		min-height: 100px;
+		margin: -1px;
+		aspect-ratio: var(--so-embed-ratio, auto);
+		height: var(--so-embed-height, auto);
+	}
+	/* What the frame shows, filling it. Its size is the frame's, never its content's: the button asks how tall it is, so a
+	   short one can tighten itself instead of being cut off. */
+	.so-embed__viewport {
+		position: relative;
+		grid-area: 1 / 1;
+		display: grid;
+		grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+		min-width: 0;
+		min-height: 0;
+		container-type: size;
 	}
 	.so-embed__frame iframe {
 		position: absolute;
@@ -335,12 +363,15 @@ export function embedFrameSvelte(instrument = false): string {
 	.so-embed__show {
 		width: 100%;
 		min-width: 0;
+		min-height: 0;
 		border: 0;
 		overflow-wrap: anywhere;
+		/* In a frame sized shorter than its words, they start at its top and scroll. */
+		overflow: auto;
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		justify-content: center;
+		justify-content: safe center;
 		gap: 0.35rem;
 		padding: 1rem;
 		background: transparent;
@@ -460,15 +491,21 @@ export function embedFrameSvelte(instrument = false): string {
 	   only as tall as the content's name, whatever shape the placement gives it, and the link prints where it leads.
 	   Content that loaded keeps its frame. */
 	@media print {
-		.so-embed__frame:has(> .so-embed__show) {
+		/* Doubled, to outweigh a placement's important size on the frame, which repeats its class three times. */
+		.so-embed__frame.so-embed__frame:has(> .so-embed__viewport > .so-embed__show) {
 			aspect-ratio: auto !important;
-			container-type: normal;
 			height: auto !important;
-			min-height: 0;
+			min-height: 0 !important;
 			border: 0;
 			background: none;
 		}
-		.so-embed__frame > .so-embed__show {
+		.so-embed__frame.so-embed__frame:has(> .so-embed__viewport > .so-embed__show)::before {
+			content: none;
+		}
+		.so-embed__frame > .so-embed__viewport:has(> .so-embed__show) {
+			container-type: normal;
+		}
+		.so-embed__viewport > .so-embed__show {
 			position: static;
 			height: auto;
 			overflow: visible;

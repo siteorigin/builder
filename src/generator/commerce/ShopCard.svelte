@@ -2,7 +2,8 @@
 	/**
 	 * A product in a list: its picture, title, price and badge, and optionally a Quick add. The title is the link to the
 	 * product's page; the button is beside it, never inside it. Quick add adds a product that has one variant, and leads to
-	 * the product's page when there is a choice to make.
+	 * the product's page when there is a choice to make. A featured card lays its picture's frame and its text side by side,
+	 * and a theme can name each (`frameClass`, `bodyClass`), as it names the card and what is in it.
 	 */
 	import { onDestroy } from 'svelte';
 	import { isSalePrice } from '../shopify/index';
@@ -19,6 +20,8 @@
 		quickAddOn = false,
 		quickAddLabel = '',
 		cardClass = '',
+		frameClass = '',
+		bodyClass = '',
 		imageClass = '',
 		titleClass = '',
 		vendorClass = '',
@@ -68,11 +71,11 @@
 </script>
 
 <article class={['shop-card', featured && 'shop-card--featured', cardClass]}>
-	<div class="shop-card__frame">
+	<div class={['shop-card__frame', frameClass]}>
 		{#if image}<img class={['shop-card__image', imageClass]} {...image} alt={product.featuredImage.altText || ''} loading="lazy" decoding="async" />{:else}<div class={['shop-card__image', imageClass]}></div>{/if}
 		{#if showBadge && !product.availableForSale}<span class={['shop-card__badge', badgeClass]}>{text().shopSoldOut}</span>{:else if showBadge && sale}<span class={['shop-card__badge', badgeClass]}>{text().shopSale}</span>{/if}
 	</div>
-	<div class="shop-card__body">
+	<div class={['shop-card__body', bodyClass]}>
 		{#if showVendor && product.vendor}<p class={['shop-card__vendor', vendorClass]}>{product.vendor}</p>{/if}
 		<svelte:element this={heading} class={['shop-card__title', titleClass]}><a class="shop-card__link" href={productHref(product.handle)}>{product.title}</a></svelte:element>
 		<ShopPrice money={least} {compareAt} from={differs} class={priceClass} />

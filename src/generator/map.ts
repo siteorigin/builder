@@ -176,7 +176,7 @@ export function mapFrameSvelte(instrument = false): string {
 	import { ${instrument ? 'onMount, ' : ''}tick } from 'svelte';
 	import { MAP_PROVIDERS, readMap, mapFrameUrl, mapDirectionsUrl } from './${MAP_HELPER_FILE}';
 	import { fill, visitorText } from './visitor-text.js';
-	let { provider = 'openstreetmap', address = '', latitude = '', longitude = '', title = '', class: className = '' } = $props();
+	let { provider = 'openstreetmap', address = '', latitude = '', longitude = '', title = '', class: className = '', frameClass = '' } = $props();
 	// The map's own words, in the language of the page.
 	const text = visitorText();
 	const place = $derived(readMap({ provider, address, latitude, longitude }));
@@ -203,7 +203,7 @@ export function mapFrameSvelte(instrument = false): string {
 
 {#if place}
 	<div class={['so-map', className]}>
-		<div class="so-map__frame">
+		<div class={['so-map__frame', frameClass]}>
 			{#if shown && shown === src}
 				<iframe bind:this={frame} {src} title={name} referrerpolicy="strict-origin-when-cross-origin"></iframe>
 			{:else}
@@ -233,13 +233,17 @@ export function mapFrameSvelte(instrument = false): string {
 		align-self: start;
 	}
 	/* A 16:10 frame as wide as its column, drawn as a street plan in the page's own colours until the map loads, so
-	   nothing is fetched to fill it. It grows taller when large text needs it. */
+	   nothing is fetched to fill it. It grows taller when large text needs it. The shape is the spacer's below: a height
+	   or aspect ratio a theme or the author sets on the frame itself (its frameClass) wins, and the button or the map
+	   fills that instead. */
 	.so-map__frame {
 		position: relative;
 		box-sizing: border-box;
+		/* Its own size, never one the box around it squeezes it to. */
+		flex: none;
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
-		min-height: 220px;
+		grid-template-rows: minmax(0, 1fr);
 		overflow: hidden;
 		border-radius: var(--so-radius-lg, 0);
 		border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
@@ -268,12 +272,15 @@ export function mapFrameSvelte(instrument = false): string {
 		grid-area: 1 / 1;
 		width: 100%;
 		min-width: 0;
+		min-height: 0;
 		border: 0;
 		overflow-wrap: anywhere;
+		/* In a frame sized shorter than its words, they start at its top and scroll. */
+		overflow: auto;
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		justify-content: center;
+		justify-content: safe center;
 		gap: 0.35rem;
 		padding: 1rem;
 		background: transparent;
@@ -346,12 +353,15 @@ export function mapFrameSvelte(instrument = false): string {
 	/* Printed, a button nobody pressed has nothing to do: only the place's name is left of it, as tall as its words,
 	   over the address. The directions link prints where it leads. A map the visitor showed keeps its frame. */
 	@media print {
-		.so-map__frame:has(> .so-map__show) {
-			min-height: 0;
+		/* Doubled, to outweigh a placement's important size on the frame, which repeats its class three times. */
+		.so-map__frame.so-map__frame:has(> .so-map__show) {
+			aspect-ratio: auto !important;
+			height: auto !important;
+			min-height: 0 !important;
 			border: 0;
 			background: none;
 		}
-		.so-map__frame:has(> .so-map__show)::before {
+		.so-map__frame.so-map__frame:has(> .so-map__show)::before {
 			content: none;
 		}
 		.so-map__frame > .so-map__show {

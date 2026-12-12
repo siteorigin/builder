@@ -458,12 +458,15 @@ export function parseEmbedUrl(raw: unknown): EmbedSource | null {
   return check.status === 'ok' ? check.source : null;
 }
 
-/** The frame's CSS size: its aspect ratio, or for `fixed` its height in pixels within the allowed range. */
+/**
+ * The frame's size as the placement chose it: its aspect ratio, or for `fixed` its height in pixels within the allowed
+ * range. Custom properties, which a spacer inside the frame reads, so a height or shape set on the frame itself wins.
+ */
 export function embedFrameStyle(size: unknown, height: unknown): string {
   const ratio = typeof size === 'string' && Object.hasOwn(EMBED_SIZES, size) ? EMBED_SIZES[size] : EMBED_SIZES['16:9'];
-  if (ratio) return `aspect-ratio: ${ratio}`;
+  if (ratio) return `--so-embed-ratio: ${ratio}`;
   const n = typeof height === 'number' && Number.isFinite(height) ? Math.round(height) : EMBED_HEIGHT.default;
-  return `height: ${Math.min(EMBED_HEIGHT.max, Math.max(EMBED_HEIGHT.min, n))}px`;
+  return `--so-embed-height: ${Math.min(EMBED_HEIGHT.max, Math.max(EMBED_HEIGHT.min, n))}px`;
 }
 
 /** What the inspector says at an embed's fields: an error replaces the field's description, a hint adds to what it says. */
