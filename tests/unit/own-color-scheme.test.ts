@@ -121,6 +121,19 @@ describe('capturing a color scheme', () => {
     ]);
     expect(mix.length).toBeGreaterThan(200);
     expect(() => captureColorScheme(long)).toThrow(/Brand's color is too long/);
+    // A color that reads past its own room but writes in shorter is kept, however its reads fall.
+    let reads = 'var(--so-color-custom-sea)';
+    for (let i = 0; i < 8; i++) reads = `color-mix(in srgb, ${reads} 50%, var(--so-color-custom-sea))`;
+    expect(reads.length).toBeGreaterThan(400);
+    const short = captureColorScheme(run(sea, [{ type: 'token.set', tokenId: 'color.brand', value: reads }]))['color.brand'] as string;
+    expect(short).toBe(reads.replaceAll('var(--so-color-custom-sea)', '#0a7a8f'));
+    expect(short.length).toBeLessThanOrEqual(400);
+    // One of the site's own colors reading a variable only this project sets isn't written in anywhere.
+    const local = run(site(), [
+      { type: 'token.create', group: 'color', label: 'Local', value: 'color-mix(in srgb, var(--project-brand, red) 80%, white)' },
+      { type: 'token.set', tokenId: 'color.accent', value: 'color-mix(in srgb, var(--so-color-custom-local) 50%, white)' }
+    ]);
+    expect(() => captureColorScheme(local)).toThrow(/Accent reads your own color "Local"/);
   });
 
   it('writes in one of the site’s own colors that reads only the theme’s, which every site on the theme has', () => {
@@ -131,6 +144,10 @@ describe('capturing a color scheme', () => {
     const colors = captureColorScheme(s);
     expect(colors['color.accent']).toBe('color-mix(in srgb, color-mix(in srgb, var(--so-color-brand) 50%, black) 80%, white)');
     expect(colorSchemeMatches(s, colors)).toBe(true);
+    // Chosen on another site, it reads that site's Brand.
+    const other = choose(site(), colors);
+    expect(other.tokens.overrides['color.accent']).toBe(colors['color.accent']);
+    expect(colorSchemeMatches(other, colors)).toBe(true);
   });
 });
 

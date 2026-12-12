@@ -51,11 +51,11 @@ const PLAIN_VAR_RE = /var\(\s*(--[A-Za-z0-9_-]+)\s*\)/gi;
 /**
  * The site's light colors as a scheme sees them: each theme color's value at the end of its links, with the site's own
  * colors it reads written in (`color-mix(… var(--so-color-custom-sea) …)` becomes `color-mix(… #0a7a8f …)`), since
- * another site's own colors are its own. One pass: an own color is written in only when its text reads none of the
- * site's own colors itself (the theme's are every site's on the theme, so they stay), and the text never grows past
- * SCHEME_VALUE_MAX on the way, so it can't grow at all past what a scheme keeps. `problem` says why a color can't be
- * kept: it reads one of the site's own colors some other way (with a fallback, or one reading another in turn), or is
- * too long.
+ * another site's own colors are its own. One pass: an own color is written in only when its text reads nothing but the
+ * theme's own styles (every site on the theme has them, so they stay), and the text never grows past
+ * SCHEME_VALUE_MAX: how long it will be is worked out before any of it is written. `problem` says why a color can't
+ * be kept: it reads one of the site's own colors some other way (with a fallback, or one reading anything but the
+ * theme's styles), or is too long.
  */
 function siteColors(state: ProjectState) {
   const theme = siteTheme(state).tokens;
@@ -71,31 +71,34 @@ function siteColors(state: ProjectState) {
     }
     return null;
   };
-  /** An own color's text, when it can be written in as it is. */
+  // The variables every site on the theme has: its own styles'. Anything else is this project's, or nothing's.
+  const themeVars = new Set(theme.map((t) => tokenVar(t.id)));
+  /** An own color's text, when it can be written in as it is: it reads only the theme's styles, and fits a scheme. */
   const plain = (id: string) => {
     const end = follow(id);
     if (typeof end !== 'string') return null;
     const text = end.trim();
-    return text && text.length <= SCHEME_VALUE_MAX && !readsOwn(text) ? text : null;
+    if (!text || text.length > SCHEME_VALUE_MAX) return null;
+    for (const m of text.matchAll(READS_RE)) if (!themeVars.has(m[1])) return null;
+    return text;
   };
   /** The text at the end of `id`'s links with the site's own colors written in, and what keeps it from a scheme. */
   const written = (id: string): { text: string | null; problem?: string } => {
     const end = follow(id);
     if (typeof end !== 'string' || !end.trim()) return { text: null };
     const label = defaults.get(id)?.label ?? id;
-    const tooLong = `${label}'s color is too long to keep in a color scheme.`;
-    if (end.length > SCHEME_VALUE_MAX) return { text: end, problem: tooLong };
+    // What each variable read plainly becomes, and so how long the text will be, before any of it is written.
+    const colors = new Map<string, string>();
     let length = end.length;
-    let over = false;
-    const text = end.replace(PLAIN_VAR_RE, (whole, name: string) => {
-      const own = ownVars.get(name);
-      const color = own && !over ? plain(own.id) : null;
-      if (color === null) return whole;
-      length += color.length - whole.length;
-      if (length > SCHEME_VALUE_MAX) over = true;
-      return over ? whole : color;
-    });
-    if (over) return { text: end, problem: tooLong };
+    for (const m of end.matchAll(PLAIN_VAR_RE)) {
+      const own = ownVars.get(m[1]);
+      const color = own ? plain(own.id) : null;
+      if (color === null) continue;
+      colors.set(m[1], color);
+      length += color.length - m[0].length;
+    }
+    if (length > SCHEME_VALUE_MAX) return { text: end, problem: `${label}'s color is too long to keep in a color scheme.` };
+    const text = colors.size ? end.replace(PLAIN_VAR_RE, (whole, name: string) => colors.get(name) ?? whole) : end;
     const own = readsOwn(text);
     if (own)
       return {

@@ -413,6 +413,15 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
       await call('mount', created());
       await expect.poll(async () => (await group().locator('[data-own-scheme]').count()) === 1).toBe(true);
       expect(await pressed()).toEqual(['Foundation default']);
+      // And on a variation's: a scheme with all of Night's colors leaves the ring on Night.
+      const night = theme.styleVariations!.find((v) => v.id === 'night')!;
+      const nightly = scheme('Nightly', night.tokens['color.brand'] as string);
+      for (const [id, value] of Object.entries(night.tokens))
+        if (id.startsWith('color.')) (nightly.colors as Record<string, unknown>)[id] = value;
+      await withLibrary([nightly]);
+      await call('mount', created('night'));
+      await expect.poll(async () => (await group().locator('[data-own-scheme]').count()) === 1).toBe(true);
+      expect(await pressed()).toEqual(['Night']);
     });
 
     it('chooses a scheme as one change, marks it in use once the site has its colors, and Changed once one is edited', async () => {
