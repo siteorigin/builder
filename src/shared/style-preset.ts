@@ -279,7 +279,7 @@ export function readSavedStyle(v: unknown, id: string): SavedStyle | null {
 /** The most colors a color scheme holds: far more than any theme has. */
 const MAX_SCHEME_COLORS = 200;
 /** The longest color value a scheme keeps: a `color-mix()` of a few colors fits many times over. */
-const MAX_SCHEME_VALUE = 400;
+export const SCHEME_VALUE_MAX = 400;
 
 /**
  * A color scheme's colors read from a file or an operation, or null when they are not well formed: theme style IDs,
@@ -295,7 +295,7 @@ export function readSchemeColors(v: unknown): SchemeColors | null {
     if (!isTokenId(id) || !id.startsWith('color.')) return null;
     const value = v[id];
     if (typeof value === 'string') {
-      if (!value.trim() || value.length > MAX_SCHEME_VALUE) return null;
+      if (!value.trim() || value.length > SCHEME_VALUE_MAX) return null;
       out[id] = value;
       continue;
     }

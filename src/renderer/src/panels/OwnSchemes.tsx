@@ -7,7 +7,7 @@
 import { useEffect, useId, useState } from 'react';
 import { Palette } from 'lucide-react';
 import { isColorScheme, SAVED_STYLE_NAME_MAX, type SavedColorScheme } from '@shared/style-preset';
-import { api, getState, toast, useStore } from '../store';
+import { api, toast, useStore } from '../store';
 import { libraryChanged } from '../lib/saved-components';
 import { Modal } from '../components/ui';
 
@@ -46,6 +46,7 @@ const TITLE = { add: 'Add a color scheme', rename: 'Rename color scheme', update
 export function SchemeDialog({
   action,
   opening,
+  revision,
   themeName,
   colors,
   defaultName,
@@ -55,6 +56,8 @@ export function SchemeDialog({
   action: SchemeAction;
   /** The project open now, whose colors are kept. */
   opening: string;
+  /** The project's revision the colors shown are of: main keeps them only while the project is still there. */
+  revision: number;
   themeName: string;
   /** The site's colors now, as the cards show them. */
   colors: string[];
@@ -81,8 +84,6 @@ export function SchemeDialog({
   const run = async () => {
     setBusy(true);
     setProblem(null);
-    // The colors the dialog shows are the project's at this revision: main keeps them only while it is still there.
-    const revision = getState().snapshot?.revision ?? -1;
     try {
       if (action.kind === 'add') {
         const r = await api.project.saveColorSchemeToLibrary(name, opening, revision);

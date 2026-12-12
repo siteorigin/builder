@@ -19,7 +19,7 @@ import type {
   SavedStyleRenameResult,
   SaveToLibraryResult
 } from '@shared/api';
-import { presetIsEmpty, type SavedStyle } from '@shared/style-preset';
+import { presetIsEmpty, type SavedStyle, type SchemeColors } from '@shared/style-preset';
 import { captureStylePreset } from '@engine/style-preset';
 import { captureColorScheme } from '@engine/own-color-scheme';
 import { siteTheme, packFileDigest } from '@catalogue/index';
@@ -99,6 +99,16 @@ import { STALE_PASTE, type LibraryFontResult, type LandingRun, type LandingFailu
 const STALE_INSERT = 'The page changed while the component was being inserted. Insert it again.';
 
 /** The font library, component packages and saved components. */
+/** The colors of `state` a color scheme keeps (captureColorScheme), or why it can't keep them. */
+function schemeColorsOf(state: ProjectState): SchemeColors | string {
+  try {
+    const colors = captureColorScheme(state);
+    return Object.keys(colors).length ? colors : 'This site’s theme has no colors to keep as a scheme.';
+  } catch (e) {
+    return (e as Error).message;
+  }
+}
+
 /** A color scheme asked for at a revision the project has left: its colors may not be the ones the author saw. */
 const COLORS_MOVED = 'The site changed just now, so its colors may not be the ones shown. Check them and try again.';
 
@@ -1074,8 +1084,8 @@ export class LibraryCoordinator {
     const n = savedStyleName(name);
     if (!n) return { ok: false, message: 'Give the color scheme a name.' };
     const state = s.state;
-    const colors = captureColorScheme(state);
-    if (!Object.keys(colors).length) return { ok: false, message: 'This site’s theme has no colors to keep as a scheme.' };
+    const colors = schemeColorsOf(state);
+    if (typeof colors === 'string') return { ok: false, message: colors };
     try {
       const theme = siteTheme(state);
       const r = await saveColorScheme(this.styleRoot(), {
@@ -1099,8 +1109,8 @@ export class LibraryCoordinator {
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
     if (s.revision !== revision) return { ok: false, message: COLORS_MOVED };
     const state = s.state;
-    const colors = captureColorScheme(state);
-    if (!Object.keys(colors).length) return { ok: false, message: 'This site’s theme has no colors to keep as a scheme.' };
+    const colors = schemeColorsOf(state);
+    if (typeof colors === 'string') return { ok: false, message: colors };
     try {
       const theme = siteTheme(state);
       const r = await updateColorScheme(this.styleRoot(), id, {

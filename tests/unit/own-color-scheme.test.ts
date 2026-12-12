@@ -65,8 +65,42 @@ describe('capturing a color scheme', () => {
     expect(colors['color.brand']).toBe('color-mix(in srgb, #0a7a8f 70%, white)');
     // The theme's own colors are every site's on the theme: read as they are.
     expect(colors['color.accent']).toBe('color-mix(in srgb, var(--so-color-brand) 50%, black)');
+    // The site it was saved from has those colors, so the scheme is the one in use there.
+    expect(colorSchemeMatches(s, colors)).toBe(true);
     const other = choose(site(), colors);
     expect(other.tokens.overrides['color.brand']).toBe('color-mix(in srgb, #0a7a8f 70%, white)');
+    // Written in whatever case `var` is in.
+    const upper = run(s, [
+      { type: 'token.set', tokenId: 'color.brand', value: 'color-mix(in srgb, VAR(--so-color-custom-sea) 70%, white)' }
+    ]);
+    expect(captureColorScheme(upper)['color.brand']).toBe('color-mix(in srgb, #0a7a8f 70%, white)');
+  });
+
+  it('refuses to keep a color reading one of the site’s own in a way it can’t write in, in one pass that never grows', () => {
+    const sea = run(site(), [{ type: 'token.create', group: 'color', label: 'Sea', value: '#0a7a8f' }]);
+    const fallback = run(sea, [
+      { type: 'token.set', tokenId: 'color.brand', value: 'color-mix(in srgb, var(--so-color-custom-sea, red) 70%, white)' }
+    ]);
+    expect(() => captureColorScheme(fallback)).toThrow(/Brand reads your own color "Sea"/);
+    // A chain of the site's own colors, each reading the next twice, is refused rather than written out at every step.
+    let chain = sea;
+    for (const [label, next] of [
+      ['Deep', 'sea'],
+      ['Deeper', 'deep'],
+      ['Deepest', 'deeper']
+    ])
+      chain = run(chain, [
+        {
+          type: 'token.create',
+          group: 'color',
+          label,
+          value: `color-mix(in srgb, var(--so-color-custom-${next}) 50%, var(--so-color-custom-${next}))`
+        }
+      ]);
+    const deep = run(chain, [
+      { type: 'token.set', tokenId: 'color.brand', value: 'color-mix(in srgb, var(--so-color-custom-deepest) 50%, white)' }
+    ]);
+    expect(() => captureColorScheme(deep)).toThrow(/Brand reads your own color "Deepest"/);
   });
 });
 

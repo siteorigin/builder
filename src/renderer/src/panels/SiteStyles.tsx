@@ -1028,6 +1028,8 @@ function StyleVariations({
   // edits the host's project, whose library it never has.
   const guest = useStore(isRemoteShell);
   const opening = useStore((s) => s.snapshot?.workspaceKey ?? '');
+  // The revision `state` (and so the colors the scheme dialog shows) is of.
+  const revision = useStore((s) => s.snapshot?.revision ?? -1);
   // The session's own reason, said where adding and changing schemes would be (lib/blocked readOnlyBlock).
   const readOnly = useStore((s) => s.snapshot?.readOnly?.reason ?? null);
   const own = useColorSchemes(theme.id, guest);
@@ -1247,6 +1249,7 @@ function StyleVariations({
         <SchemeDialog
           action={dialog}
           opening={opening}
+          revision={revision}
           themeName={theme.name}
           colors={nowColors}
           defaultName={`${projectDisplayName(state)} colors`}

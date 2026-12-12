@@ -5,7 +5,7 @@
  * (`TokensDoc.variation`), so a color changed since shows as changed and its reset goes back to the scheme's.
  */
 import type { ProjectState, TokenDef, TokenValue } from '@shared/types';
-import type { SchemeColors } from '@shared/style-preset';
+import { SCHEME_VALUE_MAX, type SchemeColors } from '@shared/style-preset';
 import { recordedVariation } from '@shared/style-variation';
 import { linkOf, tokenVar, validateStyleValue } from '@shared/styles';
 import { normalizeColorText } from '@shared/color-names';
@@ -40,57 +40,84 @@ function resolver(tokens: readonly TokenDef[]): (id: string) => TokenValue | und
   };
 }
 
-/** A CSS variable with no fallback, as color text reads another style's (`var(--so-color-custom-sea)`). */
-const VAR_RE = /var\(\s*(--[A-Za-z0-9-]+)\s*\)/g;
+/** A variable color text reads, in any case of `var`, with or without a fallback after its name. */
+const READS_RE = /var\(\s*(--[A-Za-z0-9_-]+)/gi;
+/** A variable read with nothing after its name: the only kind a color is written in for. */
+const PLAIN_VAR_RE = /var\(\s*(--[A-Za-z0-9_-]+)\s*\)/gi;
+
+/**
+ * The site's light colors as a scheme sees them: each theme color's value at the end of its links, with the site's own
+ * colors it reads written in (`color-mix(… var(--so-color-custom-sea) …)` becomes `color-mix(… #0a7a8f …)`), since
+ * another site's own colors are its own. One pass, and only a color that reads no variable itself is written in, so the
+ * text never grows past one color per variable it read. `problem` says why a color can't be kept: it reads one of the
+ * site's own colors some other way (with a fallback, or one that reads another in turn), or grew too long.
+ */
+function siteColors(state: ProjectState) {
+  const theme = siteTheme(state).tokens;
+  const defaults = new Map(theme.filter((t) => t.group === 'color').map((t) => [t.id, t]));
+  const tokens = effectiveTokens(state);
+  const byId = new Map(tokens.map((t) => [t.id, t]));
+  const follow = resolver(tokens);
+  const ownVars = new Map(tokens.filter((t) => t.group === 'color' && !defaults.has(t.id)).map((t) => [tokenVar(t.id).toLowerCase(), t]));
+  const plain = (id: string) => {
+    const end = follow(id);
+    return typeof end === 'string' && end.trim() && !/var\(/i.test(end) ? end.trim() : null;
+  };
+  /** The text at the end of `id`'s links with the site's own colors written in, and what keeps it from a scheme. */
+  const written = (id: string): { text: string | null; problem?: string } => {
+    const end = follow(id);
+    if (typeof end !== 'string' || !end.trim()) return { text: null };
+    const text = end.replace(PLAIN_VAR_RE, (whole, name: string) => {
+      const own = ownVars.get(name.toLowerCase());
+      return (own && plain(own.id)) ?? whole;
+    });
+    const label = defaults.get(id)?.label ?? id;
+    for (const m of text.matchAll(READS_RE)) {
+      const own = ownVars.get(m[1].toLowerCase());
+      if (own)
+        return {
+          text,
+          problem: `${label} reads your own color "${own.label}" in a way a color scheme can't keep. Give ${label} a color of its own, or link it to "${own.label}", and try again.`
+        };
+    }
+    if (text.length > SCHEME_VALUE_MAX) return { text, problem: `${label}'s color is too long to keep in a color scheme.` };
+    return { text };
+  };
+  return { defaults, byId, written };
+}
 
 /**
  * The color scheme `state`'s light palette makes now: each of its theme's colors as the color it shows, so the scheme
  * looks the same wherever it is chosen. A link the theme itself gives a color (its own default) is kept as a link, and
- * goes on following as the theme meant; any other link is saved as the color it leads to, and color text reading one
- * of the site's own colors (`color-mix(… var(--so-color-custom-sea) …)`) with that color written in, since another
- * site's own colors are its own.
+ * goes on following as the theme meant; any other link is saved as the color it leads to, with the site's own colors
+ * written in (siteColors). A color that can't be kept refuses the whole capture, saying which and why.
  */
 export function captureColorScheme(state: ProjectState): SchemeColors {
-  const theme = siteTheme(state).tokens;
-  const defaults = new Map(theme.filter((t) => t.group === 'color').map((t) => [t.id, t.value]));
-  const tokens = effectiveTokens(state);
-  const byId = new Map(tokens.map((t) => [t.id, t]));
-  const follow = resolver(tokens);
-  // The site's own colors, by the variable a value reads them with, each as the text it leads to.
-  const ownVars = new Map(tokens.filter((t) => t.group === 'color' && !defaults.has(t.id)).map((t) => [tokenVar(t.id), t.id]));
-  const writeIn = (text: string): string => {
-    for (let pass = 0, out = text; ; pass++) {
-      const next = out.replace(VAR_RE, (whole, name: string) => {
-        const id = ownVars.get(name);
-        const end = id ? follow(id) : undefined;
-        return typeof end === 'string' && end.trim() ? end : whole;
-      });
-      if (next === out || pass >= 8) return next;
-      out = next;
-    }
-  };
+  const { defaults, byId, written } = siteColors(state);
   const out: SchemeColors = {};
-  for (const [id, themeValue] of defaults) {
+  for (const [id, def] of defaults) {
     const value = byId.get(id)?.value;
-    if (linkOf(value, 'color') && sameValue(value, themeValue)) {
+    if (linkOf(value, 'color') && sameValue(value, def.value)) {
       out[id] = structuredClone(value) as { token: string };
       continue;
     }
-    const end = follow(id);
-    if (typeof end === 'string' && end.trim()) out[id] = writeIn(end);
+    const { text, problem } = written(id);
+    if (problem) fail(problem);
+    if (text) out[id] = text;
   }
   return out;
 }
 
 /**
- * Whether `state`'s light colors are the scheme's: every color of its theme leads to the same value, a color the scheme
- * leaves out to its theme's own. The site's other styles (its fonts, its own colors) don't count.
+ * Whether `state`'s light colors are the scheme's: every color of its theme leads to the same value (the site's own
+ * colors written in, as a scheme saved from it has them), a color the scheme leaves out to its theme's own. The site's
+ * other styles (its fonts, its own colors) don't count.
  */
 export function colorSchemeMatches(state: ProjectState, colors: SchemeColors): boolean {
   const theme = siteTheme(state).tokens;
-  const site = resolver(effectiveTokens(state));
+  const { written } = siteColors(state);
   const scheme = resolver(theme.map((t) => (t.group === 'color' && Object.hasOwn(colors, t.id) ? { ...t, value: colors[t.id] } : t)));
-  return colorIds(theme).every((id) => sameValue(site(id), scheme(id)));
+  return colorIds(theme).every((id) => sameValue(written(id).text ?? undefined, scheme(id) ?? undefined));
 }
 
 /**
