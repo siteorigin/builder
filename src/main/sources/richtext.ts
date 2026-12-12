@@ -222,6 +222,15 @@ export function markdownRichText(md: unknown, read: LinkRead = { dropped: 0 }): 
   return htmlRichText(markdownToHtml(md), read);
 }
 
+/** A number a source sent as it is, or 0 for anything else (an object with no usable `toString` would throw in `Number`). */
+function sourceNumber(v: unknown): number {
+  try {
+    return Number(v);
+  } catch {
+    return 0;
+  }
+}
+
 /**
  * Text as one line, cut to `max` characters at a word where it can be, and never inside a character. A signed web
  * address in it loses its signature first (#5364): a cut could otherwise leave half a signature no longer known as one.
@@ -337,7 +346,7 @@ export function portableText(value: unknown, read: LinkRead = { dropped: 0 }): R
       }
       const clean = cleanSpans(spans);
       if (b.listItem !== undefined) {
-        const level = Math.max(1, Math.floor(Number(b.level) || 1));
+        const level = Math.max(1, Math.floor(sourceNumber(b.level) || 1));
         blocks.push({ type: b.listItem === 'number' ? 'ol' : 'ul', items: [clean], ...(level > 1 ? { depth: level - 1 } : {}) });
         continue;
       }
@@ -461,7 +470,7 @@ export function strapiBlocks(value: unknown, read: LinkRead = { dropped: 0 }): R
     if (!n || typeof n !== 'object') continue;
     if (n.type === 'paragraph') blocks.push({ type: 'p', spans: cleanSpans(strapiSpans(n, read)) });
     else if (n.type === 'heading') {
-      const level = Math.floor(Number(n.level) || 2);
+      const level = Math.floor(sourceNumber(n.level) || 2);
       blocks.push({ type: level <= 2 ? 'h2' : level === 3 ? 'h3' : 'h4', spans: cleanSpans(strapiSpans(n, read)) });
     } else if (n.type === 'quote') blocks.push({ type: 'blockquote', spans: cleanSpans(strapiSpans(n, read)) });
     else if (n.type === 'list') strapiList(n, 0, read, blocks);
