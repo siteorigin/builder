@@ -6706,7 +6706,7 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
     expect(preview.missingCount).toBe(3);
     expect(plan.posts.find((p) => p.title === 'One')!.notes).toEqual([
       'A picture it shows was not found in the chosen folder, so it was left out.',
-      'A picture it shows (diagram.bmp) was left out: it is not a picture the library takes (JPEG, PNG, WebP, GIF, AVIF or SVG).'
+      'A picture it shows (diagram.bmp) was left out: it is not a picture the library takes (JPEG, PNG, WebP, GIF, AVIF, SVG, HEIC or TIFF).'
     ]);
   });
 
@@ -6735,7 +6735,7 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
       'c.bmp': 'BM'
     });
     expect(planPostImport(site(), await readMarkdownFolder(dir, {})).posts[0].notes).toEqual([
-      '3 pictures it shows (a.bmp and 2 more) were left out, each because it is not a picture the library takes (JPEG, PNG, WebP, GIF, AVIF or SVG).'
+      '3 pictures it shows (a.bmp and 2 more) were left out, each because it is not a picture the library takes (JPEG, PNG, WebP, GIF, AVIF, SVG, HEIC or TIFF).'
     ]);
   });
 
@@ -6747,7 +6747,7 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
     const plan = planPostImport(site(), await readMarkdownFolder(dir, {}));
     expect(plan.posts[0].notes).toEqual([
       'A picture it shows was not found in the chosen folder, so it was left out.',
-      'A picture it shows (diagram.bmp) was left out: it is not a picture the library takes (JPEG, PNG, WebP, GIF, AVIF or SVG).',
+      'A picture it shows (diagram.bmp) was left out: it is not a picture the library takes (JPEG, PNG, WebP, GIF, AVIF, SVG, HEIC or TIFF).',
       'A picture it shows (https://example.com/w.jpg) was left out: it is on the web (example.com), and only pictures in the chosen folder are imported.'
     ]);
     expect(plan.missing.map((m) => [m.ref, m.notFound ?? false, m.problem === NOT_IN_FOLDER])).toEqual([
