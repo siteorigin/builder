@@ -84,28 +84,44 @@ export function variantsMatch(
   return Object.entries(match).every(([axisId, listed]) => {
     const axis = axes && Object.hasOwn(axes, axisId) ? axes[axisId] : undefined;
     if (!plain(axis) || !plain(axis.options) || !Array.isArray(listed)) return false;
+    const options = Object.keys(axis.options);
     const own = chosen && Object.hasOwn(chosen, axisId) ? chosen[axisId] : undefined;
     const unknown = isBindingRef(own) || (def?.kind === 'code' && typeof own === 'string' && !Object.hasOwn(axis.options, own));
-    if (unknown) return Object.keys(axis.options).every((o) => listed.includes(o));
-    const shows = typeof own === 'string' && Object.hasOwn(axis.options, own) ? own : axis.default;
+    if (unknown) return options.every((o) => listed.includes(o));
+    // A default naming none of the options is its first, as the site and the Inspector read it (variants.ts axesOf).
+    const fallback = typeof axis.default === 'string' && Object.hasOwn(axis.options, axis.default) ? axis.default : options[0];
+    const shows = typeof own === 'string' && Object.hasOwn(axis.options, own) ? own : fallback;
     return listed.includes(shows);
   });
 }
 
-/** Why `match`, a declaration's `variants`, names what `def` does not have, or null. */
-function variantsProblem(def: Pick<ComponentDefinition, 'variantAxes'>, match: unknown): string | null {
+/** Why `match`, a declaration's `variants`, is not a record of axes each listing options once, or null. */
+function variantsShapeProblem(match: unknown): string | null {
   if (match === undefined) return null;
-  if (!plain(match) || !Object.keys(match).length)
-    return 'has "variants" that is not a record of variant axes, each listing its options (leave it out to offer it everywhere)';
+  if (!plain(match)) return 'has "variants" that is not a record of variant axes, each listing its options';
   for (const [axisId, listed] of Object.entries(match)) {
+    const shown = axisId.slice(0, 60);
+    if (!Array.isArray(listed) || !listed.length || listed.some((o) => typeof o !== 'string'))
+      return `lists no options of its "${shown}" axis; "variants" maps each axis to a list of its option IDs`;
+    if (new Set(listed).size !== listed.length) return `lists an option of its "${shown}" axis twice`;
+  }
+  return null;
+}
+
+/**
+ * Why `match`, a declaration's `variants`, is not one `def` can hold: misshapen, or naming an axis or an option it does
+ * not have. Such a declaration is refused where a release loads, a package is imported and a component is edited, and
+ * Project health reports one a project holds; read, it is still a declaration, offered nowhere it names nothing.
+ */
+function variantsProblem(def: Pick<ComponentDefinition, 'variantAxes'>, match: unknown): string | null {
+  const shape = variantsShapeProblem(match);
+  if (shape || match === undefined) return shape;
+  for (const [axisId, listed] of Object.entries(match as VariantMatch)) {
     const shown = axisId.slice(0, 60);
     const axis = def.variantAxes && Object.hasOwn(def.variantAxes, axisId) ? def.variantAxes[axisId] : undefined;
     if (!plain(axis) || !plain(axis.options)) return `names the variant axis "${shown}", which the component does not have`;
-    if (!Array.isArray(listed) || !listed.length || listed.some((o) => typeof o !== 'string'))
-      return `lists no options of its "${shown}" axis; "variants" maps each axis to a list of its option IDs`;
     const missing = listed.find((o) => !Object.hasOwn(axis.options, o));
     if (missing !== undefined) return `names the ${shown} "${String(missing).slice(0, 60)}", which the component does not have`;
-    if (new Set(listed).size !== listed.length) return `lists an option of its "${shown}" axis twice`;
   }
   return null;
 }
@@ -150,7 +166,7 @@ export function partVariable(def: Declaring | undefined, partId: string, key: st
   const part = def.kind === 'code' && Object.hasOwn(def.parts, partId) ? def.parts[partId] : undefined;
   const vars = part?.variables;
   const v = vars && plain(vars) && Object.hasOwn(vars, id) ? vars[id] : undefined;
-  return v !== undefined && !variableProblem(def, v) ? v : undefined;
+  return v !== undefined && !variableProblem(v) ? v : undefined;
 }
 
 /**
@@ -293,7 +309,7 @@ export function declaredVariables(
 }
 
 /** Why one declared variable is not one this app reads, or null. */
-function variableProblem(def: Pick<ComponentDefinition, 'variantAxes'>, v: unknown): string | null {
+function variableProblem(v: unknown): string | null {
   if (!plain(v)) return 'is not a declaration';
   if (typeof v.css !== 'string' || !VARIABLE_CSS_RE.test(v.css))
     return `has the CSS name ${JSON.stringify(v.css)?.slice(0, 62)}; "css" is a custom property of the component's own: -- then a lower-case letter and up to 47 lower-case letters, digits and hyphens, never --so-`;
@@ -319,7 +335,7 @@ function variableProblem(def: Pick<ComponentDefinition, 'variantAxes'>, v: unkno
       seen.add(p.value as number);
     }
   }
-  return variantsProblem(def, v.variants);
+  return variantsShapeProblem(v.variants);
 }
 
 /**
@@ -354,7 +370,7 @@ export function partVariablesProblems(def: Declaring): string[] {
       const other = ids.get(id);
       if (other !== undefined) out.push(`${where} declares the variable ${shown}, which part "${other.slice(0, 60)}" declares too.`);
       ids.set(id, partId);
-      const problem = variableProblem(def, v);
+      const problem = variableProblem(v) ?? variantsProblem(def, (v as PartVariable).variants);
       if (problem) {
         out.push(`${where}: the variable ${shown} ${problem}.`);
         continue;

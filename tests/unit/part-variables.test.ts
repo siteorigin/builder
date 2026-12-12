@@ -303,7 +303,8 @@ describe('variables and handles by layout (#5625)', () => {
           default: 'split',
           options: { split: { label: 'Split' }, stack: { label: 'Stack' }, wide: { label: 'Wide' } }
         },
-        density: { label: 'Density', default: 'roomy', options: { roomy: { label: 'Roomy' }, tight: { label: 'Tight' } } }
+        // Its default is not its first option, so a reading that takes the first is caught.
+        density: { label: 'Density', default: 'roomy', options: { tight: { label: 'Tight' }, roomy: { label: 'Roomy' } } }
       }
     });
     def.parts.container = {
@@ -321,8 +322,17 @@ describe('variables and handles by layout (#5625)', () => {
     expect(variantsMatch(def, { layout: ['split', 'wide'] }, { layout: 'wide' })).toBe(true);
     expect(variantsMatch(def, { layout: ['split', 'wide'] }, { layout: 'stack' })).toBe(false);
     expect(variantsMatch(def, { layout: ['stack'] }, {})).toBe(false);
-    // Every axis named, together.
+    expect(variantsMatch(def, { density: ['roomy'] }, {})).toBe(true);
+    expect(variantsMatch(def, { density: ['tight'] }, {})).toBe(false);
+    // Every axis named, together: the first failing is enough, whichever it is.
     expect(variantsMatch(def, { layout: ['split'], density: ['tight'] }, { layout: 'split' })).toBe(false);
+    expect(variantsMatch(def, { layout: ['stack'], density: ['roomy'] }, {})).toBe(false);
+    // Named by none at all: every placement.
+    expect(variantsMatch(def, {}, { layout: 'stack' })).toBe(true);
+    // A default naming none of the axis's options shows its first, as the site does.
+    const stray = layered();
+    stray.variantAxes!.layout.default = 'splti';
+    expect(variantsMatch(stray, { layout: ['split'] }, {})).toBe(true);
     expect(variantsMatch(def, { layout: ['split'], density: ['tight'] }, { layout: 'split', density: 'tight' })).toBe(true);
     // An axis the component doesn't have never holds.
     expect(variantsMatch(def, { tone: ['dark'] }, {})).toBe(false);
@@ -333,6 +343,8 @@ describe('variables and handles by layout (#5625)', () => {
     const bound = { layout: { $prop: 'layout' } as never };
     expect(variantsMatch(def, { layout: ['split', 'wide'] }, bound)).toBe(false);
     expect(variantsMatch(def, { layout: ['split', 'stack', 'wide'] }, bound)).toBe(true);
+    // Bound to UI state as much as to a property.
+    expect(variantsMatch(def, { layout: ['split', 'wide'] }, { layout: { $state: 'open' } as never })).toBe(false);
     // A code placement still naming an option the component no longer has is given nothing: the code's own fallback.
     expect(variantsMatch(def, { layout: ['split'] }, { layout: 'gone' })).toBe(false);
     expect(variantsMatch(def, { layout: ['split', 'stack', 'wide'] }, { layout: 'gone' })).toBe(true);
@@ -349,7 +361,10 @@ describe('variables and handles by layout (#5625)', () => {
     // Still declared: written into the page, carried by a swap, and told to the assistant with its options.
     expect(partVariable(def, 'container', 'var:copyShare')).toBeDefined();
     expect(liveVariables(def, 'container', { base: { 'var:copyShare': 6 } })).toEqual({ base: { '--hero-split': 6 } });
-    expect(carriedVariables(def, def, 'container', { base: { 'var:copyShare': 6 } }).dropped).toEqual([]);
+    expect(carriedVariables(def, def, 'container', { base: { 'var:copyShare': 6 } })).toEqual({
+      styles: { base: { 'var:copyShare': 6 } },
+      dropped: []
+    });
     expect(declaredVariables(def)?.container['var:copyShare']).toMatchObject({ variants: { layout: ['split'] } });
   });
 
@@ -365,21 +380,37 @@ describe('variables and handles by layout (#5625)', () => {
   });
 
   it('refuses options the component doesn’t have, on a variable or a handle, and a handle its variable never shares', () => {
-    const cases: Array<[unknown, RegExp]> = [
+    // What the component lacks: refused, yet a project holding one still reads the declaration (Project health reports
+    // it), offering it on no placement and writing what placements saved.
+    const missing: Array<[unknown, RegExp]> = [
       [{ shape: ['round'] }, /names the variant axis "shape", which the component does not have/],
       [{ layout: ['grid'] }, /names the layout "grid", which the component does not have/],
+      [{ layout: ['split'], shape: ['round'] }, /names the variant axis "shape"/],
+      [{ layout: ['split', 'grid'] }, /names the layout "grid"/]
+    ];
+    // Misshapen: no declaration this app reads at all.
+    const misshapen: Array<[unknown, RegExp]> = [
       [{ layout: [] }, /lists no options of its "layout" axis/],
       [{ layout: 'split' }, /lists no options of its "layout" axis/],
-      [{ layout: ['split', 'split'] }, /lists an option of its "layout" axis twice/],
-      [{}, /has "variants" that is not a record of variant axes/],
+      [{ layout: ['split', 3] }, /lists no options of its "layout" axis/],
+      [{ density: ['roomy'], layout: ['split', 'split'] }, /lists an option of its "layout" axis twice/],
       [['split'], /has "variants" that is not a record of variant axes/]
     ];
-    for (const [variants, reason] of cases) {
+    for (const [variants, reason] of [...missing, ...misshapen]) {
       expect(partVariablesProblems(layered(variants))[0], String(reason)).toMatch(reason);
-      // A declaration this app can't read is none: nothing offers, writes or draws it.
-      expect(partVariable(layered(variants), 'container', 'var:copyShare')).toBeUndefined();
       expect(handlesProblems(layered(undefined, variants))[0], String(reason)).toMatch(reason);
     }
+    for (const [variants] of missing) {
+      const def = layered(variants);
+      expect(partVariable(def, 'container', 'var:copyShare'), JSON.stringify(variants)).toBeDefined();
+      expect(offeredVariables(def, 'container', { layout: 'split' })).toEqual([]);
+      expect(liveVariables(def, 'container', { base: { 'var:copyShare': 6 } })).toEqual({ base: { '--hero-split': 6 } });
+    }
+    for (const [variants] of misshapen) expect(partVariable(layered(variants), 'container', 'var:copyShare')).toBeUndefined();
+    // An empty record names no option: every layout, as without one.
+    expect(partVariablesProblems(layered({}))).toEqual([]);
+    expect(handlesProblems(layered({}, {}))).toEqual([]);
+    expect(offeredVariables(layered({}), 'container', { layout: 'stack' })).toHaveLength(1);
     expect(handlesProblems(layered({ layout: ['split'] }, { layout: ['stack', 'wide'] }))[0]).toMatch(
       /belongs to layout options that copyShare does not, so no placement would show it/
     );

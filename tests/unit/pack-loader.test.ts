@@ -1827,6 +1827,11 @@ describe('loading every installed pack', () => {
         /the variable copyShare names the layout "grid", which the component does not have/
       ],
       [
+        'a variable whose second axis the section lacks',
+        (c) => (c.parts.container.variables!.copyShare.variants = { layout: ['default'], shape: ['round'] }),
+        /the variable copyShare names the variant axis "shape"/
+      ],
+      [
         'a split belonging to an axis the section lacks',
         (c) => (c.handles![0].variants = { shape: ['round'] }),
         /names the variant axis "shape", which the component does not have/

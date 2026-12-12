@@ -89,7 +89,7 @@ import {
 } from '@shared/languages';
 import { TRANSLATION_REVIEW_CODE, translationsToReview } from '@shared/translation-review';
 import { codeAxisProblems, variantIdsValid, variantOptions } from '@shared/variants';
-import { isVariableStyleKey, partVariable, variableValueProblem } from '@shared/part-variables';
+import { handlesProblems, isVariableStyleKey, partVariable, partVariablesProblems, variableValueProblem } from '@shared/part-variables';
 import { EngineError, allTrees, childLists, displayName, subtreeIds, templateTrees } from '@engine/tree';
 import { isShellLanguageMark } from '@shared/shell-languages';
 import { normalizeTable } from '@engine/table';
@@ -819,6 +819,18 @@ function definitionDiagnostics(state: ProjectState): Diagnostic[] {
         owner: { kind: 'component', id: def.id },
         site: `prop-rule:${p.prop}:${p.site}`
       });
+  // A part variable or a handle that belongs to variant options (#5625) names options its component has. One that names
+  // an option a hand edit took away is offered on no placement, while what placements saved for it is kept and written.
+  for (const def of Object.values(state.components)) {
+    if (def.kind !== 'code' || !(def.handles || Object.values(def.parts ?? {}).some((p) => p?.variables))) continue;
+    for (const message of [...partVariablesProblems(def), ...handlesProblems(def)])
+      out.push({
+        severity: 'error',
+        code: 'VARIABLE_DECLARATION_INVALID',
+        message: `${def.name}: ${message}`,
+        owner: { kind: 'component', id: def.id }
+      });
+  }
   // So is a default that follows a choice on any setting of a contact form or a design that places one, however deep:
   // where visitors' messages go is checked, by the assistant's approval and a live session's guests, against one default
   // (#1128), and a design that places a form may pass any of its settings on to it (code as its source likes).

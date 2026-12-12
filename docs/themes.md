@@ -475,10 +475,11 @@ variable and a handle may each name, under `variants`, the options of one or mor
   section swap carry it as before, and Project health doesn't report it.
 - Two layouts that share a part but rest at another proportion, or divide other parts, declare a variable and a handle
   each, under different IDs and CSS names. Options listed together share one value and one default.
-- `variants` maps each axis to a list of its option IDs, each once. The loader refuses a release, and an edit to a
-  project's own component is refused, whose `variants` names an axis or an option the section does not have; a variant
-  option can't be removed from a project's component while a variable or handle belongs to it. Without `variants`, a
-  variable or handle belongs to every layout.
+- `variants` maps each axis to a list of its option IDs, each once. The loader refuses a release, and a package import
+  refuses a component, whose `variants` names an axis or an option the section does not have; a variant option can't be
+  removed from a project's component while a variable or handle belongs to it, and Project health reports a project
+  component whose declaration names one all the same (a hand edit), which no placement is then offered while what
+  placements saved for it is kept. Without `variants` (or with `{}`), a variable or handle belongs to every layout.
 
 ## Property rules and conditional defaults
 
