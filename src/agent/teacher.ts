@@ -76,6 +76,8 @@ export interface GroupProvenance {
   requestedGroups: string[];
   /** The groups request_tools offered on the run's first recorded request, in its order (none when it offered no request_tools). */
   initialMenu: string[];
+  /** The names each of those choices would add or widen in that specific editor state. */
+  initialGroupTools: Record<string, string[]>;
 }
 
 /** What a teacher request's record carries beside the request itself. */
@@ -130,7 +132,8 @@ export function teacherNote(
       branchGroups: sorted(provenance.branchGroups),
       viewGroups: sorted(provenance.viewGroups),
       requestedGroups: sorted(provenance.requestedGroups),
-      initialMenu: [...provenance.initialMenu]
+      initialMenu: [...provenance.initialMenu],
+      initialGroupTools: provenance.initialGroupTools
     }
   };
 }

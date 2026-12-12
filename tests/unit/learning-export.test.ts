@@ -14,7 +14,7 @@ import {
 } from '@agent/learning-export';
 import { wireMessages, wireTools } from '@agent/student-wire';
 import { TEACHER_RECORD_VERSION, teacherTools, toolsDigest } from '@agent/teacher';
-import { GROUP_TOOLS, requestToolsTool, TOOL_GROUPS, type ToolGroup } from '@agent/tool-groups';
+import { GROUP_TOOLS, offeredGroups, requestToolsTool, TOOL_GROUPS, type ToolGroup } from '@agent/tool-groups';
 import { minimalTool } from '@agent/tools';
 import type { CanonicalItem, ToolDefinition } from '@agent/types';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
@@ -72,6 +72,7 @@ class Recording {
 }
 
 class Run {
+  private initialMenu?: ToolGroup[];
   constructor(
     private rec: Recording,
     readonly runId: string
@@ -101,6 +102,7 @@ class Run {
     const ctx = { call: 'turn', provider: 'openai', requestIndex: this.rec.nextIndex(), step: opts.step, attempt: opts.attempt ?? 0 };
     const tools = opts.tools ?? BASE_TOOLS;
     const sent = teacherTools(tools, opts.full ?? tools);
+    const initialMenu = (this.initialMenu ??= offeredGroups(tools.find((t) => t.name === 'request_tools')));
     const request = { model: 'gpt-6.2-sol', system: TEACHER_SYSTEM, items: opts.items, tools: sent, maxOutputTokens: 4096 };
     const teacher =
       opts.teacher === false
@@ -119,7 +121,8 @@ class Run {
               branchGroups: [],
               viewGroups: [],
               requestedGroups: opts.groups ?? [],
-              initialMenu: ['data_sources', 'collection_schema']
+              initialGroupTools: Object.fromEntries(initialMenu.map((group) => [group, GROUP_TOOLS[group]])),
+              initialMenu
             }
           };
     this.add({ type: 'request', ...ctx, model: 'gpt-6.2-sol', request, ...teacher });
@@ -321,7 +324,7 @@ describe('hosted teacher export (#4922)', () => {
       branchGroups: [],
       viewGroups: [],
       requestedGroups: [],
-      initialMenu: ['data_sources', 'collection_schema']
+      initialMenu: ['collection_schema', 'data_sources']
     });
     expect(one.meta.toolsDigest).not.toBe(one.meta.teacherToolsDigest);
     expect(one.messages.at(-1)).toEqual({
@@ -432,6 +435,10 @@ describe('hosted teacher export (#4922)', () => {
         k
       ).toEqual(['unsupported_teacher_record']);
     expect(changed((r) => ({ ...r, teacher: { ...r.teacher, initialMenu: [null] } }))).toEqual(['unsupported_teacher_record']);
+    expect(changed((r) => ({ ...r, teacher: { ...r.teacher, initialGroupTools: {} } }))).toEqual(['unsupported_teacher_record']);
+    expect(changed((r) => ({ ...r, teacher: { ...r.teacher, initialGroupTools: { brand: [42] } } }))).toEqual([
+      'unsupported_teacher_record'
+    ]);
     expect(changed((r) => ({ ...r, student: { system: r.student.system, stableSystem: 10 } }))).toEqual(['unsupported_teacher_record']);
     expect(changed((r) => ({ ...r, teacher: { ...r.teacher, initialMenu: undefined } }))).toEqual(['unsupported_teacher_record']);
   });

@@ -7,6 +7,8 @@ import type { ChatScreenshot } from '@shared/chat-screenshots';
 import type { ProjectState } from '@shared/types';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@pipeline/apply';
+import { placeSplitHero } from './fixtures/definition-tools-designs';
 import { Orchestrator } from '@agent/orchestrator';
 import { siteOriginCapabilities } from '@agent/siteorigin';
 import { wireTools } from '@agent/student-wire';
@@ -188,6 +190,54 @@ const REQUEST = 'Add a list of our workshops to the site.';
 const MINIMAL_START = "You are SiteOrigin Builder's assistant. <editor_context> shows";
 
 describe('teacher mode on a frontier model (#4919)', () => {
+  it.each(['local-2b', 'siteorigin'] as const)('every %s menu choice opens something in the current view on its own', async (target) => {
+    const base = createStarterState('business', 'Studio', false);
+    placeSplitHero(base);
+    const home = base.pages[base.site.homePageId];
+    const hero = home.nodes[home.rootIds[0]];
+    if (hero.kind !== 'instance') throw new Error('Expected a hero');
+    const { state, results } = applyOperations(base, [
+      { type: 'component.fork', definitionId: hero.definitionId },
+      { type: 'collection.create', collectionId: 'posts' },
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_hours',
+        title: 'Hours',
+        publishedAt: '2026-11-02',
+        draft: false,
+        body: ['Open at 8am.']
+      }
+    ]);
+    const { definitionId } = results[0] as { definitionId: string };
+    const contexts: Record<string, Partial<ChatContext>> = {
+      site: { scope: 'site' },
+      page: { scope: 'page' },
+      ask: { mode: 'ask' },
+      design: { component: { id: definitionId, name: state.components[definitionId].name } },
+      post: { post: { collectionId: 'posts', entryId: 'en_hours', title: 'Hours' } },
+      layout: { template: { collectionId: 'posts', name: 'Posts' } }
+    };
+    for (const [view, context] of Object.entries(contexts)) {
+      const dir = join(scratch('so-menu'), 'learning');
+      const { requests } = await runOn(state, 'openai', FRONTIER, [() => finish('Ready.')], 'What can I do here?', {
+        context,
+        learning: recorder(dir, target)
+      });
+      const first = lines(dir).find((l) => l.type === 'request')!.teacher;
+      const options = menu(requests[0]);
+      expect(options.length, view).toBeGreaterThan(0);
+      expect(first.initialGroupTools, view).toEqual(
+        Object.fromEntries(options.map((g) => [g, expect.arrayContaining([expect.any(String)])]))
+      );
+      if (view === 'ask') expect(Object.values(first.initialGroupTools).flat()).not.toContain('apply_operations');
+      if (view === 'design') {
+        expect(first.initialGroupTools.checks).toContain('inspect_component');
+        expect(first.initialGroupTools.advanced_styles).toEqual([target === 'local-2b' ? 'style_definition_element' : 'apply_operations']);
+      }
+    }
+  });
+
   it.each(['local-0.8b', 'local-2b'] as const)(
     'exports the exact %s transcript and tools used for an edit and its follow-up',
     async (target) => {
@@ -232,6 +282,10 @@ describe('teacher mode on a frontier model (#4919)', () => {
       expect(student.outcome?.status).toBe('completed');
       expect(taught.outcome?.status).toBe('completed');
       const recording = { file: 'local.jsonl', jsonl: readFileSync(join(dir, readdirSync(dir)[0]), 'utf8') };
+      const firstGroups = lines(dir).find((l) => l.type === 'request')!.teacher.initialGroupTools;
+      expect(firstGroups).toEqual(
+        Object.fromEntries(menu(student.requests[0]).map((g) => [g, expect.arrayContaining([expect.any(String)])]))
+      );
       const { examples, report, trajectories, routerExamples } = exportTeacher([recording], target);
       expect(report).toMatchObject({ target, studentModel: model, totals: { teacherRequests: 2, exported: 2, rejected: 0 } });
       expect(examples).toHaveLength(2);
@@ -317,6 +371,9 @@ describe('teacher mode on a frontier model (#4919)', () => {
       }
     ]);
     expect(routerExamples[0].input.groups.find((g) => g.name === 'advanced_styles')?.tools).toContain('apply_operations');
+    // The teacher can widen the site's operation schema. It cannot call the selection or Component Studio tools here.
+    expect(routerExamples[0].input.groups.find((g) => g.name === 'advanced_styles')?.tools).toEqual(['apply_operations']);
+    expect(routerExamples[0].input.groups.find((g) => g.name === 'structure')?.tools).toEqual(['apply_operations']);
   });
 
   it.each(['local-0.8b', 'local-2b'] as const)('labels a %s follow-up with the group needed for its selection fields', async (target) => {
@@ -356,6 +413,12 @@ describe('teacher mode on a frontier model (#4919)', () => {
         meta: { studentModel: studentModel(target) }
       }
     ]);
+    expect(routerExamples[0].input.groups.find((g) => g.name === 'selection_fields')?.tools).toEqual([
+      'update_selected_props',
+      'search_assets',
+      'request_clarification'
+    ]);
+    expect(routerExamples[0].input.groups.find((g) => g.name === 'advanced_styles')?.tools).toEqual(['style_selected_element']);
     expect(trajectories).toHaveLength(1);
     for (const [i, step] of trajectories[0].turns.entries()) {
       expect(trajectories[0].toolSets[step.tools]).toEqual(examples[i].tools);
@@ -436,7 +499,8 @@ describe('teacher mode on a frontier model (#4919)', () => {
         branchGroups: [],
         viewGroups: [],
         requestedGroups: i === 0 ? [] : ['collection_schema'],
-        initialMenu: menu(hosted[0])
+        initialMenu: menu(hosted[0]),
+        initialGroupTools: Object.fromEntries(menu(hosted[0]).map((group) => [group, expect.arrayContaining([expect.any(String)])]))
       });
       // The teacher is told what each group it may ask for is for; the student names them alone, in brief.
       const [teacherOffer, studentOffer] = [requestTools(t.tools), requestTools(h.tools)];
@@ -457,6 +521,7 @@ describe('teacher mode on a frontier model (#4919)', () => {
     expect(records[0].student.toolsDigest).not.toBe(records[0].teacher.toolsDigest);
     // The menu the run started from, on every request of it.
     expect(records[1].teacher.initialMenu).toEqual(menu(hosted[0]));
+    expect(records[1].teacher.initialGroupTools).toEqual(records[0].teacher.initialGroupTools);
     // The file says which model it teaches for.
     expect(lines(teacherDir)[0]).toMatchObject({ type: 'header', teacher: 'siteorigin' });
     // The hosted run's own lines are recorded as any run's are.

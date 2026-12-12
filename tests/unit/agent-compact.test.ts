@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { InstanceNode, ListItem, ProjectState } from '@shared/types';
 import type { CanonicalModelRequest } from '@agent/types';
+import { offeredGroups } from '@agent/tool-groups';
 import { call, finish, setup, useTempDirs } from './helpers/agent-harness';
 
 useTempDirs();
@@ -63,6 +64,9 @@ describe('Small model selection tools', () => {
       compact
     );
     await env.run('What can we do with this hero?', hero(env.session.state));
+    const menu = offeredGroups(env.adapter.requests[0].tools.find((t) => t.name === 'request_tools'));
+    expect(menu).toContain('selection_fields');
+    expect(menu).not.toContain('assets');
     expect(tools(env.adapter.requests[1])).toContain('search_assets');
   });
 

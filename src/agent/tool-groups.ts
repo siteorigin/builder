@@ -195,6 +195,8 @@ export const GROUP_TOOLS: Record<ToolGroup, readonly string[]> = {
  * and the tools a request opens should name apply_operations only where it can gain a variant. */
 export function groupTools(group: ToolGroup, operations?: Readonly<Record<string, unknown>>): readonly string[] {
   const names = GROUP_TOOLS[group];
+  // On a compact selection, image lookup and the visual chooser follow its image and link fields.
+  if (group === 'selection_fields' && !operations) return [...names, 'search_assets', 'describe_image', 'request_clarification'];
   if (!operations) return names;
   const changes = Object.values(operations).includes(group);
   if (names.includes('apply_operations')) return changes ? names : names.filter((n) => n !== 'apply_operations');

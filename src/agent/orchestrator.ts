@@ -3022,7 +3022,7 @@ export class Orchestrator extends ConversationStore {
     const requested = new Set<ToolGroup>();
     const macros = newMacroMemory();
     /** The groups request_tools offered on a teacher's first request (#5498): what its recording says the run chose from. */
-    let firstMenu: ToolGroup[] | undefined;
+    let firstMenu: { initialMenu: ToolGroup[]; initialGroupTools: Record<string, string[]> } | undefined;
     /**
      * A small model's run (#3863): it chooses its domains itself, through request_tools, so its first step's tools never
      * hang on the words a request happens to use, in English or any other language ("Watch our videos" asks for no
@@ -3564,7 +3564,9 @@ export class Orchestrator extends ConversationStore {
         if (operationGroups.has(g)) return true;
         if (g === 'structure') return addsTools(actual, probe, DESIGN_TOOLS.structure);
         if (g === 'site_settings') return false;
-        if (g === 'assets') return addsTools(actual, probe, ['search_assets', 'describe_image']);
+        // A compact selection gains image lookup with the fields that can take an image. Opening
+        // assets alone cannot bring it, even though the all-groups probe includes search_assets.
+        if (g === 'assets') return actual.progressive === true && addsTools(actual, probe, ['search_assets', 'describe_image']);
         if (g === 'components' && actual.progressive)
           return addsTools(
             actual,
@@ -3583,6 +3585,21 @@ export class Orchestrator extends ConversationStore {
         );
       });
       return { menu, probe };
+    };
+    const openedTools = (before: RunTools, next: RunTools, groups: ToolGroup[]) =>
+      [...new Set(groups.flatMap((g) => [g, ...(GROUP_IMPLIES[g] ?? [])]).flatMap((g) => groupTools(g, before.operationGroups)))].filter(
+        (name) => changesTools(before, next, [name])
+      );
+    /** For recording only, once per teacher run. Probe each choice independently before the project or scope changes.
+     * E.g. advanced_styles can widen operations, expose a selection tool or expose a component tool, depending on the view. */
+    const describeFirstMenu = (before: RunTools, initialMenu: ToolGroup[]) => {
+      const initialGroupTools: Record<string, string[]> = {};
+      for (const group of initialMenu) {
+        const asked = new Set<ToolGroup>([group, ...(GROUP_IMPLIES[group] ?? [])]);
+        const next = buildTools((g) => groupOpen(g) || (asked.has(g) && groupPossible(g)));
+        initialGroupTools[group] = openedTools(before, next, [group]);
+      }
+      return { initialMenu, initialGroupTools };
     };
     /** Re-chosen each turn, because the user can widen a selection run to the whole site part way through, and the model can ask for more. */
     const runTools = (): RunTools => {
@@ -4893,9 +4910,7 @@ export class Orchestrator extends ConversationStore {
         const before = current;
         const next = runTools();
         // The tools it brings or changes: a group that types a tool the run has names that tool.
-        const tools = [
-          ...new Set(groups.flatMap((g) => [g, ...(GROUP_IMPLIES[g] ?? [])]).flatMap((g) => groupTools(g, before.operationGroups)))
-        ].filter((name) => changesTools(before, next, [name]));
+        const tools = openedTools(before, next, groups);
         // Offered with the tools the step was sent, but bringing none now: a call before it in the same reply changed what
         // the run may do (the author kept it to a page, say). Nothing is opened, and the model is told so.
         if (!tools.length) {
@@ -6487,7 +6502,6 @@ export class Orchestrator extends ConversationStore {
          * group came from.
          */
         const sentTools = teacher ? teacherTools(tools, current.tools) : tools;
-        const initialMenu = teacher ? (firstMenu ??= offeredGroups(tools.find((t) => t.name === 'request_tools'))) : [];
         const taught = teacher
           ? {
               system: systemSplit(readState(), current, destination, constrainedJson, briefShown, mentioned, false),
@@ -6501,7 +6515,7 @@ export class Orchestrator extends ConversationStore {
                   branchGroups: TOOL_GROUPS.filter((g) => groupPossible(g) && branchOpen(g)),
                   viewGroups: TOOL_GROUPS.filter((g) => groupPossible(g) && viewOpen(g)),
                   requestedGroups: TOOL_GROUPS.filter((g) => groupPossible(g) && requested.has(g)),
-                  initialMenu
+                  ...(firstMenu ??= describeFirstMenu(current, offeredGroups(tools.find((t) => t.name === 'request_tools'))))
                 },
                 sentTools
               )

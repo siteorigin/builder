@@ -33,6 +33,7 @@ The main log (Help > Show Log File) says at launch that learning mode is on and 
 
 Teacher mode records OpenAI or Anthropic solving tasks with the tools and context that a chosen student
 will receive. Pick a target for each recording run. All three use the same edit pipeline as the editor.
+The [assistant audit](ai-audit.md) describes how to attach the local runtime and compare its requests with the exported examples.
 
 | Target | Student | Context tokens | Reply allowance | Tools |
 | --- | --- | ---: | ---: | --- |
@@ -90,6 +91,11 @@ edits name one field or style at a time. The model can ask for other groups with
 teaching we skip automatic group hints from the author's words so examples demonstrate this action explicitly.
 Groups opened by the editor view and mentions of design branches are still available.
 
+Before a recorded turn changes the project, Builder checks what each first-menu choice would add or widen on its
+own in that view. The router example uses those names, so a whole-site style edit can point to `apply_operations`
+while the same group in Component Studio can point to `style_definition_element`. The model never receives
+this extra recording data.
+
 Builder fits each request to the student's window, then checks the teacher's window with its longer instructions.
 The teacher sees parameter descriptions and an explanation of each group. The recording saves the student's shorter
 system message and schemas alongside the actual request. A provider's shorter reply budget can limit the teacher.
@@ -143,6 +149,7 @@ have been sent instead, made from the same project state, tools, scope and brief
 | `teacher.viewGroups`        | The ones the editor view a whole-site request comes from opened, sorted: `seo` from the SEO view, `collection_entries` with a post open, `collection_layouts` with a collection layout open.                                                                                                                                      |
 | `teacher.requestedGroups`   | The ones the run's `request_tools` calls opened, with the groups they bring, sorted.                                                                                                                                                                                                                                              |
 | `teacher.initialMenu`       | The groups `request_tools` offered on the run's first recorded request, in its order: what the run could choose from (empty when it offered none).                                                                                                                                                                                |
+| `teacher.initialGroupTools` | The tool names each group on that first menu would add or change, including the effects of any groups it opens with it. |
 | `teacher.toolsDigest`       | `sha256:` and the SHA-256 of the canonical JSON (object keys sorted) of each offered tool's `[name, description, parameters]`, in the order `request.tools` (the teacher's tools) lists them: the tools as Builder made the request, before a provider's adapter wrote them in its own form, and before the line's key redaction. |
 
 A request refused for its pictures is recorded too, with both system messages, though nothing reached the frontier

@@ -204,7 +204,7 @@ export interface RouterExample {
     openGroups: string[];
     /** The first request's tools, by name, in order. */
     tools: string[];
-    /** The groups its request_tools offered, in order, each with the tools it can bring or change (GROUP_TOOLS). */
+    /** The groups its request_tools offered, in order, each with the tools it could bring or change in this view. */
     groups: Array<{ name: string; tools: string[] }>;
   };
   labels: {
@@ -394,6 +394,19 @@ function isCall(c: unknown): c is ToolCall {
 
 /** The teacher block's record of where a request's groups came from (teacher.ts, GroupProvenance). */
 const PROVENANCE = ['wordsOpenedGroups', 'branchGroups', 'viewGroups', 'requestedGroups', 'initialMenu'] as const;
+
+function validGroupTools(teacher: Record<string, unknown>) {
+  const groups = teacher.initialGroupTools;
+  const menu = strings(teacher.initialMenu);
+  return (
+    isObj(groups) &&
+    Object.keys(groups).length === menu.length &&
+    menu.every((group) => {
+      const names = groups[group];
+      return Array.isArray(names) && names.length > 0 && names.every((name) => typeof name === 'string' && name.length > 0);
+    })
+  );
+}
 
 /**
  * The teacher's tools and the student's name the same tools in the same order, and request_tools offers both the same
@@ -970,7 +983,7 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
         focused: first.teacher.focused === true,
         openGroups: strings(first.teacher.groups),
         tools: tools.map((t) => t.name),
-        groups: menu.map((g) => ({ name: g, tools: [...groupTools(g, domains)] }))
+        groups: menu.map((g) => ({ name: g, tools: strings((first.teacher.initialGroupTools as Record<string, unknown>)[g]) }))
       },
       labels: {
         toolsUsed: [...used].sort(),
@@ -1118,6 +1131,7 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
       !items ||
       !sent ||
       !tools ||
+      !validGroupTools(teacher) ||
       !PROVENANCE.every((k) => Array.isArray(teacher[k]) && teacher[k].every((g) => typeof g === 'string'))
     )
       reject(
