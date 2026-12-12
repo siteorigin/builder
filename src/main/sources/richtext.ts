@@ -231,6 +231,15 @@ function sourceNumber(v: unknown): number {
   }
 }
 
+/** What a source sent as text, or '' for anything `String` cannot read (an object with no usable `toString`). */
+function sourceText(v: unknown): string {
+  try {
+    return String(v);
+  } catch {
+    return '';
+  }
+}
+
 /**
  * Text as one line, cut to `max` characters at a word where it can be, and never inside a character. A signed web
  * address in it loses its signature first (#5364): a cut could otherwise leave half a signature no longer known as one.
@@ -289,13 +298,13 @@ export const isStrapiBlocks = (v: unknown): boolean =>
     (b) =>
       !!b &&
       typeof b === 'object' &&
-      STRAPI_BLOCKS.has(String((b as { type?: unknown }).type)) &&
+      STRAPI_BLOCKS.has(sourceText((b as { type?: unknown }).type)) &&
       Array.isArray((b as { children?: unknown }).children)
   );
 
 /** Whether a Portable Text annotation goes somewhere: a web link, or a link to another document (`internalLink`, a reference). */
 const isPtLink = (def: { _type?: unknown; href?: unknown; reference?: unknown }): boolean =>
-  def._type === 'link' || def.href !== undefined || def.reference !== undefined || /link/i.test(String(def._type));
+  def._type === 'link' || def.href !== undefined || def.reference !== undefined || /link/i.test(sourceText(def._type));
 
 export const PT_HEADINGS: Record<string, 'h2' | 'h3' | 'h4'> = { h1: 'h2', h2: 'h2', h3: 'h3', h4: 'h4', h5: 'h4', h6: 'h4' };
 
