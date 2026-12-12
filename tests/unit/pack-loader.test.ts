@@ -1820,8 +1820,31 @@ describe('loading every installed pack', () => {
         'a split of parts that place their own columns',
         (c) => (c.parts.figure.styleControls = ['columnSpan']),
         /splits part "figure", which declares columnSpan/
+      ],
+      [
+        'a variable belonging to a layout the section lacks',
+        (c) => (c.parts.container.variables!.copyShare.variants = { layout: ['grid'] }),
+        /the variable copyShare names the layout "grid", which the component does not have/
+      ],
+      [
+        'a split belonging to an axis the section lacks',
+        (c) => (c.handles![0].variants = { shape: ['round'] }),
+        /names the variant axis "shape", which the component does not have/
       ]
     ];
+    // A variable and a split that belong to the layouts the section has load as declared (#5625).
+    const layered = foundationCopy();
+    edit(layered.dir, (m) => {
+      const c = m.components.find((x) => x.componentId === 'hero.split')!;
+      declare(c);
+      c.parts.container.variables!.copyShare.variants = { layout: ['default'] };
+      c.handles![0].variants = { layout: ['default'], proportions: ['5-7', '6-6'] };
+    });
+    const loaded = (await loadPackDir(layered.dir, { dir: layered.root, source: 'bundled' })).pack.components.find(
+      (c) => c.componentId === 'hero.split'
+    )!;
+    expect(loaded.parts.container.variables?.copyShare.variants).toEqual({ layout: ['default'] });
+    expect(loaded.handles?.[0].variants).toEqual({ layout: ['default'], proportions: ['5-7', '6-6'] });
     for (const [what, change, reason] of cases) {
       const copy = foundationCopy();
       edit(copy.dir, (m) => {
