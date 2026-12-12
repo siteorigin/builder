@@ -1,0 +1,235 @@
+import { describe, expect, it } from 'vitest';
+import { modelProfile } from '@agent/models';
+import { offeredGroups, type ToolGroup } from '@agent/tool-groups';
+import { MUTATING_TOOLS, toolDefinitions, toolsForRun } from '@agent/tools';
+import type { CanonicalModelRequest, ModelCapabilities, ToolDefinition } from '@agent/types';
+import type { ProjectState } from '@shared/types';
+import { call, calls, finish, setup, useTempDirs } from './helpers/agent-harness';
+
+useTempDirs();
+
+const capabilities: Partial<ModelCapabilities> = { toolSelection: 'progressive', contextWindowTokens: 400_000 };
+const frontier = { capabilities, codeEnabled: true };
+const group = (id: string, ...groups: ToolGroup[]) => call(id, 'request_tools', { groups });
+const names = (r: CanonicalModelRequest) => r.tools.map((t) => t.name);
+const menu = (r: CanonicalModelRequest) => offeredGroups(r.tools.find((t) => t.name === 'request_tools'));
+function operations(tools: ToolDefinition[]) {
+  type Branch = { properties: { type: { const: string } } };
+  const params = tools.find((t) => t.name === 'apply_operations')?.parameters;
+  if (!params) return [];
+  const { items } = (params.properties as { operations: { items: Branch & { oneOf?: Branch[]; anyOf?: Branch[] } } }).operations;
+  return (items.oneOf ?? items.anyOf ?? [items]).map((b) => b.properties.type.const).sort();
+}
+function selection(state: ProjectState, part?: string) {
+  const home = state.pages[state.site.homePageId];
+  const n = home.nodes[home.rootIds[0]];
+  if (n.kind !== 'instance') throw new Error('Expected hero');
+  return {
+    selection: {
+      owner: { kind: 'page' as const, id: home.id },
+      nodeId: part ? state.components[n.definitionId].parts[part].nodeId : n.id,
+      instancePath: part ? [n.id] : [],
+      ...(part ? { partId: part } : {})
+    },
+    selectionLabel: part ?? 'Split hero'
+  };
+}
+
+describe('Frontier tool disclosure', () => {
+  it('uses progressive tools on both frontier providers', () => {
+    for (const provider of ['openai', 'anthropic'] as const)
+      expect(modelProfile(provider)).toEqual({ prompt: 'full', toolSelection: 'progressive' });
+  });
+
+  it('starts a heading edit with its own tools, keeps the full styles one request away and avoids unrelated instructions', async () => {
+    const env = await setup(
+      [
+        () => [group('a', 'advanced_styles')],
+        () => [call('b', 'update_selected_props', { props: { heading: 'Simply beautiful' } })],
+        () => finish('Changed the heading.')
+      ],
+      frontier
+    );
+    const { result } = await env.run('Change this to "Simply beautiful".', selection(env.session.state, 'heading'));
+    const [first, more] = env.adapter.requests;
+    expect(names(first)).toEqual(
+      expect.arrayContaining(['update_selected_props', 'style_selected_element', 'request_wider_scope', 'request_tools'])
+    );
+    expect(names(first)).toHaveLength(new Set(names(first)).size);
+    expect(names(first).length).toBeLessThanOrEqual(7);
+    expect(names(first).join(' ')).not.toMatch(/apply_operations|step_history|read_source|audit_|inspect_layout|upsert_/);
+    expect(menu(first)).toContain('advanced_styles');
+    expect(menu(first)).not.toContain('structure');
+    expect(menu(first)).toContain('selection_fields');
+    expect(menu(first)).not.toContain('site_settings');
+    expect(first.system).not.toMatch(/update_site_brand|edit_selected_list|node\.insert|component\.createCode|upsert_page_with_sections/);
+    expect(first.system.length).toBeLessThan(3600);
+    expect(JSON.stringify(first.tools).length).toBeLessThan(17500);
+    expect(menu(more)).not.toContain('advanced_styles');
+    expect(operations(more.tools)).toEqual(['node.resetStyles', 'node.setHoverPreset', 'node.setStyle']);
+    expect(JSON.stringify(more.tools.find((t) => t.name === 'style_selected_element')?.parameters)).toContain('backdropBlur');
+    expect(result?.status).toBe('completed');
+  });
+
+  it('keeps edits to a single bound word field inside its part even with the whole menu open', async () => {
+    const env = await setup([(req) => [group('more', ...menu(req))], () => finish('Here are some ideas.')], frontier);
+    await env.run('What would you improve?', selection(env.session.state, 'heading'));
+    const more = env.adapter.requests[1];
+    expect(names(more)).not.toContain('apply_source_patch');
+    expect(operations(more.tools)).toEqual([
+      'instance.resetProp',
+      'instance.setProp',
+      'node.resetStyles',
+      'node.setHoverPreset',
+      'node.setStyle'
+    ]);
+  });
+
+  it('makes all authorized site tools and operations reachable, including with Developer mode off', async () => {
+    for (const codeEnabled of [false, true]) {
+      const env = await setup(
+        [
+          (req) => [group('more', ...menu(req))],
+          // A site without a collection can name new entries and layouts once it has the tool to define one.
+          (req) => [group('new-collections', ...menu(req))],
+          () => finish('Here are some suggestions.')
+        ],
+        {
+          ...frontier,
+          codeEnabled
+        }
+      );
+      await env.run('What would you improve?', { scope: 'site' });
+      const [first, withSchema, more] = env.adapter.requests;
+      expect(menu(withSchema).sort()).toEqual(['collection_entries', 'collection_layouts']);
+      expect(names(first)).toEqual(
+        expect.arrayContaining([
+          'read_project',
+          'read_page',
+          'read_component',
+          'apply_operations',
+          'upsert_page_with_sections',
+          'request_tools'
+        ])
+      );
+      expect(names(first).join(' ')).not.toMatch(
+        /audit_|define_collection|upsert_managed_component|edit_collection_layout|update_site_brand|step_history|apply_source_patch/
+      );
+      expect(first.system.length).toBeLessThan(6000);
+      expect(operations(first.tools)).toContain('instance.setProp');
+      expect(operations(first.tools)).not.toContain('node.insert');
+      expect(menu(first)).toEqual(
+        expect.arrayContaining([
+          'brand',
+          'components',
+          'structure',
+          'advanced_styles',
+          'page_manage',
+          'seo',
+          'site_settings',
+          'assets',
+          'section_details'
+        ])
+      );
+      const reference = toolsForRun({
+        state: env.session.state,
+        selection: null,
+        capabilities: { toolCalling: 'native', contextWindowTokens: 400_000 },
+        codeEnabled,
+        definitionOps: true
+      });
+      expect(names(more)).toEqual(expect.arrayContaining(reference.tools.map((t) => t.name)));
+      expect(operations(more.tools)).toEqual(operations(toolDefinitions({ codeEnabled, definitionOps: true })));
+      expect(names(more).includes('apply_source_patch')).toBe(codeEnabled);
+      expect(menu(more)).toEqual([]);
+      expect(more.items.at(-1)).toMatchObject({ kind: 'tool_result', isError: false });
+    }
+  });
+
+  it('never opens unrelated operations when a single domain is requested, even for a request in another language', async () => {
+    const env = await setup(
+      [() => [group('a', 'advanced_styles')], () => [group('b', 'structure')], () => finish('Voici mes suggestions.')],
+      frontier
+    );
+    await env.run('Que changeriez-vous ici ?', { scope: 'page' });
+    const [first, style, tree] = env.adapter.requests;
+    expect(operations(first.tools)).not.toContain('node.setStyle');
+    expect(operations(style.tools)).toContain('node.setStyle');
+    expect(operations(style.tools)).not.toContain('node.insert');
+    expect(operations(tree.tools)).toEqual(expect.arrayContaining(['node.insert', 'node.setStyle']));
+    for (const r of env.adapter.requests) {
+      expect(operations(r.tools).join(' ')).not.toMatch(/site\.update|component\.createCode|asset\.remove|page\.create/);
+      expect(names(r)).not.toContain('update_site_brand');
+      expect(menu(r)).not.toContain('site_settings');
+    }
+  });
+
+  it('rejects a guessed operation until the next step after disclosure, then applies the identical batch', async () => {
+    const batch = (s: ProjectState) => ({
+      expectedRevision: 0,
+      scope: { kind: 'site', targetIds: [] },
+      operations: [
+        {
+          type: 'node.rename',
+          owner: { kind: 'page', id: s.site.homePageId },
+          nodeId: s.pages[s.site.homePageId].rootIds[0],
+          name: 'Introduction'
+        }
+      ]
+    });
+    const env = await setup(
+      [
+        () => [calls(['a', 'request_tools', { groups: ['structure'] }], ['b', 'apply_operations', batch(env.session.state)])],
+        () => [call('c', 'apply_operations', batch(env.session.state))],
+        () => finish('Renamed the first layer.')
+      ],
+      frontier
+    );
+    const { result } = await env.run('Use Introduction as its label.', { scope: 'site' });
+    const last = env.adapter.requests[1].items.at(-1);
+    expect(last).toMatchObject({ kind: 'tool_result', isError: true });
+    if (last?.kind === 'tool_result') expect(last.content).toMatch(/request_tools.*structure/);
+    expect(env.session.revision).toBe(1);
+    expect(result?.status).toBe('completed');
+  });
+
+  it('can disclose audits in Ask mode without ever offering mutations', async () => {
+    const env = await setup([(req) => [group('a', ...menu(req))], () => finish('Here are my suggestions.')], frontier);
+    await env.run('What should I check?', { mode: 'ask' });
+    const [first, more] = env.adapter.requests;
+    expect(names(first)).not.toContain('audit_seo');
+    expect(names(first)).not.toContain('audit_performance');
+    expect(names(more)).toEqual(expect.arrayContaining(['audit_seo', 'audit_performance', 'inspect_layout', 'validate_project']));
+    for (const req of [first, more]) expect(names(req).filter((n) => MUTATING_TOOLS.has(n as never))).toEqual([]);
+    expect(first.system).toMatch(/read.only/i);
+  });
+
+  it.each(['progressive', 'intelligent', 'compact'] as const)(
+    'looks up one Builder topic on demand for %s questions',
+    async (toolSelection) => {
+      const env = await setup(
+        [
+          () => [call('read', 'read_builder_help', { topic: 'sharing' })],
+          () => [call('next', 'read_builder_help', { topic: 'exports' })],
+          () => finish('A review sheet is a read-only set of pictures.')
+        ],
+        { capabilities: { ...capabilities, toolSelection } }
+      );
+      await env.run('How do review sheets work? Can I share a site without drafts?', { mode: 'ask' });
+      const [first, sharing, exported] = env.adapter.requests;
+      expect(names(first)).toContain('read_builder_help');
+      expect(first.system).toContain('read_builder_help');
+      expect(first.system).not.toMatch(/static, read-only set|Published content only|collection-scoped visitor search/);
+      const answer = (req: CanonicalModelRequest) => {
+        const last = req.items.at(-1);
+        expect(last).toMatchObject({ kind: 'tool_result', isError: false });
+        return last?.kind === 'tool_result' ? last.content : '';
+      };
+      expect(answer(sharing)).toMatch(/static, read-only set/);
+      expect(answer(sharing)).not.toContain('Published content only');
+      expect(answer(exported)).toMatch(/Published content only/);
+      expect(answer(exported)).not.toContain('static, read-only set');
+      expect(env.session.revision).toBe(0);
+    }
+  );
+});

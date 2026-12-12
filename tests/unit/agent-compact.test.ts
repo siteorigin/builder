@@ -48,11 +48,22 @@ describe('Small model selection tools', () => {
     expect(tools(first)).not.toContain('style_selected_element');
     expect(tools(first)).not.toContain('update_selected_props');
     expect(tools(first)).not.toContain('apply_operations');
+    expect(first.system).not.toMatch(/update_selected_props|edit_selected_list|edit_selected_table|style_selected_element/);
+    expect(first.system).toMatch(/set_selected_text/);
     expect(JSON.stringify(first.items)).toContain(before.heading);
     expect(JSON.stringify(first.items)).not.toContain(before.primaryLabel);
     expect(props(env.session.state)).toEqual({ ...before, heading: 'Rooms with character' });
     expect(result).toMatchObject({ status: 'completed', canUndo: true });
     expect(env.session.revision).toBe(1);
+  });
+
+  it('can look up images once it asks for the hero’s other fields', async () => {
+    const env = await setup(
+      [() => [call('a', 'request_tools', { groups: ['selection_fields'] })], () => finish('Here are some ideas.')],
+      compact
+    );
+    await env.run('What can we do with this hero?', hero(env.session.state));
+    expect(tools(env.adapter.requests[1])).toContain('search_assets');
   });
 
   it('refuses off-part and non-text fields even when native calls ignore their schema', async () => {

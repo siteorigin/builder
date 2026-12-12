@@ -105,11 +105,11 @@ export function noVisionMessage(provider: ProviderId, id: string): string {
 
 /**
  * How a provider's model was trained to be asked (#3861): the free SiteOrigin tier is fine-tuned for a minimal system
- * message and a short list of the tools relevant to each turn; the frontier providers take the whole prompt and every
- * tool. The prompt profile (#3862), tool selection (#3863) and routing between tiers (#3866) read this.
+ * message and a focused tool list. Frontier providers start with tools for the current task and can request the
+ * full operation schemas by domain. The prompt profile (#3862), tool selection (#3863) and routing between tiers (#3866) read this.
  */
 export function modelProfile(provider: ProviderId): { prompt: PromptProfile; toolSelection: ToolSelection } {
   return provider === 'siteorigin'
     ? { prompt: SITEORIGIN_AI_MODEL.prompt, toolSelection: 'intelligent' }
-    : { prompt: 'full', toolSelection: 'all' };
+    : { prompt: 'full', toolSelection: provider === 'local' ? 'all' : 'progressive' };
 }

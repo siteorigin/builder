@@ -2883,10 +2883,17 @@ export class Orchestrator extends ConversationStore {
         // (#3863): each only where the run could be given its tools. A guest's run reaches no source, endpoint, store,
         // preview, History or export measurement of the host's.
         case 'collection_entries':
+        case 'seo':
+        case 'checks':
+          return true;
+        case 'assets':
+        case 'structure':
+        case 'site_settings':
+        case 'section_details':
+          return !ask && toolCaps.toolSelection === 'progressive' && !smallRun();
         case 'collection_schema':
         case 'collection_layouts':
         case 'brand':
-        case 'seo':
         case 'page_manage':
         case 'section_blocks':
         case 'selection_fields':
@@ -2894,7 +2901,7 @@ export class Orchestrator extends ConversationStore {
           return !ask;
         // A guest never changes a component's design (checkEditBatch), so it is never offered the tool that makes one.
         case 'components':
-          return !ask && !run.delegation;
+          return !run.delegation && (!ask || toolCaps.toolSelection === 'progressive');
         case 'find_replace':
         case 'shop':
           return true;
@@ -2957,25 +2964,35 @@ export class Orchestrator extends ConversationStore {
       import_images: asksToImportImages(masked) || authorTexts.some((t) => asksToImportImages(maskMentions(t))),
       // The domains (#3863), a step sooner for a larger model's plain English request (see smallRun).
       collection_entries: collectionAsked,
-      collection_schema: collectionAsked,
-      collection_layouts: collectionAsked,
-      // A larger model's site run always has these (#5496), and a small model's chooses them itself (smallRun).
-      brand: false,
-      seo: false,
-      page_manage: false,
+      collection_schema: collectionAsked && /\b(collections?|fields?|categories|taxonomy|tags?|schema|content type)\b/i.test(gateText),
+      collection_layouts: collectionAsked && /\b(layouts?|templates?|indexes|index|archives?)\b/i.test(gateText),
+      // Convenience shortcuts only. A model can ask for any applicable domain with request_tools, in any language.
+      brand: /\b(brand(?:ing)?|palette|typography|fonts?|site (?:name|title|logo))\b/i.test(gateText),
+      seo: /\b(seo|meta description|redirects?|search (?:settings|description|results?|engines?)|sitemap)\b/i.test(gateText),
+      page_manage:
+        /\b(?:rename|delete|remove|duplicate|reorder|move|copy)\b[^.!?]*\bpages?\b|\b(?:home page|header menu|change the route)\b/i.test(
+          gateText
+        ),
       data_sources: sourceAsked,
       remove_source: sourceAsked && asksToRemoveSource(gateText, session.state),
       api_endpoints: endpointAsked,
       shop: shopifyAsked,
       preview: asksForPreview(gateText) || asksToShowPage(gateText, session.state),
       undo_redo: asksForHistory(gateText),
-      components: componentAsked,
+      components: componentAsked || svelteAsked,
       performance: performanceAsked,
       find_replace: contentAsked,
       section_blocks: blockAsked,
+      section_details: false,
       selection_fields: false,
-      // Only a small model's run lacks them, and it chooses its domains itself (smallRun): no words open them.
-      advanced_styles: false
+      structure:
+        /\b(?:move|reorder|delete|remove|duplicate|wrap|unwrap|insert)\b[^.!?]*\b(?:sections?|elements?|containers?|layers?)\b/i.test(
+          gateText
+        ),
+      site_settings: /\b(?:site settings|custom css|head code|change the theme)\b/i.test(gateText),
+      assets: /\b(?:assets?|images?|photos?|pictures?|alt text|logo)\b/i.test(gateText),
+      checks: /\b(?:validate|validation|check (?:the )?layout|overflow|clipping|broken links?)\b/i.test(gateText),
+      advanced_styles: /\b(?:style presets?|design tokens?|scroll motion|clip path|backdrop blur|blend modes?)\b/i.test(gateText)
     };
     /** The groups the model opened with request_tools in this run, with those they bring: never carried to the next request. */
     const requested = new Set<ToolGroup>();
@@ -3399,6 +3416,7 @@ export class Orchestrator extends ConversationStore {
                 ...(authority.kind === 'selection' ? { selectionPart: !!authority.part } : {}),
                 widened: authority.kind === 'site' ? selected : null,
                 capabilities: toolCaps,
+                openGroup: open,
                 codeEnabled,
                 // Contract edits are visual changes to managed components: offered whenever the run may change a component's
                 // design (the whole site, a component edited everywhere, or a selection inside one), with or without
@@ -3478,6 +3496,17 @@ export class Orchestrator extends ConversationStore {
       // A group that changes a tool the run has (its schema, as the page tool's blocks or open_in_editor's import views)
       // is told by that tool's parameters, with that group alone opened: another group may change the same tool.
       const menu = closed.filter((g) => {
+        // Several domains extend the same operation union. Compare membership, so a different group changing
+        // apply_operations cannot make a group appear, and we never rebuild a full tool list per operation domain.
+        if (actual.operationGroups?.includes(g)) return true;
+        if (g === 'structure' || g === 'site_settings') return false;
+        if (g === 'assets') return addsTools(actual, probe, ['search_assets', 'describe_image']);
+        if (g === 'components' && actual.progressive)
+          return addsTools(
+            actual,
+            probe,
+            GROUP_TOOLS.components.filter((name) => name !== 'apply_operations')
+          );
         if (!changesTools(actual, probe, GROUP_TOOLS[g])) return false;
         if (!SCHEMA_GROUPS.has(g)) return addsTools(actual, probe, GROUP_TOOLS[g]);
         const alone = new Set<ToolGroup>([g, ...(GROUP_IMPLIES[g] ?? [])]);
@@ -4797,9 +4826,13 @@ export class Orchestrator extends ConversationStore {
         const before = current;
         const next = runTools();
         // The tools it brings or changes: a group that types a tool the run has names that tool.
-        const tools = [...new Set(groups.flatMap((g) => [g, ...(GROUP_IMPLIES[g] ?? [])]).flatMap((g) => GROUP_TOOLS[g]))].filter((name) =>
-          changesTools(before, next, [name])
-        );
+        const tools = [
+          ...new Set(
+            groups
+              .flatMap((g) => [g, ...(GROUP_IMPLIES[g] ?? [])])
+              .flatMap((g) => (before.operationGroups?.includes(g) ? [...GROUP_TOOLS[g], 'apply_operations'] : GROUP_TOOLS[g]))
+          )
+        ].filter((name) => changesTools(before, next, [name]));
         // Offered with the tools the step was sent, but bringing none now: a call before it in the same reply changed what
         // the run may do (the author kept it to a page, say). Nothing is opened, and the model is told so.
         if (!tools.length) {
@@ -7452,10 +7485,14 @@ export class Orchestrator extends ConversationStore {
                     )
                   : // A small site run's apply_operations writes code components alone (#4920): its other changes go
                     // through the tools that check them.
-                    offered && call.name === 'apply_operations' && current.focused && current.mode === 'site'
+                    offered && call.name === 'apply_operations' && ((current.focused && current.mode === 'site') || current.progressive)
                     ? operationsOutside(
                         tools.find((t) => t.name === call.name),
-                        args
+                        args,
+                        current.progressive && !contentModeOn(session.state)
+                          ? offeredGroups(tools.find((t) => t.name === 'request_tools'))
+                          : undefined,
+                        current.mode === 'selection'
                       )
                     : // The frontier model writes only what the run's offer names (#4923): nothing is sent for anything else.
                       offered && call.name === 'write_component_code'

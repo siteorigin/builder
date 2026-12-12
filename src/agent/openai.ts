@@ -12,7 +12,7 @@ import type {
 import { checkFailure, classifyHttpError, classifyProviderCode, errorCodes, systemParts, withoutEnv } from './types';
 import type { ProviderTestResult } from '@shared/api';
 import { wireSchema } from './wire-schema';
-import { modelInfo, modelSees, noVisionMessage } from './models';
+import { modelInfo, modelProfile, modelSees, noVisionMessage } from './models';
 
 /** Smallest output budget the Responses API accepts; used by the connection ping. */
 const PING_TOKENS = 16;
@@ -66,6 +66,7 @@ export class OpenAIAdapter implements AgentModelAdapter {
   capabilities(): ModelCapabilities {
     const info = modelInfo('openai', this.model);
     return {
+      ...modelProfile('openai'),
       toolCalling: 'native',
       streaming: true,
       strictSchemas: false,

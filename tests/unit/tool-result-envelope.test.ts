@@ -408,6 +408,7 @@ const DIRECTION = (title: string) => ({
 });
 
 const CASES = {
+  read_builder_help: { where: 'ask', ok: () => ({ topic: 'blog' }), fail: () => ({ topic: 'invalid' }), code: 'INVALID_ARGUMENT' },
   read_project: { where: 'site', ok: () => ({}), fail: () => ({ sections: ['nope'] }), code: 'INVALID_ARGUMENT' },
   read_page: {
     where: 'site',
@@ -1792,7 +1793,7 @@ describe('one result envelope for every tool (#744)', () => {
     ];
     const caps: Partial<ModelCapabilities> = c.routed
       ? HOSTED_CAPS
-      : name === 'set_selected_text' || name === 'set_selected_style'
+      : name === 'set_selected_text' || name === 'set_selected_style' || name === 'read_builder_help'
         ? { toolSelection: 'compact' }
         : c.where === 'design' || c.small
           ? { contextWindowTokens: 48_000, maxOutputTokens: 4000 }

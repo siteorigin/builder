@@ -491,6 +491,37 @@ function selectedPartReach(r: Resolved, target: SelectionTarget): PartReach | nu
 }
 
 /**
+ * Raw edits worth offering for a part inside a placement. A part with a reachable slot can also have
+ * ordinary nodes inside it. The authority checks the exact field, item, style target and slot at dispatch.
+ */
+export function partOperations(state: ProjectState, target: SelectionTarget): ReadonlySet<EditOperation['type']> | undefined {
+  if (target.nested) return new Set();
+  const r = resolve(state, target);
+  if (!r) return new Set();
+  const reach = selectedPartReach(r, target);
+  if (!reach) return undefined;
+  const oneItem = target.itemId !== undefined && reach.repeated;
+  if (reach.slots.size && !oneItem) return undefined;
+  const types = new Set<EditOperation['type']>(['node.setStyle', 'node.resetStyles', 'node.setHoverPreset']);
+  if (reach.itemFields.size) types.add('instance.setProp');
+  if (!oneItem) {
+    for (const key of reach.props) {
+      const field = r.properties[key];
+      if (!field) continue;
+      types.add('instance.setProp');
+      types.add('instance.resetProp');
+      if (field.type === 'list' && !field.feed) {
+        types.add('instance.listInsert');
+        types.add('instance.listMove');
+        types.add('instance.listRemove');
+      }
+      if (field.type === 'table') types.add('instance.editTable');
+    }
+  }
+  return types;
+}
+
+/**
  * One plain-text field at a time, with no node, item or page IDs for a small model to copy. Build this from
  * the same part reach for both the schema and dispatch. A date, a binding and an entry in a feed are never copy.
  */

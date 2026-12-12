@@ -174,7 +174,7 @@ const userText = (req: CanonicalModelRequest) => (req.items.find((i) => i.kind =
 
 const SCRIPT = (): Turn[] => [() => call('t', 'request_tools', { groups: ['collection_schema'] }), () => finish('Done.')];
 const REQUEST = 'Add a list of our workshops to the site.';
-const MINIMAL_START = "You are SiteOrigin Builder's assistant. The user's message ends with <editor_context>";
+const MINIMAL_START = "You are SiteOrigin Builder's assistant. <editor_context> shows";
 
 describe('teacher mode on a frontier model (#4919)', () => {
   it('offers the hosted tier exactly what it offers, before and after request_tools, and records the student system message', async () => {

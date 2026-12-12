@@ -287,6 +287,7 @@ import {
 } from './managed-component';
 import { contentModeOn, contentModeRefusal } from '@pipeline/content-mode';
 import {
+  partOperations,
   runSelectionTool,
   SELECTION_ARGS,
   SELECTION_BRIEFS,
@@ -310,6 +311,8 @@ import {
 } from './definition';
 import { examplesFor, exampleSection } from './examples';
 import { GROUP_TOOLS, REQUEST_TOOLS_BRIEF, REQUEST_TOOLS_DESCRIPTION, TOOL_GROUPS, type ToolGroup } from './tool-groups';
+import { discloseTools, offeredOperationTypes, operationGroup } from './tool-disclosure';
+import { BUILDER_TOPICS, builderHelp } from './builder-help';
 import {
   LIST_VERSIONS_ARGS,
   LIST_VERSIONS_BRIEF,
@@ -495,6 +498,7 @@ const MAX_BATCH_COMPONENTS = 8;
 const BATCH_ROOM = 12_000;
 
 export const TOOL_ARGS = {
+  read_builder_help: z.object({ topic: z.enum(BUILDER_TOPICS) }).strict(),
   read_project: z.object({
     sections: z.array(z.enum(PROJECT_SECTIONS)).optional(),
     language: z.string().max(100).optional().describe('visitorText: one language ("fr", "pt-BR").'),
@@ -996,6 +1000,8 @@ const CONTRACT_READ =
   'Read a component contract: property schema, parts, variants, slots and examples. Use before inserting or editing an unfamiliar component.';
 
 const DESCRIPTIONS: Record<ToolName, string> = {
+  read_builder_help:
+    'Look up how SiteOrigin Builder works. Read one topic before giving product instructions. Sharing includes live sessions and client reviews. Exports includes drafts and private notes.',
   read_project:
     "Project summary: revision, pages (IDs and routes), shared header/footer, project components. Optional sections add site tokens, the theme catalog (every component with its compact property signature, style parts and variants), the icon names (icons, read alone), the installed components, redirects (read alone: each old address, where it leads now or why not, and the host; offset continues from nextOffset), or the site's own head code and custom CSS in full (siteCode, read alone: read it before replacing either with site.update), or the wording visitors see from the site itself (visitorText, read alone: the author's custom wording and the defaults, by language; read it before reviewing, translating or changing that wording with site.update visitorText).",
   read_page:
@@ -1119,6 +1125,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
  * the name and signature say it all. A tool missing here keeps its description.
  */
 const BRIEFS: Partial<Record<ToolName, string>> = {
+  read_builder_help: 'How Builder works. Use sharing for live sessions and reviews, exports for drafts and privacy.',
   read_project:
     "Revision, pages (IDs and routes), header/footer and project components. sections adds tokens, the catalog (components with properties, parts, variants), icons (icon names), installed components, redirects alone (each old address, where it leads now, and the redirect host; offset goes on from nextOffset), siteCode alone (the site's head code and custom CSS in full), or visitorText alone (the custom and default visitor wording by language; language narrows it to one).",
   read_page: 'Its sections with props (and list item IDs), variants, styles and nested content.',
@@ -1814,6 +1821,7 @@ const VARIATION_TOOLS: ToolName[] = ['inspect_variation'];
 /** A component's code written by the frontier model (#4923): offered by toolsForRun to a hosted run that may hand it on. */
 const CODE_WRITER_TOOLS: ToolName[] = ['write_component_code'];
 const TASK_TOOLS = new Set<ToolName>([
+  'read_builder_help',
   ...MACRO_TOOLS,
   ...ENTRY_READS,
   ...AUTHOR_READS,
@@ -1930,6 +1938,9 @@ export type ToolMode = 'selection' | 'page' | 'site' | 'definition' | 'source' |
 
 export interface RunTools {
   tools: ToolDefinition[];
+  /** The full editor in on-demand groups. Operations use the same tool name in several groups. */
+  progressive?: boolean;
+  operationGroups?: ToolGroup[];
   /** selection: the selected element's tools. page: the page tool for one page. site: page and brand tools. definition: a component's own design, on a small model. source: a code component's own source, on any model. general: a selection they cannot cover, or a design on a larger model. ask: reading only. entry: one post, open in the Posts workspace. layout: one collection layout, open on the canvas. */
   mode: ToolMode;
   /** Only the small tool set is offered. */
@@ -1968,7 +1979,9 @@ export interface RunTools {
  * document or a video, a link that can go to one (#1924) or a video field that can play one.
  */
 const usesAsset = (state: ProjectState, tools: ToolDefinition[]) =>
-  JSON.stringify(tools[0].parameters).includes('"assetId"') ||
+  tools.some(
+    (t) => (t.name === 'update_selected_props' || t.name === 'edit_selected_list') && JSON.stringify(t.parameters).includes('"assetId"')
+  ) ||
   // A video field in any of its tools (a list item's too), while there is a library video to play in it (#1899).
   (Object.values(state.assets.assets).some((a) => a?.kind === 'video') &&
     tools.some((t) => JSON.stringify(t.parameters).includes(VIDEO_HELP_MARK))) ||
@@ -2007,9 +2020,14 @@ function askTools(
   _entry?: { collectionId: string; entryId: string } | null,
   layout?: { owner: LayoutOwner } | null,
   sources = true,
-  focused = false
+  focused = false,
+  lookup = false
 ): ToolDefinition[] {
-  const names: ToolName[] = [...ASK_TOOLS, ...(codeEnabled ? (['read_source'] as const) : [])];
+  const names: ToolName[] = [
+    ...ASK_TOOLS,
+    ...(codeEnabled ? (['read_source'] as const) : []),
+    ...(lookup ? (['read_builder_help'] as const) : [])
+  ];
   const tools = names.map((name): ToolDefinition => {
     // A question can never widen what may change: nothing may. A small model's question measures whole pages: the
     // elements a check narrows to are what an edit fixes.
@@ -2388,8 +2406,19 @@ export function toolsForRun(
   }
 ): RunTools {
   const notes = opts.notesRequest;
+  const base = runTools(opts);
+  const initial = progressive(opts)
+    ? discloseTools(base, {
+        open: opts.openGroup ?? (() => false),
+        selected: !!opts.selection || !!opts.group,
+        part: opts.selection && opts.selectionPart !== false ? partOperations(opts.state, opts.selection) : undefined,
+        definition: !!opts.definitionTarget,
+        needsElement: !!opts.selection && selectionAbridged(opts.state, opts.selection),
+        attachedImages: !!opts.attachedImages
+      })
+    : base;
   const chosen = withEditorTools(
-    withEditorNav(runTools(opts), {
+    withEditorNav(initial, {
       page: !!opts.pageRequest,
       open: !!opts.openRequest,
       sourceViews: (!!opts.sourceRequest || !!opts.importRequest) && !opts.readOnly,
@@ -2606,9 +2635,9 @@ export function contentModeRun(run: RunTools, state: ProjectState): RunTools {
     )!;
     const at = tools.findIndex((t) => t.name === 'apply_operations');
     if (at >= 0) tools[at] = content;
-    else tools.push(content);
+    else if (!tools.some((t) => t.name === 'set_selected_text')) tools.push(content);
   }
-  return { ...run, tools };
+  return { ...run, tools, operationGroups: undefined };
 }
 
 /**
@@ -2768,7 +2797,8 @@ function withEditorTools(run: RunTools, editor: EditorTools | undefined, ask: bo
   // A small model on a component's own design, a question about it included, keeps the preview: Component Studio's bar
   // shows it another way ("show the second tab", "the muted variant") in words no keyword list covers (#1980).
   const design = aboutDesign || run.mode === 'definition' || run.mode === 'source';
-  const wanted = (k: 'preview' | 'history') => !!editor?.[k] && (!run.focused || !!editor.asked?.[k] || (k === 'preview' && design));
+  const wanted = (k: 'preview' | 'history') =>
+    !!editor?.[k] && ((!run.focused && !run.progressive) || !!editor.asked?.[k] || (k === 'preview' && design));
   const extra = [
     ...(wanted('preview') ? [plainTool('set_preview')] : []),
     ...(wanted('history') && !ask ? [plainTool('step_history')] : [])
@@ -2776,10 +2806,15 @@ function withEditorTools(run: RunTools, editor: EditorTools | undefined, ask: bo
   return extra.length ? { ...run, tools: [...run.tools, ...extra] } : run;
 }
 
+function progressive(opts: { capabilities: ToolCapabilities; focused?: boolean }): boolean {
+  return opts.capabilities.toolSelection === 'progressive' && !opts.focused && !focusedTools(opts.capabilities);
+}
+
 function runTools(opts: {
   state: ProjectState;
   selection: SelectionTarget | null;
   capabilities: ToolCapabilities;
+  openGroup?: (g: ToolGroup) => boolean;
   codeEnabled: boolean;
   definitionOps: boolean;
   /** The run is about a component's own design (edited everywhere): the general tools for a larger model, and for any
@@ -2856,13 +2891,24 @@ function runTools(opts: {
 }): RunTools {
   const { state, selection, capabilities, codeEnabled, definitionOps } = opts;
   const focused = !!opts.focused || focusedTools(capabilities);
-  const offerShop = !focused || !!opts.shopRequest || !!state.site.shopify;
+  const defer = focused || progressive(opts);
+  const compactSection = (scope: 'site' | 'page') =>
+    compactPageTool(capabilities, scope) || (progressive(opts) && !opts.openGroup?.('section_details') && !opts.blockRequest);
+  const offerShop = !defer || !!opts.shopRequest || !!state.site.shopify;
   // A small model's selection style tool keeps to the core properties until the run asks for the rest (#5306).
-  const compactStyles = focused && !opts.advancedStyleRequest;
+  const compactStyles = defer && !opts.advancedStyleRequest;
   // A small model's question reads a source only when it asks about one.
   if (opts.ask)
     return {
-      tools: askTools(state, codeEnabled, opts.entry, opts.layout, !focused || !!opts.sourceRequest, focused),
+      tools: askTools(
+        state,
+        codeEnabled,
+        opts.entry,
+        opts.layout,
+        !defer || !!opts.sourceRequest,
+        focused,
+        !!capabilities.toolSelection && capabilities.toolSelection !== 'all'
+      ),
       mode: 'ask',
       focused
     };
@@ -3050,7 +3096,7 @@ function runTools(opts: {
     const upsert: ToolDefinition = {
       name: 'upsert_page_with_sections',
       ...describeUpsert(!!opts.blockRequest),
-      parameters: upsertToolSchema(state, opts.page.route, focused, !!opts.blockRequest, offerShop, compactPageTool(capabilities, 'page'))
+      parameters: upsertToolSchema(state, opts.page.route, focused, !!opts.blockRequest, offerShop, compactSection('page'))
     };
     // Its own search settings, by its ID alone; the site's are the whole site's, so they wait for a wider scope.
     const pageId = pageIdFor(state, opts.page.route);
@@ -3060,7 +3106,7 @@ function runTools(opts: {
     // A feed of posts is placed with the page tool; the posts themselves can be read, and are changed once widened.
     const updates = pageId ? update({ kind: 'page', pageId, sectionsOnly: focused }) : [];
     // A list on the page shows a collection's entries through connect_collection_list, for this page's own sections.
-    const lists = pageId && (!focused || opts.collectionSchemaRequest) ? connectListTools(state, { kind: 'page', id: pageId }) : [];
+    const lists = pageId && (!defer || opts.collectionSchemaRequest) ? connectListTools(state, { kind: 'page', id: pageId }) : [];
     return {
       tools: [upsert, ...seo, ...own, ...content, ...updates, ...lists, ...entryReads(state)],
       mode: 'page',
@@ -3073,19 +3119,19 @@ function runTools(opts: {
   // (#2536), the run may be asked to move them into a collection: a small one gets the tools that make, fill and show
   // one, and the collection's layouts only once it asks for them.
   const listed = selectionHasList(state, opts.widened);
-  const defines = !focused || !!opts.collectionSchemaRequest || listed;
-  const entries = !focused || !!opts.collectionEntriesRequest || listed;
-  const layouts = !focused || !!opts.collectionLayoutRequest;
+  const defines = !defer || !!opts.collectionSchemaRequest || listed;
+  const entries = !defer || !!opts.collectionEntriesRequest || listed;
+  const layouts = !defer || !!opts.collectionLayoutRequest;
   // So are the site's brand, its search settings and the tools that delete, copy and arrange its pages (#5496), which
   // a larger model always has.
-  const brand = !focused || !!opts.brandRequest;
-  const seo = !focused || !!opts.seoRequest;
+  const brand = !defer || !!opts.brandRequest;
+  const seo = !defer || !!opts.seoRequest;
   const macros: ToolDefinition[] = [
     {
       name: 'upsert_page_with_sections',
       ...describeUpsert(!!opts.blockRequest),
       // A fine-tuned native model's takes the compact form here too (#5494).
-      parameters: upsertToolSchema(state, undefined, focused, !!opts.blockRequest, offerShop, compactPageTool(capabilities, 'site'))
+      parameters: upsertToolSchema(state, undefined, focused, !!opts.blockRequest, offerShop, compactSection('site'))
     },
     // A focused run's site tools also set the site settings a large model sends as operations (#1950).
     ...(brand
@@ -3117,7 +3163,7 @@ function runTools(opts: {
     // page.reorder, page.setHome and redirect.* as operations, which a small model is never offered (#1909, #1950).
     ...(focused && opts.pageManageRequest ? (['delete_page', 'manage_pages'] as const).map(plainTool) : []),
     ...(focused && opts.seoRequest ? [plainTool('manage_redirects')] : []),
-    ...(!focused || opts.componentRequest ? [managedComponentTool(focused)] : []),
+    ...(!defer || opts.componentRequest ? [managedComponentTool(focused)] : []),
     // A new kind of content (a Team, Projects) is a collection, made and shown with these: a small model gets them when
     // the request asks for one or names one the project has, so its window stays for pages otherwise.
     // Offered define_collection, the run fills, shows and lays out what it makes with the rest from its first step,
@@ -3132,7 +3178,7 @@ function runTools(opts: {
     // The site's authors (#4332), whom posts credit: read beside the posts, and changed only by the host's own run.
     ...(entries ? authorTools(state, !!opts.delegated) : []),
     // How a connected source's records become entries: a small model gets these when the request asks about a source.
-    ...(hasSources(state) && (!focused || opts.sourceRequest) ? SOURCE_TOOLS.map(plainTool) : []),
+    ...(hasSources(state) && (!defer || opts.sourceRequest) ? SOURCE_TOOLS.map(plainTool) : []),
     // Connecting a collection to a source, syncing it and removing one (#1964): only when the author's own request asks
     // about a source (never what a record says), and never for a live-session collaborator, whose run reaches no source.
     ...(opts.sourceRequest && !opts.delegated ? sourceChangeTools(state, opts.sourceRemoval) : [])
@@ -3390,20 +3436,18 @@ export function asksForBlocks(text: string, state?: ProjectState): boolean {
   });
 }
 
-/** Whether a request typed into the chat asks for a component, which a small site run then builds whole. */
 /**
- * Why a focused site run's apply_operations call is refused: its tool offers component.createCode alone, and it sends
- * another operation (#4920). The run's other tools keep their own safeguards (delete_page's replacement, say), which a
- * raw operation would skip. Null for any other apply_operations (Content mode's has its own refusals), and when every
- * operation is offered. The arguments are decoded as the tool itself decodes them, so both read the same operations.
+ * Check the operations offered on this step, before a request_tools in the same response can change them.
+ * On a focused site run only the code creation tool needs this check (#4920). Content mode has its own refusals.
  */
-export function operationsOutside(tool: ToolDefinition | undefined, rawArgs: string): string | null {
-  type Variant = { properties?: { type?: { const?: unknown } } };
-  const items = (tool?.parameters as { properties?: { operations?: { items?: Variant & { oneOf?: Variant[]; anyOf?: Variant[] } } } })
-    ?.properties?.operations?.items;
-  const variants = items?.oneOf ?? items?.anyOf ?? (items ? [items] : []);
-  const types = variants.map((v) => v.properties?.type?.const).filter((t): t is string => typeof t === 'string');
-  if (types.length !== 1 || types[0] !== 'component.createCode') return null;
+export function operationsOutside(
+  tool: ToolDefinition | undefined,
+  rawArgs: string,
+  menu?: readonly ToolGroup[],
+  selection = false
+): string | null {
+  const types = offeredOperationTypes(tool);
+  if (!menu && (types.length !== 1 || types[0] !== 'component.createCode')) return null;
   let ops: unknown;
   try {
     ops = (decodeToolArgs('apply_operations', JSON.parse(rawArgs)) as { operations?: unknown } | null)?.operations;
@@ -3414,11 +3458,18 @@ export function operationsOutside(tool: ToolDefinition | undefined, rawArgs: str
   const other = ops
     .map((op) => (op as { type?: unknown } | null)?.type)
     .find((t): t is string => typeof t === 'string' && !types.includes(t));
+  if (other && menu) {
+    const group = operationGroup(other, selection);
+    return group && menu.includes(group)
+      ? `Nothing was applied. For ${other}, first call request_tools with groups ["${group}"]. Send the batch in the next step.`
+      : `${other} is not offered here. Nothing was applied. Stay within allowedScope and use the tools provided.`;
+  }
   return other
     ? `apply_operations here takes only ${types.join(', ')}, not ${other}. Nothing was changed: make that change with the other tools this request has.`
     : null;
 }
 
+/** Whether a request typed into the chat asks for a component, which a small site run then builds whole. */
 export const asksForComponent = (text: string): boolean => /\b(?:components?|reusable|re-usable)\b/i.test(text);
 
 /** A focused run's places only components the site has, styled as a whole: theme blocks and their parts take more room. */
@@ -4853,6 +4904,10 @@ async function runTool(
   const args = r.data as never;
   const state = host.state();
   switch (name as ToolName) {
+    case 'read_builder_help': {
+      const { topic } = args as z.infer<typeof TOOL_ARGS.read_builder_help>;
+      return { ok: true, content: { revision: host.revision(), topic, answer: builderHelp(state, topic) } };
+    }
     case 'read_project': {
       const a = args as z.infer<(typeof TOOL_ARGS)['read_project']>;
       // Each argument goes with the section it reads, never silently ignored.

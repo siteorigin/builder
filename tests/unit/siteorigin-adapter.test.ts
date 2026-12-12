@@ -71,7 +71,7 @@ describe('the SiteOrigin AI tier’s contract (#3865)', () => {
       contextWindowKnown: true,
       sharedSchemas: true
     });
-    expect(modelProfile('openai')).toEqual({ prompt: 'full', toolSelection: 'all' });
+    expect(modelProfile('openai')).toEqual({ prompt: 'full', toolSelection: 'progressive' });
     expect(modelSees('siteorigin', SITEORIGIN_AI_MODEL.id)).toBe(false);
     expect(modelSees('openai', 'gpt-6.2-sol')).toBe(true);
   });

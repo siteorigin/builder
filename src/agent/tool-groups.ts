@@ -42,6 +42,11 @@ export const TOOL_GROUPS = [
   'performance',
   'find_replace',
   'section_blocks',
+  'section_details',
+  'structure',
+  'site_settings',
+  'assets',
+  'checks',
   'selection_fields',
   'advanced_styles'
 ] as const;
@@ -68,6 +73,11 @@ export const DOMAIN_GROUPS: ReadonlySet<ToolGroup> = new Set<ToolGroup>([
   'performance',
   'find_replace',
   'section_blocks',
+  'section_details',
+  'structure',
+  'site_settings',
+  'assets',
+  'checks',
   'selection_fields',
   'advanced_styles'
 ]);
@@ -128,11 +138,25 @@ export const GROUP_TOOLS: Record<ToolGroup, readonly string[]> = {
   preview: ['set_preview'],
   undo_redo: ['step_history'],
   // The managed component tool, and the one code operation a small site run writes one with in Developer mode (#4920).
-  components: ['upsert_managed_component', 'apply_operations'],
+  components: ['upsert_managed_component', 'apply_operations', 'read_source', 'apply_source_patch'],
   performance: ['audit_performance'],
   find_replace: ['search_site_content', 'replace_site_text'],
   // The page tool, typed with the blocks each slot takes.
   section_blocks: ['upsert_page_with_sections'],
+  section_details: ['upsert_page_with_sections'],
+  structure: ['apply_operations'],
+  site_settings: ['apply_operations'],
+  assets: ['search_assets', 'describe_image', 'apply_operations'],
+  checks: [
+    'validate_project',
+    'inspect_layout',
+    'inspect_component',
+    'read_project',
+    'read_page',
+    'inspect_element',
+    'read_component',
+    'search_components'
+  ],
   selection_fields: ['update_selected_props', 'edit_selected_list', 'edit_selected_table'],
   // A small model's selection style tool with every style property and value shape, not the core ones alone (#5306).
   advanced_styles: ['style_selected_element']
@@ -150,6 +174,7 @@ export const SCHEMA_GROUPS: ReadonlySet<ToolGroup> = new Set<ToolGroup>([
   'data_sources',
   'shop',
   'section_blocks',
+  'section_details',
   'advanced_styles'
 ]);
 
@@ -202,13 +227,17 @@ const GROUP_TEXT: Record<ToolGroup, string> = {
   shop: 'a Shopify store: its products, collections, cart or shop sections',
   preview: 'show the preview another way: a device or width, light or dark, Edit or Preview, sample content',
   undo_redo: 'undo or redo a change',
-  components: 'make a reusable component',
+  components: 'create or edit reusable components and their design or code',
   performance: 'measure the website’s speed',
   find_replace: 'find words, or change them everywhere they are',
   section_blocks: 'put blocks inside a section’s slots',
-  selection_fields: 'change links, pictures, lists, tables, variants or other settings on the selection',
-  advanced_styles:
-    'style with background pictures or layers, filters, blend modes, clip shapes, corners, outlines, transforms, transitions, text shadows, text columns or grid areas'
+  section_details: 'get exact fields and variants for all page sections, including other installed themes',
+  structure: 'insert, name, move, wrap or remove elements or edit nested content',
+  site_settings: 'change site settings, theme or localized header and footer',
+  assets: 'find or manage library images and documents',
+  checks: 'inspect project details, validate changes and measure preview layouts',
+  selection_fields: 'change or reset selection fields, including links, pictures, lists, tables and variants',
+  advanced_styles: 'edit styles, tokens, presets, responsive layouts, backgrounds, effects, transitions or scroll motion'
 };
 
 /**

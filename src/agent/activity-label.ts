@@ -176,6 +176,7 @@ function sectionName({ state, shownPageId, onlyShownPage = false }: LabelContext
  * back to showing its own name.
  */
 const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
+  read_builder_help: () => 'Checking Builder help',
   read_project: (a) =>
     Array.isArray(a.sections) && a.sections.includes('tasks') ? 'Reading the project to-do list' : 'Reading the project',
   read_page: (a, { state }) => `Reading ${pageTitle(state, a.pageId) ?? 'the page'}`,

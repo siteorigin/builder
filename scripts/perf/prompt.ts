@@ -229,7 +229,8 @@ const SCENARIOS: Record<string, Scenario> = {
             },
             { text: 'Building the promo band.', tool: { name: 'upsert_managed_component', args: PROMO } },
             { text: 'Reading the components.', tool: { name: 'read_project', args: { sections: ['components'] } } },
-            { text: 'Validating.', tool: { name: 'validate_project', args: {} } },
+            { text: 'Opening checks.', tool: { name: 'request_tools', args: { groups: ['checks'] } }, withheld: ['validate_project'] },
+            { text: 'Validating.', tool: { name: 'validate_project', args: {} }, offered: ['validate_project'] },
             { text: 'Changed the hero heading and brand color, added a Studio visits page and a Promo band component.' }
           ]
         }
@@ -374,7 +375,8 @@ const SCENARIOS: Record<string, Scenario> = {
             text: 'Changing the brand color and heading font.',
             tool: { name: 'update_site_brand', args: { brandColor: BRAND, headingFont: FONT } }
           },
-          { text: 'Validating.', tool: { name: 'validate_project', args: {} } },
+          { text: 'Opening checks.', tool: { name: 'request_tools', args: { groups: ['checks'] } }, withheld: ['validate_project'] },
+          { text: 'Validating.', tool: { name: 'validate_project', args: {} }, offered: ['validate_project'] },
           { text: 'Added the Team collection, a Promo band on a new Studio visits page, and the new brand color and heading font.' }
         ]
       }
@@ -426,7 +428,8 @@ const SCENARIOS: Record<string, Scenario> = {
                 addToHeaderNav: true
               }
             },
-            offered: ['update_site_brand', 'upsert_managed_component']
+            offered: ['upsert_page_with_sections', 'request_tools'],
+            withheld: ['update_site_brand', 'upsert_managed_component']
           },
           { text: 'Added the Studio visits page.' }
         ]
@@ -439,7 +442,8 @@ const SCENARIOS: Record<string, Scenario> = {
           {
             text: 'Reading the project.',
             tool: { name: 'read_project', args: {} },
-            offered: ['update_site_brand', 'upsert_managed_component']
+            offered: ['update_site_brand', 'request_tools'],
+            withheld: ['upsert_managed_component']
           },
           { text: 'Changing the brand color.', tool: { name: 'update_site_brand', args: { brandColor: BRAND } } },
           { text: 'Changed the brand color.' }

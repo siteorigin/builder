@@ -184,6 +184,41 @@ if (runs('multi')) {
     hrefs.includes(page.route.replace(/\/$/, '') || '/'),
     `the header navigation links to ${page.route} (links: ${hrefs.join(', ')})`
   );
+  // Check the page a visitor gets, not just the new entry in Pages or what the model reported.
+  const list = win.locator('.side-panel-view:not([hidden]) .pages-list');
+  if (!(await list.isVisible())) await win.getByRole('button', { name: 'Pages', exact: true }).click();
+  await list.locator(`[data-page="${page.id}"]`).first().click();
+  const end = page.rootIds.at(-1);
+  // Code sections carry data-so-node on a display:contents wrapper. Managed ones carry their
+  // placement ID in data-so-ctx. Check the visible children of either.
+  const last = frame.locator(`main [data-so-node="${end}"], main [data-so-ctx$="|${end}"]`);
+  const contact = last.locator('a[href]:visible');
+  await contact.first().waitFor();
+  await win.screenshot({ path: join(OUT, '22-ai-services.png') });
+  const cards = await frame.locator('main [data-so-text*="#"]:visible, main [data-so-items]:visible').evaluateAll((els) => {
+    const groups = new Map();
+    for (const el of els) {
+      const [field, item] = (el.getAttribute('data-so-text') ?? '').split('#');
+      const id = item || el.getAttribute('data-so-items');
+      const text = el.innerText?.trim();
+      const key = field || el.getAttribute('data-so-node');
+      if (!id || !text || !key) continue;
+      if (!groups.has(key)) groups.set(key, new Map());
+      groups.get(key).set(id, text);
+    }
+    return [...groups.values()].map((items) => [...items.values()]);
+  });
+  console.log('repeated content:', cards);
+  assert.ok(
+    cards.some((items) => items.length === 3 && new Set(items).size === 3),
+    'three distinct service cards are visible'
+  );
+  const links = await contact.evaluateAll((as) => as.map((a) => a.getAttribute('href')));
+  console.log('closing links:', links);
+  assert.ok(
+    links.some((href) => /^(?:mailto:|tel:)|(?:^|\/|#)contact(?:[/?#]|$)/i.test(href)),
+    'the closing section links to a contact destination'
+  );
 }
 
 /** A table cell's words, its spans joined. */
