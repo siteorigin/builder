@@ -224,7 +224,10 @@ describe('recording a connected source’s replies', () => {
 
   it('writes an encoded key as its placeholder plainly, an origin as an address writes it, a name only as a word, and UTF-16 as UTF-16', () => {
     const utf16 = (t: string) => Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(t, 'utf16le')]);
-    const csv = utf16('title,by\nRosemary’s garden by Primrose,rose@realmail.test\nhttps://x.example/?who=Mrs%20Rose\n');
+    const utf16be = (t: string) => Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from(t, 'utf16le').swap16()]);
+    const csv = utf16(
+      'title,by\nRosemary’s garden by Primrose,rose@realmail.test\nhttps://x.example/?who=Mrs%20Rose&in=Caf%C3%A9Rose&as=Rose%C3%A9\n'
+    );
     const heard: Heard[] = [
       {
         method: 'GET',
@@ -248,7 +251,7 @@ describe('recording a connected source’s replies', () => {
         headers: {},
         status: 200,
         responseHeaders: { 'content-type': 'application/json' },
-        bytes: utf16('{"by":"rose@realmail.test"}')
+        bytes: utf16be('{"by":"rose@realmail.test"}')
       }
     ];
     const files = replySetFiles(
@@ -269,12 +272,22 @@ describe('recording a connected source’s replies', () => {
     expect(c.exchanges[1].response.body).toMatch(/\.txt$/);
     expect(body.subarray(0, 2)).toEqual(Buffer.from([0xff, 0xfe]));
     expect(body.subarray(2).toString('utf16le')).toBe(
-      'title,by\nRosemary’s garden by Primrose,person-2@example.com\nhttps://x.example/?who=Mrs%20Person 1\n'
+      // An escaped space ends a word; an escaped letter (`é`) is part of one.
+      'title,by\nRosemary’s garden by Primrose,person-2@example.com\nhttps://x.example/?who=Mrs%20Person-1&in=Caf%C3%A9Rose&as=Rose%C3%A9\n'
     );
     // JSON a reader would not read (UTF-16) is kept as it was sent, never rewritten as UTF-8 it would.
     const who = files.get(c.exchanges[2].response.body!)!;
-    expect(who.subarray(0, 2)).toEqual(Buffer.from([0xff, 0xfe]));
-    expect(who.subarray(2).toString('utf16le')).toBe('{"by":"person-2@example.com"}');
+    expect(who.subarray(0, 2)).toEqual(Buffer.from([0xfe, 0xff]));
+    expect(Buffer.from(who.subarray(2)).swap16().toString('utf16le')).toBe('{"by":"person-2@example.com"}');
+  });
+
+  it('writes each replacement once, never over text another wrote', () => {
+    // The source's address with its default port, and as an address writes it: each the stand-in, once.
+    const scrub = scrubber({ secrets: {}, replace: [['https://cms.example.com:443', 'https://cms.example.com.test']] });
+    expect(scrub.text('https://cms.example.com:443/a https://cms.example.com/b')).toBe(
+      'https://cms.example.com.test/a https://cms.example.com.test/b'
+    );
+    expect(scrub.json({ url: 'https://cms.example.com:443' })).toEqual({ url: 'https://cms.example.com.test' });
   });
 
   it('drafts a replayed set’s IDs as they replayed, never written over again', () => {
@@ -286,11 +299,17 @@ describe('recording a connected source’s replies', () => {
       }) as never;
     const captures = [
       { name: 'baseline', heard: [], result: { ok: true } as never, state: state({ 'fixture-news-item': 'A' }) },
-      { name: 'changed', heard: [], result: { ok: true } as never, state: state({ 'fixture-news-item': 'B' }) }
+      { name: 'changed', heard: [], result: { ok: true } as never, state: state({ 'fixture-news-item': 'B' }) },
+      { name: 'deleted', heard: [], result: { ok: false, code: 'X', message: 'fixture-news-item is gone' } as never, state: state({}) }
     ];
     const scrub = scrubber({ secrets: {}, replace: [['news', 'fixture-news']] });
     const settings = { adapter: 'feed', config: { url: 'https://news.example.com/feed' } };
-    expect(manifestDraft('feed/x', settings, captures, scrub, { replayed: true }).expect.changed).toBe('fixture-news-item');
+    const replayedDraft = manifestDraft('feed/x', settings, captures, scrub, { replayed: true });
+    expect(replayedDraft.expect.changed).toBe('fixture-news-item');
+    expect(replayedDraft.variants.deleted).toEqual({
+      replies: 'deleted.json',
+      expect: { refused: 'fixture-news-item is gone', code: 'X' }
+    });
     expect(manifestDraft('feed/x', settings, captures, scrub).expect.changed).toBe('fixture-fixture-news-item');
   });
 
@@ -351,11 +370,11 @@ describe('recording a connected source’s replies', () => {
     expect(one.created_by).toEqual({
       object: 'user',
       id: '00000000-0000-4000-8000-000000000001',
-      name: 'Person 2',
+      name: 'Person-2',
       person: { email: 'person-3@example.com' }
     });
     expect(one.cover.file.url).toBe('https://files.notion-static.example/secure/cover.png');
-    expect(one.workspace_name).toMatch(/^Person \d+$/);
+    expect(one.workspace_name).toMatch(/^Person-\d+$/);
     expect(one.properties.Notes.rich_text[0].plain_text).toMatch(/^Ask person-\d+@example\.com, or 00000000-0000-4000-8000-0{10}\d\d\.$/);
     expect(two.properties.Notes).toEqual(one.properties.Notes);
     const baseline = JSON.parse(files.get('baseline.json')!.toString('utf8')) as ReturnType<typeof capture>;
@@ -373,14 +392,17 @@ describe('a set of replies safe to commit', () => {
     const dir = tempDir('unsafe-set-');
     const write = (file: string, v: unknown) => {
       mkdirSync(dirname(join(dir, file)), { recursive: true });
-      writeFileSync(join(dir, file), typeof v === 'string' ? v : JSON.stringify(v));
+      writeFileSync(join(dir, file), typeof v === 'string' || Buffer.isBuffer(v) ? v : JSON.stringify(v));
     };
     write('bodies/escaped.json', `{"note":"${[...KEY].map((c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`).join('')}"}`);
     write('bodies/feed.xml', `<img src="${SIGNED('http://127.0.0.1:1')}">`);
     write('bodies/echo.json', `{"next":"${escaped(`?key=${encodeURIComponent(KEY)}`)}"}`);
     write('bodies/who.json', { author: 'someone@realmail.test' });
     // JSON sent labelled a picture, which a reader parses all the same.
-    write('bodies/labelled.png', `{"debug":"${[...KEY].map((c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`).join('')}"}`);
+    const unicodeEscaped = [...KEY].map((c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`).join('');
+    write('bodies/labelled.png', `{"debug":"${unicodeEscaped}"}`);
+    // The same in UTF-16, by its mark.
+    write('bodies/labelled-16.png', Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(`{"debug":"${unicodeEscaped}"}`, 'utf16le')]));
     write('bodies/notion.json', {
       cover: { type: 'file', file: { url: 'https://files.example/c.png?token=opaque', expiry_time: '2026-12-12T01:00:00.000Z' } }
     });
@@ -395,7 +417,13 @@ describe('a set of replies safe to commit', () => {
         {
           request: { method: 'GET', path: '/feed' },
           response: { status: 302, headers: { location: 'https://blog.example.com/feed?secret=s3cr3t-value' } }
-        }
+        },
+        {
+          request: { method: 'GET', path: '/preview' },
+          response: { status: 302, headers: { location: 'https://blog.example.com/feed?x-vercel-protection-bypass=b7p4ss-value' } }
+        },
+        // A parameter that only reads like one (a term, by its name) is no credential.
+        { request: { method: 'GET', path: '/exports/course.csv', query: { session: 'fall-2026' } }, response: { status: 200 } }
       ]
     });
     expect(replySetProblems(dir, [KEY]).sort()).toEqual(
@@ -406,9 +434,12 @@ describe('a set of replies safe to commit', () => {
         'bodies/feed.xml holds an address that expires',
         'bodies/who.json holds the email address someone@realmail.test',
         'baseline.json’s exchange 0 asks an address that expires',
+        'baseline.json’s exchange 0 sends X-Amz-Credential as something other than a secret’s placeholder',
         'baseline.json’s exchange 1 sends key as something other than a secret’s placeholder',
         'bodies/labelled.png holds the key it was recorded with',
-        'baseline.json’s exchange 2 redirects with secret as something other than a secret’s placeholder'
+        'bodies/labelled-16.png holds the key it was recorded with',
+        'baseline.json’s exchange 2 redirects with secret as something other than a secret’s placeholder',
+        'baseline.json’s exchange 3 redirects with x-vercel-protection-bypass as something other than a secret’s placeholder'
       ].sort()
     );
   });

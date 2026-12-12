@@ -18,8 +18,8 @@
  *   --force                               replace a set that is already there
  */
 import { randomBytes } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -127,7 +127,7 @@ async function main() {
     const replay = await replayProblems(stage, replaySettings, recorded);
     const problems = [...replySetProblems(stage, Object.values(secrets)), ...replay.problems];
     if (problems.length) throw new Error(`The recording is not safe to keep, so nothing was written:\n- ${problems.join('\n- ')}`);
-    publish(stage, dest, a.force);
+    publish(stage, dest, a.force, `${a.adapter}-${a.set}`);
     console.log(`Wrote ${dest}. Add its entry to tests/import-corpus/manifest.json's replays, checking each variant's outcome:`);
     // What the set does as it replays: an ID made from text written over is the replay's.
     console.log(JSON.stringify(manifestDraft(path, settings, replay.replayed, scrub, { replayed: true }), null, 2));
@@ -138,31 +138,27 @@ async function main() {
 }
 
 /**
- * The staged set put in place at `dest`: copied beside it first, then swapped in by renames, the set already there kept
- * until the new one is in place and put back if it could not be. Each run's own names beside it, so two runs never
- * share one; a set an earlier run left set aside is never removed, and stops this one until it is put back or removed.
+ * The staged set (under `.tmp`, on the same disk) renamed into place at `dest`, so nothing half copied is ever in the
+ * corpus. The set already there is moved aside to `.tmp` first, put back if the new one could not take its place, and
+ * removed once it has; one an earlier run left aside is never removed, and stops this run until it is dealt with.
  */
-function publish(stage: string, dest: string, force: boolean) {
+function publish(stage: string, dest: string, force: boolean, label: string) {
   if (existsSync(dest) && !force) throw new Error(`${dest} is already there: pass --force to record it again.`);
   mkdirSync(dirname(dest), { recursive: true });
-  const name = basename(dest);
-  const left = readdirSync(dirname(dest)).filter((f) => f.startsWith(`${name}.replaced-`));
-  if (left.length)
-    throw new Error(`An earlier recording set ${join(dirname(dest), left[0])} aside: put it back as ${dest}, or remove it, first.`);
-  const run = `${process.pid}-${randomBytes(4).toString('hex')}`;
-  const next = `${dest}.recording-${run}`;
-  const old = `${dest}.replaced-${run}`;
-  cpSync(stage, next, { recursive: true });
+  const tmp = join(ROOT, '.tmp');
+  const prefix = `import-replaced-${label}-`;
+  const left = readdirSync(tmp).filter((f) => f.startsWith(prefix));
+  if (left.length) throw new Error(`An earlier recording set ${join(tmp, left[0])} aside: put it back as ${dest}, or remove it, first.`);
+  const old = join(tmp, `${prefix}${process.pid}-${randomBytes(4).toString('hex')}`);
   const had = existsSync(dest);
   if (had) renameSync(dest, old);
   try {
-    renameSync(next, dest);
+    renameSync(stage, dest);
   } catch (e) {
     if (had) renameSync(old, dest);
-    rmSync(next, { recursive: true, force: true });
     throw e;
   }
-  rmSync(old, { recursive: true, force: true });
+  if (had) rmSync(old, { recursive: true, force: true });
 }
 
 mkdirSync(join(ROOT, '.tmp'), { recursive: true });

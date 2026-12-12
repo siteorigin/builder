@@ -21,8 +21,7 @@ import type { RunDeps } from '../../src/main/sources/run';
 import { readSecretNames, syncSource, type SyncDeps } from '../../src/main/sources/sync';
 import type { Fetch } from '../../src/main/sources/transport';
 import type { SafeFetch } from '../../src/main/safe-fetch';
-import { sniff } from '../../src/main/safe-fetch/body';
-import { isTextType, textOf, type Scrubber } from './scrub';
+import { isPicture, isTextType, textOf, type Scrubber } from './scrub';
 import {
   COLLECTION,
   importImage,
@@ -311,14 +310,11 @@ const parseJson = (text: string): { ok: true; value: unknown } | { ok: false } =
 function textual(type: string, bytes: Buffer): boolean {
   if (isTextType(type)) return true;
   // A picture by its bytes, whatever it is labelled: a reply labelled one that is text is scrubbed as text.
-  if (PICTURES.has(sniff(bytes))) return false;
+  if (isPicture(bytes)) return false;
   if (bytes.subarray(0, 2).equals(Buffer.from([0xff, 0xfe])) || bytes.subarray(0, 2).equals(Buffer.from([0xfe, 0xff]))) return true;
   const utf8 = bytes.toString('utf8');
   return Buffer.from(utf8, 'utf8').equals(bytes) && !utf8.includes('\u0000');
 }
-
-/** What a picture is by its first bytes. */
-const PICTURES = new Set(['jpeg', 'png', 'gif', 'webp', 'avif', 'heic']);
 
 /** An origin as an address writes it (a default port left out), as the replay compares it; as given when it is none. */
 const originOf = (o: string) => (URL.canParse(o) ? new URL(o).origin : o);
@@ -388,7 +384,8 @@ export function replySetFiles(captures: readonly RecordedCapture[], scrub: Scrub
         let file = byContent.get(key);
         if (!file) {
           const ext = extensionOf(type);
-          file = `bodies/${c.name}-${i + 1}.${isText && ext === 'bin' ? 'txt' : ext}`;
+          // Text is named as text, whatever it was labelled: never a picture's name on bytes that are none.
+          file = `bodies/${c.name}-${i + 1}.${isText && !isTextType(type) ? 'txt' : ext}`;
           byContent.set(key, file);
           files.set(file, bytes);
         }

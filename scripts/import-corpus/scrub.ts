@@ -17,6 +17,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { MIN_SECRET_LENGTH, secretForms } from '@shared/sources';
 import { pathSigned, unsignedText, unsignedUrl } from '../../src/main/sources/protocol';
+import { sniff } from '../../src/main/safe-fetch/body';
 
 /** Where an address Airtable signs in its path is written: a stable stand-in on a host of its own, never Airtable's. */
 const PATH_SIGNED_HOST = 'https://signed-files.example.com';
@@ -57,17 +58,28 @@ function formPairs(pairs: ReadonlyArray<readonly [string, string]>): Array<[stri
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-const replaceAll = (text: string, pairs: readonly Pair[]) =>
-  pairs.reduce(
-    (t, p) =>
-      !t.includes(p.from)
-        ? t
-        : p.word
-          ? // An escape before it (`%20`) ends the word before it, whatever its last digit is.
-            t.replace(new RegExp(`(?:(?<=%[0-9A-Fa-f]{2})|(?<![\\p{L}\\p{N}]))${escapeRegExp(p.from)}(?![\\p{L}\\p{N}])`, 'gu'), () => p.to)
-          : t.split(p.from).join(p.to),
-    text
-  );
+/**
+ * Where a word starts and ends: no letter or digit beside it, an escaped one (`%C3%A9`, part of `é`) included. An
+ * escape of anything else (`%20`, a space) ends a word, whatever its own last digit is.
+ */
+const WORD_START = '(?:(?<=%[0-7][0-9A-Fa-f])|(?<![\\p{L}\\p{N}]))';
+const WORD_END = '(?![\\p{L}\\p{N}]|%[89A-Fa-f][0-9A-Fa-f])';
+
+/** Every pair at once, the longest first where several start at one place: no text written is ever written over again. */
+interface Replacer {
+  pattern: RegExp | undefined;
+  to: ReadonlyMap<string, string>;
+}
+
+function replacer(pairs: readonly Pair[]): Replacer {
+  const sorted = [...pairs].filter((p) => p.from).sort((a, b) => b.from.length - a.from.length);
+  const to = new Map<string, string>();
+  for (const p of sorted) if (!to.has(p.from)) to.set(p.from, p.to);
+  const alternatives = sorted.map((p) => (p.word ? `${WORD_START}${escapeRegExp(p.from)}${WORD_END}` : escapeRegExp(p.from)));
+  return { pattern: alternatives.length ? new RegExp(alternatives.join('|'), 'gu') : undefined, to };
+}
+
+const replaceAll = (text: string, r: Replacer) => (r.pattern ? text.replace(r.pattern, (m) => r.to.get(m) ?? m) : text);
 
 /**
  * An address that expires, as one that does not: without its query's signature (unsignedUrl), or, signed by Airtable
@@ -124,7 +136,8 @@ function standIn(value: string, n: number): string {
   if (UUID.test(value)) return `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
   if (HEX32.test(value)) return String(n).padStart(32, '0');
   if (/^https?:\/\//i.test(value)) return `https://people.example.com/${n}`;
-  return `Person ${n}`;
+  // No space, nothing an address escapes: a name in a picture's path stands in the same in its request.
+  return `Person-${n}`;
 }
 
 /** An address that is an origin alone, as an address writes it (its default port left out); undefined when it is not one. */
@@ -136,7 +149,7 @@ function originOnly(v: string): string | undefined {
 const isPlain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** Whether a personal value is a name, written as words: one with no shape of its own (an email, an ID, an address). */
-const isName = (v: string) => standIn(v, 0).startsWith('Person ');
+const isName = (v: string) => standIn(v, 0).startsWith('Person-');
 
 export function scrubber(opts: ScrubOptions): Scrubber {
   const personal = new Map<string, string>();
@@ -157,16 +170,16 @@ export function scrubber(opts: ScrubOptions): Scrubber {
         ]
       : [[from, to]];
   });
-  let pairs: Pair[] = [];
+  let pairs: Replacer = replacer([]);
   const rebuild = () => {
     const named = [...personal].filter(([v]) => isName(v));
     const rest = [...personal].filter(([v]) => !isName(v));
-    pairs = [
+    pairs = replacer([
       ...secretPairs,
       ...formPairs([...replacements, ...rest]).map(([from, to]) => ({ from, to })),
       // A name stands in only as a word of its own: "Rose" is not part of "Rosemary".
       ...formPairs(named).map(([from, to]) => ({ from, to, word: true }))
-    ].sort((a, b) => b.from.length - a.from.length);
+    ]);
   };
   const addPersonal = (v: string) => {
     if (v.length < MIN_SECRET_LENGTH || personal.has(v)) return;
@@ -237,8 +250,11 @@ export function textOf(bytes: Buffer): { text: string; utf8: boolean; encode(t: 
   return { text: bytes.toString('latin1'), utf8: false, encode: (t) => Buffer.from(t, 'latin1') };
 }
 
-/** The files of a set that are pictures, by the extension the recorder gives them: their bytes are no text. */
-const PICTURE_FILE = /\.(?:png|jpe?g|gif|webp|avif|bin)$/i;
+/** What a picture is by its first bytes. */
+const PICTURES = new Set(['jpeg', 'png', 'gif', 'webp', 'avif', 'heic']);
+
+/** Whether bytes are a picture's, whatever they were labelled or are named: those are no text. */
+export const isPicture = (bytes: Buffer) => PICTURES.has(sniff(bytes));
 
 /** Whether a content type names text, which a reply's body is scrubbed as; a picture's bytes are kept as they are. */
 export const isTextType = (type: string) =>
@@ -246,7 +262,7 @@ export const isTextType = (type: string) =>
 
 /** Names of request parameters and headers that carry a credential: in a committed set, only ever a placeholder. */
 const CREDENTIAL_NAME =
-  /^(?:key|api[-_]?key|apikey|access[-_]?(?:token|key)|token|auth|authorization|x-api-key|(?:client[-_]?)?secret|password|private[-_]?token|session(?:[-_]?id)?)$/i;
+  /^(?:key|auth|authorization|sid|session[-_]?id)$|token|secret|passw(?:or)?d|api[-_]?key|access[-_]?key|bypass|credential/i;
 const PLACEHOLDER = /^(?:(?:Bearer|Basic|Token) )?\$\{secret:[^}]+\}$/;
 
 /** Every file under `dir`, by its path from there. */
@@ -297,8 +313,9 @@ export function replySetProblems(dir: string, secrets: readonly string[] = []): 
   for (const file of filesOf(dir)) {
     const bytes = readFileSync(join(dir, file));
     const raw = bytes.toString('latin1');
-    // Text however it is encoded (UTF-8, UTF-16 by its mark, any other read byte by byte), and a picture's bytes none.
-    const isText = !PICTURE_FILE.test(file);
+    // Text however it is encoded (UTF-8, UTF-16 by its mark, any other read byte by byte), whatever the file is named,
+    // and a picture's bytes none.
+    const isText = !isPicture(bytes);
     const utf8 = isText ? textOf(bytes).text : bytes.toString('utf8');
     let parsed: unknown;
     try {
