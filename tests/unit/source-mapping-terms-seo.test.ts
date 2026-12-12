@@ -322,13 +322,13 @@ describe('an entry’s search settings', () => {
     expect(map({ id: 1, title: 'A', hide: 'index' }, { noindex: 'hide' }).seo).toBeUndefined();
     // Each is plain text as the record holds it (#5563): what looks like a tag or a character reference is kept.
     const plain = map(
-      { id: 1, title: 'Why x <y> matters', ex: 'AT&amp;T <b>', st: '<br />', d: 'Use <p> for paragraphs' },
+      { id: 1, title: 'Why x <y> &amp; matters', ex: 'AT&amp;T <b>', st: '<br /> &lt;', d: 'Use <p> &#8211; paragraphs' },
       { excerpt: 'ex', seoTitle: 'st', description: 'd' }
     );
     expect(plain).toMatchObject({
-      title: 'Why x <y> matters',
+      title: 'Why x <y> &amp; matters',
       excerpt: 'AT&amp;T <b>',
-      seo: { title: '<br />', description: 'Use <p> for paragraphs' }
+      seo: { title: '<br /> &lt;', description: 'Use <p> &#8211; paragraphs' }
     });
     // A title that is only a tag is still a title, never none.
     expect(map({ id: 1, title: '<y>' }, {}).title).toBe('<y>');

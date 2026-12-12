@@ -191,7 +191,7 @@ describe('a blog or news feed as a source (#4557)', () => {
     const rss = `<rss version="2.0"><channel><title>Blog</title>
 <item><title>Why x &lt;y&gt; matters</title><guid>g1</guid></item>
 <item><link>http://www.example.com/</link><description><![CDATA[<code>&lt;br /></code>]]></description></item>
-<item><guid>g3</guid><link>https://blog.example.com/c</link><description><![CDATA[<p> </p>]]></description></item>
+<item><guid>g3</guid><link>https://blog.example.com/c</link><pubDate>Mon, 01 Jun 2026 00:00:00 GMT</pubDate><description><![CDATA[<p> </p>]]></description></item>
 </channel></rss>`;
     const web = await cannedWeb({ [FEED]: () => reply(atom, 'application/atom+xml'), [SITE]: () => reply(rss) });
     const a = await run(request(FEED, { mode: 'sync' }), web.fetch);

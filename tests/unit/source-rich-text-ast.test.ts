@@ -278,15 +278,28 @@ describe('what the CMSs send', () => {
       id: 1,
       title: { rendered: 'Use &lt;br /&gt; for <em>breaks</em> &#8211; now' },
       excerpt: { rendered: '<p>Why x &lt;y&gt; matters</p>' },
-      yoast_head_json: { title: 'Beans &#8211; Site', description: 'Use &lt;y&gt; &amp; more', og_title: 'Beans &#8211; Site' }
+      yoast_head_json: {
+        title: 'Beans &#8211; Site',
+        description: 'Use &lt;y&gt; &amp; more',
+        og_description: 'l&rsquo;invitation',
+        canonical: 'https://site.example/?a=1&amp;b=2'
+      }
     });
     expect(view).toMatchObject({
       title: 'Use <br /> for breaks – now',
       excerpt: 'Why x <y> matters',
-      yoast: { title: 'Beans – Site', description: 'Use <y> & more', og_title: 'Beans &#8211; Site' }
+      yoast: {
+        title: 'Beans – Site',
+        description: 'Use <y> & more',
+        og_description: 'l’invitation',
+        canonical: 'https://site.example/?a=1&amp;b=2'
+      }
     });
     // A title given flat is plain text already.
-    expect(wordpressView({ id: 1, title: 'Why x <y> matters' }).title).toBe('Why x <y> matters');
+    expect(wordpressView({ id: 1, title: 'Why x <y> matters', excerpt: 'AT&amp;T <b>' })).toMatchObject({
+      title: 'Why x <y> matters',
+      excerpt: 'AT&amp;T <b>'
+    });
   });
 });
 

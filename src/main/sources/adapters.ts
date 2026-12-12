@@ -786,6 +786,9 @@ const directus: SourceAdapter = {
 // WordPress
 // ---------------------------------------------------------------------------
 
+/** Yoast's fields of text, each read with its character references decoded; its addresses and settings are left as given. */
+const YOAST_TEXT = ['title', 'description', 'og_title', 'og_description', 'og_site_name', 'twitter_title', 'twitter_description'];
+
 /** A WordPress post as a mapping reads it: its words as text, its featured image and author by what they are. */
 export function wordpressView(p: unknown): Record<string, unknown> {
   const o = (p ?? {}) as Record<string, unknown>;
@@ -799,7 +802,7 @@ export function wordpressView(p: unknown): Record<string, unknown> {
     const v = readPath(o, `${k}.rendered`);
     return typeof v === 'string' ? htmlAsText(v) : typeof o[k] === 'string' ? (o[k] as string) : undefined;
   };
-  // Yoast's title and description come with their character references written out (`Beans &#8211; Site`).
+  // Yoast's text for search engines and sharing comes with its character references written out (`Beans &#8211; Site`).
   const yoast = o.yoast_head_json && typeof o.yoast_head_json === 'object' ? (o.yoast_head_json as Record<string, unknown>) : undefined;
   const decoded = (k: string) => (typeof yoast?.[k] === 'string' ? { [k]: decodeEntities(yoast[k] as string) } : {});
   const media = readPath(o, '_embedded.wp:featuredmedia.0');
@@ -834,7 +837,7 @@ export function wordpressView(p: unknown): Record<string, unknown> {
     terms: Object.fromEntries(
       [...new Set(terms.map((t) => readPath(t, 'taxonomy')).filter((t): t is string => typeof t === 'string'))].map((t) => [t, named(t)])
     ),
-    ...(yoast ? { yoast: { ...yoast, ...decoded('title'), ...decoded('description') } } : {}),
+    ...(yoast ? { yoast: { ...yoast, ...Object.assign({}, ...YOAST_TEXT.map(decoded)) } } : {}),
     ...(o.acf && typeof o.acf === 'object' ? { acf: o.acf } : {}),
     ...(o.meta && typeof o.meta === 'object' ? { meta: o.meta } : {})
   };
