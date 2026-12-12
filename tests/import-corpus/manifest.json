@@ -317,9 +317,6 @@
       "path": "tests/import-corpus/saved-pages/harbour-bakery",
       "reader": "web-address",
       "address": "https://harbour-bakery.example.com/",
-      "known": {
-        "reimportDuplicates": 5617
-      },
       "expect": {
         "posts": 0,
         "pages": 1,
@@ -335,9 +332,6 @@
       "path": "tests/import-corpus/saved-pages/harbour-bakery",
       "reader": "web-address",
       "address": "https://harbour-bakery.example.com/about/",
-      "known": {
-        "reimportDuplicates": 5617
-      },
       "expect": {
         "posts": 0,
         "pages": 1,

@@ -212,6 +212,80 @@ describe('importing a published web page by its address (#5395)', { timeout: 60_
     await vi.waitFor(() => expect(reviewsKept('media-')).toEqual([]));
   });
 
+  it('knows a page it brought again by the address it ended up at, moved or renamed, skipping it or updating it (#5617)', async () => {
+    const c = await open();
+    const key = () => c.snapshot()!.workspaceKey;
+    const FINAL = 'https://studionine.com/work/lake-house/';
+    const page = (words: string) => `<html><head><title>The Lake House</title></head><body><main><p>${words}</p></main></body></html>`;
+    // The address asked redirects to the page's own.
+    c.webPageFetch = web({ [ADDRESS]: { body: page('A cabin by the water.'), url: FINAL } }).fetch;
+    c.postMediaFetch = pictures().fetchImage;
+    const first = await c.reviewContentImport(key(), { collectionId: null, pages: true }, { url: ADDRESS });
+    if (!first.ok || first.kind !== 'posts') throw new Error(JSON.stringify(first));
+    expect(first.preview.pages?.map((x) => !!x.existing)).toEqual([false]);
+    expect(await c.commitPostImport(first.preview.id, key(), false)).toMatchObject({ ok: true, importedPages: 1 });
+    const added = Object.values(c.snapshot()!.state.pages).find((x) => x.title === 'The Lake House')!;
+    const moved = await c.apply(
+      { operations: [{ type: 'page.update', pageId: added.id, title: 'Lakeside', route: '/projects/lakeside/' }] },
+      { label: 'Move', opening: key() }
+    );
+    expect(moved.ok).toBe(true);
+    const here = structuredClone(c.snapshot()!.state);
+    const pagesHere = Object.keys(here.pages).length;
+
+    // Read again from the address it ended up at, it is the page already here, where it now is.
+    c.webPageFetch = web({ [FINAL]: { body: page('A cabin by the lake.') } }).fetch;
+    const again = await c.reviewContentImport(key(), { collectionId: null, pages: true }, { url: FINAL });
+    if (!again.ok || again.kind !== 'posts') throw new Error(JSON.stringify(again));
+    expect(again.preview.pages?.map((x) => !!x.existing)).toEqual([true]);
+    // Skipped, nothing changes.
+    expect(await c.commitPostImport(again.preview.id, key(), false, 'skip')).toMatchObject({ ok: true, importedPages: 0 });
+    expect(c.snapshot()!.state.pages).toEqual(here.pages);
+
+    // Updated, the same page takes the new text, at the address it was moved to, and no second one comes.
+    const update = await c.reviewContentImport(key(), { collectionId: null, pages: true }, { url: FINAL });
+    if (!update.ok || update.kind !== 'posts') throw new Error(JSON.stringify(update));
+    expect(await c.commitPostImport(update.preview.id, key(), false, 'update')).toMatchObject({ ok: true });
+    const state = c.snapshot()!.state;
+    expect(Object.keys(state.pages)).toHaveLength(pagesHere);
+    expect(state.pages[added.id].route).toBe('/projects/lakeside/');
+    const json = JSON.stringify(state.pages[added.id]);
+    expect(json).toContain('A cabin by the lake.');
+    expect(json).not.toContain('A cabin by the water.');
+
+    // Published and made Home, it stays as it is, and the review says why: the page is always read as a draft.
+    const home = await c.apply(
+      {
+        operations: [
+          { type: 'page.update', pageId: added.id, draft: false },
+          { type: 'page.setHome', pageId: added.id }
+        ]
+      },
+      { label: 'Make Home', opening: key() }
+    );
+    expect(home.ok).toBe(true);
+    const asHome = structuredClone(c.snapshot()!.state.pages[added.id]);
+    c.webPageFetch = web({ [FINAL]: { body: page('A cabin by the sea.') } }).fetch;
+    const kept = await c.reviewContentImport(key(), { collectionId: null, pages: true }, { url: FINAL });
+    if (!kept.ok || kept.kind !== 'posts') throw new Error(JSON.stringify(kept));
+    expect(kept.preview.pages?.[0]).toMatchObject({ existing: true, kept: true });
+    expect(kept.preview.pages?.[0]?.notes).toEqual([
+      'It is the website’s Home page, which can’t be a draft, and a page read by its address always arrives as one, for you to look over: updating leaves it as it is.'
+    ]);
+    expect(await c.commitPostImport(kept.preview.id, key(), false, 'update')).toMatchObject({ ok: true });
+    expect(c.snapshot()!.state.pages[added.id]).toEqual(asHome);
+
+    // Another page of the same site, or the same path elsewhere, is a page of its own.
+    c.webPageFetch = web({ 'https://studionine.com/work/lake-house/?view=plans': { body: page('Plans.') } }).fetch;
+    const other = await c.reviewContentImport(
+      key(),
+      { collectionId: null, pages: true },
+      { url: 'https://studionine.com/work/lake-house/?view=plans' }
+    );
+    if (!other.ok || other.kind !== 'posts') throw new Error(JSON.stringify(other));
+    expect(other.preview.pages?.map((x) => !!x.existing)).toEqual([false]);
+  });
+
   it('reads which copy of a design a large screen shows from the stylesheets the page links to, fetching each once', async () => {
     const c = await open();
     const siteCss = {

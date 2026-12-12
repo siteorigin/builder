@@ -1950,10 +1950,14 @@ export function planPostImport(
     const pr = pageRoute.get(p.key)!;
     // Its links to posts are told of as a new page's are (#2278).
     if (pagesHere.has(p.key))
-      return plannedPageHere(state, p, pageId, pageTexts[i], (linked) => [
-        ...draftPageNotes(linked),
-        ...draftPostNotes(pageTexts[i].linkedPosts, pageTexts[i].linkedEntries)
-      ]);
+      return plannedPageHere(
+        state,
+        p,
+        pageId,
+        pageTexts[i],
+        (linked) => [...draftPageNotes(linked), ...draftPostNotes(pageTexts[i].linkedPosts, pageTexts[i].linkedEntries)],
+        source.kind
+      );
     const notes = [...p.notes];
     const title = clip(p.title || 'Untitled page', PAGE_TITLE_MAX);
     if (title.cut) notes.push(`Its title was shortened to ${PAGE_TITLE_MAX} characters.`);
@@ -2755,6 +2759,9 @@ export function planPostImport(
   return plan;
 }
 
+/** Why a page read by its address (#5617) is a draft, whatever its site has it as. */
+const WEB_PAGE_DRAFT = 'a page read by its address always arrives as one, for you to look over';
+
 /**
  * Page `p` of the source, imported before as page `pageId` and still in the project (#2276): kept at its own address,
  * and as updating it leaves it, its title, status, search settings and text the source's. Only the text sections the
@@ -2765,7 +2772,8 @@ function plannedPageHere(
   p: SourcePage,
   pageId: string,
   text: { sections: RichText[]; gaps: number[]; cut: boolean; widgets: PlannedWidget[]; notes: string[]; linked: string[] },
-  draftPageNotes: (linked: Iterable<string>) => string[]
+  draftPageNotes: (linked: Iterable<string>) => string[],
+  kind: ParsedSource['kind']
 ): PlannedPage {
   const here = state.pages[pageId];
   /** Whether top-level node `id` is a section of the theme's component `componentId`. */
@@ -2842,7 +2850,7 @@ function plannedPageHere(
       sections: [],
       existing: { ...existing, kept: true },
       notes: [
-        `It is the website’s Home page, which can’t be a draft, and ${draftReason ?? 'the old site has it as one'}: updating leaves it as it is.`
+        `It is the website’s Home page, which can’t be a draft, and ${draftReason ?? (kind === 'web-page' ? WEB_PAGE_DRAFT : 'the old site has it as one')}: updating leaves it as it is.`
       ]
     };
   if (!draft) notes.push(...draftPageNotes(text.linked));

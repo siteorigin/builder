@@ -15,6 +15,7 @@ import {
   displayRules,
   MAX_PAGE_PICTURES,
   pictureAddress,
+  pageIdentity,
   readWebPage,
   shownAddress,
   srcsetCandidates
@@ -480,6 +481,32 @@ describe('reading a published web page (#5395)', () => {
       {}
     );
     expect(richTextToPlain(wrapped.pages![0].body)).toBe('The desktop view.');
+  });
+});
+
+describe('knowing a page read by its address again (#5617)', () => {
+  it('knows it by the origin and the path and query it was fetched from, never its fragment', async () => {
+    const read = async (url: string) => {
+      const r = await readWebPage('<html><body><p>Words.</p></body></html>', url, {});
+      return { siteKey: r.siteKey, postId: r.pages![0].postId };
+    };
+    expect(await read('https://Studio.Example/work/Lake?view=plans#top')).toEqual({
+      siteKey: 'web:https://studio.example',
+      postId: '/work/Lake?view=plans'
+    });
+    expect(pageIdentity(new URL('https://studio.example:443/work/lake?'))).toEqual(
+      pageIdentity(new URL('https://studio.example/work/lake#a'))
+    );
+    // A scheme, a port, a trailing slash, a path's capitals or a query may each be a page of its own to the server.
+    const base = pageIdentity(new URL('https://studio.example/work/lake'));
+    for (const other of [
+      'http://studio.example/work/lake',
+      'https://studio.example:8443/work/lake',
+      'https://studio.example/work/lake/',
+      'https://studio.example/work/Lake',
+      'https://studio.example/work/lake?view=plans'
+    ])
+      expect(pageIdentity(new URL(other)), other).not.toEqual(base);
   });
 });
 
