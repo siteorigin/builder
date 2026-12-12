@@ -123,10 +123,14 @@ export type RepairReason = 'retry' | 'resend' | 'step_repeated' | 'after_tool_er
  * - `no_run_message`: the first request does not hold the run's own message as the app wraps it.
  * - `unlabelled_call`: a tool the run used came from neither the first request's tools nor a group its first menu
  *   offered (a scope the author approved, say), so no pre-turn choice could have provided it.
+ * - `ambiguous_groups`: a tool the run used was only ever offered, as the call needed it, with more than one group open
+ *   that brings it, so which of them it needed cannot be read.
  * - `history_changed`: a later request does not carry the earlier ones' replies and results as they were (the app
- *   folded or shortened the history), so the steps are no one conversation.
+ *   folded the history, or a reply changed), so the steps are no one conversation.
+ * - `unreadable_run`: the run datasets could not be made from records the steps' checks passed.
  */
-export type DatasetSkipReason = 'unclean_run' | 'steered' | 'no_run_message' | 'unlabelled_call' | 'history_changed';
+export type DatasetSkipReason =
+  'unclean_run' | 'steered' | 'no_run_message' | 'unlabelled_call' | 'ambiguous_groups' | 'history_changed' | 'unreadable_run';
 
 /** Something the exporter found: where, and what. */
 export interface ExportFinding {
@@ -816,7 +820,18 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
       turn.example = example;
     }
   }
-  datasets();
+  try {
+    datasets();
+  } catch (e) {
+    // The run's own steps stand whatever becomes of its run datasets.
+    delete out.router;
+    delete out.trajectory;
+    out.routerSkip = out.trajectorySkip = skip(
+      'unreadable_run',
+      lines[0].no,
+      `The run's router example and trajectory could not be made: ${e instanceof Error ? e.message : String(e)}.`
+    );
+  }
   return out;
 
   /** A run dataset's reason for leaving the run out, with a finding to say where unless the steps' own findings do. */
@@ -908,7 +923,9 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
           const way = strings(u.teacher.groups).filter(
             (g): g is ToolGroup => isGroup(g) && GROUP_TOOLS[g].includes(c.name) && !firstOpen.has(g)
           );
-          if (way.length) ways.push(way);
+          // A group another of them opens with it gave way to that one (an import opens the editor views).
+          const own = way.filter((g) => !way.some((h) => h !== g && GROUP_IMPLIES[h]?.includes(g)));
+          if (own.length) ways.push(own);
         }
         needs.push({ ways, name: c.name, line: res.no });
       }
@@ -918,6 +935,15 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
         'unlabelled_call',
         unmet.line,
         `${unmet.name} came from neither the run's first tools nor groups its first menu offered, so no pre-turn choice provides it.`
+      );
+    // Two groups that each bring a tool, only ever open together where the call had it: the recording cannot say which
+    // the call needed, and a guess would teach the router to open one it did not need, or miss one it did.
+    const unsure = needs.find((n) => !n.ways.some((w) => w.length === 1 && meets([w], menu)));
+    if (unsure)
+      return skip(
+        'ambiguous_groups',
+        unsure.line,
+        `${unsure.name} only ever had its tool with more than one group open that brings it, so which it needed cannot be read.`
       );
 
     return {
@@ -973,7 +999,8 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
       const overrides: TrajectoryTurn['overrides'] = [];
       for (const [i, had] of messages.entries()) {
         const now = sent[i];
-        if (canonicalJson(had) === canonicalJson(now)) continue;
+        // As sent, key order and all; never canonicalJson, which refuses text a cut left half a character in.
+        if (JSON.stringify(had) === JSON.stringify(now)) continue;
         // Only the words of a message the app wrote may change: a user message, or a tool result's content.
         if (
           had.role !== now.role ||

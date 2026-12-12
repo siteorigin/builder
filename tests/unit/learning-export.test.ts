@@ -1420,13 +1420,13 @@ describe('router examples and trajectories (#5500)', () => {
     expect(r.trajectories).toHaveLength(1);
   });
 
-  it('needs a group only where a step had it alone, and every group a call only ever had together', () => {
+  it('needs a group only where a step had it so, and labels no call it only ever had with two groups that bring it', () => {
     const LEAN = tool('open_in_editor', { view: { type: 'string', enum: ['outline'] } }, ['view']);
     const WIDE = tool('open_in_editor', { view: { type: 'string', enum: ['outline', 'import'] } }, ['view']);
     const menu: ToolGroup[] = ['editor_views', 'import_posts', 'data_sources'];
     const first = [READ, requestToolsTool(menu, true)];
     /** A run that opens groups a step at a time, each giving the editor tool as `tool`, then opens `view` with it. */
-    const run = (id: string, opens: Array<{ groups: string[]; tool: ToolDefinition }>, view: string) => {
+    const exportOf = (id: string, opens: Array<{ groups: string[]; tool: ToolDefinition }>, view: string) => {
       const rec = new Recording(`c_${id}`);
       const r = rec.run(id, 'Open the editor.');
       const items: CanonicalItem[] = [user('Open the editor.')];
@@ -1464,12 +1464,19 @@ describe('router examples and trajectories (#5500)', () => {
       r.end();
       const out = exportHostedTeacher([{ file: `${id}.jsonl`, jsonl: rec.jsonl }]);
       expect(out.report.totals.rejected, id).toBe(0);
-      return out.routerExamples[0].labels;
+      expect(out.trajectories, id).toHaveLength(1);
+      return out;
     };
-    // Editor views then data sources: the import view was only ever had with both open, so both are needed, though
-    // editor_views comes first on the menu and names the tool.
+    const run = (...args: Parameters<typeof exportOf>) => exportOf(...args).routerExamples[0].labels;
+    const skipped = (...args: Parameters<typeof exportOf>) => {
+      const out = exportOf(...args);
+      expect(out.routerExamples).toEqual([]);
+      return out.report.routerSkippedBy;
+    };
+    // Editor views then data sources: the import view was only ever had with both open, and either may be the one that
+    // brought it, so the run is no router example, though editor_views comes first on the menu and names the tool.
     expect(
-      run(
+      skipped(
         'both',
         [
           { groups: ['editor_views'], tool: LEAN },
@@ -1477,7 +1484,9 @@ describe('router examples and trajectories (#5500)', () => {
         ],
         'import'
       )
-    ).toMatchObject({ toolsUsed: ['open_in_editor'], groupsNeeded: ['editor_views', 'data_sources'] });
+    ).toEqual({ ambiguous_groups: 1 });
+    // Both opened at once, the outline only ever had with both: no label either, rather than both or a guess.
+    expect(skipped('together', [{ groups: ['editor_views', 'data_sources'], tool: WIDE }], 'outline')).toEqual({ ambiguous_groups: 1 });
     // The outline fitted the tool editor_views gave alone: the later import group is opened, not needed.
     expect(
       run(
@@ -1547,6 +1556,14 @@ describe('router examples and trajectories (#5500)', () => {
     moved.turn({ step: 1, items: [user('Say no.')], error: { code: 'rate_limit', message: 'Slow down.' } });
     moved.turn({ step: 2, items: [user('Say no.')], reply: { text: 'No.' } });
     moved.end();
+    // An error response that also carries a reply: the reply may be in the conversation, so no retry left it out.
+    const replied = rec.run('run_replied', 'Say so.');
+    replied.turn({ step: 1, items: [user('Say so.')], error: { code: 'rate_limit', message: 'Slow down.' } });
+    const errorLine = rec.lines.length - 1;
+    const withReply = JSON.parse(rec.lines[errorLine]);
+    rec.lines[errorLine] = JSON.stringify({ ...withReply, reply: { type: 'done', stopReason: 'end', text: 'So.', toolCalls: [] } });
+    replied.turn({ step: 1, attempt: 1, items: [user('Say so.')], reply: { text: 'So.' } });
+    replied.end();
     // Steps not recorded: nothing shows the answer retried the error.
     const unnumbered = rec.run('run_unnumbered', 'Say maybe.');
     unnumbered.turn({ step: undefined as never, items: [user('Say maybe.')], error: { code: 'rate_limit', message: 'Slow down.' } });
@@ -1574,6 +1591,8 @@ describe('router examples and trajectories (#5500)', () => {
     expect(byRun(r, 'run_dropped')).toHaveLength(1);
     expect(byRun(r, 'run_moved')).toHaveLength(1);
     expect(byRun(r, 'run_unnumbered')).toHaveLength(1);
+    expect(byRun(r, 'run_replied')).toHaveLength(1);
+    expect(findings(r, 'run_replied').map((f) => f.code)).toEqual(['model_error']);
     // The retried step is the trajectory's one turn, its repair kept.
     const retried = r.trajectories.find((t) => t.meta.runId === 'run_retry')!;
     expect(retried.turns.map((t) => [t.attempt, t.repairReasons])).toEqual([[1, ['retry', 'step_repeated']]]);

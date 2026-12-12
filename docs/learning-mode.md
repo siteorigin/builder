@@ -193,7 +193,8 @@ its teacher requests, except a provider error a later request of the same step r
 conversation. The steps of a
 run that is not clean are still exported one by one where they pass. A clean run still gets no router example when the
 author sent it more words while it worked, its first request does not hold its message as the app wraps it, or it used a
-tool that neither its first tools nor a group of its first menu provides; and no trajectory when a later request does
+tool that neither its first tools nor a group of its first menu provides, or that it only ever had with two groups open
+that bring it (the recording can't say which it needed); and no trajectory when a later request does
 not carry the conversation before it as it was, but for the words of a message the app wrote (its editor context, a
 result it shortened): a reply changed, or an earlier chat folded into a summary. The summary counts both, and the runs left out of each by reason.
 
