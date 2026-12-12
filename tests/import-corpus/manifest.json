@@ -231,6 +231,17 @@
         "pictures": 1,
         "skipped": "Left out 2 embeds, 1 symbol, 1 interaction and 1 link block or button."
       }
+    },
+    {
+      "path": "tests/import-corpus/reference/posts",
+      "reader": "markdown-folder",
+      "expect": {
+        "posts": 15,
+        "pages": 0,
+        "pictures": 7,
+        "missingPictures": 3,
+        "skipped": []
+      }
     }
   ],
   "cases": [
