@@ -232,8 +232,11 @@ export interface WordPressSourceOptions {
   consume?: boolean;
   /** Told how far the conversion has got (#3691). */
   progress?: ReportProgress;
-  /** The site was read from a database dump rather than an export (#3701): the review says so. */
-  dump?: boolean;
+  /**
+   * What the site was read from: a WordPress export, a database dump (#3701), which the review says, or a backup's
+   * database (#3703, #3704). The review's lines name it, as what to import again or what lacks a picture (#5614).
+   */
+  readFrom: 'export' | 'dump' | 'backup';
 }
 
 /**
@@ -245,23 +248,15 @@ export interface WordPressSourceOptions {
  */
 export async function wordpressSource(
   site: WordPressSite,
-  {
-    label,
-    pictures: lookup,
-    pages,
-    emit,
-    known,
-    withPages = false,
-    postTypes,
-    consume = false,
-    progress,
-    dump = false
-  }: WordPressSourceOptions
+  { label, pictures: lookup, pages, emit, known, withPages = false, postTypes, consume = false, progress, readFrom }: WordPressSourceOptions
 ): Promise<ParsedSource> {
   // Why a picture an item names is not there: an export of posts alone lists none; a database lost it.
-  const notIncluded = dump
-    ? 'the database does not hold it.'
-    : 'the export does not include it. Export All content to bring pictures’ details along.';
+  const notIncluded =
+    readFrom === 'dump'
+      ? 'the database does not hold it.'
+      : readFrom === 'backup'
+        ? 'the backup’s database does not hold it.'
+        : 'the export does not include it. Export All content to bring pictures’ details along.';
   let siteOrigin: string | undefined;
   try {
     siteOrigin = site.home ? new URL(site.home).origin : undefined;
@@ -1061,8 +1056,8 @@ export async function wordpressSource(
     out.push(
       `${unpublishedPages.length} ${unpublishedPages.length === 1 ? 'page' : 'pages'}${namesOf(unpublishedPages)} in the trash or never started.`
     );
-  // Only an export (or dump) of a site its posts are known by again brings the rest when imported again.
-  const again = siteKey ? (dump ? 'dump' : 'export') : null;
+  // Only an export, dump or backup of a site its posts are known by again brings the rest when imported again.
+  const again = siteKey ? readFrom : null;
   if (limit.posts.over) out.push(overLimit(limit.posts.over, ['post', 'posts'], MAX_IMPORT_POSTS, again));
   if (limit.posts.overHere) out.push(overLimit(limit.posts.overHere, ['post', 'posts'], MAX_IMPORT_POSTS, again, true));
   if (limit.pages.over) out.push(overLimit(limit.pages.over, ['page', 'pages'], MAX_IMPORT_PAGES, again));
@@ -1080,7 +1075,7 @@ export async function wordpressSource(
     posts,
     ...(withPages ? { pages: sourcePages } : {}),
     ...(typeList.length ? { postTypes: typeList } : {}),
-    ...(dump ? { dump: true } : {}),
+    ...(readFrom === 'dump' ? { dump: true } : {}),
     media: media.items,
     ...(menuRead.menus.length ? { menus: menuRead.menus } : {}),
     skipped: out,

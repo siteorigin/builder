@@ -290,7 +290,8 @@ export async function readWordPress(
       withPages,
       postTypes,
       consume: true,
-      progress
+      progress,
+      readFrom: 'export'
     });
     return kept ? { ...source, kept } : source;
   };

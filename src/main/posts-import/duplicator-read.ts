@@ -257,7 +257,18 @@ export async function readDuplicator(
     );
     const place = wp.uploads?.network;
     const pictures = place ? networkScoped(lookup, place, ['wp-content']) : lookup;
-    const source = await wordpressSource(wp, { label, pictures, pages, emit, known, withPages, postTypes, consume: true, progress });
+    const source = await wordpressSource(wp, {
+      label,
+      pictures,
+      pages,
+      emit,
+      known,
+      withPages,
+      postTypes,
+      consume: true,
+      progress,
+      readFrom: 'backup'
+    });
     return kept ? { ...source, kept } : source;
   } finally {
     await archive.close();
