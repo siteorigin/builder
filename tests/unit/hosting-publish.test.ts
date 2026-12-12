@@ -2716,6 +2716,26 @@ describe('publishing a Public website with password protected pages to Cloudflar
     expect(cf.deployments).toEqual([]);
   });
 
+  it('puts nothing live open at a page protected while it was published', async () => {
+    const { c, cf } = await pagesOnPages();
+    const contact = Object.values(c.snapshot()!.state.pages).find((p) => p.route === '/contact/')!;
+    let changed = false;
+    let uploaded = false;
+    let reads = 0;
+    cf.hook = async (r) => {
+      if (r.path.startsWith('/pages/assets/upsert-hashes')) uploaded = true;
+      if (!changed && uploaded && r.method === 'GET' && r.path.endsWith('/pages/projects/bookshop') && ++reads === 2) {
+        changed = true;
+        expect((await c.apply({ operations: [{ type: 'page.update', pageId: contact.id, passwordProtected: true }] })).ok).toBe(true);
+      }
+      return undefined;
+    };
+    const r = await publish(c, 'cf-protected-since');
+    expect(changed).toBe(true);
+    expect(r).toMatchObject({ ok: false, message: expect.stringContaining('password protected while the website was being published') });
+    expect(cf.deployments).toEqual([]);
+  });
+
   it('makes no preview and offers no rollback while those pages ask for the password', async () => {
     const { c, cf, binding } = await pagesOnPages();
     expect(await c.hostingPublish({ bindingId: binding.id, mode: 'static', id: 'pv', intent: { kind: 'preview' } })).toMatchObject({

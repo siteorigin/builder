@@ -121,3 +121,7 @@ export function protectsAnyRoute(state: ProjectState): boolean {
  * project, while any page or collection asks for the password. No preview or rollback is made there meanwhile.
  */
 export const pagesRouteGated = (state: ProjectState, kind: string | undefined): boolean => kind === 'pages' && protectsAnyRoute(state);
+
+/** Why a publish stops when a page or collection was protected while its website was built or sent (#5516). */
+export const PAGES_PROTECTED_SINCE =
+  'A page or collection was password protected while the website was being published, so it wasn’t put live without that page’s password check. Publish again.';
