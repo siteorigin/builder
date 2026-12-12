@@ -12,7 +12,13 @@ import { chmod, mkdir, open, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep, isAbsolute } from 'node:path';
 import { exportHostedTeacher, formatExportReport, type ExportReport } from '@agent/learning-export';
 
-export const EXPORT_FILES = { examples: 'examples.jsonl', report: 'summary.json', summary: 'summary.txt' } as const;
+export const EXPORT_FILES = {
+  examples: 'examples.jsonl',
+  router: 'router-examples.jsonl',
+  trajectories: 'trajectories.jsonl',
+  report: 'summary.json',
+  summary: 'summary.txt'
+} as const;
 
 export interface ExportArgs {
   out: string;
@@ -102,7 +108,7 @@ export async function runLearningExport(args: ExportArgs): Promise<{ report: Exp
 
   const inputs = [];
   for (const file of unique) inputs.push({ file, jsonl: await readLines(file) });
-  const { examples, report } = exportHostedTeacher(inputs);
+  const { examples, routerExamples, trajectories, report } = exportHostedTeacher(inputs);
   // Made here, not found: a folder (or a link) that appeared since the check above is refused. Private, as the
   // recordings are (src/main/learning.ts): the examples hold whole chats.
   if (!existsSync(out)) {
@@ -112,14 +118,19 @@ export async function runLearningExport(args: ExportArgs): Promise<{ report: Exp
   if (real(out) !== out) throw new Error(`${out} changed while the export was being made.`);
   // `wx`: never overwrite, should something else have written there meanwhile.
   const write = (name: string, text: string) => writeFile(join(out, name), text, { flag: 'wx', mode: 0o600 });
-  // One example at a time: a large export is more than one string can hold.
-  const file = await open(join(out, EXPORT_FILES.examples), 'wx', 0o600);
-  try {
-    // appendFile writes every byte, where one write may write only some.
-    for (const e of examples) await file.appendFile(JSON.stringify(e) + '\n');
-  } finally {
-    await file.close();
-  }
+  // One record at a time: a large export is more than one string can hold.
+  const lines = async (name: string, records: readonly unknown[]) => {
+    const file = await open(join(out, name), 'wx', 0o600);
+    try {
+      // appendFile writes every byte, where one write may write only some.
+      for (const r of records) await file.appendFile(JSON.stringify(r) + '\n');
+    } finally {
+      await file.close();
+    }
+  };
+  await lines(EXPORT_FILES.examples, examples);
+  await lines(EXPORT_FILES.router, routerExamples);
+  await lines(EXPORT_FILES.trajectories, trajectories);
   await write(EXPORT_FILES.report, JSON.stringify(report, null, 2) + '\n');
   await write(EXPORT_FILES.summary, formatExportReport(report));
   return { report, files: unique, out };
