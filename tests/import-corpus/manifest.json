@@ -312,6 +312,40 @@
           "1 other item (“Main”): only posts and pages are imported."
         ]
       }
+    },
+    {
+      "path": "tests/import-corpus/saved-pages/harbour-bakery",
+      "reader": "web-address",
+      "address": "https://harbour-bakery.example.com/",
+      "known": {
+        "reimportDuplicates": 5617
+      },
+      "expect": {
+        "posts": 0,
+        "pages": 1,
+        "pictures": 1,
+        "missingPictures": 1,
+        "skipped": [
+          "1 stylesheet: the page takes the theme’s design, so the old site’s styles don’t come with it."
+        ]
+      }
+    },
+    {
+      "path": "tests/import-corpus/saved-pages/harbour-bakery",
+      "reader": "web-address",
+      "address": "https://harbour-bakery.example.com/about/",
+      "known": {
+        "reimportDuplicates": 5617
+      },
+      "expect": {
+        "posts": 0,
+        "pages": 1,
+        "pictures": 1,
+        "missingPictures": 0,
+        "skipped": [
+          "1 stylesheet: the page takes the theme’s design, so the old site’s styles don’t come with it."
+        ]
+      }
     }
   ],
   "cases": [

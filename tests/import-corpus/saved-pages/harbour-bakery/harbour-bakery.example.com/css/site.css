@@ -1,0 +1,5 @@
+body { font-family: Georgia, serif; margin: 0; }
+.site-nav a { margin-right: 1rem; }
+/* The large screen's copy of each page is the desktop one: the phone's copy is hidden there. */
+@media screen and (min-width: 992px) { .w-hidden-main { display: none !important; } }
+@media screen and (max-width: 991px) { .w-hidden-medium { display: none !important; } }

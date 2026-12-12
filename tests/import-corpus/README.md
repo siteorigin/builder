@@ -25,6 +25,14 @@ Their mutants in the fuzzer go to the same readers: a Webflow export's to Import
 
 The records, feed and Webflow CSV checks are in `tests/unit/helpers/import-harness-sources.ts`, and the paste's in `tests/unit/helpers/import-harness-paste.ts`. The test also checks that every csv-spectrum file reads as the suite's own JSON says it does.
 
+## Pages read by their address
+
+A page published on the web is read the way **Import a page by its address** reads it (#5608): a `web-address` entry names the page's original `address` and, as its `path`, a folder of the files saved from its site, its HTML, stylesheets and pictures, each under the address it came from: `<host>/<path>`, over HTTPS. A file named `index.html` answers its folder's address too (`harbour-bakery.example.com/about/index.html` is `https://harbour-bakery.example.com/about/`), and a file's name is its address's last part as `encodeURIComponent` writes it, so a query is kept in it (`lake.jpg%3Fscale-down-to%3D512`). Each file is sent with the type its extension names. The harness (`tests/unit/helpers/import-harness-address.ts`) serves the folder from a local server through the app's own safeFetch, every name resolving as a public one, and reads the page through the app's fetch, which takes the stylesheets it links to, then downloads its pictures as the review does, wherever they are hosted. An address with no saved file answers 404, as a missing file does on the web: a page that isn't saved is refused as Import refuses it, and a picture that isn't saved is counted in `missingPictures`. No read reaches a real address.
+
+Use hosts that resolve on the public web (`example.com` and its subdomains, or the site's own), never `.example`, `.test` or `.local`: the app refuses those as names of this computer or a private network, as it should. Two pages of one site are two entries naming the same folder. `saved-pages/harbour-bakery/` is a hand-made two-page site with a stylesheet that hides its phone layout on a large screen and pictures on a second host, one of them not saved. Importing a page by its address again adds it again (#5617), which each entry records in `known`.
+
+Its fuzzer mutants are the page's HTML, changed in a copy of the folder and read by the same address.
+
 ## Connected sources
 
 A connected source (a feed, Ghost, WordPress, Notion, a CMS) is tested from its recorded replies (`replays` in the manifest, #5606). Each set is a folder, `<adapter>/<set>/`, that a local replay serves (`tests/unit/helpers/import-replay.ts`), and the app's own sync reads it through the adapter, its paging and its checks, its pictures included, so no test calls a live service. The harness (`tests/unit/helpers/import-harness-replay.ts`) syncs it into a new project and checks:

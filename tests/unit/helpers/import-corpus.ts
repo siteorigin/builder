@@ -34,10 +34,15 @@ interface CorpusFileAt {
   suite?: string;
   /** Its path in its suite's repository (a file, or a folder for a folder's reader), or from this repository's root. */
   path: string;
+  /** For a page read by its address (`web-address`), that address: `path` is then the folder of its site's saved files. */
+  address?: string;
   sha256?: string;
 }
 
-/** A file of posts and pages, imported whole through a project session. */
+/**
+ * A file of posts and pages, imported whole through a project session. For `web-address`, `path` is a folder of the
+ * files saved from a site, each under the address it came from, and `address` the page imported from it (#5608).
+ */
 export interface PostsFile extends CorpusFileAt {
   reader: CorpusReader;
   /** A known bug the file shows, by its issue number, which the harness checks is still there. */

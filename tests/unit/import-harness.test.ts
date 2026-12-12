@@ -1,6 +1,6 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
@@ -24,6 +24,7 @@ import {
   today
 } from './helpers/import-harness';
 import { readWhole } from './helpers/import-harness-files';
+import { readSavedPage, savedAddresses, savedFile } from './helpers/import-harness-address';
 import { checkWebflowCsv, webflowCsvFields } from './helpers/import-harness-sources';
 import { checkWebflowPaste } from './helpers/import-harness-paste';
 import { WEBFLOW_TOO_LARGE } from '@engine/webflow-paste';
@@ -385,5 +386,87 @@ describe('the import harness’s check 7', () => {
     await expect(importAndCheck('file', EXPORT, {}, ['leak-check@example.com'])).resolves.toMatchObject({
       summary: { posts: 3, pages: 1 }
     });
+  });
+});
+
+describe('pages read by their address (#5608)', () => {
+  const SITE = 'tests/import-corpus/saved-pages/harbour-bakery';
+  const HOME = 'https://harbour-bakery.example.com/';
+  const ABOUT = 'https://harbour-bakery.example.com/about/';
+  const STYLESHEET = '1 stylesheet: the page takes the theme’s design, so the old site’s styles don’t come with it.';
+
+  /** The page at `address` in the site saved in `folder`, read as Import reads it, and planned as its review plans it. */
+  async function planned(folder: string, address: string) {
+    const source = await readSavedPage(folder, address, readerPages(caseProject()));
+    return { page: JSON.stringify(source.pages), plan: planPostImport(caseProject(), source, today) };
+  }
+
+  it('names each saved file by the address it came from', () => {
+    expect(savedAddresses('studionine.com/work/index.html')).toEqual({
+      addresses: ['https://studionine.com/work/index.html', 'https://studionine.com/work/'],
+      type: 'text/html; charset=utf-8'
+    });
+    // A query kept in the name, encoded as encodeURIComponent writes it: the very address a srcset names.
+    expect(savedAddresses('framerusercontent.com/images/lake.jpg%3Fscale-down-to%3D512')).toEqual({
+      addresses: ['https://framerusercontent.com/images/lake.jpg?scale-down-to=512'],
+      type: 'image/jpeg'
+    });
+    expect(() => savedAddresses('index.html')).toThrow(/<host>\/<path>/);
+    expect(savedFile(SITE, ABOUT)).toMatch(/harbour-bakery\.example\.com[\\/]about[\\/]index\.html$/);
+  });
+
+  it(
+    'imports each page of a saved site through the app’s fetch, stylesheets and picture downloads, with every check',
+    { timeout: 60_000 },
+    async () => {
+      // Importing a page by its address again adds it again (#5617): the harness checks it still does.
+      const known = { reimportDuplicates: 5617 };
+      // The home page's sign isn't saved: it answers 404, as on the web, and the review counts it missing.
+      expect(await importAndCheck('web-address', SITE, known, [], HOME)).toEqual({
+        summary: { posts: 0, pages: 1, pictures: 1, missingPictures: 1, skipped: [STYLESHEET] }
+      });
+      expect(await importAndCheck('web-address', SITE, known, [], ABOUT)).toEqual({
+        summary: { posts: 0, pages: 1, pictures: 1, missingPictures: 0, skipped: [STYLESHEET] }
+      });
+    }
+  );
+
+  it(
+    'reads the copy of the design its stylesheet shows a large screen, and every copy when the stylesheet is missing',
+    { timeout: 30_000 },
+    async () => {
+      const shown = await planned(SITE, HOME);
+      expect(shown.page).toContain('baked before dawn');
+      expect(shown.page).not.toContain('on your phone');
+      expect(shown.plan.media.map((m) => basename(m.path ?? ''))).toEqual(['loaves.jpg']);
+      // The picture on the second host that isn't saved, left out because the download failed.
+      expect(shown.plan.missing).toEqual([
+        expect.objectContaining({
+          ref: 'https://media.harbourcdn.example.com/images/old-sign.jpg',
+          problem: 'it could not be downloaded: media.harbourcdn.example.com answered 404',
+          downloadFailed: true
+        })
+      ]);
+
+      const dir = mkdtempSync(join(tmpdir(), 'so-harness-address-'));
+      try {
+        cpSync(SITE, dir, { recursive: true });
+        rmSync(join(dir, 'harbour-bakery.example.com', 'css', 'site.css'));
+        const unstyled = await planned(dir, HOME);
+        // Without it, nothing can be hidden: the phone's copy comes too, with its picture.
+        expect(unstyled.page).toContain('baked before dawn');
+        expect(unstyled.page).toContain('on your phone');
+        expect(unstyled.plan.media.map((m) => basename(m.path ?? '')).sort()).toEqual(['loaves.jpg', 'phone-banner.png']);
+        expect(unstyled.plan.missing).toHaveLength(1);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  );
+
+  it('refuses an address with no saved page as Import refuses a page that isn’t there', async () => {
+    const gone = readSavedPage(SITE, 'https://harbour-bakery.example.com/gone/', readerPages(caseProject()));
+    await expect(gone).rejects.toThrow(/answered with an error \(HTTP 404\), so there is no page to import/);
+    expect(isRefusal(await gone.catch((e: unknown) => e))).toBe(true);
   });
 });

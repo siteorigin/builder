@@ -35,6 +35,7 @@ import { ProjectSession } from '../../../src/main/project/session';
 import { readWordPress } from '../../../src/main/posts-import/wxr';
 import { readMarkdownFolder } from '../../../src/main/posts-import/folder';
 import { readWebPage } from '../../../src/main/posts-import/web-page';
+import { readSavedPage } from './import-harness-address';
 import {
   knownPosts,
   planCheckFailures,
@@ -49,10 +50,11 @@ import type { ParsedSource } from '../../../src/main/posts-import/source';
 
 /**
  * The readers the harness drives, by the kind of file a corpus entry names: a WordPress export, a folder of Markdown
- * posts, a saved web page read as if fetched from `PAGE_URL`, or a file given to Import as a whole (a database dump or
- * a backup), told apart as Import tells it and read by the reader Import picks for it.
+ * posts, a saved web page read as if fetched from `PAGE_URL`, a page read by its address from a folder of the files
+ * saved from its site (`web-address`, #5608: import-harness-address.ts), or a file given to Import as a whole (a
+ * database dump or a backup), told apart as Import tells it and read by the reader Import picks for it.
  */
-export type CorpusReader = 'wxr' | 'markdown-folder' | 'web-page' | 'file';
+export type CorpusReader = 'wxr' | 'markdown-folder' | 'web-page' | 'web-address' | 'file';
 
 /** Where a saved web page is read as having come from. */
 export const PAGE_URL = 'https://corpus.example/notes/page/';
@@ -123,7 +125,7 @@ export const READ_LIMIT_MS = 60_000;
 /** A fixed day to plan on, so whether a post counts as scheduled doesn't change from one run to the next. */
 export const today = '2026-12-11';
 
-async function read(reader: CorpusReader, file: string, state: ProjectState): Promise<ParsedSource> {
+async function read(reader: CorpusReader, file: string, state: ProjectState, address?: string): Promise<ParsedSource> {
   switch (reader) {
     case 'wxr':
       return readWordPress(file, readerPages(state), undefined, knownPosts(state), true);
@@ -131,6 +133,9 @@ async function read(reader: CorpusReader, file: string, state: ProjectState): Pr
       return readMarkdownFolder(file, readerPages(state), undefined, undefined, knownPosts(state));
     case 'web-page':
       return readWebPage(readFileSync(file, 'utf8'), PAGE_URL, readerPages(state));
+    case 'web-address':
+      if (!address) throw new HarnessFailure(`${file} is read by its address, and none was given.`);
+      return readSavedPage(file, address, readerPages(state));
     case 'file': {
       // Imported when asked for: the files harness imports this one for its checks. Its failing to load is the harness's.
       const { readWhole } = await import('./import-harness-files').catch((e: unknown) => {
@@ -171,12 +176,13 @@ function summarize(plan: PostImportPlan): ImportSummary {
 async function readAndPlan(
   reader: CorpusReader,
   file: string,
-  state: ProjectState
+  state: ProjectState,
+  address?: string
 ): Promise<{ refused: string } | { plan: PostImportPlan }> {
   const started = performance.now();
   let source: ParsedSource;
   try {
-    source = await read(reader, file, state);
+    source = await read(reader, file, state, address);
   } catch (e) {
     // Check 1.
     if (!isRefusal(e)) throw e;
@@ -221,19 +227,21 @@ export async function importAndCheck(
   reader: CorpusReader,
   file: string,
   /**
-   * A known bug that breaks check 4 for this file: importing it again adds its posts again (#5559). The harness then
-   * checks that it still does, so the fix is noticed, and runs the other checks as usual.
+   * A known bug that breaks check 4 for this file: importing it again adds its posts or pages again (#5559). The
+   * harness then checks that it still does, so the fix is noticed, and runs the other checks as usual.
    */
   known: { reimportDuplicates?: number } = {},
   /** The secrets planted in the file, which must not reach the project (check 7). */
-  planted: readonly string[] = []
+  planted: readonly string[] = [],
+  /** For a page read by its address (`web-address`), that address: `file` is the folder of its site's saved files. */
+  address?: string
 ): Promise<ImportOutcome> {
   const around = statSync(file).isDirectory() ? file : dirname(file);
   const beside = listing(around);
   const dir = mkdtempSync(join(tmpdir(), 'so-import-corpus-'));
   const s = await ProjectSession.create(dir, createStarterState('business', 'Corpus', false));
   try {
-    const first = await readAndPlan(reader, file, s.state);
+    const first = await readAndPlan(reader, file, s.state, address);
     // Check 6.
     expect(listing(around), `files in or beside ${file} after reading it`).toEqual(beside);
     if ('refused' in first) return { refused: first.refused };
@@ -257,13 +265,15 @@ export async function importAndCheck(
     expect(blocking, `diagnostics the import of ${file} added`).toEqual([]);
 
     // Check 4: the same file again, skipping what is here, changes nothing.
-    const again = await readAndPlan(reader, file, s.state);
+    const again = await readAndPlan(reader, file, s.state, address);
     if ('refused' in again) throw new Error(`${file} was read once and refused the second time: ${again.refused}`);
     if (known.reimportDuplicates) {
-      const twice = selectPlan(again.plan, 'skip').posts.filter((p) => !p.existing);
-      expect(twice.length, `posts ${file} still imports a second time (#${known.reimportDuplicates}): update its manifest`).toBeGreaterThan(
-        0
-      );
+      const skipping = selectPlan(again.plan, 'skip');
+      const twice = [...skipping.posts, ...skipping.pages].filter((p) => !p.existing);
+      expect(
+        twice.length,
+        `posts and pages ${file} still imports a second time (#${known.reimportDuplicates}): update its manifest`
+      ).toBeGreaterThan(0);
       expect((await s.undo()).ok).toBe(true);
       expect(s.state, `the project after undoing the import of ${file}`).toEqual(before);
       expect((await s.redo()).ok).toBe(true);
@@ -349,8 +359,9 @@ export async function checkRead(
   return { ok: true };
 }
 
-/** Read `file` with the corpus reader `reader`, in memory, with checks 1 to 3 (checkRead). */
-export const checkFile = (reader: CorpusReader, file: string, label: string) => checkRead((state) => read(reader, file, state), label);
+/** Read `file` with the corpus reader `reader` (by `address`, for `web-address`), in memory, with checks 1 to 3 (checkRead). */
+export const checkFile = (reader: CorpusReader, file: string, label: string, address?: string) =>
+  checkRead((state) => read(reader, file, state, address), label);
 
 /**
  * Read one small case (`text`, as a file of kind `reader` would hold it), plan it and apply it in memory, with checks 1
