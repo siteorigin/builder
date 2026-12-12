@@ -345,6 +345,7 @@ const watchNetwork = (changed: () => void) => {
     window.removeEventListener('offline', changed);
   };
 };
+const ignoreNetwork = () => () => {};
 
 export function Chat() {
   const conversation = useStore((s) => s.conversation);
@@ -552,11 +553,11 @@ export function Chat() {
   const chatModel = settings ? chatModelFor(settings.ai, providers, conversation?.messages, picked) : null;
   /** This chat routes automatically (#3866): each request goes to the tier that suits it, so no one model is named. */
   const routed = !!chatModel?.routed;
-  const localEditor = useStore((s) => !isRemoteShell(s));
-  const [loaded] = useBundledModel(routed && localEditor);
+  const predictRecipient = useStore((s) => routed && !isRemoteShell(s));
+  const [loaded] = useBundledModel(predictRecipient);
   const offline = useSyncExternalStore(
-    watchNetwork,
-    () => navigator.onLine === false,
+    predictRecipient ? watchNetwork : ignoreNetwork,
+    () => predictRecipient && navigator.onLine === false,
     () => false
   );
   /** The paid model routing could send this chat's next message to, which a queued message holds for if it changes. */
@@ -1530,7 +1531,7 @@ export function Chat() {
     });
   // Estimate the first recipient of this draft. The actual turn records the model main chose at send time.
   const forecast =
-    routed && localEditor && configured && settings && conversation && !asking
+    predictRecipient && configured && settings && conversation && !asking
       ? automaticMeter(
           routeFacts(draftContext(messageMentions(draft)), {
             codeComponent: !askMode && !!component && !!settings.developerMode && !!codeDesign(st, component.id),
@@ -1543,12 +1544,11 @@ export function Chat() {
           offline
         )
       : null;
-  const meterOn =
-    routed && localEditor
-      ? forecast
-      : configured && settings && conversation
-        ? meterWindow(next, provider, settings.ai.local, reportedWindow)
-        : null;
+  const meterOn = predictRecipient
+    ? forecast
+    : configured && settings && conversation
+      ? meterWindow(next, provider, settings.ai.local, reportedWindow)
+      : null;
   const meterUsed = meterOn
     ? estimatedContext({
         window: meterOn,

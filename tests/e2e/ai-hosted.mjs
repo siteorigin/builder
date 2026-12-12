@@ -64,13 +64,61 @@ try {
   assert.equal(answer.tool_call_id, 'instructions');
   assert.match(answer.content, /Published content only/);
   assert.deepEqual(await snapshot(), initial);
+
+  step('a whole-site run opens the section catalogue, adds a page, checks the shared header and undoes both changes');
+  await win.getByRole('button', { name: /^What your next message does: Ask/ }).click();
+  await win.getByRole('menuitemradio', { name: /^Edit/ }).click();
+  await win.locator('.composer .scope-chip').click();
+  await win.getByRole('menuitemradio', { name: /^Whole site/ }).click();
+  server.script(
+    toolCallReply('request_tools', { groups: ['section_details'] }, { id: 'catalogue' }),
+    toolCallReply(
+      'upsert_page_with_sections',
+      {
+        slug: 'services',
+        title: 'Services',
+        addToHeaderNav: true,
+        sections: [
+          { componentId: 'intro.page', props: { heading: 'What we do', lead: 'Space planning and interior design.' } },
+          { componentId: 'cta.banner', props: { heading: 'Ready to talk?', primaryLabel: 'Call us', primaryLink: '/contact/' } }
+        ]
+      },
+      { id: 'page' }
+    ),
+    textReply('I added Services and linked it from the header.')
+  );
+  const added = await send('Add a Services page with a link in the header. Check it on phone and desktop.');
+  assert.equal(added.status, 'completed', added.summary);
+  assert.equal(added.canUndo, true);
+  assert.equal(requests().length, 8);
+  const fields = (body) => body.tools.find((t) => t.function.name === 'upsert_page_with_sections').function.parameters.properties;
+  // Only the compact local set needs page_options. The hosted set has menu links from the start.
+  assert.ok(Object.hasOwn(fields(requests()[5]), 'addToHeaderNav'));
+  assert.ok(Object.hasOwn(fields(requests()[6]), 'addToHeaderNav'));
+  const catalogue = requests()[6].messages.at(-1);
+  assert.equal(catalogue.tool_call_id, 'catalogue');
+  assert.equal(JSON.parse(catalogue.content).ok, true, catalogue.content);
+  assert.ok(JSON.stringify(fields(requests()[6]).sections).length > JSON.stringify(fields(requests()[5]).sections).length);
+  const updated = await snapshot();
+  assert.equal(updated.site.pageOrder.length, initial.site.pageOrder.length + 1);
+  for (const id of updated.site.pageOrder)
+    for (const width of ['phone', 'desktop'])
+      assert.ok(
+        added.checks.some((c) => c.status === 'pass' && c.text.includes(`${width} width on ${updated.pages[id].title}`)),
+        JSON.stringify(added.checks)
+      );
+  assert.ok(!added.checks.some((c) => c.status === 'unverified'));
+  await win.screenshot({ path: join(SHOTS, 'hosted-pages.png') });
+  await win.locator('.msg-ai').last().getByRole('button', { name: 'Undo all', exact: true }).click();
+  await eventually(async () => assert.deepEqual(await snapshot(), initial));
+
   assert.equal(server.requests.filter((r) => r.url === '/v1/sessions').length, 1);
   for (const body of requests()) {
     assert.equal(body.model, 'siteorigin-qwen4-35b-a3b');
     assert.equal(body.max_tokens, 131072);
   }
   assert.deepEqual(errors, []);
-  console.log('Hosted edit, undo, read-only export help and session reuse passed.');
+  console.log('Hosted edits, shared navigation checks, undo, read-only export help and session reuse passed.');
 } catch (error) {
   for (const { url, body } of server.requests)
     console.log(

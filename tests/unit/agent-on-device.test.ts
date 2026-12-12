@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,8 +8,8 @@ import { deviceCapabilities, type DeviceInput, type LoadedStudent } from '@agent
 import { Orchestrator } from '@agent/orchestrator';
 import { offeredTiers } from '@agent/routing';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
-import type { AiEvent } from '@shared/api';
-import { studentModel } from '@shared/ai-students';
+import type { AiEvent, ChatContext } from '@shared/api';
+import { studentModel, type LocalStudent } from '@shared/ai-students';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import type { InstanceNode } from '@shared/types';
 import { ProjectSession } from '../../src/main/project/session';
@@ -188,30 +188,27 @@ describe('Builder’s own model loader', () => {
     expect((await run(open(device))).at(-1)).toMatchObject({ type: 'error' });
   });
 
-  it.each(['local-0.8b', 'local-2b'] as const)('routes an offline selection edit through %s and undoes it as one step', async (student) => {
+  const students = ['local-0.8b', 'local-2b'] as const;
+  async function offlineEditor(student: LocalStudent) {
     const dir = mkdtempSync(join(tmpdir(), 'so-device-'));
-    try {
-      const session = await ProjectSession.create(dir, createStarterState('business', 'Test', false));
-      const id = session.state.site.homePageId;
-      const hero = () =>
-        Object.values(session.state.pages[id].nodes).find(
-          (n): n is InstanceNode => n.kind === 'instance' && typeof n.props.heading === 'string'
-        )!;
-      const original = hero().props.heading;
-      const device = new DeviceModels();
-      const bodies: DeviceInput[] = [];
-      const title = 'Rooms with character';
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const session = await ProjectSession.create(dir, createStarterState('business', 'Test', false));
+    const id = session.state.site.homePageId;
+    const device = new DeviceModels();
+    const bodies: DeviceInput[] = [];
+    const send = async (text: string, context: Partial<ChatContext>, calls: Array<{ id: string; name: string; args: object }>) => {
       device.attach({
         target: student,
-        windowTokens: 16_384,
+        windowTokens: student === 'local-0.8b' ? 12_288 : 16_384,
         async *generate(body) {
+          const action = calls[bodies.length];
           bodies.push(body);
-          if (bodies.length === 1)
+          if (action)
             yield {
               type: 'done',
               stopReason: 'tool_use',
               text: '',
-              toolCalls: [{ id: 'text', name: 'set_selected_text', arguments: JSON.stringify({ field: 'heading', text: title }) }]
+              toolCalls: [{ id: action.id, name: action.name, arguments: JSON.stringify(action.args) }]
             };
           else yield { ...reply, toolCalls: [] };
         }
@@ -240,15 +237,8 @@ describe('Builder’s own model loader', () => {
         }
       });
       const sent = await orch.send(
-        'Set the heading to “Rooms with character”.',
-        {
-          pageId: id,
-          pageTitle: 'Home',
-          viewport: 1280,
-          scope: 'selection',
-          selectionLabel: 'Hero',
-          selection: { owner: { kind: 'page', id }, nodeId: hero().id, instancePath: [] }
-        },
+        text,
+        { pageId: id, pageTitle: 'Home', viewport: 1280, scope: 'site', selectionLabel: null, selection: null, ...context },
         undefined,
         { provider: 'siteorigin', model: SITEORIGIN_AI_MODEL.id, routed: true }
       );
@@ -258,17 +248,64 @@ describe('Builder’s own model loader', () => {
       expect(turn).toMatchObject({
         message: { result: { status: 'completed' }, model: { provider: 'local', id: studentModel(student), tier: 'local' } }
       });
-      expect(bodies).toHaveLength(2);
-      const names = bodies[0].tools.map((t) => t.function.name);
-      expect(names).toContain('set_selected_text');
-      expect(names).not.toContain('apply_operations');
       expect(describer).not.toHaveBeenCalled();
-      expect(bodies[1].messages.at(-1)).toMatchObject({ role: 'tool', name: 'set_selected_text', tool_call_id: 'text' });
-      expect(hero().props.heading).toBe(title);
-      expect((await orch.undoTurn(sent.runId!)).ok).toBe(true);
-      expect(hero().props.heading).toBe(original);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+      return { bodies, undo: () => orch.undoTurn(sent.runId!) };
+    };
+    return { session, id, send };
+  }
+
+  it.each(students)('routes an offline selection edit through %s and undoes it as one step', async (student) => {
+    const { session, id, send } = await offlineEditor(student);
+    const hero = () =>
+      Object.values(session.state.pages[id].nodes).find(
+        (n): n is InstanceNode => n.kind === 'instance' && typeof n.props.heading === 'string'
+      )!;
+    const original = hero().props.heading;
+    const title = 'Rooms with character';
+    const { bodies, undo } = await send(
+      'Set the heading to “Rooms with character”.',
+      { scope: 'selection', selectionLabel: 'Hero', selection: { owner: { kind: 'page', id }, nodeId: hero().id, instancePath: [] } },
+      [{ id: 'text', name: 'set_selected_text', args: { field: 'heading', text: title } }]
+    );
+    expect(bodies).toHaveLength(2);
+    const names = bodies[0].tools.map((t) => t.function.name);
+    expect(names).toContain('set_selected_text');
+    expect(names).not.toContain('apply_operations');
+    expect(bodies[1].messages.at(-1)).toMatchObject({ role: 'tool', name: 'set_selected_text', tool_call_id: 'text' });
+    expect(hero().props.heading).toBe(title);
+    expect((await undo()).ok).toBe(true);
+    expect(hero().props.heading).toBe(original);
+  });
+
+  it.each(students)('adds a page and a menu link offline through %s within its device allocation', async (student) => {
+    const { session, send } = await offlineEditor(student);
+    const before = structuredClone(session.state);
+    const { bodies, undo } = await send('Add Services and link it from the header.', { scope: 'site' }, [
+      { id: 'more', name: 'request_tools', args: { groups: ['page_options'] } },
+      {
+        id: 'page',
+        name: 'upsert_page_with_sections',
+        args: {
+          slug: 'services',
+          title: 'Services',
+          addToHeaderNav: true,
+          sections: [
+            { componentId: 'intro.page', props: { heading: 'What we do', lead: 'Space planning and interior design.' } },
+            { componentId: 'cta.banner', props: { heading: 'Ready to talk?', primaryLabel: 'Call us', primaryLink: '/contact/' } }
+          ]
+        }
+      }
+    ]);
+    expect(bodies).toHaveLength(3);
+    const pageTool = (body: DeviceInput) => body.tools.find((t) => t.function.name === 'upsert_page_with_sections')!.function.parameters;
+    expect(pageTool(bodies[0])).not.toHaveProperty('properties.addToHeaderNav');
+    expect(pageTool(bodies[1])).toHaveProperty('properties.addToHeaderNav');
+    expect(bodies[1].messages.at(-1)).toMatchObject({ role: 'tool', name: 'request_tools', tool_call_id: 'more' });
+    expect(bodies[2].messages.at(-1)).toMatchObject({ role: 'tool', name: 'upsert_page_with_sections', tool_call_id: 'page' });
+    const page = Object.values(session.state.pages).find((p) => p.route === '/services/');
+    expect(page?.rootIds).toHaveLength(2);
+    expect(JSON.stringify(session.state.site.shell.header)).toContain(page!.id);
+    expect((await undo()).ok).toBe(true);
+    expect(session.state).toEqual(before);
   });
 });
