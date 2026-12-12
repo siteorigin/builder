@@ -2986,8 +2986,8 @@ export const INTERACTIONS: Interaction[] = [
   {
     id: 'components.create',
     area: 'components',
-    intent: 'Make a reusable component, blank or from a section on the page',
-    start: 'Blank site, a section or heading selected in Layers',
+    intent: 'Make a reusable component from a blank design, a section on the page or an AI description',
+    start: 'A section or heading selected in Layers, or the Create component command on Home',
     routes: [
       'item:Layers:Create component…',
       'item:context-menu:Create component…',
@@ -2997,8 +2997,8 @@ export const INTERACTIONS: Interaction[] = [
       'item:Insert:Create component'
     ],
     outcome:
-      'A blank component is made without Developer mode and opens its design, one Undo taking it back; a Section holding content becomes a component from its Layers row and a copy shows that content',
-    scenario: 'Blank starter · none',
+      'A blank component opens for design without Developer mode and one Undo removes it. A section made into a component from Layers retains its content when copied. Build with AI can create and place a component with an editable heading and a slot. One Undo removes both the component and its placement.',
+    scenario: 'Blank starter without a model, Business starter with scripted on-device responses',
     proof: [
       {
         test: 'tests/e2e/component-library.mjs',
@@ -3011,6 +3011,11 @@ export const INTERACTIONS: Interaction[] = [
         step: 'a Section holding content becomes a component from its Layers row, and a copy shows that content (#173)'
       },
       { test: 'tests/e2e/component-library.mjs', kind: 'e2e', step: 'a single heading becomes a component from its Layers row' },
+      {
+        test: 'tests/e2e/ai-device-component.mjs',
+        kind: 'e2e',
+        step: 'build with AI, add a slot, then verify the new component and undo'
+      },
       { test: 'tests/unit/create-component.test.ts', kind: 'unit' },
       { test: 'tests/unit/new-component.test.ts', kind: 'unit' }
     ],
