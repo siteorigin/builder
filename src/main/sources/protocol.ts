@@ -210,14 +210,16 @@ export interface CutText {
 
 /**
  * What one block of a record's text costs an entry's limits, whatever shape a converter gave it: its characters and the
- * blocks it makes. Never less than the entry will count: a string is a block a line, as the engine reads one, and a code
- * block's language is not text.
+ * blocks it makes. Never less than the entry will count, so a text that is cut always fits: a bare string is a block a
+ * line, with a character for each line break the entry may put between them (a blank one costs only that), a number a
+ * block of its digits, and a code block's language is not text. A converter's bare strings may be cut a little early.
  */
 function blockCost(b: unknown): { chars: number; blocks: number } {
   if (typeof b === 'string') {
-    const lines = b.split(/\r?\n/).filter((l) => l.trim() !== '').length;
-    return { chars: b.length + lines, blocks: lines };
+    const lines = b.split(/\r?\n/);
+    return { chars: b.length + lines.length, blocks: lines.filter((l) => l.trim() !== '').length };
   }
+  if (typeof b === 'number' || typeof b === 'boolean') return { chars: String(b).length + 1, blocks: 1 };
   if (!b || typeof b !== 'object') return { chars: 0, blocks: 0 };
   const o = b as { type?: unknown; alt?: unknown; caption?: unknown };
   if (o.type === 'image') return { chars: String(o.alt ?? '').length + String(o.caption ?? '').length, blocks: 1 };

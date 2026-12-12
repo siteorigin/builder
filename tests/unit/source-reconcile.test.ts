@@ -505,6 +505,10 @@ describe('cutting a record’s text to what an entry holds (#5577)', () => {
     expect(fitRecordText([lines]).records[0].body).toEqual([]);
     expect(fitRecordText([strSpan]).records[0].body).toEqual([]);
     expect(fitRecordText([code]).cut).toBeUndefined();
+    const numbers = rec('7', { body: [Array(2001).fill(1)].flat() as never });
+    expect(fitRecordText([numbers]).records[0].body).toHaveLength(2000);
+    const fence = rec('8', { body: ['```', 'f'.repeat(149_980), ...Array(32).fill(''), 'y', '```'] as never });
+    expect(fitRecordText([fence]).cut).toEqual({ records: 1, first: [0] });
     expect(isCutText({ records: 4, first: [1, 2, 3] }, 4)).toBe(false);
     expect(out.cut).toEqual({ records: 1, first: [0] });
     expect(out.records[0].body).toEqual([]);
