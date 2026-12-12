@@ -557,11 +557,16 @@ export async function acquireFamily(
   if (ref.source === 'bundled') return bundledFamily(libraryDir(opts.resources), ref.id);
   const fetcher = opts.fetch ?? safeFetch;
   // One that can be stopped plans by itself, unless a preview has planned the family already: stopping it then stops
-  // only what it asked for, never a plan a preview waits for.
-  const plan =
-    opts.signal && !plans.has(ref.id)
-      ? await planFamily({ id: ref.id }, fetcher, opts.signal)
-      : await untilStopped(cachedPlan(ref.id, fetcher), opts.signal);
+  // only what it asked for, never a plan a preview waits for. The plan it made is kept as a preview's would be, so the
+  // family's next preview or Add reads the same release.
+  let plan: FamilyPlan;
+  if (opts.signal && !plans.has(ref.id)) {
+    plan = await planFamily({ id: ref.id }, fetcher, opts.signal);
+    if (!plans.has(ref.id)) {
+      plans.set(ref.id, Promise.resolve(plan));
+      if (plans.size > 64) plans.delete(plans.keys().next().value!);
+    }
+  } else plan = await untilStopped(cachedPlan(ref.id, fetcher), opts.signal);
   if (opts.signal?.aborted) throw new FontLibraryError('The download was stopped.');
   const files = await downloadFamily(plan, fetcher, opts.signal);
   return { family: plan.family, ...(plan.category ? { category: plan.category } : {}), files, ...(plan.note ? { note: plan.note } : {}) };

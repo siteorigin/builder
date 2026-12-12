@@ -5304,7 +5304,7 @@ async function runTool(
         const dependent = refersToNewPage(ops, res.error?.message ?? '');
         const hint = dependent
           ? 'Nothing in this batch was applied, including its page.create. A new page cannot be referred to in the batch that creates it: create the page alone, then fill it in your next step with the pageId and revision that call returns.'
-          : fontsourceHint(ops, host);
+          : fontsourceHint(ops, host, res.error);
         return applyFailure(res, hint);
       }
       // A component this batch made or changed that every placement would show the same way is said now, while the

@@ -555,6 +555,12 @@ export class AssetCoordinator {
             // A few at a time, as many as the media worker makes at once; what each did is told in the files' order.
             // Written only while the project is still open and this app's; the decoding and converting are done before.
             // A picture lands as soon as its own file is stored, its copies made after (#979).
+            // An AI run's family (#2284, #5569) writes nothing once that run is stopped or no longer holds the project.
+            const landing = library?.run;
+            const stopped = () => !!landing && (landing.signal.aborted || this.context.aiRunId() !== landing.id);
+            const held = () => {
+              if (stopped()) throw new Error('Canceled');
+            };
             const outcomes = await importAssetBatch(
               s.dir,
               picked.map((f) => {
@@ -570,13 +576,13 @@ export class AssetCoordinator {
                 };
               }),
               known,
-              this.writeFence(s),
+              this.writeFence(s, held),
               // A project closed or taken over meanwhile gets nothing more: the rest of the batch is not converted for nothing.
               // A font's missing file is put back only while its record still names that file.
               {
                 parallel: MEDIA_PARALLEL,
-                go: () => this.context.session === s && !this.peers.lifecycle.closing,
-                repair: (record) => this.restoreFence(s, record)
+                go: () => this.context.session === s && !this.peers.lifecycle.closing && !stopped(),
+                repair: (record) => this.restoreFence(s, record, held)
               }
             );
             const started = outcomes.findIndex((o) => !o);
@@ -1368,8 +1374,9 @@ export class AssetCoordinator {
    * A font's missing file is put back (restoreFontFile) only while the project is still this one, open and owned by
    * this app, and the font's record still names that file: one removed or relinked meanwhile is not written for.
    */
-  private restoreFence(s: ProjectSession, record: AssetRecord) {
+  private restoreFence(s: ProjectSession, record: AssetRecord, also?: () => void) {
     return this.writeFence(s, () => {
+      also?.();
       const now = s.state.assets.assets[record.id];
       if (now?.file !== record.file || now.hash !== record.hash)
         throw new Error(`${record.name.trim() || 'The font'} changed while its file was being put back. Look at it again in Assets.`);

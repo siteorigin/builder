@@ -1654,8 +1654,8 @@ describe('update_site_brand', () => {
     const fontLibrary = (session: ProjectSession, added: string[], kept: Record<string, string> = {}) => ({
       fontLibrary: () => ({
         fontsource: async () => ({ ok: false as const, message: 'This test never asks Fontsource.' }),
-        add: async (runId: string, { id }: LibraryFontRef) => {
-          added.push(id);
+        add: async (runId: string, { source, id }: LibraryFontRef) => {
+          added.push(source === 'bundled' ? id : `${source}:${id}`);
           const f = FONT_LIBRARY.find((x) => x.id === id)!;
           // Files the project already has under a name of the author's own: the importer adds nothing and answers with it.
           if (kept[id]) return { ok: true, family: kept[id], stack: projectFontStack(session.state, kept[id]), ops: [] };
@@ -1946,7 +1946,8 @@ describe('update_site_brand', () => {
       row('montserrat-alternates', 'Montserrat Alternates', 'sans-serif', false),
       row('montserrat-subrayada', 'Montserrat Subrayada', 'sans-serif', false),
       row('playfair-display', 'Playfair Display', 'serif'),
-      row('libre-baskerville', 'Libre Baskerville', 'serif', false),
+      // Listed under an ID that is not its name's slug: the family is added by the ID Fontsource lists.
+      row('baskerville-libre', 'Libre Baskerville', 'serif', false),
       row('poppins', 'Poppins', 'sans-serif', false),
       row('pacifico', 'Pacifico', 'handwriting', false),
       row('work-sans', 'Work Sans', 'sans-serif')
@@ -1963,70 +1964,76 @@ describe('update_site_brand', () => {
       kept?: Record<string, string>;
     };
     /** What the main process was asked: each look at Fontsource's list, and each family added, by source and ID. */
-    const asked = { lookups: 0, added: [] as string[], stopped: [] as boolean[] };
+    const asked = { factory: 0, lookups: 0, added: [] as string[], stopped: [] as boolean[] };
     const holder: { session?: ProjectSession; orch?: Orchestrator } = {};
     beforeEach(() => {
+      asked.factory = 0;
       asked.lookups = 0;
       asked.added = [];
       asked.stopped = [];
     });
     /** The main process's font library, as a run reaches it: each family's file lands as one of the run's own changes. */
     const withFontsource = (opts: Opts = {}) => ({
-      fontLibrary: () => ({
-        fontsource: async () => {
-          asked.lookups++;
-          return opts.offline ? { ok: false as const, message: OFFLINE } : { ok: true as const, families: LISTING };
-        },
-        add: async (runId: string, ref: LibraryFontRef, signal: AbortSignal) => {
-          const session = holder.session!;
-          asked.added.push(`${ref.source}:${ref.id}`);
-          if (opts.stopsAt === ref.id) {
-            // The author presses Stop while the files download: the download ends with the run.
-            queueMicrotask(() => holder.orch!.stop());
-            await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
-            asked.stopped.push(signal.aborted);
-            return { ok: false, message: 'Canceled' };
-          }
-          if (opts.fails?.[ref.id]) return { ok: false, message: opts.fails[ref.id] };
-          const shipped = ref.source === 'bundled' ? FONT_LIBRARY.find((x) => x.id === ref.id) : undefined;
-          const listed = ref.source === 'fontsource' ? LISTING.find((x) => x.id === ref.id) : undefined;
-          const family = shipped?.name ?? listed!.family;
-          if (opts.kept?.[ref.id])
-            return { ok: true, family: opts.kept[ref.id], stack: projectFontStack(session.state, opts.kept[ref.id]), ops: [] };
-          const category =
-            shipped?.category ?? (listed!.category === 'serif' ? 'serif' : listed!.category === 'sans-serif' ? 'sans-serif' : undefined);
-          const asset = {
-            id: `font_${ref.id.replace(/-/g, '_')}`,
-            name: family,
-            file: `static/assets/${ref.id}-latin-1a2b3c4d.woff2`,
-            mime: 'font/woff2',
-            bytes: 1000,
-            hash: `hash-${ref.id}`,
-            kind: 'font' as const,
-            createdAt: '2026-01-01T00:00:00.000Z',
-            font: { family, weight: '100 900', style: 'normal' as const, ...(category ? { category } : {}) },
-            fontSource: {
-              package: shipped?.package ?? `@fontsource${listed!.variable ? '-variable' : ''}/${ref.id}@5.2.0`,
-              license: 'OFL-1.1',
-              notice: NOTICE
+      fontLibrary: () => {
+        // Asked for by a run that may reach the font library at all.
+        asked.factory++;
+        return {
+          fontsource: async () => {
+            asked.lookups++;
+            return opts.offline ? { ok: false as const, message: OFFLINE } : { ok: true as const, families: LISTING };
+          },
+          add: async (runId: string, ref: LibraryFontRef, signal: AbortSignal) => {
+            const session = holder.session!;
+            asked.added.push(`${ref.source}:${ref.id}`);
+            if (opts.stopsAt === ref.id) {
+              // The author presses Stop while the files download: the download ends with the run.
+              queueMicrotask(() => holder.orch!.stop());
+              await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+              asked.stopped.push(signal.aborted);
+              // A download that answers once Stop was pressed lands nothing for the run either.
+              return { ok: true, family: 'Montserrat', stack: "'Montserrat', system-ui, sans-serif", ops: [] };
             }
-          };
-          const op: EditOperation = { type: 'asset.add', asset };
-          const r = await session.apply(
-            { operations: [op] },
-            { label: `Add ${family}`, source: 'ai', runId, history: false, fontLibrary: true }
-          );
-          return r.ok
-            ? {
-                ok: true,
-                family,
-                stack: projectFontStack(session.state, family),
-                ops: [op],
-                ...(listed && !listed.variable ? { note: `${family} arrived with weights 300 to 700.` } : {})
+            if (opts.fails?.[ref.id]) return { ok: false, message: opts.fails[ref.id] };
+            const shipped = ref.source === 'bundled' ? FONT_LIBRARY.find((x) => x.id === ref.id) : undefined;
+            const listed = ref.source === 'fontsource' ? LISTING.find((x) => x.id === ref.id) : undefined;
+            const family = shipped?.name ?? listed!.family;
+            if (opts.kept?.[ref.id])
+              return { ok: true, family: opts.kept[ref.id], stack: projectFontStack(session.state, opts.kept[ref.id]), ops: [] };
+            const category =
+              shipped?.category ?? (listed!.category === 'serif' ? 'serif' : listed!.category === 'sans-serif' ? 'sans-serif' : undefined);
+            const asset = {
+              id: `font_${ref.id.replace(/-/g, '_')}`,
+              name: family,
+              file: `static/assets/${ref.id}-latin-1a2b3c4d.woff2`,
+              mime: 'font/woff2',
+              bytes: 1000,
+              hash: `hash-${ref.id}`,
+              kind: 'font' as const,
+              createdAt: '2026-01-01T00:00:00.000Z',
+              font: { family, weight: '100 900', style: 'normal' as const, ...(category ? { category } : {}) },
+              fontSource: {
+                package: shipped?.package ?? `@fontsource${listed!.variable ? '-variable' : ''}/${ref.id}@5.2.0`,
+                license: 'OFL-1.1',
+                notice: NOTICE
               }
-            : { ok: false, message: r.error?.message };
-        }
-      })
+            };
+            const op: EditOperation = { type: 'asset.add', asset };
+            const r = await session.apply(
+              { operations: [op] },
+              { label: `Add ${family}`, source: 'ai', runId, history: false, fontLibrary: true }
+            );
+            return r.ok
+              ? {
+                  ok: true,
+                  family,
+                  stack: projectFontStack(session.state, family),
+                  ops: [op],
+                  ...(listed && !listed.variable ? { note: `${family} arrived with weights 300 to 700.` } : {})
+                }
+              : { ok: false, message: r.error?.message };
+          }
+        };
+      }
     });
     const brand = async (
       fields: Record<string, unknown>,
@@ -2058,7 +2065,7 @@ describe('update_site_brand', () => {
       const { session, adapter, result } = await brand({ headingFont: "  'montserrat' ", bodyFont: 'Libre   Baskerville' });
       // Fontsource's list is asked for once a call, and each family is added by the ID Fontsource lists it under.
       expect(asked.lookups).toBe(1);
-      expect(asked.added).toEqual(['fontsource:montserrat', 'fontsource:libre-baskerville']);
+      expect(asked.added).toEqual(['fontsource:montserrat', 'fontsource:baskerville-libre']);
       expect(result).toMatchObject({ ok: true, fontsAdded: ['Montserrat', 'Libre Baskerville'] });
       expect(session.state.tokens.overrides['font.display']).toBe("'Montserrat', system-ui, sans-serif");
       expect(session.state.tokens.overrides['font.body']).toBe("'Libre Baskerville', Georgia, 'Times New Roman', serif");
@@ -2109,7 +2116,8 @@ describe('update_site_brand', () => {
     });
 
     it('adds a family the app ships from its own copy, offline, without asking Fontsource', async () => {
-      const { session, result } = await brand({ headingFont: 'Work Sans' }, { offline: true });
+      // Spaces inside the quotes don't make it another family.
+      const { session, result } = await brand({ headingFont: '"  Work   Sans  "' }, { offline: true });
       expect(result).toMatchObject({ ok: true, fontsAdded: ['Work Sans'] });
       expect(asked).toMatchObject({ lookups: 0, added: ['bundled:work-sans'] });
       expect(session.state.tokens.overrides['font.display']).toBe("'Work Sans', system-ui, sans-serif");
@@ -2134,8 +2142,27 @@ describe('update_site_brand', () => {
       expect(session.state.tokens).toEqual(before.tokens);
     });
 
+    it('adds no family for a name it finds when the other font is unknown', async () => {
+      const { session, before, result } = await brand({ headingFont: 'Montserrat', bodyFont: 'Helvetica Now' });
+      expect(result.error.details.fields.map((f: { field: string }) => f.field)).toEqual(['bodyFont']);
+      expect(asked.added).toEqual([]);
+      expect(fontAssets(session.state)).toEqual([]);
+      expect(session.state.tokens).toEqual(before.tokens);
+    });
+
+    it('adds no font for a call the project would refuse for another reason', async () => {
+      const { session, before, result } = await brand({ headingFont: 'Montserrat', siteName: '   ' });
+      expect(result.error).toMatchObject({ code: 'VALIDATION_FAILED', recoverable: true });
+      expect(result.error.message).toContain('no font was added');
+      expect(asked.added).toEqual([]);
+      expect(fontAssets(session.state)).toEqual([]);
+      expect(session.state.site.name).toBe(before.site.name);
+    });
+
     it('says a font can’t be downloaded right now when Fontsource can’t be reached, which is not “no such font”', async () => {
       const { session, before, result } = await brand({ headingFont: 'Montserrat' }, { offline: true });
+      expect(result.error).toMatchObject({ code: 'VALIDATION_FAILED', recoverable: true });
+      expect(result.error.details.fields[0].field).toBe('headingFont');
       expect(result.error.details.fields[0].message).toMatch(
         /^"Montserrat" is not a font this site has, and it can't be downloaded from Fontsource right now \(Fontsource could not be reached\. Check your internet connection and try again\)\. Fonts the site has still work: /
       );
@@ -2217,6 +2244,8 @@ describe('update_site_brand', () => {
       const { session, before, result } = await brand({ headingFont: 'Montserrat' }, {}, how.prepare, how.context ?? {}, how.delegation);
       expect(result.error.message).toMatch(how.refusal);
       expect(asked).toMatchObject({ lookups: 0, added: [] });
+      // A question and a guest's request never even reach the font library.
+      if (how.context?.mode === 'ask' || how.delegation) expect(asked.factory).toBe(0);
       expect(fontAssets(session.state)).toEqual([]);
       expect(session.state.tokens).toEqual(before.tokens);
     });
@@ -2268,6 +2297,33 @@ describe('update_site_brand', () => {
       expect(calls).toMatchObject({ added: [], applied: 0 });
     });
 
+    it('applies nothing, and says why, when the project changes while Fontsource is asked about a name it lacks', async () => {
+      const { host, calls } = brandHost({});
+      host.fontsourceFamilies = async () => {
+        calls.revision++;
+        return { ok: true as const, families: LISTING };
+      };
+      const r = await runBrand({ headingFont: 'Montserat' }, host, 'b1');
+      expect(r).toMatchObject({ ok: false, content: { revision: 8, error: { code: 'STALE_REVISION' } } });
+    });
+
+    it('applies the call on the revision the fonts it added left', async () => {
+      const seen: number[] = [];
+      const { host, calls } = brandHost({});
+      host.addLibraryFont = async (ref: LibraryFontRef) => {
+        calls.added.push(ref);
+        const family = LISTING.find((f) => f.id === ref.id)!.family;
+        return { ok: true, family, stack: `'${family}', serif`, ops: [{ type: 'asset.add' } as EditOperation], revision: ++calls.revision };
+      };
+      host.apply = (async (_ops: EditOperation[], expected: number) => {
+        seen.push(expected);
+        return { ok: true, revision: ++calls.revision, results: [] };
+      }) as ToolHost['apply'];
+      const r = await runBrand({ headingFont: 'Montserrat', bodyFont: 'Libre Baskerville' }, host, 'b1');
+      expect(r).toMatchObject({ ok: true, content: { fontsAdded: ['Montserrat', 'Libre Baskerville'] } });
+      expect(seen).toEqual([9]);
+    });
+
     it('points a font style naming a Fontsource family to update_site_brand, asking Fontsource nothing', async () => {
       const holderRev: { at?: number } = {};
       const { session, adapter, run, orch } = await setup(
@@ -2293,6 +2349,32 @@ describe('update_site_brand', () => {
       expect(r.error.message).toContain('choose it by its exact name with update_site_brand (headingFont, bodyFont)');
       // Nothing is asked of Fontsource for a font style's choice.
       expect(asked).toMatchObject({ lookups: 0, added: [] });
+    });
+
+    it('says nothing of Fontsource for a batch refused for another reason', async () => {
+      const at: { revision?: number } = {};
+      const { session, adapter, run, orch } = await setup(
+        [
+          () => [
+            call('a1', 'apply_operations', {
+              expectedRevision: at.revision,
+              operations: [{ type: 'token.set', tokenId: 'color.brand', value: '#112233' }]
+            })
+          ],
+          () => finish()
+        ],
+        {},
+        'business',
+        undefined,
+        withFontsource()
+      );
+      holder.session = session;
+      holder.orch = orch;
+      at.revision = session.revision - 1;
+      await run('Darker brand');
+      const r = lastResult(adapter.requests[1]);
+      expect(r.error.code).toBe('STALE_REVISION');
+      expect(r.error.message).not.toContain('Fontsource');
     });
   });
 

@@ -118,12 +118,18 @@ describe('finding a Fontsource family by the name the assistant gives (#5569)', 
     expect(fontsourceFamilyNamed(families, 'Montserat')).toBeUndefined();
     expect(fontsourceFamilyNamed(families, 'Montserrat Alt')).toBeUndefined();
     expect(fontsourceFamilyNamed(families, "''")).toBeUndefined();
+    // A listed name with a run of spaces in it is the same name.
+    expect(fontsourceFamilyNamed([listed('Spaced   Out')], 'spaced out')?.family).toBe('Spaced   Out');
   });
 
   it('offers the names a few letters off first, then those holding the whole name, and never the name itself', () => {
     const names = families.map((f) => f.family);
     expect(closeFamilyNames(names, 'Montserat')).toEqual(['Montserrat']);
     expect(closeFamilyNames(names, 'Latto')).toEqual(['Lato']);
+    // Two letters swapped are one slip.
+    expect(closeFamilyNames(names, 'Ltao')).toEqual(['Lato']);
+    // A short name is a word of the names it is in, never a piece of another word.
+    expect(closeFamilyNames(['Anton SC', 'Dancing Script', 'Bad Script', 'Cormorant SC'], 'SC')).toEqual(['Anton SC', 'Cormorant SC']);
     expect(closeFamilyNames(names, 'Playfair')).toEqual(['Playfair Display', 'Playfair Display SC']);
     expect(closeFamilyNames(names, 'playfair display')).toEqual(['Playfair Display SC']);
     // The shorter name, holding less beside it, is the closer.
@@ -1273,16 +1279,22 @@ describe('adding a family from the font library to a project', () => {
   it('says why Fontsource’s list could not be had, and asks again once it can be (#5569)', async () => {
     const { c } = await openProject();
     const fonts = c.agentFontLibrary()!;
-    network.fetch = fakeFontsource({ 'https://api.fontsource.org/v1/fonts': 503 }).fetcher;
-    expect(await fonts.fontsource(new AbortController().signal)).toEqual({
-      ok: false,
-      message: 'Fontsource could not send fonts (error 503). Try again later.'
-    });
+    c.aiRunId = () => 'run_fonts';
+    const down = testMono({ 'https://api.fontsource.org/v1/fonts': 503 });
+    network.fetch = down.fetcher;
+    const failed = { ok: false, message: 'Fontsource could not send fonts (error 503). Try again later.' };
+    expect(await fonts.fontsource(new AbortController().signal)).toEqual(failed);
+    // An add asked meanwhile is refused as the list was, and asks nothing of the family's package.
+    expect(await fonts.add('run_fonts', { source: 'fontsource', id: 'test-mono' }, new AbortController().signal)).toEqual(failed);
+    expect(down.asked.map((a) => a.url)).toEqual(['https://api.fontsource.org/v1/fonts', 'https://api.fontsource.org/v1/fonts']);
     network.fetch = fakeFontsource({ 'https://api.fontsource.org/v1/fonts': listingWithTestMono }).fetcher;
     expect(await fonts.fontsource(new AbortController().signal)).toMatchObject({ ok: true });
   });
 
-  it('stops a Fontsource download when the run is stopped, and adds nothing (#5569)', async () => {
+  it.each([
+    ['while it plans the family', 'metadata.json'],
+    ['while a file downloads', '.woff2']
+  ])('stops a Fontsource download when the run is stopped %s, and adds nothing (#5569)', async (_when, holdAt) => {
     const { c } = await openProject();
     const s = c.session!;
     const fonts = c.agentFontLibrary()!;
@@ -1290,14 +1302,16 @@ describe('adding a family from the font library to a project', () => {
     c.aiBusy = () => true;
     expect(await s.beginRun('run_fonts')).toBeNull();
     const web = testMono({ 'https://api.fontsource.org/v1/fonts': listingWithTestMono });
-    /** The font files' requests, held until they are stopped. */
+    /** The requests held until they are stopped, and every request made. */
     const held: AbortSignal[] = [];
-    let downloading!: () => void;
-    const started = new Promise<void>((resolve) => (downloading = resolve));
+    const requested: string[] = [];
+    let reached!: () => void;
+    const started = new Promise<void>((resolve) => (reached = resolve));
     network.fetch = async (url, init) => {
-      if (!url.endsWith('.woff2')) return web.fetcher(url, init);
+      requested.push(url);
+      if (!url.endsWith(holdAt)) return web.fetcher(url, init);
       held.push(init!.signal!);
-      downloading();
+      reached();
       await new Promise<void>((resolve) => init!.signal!.addEventListener('abort', () => resolve(), { once: true }));
       return { ok: false, code: 'cancelled', message: 'Stopped.', host: new URL(url).hostname, redirected: false } as SafeFetchFailure;
     };
@@ -1305,12 +1319,40 @@ describe('adding a family from the font library to a project', () => {
     const before = s.revision;
     const adding = fonts.add('run_fonts', { source: 'fontsource', id: 'test-mono' }, stop.signal);
     await started;
+    const asked = requested.length;
     stop.abort();
     expect(await adding).toEqual({ ok: false, message: 'Canceled' });
     expect(held.length).toBeGreaterThan(0);
     expect(held.every((signal) => signal.aborted)).toBe(true);
+    // Nothing more is asked of Fontsource once the run stops.
+    expect(requested.length).toBe(asked);
     expect(s.revision).toBe(before);
     expect(Object.values(s.state.assets.assets).some((a) => a.font?.family === 'Test Mono')).toBe(false);
+  });
+
+  it('writes no file of a family whose run stopped before its import (#5569)', async () => {
+    const { c, dir } = await openProject();
+    const s = c.session!;
+    c.aiRunId = () => 'run_fonts';
+    const src = temp('font-files');
+    const face = jetbrains.faces.find((f) => f.style === 'normal')!;
+    const path = join(src, face.file);
+    writeFileSync(path, readFileSync(join(LIBRARY_DIR, 'jetbrains-mono', face.file)));
+    const fontFiles = () => readdirSync(dir, { recursive: true }).filter((f) => String(f).endsWith('.woff2'));
+    const before = fontFiles();
+    const assets = partOf<{ importAssets: (...args: unknown[]) => Promise<{ ok: boolean }> }>(c, 'assets');
+    const r = await assets.importAssets([path], 'font', undefined, {
+      session: s,
+      sources: new Map([
+        [path, { package: '@fontsource-variable/jetbrains-mono@5.3.0', license: 'OFL-1.1', notice: 'SIL Open Font License' }]
+      ]),
+      label: 'Add JetBrains Mono',
+      family: 'JetBrains Mono',
+      category: 'monospace',
+      run: { id: 'run_fonts', signal: AbortSignal.abort() }
+    });
+    expect(r.ok).toBe(false);
+    expect(fontFiles()).toEqual(before);
   });
 
   it('refuses a family the library does not ship', async () => {

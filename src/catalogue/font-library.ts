@@ -386,7 +386,8 @@ function editsBetween(a: string, b: string, cap: number): number {
 
 /**
  * Up to `count` of `names` close to a name no family has (#5569), closest first: a misspelling a few letters off
- * ("Montserat"), then names that hold the whole name ("Playfair" in "Playfair Display"). The name itself is none.
+ * ("Montserat"), then names that hold the whole name as words of their own ("Playfair" in "Playfair Display"), then,
+ * for a name of four letters or more, those that hold it inside a word. The name itself is none.
  */
 export function closeFamilyNames(names: readonly string[], name: string, count = 5): string[] {
   const q = familyNameKey(name);
@@ -400,8 +401,9 @@ export function closeFamilyNames(names: readonly string[], name: string, count =
     if (seen.has(key)) continue;
     seen.add(key);
     const edits = editsBetween(q, key, cap);
-    const score =
-      edits <= cap ? edits : key.startsWith(`${q} `) || key.includes(` ${q}`) || (q.length >= 4 && key.includes(q)) ? cap + 1 : Infinity;
+    // "SC" is a word of "Anton SC", not of "Dancing Script".
+    const words = ` ${key} `.includes(` ${q} `);
+    const score = edits <= cap ? edits : words ? cap + 1 : q.length >= 4 && key.includes(q) ? cap + 2 : Infinity;
     if (score !== Infinity) scored.push([n, score + key.length / 1000]);
   }
   return scored
