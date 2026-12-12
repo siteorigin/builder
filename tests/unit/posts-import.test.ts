@@ -6756,6 +6756,21 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
       ['https://example.com/w.jpg', false, false]
     ]);
   });
+
+  it('takes a HEIC photo or a TIFF image a post shows, which the library converts, and says it will be converted (#5603)', async () => {
+    const dir = mdFolder({
+      'one.md': post('title: One\ndate: 2020-01-01', '![p](packet.heic)\n\n![s](scan.TIF)\n\n![b](bed.jpg)\n\n![q](./packet.heic)'),
+      'packet.heic': 'heic',
+      'scan.TIF': 'tiff',
+      'bed.jpg': 'jpg'
+    });
+    const plan = planPostImport(site(), await readMarkdownFolder(dir, {}));
+    expect(plan.posts[0].notes).toEqual([]);
+    expect(plan.missing).toEqual([]);
+    const preview = postImportPreview('r', plan);
+    // The photo shown twice is one picture, and one copy.
+    expect([preview.pictures, preview.converted]).toEqual([3, 2]);
+  });
 });
 
 describe('featured pictures’ descriptions and gallery captions (#2229)', () => {
