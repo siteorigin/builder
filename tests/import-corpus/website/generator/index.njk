@@ -1,0 +1,12 @@
+---
+layout: base.njk
+permalink: /
+---
+<section class="intro">
+  <h1>Hillside Notes</h1>
+  <p>Notes from a community garden: what we grow, what goes wrong, and who comes to help.</p>
+</section>
+<h2>Latest notes</h2>
+{%- set posts = collections.posts | head(5) %}
+{% include "post-list.njk" %}
+<p><a href="/notes/">All the notes</a></p>

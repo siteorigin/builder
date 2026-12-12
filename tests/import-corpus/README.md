@@ -31,9 +31,13 @@ A page published on the web is read the way **Import a page by its address** rea
 
 An address that layout can't hold is named in the folder's `addresses.json`, by the whole address: a page with no extension (`https://site.framer.app/about`, answered by `site.framer.app/about.html`) beside the files under `about/`, an `http://` original, a query with a slash in it, or a picture whose server sends a type its name doesn't say. Each is answered by a file in the folder, `{ "file": "<path in the folder>", "type": "<its type, when its extension doesn't say>" }`, or redirects, `{ "redirect": "<address>", "status": 301 }`; a file it names (a file, never a link) answers only the addresses that name it, and a redirect is sent as written, with a status safeFetch follows. The fuzzer follows a seed's redirects to the page it replaces.
 
-Hosts need only pass the app's address policy, since the harness resolves every name itself: `example.com` and its subdomains, or the site's own, never `.example`, `.test` or `.local`, which the app refuses as names of this computer or a private network, as it should. Two pages of one site are two entries naming the same folder. `saved-pages/harbour-bakery/` is a hand-made two-page site with a stylesheet that hides its phone layout on a large screen and pictures on a second host, one of them not saved. Importing a page by its address again finds the page it brought (#5617), so each entry runs every check.
+Hosts need only pass the app's address policy, since the harness resolves every name itself: `example.com` and its subdomains, or the site's own, never `.example`, `.test` or `.local`, which the app refuses as names of this computer or a private network, as it should. Two pages of one site are two entries naming the same folder. `saved-pages/harbour-bakery/` is a hand-made two-page site with a stylesheet that hides its phone layout on a large screen and pictures on a second host, one of them not saved. `website/site/` is the reference content's website as a plain host serves it (`website/README.md`). Importing a page by its address again finds the page it brought (#5617), so each entry runs every check.
 
 Its fuzzer mutants are the page's HTML, changed in a copy of the folder and read by the same address.
+
+## A website's folder or ZIP file
+
+A plain website given to Import whole, its folder or a ZIP file of it, is read with the `file` reader, as a dump or a backup is: told apart as Import tells it, a ZIP file extracted first and known by its own path, as Import knows one, with what its extraction left out said first. `website/` holds the reference content's website, built by Eleventy (`website/README.md`), as a folder and as a ZIP file. In the fuzzer, a folder's mutants are one of its pages changed in a copy of the folder, and the site's files are also a ZIP seed (below).
 
 ## Connected sources
 
@@ -72,7 +76,7 @@ The manifest entry names the set's `path`, `adapter`, the source's `config` (eac
 
 ## Fuzzing
 
-`tests/unit/import-fuzz-slow.test.ts` imports every seed of the corpus again, changed by the seeded mutator in `tests/unit/helpers/import-mutator.ts`: cut short, bytes flipped or spliced in, re-encoded as Latin-1 or UTF-16, a stray BOM, nesting broken, a post or row repeated with its ID, a field oversized, elements nested thousands deep. Each whole file gets six mutants and each case of a suite one. It also builds a website's ZIP file, a WordPress export in a ZIP file, a Duplicator backup and DupArchive, an All-in-One WP Migration backup and a database dump, and imports a dozen mutants of each through `identifyImport` and the reader it picks (`tests/unit/helpers/import-harness-files.ts`), the ZIP files rebuilt with a damaged central directory, hostile or colliding names, links, high-ratio members or sizes that lie.
+`tests/unit/import-fuzz-slow.test.ts` imports every seed of the corpus again, changed by the seeded mutator in `tests/unit/helpers/import-mutator.ts`: cut short, bytes flipped or spliced in, re-encoded as Latin-1 or UTF-16, a stray BOM, nesting broken, a post or row repeated with its ID, a field oversized, elements nested thousands deep. Each whole file gets six mutants and each case of a suite one. It also builds a website's ZIP file (a small bakery's, and the reference website's from `website/`), a WordPress export in a ZIP file, a Duplicator backup and DupArchive, an All-in-One WP Migration backup and a database dump, and imports a dozen mutants of each through `identifyImport` and the reader it picks (`tests/unit/helpers/import-harness-files.ts`), the ZIP files rebuilt with a damaged central directory, hostile or colliding names, links, high-ratio members or sizes that lie.
 
 A mutant passes checks 1 to 3, and check 6 for a file given to Import whole: a refusal is fine when it says why. The run's seed is fixed (`IMPORT_FUZZ_SEED`, 5558), and each mutant's comes from it and the mutant's ID, so every run makes the same mutants. A failure names the mutant, its seed and mutation, keeps its input under `.tmp/import-fuzz/<seed>/<run>/`, and prints the command that runs it alone (`IMPORT_FUZZ_ONLY=<id>`). A reader that never returns stops the run without a failure to report: `reading.txt` in that folder names the mutant it was reading and the same command.
 
@@ -85,6 +89,7 @@ Where no published suite covers a platform, its seed is made by hand from the re
 Each platform's seed is in a folder of its own, with a README on how it was made and what the platform couldn't hold:
 
 - `squarespace/`: Squarespace's WordPress export.
+- `website/`: a plain static site built by Eleventy, as a folder, as a ZIP file, and as the files its host serves for four of its pages.
 - `wordpress/`: WordPress's export, a database dump and an All-in-One WP Migration backup of one site, with planted secrets that `import-corpus-scrub.test.ts` keeps from being committed anywhere else and the corpus test keeps from reaching an imported project. A file given to Import as a whole, a dump or a backup, is read with the `file` reader, which tells it apart as Import does.
 
 ## Suites and their licenses

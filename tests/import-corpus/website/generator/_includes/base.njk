@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% if title %}{{ title }} | {% endif %}Hillside Notes</title>
+  <meta name="description" content="{{ description or 'Notes from a community garden' }}">
+  <link rel="stylesheet" href="/css/site.css">
+  <link rel="alternate" type="application/atom+xml" href="/feed.xml" title="Hillside Notes">
+  <meta name="generator" content="{{ eleventy.generator }}">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the content</a>
+  <header class="site-header">
+    <a class="site-title" href="/"><img src="/notes/pictures/logo.svg" alt="" width="48" height="48"> Hillside Notes</a>
+    <nav aria-label="Site">
+      <ul>
+        <li><a href="/notes/"{% if page.url and page.url.startsWith('/notes/') %} aria-current="page"{% endif %}>Notes</a></li>
+        {%- for p in collections.topPages %}
+        <li><a href="{{ p.url }}"{% if page.url and page.url.startsWith(p.url) %} aria-current="page"{% endif %}>{{ p.data.title }}</a></li>
+        {%- endfor %}
+      </ul>
+    </nav>
+  </header>
+  <main id="main">
+{{ content | safe }}
+  </main>
+  <footer class="site-footer">
+    <p>Hillside Notes, the newsletter of a community garden. <a href="/feed.xml">Follow the notes</a>.</p>
+    <p>Built with <a href="https://www.11ty.dev/">Eleventy</a>.</p>
+  </footer>
+</body>
+</html>

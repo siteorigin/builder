@@ -52,7 +52,8 @@ import type { ParsedSource } from '../../../src/main/posts-import/source';
  * The readers the harness drives, by the kind of file a corpus entry names: a WordPress export, a folder of Markdown
  * posts, a saved web page read as if fetched from `PAGE_URL`, a page read by its address from a folder of the files
  * saved from its site (`web-address`, #5608: import-harness-address.ts), or a file given to Import as a whole (a
- * database dump or a backup), told apart as Import tells it and read by the reader Import picks for it.
+ * database dump, a backup, or a website's folder or ZIP file, #5596), told apart as Import tells it and read by the
+ * reader Import picks for it.
  */
 export type CorpusReader = 'wxr' | 'markdown-folder' | 'web-page' | 'web-address' | 'file';
 

@@ -1,0 +1,16 @@
+---
+layout: base.njk
+---
+{%- if trail.length %}
+<nav class="breadcrumbs" aria-label="Breadcrumbs">
+  <ol>{% for t in trail %}<li><a href="{{ t.url }}">{{ t.title }}</a></li>{% endfor %}<li aria-current="page">{{ title }}</li></ol>
+</nav>
+{%- endif %}
+<h1>{{ title }}</h1>
+{{ content | safe }}
+{%- if children.length %}
+<nav class="subpages" aria-label="In this section">
+  <h2>In this section</h2>
+  <ul>{% for c in children %}<li><a href="{{ c.url }}">{{ c.title }}</a></li>{% endfor %}</ul>
+</nav>
+{%- endif %}

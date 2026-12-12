@@ -9,8 +9,8 @@
  * run makes the same mutants every time. A mutant that fails keeps its input in `.tmp/import-fuzz/<seed>/`, and the
  * failure names its ID, seed and mutation: `IMPORT_FUZZ_ONLY=<id>` runs that mutant alone.
  */
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, extname, join, relative, resolve } from 'node:path';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { basename, extname, join, relative, resolve, sep } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { corpusCases, corpusManifest, corpusPath, type CorpusFile } from './helpers/import-corpus';
 import { checkCase, checkFile } from './helpers/import-harness';
@@ -148,24 +148,32 @@ const formatOf = (path: string): MutantFormat =>
     '.sql': 'sql'
   })[extname(path).toLowerCase()] as MutantFormat | undefined) ?? 'binary';
 
-/** A copy of a Markdown folder with one of its posts mutated, read as the folder. */
-async function markdownMutant(t: Tally, file: CorpusFile, path: string, id: string, n: number): Promise<void> {
-  const posts = readdirSync(path, { recursive: true, withFileTypes: true })
-    .filter((d) => d.isFile() && /\.(?:md|markdown|mdx)$/i.test(d.name))
-    .map((d) => join(d.parentPath, d.name).slice(path.length + 1))
+/** The files under `dir` whose names match `pattern`, by their paths in it with forward slashes, in order. */
+const filesIn = (dir: string, pattern: RegExp) =>
+  readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((d) => d.isFile() && pattern.test(d.name))
+    .map((d) => relative(dir, join(d.parentPath, d.name)).split(sep).join('/'))
     .sort();
-  const post = posts[caseSeed(RUN, id) % posts.length]!;
+
+/**
+ * A copy of a folder with one of its files mutated, read as the folder: a Markdown folder's post, read for posts, or a
+ * website's page, given to Import whole (#5596).
+ */
+async function folderMutant(t: Tally, file: CorpusFile, path: string, id: string, n: number, site: boolean): Promise<void> {
+  const format: MutantFormat = site ? 'html' : 'markdown';
+  const files = filesIn(path, site ? /\.html?$/i : /\.(?:md|markdown|mdx)$/i);
+  const at = files[caseSeed(RUN, id) % files.length]!;
   await trial(
     t,
     id,
-    (rng) => mutate(readFileSync(join(path, post)), 'markdown', rng, nth('markdown', `${file.suite}/${file.path}`, n)),
+    (rng) => mutate(readFileSync(join(path, at)), format, rng, nth(format, `${file.suite}/${file.path}`, n)),
     'folder',
-    (folder) => checkFile('markdown-folder', folder, `${id} (${post})`),
-    // The folder, copied, with the mutant in its post's place.
+    (folder) => checkFile(site ? 'file' : 'markdown-folder', folder, `${id} (${at})`),
+    // The folder, copied, with the mutant in its file's place.
     (dir, bytes) => {
       const folder = join(dir, 'folder');
       cpSync(path, folder, { recursive: true });
-      writeFileSync(join(folder, post), bytes);
+      writeFileSync(join(folder, at), bytes);
       return folder;
     }
   );
@@ -210,6 +218,15 @@ const SITE: ZipFileEntry[] = [
   { name: 'bakery/images/logo.png', data: Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex') }
 ];
 
+/**
+ * The reference content's website (#5596), as a ZIP file of its folder holds it: every file of the site Eleventy built,
+ * under one folder named for the site.
+ */
+const referenceSite = (): ZipFileEntry[] => {
+  const dir = join(ROOT, 'tests', 'import-corpus', 'website', 'site', 'hillside-notes.example.com');
+  return filesIn(dir, /./).map((name) => ({ name: `hillside-notes/${name}`, data: readFileSync(join(dir, name)) }));
+};
+
 /** A WordPress export packed in a ZIP file with its uploads (#3702). */
 const zippedExport = (): ZipFileEntry[] => [
   { name: 'export/site.WordPress.2026-12-01.xml', data: readFileSync(join(__dirname, 'fixtures/posts-import/wordpress/export.xml')) },
@@ -249,6 +266,7 @@ const bytesSeed = (label: string, name: string, kind: ImportKind['kind'], format
 
 const ARCHIVES: ArchiveSeed[] = [
   zipSeed('a website’s ZIP file', 'site.zip', 'static-site', () => SITE),
+  zipSeed('the reference website’s ZIP file', 'hillside-notes.zip', 'static-site', referenceSite),
   zipSeed('a WordPress export in a ZIP file', 'export.zip', 'wordpress', zippedExport),
   zipSeed('a Duplicator backup', 'backup.zip', 'wordpress', () => backupFiles().map((f) => ({ name: f.name, data: f.data }))),
   bytesSeed('a Duplicator DupArchive', 'backup.daf', 'wordpress', 'binary', () => duplicatorDaf()),
@@ -272,7 +290,9 @@ describe('the import fuzzer', () => {
       const seedFields = file.reader === 'webflow-csv' ? await webflowCsvFields(path) : undefined;
       for (let n = 0; n < PER_FILE; n++) {
         const id = `file:${name}#${n}`;
-        if (file.reader === 'markdown-folder') await markdownMutant(t, file, path, id, n);
+        if (file.reader === 'markdown-folder') await folderMutant(t, file, path, id, n, false);
+        // A website's folder given to Import whole: one of its pages mutated.
+        else if (file.reader === 'file' && statSync(path).isDirectory()) await folderMutant(t, file, path, id, n, true);
         else if (file.reader === 'web-address') await addressMutant(t, file, path, name, id, n);
         else {
           const format = file.reader === 'wxr' ? 'xml' : formatOf(path);

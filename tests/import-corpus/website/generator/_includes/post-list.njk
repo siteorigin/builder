@@ -1,0 +1,14 @@
+<ul class="post-list">
+{%- for post in posts %}
+  <li>
+    {%- if post.data.image %}
+    <img src="/notes/{{ post.data.image }}" alt="" width="160" loading="lazy">
+    {%- endif %}
+    <h2><a href="{{ post.url }}">{{ post.data.title }}</a></h2>
+    <time datetime="{{ post.date | isoDate }}">{{ post.date | readableDate }}</time>
+    {%- if post.data.description %}
+    <p>{{ post.data.description }}</p>
+    {%- endif %}
+  </li>
+{%- endfor %}
+</ul>

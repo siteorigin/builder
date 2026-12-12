@@ -342,6 +342,92 @@
           "1 stylesheet: the page takes the theme’s design, so the old site’s styles don’t come with it."
         ]
       }
+    },
+    {
+      "path": "tests/import-corpus/website/site/hillside-notes.example.com",
+      "reader": "file",
+      "expect": {
+        "posts": 0,
+        "pages": 24,
+        "pictures": 17,
+        "missingPictures": 5,
+        "skipped": [
+          "1 other file that no page shows or links to (feed.xml): it stays in the folder."
+        ]
+      }
+    },
+    {
+      "path": "tests/import-corpus/website/hillside-notes.zip",
+      "reader": "file",
+      "expect": {
+        "posts": 0,
+        "pages": 24,
+        "pictures": 17,
+        "missingPictures": 5,
+        "skipped": [
+          "1 other file that no page shows or links to (feed.xml): it stays in the ZIP file."
+        ]
+      }
+    },
+    {
+      "path": "tests/import-corpus/website/site",
+      "reader": "web-address",
+      "address": "https://hillside-notes.example.com/",
+      "expect": {
+        "posts": 0,
+        "pages": 1,
+        "pictures": 1,
+        "missingPictures": 1,
+        "offeredDownloads": 0,
+        "skipped": [
+          "1 stylesheet: the page takes the theme’s design, so the old site’s styles don’t come with it."
+        ]
+      }
+    },
+    {
+      "path": "tests/import-corpus/website/site",
+      "reader": "web-address",
+      "address": "https://hillside-notes.example.com/notes/spring-planting/",
+      "expect": {
+        "posts": 0,
+        "pages": 1,
+        "pictures": 2,
+        "missingPictures": 0,
+        "offeredDownloads": 0,
+        "skipped": [
+          "1 stylesheet: the page takes the theme’s design, so the old site’s styles don’t come with it."
+        ]
+      }
+    },
+    {
+      "path": "tests/import-corpus/website/site",
+      "reader": "web-address",
+      "address": "https://hillside-notes.example.com/notes/seed-swap/",
+      "expect": {
+        "posts": 0,
+        "pages": 1,
+        "pictures": 4,
+        "missingPictures": 0,
+        "offeredDownloads": 0,
+        "skipped": [
+          "1 stylesheet: the page takes the theme’s design, so the old site’s styles don’t come with it."
+        ]
+      }
+    },
+    {
+      "path": "tests/import-corpus/website/site",
+      "reader": "web-address",
+      "address": "https://hillside-notes.example.com/about/team/volunteers/",
+      "expect": {
+        "posts": 0,
+        "pages": 1,
+        "pictures": 0,
+        "missingPictures": 0,
+        "offeredDownloads": 0,
+        "skipped": [
+          "1 stylesheet: the page takes the theme’s design, so the old site’s styles don’t come with it."
+        ]
+      }
     }
   ],
   "cases": [
