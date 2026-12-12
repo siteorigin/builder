@@ -302,7 +302,6 @@ const privately = (response, noindex = false) => {
 ${guard ? routeFetch(o.forms) : siteFetch(o)}`;
 }
 
-
 /** The handler of a check in front of a whole site (see the top of this file). */
 const siteFetch = (o: WorkerGateOptions) => `export default {
 	async fetch(request, env, ctx) {

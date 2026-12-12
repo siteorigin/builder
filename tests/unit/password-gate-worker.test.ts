@@ -491,7 +491,10 @@ describe('the check a Public static website runs on Cloudflare Pages for its pro
     put(join(out, 'package.json'), '{"type":"module"}');
     put(join(out, 'wholesale/index.html'), `<p>${SECRET}</p>`);
     put(join(out, '_app/immutable/nodes/2.xyz.js'), 'import "../chunks/shared.abc.js"; export const home = "Home";');
-    put(join(out, '_app/immutable/nodes/3.abc.js'), `import "../chunks/shared.abc.js"; const p = () => import("../chunks/prices.abc.js"); export const t = "${SECRET}";`);
+    put(
+      join(out, '_app/immutable/nodes/3.abc.js'),
+      `import "../chunks/shared.abc.js"; const p = () => import("../chunks/prices.abc.js"); export const t = "${SECRET}";`
+    );
     put(join(out, '_app/immutable/nodes/3.abc.js.map'), `{"sourcesContent":["${SECRET}"]}`);
     put(join(out, '_app/immutable/chunks/prices.abc.js'), `export const rows = ["${SECRET}"];`);
     put(join(out, '_app/immutable/chunks/shared.abc.js'), 'export const shared = 1;');
@@ -516,7 +519,14 @@ describe('the check a Public static website runs on Cloudflare Pages for its pro
     const guard = await pagesRouteGuard(project, out, ['/wholesale/']);
     const { key } = await protectPagesSite(out, '/shop', publicState(), await record(), forms, guard);
     const assets = assetsOf(out, '/shop');
-    return { out, key, guard, assets, env: { ASSETS: assets, SITEORIGIN_FORM_WEBHOOK_URL: 'https://hooks.example.com/forms' }, worker: await load(join(out, PAGES_GATE_FILE)) };
+    return {
+      out,
+      key,
+      guard,
+      assets,
+      env: { ASSETS: assets, SITEORIGIN_FORM_WEBHOOK_URL: 'https://hooks.example.com/forms' },
+      worker: await load(join(out, PAGES_GATE_FILE))
+    };
   }
 
   it('guards the protected page’s own script, the chunk only it loads and its source map, and nothing shared', async () => {
@@ -633,7 +643,14 @@ describe('the check a Public static website runs on Cloudflare Pages for its pro
     expect(script.status).toBe(200);
     expect(script.headers.get('cache-control')).toBe('private, no-cache');
     // Its session is this build's alone: the key the export's checks mint with opens it too, another site's never.
-    expect((await worker.fetch(withCookie('/shop/wholesale/', `${SESSION_COOKIE}=${sessionValue(key, '/shop', Math.floor(Date.now() / 1000) + 60)}`), env)).status).toBe(200);
+    expect(
+      (
+        await worker.fetch(
+          withCookie('/shop/wholesale/', `${SESSION_COOKIE}=${sessionValue(key, '/shop', Math.floor(Date.now() / 1000) + 60)}`),
+          env
+        )
+      ).status
+    ).toBe(200);
     const other = sessionValue(Buffer.alloc(32, 1).toString('base64url'), '/shop', Math.floor(Date.now() / 1000) + 60);
     expect((await worker.fetch(withCookie('/shop/wholesale/', `${SESSION_COOKIE}=${other}`), env)).status).toBe(401);
     // A public page is sent as the files send it, session or not.
@@ -647,7 +664,10 @@ describe('the check a Public static website runs on Cloudflare Pages for its pro
     expect(isPagesRouteGate(text)).toBe(true);
     expect(pagesGateRunsForms(text)).toBe(true);
     const sent: string[] = [];
-    vi.stubGlobal('fetch', vi.fn(async (url: string) => (sent.push(String(url)), Response.json({ ok: true }))));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => (sent.push(String(url)), Response.json({ ok: true })))
+    );
     const body = new FormData();
     body.append('form-name', JSON.stringify({ name: 'contact', checked: false, fields: [['name', 'Name', 'text', true]] }));
     body.append('name', 'Ana');

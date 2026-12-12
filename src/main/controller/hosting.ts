@@ -4290,7 +4290,7 @@ export class HostingPublishing {
             packaging: app.getVersion(),
             preview: true,
             ...(pagesForms ? { pagesForms: true } : {}),
-          ...(pagesRouteGate ? { pagesRouteGate: true } : {}),
+            ...(pagesRouteGate ? { pagesRouteGate: true } : {}),
             ...pagesChecked,
             ...renewed,
             // Still this app's open project, still bound to the same site, and still not Password protected.

@@ -735,7 +735,9 @@ describe('a Public static website with password protected pages exported for Clo
     expect(gate).not.toContain('harbour-pass');
     // It guards the page's address and the script its words are built into, and nothing else of the site.
     const dirOf = page.route.replace(/^\/+|\/+$/g, '');
-    const index = filesIn(join(dest, '_app/immutable/nodes')).find((f) => readFileSync(join(dest, '_app/immutable/nodes', f), 'utf8').includes(`Built ${dirOf}/`))!;
+    const index = filesIn(join(dest, '_app/immutable/nodes')).find((f) =>
+      readFileSync(join(dest, '_app/immutable/nodes', f), 'utf8').includes(`Built ${dirOf}/`)
+    )!;
     const worker = (await import(pathToFileURL(join(dest, PAGES_GATE_FILE)).href + `?${Math.random()}`)) as {
       default: { fetch: (r: Request, env: unknown) => Promise<Response> };
     };

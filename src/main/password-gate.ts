@@ -348,12 +348,7 @@ export async function guardedClientFiles(out: string, mount: readonly string[], 
  * website's (#5516), whose build keeps them in the project's `.svelte-kit/output/server/nodes`. Throws `fail()` when a
  * protected route's page module isn't found.
  */
-export async function pageClientFiles(
-  nodes: string,
-  client: string,
-  routes: readonly string[],
-  fail: () => Error
-): Promise<string[]> {
+export async function pageClientFiles(nodes: string, client: string, routes: readonly string[], fail: () => Error): Promise<string[]> {
   const names = await fs.readdir(nodes).catch(() => null);
   if (!names) throw fail();
   const byPage = new Map<string, string>();
