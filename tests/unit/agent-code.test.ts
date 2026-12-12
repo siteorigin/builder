@@ -2371,24 +2371,6 @@ describe('a theme component’s code changed on a project copy (#1078)', () => {
     expect(limited(4097)).toThrow(/maxLength must be a whole number from 0 to 4,096/);
   });
 
-  /**
-   * The release's header with its two locals named `top` and `frames` renamed, which the strict code check takes for
-   * the globals of those names (the Release gap test below): otherwise the theme's own code, as the project holds it.
-   */
-  const headerWithOwnNames = (s: ProjectState) => {
-    const header = s.components['foundation.shell.header'];
-    const renamed = [
-      ['const top = parseFloat(style.top);', 'const offset = parseFloat(style.top);'],
-      ['Number.isFinite(top) ? top :', 'Number.isFinite(offset) ? offset :'],
-      ['let frames = 0;', 'let ticks = 0;'],
-      ['++frames >= 120', '++ticks >= 120']
-    ].reduce((src, [from, to]) => {
-      expect(src).toContain(from);
-      return src.replace(from, to);
-    }, header.source!);
-    s.components[header.id] = { ...header, source: renamed };
-  };
-
   it('forks the shared header in a run and patches the copy, which is still held to the strict code check', async () => {
     let session: ProjectSession;
     let fork = '';
@@ -2427,7 +2409,7 @@ describe('a theme component’s code changed on a project copy (#1078)', () => {
         // operation the run is offered in each request: a window with room for all of it, so it is the code check that
         // is tested here, not the context limit.
       ],
-      { prepare: headerWithOwnNames, capabilities: { contextWindowTokens: 160_000 } }
+      { capabilities: { contextWindowTokens: 160_000 } }
     );
     session = env.session;
     const { result } = await env.run('Tidy the header code');
@@ -2443,8 +2425,7 @@ describe('a theme component’s code changed on a project copy (#1078)', () => {
     expect(result?.changes[0].label).toBe('Copied the “Header” component into the project as “Header”, for its one placement');
   });
 
-  // Release gap: the strict code check (GLOBAL_OBJECTS in src/main/codecheck.ts) takes the release header's own locals top and frames for globals, so a copy of the release's header is refused.
-  it.fails("forks the release's shared header in a run", async () => {
+  it("forks the release's shared header in a run", async () => {
     let session: ProjectSession;
     const env = await setup([
       () => [

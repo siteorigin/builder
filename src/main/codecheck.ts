@@ -924,14 +924,25 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
    * Visit every node. `key` is the property of `parent` holding this node; `scope` lists the functions and each
    * blocks it is inside, whose names it can see.
    */
-  const visit = (node: unknown, parent: Node | null, key: string, scope: Node[]) => {
+  const visit = (node: unknown, parent: Node | null, key: string, scope: Node[], locals?: ReadonlySet<string>) => {
     if (!node || typeof node !== 'object') return;
     if (Array.isArray(node)) {
-      for (const child of node) visit(child, parent, key, scope);
+      for (const child of node) visit(child, parent, key, scope, locals);
       return;
     }
     const n = node as Node;
     if (typeof n.type !== 'string') return;
+    // A block can give a local measurement or counter a browser name (the header uses
+    // top and frames). Only direct lexical declarations shadow it, and only in this
+    // block and its closures. Keep checking the initializer and the rest of the file.
+    if (strict && n.type === 'BlockStatement') {
+      const declared = new Set<string>();
+      for (const statement of n.body as Node[]) {
+        if (statement.type !== 'VariableDeclaration' || (statement.kind !== 'let' && statement.kind !== 'const')) continue;
+        for (const d of statement.declarations as Node[]) boundNames(d.id as Node, declared);
+      }
+      if (declared.size) locals = locals ? new Set([...locals, ...declared]) : declared;
+    }
     switch (n.type) {
       case 'ImportDeclaration':
       case 'ExportAllDeclaration':
@@ -1049,6 +1060,7 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
           // window.innerWidth is fine; passing window itself around (const w = window) hides what it reaches.
           else if (
             GLOBAL_OBJECTS.has(name) &&
+            !locals?.has(name) &&
             !(parent?.type === 'MemberExpression' && key === 'object') &&
             !(parent?.type === 'UnaryExpression' && parent.operator === 'typeof')
           )
@@ -1123,7 +1135,7 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
     }
     for (const k of Object.keys(n)) {
       if (SKIP_KEYS.has(k)) continue;
-      visit(n[k], n, k, isScope(n, k) ? [...scope, n] : scope);
+      visit(n[k], n, k, isScope(n, k) ? [...scope, n] : scope, locals);
     }
   };
   visit(ast.instance, null, 'instance', []);

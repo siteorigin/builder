@@ -18,9 +18,10 @@ import { collectionHasBody, entryNounLower, isSyncedCollection, keptPublishedAdd
 import { isRichBlock, richTextToPlain } from '@shared/richtext';
 import { cellWords } from '@shared/table-cells';
 import { childLists, headerMenuRoom } from '@engine/tree';
-import { unfilledImages, walkRendered } from '@generator/checks';
+import { codePartTags, codePartTextPaths, codeTextValue, itemImageLabels } from '@shared/code-text';
+import { codeImageList, soImageReads, unfilledImages, walkRendered } from '@generator/checks';
 import { rendersAsShipped } from '@engine/shipped-copy';
-import { listPropFor, refLabel, resolveRef } from '@shared/model';
+import { codeTextShown, codeTextTarget, descOf, isCodePart, listPropFor, refLabel, resolveRef } from '@shared/model';
 import { contentModeOn } from '@shared/content-mode';
 
 /**
@@ -131,14 +132,33 @@ function slotOf(state: ProjectState, v: unknown, fallback = false, writable = tr
   };
 }
 
-/** The properties and list fields a component's own image nodes describe themselves. */
-function describedImages(def: ComponentDefinition | undefined): Set<string> {
+type ImageDescription = (key: string, list?: string, item?: Record<string, unknown>) => boolean;
+/** An image described by the design itself needs no second description. For code themes
+ * every use of the field must pass a label and the current row must actually have one. */
+function describedImages(def: ComponentDefinition | undefined): ImageDescription {
+  if (def?.kind === 'code' && def.source?.includes('fallbackAlt')) {
+    const labels = itemImageLabels(def.source);
+    const reads = soImageReads(def);
+    return (key, list, item) => {
+      if (!list || !item) return false;
+      const schema = own(def.properties, list);
+      const tags = reads.get(`${list}.${key}`);
+      return (
+        schema?.type === 'list' &&
+        !!tags?.length &&
+        tags.every((at) => {
+          const name = labels.get(at);
+          return !!name && !!plainOf(Object.hasOwn(item, name) ? item[name] : own(schema.fields, name)?.default).trim();
+        })
+      );
+    };
+  }
   const out = new Set<string>();
   for (const n of Object.values(def?.tree?.nodes ?? {})) {
     if (n.kind !== 'image' || n.fallbackAlt === undefined || !isBinding(n.image) || '$entry' in n.image) continue;
     out.add('$prop' in n.image ? n.image.$prop : n.image.$item);
   }
-  return out;
+  return (key) => out.has(key);
 }
 
 /**
@@ -162,7 +182,15 @@ function contentOf(state: ProjectState, tree: NodeTree, rootIds: string[], top =
       if (writable) out.editable++;
     }
   };
-  const field = (schema: PropSchema, v: unknown, key: string, described: Set<string>, writable: boolean) => {
+  const field = (
+    schema: PropSchema,
+    v: unknown,
+    key: string,
+    described: ImageDescription,
+    writable: boolean,
+    list?: string,
+    row?: Record<string, unknown>
+  ) => {
     if (schema.type === 'string' || schema.type === 'richtext') copy(v, writable);
     else if (schema.type === 'table') {
       // A table's column names and cells are its copy, counted as one piece of text.
@@ -176,14 +204,22 @@ function contentOf(state: ProjectState, tree: NodeTree, rootIds: string[], top =
       // A table is changed as a whole, which Content mode keeps for the design.
       copy(texts.filter((x) => typeof x === 'string' && x.trim()).join(' '), false);
     } else if (schema.type === 'image') {
-      const slot = slotOf(state, v, described.has(key), writable);
+      const slot = slotOf(state, v, described(key, list, row), writable);
       if (slot) out.images.push(slot);
     } else if (schema.type === 'list' && Array.isArray(v)) {
       for (const item of v) {
         if (!item || typeof item !== 'object') continue;
         // A field a stored item leaves out is shown as the list's own default for it.
         for (const [k, f] of Object.entries(schema.fields))
-          field(f, Object.hasOwn(item, k) ? (item as Record<string, unknown>)[k] : f.default, k, described, writable);
+          field(
+            f,
+            Object.hasOwn(item, k) ? (item as Record<string, unknown>)[k] : f.default,
+            k,
+            described,
+            writable,
+            key,
+            item as Record<string, unknown>
+          );
       }
     }
   };
@@ -640,6 +676,16 @@ function isWholeShell(state: ProjectState, tree: NodeTree | undefined, n: GraphN
   return def?.componentId === `shell.${shell}` || def?.provenance?.componentId === `shell.${shell}`;
 }
 
+function textStarters(forText: string, empty: boolean): string[] {
+  return empty
+    ? [`Write the text for ${forText}`, `Suggest three ways to write ${forText}`]
+    : [
+        `Make ${forText} warmer and more confident`,
+        `Make ${forText} shorter and easier to scan`,
+        `Suggest three other ways to write ${forText}`
+      ];
+}
+
 /**
  * The starters for a selection. In Content mode (`locked`), only what it lets a change do to that element: rewrite its
  * words, change its picture and alt text, retarget its link, where the page (or the shared header or footer) holds
@@ -655,11 +701,33 @@ function selectionStarters(input: SuggestionInput, ref: ElementRef, locked: bool
   }
   const n = r.node;
   const label = refLabel(state, ref);
-  // A part of a code component (a section's container or heading) has no node of its own: what an edit kept to it can
-  // change is its look, as for an element selected inside a component, so its starters are about that, named as the
-  // scope chip names it, not the page's starters behind it.
+  // Resolve only a direct, editable text marker. A wrapper can show several fields, and a
+  // repeated part may have no selected item. Neither should be presented as a single value.
   if (!n && r.def && ref.partId && Object.hasOwn(r.def.parts, ref.partId)) {
     if (locked) return [];
+    if (r.instance && r.def.source && isCodePart(state, ref)) {
+      const paths = codePartTextPaths(r.def.source, ref.partId);
+      const itemId = ref.itemPath?.at(-1);
+      if (paths.length === 1 && paths[0].includes('.') === !!itemId) {
+        const field = codeTextTarget(state, { ...descOf(state, ref), bind: codeTextValue(paths[0], itemId) });
+        if (field && (!itemId || r.def.parts[ref.partId].list === field.prop)) {
+          const value = codeTextShown(state, field);
+          if (!isBinding(value)) return textStarters(`the ${label}`, !plainOf(value).trim()).map((text) => ({ kind: 'selection', text }));
+        }
+      }
+      // A repeated decorative picture is a layout choice, with no description to write.
+      const image = itemId ? codeImageList(r.def) : null;
+      if (
+        image &&
+        r.def.parts[ref.partId].list === image.prop &&
+        !Object.hasOwn(r.instance.listSources ?? {}, image.prop) &&
+        codePartTags(r.def.source, ref.partId).some((tag) => /^<SoImage\b/.test(tag))
+      ) {
+        const rows = r.instance.props[image.prop] ?? r.def.properties[image.prop].default;
+        const row = Array.isArray(rows) ? rows.find((row) => row?.id === itemId) : null;
+        if (slotOf(state, row?.[image.field])?.decorative) return [{ kind: 'selection', text: `Suggest a better layout for the ${label}` }];
+      }
+    }
     const part = `the ${label} in ${r.def.name}`;
     return [`Make ${part} stand out more`, `Improve the spacing around ${part} on phones`].map((text) => ({ kind: 'selection', text }));
   }
@@ -680,16 +748,7 @@ function selectionStarters(input: SuggestionInput, ref: ElementRef, locked: bool
   if (locked && !placed) return [];
   if (n.kind === 'text') {
     const t = resolved(r, ref, n.text);
-    if (!writable(n.text)) {
-      // Words that are the design's, or come from elsewhere: nothing here for Content mode to rewrite.
-    } else if (t.known && !plainOf(t.value).trim())
-      out.push(`Write the text for ${the}${where}`, `Suggest three ways to write ${the}${where}`);
-    else
-      out.push(
-        `Make ${the}${where} warmer and more confident`,
-        `Make ${the}${where} shorter and easier to scan`,
-        `Suggest three other ways to write ${the}${where}`
-      );
+    if (writable(n.text)) out.push(...textStarters(the + where, t.known && !plainOf(t.value).trim()));
   } else if (n.kind === 'link') {
     const link = resolved(r, ref, n.link);
     const target = link.known && link.value && typeof link.value === 'object' ? (link.value as { type?: string; target?: string }) : null;

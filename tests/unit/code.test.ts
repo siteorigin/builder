@@ -24,6 +24,16 @@ describe('code safety checks', () => {
     const r = await checkSvelteSource(`<script>const w = window.innerWidth;</script>\n<p>{w}</p>`);
     expect(r.some((p) => p.message.startsWith('Browser-only'))).toBe(true);
   });
+  it('resolves local layout measurements and animation counters only within their declaring blocks', async () => {
+    const problems = async (code: string) =>
+      (await checkSvelteSource(`<script>function position(){${code}}</script><p>Header</p>`, { strict: true }))
+        .filter((p) => p.severity === 'error')
+        .map((p) => p.message);
+    const layout = 'const top = 10; let frames = 0; const next = () => ++frames + top;';
+    expect(await problems(layout)).toEqual([]);
+    expect(await problems(`{ ${layout} } const outer = top;`)).toContainEqual(expect.stringMatching(/global object access/));
+    expect(await problems(`{ ${layout} } { const outer = frames; }`)).toContainEqual(expect.stringMatching(/global object access/));
+  });
   it('refuses a component too large to read, and never a bundled theme’s own section, which a project may copy', async () => {
     const TOO_LARGE = 'This component is too large. Split it into smaller components.';
     const padded = (length: number) => GOOD.replace('</script>', `\t// ${'x'.repeat(length - GOOD.length - 5)}\n</script>`);
