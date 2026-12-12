@@ -32,6 +32,7 @@ const REFUSED_OPERATIONS = [
   'node.paste',
   // Saved styles are the host's own library, applied from the host's Site styles (#5312).
   'token.applyPreset',
+  'token.applyColorScheme',
   // Locking a section against changes is the host's alone (#2404).
   'node.setLocked',
   'site.update',

@@ -162,6 +162,14 @@ export const OPERATION_POLICY: Record<EditOperation['type'], OperationPolicy> = 
   'token.remove': { domain: 'design', kind: 'structural', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
   'token.replace': { domain: 'design', kind: 'content', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
   'token.applyPreset': { domain: 'design', kind: 'content', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
+  'token.applyColorScheme': {
+    domain: 'design',
+    kind: 'content',
+    pageOrder: 'never',
+    locks: 'site-wide',
+    pageRun: 'none',
+    layoutRun: 'none'
+  },
   'stylePreset.create': {
     domain: 'design',
     kind: 'structural',

@@ -158,7 +158,8 @@ import { editAsset } from './edit-asset';
 import { convertAsset } from './convert-asset';
 import { assetFillAlt } from '@engine/alt-fill';
 import { applyStylePreset } from '@engine/style-preset';
-import { readPresetStyles } from '@shared/style-preset';
+import { applyColorScheme } from '@engine/own-color-scheme';
+import { isSavedStyleId, readPresetStyles, readSchemeColors } from '@shared/style-preset';
 
 export type { OpResult, Clipboard, ApplyContext } from '@engine/apply-types';
 export type { CollectionAssetValue } from '@engine/apply-helpers';
@@ -425,6 +426,13 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       const styles = readPresetStyles(op.styles) ?? fail('Those site styles are damaged, so nothing was applied.');
       const plan = applyStylePreset(state, styles);
       return { added: plan.added.map((a) => a.id), skipped: plan.skipped.length };
+    }
+    case 'token.applyColorScheme': {
+      if (!isSavedStyleId(op.schemeId)) fail('That color scheme is not one from your library, so nothing was applied.');
+      const colors = readSchemeColors(op.colors) ?? fail('That color scheme is damaged, so nothing was applied.');
+      const name = op.name.replace(/\s+/g, ' ').trim() || fail('A color scheme needs a name.');
+      applyColorScheme(state, { id: op.schemeId, name, colors });
+      return {};
     }
     case 'stylePreset.create':
       return stylePresetCreate(state, op);

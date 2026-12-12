@@ -956,6 +956,8 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         return plain(op, 'Put the site styles back to the theme', view({ kind: 'siteStyles', section: 'tok-basics' }));
       case 'token.applyPreset':
         return plain(op, 'Applied site styles from a saved style or a tokens file', view({ kind: 'siteStyles', section: 'tok-basics' }));
+      case 'token.applyColorScheme':
+        return plain(op, `Used the ${quoted(op.name)} color scheme`, view({ kind: 'siteStyles', section: 'tok-basics' }));
       case 'token.create':
         return plain(
           op,

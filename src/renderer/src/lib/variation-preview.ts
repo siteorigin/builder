@@ -10,18 +10,24 @@
  */
 import type { ProjectState } from '@shared/types';
 import type { ThemePack } from '@catalogue/pack';
+import type { ColorSchemeLook } from '@engine/own-color-scheme';
 import { chooseTokens, pointTokens, variationPreviewRules, type TokenRule } from './token-preview';
 
 /** What the tiles read of the editor now: the project, its theme, and whether to show nothing early. */
 export interface VariationContext {
   state: ProjectState | null;
   pack: ThemePack;
+  /** The author's own color schemes shown beside the theme's variations (#5601), by ID: a new map when any changes. */
+  schemes?: ReadonlyMap<string, ColorSchemeLook>;
   /** Show nothing before its save (the AI is changing the project, or it is open read-only). */
   quiet: boolean;
 }
 
-/** A tile's look: a variation's ID, or '' for the theme's own. */
+/** A tile's look: a variation's ID, one of the author's own color schemes' (ss_…), or '' for the theme's own. */
 export type LookId = string;
+
+/** What the engine is given for a tile's look: a scheme's colors, a variation's ID, or null for the theme's own. */
+const lookOf = (c: VariationContext, look: LookId): string | null | ColorSchemeLook => c.schemes?.get(look) ?? (look || null);
 
 /** The tiles of one theme's variations, as Site styles shows them. */
 export class VariationPointer {
@@ -33,7 +39,7 @@ export class VariationPointer {
   private shown: LookId | null = null;
   private visible = false;
   private kept = new Map<LookId, TokenRule[] | null>();
-  private keptFor: { state: ProjectState | null; pack: ThemePack } | null = null;
+  private keptFor: { state: ProjectState | null; pack: ThemePack; schemes?: ReadonlyMap<string, ColorSchemeLook> } | null = null;
 
   constructor(private readonly context: () => VariationContext) {}
 
@@ -41,11 +47,12 @@ export class VariationPointer {
   plan(look: LookId): TokenRule[] | null {
     const c = this.context();
     if (!c.state) return null;
-    if (this.keptFor?.state !== c.state || this.keptFor.pack !== c.pack) {
+    // A scheme saved over under the same ID comes with a new map, so its look is worked out again.
+    if (this.keptFor?.state !== c.state || this.keptFor.pack !== c.pack || this.keptFor.schemes !== c.schemes) {
       this.kept.clear();
-      this.keptFor = { state: c.state, pack: c.pack };
+      this.keptFor = { state: c.state, pack: c.pack, schemes: c.schemes };
     }
-    if (!this.kept.has(look)) this.kept.set(look, variationPreviewRules(c.state, c.pack, look || null, { unchanged: false }));
+    if (!this.kept.has(look)) this.kept.set(look, variationPreviewRules(c.state, c.pack, lookOf(c, look), { unchanged: false }));
     return this.kept.get(look)!;
   }
 
@@ -81,7 +88,7 @@ export class VariationPointer {
   /** Choose a look: kept on the page until its save shows (see chooseTokens). Returns what `save` returns. */
   choose<R>(look: LookId, save: () => R): R {
     const c = this.context();
-    const rules = c.state && !c.quiet ? variationPreviewRules(c.state, c.pack, look || null) : null;
+    const rules = c.state && !c.quiet ? variationPreviewRules(c.state, c.pack, lookOf(c, look)) : null;
     // The tile stays under the pointer, and shows the look it now has: nothing more until it moves.
     this.held = true;
     this.shown = null;

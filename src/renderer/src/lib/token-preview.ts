@@ -21,6 +21,7 @@ import type { Op } from '@shared/ops';
 import { tokenDeclarations, tokenFontFaces, DARK_PALETTE_RULES, type TokenDecl } from '@generator/tokens';
 import { tokenSet, tokenSetDark } from '@engine/apply-site';
 import { applyVariation } from '@engine/theme-content';
+import { applyColorScheme, type ColorSchemeLook } from '@engine/own-color-scheme';
 import { recordedVariation } from '@shared/style-variation';
 
 /** One rule of a token preview: a media query and selector the token stylesheet writes, and what it declares there. */
@@ -176,31 +177,34 @@ export function tokenPreviewRules(
 const faceFiles = (css: string) => new Set([...css.matchAll(/src: url\('([^']+)'\)/g)].map((m) => m[1]));
 
 /**
- * The rules that show a theme style variation (`null`: the theme's own look) as the save of theme.applyVariation will,
- * over the saved token stylesheet of `state` (#4594): the engine's own applyVariation on a copy of the site's styles,
- * and every style a variation of the theme sets declared again, so the page shows this look over an earlier save still
- * on its way. A font the variation changes shows too where the page has every face the save would declare; otherwise
- * the rest of the look shows and the font waits for the save. Null when nothing shows (with `unchanged` false: the
- * site already has the look), the variation is not the theme's, or it cannot show early.
+ * The rules that show a theme style variation (`null`: the theme's own look), or one of the author's own color schemes
+ * (#5601), as the save of theme.applyVariation (token.applyColorScheme) will, over the saved token stylesheet of
+ * `state` (#4594): the engine's own applyVariation (applyColorScheme) on a copy of the site's styles, and every style a
+ * variation of the theme sets declared again (and every color, for a scheme), so the page shows this look over an
+ * earlier save still on its way. A font the look changes shows too where the page has every face the save would
+ * declare; otherwise the rest of the look shows and the font waits for the save. Null when nothing shows (with
+ * `unchanged` false: the site already has the look), the variation is not the theme's, or it cannot show early.
  */
 export function variationPreviewRules(
   state: ProjectState,
   pack: ThemePack,
-  variationId: string | null,
+  look: string | null | ColorSchemeLook,
   { unchanged = true }: { unchanged?: boolean } = {}
 ): TokenRule[] | null {
   if (pack.id !== state.site.themeId) return null;
-  if (variationId !== null && !pack.styleVariations?.some((v) => v.id === variationId)) return null;
+  if (typeof look === 'string' && !pack.styleVariations?.some((v) => v.id === look)) return null;
   const next: ProjectState = { ...state, tokens: structuredClone(state.tokens) };
   try {
-    applyVariation(next, pack, variationId);
+    if (look && typeof look === 'object') applyColorScheme(next, look);
+    else applyVariation(next, pack, look);
   } catch {
     return null;
   }
   const tokens = effectiveTokens(next);
   const ids = new Set([
     ...(pack.styleVariations ?? []).flatMap((v) => Object.keys(v.tokens)),
-    ...Object.keys(recordedVariation(state.tokens)?.tokens ?? {})
+    ...Object.keys(recordedVariation(state.tokens)?.tokens ?? {}),
+    ...(look && typeof look === 'object' ? pack.tokens.filter((t) => t.group === 'color').map((t) => t.id) : [])
   ]);
   const light = new Set<string>();
   for (const t of tokens) if (ids.has(t.id)) for (const name of declaredNames(t)) light.add(name);

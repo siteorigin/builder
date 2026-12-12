@@ -284,6 +284,8 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
       'insertSavedComponent',
       'savedStyles',
       'saveStyleToLibrary',
+      'saveColorSchemeToLibrary',
+      'updateSavedColorScheme',
       'renameSavedStyle',
       'removeSavedStyle',
       'agentLibrary'

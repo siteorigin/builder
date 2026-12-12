@@ -2718,6 +2718,31 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'styles.own-schemes',
+    area: 'styles',
+    intent: 'Keep my colors as a color scheme of my own beside the theme’s style variations, and choose it again later',
+    start: 'A site with its colors changed, Site styles open on Basics',
+    routes: ['item:SiteStyles:Rename…', 'item:SiteStyles:Update from current colors…', 'item:SiteStyles:Remove…'],
+    outcome:
+      'Add scheme keeps the site’s colors under a name in the personal style library; its card shows beside the theme’s variations with its swatches, previews on the canvas when pointed at or focused, is chosen as one change that one Undo takes back, is marked in use (or Changed once a color is edited), and is still offered after reopening; its menu renames it, updates it from the site’s colors now, or removes it (#5601)',
+    scenario: 'Business starter · none',
+    proof: [
+      {
+        test: 'tests/e2e/saved-styles.mjs',
+        kind: 'e2e',
+        step: 'A color scheme of the author’s own (#5601): added from the Style variations grid, chosen as one change, kept across reopening'
+      },
+      {
+        test: 'tests/e2e/saved-styles.mjs',
+        kind: 'e2e',
+        step: 'The scheme is still offered after closing and reopening, and is removed from its menu'
+      },
+      { test: 'tests/unit/own-color-scheme.test.ts', kind: 'unit' },
+      { test: 'tests/unit/saved-styles.test.ts', kind: 'unit' }
+    ],
+    gaps: [{ missing: 'Rename and Update from current colors are driven in the browser test, not end to end', owner: 'styles' }]
+  },
+  {
     id: 'styles.fonts',
     area: 'styles',
     intent: 'Choose the fonts and text styles for headings and body text',

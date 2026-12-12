@@ -648,6 +648,8 @@ export const IPC = {
   'project:insertSavedComponent': ch('project.insertSavedComponent', str, str, obj, str, num),
   'project:savedStyles': ch('project.savedStyles'),
   'project:saveStyleToLibrary': ch('project.saveStyleToLibrary', str, str),
+  'project:saveColorSchemeToLibrary': ch('project.saveColorSchemeToLibrary', str, str, num),
+  'project:updateSavedColorScheme': ch('project.updateSavedColorScheme', str, str, num),
   'project:renameSavedStyle': ch('project.renameSavedStyle', str, str),
   'project:removeSavedStyle': ch('project.removeSavedStyle', str),
   'project:reviewContentImport': ch(

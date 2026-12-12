@@ -2198,6 +2198,16 @@ export const OPERATION_SCHEMAS = {
     .describe(
       "Lay site styles saved to the author's personal library, or imported from a design tokens file, over the site's in one step: theme styles this theme has take their saved values, the author's own styles are added (under a new ID where the site already uses theirs for another style), and a dark palette, motion style and font loading come with them. Entries the site can't take are left out."
     ),
+  'token.applyColorScheme': z
+    .object({
+      type: z.literal('token.applyColorScheme'),
+      schemeId: z.string().max(40).describe("The color scheme's ID in the author's personal style library (ss_…)."),
+      name: z.string().min(1).max(60).describe("The color scheme's name, as Site styles shows it."),
+      colors: z.unknown().describe("Every color of the site's theme, by its ID: a value, or { token } linking another of its colors.")
+    })
+    .describe(
+      "Choose one of the author's own color schemes from Site styles' Style variations: each of the theme's colors takes the scheme's, and the site's styles start from it as from a style variation. The site's other styles are kept."
+    ),
   'stylePreset.create': z
     .object({
       type: z.literal('stylePreset.create'),

@@ -4959,6 +4959,14 @@ export interface BuilderApi {
      * style of the same name.
      */
     saveStyleToLibrary(name: string, opening: string): Promise<SaveStyleResult>;
+    /**
+     * Add the colors of the project open as `opening` to the personal style library as a color scheme called `name`
+     * (#5601), shown among its theme's style variations. A name the library already has, or a project no longer at
+     * `revision` (the colors shown), is refused.
+     */
+    saveColorSchemeToLibrary(name: string, opening: string, revision: number): Promise<SaveStyleResult>;
+    /** Give color scheme `id` the colors the project open as `opening` has at `revision`, keeping its ID and name. */
+    updateSavedColorScheme(id: string, opening: string, revision: number): Promise<SaveStyleResult>;
     /** Rename a saved style. A name another saved style has is refused. */
     renameSavedStyle(id: string, name: string): Promise<SavedStyleRenameResult>;
     /** Take a saved style out of the personal style library. */

@@ -1,15 +1,27 @@
 /**
  * The personal style library (#5312): Site styles the author saved from any project, kept on this computer in
- * `userData/saved-styles/` beside the saved components, so every project can take them on.
+ * `userData/saved-styles/` beside the saved components, so every project can take them on, and the author's own color
+ * schemes (#5601), which Site styles shows among their theme's style variations. One library, one set of names: a color
+ * scheme and saved styles never share one.
  *
- * Each saved style is one file, `{id}.json`, holding its name and the styles (shared/style-preset.ts). A file is read
+ * Each entry is one file, `{id}.json`, holding its name and the styles or colors (shared/style-preset.ts). A file is read
  * as a plain file of bounded size and checked whole: a damaged or hand-edited one is left out of the list. Changes go
  * one at a time, and each is written whole beside the old file and renamed over it.
  */
 import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
-import { isSavedStyleId, readSavedStyle, SAVED_STYLE_NAME_MAX, type PresetStyles, type SavedStyle } from '@shared/style-preset';
+import {
+  isColorScheme,
+  isSavedStyleId,
+  readSavedStyle,
+  SAVED_STYLE_NAME_MAX,
+  type PresetStyles,
+  type SavedColorScheme,
+  type SavedSiteStyle,
+  type SavedStyle,
+  type SchemeColors
+} from '@shared/style-preset';
 import { readRegularFile } from './packs/files';
 import { atomicWrite, removeDurable } from './project/fsutil';
 
@@ -78,21 +90,25 @@ async function write(root: string, style: SavedStyle): Promise<void> {
   await atomicWrite(pathOf(root, style.id), text);
 }
 
+/** An ID no entry of the library has. */
+const newStyleId = () => `ss_${randomBytes(12).toString('hex')}`;
+
 /**
- * Save styles to the library under `name`. A saved style of the same name (case aside) is replaced, keeping its ID;
- * any other name adds one. Says which it was.
+ * Save styles to the library under `name`. Saved styles of the same name (case aside) are replaced, keeping their ID;
+ * any other name adds one. Says which it was. A color scheme of that name is never replaced by them.
  */
 export function saveStyle(
   root: string,
   input: { name: string; styles: PresetStyles; from?: string; theme: { id: string; name: string } }
-): Promise<{ style: SavedStyle; replaced: boolean }> {
+): Promise<{ style: SavedSiteStyle; replaced: boolean }> {
   return serial(async () => {
     const name = savedStyleName(input.name);
     if (!name) throw new Error('give them a name.');
     const key = name.toLowerCase();
     const same = (await listSavedStyles(root, Infinity)).find((s) => s.name.toLowerCase() === key);
-    const style: SavedStyle = {
-      id: same?.id ?? `ss_${randomBytes(12).toString('hex')}`,
+    if (same && isColorScheme(same)) throw new Error(`your library already has a color scheme called “${same.name}”. Choose another name.`);
+    const style: SavedSiteStyle = {
+      id: same?.id ?? newStyleId(),
       name,
       savedAt: new Date().toISOString(),
       ...(input.from ? { from: input.from.slice(0, 200) } : {}),
@@ -101,6 +117,57 @@ export function saveStyle(
     };
     await write(root, style);
     return { style, replaced: !!same };
+  });
+}
+
+/**
+ * Add a color scheme to the library under `name`: refused ('taken') when an entry of that name (case aside) is there
+ * already, so adding one never replaces another.
+ */
+export function saveColorScheme(
+  root: string,
+  input: { name: string; colors: SchemeColors; from?: string; theme: { id: string; name: string } }
+): Promise<SavedColorScheme | 'taken'> {
+  return serial(async () => {
+    const name = savedStyleName(input.name);
+    if (!name) throw new Error('give it a name.');
+    const key = name.toLowerCase();
+    if ((await listSavedStyles(root, Infinity)).some((s) => s.name.toLowerCase() === key)) return 'taken';
+    const scheme: SavedColorScheme = {
+      id: newStyleId(),
+      name,
+      savedAt: new Date().toISOString(),
+      ...(input.from ? { from: input.from.slice(0, 200) } : {}),
+      theme: { id: input.theme.id.slice(0, 100), name: input.theme.name.slice(0, 200) },
+      kind: 'scheme',
+      colors: input.colors
+    };
+    await write(root, scheme);
+    return scheme;
+  });
+}
+
+/**
+ * Give color scheme `id` new colors, keeping its ID and name: 'gone' when it is no longer in the library, or is not a
+ * color scheme of theme `theme.id` (its colors are that theme's).
+ */
+export function updateColorScheme(
+  root: string,
+  id: string,
+  input: { colors: SchemeColors; from?: string; theme: { id: string; name: string } }
+): Promise<SavedColorScheme | 'gone'> {
+  return serial(async () => {
+    const was = await findSavedStyle(root, id);
+    if (!was || !isColorScheme(was) || was.theme.id !== input.theme.id) return 'gone';
+    const scheme: SavedColorScheme = {
+      ...was,
+      savedAt: new Date().toISOString(),
+      ...(input.from ? { from: input.from.slice(0, 200) } : {}),
+      theme: { id: was.theme.id, name: input.theme.name.slice(0, 200) },
+      colors: input.colors
+    };
+    await write(root, scheme);
+    return scheme;
   });
 }
 
