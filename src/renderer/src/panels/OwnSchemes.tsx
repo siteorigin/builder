@@ -105,7 +105,13 @@ export function SchemeDialog({
     }
   };
   const verb =
-    action.kind === 'add' ? 'Add scheme' : action.kind === 'rename' ? 'Rename' : action.kind === 'update' ? `Update ${scheme!.name}` : 'Remove';
+    action.kind === 'add'
+      ? 'Add scheme'
+      : action.kind === 'rename'
+        ? 'Rename'
+        : action.kind === 'update'
+          ? `Update ${scheme!.name}`
+          : 'Remove';
   const footer = (
     <>
       <button type="button" className="btn" onClick={onClose}>

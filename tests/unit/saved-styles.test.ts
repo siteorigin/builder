@@ -81,9 +81,10 @@ describe('the personal style library', () => {
 
   it('adds, lists, updates by ID, renames and removes a color scheme beside saved styles, one set of names for both (#5601)', async () => {
     const root = join(tmp(), 'saved-styles');
-    const colors = captureColorScheme(applyOperations(createStarterState('business', 'Coast', false), [
-      { type: 'token.set', tokenId: 'color.brand', value: '#0a7a8f' }
-    ]).state);
+    const colors = captureColorScheme(
+      applyOperations(createStarterState('business', 'Coast', false), [{ type: 'token.set', tokenId: 'color.brand', value: '#0a7a8f' }])
+        .state
+    );
     const site = await saveStyle(root, { name: 'Coast', styles, theme });
     expect(await saveColorScheme(root, { name: 'coast', colors, theme })).toBe('taken');
     const scheme = await saveColorScheme(root, { name: 'Coast colors', colors, from: 'Coast', theme });

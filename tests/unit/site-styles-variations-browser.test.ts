@@ -39,7 +39,7 @@ const ENTRY = [
   'let revision = 0;',
   'window.palette = (previewScheme) => flushSync(() => useStore.setState({ previewScheme }));',
   "window.show = (state, readOnly) => flushSync(() => useStore.setState({ screen: 'editor', snapshot: { state, revision: ++revision, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [], readOnly } }));",
-  "window.libraryChanged = (list) => { window.library = list; flushSync(() => useStore.setState((s) => ({ libraryVersion: s.libraryVersion + 1 }))); };",
+  'window.libraryChanged = (list) => { window.library = list; flushSync(() => useStore.setState((s) => ({ libraryVersion: s.libraryVersion + 1 }))); };',
   'window.busy = () => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, aiBusy: true } })));',
   "window.mount = (state) => { window.show(state); flushSync(() => createRoot(document.getElementById('root')).render(h('div', { className: 'panel-body', style: { height: '860px', overflow: 'auto' } }, h(SiteStyles)))); };"
 ].join('\n');

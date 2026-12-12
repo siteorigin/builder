@@ -1073,7 +1073,12 @@ export class LibraryCoordinator {
     if (!Object.keys(colors).length) return { ok: false, message: 'This site’s theme has no colors to keep as a scheme.' };
     try {
       const theme = siteTheme(state);
-      const r = await saveColorScheme(this.styleRoot(), { name: n, colors, from: projectDisplayName(state), theme: { id: theme.id, name: theme.name } });
+      const r = await saveColorScheme(this.styleRoot(), {
+        name: n,
+        colors,
+        from: projectDisplayName(state),
+        theme: { id: theme.id, name: theme.name }
+      });
       if (r === 'taken') return { ok: false, message: `Your library already has something called “${n}”. Choose another name.` };
       this.context.send('library:changed');
       return { ok: true, id: r.id, name: r.name };
@@ -1092,7 +1097,11 @@ export class LibraryCoordinator {
     if (!Object.keys(colors).length) return { ok: false, message: 'This site’s theme has no colors to keep as a scheme.' };
     try {
       const theme = siteTheme(state);
-      const r = await updateColorScheme(this.styleRoot(), id, { colors, from: projectDisplayName(state), theme: { id: theme.id, name: theme.name } });
+      const r = await updateColorScheme(this.styleRoot(), id, {
+        colors,
+        from: projectDisplayName(state),
+        theme: { id: theme.id, name: theme.name }
+      });
       if (r === 'gone') return { ok: false, message: 'That color scheme is no longer in your library.' };
       this.context.send('library:changed');
       return { ok: true, id: r.id, name: r.name, replaced: true };

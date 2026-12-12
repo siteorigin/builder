@@ -120,7 +120,9 @@ describe('choosing a color scheme', () => {
   it('refuses a scheme with none of the theme’s colors, a damaged one, or a link to a color the theme lacks, changing nothing', () => {
     const s = site();
     expect(() => choose(s, { 'color.nothing-here': '#000000' })).toThrow(/none of/);
-    expect(() => run(s, [{ type: 'token.applyColorScheme', schemeId: ID, name: 'Coast', colors: { 'color.brand': 7 } }])).toThrow(/damaged/);
+    expect(() => run(s, [{ type: 'token.applyColorScheme', schemeId: ID, name: 'Coast', colors: { 'color.brand': 7 } }])).toThrow(
+      /damaged/
+    );
     expect(() => run(s, [{ type: 'token.applyColorScheme', schemeId: 'nope', name: 'Coast', colors: coast }])).toThrow(/library/);
     expect(() => choose(s, { ...coast, 'color.brand': { token: 'color.custom-sea' } })).toThrow(/doesn't have/);
     expect(() => choose(s, { ...coast, 'color.brand': 'not a color' })).toThrow();

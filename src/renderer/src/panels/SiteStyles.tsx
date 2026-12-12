@@ -80,7 +80,19 @@ import { settleEdits } from '../lib/leave';
 import { ColorPick, opacityWords } from '../components/ColorPick';
 import { ColorTextInput } from '../components/ColorTextInput';
 import { OPEN_SECTION_EVENT } from '../lib/open-section';
-import { Disclosure, DisclosureMark, DraftInput, Facts, Field, InfoTip, Segmented, Spinner, Tabs, openSection, useMenu } from '../components/ui';
+import {
+  Disclosure,
+  DisclosureMark,
+  DraftInput,
+  Facts,
+  Field,
+  InfoTip,
+  Segmented,
+  Spinner,
+  Tabs,
+  openSection,
+  useMenu
+} from '../components/ui';
 import { onEditorEscape, Tooltip } from '../components/Tooltip';
 import { isRemoteShell } from '../lib/remote-session';
 import { projectDisplayName } from '@shared/project-name';
@@ -1029,7 +1041,12 @@ function StyleVariations({
   const pointer = useMemo(() => {
     const context = (): VariationContext => {
       const s = getState();
-      return { state: s.snapshot?.state ?? null, pack: theme, schemes: schemesNow.current, quiet: !!(s.snapshot?.aiBusy || s.snapshot?.readOnly) };
+      return {
+        state: s.snapshot?.state ?? null,
+        pack: theme,
+        schemes: schemesNow.current,
+        quiet: !!(s.snapshot?.aiBusy || s.snapshot?.readOnly)
+      };
     };
     return new VariationPointer(context);
   }, [theme]);
@@ -1087,7 +1104,10 @@ function StyleVariations({
             [{ type: 'token.applyColorScheme', schemeId: scheme.id, name: scheme.name, colors: scheme.colors }],
             restore ? `Restore the ${name} colors` : `Use the ${name} colors`
           )
-        : commitOps([{ type: 'theme.applyVariation', variationId: id || null }], restore ? `Restore the ${name} style` : `Use the ${name} style`)
+        : commitOps(
+            [{ type: 'theme.applyVariation', variationId: id || null }],
+            restore ? `Restore the ${name} style` : `Use the ${name} style`
+          )
     );
     if (r?.ok) {
       const done = restore ? `${name} restored.` : `${name} applied.`;
