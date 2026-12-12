@@ -293,21 +293,34 @@ describe('downloading the pictures the author asked for', () => {
         .tiff()
         .toBuffer()
     );
+    // The same picture as a second page: its first directory leads on to a copy of itself.
+    const two = Buffer.from(tiff);
+    const first = two.readUInt32LE(4);
+    const entries = two.readUInt16LE(first);
+    const at = two.length + (two.length % 2);
+    const copy = Buffer.alloc(2 + entries * 12 + 4);
+    two.copy(copy, 0, first, first + 2 + entries * 12);
+    const pages = Buffer.concat([two, Buffer.alloc(at - two.length), copy]);
+    pages.writeUInt32LE(at, first + 2 + entries * 12);
     const { fetchImage } = fakeFetch({
       'https://riverside.example/a.heic': { mime: 'image/heic', bytes: heic },
       'https://riverside.example/b.tif': { mime: 'image/tiff', bytes: tiff },
       'https://riverside.example/c.heic': { mime: 'image/heif', bytes: heic.slice(0, heic.length - 100) },
-      'https://riverside.example/d.tif': { mime: 'image/tiff', bytes: new TextEncoder().encode('<html>not found</html>') }
+      'https://riverside.example/d.tif': { mime: 'image/tiff', bytes: new TextEncoder().encode('<html>not found</html>') },
+      'https://riverside.example/e.tif': { mime: 'image/tiff', bytes: new Uint8Array(pages) }
     });
-    const urls = ['a.heic', 'b.tif', 'c.heic', 'd.tif'].map((n) => `https://riverside.example/${n}`);
+    const urls = ['a.heic', 'b.tif', 'c.heic', 'd.tif', 'e.tif'].map((n) => `https://riverside.example/${n}`);
     await downloadPictures(s, urls, { signal: new AbortController().signal, fetchImage });
     const got = urls.map((u) => s.outcomes.get(u)!);
     expect(got.map((g) => ('path' in g ? basename(g.path) : g.problem))).toEqual([
       'a.heic',
       'b.tiff',
       'it arrived incomplete',
-      'it is damaged, or not the picture its type says'
+      'it is damaged, or not the picture its type says',
+      // Never counted on in place of a picture that would come: Assets would not convert it.
+      'it is a TIFF with more than one page'
     ]);
+    expect(new Uint8Array(readFileSync((got[0] as { path: string }).path))).toEqual(heic);
     expect(new Uint8Array(readFileSync((got[1] as { path: string }).path))).toEqual(tiff);
   });
 

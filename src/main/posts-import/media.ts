@@ -381,11 +381,14 @@ const PICTURE_PLACES = [...PICTURE_EXTENSIONS, 'svg', ...CONVERTED_PICTURE_EXTEN
 /**
  * Leave out the HEIC photos found where this computer has no converter for them (anywhere but macOS), with `reason`,
  * as Assets refuses one (#5603): the review says so before anything is imported, and a picture a post would show
- * in its place (a featured picture for its sharing picture) is used instead. A file a post links to is not a picture.
+ * in its place (a featured picture for its sharing picture) is used instead. `photo` says whether a file named so
+ * really holds a HEIC photo, where its bytes can be read: a JPEG or an AVIF under that name still comes in as itself.
+ * A file a post links to is not a picture.
  */
-export function leaveOutHeic(media: SourceMedia[], reason: string): void {
+export async function leaveOutHeic(media: SourceMedia[], reason: string, photo: (m: SourceMedia) => Promise<boolean>): Promise<void> {
   for (const m of media) {
     if (m.file || !m.path || !HEIC_EXTENSIONS.includes(extname(m.path).slice(1).toLowerCase())) continue;
+    if (!(await photo(m))) continue;
     m.problem = reason;
     m.picture = `file:${m.path}`;
     delete m.path;

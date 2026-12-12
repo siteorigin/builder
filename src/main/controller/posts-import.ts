@@ -36,6 +36,7 @@ import {
   libraryFileKind,
   noConverterReason,
   originalNameOf,
+  photoTypeOfFile,
   pictureMime,
   type WriteFence
 } from '../project/assets';
@@ -1235,8 +1236,12 @@ export class PostsImport {
         }
       }
       applyDownloads(source.media, downloads);
-      // Without a converter for HEIC photos (anywhere but macOS), the review leaves them out now, saying why (#5603).
-      if (!this.peers.assets.photoDecoder) leaveOutHeic(source.media, noConverterReason(process.platform, 'in Assets'));
+      // Without a converter for HEIC photos (anywhere but macOS), the review leaves them out now, saying why (#5603). A
+      // file on this computer (a folder's, or one downloaded) is known by its bytes; an archive's member by its name.
+      if (!this.peers.assets.photoDecoder)
+        await leaveOutHeic(source.media, noConverterReason(process.platform, 'in Assets'), async (m) =>
+          source.pictures.kind === 'folder' || m.downloaded ? (await photoTypeOfFile(m.path!)) === 'heic' : true
+        );
       // The read is this review's alone: its posts' text goes as the plan takes it in. A plan that can be imported
       // waits on disk, not in memory, and is put there before the engine checks it, so the copy kept and the engine's
       // copies of every post are never in memory at once; one that can't needs only its reason.

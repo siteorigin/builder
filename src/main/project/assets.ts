@@ -557,6 +557,24 @@ export function photoType(buf: Buffer): { stored: string; ext: string } | 'heic'
   return ext ? { stored: sniffed!, ext } : null;
 }
 
+/**
+ * What a file named as a HEIC photo holds, going by its first bytes (photoType): 'heic' too when it can't be read, so
+ * it is taken for the photo its name says.
+ */
+export async function photoTypeOfFile(path: string): Promise<ReturnType<typeof photoType>> {
+  let handle: fs.FileHandle | undefined;
+  try {
+    handle = await fs.open(path, 'r');
+    const head = Buffer.alloc(4096);
+    const { bytesRead } = await handle.read(head, 0, head.length, 0);
+    return photoType(head.subarray(0, bytesRead));
+  } catch {
+    return 'heic';
+  } finally {
+    await handle?.close().catch(() => undefined);
+  }
+}
+
 /** A file checked for the library: what it is, and the bytes the project keeps (a rebuilt SVG, say). */
 interface PreparedFile {
   source: string;

@@ -1053,12 +1053,20 @@ describe('a HEIC photo or a TIFF image a post shows (#5603)', { timeout: 60_000 
     const key = () => c.snapshot()!.workspaceKey;
     c.photoDecoder = null;
     const dir = await seeds();
+    // A phone app's export: a JPEG under a .heic name, which comes in as the JPEG it is.
+    writeFileSync(
+      join(dir, 'exported.heic'),
+      await sharp({ create: { width: 24, height: 18, channels: 3, background: '#80a040' } })
+        .jpeg()
+        .toBuffer()
+    );
+    appendFileSync(join(dir, 'seeds.md'), '\n![Exported](exported.heic)\n');
     const r = await c.reviewPostImport('markdown', key(), null, dir);
     if (!r.ok) throw new Error(r.message ?? 'no review');
     const reason =
-      /^it is a HEIC photo, which browsers can’t show, and this computer has no converter for it\. .*then add the JPEG in Assets\.$/;
-    // Said before anything is imported, once for each place the photo goes, and only the TIFF image is converted.
-    expect([r.preview.pictures, r.preview.converted, r.preview.missingCount]).toEqual([2, 1, 1]);
+      /^it is a HEIC photo, which browsers can’t show, and this computer has no converter for it\. .*[Tt]hen add the JPEG in Assets\.$/;
+    // Said before anything is imported, once for each place the photo goes; the scan and the JPEG named .heic come.
+    expect([r.preview.pictures, r.preview.converted, r.preview.missingCount]).toEqual([3, 2, 1]);
     expect(r.preview.missing).toEqual([
       { post: 'Seeds', ref: 'packet-bean.heic', problem: expect.stringMatching(reason) },
       { post: 'Seeds', ref: './packet-bean.heic', problem: expect.stringMatching(reason) }
@@ -1069,6 +1077,7 @@ describe('a HEIC photo or a TIFF image a post shows (#5603)', { timeout: 60_000 
     const assets = Object.values(c.snapshot()!.state.assets.assets);
     expect(assets.map((a) => [a.originalName, a.mime, a.width]).sort()).toEqual([
       ['beds.jpg', 'image/jpeg', 16],
+      ['exported.heic', 'image/jpeg', 24],
       ['scan.TIF', 'image/jpeg', 40]
     ]);
   });

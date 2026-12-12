@@ -15,6 +15,7 @@ import { fetchImage as platformFetchImage } from '../sources/fetch-image';
 import type { ImageFetcher } from '../sources/run';
 import { imageProblem } from '../project/media';
 import { tiffFile } from '../project/photo-metadata';
+import { overPixelLimit } from '@shared/picture-formats';
 import { MAX_PICTURE_BYTES, type SourceMedia } from './source';
 import { safeSegments } from './files';
 import { linkedFileFormat, looksLikeWebPage, mimeFits } from './file-formats';
@@ -46,15 +47,27 @@ const EXTENSIONS: Readonly<Record<string, string>> = {
   'image/tiff': '.tiff'
 };
 
+/** Why a TIFF image that arrived whole can't be converted, as Assets says it (assets.ts, TIFF_REASONS). */
+const TIFF_REFUSED: Record<string, string> = {
+  pages: 'it is a TIFF with more than one page',
+  preview: 'its first image is only a small preview, as in a camera raw file',
+  channels: 'it has extra channels beside its colors that can’t be converted',
+  samples: 'it stores its colors as 32-bit or floating-point numbers, which can’t be converted'
+};
+
 /**
- * Why a TIFF that arrived can't be a picture, as imageProblem says it: one of several pages, say, is kept, for the
- * import to refuse with what to do instead, as Assets does.
+ * Why a TIFF that arrived can't be a picture: as imageProblem says it, or (`refused`) why the library would not
+ * convert it, so the review never counts on it in place of a picture that would come (a page's featured picture).
  */
-function tiffProblem(buf: Buffer): 'empty' | 'incomplete' | 'unreadable' | null {
+function tiffProblem(buf: Buffer): 'empty' | 'incomplete' | 'unreadable' | { refused: string } | null {
   const file = tiffFile(buf);
   if (!file) return buf.length ? 'unreadable' : 'empty';
-  if (!('problem' in file)) return null;
-  return file.problem === 'incomplete' ? 'incomplete' : file.problem === 'damaged' ? 'unreadable' : null;
+  if (!('problem' in file))
+    return overPixelLimit('image/tiff', file.width, file.height)
+      ? { refused: 'it is over 100 megapixels, too large to make web-sized copies of' }
+      : null;
+  if (file.problem === 'incomplete') return 'incomplete';
+  return file.problem === 'damaged' ? 'unreadable' : { refused: TIFF_REFUSED[file.problem] };
 }
 
 /** What came of downloading one address: its file in the review's folder, or why there is none. */
@@ -253,11 +266,13 @@ export async function downloadPictures(store: DownloadStore, urls: readonly stri
       if (bad)
         return void store.outcomes.set(url, {
           problem:
-            bad === 'incomplete'
-              ? 'it arrived incomplete'
-              : bad === 'empty'
-                ? 'it arrived empty'
-                : 'it is damaged, or not the picture its type says'
+            typeof bad === 'object'
+              ? bad.refused
+              : bad === 'incomplete'
+                ? 'it arrived incomplete'
+                : bad === 'empty'
+                  ? 'it arrived empty'
+                  : 'it is damaged, or not the picture its type says'
         });
     }
     if (opts.signal.aborted) return;

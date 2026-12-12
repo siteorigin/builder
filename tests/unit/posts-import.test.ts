@@ -6759,32 +6759,42 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
 
   it('takes a HEIC photo or a TIFF image a post shows, which the library converts, and says it will be converted (#5603)', async () => {
     const dir = mdFolder({
-      'one.md': post('title: One\ndate: 2020-01-01', '![p](packet.heic)\n\n![s](scan.TIF)\n\n![b](bed.jpg)\n\n![q](./packet.heic)'),
+      'one.md': post(
+        'title: One\ndate: 2020-01-01',
+        '![p](packet.heic)\n\n![s](scan.TIF)\n\n![b](bed.jpg)\n\n![q](./packet.heic)\n\n![h](photo.HEIF)'
+      ),
       'packet.heic': 'heic',
       'scan.TIF': 'tiff',
-      'bed.jpg': 'jpg'
+      'bed.jpg': 'jpg',
+      'photo.HEIF': 'heif'
     });
     const plan = planPostImport(site(), await readMarkdownFolder(dir, {}));
     expect(plan.posts[0].notes).toEqual([]);
     expect(plan.missing).toEqual([]);
     const preview = postImportPreview('r', plan);
     // The photo shown twice is one picture, and one copy.
-    expect([preview.pictures, preview.converted]).toEqual([3, 2]);
-    // Where this computer has no converter for HEIC photos, the review leaves the photo out, saying why, before planning.
+    expect([preview.pictures, preview.converted]).toEqual([4, 3]);
+    // Where this computer has no converter for HEIC photos, the review leaves them out, saying why, before planning.
     const source = await readMarkdownFolder(dir, {});
-    leaveOutHeic(source.media, 'no converter here');
+    await leaveOutHeic(source.media, 'no converter here', async () => true);
     const without = planPostImport(site(), source);
-    expect(without.posts[0].notes).toEqual(['A picture it shows (packet.heic) was left out: no converter here.']);
+    expect(without.posts[0].notes).toEqual(['2 pictures it shows (packet.heic and 1 more) were left out, each because no converter here.']);
     const left = postImportPreview('r', without);
     expect([left.pictures, left.converted, left.missingCount, left.missing.map((m) => [m.ref, m.problem, m.notFound])]).toEqual([
       2,
       1,
-      1,
+      2,
       [
         ['packet.heic', 'no converter here', undefined],
-        ['./packet.heic', 'no converter here', undefined]
+        ['./packet.heic', 'no converter here', undefined],
+        ['photo.HEIF', 'no converter here', undefined]
       ]
     ]);
+    // One whose bytes are not a HEIC photo's (a JPEG under that name) still comes in as itself.
+    const some = await readMarkdownFolder(dir, {});
+    await leaveOutHeic(some.media, 'no converter here', async (m) => !m.path!.endsWith('.HEIF'));
+    const kept = postImportPreview('r', planPostImport(site(), some));
+    expect([kept.pictures, kept.converted, kept.missingCount]).toEqual([3, 2, 1]);
   });
 });
 
