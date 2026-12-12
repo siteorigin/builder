@@ -1,0 +1,573 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss xmlns:excerpt="http://wordpress.org/export/1.2/excerpt/" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:wfw="http://wellformedweb.org/CommentAPI/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:wp="http://wordpress.org/export/1.2/">
+  <channel>
+    <title>Your Site Title</title>
+    <link>https://pug-rhombus-7xwx.squarespace.com</link>
+    <pubDate>Fri, 11 Dec 2026 20:28:18 +0000</pubDate>
+    <description />
+    <language>en-US</language>
+    <wp:wxr_version>1.2</wp:wxr_version>
+    <wp:author>
+      <wp:author_id>1243233394</wp:author_id>
+      <wp:author_login>author@corpus.example</wp:author_login>
+      <wp:author_email>author@corpus.example</wp:author_email>
+      <wp:author_display_name><![CDATA[SiteOrigin Support]]></wp:author_display_name>
+      <wp:author_first_name><![CDATA[SiteOrigin]]></wp:author_first_name>
+      <wp:author_last_name><![CDATA[Support]]></wp:author_last_name>
+    </wp:author>
+    <wp:category>
+      <wp:cat_name><![CDATA[null - null]]></wp:cat_name>
+      <wp:category_nicename>null-null</wp:category_nicename>
+      <wp:category_parent />
+    </wp:category>
+    <item>
+      <title>Smart Warehouse Retrofit</title>
+      <link>/notes/Blog Post Title One-3zaa9-zlxng-67tfc-n96wj-g6jne-4ngm2-HxY2v</link>
+      <content:encoded><![CDATA[<div class="sqs-html-content" data-sqsp-text-block-content><p class="" style="white-space:pre-wrap;" data-rte-preserve-empty="true">The comprehensive retrofit reduced manual handling by forty percent, optimized energy consumption, and provided executives with real-time performance dashboards.</p></div>]]></content:encoded>
+      <excerpt:encoded />
+      <wp:post_name>Blog Post Title One-3zaa9-zlxng-67tfc-n96wj-g6jne-4ngm2-HxY2v</wp:post_name>
+      <wp:post_type>post</wp:post_type>
+      <wp:post_id>0</wp:post_id>
+      <wp:status>draft</wp:status>
+      <pubDate>Tue, 28 May 2019 15:13:10 +0000</pubDate>
+      <wp:post_date>2019-05-28 15:13:10</wp:post_date>
+      <wp:post_date_gmt>2019-05-28 15:13:10</wp:post_date_gmt>
+      <dc:creator>author@corpus.example</dc:creator>
+      <wp:comment_status>closed</wp:comment_status>
+      <wp:postmeta>
+        <wp:meta_key>_thumbnail_id</wp:meta_key>
+        <wp:meta_value><![CDATA[1]]></wp:meta_value>
+      </wp:postmeta>
+    </item>
+    <item>
+      <wp:attachment_url>http://images.squarespace-cdn.com/content/v1/6b1c5ce1555d9e5940c3fb05/1780932031.011044-HQYJCWTPVIDSHAHUIARE/imgg-gg3p-BC-DRJ-9a3ac480.png</wp:attachment_url>
+      <link>http://images.squarespace-cdn.com/content/v1/6b1c5ce1555d9e5940c3fb05/1780932031.011044-HQYJCWTPVIDSHAHUIARE/imgg-gg3p-BC-DRJ-9a3ac480.png</link>
+      <title>attachment-6b1d06a7ad7c4e5787665f93</title>
+      <wp:post_name>imgg-gg3p-BC-DRJ-9a3ac480-png</wp:post_name>
+      <wp:post_type>attachment</wp:post_type>
+      <wp:post_id>1</wp:post_id>
+      <wp:status>inherit</wp:status>
+      <content:encoded><![CDATA[img-6b1d06a7ad7c4e5787665f93]]></content:encoded>
+      <excerpt:encoded><![CDATA[exc-6b1d06a7ad7c4e5787665f93]]></excerpt:encoded>
+      <pubDate>Tue, 28 May 2019 15:13:10 +0000</pubDate>
+      <wp:post_date>2019-05-28 15:13:10</wp:post_date>
+      <wp:post_date_gmt>2019-05-28 15:13:10</wp:post_date_gmt>
+      <dc:creator>author@corpus.example</dc:creator>
+    </item>
+    <item>
+      <title>What we learned from a whole year of keeping a notebook in the shed, writing down every sowing, every frost, every slug and every harvest, and then reading it back on a wet January afternoon with a po</title>
+      <link>/notes/a-year-in-the-shed-notebook</link>
+      <content:encoded><![CDATA[<div class="sqs-html-content" data-sqsp-text-block-content><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">A title this long tests how each platform cuts, wraps or refuses one. The post itself is short: keep a notebook.</p></div>]]></content:encoded>
+      <excerpt:encoded />
+      <wp:post_name>a-year-in-the-shed-notebook</wp:post_name>
+      <wp:post_type>post</wp:post_type>
+      <wp:post_id>2</wp:post_id>
+      <wp:status>publish</wp:status>
+      <pubDate>Sun, 18 Jan 2026 08:54:30 +0000</pubDate>
+      <wp:post_date>2026-01-18 08:54:30</wp:post_date>
+      <wp:post_date_gmt>2026-01-18 08:54:30</wp:post_date_gmt>
+      <category domain="post_tag" nicename="notebook"><![CDATA[notebook]]></category>
+      <category domain="category" nicename="growing"><![CDATA[Growing]]></category>
+      <dc:creator>author@corpus.example</dc:creator>
+      <wp:comment_status>closed</wp:comment_status>
+    </item>
+    <item>
+      <title>Healthcare Data Unification</title>
+      <link>/notes/blog-post-title-four-lr658-tcthp-wf5mw-2mp49-ppesw-ahxxa-7rEqu</link>
+      <content:encoded><![CDATA[<div class="sqs-html-content" data-sqsp-text-block-content><p class="" style="white-space:pre-wrap;" data-rte-preserve-empty="true">Unified records reduced administrative overhead, facilitated telemedicine adoption, and enabled regulators to verify compliance through auditable reporting dashboards.</p></div>]]></content:encoded>
+      <excerpt:encoded />
+      <wp:post_name>blog-post-title-four-lr658-tcthp-wf5mw-2mp49-ppesw-ahxxa-7rEqu</wp:post_name>
+      <wp:post_type>post</wp:post_type>
+      <wp:post_id>3</wp:post_id>
+      <wp:status>draft</wp:status>
+      <pubDate>Tue, 28 May 2019 15:11:49 +0000</pubDate>
+      <wp:post_date>2019-05-28 15:11:49</wp:post_date>
+      <wp:post_date_gmt>2019-05-28 15:11:49</wp:post_date_gmt>
+      <dc:creator>author@corpus.example</dc:creator>
+      <wp:comment_status>closed</wp:comment_status>
+      <wp:postmeta>
+        <wp:meta_key>_thumbnail_id</wp:meta_key>
+        <wp:meta_value><![CDATA[4]]></wp:meta_value>
+      </wp:postmeta>
+    </item>
+    <item>
+      <wp:attachment_url>http://images.squarespace-cdn.com/content/v1/6b1c5ce1555d9e5940c3fb05/1780932031.11286-ZBCPULHSCKQTWCTIVHHM/imgg-gg3p-BC-DQ-U-4232d553.png</wp:attachment_url>
+      <link>http://images.squarespace-cdn.com/content/v1/6b1c5ce1555d9e5940c3fb05/1780932031.11286-ZBCPULHSCKQTWCTIVHHM/imgg-gg3p-BC-DQ-U-4232d553.png</link>
+      <title>attachment-6b1d06a7ad7c4e5787665f95</title>
+      <wp:post_name>imgg-gg3p-BC-DQ-U-4232d553-png</wp:post_name>
+      <wp:post_type>attachment</wp:post_type>
+      <wp:post_id>4</wp:post_id>
+      <wp:status>inherit</wp:status>
+      <content:encoded><![CDATA[img-6b1d06a7ad7c4e5787665f95]]></content:encoded>
+      <excerpt:encoded><![CDATA[exc-6b1d06a7ad7c4e5787665f95]]></excerpt:encoded>
+      <pubDate>Tue, 28 May 2019 15:11:49 +0000</pubDate>
+      <wp:post_date>2019-05-28 15:11:49</wp:post_date>
+      <wp:post_date_gmt>2019-05-28 15:11:49</wp:post_date_gmt>
+      <dc:creator>author@corpus.example</dc:creator>
+    </item>
+    <item>
+      <title>Renewable Microgrid Design</title>
+      <link>/notes/blog-post-title-three-y3peb-4lwnz-5pkhf-mr5ya-ncrr8-6t72m-GXmAP</link>
+      <content:encoded><![CDATA[<div class="sqs-html-content" data-sqsp-text-block-content><p class="" style="white-space:pre-wrap;" data-rte-preserve-empty="true">The solution decreased diesel dependence by seventy-five percent while delivering granular performance analytics to support ongoing optimization initiatives.</p></div>]]></content:encoded>
+      <excerpt:encoded />
+      <wp:post_name>blog-post-title-three-y3peb-4lwnz-5pkhf-mr5ya-ncrr8-6t72m-GXmAP</wp:post_name>
+      <wp:post_type>post</wp:post_type>
+      <wp:post_id>5</wp:post_id>
+      <wp:status>draft</wp:status>
+      <pubDate>Tue, 28 May 2019 15:12:09 +0000</pubDate>
+      <wp:post_date>2019-05-28 15:12:09</wp:post_date>
+      <wp:post_date_gmt>2019-05-28 15:12:09</wp:post_date_gmt>
+      <dc:creator>author@corpus.example</dc:creator>
+      <wp:comment_status>closed</wp:comment_status>
+      <wp:postmeta>
+        <wp:meta_key>_thumbnail_id</wp:meta_key>
+        <wp:meta_value><![CDATA[6]]></wp:meta_value>
+      </wp:postmeta>
+    </item>
+    <item>
+      <wp:attachment_url>http://images.squarespace-cdn.com/content/v1/6b1c5ce1555d9e5940c3fb05/1780932031.132152-FGTHIVURCXRMEYCSVEMS/imgg-gg3p-BC-DQ-O-203570a0.png</wp:attachment_url>
+      <link>http://images.squarespace-cdn.com/content/v1/6b1c5ce1555d9e5940c3fb05/1780932031.132152-FGTHIVURCXRMEYCSVEMS/imgg-gg3p-BC-DQ-O-203570a0.png</link>
+      <title>attachment-6b1d06a7ad7c4e5787665f97</title>
+      <wp:post_name>imgg-gg3p-BC-DQ-O-203570a0-png</wp:post_name>
+      <wp:post_type>attachment</wp:post_type>
+      <wp:post_id>6</wp:post_id>
+      <wp:status>inherit</wp:status>
+      <content:encoded><![CDATA[img-6b1d06a7ad7c4e5787665f97]]></content:encoded>
+      <excerpt:encoded><![CDATA[exc-6b1d06a7ad7c4e5787665f97]]></excerpt:encoded>
+      <pubDate>Tue, 28 May 2019 15:12:09 +0000</pubDate>
+      <wp:post_date>2019-05-28 15:12:09</wp:post_date>
+      <wp:post_date_gmt>2019-05-28 15:12:09</wp:post_date_gmt>
+      <dc:creator>author@corpus.example</dc:creator>
+    </item>
+    <item>
+      <title>Municipal Water Monitoring</title>
+      <link>/notes/blog-post-title-two-t5my5-k4xmd-67jzh-b5nag-wfsb5-hxmxy-MNLNZ</link>
+      <content:encoded><![CDATA[<div class="sqs-html-content" data-sqsp-text-block-content><p class="" style="white-space:pre-wrap;" data-rte-preserve-empty="true">Continuous data integration facilitated regulatory compliance, improved citizen satisfaction scores, and minimized unplanned service interruptions across eighteen miles of pipeline.</p></div>]]></content:encoded>
+      <excerpt:encoded />
+      <wp:post_name>blog-post-title-two-t5my5-k4xmd-67jzh-b5nag-wfsb5-hxmxy-MNLNZ</wp:post_name>
+      <wp:post_type>post</wp:post_type>
+      <wp:post_id>7</wp:post_id>
+      <wp:status>draft</wp:status>
+      <pubDate>Tue, 28 May 2019 15:12:55 +0000</pubDate>
+      <wp:post_date>2019-05-28 15:12:55</wp:post_date>
+      <wp:post_date_gmt>2019-05-28 15:12:55</wp:post_date_gmt>
+      <dc:creator>author@corpus.example</dc:creator>
+      <wp:comment_status>closed</wp:comment_status>
+      <wp:postmeta>
+        <wp:meta_key>_thumbnail_id</wp:meta_key>
+        <wp:meta_value><![CDATA[8]]></wp:meta_value>
+      </wp:postmeta>
+    </item>
+    <item>
+      <wp:attachment_url>http://images.squarespace-cdn.com/content/v1/6b1c5ce1555d9e5940c3fb05/1780932031.031863-NXFUHURWYVQAQFCNRMHX/imgg-gg3p-BC-DQ-O-c16fd78a.png</wp:attachment_url>
+      <link>http://images.squarespace-cdn.com/content/v1/6b1c5ce1555d9e5940c3fb05/1780932031.031863-NXFUHURWYVQAQFCNRMHX/imgg-gg3p-BC-DQ-O-c16fd78a.png</link>
+      <title>attachment-6b1d06a7ad7c4e5787665f99</title>
+      <wp:post_name>imgg-gg3p-BC-DQ-O-c16fd78a-png</wp:post_name>
+      <wp:post_type>attachment</wp:post_type>
+      <wp:post_id>8</wp:post_id>
+      <wp:status>inherit</wp:status>
+      <content:encoded><![CDATA[img-6b1d06a7ad7c4e5787665f99]]></content:encoded>
+      <excerpt:encoded><![CDATA[exc-6b1d06a7ad7c4e5787665f99]]></excerpt:encoded>
+      <pubDate>Tue, 28 May 2019 15:12:55 +0000</pubDate>
+      <wp:post_date>2019-05-28 15:12:55</wp:post_date>
+      <wp:post_date_gmt>2019-05-28 15:12:55</wp:post_date_gmt>
+      <dc:creator>author@corpus.example</dc:creator>
+    </item>
+    <item>
+      <title>Starting a compost heap</title>
+      <link>/notes/compost-heap</link>
+      <content:encoded><![CDATA[<div class="sqs-html-content" data-sqsp-text-block-content><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">A heap needs three things: <em>greens</em>, <em>browns</em> and <span style="text-decoration: line-through;">a lot of</span> some patience.1</p></div>
+  
+  
+  
+  <img src="https://images.squarespace-cdn.com/content/v1/6b1c5ce1555d9e5940c3fb05/a068e4ce-8a02-4816-bbf3-397456df5ba4/compost-layers.png?format=original" alt="How a heap is layered: greens on top, browns below, compost at the bottom"/>
+  
+  
+    
+  
+
+<div class="sqs-html-content" data-sqsp-text-block-content><p style="white-space:pre-wrap;" data-rte-preserve-empty="true" id="yui_3_17_2_1_1797064785282_2099">Greens are wet and rich in nitrogen: grass cuttings, peelings, coffee grounds. Browns are dry: cardboard, straw, fallen leaves. Keep them about half and half, and turn the heap every few weeks with a fork.2</p><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">Run heap --turn in your head every Sunday, and the compost is ready by the time we start <a href="/notes/spring-planting">the spring planting</a>.</p><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">1 Six months in summer, closer to a year over winter.</p><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">2 A garden fork, not a pitchfork: the tines are shorter and stronger.</p></div>]]></content:encoded>
+      <excerpt:encoded><![CDATA[<p style="white-space:pre-wrap;" data-rte-preserve-empty="true">Greens, browns and patience.</p>]]></excerpt:encoded>
+      <wp:post_name>compost-heap</wp:post_name>
+      <wp:post_type>post</wp:post_type>
+      <wp:post_id>9</wp:post_id>
+      <wp:status>publish</wp:status>
+      <pubDate>Tue, 03 Mar 2026 08:39:44 +0000</pubDate>
+      <wp:post_date>2026-03-03 08:39:44</wp:post_date>
+      <wp:post_date_gmt>2026-03-03 08:39:44</wp:post_date_gmt>
+      <category domain="post_tag" nicename="compost"><![CDATA[compost]]></category>
+      <category domain="post_tag" nicename="how-to"><![CDATA[how-to]]></category>
+      <category domain="category" nicename="growing"><![CDATA[Growing]]></category>
+      <dc:creator>author@corpus.example</dc:creator>
+      <wp:comment_status>closed</wp:comment_status>
+    </item>
+    <item>
+      <title>ملاحظات من الحديقة</title>
+      <link>/notes/garden-notes-arabic</link>
+      <content:encoded><![CDATA[<div class="sqs-html-content" data-sqsp-text-block-content><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">زرعنا الطماطم والخيار في الأحواض الستة هذا الربيع. شكراً لكل المتطوعين الذين ساعدوا يوم السبت.</p><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">תודה לכל המתנדבים שעזרו בשבת.</p><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">The beds are numbered 1 to 6: الحوض 3 هو الأكبر، and bed 6 gets the most sun.</p></div>]]></content:encoded>
+      <excerpt:encoded><![CDATA[<p style="white-space:pre-wrap;" data-rte-preserve-empty="true">زرعنا الطماطم والخيار في الأحواض الستة هذا الربيع.</p>]]></excerpt:encoded>
+      <wp:post_name>garden-notes-arabic</wp:post_name>
+      <wp:post_type>post</wp:post_type>
+      <wp:post_id>10</wp:post_id>
+      <wp:status>publish</wp:status>
+      <pubDate>Tue, 02 Jun 2026 08:49:52 +0000</pubDate>
+      <wp:post_date>2026-06-02 08:49:52</wp:post_date>
+      <wp:post_date_gmt>2026-06-02 08:49:52</wp:post_date_gmt>
+      <category domain="post_tag" nicename="languages"><![CDATA[languages]]></category>
+      <category domain="category" nicename="community"><![CDATA[Community]]></category>
+      <dc:creator>author@corpus.example</dc:creator>
+      <wp:comment_status>closed</wp:comment_status>
+    </item>
+    <item>
+      <title>Tomatoes &#x1f345;, crème brûlée and café at the harvest supper</title>
+      <link>/notes/harvest-supper</link>
+      <content:encoded><![CDATA[<div class="sqs-html-content" data-sqsp-text-block-content><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">The title spells <em>crème</em>, <em>brûlée</em> and <em>café</em> with combining accents; this line spells them with the accented letters themselves.</p><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">The Okafor family 👨‍👩‍👧‍👦 brought four pies 🥧🥧🥧🥧, and our friends from 🇯🇵 and 🇳🇬 brought the rice. 👍🏽</p></div>]]></content:encoded>
+      <excerpt:encoded />
+      <wp:post_name>harvest-supper</wp:post_name>
+      <wp:post_type>post</wp:post_type>
+      <wp:post_id>11</wp:post_id>
+      <wp:status>publish</wp:status>
+      <pubDate>Sat, 27 Sep 2025 08:52:32 +0000</pubDate>
+      <wp:post_date>2025-09-27 08:52:32</wp:post_date>
+      <wp:post_date_gmt>2025-09-27 08:52:32</wp:post_date_gmt>
+      <category domain="post_tag" nicename="food"><![CDATA[food]]></category>
+      <category domain="category" nicename="events"><![CDATA[Events]]></category>
+      <dc:creator>author@corpus.example</dc:creator>
+      <wp:comment_status>closed</wp:comment_status>
+    </item>
+    <item>
+      <title>Members’ notes on the shed key</title>
+      <link>/notes/members-shed-key</link>
+      <content:encoded><![CDATA[<div class="sqs-html-content" data-sqsp-text-block-content><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">A private post: the shed key is with whoever opens up on Saturday.</p></div>]]></content:encoded>
+      <excerpt:encoded />
+      <wp:post_name>members-shed-key</wp:post_name>
+      <wp:post_type>post</wp:post_type>
+      <wp:post_id>12</wp:post_id>
+      <wp:status>pending</wp:status>
+      <pubDate>Sat, 12 Dec 2026 09:01:30 +0000</pubDate>
+      <wp:post_date>2026-12-12 09:01:30</wp:post_date>
+      <wp:post_date_gmt>2026-12-12 09:01:30</wp:post_date_gmt>
+      <category domain="category" nicename="community"><![CDATA[Community]]></category>
+      <dc:creator>author@corpus.example</dc:creator>
+      <wp:comment_status>closed</wp:comment_status>
+    </item>
+    <item>
+      <title>We have a logo</title>
+      <link>/notes/new-logo</link>
+      <content:encoded><![CDATA[<div class="sqs-html-content" data-sqsp-text-block-content><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">Our new logo is drawn as an SVG, so it stays sharp at any size:</p></div>]]></content:encoded>
+      <excerpt:encoded />
+      <wp:post_name>new-logo</wp:post_name>
+      <wp:post_type>post</wp:post_type>
+      <wp:post_id>13</wp:post_id>
+      <wp:status>publish</wp:status>
+      <pubDate>Thu, 02 Oct 2025 09:06:34 +0000</pubDate>
+      <wp:post_date>2025-10-02 09:06:34</wp:post_date>
+      <wp:post_date_gmt>2025-10-02 09:06:34</wp:post_date_gmt>
+      <category domain="post_tag" nicename="news"><![CDATA[news]]></category>
+      <category domain="category" nicename="community"><![CDATA[Community]]></category>
+      <dc:creator>author@corpus.example</dc:creator>
+      <wp:comment_status>closed</wp:comment_status>
+    </item>
+    <item>
+      <title>Nothing to say yet</title>
+      <link>/notes/nothing-to-say-yet</link>
+      <content:encoded />
+      <excerpt:encoded />
+      <wp:post_name>nothing-to-say-yet</wp:post_name>
+      <wp:post_type>post</wp:post_type>
+      <wp:post_id>14</wp:post_id>
+      <wp:status>publish</wp:status>
+      <pubDate>Sun, 01 Feb 2026 08:57:54 +0000</pubDate>
+      <wp:post_date>2026-02-01 08:57:54</wp:post_date>
+      <wp:post_date_gmt>2026-02-01 08:57:54</wp:post_date_gmt>
+      <category domain="category" nicename="community"><![CDATA[Community]]></category>
+      <dc:creator>author@corpus.example</dc:creator>
+      <wp:comment_status>closed</wp:comment_status>
+    </item>
+    <item>
+      <title>Planting day on video</title>
+      <link>/notes/planting-day-video</link>
+      <content:encoded><![CDATA[<div class="sqs-html-content" data-sqsp-text-block-content><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">Kenji filmed the whole of planting day. Here is the short version:</p></div><iframe width="200" height="113" src="https://www.youtube.com/embed/aqz-KE-bpKQ?feature=oembed" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen title="Big Buck Bunny 60fps 4K - Official Blender Foundation Short Film"></iframe><div class="sqs-html-content" data-sqsp-text-block-content><p style="white-space:pre-wrap;" data-rte-preserve-empty="true" id="yui_3_17_2_1_1797065184761_2957">And the time-lapse of the beds filling up:</p></div><iframe src="https://player.vimeo.com/video/76979871?app_id=122963" width="480" height="270" frameborder="0" allow="autoplay; fullscreen; picture-in-picture; clipboard-write; encrypted-media; web-share" referrerpolicy="strict-origin-when-cross-origin" title="The New Vimeo Player (You Know, For Videos)"></iframe><div class="sqs-html-content" data-sqsp-text-block-content><p style="white-space:pre-wrap;" data-rte-preserve-empty="true" id="yui_3_17_2_1_1797065184761_2238">The garden is at the end of Hill Lane, past the allotments:</p></div>]]></content:encoded>
+      <excerpt:encoded />
+      <wp:post_name>planting-day-video</wp:post_name>
+      <wp:post_type>post</wp:post_type>
+      <wp:post_id>15</wp:post_id>
+      <wp:status>publish</wp:status>
+      <pubDate>Wed, 20 May 2026 08:46:23 +0000</pubDate>
+      <wp:post_date>2026-05-20 08:46:23</wp:post_date>
+      <wp:post_date_gmt>2026-05-20 08:46:23</wp:post_date_gmt>
+      <category domain="post_tag" nicename="video"><![CDATA[video]]></category>
+      <category domain="category" nicename="events"><![CDATA[Events]]></category>
+      <dc:creator>author@corpus.example</dc:creator>
+      <wp:comment_status>closed</wp:comment_status>
+    </item>
+    <item>
+      <title>The polytunnel is up</title>
+      <link>/notes/polytunnel</link>
+      <content:encoded><![CDATA[<div class="sqs-html-content" data-sqsp-text-block-content><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">This post names a picture that isn’t there, so every import should say it’s missing:</p><p style="white-space:pre-wrap;" data-rte-preserve-empty="true"></p></div>]]></content:encoded>
+      <excerpt:encoded />
+      <wp:post_name>polytunnel</wp:post_name>
+      <wp:post_type>post</wp:post_type>
+      <wp:post_id>16</wp:post_id>
+      <wp:status>publish</wp:status>
+      <pubDate>Mon, 05 Oct 2026 09:05:17 +0000</pubDate>
+      <wp:post_date>2026-10-05 09:05:17</wp:post_date>
+      <wp:post_date_gmt>2026-10-05 09:05:17</wp:post_date_gmt>
+      <category domain="post_tag" nicename="polytunnel"><![CDATA[polytunnel]]></category>
+      <category domain="category" nicename="growing"><![CDATA[Growing]]></category>
+      <dc:creator>author@corpus.example</dc:creator>
+      <wp:comment_status>closed</wp:comment_status>
+    </item>
+    <item>
+      <title>Thank you for the seed swap</title>
+      <link>/notes/seed-swap</link>
+      <content:encoded><![CDATA[<div class="sqs-html-content" data-sqsp-text-block-content><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">Forty people came to the seed swap and took home more than two hundred packets. These four went fastest:</p></div>
+
+<div class="image-gallery-wrapper">
+
+  
+   <img src="https://images.squarespace-cdn.com/content/v1/6b1c5ce1555d9e5940c3fb05/1797065008082-DTENZ52HU23B16MDIBFC/packet-tomato.jpg?format=original" />
+  
+
+  
+   <img src="https://images.squarespace-cdn.com/content/v1/6b1c5ce1555d9e5940c3fb05/1797065008087-HH2BCSK2UERA3OBT51UH/packet-pea.webp?format=original" />
+  
+
+  
+   <img src="https://images.squarespace-cdn.com/content/v1/6b1c5ce1555d9e5940c3fb05/1797065009247-QQJFCBLZA1ROB309MQO8/packet-squash.png?format=original" />
+  
+
+</div>
+<div class="sqs-html-content" data-sqsp-text-block-content><p style="white-space:pre-wrap;" data-rte-preserve-empty="true" id="yui_3_17_2_1_1797064976678_1865">Bring your saved seeds to the next one in March.</p></div>]]></content:encoded>
+      <excerpt:encoded><![CDATA[<p style="white-space:pre-wrap;" data-rte-preserve-empty="true">Forty people, two hundred packets and one very full table.</p>]]></excerpt:encoded>
+      <wp:post_name>seed-swap</wp:post_name>
+      <wp:post_type>post</wp:post_type>
+      <wp:post_id>17</wp:post_id>
+      <wp:status>publish</wp:status>
+      <pubDate>Sat, 15 Nov 2025 08:42:55 +0000</pubDate>
+      <wp:post_date>2025-11-15 08:42:55</wp:post_date>
+      <wp:post_date_gmt>2025-11-15 08:42:55</wp:post_date_gmt>
+      <category domain="post_tag" nicename="seeds"><![CDATA[seeds]]></category>
+      <category domain="post_tag" nicename="volunteers"><![CDATA[volunteers]]></category>
+      <category domain="category" nicename="events"><![CDATA[Events]]></category>
+      <category domain="category" nicename="community"><![CDATA[Community]]></category>
+      <dc:creator>author@corpus.example</dc:creator>
+      <wp:comment_status>closed</wp:comment_status>
+      <wp:postmeta>
+        <wp:meta_key>_thumbnail_id</wp:meta_key>
+        <wp:meta_value><![CDATA[18]]></wp:meta_value>
+      </wp:postmeta>
+    </item>
+    <item>
+      <wp:attachment_url>http://images.squarespace-cdn.com/content/v1/6b1c5ce1555d9e5940c3fb05/1797065117559-HHDGHPBPD4AMXIA74BT7/packet-tomato.jpg</wp:attachment_url>
+      <link>http://images.squarespace-cdn.com/content/v1/6b1c5ce1555d9e5940c3fb05/1797065117559-HHDGHPBPD4AMXIA74BT7/packet-tomato.jpg</link>
+      <title>attachment-6b1d090fde082931657cf127</title>
+      <wp:post_name>packet-tomato-jpg</wp:post_name>
+      <wp:post_type>attachment</wp:post_type>
+      <wp:post_id>18</wp:post_id>
+      <wp:status>inherit</wp:status>
+      <content:encoded><![CDATA[img-6b1d090fde082931657cf127]]></content:encoded>
+      <excerpt:encoded><![CDATA[exc-6b1d090fde082931657cf127]]></excerpt:encoded>
+      <pubDate>Sat, 15 Nov 2025 08:42:55 +0000</pubDate>
+      <wp:post_date>2025-11-15 08:42:55</wp:post_date>
+      <wp:post_date_gmt>2025-11-15 08:42:55</wp:post_date_gmt>
+      <dc:creator>author@corpus.example</dc:creator>
+    </item>
+    <item>
+      <title>Spring fair 2027</title>
+      <link>/notes/spring-fair-2027</link>
+      <content:encoded><![CDATA[<div class="sqs-html-content" data-sqsp-text-block-content><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">Scheduled for March: a plant sale, a seed swap and a soup stall. Stalls are free for members.</p></div>]]></content:encoded>
+      <excerpt:encoded />
+      <wp:post_name>spring-fair-2027</wp:post_name>
+      <wp:post_type>post</wp:post_type>
+      <wp:post_id>19</wp:post_id>
+      <wp:status>pending</wp:status>
+      <pubDate>Mon, 01 Mar 2027 09:00:56 +0000</pubDate>
+      <wp:post_date>2027-03-01 09:00:56</wp:post_date>
+      <wp:post_date_gmt>2027-03-01 09:00:56</wp:post_date_gmt>
+      <category domain="post_tag" nicename="fair"><![CDATA[fair]]></category>
+      <category domain="category" nicename="events"><![CDATA[Events]]></category>
+      <dc:creator>author@corpus.example</dc:creator>
+      <wp:comment_status>closed</wp:comment_status>
+    </item>
+    <item>
+      <title>Spring planting at the Hillside garden</title>
+      <link>/notes/spring-planting</link>
+      <content:encoded><![CDATA[<div class="sqs-html-content" data-sqsp-text-block-content><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">The last frost came late this year, so we planted in <strong>two rounds</strong>: hardy crops in April, tender ones in May.</p></div>
+  
+  
+  
+  <img src="https://images.squarespace-cdn.com/content/v1/6b1c5ce1555d9e5940c3fb05/e0527a84-7264-43de-8d6b-3c60f6581cd9/beds.jpg?format=original" alt="Six raised beds after the first round of planting"/>
+  
+  
+    <div><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">The beds after the first round</p></div>
+  
+
+<div class="sqs-html-content" data-sqsp-text-block-content><h2 style="white-space:pre-wrap;" data-rte-preserve-empty="true">What went in first</h2><ul data-rte-list="default"><li><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">Peas and broad beans, straight into the ground</p></li><li><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">Onion sets, 10 cm apart</p><ul data-rte-list="default"><li><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">red onions in bed 2</p></li><li><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">white onions in bed 4</p></li></ul></li><li><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">Lettuce under fleece</p></li></ul><h2 style="white-space:pre-wrap;" data-rte-preserve-empty="true">The second round</h2><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">Tomatoes and squash waited in the greenhouse at 18 °C until the middle of May.</p><ol data-rte-list="default"><li><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">Harden them off for a week.</p></li><li><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">Plant deep, up to the first leaves.</p></li><li><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">Water in well, then leave them for two days.</p></li></ol></div>
+  
+  
+  
+  <img src="https://images.squarespace-cdn.com/content/v1/6b1c5ce1555d9e5940c3fb05/090a0981-c60b-45d1-a49d-54abfe3573a2/greenhouse.webp?format=original" alt="Seedlings on the greenhouse bench"/>
+  
+  
+    
+  
+
+<div class="sqs-html-content" data-sqsp-text-block-content><h3 style="white-space:pre-wrap;" data-rte-preserve-empty="true" id="yui_3_17_2_1_1797064409256_4517">Spacing</h3></div><div class="sqs-html-content" data-sqsp-text-block-content><blockquote id="yui_3_17_2_1_1797064409256_3644"><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">Never trust an April sky.</p><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">— our neighbour, every year</p></blockquote><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">For the watering timer we used this setting:</p><pre><code>start = 06:00
+every = 48h  ; skip when rain &gt; 5 mm</code></pre><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">Everything we dug out went on the heap: see <a href="/notes/compost-heap">Starting a compost heap</a>.</p></div>]]></content:encoded>
+      <excerpt:encoded><![CDATA[<p style="white-space:pre-wrap;" data-rte-preserve-empty="true">The last frost came late this year, so we planted in two rounds.</p>]]></excerpt:encoded>
+      <wp:post_name>spring-planting</wp:post_name>
+      <wp:post_type>post</wp:post_type>
+      <wp:post_id>20</wp:post_id>
+      <wp:status>publish</wp:status>
+      <pubDate>Sun, 12 Apr 2026 08:33:28 +0000</pubDate>
+      <wp:post_date>2026-04-12 08:33:28</wp:post_date>
+      <wp:post_date_gmt>2026-04-12 08:33:28</wp:post_date_gmt>
+      <category domain="post_tag" nicename="spring"><![CDATA[spring]]></category>
+      <category domain="post_tag" nicename="tomatoes"><![CDATA[tomatoes]]></category>
+      <category domain="post_tag" nicename="volunteers"><![CDATA[volunteers]]></category>
+      <category domain="category" nicename="growing"><![CDATA[Growing]]></category>
+      <category domain="category" nicename="vegetables"><![CDATA[Vegetables]]></category>
+      <dc:creator>author@corpus.example</dc:creator>
+      <wp:comment_status>closed</wp:comment_status>
+      <wp:postmeta>
+        <wp:meta_key>_thumbnail_id</wp:meta_key>
+        <wp:meta_value><![CDATA[21]]></wp:meta_value>
+      </wp:postmeta>
+    </item>
+    <item>
+      <wp:attachment_url>http://images.squarespace-cdn.com/content/v1/6b1c5ce1555d9e5940c3fb05/1797064688223-4UQC4QUZC11SWWB7BC20/beds.jpg</wp:attachment_url>
+      <link>http://images.squarespace-cdn.com/content/v1/6b1c5ce1555d9e5940c3fb05/1797064688223-4UQC4QUZC11SWWB7BC20/beds.jpg</link>
+      <title>attachment-6b1d06d8cc4de642b2c922c6</title>
+      <wp:post_name>beds-jpg</wp:post_name>
+      <wp:post_type>attachment</wp:post_type>
+      <wp:post_id>21</wp:post_id>
+      <wp:status>inherit</wp:status>
+      <content:encoded><![CDATA[img-6b1d06d8cc4de642b2c922c6]]></content:encoded>
+      <excerpt:encoded><![CDATA[exc-6b1d06d8cc4de642b2c922c6]]></excerpt:encoded>
+      <pubDate>Sun, 12 Apr 2026 08:33:28 +0000</pubDate>
+      <wp:post_date>2026-04-12 08:33:28</wp:post_date>
+      <wp:post_date_gmt>2026-04-12 08:33:28</wp:post_date_gmt>
+      <dc:creator>author@corpus.example</dc:creator>
+    </item>
+    <item>
+      <title>春の種まき</title>
+      <link>/notes/spring-sowing-japanese</link>
+      <content:encoded><![CDATA[<div class="sqs-html-content" data-sqsp-text-block-content><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">今年は三月の終わりに種をまきました。トマト、きゅうり、なすを育てています。</p><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">The same words in the other languages our volunteers speak:</p><ul data-rte-list="default"><li><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">Ντομάτες και αγγούρια.</p></li><li><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">Помидоры и огурцы.</p></li><li><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">番茄和黄瓜。</p></li><li><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">토마토와 오이.</p></li></ul></div>]]></content:encoded>
+      <excerpt:encoded />
+      <wp:post_name>spring-sowing-japanese</wp:post_name>
+      <wp:post_type>post</wp:post_type>
+      <wp:post_id>22</wp:post_id>
+      <wp:status>publish</wp:status>
+      <pubDate>Sat, 28 Mar 2026 08:51:24 +0000</pubDate>
+      <wp:post_date>2026-03-28 08:51:24</wp:post_date>
+      <wp:post_date_gmt>2026-03-28 08:51:24</wp:post_date_gmt>
+      <category domain="post_tag" nicename="languages"><![CDATA[languages]]></category>
+      <category domain="post_tag" nicename="spring"><![CDATA[spring]]></category>
+      <category domain="category" nicename="growing"><![CDATA[Growing]]></category>
+      <dc:creator>author@corpus.example</dc:creator>
+      <wp:comment_status>closed</wp:comment_status>
+    </item>
+    <item>
+      <title>Été en Fête</title>
+      <link>/notes/tenfte2026</link>
+      <content:encoded><![CDATA[<div class="sqs-html-content" data-sqsp-text-block-content><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">A slug with spaces, accents and capitals: each platform makes its own address from it.</p></div>]]></content:encoded>
+      <excerpt:encoded />
+      <wp:post_name>tenfte2026</wp:post_name>
+      <wp:post_type>post</wp:post_type>
+      <wp:post_id>23</wp:post_id>
+      <wp:status>publish</wp:status>
+      <pubDate>Tue, 14 Jul 2026 09:03:42 +0000</pubDate>
+      <wp:post_date>2026-07-14 09:03:42</wp:post_date>
+      <wp:post_date_gmt>2026-07-14 09:03:42</wp:post_date_gmt>
+      <category domain="post_tag" nicename="summer"><![CDATA[summer]]></category>
+      <category domain="post_tag" nicename="fte"><![CDATA[Fête]]></category>
+      <category domain="category" nicename="events"><![CDATA[Events]]></category>
+      <dc:creator>author@corpus.example</dc:creator>
+      <wp:comment_status>closed</wp:comment_status>
+    </item>
+    <item>
+      <title>Plans for next winter</title>
+      <link>/notes/winter-plans</link>
+      <content:encoded><![CDATA[<div class="sqs-html-content" data-sqsp-text-block-content><p style="white-space:pre-wrap;" data-rte-preserve-empty="true">A draft: cover the beds with cardboard in November, and order the seed potatoes before Christmas.</p></div>]]></content:encoded>
+      <excerpt:encoded />
+      <wp:post_name>winter-plans</wp:post_name>
+      <wp:post_type>post</wp:post_type>
+      <wp:post_id>24</wp:post_id>
+      <wp:status>draft</wp:status>
+      <pubDate>Sat, 12 Dec 2026 08:59:11 +0000</pubDate>
+      <wp:post_date>2026-12-12 08:59:11</wp:post_date>
+      <wp:post_date_gmt>2026-12-12 08:59:11</wp:post_date_gmt>
+      <category domain="post_tag" nicename="winter"><![CDATA[winter]]></category>
+      <category domain="category" nicename="growing"><![CDATA[Growing]]></category>
+      <dc:creator>author@corpus.example</dc:creator>
+      <wp:comment_status>closed</wp:comment_status>
+    </item>
+    <item>
+      <link>/about-hillside-notes</link>
+      <title>About Hillside Notes</title>
+      <pubDate>Sat, 12 Dec 2026 09:08:56 +0000</pubDate>
+      <content:encoded><![CDATA[<article class="sections" id="sections" data-page-sections="6b1d0f281b3a4719b0d67335">
+  
+  
+</article>]]></content:encoded>
+      <wp:post_name>about-hillside-notes</wp:post_name>
+      <wp:post_type>page</wp:post_type>
+      <wp:post_id>25</wp:post_id>
+      <wp:status>publish</wp:status>
+    </item>
+    <item>
+      <link>/the-team</link>
+      <title>The team</title>
+      <pubDate>Sat, 12 Dec 2026 09:11:19 +0000</pubDate>
+      <content:encoded><![CDATA[<article class="sections" id="sections" data-page-sections="6b1d0fb7cc4de642b2c9aa02">
+  
+  
+</article>]]></content:encoded>
+      <wp:post_name>the-team</wp:post_name>
+      <wp:post_type>page</wp:post_type>
+      <wp:post_id>26</wp:post_id>
+      <wp:status>publish</wp:status>
+    </item>
+    <item>
+      <link>/volunteers</link>
+      <title>Volunteers</title>
+      <pubDate>Sat, 12 Dec 2026 09:12:54 +0000</pubDate>
+      <content:encoded><![CDATA[<article class="sections" id="sections" data-page-sections="6b1d1016cc4de642b2c9ae9c">
+  
+  
+</article>]]></content:encoded>
+      <wp:post_name>volunteers</wp:post_name>
+      <wp:post_type>page</wp:post_type>
+      <wp:post_id>27</wp:post_id>
+      <wp:status>publish</wp:status>
+    </item>
+    <item>
+      <link>/visit-the-garden</link>
+      <title>Visit the garden</title>
+      <pubDate>Sat, 12 Dec 2026 09:14:40 +0000</pubDate>
+      <content:encoded><![CDATA[<article class="sections" id="sections" data-page-sections="6b1d1080ad7c4e578766dcf6">
+  
+  
+</article>]]></content:encoded>
+      <wp:post_name>visit-the-garden</wp:post_name>
+      <wp:post_type>page</wp:post_type>
+      <wp:post_id>28</wp:post_id>
+      <wp:status>publish</wp:status>
+    </item>
+    <item>
+      <link>/contact</link>
+      <title>Contact</title>
+      <pubDate>Sat, 12 Dec 2026 09:16:14 +0000</pubDate>
+      <content:encoded><![CDATA[<article class="sections" id="sections" data-page-sections="6b1d10de2824a33393a064c2">
+  
+  
+</article>]]></content:encoded>
+      <wp:post_name>contact</wp:post_name>
+      <wp:post_type>page</wp:post_type>
+      <wp:post_id>29</wp:post_id>
+      <wp:status>publish</wp:status>
+    </item>
+  </channel>
+</rss>
+
