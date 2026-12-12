@@ -67,18 +67,22 @@ export async function checkRecords(format: RecordFormat, file: string, label: st
     if (isRefusal(e)) return refused(e.message);
     throw new Error(`${label} crashed the ${format} reader: ${String(e)}`, { cause: e });
   }
-  const fields = Object.fromEntries(
-    table.columns.slice(1).map((c, i) => [`f${i + 1}`, { type: 'string', label: c || `Column ${i + 2}`, default: '' }])
-  );
+  // A text field for each column after the first, as many as a collection takes: the rest are left out, as Import's
+  // mapping leaves a column out.
+  const mapped = table.columns.slice(1, 1 + MAX_RECORD_FIELDS);
+  const fields = Object.fromEntries(mapped.map((c, i) => [`f${i + 1}`, { type: 'string', label: c || `Column ${i + 2}`, default: '' }]));
   const state = applyOperations(createStarterState('business', 'Corpus', false), [
     { type: 'collection.create', collectionId: 'records', name: 'Records', kind: 'structured', hasBody: false, route: '/records/', fields }
   ] as EditOperation[]).state;
-  const mapping: RecordMapping = table.columns.map((_, i): RecordTarget => (i === 0 ? 'title' : `field:f${i}`));
+  const mapping: RecordMapping = table.columns.map((_, i): RecordTarget | null =>
+    i === 0 ? 'title' : i <= mapped.length ? `field:f${i}` : null
+  );
   const plan = planRecordImport(state, 'records', table, mapping, 'skip');
   expect(performance.now() - started, `reading and planning ${label}`).toBeLessThan(READ_LIMIT_MS);
   // Check 1: Import's check of the plan words whatever stopped it as a problem, and keeps the error behind it.
+  // The engine refuses a record with an EngineError: anything else behind the problem is a failure.
   const failure = recordCheckFailures.get(plan);
-  if (failure !== undefined && crashed(failure))
+  if (failure !== undefined && (!(failure instanceof EngineError) || crashed(failure)))
     throw new Error(
       `${label} crashed Import’s check of its records: ${failure instanceof Error ? (failure.stack ?? failure.message) : String(failure)}`,
       {
@@ -108,6 +112,9 @@ export async function checkRecords(format: RecordFormat, file: string, label: st
   expect(added, `entries importing ${label} again added`).toBe(mapping.includes('slug') ? 0 : entryCount(after, 'records'));
   return { ok: true, entries: entryCount(after, 'records') };
 }
+
+/** How many custom fields a collection takes (MAX_FIELDS, collections.ts). */
+const MAX_RECORD_FIELDS = 30;
 
 /** The engine's refusal of an entry's text longer than it takes (values.ts), which a sync doesn't cut to fit yet (#5577). */
 const TEXT_TOO_LONG = /: text is too long: it (?:is longer than [\d,]+ characters|has more than \d+ paragraphs, headings and lists)\.$/;

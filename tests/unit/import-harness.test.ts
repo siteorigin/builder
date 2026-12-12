@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { checkRecordImport, planRecordImport, recordCheckFailures } from '@pipeline/record-import';
-import type { EditOperation } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
 import { EngineError } from '@engine/tree';
 import { checkPlan, planCheckFailures, planPostImport, readerPages } from '../../src/main/posts-import/plan';
 import { readWordPress, readWxr } from '../../src/main/posts-import/wxr';
@@ -25,6 +25,21 @@ describe('the import harness’s check 1', () => {
     expect(isRefusal(new RecordFileError('people.csv is empty.'))).toBe(true);
     // A cause that is itself a refusal changes nothing.
     expect(isRefusal(new Error('notes.xml can’t be read.', { cause: new Error('ENOENT') }))).toBe(true);
+  });
+
+  it('keeps the very error a reader met behind the refusal it words, and fails it when it is a crash', () => {
+    const crash = new TypeError('progress is broken');
+    let thrown: unknown;
+    try {
+      readWxr('<rss><channel></channel></rss>', 'notes.xml', () => {
+        throw crash;
+      });
+    } catch (e) {
+      thrown = e;
+    }
+    expect((thrown as Error).message).toMatch(/notes\.xml is not a WordPress export that can be read: it is damaged\./);
+    expect((thrown as Error).cause).toBe(crash);
+    expect(isRefusal(thrown)).toBe(false);
   });
 
   it('takes the readers’ own wording of a damaged file as a refusal, with the error they read it by', () => {
@@ -95,6 +110,7 @@ describe('the import harness’s check 1', () => {
     // What stopped the check is kept, and is no failure.
     const plan = planPostImport(caseProject(), damaged, today);
     expect(planCheckFailures.get(plan)).toBeInstanceOf(Error);
+    expect(planCheckFailures.get(plan)).not.toBeInstanceOf(TypeError);
     expect(crashed(planCheckFailures.get(plan))).toBe(false);
   });
 

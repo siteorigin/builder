@@ -343,6 +343,12 @@ describe('Portable Text', () => {
     );
   });
 
+  // #5580: a list item's level that can't be made a number crashes the reader. The JSON values above never make one.
+  it.fails('reads a list item whose level is an object with no way to be a number (#5580)', () => {
+    const doc = [{ _type: 'block', listItem: 'bullet', level: { toString: null }, children: [{ _type: 'span', text: 'Example' }] }];
+    expect(richTextToPlain(portableText(doc))).toBe('Example');
+  });
+
   it('keeps every word in order, a link it can’t keep keeping its words', () => {
     check(
       fc.property(ptDoc, (doc) => {

@@ -53,8 +53,8 @@ async function description(archive: ZipArchive, member: ZipMember, name: string)
   let text: string;
   try {
     text = await archive.readText(member, { maxBytes: MAX_DESCRIPTION_BYTES });
-  } catch {
-    throw refused(damagedBackup(name));
+  } catch (e) {
+    throw Object.assign(refused(damagedBackup(name)), { cause: e });
   }
   const read = readDescription(text);
   if (!read) throw refused(damagedBackup(name));
