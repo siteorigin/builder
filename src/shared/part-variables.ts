@@ -6,12 +6,23 @@
  * a later release may rename without touching what is saved. A placement sets one like any style of the part, by scope,
  * in its overrides for the part, under `var:<id>`, and the generator writes it into the part's override class under its
  * CSS name (`--hero-split: 6`); the component's CSS turns it into layout. A top-level `handles` list binds a canvas
- * control to a variable: a `split` is the divider between two parts side by side. Validated where a release loads
- * (main/packs/loader.ts) and a package is imported (engine/component-package.ts), and where a value is written
+ * control to a variable: a `split` is the divider between two parts side by side. Either may name the variant options
+ * it belongs to (`variants`, VariantMatch), and is offered only on a placement showing them; what a placement holds
+ * for it is kept meanwhile, and written as ever (the layout's CSS decides whether it reads it). Validated where a release
+ * loads (main/packs/loader.ts) and a package is imported (engine/component-package.ts), and where a value is written
  * (engine/apply-nodes.ts).
  */
-import { parseStyleScopeKey } from './types';
-import type { ComponentDefinition, ComponentHandle, PartDef, PartVariable, ResponsiveStyles, SplitHandle } from './types';
+import { isBindingRef, parseStyleScopeKey } from './types';
+import type {
+  ComponentDefinition,
+  ComponentHandle,
+  InstanceNode,
+  PartDef,
+  PartVariable,
+  ResponsiveStyles,
+  SplitHandle,
+  VariantMatch
+} from './types';
 
 /** A variable's ID: named for its meaning in the component, camelCase, unique among the component's parts. */
 export const VARIABLE_ID_RE = /^[a-z][a-zA-Z0-9]{0,47}$/;
@@ -52,6 +63,53 @@ function decimals(n: number): number {
   return Math.max(0, places);
 }
 
+/** What reading a declaration needs of its component: its kind, its parts, and the variant axes it may name. */
+type Declaring = Pick<ComponentDefinition, 'kind' | 'parts' | 'variantAxes'>;
+
+/**
+ * Whether a placement choosing `chosen` shows what `match` names (VariantMatch): on every axis it names, one of the
+ * options it lists. An axis's choice is the placement's own where that is one of its options, else its default; a
+ * choice the editor can't know (bound to a property or a UI state, or on a code placement an option the component no
+ * longer has, for which the site passes nothing and the code's own fallback shows) holds only where every option of
+ * the axis is listed, so nothing is offered that might do nothing. No match: every placement.
+ */
+export function variantsMatch(
+  def: Pick<ComponentDefinition, 'kind' | 'variantAxes'> | undefined,
+  match: VariantMatch | undefined,
+  chosen: InstanceNode['variants'] | undefined
+): boolean {
+  if (match === undefined) return true;
+  if (!plain(match)) return false;
+  const axes = def?.variantAxes;
+  return Object.entries(match).every(([axisId, listed]) => {
+    const axis = axes && Object.hasOwn(axes, axisId) ? axes[axisId] : undefined;
+    if (!plain(axis) || !plain(axis.options) || !Array.isArray(listed)) return false;
+    const own = chosen && Object.hasOwn(chosen, axisId) ? chosen[axisId] : undefined;
+    const unknown = isBindingRef(own) || (def?.kind === 'code' && typeof own === 'string' && !Object.hasOwn(axis.options, own));
+    if (unknown) return Object.keys(axis.options).every((o) => listed.includes(o));
+    const shows = typeof own === 'string' && Object.hasOwn(axis.options, own) ? own : axis.default;
+    return listed.includes(shows);
+  });
+}
+
+/** Why `match`, a declaration's `variants`, names what `def` does not have, or null. */
+function variantsProblem(def: Pick<ComponentDefinition, 'variantAxes'>, match: unknown): string | null {
+  if (match === undefined) return null;
+  if (!plain(match) || !Object.keys(match).length)
+    return 'has "variants" that is not a record of variant axes, each listing its options (leave it out to offer it everywhere)';
+  for (const [axisId, listed] of Object.entries(match)) {
+    const shown = axisId.slice(0, 60);
+    const axis = def.variantAxes && Object.hasOwn(def.variantAxes, axisId) ? def.variantAxes[axisId] : undefined;
+    if (!plain(axis) || !plain(axis.options)) return `names the variant axis "${shown}", which the component does not have`;
+    if (!Array.isArray(listed) || !listed.length || listed.some((o) => typeof o !== 'string'))
+      return `lists no options of its "${shown}" axis; "variants" maps each axis to a list of its option IDs`;
+    const missing = listed.find((o) => !Object.hasOwn(axis.options, o));
+    if (missing !== undefined) return `names the ${shown} "${String(missing).slice(0, 60)}", which the component does not have`;
+    if (new Set(listed).size !== listed.length) return `lists an option of its "${shown}" axis twice`;
+  }
+  return null;
+}
+
 /** A variable's step: 1 when it names none. */
 export const variableStep = (v: Pick<PartVariable, 'step'>): number => (finite(v.step) && v.step > 0 ? v.step : 1);
 
@@ -86,17 +144,13 @@ export function variableValueProblem(v: PartVariable, value: unknown): string | 
  * reads: a declaration a hand-edited project or an imported package holds that is not one counts as none (as does any
  * on a component that is not code), so nothing writes, offers or draws it.
  */
-export function partVariable(
-  def: Pick<ComponentDefinition, 'kind' | 'parts'> | undefined,
-  partId: string,
-  key: string
-): PartVariable | undefined {
-  if (!isVariableKey(key)) return undefined;
+export function partVariable(def: Declaring | undefined, partId: string, key: string): PartVariable | undefined {
+  if (!isVariableKey(key) || !def) return undefined;
   const id = key.slice(KEY_PREFIX.length);
-  const part = def?.kind === 'code' && Object.hasOwn(def.parts, partId) ? def.parts[partId] : undefined;
+  const part = def.kind === 'code' && Object.hasOwn(def.parts, partId) ? def.parts[partId] : undefined;
   const vars = part?.variables;
   const v = vars && plain(vars) && Object.hasOwn(vars, id) ? vars[id] : undefined;
-  return v !== undefined && !variableProblem(v) ? v : undefined;
+  return v !== undefined && !variableProblem(def, v) ? v : undefined;
 }
 
 /**
@@ -106,7 +160,7 @@ export function partVariable(
  * sets no variable; nothing for a hand-edited part's styles that are not a record.
  */
 export function liveVariables(
-  def: Pick<ComponentDefinition, 'kind' | 'parts'> | undefined,
+  def: Declaring | undefined,
   partId: string,
   rs: ResponsiveStyles | null | undefined
 ): ResponsiveStyles | undefined {
@@ -138,8 +192,8 @@ export function liveVariables(
  * behind, by the label `from` gives it, once.
  */
 export function carriedVariables(
-  from: Pick<ComponentDefinition, 'kind' | 'parts' | 'componentId'> | undefined,
-  to: Pick<ComponentDefinition, 'kind' | 'parts' | 'componentId'> | undefined,
+  from: (Declaring & Pick<ComponentDefinition, 'componentId'>) | undefined,
+  to: (Declaring & Pick<ComponentDefinition, 'componentId'>) | undefined,
   partId: string,
   rs: ResponsiveStyles
 ): { styles: ResponsiveStyles; dropped: string[] } {
@@ -182,8 +236,11 @@ export function withoutVariables(rs: ResponsiveStyles | null | undefined): Respo
   return out ?? rs;
 }
 
-/** The variables a part declares, in their order, each under its key (`var:<id>`) as partVariable reads it. */
-export function partVariables(def: Pick<ComponentDefinition, 'kind' | 'parts'> | undefined, partId: string): Array<[string, PartVariable]> {
+/**
+ * The variables a part declares, in their order, each under its key (`var:<id>`) as partVariable reads it: every one,
+ * whatever the variant options it belongs to (see offeredVariables for those a placement offers).
+ */
+export function partVariables(def: Declaring | undefined, partId: string): Array<[string, PartVariable]> {
   const part = def?.kind === 'code' && Object.hasOwn(def.parts, partId) ? def.parts[partId] : undefined;
   if (!part?.variables || !plain(part.variables)) return [];
   return Object.keys(part.variables).flatMap((id) => {
@@ -194,11 +251,23 @@ export function partVariables(def: Pick<ComponentDefinition, 'kind' | 'parts'> |
 }
 
 /**
+ * The variables part `partId` offers a placement choosing `chosen`: those that belong to the variant options it shows
+ * (variantsMatch). One that does not keeps its value, which comes back with the options.
+ */
+export function offeredVariables(
+  def: Declaring | undefined,
+  partId: string,
+  chosen: InstanceNode['variants'] | undefined
+): Array<[string, PartVariable]> {
+  return partVariables(def, partId).filter(([, v]) => variantsMatch(def, v.variants, chosen));
+}
+
+/**
  * Every variable `def`'s parts declare, by part and then by key (`var:<id>`), as the assistant reads them: what each is,
  * its bounds, steps and default, and its presets. Undefined where none does.
  */
 export function declaredVariables(
-  def: Pick<ComponentDefinition, 'kind' | 'parts'> | undefined
+  def: Declaring | undefined
 ): Record<string, Record<string, Omit<PartVariable, 'css' | 'kind'>>> | undefined {
   const out: Record<string, Record<string, Omit<PartVariable, 'css' | 'kind'>>> = {};
   for (const partId of Object.keys(def?.parts ?? {})) {
@@ -214,7 +283,8 @@ export function declaredVariables(
           max: v.max,
           step: variableStep(v),
           default: v.default,
-          ...(v.presets?.length ? { presets: v.presets } : {})
+          ...(v.presets?.length ? { presets: v.presets } : {}),
+          ...(v.variants ? { variants: v.variants } : {})
         }
       ])
     );
@@ -223,12 +293,12 @@ export function declaredVariables(
 }
 
 /** Why one declared variable is not one this app reads, or null. */
-function variableProblem(v: unknown): string | null {
+function variableProblem(def: Pick<ComponentDefinition, 'variantAxes'>, v: unknown): string | null {
   if (!plain(v)) return 'is not a declaration';
   if (typeof v.css !== 'string' || !VARIABLE_CSS_RE.test(v.css))
     return `has the CSS name ${JSON.stringify(v.css)?.slice(0, 62)}; "css" is a custom property of the component's own: -- then a lower-case letter and up to 47 lower-case letters, digits and hyphens, never --so-`;
   if (v.kind !== 'number') return `is of kind ${JSON.stringify(v.kind)?.slice(0, 20)}; a variable is a "number"`;
-  const known = ['css', 'kind', 'label', 'description', 'min', 'max', 'step', 'default', 'presets'];
+  const known = ['css', 'kind', 'label', 'description', 'min', 'max', 'step', 'default', 'presets', 'variants'];
   const extra = Object.keys(v).find((k) => !known.includes(k));
   if (extra) return `has "${extra.slice(0, 30)}", which a variable does not take`;
   if (!text(v.label, 60)) return 'has no label (up to 60 characters)';
@@ -249,7 +319,7 @@ function variableProblem(v: unknown): string | null {
       seen.add(p.value as number);
     }
   }
-  return null;
+  return variantsProblem(def, v.variants);
 }
 
 /**
@@ -257,7 +327,7 @@ function variableProblem(v: unknown): string | null {
  * written as a CSS custom property of the component's own that no other of its variables is written as, on a code
  * component (a managed design has no stylesheet to read them).
  */
-export function partVariablesProblems(def: Pick<ComponentDefinition, 'kind' | 'parts'>): string[] {
+export function partVariablesProblems(def: Declaring): string[] {
   const out: string[] = [];
   const ids = new Map<string, string>();
   const names = new Map<string, string>();
@@ -284,7 +354,7 @@ export function partVariablesProblems(def: Pick<ComponentDefinition, 'kind' | 'p
       const other = ids.get(id);
       if (other !== undefined) out.push(`${where} declares the variable ${shown}, which part "${other.slice(0, 60)}" declares too.`);
       ids.set(id, partId);
-      const problem = variableProblem(v);
+      const problem = variableProblem(def, v);
       if (problem) {
         out.push(`${where}: the variable ${shown} ${problem}.`);
         continue;
@@ -302,12 +372,12 @@ const COLUMN_PLACERS = ['columnSpan', 'columnStart'];
 
 /** Why one split handle is not one this app can draw, or null. */
 function splitProblem(
-  def: Pick<ComponentDefinition, 'kind' | 'parts'>,
+  def: Declaring,
   h: Record<string, unknown>,
   bound: Map<string, number>,
   i: number
 ): string | null {
-  const known = ['kind', 'label', 'part', 'variable', 'between', 'of', 'sizing'];
+  const known = ['kind', 'label', 'part', 'variable', 'between', 'of', 'sizing', 'variants'];
   const extra = Object.keys(h).find((k) => !known.includes(k));
   if (extra) return `has "${extra.slice(0, 30)}", which a split does not take`;
   if (!text(h.label, 60)) return 'has no label (up to 60 characters)';
@@ -341,11 +411,21 @@ function splitProblem(
     if (placed) return `splits part "${id}", which declares ${placed}: the two would fight over its columns`;
   }
   if (def.parts[h.part].list !== undefined) return `sets ${h.variable} on part "${h.part}", which is repeated for each item of a list`;
+  const variants = variantsProblem(def, h.variants);
+  if (variants) return variants;
+  // Drawn only where both its own options and its variable's hold: some placement must show both.
+  const apart = Object.keys(h.variants ?? {}).find((axis) => {
+    const mine = (h.variants as VariantMatch)[axis];
+    const its = v.variants && Object.hasOwn(v.variants, axis) ? v.variants[axis] : undefined;
+    return its !== undefined && !mine.some((o) => its.includes(o));
+  });
+  if (apart !== undefined)
+    return `belongs to ${apart} options that ${h.variable} does not, so no placement would show it; list some its variable does`;
   return null;
 }
 
 /** Why `def`'s handles are not ones this app can draw: each bound to a variable its parts declare, once. */
-export function handlesProblems(def: Pick<ComponentDefinition, 'kind' | 'parts'> & { handles?: unknown }): string[] {
+export function handlesProblems(def: Declaring & { handles?: unknown }): string[] {
   const list = def.handles;
   if (list === undefined) return [];
   if (def.kind !== 'code') return ['only a code component declares handles: they are bound to its parts’ variables.'];
@@ -365,6 +445,15 @@ export function handlesProblems(def: Pick<ComponentDefinition, 'kind' | 'parts'>
 /** The handles of `def` that name `partId`: as the part their variable is set on, or as one of the two they split. */
 export function handlesOn(def: Pick<ComponentDefinition, 'handles'> | undefined, partId: string): ComponentHandle[] {
   return (def?.handles ?? []).filter((h) => h.part === partId || h.between.includes(partId));
+}
+
+/**
+ * Whether a placement choosing `chosen` shows handle `h`: where the variant options it belongs to and its variable's
+ * both hold (variantsMatch).
+ */
+export function handleShown(def: Declaring, h: ComponentHandle, chosen: InstanceNode['variants'] | undefined): boolean {
+  const v = partVariable(def, h.part, variableKey(h.variable));
+  return !!v && variantsMatch(def, h.variants, chosen) && variantsMatch(def, v.variants, chosen);
 }
 
 /** Every part a split's divider needs the page to measure: the two it splits, and the one its variable is set on. */

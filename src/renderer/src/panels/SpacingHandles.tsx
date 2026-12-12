@@ -391,13 +391,15 @@ export function SpacingHandles({
     const sel = st && handleParts ? selectedSplits(st, selection) : null;
     if (!sel || !handleParts) return [];
     const out: Grip[] = [];
-    sel.handles.forEach((h, i) => {
+    sel.handles.forEach((h) => {
       const plan = planVariableSplit(sel.def, sel.inst, selection.owner, h, scope, shown);
       // The two parts, and the part holding them: its grid's tracks, and the row they share with the gap between them.
       const measured = plan ? splitMeasured(h, handleParts) : null;
       if (!plan || !measured) return;
       const { a, b, holder } = measured;
-      const id = `split-variable-${i}`;
+      // Numbered by its place among the component's handles, not among those shown: a layout switch that offers other
+      // splits never hands a divider being dragged another's number.
+      const id = `split-variable-${sel.def.handles?.indexOf(h) ?? 0}`;
       const cols = holder?.cols ?? null;
       const row = holder?.inner ? { ...holder.inner, gap: holder.gap } : null;
       // A divider being dragged keeps the line it was drawn on while its own preview moves the parts; at rest it stands

@@ -196,7 +196,7 @@ import { itemTitle, revealContentField, revealListField, selectAndFocus, useFiel
 import { clipboardActions, groupedItems, lockMenu, SelectionActions, useVisibilityMenu, wrapMenu } from './selection-actions';
 import { ColumnLayout, GroupScope, OwnerScope, PartsButton } from './scopes';
 import { EntryNoteSection } from './element-controls';
-import { partVariables } from '@shared/part-variables';
+import { offeredVariables } from '@shared/part-variables';
 import { applyListOp, applyTableEdit, nodeAlive, propAlive, readProp, rowAlive } from './edits';
 
 /** Under each contact form field's name: the key its answer is sent under, or the other fields sent under it too. */
@@ -1444,7 +1444,7 @@ export function InstanceInspector({
             inherited={undefined}
             wideColumns
             allowed={placementStyleControls(def, styledPart, codeStyled) ?? undefined}
-            variables={partVariables(def, styledPart)}
+            variables={offeredVariables(def, styledPart, photoVariants(state, def, node))}
             stacksInCode={partStacksInCode(def, styledPart)}
             laidOutInCode={def.kind === 'code'}
             defaultLabel={def.kind === 'code' ? codeDefault(def) : undefined}

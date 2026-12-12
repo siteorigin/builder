@@ -18,6 +18,7 @@ import type {
 import { CONTAINER_SCOPES, isContainerScope, parseStyleScopeKey, type StyleValue } from '@shared/types';
 import { cssNames } from '@shared/styles';
 import {
+  handleShown,
   handlesOn,
   handlesProblems,
   liveVariables,
@@ -29,6 +30,7 @@ import {
   isVariableStyleKey
 } from '@shared/part-variables';
 import { treeFor } from '@shared/model';
+import { photoVariants } from '@generator/photo-tone';
 import type { ScreenSize as Size } from '@shared/responsive-scopes';
 import type { FrameHandlePart, FrameRect, FrameTrack } from './payload';
 import type { SpacingTarget } from './spacing-drag';
@@ -58,7 +60,8 @@ export function splitsShownFor(def: Pick<ComponentDefinition, 'handles'>, partId
 
 /**
  * The placement of a code component a selection is in, and the splits drawn for it: the placement itself, or one of
- * its parts, on a page, a shared header or footer or a collection's layout. Null where it has none.
+ * its parts, on a page, a shared header or footer or a collection's layout, each where the variant options the
+ * placement shows are ones the split and its variable belong to (handleShown). Null where it has none.
  */
 export function selectedSplits(
   state: ProjectState,
@@ -72,7 +75,9 @@ export function selectedSplits(
   const def = Object.hasOwn(state.components, inst.definitionId) ? state.components[inst.definitionId] : undefined;
   // Only handles this app can draw: one a hand-edited project holds that the loader would refuse draws nothing.
   if (def?.kind !== 'code' || !def.handles?.length || handlesProblems(def).length) return null;
-  const handles = splitsShownFor(def, ref.instancePath.length ? ref.partId : undefined);
+  // The options it renders with: a Centered hero's light tone over a darkened picture is its Dark one.
+  const chosen = photoVariants(state, def, inst);
+  const handles = splitsShownFor(def, ref.instancePath.length ? ref.partId : undefined).filter((h) => handleShown(def, h, chosen));
   return handles.length ? { def, inst, handles } : null;
 }
 
