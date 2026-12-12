@@ -457,6 +457,39 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     expect(errors).toEqual([]);
   });
 
+  it('opens up the things to insert found by a keyword for that search alone, never the menu with nothing typed', async () => {
+    const box = page.getByRole('combobox', { name: 'Search pages, sections, content and commands' });
+    const options = page.locator('[role="option"]');
+    const more = page.getByRole('option', { name: /^Show \d+ more to insert$/ });
+    const settled = () => page.locator('.cmdk-list[aria-busy="false"]').waitFor({ state: 'attached' });
+    await page.evaluate('window.__reopen()');
+    await expect.poll(() => options.count()).toBeGreaterThan(0);
+    await settled();
+    const unfiltered = await options.allTextContents();
+    // A short search that finds things to insert by a keyword as well as by name.
+    let query = '';
+    for (const q of ['pa', 'co', 'im', 'li', 'bu', 'te']) {
+      await box.fill(q);
+      await settled();
+      if (await more.count()) {
+        query = q;
+        break;
+      }
+    }
+    expect(query).not.toBe('');
+    await more.click();
+    await expect.poll(() => more.count()).toBe(0);
+    // Cleared, the menu is as it was before the search: its own list of things to insert stays folded.
+    await box.fill('');
+    await settled();
+    await expect.poll(() => options.allTextContents()).toEqual(unfiltered);
+    // And the same search again is compact again.
+    await box.fill(query);
+    await settled();
+    await expect.poll(() => more.count()).toBe(1);
+    expect(errors).toEqual([]);
+  });
+
   it('takes a nested address typed without its closing slash as just that page (#2296)', async () => {
     await page.evaluate('window.__reopen()');
     await page.getByRole('combobox', { name: 'Search pages, sections, content and commands' }).fill('/departments/transport');

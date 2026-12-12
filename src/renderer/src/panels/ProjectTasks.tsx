@@ -721,7 +721,7 @@ function TaskList({ panelId, portalOwner, onNavigate, draft, onDraftChange, pend
             </div>
           )}
           {link && task.target && (
-            <Tooltip label={link.gone ? undefined : link.text} clipped="span">
+            <Tooltip label={link.text} clipped="span" silent={link.gone}>
               <button
                 type="button"
                 className={`task-link${link.gone ? ' gone' : ''}`}

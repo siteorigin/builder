@@ -162,15 +162,15 @@ describe('the collection entry list (Content’s main pane)', () => {
     });
     // Matches under another status: they are shown, the find stays.
     expect(entryListNoMatch(s.collections.team, 'okafor', 'drafts', { all: 1, published: 1, scheduled: 0, drafts: 0 })).toEqual({
-      text: 'No draft team members match “okafor”, but 1 published team member does.',
+      text: 'No draft team members match “okafor”, but 1 ready team member does.',
       action: { label: 'Show all matches', to: 'all' }
     });
     expect(entryListNoMatch(s.collections.team, 'ana', 'published', { all: 2, published: 0, scheduled: 0, drafts: 2 }).text).toBe(
-      'No published team members match “ana”, but 2 draft team members do.'
+      'No ready team members match “ana”, but 2 draft team members do.'
     );
     // A filter alone: the whole collection.
     expect(entryListNoMatch(s.collections.posts, '', 'published', none)).toEqual({
-      text: 'No published posts yet.',
+      text: 'No ready posts yet.',
       action: { label: 'Show all posts', to: 'all' }
     });
   });
@@ -182,11 +182,11 @@ describe('the collection entry list (Content’s main pane)', () => {
     expect(entryListAnnouncement(team, '', 'all', none, 3, 3, false)).toBe('');
     expect(entryListAnnouncement(team, 'arch', 'all', none, 3, 7, true)).toBe('3 team members match “arch”');
     expect(entryListAnnouncement(team, 'arch', 'drafts', none, 1, 7, true)).toBe('1 draft team member matches “arch”');
-    expect(entryListAnnouncement(team, '', 'published', none, 5, 7, true)).toBe('5 published team members');
+    expect(entryListAnnouncement(team, '', 'published', none, 5, 7, true)).toBe('5 ready team members');
     expect(entryListAnnouncement(team, 'zebra', 'all', none, 0, 7, true)).toBe('No team members match “zebra”.');
     // Matches under another status are said, as the no-match block says them: never a find that failed.
     expect(entryListAnnouncement(team, 'okafor', 'drafts', { all: 1, published: 1, scheduled: 0, drafts: 0 }, 0, 7, true)).toBe(
-      'No draft team members match “okafor”, but 1 published team member does.'
+      'No draft team members match “okafor”, but 1 ready team member does.'
     );
     // Cleared: said, so a list put back is never silent.
     expect(entryListAnnouncement(team, '', 'all', none, 7, 7, true)).toBe('All 7 team members shown');

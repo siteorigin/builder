@@ -76,10 +76,11 @@
   .welcome-finder .chat-empty-head {
     padding: 0 10px;
   }
-  /* With the box under it, the starters sit at the log's foot, just over the box they fill, and the heading stays at the
-     top: three cards stranded at the top over an empty column read as a page, not a conversation. */
-  .welcome-finder .finder-empty.composing > .suggestions {
-    margin-top: auto;
+  /* With the box under it, what the finder does, the starters and the box they fill read as one group at the log's foot:
+     the heading left at the top would part the explanation from its examples by the column's whole height, and three
+     starters stranded at the top over an empty column read as a page, not a conversation. */
+  .welcome-finder .finder-empty.composing {
+    justify-content: flex-end;
   }
   /* Under a conversation, what sets a model up takes the composer's place. */
   .welcome-finder > .finder-connect {
@@ -184,24 +185,6 @@
     font-size: 12px;
     line-height: 18px;
     color: var(--text-2);
-  }
-  .finder-rec-style > .finder-rec-swatch {
-    position: relative;
-    flex: none;
-    width: 34px;
-    height: 22px;
-    border-radius: var(--r-xs);
-  }
-  .finder-rec-style > .finder-rec-swatch .np-style-mini-type {
-    font-size: 11px;
-  }
-  .finder-rec-style > .finder-rec-swatch > i {
-    position: absolute;
-    inset-inline-end: 4px;
-    inset-block-end: 4px;
-    width: 5px;
-    height: 5px;
-    border-radius: 50%;
   }
   .finder-rec-why,
   .finder-rec-style-name {

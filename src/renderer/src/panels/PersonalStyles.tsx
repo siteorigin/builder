@@ -284,7 +284,6 @@ export function PersonalStyles({ state, say, disabled }: { state: ProjectState; 
         Saved styles…
       </button>
       <TokenImport state={state} say={say} disabled={disabled} />
-      <span className="ps-hint">Save these styles for your other projects, apply ones you saved, or import design tokens from a file.</span>
       {open && <SavedStylesDialog state={state} say={say} onClose={() => setOpen(false)} />}
     </div>
   );

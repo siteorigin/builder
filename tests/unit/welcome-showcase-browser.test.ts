@@ -308,6 +308,41 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
     }
   });
 
+  it('carries on from the designs Home showed when its counted foot is chosen; Browse all themes starts at the search', async () => {
+    const { page, errors, close } = await open([]);
+    try {
+      await answer(page, view());
+      await expect.poll(() => cardKeys(page)).toEqual(FEATURED.slice(0, 6));
+      const onHome = await cardKeys(page);
+      await page.locator('.welcome-designs-more').click();
+      await page.locator('.themes-view .design-grid').waitFor();
+      const galleryKeys = () =>
+        page.evaluate<Array<string | null>>(
+          `[...document.querySelectorAll('.themes-view .design-card[data-design]')].map((el) => el.getAttribute('data-design'))`
+        );
+      // The whole catalogue, in its usual order, with the first design Home didn't show focused and in sight.
+      await expect.poll(async () => (await galleryKeys()).length).toBeGreaterThan(onHome.length);
+      const first = (await galleryKeys()).find((k) => !onHome.includes(k));
+      expect(first).toBeTruthy();
+      await expect.poll(() => page.evaluate(`document.activeElement?.getAttribute('data-design')`)).toBe(first);
+      const inSight = await page.evaluate<boolean>(`(() => {
+        const r = document.activeElement.getBoundingClientRect();
+        return r.top >= 0 && r.bottom <= window.innerHeight;
+      })()`);
+      expect(inSight).toBe(true);
+      expect(await page.getByRole('searchbox', { name: 'Search theme designs' }).inputValue()).toBe('');
+      // Home again: Browse all themes opens the same gallery at its search.
+      await page.locator('.welcome-side').getByRole('button', { name: 'Home', exact: true }).click();
+      await page.locator('.welcome-hero').waitFor();
+      await page.locator('.welcome-hero').getByRole('button', { name: 'Browse all themes' }).click();
+      await page.locator('.themes-view .design-grid').waitFor();
+      await expect.poll(() => page.evaluate(`document.activeElement?.getAttribute('aria-label')`)).toBe('Search theme designs');
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  });
+
   it('shows the sketch at once in a launch with no catalogue to check', async () => {
     const { page, close } = await open([]);
     try {

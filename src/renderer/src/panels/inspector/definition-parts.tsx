@@ -20,6 +20,7 @@ import { openComponentStudio } from '../../lib/actions';
 import type { ProvenanceLayerInfo, ProvenanceTarget } from '../StyleProvenance';
 import { liveStyleTarget, type StyleTarget } from '../../lib/component-contract';
 import { LEVEL, Scope, Section } from './chrome';
+import { everyPlacement } from '../../lib/component-reach';
 
 /** Where a component is used, in words: "Home and About", "Home, About and 3 more". */
 function placesText(state: ProjectState, def: ComponentDefinition): string {
@@ -30,7 +31,8 @@ function placesText(state: ProjectState, def: ComponentDefinition): string {
   return `${places.slice(0, 2).join(', ')} and ${places.length - 2} more`;
 }
 
-const ROLE_WORDS: Record<InsertRole, string> = { section: 'Page section', element: 'Subcomponent / inside layouts' };
+// Short enough to stay whole inside Automatic's brackets at the default Inspector width; the field's hint says what each means.
+const ROLE_WORDS: Record<InsertRole, string> = { section: 'Page section', element: 'Inside layouts' };
 
 /**
  * Where Insert and + put a new placement of a project component (#661): one of a page's sections, or inside a column,
@@ -126,6 +128,11 @@ export function styleDesignAt(def: ComponentDefinition, nodeId: string, look: St
 export function EverywhereScope({ state, def, aside }: { state: ProjectState; def: ComponentDefinition; aside?: ReactNode }) {
   const uses = instancesOf(state, def.id).length;
   const template = templateKindOf(state, def.id);
+  // Without properties, nothing is filled in on a placement: every one shows the design's own text.
+  const fills = Object.keys(def.properties).length > 0;
+  const kept = fills
+    ? 'What each fills in, and changes made separately on a page, are kept.'
+    : 'Changes made separately on a page are kept.';
   return (
     <Scope tone="definition" icon={<Pencil />} aside={aside}>
       <strong>Editing everywhere.</strong>{' '}
@@ -134,8 +141,8 @@ export function EverywhereScope({ state, def, aside }: { state: ProjectState; de
         : uses === 0
           ? 'Not placed on any page yet. Changes apply wherever you add it.'
           : uses === 1
-            ? `Used on ${placesText(state, def)} and wherever you add it later. A placement’s own changes still win.`
-            : `Used ${uses} times, on ${placesText(state, def)}. A placement’s own changes still win.`}
+            ? `Used on ${placesText(state, def)} and wherever you add it later. ${kept}`
+            : `${everyPlacement(uses, true)} on ${placesText(state, def)} use this design${fills ? '' : ' and its text'}. ${kept}`}
     </Scope>
   );
 }

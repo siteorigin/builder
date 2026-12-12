@@ -14,7 +14,9 @@ import { isBinding } from '@shared/types';
 import { richTextToMarkdown, toRichText } from '@shared/richtext';
 import { RichTextField } from '../../components/RichTextField';
 import { refTo, fieldLabel, editLabel } from '../../lib/edit-label';
-import { type PendingEdit, applyWith, applyOps } from '../../store';
+import { type PendingEdit, applyWith, applyOps, useStore } from '../../store';
+import { layerLabel } from '@shared/layers';
+import { Tooltip } from '../../components/Tooltip';
 import { Field, DraftInput, FieldHome } from '../../components/ui';
 import { TagField } from '../TagField';
 import { LinkEditor, ImageEditor, IconPicker } from '../PropEditors';
@@ -33,6 +35,7 @@ import {
 import { elementKind, LEVEL, Section } from './chrome';
 import { DefaultField } from './definition-parts';
 import { nodeAlive } from './edits';
+import { selectAndFocus } from './reveal';
 
 const FIELD_NAME: Record<ContentField, string> = { text: 'text', label: 'button text', link: 'link', image: 'image', icon: 'icon' };
 
@@ -44,11 +47,17 @@ export function DesignContentSection({ state, def, node }: { state: ProjectState
   // changes, or a property choosing it, stays here with the rest of what placements fill in.
   const tag = folded(node) ? null : designTag(def, node);
   const addInside = useAddInside({ kind: 'component', id: def.id }, node);
+  const selection = useStore((s) => s.selection);
+  // What a container of the design already holds, each a way to select it: the words to change are usually in there,
+  // so they are one press away rather than behind the Layers panel.
+  const tree = def.tree;
+  const inside = node.kind === 'element' && tree ? node.children.flatMap((id) => (tree.nodes[id] ? [tree.nodes[id]] : [])) : [];
   // A tag each placement chooses, through whatever property: it can be made the design's own again.
   const tagBinding =
     (node.kind === 'element' || (node.kind === 'text' && !node.rich)) && isBinding(node.tag) && '$prop' in node.tag ? node.tag : null;
   if (
     !addInside &&
+    !inside.length &&
     !fields.length &&
     !tag &&
     !tagBinding &&
@@ -58,6 +67,8 @@ export function DesignContentSection({ state, def, node }: { state: ProjectState
   )
     return null;
   const kind = elementKind(node).name;
+  // The design's top container is the whole component, named as such; another is named by its kind.
+  const holder = tree?.rootIds[0] === node.id ? def.name : kind.toLowerCase();
   const set = (f: DesignContent, label: string) => (v: unknown, edit?: PendingEdit) =>
     void applyWith(edit, [designContentOp(def, node.id, f.field, v)], label, `${def.id}:${node.id}:${f.field}`);
   // The node in its design, for History: "Heading in the Pricing card design".
@@ -84,6 +95,34 @@ export function DesignContentSection({ state, def, node }: { state: ProjectState
           : `Each ${list?.itemLabel.toLowerCase() ?? 'item'}`;
   return (
     <Section title="Content" id="def-content" level={LEVEL} scope={scope}>
+      {inside.length > 0 && (
+        <div className="field">
+          <div className="field-label">Inside {holder}</div>
+          <div className="insp-part-links" role="group" aria-label={`Inside ${holder}`}>
+            {inside.map((child) => {
+              const { label, full } = layerLabel(state, tree!, child, def);
+              return (
+                <Tooltip key={child.id} state={`Select ${full}`}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() =>
+                      // Through the placement it was reached by, when it was, so the page keeps showing the same one.
+                      selectAndFocus(
+                        selection?.nodeId === node.id
+                          ? { owner: selection.owner, instancePath: selection.instancePath, nodeId: child.id }
+                          : { owner: { kind: 'component', id: def.id }, instancePath: [], nodeId: child.id }
+                      )
+                    }
+                  >
+                    {label}
+                  </button>
+                </Tooltip>
+              );
+            })}
+          </div>
+        </div>
+      )}
       {addInside && <AddInsideButton />}
       {tag?.source === 'design' && (
         <TagField

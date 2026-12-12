@@ -157,15 +157,16 @@ describe.skipIf(!browserInstalled)('Local model’s status when its setup opens 
     ] as unknown[]);
   };
 
-  /** How far the status and its Try again stand outside the panel's visible area, in pixels (0 when whole). */
+  /** How far the row's heading, the status and its Try again stand outside the panel's visible area, in pixels (0 when whole). */
   const clipped = () =>
-    page.evaluate<{ status: number; action: number | null; tall: boolean }>(`(() => {
+    page.evaluate<{ heading: number; status: number; action: number | null; tall: boolean }>(`(() => {
       const panel = document.querySelector('.settings-panel:not([hidden])');
       const status = document.querySelector('#settings-provider-local .settings-status');
       const action = [...status.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Try again');
       const p = panel.getBoundingClientRect();
       const out = (r) => Math.max(0, p.top - r.top) + Math.max(0, r.bottom - p.bottom);
-      return { status: out(status.getBoundingClientRect()), action: action ? out(action.getBoundingClientRect()) : null, tall: document.getElementById('settings-provider-local').getBoundingClientRect().height > panel.clientHeight };
+      const heading = document.getElementById('settings-provider-local-toggle');
+      return { heading: out(heading.getBoundingClientRect()), status: out(status.getBoundingClientRect()), action: action ? out(action.getBoundingClientRect()) : null, tall: document.getElementById('settings-provider-local').getBoundingClientRect().height > panel.clientHeight };
     })()`);
   const settled = async () => {
     await page.locator('#settings-connection').filter({ hasText: 'Can’t reach the server' }).waitFor();
@@ -184,7 +185,9 @@ describe.skipIf(!browserInstalled)('Local model’s status when its setup opens 
       await settled();
       const r = await clipped();
       expect(r.tall).toBe(true);
-      expect(r).toMatchObject({ status: 0, action: 0 });
+      // The provider asked for has focus on its heading, which the later reveal of its setup never scrolls away.
+      expect(await page.evaluate('document.activeElement?.id')).toBe('settings-provider-local-toggle');
+      expect(r).toMatchObject({ heading: 0, status: 0, action: 0 });
     });
 
     it(`keeps the status of ${name} whole when its row is opened by hand, below the fold`, async () => {
@@ -198,7 +201,7 @@ describe.skipIf(!browserInstalled)('Local model’s status when its setup opens 
       await settled();
       const r = await clipped();
       expect(r.tall).toBe(true);
-      expect(r).toMatchObject({ status: 0, action: 0 });
+      expect(r).toMatchObject({ heading: 0, status: 0, action: 0 });
     });
     // Focused, then scrolled past with the wheel so the row sits above the panel's top, then opened with Enter: the
     // setup opens across the panel's top edge, where its nearest edge is the bottom one.
@@ -217,7 +220,7 @@ describe.skipIf(!browserInstalled)('Local model’s status when its setup opens 
       await settled();
       const r = await clipped();
       expect(r.tall).toBe(true);
-      expect(r).toMatchObject({ status: 0, action: 0 });
+      expect(r).toMatchObject({ heading: 0, status: 0, action: 0 });
     });
   }
 });

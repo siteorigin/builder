@@ -22,14 +22,23 @@ import { ResultCard } from './ResultCard';
 
 /**
  * A request, with what it was about under it. Follow-ups about the same thing do not repeat it: the caption shows on
- * the first request of a run about one target and wherever the target changes, and is always read out.
+ * the first request of a run about one target and wherever the target changes, and is always read out. A request
+ * whose result offers a way to recover (`keepCaption`) always shows it, since that is the target the recovery uses.
  */
-export const UserMessage = memo(function UserMessage({ m, previous }: { m: ChatMessage; previous?: ChatMessage }) {
+export const UserMessage = memo(function UserMessage({
+  m,
+  previous,
+  keepCaption
+}: {
+  m: ChatMessage;
+  previous?: ChatMessage;
+  keepCaption?: boolean;
+}) {
   perfCount('chat.messageRenders');
   const state = useStore((s) => s.snapshot?.state);
   const caption = captionOf(m, state);
   // The same words can name two different elements ("Home → Heading"), so the target itself must match too.
-  const repeated = !!caption && caption === captionOf(previous, state) && requestTarget(m) === requestTarget(previous);
+  const repeated = !keepCaption && !!caption && caption === captionOf(previous, state) && requestTarget(m) === requestTarget(previous);
   const images = Array.isArray(m.images) ? m.images.filter((i) => typeof i?.assetId === 'string' && typeof i.name === 'string') : [];
   const files = Array.isArray(m.context?.textFiles) ? m.context.textFiles.flatMap((f) => readTextFile(f) ?? []) : [];
   const shots = readScreenshots(m.context?.screenshots, MAX_MESSAGE_SCREENSHOTS);

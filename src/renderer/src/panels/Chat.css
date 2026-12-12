@@ -193,9 +193,18 @@
     flex: none;
     margin: 0;
     padding: 6px 8px 4px;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 500;
     color: var(--text-3);
+  }
+  /* What opening a branch does to the canvas, said once under the heading in the manager's words: quiet, never a row. */
+  .branch-switcher-canvas {
+    flex: none;
+    margin: 0;
+    padding: 0 8px 6px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-2);
   }
   .branch-switcher-note {
     display: flex;
@@ -205,10 +214,13 @@
     font-size: 12px;
     color: var(--text-2);
   }
+  /* The transcript's slim scrollbar: a thumb at the 3:1 control edge on no track. */
   .branch-tree {
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-control) transparent;
   }
   /* A section of the author's, or the messages not sent yet (#5430): named over its rows, as the manager names it. */
   .branch-group + .branch-group,
@@ -218,15 +230,16 @@
   .branch-group-head {
     margin: 0;
     padding: 6px 8px 2px;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 500;
     color: var(--text-3);
     overflow-wrap: anywhere;
   }
-  /* A draft offered back is a row like a conversation's, as a button. */
+  /* A draft offered back is a row like a conversation's, as a button. It has no branches, so it keeps no toggle column:
+     its words start on the group heading's edge. */
   .branch-draft {
     width: 100%;
-    padding-inline-start: 2px;
+    padding-inline-start: 8px;
     border: 0;
     background: transparent;
     font: inherit;
@@ -348,6 +361,38 @@
     line-height: 1.4;
     color: var(--text);
   }
+  /* A request's state, or something new, ahead of the title and level with its first line however many it takes. */
+  .branch-status {
+    flex: none;
+    align-self: flex-start;
+    display: inline-flex;
+  }
+  /* The branch count, pin and date: laid out as the title row's own items, unless the row has a status (below). */
+  .branch-meta {
+    display: contents;
+  }
+  /* A row with a status keeps the status first and the title readable however deep the branch sits: when the status, a
+     usable title and the rest no longer fit on one line, the rest moves under the title, and at the deepest levels the
+     title moves under the status too. Rows without a status keep to their one line. */
+  .branch-title-row.has-status {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .branch-title-row.has-status .branch-title {
+    flex: 1 1 0;
+    min-width: min(9em, 100%);
+  }
+  .branch-title-row.has-status .branch-meta {
+    flex: none;
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-inline-start: auto;
+  }
+  .branch-title-row.has-status .branch-when {
+    margin-inline-start: 0;
+  }
   .branch-kids {
     flex: none;
     gap: 2px;
@@ -368,7 +413,7 @@
     align-self: flex-start;
     margin-inline-start: auto;
     padding-inline-start: 4px;
-    font-size: 11px;
+    font-size: 12px;
     line-height: calc(12px * 1.4);
     color: var(--text-3);
     white-space: nowrap;
@@ -386,7 +431,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 2px 6px;
-    font-size: 11px;
+    font-size: 12px;
     color: var(--text-3);
   }
   /* A request's state in words (RunBadge), the same on every branch surface. */
@@ -756,7 +801,8 @@
   /* Narrow, the tokens drop to a line of their own rather than squeeze the outcome into a column or run past the panel;
      only a panel too narrow for even that line wraps them. */
   /* Every finished turn ends on the same row: what it did (an answer's outcome, a card's steps) at the left, opening its
-     details under the row, and Copy at the right edge. A narrow panel wraps Copy under it, still at the right. */
+     details under the row, and Copy and Fork together at the right edge. They are one group that never splits: a narrow
+     panel wraps the group under the row as a whole, still at the right. */
   .turn-foot {
     display: flex;
     flex-wrap: wrap;
@@ -764,9 +810,21 @@
     gap: 2px 8px;
     min-height: 24px;
   }
-  .turn-foot .copy-text {
-    margin-block: 0;
+  .turn-foot-end {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
     margin-inline: auto -4px;
+  }
+  .turn-foot .copy-text {
+    margin: 0;
+  }
+  /* An older card's Edit and try again takes a row of its own under the steps and Copy and Fork, at any width: it never
+     pushes them onto a stray second line, and the keyboard reaches it after them, in the order they are seen. */
+  .turn-retry-row {
+    display: flex;
+    flex-basis: 100%;
   }
   .copy-text.compact {
     width: 24px;
@@ -1090,7 +1148,19 @@
     margin: 2.5px 0.5px 0;
     color: var(--text-3);
   }
+  /* A mixed result's issue leads its list in the same strong ink as the note above the changes. */
+  .reply-details .checks li.issue,
+  .reply-details .checks li.issue svg {
+    color: var(--text);
+  }
+  .reply-details .checks li.issue {
+    font-weight: 500;
+  }
+  .reply-details .checks li.unverified svg {
+    color: var(--text-2);
+  }
   .result-body {
+    container: result-body / inline-size;
     padding: 10px 12px 12px;
     display: flex;
     flex-direction: column;
@@ -2457,6 +2527,24 @@
   .composer-target :focus-visible {
     outline-offset: -2px;
   }
+  /* Why the message in the box can only be queued behind the running request: one quiet line under the chips, its
+     glyph the Queue button's, so it reads as what Queue and Enter will do rather than as a warning. */
+  .composer-steer-why {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 0;
+    padding: 4px 10px 0;
+    font-size: 11.5px;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .composer-steer-why > svg {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    margin-top: 2px;
+  }
   /* What goes with the message: its own strip under the text, thumbnails and names, apart from the controls above. */
   .composer-attachments {
     display: flex;
@@ -2823,11 +2911,12 @@
       white-space: nowrap;
     }
   }
-  /* Beside Steer (#4540), which sends now as the Send button does, Queue is the quieter of the two. */
+  /* Beside Steer (#4540), which sends now as the Send button does, Queue is the quieter of the two: no face, and the 3:1
+     control edge, so it still reads as a button and never as its unavailable self. */
   .send-btn.queue-btn:not(.steer-btn):not(:disabled, [aria-disabled='true']) {
     background: transparent;
     color: var(--text);
-    box-shadow: inset 0 0 0 1px var(--border-strong);
+    box-shadow: inset 0 0 0 1px var(--border-control);
   }
   .send-btn.queue-btn:not(.steer-btn):not(:disabled, [aria-disabled='true']):hover {
     background: var(--panel-2);
@@ -2957,12 +3046,12 @@
   .suggestions {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 2px;
     width: 100%;
   }
-  /* Closer to its cards (6px) than they are to each other (8px), so it reads as theirs. */
+  /* A step from its rows, so it reads as their heading rather than as one of them. */
   .suggestions-label {
-    margin: 0 0 -2px;
+    margin: 0 0 4px;
     padding: 0 10px;
     font-size: 12px;
     line-height: 16px;
@@ -2982,26 +3071,24 @@
   .chat-not-ready > .btn {
     margin-inline-start: 10px;
   }
-  /* A starter is a house card (primitives.css .action-card): the raised face with the soft hairline and its lift under
-     the pointer, so it reads as something to press without the 3:1 edge that marks a form control, and never as a
-     second text field competing with the composer. It leads with the glyph of what it works on (the scope chip's own:
-     the page, the element, the whole site), which turns accent under the pointer as a card's chevron does. */
+  /* A starter is a command row, as a sidebar's commands are (tokens.css): no edge and no lift, --r-sm, and the --hover
+     fill under the pointer, so the three read as a short list of things to ask and the composer under them stays the
+     one surface to work in. Each leads with the glyph of what it works on (the scope chip's own: the page, the
+     element, the whole site), which turns accent under the pointer and in focus. */
   .suggestion {
     display: flex;
     align-items: flex-start;
     gap: 8px;
-    min-height: 36px;
-    padding: 8px 10px;
+    min-height: 32px;
+    padding: 7px 10px;
     border: 0;
-    border-radius: var(--r-md);
-    background: var(--raised);
-    box-shadow: var(--card-ring);
+    border-radius: var(--r-sm);
+    background: transparent;
     text-align: start;
     font-size: 13px;
     line-height: 18px;
     color: var(--text);
     overflow-wrap: anywhere;
-    transition: box-shadow 140ms;
   }
   .suggestion > svg {
     flex: none;
@@ -3024,20 +3111,19 @@
     color: var(--text-3);
   }
   .suggestion:hover {
-    box-shadow: var(--card-ring-hover);
+    background: var(--hover);
   }
   .suggestion:is(:hover, :focus-visible) > svg {
     color: var(--accent-text);
   }
   .suggestion:active {
-    background: var(--panel-2);
-    box-shadow: var(--card-ring);
+    background: var(--active);
   }
-  /* Forced colours drop the ring's shadow: the card keeps a drawn edge. */
-  @media (forced-colors: active) {
-    .suggestion {
-      border: 1px solid ButtonText;
-    }
+  /* Unavailable (Welcome's starters while a project is being made), a row with no face takes the disabled ink alone. */
+  .suggestion:disabled,
+  .suggestion:disabled > svg {
+    background: transparent;
+    color: var(--disabled-ink);
   }
   /* The run strip: status chrome, not a message, so it takes the panel's quiet --panel-2 face (the notes' face) rather
      than the accent tint the author's own messages wear; the accent stays on the live glyph. Two rows on a grid: the
@@ -3396,8 +3482,14 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  .chat-empty .chat-free-tier-note + .btn {
+  /* The own-key choice starts a group of its own, after everything said about the free one. */
+  .chat-empty .chat-free-tier-disclosure + .btn {
     margin-top: 8px;
+  }
+  .chat-connect-start > .chat-byok-note {
+    flex-basis: 100%;
+    text-align: start;
+    text-wrap: pretty;
   }
   /* The way to work without AI, under the way to connect: a quiet line of its own, never a second button. */
   .chat-unconfigured-info {
@@ -3435,6 +3527,27 @@
     vertical-align: -2px;
     color: var(--red);
   }
+  /* What the free tier receives, right under its button and limits, so it is read before the free one is chosen: quiet,
+     a glyph and its line as the facts at the composer's foot are set. */
+  .chat-free-tier-disclosure {
+    flex-basis: 100%;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text-3);
+    text-align: start;
+    text-wrap: pretty;
+  }
+  .chat-free-tier-disclosure > svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-top: 2px;
+    color: var(--text-3);
+  }
   .chat-examples {
     overflow-wrap: anywhere;
     margin: 0;
@@ -3462,12 +3575,11 @@
     flex: none;
     margin-inline-start: -1px;
   }
-  /* Focused, the box's own edge becomes the house ring: one 2px line in the focus colour, not a ring around a border. */
-  .composer:has(textarea:focus),
-  .composer:has(textarea:focus):hover {
-    border-color: var(--focus);
-    outline: 1px solid var(--focus);
-    outline-offset: 0;
+  /* Focused, the box takes the house focus as a text field does (reset.css): one 2px outline in the focus colour, 2px out,
+     with its own neutral edge kept inside it. The controls in its footer draw their own focus. */
+  .composer:has(textarea:focus) {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
   }
   .chip.add {
     border: 1px dashed var(--border-control);
@@ -3579,16 +3691,19 @@
     flex-direction: column;
     gap: 4px;
   }
-  /* How full the context window is (#4543): a ring at the composer's foot, neutral, then amber from 70% and red from 90%. */
+  /* How full the context window is (#4543): a ring at the composer's foot, neutral, then amber from 70% and red from 90%.
+     The track is the control edge for tinted ground, so the button keeps a visible 3:1 shape at low usage over the
+     composer's raised fill and over the hover and pressed tints the icon button lays on it (the plain control edge
+     drops under 3:1 on dark's hover); the used arc is heavier and inked over it. */
   .context-meter .context-ring {
     width: 16px;
     height: 16px;
   }
   .context-ring-track {
-    stroke: var(--border-strong);
+    stroke: var(--border-control-tinted);
   }
   .context-ring-fill {
-    stroke: var(--text-2);
+    stroke: var(--text);
     stroke-linecap: round;
     transition: stroke-dashoffset 200ms;
   }
@@ -3606,7 +3721,6 @@
     flex-direction: column;
     gap: 8px;
     padding: 12px;
-    outline: none;
   }
   .context-popover-head {
     display: flex;

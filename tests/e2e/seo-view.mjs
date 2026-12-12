@@ -581,10 +581,16 @@ const checkCards = async (d) => {
   assert.equal(shape < 1, d.cropped, `${d.title}: its fixture is the shape the check expects`);
   assert.equal(await view.locator('.share-card').count(), 5, 'a card for each platform');
   assert.match(await view.locator('.share-preview-image').innerText(), d.whose, `${d.title}: whose picture it is`);
+  // How it crops is said once, by the picture's picker in the settings, not again over the cards.
   assert.equal(
     /crop the top and bottom/.test(await view.locator('.share-preview-image').innerText()),
+    false,
+    `${d.title}: the preview leaves how it crops to the picker`
+  );
+  assert.equal(
+    (await view.getByText(/crop the top and bottom/).count()) > 0,
     d.cropped,
-    `${d.title}: a tall picture alone is said to be cropped`
+    `${d.title}: a tall picture alone is said to be cropped, by its picker`
   );
   for (const platform of ['Facebook', 'X', 'LinkedIn', 'WhatsApp', 'Slack']) {
     const where = `${d.title} on ${platform}`;
@@ -661,7 +667,9 @@ const drawn = () =>
       column: result.offsetWidth,
       scale: Number(el.querySelector('.serp-scaled').dataset.scale),
       /* The scale the room there is now asks for. */
-      roomScale: Math.min(1, (fit.width - 76) / page.offsetWidth),
+      // Compact, the result is drawn at its real size across the whole width, the marker's margin included.
+      roomScale: preview.dataset.compact === 'true' ? 1 : Math.min(1, (fit.width - 76) / page.offsetWidth),
+      compactLabel: el.querySelector('.serp-compact-label')?.textContent ?? null,
       fits: box.left >= fit.left - 0.5 && box.right <= fit.right + 0.5 && box.top >= fit.top - 0.5 && box.bottom <= fit.bottom + 0.5,
       bezel: getComputedStyle(page).borderTopWidth,
       search: page.querySelector('.serp-search')?.innerText.trim(),
@@ -704,10 +712,16 @@ const noSidewaysScroll = async (where) => {
   assert.ok(w.scroll <= w.client, `${where}: nothing scrolls sideways (${JSON.stringify(w)})`);
   const d = await drawn();
   assert.ok(d.fits && d.slotHolds, `${where}: the results page shows whole, in room of its own size (${JSON.stringify(d)})`);
-  assert.ok(
-    d.marks === 1 && !d.markInPage && d.markLeftOfPage && d.markLevel && d.fillerMarked === 0 && d.ownLabel,
-    `${where}: one marker sits left of the page, level with the site's own result (${JSON.stringify(d)})`
-  );
+  if (d.compact)
+    assert.ok(
+      d.marks === 0 && /^Your /.test(d.compactLabel ?? '') && d.fillerMarked === 0 && d.ownLabel,
+      `${where}: the one result takes the marker's margin, with a caption over it (${JSON.stringify(d)})`
+    );
+  else
+    assert.ok(
+      d.marks === 1 && !d.markInPage && d.markLeftOfPage && d.markLevel && d.fillerMarked === 0 && d.ownLabel,
+      `${where}: one marker sits left of the page, level with the site's own result (${JSON.stringify(d)})`
+    );
   assert.ok(Math.abs(d.scale - d.roomScale) < 0.002, `${where}: scaled by what the room asks for (${JSON.stringify(d)})`);
 };
 /** Both screens in both of the results page's themes, in the dark editor. */

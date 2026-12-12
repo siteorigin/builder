@@ -87,6 +87,21 @@ export const rememberPanelBefore = (w: 'seo' | 'site', from: string) => {
 export const panelAfter = (w: 'seo' | 'site') => panelBefore[w];
 export const panelAfterSeo = () => panelAfter('seo');
 
+const WORKSPACE_NAMES: Record<CentreWorkspace, string> = { seo: 'SEO', site: 'Site settings', posts: 'Content' };
+/**
+ * Where leaving `w` returns to, as its Close says it: the workspace it was opened from (Site settings opened from the
+ * SEO view goes back to SEO), else the page.
+ */
+export function closeDestination(w: 'seo' | 'site'): string {
+  return `Back to ${closeTarget(w)}`;
+}
+
+/** What leaving `w` returns to, by name ("SEO", "the page"), for what says where its Close or Escape goes. */
+export function closeTarget(w: 'seo' | 'site'): string {
+  const to = workspaceFor(panelAfter(w));
+  return to && to !== w ? WORKSPACE_NAMES[to] : 'the page';
+}
+
 /**
  * Whether the sidebar gives its width to the Table view (#5308): while Content's main area shows a collection's entries
  * as a table, the sidebar's list of the same entries is put away, still mounted and as it was, and comes back with List,

@@ -16,6 +16,7 @@ import { matchesSearch, searchTerms } from '@shared/asset-search';
 import { inGroup } from '@shared/asset-groups';
 import { windowedPickKeys, missingKey } from '../ImagesPicker';
 import { libraryLabels } from './asset-labels';
+import { useOpenAsset } from '../../lib/open-asset';
 
 /**
  * The image library for one image field, in a popover under the card: search past six pictures, the order and series
@@ -79,6 +80,12 @@ export function ImageBrowser({
   const gridApi = useRef<WindowedGridApi | null>(null);
   const chosenAt = shown.findIndex((a) => a.id === value);
   const damageOf = (assetId: string) => snapshot?.missingAssets.find((m) => m.assetId === assetId);
+  // The picture open in Assets, offered first so it is used in one choice rather than found again below: one of the
+  // library's images this field lists, whose file is there, and not already the one chosen.
+  const openId = useOpenAsset();
+  const inAssets = openId && openId !== value ? images.find((a) => a.id === openId) : undefined;
+  const offered = inAssets && !damageOf(inAssets.id)?.original ? inAssets : undefined;
+  const offeredName = offered ? (names.get(offered.id)?.name ?? offered.name) : '';
   const [pos, setPos] = useState<{ left: number; top: number; width: number; maxHeight?: number; minHeight?: number } | null>(null);
   const natural = useRef(0);
   // The side it opened on and its height then, kept while a search changes what it holds, so the search box never moves
@@ -278,6 +285,31 @@ export function ImageBrowser({
             </Tooltip>
           )}
         </div>
+        {offered && (
+          // A long name ends in an ellipsis on its one line, and the tooltip says it whole.
+          <Tooltip clipped=".insp-image-open-name">
+            <button type="button" className="insp-image-open" onClick={() => onPick(offered)}>
+              {devUrl ? (
+                <AssetImage
+                  key={missingKey(snapshot, offered.id)}
+                  asset={offered}
+                  devUrl={devUrl}
+                  cover={!fitFor(offered).contain}
+                  className={fitFor(offered).contain ? 'contain' : undefined}
+                  alt=""
+                />
+              ) : (
+                <span className="insp-image-open-frame" aria-hidden="true">
+                  <ImageOff />
+                </span>
+              )}
+              <span className="insp-image-open-text">
+                <span className="insp-image-open-name">Use {offeredName}</span>
+                <span className="insp-image-open-from">Selected in Assets</span>
+              </span>
+            </button>
+          </Tooltip>
+        )}
         {/* Kept while a series or group is chosen, so it can always be cleared; the author's groups show however few images there are. */}
         {(images.length > 6 || !!series.key || group.list.length > 0) && (
           <AssetOrderControls

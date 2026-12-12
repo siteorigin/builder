@@ -1,6 +1,7 @@
 import { ArrowLeft, Eye, Newspaper, FileText, House, MousePointerClick } from 'lucide-react';
 import type { ProjectState } from '@shared/types';
-import { postShown, postAt } from '../../lib/posts';
+import { postShown, postAt, postLive, postStandingWord } from '../../lib/posts';
+import { isScheduledEntry } from '@shared/collections';
 import { entryNounLower, isArticleCollection, previewShowingNote, isReadOnlyCollection } from '@shared/content';
 import { useStore, setState } from '../../store';
 import { Field } from '../../components/ui';
@@ -35,6 +36,9 @@ export function PostOverview({ state }: { state: ProjectState }) {
   const listed = useStore((s) => s.contentCollection);
   const shown = postShown(state, 'preview', post, at, listed);
   const opened = postAt(state, post);
+  // Where the entry previewed stands against the website, so its heading says what the post bar's badge does.
+  const publishStatus = useStore((s) => s.snapshot?.publishStatus);
+  const unexported = useStore((s) => s.snapshot?.unexported);
   // The entry the writer has open, by its own collection's noun: a visitor's link may go on to another's.
   const openedCollection = post ? state.collections[post.collectionId] : undefined;
   const openedTitle = opened ? `“${opened.title || 'Untitled'}”` : `the ${openedCollection ? entryNounLower(openedCollection) : 'entry'}`;
@@ -56,11 +60,17 @@ export function PostOverview({ state }: { state: ProjectState }) {
         </div>
       );
     const other = !!post && (shown.ref.entryId !== post.entryId || shown.ref.collectionId !== post.collectionId);
+    const entry = postAt(state, shown.ref);
+    const standing = entry
+      ? postStandingWord(postLive(shown.ref.entryId, entry.draft !== false, publishStatus, unexported, false, isScheduledEntry(entry)))
+      : shown.draft
+        ? 'Draft'
+        : 'Ready';
     return (
       <div className="panel-body insp" key={key}>
         <Header
           title={shown.title}
-          kind={`${shown.draft ? 'Draft' : 'Published'} ${entryNounLower(collection)} (preview)`}
+          kind={`${standing} ${entryNounLower(collection)} (preview)`}
           icon={isArticleCollection(collection) ? <Newspaper /> : <FileText />}
           actions={back}
         />

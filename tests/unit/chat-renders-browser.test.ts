@@ -1295,6 +1295,12 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       await tree.waitFor();
       // The transcript keeps its height: the switcher lies over it.
       expect(await log.boundingBox()).toEqual(before);
+      // With branches listed, what opening one does to the canvas is said before a row is picked, in the manager's words.
+      const canvasNote = page.getByTestId('switcher-canvas-note');
+      expect(await canvasNote.textContent()).toContain('puts its design on the canvas');
+      expect(await page.getByRole('dialog', { name: 'Conversations and branches' }).getAttribute('aria-describedby')).toBe(
+        await canvasNote.getAttribute('id')
+      );
       // Newest family first; the open conversation expanded, its own branches under it, theirs folded.
       const titles = () => tree.locator('[role="treeitem"] .branch-title').allTextContents();
       expect(await titles()).toEqual(['Renders', 'Coastal', 'Solo']);
@@ -1393,6 +1399,33 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await tree.count()).toBe(0);
     });
 
+    it('keeps the keyboard in the conversation opened with no provider set up, where there is no composer', async () => {
+      await page.evaluate('so.done()');
+      await listed(LIST);
+      await page.evaluate('so.unconfigure()');
+      expect(await page.getByRole('textbox', { name: 'Message', exact: true }).count()).toBe(0);
+      // Coastal has a conversation to read, so the chat shows its log and the line to connect, not the first-use screen.
+      await page.evaluate(
+        (c) => {
+          const w = globalThis as unknown as { liveConv: unknown; so: { conv(): { messages: unknown[] } } };
+          w.liveConv = { ...c, messages: w.so.conv().messages };
+        },
+        { ...FORK, id: 'c_a', title: 'Coastal' }
+      );
+      await trigger().focus();
+      await page.keyboard.press('Enter');
+      const tree = page.getByRole('tree', { name: 'Conversations and branches' });
+      await tree.waitFor();
+      await page.waitForFunction(
+        () => (globalThis as unknown as PageGlobals).document.activeElement?.getAttribute('data-branch-row') === 'c_r'
+      );
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Enter');
+      await page.waitForFunction("so.shown() === 'c_a'");
+      // The row that had focus went with the popover: the log it opened in takes it, as Jump to latest gives it.
+      await page.waitForFunction(() => (globalThis as unknown as PageGlobals).document.activeElement?.getAttribute('role') === 'log');
+    });
+
     it('hands a fork in the tree off to its parent in one click, and the row in focus from the keys (#5178)', async () => {
       await page.evaluate('so.done()');
       await listed(LIST);
@@ -1441,6 +1474,32 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       await page.getByRole('button', { name: 'Fork this conversation' }).click();
       await page.waitForFunction("so.shown() === 'c_fork'");
       expect(await page.evaluate("so.calls('ai.forkConversation')")).toEqual([['c_r', 'w', { requireDesign: true }]]);
+    });
+
+    it('gives the keyboard back to the title when a fork asked for from the switcher is refused', async () => {
+      await page.evaluate('so.done()');
+      await listed(LIST);
+      await page.evaluate(() => {
+        const real = (globalThis as unknown as { builder: object }).builder;
+        (globalThis as unknown as { builder: unknown }).builder = new Proxy(real, {
+          get: (t, k) =>
+            k === 'ai'
+              ? new Proxy((t as { ai: object }).ai, {
+                  get: (a, n) =>
+                    n === 'forkConversation'
+                      ? () => Promise.reject(new Error('The project changed, so the conversation was not forked.'))
+                      : (a as Record<string | symbol, unknown>)[n]
+                })
+              : (t as Record<string | symbol, unknown>)[k]
+        });
+      });
+      await trigger().click();
+      await page.getByRole('tree', { name: 'Conversations and branches' }).waitFor();
+      await page.getByRole('button', { name: 'Fork this conversation' }).click();
+      await page.waitForFunction("so.toasts().some((t) => t.includes('not forked'))");
+      // The popover went with the button that asked: focus is on the title it was opened from, not on nothing.
+      await page.waitForFunction('document.activeElement?.hasAttribute("data-conversation-switcher")');
+      expect(await page.evaluate('so.shown()')).toBe('c_r');
     });
 
     it('renames the conversation in place from the head', async () => {
@@ -1755,6 +1814,13 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
           'Every conversation in this project',
           expect.stringMatching(/^Clear history…/)
         ]);
+        // Each heading names the group of what it is over, and the destructive command says its scope in its own name.
+        expect(
+          await menu
+            .getByRole('group', { name: /^Every conversation in this project/ })
+            .getByRole('menuitem', { name: 'Clear history for all AI conversations in this project', exact: true })
+            .count()
+        ).toBe(1);
         // A request is going: the history waits for it, and says so. Once it ends, the open menu says so at once.
         const clear = menu.getByRole('menuitem', { name: /Clear history/ });
         expect(await clear.getAttribute('aria-disabled')).toBe('true');
@@ -2118,9 +2184,14 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await page.evaluate("so.calls('app.setSettings')")).toEqual([]);
     expect(await page.locator('.chat-log [data-message-id]').count()).toBe(2 * TURNS + 2);
     expect(await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue()).toBe('Unsent words');
+    // The request repeats the one before it, so its target is not said again while there is nothing to retry.
+    const caption = page.locator('[data-message-id="m_q"] .ctx');
+    expect(await caption.count()).toBe(0);
     // Once it is on, the turn says to ask again instead.
     await page.evaluate('so.developerMode()');
     await expect.poll(() => offer.innerText()).toContain('Developer mode is on now. Ask again, as an edit, for what needs code.');
+    // The request it would put back shows its target, which the retry carries on with.
+    await expect.poll(() => caption.count()).toBe(1);
     // One click puts the request back in the box, as an edit, once the draft there may be replaced (#2049).
     expect(await offer.getByRole('button').count()).toBe(1);
     await offer.getByRole('button', { name: 'Edit and try again' }).click();
@@ -2469,15 +2540,21 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await page.evaluate<string[]>('so.toasts()')).toContainEqual(
         expect.stringContaining('It was queued to go after the request.')
       );
-      // An edit while a question runs is never sent into it: queued at once.
+      // An edit while a question runs is never sent into it, and the composer says so before it is sent: the box, the
+      // key hint and Steer all say queue, with the reason under the chips, and Enter queues it.
       await page.evaluate("so.setChatMode('edit')");
       await box().fill('Make the heading bold');
+      await expect
+        .poll(() => page.locator('.composer-steer-why').innerText())
+        .toBe('Press ↩ to queue your message after this request. It is an edit, and the request running is a question.');
+      expect(await box().getAttribute('placeholder')).toBe('Queue a follow-up…');
+      expect(await page.getByRole('button', { name: 'Steer', exact: true }).isDisabled()).toBe(true);
+      expect((await box().getAttribute('aria-describedby'))?.split(' ')).toContain(
+        await page.locator('.composer-steer-why').getAttribute('id')
+      );
       await box().press('Enter');
       await expect.poll(() => items().count()).toBe(2);
       expect(await steers()).toHaveLength(1);
-      expect(await page.evaluate<string[]>('so.toasts()')).toContainEqual(
-        'Queued to go after this request. It is an edit, and the request running is a question.'
-      );
       // Its Send now says why it waits.
       expect(await items().nth(1).getByRole('button', { name: 'Send now' }).isDisabled()).toBe(true);
     });

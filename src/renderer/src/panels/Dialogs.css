@@ -592,8 +592,8 @@
     gap: 10px;
     padding: 14px 18px 12px;
   }
-  /* Where History stands: the change by its whole name (two lines at most), then when, and what is undone after it,
-     with a way back to its row once that has scrolled away. */
+  /* Above the list: what choosing a row does (the Current row says where History stands), with a way back to that row
+     once it has scrolled away. */
   .history-intro {
     margin: 0;
     color: var(--text-2);
@@ -602,34 +602,21 @@
   }
   .history-now {
     display: flex;
-    flex-direction: column;
-    gap: 2px;
+    align-items: center;
+    gap: 10px;
     min-width: 0;
+    min-height: 24px;
   }
   .history-now p {
     margin: 0;
   }
   .history-now-what {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    overflow: hidden;
-    color: var(--text-2);
-    line-height: 1.4;
-    overflow-wrap: anywhere;
-  }
-  .history-now strong {
-    font-weight: 600;
-    color: var(--text);
-  }
-  .history-now-where {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 24px;
+    flex: 1 1 auto;
+    min-width: 0;
     font-size: 12px;
     color: var(--text-2);
-    font-variant-numeric: tabular-nums;
+    line-height: 1.4;
+    text-wrap: pretty;
   }
   .history-now-go {
     display: inline-flex;
@@ -642,8 +629,11 @@
     border-radius: var(--r-sm);
     background: none;
     font: inherit;
+    font-size: 12px;
     font-weight: 600;
     color: var(--accent-text);
+    white-space: nowrap;
+    flex: none;
   }
   .history-now-go:hover {
     background: var(--hover);

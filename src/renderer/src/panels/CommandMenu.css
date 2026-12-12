@@ -397,8 +397,14 @@
     line-height: 1;
     font-weight: 500;
   }
+  /* The cap is where a long list may end; the menu then stops it at the end of the last whole row inside it (see the
+   * list's layout effect in CommandMenu), which measures each row from the list, so the list is their offset parent.
+   * The whole-row height it sets is kept under this cap (--cmdk-cap), so a notice that arrives shrinks the list at once,
+   * before it is measured again. */
   .cmdk-list {
-    max-height: min(494px, max(96px, calc(86vh - 140px - var(--toast-band, 0px))));
+    --cmdk-cap: min(494px, max(96px, calc(86vh - 140px - var(--toast-band, 0px))));
+    position: relative;
+    max-height: var(--cmdk-cap);
     overflow: hidden auto;
     padding-block: 0 8px;
     padding-inline: 10px 1px;

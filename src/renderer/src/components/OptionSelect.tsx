@@ -25,7 +25,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Search } from 'lucide-react';
 import { isImeComposing } from '../lib/ime';
-import { openDialogs, watchDialogs } from './ui';
+import { ignoreHeldKey, openDialogs, watchDialogs } from './ui';
 
 export interface OptionSelectOption<T extends string> {
   value: T;
@@ -236,6 +236,9 @@ export function OptionSelect<T extends string>({
 
   const keys = (e: KeyboardEvent<HTMLButtonElement>) => {
     if (isImeComposing(e) || disabled) return;
+    // Enter and Space open the list and choose from it on a fresh press only: held, they would open it, take the option
+    // under the highlight and open it again, over and over, as focus stays here. Held arrows still step, and typing types.
+    if (e.repeat && (e.key === 'Enter' || e.key === ' ')) return ignoreHeldKey.onKeyDown(e);
     const last = options.length - 1;
     const printable = e.key.length === 1 && e.key !== ' ' && !e.metaKey && !e.ctrlKey && !e.altKey;
     if (!open) {
@@ -298,6 +301,8 @@ export function OptionSelect<T extends string>({
   // The search field's keys: those that move and choose, as on the button; the rest type.
   const fieldKeys = (e: KeyboardEvent<HTMLInputElement>) => {
     if (isImeComposing(e)) return;
+    // The Enter that opened the list, still held as focus comes here, never chooses: only a fresh press does.
+    if (e.repeat && e.key === 'Enter') return ignoreHeldKey.onKeyDown(e);
     const last = options.length - 1;
     if (e.key === 'ArrowDown') setActive(Math.min(last, shownActive + 1));
     else if (e.key === 'ArrowUp') setActive(Math.max(0, shownActive - 1));

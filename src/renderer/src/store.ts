@@ -1058,6 +1058,11 @@ export interface State {
    */
   writerPrimary: boolean;
   /**
+   * Assets showing an image whose placing is the filled action (Place on page, Add as new section): the toolbar's Publish
+   * then shows outlined too, as for the post writer, since the author is deciding where the picture goes.
+   */
+  assetPrimary: boolean;
+  /**
    * The shown project's pinned notes (#770), for the opening they were read in (its snapshot's workspaceKey): this
    * computer's own, or the host's in the remote shell. Null until read, or while no project is shown.
    */
@@ -1104,6 +1109,11 @@ export interface State {
    * recommendation of the startup assistant, #5340, in its style and release, with a name for the site).
    */
   themesDesign: ChosenDesign | null;
+  /**
+   * The designs Home showed, by key, when the view was opened from a first run's counted way to the rest: the gallery
+   * opens with the first design after them in sight and focused, every design and filter as ever.
+   */
+  themesAfter: readonly string[] | null;
   /** The newest notice there was when a draft last began: no "saved" notice up to it is kept on screen. */
   savedRetired: number;
   /** Definition editing mode: the project-owned definition being edited, and in Component Studio how it is shown. */
@@ -1496,6 +1506,7 @@ const live = create<State>((set) => ({
   publishOpen: false,
   publishAskedAgain: 0,
   writerPrimary: false,
+  assetPrimary: false,
   notes: null,
   notesOpen: false,
   notesFocusRequest: null,
@@ -1510,6 +1521,7 @@ const live = create<State>((set) => ({
   themesOpen: false,
   themesOpener: null,
   themesDesign: null,
+  themesAfter: null,
   savedRetired: 0,
   definitionMode: null,
   templateMode: null,
@@ -1584,8 +1596,21 @@ export interface OverlayState {
   hover: ElementRef | null;
   /** `revealed`: the list item open in the inspector, outlined on the page (see revealedItem). `headers`: the shared
    *  header, which the canvas's Add buttons keep off. `front`: the selection is drawn in front of that header. `nearby`:
-   *  text and pictures above and below the hovered element, which its name keeps off (#4940). */
-  rects: { selected: Rect[]; hovered: Rect[]; revealed: Rect[]; headers: Rect[]; nearby?: Rect[]; front?: boolean };
+   *  text and pictures above and below the hovered element, which its name keeps off (#4940). `within`: its own text and
+   *  pictures near the top and foot of what shows of it, which the name a tall container carries inside keeps off.
+   *  `selNearby` and `selWithin`: the same for the first selected box, text alone, which the grip on its outline and the
+   *  outline of a thin design root keep off. */
+  rects: {
+    selected: Rect[];
+    hovered: Rect[];
+    revealed: Rect[];
+    headers: Rect[];
+    nearby?: Rect[];
+    within?: Rect[];
+    selNearby?: Rect[];
+    selWithin?: Rect[];
+    front?: boolean;
+  };
   /** What else the page measures with its outlines, each kept only when it changes (the page reports every frame while
    *  it scrolls): the selected element's padding, border, margin and layout, for its spacing handles; the boxes of the
    *  selected placement's empty slots, for their Add buttons (#657); each of the others' marks in a live session, by key
@@ -2443,8 +2468,14 @@ export function scopeAtWidth(scope: StyleScope, width: number): StyleScope {
  * screen size.
  */
 export function previewSize(size: ViewportPreset) {
+  const was = getState().viewport;
   setViewport(VIEWPORT_PRESETS[size]);
   const s = getState();
+  // The page reflows at the new width under the selection, which can leave it out of sight or cut short. In Edit it
+  // is shown again as a Show asks (from its top under the site's header when it is too tall to show whole), once the
+  // page has settled at the new width; one still comfortably in view stays put, and the author's own scrolling ends
+  // it, as it ends any Show. Preview is the visitor's page, scrolled only by the author.
+  if (s.mode === 'edit' && s.selection && s.viewport !== was) setState({ showSelection: s.showSelection + 1 });
   // In Preview too: the order of Preview, a size and Edit never decides what is styled.
   if (isContainerScope(s.styleScope)) return;
   const shown = scopeForWidth(VIEWPORT_PRESETS[size]);

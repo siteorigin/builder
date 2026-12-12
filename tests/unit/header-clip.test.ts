@@ -1,6 +1,6 @@
 /** Keeping the canvas's outlines and the hovered element's name off the site's header (#1315). */
 import { describe, expect, it } from 'vitest';
-import { headerArea, headerClip, inHeader, shownTop, tagBeside, tagPlace } from '../../src/renderer/src/lib/header-clip';
+import { headerArea, headerClip, inHeader, shownTop, tagBeside, tagInside, tagPlace } from '../../src/renderer/src/lib/header-clip';
 
 const box = (left: number, top: number, width: number, height: number) => ({ left, top, width, height });
 /** A sticky header across a 1000px page, 80px tall, at the window's top. */
@@ -154,5 +154,30 @@ describe('a name outside its element keeps off what is around it (#4940)', () =>
     expect(tagBeside(heading, 80, above, FRAME, [], [eyebrow], [add])).toEqual({ at: 'below', right: false });
     // A button alone moves nothing.
     expect(tagBeside(heading, 80, above, FRAME, [], [], [box(46, 185, 22, 22)])).toEqual(above);
+  });
+});
+
+describe('a name inside a tall container keeps off its own words and pictures', () => {
+  const VIEW = { width: 1000, height: 600 };
+  /** A hero filling the view, its heading starting 12px in at its top left. */
+  const hero = box(0, 0, 1000, 600);
+  const corner = { top: 1, right: false };
+
+  it('keeps its corner while nothing of the container is under it', () => {
+    expect(tagInside(hero, 100, corner, VIEW, [], [box(200, 200, 400, 40)])).toEqual(corner);
+  });
+
+  it('moves to the other top corner, then to the foot, past the container’s own text', () => {
+    const heading = box(12, 8, 500, 40);
+    expect(tagInside(hero, 100, corner, VIEW, [], [heading])).toEqual({ top: 1, right: true });
+    // A heading across the whole top sends it to the foot of what shows.
+    const wide = box(0, 8, 1000, 40);
+    expect(tagInside(hero, 100, corner, VIEW, [], [wide])).toEqual({ top: 600 - 20 - 4, right: false });
+  });
+
+  it('gives no name where every corner covers something, so the outline stands alone', () => {
+    const top = box(0, 8, 1000, 40);
+    const foot = box(0, 560, 1000, 40);
+    expect(tagInside(hero, 100, corner, VIEW, [], [top, foot])).toBeNull();
   });
 });

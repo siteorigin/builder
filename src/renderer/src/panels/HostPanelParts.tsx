@@ -23,6 +23,8 @@ import { Spinner } from '../components/ui';
 import { api } from '../store';
 
 /** Where a token is kept, said under every token field the same way. */
+/** Beside a host's Create site: making the site and publishing to it are two steps, and the second is Publish. */
+export const CREATE_THEN_PUBLISH = 'Creating it publishes nothing yet: you publish to it next, then can add your own domain.';
 export const TOKEN_KEPT = 'Kept on this computer, outside your website’s files, and never shown again.';
 
 /** How the account shown was connected, after its name in the head: only where the host offers two ways (#2866). */
@@ -258,6 +260,10 @@ export function HostTokenForm({
     if (now !== filled) setFilled(now);
   });
   const primary = !secondary && filled;
+  // With no token there is nothing to test, so Test and connect waits for one the way every host's form does, rather
+  // than answering an empty field with an error. While a token is tested the field is emptied, so that time is left to
+  // the panel's own busy hold.
+  const blocked = submitDisabled || (!filled && !testing);
   // The host's token page opened from step 2: pasting is what is left, and the field has the focus for it.
   const [opened, setOpened] = useState(false);
   // While a token is tested the field is already emptied (it is never kept here), and after one is refused the fix is
@@ -273,7 +279,7 @@ export function HostTokenForm({
         <button
           type="submit"
           className={primary || testing ? 'btn btn-primary host-panel-test' : 'btn host-panel-test'}
-          aria-disabled={submitDisabled || undefined}
+          aria-disabled={blocked || undefined}
           aria-busy={testing || undefined}
         >
           <span className={testing ? 'is-hidden' : undefined}>Test and connect</span>
@@ -307,7 +313,7 @@ export function HostTokenForm({
     </li>
   );
   return (
-    <form className="host-panel-form" onSubmit={(e) => (submitDisabled ? e.preventDefault() : onSubmit(e))} noValidate>
+    <form className="host-panel-form" onSubmit={(e) => (blocked ? e.preventDefault() : onSubmit(e))} noValidate>
       {intro && (
         <p className="host-panel-text" id={labelledBy}>
           {intro}

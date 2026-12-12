@@ -33,7 +33,8 @@ import {
   storedLocations,
   picturedEntryId,
   reviewNote,
-  standingNote
+  standingNote,
+  undoDropped
 } from '../../lib/result';
 import { summaryNow, turnState } from '@shared/turns';
 import { PROVIDER_BILLING_URLS } from '@shared/links';
@@ -152,12 +153,14 @@ export function ResultCard({
   /** The turn's own History step, while History holds it: its changes are listed from it, each to open and undo (#4549). */
   const entryId = useStore((s) => s.snapshot?.history?.entries.find((e) => e.source === 'ai' && !!m.runId && e.runId === m.runId)?.id);
   const rowsShown = !!entryId && !!workspaceKey && !!m.runId && r.canUndo && !undone;
+  // A turn that could be undone whose History step has aged out keeps its changes listed, and says its way back went.
+  const lostUndo = !rowsShown && !undone && undoDropped(m, history);
   const [reportOpened, setShowReport] = useState(false);
   const reportToggle = useRef<HTMLButtonElement>(null);
   // The report opens under its toggle, in the card's body, with what follows it there.
   useRevealOnOpen(reportOpened, reportToggle, (t) => t.parentElement);
   // Find in the transcript opens the steps, and an undone turn's report, while they hold what it looks for (#4541).
-  const stepsFound = useFindOpens(() => [...steps.flatMap((a) => [a.label, a.detail]), ...passes]);
+  const stepsFound = useFindOpens(() => [...steps.flatMap((a) => [a.label, a.detail]), ...issues, ...unverified, ...passes]);
   const reportFound = useFindOpens(() =>
     reverted
       ? [
@@ -197,8 +200,21 @@ export function ResultCard({
     !onContinue;
   // An older stopped or undone turn is history too: it keeps its retry, on the same quiet card.
   const quiet = settled || (!latest && ((failedOrStopped && !repair) || reverted));
-  // Passed checks are routine: they are counted on the card's last row and listed with its steps.
-  const passedText = passes.length ? `${passes.length} ${passes.length === 1 ? 'check' : 'checks'} passed` : '';
+  // Passed checks are routine: they are counted on the card's last row and listed with its steps. When any check found
+  // an issue or could not run, the row counts that exception instead, so a mixed result never reads as a clean pass
+  // once its header has scrolled away; the passes are still listed under it.
+  const exceptions = issues.length + unverified.length > 0;
+  const checksText = exceptions
+    ? [
+        issues.length ? `${issues.length} ${issues.length === 1 ? 'issue' : 'issues'}` : '',
+        unverified.length ? `${unverified.length} not checked` : ''
+      ]
+        .filter(Boolean)
+        .join(', ')
+    : passes.length
+      ? `${passes.length} ${passes.length === 1 ? 'check' : 'checks'} passed`
+      : '';
+  const checkCount = issues.length + unverified.length + passes.length;
   // A failed, stopped or undone turn can be tried again from its original request, while there is a composer to write in.
   // Not beside Open billing: rewording the request cannot add credit, and Try again sends it once there is some.
   const retryable = (failedOrStopped || reverted) && canCompose && !billingUrl;
@@ -361,9 +377,22 @@ export function ResultCard({
                       );
                     })}
                   </ul>
-                  {/* Kept changes with no History entry to review them in are reviewed where they are. */}
-                  {r.status === 'conflicted' && !reviewEntry && r.changes.some(canOpen) && (
-                    <p className="result-hint">Open a change to check it on the page.</p>
+                  {lostUndo && (
+                    <p className="result-hint" data-undo-dropped>
+                      History no longer holds these changes, so they can’t be undone from here.
+                    </p>
+                  )}
+                  {/* Kept changes with no History entry to review them in are reviewed where they are. Without an undo
+                      of their own, the card says so beside them, so nothing promises a way back that isn't there. */}
+                  {r.status === 'conflicted' && !reviewEntry && (!r.canUndo || r.changes.some(canOpen)) && (
+                    <p className="result-hint">
+                      {[
+                        r.canUndo ? '' : 'These changes can’t be undone from here.',
+                        r.changes.some(canOpen) ? 'Open a change to check it on the page.' : ''
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
+                    </p>
                   )}
                 </div>
               ))
@@ -375,9 +404,9 @@ export function ResultCard({
         {files.length > 0 && <GeneratedFiles files={files} />}
         {children && <div className="result-answers">{children}</div>}
         {/* The same last row as an answer's: its steps to the left, Copy to the right. What it did opens under it. */}
-        {(steps.length > 0 || passes.length > 0 || copyable || inlineRetry || forkable) && (
+        {(steps.length > 0 || checkCount > 0 || copyable || inlineRetry || forkable) && (
           <div className="turn-foot">
-            {(steps.length > 0 || passes.length > 0) && (
+            {(steps.length > 0 || checkCount > 0) && (
               <button
                 ref={stepsToggle}
                 className="reply-toggle"
@@ -386,36 +415,66 @@ export function ResultCard({
                 onClick={() => setOpen(!open)}
               >
                 <span className="reply-label">
-                  {[passedText, steps.length ? `${steps.length} ${steps.length === 1 ? 'step' : 'steps'}` : ''].filter(Boolean).join(', ')}
+                  {[checksText, steps.length ? `${steps.length} ${steps.length === 1 ? 'step' : 'steps'}` : ''].filter(Boolean).join(', ')}
                 </span>
                 <ChevronDown className="caret" aria-hidden="true" />
               </button>
             )}
-            {inlineRetry && (
-              <button className="btn btn-sm btn-ghost turn-retry" onClick={() => void retry()}>
-                <Pencil /> Edit and try again
-              </button>
-            )}
             {r.usage && devMode && <TokenCount usage={r.usage} />}
-            {copyable && <CopyText text={resultText} what="summary" className="reply-copy" compact />}
-            <ForkFromHere m={m} />
+            {/* Copy and Fork stay together at the row's end, whatever wraps before them. */}
+            {(copyable || forkable) && (
+              <span className="turn-foot-end">
+                {copyable && <CopyText text={resultText} what="summary" className="reply-copy" compact />}
+                <ForkFromHere m={m} />
+              </span>
+            )}
+            {/* An older card's way back has a row of its own under the rest, and comes after it in the keyboard's order too. */}
+            {inlineRetry && (
+              <span className="turn-retry-row">
+                <button className="btn btn-sm btn-ghost turn-retry" onClick={() => void retry()}>
+                  <Pencil /> Edit and try again
+                </button>
+              </span>
+            )}
           </div>
         )}
         {open && (
           <div id={stepsId} className="reply-details">
             {steps.length > 0 && <Steps items={steps} stopped={stopped} failed={r.status === 'failed'} />}
-            {/* The row's two counts, apart: the checks that passed are labelled under the steps, not run on from them. */}
-            {passes.length > 0 && steps.length > 0 && (
+            {/* The row's two counts, apart: the checks are labelled under the steps, not run on from them. A mixed result
+                lists every check, what needs attention first and the passes after it. */}
+            {checkCount > 0 && steps.length > 0 && (
               <span className="result-label" aria-hidden="true">
-                Checks passed
+                {exceptions ? 'Checks' : 'Checks passed'}
               </span>
             )}
-            {passes.length > 0 && (
-              <ul className="checks" aria-label="Checks passed">
+            {checkCount > 0 && (
+              <ul className="checks" aria-label={exceptions ? 'Checks' : 'Checks passed'}>
+                {issues.map((v, i) => (
+                  <li key={`i${i}`} className="issue">
+                    <TriangleAlert aria-hidden="true" />
+                    <span>
+                      <span className="sr-only">Issue: </span>
+                      {v}
+                    </span>
+                  </li>
+                ))}
+                {unverified.map((v, i) => (
+                  <li key={`u${i}`} className="unverified">
+                    <CircleHelp aria-hidden="true" />
+                    <span>
+                      <span className="sr-only">Not checked: </span>
+                      {v}
+                    </span>
+                  </li>
+                ))}
                 {passes.map((v, i) => (
-                  <li key={i}>
+                  <li key={`p${i}`}>
                     <Check aria-hidden="true" />
-                    <span>{v}</span>
+                    <span>
+                      {exceptions && <span className="sr-only">Passed: </span>}
+                      {v}
+                    </span>
                   </li>
                 ))}
               </ul>

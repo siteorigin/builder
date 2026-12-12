@@ -160,11 +160,20 @@ await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1500);
 await shot('editor-pages', '.side-panel .list');
 
-// Section selected (hero) with its inspector.
-await frame.locator('h1').first().click();
+// Section selected (hero) with its inspector. A click on the page selects the heading inside it, so the section is
+// chosen from its Layers row, and Pages is shown again after.
+await win.locator('.rail [aria-label="Layers"]').click();
+await win.locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: 'Split hero' }).first().click();
 await openInspector(win);
 await pause(700);
+{
+  const named = (await win.locator('.insp-head .insp-name h3').first().innerText()).trim();
+  if (!/^Split hero/.test(named))
+    throw new Error(`state "editor-section-selected": the Inspector names "${named}", not the Split hero section`);
+}
 await shot('editor-section-selected', '.insp-head');
+await win.locator('.rail [aria-label="Pages"]').click();
+await pause(300);
 
 // Text inside the section selected (a part).
 await frame.locator('h1').first().click();
@@ -309,13 +318,10 @@ if ((await win.locator('.rail [aria-label="Pages"]').getAttribute('aria-pressed'
 await pause(900);
 
 // Preview mode.
-await win
-  .getByRole('button', { name: /Preview/ })
-  .first()
-  .click();
+await win.getByRole('radio', { name: 'Preview', exact: true }).first().click();
 await pause(500);
 await shot('preview-mode', '.canvas', ['light']);
-await win.getByRole('button', { name: /Edit/ }).first().click();
+await win.getByRole('radio', { name: 'Edit', exact: true }).first().click();
 await pause(300);
 
 // Project menu.
@@ -410,16 +416,53 @@ await pause(400);
 await shot('delete-page', '.modal');
 await closeModal();
 
-// Edit definition: the confirmation, then definition mode.
-await win.locator('.rail [aria-label="Layers"]').click();
-await win.locator('.list-item', { hasText: 'Services grid' }).click();
+// Edit definition: the confirmation, then definition mode. The starter's sections are theme code components, which
+// offer Make unique rather than Edit everywhere, so a design of the site's own is made and placed twice on Home.
+const apply = (operations, label) =>
+  win.evaluate(
+    async ([operations, label]) => {
+      const r = await window.builder.project.apply({ operations, label });
+      if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
+      return r.results;
+    },
+    [operations, label]
+  );
+const [note] = await apply(
+  [
+    {
+      type: 'component.upsert',
+      name: 'Studio note',
+      properties: {},
+      nodes: [
+        { kind: 'element', id: 'root', children: ['body'] },
+        { kind: 'text', id: 'body', name: 'Body', text: 'Appointments are by arrangement, Monday to Friday.' }
+      ]
+    }
+  ],
+  'Make Studio note'
+);
+const homeId = await win.evaluate(async () => (await window.builder.project.snapshot()).state.site.homePageId);
+for (const index of [1, 2])
+  await apply(
+    [{ type: 'node.insert', owner: { kind: 'page', id: homeId }, parentId: null, index, definitionId: note.definitionId }],
+    'Place Studio note'
+  );
+await pause(1200);
+if ((await win.locator('.rail [aria-label="Layers"]').getAttribute('aria-pressed')) !== 'true')
+  await win.locator('.rail [aria-label="Layers"]').click();
+await win.locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: 'Studio note' }).first().click();
 await pause(400);
-const compSection = win.locator('.section-head', { hasText: 'Component' });
+await openInspector(win);
+const compSection = win.locator('.section-head', { hasText: 'Component' }).first();
+await compSection.waitFor();
 if ((await compSection.getAttribute('aria-expanded')) === 'false') await compSection.click();
-await win.getByRole('button', { name: /Edit everywhere/ }).click();
+await win.getByRole('button', { name: 'Edit everywhere…', exact: true }).click();
 await pause(300);
 await shot('edit-definition', '.modal', ['light']);
-await win.getByRole('button', { name: /Make a copy and edit/ }).click();
+await win
+  .locator('.modal')
+  .getByRole('button', { name: /^Edit (everywhere|design)$/ })
+  .click();
 await pause(1800);
 await shot('definition-mode', '.mode-band');
 await win.locator('.mode-band-done').click();

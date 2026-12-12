@@ -31,15 +31,7 @@ import { setState, useStore } from '../store';
 import { admittedRemote } from '../lib/remote-session';
 import { catalogueInstalls, installFromCatalogue } from '../lib/catalogue-install-runs';
 import type { CatalogueInstallsState } from '../lib/catalogue-installs';
-import {
-  GALLERY_SHOWCASE_MAX,
-  designDownloadsFirst,
-  designKey,
-  designRelease,
-  searchDesignThemes,
-  type Design,
-  type DesignTheme
-} from '../lib/design-gallery';
+import { designDownloadsFirst, designKey, designRelease, searchDesignThemes, type Design, type DesignTheme } from '../lib/design-gallery';
 import { useDesignGallery, type ChosenDesign } from '../lib/design-gallery-state';
 import { listedDesignKeys, newDesignKeys } from '../lib/design-order';
 import { useGallerySort } from '../lib/design-gallery-sort';
@@ -65,18 +57,15 @@ const ROOMY_PREVIEW = 1400;
 
 /**
  * What the gallery offers, in a sentence under its heading: how many designs from which themes, and what opening one
- * shows, so three designs from one theme read as a deliberate choice and a catalogue of dozens says its size.
+ * shows, so three designs from one theme read as a deliberate choice and a catalogue of dozens says its size. Short
+ * enough to keep to one line over the tools, counted from the designs on offer.
  */
 export function galleryLede(designs: readonly Design[]): string {
   const themes = [...new Map(designs.map((d) => [d.theme.id, d.theme.name])).values()];
   const from = themes.length === 1 ? `the ${themes[0]} theme` : `${themes.length} themes`;
-  // A grid's tools say how many designs there are, so its lede doesn't, and keeps to one line over them.
-  // It says once how the two relate: a theme comes with designs, ready-made sites, and a design is what a site starts from.
-  const each = themes.length === 1 ? `The ${themes[0]} theme comes` : `Each of these ${themes.length} themes comes`;
-  if (designs.length > GALLERY_SHOWCASE_MAX)
-    return `${each} with ready-made designs to start your site from. Open a design to see its pages in each of its styles.`;
-  const count = designs.length === 1 ? '1 ready-made design' : `${designs.length} ready-made designs`;
-  return `${count} from ${from} to start your site from. Open a design to see its pages on a desktop and a phone, in each of its styles.`;
+  const count = designs.length === 1 ? '1 design' : `${designs.length} designs`;
+  const their = designs.length === 1 ? 'its' : 'their';
+  return `Preview ${count} from ${from}. Explore ${their} pages and styles before you start.`;
 }
 
 /** Whether a theme makes no card of the gallery: it has no site kit the gallery can offer. */
@@ -94,7 +83,7 @@ const oncePerPress = (e: KeyboardEvent) => {
 };
 
 /** Closes the Themes view, wherever it is shown. */
-export const closeThemes = () => setState({ themesOpen: false, themesOpener: null, themesDesign: null });
+export const closeThemes = () => setState({ themesOpen: false, themesOpener: null, themesDesign: null, themesAfter: null });
 
 /**
  * The Designs view over the window while the store says it is open. On Welcome (`onWelcome`) it is drawn in Welcome's
@@ -104,7 +93,8 @@ export function ThemesHost({ onWelcome = false }: { onWelcome?: boolean }) {
   const open = useStore((s) => s.themesOpen);
   const opener = useStore((s) => s.themesOpener);
   const design = useStore((s) => s.themesDesign);
-  return open && !onWelcome ? <ThemesView opener={opener} design={design} onClose={closeThemes} /> : null;
+  const after = useStore((s) => s.themesAfter);
+  return open && !onWelcome ? <ThemesView opener={opener} design={design} after={after} onClose={closeThemes} /> : null;
 }
 
 /**
@@ -115,6 +105,8 @@ export function ThemesHost({ onWelcome = false }: { onWelcome?: boolean }) {
  * Home, where it came from. A design given while the view is open (a recommendation's Preview beside the gallery) opens
  * its preview in place, the gallery's search and filters kept for Back. `galleryRequest`: counted up when the rail's
  * Browse themes is chosen again, which brings a preview back to the gallery, its search and filters as they were.
+ * `after`: the designs Home showed, by key, for a gallery opened as the rest of them: once its designs are in, the first
+ * one Home didn't show is brought into view with the focus, every design still in the gallery in its usual order.
  */
 export function ThemesView({
   opener,
@@ -123,10 +115,12 @@ export function ThemesView({
   embedded = false,
   fromHome = false,
   onLeaveHome,
-  galleryRequest = 0
+  galleryRequest = 0,
+  after = null
 }: {
   opener: HTMLElement | null;
   design: ChosenDesign | null;
+  after?: readonly string[] | null;
   onClose: () => void;
   embedded?: boolean;
   fromHome?: boolean;
@@ -148,6 +142,8 @@ export function ThemesView({
     picked,
     setPicked,
     choose,
+    pickStarter,
+    open: openGiven,
     pickedNow,
     pickedTheme,
     starterOk,
@@ -208,15 +204,19 @@ export function ThemesView({
   const back = () => (fromHome ? onClose() : backToGallery());
   // A design given while the view is open: its preview, in place, Back finding the gallery's search as it was left.
   const given = useRef(design);
+  // Counted up for each design given while the view is open, so focus moves to its heading even when a preview was
+  // already on show and the view itself doesn't change.
+  const [givenRun, setGivenRun] = useState(0);
   useEffect(() => {
     if (given.current === design) return;
     given.current = design;
     if (!design) return;
     returnTo.current = null;
-    choose(design.themeId, design.starter);
-    setVariation(design.variation ?? '');
+    // The design as it was described, its release, digest and style with it, as when the view opens on it.
+    openGiven(design);
     setLost(null);
     setView('preview');
+    setGivenRun((n) => n + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a newly given design moves it
   }, [design]);
   // Browse themes chosen again: a preview gives way to the gallery.
@@ -285,7 +285,23 @@ export function ThemesView({
     }
     if (body) body.scrollTop = 0;
     headingRef.current?.focus();
-  }, [view, ready, staged]);
+  }, [view, ready, staged, givenRun]);
+  // Opened as the rest of the designs Home showed: once the gallery has its designs, the first one Home didn't show
+  // takes the focus where the gallery would have started, brought into view. Focus moved anywhere else meanwhile stays.
+  const carryOn = useRef(after);
+  useEffect(() => {
+    const keys = carryOn.current;
+    const body = bodyRef.current;
+    if (!keys || view !== 'gallery' || !ready || !loaded || !notice || !body) return;
+    carryOn.current = null;
+    const at = document.activeElement;
+    if (at && at !== document.body && at !== galleryStart(body) && !at.matches('.np-gallery')) return;
+    const onHome = new Set(keys);
+    const next = [...body.querySelectorAll<HTMLElement>('.design-card[data-design]')].find((c) => !onHome.has(c.dataset.design ?? ''));
+    if (!next) return;
+    next.focus({ preventScroll: true });
+    next.scrollIntoView({ block: 'center' });
+  }, [view, ready, loaded, notice, found]);
   // Another search, kind of site, theme or order shows its results from the top, focus staying on the control that
   // changed them: a list changed under the person never opens partway down. Back from a preview changes none of them.
   const filters = `${gallery.query}\n${gallery.type ?? ''}\n${gallery.theme ?? ''}\n${sort}`;
@@ -381,7 +397,7 @@ export function ThemesView({
         starter={generic}
         variation={chosenVariation}
         onVariation={setVariation}
-        onStarter={(s) => setPicked({ themeId: shown.theme.id, starter: s })}
+        onStarter={pickStarter}
         starterThemes={starterThemes}
         onTheme={(themeId) => {
           // A variation belongs to the theme that offers it; the new theme starts on its own default.
@@ -522,7 +538,7 @@ export function ThemesView({
             {(blankFrom || showcaseFrom) && (
               <div className="themes-other-starts">
                 {blankFrom && (
-                  <button type="button" className="btn btn-sm" onClick={() => openStarter(blankFrom, 'blank')}>
+                  <button type="button" className="btn btn-sm" data-gallery-blank onClick={() => openStarter(blankFrom, 'blank')}>
                     Start from a blank site
                   </button>
                 )}

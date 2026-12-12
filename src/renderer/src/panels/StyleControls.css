@@ -681,11 +681,15 @@
   .style-select.style-pick::picker(select) {
     appearance: base-select;
   }
+  /* The closed field is one line, whatever it names (a long font, a measured value): it clips at its edge rather than
+     wrapping out of its 26px. Its open list's options keep wrapping. */
   .style-select.style-pick {
     display: flex;
     align-items: center;
     min-width: 0;
     line-height: normal;
+    white-space: nowrap;
+    overflow: hidden;
   }
   .style-select.style-pick::picker-icon {
     display: none;
@@ -713,12 +717,21 @@
     color: var(--text);
     font-size: 12px;
     font-weight: 400;
+    white-space: normal;
     cursor: pointer;
   }
-  .style-select.style-pick option:is(:hover, :focus-visible) {
+  .style-select.style-pick optgroup {
+    white-space: normal;
+  }
+  .style-select.style-pick option:hover {
     background: var(--hover);
-    outline: none;
     box-shadow: inset 0 0 0 1px var(--border-control);
+  }
+  /* The keys' option takes the app's focus ring, drawn inside since the list clips, over the same hover surface. */
+  .style-select.style-pick option:focus-visible {
+    background: var(--hover);
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
   }
   .style-select.style-pick option:checked {
     font-weight: 600;
@@ -754,6 +767,9 @@
       background: Highlight;
       color: HighlightText;
       box-shadow: none;
+    }
+    .style-select.style-pick option:focus-visible {
+      outline-color: HighlightText;
     }
   }
   .panel-body .style-controls :is(input, select, textarea, button) {

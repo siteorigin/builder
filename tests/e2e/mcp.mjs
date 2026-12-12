@@ -138,7 +138,7 @@ try {
   const namingStep = async (within) => {
     await choose('Business', within);
     await choose('Use this design', within);
-    return (await ok('ui_waitFor', { role: 'textbox', name: 'Project name', within })).node;
+    return (await ok('ui_waitFor', { role: 'textbox', name: 'Site name', within })).node;
   };
   const field = await namingStep(dialog.ref);
   await ok('ui_fill', { target: { ref: field.ref }, text: 'MCP smoke' });

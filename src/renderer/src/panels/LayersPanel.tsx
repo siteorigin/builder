@@ -66,7 +66,7 @@ import {
   useStore,
   type TreeDrop
 } from '../store';
-import { MenuTriggers, Segmented, useMenu, useRovingTabStop, type MenuItem } from '../components/ui';
+import { besideSidebar, MenuTriggers, Segmented, useMenu, useRovingTabStop, type MenuItem } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { WindowedRows, type RowBlock, type WindowedRowsApi } from '../components/WindowedRows';
 import { followDragScroll } from '../lib/drag-follow-scroll';
@@ -154,7 +154,9 @@ import {
   isItem,
   layerKey,
   layerLists,
+  ownedRows,
   parentKeyOf,
+  rowDomId,
   type ItemRow,
   type LayerListKey,
   type LayerRowItem,
@@ -698,6 +700,8 @@ export function LayersPanel() {
     return out;
   }, [sections, opened, holdingNow, size, snap, found, shut]);
   const items = useMemo(() => [...flat.values()].flat().filter(isItem), [flat]);
+  // Each open layer's rows, for the group it owns in the tree (see the tree below).
+  const owned = useMemo(() => ownedRows(flat.values()), [flat]);
   // A find cleared shows the selection's row again, a branch Collapse all closed over it included.
   useEffect(() => {
     if (!finding) setHoldOff(null);
@@ -719,6 +723,14 @@ export function LayersPanel() {
       return kept.length === prev.size ? prev : new Set(kept);
     });
   }, [ownerKeys]);
+  // Editing a component's design opens its top layer, so what it holds (the words to change, usually) is in view from
+  // the start rather than behind a closed row.
+  const designRoot = componentOwner ? snap?.state.components[componentOwner.id]?.tree?.rootIds[0] : undefined;
+  useEffect(() => {
+    if (!componentOwner || !designRoot) return;
+    const key = layerKey(componentOwner, designRoot);
+    setOpened((prev) => (prev.has(key) ? prev : new Set([...prev, key])));
+  }, [componentOwner, designRoot]);
   // A branch deleted is forgotten, so an undo brings it back closed, as it always has.
   useEffect(() => {
     setOpened((prev) => {
@@ -1627,14 +1639,13 @@ export function LayersPanel() {
     const partDef = ref.partId && node?.kind === 'instance' ? st.components[node.definitionId] : undefined;
     const isDefRoot = ref.owner.kind === 'component' && !ref.instancePath.length && tree.rootIds[0] === ref.nodeId;
     const ownerDef = ref.owner.kind === 'component' ? st.components[ref.owner.id] : undefined;
+    const layer = !(partDef && ref.partId) && !isDefRoot && node ? layerLabel(st, tree, node, ownerDef) : null;
     const name =
       partDef && ref.partId
         ? (partDef.parts[ref.partId]?.label ?? ref.partId)
         : isDefRoot
           ? (st.components[ref.owner.id]?.name ?? 'Component')
-          : node
-            ? layerLabel(st, tree, node, ownerDef).label
-            : 'Layer';
+          : (layer?.label ?? 'Layer');
     // Shared header and footer rows are shared across pages: they are not moved, duplicated or deleted here.
     // The root of a component being edited is the component itself: it is not moved, copied or deleted here.
     const editable = structure && topLevel && ref.owner.kind !== 'shell' && !isDefRoot;
@@ -1749,8 +1760,10 @@ export function LayersPanel() {
       : [];
     // Grouped by what the commands do: the layer itself, where it sits, whether it shows (and Lock, which keeps it as
     // it is), copies, what it becomes, and Delete last on its own.
+    // The heading names the target as the row cannot, its excerpt unshortened and wrapping, so two sections whose
+    // headings start alike are told apart before anything is done to one.
     const items = [
-      { heading: name },
+      { heading: layer?.long ?? name, wrap: true },
       ...joinGroups([
         [
           ...(onRename && structure && !lockCmd?.locked ? [{ label: 'Rename', icon: <Pencil />, shortcut: 'F2', onSelect: onRename }] : []),
@@ -2040,6 +2053,21 @@ export function LayersPanel() {
                   : { key: `${s.key}-empty`, node: emptyOf(s.empty) }
               ]
         );
+  // Each open layer owns a group of the rows it holds (APG tree view), so assistive tech reads the outline as it is
+  // drawn, rather than inferring it from levels. The rows stay siblings in their section for drawing, the windowing and
+  // the roving keys; a group names them by ID, and a row windowed out of the page joins it again once drawn. Out of
+  // sight and out of the tree's flow.
+  if (owned.size)
+    blocks.push({
+      key: 'owned-groups',
+      node: (
+        <div className="sr-only" role="none">
+          {[...owned].map(([parent, kids]) => (
+            <div key={parent} id={`${rowDomId(parent)}-group`} role="group" aria-owns={kids.map(rowDomId).join(' ')} />
+          ))}
+        </div>
+      )
+    });
   /** One row of the tree, as the windowed list draws it. */
   const drawRow = (r: LayerRowItem) => {
     // Its guide for the branch holding the selection (the deepest open one) is the darker one.
@@ -2100,6 +2128,7 @@ export function LayersPanel() {
         posinset={r.posinset}
         open={r.open}
         parentKey={parentKeyOf(r)}
+        owns={owned.has(r.key)}
         onMenu={onMenu}
         path={r.path}
         inSlot={r.inSlot}
@@ -2234,6 +2263,8 @@ export function LayersPanel() {
                   role="tree"
                   aria-label="Layers"
                   aria-multiselectable="true"
+                  // A tree's own keys (arrows, folding, type-ahead) go without saying: only what this one adds is said.
+                  aria-description={`${structure ? 'F2 renames a layer, ' : ''}Shift+F10 opens its options.`}
                   data-group={groupNow && groupNow.ids.length > 1 ? '' : undefined}
                   blocks={blocks}
                   row={drawRow}
@@ -2328,10 +2359,7 @@ type Anchor = { x: number; y: number; beside?: boolean };
  * whole height (a long menu never scrolls Delete out of sight) and covers none of the rows it acts on.
  */
 function besideRow(el: HTMLElement): Anchor {
-  const r = (el.closest<HTMLElement>('.layer-row, .layers-picked') ?? el).getBoundingClientRect();
-  const panel = el.closest('.side-panel')?.getBoundingClientRect() ?? r;
-  // The sidebar's canvas-side edge: its left as the editor reads right to left (#4564).
-  return el.matches(':dir(rtl)') ? { x: panel.left - 6, y: r.top, beside: true } : { x: panel.right + 6, y: r.top, beside: true };
+  return { ...besideSidebar(el, '.layer-row, .layers-picked'), beside: true };
 }
 
 /** Menu groups in order, a separator between each two that have items. */
@@ -2586,8 +2614,9 @@ function LayerRowBody({
   onMenu,
   path,
   inSlot,
-  expandable
-}: ListProps & Placed & { id: string; open: boolean; parentKey: string | null; inSlot?: string; expandable: boolean }) {
+  expandable,
+  owns
+}: ListProps & Placed & { id: string; open: boolean; parentKey: string | null; inSlot?: string; expandable: boolean; owns?: boolean }) {
   // Each render of a row, for the performance harness (scripts/perf/README.md); nothing while timing marks are off.
   perfCount('layers.rows');
   const hover = useRowHover();
@@ -2884,6 +2913,7 @@ function LayerRowBody({
         aria-description={
           inSlot || conditions.length ? `${[inSlot ? `In ${inSlot}` : '', ...conditions].filter(Boolean).join('. ')}.` : undefined
         }
+        aria-keyshortcuts={lockedHere || !structure ? 'Shift+F10' : 'F2 Shift+F10'}
         style={{ ...depthVar(depth), '--drop-depth': drop?.depth ?? depth } as React.CSSProperties}
         draggable={draggable && !renaming}
         // A row drawn while layers are dragged (the tree scrolled to it meanwhile) is marked as the others were.
@@ -2945,6 +2975,9 @@ function LayerRowBody({
           void applyOps(ops, `Move ${what} ${placeWords(state, owner)}`).then((r) => r && say(`Moved ${what} ${to}`));
         }}
         role="treeitem"
+        id={rowDomId(rowKey)}
+        // Open, it owns the group of the rows it holds (the panel's owned groups).
+        aria-owns={owns ? `${rowDomId(rowKey)}-group` : undefined}
         aria-selected={selected}
         aria-expanded={expandable ? isOpen : undefined}
         aria-level={depth + 1}
@@ -3240,7 +3273,11 @@ function LayerRowBody({
         )}
         {drop?.refused && <DropReason why={drop.refused} />}
         <span className="actions" style={renaming ? { display: 'none' } : undefined}>
-          <Tooltip side="right" label={member && picked && structure ? `Actions for ${groupCount(picked)}` : 'Layer options'}>
+          <Tooltip
+            side="right"
+            label={member && picked && structure ? `Actions for ${groupCount(picked)}` : 'Layer options'}
+            shortcut="rowOptions"
+          >
             <button
               className="icon-btn sm"
               tabIndex={-1}
@@ -3326,10 +3363,12 @@ function PartRowBody({
       aria-label={`${p.label}, part of ${name}${ownStyles.length ? ', with style changes' : ''}${pvis.note ? `, ${pvis.note}` : ''}`}
       style={depthVar(depth)}
       role="treeitem"
+      id={rowDomId(rowKey)}
       aria-selected={psel}
       aria-level={depth + 1}
       aria-setsize={setsize}
       aria-posinset={posinset}
+      aria-keyshortcuts="Shift+F10"
       tabIndex={-1}
       onClick={(e) => {
         // A Shift or Cmd/Ctrl pick of a part says why it can't join layers selected, rather than replacing them.
@@ -3398,7 +3437,7 @@ function PartRowBody({
         </Tooltip>
       )}
       <span className="actions">
-        <Tooltip side="right" label="Part options">
+        <Tooltip side="right" label="Part options" shortcut="rowOptions">
           <button
             className="icon-btn sm"
             tabIndex={-1}
@@ -3562,6 +3601,7 @@ function SlotRowBody({
       aria-label={`${label}, slot of ${placementName}, ${empty ? 'empty' : `${ids.length} ${ids.length === 1 ? 'layer' : 'layers'}`}${outlet ? `, hidden on ${size} by ${outlet.name}` : ''}`}
       style={drop?.end ? ({ ...depthVar(depth), '--drop-depth': 0 } as React.CSSProperties) : depthVar(depth)}
       role="treeitem"
+      id={rowDomId(rowKey)}
       aria-selected={selected}
       aria-level={depth + 1}
       aria-setsize={setsize}

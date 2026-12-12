@@ -154,7 +154,7 @@ describe.skipIf(!browserInstalled)('Site styles shows the palette the canvas pre
       `window.__sent = []; window.builder = { project: { apply: (batch) => { window.__sent.push(batch); return new Promise(() => {}); } } };`
     );
     await showTab(p, 'tok-basics');
-    await p.getByRole('button', { name: 'Review', exact: true }).click();
+    await p.getByRole('button', { name: /^Review \d+ changes? from / }).click();
     await p.getByRole('button', { name: 'Reset all to Foundation' }).click();
     await expect.poll(() => p.evaluate<number>('window.__sent.length')).toBe(1);
     return p.evaluate<EditBatch>('window.__sent[0]');
@@ -169,11 +169,11 @@ describe.skipIf(!browserInstalled)('Site styles shows the palette the canvas pre
     ]).state;
     const p = await open('light', 'light', edited);
     await showTab(p, 'tok-basics');
-    await p.getByRole('button', { name: 'Review', exact: true }).click();
+    await p.getByRole('button', { name: /^Review \d+ changes? from / }).click();
     // The note is the button's description, so it is read with it.
     const note = 'Also remakes the dark colors, including ones you changed. You can undo this.';
     await expect.poll(() => p.getByRole('button', { name: 'Reset all to Foundation', description: note }).count()).toBe(1);
-    await p.getByRole('button', { name: 'Review', exact: true }).click();
+    await p.getByRole('button', { name: /^Review \d+ changes? from / }).click();
     const batch = await resetAll(p);
     // One step, refused if the project moved on from the revision Review listed.
     expect(batch.operations).toEqual([{ type: 'token.resetAll' }]);

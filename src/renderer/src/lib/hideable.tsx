@@ -18,6 +18,15 @@ const HiddenContext = createContext(false);
 /** Whether the panel this component is in is hidden: what it registers with the rest of the editor waits until it shows. */
 export const usePanelHidden = () => useContext(HiddenContext);
 
+/** Whether the panel a component is in, or one around it, is out of sight: hidden, or drawn but `covered` (false outside any). */
+const AwayContext = createContext(false);
+/**
+ * Whether the panel this component is in is out of sight: hidden, or still drawn but put out of sight around something
+ * else (focus writing hides the sidebar without hiding its panels). What claims something only while it can be seen
+ * (the one filled action) gives it up then; what must only wait for the panel's store to be live reads usePanelHidden.
+ */
+export const usePanelAway = () => useContext(AwayContext);
+
 /** How to show the panel a component is in, and the panels around it (null outside any that says how). */
 const RevealContext = createContext<(() => void) | null>(null);
 /**
@@ -87,15 +96,18 @@ export function Hideable({
   // Taken when the panel is hidden (or a project opens, or the workspace changes, while it is): the state that render draws.
   const view = useMemo(() => (hidden ? heldView(useStore.getState(), getOverlay()) : null), [hidden, era]);
   const reveal = useReveal(hidden || covered, show);
+  const away = useContext(AwayContext) || hidden || covered;
   return (
     <HiddenContext.Provider value={hidden}>
-      <RevealContext.Provider value={reveal}>
-        <StoreViewContext.Provider value={view}>
-          <Held hidden={hidden} era={era}>
-            {children}
-          </Held>
-        </StoreViewContext.Provider>
-      </RevealContext.Provider>
+      <AwayContext.Provider value={away}>
+        <RevealContext.Provider value={reveal}>
+          <StoreViewContext.Provider value={view}>
+            <Held hidden={hidden} era={era}>
+              {children}
+            </Held>
+          </StoreViewContext.Provider>
+        </RevealContext.Provider>
+      </AwayContext.Provider>
     </HiddenContext.Provider>
   );
 }

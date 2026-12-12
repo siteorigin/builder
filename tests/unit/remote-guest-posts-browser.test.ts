@@ -202,7 +202,7 @@ describe.skipIf(!browserInstalled)('the Content view for a live session’s gues
     expect(await page.locator('.post-writer .post-body').getAttribute('contenteditable')).toBe('false');
     expect(await page.locator('.post-save-state').innerText()).toBe('Read-only');
     expect(await page.getByTestId('post-host-published').innerText()).toBe(
-      'Read-only: this post is published, so only the host can change it. Preview it in the site and leave a note on it to suggest a change.'
+      'Read-only: this post is out of drafts, so only the host can change it. Preview it in the site and leave a note on it to suggest a change.'
     );
     expect(
       await bar()

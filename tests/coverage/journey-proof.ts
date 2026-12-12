@@ -151,8 +151,8 @@ export function proveJourney(record: JourneyRecord, expect: JourneyExpectations)
     start,
     (e) =>
       (sent(e) && e.op === 'ui.click' && reaches(e, 'button', /^Create project$/)) ||
-      (sent(e) && key(e) === 'Enter' && reaches(e, 'textbox', /^Project name$/)),
-    'neither Create project nor Enter in Project name created a project'
+      (sent(e) && key(e) === 'Enter' && reaches(e, 'textbox', /^Site name$/)),
+    'neither Create project nor Enter in Site name created a project'
   );
   // The edit: the expected text typed into the site (not a chat message or the project's name) after it was created,
   // then found in its documents on disk by project.summary.
@@ -163,7 +163,7 @@ export function proveJourney(record: JourneyRecord, expect: JourneyExpectations)
     (t.op === 'ui.fill' || t.op === 'ui.type') &&
     arg(t, 'text').includes(expect.edit) &&
     !CHAT_FIELDS.test(target(t).name ?? '') &&
-    target(t).name !== 'Project name';
+    target(t).name !== 'Site name';
   const edited = find(
     'edited',
     `content edited to “${expect.edit}”, and found saved in the project`,

@@ -370,6 +370,10 @@ export function ImageEditor({
         ? named.name
         : 'Removed from Assets'
       : emptyName;
+  // An ordinary empty picture is the placeholder and Choose image on one line: the empty name is still read with the
+  // button, but drawn it only repeats what the placeholder shows. A favicon, logo, social or background picture says
+  // its own empty name, and a copy editor, which has no button to add one, keeps the words.
+  const bare = !shownAsset && !gone && !plain && !picture && !copyOnly;
   return (
     <>
       <div
@@ -433,7 +437,7 @@ export function ImageEditor({
             )}
           </div>
           <div className="insp-image-body">
-            <span className={`insp-image-name${shownAsset || gone ? '' : ' none'}`} id={`${titleId}-now`}>
+            <span className={`insp-image-name${shownAsset || gone ? '' : ' none'}${bare ? ' sr-only' : ''}`} id={`${titleId}-now`}>
               {name}
             </span>
             {/* Whose image this is, when it is not the field's own. */}

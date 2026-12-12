@@ -39,7 +39,7 @@ await win.waitForSelector('.welcome');
 // Size the real window rather than emulating a viewport, so captures keep the display's own pixel density.
 // The app opens maximized, so restore it first, and confirm the size took.
 await app.evaluate(({ BrowserWindow }) => {
-  const w = BrowserWindow.getAllWindows()[0];
+  const w = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith('app://editor/'));
   w.unmaximize();
   w.setContentSize(1440, 900);
 });
@@ -91,7 +91,13 @@ async function shot(state, check, { themes = THEMES, full = false, optional = fa
 
 /** Push an agent event through the main process, exactly as a real run does. */
 async function emit(e) {
-  await app.evaluate(({ BrowserWindow }, ev) => BrowserWindow.getAllWindows()[0].webContents.send('ai:event', ev), e);
+  await app.evaluate(
+    ({ BrowserWindow }, ev) =>
+      BrowserWindow.getAllWindows()
+        .find((w) => w.webContents.getURL().startsWith('app://editor/'))
+        .webContents.send('ai:event', ev),
+    e
+  );
   await pause(120);
 }
 
@@ -510,7 +516,9 @@ async function markUndoable(undoRunId) {
   };
   await app.evaluate(
     ({ BrowserWindow }, next) =>
-      BrowserWindow.getAllWindows()[0].webContents.send('project:changed', { seq: 0, base: null, revision: next.revision, snapshot: next }),
+      BrowserWindow.getAllWindows()
+        .find((w) => w.webContents.getURL().startsWith('app://editor/'))
+        .webContents.send('project:changed', { seq: 0, base: null, revision: next.revision, snapshot: next }),
     { ...s, history }
   );
   await pause(250);
@@ -636,7 +644,13 @@ await pause(150);
 await shot('ready-focus', '.chat-empty .suggestion:focus-visible', { themes: ['light'] });
 // A short window, with the facts open: the empty conversation scrolls rather than clipping under the composer.
 const resizeTo = async (h) => {
-  await app.evaluate(({ BrowserWindow }, height) => BrowserWindow.getAllWindows()[0].setContentSize(1440, height), h);
+  await app.evaluate(
+    ({ BrowserWindow }, height) =>
+      BrowserWindow.getAllWindows()
+        .find((w) => w.webContents.getURL().startsWith('app://editor/'))
+        .setContentSize(1440, height),
+    h
+  );
   await pause(500);
 };
 await resizeTo(640);

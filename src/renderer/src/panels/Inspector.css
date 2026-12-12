@@ -866,7 +866,7 @@
   .insp [data-field]:not([class]) {
     display: contents;
   }
-  /* Inside a list item (already a framed panel) a group is a plain block under a straight divider, not a second frame. */
+  /* Inside an open list item (already a surface of its own) a group is a plain block under a straight divider, not a second frame. */
   .insp .list-editor-body {
     padding: 10px;
     gap: 10px;
@@ -882,7 +882,7 @@
   .insp .list-editor-body .insp-group {
     gap: 8px;
   }
-  /* The first block in an open item already sits under the item's own divider. */
+  /* The first block in an open item sits straight under the item's row. */
   .insp .list-editor-body > [data-field]:first-child > :is(.insp-group, .insp-image) {
     padding-top: 0;
     border-top: 0;
@@ -1478,6 +1478,21 @@
     height: 18px;
     color: var(--text-3);
   }
+  /* An empty picture with nothing to say about it asks for one on a single short line (the placeholder and Choose
+     image, its empty name kept for screen readers), so an optional picture never pushes the fields after it far down.
+     A favicon, logo or social picture keeps its own frame. */
+  .insp-image:not([class*='plain-']) .insp-image-thumb.empty {
+    width: 36px;
+    height: 36px;
+  }
+  .insp-image:not([class*='plain-'])
+    .insp-image-top:has(> .insp-image-thumb.empty):not(:has(.insp-image-state, .insp-note))
+    .insp-image-body {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 8px;
+  }
   .insp-image-name {
     overflow-wrap: anywhere;
     font-size: 12px;
@@ -1584,6 +1599,66 @@
   .insp-image-pop .insp-pick-tile {
     position: relative;
     padding: 4px 4px 5px;
+  }
+  /* The picture open in Assets, offered first: a row, not a card (no edge, a --hover fill under the pointer), its
+     thumbnail beside what pressing it does and where the picture was found. */
+  .insp-image-open {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    margin: 0 -4px;
+    padding: 4px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: var(--text);
+    font-size: 12px;
+    text-align: start;
+    cursor: pointer;
+  }
+  .insp-image-open:hover {
+    background: var(--hover);
+  }
+  .insp-image-open:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+  .insp-image-open > img,
+  .insp-image-open-frame {
+    flex: none;
+    width: 40px;
+    height: 30px;
+    object-fit: cover;
+    border-radius: var(--r-xs);
+    background: var(--canvas);
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .insp-image-open > img.contain {
+    object-fit: contain;
+  }
+  .insp-image-open-frame {
+    display: grid;
+    place-items: center;
+    color: var(--text-3);
+  }
+  .insp-image-open-frame svg {
+    width: 16px;
+    height: 16px;
+  }
+  .insp-image-open-text {
+    display: grid;
+    min-width: 0;
+    line-height: 16px;
+  }
+  .insp-image-open-name {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-weight: 600;
+  }
+  .insp-image-open-from {
+    color: var(--text-2);
   }
   /* A picture that can't be chosen (its file is gone) keeps its name readable; the Missing chip says why. */
   .insp-image-pop .insp-pick-tile[aria-disabled='true'] {

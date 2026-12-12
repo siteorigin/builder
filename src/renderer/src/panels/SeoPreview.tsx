@@ -1,7 +1,7 @@
 import './SeoPreview.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { Check, EyeOff, Globe, Minus, Search, SearchCheck, TriangleAlert } from 'lucide-react';
+import { Check, EyeOff, Globe, Info, Minus, Search, SearchCheck, TriangleAlert } from 'lucide-react';
 import type { ProjectState } from '@shared/types';
 import { siteNoindex, type SeoSubject } from '@shared/seo';
 import { createSeoResolver } from '@generator/seo-metadata';
@@ -23,7 +23,7 @@ import {
   type StructuredPreview,
   type TypedSeo
 } from '../lib/seo-preview';
-import { openSiteSharing, SharingPreview } from './SharingPreview';
+import { SharingPreview, SiteSettingLink } from './SharingPreview';
 import { previewHandoff, seoFieldAction, seoFieldActionLabel, type SeoTextField } from '@shared/seoHandoff';
 import { destinationLabel } from '../lib/destinations';
 import { openEditorDestination } from '../lib/open-destination';
@@ -32,6 +32,8 @@ import { AiHandoffButton } from '../components/AiHandoff';
 import { CopyText } from '../components/CopyText';
 import { seoViewOffered } from '../lib/remote-session';
 import { perfCount } from '../lib/perf';
+import { useSeoReport } from '../lib/seo-report-cache';
+import { useScheduleTick } from '../lib/schedule-tick';
 
 type PreviewTab = 'search' | 'link' | 'data';
 
@@ -86,7 +88,10 @@ export function useDocumentPreview(state: ProjectState, subject: SeoSubject, typ
     return createSeoResolver(state).resolve(subject)?.route;
   }, [state, key]);
   const overlay = useMemo(() => withTypedSeo(state, subject, typed), [state, key, typed.title, typed.description, typed.canonical]);
-  const doc = useMemo(() => previewDocument(overlay, subject, route), [overlay, route]);
+  // A scheduled entry's time coming changes what is on the website with nothing saved (#5504): the previews are worked
+  // out again then.
+  const clock = useScheduleTick();
+  const doc = useMemo(() => previewDocument(overlay, subject, route), [overlay, route, clock]);
   return { overlay, doc };
 }
 
@@ -101,6 +106,45 @@ export function LengthMeter({ kind, doc }: { kind: 'title' | 'description'; doc:
       </span>
       <span className="seo-meter-text">{meter.label}</span>
     </span>
+  );
+}
+
+/**
+ * A description field's hint. A document that shows the site's description for want of its own (the SEO view's "No
+ * description of its own") says so by the field first, since the placeholder makes the empty field look written; the
+ * line goes as soon as it has words of its own, typed or saved. The length meter follows, second. `inherited`: the
+ * document falls back to the site's description (no excerpt to use first, and not Home in any language, whose words they
+ * are). Its severity is the SEO report's: a warning only where the overview finds it (`description-inherited`: listed,
+ * and another listed document shows the same words), else a note, so the field never warns under the view's all-clear.
+ * `docKey` is the document's seoSubjectKey, the overview row it is found by.
+ */
+export function DescriptionHint({
+  doc,
+  docKey,
+  inherited,
+  noun
+}: {
+  doc: DocumentPreview | null;
+  docKey: string;
+  inherited: boolean;
+  noun: string;
+}) {
+  const shows = inherited && !!doc && !doc.own.description;
+  // A preview's metadata carries no place on the website (SeoMetadata): a draft (a scheduled entry included) is off it,
+  // and one asked to be left out of search can't be listed. Only a listed one asks for the report.
+  const listed = shows && !!doc && !doc.meta.draft && !doc.meta.noindex;
+  const report = useSeoReport(listed);
+  const warn = listed && !!report?.report.overview.some((r) => r.key === docKey && r.problems.includes('description-inherited'));
+  return (
+    <>
+      {shows && (
+        <span className="seo-inherited" data-tone={warn ? 'warn' : 'note'}>
+          {warn ? <TriangleAlert aria-hidden="true" /> : <Info aria-hidden="true" />}
+          <span>Using the site’s description. Write a description for this {noun}.</span>
+        </span>
+      )}
+      <LengthMeter kind="description" doc={doc} />
+    </>
   );
 }
 
@@ -155,15 +199,18 @@ function ScaledPage({
 }) {
   const fit = useRef<HTMLDivElement>(null);
   const page = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ room: 0, height: 0, mark: null as { top: number; height: number } | null, compact: false });
+  const [size, setSize] = useState({ room: 0, full: 0, height: 0, mark: null as { top: number; height: number } | null, compact: false });
   // The measure below is made once: the device it measures for is read as it runs.
   const deviceNow = useRef(device);
   deviceNow.current = device;
   const measure = useRef(() => {
     // To the fraction of a pixel (a rounded room or height would clip the page's edge), and the height as laid out,
     // before any scaling.
-    // The margin to the left of the page holds the marker, so it is not room the page can use.
-    const room = Math.max(0, (fit.current?.getBoundingClientRect().width ?? 0) - SERP_GUTTER);
+    // The margin to the left of the page holds the marker, so it is not room the page can use. Compact, there is no
+    // marker and the result takes the whole width (`full`); whether it is compact is still judged by `room`, so taking
+    // the margin back never tips it out of compact again.
+    const full = fit.current?.getBoundingClientRect().width ?? 0;
+    const room = Math.max(0, full - SERP_GUTTER);
     const height = (page.current && parseFloat(getComputedStyle(page.current).height)) || 0;
     // Hidden, there is nothing to measure: what was measured last stands until it shows again.
     if (!room || !height) return;
@@ -181,9 +228,14 @@ function ScaledPage({
     setSize((s) => {
       const scale = serpScale(room, deviceNow.current);
       const compact = s.compact ? scale < SERP_COMPACT_LEAVE : scale < SERP_COMPACT_BELOW;
-      return s.room === room && s.height === height && s.mark?.top === mark?.top && s.mark?.height === mark?.height && s.compact === compact
+      return s.room === room &&
+        s.full === full &&
+        s.height === height &&
+        s.mark?.top === mark?.top &&
+        s.mark?.height === mark?.height &&
+        s.compact === compact
         ? s
-        : { room, height, mark, compact };
+        : { room, full, height, mark, compact };
     });
   }).current;
   // After every change to what shows, before it is painted.
@@ -202,7 +254,7 @@ function ScaledPage({
     <div className="serp-fit" ref={fit} data-compact={compact}>
       <div className="serp-row">
         <span className="serp-mark" aria-hidden="true">
-          {size.mark && (
+          {size.mark && !compact && (
             <span className="serp-mark-tag" style={{ top: size.mark.top, height: size.mark.height }}>
               <span className="serp-mark-label">{markLabel}</span>
               <span className="serp-mark-rule" />
@@ -210,15 +262,21 @@ function ScaledPage({
           )}
         </span>
         {/* A results page reads left to right, and is scaled from its top left: its slot places it the same way (#4564). */}
+        {/* Compact, the marker's margin is the result's: a caption over it says whose it is instead. */}
+        {compact && (
+          <p className="serp-compact-label" aria-hidden="true">
+            {markLabel}
+          </p>
+        )}
         <div
           className="serp-slot"
           dir="ltr"
-          style={compact ? { width: size.room } : { width: width * scale, height: size.height ? size.height * scale : undefined }}
+          style={compact ? { width: size.full } : { width: width * scale, height: size.height ? size.height * scale : undefined }}
         >
           <div
             className="serp-scaled"
             ref={page}
-            style={compact ? { width: size.room } : { width, transform: scale < 1 ? `scale(${scale})` : undefined }}
+            style={compact ? { width: size.full } : { width, transform: scale < 1 ? `scale(${scale})` : undefined }}
             data-scale={compact ? 1 : scale}
           >
             {children(compact)}
@@ -319,7 +377,7 @@ function SearchResults({ state, doc, kind, stateSaid }: { state: ProjectState; d
           mark={`Your ${kind}`}
           caption={(compact) =>
             compact
-              ? `Your ${kind}’s result, narrowed to fit beside the settings: its words are cut where ${device === 'desktop' ? 'a computer' : 'a phone'} cuts them, but its lines wrap sooner. Search engines may shorten your title and description, or choose other words.`
+              ? `Cut where ${device === 'desktop' ? 'a computer' : 'a phone'} cuts it, with lines wrapping sooner to fit. Search engines may also shorten or rewrite it.`
               : `Your ${kind} among sample results. Search engines may shorten your title and description, or choose other words.`
           }
         >
@@ -515,9 +573,7 @@ function StructuredData({
             {noAddress && (
               <>
                 {' '}
-                <button type="button" className="link-btn" onClick={() => openSiteSharing('baseUrl')}>
-                  {readOnly ? 'Show Site details' : 'Set the public URL'}
-                </button>
+                <SiteSettingLink field="baseUrl" label={readOnly ? 'Show Site details' : 'Set the public URL'} />
               </>
             )}
           </p>
@@ -657,6 +713,8 @@ export function SeoPreview({
   const [chosen, setChosen] = useState<{ key: string; tab: PreviewTab }>({ key, tab: 'search' });
   const tab = chosen.key === key ? chosen.tab : 'search';
   const [structured, setStructured] = useState<{ key: string; value: StructuredPreview | null } | null>(null);
+  // Worked out again once a scheduled entry's time comes, with nothing saved meanwhile (#5504).
+  const clock = useScheduleTick();
   const showing = shown && tab === 'data' && !!doc && !!withData;
   const ready = structured?.key === key;
   // Whether the tab has shown this document's structured data since it was last opened.
@@ -676,7 +734,7 @@ export function SeoPreview({
       setStructured({ key, value: withData ? structuredPreview(overlay, withData) : null });
     }, wait);
     return () => clearTimeout(t);
-  }, [showing, overlay, key]);
+  }, [showing, overlay, key, clock]);
   // Beside the settings the tab scrolls, and keeps its scrollbar's room whether the bar shows or not (SeoView.css),
   // so the results page sized to it can't resize itself without end. That room, none for an overlay scrollbar, is
   // measured here, and the tab drawn out by it, so what scrolls lines up with the tabs above.
@@ -709,7 +767,12 @@ export function SeoPreview({
             label: 'Search result',
             panel: () => <SearchResults state={state} doc={doc} kind={resultNoun(state, subject)} stateSaid={stateSaid} />
           },
-          { value: 'link' as const, label: 'Link preview', panel: () => <SharingPreview card={doc.card} /> },
+          {
+            value: 'link' as const,
+            label: 'Link preview',
+            // A page's and a post's settings beside the preview say how their picture crops, by its picker.
+            panel: () => <SharingPreview card={doc.card} cropBeside={subject.kind !== 'archive'} />
+          },
           ...(withData
             ? [
                 {

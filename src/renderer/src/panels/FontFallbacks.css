@@ -6,18 +6,20 @@
     min-width: 0;
     font-size: 12px;
   }
+  /* Led by the house disclosure mark, as every other fold in the panel is, so the line reads as something that opens
+     rather than as a note under the font. */
   .font-fallbacks > summary,
   .font-loading > summary {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: 6px;
     min-width: 0;
     padding: 2px 0;
     cursor: pointer;
     color: var(--text-2);
   }
-  .font-fallbacks > summary:hover .font-fallbacks-title,
-  .font-loading > summary:hover .font-fallbacks-title {
+  .font-fallbacks > summary:hover :is(.font-fallbacks-title, .disclosure-mark),
+  .font-loading > summary:hover :is(.font-fallbacks-title, .disclosure-mark) {
     color: var(--text);
   }
   .font-fallbacks-title {

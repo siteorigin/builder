@@ -10,6 +10,7 @@ import { _electron as electron } from 'playwright';
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { openInspector } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('post writer capture harness: set DESIGN_CAPTURE=1 to run');
@@ -346,18 +347,26 @@ await win.evaluate(() => {
 });
 await pause(300);
 
-// Its details open: the date, address, author, excerpt, picture, and the categories and tags.
-const detailsHead = win
-  .locator('.post-page .post-details > summary, .post-page .post-meta-toggle, .post-page .post-details .section-head')
-  .first();
+// Its details open: the date, address, author, excerpt, picture, and the categories and tags. They sit beside the
+// writer in the Inspector (#5309), so these are whole-window captures.
+const details = '.post-entry-details';
+/** The writer rests with the right panel hidden: shown for the details, then hidden again, so later states are as before. */
+const hideInspector = async () => {
+  const button = win.locator('.rail-right [data-rail="inspect"]');
+  if ((await button.getAttribute('aria-pressed')) === 'true') await button.click();
+  await pause(400);
+};
+await openInspector(win);
+const detailsHead = win.locator(`${details} [data-section="post-details"] .section-head`).first();
 await detailsHead.click();
 await pause(400);
-await shot('details-open', async () => (await win.locator('.post-page .post-terms').count()) > 0, BOTH);
+await shot('details-open', async () => (await win.locator(`${details} .post-terms`).count()) > 0, BOTH, { whole: true });
 // Further down, through the many categories and tags.
-await win.locator('.post-page .post-terms').last().scrollIntoViewIfNeeded();
+await win.locator(`${details} .post-terms`).last().scrollIntoViewIfNeeded();
 await pause(300);
-await shot('details-terms', async () => await win.locator('.post-page .post-terms').last().isVisible(), LIGHT);
+await shot('details-terms', async () => await win.locator(`${details} .post-terms`).last().isVisible(), LIGHT, { whole: true });
 await detailsHead.click();
+await hideInspector();
 await win.locator('.post-scroll').evaluate((el) => (el.scrollTop = 0));
 await pause(300);
 
@@ -424,30 +433,40 @@ await shot('published-rest', bodyShows('three hundred'), BOTH);
 await shot('published-top', bodyShows('three hundred'), LIGHT, { top: true });
 await atWidths('published', bodyShows('three hundred'));
 // Its Search & sharing and Language opened together: what they hold, under the details.
+await openInspector(win);
 for (const id of ['post-seo', 'post-translations'])
   await win
-    .locator(`.post-page [data-section="${id}"] .section-head`)
+    .locator(`${details} [data-section="${id}"] .section-head`)
     .first()
-    .click()
+    .click({ timeout: 5000 })
     .catch(() => undefined);
 await pause(400);
-await shot('published-sections-open', bodyShows('three hundred'), LIGHT);
+await shot(
+  'published-sections-open',
+  async () =>
+    (await bodyShows('three hundred')()) &&
+    (await win.locator(`${details} [data-section="post-seo"] .section-head`).first().getAttribute('aria-expanded')) === 'true',
+  LIGHT,
+  { whole: true }
+);
 for (const id of ['post-seo', 'post-translations'])
   await win
-    .locator(`.post-page [data-section="${id}"] .section-head`)
+    .locator(`${details} [data-section="${id}"] .section-head`)
     .first()
-    .click()
+    .click({ timeout: 5000 })
     .catch(() => undefined);
-await pause(300);
+await hideInspector();
 
 // ---- An article collection of its own, with fields ----
 await open('case-studies', 'A dinner service for the harbour restaurant');
 await shot('custom-collection', bodyShows('harbour on a grey'), LIGHT);
 // Its details opened: its own fields first, then the publication details.
-await win.locator('.post-page .post-details .section-head').first().click();
+await openInspector(win);
+await win.locator(`${details} .post-details .section-head`).first().click();
 await pause(400);
-await shot('custom-details-open', async () => await win.locator('.post-page .post-custom').isVisible(), LIGHT);
-await win.locator('.post-page .post-details .section-head').first().click();
+await shot('custom-details-open', async () => await win.locator(`${details} .post-custom`).isVisible(), LIGHT, { whole: true });
+await win.locator(`${details} .post-details .section-head`).first().click();
+await hideInspector();
 
 // ---- A record ----
 if ((await snapshot()).state.collections.projects) {

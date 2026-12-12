@@ -160,11 +160,20 @@ async function session(name, env) {
   await shot('gallery-foot', '.themes-view .design-grid > li:last-child .design-card', { themes: BOTH });
   await themes.locator('.themes-body').evaluate((el) => (el.scrollTop = 0));
 
-  // Narrowed to a kind of site.
-  await themes.locator('.np-types .np-type').nth(2).click();
-  await pause(300);
-  await shot('gallery-filtered', '.themes-view .np-type[aria-pressed="true"]', { themes: LIGHT });
-  await themes.locator('.np-types .np-type').first().click();
+  // Narrowed to a kind of site: by its toggle, or by the select that stands in for the toggles when they don't fit
+  // beside the search.
+  if (await themes.locator('.np-types-row[data-overflow]').count()) {
+    const kind = themes.locator('.np-kind-field select');
+    await kind.selectOption({ index: 2 });
+    await pause(300);
+    await shot('gallery-filtered', '.themes-view .np-kind-field', { themes: LIGHT });
+    await kind.selectOption({ index: 0 });
+  } else {
+    await themes.locator('.np-types .np-type').nth(2).click();
+    await pause(300);
+    await shot('gallery-filtered', '.themes-view .np-type[aria-pressed="true"]', { themes: LIGHT });
+    await themes.locator('.np-types .np-type').first().click();
+  }
 
   // A search that finds nothing.
   await themes.getByRole('searchbox', { name: 'Search theme designs' }).fill('zzzz');

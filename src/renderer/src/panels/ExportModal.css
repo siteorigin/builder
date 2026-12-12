@@ -27,6 +27,10 @@
     max-height: var(--export-room);
     min-height: min(var(--dialog-held, 0px), var(--export-room));
   }
+  /* Hung from its top edge, it takes the backdrop's first place, so the room above it is its own margin alone. */
+  .overlay-backdrop:has(> .modal > .modal-body > .export-dialog) {
+    grid-template-rows: 0 auto 1fr;
+  }
   /* While an export or a publish runs, Cancel stands where Close was and the dialog keeps the height it was started at:
      what the job adds as it goes (a stage, a count, a bar) scrolls in the body rather than moving Cancel. */
   .modal:has(> .modal-body > .export-dialog):has(> .modal-foot .export-cancel) {
@@ -335,6 +339,22 @@
   .export-review-actions .btn-ghost {
     margin-inline-end: -6px;
   }
+  /* A sample detail's row carries up to four actions: beside them, the detail and where it is would wrap to three lines
+     in Publish's width. The detail and its place take the full line, its actions follow under it, apart by 6px. */
+  .export-samples-list .export-review-row {
+    flex-direction: column;
+    gap: 6px;
+  }
+  .export-samples-list .export-review-what {
+    padding-top: 0;
+  }
+  .export-samples-list .export-review-actions {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .export-samples-list .export-review-actions .btn-ghost {
+    margin-inline-end: 0;
+  }
   /* Quieter than the export itself: an outline without the lift, still a full 26px target. */
   .export-review-actions .btn:not(.btn-ghost) {
     background: transparent;
@@ -490,12 +510,21 @@
   .export-pages-gate {
     padding: 0 2px;
   }
-  /* Content mode (#2403), beside the editable project it travels with. */
+  /* Content mode (#2403), beside the editable project it travels with: the open project's own setting, so it stands
+     apart from the export's options under a divider and a heading of its own. */
   .export-content-mode {
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding: 0;
+    margin-top: 4px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+  .export-content-mode h4 {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
   }
   .export-choice-head {
     display: flex;
@@ -1687,11 +1716,46 @@
   .publish-readiness:empty {
     display: none;
   }
-  .export-dialog > .tabs {
+  /* The tab band stays in view while the body scrolls, as Settings' and History's tabs do: what is above it (the
+     blockers) scrolls away first, then the open tab's content runs under it. The body keeps a focused control clear of
+     it (scroll-padding), and a tab's focus ring is drawn inside the band, as theirs are, so the scrollport never clips
+     it. Stuck over scrolled content, the band lets what passes under it fade out, as the command menu's headings do, so
+     no sliver of a half-hidden line reads as broken text beneath it. */
+  .export-dialog > .publish-tab-band {
+    container-type: scroll-state;
+    position: sticky;
+    top: -4px;
+    z-index: 1;
     margin: 0 -18px;
     flex: none;
+    background: var(--panel);
   }
-  .export-dialog > .tabs .tab[aria-disabled='true'] {
+  .publish-tab-band > .tabs {
+    position: relative;
+    margin: 0;
+  }
+  .publish-tab-band > .tabs::after {
+    content: '';
+    position: absolute;
+    inset: calc(100% + 1px) 0 auto;
+    height: 8px;
+    background: linear-gradient(var(--panel) 40%, transparent);
+    opacity: 0;
+    pointer-events: none;
+  }
+  @container scroll-state(stuck: top) {
+    .publish-tab-band > .tabs::after {
+      opacity: 1;
+    }
+  }
+  .export-dialog > .publish-tab-band .tab:focus-visible {
+    outline-offset: -7px;
+    border-radius: var(--r-sm);
+  }
+  .modal:has(> .modal-body > .export-dialog) > .modal-body {
+    scroll-padding-top: 48px;
+  }
+  .export-dialog > .publish-tab-band .tab[aria-disabled='true'] {
     color: var(--text-3);
     cursor: default;
   }
@@ -1769,7 +1833,8 @@
     display: none;
   }
   /* What matters most, in full ink; the rest counted on a quieter line. */
-  .publish-checks-lead {
+  .publish-checks-lead,
+  .publish-checks-unchecked {
     font-size: 12.5px;
     color: var(--text);
     text-wrap: pretty;
@@ -1777,6 +1842,11 @@
   .publish-checks-also {
     font-size: 12px;
     color: var(--text-2);
+  }
+  /* Carrying the sample count, the quieter line is a sentence of its own on its own line; a short "Optional." alone
+     still runs on after the lead. */
+  .publish-checks-also.is-own-line {
+    display: block;
   }
   .publish-checks-toggle:disabled {
     cursor: default;
@@ -1934,6 +2004,24 @@
     font-size: 13.5px;
     font-weight: 600;
     color: var(--text);
+  }
+  /* Before a first publish, under the card's head: where it will be, then the host's plan in brief. In line with the
+     head's words, past its mark. */
+  .publish-target-first {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding-inline-start: 30px;
+  }
+  .publish-target-address {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  .publish-target-production {
+    margin-inline-end: 6px;
+    vertical-align: 1px;
   }
   .publish-target-text > span {
     font-size: 12.5px;
@@ -2875,13 +2963,23 @@
     flex: 1 1 240px;
     min-width: 0;
   }
-  /* Named destinations (#4559): Staging and the like, under Production's target. */
+  /* Named destinations (#4559): Staging and the like, under Production's target and its checks. */
   .publish-destinations {
     display: flex;
     flex-direction: column;
     gap: 8px;
     padding-top: 10px;
     border-top: 1px solid var(--border);
+  }
+  /* With none yet, the offer is a quiet fold under the checks: its trigger, then what it is and Add destination. */
+  .publish-destinations.is-none {
+    display: block;
+  }
+  .publish-destinations-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 6px;
   }
   .publish-destinations-title {
     margin: 0;
@@ -3515,6 +3613,11 @@
   .host-panel-sites > li.is-bound {
     background: var(--accent-soft);
   }
+  /* The tint lowers --text-3 under 4.5:1 in dark (3.9:1), so the chosen site's address and note step up to --text-2,
+     which holds it in both appearances (7.6:1 light, 5.2:1 dark). */
+  .host-panel-sites > li.is-bound .faint {
+    color: var(--text-2);
+  }
   .host-panel-groups {
     display: flex;
     flex-direction: column;
@@ -3801,7 +3904,8 @@
     font-size: 13.5px;
     color: var(--text);
   }
-  .publish-receipt-title + .publish-receipt-url {
+  .publish-receipt-title + .publish-receipt-url,
+  .export-note-line + .publish-receipt-url {
     margin-top: 4px;
   }
   .publish-receipt-url {
@@ -3842,8 +3946,30 @@
     padding-inline-start: 0;
     text-indent: 0;
   }
+  /* What Copy address came to (CopyAddress.tsx), in the dialog's receipts and the toolbar's popover. Its ink is the
+     secondary text's, which keeps 4.5:1 on the amber of an unverified receipt as well as on the page; a refusal leads with
+     the alert mark. */
   .publish-receipt-copied {
     font-size: 12px;
+    color: var(--text-2);
+  }
+  .publish-receipt-copied.is-failed {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 5px;
+  }
+  .publish-receipt-copied.is-failed > svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    margin-top: 1px;
+    color: var(--red-ink, var(--red));
+  }
+  /* What the publish set in the project, said under the receipt with no icon of its own: its lines start together,
+     without the hanging indent an icon-led note keeps. */
+  .export-note-line.publish-url-set {
+    padding-inline-start: 0;
+    text-indent: 0;
   }
   /* What the publish says about the website and a first publish's next steps beside it, the notes folded under the receipt. */
   .publish-more {

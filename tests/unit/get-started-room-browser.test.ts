@@ -374,7 +374,7 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
       expect(await page.locator('.gs-step-title').allTextContents()).toEqual([
         'Rewrite the main heading',
         'Preview your site',
-        'Put your site online'
+        'Publish or export your site'
       ]);
       expect(await page.locator('.get-started-toggle').textContent()).toContain('0 of /3');
       // Unlocking the design brings the other steps back, and focus on a list it replaces goes to its heading.
@@ -598,6 +598,10 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
       expect((await measure(page)).cardHead).toBe(true);
       // A Find count coming in over the list, with a titled form waiting: the card gives way to it.
       await page.keyboard.type('Team');
+      // With a title typed, Add page is the form's alone, which creates the page: the header's button only goes back
+      // to the title, and says so.
+      expect((await page.locator('.pages-head-add').textContent())?.trim()).toBe('Edit title');
+      expect(await page.getByRole('button', { name: 'Add page', exact: true }).count()).toBe(1);
       await page.locator('.pages-find input').fill('o');
       await page.locator('.pages-find-count').waitFor();
       await page.waitForTimeout(150);
@@ -748,7 +752,7 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
 
   it('leads its last step to Publish to web (#2664)', async () => {
     const page = await open(business, 320, 800);
-    await page.getByRole('button', { name: 'Put your site online' }).click();
+    await page.getByRole('button', { name: 'Publish or export your site' }).click();
     expect(await page.evaluate('window.store.getState().modal')).toEqual({ kind: 'export', tab: 'publish' });
     await page.context().close();
   });

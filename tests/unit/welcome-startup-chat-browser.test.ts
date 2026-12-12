@@ -483,11 +483,38 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       await expect.poll(() => finder(page).count()).toBe(0);
       await expect.poll(() => onStrip(page)).toBe(true);
       expect(await page.locator('.welcome-main').getAttribute('inert')).toBeNull();
-      // Wide again, the column is back as it was left (shown), and the strip goes.
+      // Wide again, the column is back as it was left (shown), and the strip goes, the focus on it going to the column.
       await page.setViewportSize({ width: 1280, height: 860 });
       await finder(page).waitFor();
       expect(await entry(page).count()).toBe(0);
       expect(await page.locator('.welcome-main').getAttribute('inert')).toBeNull();
+      await expect.poll(() => focused(page)).toBe('Describe the site you want');
+      // Narrowed with the focus in the column, which goes with it: the focus goes to the strip that shows it again.
+      await box(page).focus();
+      await page.setViewportSize({ width: 900, height: 700 });
+      await expect.poll(() => finder(page).count()).toBe(0);
+      await expect.poll(() => onStrip(page)).toBe(true);
+      // Widened with the focus in the pane: the column comes back without taking it, whatever showed the finder before.
+      await page.locator('.recent-card').first().focus();
+      await page.setViewportSize({ width: 1280, height: 860 });
+      await finder(page).waitFor();
+      await page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))');
+      expect(await page.evaluate(`document.activeElement?.classList.contains('recent-card')`)).toBe(true);
+      await page.setViewportSize({ width: 900, height: 700 });
+      await expect.poll(() => finder(page).count()).toBe(0);
+      // Hidden as a column, shown over the narrow pane and widened with the focus in it: the finder goes with the overlay,
+      // and the focus goes to the strip, which stays.
+      await page.setViewportSize({ width: 1280, height: 860 });
+      await finder(page).waitFor();
+      await hide(page).click();
+      await expect.poll(() => finder(page).count()).toBe(0);
+      await page.setViewportSize({ width: 900, height: 700 });
+      await entry(page).click();
+      await box(page).waitFor();
+      await expect.poll(() => focused(page)).toBe('Describe the site you want');
+      await page.setViewportSize({ width: 1280, height: 860 });
+      await expect.poll(() => finder(page).count()).toBe(0);
+      await expect.poll(() => onStrip(page)).toBe(true);
       expect(errors).toEqual([]);
     } finally {
       await close();

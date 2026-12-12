@@ -8468,7 +8468,7 @@ function createScenario(name: 'create' | 'createAgain', after: 'launch' | 'creat
       expect((await dialog.locator('.np-summary-name').innerText()) === 'Business', 'the Business starter is not the one chosen');
       await dialog.getByRole('button', { name: 'Project options' }).click();
       expect(await dialog.getByRole('switch', { name: 'Include sample images' }).isChecked(), 'sample images are not included');
-      await dialog.getByLabel('Project name').fill(projectName);
+      await dialog.getByLabel('Site name').fill(projectName);
       const create = dialog.getByRole('button', { name: 'Create project' });
       for (let end = Date.now() + 30_000; !(await create.isEnabled());) {
         expect(Date.now() < end, 'Create project never became available');

@@ -660,7 +660,8 @@
   /* A short window keeps more of the open section in view. */
   @media (max-height: 680px) {
     .overlay-backdrop:has(> .modal .settings-body) {
-      padding-block: 24px max(24px, var(--toast-band, 0px));
+      padding-block: 24px;
+      --backdrop-clear: max(0px, calc(var(--toast-band, 0px) - 24px));
     }
     .modal:has(.settings-body) {
       height: max(240px, calc(100vh - 24px - max(24px, var(--toast-band, 0px))));

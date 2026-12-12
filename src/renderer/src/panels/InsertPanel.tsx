@@ -32,6 +32,7 @@ import {
   ClipboardCopy,
   ClipboardPaste,
   CodeXml,
+  Frame,
   Import
 } from 'lucide-react';
 import { LucideIcon } from '../components/InsertIcon';
@@ -152,6 +153,16 @@ export function SectionSketch({ id }: { id: string }) {
             {bar('35%', 5, 'cta')}
           </span>
           <i className="img" />
+        </span>
+      );
+    // Its copy centred over a framed picture of the product.
+    case 'hero.screenshot':
+      return (
+        <span className="sketch center">
+          {bar('60%', 6, 'hi')}
+          {bar('45%', 3)}
+          {bar('20%', 5, 'cta')}
+          <i className="img frame" style={{ alignSelf: 'center', width: '82%' }} />
         </span>
       );
     case 'content.media':
@@ -1091,6 +1102,14 @@ const STARTS_EMPTY = new Set([
 ]);
 
 /**
+ * The media-led heroes, which come in with an empty picture too: at tile size that is a blank half with a faint glyph,
+ * so their tile shows their sketch, where the copy and the picture go, and their larger preview adds it in a corner.
+ * Listed with their Variants (`compared`), their artwork stays: there the look is what tells one option from another.
+ */
+const MEDIA_LED = new Set(['hero.split', 'hero.screenshot']);
+const sketchedFirst = (id: string | undefined, compared = false) => !!id && (STARTS_EMPTY.has(id) || (!compared && MEDIA_LED.has(id)));
+
+/**
  * The component a pattern's tile draws: its first root component, or, when that is a plain section wrapping exactly one
  * component (as Newsletter sign-up's does), the component inside, since the empty section says nothing about what it adds.
  */
@@ -1123,13 +1142,13 @@ function ItemIcon({ it }: { it: Item }) {
  * A section's thumbnail from its theme pack, or a sketch of its layout while that loads, when there is none, or when
  * the thumbnail is almost all empty background.
  */
-function SectionThumb({ it }: { it: Item }) {
+function SectionThumb({ it, compared }: { it: Item; compared?: boolean }) {
   const url = usePackPreview(it.preview?.pack, it.preview?.file);
   const [broken, setBroken] = useState<string | null>(null);
   const shot = url && url !== broken ? url : null;
   const extent = usePreviewExtent(it.preview?.pack, it.preview?.file, shot);
   // A section inserted without its media shows little more than its heading at this size, so its layout says more.
-  if (shot && STARTS_EMPTY.has(it.spec.componentId!))
+  if (shot && sketchedFirst(it.spec.componentId, compared))
     return (
       <span className="sparse">
         <SectionSketch id={it.spec.componentId!} />
@@ -1201,7 +1220,7 @@ function InsertPeek({
         {shot ? (
           <>
             <img className="insert-shot" src={shot} alt="" draggable={false} style={{ height: frame }} onError={() => setBroken(shot)} />
-            {STARTS_EMPTY.has(it.spec.componentId!) && (
+            {sketchedFirst(it.spec.componentId) && (
               <span className="insert-peek-inset">
                 <SectionSketch id={it.spec.componentId!} />
                 <span>Layout</span>
@@ -2698,6 +2717,35 @@ export function InsertPanel() {
       : []),
     { label: 'Import component…', icon: <Upload />, hint: 'From a file', onSelect: () => void importPackage() }
   ];
+  /** What Insert's Import menu offers: a Figma frame (#5377, #5378), a Webflow section (#5385) or HTML markup (#5512). */
+  const importItems = (opener?: HTMLElement): MenuItem[] => [
+    ...(!guest && !snap.readOnly
+      ? [
+          {
+            label: 'Import from Figma',
+            icon: <Frame />,
+            hint: 'By link or saved JSON',
+            onSelect: () => setFigmaFor(snap.workspaceKey)
+          }
+        ]
+      : []),
+    ...(!viewerOnly
+      ? [
+          {
+            label: 'Paste from Webflow',
+            icon: <ClipboardPaste />,
+            hint: 'A section copied in Designer',
+            onSelect: () => setState({ modal: { kind: 'webflow-paste' as const, opener } })
+          },
+          {
+            label: 'Paste HTML',
+            icon: <CodeXml />,
+            hint: 'Markup you copied',
+            onSelect: () => setState({ modal: { kind: 'webflow-paste' as const, source: 'html' as const, opener } })
+          }
+        ]
+      : [])
+  ];
   /** A saved component's picture, marked as a component or code, or as just added. */
   const libraryPic = (it: Item) => {
     const def = st.components[it.spec.definitionId!];
@@ -3024,23 +3072,6 @@ export function InsertPanel() {
             <span className="lbl">Variants</span>
           </button>
         </Tooltip>
-        {/* A Figma frame, by its link (#5378) or its saved JSON (#5377), as editable elements where a section goes. */}
-        {!guest && !snap.readOnly && (
-          <Tooltip
-            side="right"
-            label="Import from Figma"
-            state="Add a Figma frame as editable elements where a section goes, from its link or its saved JSON"
-          >
-            <button
-              className="btn btn-sm btn-ghost insert-figma"
-              aria-label="Import from Figma"
-              aria-haspopup="dialog"
-              onClick={() => setFigmaFor(snap.workspaceKey)}
-            >
-              <Import aria-hidden="true" />
-            </button>
-          </Tooltip>
-        )}
       </div>
       <div className="insert-search-row">
         <div className="search insert-search">
@@ -3053,7 +3084,8 @@ export function InsertPanel() {
             aria-controls={query && total ? `${id}-results` : undefined}
             aria-autocomplete="list"
             aria-activedescendant={query && total ? `${id}-r${at}` : undefined}
-            placeholder="Search items to add"
+            // One word stays whole beside the Import trigger at every panel width; the name keeps the full purpose.
+            placeholder="Search"
             aria-label="Search items to add"
             value={q}
             spellCheck={false}
@@ -3076,30 +3108,23 @@ export function InsertPanel() {
             </Tooltip>
           )}
         </div>
-        {/* A section copied in Webflow's Designer, pasted where Insert puts things now (#5385): beside search, so it stays
-            in reach while searching, without crowding the header's named actions. */}
-        {!viewerOnly && (
-          <Tooltip side="right" label="Paste from Webflow" state="Adds a section copied in Webflow’s Designer">
+        {/* Figma, Webflow and HTML come in through one named menu beside search: in reach while searching, and one
+            button at every panel width, so none of them is pushed under the splitter at the panel's edge. */}
+        {importItems().length > 0 && (
+          <Tooltip side="right" label={narrow ? 'Import' : undefined} state="Add a Figma frame, a Webflow section or HTML markup">
             <button
-              className="btn btn-sm btn-ghost insert-webflow"
-              aria-label="Paste from Webflow"
-              aria-haspopup="dialog"
-              onClick={(e) => setState({ modal: { kind: 'webflow-paste', opener: e.currentTarget } })}
+              className="btn btn-sm btn-ghost insert-import"
+              {...menu.triggerProps('import')}
+              aria-label={narrow ? 'Import' : undefined}
+              onClick={(e) => {
+                // Not a theme section's menu: a theme change leaves it open.
+                menuTheme.current = null;
+                const opener = e.currentTarget;
+                menu.openAt(opener, () => importItems(opener), 'Import');
+              }}
             >
-              <ClipboardPaste aria-hidden="true" />
-            </button>
-          </Tooltip>
-        )}
-        {/* An HTML snippet, pasted the same way (#5512). */}
-        {!viewerOnly && (
-          <Tooltip side="right" label="Paste HTML" state="Adds elements from HTML markup you copied">
-            <button
-              className="btn btn-sm btn-ghost insert-webflow"
-              aria-label="Paste HTML"
-              aria-haspopup="dialog"
-              onClick={(e) => setState({ modal: { kind: 'webflow-paste', source: 'html', opener: e.currentTarget } })}
-            >
-              <CodeXml aria-hidden="true" />
+              <Import aria-hidden="true" />
+              <span className="lbl">Import</span>
             </button>
           </Tooltip>
         )}
@@ -3267,7 +3292,7 @@ export function InsertPanel() {
                             <Check />
                           </span>
                         )}
-                        <SectionThumb it={it} />
+                        <SectionThumb it={it} compared={showVariants} />
                       </span>
                     ) : it.kind === 'component' ? (
                       libraryPic(it)
@@ -3409,7 +3434,7 @@ export function InsertPanel() {
                             : undefined
                         }
                       >
-                        <SectionThumb it={it} />
+                        <SectionThumb it={it} compared={showVariants} />
                         {/* Every pictured tile keeps two lines for its name, so a group's rows step evenly; a longer
                           name is cut at two lines and read in full in the tooltip. In Variants the theme's own look
                           is named by what it is ("Card"), on the same line as its siblings' options. */}

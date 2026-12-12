@@ -157,7 +157,9 @@ describe('layer names', () => {
       label: 'Text “Meet the makers. Download the exhibitor…”',
       kind: 'Text',
       excerpt: 'Meet the makers. Download the exhibitor…',
-      full: 'Text: Meet the makers. Download the exhibitor guide.'
+      full: 'Text: Meet the makers. Download the exhibitor guide.',
+      // The breadcrumb and a menu's heading have room to spare: they shorten the whole excerpt to their own width.
+      long: 'Text “Meet the makers. Download the exhibitor guide.”'
     });
   });
 

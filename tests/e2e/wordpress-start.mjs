@@ -31,12 +31,12 @@ async function startFrom(file, name) {
   await form.getByRole('button', { name: 'Business', exact: true }).click();
   await form.getByRole('button', { name: 'Use this design' }).click();
   assert.match(await form.getByTestId('new-project-wordpress').innerText(), /Starts from export\.xml\./);
-  assert.equal(await form.getByLabel('Project name').inputValue(), 'Riverside Bakery', 'the site’s own name is suggested');
+  assert.equal(await form.getByLabel('Site name').inputValue(), 'Riverside Bakery', 'the site’s own name is suggested');
   await form.getByRole('button', { name: 'Project options' }).click();
   await eventually(async () =>
     assert.match((await form.locator('#new-project-path .path-text').textContent()) ?? '', /[/\\]/, 'the form shows its default folder')
   );
-  await form.getByLabel('Project name').fill(name);
+  await form.getByLabel('Site name').fill(name);
   const samples = form.getByRole('switch', { name: 'Include sample images' });
   if ((await samples.count()) && (await samples.getAttribute('aria-checked')) === 'true') await samples.click();
   await form.getByRole('button', { name: 'Create project' }).click();

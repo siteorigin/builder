@@ -11,15 +11,19 @@
  *
  * Contrast floors (WCAG 2.2): every text token is at least 4.5:1 on --panel, --panel-2 and --raised in its
  * theme; --border-control and --focus are at least 3:1. Use --text-3 for the quietest readable text;
- * --border and --border-strong are decorative dividers only, never a control's only edge.
+ * --border and --border-strong are decorative dividers only, never a control's only edge. A tinted note (a
+ * scope-note's green, amber, plum or red) darkens what is behind its controls, so inside one --border-control is
+ * --border-control-tinted, which holds 3:1 on each tint over all three surfaces.
  * Shape: --r-sm 6px (controls, rows, chips and badges), --r-md 10px (cards, menus, popovers, toasts),
  * --r-lg 14px (dialogs). Only things that are round by nature stay round: switches, dots, avatars, spinners.
  * States are drawn, never faded: an unavailable control takes the neutral --disabled-fill, a --border-strong
  * edge and --disabled-ink, whatever its variant, so it never keeps an action's colour. Ghost and icon buttons,
  * which have no face at rest, take --disabled-ink alone on no fill: a tile on them is what pressed, hover and an
- * open menu look like, so an unavailable one never takes one. A selected option or pressed toggle takes the raised
- * face with the --border-control ring; an invalid field takes a red edge plus an error line that starts with the
- * alert glyph.
+ * open menu look like, so an unavailable one never takes one. A segmented control's chosen option is marked by its
+ * raised face and its weight within the group's single 3:1 edge, with no ring of its own (#2988), except on a
+ * ringed tray (Segmented's `ringed`, the toolbar's), whose lighter tray lets the ring clear 3:1; a pressed toggle,
+ * which has no group around it, takes the raised face with the --border-control ring. An invalid field takes a red
+ * edge plus an error line that starts with the alert glyph.
  * --disabled-ink is the one text token under 4.5:1, by design: inactive controls are exempt (WCAG 1.4.3), so it
  * holds 3:1 on its surface and fill and stays visibly quieter than --text-3. Nested options (a segmented
  * control's) take --r-xs so their corners stay concentric with the --r-sm tray.
@@ -76,6 +80,9 @@
     --border: rgb(28 39 66 / 0.1);
     --border-strong: rgb(28 39 66 / 0.17);
     --border-control: #7a859a;
+    /* A control's edge on a tinted note (primitives.css .scope-note): 3.26:1 or more on every tint over --panel-2, the
+       darkest ground one sits on, where --border-control falls to 2.8:1. */
+    --border-control-tinted: #6f7a8f;
     /* Behind anything that may be see-through (a colour swatch, a transparent picture): a neutral checker, mid-light
        here and mid grey in dark so white and dark artwork both show. A colour's inner edge keeps white and
        near-black swatches their shape. Used through ColorPick.css's swatch family, Inspector and Assets. */
@@ -177,7 +184,8 @@
        a dialog is open; a dragged thing is above everything it is dragged over. */
     --z-canvas-bar: 5; /* over the canvas and the panel edges: the canvas's foot stack, a layout's band, the loading skeleton */
     --z-canvas-state: 6; /* the canvas's state card, over the foot stack it keeps clear of */
-    --z-seam: 7; /* a panel's seam, its splitter and grip: over everything the canvas draws, the skeleton included, so the grip stays whole */
+    --z-seam: 7; /* a panel's seam, its splitter and grip: over everything the canvas draws but the preview's width grips, the skeleton included, so the grip stays whole */
+    --z-frame-grip: 8; /* the preview's width grips, over the seam whose splitter reaches into the same gutter at Fit, so each grip owns its whole 24px target */
     --z-chrome: 20; /* the toolbar */
     --z-peek: 50; /* the previews beside a panel: hover in Insert and Layers, a focused row in the Pages and Content lists */
     --z-under-dialog: 850; /* something kept open under a dialog's scrim (Share, while it asks a question) */
@@ -206,6 +214,8 @@
     --border: rgb(231 236 244 / 0.09);
     --border-strong: rgb(231 236 244 / 0.16);
     --border-control: #717d96;
+    /* 3.08:1 or more on every tint over --raised, the lightest ground one sits on in dark, where --border-control falls to 2.5:1. */
+    --border-control-tinted: #808ca4;
     --checker-a: #9aa2b0;
     --checker-b: #8a93a2;
     --swatch-edge: color-mix(in srgb, var(--text) 28%, transparent);

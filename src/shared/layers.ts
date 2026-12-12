@@ -172,6 +172,10 @@ export interface LayerLabel {
   empty?: boolean;
   /** The whole description, for the accessible name and the tooltip. */
   full: string;
+  /** What `label` says with the excerpt unshortened (up to what the accessible name reads), for a place with room to
+   *  spare (the breadcrumb, a menu's heading), which shortens it to the width it has; a dense tree row keeps `label`.
+   *  Left out where it would say the same as `label`. */
+  long?: string;
 }
 
 /** The longest excerpt a row shows before the rest is left to its tooltip and accessible name. */
@@ -272,7 +276,14 @@ export function layerLabel(state: ProjectState, tree: NodeTree, n: GraphNode, de
   // Words that only repeat the kind (a button still reading "Button") add nothing: "Button", not "Button “Button”".
   if (words.trim().toLocaleLowerCase() === kind.toLocaleLowerCase()) return plain;
   const excerpt = clip(words, EXCERPT_MAX);
-  return { label: `${kind} “${excerpt}”`, kind, excerpt, full: `${kind}: ${clip(words, FULL_MAX)}` };
+  const whole = clip(words, FULL_MAX);
+  return {
+    label: `${kind} “${excerpt}”`,
+    kind,
+    excerpt,
+    full: `${kind}: ${whole}`,
+    ...(whole !== excerpt && { long: `${kind} “${whole}”` })
+  };
 }
 
 // ---------------------------------------------------------------------------

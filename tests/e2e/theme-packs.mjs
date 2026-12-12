@@ -72,7 +72,7 @@ await win.getByRole('button', { name: 'Insert', exact: true }).click();
 const tiles = panel.locator('.insert-group[data-kind="section"] .insert-tile.section[data-key^="s:"]');
 const shots = tiles.locator('img.insert-shot');
 const sketches = tiles.filter({ has: win.locator('.sparse .sketch') });
-const empty = ['Carousel', 'Embed', 'Gallery', 'Map', 'Section', 'Split layout', 'Video'];
+const empty = ['Carousel', 'Embed', 'Gallery', 'Map', 'Screenshot hero', 'Section', 'Split hero', 'Split layout', 'Video'];
 await eventually(async () => {
   assert.ok((await tiles.count()) >= 18, 'the section catalogue is shown');
   assert.deepEqual((await sketches.locator('strong').allTextContents()).sort(), empty, 'sections that start empty use sketches');

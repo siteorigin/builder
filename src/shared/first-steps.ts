@@ -29,13 +29,29 @@ export interface FirstStepsRecord {
   start: FirstStepsStart;
   /** The author has seen the site in Preview, ready. */
   previewed?: boolean;
-  /** The site was put online: a publish to a host or a Git repository, or a website export (not the editable project). */
+  /** The publish step is done: a publish to a host or a Git repository, or a website export (not the editable project). */
   online?: boolean;
+  /** How far the site got, the furthest outcome yet (FirstStepsOutcome): the finished list says what is left. */
+  outcome?: FirstStepsOutcome;
   /** Folded to its heading by the author (true) or opened by them (false); unset, it folds itself as the site grows
    *  (firstStepsFolded). */
   folded?: boolean;
   /** Hidden for good: the list never shows in this project again. */
   hidden?: boolean;
+}
+
+/**
+ * What finished the publish step, each a different promise: a website export still has its files to upload, a push to
+ * a Git repository still waits for a host to build it, and only a publish to a host that went live puts the site where
+ * visitors can reach it.
+ */
+export type FirstStepsOutcome = 'exported' | 'pushed' | 'live';
+
+const OUTCOMES: FirstStepsOutcome[] = ['exported', 'pushed', 'live'];
+
+/** The further of two outcomes: a later export never takes back a site already live, nor a push. */
+export function furtherOutcome(was: FirstStepsOutcome | undefined, now: FirstStepsOutcome): FirstStepsOutcome {
+  return was && OUTCOMES.indexOf(was) > OUTCOMES.indexOf(now) ? was : now;
 }
 
 type Heading = NonNullable<FirstStepsStart['heading']>;
@@ -205,6 +221,7 @@ export function readFirstSteps(value: unknown): FirstStepsRecord | null {
     start: { themeId: s.themeId, colorIds, colors: s.colors, pages, heading, headings },
     previewed: v.previewed === true,
     online: v.online === true,
+    outcome: OUTCOMES.find((o) => o === v.outcome),
     folded: typeof v.folded === 'boolean' ? v.folded : undefined,
     hidden: v.hidden === true
   };

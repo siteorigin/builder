@@ -21,6 +21,7 @@ import { forwardedBinding } from '../../lib/design-content';
 import { pickImagesField } from '../../lib/gallery-picks';
 import { TableExposeControl } from '../ContractControls';
 import { formServiceHostWarning } from '@pipeline/website-forms';
+import { motionLast } from '../../lib/component-contract';
 import { contentEntries, LEVEL, PropDefaultState, redirectHint, Section } from './chrome';
 import { useFieldRefusals, useFieldReveal } from './reveal';
 import { applyListOp, applyTableEdit, nodeAlive, propAlive, readProp, rowAlive } from './edits';
@@ -118,10 +119,14 @@ export function NestedInputs({
   const hidden = contentHiddenProps(state, placedDef, node.props, node.variants, node.listSources);
   // The default each field shows while it has no value of its own, and what the rules require now (#4531).
   const ruled = placementRuleFields(placedDef, node);
+  // A motion setting comes after the words and pictures it animates, in a Motion group, as on a page.
   const fields = groupFields(
     contentEntries(
       placedDef.properties,
-      Object.keys(placedDef.properties).filter((key) => !hidden.includes(key))
+      motionLast(
+        placedDef.properties,
+        Object.keys(placedDef.properties).filter((key) => !hidden.includes(key))
+      )
     )
   );
   // In a storefront template, a product or collection left empty is each page's own (#3533).

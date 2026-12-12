@@ -4,10 +4,11 @@
  * the target keeps is shown with its address, to open or copy; publishing it live builds the project again and goes
  * ahead only when that is the very website previewed; discarding it removes it at the host.
  */
-import { useId, useState } from 'react';
+import { useId } from 'react';
 import { Copy, ExternalLink } from 'lucide-react';
 import type { HostingBinding } from '@shared/hosting';
 import { api } from '../store';
+import { CopiedAddress, useCopyAddress } from './CopyAddress';
 
 /** When a preview was made, as the card says it. */
 function madeOn(iso: string): string {
@@ -46,19 +47,10 @@ export function PublishPreview({
   const urlId = useId();
   const noteId = useId();
   const preview = binding.preview;
-  const [copied, setCopied] = useState<{ url: string; ok: boolean } | null>(null);
-  const copy = async (url: string) => {
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopied({ url, ok: true });
-    } catch {
-      setCopied({ url, ok: false });
-    }
-  };
+  const [copied, copy] = useCopyAddress();
   const off = disabled || discarding;
   const newOff = off || protectedSite || protectedPages;
   const discardOff = discardDisabled || discarding;
-  const said = copied && preview && copied.url === preview.url ? copied : null;
   return (
     <div className="publish-preview" data-testid="publish-preview">
       {preview ? (
@@ -80,7 +72,7 @@ export function PublishPreview({
             <button type="button" className="btn" aria-describedby={urlId} onClick={() => void api.app.openExternal(preview.url)}>
               <ExternalLink size={13} aria-hidden /> Open preview
             </button>
-            <button type="button" className="btn" aria-describedby={urlId} onClick={() => void copy(preview.url)}>
+            <button type="button" className="btn" aria-describedby={urlId} onClick={() => copy(preview.url)}>
               <Copy size={13} aria-hidden /> Copy address
             </button>
             <button
@@ -111,9 +103,7 @@ export function PublishPreview({
             >
               {discarding ? 'Discarding…' : 'Discard preview'}
             </button>
-            <span className="faint publish-receipt-copied" role="status">
-              {said ? (said.ok ? 'Copied to the clipboard.' : 'Could not copy. Select the address and copy it.') : ''}
-            </span>
+            <CopiedAddress copied={copied} />
           </span>
         </div>
       ) : (

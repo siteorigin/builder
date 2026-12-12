@@ -1259,3 +1259,79 @@ export function edgeSpot(placed: Spot[], prefer: Spot, edge: { lo: number; hi: n
     freeSpot(placed, prefer, { along, from: keep(-Infinity), to: keep(Infinity) })
   );
 }
+
+/** The part of the page a handle can be pressed on, in overlay pixels: what the canvas shows of the frame, less the
+ *  boxes drawn over the page there (a header that stays in view, which hides the selection's outline too). */
+export interface HandleView {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  covers: ReadonlyArray<{ left: number; top: number; width: number; height: number }>;
+}
+
+/**
+ * Where a handle can be pressed in `view`: where it is, when its whole target is shown and clear of every cover; else the
+ * nearest place along `slide` (its own edge, `from` to `to` along one axis) with room for the whole target; null when
+ * nowhere on that edge can be reached (a corner has no edge to slide along), so the handle is not drawn where it would
+ * seem to belong to something else.
+ */
+export function reachableAt(
+  at: { x: number; y: number },
+  half: { hx: number; hy: number },
+  view: HandleView,
+  slide: { along: 'x' | 'y'; from: number; to: number } | null
+): { x: number; y: number } | null {
+  // Half a pixel either way, for boxes the page and the zoom round differently.
+  const e = 0.5;
+  const clear = (p: { x: number; y: number }) =>
+    p.x - half.hx >= view.left - e &&
+    p.x + half.hx <= view.right + e &&
+    p.y - half.hy >= view.top - e &&
+    p.y + half.hy <= view.bottom + e &&
+    !view.covers.some(
+      (c) =>
+        c.left < p.x + half.hx - e &&
+        c.left + c.width > p.x - half.hx + e &&
+        c.top < p.y + half.hy - e &&
+        c.top + c.height > p.y - half.hy + e
+    );
+  if (clear(at)) return at;
+  if (!slide) return null;
+  const down = slide.along === 'y';
+  const h = down ? half.hy : half.hx;
+  const lo = Math.max(slide.from, (down ? view.top : view.left) + h);
+  const hi = Math.min(slide.to, (down ? view.bottom : view.right) - h);
+  if (hi < lo) return null;
+  const now = down ? at.y : at.x;
+  // Its own place kept in reach, then each cover's sides, nearest first.
+  const spots = [
+    Math.max(lo, Math.min(now, hi)),
+    lo,
+    hi,
+    ...view.covers.flatMap((c) => (down ? [c.top - h, c.top + c.height + h] : [c.left - h, c.left + c.width + h]))
+  ]
+    .filter((v) => v >= lo && v <= hi)
+    .sort((m, n) => Math.abs(m - now) - Math.abs(n - now));
+  for (const v of spots) {
+    const p = down ? { x: at.x, y: v } : { x: v, y: at.y };
+    if (clear(p)) return p;
+  }
+  return null;
+}
+
+/**
+ * Where a handle can be pressed in `view` (reachableAt), clear of `also` too: the canvas's Add buttons, drawn over the
+ * handles, whose press they would take, and the handles already placed. Where its edge has no such place in sight, the
+ * view's own covers alone, so a handle is never left out only for an Add button in its way.
+ */
+export function reachableClearOf(
+  at: { x: number; y: number },
+  half: { hx: number; hy: number },
+  view: HandleView,
+  slide: { along: 'x' | 'y'; from: number; to: number } | null,
+  also: HandleView['covers']
+): { x: number; y: number } | null {
+  const clearOfAll = also.length ? reachableAt(at, half, { ...view, covers: [...view.covers, ...also] }, slide) : null;
+  return clearOfAll ?? reachableAt(at, half, view, slide);
+}

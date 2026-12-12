@@ -76,7 +76,17 @@ import { PAGE_ADD_DRAFT } from '../lib/pending';
 import { previewAddress, previewPlace } from '../lib/preview-place';
 import { limitNote } from '../lib/kept-drafts';
 import { TEXT_LIMITS } from '@shared/text-limits';
-import { DraftInput, Field, SwitchRow, dialogOpener, keepRefusedText, rovingKeys, useMenu, type MenuItem } from '../components/ui';
+import {
+  besideSidebar,
+  DraftInput,
+  Field,
+  SwitchRow,
+  dialogOpener,
+  keepRefusedText,
+  rovingKeys,
+  useMenu,
+  type MenuItem
+} from '../components/ui';
 import { Tooltip, TOOLTIP_DELAY } from '../components/Tooltip';
 import { isImeComposing } from '../lib/ime';
 import { openArchiveLayout, openLayout, openSeoChat, selectPage } from '../lib/actions';
@@ -893,6 +903,12 @@ export function PagesPanel() {
     if (set) set.push(id);
     else sets.set(setKey(id), [id]);
   }
+  // The rows each open row holds, for the group it owns in the tree (see the list below). Elements are named by their
+  // place in the list, since a folder row's ID is an address, which an ID list can't carry.
+  const childGroups = new Map([...sets].filter((e): e is [string, string[]] => !!e[0] && shown.includes(e[0])));
+  const rowIndex = new Map(shown.map((id, i) => [id, i]));
+  const rowDomId = (id: string) => `pages-tree-row-${rowIndex.get(id)}`;
+  const ownedGroup = (id: string) => (childGroups.has(id) ? `${rowDomId(id)}-group` : undefined);
   /** The pages drawn under a row: a page's subpages, or a folder's pages. */
   const subpages = (id: string) => pagesOf(blockOf(order, place, id)).length - (isFolder(id) ? 0 : 1);
   const hasSubpages = order.some((id) => !!place.get(id)?.parent);
@@ -1070,6 +1086,8 @@ export function PagesPanel() {
     addFrom.current = null;
     setTitle('');
     setAdding(false);
+    // Get started holds its Add a page step as the one under way while the form it opened is open (FirstSteps).
+    window.dispatchEvent(new Event('builder-add-page-closed'));
     setStarter(firstLayout(st));
     setParentId(null);
     // The author's own header-menu choice lasts as long as the form it was made in.
@@ -1338,11 +1356,17 @@ export function PagesPanel() {
       setJustAdded(copy);
       requestAnimationFrame(() => (rowEl(copy)?.scrollIntoView({ block: 'nearest' }), rowEl(copy)?.focus({ preventScroll: true })));
     };
-    const openAt = (items: Parameters<typeof menu.openAt>[1], label: string) =>
-      el instanceof HTMLElement ? menu.openAt(el, items, label) : menu.open(el.x, el.y, items, label, el.row);
+    // Beside the sidebar, level with the row, as a Layers row's menu opens, from the ⋯ button, a right-click or the
+    // keyboard alike: the page's own row and address stay in view, and the rows under it, while it is open.
+    const openAt = (items: Parameters<typeof menu.openAt>[1], label: string) => {
+      if (el instanceof HTMLElement) return menu.openAt(el, items, label, { beside: true });
+      const at = besideSidebar(el.row, '[role="treeitem"]');
+      menu.open(at.x, at.y, items, label, el.row, { beside: true });
+    };
     openAt(
       [
-        { heading: st.pages[id].title },
+        // The whole title, wrapping, where the row shortens it.
+        { heading: st.pages[id].title, wrap: true },
         {
           label: 'Page settings',
           icon: <Settings2 />,
@@ -1376,6 +1400,11 @@ export function PagesPanel() {
           ? []
           : [{ label: 'Add page inside', icon: <FilePlus />, onSelect: () => ((addFrom.current = id), setQuery(''), openForm(id)) }]),
         ...(arrange ? [{ label: 'Duplicate', icon: <Copy />, onSelect: () => void duplicate(false) }] : []),
+        // A working copy of a published page, beside Duplicate: the copy stays out of the website until it is published,
+        // where Make draft (below) takes this page itself out.
+        ...(!hostOnly || locked || draft
+          ? []
+          : [{ label: 'Duplicate as draft', icon: <FilePen />, hint: 'Copy stays out of website', onSelect: () => void duplicate(true) }]),
         // The page's version in another language, copied, linked and given its address in one step (#4164). Setting a
         // page's language and linking translations are the host's.
         ...(hostOnly && !locked
@@ -1387,10 +1416,6 @@ export function PagesPanel() {
               }
             ]
           : []),
-        // A working copy of a published page stays out of the website until it is published.
-        ...(!hostOnly || locked || draft
-          ? []
-          : [{ label: 'Duplicate as draft', icon: <FilePen />, hint: 'Leave out of website', onSelect: () => void duplicate(true) }]),
         // The Home page is always published, so a draft is published before it can be Home.
         ...(!arrange || isHome
           ? []
@@ -1557,6 +1582,8 @@ export function PagesPanel() {
           .join(' ')}
         role="treeitem"
         data-row={id}
+        id={rowDomId(id)}
+        aria-owns={ownedGroup(id)}
         aria-level={d + 1}
         aria-posinset={siblings.indexOf(id) + 1}
         aria-setsize={siblings.length}
@@ -1797,7 +1824,17 @@ export function PagesPanel() {
             aria-controls={adding ? 'pages-add-form' : undefined}
             onClick={() => (adding && !title.trim() ? cancelAdd() : openForm())}
           >
-            <Plus aria-hidden="true" /> Add page
+            {/* With a title typed, this button only goes back to the title field: it takes another name, so Add page
+                means one thing while the form is filled in, the form's own button that creates the page. */}
+            {adding && title.trim() ? (
+              <>
+                <Pencil aria-hidden="true" /> Edit title
+              </>
+            ) : (
+              <>
+                <Plus aria-hidden="true" /> Add page
+              </>
+            )}
           </button>
         )}
         {pageOptions.length > 0 && (
@@ -2157,7 +2194,10 @@ export function PagesPanel() {
                   role="treeitem"
                   data-page={id}
                   data-row={id}
-                  // The rows are siblings in the DOM, so each says where it sits in the tree.
+                  id={rowDomId(id)}
+                  // The rows are siblings in the DOM, so each says where it sits in the tree, and an open page with
+                  // pages inside owns the group that holds them (below).
+                  aria-owns={ownedGroup(id)}
                   aria-level={d + 1}
                   aria-posinset={siblings.indexOf(id) + 1}
                   aria-setsize={siblings.length}
@@ -2414,6 +2454,18 @@ export function PagesPanel() {
                 </div>
               );
             })}
+            {/* Each open row with rows under it owns a group of them (APG tree view), so assistive tech has the outline as
+                it is drawn. The rows stay siblings for drawing, dragging and the roving keys; these groups only regroup
+                them for assistive tech, out of sight and out of the list's flow. */}
+            {[...childGroups].map(([parent, kids]) => (
+              <div
+                key={parent}
+                id={`${rowDomId(parent)}-group`}
+                className="sr-only"
+                role="group"
+                aria-owns={kids.map(rowDomId).join(' ')}
+              />
+            ))}
           </div>
           {finding && !shown.length && (
             <div className="pages-empty">

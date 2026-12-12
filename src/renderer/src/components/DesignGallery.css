@@ -12,9 +12,10 @@
   .np-gallery:focus {
     outline: none;
   }
-  /* One row of tools over the designs: the search taking what room is left, the theme and the order at the width of
-     what they say (a select is otherwise as wide as its row), and the starting points that are no design at its end. */
-  .np-gallery-head {
+  /* Two lines of tools over the designs. The first: the search, and the kinds of site taking the rest of the line (as a
+     select once their toggles don't fit, KindsRow), on a line of their own in a container too narrow for both. */
+  .np-gallery-head,
+  .np-gallery-filters {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
@@ -25,10 +26,27 @@
     max-width: 420px;
     margin: 0;
   }
-  .np-gallery-head > .select {
+  /* Beside the kinds, the search keeps a readable width rather than growing into the room their toggles need. */
+  .np-gallery-head:has(> .np-types-row) > .np-search {
+    flex: 0 1 280px;
+  }
+  .np-gallery-head > .np-types-row {
+    flex: 1 1 280px;
+  }
+  /* The second: the theme and the order at the width of what they say (a select is otherwise as wide as its row), then
+     how many designs are in sight at the line's end, and the starting points that are no design after it. */
+  .np-gallery-filters > .select {
     flex: none;
     width: auto;
     max-width: 220px;
+  }
+  .np-gallery-filters > .np-gallery-count,
+  .np-gallery-head > .np-gallery-count {
+    margin-inline-start: auto;
+  }
+  /* After the count, the other ways to start keep to their own width, so the count goes to the line's end with them. */
+  .np-gallery-count + .np-other-starts {
+    flex: none;
   }
   .np-gallery-tools {
     display: flex;
@@ -38,8 +56,9 @@
   .np-gallery-tools:empty {
     display: none;
   }
-  /* The starting points that are no design, quiet at the row's end: ways out of the gallery, not filters. */
-  /* The other ways to start keep their distance from the tools: the row's slack is shared with the search field. */
+  /* The starting points that are no design, at the row's end: ways out of the gallery, not filters. They keep their
+     distance from the tools (the row's slack is shared with the search field), and the outlined button's edge ends on
+     the cards' edge. */
   .np-other-starts {
     display: flex;
     flex: 1 0 auto;
@@ -47,8 +66,6 @@
     justify-content: flex-end;
     gap: 4px;
     padding-inline-start: 16px;
-    /* Their words, not their ghost padding, end on the cards' edge. */
-    margin-inline-end: -12px;
   }
   /* The order, named, so it never reads as a filter hiding designs. */
   .np-sort-field {
@@ -328,7 +345,8 @@
   .design-name > .badge {
     flex: none;
   }
-  /* The theme, muted, and Installed beside it at the end of the line, plain: a status, not an action. */
+  /* The theme, muted, with Installed before it, plain: a status, not an action, first so a long theme name cut short
+     never hides it. */
   .design-theme {
     display: flex;
     align-items: center;
@@ -349,7 +367,6 @@
   .design-theme > .badge {
     flex: none;
     margin-block: -1px;
-    margin-inline-start: auto;
   }
   /* On a card, a badge that doesn't fit beside the theme and page count goes under them, never cutting them. */
   .design-copy > .design-theme {
@@ -361,13 +378,13 @@
   .design-grid .design-card {
     container-type: inline-size;
   }
-  /* New, on the cover's top corner: a face of its own so it reads on any cover's colours. */
+  /* New, on the cover's top corner: a face of its own so it reads on any cover's colours, in the neutral badge's ink. */
   .design-card > .design-cover-new {
     position: absolute;
     inset-block-start: 8px;
     inset-inline-start: 8px;
     background: var(--raised);
-    color: var(--accent-text);
+    color: var(--text-2);
     box-shadow: var(--shadow-sm);
     pointer-events: none;
   }
@@ -462,7 +479,9 @@
   }
   /* A design's styles at the card's foot, level across a row whatever its description: the design's Home in each
      style, small, then how many there are. */
+  /* Its width is the card's, so the pictures can give way to chips when they would be drawn too small to read. */
   .design-styles {
+    container-type: inline-size;
     display: flex;
     align-items: center;
     gap: 10px;
@@ -474,14 +493,79 @@
   .design-styles-pics {
     display: flex;
     flex: 0 1 auto;
-    gap: 6px;
     min-width: 0;
     padding: 1px;
   }
-  .design-styles-pics > span {
+  .design-styles-line {
+    display: flex;
+    flex: 0 1 auto;
+    gap: 6px;
+    min-width: 0;
+  }
+  .design-style {
     display: flex;
     flex: 0 1 48px;
     min-width: 0;
+  }
+  /* More specific than the chips' own rule (.np-swatches, later in this file), which would otherwise show them beside
+     the pictures. */
+  .design-style > .design-style-chips {
+    display: none;
+  }
+  /* Under about 30px across a picture is unreadable: a card that narrow shows the chips. Each count of styles reaches
+     that width at its own card width (its pictures, their gaps, and the count's words beside them). */
+  @container (max-width: 136px) {
+    .design-styles-pics[data-count='2'] {
+      --styles-as: chips;
+    }
+  }
+  @container (max-width: 172px) {
+    .design-styles-pics[data-count='3'] {
+      --styles-as: chips;
+    }
+  }
+  @container (max-width: 208px) {
+    .design-styles-pics[data-count='4'] {
+      --styles-as: chips;
+    }
+  }
+  @container (max-width: 244px) {
+    .design-styles-pics[data-count='5'] {
+      --styles-as: chips;
+    }
+  }
+  @container (max-width: 280px) {
+    .design-styles-pics[data-count='6'] {
+      --styles-as: chips;
+    }
+  }
+  .design-styles-pics[data-mode='chips'] {
+    --styles-as: chips;
+  }
+  /* Each style by its colours: a group of chips apiece, the groups apart, small enough that a card of the New project
+     gallery shows five. The groups that don't fit wrap onto a line that is cut away, so none is shown in part, and
+     how many were cut is said after them (+2); the count beside them says how many styles there are. */
+  @container style(--styles-as: chips) {
+    .design-styles-line {
+      flex-wrap: wrap;
+      gap: 2px 6px;
+      height: 10px;
+      overflow: hidden;
+    }
+    .design-style {
+      flex: none;
+    }
+    .design-style > .design-style-chips i {
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+    }
+    .design-style > .design-style-pic {
+      display: none;
+    }
+    .design-style > .design-style-chips {
+      display: inline-flex;
+    }
   }
   .design-style-pic {
     position: relative;
@@ -512,6 +596,14 @@
   .design-style-pic > .kit-variation {
     display: none;
   }
+  .design-styles-rest {
+    flex: none;
+    margin-inline-start: 6px;
+    font-size: 11px;
+    line-height: 10px;
+    color: var(--text-3);
+    white-space: nowrap;
+  }
   .design-styles-count {
     flex: none;
     font-size: 12px;
@@ -528,6 +620,48 @@
   .starter-art.design-none > svg {
     width: 28px;
     height: 28px;
+  }
+  /* A design pictured alone in a style it has no cover in (a recommendation, the naming summary): a compact sheet in the
+     style's own background, ink and type, which says it is a style preview rather than standing in for a page. */
+  .starter-art.style-preview {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 6px;
+    padding: 16px 20px;
+    background: var(--sheet-bg, var(--panel-2));
+    color: var(--sheet-ink, var(--text));
+  }
+  .style-preview-label {
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .style-preview-heading {
+    max-inline-size: 100%;
+    font-size: 26px;
+    line-height: 1.15;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .style-preview-text {
+    font-size: 13px;
+    line-height: 18px;
+  }
+  .style-preview-swatches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 4px;
+  }
+  /* Separate squared chips, each edged in the style's own ink so light and dark both keep their shape on its ground. */
+  .style-preview-swatches > i {
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sheet-ink, var(--text)) 28%, transparent);
   }
   /* No design matches: said in the middle of where the designs would be, with the way back to all of them. */
   .np-empty {
@@ -652,8 +786,15 @@
     font-weight: 600;
     line-height: 22px;
   }
-  .np-preview-title:focus {
+  /* Focus is put on the heading as a preview opens, so a pointer's click leaves no ring there; from the keyboard it keeps
+     the house outline, so nobody loses their place where the view changes most. */
+  .np-preview-title:focus:not(:focus-visible) {
     outline: none;
+  }
+  .np-preview-title:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+    border-radius: var(--r-xs);
   }
   .np-preview-head {
     align-items: flex-start;

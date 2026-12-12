@@ -418,9 +418,7 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     expect(await cards()).toEqual(kitNames);
     // Its lede says how many designs, from which theme.
     expect(await page.locator('.themes-lede').innerText()).toMatch(
-      new RegExp(
-        `^${kitNames.length === 1 ? '1 ready-made design' : `${kitNames.length} ready-made designs`} from the ${foundation.name} theme to start your site from\\. `
-      )
+      new RegExp(`^Preview ${kitNames.length === 1 ? '1 design' : `${kitNames.length} designs`} from the ${foundation.name} theme\\. `)
     );
     // Wider than the grid's cards, and each says what it is; every one is installed, so no badge says so on any.
     const widths = await page.evaluate<number[]>(
@@ -681,6 +679,12 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     const note = themes().locator('[data-notice="no-theme"]');
     await note.waitFor();
     expect(await note.innerText()).toContain('A theme has to be downloaded before you can make a site.');
+    // Focus, held by the gallery while it loaded, moves on to the first way on, where it can be seen.
+    await expect
+      .poll(() =>
+        page.evaluate<boolean>(`document.activeElement === document.querySelector('[data-notice="no-theme"] .np-offline-actions button')`)
+      )
+      .toBe(true);
     // Each of its ways on does what it says.
     const checks = (await calls('app.checkThemeCatalogue')).length;
     await note.getByRole('button', { name: 'Try again' }).click();
@@ -688,6 +692,18 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     await note.getByRole('button', { name: 'Install theme from file…' }).click();
     await expect.poll(async () => (await calls('app.installTheme')).length).toBe(1);
     expect(await cards()).toEqual([]);
+  });
+
+  it('moves focus to the blank site when the themes it loads offer no design, and says so in the gallery’s words', async () => {
+    await open({ installed: [quiet], loading: true, catalogue: view([]) });
+    await page.evaluate(`window.__store.setState({ packs: { ready: true, refused: [], userDir: '' } })`);
+    await themes().getByText('No ready-made designs are available yet.').waitFor();
+    expect(await cards()).toEqual([]);
+    // Focus, held by the gallery while it loaded, moves on to the one way to start there is, where it can be seen.
+    await expect
+      .poll(() => page.evaluate<boolean>(`document.activeElement === document.querySelector('.themes-title-row [data-gallery-blank]')`))
+      .toBe(true);
+    expect(await focused()).toBe('Start from a blank site');
   });
 
   it('keeps the gallery inside a narrow window, with nothing scrolling sideways', async () => {

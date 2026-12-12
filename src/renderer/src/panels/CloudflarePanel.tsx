@@ -38,6 +38,7 @@ import { handoverPublication, publishedSiteIn } from '@shared/handover-note';
 import { api, getState, useStore } from '../store';
 import { goneFromList } from '../lib/hosting-run';
 import { HostSignUp } from '../components/HostPlan';
+import { ignoreHeldKey } from '../components/ui';
 import { cancelAdding, confirmDisconnect, disconnectNames, HostAccounts, useHostAccount } from '../components/HostAccounts';
 import { disconnectLabel, HostAllowMore, HostSignIn, useSignOutWarning } from '../components/HostSignIn';
 import { Disclosure } from '../components/Disclosure';
@@ -55,7 +56,7 @@ import {
   refusedStatus,
   replaceIntro
 } from './HostPanelParts';
-import { HostSiteList, leadsWithHandedOver } from './HostPanelParts';
+import { CREATE_THEN_PUBLISH, HostSiteList, leadsWithHandedOver } from './HostPanelParts';
 import type { HostPanelProps } from './PublishPanel';
 
 /** Where the author's Cloudflare API tokens are listed and edited. */
@@ -1117,7 +1118,7 @@ export function CloudflarePanel({
             </p>
           )}
           {account && !denied && !refusedShown && (
-            <form className="host-panel-create" onSubmit={(e) => void create(e)} noValidate>
+            <form className="host-panel-create" onSubmit={(e) => void create(e)} noValidate {...ignoreHeldKey}>
               <div className="field">
                 <label htmlFor={`${id}-name`}>Your website’s address</label>
                 <div className="host-panel-row">
@@ -1186,11 +1187,10 @@ export function CloudflarePanel({
                       ) : (
                         <>
                           {typed.trim() === slug ? (
-                            'Free address from Cloudflare. You can add your own domain after publishing.'
+                            `Free address from Cloudflare. ${CREATE_THEN_PUBLISH}`
                           ) : (
                             <>
-                              Free address from Cloudflare: <bdi dir="ltr">{k.where(slug)}</bdi>. You can add your own domain after
-                              publishing.
+                              Free address from Cloudflare: <bdi dir="ltr">{k.where(slug)}</bdi>. {CREATE_THEN_PUBLISH}
                             </>
                           )}
                         </>

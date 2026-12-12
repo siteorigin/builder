@@ -1371,22 +1371,31 @@ export class ProjectLifecycle {
       parent = await fs.stat(there).catch(() => null);
     }
     if (!parent?.isDirectory()) return { about: 'location', message: `${there} is not a folder. Choose another folder.` };
-    if (await occupied(dir).catch(() => false))
+    // A folder that can't be looked inside can't be shown to be empty, and Create refuses it the same way: an inspection
+    // that fails is a problem with the folder, never a sign that it is free.
+    const taken = await occupied(dir).catch(() => null);
+    if (taken === null) return { about: 'location', message: `Builder can’t look inside ${dir}. Choose another name or folder.` };
+    if (taken)
       return {
         about: 'name',
         message: fallback
           ? `“${trimmed}” has no letters or numbers to name its folder, so it would go in ${dir}, which already exists and is not empty. Add a letter or number to the name, or choose another folder.`
           : `${dir} already exists and is not empty. Choose another name or folder.`
       };
-    const writable = await fs.access(there, fsConstants.W_OK).then(
+    // Create writes inside an empty folder of the project's name that is already there, so that folder is the one that
+    // must take writing; only a folder still to be made needs the nearest folder up to.
+    const existing = await fs.stat(dir).then(
+      (st) => st.isDirectory(),
+      () => false
+    );
+    const writable = await fs.access(existing ? dir : there, fsConstants.W_OK).then(
       () => true,
       () => false
     );
     if (!writable)
       return {
         about: 'location',
-        message:
-          'SiteOrigin Builder does not have permission to write to that folder. Choose a folder in your projects folder and try again.'
+        message: 'Builder can’t save here. Choose a folder you can write to.'
       };
     return null;
   }
@@ -1396,7 +1405,7 @@ export class ProjectLifecycle {
     const signal = abort.signal;
     const progress = (p: ProgressEvent) => this.progress({ ...p, attempt: opts.attempt });
     const name = opts.name.trim();
-    if (!name) return { ok: false, message: 'Enter a project name.' };
+    if (!name) return { ok: false, message: 'Enter a site name.' };
     // A theme chosen in the dialog must be one this app offers, with every section the starter places, before anything is
     // written: the project would otherwise open on another theme, or stop half made.
     if (opts.themeId !== undefined && findTheme(opts.themeId)?.devOnly)

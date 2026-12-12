@@ -2,7 +2,16 @@
  * What the browser computes for the selected element on the canvas, for the Style provenance popover (#4605). The
  * canvas registers how it asks its page (`provideComputedStyle`); without a canvas, nothing is measured.
  */
-export type ComputedStyleReader = (names: string[]) => Promise<Record<string, string> | null>;
+export type ComputedStyleReader = (names: string[]) => Promise<ComputedReading | null>;
+
+/**
+ * What the page computed, and the project revision the canvas showed when it answered: null where the canvas cannot
+ * say (a live session's guest, whose page follows the host's revisions).
+ */
+export interface ComputedReading {
+  values: Record<string, string>;
+  revision: number | null;
+}
 
 let reader: ComputedStyleReader | null = null;
 
@@ -16,6 +25,11 @@ export function provideComputedStyle(read: ComputedStyleReader): () => void {
 
 /** The computed value of each CSS property named on the selected element, or null when it can't be measured. */
 export function readComputedStyle(names: string[]): Promise<Record<string, string> | null> {
+  return readComputedReading(names).then((got) => got?.values ?? null);
+}
+
+/** `readComputedStyle` with the revision the page showed as it answered, for a reading that must be of the latest. */
+export function readComputedReading(names: string[]): Promise<ComputedReading | null> {
   return names.length && reader ? reader(names) : Promise.resolve(null);
 }
 

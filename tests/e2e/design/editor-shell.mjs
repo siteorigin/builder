@@ -40,7 +40,7 @@ const written = [];
 async function size(w, h) {
   await app.evaluate(
     ({ BrowserWindow }, [cw, ch]) => {
-      const bw = BrowserWindow.getAllWindows()[0];
+      const bw = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith('app://editor/'));
       bw.unmaximize();
       bw.setContentSize(cw, ch);
     },
@@ -294,25 +294,82 @@ await openRail('Pages');
 // event channel; it ends with a stop.
 {
   const ev = (status) => ({ runId: 'r_shell', conversationId: 'shell', kind: 'status', status });
-  await app.evaluate(({ BrowserWindow }, e) => BrowserWindow.getAllWindows()[0].webContents.send('ai:event', e), ev('running'));
+  await app.evaluate(
+    ({ BrowserWindow }, e) =>
+      BrowserWindow.getAllWindows()
+        .find((w) => w.webContents.getURL().startsWith('app://editor/'))
+        .webContents.send('ai:event', e),
+    ev('running')
+  );
   await pause(500);
   await shot('rail-ai-busy', '.rail-right .rail-ai .ai-run-mark', { area: 'right-rail' });
-  await app.evaluate(({ BrowserWindow }, e) => BrowserWindow.getAllWindows()[0].webContents.send('ai:event', e), ev('awaiting-input'));
+  await app.evaluate(
+    ({ BrowserWindow }, e) =>
+      BrowserWindow.getAllWindows()
+        .find((w) => w.webContents.getURL().startsWith('app://editor/'))
+        .webContents.send('ai:event', e),
+    ev('awaiting-input')
+  );
   await pause(500);
   await shot('rail-ai-waiting', '.rail-right .rail-ai svg.ai-run-ask', { themes: ['light'], area: 'right-rail' });
-  await app.evaluate(({ BrowserWindow }, e) => BrowserWindow.getAllWindows()[0].webContents.send('ai:event', e), ev('cancelled'));
+  await app.evaluate(
+    ({ BrowserWindow }, e) =>
+      BrowserWindow.getAllWindows()
+        .find((w) => w.webContents.getURL().startsWith('app://editor/'))
+        .webContents.send('ai:event', e),
+    ev('cancelled')
+  );
   await pause(800);
 }
 
-// Editing a component everywhere: the band over the whole workspace, and its Done editing focused.
+// Editing a component everywhere: the band over the whole workspace, and its Done editing focused. The starter's
+// sections are theme code components, which offer Make unique rather than Edit everywhere, so a design of the site's
+// own is made and placed twice on Home.
+{
+  const apply = (operations, label) =>
+    win.evaluate(
+      async ([operations, label]) => {
+        const r = await window.builder.project.apply({ operations, label });
+        if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
+        return r.results;
+      },
+      [operations, label]
+    );
+  const [note] = await apply(
+    [
+      {
+        type: 'component.upsert',
+        name: 'Studio note',
+        properties: {},
+        nodes: [
+          { kind: 'element', id: 'root', children: ['body'] },
+          { kind: 'text', id: 'body', name: 'Body', text: 'Appointments are by arrangement, Monday to Friday.' }
+        ]
+      }
+    ],
+    'Make Studio note'
+  );
+  const homeId = await win.evaluate(async () => (await window.builder.project.snapshot()).state.site.homePageId);
+  for (const index of [1, 2])
+    await apply(
+      [{ type: 'node.insert', owner: { kind: 'page', id: homeId }, parentId: null, index, definitionId: note.definitionId }],
+      'Place Studio note'
+    );
+  await pause(1200);
+}
 await openRail('Layers');
-await win.locator('.list-item', { hasText: 'Services grid' }).first().click();
+await win.locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: 'Studio note' }).first().click();
 await pause(600);
-const compSection = win.locator('.section-head', { hasText: 'Component' });
+await openInspector(win);
+const compSection = win.locator('.section-head', { hasText: 'Component' }).first();
+await compSection.waitFor();
 if ((await compSection.getAttribute('aria-expanded')) === 'false') await compSection.click();
-await win.getByRole('button', { name: /Edit everywhere/ }).click();
+await win.getByRole('button', { name: 'Edit everywhere…', exact: true }).click();
 await pause(300);
-await win.getByRole('button', { name: /Make a copy and edit/ }).click();
+await win
+  .locator('.modal')
+  .getByRole('button', { name: /^Edit (everywhere|design)$/ })
+  .click();
 await pause(1800);
 await shot('shell-definition', '.mode-band');
 await win.locator('.mode-band-done').focus();

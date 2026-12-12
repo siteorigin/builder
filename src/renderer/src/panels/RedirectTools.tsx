@@ -5,7 +5,10 @@ import { parseRedirectImport } from '@shared/redirect-import';
 import type { RedirectTrace, TraceEnd } from '@shared/redirects';
 import { redirectImportSteps, type RedirectImportPlan } from '@engine/redirect-import';
 import { createRedirectTracer } from '@engine/redirect-trace';
+import { isScheduledEntry } from '@shared/collections';
 import { Field, Modal } from '../components/ui';
+import { scheduledMoment } from '../lib/posts';
+import { useScheduleTick } from '../lib/schedule-tick';
 import { claimRefusals, commitOps, toast, undoAction } from '../store';
 
 /** How long the paste rests before its lines are checked, so typing a line never checks every line per key. */
@@ -215,13 +218,28 @@ export function RedirectImportDialog({
 }
 
 /** Where a way ends, in words, for the last line of a trace. */
-function endText(t: RedirectTrace): ReactNode {
+function endText(t: RedirectTrace, language?: string): ReactNode {
   const end: TraceEnd = t.end;
   const via = t.hops.length === 1 ? 'one redirect' : `${t.hops.length} redirects, sent straight there in one`;
   const status = t.temporary ? 'temporary (302)' : 'permanent (301)';
   switch (end.kind) {
     case 'page':
     case 'entry':
+      // A scheduled entry (#5504) is left out as a draft is, but it is no draft: its time and the first publish after it
+      // put it on the website, with nothing more to do.
+      if (end.kind === 'entry' && end.draft && isScheduledEntry(end.entry.entry)) {
+        const moment = scheduledMoment(end.entry.entry.publishAt, language);
+        return t.hops.length ? (
+          <>
+            Leads to {end.title} (<code>{end.to}</code>), which is scheduled: the website leaves this redirect out until the first publish
+            after {moment}, so until then visitors see the not-found page.
+          </>
+        ) : (
+          <>
+            {end.title} is scheduled here: until the first publish after {moment}, visitors see the not-found page.
+          </>
+        );
+      }
       if (end.draft)
         return t.hops.length ? (
           <>
@@ -306,8 +324,10 @@ const arrives = (t: RedirectTrace) =>
 export function RedirectAddressTest({ state, onClose }: { state: ProjectState; onClose: () => void }) {
   const uid = useId();
   const [address, setAddress] = useState('');
-  // As the exported website answers it: the published state is worked out once per project state, when first needed.
-  const tracer = useMemo(() => createRedirectTracer(state), [state]);
+  // As the exported website answers it: the published state is worked out once per project state, when first needed,
+  // and again once a scheduled entry's time comes (#5504), so an address tested before it is answered as it is now.
+  const clock = useScheduleTick();
+  const tracer = useMemo(() => createRedirectTracer(state), [state, clock]);
   const trace = useMemo(() => tracer(address), [tracer, address]);
   return (
     <section className="so-trace" aria-labelledby={`${uid}-title`}>
@@ -338,7 +358,7 @@ export function RedirectAddressTest({ state, onClose }: { state: ProjectState; o
       {/* Always in the page, so the first result is read too, not only those after it: the outcome alone, the redirects
           on the way being there to read in order. */}
       <span className="sr-only" role="status">
-        {trace ? endText(trace) : ''}
+        {trace ? endText(trace, state.site.language) : ''}
       </span>
       {trace && (
         <div className="so-trace-result">
@@ -359,7 +379,7 @@ export function RedirectAddressTest({ state, onClose }: { state: ProjectState; o
           )}
           <p className={`so-trace-end is-${arrives(trace) ? 'ok' : trace.end.kind === 'none' ? 'none' : 'error'}`}>
             {arrives(trace) ? <CircleCheck aria-hidden="true" /> : trace.end.kind === 'none' ? null : <CircleAlert aria-hidden="true" />}
-            <span>{endText(trace)}</span>
+            <span>{endText(trace, state.site.language)}</span>
           </p>
           {(trace.query || trace.hash) && trace.hops.length > 0 && arrives(trace) && trace.end.kind !== 'external' && (
             <p className="field-hint so-trace-note">

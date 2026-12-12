@@ -276,7 +276,8 @@ export function Tooltip({
   /**
    * For a name the control cuts short: the label shows only while it is cut, and never repeats it whole. A selector
    * names the parts of a control with several lines of words (a card's name, its reach): the bubble says whole each of
-   * those the control cuts short as it opens, in place of `label`, and nothing it shows whole.
+   * those the control cuts short as it opens, in place of `label`, and nothing it shows whole. A selector is enough on
+   * its own: with no `label`, `state` or `keys`, the bubble opens only while one of those parts is cut.
    */
   clipped?: boolean | string;
   /** A class of the call site's on the bubble, for one that needs room of its own (a table row's words said whole). */
@@ -383,8 +384,12 @@ function Shown({
     : hint
       ? { keys: [shortcutLabel(hint, api.platform)], join: 'or', aria: ariaKeys(hint, api.platform === 'darwin') }
       : undefined;
-  // A control with nothing to say right now (a reason that only sometimes applies) shows no bubble.
-  const empty = !label && !keys && !state;
+  /** Words of its own to say, whatever the control shows: a name, keys or a state. */
+  const said = !!label || !!keys || !!state;
+  // A control with nothing to say right now (a reason that only sometimes applies) shows no bubble. A selector names
+  // words the control shows itself and may cut short, so it has something to say whenever one of them is cut: that is
+  // measured as it would open (`vetoed`), and a row named only by its title still says the title whole when cut.
+  const empty = !said && typeof clipped !== 'string';
 
   useEffect(() => {
     if (!shownNow || empty) return;
@@ -460,7 +465,8 @@ function Shown({
 
   const own = children.props;
   // Only a button with something to say is kept focusable when unavailable; any other control keeps its native `disabled`.
-  const disabled = !!own.disabled && children.type === 'button' && !empty;
+  // Words it only might cut short are no reason to reach it.
+  const disabled = !!own.disabled && children.type === 'button' && said;
   const control = cloneElement(children, {
     ...(disabled && {
       disabled: undefined,

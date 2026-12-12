@@ -27,7 +27,9 @@ export function ghostSpecOf(spec) {
   if (!num(spec.z, 0.05, 8) || !num(spec.pad, 0, 32) || typeof spec.key !== 'string' || !spec.key || spec.key.length > 500) return null;
   const color =
     typeof spec.color === 'string' && /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%]+\))$/i.test(spec.color.trim()) ? spec.color.trim() : null;
-  return color ? { key: spec.key, color, z: spec.z, pad: spec.pad } : null;
+  // How far out each edge goes (top, right, bottom, left), where they differ: a thin design root's outline.
+  const edges = Array.isArray(spec.edges) && spec.edges.length === 4 && spec.edges.every((e) => num(e, -32, 32)) ? [...spec.edges] : null;
+  return color ? { key: spec.key, color, z: spec.z, pad: spec.pad, ...(edges ? { edges } : {}) } : null;
 }
 export const ghostWanted = () => !!bridge.ghostSpec && !!bridge.selected && bridge.mode === 'edit' && !bridge.editing;
 /** Something shown in the top layer (a modal dialog, a popover, full screen), above anything the page could draw. */
@@ -157,8 +159,8 @@ export function placeGhost(boxes, headers) {
   if (!ghostWanted()) return dropGhost();
   // A dialog opened over the page meanwhile would cover the outline: the editor's goes over it.
   if (bridge.ghost.scrolling && topLayerShown()) return releaseGhost();
-  const { key, color, z, pad } = bridge.ghostSpec;
-  const room = pad / z;
+  const { key, color, z, pad, edges } = bridge.ghostSpec;
+  const [top, right, bottom, left] = (edges ?? [pad, pad, pad, pad]).map((e) => e / z);
   const root = document.documentElement;
   if (!bridge.ghost.host) {
     const host = document.createElement('div');
@@ -176,13 +178,13 @@ export function placeGhost(boxes, headers) {
   const width = bridge.ghost.ltr ? root.scrollWidth : Infinity;
   const height = root.scrollHeight;
   const placed = boxes.filter(Boolean).map((b) => {
-    const left = b.x - room - at.left;
-    const top = b.y - room - at.top;
+    const x = b.x - left - at.left;
+    const y = b.y - top - at.top;
     return {
-      left,
-      top,
-      width: Math.max(0, Math.min(b.x + b.width + room - at.left, width) - left),
-      height: Math.max(0, Math.min(b.y + b.height + room - at.top, height) - top)
+      left: x,
+      top: y,
+      width: Math.max(0, Math.min(b.x + b.width + right - at.left, width) - x),
+      height: Math.max(0, Math.min(b.y + b.height + bottom - at.top, height) - y)
     };
   });
   // Never on the site's header (#1315), as the editor draws it: a header that stays in view while the document scrolls

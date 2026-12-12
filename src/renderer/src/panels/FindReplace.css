@@ -4,6 +4,7 @@
   .overlay-backdrop:has(> .modal > .modal-body > .find-body) {
     align-items: start;
     padding-top: 11vh;
+    grid-template-rows: 0 auto 1fr;
   }
   .modal:has(> .modal-body > .find-body.filled) {
     height: min(760px, calc(89vh - 32px));

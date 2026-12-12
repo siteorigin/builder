@@ -25,8 +25,10 @@ import {
 } from 'lucide-react';
 import { api, getState, setState, useStore, type State } from '../store';
 import { quietFocus, Tooltip } from '../components/Tooltip';
+import { ignoreHeldKey } from '../components/ui';
 import { cancelHostingRun, forgetHostingOutcome, hostingStageText, keepOutcome, type HostingRunView } from '../lib/hosting-run';
 import { openPublishDialog, publishChanges, publishesInOneClick } from '../lib/publish-changes';
+import { useNewEntryFormShown } from '../lib/new-entry';
 import { cancelDestinationRun, forgetDestinationOutcome, publishToDestination } from '../lib/destination-run';
 import type { PublishDestinationStatus } from '@shared/api';
 import { publishStopsNow, worthChecking } from '../lib/publish-readiness';
@@ -48,6 +50,7 @@ import { formTestLine } from '../lib/form-tests';
 import { PublishedChangesList } from '../components/PublishedChangesList';
 import { branchName } from '../lib/canvas-branch';
 import { useCanvasBranch } from './CanvasBranchStatus';
+import { CopiedAddress, useCopyAddress } from './CopyAddress';
 
 /** The publish under way for the shown project, or the last one's outcome, whoever started it. */
 // A preview's result (#3882) is the Publish dialog's alone: the toolbar speaks of the live site.
@@ -167,9 +170,11 @@ export function PublishControls({
     opener.current = trigger.current;
     publishChanges();
   };
-  // The post writer's own action comes first (Add to next publish, or reviewing text saved elsewhere): Publish stays,
-  // outlined, so one button is filled at a time. Publishing… keeps its fill, since it is the progress.
-  const deferred = useStore((s) => s.writerPrimary) && !running;
+  // The post writer's own action comes first (Add to next publish, or reviewing text saved elsewhere), a new entry's
+  // Create draft while its form shows, and placing the image Assets shows: Publish stays, outlined, so one button is
+  // filled at a time. Publishing… keeps its fill, since it is the progress.
+  const naming = useNewEntryFormShown();
+  const deferred = (useStore((s) => s.writerPrimary || s.assetPrimary) || naming) && !running;
   const checkFailed = !!status && status.state !== 'never' && !!status.checkFailed;
   // While it publishes, the button is the progress and the state waits.
   const stateShown = !!status && !running;
@@ -232,6 +237,7 @@ export function PublishControls({
             aria-controls={open ? id : undefined}
             data-unexported={unpublished || undefined}
             onClick={(e) => ((byKey.current = e.detail === 0), press())}
+            {...ignoreHeldKey}
           >
             {running ? <LoaderCircle className="spin" /> : <Upload />} {label}
             {/* The export's own mark (#2137): with a target, the state beside the button says it in words. */}
@@ -307,20 +313,7 @@ function SiteAddress({
   /** More actions, after Copy address. */ children?: React.ReactNode;
 }) {
   const addressId = useId();
-  const [copied, setCopied] = useState<'copied' | 'failed' | null>(null);
-  useEffect(() => {
-    if (!copied) return;
-    const t = setTimeout(() => setCopied(null), 2000);
-    return () => clearTimeout(t);
-  }, [copied]);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopied('copied');
-    } catch {
-      setCopied('failed');
-    }
-  };
+  const [copied, copy] = useCopyAddress();
   return (
     <div className="publish-popover-site">
       <span className="publish-popover-address" id={addressId} data-testid="publish-receipt-url">
@@ -336,15 +329,13 @@ function SiteAddress({
           <ExternalLink aria-hidden /> {open}
         </button>
         {copyShown && (
-          <button type="button" className="btn btn-sm" aria-describedby={addressId} onClick={() => void copy()}>
-            <Copy aria-hidden /> {copied === 'copied' ? 'Copied' : 'Copy address'}
+          <button type="button" className="btn btn-sm" aria-describedby={addressId} onClick={() => copy(url)}>
+            <Copy aria-hidden /> {copied === 'yes' ? 'Copied' : 'Copy address'}
           </button>
         )}
         {children}
       </div>
-      <span className="sr-only" role="status">
-        {copied === 'copied' ? 'Copied to the clipboard.' : copied === 'failed' ? 'Could not copy. Select the address and copy it.' : ''}
-      </span>
+      <CopiedAddress copied={copied} quietSuccess />
     </div>
   );
 }
@@ -383,7 +374,13 @@ function DestinationRows({ rows, readOnly }: { rows: readonly PublishDestination
               <span className="publish-popover-when-row">
                 <strong>{row.name}</strong>
                 {mine?.busy ? (
-                  <button type="button" className="link-btn" disabled={mine.finalizing || mine.stopping} onClick={cancelDestinationRun}>
+                  <button
+                    type="button"
+                    className="link-btn"
+                    disabled={mine.finalizing || mine.stopping}
+                    onClick={cancelDestinationRun}
+                    {...ignoreHeldKey}
+                  >
                     Cancel publish
                   </button>
                 ) : (
@@ -393,6 +390,7 @@ function DestinationRows({ rows, readOnly }: { rows: readonly PublishDestination
                       className="link-btn"
                       aria-disabled={busy || undefined}
                       onClick={() => !busy && void publishToDestination(row.id, row.name)}
+                      {...ignoreHeldKey}
                     >
                       Publish to {row.name}
                     </button>
@@ -646,7 +644,13 @@ function PublishPopover({
               </span>
             </div>
             <div className="publish-popover-actions is-end">
-              <button type="button" className="btn btn-sm" disabled={run.finalizing || run.stopping} onClick={cancelHostingRun}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={run.finalizing || run.stopping}
+                onClick={cancelHostingRun}
+                {...ignoreHeldKey}
+              >
                 {run.stopping ? 'Canceling…' : 'Cancel publish'}
               </button>
             </div>
@@ -716,7 +720,7 @@ function PublishPopover({
             {live.unverified && !live.laterEdits ? (
               // Look, then publish again: the note's two steps, as the site view offers them when reopened.
               <SiteAddress url={live.receipt.url} primary copy={false}>
-                <button type="button" className="btn btn-sm" onClick={publishChanges}>
+                <button type="button" className="btn btn-sm" onClick={publishChanges} {...ignoreHeldKey}>
                   Publish again
                 </button>
               </SiteAddress>
@@ -763,7 +767,7 @@ function PublishPopover({
               </span>
               {/* Up to date, there is nothing to send: publishing again is still a click away, quietly. */}
               {site.state === 'live' && !lookFirst && (
-                <button type="button" className="link-btn publish-popover-quiet" onClick={publishChanges}>
+                <button type="button" className="link-btn publish-popover-quiet" onClick={publishChanges} {...ignoreHeldKey}>
                   Publish again
                 </button>
               )}
@@ -781,7 +785,7 @@ function PublishPopover({
               site.publishedAt &&
               (lookFirst ? (
                 <SiteAddress url={site.url} primary copy={false}>
-                  <button type="button" className="btn btn-sm" onClick={publishChanges}>
+                  <button type="button" className="btn btn-sm" onClick={publishChanges} {...ignoreHeldKey}>
                     Publish again
                   </button>
                 </SiteAddress>

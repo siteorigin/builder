@@ -156,8 +156,14 @@
   .crumbs li:nth-last-child(-n + 2) {
     flex: 0 1 auto;
   }
-  .crumbs li:last-child {
+  /* The selection's item counts for at most 360px when the path decides what to fold, so a long excerpt never folds
+     ancestors away; drawn, it fills the room the kept items leave (--crumb-room, set as the path is measured) and is
+     cut only where the bar ends. */
+  .crumbs ol.crumbs-measure li:last-child {
     max-width: 360px;
+  }
+  .crumbs ol:not(.crumbs-measure) li:last-child {
+    max-width: var(--crumb-room, 360px);
   }
   .crumbs svg {
     width: 11px;

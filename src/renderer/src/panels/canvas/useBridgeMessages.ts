@@ -1045,6 +1045,9 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             headers: sameRects(rectList(p.headers), was.headers),
             // Kept with the hover it was measured around.
             nearby: kept ? was.nearby : sameRects(rectList(p.nearby), was.nearby ?? NO_NEARBY),
+            within: kept ? was.within : sameRects(rectList(p.within), was.within ?? NO_NEARBY),
+            selNearby: sameRects(rectList(p.selNearby), was.selNearby ?? NO_NEARBY),
+            selWithin: sameRects(rectList(p.selWithin), was.selWithin ?? NO_NEARBY),
             front: p.front === true
           };
           const remeasured =
@@ -1060,6 +1063,9 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             next.revealed !== was.revealed ||
             next.headers !== was.headers ||
             (next.nearby ?? NO_NEARBY) !== (was.nearby ?? NO_NEARBY) ||
+            (next.within ?? NO_NEARBY) !== (was.within ?? NO_NEARBY) ||
+            next.selNearby !== (was.selNearby ?? NO_NEARBY) ||
+            next.selWithin !== (was.selWithin ?? NO_NEARBY) ||
             next.front !== !!was.front
           )
             measured.rects = next;

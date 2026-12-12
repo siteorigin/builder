@@ -14,7 +14,8 @@ import {
   neverPublished,
   reviewBeforePublishing,
   splitWarnings,
-  statusTallies
+  statusTallies,
+  visitorsWouldSee
 } from '../../src/renderer/src/lib/sample-review';
 
 type Shown = Pick<ProjectSnapshot, 'state' | 'publishStatus' | 'unexported'>;
@@ -50,6 +51,16 @@ describe('review before publishing (#3763)', () => {
     expect(bar(state)).toEqual({ warnings: [], review: true });
     expect(bar(state, { publishStatus: { ...live, state: 'never' } })).toEqual({ warnings: [], review: true });
     expect(bar(state, { publishStatus: null })).toEqual({ warnings: [], review: true });
+  });
+
+  it('says what visitors would meet from what was found: a Blank site’s empty Home page is no placeholder', () => {
+    const said = (state: ProjectState) => {
+      const listed = healthDiagnostics(state, validateState(state), []);
+      return visitorsWouldSee(splitWarnings(listed, { state }).review, listed.filter(isSampleFinding).length);
+    };
+    expect(said(createStarterState('blank', 'Test Studio', false))).toBe('Your home page is still empty.');
+    expect(said(createStarterState('business', 'Test Studio', true))).toBe('Visitors would still see some of the starter’s placeholders.');
+    expect(visitorsWouldSee([], 0)).toBe('');
   });
 
   it('shows a brand-new Business site with no warnings, its sample content and contact details to review', () => {

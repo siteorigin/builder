@@ -31,7 +31,7 @@ import { refKey } from '@shared/types';
 import { moveWords, type MoveAxis } from './move-direction';
 import { getState, setState, useStore } from '../../store';
 import { boundaryOf, itemStep, refLabel, resolveRef, stepItem } from '@shared/model';
-import { CHIP_H, chipLeft } from '../../lib/chip-place';
+import { CHIP_H, chipLeast, chipLeft, chipRoom } from '../../lib/chip-place';
 import { MOVE_GRIP, type MoveGripAt } from '../../lib/move-grip-place';
 import type { AddBox } from '../../lib/add-place';
 import { askAiAbout, duplicateLayers, heldByLock, liveGroup, structuralTarget } from '../../lib/actions';
@@ -59,6 +59,18 @@ function labelWidth(text: string): number {
   if (labelWidths.size > 400) labelWidths.clear();
   labelWidths.set(text, width);
   return width;
+}
+
+let scopeContext: CanvasRenderingContext2D | null | undefined;
+/** The width of `text` in the type of what the selection toolbar says beside its name (12px regular, Canvas.css
+ *  `.ov-chip .name .of`), measured from the words rather than the drawn element, which shows a longer form when there
+ *  is room for it. */
+function scopeWidth(text: string): number {
+  if (scopeContext === undefined) {
+    scopeContext = document.createElement('canvas').getContext('2d');
+    if (scopeContext) scopeContext.font = `400 12px ${getComputedStyle(document.body).fontFamily}`;
+  }
+  return scopeContext ? scopeContext.measureText(text).width : text.length * 6.2;
 }
 
 /** The lines `text` breaks into between words at `width`, in the canvas's label type, and how wide the widest is. */
@@ -318,6 +330,7 @@ export function SelectionChip({
   box,
   frameWidth,
   view,
+  from = 0,
   name,
   icon,
   parent,
@@ -333,6 +346,7 @@ export function SelectionChip({
   more,
   onGrip,
   onWidth,
+  onLeast,
   onLostFocus,
   onDone,
   onMove,
@@ -344,6 +358,8 @@ export function SelectionChip({
   box: { left: number; top: number; width: number; height: number };
   frameWidth: number;
   view: { left: number; right: number } | null;
+  /** Where its stretch of the strip starts, from the frame's left: before it where the canvas lends it the pasteboard. */
+  from?: number;
   name: string;
   icon: React.ReactNode;
   parent: string | null;
@@ -361,6 +377,8 @@ export function SelectionChip({
   more: MenuTriggerProps;
   onGrip: (e: React.PointerEvent) => void;
   onWidth: (w: number) => void;
+  /** The least it takes in its most compact form (chipLeast), for the canvas to keep it that much of the strip. */
+  onLeast?: (w: number) => void;
   onLostFocus: () => void;
   onDone: () => void;
   onMove: (dir: -1 | 1) => void;
@@ -398,7 +416,9 @@ export function SelectionChip({
   }, [key]);
   /** Too narrow for everything (a phone frame, many actions), the selection's name is the last thing to give way.
    *  First Edit with AI and Edit text, which More actions also offers, step out and the labelled buttons keep only their
-   *  icon; if the name is still cut, the parent link goes too (Escape still selects the parent). */
+   *  icon; if the name is still cut, the parent link goes too (Escape still selects the parent); and if it is cut even
+   *  then, Move and Duplicate step out into More actions, which offers them too, so the name and the ways back to the
+   *  selection (Show, Inspect) keep the room. */
   const [compact, setCompact] = useState(0);
   useLayoutEffect(
     () => setCompact(0),
@@ -414,6 +434,7 @@ export function SelectionChip({
     const label = ref.current?.querySelector<HTMLElement>('.name .label');
     const link = ref.current?.querySelector<HTMLElement>('.name .of.link');
     if (compact < 2 && (cut(label) || (compact < 1 && cut(link?.querySelector<HTMLElement>('.ellipsis'), link)))) setCompact(compact + 1);
+    else if (compact === 2 && cut(label) && ref.current?.querySelector('[data-folds]')) setCompact(3);
     // Roving tab stop: exactly one button is in the Tab order, the last one used. A control that keeps focus while
     // the selection changes under it (Previous or Next item) keeps the Tab stop, wherever the chip's controls now are.
     const list = buttons();
@@ -438,7 +459,8 @@ export function SelectionChip({
   // Locked where it can't be unlocked from here (read-only, Content mode, a guest): said all the same.
   const lockedOnly = !lock && !!snapState && !!selectionLock(snapState, selection);
   const top = -CHIP_H - 6;
-  const left = chipLeft(box.left, w, frameWidth, view);
+  const left = chipLeft(box.left, w, frameWidth, view, from);
+  const room = chipRoom(frameWidth, view, from);
   const parentRef = selection?.instancePath.length
     ? {
         owner: selection.owner,
@@ -467,6 +489,37 @@ export function SelectionChip({
   const downWhy = group ? 'One of these is already last' : 'Already last';
   // Layers selected together: the chip names the one picked and counts the rest, which its moves and Duplicate act on too.
   const others = group ? group.indexes.length - 1 : 0;
+  // At the last compact step, the structural actions More actions also offers go there. Not for layers selected
+  // together, whose moves and Duplicate take the whole group, where More acts on the one named.
+  const folds = others === 0;
+  const folded = compact >= 3 && folds;
+  // How much of the page the selection takes, said beside its name: the layers selected with it, or every card's copy
+  // of the part. Neither gives way under pressure, since Move and Duplicate act on all of them; a part in every card
+  // says it in short ("all 3") once the chip steps down, the toolbar's label keeping the whole of it.
+  const repeatsShort = !item && repeats > 1 ? `all ${repeats}` : '';
+  const repeatsText = repeatsShort && (compact ? repeatsShort : `in all ${repeats} ${repeatsLabel}`);
+  const othersText = others > 0 ? `and ${others} more` : '';
+  // The room both keep in the chip's most compact form, with the name's gap between them.
+  const scopeLeast = [repeatsShort, othersText].filter(Boolean).reduce((sum, text, i) => sum + (i ? 6 : 0) + scopeWidth(text), 0);
+  const gripShown = !gripless && gripOffered(structure, snapState, selection, sib, canMove, group);
+  // What its most compact form keeps, said from what the chip offers and never from the room it has, so the room the
+  // canvas leaves it for that never changes it. The item's steps never shrink, so they are measured as drawn.
+  const reported = useRef(0);
+  useLayoutEffect(() => {
+    if (!onLeast) return;
+    const least = chipLeast({
+      grip: gripShown,
+      step: ref.current?.querySelector<HTMLElement>('.chip-step')?.offsetWidth ?? 0,
+      lock: !!lock || lockedOnly,
+      reveal: !!onReveal,
+      inspect: inspectorHidden,
+      moves: folds ? 0 : (canReorder ? 2 : 0) + (canEdit ? 1 : 0),
+      scope: scopeLeast
+    });
+    if (least === reported.current) return;
+    reported.current = least;
+    onLeast(least);
+  });
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const list = buttons();
@@ -512,12 +565,12 @@ export function SelectionChip({
     // Over a narrow frame (Phone at a small zoom) the hints give their room to what the edit is and to Done: Esc to
     // cancel is left to the chip's description and Done's ⌘↩ to its key shortcut, rather than squeezing "Editing
     // text" to a letter.
-    const hint = (view ? Math.min(frameWidth, view.right - view.left) : frameWidth) >= 300;
+    const hint = room >= 300;
     return (
       <div
         ref={ref}
         className="ov-chip strip editing"
-        style={{ left, top, maxWidth: view ? Math.min(frameWidth, view.right - view.left) : frameWidth }}
+        style={{ left, top, maxWidth: room }}
         // Whose toolbar it is, for focus handed to the selection's (lib/selection-focus).
         data-selection={key || undefined}
         role="toolbar"
@@ -542,7 +595,7 @@ export function SelectionChip({
     <div
       ref={ref}
       className="ov-chip strip"
-      style={{ left, top, maxWidth: view ? Math.min(frameWidth, view.right - view.left) : frameWidth }}
+      style={{ left, top, maxWidth: room }}
       data-selection={key || undefined}
       role="toolbar"
       // Which of a repeated part it acts on (one card, or every card) is part of what the toolbar is for.
@@ -551,7 +604,7 @@ export function SelectionChip({
       onFocus={trackFocus}
       onBlur={trackBlur}
     >
-      {!gripless && gripOffered(structure, snapState, selection, sib, canMove, group) && (
+      {gripShown && (
         // Pointer-only, so it is hidden from assistive tech: Move up and Move down are its equivalent. A drag moves one
         // element, so it is not offered while layers are selected together (the arrows move them all).
         <Tooltip label="Drag to move">
@@ -570,13 +623,10 @@ export function SelectionChip({
             </button>
           </Tooltip>
         )}
-        {/* The part in every card (picked in Layers): say so. One card picked on the page says which, beside it. */}
-        {!item && repeats > 1 && (
-          <span className="of">
-            in all {repeats} {repeatsLabel}
-          </span>
-        )}
-        {others > 0 && <span className="of">and {others} more</span>}
+        {/* The part in every card (picked in Layers), or the layers selected with it: say so. One card picked on the
+            page says which, beside it. */}
+        {repeatsText && <span className="of">{repeatsText}</span>}
+        {othersText && <span className="of">{othersText}</span>}
       </span>
       {item && (
         // The same part in the card before or after: the selection moves, the list never changes. Outside the name,
@@ -649,7 +699,8 @@ export function SelectionChip({
           </button>
         </Tooltip>
       )}
-      {/* Scrolled right out of view, the selection has no outline on the page: this brings it back. */}
+      {/* Scrolled out of view, cut short by the canvas's edge or hidden under the site's header, the selection shows too
+          little of itself to work on: this brings it back. */}
       {onReveal && (
         <Tooltip label={compact ? 'Show on the page' : undefined} state="Scrolls the page back to it">
           <button className={`chip-text${compact ? ' icon-only' : ''}`} aria-label="Show on the page" onClick={onReveal}>
@@ -674,8 +725,8 @@ export function SelectionChip({
           </button>
         </Tooltip>
       )}
-      {(canReorder || canEdit) && <span className="chip-sep" aria-hidden="true" />}
-      {canReorder && (
+      {(canReorder || canEdit) && !folded && <span className="chip-sep" aria-hidden="true" />}
+      {canReorder && !folded && (
         <>
           {([-1, 1] as const).map((dir) => {
             // Layers moved together shift as one block, which no single sibling's side says: they keep the list's words.
@@ -689,7 +740,13 @@ export function SelectionChip({
                 shortcut={dir < 0 ? 'moveUp' : 'moveDown'}
                 state={ok ? undefined : dir < 0 ? upWhy : downWhy}
               >
-                <button className="icon-btn" aria-label={label} aria-disabled={!ok || undefined} onClick={guard(ok, () => onMove(dir))}>
+                <button
+                  className="icon-btn"
+                  aria-label={label}
+                  aria-disabled={!ok || undefined}
+                  data-folds={folds || undefined}
+                  onClick={guard(ok, () => onMove(dir))}
+                >
                   <Arrow />
                 </button>
               </Tooltip>
@@ -697,11 +754,12 @@ export function SelectionChip({
           })}
         </>
       )}
-      {canEdit && (
+      {canEdit && !folded && (
         <Tooltip label={others > 0 ? `Duplicate all ${others + 1}` : 'Duplicate'} shortcut="duplicate">
           <button
             className="icon-btn"
             aria-label={others > 0 ? `Duplicate all ${others + 1}` : 'Duplicate'}
+            data-folds={folds || undefined}
             onClick={() => void duplicateLayers()}
           >
             <Copy />

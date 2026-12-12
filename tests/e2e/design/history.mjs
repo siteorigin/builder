@@ -229,9 +229,9 @@ await shot('changes-latest', '.history-step');
 await show((s) => ({ ...s, history: longHistory(s, 36, 3) }));
 await shot('changes-populated', '.history-step');
 await shot('context', '.history-step', { full: true, themes: ['light'] });
-// The current change has the longest name: the name gives way, when it was and what follows it stay.
+// The current change has the longest name: its row's name gives way, the Current badge ahead of it and when it was stay.
 await show((s) => ({ ...s, history: longHistory(s, 23, 0) }));
-await shot('changes-now-long', '.history-now', { themes: ['light'] });
+await shot('changes-now-long', '.history-step[aria-current="step"]', { themes: ['light'] });
 await show((s) => ({ ...s, history: longHistory(s, 36, 3) }));
 // The pointer on an older row: what choosing it would do.
 const row = history.locator('.history-step').nth(7);

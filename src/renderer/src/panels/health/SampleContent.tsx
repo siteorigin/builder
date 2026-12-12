@@ -11,7 +11,7 @@ import { openEditorDestination } from '../../lib/open-destination';
 import { sampleInventory, type SampleArea, type SampleItem } from '../../lib/sample-review';
 import { diagnosticHandoff } from '@shared/seoHandoff';
 import { AiHandoffButton } from '../../components/AiHandoff';
-import { DisclosureMark } from '../../components/ui';
+import { DisclosureMark, ignoreHeldKey } from '../../components/ui';
 import { plural } from './status';
 import { reachable, reachableTarget, showElement, HealthRow, offeredFix } from './parts';
 
@@ -98,6 +98,20 @@ export function SampleContent({
     setState({ sampleReview: { ...now, ...next } });
   };
   const listRef = useRef<HTMLUListElement>(null);
+  // An open place's row stays stuck over the top of the scroller while its items scroll under it. Its height, a wrapped
+  // name included, is written on the place, so an item Tab reaches stops below the row rather than behind it
+  // (Health.css, .sample-area-body).
+  const headSizes = useMemo(
+    () =>
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver((entries) => {
+            for (const e of entries)
+              e.target.parentElement?.style.setProperty('--sample-head-h', `${Math.ceil((e.target as HTMLElement).offsetHeight)}px`);
+          }),
+    []
+  );
+  useEffect(() => () => headSizes?.disconnect(), [headSizes]);
   // How many places are listed, and how many items each open place lists (#5315), for this opening of the dialog.
   const [placesShown, setPlacesShown] = useState(SAMPLES_AT_ONCE);
   const [itemsShown, setItemsShown] = useState<Record<string, number>>({});
@@ -251,7 +265,7 @@ export function SampleContent({
               />
             )}
             {keeps && (
-              <button className="btn btn-sm btn-ghost sample-keep" onClick={() => keepOne(item, area, index)}>
+              <button className="btn btn-sm btn-ghost sample-keep" onClick={() => keepOne(item, area, index)} {...ignoreHeldKey}>
                 Keep as is
               </button>
             )}
@@ -277,7 +291,12 @@ export function SampleContent({
           Sample content <span className="health-count">{total}</span>
         </h3>
         {keeps && total > 1 && (
-          <button className="btn btn-sm btn-ghost" aria-label={`Keep all ${plural(total, 'sample item')} as they are`} onClick={keepAll}>
+          <button
+            className="btn btn-sm btn-ghost"
+            aria-label={`Keep all ${plural(total, 'sample item')} as they are`}
+            onClick={keepAll}
+            {...ignoreHeldKey}
+          >
             Keep all
           </button>
         )}
@@ -303,7 +322,7 @@ export function SampleContent({
           let index = 0;
           return (
             <li key={a.key} className="health-place sample-area" data-area={a.key}>
-              <div className="sample-area-head">
+              <div className="sample-area-head" ref={(el) => void (el && headSizes?.observe(el))}>
                 <h4>
                   <button
                     type="button"
@@ -328,6 +347,7 @@ export function SampleContent({
                         : `Keep these ${plural(a.count, 'sample item')} ${AREA_PHRASE[a.kind](a.name)}`
                     }
                     onClick={() => keepArea(a)}
+                    {...ignoreHeldKey}
                   >
                     {a.count === 1 ? 'Keep it' : 'Keep these'}
                   </button>

@@ -12,7 +12,7 @@ import {
   CircleAlert,
   UserPen
 } from 'lucide-react';
-import type { ProjectState, InstanceNode, GraphNode, ElementRef, PropSchema } from '@shared/types';
+import type { ProjectState, InstanceNode, GraphNode, ElementRef, PropSchema, ComponentDefinition } from '@shared/types';
 import { followNote, TAGLINE_PROP } from '@shared/site-name';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { displayName } from '@engine/tree';
@@ -23,7 +23,7 @@ import { SiteDetailsNote } from '../../components/LinkedText';
 import { SITE_DETAILS_CONTROLS } from '../../lib/site-settings';
 import { Section as PanelSection } from '../../components/ui';
 import { contentMode } from '../../lib/content-mode';
-import { isHeadingLevel } from '../../lib/component-contract';
+import { isHeadingLevel, isMotionProp } from '../../lib/component-contract';
 import { announce } from './reveal';
 import { holderName, type LockHolder } from '@shared/live/element-locks';
 import { displacedFocus, takeOverElement } from '../../lib/element-lock';
@@ -329,6 +329,13 @@ export function Problem({ children, onGo, go = 'Go to field' }: { children: Reac
   );
 }
 
+/**
+ * What a code component's part shows for a style with no value set and none under it: a theme's component takes the
+ * theme's look, and one of the project's own its own code's, which is said by its name.
+ */
+export const codeDefault = (def: Pick<ComponentDefinition, 'owner' | 'name' | 'provenance'>): string =>
+  def.owner === 'theme' || def.provenance?.pack ? 'Theme default' : `${def.name} default`;
+
 export function CodeImportantNote({ name, props }: { name: string; props: string[] }) {
   if (!props.length) return null;
   return (
@@ -343,13 +350,15 @@ export function CodeImportantNote({ name, props }: { name: string; props: string
  * Content's fields, in the order given, as groupFields takes them. A heading level moved after the content
  * (`levelsLast`, placementOrder) leaves the group it was declared in, rather than drawing a second group of that name around itself. A leading group named
  * "Text" holds the section's own opening words: under Content they are the section's first fields, as they are in a
- * section that declares no groups, not a second heading that adds nothing.
+ * section that declares no groups, not a second heading that adds nothing. A motion setting (isMotionProp), which the
+ * caller puts last (motionLast), joins a Motion group there, whatever group it was declared in.
  */
 export function contentEntries(properties: Record<string, PropSchema>, keys: string[], levelsLast = false) {
   const lead = keys.length ? properties[keys[0]].group : undefined;
   let leading = lead?.trim().toLowerCase() === 'text';
   return keys.map((key) => {
     const schema = properties[key];
+    if (isMotionProp(key, schema)) return { key, schema: { ...schema, group: 'Motion' }, data: null };
     const inLead = leading && schema.group === lead;
     if (!inLead) leading = false;
     return {

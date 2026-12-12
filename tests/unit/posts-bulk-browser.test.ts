@@ -289,7 +289,7 @@ describe.skipIf(!browserInstalled)('picking several posts and changing them toge
     await ask.getByText(`added now, it is included ${inNext}.`, { exact: false }).waitFor();
     await ask.getByRole('button', { name: 'Add them now' }).click();
     await expect.poll(() => so('notices')).toEqual([{ text: `Added 3 posts to the next publish: ${added}.`, action: 'Undo' }]);
-    await page.getByRole('radio', { name: /Published/ }).click();
+    await page.getByRole('radio', { name: /Ready/ }).click();
     await page.getByTestId('collection-options-posts').click();
     await page.getByRole('menuitem', { name: /Select all \d+ shown/ }).click();
     await action('Move to drafts');

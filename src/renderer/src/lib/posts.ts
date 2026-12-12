@@ -44,13 +44,15 @@ export const POST_SORTS: Array<{ id: PostSort; label: string }> = [
 ];
 
 /**
- * Which posts the list shows by whether they are on the website: published, scheduled for a time still ahead (out of
- * drafts, #5504), or drafts.
+ * Which posts the list shows by where the author has put them: ready for the website (out of drafts with no time
+ * ahead), scheduled for a time still ahead (out of drafts, #5504), or drafts. The filter is editorial, so its word for
+ * the first is Ready, not Published: a ready post may still be waiting for the next site publish, which only postLive
+ * can say.
  */
 export type PostStatus = 'all' | 'published' | 'scheduled' | 'drafts';
 export const POST_STATUSES: Array<{ id: PostStatus; label: string }> = [
   { id: 'all', label: 'All' },
-  { id: 'published', label: 'Published' },
+  { id: 'published', label: 'Ready' },
   { id: 'scheduled', label: 'Scheduled' },
   { id: 'drafts', label: 'Drafts' }
 ];
@@ -99,6 +101,15 @@ export function formatScheduledTime(publishAt: string | undefined, language: str
   } catch {
     return new Intl.DateTimeFormat('en', opts).format(ms);
   }
+}
+
+/**
+ * A scheduled entry's time (#5504) as it is named where what happens then is said: the website leaves it out until
+ * then, and the first publish after that includes it, as the writer says. "its scheduled time" for a stored time that
+ * names no moment.
+ */
+export function scheduledMoment(publishAt: string | undefined, language: string | undefined): string {
+  return formatScheduledTime(publishAt, language) || 'its scheduled time';
 }
 
 /** A scheduled entry whose time has come but which the site published to last doesn't have yet (#5504, dueEntries). */
@@ -783,6 +794,17 @@ export function postLive(
   return running && host && (at === 'queued' || at === 'waiting' || at === 'unknown') ? 'publishing' : at;
 }
 
+/**
+ * Whether the website has been delivered before, by the same record postLive reads. Until then every ready post waits
+ * for the first publish, so a list that marked each one In next publish would mark every row alike and tell none apart.
+ */
+export function siteDelivered(status: Parameters<typeof postLive>[2], unexported: Parameters<typeof postLive>[3]): boolean {
+  const host = status?.hostTarget;
+  if (host) return host.state !== 'never';
+  if (status?.by === 'git') return status.state !== 'never';
+  return unexported !== undefined;
+}
+
 /** What the post bar's status says of a post, in a word or two. */
 export const POST_LIVE_WORDS: Record<PostLive, string> = {
   draft: 'Draft',
@@ -797,6 +819,30 @@ export const POST_LIVE_WORDS: Record<PostLive, string> = {
   published: 'Published',
   unknown: 'Not confirmed'
 };
+
+/**
+ * What a post is, in the one word a heading names it by ("Ready post", "Scheduled post"), from where it stands against
+ * the website: Published only once the website has it, so a heading never contradicts the post bar's badge. Ready is
+ * the list filter's word for a post out of drafts that the website doesn't have yet.
+ */
+export function postStandingWord(at: PostLive): 'Draft' | 'Scheduled' | 'Ready' | 'Published' {
+  if (at === 'scheduled') return 'Scheduled';
+  if (at === 'draft' || at === 'draft-unknown' || at === 'still-live' || at === 'removing') return 'Draft';
+  if (at === 'queued' || at === 'publishing' || at === 'unknown') return 'Ready';
+  return 'Published';
+}
+
+/**
+ * Why a post out of drafts is the host's to change in a live session (#4323), worded by where it stands: "is published"
+ * only once the website has it, so a guest is never told a post waiting for the next publish is live. `past` words it
+ * as what happened while the guest was writing.
+ */
+export function hostOwnsWhy(at: PostLive, past = false): string {
+  const word = postStandingWord(at);
+  if (word === 'Published') return past ? 'was published' : 'is published';
+  if (word === 'Scheduled') return past ? 'was scheduled' : 'is scheduled';
+  return past ? 'was taken out of drafts' : 'is out of drafts';
+}
 
 /**
  * What hovering the status says, and the rest of its accessible name: what it means and what makes it live. `when` is

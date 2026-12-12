@@ -490,6 +490,31 @@ export function countLayers(
 /** The row's parent row (its layer's row, for a part or a slot too), or null at the top of its section. */
 export const parentKeyOf = (r: LayerRowItem): string | null => r.anc[r.anc.length - 1] ?? null;
 
+/** A row's element ID, from its key (which holds colons and IDs of any shape): what an open layer's group of rows names
+ *  for assistive tech (see ownedRows). */
+export const rowDomId = (key: string) => `layer-row-${key.replace(/[^A-Za-z0-9-]/g, (c) => `_${c.codePointAt(0)!.toString(16)}_`)}`;
+
+/**
+ * The tree items each open layer holds, by its key: its parts, slots and layers, the set its rows are numbered in. The
+ * rows are drawn as siblings (and only those near the view at all), so the layer owns a group of them by ID instead
+ * (APG tree view). A sub-label is no tree item, and a row whose layer is not listed (a find leaves it out) stays where
+ * it is.
+ */
+export function ownedRows(lists: Iterable<readonly LayerRowItem[]>): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const rows of lists) {
+    const items = new Set(rows.filter(isItem).map((r) => r.key));
+    for (const r of rows) {
+      const parent = parentKeyOf(r);
+      if (!isItem(r) || !parent || !items.has(parent)) continue;
+      const list = out.get(parent);
+      if (list) list.push(r.key);
+      else out.set(parent, [r.key]);
+    }
+  }
+  return out;
+}
+
 /** Every key a closing branch hides: the rows after it that are deeper than it. */
 export function insideKeys(rows: readonly LayerRowItem[], key: string): string[] {
   const at = rows.findIndex((r) => r.key === key);

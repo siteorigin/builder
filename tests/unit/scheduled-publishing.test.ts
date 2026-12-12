@@ -291,9 +291,9 @@ describe('the Posts workspace', () => {
     const posts = s.collections.posts;
     const status = { key: 'status', kind: 'status', label: 'Status' } as never;
     expect(cellText(s, posts, posts.entries.en_kiln, status)).toBe('Scheduled');
-    expect(cellText(s, posts, posts.entries.en_spring, status)).toBe('Published');
+    expect(cellText(s, posts, posts.entries.en_spring, status)).toBe('Ready');
     vi.setSystemTime(AFTER);
-    expect(cellText(s, posts, posts.entries.en_kiln, status)).toBe('Published');
+    expect(cellText(s, posts, posts.entries.en_kiln, status)).toBe('Ready');
   });
 
   it('adds scheduled drafts to the next publish without asking about their dates, and counts them', () => {

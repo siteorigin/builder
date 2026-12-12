@@ -40,7 +40,7 @@ const HERO = '.welcome-hero';
 const CARD = '.welcome-hero .welcome-design';
 const MORE = '.welcome-hero .welcome-designs-more';
 // Before the in-place way to more designs, the hero's own Browse all themes was the way to every design.
-const TO_MORE = `${MORE}, .welcome-hero .hero-copy > .btn-primary`;
+const TO_MORE = `${MORE}, .welcome-hero .hero-copy > .btn`;
 const written = [];
 const COVERS = process.env.DESIGN_COVERS
   ? readdirSync(process.env.DESIGN_COVERS)

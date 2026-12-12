@@ -13,6 +13,7 @@ interface EditorState {
   styleScope: StyleScope;
   pageId: string | null;
   selection: ElementRef | null;
+  showSelection: number;
 }
 const load = (path: string) => import(/* @vite-ignore */ path);
 const { getState, setState, previewSize, scopeAtWidth } = (await load('../../src/renderer/src/store')) as {
@@ -104,6 +105,22 @@ describe('a preview size chosen as a size', () => {
     previewSize('phone');
     setState({ mode: 'edit' });
     expect(getState()).toMatchObject({ viewport: 390, styleScope: 'phone' });
+  });
+});
+
+describe('the selection at a size chosen', () => {
+  it('is shown again when a size chosen in Edit reflows the page, never in Preview or at the width already shown', () => {
+    const before = getState().showSelection;
+    previewSize('phone');
+    expect(getState().showSelection).toBe(before + 1);
+    previewSize('phone');
+    expect(getState().showSelection).toBe(before + 1);
+    setState({ mode: 'preview' });
+    previewSize('tablet');
+    expect(getState().showSelection).toBe(before + 1);
+    setState({ mode: 'edit', selection: null });
+    previewSize('desktop');
+    expect(getState().showSelection).toBe(before + 1);
   });
 });
 

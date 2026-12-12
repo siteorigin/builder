@@ -18,7 +18,8 @@ import {
   retryableId,
   standingNote,
   storedLocations,
-  undoableId
+  undoableId,
+  undoDropped
 } from '../../src/renderer/src/lib/result';
 import { canCarryOn, runStanding, summaryNow, turnState, type TurnHistory } from '@shared/turns';
 
@@ -736,6 +737,21 @@ describe('where an AI turn stands, read from History (issue 276)', () => {
     // An earlier turn is never continued, so it gets no word on continuing.
     expect(standingNote(partial, steps([{ runId: 'r1', applied: false }]), false)).toBeUndefined();
     expect(standingNote(partial, steps([]), false)).toBe('History no longer shows whether these changes are in the site.');
+  });
+
+  it('knows a finished edit lost its undo only once History noted letting its step go, never while it is unread', () => {
+    const done = turn('a1', 'r1');
+    // History aged its step out with the change still in the site, all of it or some.
+    expect(undoDropped(done, steps([], { r1: 'applied' }))).toBe(true);
+    expect(undoDropped(done, steps([], { r1: 'partly' }))).toBe(true);
+    // Still held, undone when let go (the card says Undone), or simply not known: nothing is said.
+    expect(undoDropped(done, steps([{ runId: 'r1', applied: true }], { r1: 'applied' }))).toBe(false);
+    expect(undoDropped(done, steps([], { r1: 'undone' }))).toBe(false);
+    expect(undoDropped(done, steps([]))).toBe(false);
+    expect(undoDropped(done, null)).toBe(false);
+    expect(undoDropped(done, undefined)).toBe(false);
+    // A turn that never offered an undo never lost one.
+    expect(undoDropped(turn('a2', 'r2', { canUndo: false }), steps([], { r2: 'applied' }))).toBe(false);
   });
 
   it('drops the app saying an unfinished turn’s changes are kept once that no longer holds, keeping what the assistant said', () => {

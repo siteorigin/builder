@@ -18,8 +18,8 @@ const label = (words: string) => `<span class="reply-icon" aria-hidden="true"><s
 const toggle = `<button class="reply-toggle" aria-expanded="false">${label('<span class="reply-outcome-label">Answered, site unchanged</span>, 10 steps')}<svg class="caret" aria-hidden="true"></svg></button>`;
 const outcome = `<span class="reply-outcome">${label('No changes made')}</span>`;
 const usage = (text: string) => `<span class="result-usage">${text}</span>`;
-// CopyText, compact: a 24px glyph button and its status line for screen readers.
-const copy = `<button type="button" class="btn btn-sm btn-ghost copy-text compact reply-copy" aria-label="Copy reply"><svg aria-hidden="true"></svg></button><span class="sr-only" role="status"></span>`;
+// CopyText, compact: a 24px glyph button and its status line for screen readers, in the row's end group with Fork.
+const copy = `<span class="turn-foot-end"><button type="button" class="btn btn-sm btn-ghost copy-text compact reply-copy" aria-label="Copy reply"><svg aria-hidden="true"></svg></button><span class="sr-only" role="status"></span></span>`;
 const TOKENS = '25,142 tokens, 11,434 from cache';
 // Wider than any footer row at the narrowest width, so only its own wrapping keeps it inside the panel.
 const HUGE = '1,234,567,890 tokens, 1,234,567,890 from cache';
@@ -66,9 +66,9 @@ describe.skipIf(!browserInstalled)('reply footer with Developer mode tokens, in 
           const style = getComputedStyle(panel);
           const right = panel.getBoundingClientRect().right - parseFloat(style.paddingRight) + 0.5;
           const overflows = [];
-          // Inside the panel's content box; Copy alone reaches 2px past it, into the gutter, by its own -4px margin.
+          // Inside the panel's content box; Copy's group alone reaches 2px past it, into the gutter, by its own -4px margin.
           for (const el of document.querySelectorAll('.reply-foot > :not(.sr-only)'))
-            if (el.getBoundingClientRect().right > right + (el.matches('.copy-text') ? 2 : 0)) overflows.push(el.closest('.reply-foot').id + ' ' + el.className);
+            if (el.getBoundingClientRect().right > right + (el.matches('.turn-foot-end') ? 2 : 0)) overflows.push(el.closest('.reply-foot').id + ' ' + el.className);
           // Lines of visible words: the distinct tops of their text nodes' boxes, leaving icons and hidden text out.
           const lines = (root) => {
             const tops = new Set();

@@ -22,9 +22,14 @@ import { isImeComposing } from '../../lib/ime';
 
 const EDGE = 8;
 const GAP = 6;
-/** The ring's radius and stroke, in its 16-unit box. */
+/**
+ * The ring's radius and strokes, in its 16-unit box. The whole ring is the button's identifying graphic, so its track
+ * holds the 3:1 control edge even at low usage, hovered too; the used share is set apart by a heavier stroke as well as
+ * its ink.
+ */
 const R = 6;
-const STROKE = 2;
+const TRACK = 1.5;
+const STROKE = 2.5;
 const CIRCUMFERENCE = 2 * Math.PI * R;
 
 export interface ContextMeterProps {
@@ -71,7 +76,7 @@ export function ContextMeter(props: ContextMeterProps) {
           onClick={() => setOpen((o) => !o)}
         >
           <svg viewBox="0 0 16 16" aria-hidden="true" className="context-ring">
-            <circle className="context-ring-track" cx="8" cy="8" r={R} strokeWidth={STROKE} fill="none" />
+            <circle className="context-ring-track" cx="8" cy="8" r={R} strokeWidth={TRACK} fill="none" />
             <circle
               className="context-ring-fill"
               cx="8"

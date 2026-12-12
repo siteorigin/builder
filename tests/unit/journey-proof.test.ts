@@ -56,7 +56,7 @@ const ALLOW = 'Yes, allow changes across the whole site';
 const JOURNEY: Step[] = [
   look('ui.snapshot', {}),
   click('button', 'New project'),
-  input('ui.fill', { target: { ref: 'e2' }, text: EXPECT.oldName }, 'textbox', 'Project name'),
+  input('ui.fill', { target: { ref: 'e2' }, text: EXPECT.oldName }, 'textbox', 'Site name'),
   click('button', 'Create project'),
   look('wait.for', { condition: 'preview.ready', path: '/' }, { condition: 'preview.ready', met: true }),
   input('ui.fill', { target: { ref: 'e3' }, text: EXPECT.edit }, 'textbox', 'Heading'),
@@ -128,8 +128,8 @@ describe('proveJourney (issue #498)', () => {
     expect(missing(record(JOURNEY, { complete: false }))).toContain('fresh');
   });
 
-  it('takes Enter in Project name for Create, and a key on the Ask item for a click', () => {
-    const keyed = replace((s) => named(s, /^Create project$/), press('Enter', 'textbox', 'Project name')).map((s) =>
+  it('takes Enter in Site name for Create, and a key on the Ask item for a click', () => {
+    const keyed = replace((s) => named(s, /^Create project$/), press('Enter', 'textbox', 'Site name')).map((s) =>
       named(s, /^Ask/) ? press('Enter', 'menuitemradio', 'Ask, a read-only question') : s
     );
     expect(missing(record(keyed))).toEqual([]);

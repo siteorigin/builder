@@ -616,7 +616,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
     ) : (
       (why?.node ?? own)
     );
-    const spoken = [r.draft ? 'draft' : r.scheduled ? 'scheduled' : 'published', when && `${when.label.toLowerCase()}${when.text}`]
+    const spoken = [r.draft ? 'draft' : r.scheduled ? 'scheduled' : 'ready', when && `${when.label.toLowerCase()}${when.text}`]
       .filter(Boolean)
       .join(', ');
     return (
@@ -672,7 +672,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
           {second && <span className={`entry-list-sub${why && !inOwn ? ' found' : ''}`}>{second}</span>}
           {!second && r.route && <span className="entry-list-sub route">{r.route}</span>}
         </span>
-        {/* Draft is marked, published is not (as the sidebar has it); the row's name says both. Each sits in a
+        {/* Draft is marked, Ready is not (as the sidebar has it); the row's name says both. Each sits in a
             column of its own, shared by every row, so drafts and dates read down the list. */}
         {(hasStatus || datedRows) && (
           <span className="entry-list-meta">
@@ -682,7 +682,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
                   // Out of drafts, but left out of the website until its time (#5504).
                   <span className="badge">Scheduled</span>
                 ) : (
-                  <span className={`badge amber${r.draft ? '' : ' held'}`} aria-hidden={r.draft ? undefined : true}>
+                  <span className={`badge${r.draft ? '' : ' held'}`} aria-hidden={r.draft ? undefined : true}>
                     Draft
                   </span>
                 )}
@@ -838,6 +838,8 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
                   aria-controls={view.rows.length ? `${uid}-list` : undefined}
                   value={query}
                   spellCheck={false}
+                  // Emptied, its Escape steps back or leaves Content (Editor's key handler).
+                  data-escape-exits
                   onChange={(e) => setQuery(e.target.value)}
                   onKeyDown={onFindKey}
                 />

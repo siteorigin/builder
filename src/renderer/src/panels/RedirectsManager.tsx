@@ -2,7 +2,8 @@ import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
 import { flushSync } from 'react-dom';
 import type { ProjectState, SiteRedirect } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { isDraftEntry, siteEntries, type SiteEntry } from '@shared/collections';
+import { isDraftEntry, isScheduledEntry, siteEntries, type SiteEntry } from '@shared/collections';
+import { scheduledMoment } from '../lib/posts';
 import {
   loopText,
   redirectRecords,
@@ -17,7 +18,7 @@ import { RSS_HREF } from '@shared/rss-files';
 import { isDraftPage } from '@engine/published-state';
 import { runsOnNode } from '@shared/deploy-target';
 import { ArrowRight, CircleAlert, Search, TriangleAlert, X } from 'lucide-react';
-import { Field, Segmented } from '../components/ui';
+import { Field, Segmented, useLockedFields } from '../components/ui';
 import { WindowedRows, type WindowedRowsApi } from '../components/WindowedRows';
 import { RedirectAddressTest, RedirectImportDialog } from './RedirectTools';
 import { claimRefusals, commitOps, toast, undoAction } from '../store';
@@ -67,17 +68,24 @@ function destination(
   entries: ReadonlyMap<string, SiteEntry>,
   r: SiteRedirect,
   live: LiveRedirect | undefined
-): { title?: string; path?: string; gone?: string; draft: boolean } {
+): { title?: string; path?: string; gone?: string; draft: boolean; scheduled?: string } {
   const draft = !!live && (live.page ? isDraftPage(state, live.page) : live.entry ? isDraftEntry(live.entry.entry) : false);
+  // A scheduled entry (#5504) is left out as a draft is, until the first publish after its time: said as such, by when.
+  const at =
+    draft && live?.entry && isScheduledEntry(live.entry.entry)
+      ? scheduledMoment(live.entry.entry.publishAt, state.site.language)
+      : undefined;
   if (r.pageId !== undefined) {
     const page = Object.hasOwn(state.pages, r.pageId) ? state.pages[r.pageId] : undefined;
     return page ? { title: page.title, path: page.route, draft } : { gone: 'A page that no longer exists', draft: false };
   }
   if (r.entryId !== undefined) {
     const entry = entries.get(r.entryId);
-    return entry ? { title: entry.entry.title, path: entry.route, draft } : { gone: 'An entry that no longer exists', draft: false };
+    return entry
+      ? { title: entry.entry.title, path: entry.route, draft, ...(at !== undefined ? { scheduled: at } : {}) }
+      : { gone: 'An entry that no longer exists', draft: false };
   }
-  return { path: r.to ?? '', draft };
+  return { path: r.to ?? '', draft, ...(at !== undefined ? { scheduled: at } : {}) };
 }
 
 /** An address as a sentence names it: in the addresses' type, after the title of the page or entry there, if one is. */
@@ -205,6 +213,9 @@ export function RedirectsFields({
 }) {
   const uid = useId();
   const root = useRef<HTMLDivElement>(null);
+  // Read-only (a project open to read only): redirects are found, read and tested, never imported, added, edited or
+  // removed.
+  const locked = useLockedFields();
   const [draft, setDraft] = useState<Draft | null>(null);
   // What is wrong with the form, at each field it is about: every one a save finds, not one at a time.
   const [error, setError] = useState<Errors>({});
@@ -657,8 +668,10 @@ export function RedirectsFields({
           : `The site has nothing at ${leftOutKey} yet, so the website will leave this redirect out until something is there.`
       );
   }, [leftOutKey]);
-  // A draft says so first, so a narrow picker that clips the label never hides it.
-  const label = (title: string, route: string, draftOnly: boolean) => `${draftOnly ? 'Draft: ' : ''}${title} (${route})`;
+  // A draft, or a scheduled entry (#5504), says so first, so a narrow picker that clips the label never hides it.
+  const label = (title: string, route: string, draftOnly: boolean, scheduled = false) =>
+    `${scheduled ? 'Scheduled: ' : draftOnly ? 'Draft: ' : ''}${title} (${route})`;
+  const chosenEntry = draft?.kind === 'post' ? posts.find((p) => p.entry.id === draft.entryId) : undefined;
   const form = draft && (
     <form
       className={`so-redirect-form${draft.from === null ? ' is-new' : ''}`}
@@ -772,9 +785,11 @@ export function RedirectsFields({
           info="It follows the entry wherever it moves."
           error={error.target}
           hint={
-            posts.some((p) => p.entry.id === draft.entryId && isDraftEntry(p.entry))
-              ? 'A draft: the website leaves this redirect out until the entry is published.'
-              : undefined
+            chosenEntry && isScheduledEntry(chosenEntry.entry)
+              ? `Scheduled: the website leaves this redirect out until the first publish after ${scheduledMoment(chosenEntry.entry.publishAt, state.site.language)}.`
+              : chosenEntry && isDraftEntry(chosenEntry.entry)
+                ? 'A draft: the website leaves this redirect out until the entry is published.'
+                : undefined
           }
         >
           <select
@@ -793,14 +808,14 @@ export function RedirectsFields({
                   <optgroup key={id} label={name}>
                     {list.map((p) => (
                       <option key={p.entry.id} value={p.entry.id}>
-                        {label(p.entry.title, p.route, isDraftEntry(p.entry))}
+                        {label(p.entry.title, p.route, isDraftEntry(p.entry), isScheduledEntry(p.entry))}
                       </option>
                     ))}
                   </optgroup>
                 ))
               : posts.map((p) => (
                   <option key={p.entry.id} value={p.entry.id}>
-                    {label(p.entry.title, p.route, isDraftEntry(p.entry))}
+                    {label(p.entry.title, p.route, isDraftEntry(p.entry), isScheduledEntry(p.entry))}
                   </option>
                 ))}
           </select>
@@ -1011,11 +1026,13 @@ export function RedirectsFields({
           {/* Whether it ships leads: an author scanning for what is held back never reads past who added it. */}
           {(where.draft || waiting.has(r.from)) && (
             <div className="so-redirect-meta so-redirect-held">
-              {where.draft
-                ? 'Not exported while the page it leads to is a draft'
-                : redirectTargetKey(waiting.get(r.from)!) === RSS_HREF
-                  ? 'Not exported until the website has its feed (a public URL and a published post in its feed)'
-                  : `Not exported until a post is published in ${waiting.get(r.from)}`}
+              {where.scheduled
+                ? `Not exported until the first publish after ${where.scheduled}, the time the entry it leads to is scheduled for`
+                : where.draft
+                  ? 'Not exported while the page it leads to is a draft'
+                  : redirectTargetKey(waiting.get(r.from)!) === RSS_HREF
+                    ? 'Not exported until the website has its feed (a public URL and a published post in its feed)'
+                    : `Not exported until a post is published in ${waiting.get(r.from)}`}
             </div>
           )}
           <div className="so-redirect-meta">
@@ -1034,6 +1051,7 @@ export function RedirectsFields({
               type="button"
               className="btn btn-sm so-redirect-edit"
               aria-label={`Edit the redirect from ${r.from}`}
+              disabled={locked}
               onClick={() => open(r)}
             >
               Edit
@@ -1042,6 +1060,7 @@ export function RedirectsFields({
               type="button"
               className="btn btn-sm btn-ghost"
               aria-label={`Remove the redirect from ${r.from}`}
+              disabled={locked}
               onClick={() => void remove(r.from)}
             >
               Remove
@@ -1067,7 +1086,7 @@ export function RedirectsFields({
                 r,
                 d,
                 kind ? resolvedProblems.get(`${kind}:${r.from}`) : undefined,
-                isEditing
+                isEditing || locked
                   ? undefined
                   : (to, temporary) => (
                       <button
@@ -1127,11 +1146,11 @@ export function RedirectsFields({
             >
               Test an address
             </button>
-            <button type="button" id="site-redirects-import" className="btn btn-sm" onClick={() => setImporting(true)}>
+            <button type="button" id="site-redirects-import" className="btn btn-sm" disabled={locked} onClick={() => setImporting(true)}>
               Import redirects
             </button>
             {draft?.from !== null && (
-              <button type="button" id="site-redirects-add" className="btn btn-sm" onClick={() => open(null)}>
+              <button type="button" id="site-redirects-add" className="btn btn-sm" disabled={locked} onClick={() => open(null)}>
                 {/* A new redirect left half typed (another form opened) is picked up where it was. */}
                 {kept.current.has(NEW) ? 'Resume new redirect' : 'Add redirect'}
               </button>

@@ -786,17 +786,30 @@ describe('Before you publish, folded to one line (#4050)', () => {
     });
   });
 
-  it('names the sample content the pages still show, beside what else visitors would meet, without a warning’s weight', () => {
-    // The bakery's case: one form not sending and 99 sample items, with a search suggestion behind the fold.
+  it('names the sample content the pages still show, after what else visitors would meet, without a warning’s weight', () => {
+    // The bakery's case: one form not sending and 99 sample items, with a search suggestion behind the fold. What
+    // visitors would meet leads; the sample content is said on the quieter line.
     const bakery = publishChecksText({ ...none, forms: 1, samples: 99, seo: 1 });
-    expect(bakery.lead).toBe('1 form visitors can’t send yet and 99 sample items to replace or keep.');
+    expect(bakery.lead).toBe('1 form visitors can’t send yet.');
+    expect(bakery.sample).toBe('99 sample items to replace or keep.');
     expect(bakery.also).toEqual(['1 search suggestion']);
+    expect(bakery.text).toBe('1 form visitors can’t send yet. 99 sample items to replace or keep. Also 1 search suggestion.');
     expect(bakery.advisory).toBe(true);
     expect(bakery.kinds).toBe(3);
-    expect(publishChecksText({ ...none, warnings: 3, samples: 99 }).lead).toBe('3 warnings and 99 sample items to replace or keep.');
+    expect(publishChecksText({ ...none, warnings: 3, samples: 99 })).toMatchObject({
+      lead: '3 warnings.',
+      sample: '99 sample items to replace or keep.'
+    });
+    // The starter's contact details lead with what they mean for visitors, and 104 sample items never outweigh them.
+    expect(publishChecksText({ ...none, sampleContacts: 3, samples: 104 })).toMatchObject({
+      lead: 'Visitors using 3 starter contact details won’t reach you.',
+      sample: '104 sample items to replace or keep.'
+    });
+    expect(publishChecksText({ ...none, sampleContacts: 1 }).lead).toBe('Visitors using 1 starter contact detail won’t reach you.');
     // Sample content alone leads, before the search suggestions, and is not a warning.
     const samples = publishChecksText({ ...none, samples: 99, seo: 4, other: 2 });
     expect(samples.lead).toBe('99 sample items to replace or keep.');
+    expect(samples.sample).toBe('');
     expect(samples.also).toEqual(['4 search suggestions', '2 notes']);
     expect(samples.advisory).toBe(false);
     expect(samples.kinds).toBe(3);
@@ -810,7 +823,41 @@ describe('Before you publish, folded to one line (#4050)', () => {
     expect(quiet.also).toEqual(['7 notes']);
     expect(quiet.advisory).toBe(false);
     expect(publishChecksText({ ...none, other: 2 })).toMatchObject({ lead: '2 notes.', kinds: 1, advisory: false });
-    expect(publishChecksText(none)).toEqual({ kinds: 0, lead: '', also: [], text: '', advisory: false });
+    expect(publishChecksText(none)).toEqual({ kinds: 0, lead: '', sample: '', also: [], unchecked: '', text: '', advisory: false });
+  });
+
+  it('never gives the all-clear over a search and AI check that failed', () => {
+    // Otherwise clean: the failure is the line, and it blocks nothing.
+    expect(publishChecksText({ ...none, seoUnchecked: true })).toMatchObject({
+      lead: 'Search and AI readiness couldn’t be checked.',
+      kinds: 1,
+      advisory: false
+    });
+    // Behind something else, the lead stays theirs and the failure is still said.
+    const behind = publishChecksText({ ...none, warnings: 1, seoUnchecked: true });
+    expect(behind.lead).toBe('1 warning.');
+    expect(behind.unchecked).toBe('Search and AI readiness couldn’t be checked.');
+    expect(behind.text).toBe('1 warning. Search and AI readiness couldn’t be checked.');
+    // Mixed with the starter's contact details and the sample count, it stays a sentence of its own, never dropped for
+    // the quieter sample line nor folded into it.
+    const mixed = publishChecksText({ ...none, sampleContacts: 2, samples: 40, seoUnchecked: true });
+    expect(mixed).toMatchObject({
+      lead: 'Visitors using 2 starter contact details won’t reach you.',
+      unchecked: 'Search and AI readiness couldn’t be checked.',
+      sample: '40 sample items to replace or keep.'
+    });
+    expect(mixed.text).toBe(
+      'Visitors using 2 starter contact details won’t reach you. Search and AI readiness couldn’t be checked. 40 sample items to replace or keep.'
+    );
+    // Alone, the failure is the lead and is not said twice.
+    expect(publishChecksText({ ...none, seoUnchecked: true }).unchecked).toBe('');
+    // Project health's counts carry it, and lead to Search & AI.
+    const notes = healthNotes({ seo: [], diagnostics: [], shown: [], seoUnchecked: true });
+    expect(notes).toMatchObject({ seo: 0, atSeo: true, seoUnchecked: true });
+    // An export's result lists it, so it never says "Nothing to fix." over it.
+    const lines = dialogFixLines({ samples: [], seo: 0, seoUnchecked: true });
+    expect(lines).toEqual([{ kind: 'seo', text: 'Search and AI readiness couldn’t be checked.' }]);
+    expect(nothingToFix({ ok: true, warnings: [], fixesListed: lines })).toBe(false);
   });
 });
 

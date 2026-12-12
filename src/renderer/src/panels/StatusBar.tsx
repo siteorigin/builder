@@ -39,6 +39,9 @@ export function pathFit(widths: number[], more: number, gap: number, room: numbe
   return widths.length > 2 && span(widths) - folded(1) >= more ? 1 : Infinity;
 }
 
+/** The most width the selection's item counts for when the path decides what to fold (StatusBar.css). */
+const CRUMB_CAP = 360;
+
 /**
  * The selected element's path (#4075). Every item shows while the path fits the room the status bar gives it; when it
  * does not, the items after the first fold into one `…` menu from the top down, so the first item and the selection's
@@ -63,14 +66,26 @@ function SelectionPath({ crumbs, count }: { crumbs: Array<Crumb & { def?: boolea
     const tally = nav.querySelector<HTMLElement>(':scope > .crumbs-count');
     const style = tally && getComputedStyle(tally);
     const taken = tally && style ? tally.getBoundingClientRect().width + parseFloat(style.marginLeft) + parseFloat(style.marginRight) : 0;
-    setFit(pathFit(items, more, parseFloat(getComputedStyle(list).columnGap) || 0, nav.getBoundingClientRect().width - taken));
+    const gap = parseFloat(getComputedStyle(list).columnGap) || 0;
+    const room = nav.getBoundingClientRect().width - taken;
+    const keep = pathFit(items, more, gap, room);
+    // The fold is decided with the selection's item at its capped measure, so one long excerpt never folds ancestors
+    // away; whatever room the kept items then leave is the selection's to fill, so it is cut only where the bar ends.
+    const n = items.length;
+    const before = keep === Infinity || n <= 2 ? items.slice(0, -1) : [items[0], more, ...items.slice(n - keep, -1)];
+    const used = before.reduce((a, b) => a + b, 0) + gap * before.length;
+    nav.style.setProperty('--crumb-room', `${Math.max(CRUMB_CAP, Math.floor(room - used))}px`);
+    setFit(keep);
   }, []);
   // A path of two has nothing to fold.
   const keep = crumbs.length > 2 ? Math.max(1, Math.min(fit, crumbs.length - 1)) : crumbs.length - 1;
   const hidden = crumbs.slice(1, crumbs.length - keep);
   const shown = hidden.length ? [crumbs[0], null, ...crumbs.slice(-keep)] : crumbs;
+  // The selection's own item says its excerpt unshortened, so the room the bar has decides where it is cut (the room
+  // the kept items leave it, measure above); the ancestors, which give way first, keep the short names Layers' rows show.
+  const named = (c: Crumb, i: number) => (i === crumbs.length - 1 ? (c.long ?? c.label) : c.label);
   // What each item selects as well as how it draws: a new selection whose names match the old still renews the buttons.
-  const pathKey = crumbs.map((c) => `${c.ref ? refKey(c.ref) : ''}\u0000${c.label}\u0000${crumbClass(c) ?? ''}`).join('\u0001');
+  const pathKey = crumbs.map((c, i) => `${c.ref ? refKey(c.ref) : ''}\u0000${named(c, i)}\u0000${crumbClass(c) ?? ''}`).join('\u0001');
   // Measured before the browser paints, so a new selection never shows a frame folded for the old one.
   useLayoutEffect(measure, [measure, pathKey, count]);
   // The window, a side panel, the count beside the path or a font that loads late (which can change one name's width
@@ -148,7 +163,7 @@ function SelectionPath({ crumbs, count }: { crumbs: Array<Crumb & { def?: boolea
                   >
                     {/* A placed component's boundary, plum when it was made in this project. */}
                     {c.component && <Component className="crumb-mark" aria-hidden="true" />}
-                    {c.label}
+                    {i === shown.length - 1 ? named(c, crumbs.length - 1) : c.label}
                   </button>
                 </Tooltip>
               ) : (
@@ -187,7 +202,7 @@ function SelectionPath({ crumbs, count }: { crumbs: Array<Crumb & { def?: boolea
                 tabIndex={-1}
               >
                 {c.component && <Component className="crumb-mark" />}
-                {c.label}
+                {named(c, i)}
               </button>
             </li>
           ))}

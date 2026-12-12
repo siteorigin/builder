@@ -82,8 +82,11 @@ export function Reply({
           <span className="reply-outcome">{label}</span>
         )}
         {r.usage && devMode && <TokenCount usage={r.usage} />}
-        {replyText.trim() && <CopyText text={replyText} what="reply" className="reply-copy" compact />}
-        <ForkFromHere m={m} />
+        {/* Copy and Fork stay together at the row's end, whatever wraps before them. */}
+        <span className="turn-foot-end">
+          {replyText.trim() && <CopyText text={replyText} what="reply" className="reply-copy" compact />}
+          <ForkFromHere m={m} />
+        </span>
       </div>
       {open && (
         <div id={detailsId} className="reply-details">

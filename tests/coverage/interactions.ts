@@ -3262,7 +3262,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'components',
     intent: 'Make an editable copy of a theme code component, from the library, one placement or every placement (#3463)',
     start: 'Business site, Insert › a theme section, or the Inspector of a placed theme code component',
-    routes: ['item:Insert:Make an editable copy…', 'item:Inspector:Switch all * to a copy…'],
+    routes: ['item:Insert:Make an editable copy…', 'item:Inspector:Switch * to a copy…'],
     outcome:
       'A project code component that records where it came from opens in the code workspace; from Insert no placement moves and an unplaced section is installed with it in one undo step, from a placement that one switches, and Switch all names how many switch; without Developer mode each says it needs it and offers Settings',
     scenario: 'Business starter · none',

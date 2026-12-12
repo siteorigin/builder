@@ -29,7 +29,6 @@ import {
   House,
   LayoutTemplate,
   Moon,
-  PanelsTopLeft,
   Pin,
   Plus,
   Search,
@@ -70,6 +69,7 @@ import { perfMark, perfMarkOnce } from './lib/perf';
 import { useWelcomeDesigns } from './lib/new-designs';
 import { closeThemes, ThemesView } from './components/ThemesView';
 import {
+  acrossThemes,
   browseDesigns,
   browseLabel,
   moreLabel,
@@ -295,12 +295,39 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   }, [finderChoice, finderServer, setFinderChoice]);
   // Too narrow for three columns, the finder lies over the pane when shown: the pane is out of reach until it is hidden.
   const narrow = useMediaMatch('(max-width: 1199.98px)');
-  // A window narrowed or widened puts away an overlay: wide, the column is back as it was left; narrow, the pane stays in reach.
-  useEffect(() => setOverlayOpen(false), [narrow]);
+  // Which of the finder's two forms the focus was last in: the finder itself or the strip that shows it. The window's
+  // width can swap one for the other (narrowed past the column, widened back to it, or widened while it lay over the
+  // pane and was hidden as a column), taking the focused control with it, and no focus event says so: this remembers
+  // where it was. A native document listener, so it is handed the DOM's event.
+  const focusIn = useRef<'finder' | 'strip' | null>(null);
+  useEffect(() => {
+    const note = (e: Event) => {
+      const el = e.target instanceof Element ? e.target : null;
+      focusIn.current = el?.closest('.welcome-finder') ? 'finder' : el?.closest('.welcome-finder-strip') ? 'strip' : null;
+    };
+    document.addEventListener('focusin', note);
+    return () => document.removeEventListener('focusin', note);
+  }, []);
   // AI features turned off take the finder and its strip away (main stops its run).
   const finderOpen = aiOn && (narrow ? overlayOpen : !finderHidden);
   const finderStrip = aiOn && (narrow || finderHidden);
   const finderOver = aiOn && narrow && overlayOpen;
+  // A window narrowed or widened puts away an overlay: wide, the column is back as it was left; narrow, the pane stays in reach.
+  // Focus that was in the form of the finder now gone goes to the one in its place: from the finder to the strip, and
+  // from the strip to the finder back as a column. Focus anywhere else, or in a form still there, stays where it is.
+  useEffect(() => {
+    setOverlayOpen(false);
+    const at = document.activeElement;
+    if (at && at !== document.body) return;
+    if (focusIn.current === 'finder') finderEntry.current?.focus();
+    else if (focusIn.current === 'strip' && finderOpen) setFinderFocus((n) => n + 1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only the width moves it
+  }, [narrow]);
+  // The finder takes the focus as it mounts only for a request made since it was last put away: shown again by the
+  // window's width, with the focus elsewhere, it never replays the request that opened it before.
+  useEffect(() => {
+    if (!finderOpen) setFinderFocus(0);
+  }, [finderOpen]);
   const mainPane = useRef<HTMLElement>(null);
   // The window narrowed with the finder open and the focus in the pane, which is now out of reach: the finder takes it.
   useEffect(() => {
@@ -348,6 +375,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   const designsOpen = useStore((s) => s.themesOpen);
   const designsOpener = useStore((s) => s.themesOpener);
   const designsDesign = useStore((s) => s.themesDesign);
+  const designsAfter = useStore((s) => s.themesAfter);
   // Counted up when Browse themes is chosen while Themes is on show, which brings a preview back to the gallery.
   const [designsRun, setDesignsRun] = useState(0);
   // Where a design's preview was opened from. From Home (a card, a recommendation beside Home) it is a look at something on
@@ -373,7 +401,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     setOverlayOpen(false);
     setDesignsFromHome(false);
     if (useStore.getState().themesOpen) setDesignsRun((n) => n + 1);
-    setState({ themesOpen: true, themesOpener: opener, themesDesign: null });
+    setState({ themesOpen: true, themesOpener: opener, themesDesign: null, themesAfter: null });
   };
   const browseThemesRef = useRef(browseThemes);
   browseThemesRef.current = browseThemes;
@@ -907,8 +935,9 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
           >
             {isLatest ? (
               // The newest project leads with its site: the first screen of its first page as it was last left. With no
-              // picture kept the place shows a plain page, and a folder that has gone shows as one. The place is kept the
-              // same size throughout, and stays empty while the picture is asked for, so nothing moves as it arrives.
+              // picture kept the place shows the site's icon, or its initials, as the rows under it do, so a project keeps
+              // its look as it moves into the lead; a folder that has gone shows as one. The place is kept the same size
+              // throughout, and stays empty while the picture is asked for, so nothing moves as it arrives.
               <span
                 // Known to have no picture (none kept, not still being asked for): a smaller place, so a plain page glyph
                 // never outweighs the project's name.
@@ -922,8 +951,16 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                   <img key={shot} src={shot} alt="" draggable={false} decoding="async" onError={() => setBrokenPicture(shot)} />
                 ) : busy ? null : r.missing ? (
                   <FolderX className="glyph" />
-                ) : picture.state === 'pending' ? null : (
-                  <PanelsTopLeft className="glyph" />
+                ) : picture.state === 'pending' ? null : icon ? (
+                  <img
+                    className="recent-preview-icon"
+                    src={icon}
+                    alt=""
+                    draggable={false}
+                    onError={() => setBrokenIcons((b) => new Set(b).add(r.dir))}
+                  />
+                ) : (
+                  <span className="recent-preview-initials">{initials(r.name)}</span>
                 )}
                 {busy && (
                   <span className="recent-preview-busy">
@@ -946,7 +983,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
             <span className="recent-meta">
               {/* The site's own icon beside its name, from the first frame, whether its picture comes or not. */}
               <span className="recent-head">
-                {isLatest && icon ? (
+                {isLatest && icon && (shot || busy || picture.state === 'pending') ? (
                   <span className="recent-title">
                     <img
                       className="recent-favicon"
@@ -1246,13 +1283,13 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
               onClick={(e) => browseThemes(e.currentTarget)}
             >
               <LayoutTemplate className="ico" aria-hidden="true" />
-              <span className="label">{t('places.designs')}</span>
               {/* New designs the Themes view hasn't shown yet (#5149). */}
               {unseenDesigns && (
-                <span className="badge accent welcome-new" aria-hidden="true">
+                <span className="badge welcome-new" aria-hidden="true">
                   {t('actions.themesNew')}
                 </span>
               )}
+              <span className="label">{t('places.designs')}</span>
             </button>
             {/* Outside the button, so its name stays "Browse themes": only its description. */}
             {unseenDesigns && (
@@ -1432,6 +1469,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
             onLeaveHome={() => setDesignsFromHome(false)}
             opener={designsOpener}
             design={designsDesign}
+            after={designsAfter}
             galleryRequest={designsRun}
             onClose={closeThemes}
           />
@@ -1450,9 +1488,11 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                     ? t('hero.pitchCount', { count: designCount })
                     : t('hero.pitchDesigns')}
               </p>
-              {/* One button either way, so the focus it starts with stays on it if the designs turn out to be none. */}
+              {/* One button either way, so the focus it starts with stays on it if the designs turn out to be none. With
+                  designs on show it is outlined: the cards are the choice to make, and the counted foot under them already
+                  leads to every theme, so a filled button here would outshout both. Alone, it starts a project, filled. */}
               <button
-                className="btn btn-primary btn-lg"
+                className={hasShowcase ? 'btn btn-lg' : 'btn btn-primary btn-lg'}
                 disabled={!!opening}
                 aria-keyshortcuts={hasShowcase ? undefined : keys.newProject.aria}
                 // First run: focus starts on the primary action, so Tab does not walk the sidebar and App settings first.
@@ -1561,7 +1601,19 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                     const label = moreLabel(t, knownDesigns, Math.min(firstRunMax, showcase.designs.length));
                     return (
                       label && (
-                        <button type="button" className="btn welcome-designs-more" disabled={!!opening} onClick={(e) => browseDesigns(e)}>
+                        <button
+                          type="button"
+                          className="btn welcome-designs-more"
+                          disabled={!!opening}
+                          // The rest of the designs: the gallery carries on from the ones above, every design still in it.
+                          onClick={(e) =>
+                            browseDesigns(
+                              e,
+                              null,
+                              acrossThemes(showcase.designs, firstRunMax).map((p) => p.design.key)
+                            )
+                          }
+                        >
                           {label}
                           <ArrowRight aria-hidden="true" />
                         </button>

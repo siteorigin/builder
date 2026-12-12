@@ -406,7 +406,7 @@ export function EntryTable({
           return {
             done: false,
             ask: true,
-            reason: `The ${noun}’s date changed meanwhile, so it was not published. Press Enter on it to check it again.`
+            reason: `The ${noun}’s date changed meanwhile, so it stays a draft. Press Enter on it to check it again.`
           };
       }
       tries++;
@@ -745,7 +745,7 @@ export function EntryTable({
           {(c.editor === 'status'
             ? [
                 { value: 'draft', label: 'Draft' },
-                { value: 'published', label: 'Published' }
+                { value: 'published', label: 'Ready' }
               ]
             : (c.options ?? [])
           ).map((o) => (
@@ -809,13 +809,15 @@ export function EntryTable({
     if (!e) return null;
     if (c.kind === 'title') return <Marked text={r.title} words={words} />;
     if (c.kind === 'status')
+      // Draft is the neutral badge the sidebar draws: a status, not a warning. Out of drafts is Ready, as the picker
+      // and the posts filter say it: on the website is only what the post bar's status can confirm.
       return e.draft !== false ? (
-        <span className="badge amber">Draft</span>
+        <span className="badge">Draft</span>
       ) : r.scheduled ? (
         // Out of drafts, but left out of the website until its time (#5504).
         <span className="badge">Scheduled</span>
       ) : (
-        <span className="entry-cell-quiet">Published</span>
+        <span className="entry-cell-quiet">Ready</span>
       );
     if (c.editor === 'boolean') {
       const on = cellValue(collection, e, c) === true;

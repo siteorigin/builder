@@ -99,6 +99,20 @@ describe('the site search settings', () => {
     expect(s.site.search).toBeUndefined();
   });
 
+  it('keep the working address while SearchSocket is on, and let it go once the site’s own index is chosen', () => {
+    const s = socket(fresh());
+    for (const endpoint of ['', '   '])
+      expect(() => applyOperations(s, [{ type: 'site.update', search: { endpoint } }])).toThrow(/Enter a search address/);
+    expect(() => applyOperations(s, [{ type: 'site.update', search: { provider: 'searchsocket', endpoint: '' } }])).toThrow(
+      /Enter a search address/
+    );
+    // Switching back first, deliberately, keeps the address for later; clearing it then is allowed.
+    const back = apply(s, [{ type: 'site.update', search: { provider: 'builtin' } }]);
+    expect(back.site.search).toEqual({ endpoint: ENDPOINT });
+    expect(apply(back, [{ type: 'site.update', search: { endpoint: '' } }]).site.search).toBeUndefined();
+    expect(apply(s, [{ type: 'site.update', search: { provider: 'builtin', endpoint: '' } }]).site.search).toBeUndefined();
+  });
+
   it('refuse an address visitors’ browsers could not ask from the published site', () => {
     const s = fresh();
     for (const endpoint of [

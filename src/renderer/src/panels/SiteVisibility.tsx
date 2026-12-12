@@ -194,6 +194,14 @@ export function SiteVisibilityFields({ site, onChange, opening, readOnly, protec
           hint={SITE_VISIBILITY_HINTS[mode]}
           info="Coming soon and Maintenance publish one holding page in place of the site; setting it back to Public brings every page back as it was."
         />
+        {/* Public's Hide from search engines is kept apart while the site is held, and the switch below is the holding
+            page's own: said here, where the way back to Public is, so the SEO view's warning has a place to land. */}
+        {held && !locked && site.noindex === true && (
+          <div className="field-hint" data-testid="site-public-noindex-kept">
+            Back to Public, the site stays hidden from search engines, as it was set before {SITE_VISIBILITY_LABELS[held]}. Choose Public to
+            change it.
+          </div>
+        )}
       </div>
       {/* Password protected pages of a Public site (#5515) ask for the same password, set here. */}
       {mode === 'public' && protectedCount > 0 && (
@@ -268,27 +276,31 @@ export function SiteVisibilityFields({ site, onChange, opening, readOnly, protec
           {locked && <PasswordHostGuides hosts={['vercel', 'netlify']} />}
         </div>
       )}
-      <SwitchRow
-        id="site-noindex"
-        checked={on}
-        onChange={(v) => onChange({ noindex: v }, v ? 'Hide the site from search engines' : 'Let search engines list the site')}
-        label="Hide from search engines"
-        hint={
-          locked
-            ? on
-              ? PASSWORD_NOINDEX_HINT
-              : PASSWORD_NOINDEX_OFF_HINT
-            : held
+      {/* The row takes focus for a destination while the switch is held (a project open read-only), so a way here from
+          the SEO view still lands on it (lib/site-settings SITE_SECTION_CONTROLS). */}
+      <div id="site-noindex-row" tabIndex={-1}>
+        <SwitchRow
+          id="site-noindex"
+          checked={on}
+          onChange={(v) => onChange({ noindex: v }, v ? 'Hide the site from search engines' : 'Let search engines list the site')}
+          label="Hide from search engines"
+          hint={
+            locked
               ? on
-                ? HOLDING_NOINDEX_HINT
-                : HELD_NOINDEX_OFF_HINT
-              : on
-                ? SITE_NOINDEX_HINT
-                : SITE_NOINDEX_OFF_HINT
-        }
-        infoLabel="Hide from search engines"
-        info="The sitemap, llms.txt and Markdown copies are left out too. Files such as PDFs are covered on hosts that read _headers or vercel.json; a Node.js server needs that header set at the server or proxy. It never keeps anyone out: choose Password protected, or limit who can reach it at your host or on your network."
-      />
+                ? PASSWORD_NOINDEX_HINT
+                : PASSWORD_NOINDEX_OFF_HINT
+              : held
+                ? on
+                  ? HOLDING_NOINDEX_HINT
+                  : HELD_NOINDEX_OFF_HINT
+                : on
+                  ? SITE_NOINDEX_HINT
+                  : SITE_NOINDEX_OFF_HINT
+          }
+          infoLabel="Hide from search engines"
+          info="The sitemap, llms.txt and Markdown copies are left out too. Files such as PDFs are covered on hosts that read _headers or vercel.json; a Node.js server needs that header set at the server or proxy. It never keeps anyone out: choose Password protected, or limit who can reach it at your host or on your network."
+        />
+      </div>
     </>
   );
 }

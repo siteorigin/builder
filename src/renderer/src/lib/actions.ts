@@ -30,6 +30,8 @@ import {
   setEditorOpener,
   setPageOpener,
   getState,
+  leaveSeoView,
+  leaveSiteSettings,
   inspectorFocusRequest,
   noteDeletion,
   ownSince,
@@ -3097,6 +3099,23 @@ export async function openFromSeoView(
  * panel's link straight to a document), else on the document it last chose. Closes the dialog that asked. False, with
  * the editor left as it is, while no project is open or when the project no longer has that page or post.
  */
+/**
+ * Close the SEO view or Site settings, by its Close button and by Escape alike: leave it for where it was opened from
+ * (closeDestination), and leave focus where the author can carry on. A destination that puts focus somewhere itself
+ * (the SEO overview's last row) keeps it; otherwise focus lands on the closed workspace's rail button, where it opens
+ * from, never on nothing.
+ */
+export function closeWorkspace(w: 'seo' | 'site') {
+  const from = document.activeElement;
+  if (w === 'seo') leaveSeoView();
+  else leaveSiteSettings();
+  requestAnimationFrame(() => {
+    const now = document.activeElement;
+    if (now instanceof HTMLElement && now !== document.body && now !== from && now.isConnected && !now.closest('[hidden]')) return;
+    document.querySelector<HTMLElement>(`.rail [data-rail="${w}"]`)?.focus();
+  });
+}
+
 export function openSeoView(subject?: SeoSubject | null): boolean {
   const s = getState();
   if (!s.snapshot) return false;

@@ -214,34 +214,12 @@
   .cq-filters > .field-label {
     margin-bottom: 4px;
   }
-  .list-editor-item.cq-filter {
-    position: relative;
-    border: 0;
-    border-radius: var(--r-sm);
-    background: none;
-    overflow: visible;
-  }
-  /* A straight rule between rows, in the space between them, touching neither row's rounded corners. */
+  /* Rows as every list's are (PropEditors.css), closer together: the rule between them sits in the 1px gap. */
   .cq-filter + .cq-filter {
     margin-top: 1px;
   }
   .cq-filter + .cq-filter::before {
-    content: '';
-    position: absolute;
     top: -1px;
-    inset-inline-start: 8px;
-    inset-inline-end: 8px;
-    height: 1px;
-    background: var(--border);
-  }
-  .cq-filter[data-open]::before,
-  .cq-filter[data-open] + .cq-filter::before {
-    visibility: hidden;
-  }
-  /* The open filter is one shape: its sentence and its fields on a quiet fill inside a full hairline ring. */
-  .cq-filter[data-open] {
-    background: var(--panel-2);
-    box-shadow: inset 0 0 0 1px var(--border);
   }
   .list-editor-item.cq-filter > .list-editor-head {
     padding-inline-start: 3px;

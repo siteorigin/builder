@@ -32,7 +32,7 @@ import {
 } from 'lucide-react';
 import { api, commitOps, confirmDialog, getState, setState, toast, undoAction, useStore } from '../store';
 import { aiHandoffOffered, guestHeld, viewRole } from '../lib/remote-session';
-import { Facts, Field, Modal, Segmented, dialogOpener, useMenu, type MenuItem } from '../components/ui';
+import { Facts, Field, Modal, Segmented, besideSidebar, dialogOpener, useMenu, type MenuItem } from '../components/ui';
 import { WindowedRows, type RowBlock, type WindowedRowsApi } from '../components/WindowedRows';
 import { Tooltip, untruncated } from '../components/Tooltip';
 import { ListPeek, Marked, fold, found, shortDate } from '../components/ListText';
@@ -45,6 +45,7 @@ import { isImeComposing } from '../lib/ime';
 import {
   POST_LIVE_WORDS,
   postLive,
+  siteDelivered,
   POST_SORTS,
   postStatusOf,
   postStatuses,
@@ -94,7 +95,8 @@ import {
   newEntryShownAt,
   openSaved,
   startNewEntry,
-  takesNewEntry
+  takesNewEntry,
+  useNewEntryFormShown
 } from '../lib/new-entry';
 import { SourceStaleBadge, SourceSyncNote } from './SourceSyncNote';
 import { exportCollectionCsv } from './RecordImportDialog';
@@ -673,6 +675,11 @@ interface PostListRowProps {
    */
   year: number;
   summary: PostSummary | undefined;
+  /**
+   * Out of drafts but not on the website yet: the next site publish carries it (postLive's `queued`). The row says so,
+   * so a ready post is never taken for a live one.
+   */
+  queued: boolean;
   pic: AssetRecord | null;
   devUrl: string | null;
   /** What the find marks, folded. */
@@ -771,6 +778,7 @@ const PostListRow = memo(function PostListRow({
   dated,
   language,
   summary,
+  queued,
   pic,
   devUrl,
   words,
@@ -780,14 +788,17 @@ const PostListRow = memo(function PostListRow({
 }: PostListRowProps) {
   const date = dated && r.date ? shortDate(r.date, language) : null;
   // The row's name says the date with its year, which the row itself leaves out for this year's.
-  const status = [r.draft ? 'draft' : r.scheduled && 'scheduled', dated && r.date && shortDate(r.date, language, { withYear: true })]
+  const status = [
+    r.draft ? 'draft' : r.scheduled ? 'scheduled' : queued && POST_LIVE_WORDS.queued.toLowerCase(),
+    dated && r.date && shortDate(r.date, language, { withYear: true })
+  ]
     .filter(Boolean)
     .join(', ');
   const cls = ['list-item', 'post-row', r.draft && 'draft', current && 'selected', isPicked && 'picked', menuOpen && 'menu-open']
     .filter(Boolean)
     .join(' ');
   const why = findReason(r, words);
-  const meta = r.draft || r.scheduled || !!date || !!summary;
+  const meta = r.draft || r.scheduled || queued || !!date || !!summary;
   // On a dated row (or a record with facts) the … sits at the end of the Draft and date (or facts) line, so the title keeps the row's whole width;
   // a row with no such line keeps it in a slot of its own.
   // The row as it is now, for the options button, which is drawn again only when what it shows changes.
@@ -840,6 +851,7 @@ const PostListRow = memo(function PostListRow({
           <span className="post-meta">
             {r.draft && <span className="badge post-status">Draft</span>}
             {r.scheduled && <span className="badge post-status">Scheduled</span>}
+            {queued && !r.draft && !r.scheduled && <span className="badge post-status">{POST_LIVE_WORDS.queued}</span>}
             {date && <time dateTime={r.date}>{date}</time>}
             {summary && <span className="post-summary">{summary.text}</span>}
             {more}
@@ -879,6 +891,8 @@ export function PostsPanel() {
   /** The new entry being named (lib/new-entry), and whether its form shows here: else the main list shows it. */
   const draft = useStore(newEntryOf);
   const adding = useStore(newEntryShownAt) === 'sidebar';
+  // Create draft is the one filled action while a new entry's form is in sight: Back to writing steps back with it.
+  const naming = useNewEntryFormShown();
   const title = draft?.title ?? '';
   /**
    * A new or copied entry on its way: no New begins another meanwhile, nor takes focus from what is typed ahead for it
@@ -2143,7 +2157,7 @@ export function PostsPanel() {
           {
             label: isPicked ? `Deselect ${noun}` : `Select ${noun}`,
             icon: <ListChecks />,
-            description: isPicked ? undefined : 'To add it to the next publish, move it to drafts, file or delete it with others.',
+            description: isPicked ? undefined : 'To act on it with others.',
             onSelect: () => pick(r.id, 'toggle')
           }
         ];
@@ -2160,16 +2174,20 @@ export function PostsPanel() {
             // The entry opens in the writer and the chat becomes an edit of it alone, the message box ready.
             ...(editsWithAi ? [{ label: 'Edit with AI…', icon: <Sparkles />, onSelect: () => void editWithAi(r.id) }] : []),
             { label: 'Duplicate as draft', icon: <Copy />, onSelect: () => void duplicate(r.id) },
-            { label: 'Change date…', icon: <CalendarDays />, onSelect: () => openDateDialog(collection!.settings.id, r.id) },
-            { separator: true },
-            { label: `Delete ${noun}…`, icon: <Trash2 />, danger: true, onSelect: () => void remove(r.id) }
+            { label: 'Change date…', icon: <CalendarDays />, onSelect: () => openDateDialog(collection!.settings.id, r.id) }
           ])
     ];
+    // Delete stands apart at the end, after picking, so the destructive command is never the one next to Select.
+    const removal: MenuItem[] = readOnly
+      ? []
+      : [{ separator: true }, { label: `Delete ${noun}…`, icon: <Trash2 />, danger: true, onSelect: () => void remove(r.id) }];
+    const picking: MenuItem[] = pickItem.length ? [{ separator: true }, ...pickItem] : [];
     // Of several picked: what is done to them all first, then this one's own commands (Delete asks what takes the
-    // place of one that is linked to, which deleting them all leaves).
+    // place of one that is linked to, which deleting them all leaves). Opened for a post other than the open one, the
+    // menu names it first, since the open one keeps the stronger highlight in the list.
     const items: MenuItem[] = several
-      ? [...bulkItems(chosen), { separator: true }, { heading: r.title }, ...own, { separator: true }, ...pickItem]
-      : [...own, ...(pickItem.length ? [{ separator: true }, ...pickItem] : [])];
+      ? [...bulkItems(chosen), { separator: true }, { heading: r.title }, ...own, ...picking, ...removal]
+      : [...(current ? [] : [{ heading: r.title } as MenuItem]), ...own, ...picking, ...removal];
     setRowMenuFor(r.id);
     const label = several ? `${many(chosen.length)} selected` : `${r.title} options`;
     // Focus goes back to the row when the menu closes, put in the page again if the list let it go meanwhile (a change
@@ -2180,8 +2198,13 @@ export function PostsPanel() {
       row?.scrollIntoView({ block: 'nearest' });
       return row;
     };
-    if (at instanceof HTMLElement) rowMenu.openAt(at, items, label, { returnTo: () => (at.isConnected ? at : back()) });
-    else rowMenu.open(at.x, at.y, items, label, () => (at.row.isConnected ? at.row : back()));
+    // Past the sidebar's edge level with the row, where there is room, so it covers none of the rows it acts on: from
+    // its … button, a right-click or the keyboard alike, as a page's row menu opens.
+    if (at instanceof HTMLElement) rowMenu.openAt(at, items, label, { beside: true, returnTo: () => (at.isConnected ? at : back()) });
+    else {
+      const beside = besideSidebar(at.row, '[data-post]');
+      rowMenu.open(beside.x, beside.y, items, label, () => (at.row.isConnected ? at.row : back()), { beside: true });
+    }
   };
 
   // Type-ahead: printable keys jump to the next entry whose title starts with what was typed (as in Pages).
@@ -2334,7 +2357,7 @@ export function PostsPanel() {
           {previewing && post && (
             <div className="posts-previewing" role="status">
               <span>{previewBanner(state, post, previewAt)}</span>
-              <button className="btn btn-sm btn-primary" onClick={backToWriting}>
+              <button className={`btn btn-sm${naming ? '' : ' btn-primary'}`} onClick={backToWriting}>
                 <ArrowLeft aria-hidden="true" /> Back to writing
               </button>
             </div>
@@ -2526,6 +2549,7 @@ export function PostsPanel() {
     }
   ];
   const year = new Date().getFullYear();
+  const delivered = siteDelivered(snap.publishStatus, snap.unexported);
   const optionsLabel = `${entryNoun(collection)} options`;
   /** One post's row, as the windowed list draws it: what it shows is worked out only for the rows drawn. */
   const drawRow = ({ r, i }: PostShape) => {
@@ -2546,6 +2570,7 @@ export function PostsPanel() {
         language={language}
         year={year}
         summary={dated ? undefined : summaryOf(r.id)}
+        queued={delivered && !r.draft && !r.scheduled && postLive(r.id, false, snap.publishStatus, snap.unexported, false) === 'queued'}
         pic={pictureOf(r.id)}
         devUrl={devUrl}
         words={words}
@@ -2564,11 +2589,20 @@ export function PostsPanel() {
   return (
     <div className="posts-panel">
       <div className="panel-head posts-head">
-        {/* Up to Content's collections, named, in the band the Content level's title sits in. */}
+        {/* Up to Content's collections, in the band the Content level's title sits in. Named for what it shows rather than
+            "Content", which the writer's breadcrumb beside it says for a way up that closes the open entry: this one keeps it. */}
         <div className="posts-head-nav">
-          <button className="btn btn-sm btn-ghost posts-back" aria-label="Back to Content" onClick={() => void showContentIndex(false)}>
-            <ChevronLeft aria-hidden="true" /> Content
-          </button>
+          <Tooltip
+            state={
+              post
+                ? `Show all collections. The open ${post.collectionId === collection.settings.id ? entryNounLower(collection) : 'entry'} stays open.`
+                : 'Show all collections'
+            }
+          >
+            <button className="btn btn-sm btn-ghost posts-back" onClick={() => void showContentIndex(false)}>
+              <ChevronLeft aria-hidden="true" /> Browse collections
+            </button>
+          </Tooltip>
         </div>
         <div className="posts-head-main">
           <Tooltip label={heading} skip={untruncated}>
@@ -2649,6 +2683,8 @@ export function PostsPanel() {
                 aria-controls={`${uid}-list`}
                 value={query}
                 spellCheck={false}
+                // Emptied, its Escape steps back or leaves Content (Editor's key handler).
+                data-escape-exits
                 onChange={
                   perfOn
                     ? (e) => perfWork('posts.findKey', () => setQuery(e.target.value), { chars: e.target.value.length })
@@ -2700,6 +2736,8 @@ export function PostsPanel() {
                   className="select sm posts-category"
                   aria-label={`Filter by ${filterTitle}`}
                   value={groupKey}
+                  // Closed, its Escape steps back or leaves Content, as the find beside it does once empty.
+                  data-escape-exits
                   onChange={(e) => setGroup(e.target.value)}
                 >
                   <option value="">All {filterTitle}</option>
@@ -2777,7 +2815,7 @@ export function PostsPanel() {
         {previewing && post && (
           <div className="posts-previewing" role="status">
             <span>{previewBanner(state, post, previewAt)}</span>
-            <button className="btn btn-sm btn-primary" onClick={backToWriting}>
+            <button className={`btn btn-sm${naming ? '' : ' btn-primary'}`} onClick={backToWriting}>
               <ArrowLeft aria-hidden="true" /> Back to writing
             </button>
           </div>

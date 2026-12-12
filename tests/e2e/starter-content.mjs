@@ -305,7 +305,7 @@ try {
   await eventually(async () =>
     assert.match((await form.locator('#new-project-path .path-text').textContent()) ?? '', /[/\\]/, 'the form shows its default folder')
   );
-  await form.getByLabel('Project name').fill('Every Part');
+  await form.getByLabel('Site name').fill('Every Part');
   assert.equal(
     await form.getByRole('switch', { name: 'Include sample images' }).getAttribute('aria-checked'),
     'true',

@@ -86,7 +86,7 @@ try {
   const newProject = win.getByRole('dialog', { name: 'New project' });
   await newProject.waitFor();
   assert.equal(await newProject.getByText('Step 2 of 2: Name your site').count(), 1, 'it opens on naming the site');
-  assert.equal(await newProject.getByLabel('Project name').inputValue(), 'Clay & Kiln', 'with the name suggested');
+  assert.equal(await newProject.getByLabel('Site name').inputValue(), 'Clay & Kiln', 'with the name suggested');
   await newProject.getByRole('button', { name: 'Back', exact: true }).click();
   await newProject.waitFor({ state: 'detached' });
   // Opened from Home, its Back goes Home.
@@ -96,7 +96,7 @@ try {
   step('the card’s Start with Studio names the site, and Create opens the project in the editor');
   await card.getByRole('button', { name: 'Start with Studio', exact: true }).click();
   await newProject.waitFor();
-  assert.equal(await newProject.getByLabel('Project name').inputValue(), 'Clay & Kiln', 'the name suggested');
+  assert.equal(await newProject.getByLabel('Site name').inputValue(), 'Clay & Kiln', 'the name suggested');
   await newProject.getByRole('button', { name: 'Create project' }).click();
   await win.waitForSelector('.editor', { timeout: 180000 });
   const snapshot = await win.evaluate(() => window.builder.project.snapshot());

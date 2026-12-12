@@ -161,7 +161,7 @@ describe.skipIf(!browserInstalled)('A custom style length (#4100)', { timeout: 6
   it.each(['560px', '60vh', '40rem'])('sets Min height to %s typed straight into its field, and clearing it removes it', async (text) => {
     const field = page.getByRole('textbox', { name: 'Min height', exact: true });
     expect(await page.locator('select[aria-label="Min height"]').count()).toBe(0);
-    expect(await field.getAttribute('placeholder')).toBe('Default');
+    expect(await field.getAttribute('placeholder')).toBe('Theme default');
     // One click, then typing.
     await field.click();
     await page.keyboard.type(text);

@@ -104,7 +104,7 @@
     height: 28px;
   }
   /* One row at every width the writer usually has: the open entry's crumb gives way first (it is the page's title too),
-     then the actions wrap below only when the writer is very narrow. */
+     then Preview and Close shorten, and only then do the actions move to a row of their own, all together. */
   .post-bar {
     display: flex;
     flex-wrap: nowrap;
@@ -139,7 +139,7 @@
      actions lost the room their buttons need and wrapped while the crumb still had words to spare. */
   .post-crumbs {
     display: flex;
-    min-width: 0;
+    min-width: auto;
     max-width: 100%;
     flex: 0 50 auto;
   }
@@ -166,6 +166,15 @@
   }
   .post-crumbs button.post-crumb {
     max-width: 18em;
+  }
+  /* The collection's name and the chevron before it go together: the name is capped by the writer's width rather than
+     squeezed by its neighbours, so it shortens to an ellipsis with its words still showing and the chevron never points
+     at nothing. The actions make room for it by moving to a row of their own (the compact bar below). */
+  .post-crumbs li:nth-child(2) {
+    flex-shrink: 0;
+  }
+  .post-crumbs li:nth-child(2) .post-crumb {
+    max-width: min(18em, 30cqi);
   }
   .post-crumbs button.post-crumb > .ellipsis {
     min-width: 0;
@@ -226,12 +235,13 @@
     margin-inline: 8px 4px;
     background: var(--border-strong);
   }
-  /* The actions give way only for a Publish label too long for the row (a noun a person typed): it wraps inside. */
+  /* The actions give way only for a Publish label too long for the row (a noun a person typed): it wraps inside. The
+     group itself never wraps, so no button (the … above all) is left on a line of its own. */
   .post-bar-actions {
     flex: 0 1 auto;
     min-width: 0;
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: stretch;
     justify-content: flex-end;
     gap: 6px;
@@ -847,9 +857,41 @@
       padding-inline: 28px;
     }
   }
-  @container writer (max-width: 560px) {
+  /* A writer beside both side panels: Preview drops "in site" and Close shows its icon alone (its name stays), so the
+     bar keeps its one row a little longer. */
+  @container writer (max-width: 760px) {
     .post-preview-where {
       display: none;
+    }
+    .post-bar:has(> .post-bar-actions) > .post-leave {
+      width: 26px;
+      padding: 0;
+    }
+    .post-bar-actions + .post-leave > .post-leave-words {
+      display: none;
+    }
+  }
+  /* Narrower, the bar takes two rows before anything in it is squeezed: the crumbs and status on the first, with Close at
+     its top end, and the whole group of actions on the second, together at its end. */
+  @container writer (max-width: 700px) {
+    .post-bar {
+      flex-wrap: wrap;
+      padding: 6px 12px;
+    }
+    .post-scroll {
+      scroll-padding-top: 96px;
+    }
+    .post-bar:has(> .post-bar-actions) {
+      position: relative;
+      padding-inline-end: 46px;
+    }
+    .post-bar > .post-bar-actions {
+      flex-basis: 100%;
+    }
+    .post-bar > .post-bar-actions + .post-leave {
+      position: absolute;
+      top: 9px;
+      inset-inline-end: 12px;
     }
   }
   /* A narrow writer (a small window, wide side panels): the paper keeps its text, not its margins. */
@@ -869,33 +911,6 @@
     .post-image-field > :is(.switch-row, p.post-image-hint, .post-image-alt, .post-image-note),
     .post-image-field > .post-fields-lock > .switch-row {
       margin-inline-start: 0;
-    }
-    .post-bar {
-      padding: 6px 12px;
-    }
-    /* The toolbar may take two rows here: scrolling to a line leaves room for both. The bar's actions wrap below its
-       crumbs. */
-    .post-scroll {
-      scroll-padding-top: 96px;
-    }
-    .post-bar {
-      flex-wrap: wrap;
-    }
-    /* Close keeps the top end however the rows wrap, as its icon alone (its name stays). A bar with no actions has
-       the room for its words. */
-    .post-bar:has(> .post-bar-actions) {
-      position: relative;
-      padding-inline-end: 46px;
-    }
-    .post-bar > .post-bar-actions + .post-leave {
-      position: absolute;
-      top: 9px;
-      inset-inline-end: 12px;
-      width: 26px;
-      padding: 0;
-    }
-    .post-bar-actions + .post-leave > .post-leave-words {
-      display: none;
     }
   }
 
@@ -1793,13 +1808,6 @@
     flex: 1 1 100%;
     max-width: 100%;
     flex-wrap: wrap;
-  }
-  /* The status filter is the one place in Content a segment's face is the state: it gets an edge in the quiet
-     colour, so the chosen status holds 3:1 against its tray in both themes, not only by weight. */
-  .posts-filters .segmented button[aria-checked='true'] {
-    box-shadow:
-      var(--shadow-sm),
-      inset 0 0 0 1px var(--text-3);
   }
   .posts-filters .segmented button {
     flex: 1 0 auto;

@@ -198,11 +198,12 @@
     line-height: 21px;
     scrollbar-width: thin;
   }
-  /* Focus is the chat composer's ring, hugging the card; past the limit, the same ring in red, and red alone. */
+  /* Focused, the card takes the house focus as the chat composer does: one 2px outline in the focus colour, 2px out, with
+     its own neutral edge kept inside it. The composer's 12px gutter holds the outline inside the popover, which clips.
+     Past the limit, the same outline in red, and red alone. */
   .notes-popover .notes-composer-box:has(> .textarea:focus) {
-    border-color: var(--focus);
-    outline: 1px solid var(--focus);
-    outline-offset: 0;
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
   }
   .notes-popover .notes-composer-box:has(> .textarea[aria-invalid='true']) {
     border-color: var(--red);

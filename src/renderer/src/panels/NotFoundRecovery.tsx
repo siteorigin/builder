@@ -32,7 +32,7 @@ import { openSiteSettings } from '../lib/site-settings';
 import { changeNotFoundLinks, keyOf, type NotFoundPatch } from '../lib/not-found-links';
 import { visitAddress } from './Canvas';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
-import { DraftInput, Field, SwitchRow } from '../components/ui';
+import { DraftInput, Field, SwitchRow, useLockedFields } from '../components/ui';
 
 /** Where a recovery link can go: a published page, or a collection's index, with the name the picker shows and the label a new link starts with. */
 interface Destination {
@@ -207,6 +207,8 @@ export function NotFoundRecoveryFields({
   onCommitAt: (patch: NotFoundPatch, revision: number, replan: boolean) => Promise<{ ok: boolean } | null>;
 }) {
   const site = state.site;
+  // Read-only (a project open to read only): the links are read, never added, moved, changed or removed.
+  const locked = useLockedFields();
   const links = notFoundLinks(site);
   const searchOn = notFoundSearch(site);
   const searchRoute = recoveryOf(state).search;
@@ -265,6 +267,7 @@ export function NotFoundRecoveryFields({
                   className="select"
                   aria-label={`Link ${n}: where it goes`}
                   value={key}
+                  disabled={locked}
                   onChange={(e) => {
                     const to = byKey.get(e.target.value);
                     if (!to) return;
@@ -297,7 +300,7 @@ export function NotFoundRecoveryFields({
                     type="button"
                     className="btn btn-sm"
                     aria-label={`Move link ${n} up`}
-                    disabled={i === 0}
+                    disabled={locked || i === 0}
                     onClick={() => void change(i, row, swapWith(i, -1))}
                   >
                     ↑
@@ -306,7 +309,7 @@ export function NotFoundRecoveryFields({
                     type="button"
                     className="btn btn-sm"
                     aria-label={`Move link ${n} down`}
-                    disabled={i === links.length - 1}
+                    disabled={locked || i === links.length - 1}
                     onClick={() => void change(i, row, swapWith(i, 1))}
                   >
                     ↓
@@ -315,6 +318,7 @@ export function NotFoundRecoveryFields({
                     type="button"
                     className="btn btn-sm"
                     aria-label={`Remove link ${n}, ${row.label}`}
+                    disabled={locked}
                     onClick={() => void change(i, row, (current, j) => current.filter((_, k) => k !== j))}
                   >
                     Remove
@@ -335,6 +339,7 @@ export function NotFoundRecoveryFields({
             type="button"
             id="site-not-found-add-link"
             className="btn btn-sm nf-add-link"
+            disabled={locked}
             onClick={() =>
               void change(-1, null, (current) =>
                 current.length < NOT_FOUND_LINKS_MAX && !current.some((l) => keyOf(l.link) === unused.key)

@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import type { FormRoutingPrompt } from '@shared/api';
 import { getConfirm, onConfirmChange, type ConfirmDetail, type ConfirmIcon, type ConfirmRequest } from '../store';
-import { Modal, openDialogs, openMenus } from './ui';
+import { ignoreHeldKey, Modal, openDialogs, openMenus } from './ui';
 import './ConfirmDialog.css';
 
 const ICONS: Record<ConfirmIcon, ReactNode> = {
@@ -335,6 +335,8 @@ function ConfirmDialog({ req }: { req: ConfirmRequest }) {
             ref={req.stayLabel || req.confirmFirst ? undefined : safe}
             className={req.stayLabel ? 'btn btn-danger' : 'btn'}
             data-autofocus={req.stayLabel || req.confirmFirst ? undefined : true}
+            // Beside a stay choice it throws the work away, so a held Enter never presses it either.
+            {...(req.stayLabel ? ignoreHeldKey : {})}
             onClick={() => req.resolve(false)}
           >
             {req.cancelLabel ?? 'Cancel'}
@@ -344,9 +346,7 @@ function ConfirmDialog({ req }: { req: ConfirmRequest }) {
             className={confirmClass}
             data-autofocus={req.confirmFirst && !req.stayLabel ? true : undefined}
             // An Enter still held from the question before never answers this one: only a fresh press does.
-            onKeyDown={(e) => {
-              if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault();
-            }}
+            {...ignoreHeldKey}
             onClick={() => req.resolve(true, remembered)}
           >
             {req.confirmLabel}

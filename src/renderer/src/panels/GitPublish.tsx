@@ -15,12 +15,12 @@ import {
 import { runsOnNode } from '@shared/deploy-target';
 import type { CloudHostingProviderId } from '@shared/hosting';
 import { api, confirmDialog, confirmRemembering, getState, useStore, withdrawConfirm } from '../store';
-import { Spinner, SwitchRow } from '../components/ui';
+import { ignoreHeldKey, Spinner, SwitchRow } from '../components/ui';
 import { nextScheduledTime } from '@shared/generation-day';
 import { DEPLOY_HOOK_SECRET, SCHEDULED_WORKFLOW, isGitHubRepository } from '@shared/scheduled-publish';
 import { settleEdits } from '../lib/leave';
 import { afterEditsSettle } from '../lib/pending';
-import { noteSiteOnline } from './FirstSteps';
+import { noteSitePublished } from './FirstSteps';
 import { Disclosure } from '../components/Disclosure';
 import { HostBlocked, HostHead, HostLink, HostProblem, HostStatus, refusedStatus, TOKEN_KEPT } from './HostPanelParts';
 
@@ -973,8 +973,9 @@ export function GitPublish({
         }
       );
       const started = await Promise.race([settled, waiting]);
-      // The host took it: the site is online, whether or not this section is still there to say so.
-      if (started !== 'stopped' && started.ok && started.value?.ok) noteSiteOnline(opening);
+      // The repository took it, whether or not this section is still there to say so. It finishes Get started's step,
+      // but a host still has to build the branch, so the site is not said to be online.
+      if (started !== 'stopped' && started.ok && started.value?.ok) noteSitePublished(opening, 'pushed');
       if (key.current !== opening) return;
       if (started === 'stopped') {
         say({ tone: 'info', message: STOPPED_EARLY.message });
@@ -1464,6 +1465,7 @@ export function GitPublish({
               aria-disabled={anyBusy || blocked || readOnly || !remote || editorOpen || refusedSaved || undefined}
               data-testid={`git-publish-import-${h.provider}`}
               onClick={() => void (!readOnly && remote && !editorOpen && !refusedSaved && publish({ host: h }))}
+              {...ignoreHeldKey}
             >
               Push and import to {h.name} <ExternalLink size={12} aria-hidden />
             </button>
@@ -1736,6 +1738,7 @@ export function GitPublish({
                   className={pushPrimary ? 'btn btn-primary' : 'btn'}
                   aria-disabled={anyBusy || blocked || !author || editorOpen || undefined}
                   onClick={() => !editorOpen && void publish()}
+                  {...ignoreHeldKey}
                 >
                   Push to branch
                 </button>
@@ -1879,6 +1882,7 @@ export function GitPublish({
                       className="btn btn-primary"
                       aria-disabled={anyBusy || readOnly || undefined}
                       onClick={() => void pull(recovery)}
+                      {...ignoreHeldKey}
                     >
                       Pull from branch
                     </button>
@@ -1888,6 +1892,7 @@ export function GitPublish({
                       className="btn"
                       aria-disabled={anyBusy || blocked || !author || undefined}
                       onClick={() => void publish()}
+                      {...ignoreHeldKey}
                     >
                       Push to branch
                     </button>
@@ -1968,6 +1973,7 @@ export function GitPublish({
                         anyBusy || (failure.run.kind !== 'check' && readOnly) || (failure.run.kind === 'publish' && blocked) || undefined
                       }
                       onClick={() => tryAgain(failure)}
+                      {...ignoreHeldKey}
                     >
                       Try again
                     </button>
@@ -2003,7 +2009,15 @@ export function GitPublish({
             }
           />
           {(busy === 'publish' || busy === 'pull') && (
-            <button type="button" id={`${formId}-stop`} className="btn btn-sm" aria-disabled={stopping || undefined} onClick={stop}>
+            // Focus is handed here from Push or Pull as the work starts: a key still held from that press never stops it.
+            <button
+              type="button"
+              id={`${formId}-stop`}
+              className="btn btn-sm"
+              aria-disabled={stopping || undefined}
+              onClick={stop}
+              {...ignoreHeldKey}
+            >
               {stopping ? 'Stopping…' : busy === 'pull' ? 'Stop pulling' : 'Stop pushing'}
             </button>
           )}

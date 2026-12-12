@@ -224,6 +224,26 @@ await win.keyboard.press('Enter');
 await textStyle('Paragraph');
 await win.keyboard.type('Bowls');
 await body.locator('p', { hasText: /^Bowls$/ }).waitFor();
+// Where focus goes is decided by how a style is chosen, not by how the menu was opened: Escape and a key return to the
+// button, a click gives the text back its caret, whichever way the menu came up.
+const styleButton = win.locator('.post-tools [data-tool="style"]');
+const styleButtonFocused = () =>
+  eventually(async () =>
+    assert.equal(await win.evaluate(() => document.activeElement?.getAttribute('data-tool')), 'style', 'the Text style button has focus')
+  );
+const paragraphItem = win.getByRole('menuitemradio', { name: 'Paragraph', exact: true });
+await styleButton.click();
+await paragraphItem.waitFor();
+await win.keyboard.press('Escape');
+await styleButtonFocused();
+await styleButton.click();
+await paragraphItem.waitFor();
+await win.keyboard.press('ArrowDown');
+await win.keyboard.press('Enter');
+await styleButtonFocused();
+await win.keyboard.press('Enter');
+await paragraphItem.click();
+await writerFocused();
 await win.locator('.post-tools [aria-label="Bulleted list"]').click();
 await win.keyboard.press('Enter');
 await win.keyboard.type('Mugs');

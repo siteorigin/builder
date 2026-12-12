@@ -40,6 +40,7 @@ import {
   planSplit,
   planWidth,
   ratioDragValue,
+  reachableClearOf,
   ratioLabel,
   sameSplit,
   shownShares,
@@ -1760,6 +1761,30 @@ describe('freeSpot: handles never cover each other', () => {
     expect(hitHalves({ kind: 'split', axis: 'x' })).toEqual({ hx: 12, hy: 12 });
     expect(hitHalves({ kind: 'width', axis: 'x' })).toEqual({ hx: 12, hy: 12 });
     expect(hitHalves({ kind: 'split', axis: 'y' })).toEqual({ hx: 12, hy: 12 });
+  });
+});
+
+describe('reachableClearOf: a handle slid into sight keeps clear of the Add buttons drawn over it', () => {
+  // A 1920px page zoomed past Fit and panned so the canvas shows it from x=1424, under a 60px header that stays in view.
+  const view = { left: 1424, right: 1864, top: 0, bottom: 800, covers: [{ left: 0, top: 0, width: 1920, height: 60 }] };
+  const half = hitHalves({ kind: 'padding', axis: 'y' });
+  const edge = { along: 'x' as const, from: 0, to: 1920 };
+  // The section's top padding grip, at its centre, out of sight to the left; an Add button at the view's start, 19px
+  // below the header, where the grip would otherwise slide.
+  const grip = { x: 960, y: 80 };
+  const add = { left: 1440 - 16, top: 79 - 16, width: 32, height: 32 };
+
+  it('slides past the Add button to the nearest place whose whole target is clear', () => {
+    expect(reachableClearOf(grip, half, view, edge, [])).toEqual({ x: 1440, y: 80 });
+    expect(reachableClearOf(grip, half, view, edge, [add])).toEqual({ x: 1456 + half.hx, y: 80 });
+  });
+
+  it('keeps clear of the header alone where its edge has no place in sight clear of the Add button', () => {
+    expect(reachableClearOf(grip, half, { ...view, right: 1470 }, edge, [add])).toEqual({ x: 1440, y: 80 });
+  });
+
+  it('leaves a handle that shows clear where it is', () => {
+    expect(reachableClearOf({ x: 1600, y: 80 }, half, view, edge, [add])).toEqual({ x: 1600, y: 80 });
   });
 });
 

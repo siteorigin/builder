@@ -155,19 +155,22 @@ function CodeEditorRow({ editor, onDefault }: { editor: AppSettings['externalEdi
   );
 }
 
-/** Scrolls one provider's open setup into view once it has rendered, so its key field, note and any recovery action are not left below the fold. */
+/** Scrolls one provider's open setup into view once it has rendered, with its heading, so its key field, note and any recovery action are not left below the fold. */
 function revealProvider(p: ProviderId) {
   setTimeout(() => {
     const body = document.getElementById(`settings-provider-${p}`);
     if (!body) return;
-    // A setup taller than the panel shows its start, where its status and that status's action are (#5304). Its nearest
-    // edge can be its bottom one (a row opened from the keyboard while scrolled out of sight above), which would leave
-    // the status cut off above the panel.
+    // The heading (the row's toggle, which often has focus) is revealed with the setup under it. A row taller than the
+    // panel shows its start, the heading then its status and that status's action (#5304). Its nearest edge can be its
+    // bottom one (a row opened from the keyboard while scrolled out of sight above), which would leave the status cut
+    // off above the panel, and aligning the setup alone would leave the focused heading cropped above it.
+    const toggle = document.getElementById(`settings-provider-${p}-toggle`);
+    const row = toggle?.closest<HTMLElement>('.settings-provider-row') ?? body;
     const panel = body.closest('.settings-panel');
     const pad = panel ? getComputedStyle(panel) : null;
     const room =
       panel && pad ? panel.clientHeight - (parseFloat(pad.scrollPaddingTop) || 0) - (parseFloat(pad.scrollPaddingBottom) || 0) : Infinity;
-    body.scrollIntoView?.({ block: body.getBoundingClientRect().height > room ? 'start' : 'nearest' });
+    row.scrollIntoView?.({ block: row.getBoundingClientRect().height > room ? 'start' : 'nearest' });
   }, 0);
 }
 
@@ -192,6 +195,9 @@ export function SettingsModal() {
   const [tab, setTab] = useState<string>(modal?.kind === 'settings' && modal.tab ? modal.tab : 'general');
   const [showKey, setShowKey] = useState(false);
   const [keys, setKeys] = useState<Record<ProviderId, string>>({ siteorigin: '', openai: '', anthropic: '', local: '' });
+  // A relay address typed but not yet saved (null: none, the field shows what is saved). Kept here rather than in its
+  // row, so switching sections keeps it and closing can ask about it, as it does about a typed key.
+  const [relayDraft, setRelayDraft] = useState<string | null>(null);
   const [testing, setTesting] = useState<ProviderId | null>(null);
   // What the running test was started with, so editing the key or model mid-test shows the new draft as untested.
   const [testingWith, setTestingWith] = useState('');
@@ -344,9 +350,15 @@ export function SettingsModal() {
   useEffect(() => {
     if (!loaded) return;
     const target = focusTarget ? document.getElementById(focusTarget) : null;
+    // A provider asked for (a chat's Set up) comes after a named setting and before the section's tab, so the next Tab
+    // enters the setup that was asked for rather than starting again at the top.
+    const provider = askedFor ? document.getElementById(`settings-provider-${askedFor}-toggle`) : null;
     if (target) {
       target.scrollIntoView({ block: focusTarget === SHORTCUT_REFERENCE_HEADING ? 'start' : 'center' });
       target.focus();
+    } else if (provider) {
+      provider.scrollIntoView({ block: 'nearest' });
+      provider.focus({ preventScroll: true });
     } else document.getElementById(`settings-tab-${tab}`)?.focus();
     // Only when the dialog first has content: later tab changes move focus themselves.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -390,7 +402,43 @@ export function SettingsModal() {
         ...rest,
         modal: next && (opening === undefined || getState().snapshot?.workspaceKey === opening) ? next : null
       });
-    if (!unsavedProviders.length) return leave();
+    // Then a relay address typed but not saved: kept with Save and close, let go with Discard and close.
+    const relayEdited = relayDraft !== null && relayDraft.trim() !== (settings.liveRelayUrl ?? '');
+    const afterKeys = () => {
+      if (!relayEdited) return leave();
+      const typed = (relayDraft ?? '').trim();
+      const check = typed ? checkRelayUrl(typed) : null;
+      // An empty field saves as the default; an address the relay check refuses can only be discarded or fixed.
+      const refused = check && !check.ok ? check.message : null;
+      const usable = refused === null;
+      void confirmDialog({
+        title: usable ? 'Save the relay address you typed?' : 'Discard the relay address you typed?',
+        body: refused
+          ? `It can’t be saved as it is: ${refused}`
+          : `It hasn’t been saved, so sessions you host still go through ${settings.liveRelayUrl ?? DEFAULT_RELAY_URL}.`,
+        subject: typed || undefined,
+        subjectKind: typed ? 'web' : undefined,
+        ...(usable
+          ? { confirmLabel: 'Save and close', cancelLabel: 'Discard and close', stayLabel: 'Keep editing' }
+          : { confirmLabel: 'Discard and close', cancelLabel: 'Keep editing', tone: 'caution' as const })
+      }).then(async (answer) => {
+        const discard = usable ? answer === false : answer === true;
+        const save = usable && answer === true;
+        if (discard) return (setRelayDraft(null), leave());
+        if (save) {
+          try {
+            await update({ liveRelayUrl: check?.ok ? check.url : null });
+          } catch (e) {
+            return toast(`The relay address couldn’t be saved: ${errorText(e)}`, 'error');
+          }
+          setRelayDraft(null);
+          return leave();
+        }
+        setTab('general');
+        focusById('settings-live-relay-input');
+      });
+    };
+    if (!unsavedProviders.length) return afterKeys();
     const [first] = unsavedProviders;
     const many = unsavedProviders.length > 1;
     void confirmDialog({
@@ -404,13 +452,18 @@ export function SettingsModal() {
         : first === 'local'
           ? 'It hasn’t been saved. Save key keeps it.'
           : 'It isn’t connected yet, so it hasn’t been saved. Connect checks it and saves it.',
-      confirmLabel: 'Discard and close',
+      // A relay address still to be asked about: discarding the key doesn't close yet, so it says so, and the key goes
+      // at once, so Keep editing on the relay question never brings back what was just discarded.
+      confirmLabel: relayEdited ? (many ? 'Discard keys and continue' : 'Discard key and continue') : 'Discard and close',
       // With AI features off the key field is folded away (#3385): back to their switch instead.
       cancelLabel: aiFeaturesOn({ settings }) ? 'Keep editing' : 'Cancel',
       tone: 'caution',
       icon: 'key'
     }).then((discard) => {
-      if (discard) return leave();
+      if (discard) {
+        if (relayEdited) setKeys((k) => ({ ...k, ...Object.fromEntries(unsavedProviders.map((p) => [p, ''])) }));
+        return afterKeys();
+      }
       setAnnouncement('');
       backToKey(first);
     });
@@ -2038,7 +2091,12 @@ export function SettingsModal() {
                       />
                       {settings.gitSnapshots && <GitStatus />}
                     </div>
-                    <LiveRelayRow relay={settings.liveRelayUrl} save={(liveRelayUrl) => update({ liveRelayUrl })} />
+                    <LiveRelayRow
+                      relay={settings.liveRelayUrl}
+                      save={(liveRelayUrl) => update({ liveRelayUrl })}
+                      draft={relayDraft}
+                      setDraft={setRelayDraft}
+                    />
                   </div>
                   <div className="settings-aside">
                     <History aria-hidden="true" />
@@ -2216,12 +2274,22 @@ const KEY_STORES: Record<string, { label: string; hint: string }> = {
  * `SITEORIGIN_LIVE_RELAY_URL` is set, which wins. An address the relay check refuses is said beside the field and not
  * saved. A change applies to the next session started; a guest always uses the relay in the invite link.
  */
-function LiveRelayRow({ relay, save }: { relay: string | null; save: (relay: string | null) => Promise<void> }) {
+function LiveRelayRow({
+  relay,
+  save,
+  draft: typed,
+  setDraft
+}: {
+  relay: string | null;
+  save: (relay: string | null) => Promise<void>;
+  /** What is typed and not saved, held by Settings so it outlasts a switch of section; null shows what is saved, so
+   *  a reset or another window moving it is followed, and never replaces typing. */
+  draft: string | null;
+  setDraft: (draft: string | null) => void;
+}) {
   const [env, setEnv] = useState<string | null>(null);
-  const [draft, setDraft] = useState(relay ?? '');
+  const draft = typed ?? relay ?? '';
   const [problem, setProblem] = useState<string | null>(null);
-  // Typing since the last save: what is saved arriving then must not replace it.
-  const edited = useRef(false);
   useEffect(() => {
     let live = true;
     try {
@@ -2236,24 +2304,18 @@ function LiveRelayRow({ relay, save }: { relay: string | null; save: (relay: str
       live = false;
     };
   }, []);
-  // What is saved moved (a reset, another window): the field follows it.
-  useEffect(() => {
-    if (!edited.current) setDraft(relay ?? '');
-  }, [relay]);
-  const store = (value: string | null) => save(value).catch((e: unknown) => setProblem(errorText(e)));
+  // What was typed stays in the field until the save has landed, so the old address never shows in between.
+  const store = (value: string | null) =>
+    save(value).then(
+      () => true,
+      (e: unknown) => (setProblem(errorText(e)), false)
+    );
   const apply = async (text: string) => {
-    if (!text.trim()) {
-      setProblem(null);
-      setDraft('');
-      edited.current = false;
-      return store(null);
-    }
+    setProblem(null);
+    if (!text.trim()) return (await store(null)) && setDraft(null);
     const check = checkRelayUrl(text);
     if (!check.ok) return setProblem(check.message);
-    setProblem(null);
-    setDraft(check.url);
-    edited.current = false;
-    if (check.url !== relay) await store(check.url);
+    if (check.url === relay || (await store(check.url))) setDraft(null);
   };
   const used = resolveRelayUrl({ env, setting: relay });
   const hint = env
@@ -2283,7 +2345,6 @@ function LiveRelayRow({ relay, save }: { relay: string | null; save: (relay: str
           aria-invalid={problem ? true : undefined}
           value={draft}
           onChange={(e) => {
-            edited.current = true;
             setDraft(e.target.value);
             setProblem(null);
           }}
@@ -2298,8 +2359,7 @@ function LiveRelayRow({ relay, save }: { relay: string | null; save: (relay: str
             onClick={() => {
               setProblem(null);
               setDraft('');
-              edited.current = false;
-              void store(null);
+              void store(null).then((ok) => ok && setDraft(null));
             }}
           >
             Use default

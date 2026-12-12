@@ -163,6 +163,18 @@ describe.skipIf(!browserInstalled)('scrolling to a new selection the page shows 
     expect(await inView('contact')).toBe(true);
   });
 
+  it('scrolls at once for an author who asks for reduced motion, on a site that scrolls smoothly', async () => {
+    // A site's own smooth scrolling would animate a scroll the browser is left to choose for ('auto').
+    await inFrame(`doc.documentElement.style.scrollBehavior = 'smooth';`);
+    try {
+      // Two frames: a smooth scroll this far would still be on its way.
+      await send('scrollTo', { desc: sel('contact') });
+      expect(await inView('contact')).toBe(true);
+    } finally {
+      await inFrame(`doc.documentElement.style.scrollBehavior = '';`);
+    }
+  });
+
   it('scrolls to a component that mounts as a wrapper first and shows its content a moment later', async () => {
     await send('track', { selected: sel('wrapped'), hovered: null });
     await send('scrollTo', { desc: sel('wrapped') });

@@ -99,6 +99,11 @@ export function HandledBy({ recipient }: { recipient: TurnModel }) {
  * Its words lead with no card around them; under them, one quiet line says the site is unchanged and opens what the
  * turn did on the way (its steps, any passed checks, the model).
  */
+/** Whether a turn's Developer mode offer puts its request back to edit and try again: under the latest turn only, for a
+ *  request that needed Developer mode, once it is on. The request it puts back keeps its target in sight meanwhile. */
+export const offersDeveloperRetry = (result: { needs?: 'developer-mode' } | undefined, latest: boolean, devMode: boolean) =>
+  latest && devMode && result?.needs === 'developer-mode';
+
 /** Settings, opened at the Developer mode switch over the conversation, which stays as it is. */
 const openDeveloperMode = () => setState({ modal: { kind: 'settings', tab: 'general', focus: 'developer-mode' } });
 

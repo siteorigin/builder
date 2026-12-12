@@ -66,6 +66,7 @@ import {
   useStore
 } from '../store';
 import { Modal, Spinner } from '../components/ui';
+import { RunBadge } from './chat/RunBadge';
 import { Tooltip } from '../components/Tooltip';
 import {
   askDeleteConversation,
@@ -119,6 +120,13 @@ let organizing: Promise<void> = Promise.resolve();
 /** Settles once every save of the organization already asked for has. */
 export const afterOrganizing = (): Promise<void> => organizing;
 
+/**
+ * What opening a branch does beyond the chat (#5433), said before it is done, in the same words by the conversation
+ * manager and the chat title's switcher, either of which opens one.
+ */
+export const branchCanvasNote = (): string =>
+  `Opening a branch or a conversation with branches, here or with ${shortcutLabel('⌃⇥', api.platform)}, puts its design on the canvas.`;
+
 /** Where a dragged conversation would land: in group `group` (null: no section), before conversation `before` (null: at its end). */
 interface Drop {
   group: string | null;
@@ -147,10 +155,13 @@ export function ConversationsModal({
   onOpened,
   onSwitched,
   onCompare,
-  onClose
+  onClose,
+  opener
 }: {
   listing: ConversationListing;
   opening: string;
+  /** What focus goes back to as the manager closes: the switcher's title it was chosen under, gone from the screen while the list was read. */
+  opener?: HTMLElement | null;
   onOpened: (c: Conversation) => void;
   /**
    * Compare a family of branches in Design Variations (#5433), the manager put away: the conversation opened for it,
@@ -864,6 +875,25 @@ export function ConversationsModal({
     const errorId = `${ids}-${index}-error`;
     const thread = Object.values(runs).find((r) => r.conversationId === c.id);
     const run = thread ? runLabel(c.id, thread) : null;
+    // A request working or waiting in it, and something new to read, lead the row as the switcher's status does, so a
+    // long name cut short never hides them. While it is renamed they go with its other facts, under the name field.
+    // They are read first in the Open control's name too, ahead of the title, rather than in a description a screen
+    // reader may give last or not at all; the row's other controls are still described by them.
+    const isUnread = !!unread[c.id] && !current;
+    const status =
+      run || isUnread ? (
+        <>
+          {/* A request in it says so as every branch surface does (RunBadge); something new to read is plain status. */}
+          {run && <RunBadge id={c.id} run={thread} data-testid="conversation-run" />}
+          {isUnread && (
+            <span className="badge" data-testid="conversation-unread">
+              Unread
+            </span>
+          )}
+        </>
+      ) : null;
+    const statusId = `${about}-status`;
+    const tells = status && !editing ? `${statusId} ${about}` : about;
     const dropHere = dragging && drop?.group === g.id && drop.before === c.id;
     // Where it sits in its family of branches (#5173): forked from which conversation, and how many were forked from it.
     const family = lineageNote(c, items);
@@ -913,20 +943,27 @@ export function ConversationsModal({
               )}
             </>
           ) : (
-            // A name that matched wraps, so the match is never cut off at the row's end.
-            <Tooltip label={titleHit ? undefined : titleText}>
-              <span className={`conversation-title${titleHit ? '' : ' ellipsis'}`}>
-                {titleHit && titleText.slice(titleHit.start, titleHit.end) === c.title.slice(titleHit.start, titleHit.end) ? (
-                  <>
-                    {titleText.slice(0, titleHit.start)}
-                    <mark>{titleText.slice(titleHit.start, titleHit.end)}</mark>
-                    {titleText.slice(titleHit.end)}
-                  </>
-                ) : (
-                  titleText
-                )}
-              </span>
-            </Tooltip>
+            <span className="conversation-title-row">
+              {status && (
+                <span id={statusId} className="conversation-status">
+                  {status}
+                </span>
+              )}
+              {/* A name that matched wraps, so the match is never cut off at the row's end. */}
+              <Tooltip label={titleHit ? undefined : titleText}>
+                <span className={`conversation-title${titleHit ? '' : ' ellipsis'}`}>
+                  {titleHit && titleText.slice(titleHit.start, titleHit.end) === c.title.slice(titleHit.start, titleHit.end) ? (
+                    <>
+                      {titleText.slice(0, titleHit.start)}
+                      <mark>{titleText.slice(titleHit.start, titleHit.end)}</mark>
+                      {titleText.slice(titleHit.end)}
+                    </>
+                  ) : (
+                    titleText
+                  )}
+                </span>
+              </Tooltip>
+            </span>
           )}
           <span id={about} className="conversation-about">
             {shown ? (
@@ -949,19 +986,7 @@ export function ConversationsModal({
             ) : null}
             <span className="conversation-meta">
               {current && <span className="badge accent">Current</span>}
-              {run && (
-                <span
-                  className={`badge ${thread?.status === 'awaiting-input' ? 'amber' : thread?.status === 'queued' ? '' : 'accent'}`.trim()}
-                  data-testid="conversation-run"
-                >
-                  {run}
-                </span>
-              )}
-              {unread[c.id] && !current && (
-                <span className="badge accent" data-testid="conversation-unread">
-                  Unread
-                </span>
-              )}
+              {editing && status}
               {pinned && (
                 <span className="badge" data-testid="conversation-pinned">
                   Pinned
@@ -1021,7 +1046,10 @@ export function ConversationsModal({
                 data-col="open"
                 tabIndex={tab(c.id, 'open')}
                 onFocus={focused(c.id, 'open')}
+                id={`${about}-open`}
                 aria-label={`Open “${name}”`}
+                // The status, then the button's own words: a label that names the button itself reads its aria-label.
+                aria-labelledby={status ? `${statusId} ${about}-open` : undefined}
                 aria-describedby={describedBy(about, switchesCanvas ? canvasNote : null)}
                 onClick={() => void open(c)}
                 disabled={!!busy}
@@ -1037,7 +1065,7 @@ export function ConversationsModal({
                     tabIndex={tab(c.id, 'compare')}
                     onFocus={focused(c.id, 'compare')}
                     aria-label={`Compare the family of “${name}” in Design Variations`}
-                    aria-describedby={describedBy(about, comparesHere(c) ? null : canvasNote)}
+                    aria-describedby={describedBy(tells, comparesHere(c) ? null : canvasNote)}
                     onClick={() => void compare(c)}
                     disabled={!!busy}
                   >
@@ -1056,7 +1084,7 @@ export function ConversationsModal({
                     tabIndex={tab(c.id, 'pin')}
                     onFocus={focused(c.id, 'pin')}
                     aria-label={`${pinned ? 'Unpin' : 'Pin'} “${name}”`}
-                    aria-describedby={describedBy(about, readOnly ? readOnlyNote : null)}
+                    aria-describedby={describedBy(tells, readOnly ? readOnlyNote : null)}
                     aria-disabled={!!orgBlocked || undefined}
                     disabled={!!busy}
                     onClick={() => togglePin(c, pinned)}
@@ -1074,7 +1102,7 @@ export function ConversationsModal({
                     tabIndex={tab(c.id, 'archive')}
                     onFocus={focused(c.id, 'archive')}
                     aria-label={`${archived ? 'Unarchive' : 'Archive'} “${name}”`}
-                    aria-describedby={describedBy(about, readOnly ? readOnlyNote : null)}
+                    aria-describedby={describedBy(tells, readOnly ? readOnlyNote : null)}
                     aria-disabled={!!orgBlocked || undefined}
                     disabled={!!busy}
                     onClick={() => toggleArchive(c, archived, index)}
@@ -1090,7 +1118,7 @@ export function ConversationsModal({
                     tabIndex={tab(c.id, 'rename')}
                     onFocus={focused(c.id, 'rename')}
                     aria-label={`Rename “${name}”`}
-                    aria-describedby={describedBy(about, editNote)}
+                    aria-describedby={describedBy(tells, editNote)}
                     aria-disabled={!!editBlocked || undefined}
                     disabled={!!busy}
                     onClick={() => {
@@ -1109,7 +1137,7 @@ export function ConversationsModal({
                     tabIndex={tab(c.id, 'delete')}
                     onFocus={focused(c.id, 'delete')}
                     aria-label={`Delete “${name}”`}
-                    aria-describedby={describedBy(about, editNote)}
+                    aria-describedby={describedBy(tells, editNote)}
                     aria-disabled={!!editBlocked || undefined}
                     disabled={!!busy}
                     onClick={() => void remove(c, index)}
@@ -1210,6 +1238,7 @@ export function ConversationsModal({
       title="AI conversations"
       icon={<MessagesSquare />}
       onClose={onClose}
+      opener={opener}
       describedBy={[readOnly && readOnlyNote, aiHolds && runningNote].filter(Boolean).join(' ') || undefined}
       busy={!!busy}
       wide
@@ -1297,8 +1326,7 @@ export function ConversationsModal({
         {/* What opening a branch does beyond the chat (#5433), said before it is done, by Open or by Ctrl+Tab. */}
         {(branchedFamilies.size > 0 || items.some((c) => !!c.lineage)) && (
           <p className="muted conversation-canvas-note" id={canvasNote} data-testid="conversation-canvas-note">
-            Opening a branch or a conversation with branches, here or with {shortcutLabel('⌃⇥', api.platform)}, puts its design on the
-            canvas.
+            {branchCanvasNote()}
           </p>
         )}
         {!items.length || (narrowed && !found) || allArchived ? (

@@ -293,6 +293,18 @@ export function reviewEntryId(
 }
 
 /**
+ * Whether an AI turn that could be undone has lost its way back: History let its step go (aged out past its limit) with
+ * the change still in the site, as it noted when it did. Read only from that note, so a History not loaded yet, or one
+ * that never had the step, is never mistaken for it.
+ */
+export function undoDropped(m: Pick<ChatMessage, 'runId' | 'result'>, history: TurnHistory | null | undefined): boolean {
+  const runId = m.runId;
+  if (!runId || !m.result?.canUndo || !history?.droppedRuns || !Object.hasOwn(history.droppedRuns, runId)) return false;
+  const dropped = history.droppedRuns[runId];
+  return (dropped === 'applied' || dropped === 'partly') && !history.entries.some((e) => e.runId === runId);
+}
+
+/**
  * The History step whose components a result card pictures before and after its turn (#3477): the turn's own AI step,
  * when it changed components in place. Whether its Undo all is History's own Undo or it offers Review in history changes nothing.
  */

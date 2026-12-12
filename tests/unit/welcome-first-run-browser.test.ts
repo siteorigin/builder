@@ -141,6 +141,57 @@ describe.skipIf(!browserInstalled)('First-run Welcome keyboard', { timeout: 30_0
     return { page, close: () => context.close() };
   }
 
+  /**
+   * The contrast of the `index`th rail shortcut's keys against what is drawn under them: every background from the page
+   * down to them, composed in order, so a translucent hover or press wash counts over the rail it lies on.
+   */
+  const shortcutContrast = (page: Page, index: number) =>
+    page.evaluate(`(() => {
+      const kbd = document.querySelectorAll('.welcome-side .welcome-action .kbd')[${index}];
+      const g = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+      const paint = (c) => { g.fillStyle = c; g.fillRect(0, 0, 1, 1); return [...g.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+      const chain = [];
+      for (let at = kbd; at; at = at.parentElement) chain.unshift(getComputedStyle(at).backgroundColor);
+      paint('#fff');
+      let bg;
+      for (const c of chain) bg = paint(c);
+      const fg = paint(getComputedStyle(kbd).color);
+      const lum = (rgb) => rgb.map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((t, v, i) => t + v * [0.2126, 0.7152, 0.0722][i], 0);
+      const [a, b] = [lum(fg), lum(bg)].sort((x, y) => y - x);
+      return (a + 0.05) / (b + 0.05);
+    })()`) as Promise<number>;
+
+  it('keeps every rail shortcut 4.5:1 at rest, pointed at and pressed, in light and dark', async () => {
+    const { page, close } = await open();
+    try {
+      const rows = page.locator('.welcome-side .welcome-action:has(.kbd)');
+      const count = await rows.count();
+      expect(count).toBeGreaterThanOrEqual(3);
+      for (const appearance of ['light', 'dark']) {
+        await page.evaluate(`document.documentElement.dataset.appearance = ${JSON.stringify(appearance)}`);
+        for (let i = 0; i < count; i++) {
+          const row = rows.nth(i);
+          const label = `${appearance} ${await row.innerText()}`;
+          await page.mouse.move(1270, 790);
+          await page.waitForTimeout(200);
+          expect(await shortcutContrast(page, i), `${label} at rest`).toBeGreaterThanOrEqual(4.5);
+          await row.hover();
+          // The row's wash fades in over 120ms: measured once it has settled.
+          await page.waitForTimeout(200);
+          expect(await shortcutContrast(page, i), `${label} pointed at`).toBeGreaterThanOrEqual(4.5);
+          await page.mouse.down();
+          await page.waitForTimeout(200);
+          expect(await shortcutContrast(page, i), `${label} pressed`).toBeGreaterThanOrEqual(4.5);
+          // Let go away from the row, so it is never pressed.
+          await page.mouse.move(1270, 790);
+          await page.mouse.up();
+        }
+      }
+    } finally {
+      await close();
+    }
+  });
+
   it('starts focus on the hero’s one action, Browse themes while the catalogue is read', async () => {
     const { page, close } = await open();
     try {

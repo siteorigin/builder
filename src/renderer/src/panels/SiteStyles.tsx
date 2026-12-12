@@ -226,7 +226,8 @@ const TAB_PAD = 8;
 /**
  * How the tabs lay out in their band, worked out from the labels as drawn (their font, its size, any spacing a reader
  * sets), so a wider system font or larger text never squeezes them: one row while every word keeps at least 11px from
- * the next, else two rows in columns (four over four, or four over three without Buttons), else rows of whole tabs.
+ * the next, else two rows in columns (four over four, or four over three without Buttons), even where the widest word
+ * allows and fitted to the words where it doesn't, else rows of whole tabs.
  * The tablist gets `data-fit` and the widths its rules lay the row and the columns out by (SiteStyles.css). It is
  * measured again when the panel's width changes or a word's does (a font or spacing change), never on the band's own
  * height, which the layout it sets decides.
@@ -254,9 +255,17 @@ function useTabFit(frame: React.RefObject<HTMLDivElement | null>, count: number)
         list.dataset.fit = 'row';
         return;
       }
-      // Columns sized by the top row's words, 16px apart, so its gaps are even. A longer word below runs on past its
-      // column only where nothing follows it on its row; otherwise its column is widened to keep it 10px from the next.
+      // Two rows in even columns, the band's width shared out, where the widest word fits a column with its padding:
+      // both rows then step across at one pitch, with no wide gap after one word and the room left at the end of a row.
       const cols = Math.ceil(n / 2);
+      if ((Math.max(...widths) + 2 * TAB_PAD) * cols <= room) {
+        list.dataset.fit = 'columns';
+        list.dataset.cols = String(cols);
+        list.style.setProperty('--ss-tracks', `repeat(${cols}, minmax(0, 1fr))`);
+        return;
+      }
+      // Else columns sized by the top row's words, 16px apart. A longer word below runs on past its column only where
+      // nothing follows it on its row; otherwise its column is widened to keep it 10px from the next.
       const tracks = widths
         .slice(0, cols)
         .map((w, i) => (cols + i + 1 < n ? Math.max(w + 2 * TAB_PAD, widths[cols + i] + TAB_PAD + 2) : w + 2 * TAB_PAD));
@@ -1021,11 +1030,15 @@ function StyleVariations({
   const quiet = useStore((s) => !!(s.snapshot?.aiBusy || s.snapshot?.readOnly));
   useEffect(() => pointer.refresh(), [pointer, quiet]);
   if (!variations.length) return null;
-  const apply = async (id: string | null, name: string) => {
-    const r = await pointer.choose(id ?? '', () => commitOps([{ type: 'theme.applyVariation', variationId: id }], `Use the ${name} style`));
+  // The look the site started from, since changed, is put back rather than newly used, and is said so.
+  const apply = async (id: string | null, name: string, restore: boolean) => {
+    const r = await pointer.choose(id ?? '', () =>
+      commitOps([{ type: 'theme.applyVariation', variationId: id }], restore ? `Restore the ${name} style` : `Use the ${name} style`)
+    );
     if (r?.ok) {
-      say(`${name} applied. You can undo this.`);
-      toast(`${name} applied.`, 'info', undoAction(r));
+      const done = restore ? `${name} restored.` : `${name} applied.`;
+      say(`${done} You can undo this.`);
+      toast(done, 'info', undoAction(r));
     }
   };
   const looks = [
@@ -1054,7 +1067,7 @@ function StyleVariations({
             modified={inUse !== v.id && startsFrom === v.id}
             current={inUse === v.id && startsFrom === v.id}
             disabled={disabled}
-            onApply={() => void apply(v.id || null, v.name)}
+            onApply={() => void apply(v.id || null, v.name, inUse !== v.id && startsFrom === v.id)}
             onPoint={(on, by) => (by === 'pointer' ? pointer.pointerOn(v.id, on) : pointer.focusOn(v.id, on))}
           />
         ))}
@@ -1091,17 +1104,24 @@ function VariationTile({
   onPoint: (on: boolean, by: 'pointer' | 'keys') => void;
 }) {
   const shot = usePackPreview(preview ? theme.id : undefined, preview);
+  // What choosing a changed look does is said as an action, since the tile only shows that it changed.
   const state = modified
-    ? `${description ? `${description} ` : ''}Your site started from it, and some of its styles have changed since.`
+    ? `Restore ${name}. Your site started from it, and some of its styles have changed since; choosing it puts them back and keeps your other changes.`
     : description;
   return (
-    <Tooltip state={state} silent={!state}>
+    // A name too long for its tile ends in an ellipsis on its one line, and the tooltip says it whole.
+    <Tooltip state={state} clipped=".ss-variation-name">
       {/* Choosing the look the site is on again changes nothing, so it does nothing; a changed one is put back as it was,
         and one the site's values only happen to match becomes the one it starts from. */}
       <button
         type="button"
         className="ss-variation"
         data-current={current ? '' : undefined}
+        // A changed look is named by what choosing it does, and described by why; its badge says the same to the eye.
+        aria-label={modified ? `Restore ${name}` : undefined}
+        aria-description={
+          modified ? 'Changed since your site started from it. Choosing it puts its styles back and keeps your other changes.' : undefined
+        }
         aria-pressed={selected}
         disabled={disabled}
         onClick={current ? undefined : onApply}
@@ -1111,22 +1131,40 @@ function VariationTile({
         onFocus={(e) => !disabled && e.currentTarget.matches(':focus-visible') && onPoint(true, 'keys')}
         onBlur={() => onPoint(false, 'keys')}
       >
-        {shot ? (
-          <img src={shot} alt="" draggable={false} />
-        ) : (
-          <span className="ss-variation-dots" aria-hidden="true">
-            {colors.map((c, i) => (
-              <span key={i} style={{ background: c }} />
-            ))}
+        {/* The samples' line holds the colours (or the picture) and the check alone, so a changed look's samples keep the
+            shape an unchanged one's have, side by side in the same row of tiles. */}
+        <span className="ss-variation-art" data-shot={shot ? '' : undefined}>
+          {shot ? (
+            <img src={shot} alt="" draggable={false} />
+          ) : (
+            <span className="ss-variation-dots" aria-hidden="true">
+              {colors.map((c, i) => (
+                <span key={i} style={{ background: c }} />
+              ))}
+            </span>
+          )}
+          {selected && (
+            <span className="ss-variation-mark" aria-hidden="true">
+              <Check />
+            </span>
+          )}
+        </span>
+        {/* The name keeps a whole line of its own, never broken inside a word, and the status has the other line, which
+            every tile keeps a badge tall, changed or not, so a change of state never changes a tile's height or moves
+            the controls below. A changed look's status comes first, above its name, which may be cut short. Changed at
+            rest, Restore once pointed at or focused: what a press will do, said before it is pressed. Both words hold
+            the badge's place, so the swap never moves anything. */}
+        <span className={`ss-variation-foot${modified ? ' is-changed' : ''}`}>
+          <span className="ss-variation-name">{name}</span>
+          <span className="ss-variation-status">
+            {modified && (
+              <span className="badge ss-variation-badge" aria-hidden="true">
+                <span className="ss-variation-badge-said">Changed</span>
+                <span className="ss-variation-badge-act">Restore</span>
+              </span>
+            )}
           </span>
-        )}
-        <span className="ss-variation-name">{name}</span>
-        {modified && <span className="ss-variation-note">Changed</span>}
-        {selected && (
-          <span className="ss-variation-mark" aria-hidden="true">
-            <Check />
-          </span>
-        )}
+        </span>
       </button>
     </Tooltip>
   );
@@ -1269,6 +1307,7 @@ function ThemeCard({
   lookOf,
   changedCount,
   changes,
+  changesToggle,
   say
 }: {
   st: ProjectState;
@@ -1278,7 +1317,10 @@ function ThemeCard({
   look: SiteLook;
   lookOf: (themeId: string) => SiteLook;
   changedCount: number;
+  /** The list of the site's changes, under the card while it is open. */
   changes: ReactNode;
+  /** The control that opens that list, which names how many there are; on the release's line, under the name. */
+  changesToggle?: ReactNode;
   say: (text: string) => void;
 }) {
   const uid = useId();
@@ -1439,7 +1481,12 @@ function ThemeCard({
           <div className="ss-theme-text">
             <div className="ss-theme-name">
               <strong>{theme.name}</strong>
+            </div>
+            {/* The release, and once anything has changed, how much: one line that is there from the start, so the first
+                change fills it in place rather than adding a row that moves the brand colour down. */}
+            <div className="ss-theme-meta">
               <span className="ss-theme-version">{theme.version}</span>
+              {!readOnly && changesToggle}
             </div>
             {/* Beside the swatch, under the name: the card stays one block tall, so the brand colour starts higher. */}
             {canChoose && changeButton}
@@ -3808,24 +3855,24 @@ function ThemedSiteStyles() {
             }}
             changedCount={changedIds.length}
             say={say}
+            changesToggle={
+              changesCount > 0 && (
+                <button
+                  type="button"
+                  className="link-btn ss-changes-toggle"
+                  aria-expanded={reviewing}
+                  aria-controls={reviewId}
+                  onClick={() => setReviewing(!reviewing)}
+                >
+                  <DisclosureMark />
+                  Review {plural(changesCount, 'change', 'changes')}
+                  <span className="sr-only"> from {start?.name ?? theme.name}</span>
+                </button>
+              )
+            }
             changes={
               changesCount > 0 && (
-                <div className="ss-changes">
-                  <div className="ss-changes-row">
-                    <span>
-                      <strong>{changesCount} changed</strong>
-                      <span className="sr-only"> from {start?.name ?? theme.name}</span>
-                    </span>
-                    <button
-                      className="btn btn-sm"
-                      aria-expanded={reviewing}
-                      aria-controls={reviewId}
-                      onClick={() => setReviewing(!reviewing)}
-                    >
-                      <DisclosureMark />
-                      Review
-                    </button>
-                  </div>
+                <div className="ss-changes" hidden={!reviewing}>
                   <ul className="ss-review" id={reviewId} hidden={!reviewing}>
                     {reviewing &&
                       changedIds.map((id) => {
@@ -3926,12 +3973,6 @@ function ThemedSiteStyles() {
             }
           />
           <StyleVariations theme={theme} inUse={lookInUse} startsFrom={start?.id ?? ''} say={say} disabled={!!snap.readOnly} />
-          <PersonalStyles state={st} say={say} disabled={!!snap.readOnly} />
-          {/* Site-wide is this panel's ordinary scope, so it is a quiet line (as the Inspector's ordinary scope is), not a tinted box. */}
-          <p className="ss-scope">
-            <Globe aria-hidden="true" />
-            <span>Pages use these unless they set their own</span>
-          </p>
         </div>
         <div className="ss-pane-body">
           <div className="ss-group">
@@ -3991,6 +4032,8 @@ function ThemedSiteStyles() {
               </div>
             )}
           </div>
+          {/* Taking styles to or from other projects and files is occasional, so it follows the colors and fonts. */}
+          <PersonalStyles state={st} say={say} disabled={!!snap.readOnly} />
         </div>
       </>
     ),
@@ -4211,6 +4254,13 @@ function ThemedSiteStyles() {
         <div className="sr-only" aria-live="polite" aria-atomic="true">
           {said}
         </div>
+        {/* Who every tab's changes reach, under the column's head and above the tabs, so it stays in view whichever tab
+            shows and however far it scrolls. Site-wide is this panel's ordinary scope, so it is a quiet line with the site
+            scope's hue on its icon only (as the Inspector's ordinary scope is), not a tinted box. */}
+        <p className="ss-scope">
+          <Globe aria-hidden="true" />
+          <span>Site-wide: pages use these unless they set their own</span>
+        </p>
         {/* Under the column's head, which names the panel (Editor.tsx): the tabs, in a strip above the panels, so they stay
             in view, their divider spans the column and each panel's scrollbar starts below them. Each label carries its
             bold width (data-label), so the selected mark moving never shifts the others. Every panel stays mounted, so a

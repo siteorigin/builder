@@ -58,14 +58,17 @@ export function entryListCountLine(collection: Collection, totals: Record<PostSt
     : `${all}, including ${totals.drafts} ${totals.drafts === 1 ? 'draft' : 'drafts'}`;
 }
 
-/** The entries a status filter keeps, in the collection's own noun ("draft team members", "published posts"). */
+/**
+ * The entries a status filter keeps, in the collection's own noun ("draft team members", "ready posts"): Ready, as the
+ * filter names it, since out of drafts is not yet on the website.
+ */
 function statusKind(collection: Collection, status: PostStatus, n = 2): string {
   const noun = entryNounLower(collection);
   const kind = n === 1 ? noun : pluralNoun(noun);
   return status === 'drafts'
     ? `draft ${kind}`
     : status === 'published'
-      ? `published ${kind}`
+      ? `ready ${kind}`
       : status === 'scheduled'
         ? `scheduled ${kind}`
         : kind;
@@ -84,7 +87,7 @@ export function entryListNoMatch(
 ): { text: string; action: { label: string; to: 'all' | 'unfind' } } {
   const plural = pluralNoun(entryNounLower(collection));
   const q = query.trim();
-  // No drafts is not something still to come: only published entries are "yet".
+  // No drafts is not something still to come: only ready entries are "yet".
   if (!q)
     return {
       text: `No ${statusKind(collection, status)}${status === 'drafts' ? '' : ' yet'}.`,

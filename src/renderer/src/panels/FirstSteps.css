@@ -220,6 +220,11 @@
     height: 11px;
     stroke-width: 3;
   }
+  /* The hover fill lifts the ground under the ring, which in dark takes the control edge under 3:1: an open step's ring
+     takes the quietest text colour there, which holds 4.5:1, so it keeps its shape. */
+  .gs-step:hover:not(.next, .done) .gs-step-mark {
+    box-shadow: inset 0 0 0 1.5px var(--text-3);
+  }
   .gs-step.next .gs-step-mark {
     box-shadow: inset 0 0 0 1.5px var(--accent);
   }

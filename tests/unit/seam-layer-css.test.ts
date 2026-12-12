@@ -28,4 +28,11 @@ describe('the seam layer (#3913)', () => {
     expect(layer('seam')).toBeLessThan(layer('chrome'));
     expect(layer('seam')).toBeLessThan(layer('peek'));
   });
+
+  it('keeps the preview’s width grips over the seam, whose splitter reaches into their gutter at Fit, and under the toolbar', () => {
+    const grip = layerOf(src('panels/Canvas.css'), '\\.frame-handle');
+    expect(grip).toBe('frame-grip');
+    expect(layer('frame-grip')).toBeGreaterThan(layer('seam'));
+    expect(layer('frame-grip')).toBeLessThan(layer('chrome'));
+  });
 });

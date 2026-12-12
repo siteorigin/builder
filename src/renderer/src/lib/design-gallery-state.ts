@@ -207,6 +207,27 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
     setVariation('');
     setPicked({ themeId, starter });
   };
+  /**
+   * Another starting point of the design on show, from its preview (another of its theme's designs under Design
+   * details): the same theme at the same release and digest, pinned as it was, since the designs offered there are that
+   * release's. Going back to the gallery or choosing another theme lets that release go.
+   */
+  const pickStarter = (starter: StarterId) => setPickedAs((was) => (was ? { ...was, starter } : was));
+  /**
+   * Opens a design given from elsewhere while the gallery is already up (a recommendation's Preview beside it), exactly
+   * as `opened` opens one as the gallery mounts: in its style, and at its release and digest when it names them, so the
+   * design described is the one shown and later made, whichever release the gallery offers of its theme.
+   */
+  const open = (given: ChosenDesign) => {
+    setVariation(given.variation ?? '');
+    setPinned(given.release !== undefined);
+    setPickedAs({
+      themeId: given.themeId,
+      starter: given.starter,
+      ...(given.release !== undefined ? { release: given.release } : {}),
+      ...(given.digest !== undefined ? { digest: given.digest } : {})
+    });
+  };
 
   // The starting points that are no design: a blank site, and in development the showcase of an installed theme.
   const blankFrom = blankTheme(themes, last);
@@ -262,6 +283,9 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
     picked,
     setPicked,
     choose,
+    pickStarter,
+    /** Opens a design given from elsewhere, at its own release and style (`opened`, once the gallery is up). */
+    open,
     pickedNow,
     /** A design chosen before the dialog opened is still the one on show, not one picked in the gallery. */
     arrival,

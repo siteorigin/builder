@@ -185,8 +185,11 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
       ['app.openExternal', 'https://analytics.google.com/'],
       ['app.openExternal', 'https://support.google.com/analytics/answer/9539598']
     ]);
-    // A service not added links to its own site too, for an author yet to sign up, and says what it needs once it is being added.
+    // A service not added links to its own site too, for an author yet to sign up, by its name; where its setting is
+    // found shows once it is being added, beside the setting.
     await page.getByRole('button', { name: 'Open Fathom Analytics' }).click();
+    expect(await page.getByRole('button', { name: 'Where to find the site ID for Fathom Analytics' }).count()).toBe(0);
+    await page.getByRole('button', { name: 'Add Fathom Analytics' }).click();
     await page.getByRole('button', { name: 'Where to find the site ID for Fathom Analytics' }).click();
     expect(await page.evaluate('window.calls.filter((c) => c[0] === "app.openExternal").slice(-2)')).toEqual([
       ['app.openExternal', 'https://app.usefathom.com/'],

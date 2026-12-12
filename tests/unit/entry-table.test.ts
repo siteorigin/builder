@@ -222,7 +222,7 @@ describe('the collection table view', () => {
     const s = site();
     const menu = s.collections.menu;
     const text = (id: string, key: string) => cellText(s, menu, menu.entries[id], col(s, key));
-    expect(text('en_soup', 'status')).toBe('Published');
+    expect(text('en_soup', 'status')).toBe('Ready');
     expect(text('en_tart', 'status')).toBe('Draft');
     expect(text('en_soup', 'field.vegan')).toBe('Yes');
     expect(text('en_steak', 'field.vegan')).toBe('No');
@@ -281,7 +281,7 @@ describe('the collection table view', () => {
     expect(s.collections.menu.entries.en_steak.values.served).toBe('2026-07-04');
     apply('en_steak', 'title', '  Sirloin ');
     expect(s.collections.menu.entries.en_steak.title).toBe('Sirloin');
-    expect(apply('en_tart', 'status', 'published').label).toBe('Publish');
+    expect(apply('en_tart', 'status', 'published').label).toBe('Add to next publish');
     expect(s.collections.menu.entries.en_tart.draft).toBe(false);
     apply('en_tart', 'date', '2026-03-02');
     expect(s.collections.menu.entries.en_tart.updatedAt).toBe('2026-03-02');

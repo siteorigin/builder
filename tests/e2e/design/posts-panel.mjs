@@ -41,10 +41,10 @@ const panel = win.locator('.posts-panel');
 const row = (title) => panel.locator('[data-post]', { hasText: title }).first();
 /** Opens an entry the way a pointer does: a click on its title. */
 const openRow = (title) => row(title).click({ position: { x: 48, y: 12 } });
-/** Show a collection: from the head's collection menu. */
+/** Show a collection: up to Content's list of collections from the head's back button, then the collection's row. */
 async function showCollection(name) {
-  await panel.locator('.posts-switch').click();
-  await win.getByRole('menuitemradio', { name: new RegExp(`^${name}`) }).click();
+  if (await panel.locator('.posts-back').isVisible()) await panel.locator('.posts-back').click();
+  await panel.locator('[data-collection]', { hasText: name }).first().click();
   await pause(600);
 }
 
@@ -144,7 +144,7 @@ await apply(
       title,
       publishedAt,
       draft,
-      author,
+      authors: [{ credit: author }],
       excerpt,
       body: [excerpt]
     }))
@@ -279,11 +279,10 @@ await apply(
 );
 await pause(800);
 await shot('collections', '.posts-panel [data-post]', BOTH);
-await panel.locator('.posts-switch').click();
+// Content's list of collections, reached from the head's back button (it replaced the head's collection menu).
+await panel.locator('.posts-back').click();
 await pause(300);
-await shot('switcher', '.menu', BOTH, { keepPointer: true });
-await win.keyboard.press('Escape');
-await pause(200);
+await shot('switcher', '.posts-panel.posts-index [data-collection]', BOTH);
 await showCollection('Team');
 await shot('team', '.posts-panel [data-post]', LIGHT);
 

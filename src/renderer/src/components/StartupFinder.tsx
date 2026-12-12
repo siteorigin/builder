@@ -409,7 +409,7 @@ export function StartupFinder({
       )}
       <p className="chat-byok-note">
         {freeTier
-          ? 'Or use your own OpenAI or Anthropic key, or a model that runs on this computer. OpenAI and Anthropic bill your account for what you use, not SiteOrigin.'
+          ? 'Or use your own OpenAI or Anthropic key, or a model that runs on this computer. OpenAI and Anthropic bill your account for what you use, not SiteOrigin. A model that runs on this computer has no usage charges.'
           : 'Use your own OpenAI or Anthropic key, or a free model that runs on this computer. Hosted providers bill your account for what you use, not SiteOrigin.'}{' '}
         <button type="button" className="link-btn" onClick={() => openSettings('local')}>
           Set up a local server

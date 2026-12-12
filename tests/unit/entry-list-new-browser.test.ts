@@ -388,7 +388,7 @@ describe.skipIf(!browserInstalled)('New ‹entry› in Content’s main list (#4
     await main().getByRole('button', { name: 'New team member', exact: true }).click();
     await expect.poll(focused).toBe('main: New team member title');
     await page.keyboard.type('Ada Lovelace');
-    await sidebar().getByRole('button', { name: 'Back to Content' }).click();
+    await sidebar().getByRole('button', { name: 'Browse collections' }).click();
     await sidebar().locator('[data-collection="events"]').click();
     await main().locator('.entry-list-empty').waitFor();
     expect(await main().getByLabel('New team member title').inputValue()).toBe('Ada Lovelace');
