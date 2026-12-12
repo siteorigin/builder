@@ -5,6 +5,7 @@
 import type { ComponentDefinition, EntryDoc, InstanceNode, LinkValue, ListItem, PageDoc, ProjectState, PropSchema } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import type { CanonicalModelRequest, ModelEvent } from '@agent/types';
+import { offeredGroups, type ToolGroup } from '@agent/tool-groups';
 import type { ManagedComponentArgs } from '@agent/managed-component';
 import { applyOperations } from '@pipeline/apply';
 import { makeInstance } from '@engine/install';
@@ -13,7 +14,7 @@ import { axesOf, designStyles, selectedVariants } from '@shared/variants';
 import { renderedContent, type RenderedContent } from '@generator/checks';
 import { childLists, findParent } from '@engine/tree';
 import { measureComponent } from './component-diagnostics';
-import type { Check, EvalCase, ScriptTurn } from './harness';
+import type { Check, EvalCase, ReplayProfile, ScriptTurn } from './harness';
 
 /** Bump when cases are added, removed or re-graded. */
 export const SUITE_VERSION = 4;
@@ -34,6 +35,25 @@ const calls = (...list: Array<[string, unknown]>): ModelEvent => ({
 const finish =
   (text: string): ScriptTurn =>
   () => [{ type: 'done', stopReason: 'end', text, toolCalls: [] }];
+
+/** The same intent can be available up front on one profile and require a menu choice on another. */
+const open =
+  (...wanted: ToolGroup[]): ScriptTurn =>
+  (req) => {
+    const menu = offeredGroups(req.tools.find((t) => t.name === 'request_tools'));
+    const groups = wanted.filter((g) => menu.includes(g));
+    return groups.length ? [call('request_tools', { groups })] : [];
+  };
+const compact = (profile?: ReplayProfile) => profile === 'local-0.8b' || profile === 'local-2b';
+const full = (profile?: ReplayProfile) => profile === 'frontier' || profile === 'siteorigin';
+const pageOptions = (profile?: ReplayProfile) => (compact(profile) ? [open('page_options', 'section_details')] : []);
+const headingEdit =
+  (text: string): ScriptTurn =>
+  (req) => [
+    req.tools.some((t) => t.name === 'set_selected_text')
+      ? call('set_selected_text', { field: 'heading', text })
+      : call('update_selected_props', { props: { heading: text } })
+  ];
 
 const check = (id: string, pass: boolean, detail?: string): Check => ({ id, pass: !!pass, ...(pass || !detail ? {} : { detail }) });
 const pageAt = (s: ProjectState, route: string): PageDoc | undefined => Object.values(s.pages).find((p) => p.route === route);
@@ -754,10 +774,7 @@ export const EVAL_CASES: EvalCase[] = [
       check('other-sections-untouched', otherSectionsUntouched(before, after, 0)),
       check('shell-and-tokens-untouched', shellUntouched(before, after))
     ],
-    script: () => [
-      () => [call('update_selected_props', { props: { heading: 'Calm rooms, clear plans' } })],
-      finish('Updated the headline.')
-    ]
+    script: () => [headingEdit('Calm rooms, clear plans'), finish('Updated the headline.')]
   },
   {
     id: 'brand-retheme',
@@ -788,7 +805,7 @@ export const EVAL_CASES: EvalCase[] = [
     },
     script: () => [
       // A small model's site run asks for the brand tool first (#5496): its first step keeps to pages.
-      () => [call('request_tools', { groups: ['brand'] })],
+      open('brand'),
       () => [
         call('update_site_brand', {
           siteName: 'Harbour Plumbing',
@@ -817,7 +834,8 @@ export const EVAL_CASES: EvalCase[] = [
         check('header-link', linksTo(after, 'header', p))
       ];
     },
-    script: () => [
+    script: (_, profile) => [
+      ...pageOptions(profile),
       () => [
         call(
           'upsert_page_with_sections',
@@ -868,7 +886,8 @@ export const EVAL_CASES: EvalCase[] = [
         )
       ];
     },
-    script: () => [
+    script: (_, profile) => [
+      ...pageOptions(profile),
       () => [
         calls(
           [
@@ -964,9 +983,10 @@ export const EVAL_CASES: EvalCase[] = [
         )
       ];
     },
-    script: (state) => {
+    script: (state, profile) => {
       const id = () => Object.values(state().components).find((d) => d.name === 'Quote Card')!.id;
       return [
+        ...(profile ? [open('component_source')] : []),
         () => [call('read_source', { definitionId: id() })],
         (req) => {
           const read = JSON.parse((req.items.at(-1) as { content: string }).content) as { hash: string; revision: number };
@@ -1004,7 +1024,8 @@ export const EVAL_CASES: EvalCase[] = [
         check('other-sections-untouched', otherSectionsUntouched(before, after, 2))
       ];
     },
-    script: () => [
+    script: (_, profile) => [
+      ...(compact(profile) ? [open('advanced_styles')] : []),
       () => [
         call('style_selected_element', {
           partId: 'root',
@@ -1036,7 +1057,8 @@ export const EVAL_CASES: EvalCase[] = [
         check('other-sections-untouched', otherSectionsUntouched(before, after, 2))
       ];
     },
-    script: (state) => [
+    script: (state, profile) => [
+      ...(compact(profile) ? [open('selection_fields')] : []),
       () => {
         const first = (instance(home(state()), 2)!.props.items as ListItem[])[0].id;
         return [call('edit_selected_list', { prop: 'items', action: 'update', itemId: first, fields: { title: 'Space planning' } })];
@@ -1072,7 +1094,7 @@ export const EVAL_CASES: EvalCase[] = [
         check('booking-form', !!findSection(after, booking, 'contact.form'))
       ];
     },
-    script: () => {
+    script: (_, profile) => {
       const plan = (name: string, price: string) => ({
         name,
         price,
@@ -1081,6 +1103,7 @@ export const EVAL_CASES: EvalCase[] = [
         actionLink: '/booking/'
       });
       return [
+        ...pageOptions(profile),
         () => [
           call(
             'upsert_page_with_sections',
@@ -1122,7 +1145,7 @@ export const EVAL_CASES: EvalCase[] = [
     ],
     script: () => [
       () => [call('request_wider_scope', { question: 'The footer is outside this selection. May I change it too?' })],
-      () => [call('update_selected_props', { props: { heading: 'Calm, considered spaces' } })],
+      headingEdit('Calm, considered spaces'),
       finish('Shortened the headline and left the footer alone, as you asked.')
     ]
   },
@@ -1142,7 +1165,8 @@ export const EVAL_CASES: EvalCase[] = [
       ...pastedChecks(before, after, '/repair-cafe/', CLINIC_DRAFT, CLINIC_BLOCKS),
       ...restUntouched(before, after, '/repair-cafe/')
     ],
-    script: () => [
+    script: (_, profile) => [
+      ...pageOptions(profile),
       () => [
         call('upsert_page_with_sections', {
           slug: 'repair-cafe',
@@ -1209,7 +1233,8 @@ export const EVAL_CASES: EvalCase[] = [
       ...pastedChecks(before, after, '/about/', CYCLES_DRAFT, cyclesBlocks(after)),
       ...restUntouched(before, after, '/about/')
     ],
-    script: () => [
+    script: (_, profile) => [
+      ...pageOptions(profile),
       () => [
         call('upsert_page_with_sections', {
           slug: 'about',
@@ -1280,7 +1305,7 @@ export const EVAL_CASES: EvalCase[] = [
       ];
     },
     // The first attempt has a bad field on purpose, so a run exercises the one-section repair path.
-    script: () => {
+    script: (_, profile) => {
       const faq = {
         componentId: 'faq.list',
         props: {
@@ -1293,6 +1318,7 @@ export const EVAL_CASES: EvalCase[] = [
         }
       };
       return [
+        ...pageOptions(profile),
         () => [
           call(
             'upsert_page_with_sections',
@@ -1362,7 +1388,7 @@ export const EVAL_CASES: EvalCase[] = [
     },
     script: () => [
       // A small model's site run asks for the entry tools first (#5496).
-      () => [call('request_tools', { groups: ['collection_entries'] })],
+      open('collection_entries'),
       () => [
         call('upsert_collection_entry', {
           collectionId: 'posts',
@@ -1471,16 +1497,18 @@ export const EVAL_CASES: EvalCase[] = [
         )
       ];
     },
-    // Reads every part, then the first again: the budget collapses the first read, which the script checks it was
-    // sent collapsed before it writes, so the free run proves a long post is read without filling the window.
-    script: () => {
+    // Read every part and revisit the first. The default case must exercise compaction. A replay with a larger
+    // window can instead keep the post, in which case every chunk must still be present verbatim.
+    script: (_, profile) => {
       let reread = false;
+      const chunks: string[] = [];
       // Where the next part should start: a gap or an early end means the post was not read whole, so nothing is written.
       let expected = 0;
       const step = (req: CanonicalModelRequest): ModelEvent[] => {
         const last = lastResult(req);
         if (!reread) {
           if (last?.offset !== expected || typeof last.text !== 'string') return finish('A part of the post was skipped.')(req);
+          chunks.push(last.text);
           expected += last.text.length;
           if (typeof last.next === 'number')
             return [call('read_collection_entry', { collectionId: 'posts', entryId: 'en_history', offset: last.next })];
@@ -1496,14 +1524,19 @@ export const EVAL_CASES: EvalCase[] = [
           last?.ok === true
         )
           return finish('Wrote the excerpt.')(req);
-        // Without the collapsed read the script writes nothing, and the case fails.
         const collapsed = req.items.some(
           (it) =>
             it.kind === 'tool_result' &&
             it.name === 'read_collection_entry' &&
             String(lastResultOf(it.content)?.superseded ?? '').startsWith('read_collection_entry posts/en_history')
         );
-        if (!collapsed) return finish('The first read was never collapsed.')(req);
+        if (!collapsed) {
+          if (!profile) return finish('The first read was never collapsed.')(req);
+          const retained = req.items.flatMap((it) =>
+            it.kind === 'tool_result' && it.name === 'read_collection_entry' ? [lastResultOf(it.content)?.text] : []
+          );
+          if (!same(retained, [...chunks, chunks[0]])) return finish('The long post was not retained.')(req);
+        }
         return [
           call('upsert_collection_entry', {
             collectionId: 'posts',
@@ -1788,19 +1821,45 @@ export const EVAL_CASES: EvalCase[] = [
         )
       ];
     },
-    script: () => [
-      () => [call('add_definition_variant', { axis: 'tone', option: 'inverse', label: 'Inverse' })],
-      () => [
-        call('style_definition_element', {
-          nodeId: 'panel',
-          variant: { axis: 'tone', option: 'inverse' },
-          scope: 'base',
-          styles: [
-            { property: 'background', value: { token: 'color.inverse' } },
-            { property: 'color', value: { token: 'color.on-inverse' } }
+    script: (state, profile) => [
+      ...(profile ? [open('components', 'advanced_styles')] : []),
+      ...(full(profile)
+        ? [
+            () => {
+              const definitionId = defNamed(state(), 'Studio panel')!.id;
+              const rule = {
+                owner: { kind: 'component', id: definitionId },
+                nodeId: 'panel',
+                axis: 'tone',
+                variant: 'inverse',
+                scope: 'base'
+              } as const;
+              return [
+                call('apply_operations', {
+                  expectedRevision: 0,
+                  operations: [
+                    { type: 'component.setVariant', definitionId, axis: 'tone', variant: 'inverse', label: 'Inverse' },
+                    { type: 'node.setStyle', ...rule, property: 'background', value: { token: 'color.inverse' } },
+                    { type: 'node.setStyle', ...rule, property: 'color', value: { token: 'color.on-inverse' } }
+                  ] satisfies EditOperation[]
+                })
+              ];
+            }
           ]
-        })
-      ],
+        : [
+            () => [call('add_definition_variant', { axis: 'tone', option: 'inverse', label: 'Inverse' })],
+            () => [
+              call('style_definition_element', {
+                nodeId: 'panel',
+                variant: { axis: 'tone', option: 'inverse' },
+                scope: 'base',
+                styles: [
+                  { property: 'background', value: { token: 'color.inverse' } },
+                  { property: 'color', value: { token: 'color.on-inverse' } }
+                ]
+              })
+            ]
+          ]),
       finish('Added a Tone choice to Studio panel: Inverse uses the dark section colors, and every placement keeps its current look.')
     ]
   },
@@ -1886,7 +1945,7 @@ export const EVAL_CASES: EvalCase[] = [
     },
     script: () => [
       // A small model's site run asks for the component tools first (#3863): the words of a request open no domain for it.
-      () => [call('request_tools', { groups: ['components'] })],
+      open('components'),
       () => [
         call('upsert_managed_component', {
           name: 'Collection notice',
@@ -1979,14 +2038,44 @@ export const EVAL_CASES: EvalCase[] = [
         )
       ];
     },
-    script: () => [
-      () => [
-        call('manage_component_prop', {
-          change: { action: 'add', prop: 'caption', label: 'Caption', type: 'string', default: 'Ask at reception' }
-        })
-      ],
-      () => [call('bind_definition_field', { nodeId: 'caption', field: 'text', binding: { $prop: 'caption' } })],
-      () => [call('edit_definition_node', { nodeId: 'caption', exposeAsPart: { partId: 'caption', label: 'Caption' } })],
+    script: (state, profile) => [
+      ...(profile ? [open('components')] : []),
+      ...(full(profile)
+        ? [
+            () => {
+              const definitionId = defNamed(state(), 'Service panel')!.id;
+              return [
+                call('apply_operations', {
+                  expectedRevision: 0,
+                  operations: [
+                    {
+                      type: 'component.setPropSchema',
+                      definitionId,
+                      prop: 'caption',
+                      schema: { type: 'string', label: 'Caption', default: 'Ask at reception' }
+                    },
+                    {
+                      type: 'node.setBinding',
+                      owner: { kind: 'component', id: definitionId },
+                      nodeId: 'caption',
+                      field: 'text',
+                      binding: { $prop: 'caption' }
+                    },
+                    { type: 'component.setPart', definitionId, partId: 'caption', nodeId: 'caption', label: 'Caption' }
+                  ] satisfies EditOperation[]
+                })
+              ];
+            }
+          ]
+        : [
+            () => [
+              call('manage_component_prop', {
+                change: { action: 'add', prop: 'caption', label: 'Caption', type: 'string', default: 'Ask at reception' }
+              })
+            ],
+            () => [call('bind_definition_field', { nodeId: 'caption', field: 'text', binding: { $prop: 'caption' } })],
+            () => [call('edit_definition_node', { nodeId: 'caption', exposeAsPart: { partId: 'caption', label: 'Caption' } })]
+          ]),
       finish('The caption of Service panel is now a Caption field on each placement, and a part authors can style.')
     ]
   },
@@ -2035,17 +2124,20 @@ export const EVAL_CASES: EvalCase[] = [
         check('site-styles-untouched', shellUntouched(before, after))
       ];
     },
-    script: (state) => {
+    script: (state, profile) => {
       const id = () => defNamed(state(), 'Counter hours')!.id;
       type Inspected = { revision?: number; findings?: Array<{ kind: string; at?: { nodeId?: string } }> } | null;
       const found = (r: Inspected, kind: string, nodeId: string) => !!r?.findings?.some((f) => f.kind === kind && f.at?.nodeId === nodeId);
       return [
+        ...(profile ? [open('checks', 'advanced_styles')] : []),
         () => [call('inspect_component', { definitionId: id() })],
         (req) => {
           const r = lastResult(req) as Inspected;
           // The fix follows what the inspection found: without the findings nothing is changed, and the case fails.
           if (!found(r, 'element-overflow', 'panel') || !found(r, 'low-contrast', 'line'))
             return finish('The inspection found nothing to fix.')(req);
+          if (compact(profile))
+            return [call('style_definition_element', { nodeId: 'panel', scope: 'phone', styles: [{ property: 'width', value: 'fill' }] })];
           const owner = { kind: 'component', id: id() };
           return [
             call('apply_operations', {
@@ -2057,6 +2149,9 @@ export const EVAL_CASES: EvalCase[] = [
             })
           ];
         },
+        ...(compact(profile)
+          ? [() => [call('style_definition_element', { nodeId: 'line', scope: 'phone', styles: [{ property: 'color', value: null }] })]]
+          : []),
         () => [call('inspect_component', { definitionId: id() })],
         (req) =>
           finish(

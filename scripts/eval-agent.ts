@@ -2,6 +2,7 @@
  * Headless agent benchmark.
  *
  *   npm run eval:agent                     Free: replays the scripted fake adapter.
+ *   npm run eval:agent -- --scripted-profile local-2b   Offline on the named model's tools and context.
  *   npm run eval:agent -- --list           List the case IDs.
  *   npm run eval:agent -- --cases a,b      Run some cases.
  *   npm run eval:agent -- --out r.json     Where to write the JSON report (default .tmp/eval/).
@@ -41,6 +42,7 @@ import {
   runSuite,
   ScriptedAdapter,
   scriptedAdapter,
+  scriptedRun,
   tracesToJsonl,
   type EvalCase,
   type EvalReport,
@@ -113,6 +115,7 @@ async function main(): Promise<number> {
       out: { type: 'string' },
       trace: { type: 'string' },
       live: { type: 'boolean' },
+      'scripted-profile': { type: 'string' },
       yes: { type: 'boolean' },
       provider: { type: 'string' },
       model: { type: 'string' },
@@ -131,6 +134,8 @@ async function main(): Promise<number> {
       'cached-input-price': { type: 'string' }
     }
   });
+  const replay = values['scripted-profile'];
+  if (replay !== undefined && values.live) throw new Error('--scripted-profile is offline and cannot be combined with --live.');
   if ((values.prompt !== undefined || values['context-window'] !== undefined) && !(values.live && values.provider === 'local'))
     throw new Error('--prompt and --context-window apply only to --live --provider local.');
   if (values.compare) {
@@ -162,6 +167,7 @@ async function main(): Promise<number> {
 
   let options = scripted;
   let capabilities = new ScriptedAdapter([]).capabilities();
+  if (replay !== undefined) ({ options, capabilities } = scriptedRun(replay));
   let remote = false;
   if (values.live) {
     if (!values.provider || (values.provider !== 'local' && !values.model)) throw new Error('--live needs --provider and --model.');
@@ -230,7 +236,7 @@ async function main(): Promise<number> {
   const out = resolve(values.out ?? join('.tmp', 'eval', `agent-${report.generatedAt.replace(/[:.]/g, '-')}.json`));
   mkdirSync(dirname(out), { recursive: true });
   const runTier = tier ?? inferTier(values.live ? values.provider : undefined, remote);
-  const label = values.label || runTier;
+  const label = values.label || replay || runTier;
   const saved: SavedReport = { suiteVersion: SUITE_VERSION, tier: runTier, label, ...report };
   writeFileSync(out, `${JSON.stringify(saved, null, 2)}\n`);
   console.log(`Report: ${out}`);
