@@ -10,7 +10,9 @@ import { isBinding, refKey, sameRef } from '@shared/types';
 import { childLists, findParent } from '@engine/tree';
 import { copiesWrong, type ConversationLineage, type EditorOpening, type ProjectSnapshot } from '@shared/api';
 import { MAX_MENTIONS } from '@shared/chat-mentions';
-import { pageShowing } from '@shared/page-shell';
+import { isShellPart, pageShowing } from '@shared/page-shell';
+import { collectionLanguage, siteLanguage } from '@shared/languages';
+import { shellLanguages, shellMarkFor, shellMarkOf } from '@shared/shell-languages';
 import { hasArchivePages } from '@shared/collections';
 import { applyOperations, ungroupRefusal } from '@pipeline/apply';
 import { missingSectionLinks } from '@generator/checks';
@@ -145,6 +147,7 @@ import {
   aiHandoffOffered,
   editWithAiOffered,
   guestAiWaits,
+  guestEditorShown,
   isRemoteShell,
   seoViewOffered,
   shellRole
@@ -1388,6 +1391,7 @@ function placingRefusal(snap: ProjectSnapshot | null): string | null {
   if (held) return held.text;
   if (s.definitionMode) return 'Finish editing this component to place the image on a page.';
   if (s.mode === 'preview') return 'Switch to Edit to place the image on a page.';
+  if (s.templateMode) return 'To add an image to a collection layout, open Insert. To place it on a page, finish editing the layout.';
   return null;
 }
 
@@ -1401,7 +1405,7 @@ export function assetDropRefusal(assetId: string, snap: ProjectSnapshot | null =
   const why = placingRefusal(snap);
   if (why || !snap) return why ?? 'No project is open.';
   const s = getState();
-  if (s.templateMode || !s.pageId || !Object.hasOwn(snap.state.pages, s.pageId)) return 'Open a page to place the image on it.';
+  if (!s.pageId || !Object.hasOwn(snap.state.pages, s.pageId)) return 'Open a page to place the image on it.';
   const asset = Object.hasOwn(snap.state.assets.assets, assetId) ? snap.state.assets.assets[assetId] : undefined;
   if (asset?.kind !== 'image') return 'That image is no longer in Assets.';
   const gone = snap.missingAssets?.find((m) => m.assetId === assetId);
@@ -2076,6 +2080,39 @@ export function leaveLayout() {
   if (inside) requestAnimationFrame(() => document.querySelector<HTMLElement>('main.canvas')?.focus());
 }
 
+/** Creating a collection and changing its design are host actions, unavailable in Content mode and read-only projects. */
+export const collectionDesignOffered = (s: State): boolean =>
+  !!s.snapshot && !s.snapshot.readOnly && !guestEditorShown(s) && !contentMode(s.snapshot);
+
+/**
+ * A page choice, after the caller has saved its open fields. The index stays selected in Pages while the author
+ * edits its settings or its own design. Leave the project untouched until they actually make a change.
+ */
+export function editIndexPage(collectionId: string): boolean {
+  const s = getState();
+  if (
+    !collectionDesignOffered(s) ||
+    !s.snapshot ||
+    !Object.hasOwn(s.snapshot.state.collections, collectionId) ||
+    !hasArchivePages(s.snapshot.state.collections[collectionId].settings)
+  )
+    return false;
+  leaveStudio();
+  setState({
+    templateMode: { collectionId, entryId: null, archive: true, asPage: true },
+    definitionMode: null,
+    selection: null,
+    previewReturn: null,
+    sitePreviewAt: null,
+    openingIndex: null,
+    designVariations: null,
+    mode: 'edit',
+    leftTab: 'pages',
+    ...inspectUnlessAi(getState())
+  });
+  return true;
+}
+
 /**
  * Edit a collection's index layout (its archive pages') on the canvas, shown on its index, starting one first when the
  * collection still shows the ready-made cards.
@@ -2110,8 +2147,9 @@ export function showArchiveLayout(collectionId: string): boolean {
 }
 
 function enterArchiveLayout(collectionId: string) {
+  const current = getState().templateMode;
   setState({
-    templateMode: { collectionId, entryId: null, archive: true },
+    templateMode: current?.asPage && current.collectionId === collectionId ? current : { collectionId, entryId: null, archive: true },
     definitionMode: null,
     selection: null,
     mode: 'edit',
@@ -2123,7 +2161,7 @@ function enterArchiveLayout(collectionId: string) {
 
 /**
  * Whether showing `pageId` takes opening it: another page is open, a component is edited everywhere, or the Posts
- * workspace, the SEO view or Assets widened is in front of the page (#578, #700, #5228). A jump to something on the
+ * workspace, the SEO view, a theme component or Assets widened is in front of the page (#578, #700, #5228). A jump to something on the
  * page (a match, a broken link) opens it first.
  */
 export function pageOutOfSight(
@@ -2137,6 +2175,7 @@ export function pageOutOfSight(
     | 'mode'
     | 'post'
     | 'assetsExpanded'
+    | 'componentPreview'
     | 'leftTab'
     | 'snapshot'
     | 'sitePreviewAt'
@@ -2150,6 +2189,7 @@ export function pageOutOfSight(
     !!s.definitionMode ||
     !!s.templateMode ||
     !!activeWorkspace(s) ||
+    !!s.componentPreview ||
     assetsExpandedShown(s) ||
     previewAddress(s) !== null
   );
@@ -2197,6 +2237,7 @@ function choosePage(pageId: string, target?: ElementRef | null) {
     (target === undefined &&
       !covered &&
       !assetsWide &&
+      !s.componentPreview &&
       !comparing &&
       pageId === s.pageId &&
       !s.definitionMode &&
@@ -2208,6 +2249,8 @@ function choosePage(pageId: string, target?: ElementRef | null) {
   setState({
     pageId,
     pageReveal,
+    // A placement link keeps Components open. Its read-only preview must still give way to the chosen page.
+    componentPreview: null,
     // Choosing the editing page again still takes the canvas back from a listing, even while its route is getting ready.
     openingIndex: null,
     sitePreviewAt: null,
@@ -2226,6 +2269,23 @@ function choosePage(pageId: string, target?: ElementRef | null) {
 }
 setPageOpener((pageId) => selectPage(pageId));
 
+/** An index shows its own language's shared parts, independent of the last ordinary page that was open. */
+export function editingIndexLanguage(s: State): string | undefined {
+  const st = s.snapshot?.state;
+  if (
+    !st ||
+    !s.templateMode?.archive ||
+    s.mode !== 'edit' ||
+    s.definitionMode ||
+    s.componentPreview ||
+    activeWorkspace(s) ||
+    assetsExpandedShown(s)
+  )
+    return;
+  const settings = st.collections[s.templateMode.collectionId]?.settings;
+  return settings && collectionLanguage(st, settings);
+}
+
 /**
  * Open a page that shows the shared header or footer, when the page on screen does not: each page chooses them on its
  * own, so an element selected there would not be on the canvas. Editing a component everywhere ends, since the part
@@ -2234,6 +2294,13 @@ setPageOpener((pageId) => selectPage(pageId));
 export function goToShellPart(part: string, nodeId?: string): boolean {
   const s = getState();
   const st = s.snapshot?.state;
+  // Reuse the visible index when it already shows this version of the shared part.
+  const language = editingIndexLanguage(s);
+  if (st && language && isShellPart(part)) {
+    const tree = st.site.shell[part];
+    if (nodeId === undefined || shellMarkOf(tree, nodeId) === shellMarkFor(shellLanguages(tree), language, siteLanguage(st.site)))
+      return true;
+  }
   // With `nodeId`, a page that shows that node: a language's own version shows on that language's pages alone.
   const pageId = st && pageShowing(st, part, s.definitionMode?.returnPageId ?? s.pageId, nodeId);
   if (!pageId) return false;
@@ -3022,23 +3089,21 @@ export function closeDesignVariations() {
   if (getState().designVariations) setState({ designVariations: null });
 }
 
-/** Whether the SEO view's open button leads to a collection's own index layout on the canvas. */
-function seoIndexLayout(s: State, subject: SeoViewSubject): boolean {
-  if (subject.kind !== 'archive' || subject.term || contentMode(s.snapshot)) return false;
+/** The index itself opens in the editor. A particular term is managed in the collection. */
+function seoIndexPage(s: State, subject: SeoViewSubject): boolean {
+  if (subject.kind !== 'archive' || subject.term || !collectionDesignOffered(s)) return false;
   const st = s.snapshot?.state;
-  const settings =
-    st && Object.hasOwn(st.collections ?? {}, subject.collectionId) ? st.collections[subject.collectionId].settings : undefined;
-  return !!settings?.archiveTemplate && hasArchivePages(settings);
+  return !!st && Object.hasOwn(st.collections, subject.collectionId) && hasArchivePages(st.collections[subject.collectionId].settings);
 }
 
 /**
  * What the SEO view's open button says for the document shown, or null where there is none: a project open read-only,
- * or a live session's guest. A page, an entry and a collection's own index layout open in the editor; any other index,
+ * or a live session's guest. Pages, entries and editable indexes open in the editor. An index in Content mode
  * and a term's archive (whose layout is the index's, shown at another address), open their collection.
  */
 export function seoOpenLabel(s: State, subject: SeoViewSubject): 'Open in editor' | 'Open collection' | null {
   if (!s.snapshot || s.snapshot.readOnly || isRemoteShell(s)) return null;
-  return subject.kind !== 'archive' || seoIndexLayout(s, subject) ? 'Open in editor' : 'Open collection';
+  return subject.kind !== 'archive' || seoIndexPage(s, subject) ? 'Open in editor' : 'Open collection';
 }
 
 /**
@@ -3108,8 +3173,8 @@ export async function openFromSeoView(
         postReveal: null,
         mode: 'edit'
       });
-    } else if (seoIndexLayout(now, subject)) {
-      showArchiveLayout(subject.collectionId);
+    } else if (seoIndexPage(now, subject)) {
+      editIndexPage(subject.collectionId);
     } else {
       // It may save the writer's entry first: asked to go elsewhere meanwhile, it doesn't.
       await openCollectionList(subject.collectionId, () => !(cancelled = !still()));
@@ -3556,11 +3621,17 @@ export const ownsWriterPane = (claim: number) => claim === paneRequests;
  * left open beside the level is saved and let go first, as choosing a collection there does; it stays open, and the
  * chooser closed, when it could not be saved.
  */
-export async function toggleAddCollection(): Promise<void> {
+export async function toggleAddCollection(intent: 'toggle' | 'open' = 'toggle'): Promise<void> {
   const start = getState();
-  if (start.contentAdding) return void setState({ contentAdding: 0 });
+  if (start.contentAdding) {
+    if (intent === 'toggle') setState({ contentAdding: 0 });
+    return;
+  }
+  if (!collectionDesignOffered(start)) return;
   // An entry still opening (a new one, a copy) takes the writer when it lands: the chooser waits for it.
   if (start.postOpening) return void toast(OPENING_NOW, 'info');
+  // The command goes straight to the same Content level as its Add button. The open writer stays until saved.
+  if (intent === 'open') setState({ leftTab: 'posts', contentIndex: true });
   noteContentChoice();
   const choice = contentChoiceCount();
   const claim = claimWriterPane();
@@ -3573,6 +3644,7 @@ export async function toggleAddCollection(): Promise<void> {
     const writing = document.activeElement?.closest?.('.post-writer');
     if (
       !ownsWriterPane(claim) ||
+      !collectionDesignOffered(s) ||
       choice !== contentChoiceCount() ||
       s.snapshot?.workspaceKey !== start.snapshot?.workspaceKey ||
       s.post !== open ||

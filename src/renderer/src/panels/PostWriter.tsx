@@ -236,6 +236,7 @@ import type { EditOperation } from '@shared/ops';
 import {
   claimWriterPane,
   closeOpenEntry,
+  collectionDesignOffered,
   contentChoiceCount,
   importIntoSite,
   noteContentChoice,
@@ -557,14 +558,14 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
   const [schema, setSchema] = useState<string | null>(null);
   /** A collection's categories and tags (its groupings), from the bar over its entries. */
   const [terms, setTerms] = useState<string | null>(null);
-  const canChange = !guest && !readOnly;
+  const canDesign = useStore(collectionDesignOffered);
   /**
    * Add a collection, opened from the Content level's head (#5231): here, in the wide pane, in place of the level's
    * placeholder. Its opening's number, while it still shows: it goes with the level, with the writer put away (another
    * workspace, the preview), with an entry opened, and once the project can no longer be changed here.
    */
   const addOpening = useStore((s) => s.contentAdding);
-  const adding = addOpening !== 0 && atIndex && !!listed && canChange && !hidden && !post;
+  const adding = addOpening !== 0 && atIndex && !!listed && canDesign && !hidden && !post;
   useEffect(() => {
     if (addOpening && !adding && getState().contentAdding === addOpening) setState({ contentAdding: 0 });
   }, [addOpening, adding]);
@@ -578,7 +579,7 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
   }, [adding, addOpening]);
   // Its groupings' terms are managed from its list as from the sidebar's options (#4078): the host's, over a project
   // open to change, never one synced from a source, whose terms come with its entries.
-  const canTerms = canChange && !!listed && !isReadOnlyCollection(listed) && postTaxonomies(listed).length > 0;
+  const canTerms = canDesign && !!listed && !isReadOnlyCollection(listed) && postTaxonomies(listed).length > 0;
   // Who can add an entry, as the list's New does: the host, and a live session's writing guests while not paused.
   const role = useStore(viewRole);
   const paused = useStore(guestHeld);
@@ -734,7 +735,7 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
             {/* The collection's own place: where it is in Content, and its settings and layout. */}
             <div className="post-bar" role="group" aria-label={listed.settings.name}>
               <ContentCrumbs collection={listed} />
-              {canChange && (
+              {canDesign && (
                 <div className="post-bar-actions">
                   <button className="btn btn-sm btn-ghost" onClick={() => setSchema(listed.settings.id)}>
                     <Settings2 aria-hidden="true" /> Collection settings
@@ -776,6 +777,11 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
               <div className="post-none">
                 <Library aria-hidden="true" />
                 <p>{readOnly.reason}</p>
+              </div>
+            ) : !canDesign ? (
+              <div className="post-none">
+                <Library aria-hidden="true" />
+                <p>This project has no collections yet. Unlock design editing to add one.</p>
               </div>
             ) : (
               <div className="post-scroll content-start-scroll">

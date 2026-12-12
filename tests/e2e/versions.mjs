@@ -247,6 +247,15 @@ async function run(mode) {
       assert.equal(backup.name, 'Before restoring “Before restoring “Approved by client””', 'the work the restore replaced is saved');
       assert.equal(backup.auto, true);
       assert.notEqual(backup.bytes, null, 'with Git snapshots off, it is saved in the plain store');
+    } else {
+      step('[default] Set up backups goes straight to the folder choice, with no link back to the same settings');
+      await history.getByRole('button', { name: 'Set up backups…' }).click();
+      const settings = win.locator('#project-backups-row');
+      await settings.getByRole('button', { name: 'Choose folder…' }).waitFor();
+      await eventually(async () =>
+        assert.ok(await settings.locator('#project-backup-choose').evaluate((el) => el === document.activeElement))
+      );
+      assert.equal(await settings.getByRole('button', { name: /Set up backups|Backup settings/ }).count(), 0);
     }
 
     assert.deepEqual(errors, [], 'no uncaught errors in the editor');

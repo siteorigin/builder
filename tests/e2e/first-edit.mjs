@@ -83,6 +83,32 @@ step('the Inspector is one click away');
 await win.locator('.rail-right').getByRole('button', { name: 'Inspector', exact: true }).click();
 await dock.waitFor();
 
+step('a first insert by keyboard follows the Inspector only when it replaces Insert');
+const insertTestimonials = async () => {
+  await win.locator('.rail [data-rail="insert"]').click();
+  const search = win.locator('.insert-search input:visible');
+  await search.fill('testimonials');
+  await win.locator('.insert-result.active', { hasText: /Testimonials/i }).waitFor();
+  const count = async () => {
+    const s = (await snapshot()).state;
+    return s.pages[s.site.homePageId].rootIds.length;
+  };
+  const before = await count();
+  await search.press('Enter');
+  await eventually(async () => assert.equal(await count(), before + 1));
+  return search;
+};
+const wide = await insertTestimonials();
+assert.ok(await wide.evaluate((el) => document.activeElement === el), 'the open search stays focused for another insert');
+
+await win.setViewportSize({ width: 920, height: 640 });
+await createProject(win, { name: 'Compact Studio', parentDir: join(WORK, 'sites'), starter: 'studio' });
+const compact = await insertTestimonials();
+await eventually(async () => {
+  assert.equal(await compact.isVisible(), false, 'the Inspector took the sidebar’s place');
+  assert.ok(await win.locator('#dock-panel-inspect .section-body :focus').count(), 'the new section is ready to edit');
+});
+
 assert.deepEqual(errors, [], 'no page errors');
 await app.close();
 cleanup();

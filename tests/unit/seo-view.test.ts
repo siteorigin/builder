@@ -47,16 +47,20 @@ const { getState, setState, useStore } = (await load('../../src/renderer/src/sto
   useStore: { subscribe: (listener: (s: EditorState) => void) => () => void };
 };
 const subscribe = (listener: (s: EditorState) => void) => useStore.subscribe(listener);
-const { openSeoView, openSeoViewFrom, openSiteStyles, pageOutOfSight, selectPage } = (await load('../../src/renderer/src/lib/actions')) as {
-  openSeoView: (subject?: SeoSubject | null) => boolean;
-  openSeoViewFrom: (
-    subject: SeoSubject,
-    place: { leave: () => void; refused: () => { name: string; focus: () => void } | null }
-  ) => boolean;
-  openSiteStyles: () => void;
-  pageOutOfSight: (s: EditorState, pageId: string) => boolean;
-  selectPage: (pageId: string, target?: ElementRef | null) => void;
-};
+const { editIndexPage, collectionDesignOffered, seoOpenLabel, openSeoView, openSeoViewFrom, openSiteStyles, pageOutOfSight, selectPage } =
+  (await load('../../src/renderer/src/lib/actions')) as {
+    editIndexPage: (collectionId: string) => boolean;
+    collectionDesignOffered: (s: EditorState) => boolean;
+    seoOpenLabel: (s: EditorState, subject: ArchiveViewSubject) => string | null;
+    openSeoView: (subject?: SeoSubject | null) => boolean;
+    openSeoViewFrom: (
+      subject: SeoSubject,
+      place: { leave: () => void; refused: () => { name: string; focus: () => void } | null }
+    ) => boolean;
+    openSiteStyles: () => void;
+    pageOutOfSight: (s: EditorState, pageId: string) => boolean;
+    selectPage: (pageId: string, target?: ElementRef | null) => void;
+  };
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 
@@ -451,6 +455,39 @@ describe('the SEO view in the editor', () => {
       pagePlaces: { [home]: cta }
     })
   );
+
+  it('opens the index itself for editing, keeping term pages in the collection and leaving the saved site alone', () => {
+    const before = getState().snapshot;
+    expect(seoOpenLabel(getState(), archive('posts'))).toBe('Open in editor');
+    expect(seoOpenLabel(getState(), archive('posts', { taxonomy: 'tags', id: 'news' }))).toBe('Open collection');
+    expect(editIndexPage('posts')).toBe(true);
+    expect(getState()).toMatchObject({
+      leftTab: 'pages',
+      mode: 'edit',
+      selection: null,
+      templateMode: { collectionId: 'posts', entryId: null, archive: true, asPage: true }
+    });
+    expect(getState().snapshot).toBe(before);
+    expect(before?.state.collections.posts.settings.archiveTemplate).toBeUndefined();
+  });
+
+  it('keeps indexes out of design editing when the page is absent or the design is protected', () => {
+    setState({
+      snapshot: snapshot(run(s, { type: 'collection.update', collectionId: 'events', pages: { detail: true, archive: false } }))
+    });
+    expect(editIndexPage('events')).toBe(false);
+    expect(editIndexPage('missing')).toBe(false);
+    setState({ snapshot: snapshot({ ...s, manifest: { ...s.manifest, editingMode: 'content' } }) });
+    expect(seoOpenLabel(getState(), archive('posts'))).toBe('Open collection');
+    expect(editIndexPage('posts')).toBe(false);
+    setState({ snapshot: { ...snapshot(s), readOnly: { reason: 'Opened read-only', canUnlock: false } } });
+    expect(seoOpenLabel(getState(), archive('posts'))).toBeNull();
+    expect(editIndexPage('posts')).toBe(false);
+    expect(getState().templateMode).toBeNull();
+    const guest = { ...getState(), remote: { phase: 'admitted', joinId: 'g' }, snapshot: { ...snapshot(s), workspaceKey: 'remote:g' } };
+    expect(collectionDesignOffered(guest)).toBe(false);
+    expect(seoOpenLabel(guest, archive('posts'))).toBeNull();
+  });
 
   it('opens from another panel on a given page or post, closing the dialog that asked', () => {
     const spring = { collectionId: 'posts', entryId: 'en_spring' };

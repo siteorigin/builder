@@ -37,6 +37,8 @@ import {
 } from 'lucide-react';
 import { LucideIcon } from '../components/InsertIcon';
 import type { ComponentDefinition, GraphNode, OwnerRef, ProjectState } from '@shared/types';
+import { focusInserted } from '../lib/insert-focus';
+import { readyMadeIndex } from '../lib/preview-place';
 import type { ComponentPreviewSpec } from '@shared/component-preview';
 import type { ComponentImportResult, SavedComponent } from '@shared/api';
 import { childLists, placesOf } from '@engine/tree';
@@ -54,6 +56,8 @@ import {
   insertionPoint,
   insertPattern,
   insertPlan,
+  collectionDesignOffered,
+  openArchiveLayout,
   openComponentStudio,
   openLayout,
   selectPage,
@@ -1399,6 +1403,7 @@ export function InsertPanel() {
   useStore((s) => s.pageId);
   const editing = useStore((s) => s.definitionMode?.definitionId);
   const templateMode = useStore((s) => s.templateMode);
+  const presetIndex = useStore((s) => (s.mode === 'edit' && collectionDesignOffered(s) ? readyMadeIndex(s) : null));
   const dev = useStore((s) => !!s.settings?.developerMode);
   const open = useStore((s) => s.leftTab === 'insert');
   const [q, setQ] = useState('');
@@ -1664,6 +1669,20 @@ export function InsertPanel() {
   }, [library]);
   if (!snap) return null;
   const st = snap.state;
+  if (presetIndex)
+    return (
+      <>
+        <div className="panel-head">
+          <h3>Insert</h3>
+        </div>
+        <div className="panel-body">
+          <p>This index uses a ready-made layout. Start a custom design to add elements.</p>
+          <button className="btn btn-sm" onClick={() => void openArchiveLayout(presetIndex)}>
+            Design index
+          </button>
+        </div>
+      </>
+    );
 
   // Each theme's sections and blocks (see insert-themes): every offered theme's in search, the chosen view's while browsing.
   const view = settledView(themeView?.for === themeScope ? themeView.view : SITE_VIEW, offered, st.site.themeId);
@@ -1857,7 +1876,7 @@ export function InsertPanel() {
   const writeCode = () => setState({ modal: { kind: 'new-code' } });
   // What Enter in search does, and a click on the strip that names it (#5303): adds the highlighted result, or opens the
   // code editor for New code component.
-  const addAimed = () => (current ? void add(current) : writeCode());
+  const addAimed = (keyboard = false) => (current ? void add(current, undefined, keyboard) : writeCode());
   // Scrolled out of view, the highlighted result is shown first rather than added unseen: true when it was.
   const revealAimed = () => {
     const row = document.getElementById(`${id}-r${at}`);
@@ -1958,7 +1977,7 @@ export function InsertPanel() {
 
   // One insert at a time: a second click or Enter before the first has landed would read the same insertion point
   // and put both in one place.
-  const add = async (it: Item, tile?: HTMLElement) => {
+  const add = async (it: Item, tile?: HTMLElement, keyboard = false) => {
     if (adding.current) return;
     // Not tried: the tile, its tooltip and the line under the search already say why it can't go where it would.
     if (refusalOf(it)) return;
@@ -1990,6 +2009,7 @@ export function InsertPanel() {
         !(prior && treeFor(prior.state, after.owner)?.nodes[after.nodeId])
       );
       if (!landed || !after) return;
+      if (keyboard) focusInserted(after);
       // A saved one lands under a name of its own beside another of the same name (#3468): it is said as it is called here.
       const placed = it.saved ? treeFor(s.snapshot!.state, after.owner)?.nodes[after.nodeId] : undefined;
       const landedName =
@@ -2056,7 +2076,7 @@ export function InsertPanel() {
     } else if (e.key === 'Enter' && total) {
       e.preventDefault();
       if (revealAimed() || e.repeat) return;
-      addAimed();
+      addAimed(true);
     } else if (query && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
       e.preventDefault();
       setActive((a) => Math.max(0, Math.min(total - 1, a + (e.key === 'ArrowDown' ? 1 : -1))));
@@ -2273,7 +2293,7 @@ export function InsertPanel() {
     'data-key': it.key,
     ...(refusalOf(it) ? { 'data-refused': '', 'aria-disabled': true } : {}),
     'aria-describedby': describedBy(it),
-    onClick: (e: React.MouseEvent<HTMLElement>) => clickAdds(it, e) && void add(it, e.currentTarget),
+    onClick: (e: React.MouseEvent<HTMLElement>) => clickAdds(it, e) && void add(it, e.currentTarget, e.detail === 0),
     // A saved component isn't in this project until it is inserted, so it is clicked in rather than dragged.
     ...(it.saved ? {} : dragFrom(it)),
     ...hover(it.key, peekable(it.kind))

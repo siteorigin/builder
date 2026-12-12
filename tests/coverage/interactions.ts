@@ -1447,8 +1447,8 @@ export const INTERACTIONS: Interaction[] = [
   {
     id: 'pages.collection-page',
     area: 'pages',
-    intent: 'See a collection’s listing page, the way a visitor does, from wherever pages are offered',
-    start: 'Business site with a team and a services collection, each with an index',
+    intent: 'Edit a collection index from a page switcher and preview it as a visitor',
+    start: 'Business site with a ready-made People index and a custom Services index',
     routes: [
       'panel:Pages › collection page row',
       'panel:Pages › Collections › summary',
@@ -1457,10 +1457,11 @@ export const INTERACTIONS: Interaction[] = [
       'item:Pages:Manage entries',
       'item:Pages:Index settings',
       'item:Pages:Edit index design',
-      'item:Posts:View collection page'
+      'item:Posts:View collection page',
+      'item:Posts:Edit index'
     ],
     outcome:
-      'Pages lists each index beside the pages and marks the one in the preview once; its row, its Collections summary, the toolbar and Layers switchers, the command menu and Content all open the same listing in Preview without writing to the site, and the row’s menu goes on to its entries, index settings or index design',
+      'The page list, Collections, toolbar, Layers and command menu open the selected index in Edit without creating a layout. View page opens Preview. Back to editing returns to the previous editing context. Content saves an entry before either action, and a protected project still offers the visitor view.',
     scenario: 'Business starter · none',
     proof: [
       {
@@ -1476,22 +1477,40 @@ export const INTERACTIONS: Interaction[] = [
       {
         test: 'tests/e2e/page-switchers.mjs',
         kind: 'e2e',
-        step: 'Layers and Inspector follow the preview, with no editing controls for the page underneath'
+        step: 'Layers and Inspector follow the listing, with no editing controls for the page underneath'
       },
       {
         test: 'tests/e2e/page-switchers.mjs',
         kind: 'e2e',
         step: 'Content links both ways, saving an entry before showing the updated listing'
       },
+      {
+        test: 'tests/e2e/page-switchers.mjs',
+        kind: 'e2e',
+        step: 'View page still explicitly previews a listing, with a way to edit its existing design'
+      },
+      {
+        test: 'tests/e2e/page-switchers.mjs',
+        kind: 'e2e',
+        step: 'Design index explicitly starts an editable layout, and Undo returns to the same ready-made index'
+      },
+      {
+        test: 'tests/e2e/page-switchers.mjs',
+        kind: 'e2e',
+        step: 'Content can edit the index directly after saving a post, without changing its layout'
+      },
+      {
+        test: 'tests/e2e/collection-jumps.mjs',
+        kind: 'e2e',
+        step: 'Content mode lets the author view the index without offering design actions the project would refuse'
+      },
+      {
+        test: 'tests/e2e/page-switchers.mjs',
+        kind: 'e2e',
+        step: 'the page row opens settings for its index or the custom design for another index'
+      },
       { test: 'tests/unit/collection-pages.test.ts', kind: 'unit' },
       { test: 'tests/unit/preview-place-browser.test.ts', kind: 'unit' }
-    ],
-    gaps: [
-      {
-        missing:
-          'View page, Index settings and Edit index design in a collection page row’s menu are never chosen by a test; the proof reaches them from Collections and the Inspector',
-        owner: 'pages'
-      }
     ]
   },
   {
@@ -4295,6 +4314,24 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'history.backups',
+    area: 'history',
+    intent: 'Set up a backup folder for this project',
+    start: 'Business site with no backup folder',
+    routes: ['command:backups', 'dialog:History › Set up backups…'],
+    outcome: 'Backups in the command menu and Set up backups in History both go straight to the folder choice in project settings.',
+    scenario: 'Business starter · none',
+    proof: [
+      {
+        test: 'tests/e2e/page-switchers.mjs',
+        kind: 'e2e',
+        step: 'command searches for visible actions land on the action, even when import formats match the same words'
+      },
+      { test: 'tests/e2e/versions.mjs', kind: 'e2e', step: 'Set up backups goes straight to the folder choice' },
+      { test: 'tests/unit/backup-status.test.ts', kind: 'unit' }
+    ]
+  },
+  {
     id: 'history.read-only',
     area: 'history',
     intent: 'Look at a project another app is editing, or one from a newer Builder, without changing it',
@@ -4792,6 +4829,7 @@ export const INTERACTIONS: Interaction[] = [
     routes: [
       'menu:File > Export…',
       'command:export',
+      'command:export-files',
       'key:e',
       'toolbar:Publish',
       'dialog:Publish › Export files',
@@ -4801,6 +4839,11 @@ export const INTERACTIONS: Interaction[] = [
       'The exported folder holds the site’s pages with the edits made, the published posts and not the draft, the sitemap, and a branded not-found page; focus stays in the dialog while exporting and lands on the result',
     scenario: 'Business starter · none',
     proof: [
+      {
+        test: 'tests/e2e/page-switchers.mjs',
+        kind: 'e2e',
+        step: 'command searches for visible actions land on the action, even when import formats match the same words'
+      },
       { test: 'tests/e2e/export.mjs', kind: 'e2e', step: 'export through the controller' },
       {
         test: 'tests/e2e/export.mjs',
@@ -6842,6 +6885,23 @@ export const INTERACTIONS: Interaction[] = [
         missing: 'Edit entry layout in the Content panel’s options menu is never chosen by a test; the proof opens it from Pages',
         owner: 'posts'
       }
+    ]
+  },
+  {
+    id: 'posts.new-collection',
+    area: 'posts',
+    intent: 'Start a new collection while writing an entry',
+    start: 'An unsaved Team entry and a News page in the project',
+    routes: ['command:newcollection', 'panel:Content › Add a collection'],
+    outcome: 'New collection saves the entry and opens the collection chooser. Cancel leaves the collections unchanged.',
+    scenario: 'Business starter · none',
+    proof: [
+      {
+        test: 'tests/e2e/collection-jumps.mjs',
+        kind: 'e2e',
+        step: 'New collection opens the chooser even with a News page, after saving the current entry'
+      },
+      { test: 'tests/unit/content-escape.test.ts', kind: 'unit' }
     ]
   },
   {

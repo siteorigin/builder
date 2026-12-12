@@ -13,6 +13,8 @@ export interface TemplateMode {
   entryId: string | null;
   /** The collection's archive layout instead, shown on its index (the first of its archive pages). */
   archive?: true;
+  /** Chosen as a page. Keep the index open even when it uses a ready-made layout with no tree of its own. */
+  asPage?: true;
 }
 
 const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && Object.hasOwn(rec, key) ? rec[key] : undefined);
@@ -37,12 +39,11 @@ export function sampleEntries(state: ProjectState, collectionId: string): EntryD
  */
 export function keepTemplateValid(state: ProjectState, mode: TemplateMode | null): TemplateMode | null {
   if (!mode) return null;
-  // An archive layout is shown on the index while the collection has one, and has an index to show it on.
-  if (mode.archive)
-    return own(state.collections, mode.collectionId)?.settings?.archiveTemplate &&
-      hasArchivePages(state.collections[mode.collectionId].settings)
-      ? mode
-      : null;
+  if (mode.archive) {
+    const settings = own(state.collections, mode.collectionId)?.settings;
+    // A link to a particular design closes when it goes. The page itself survives a switch of layout or Undo.
+    return settings && (mode.asPage || settings.archiveTemplate) && hasArchivePages(settings) ? mode : null;
+  }
   if (!own(state.collections, mode.collectionId)?.settings?.template) return null;
   const samples = sampleEntries(state, mode.collectionId);
   if (mode.entryId && samples.some((e) => e.id === mode.entryId)) return mode;
@@ -68,7 +69,7 @@ export function shownView(state: ProjectState, pageId: string | null, mode: Temp
       return {
         key: `archive:${mode.collectionId}`,
         route: hasArchivePages(c.settings) ? (c.settings.route ?? null) : null,
-        title: `${c.settings.name} index layout`,
+        title: mode.asPage ? `${c.settings.name} index` : `${c.settings.name} index layout`,
         template: mode
       };
     const entry = mode.entryId ? own(c.entries, mode.entryId) : undefined;

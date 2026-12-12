@@ -1,6 +1,6 @@
 // Design capture for reaching a collection's listing page from everywhere the editor offers pages: the Pages list
 // (rows, find by menu label, the row's menu), the Collections block, Content's collections and entry list, the
-// toolbar's page menu, the command menu, Layers and the Inspector while a listing is in Preview. Opt-in only, never
+// toolbar's page menu, the command menu, Layers and the Inspector while editing a listing. Opt-in only, never
 // part of `npm run test:e2e`:
 //
 //   npm run build && DESIGN_CAPTURE=1 [DESIGN_CAPTURE_DIR=/abs/out] node tests/e2e/design/collection-navigation.mjs
@@ -176,38 +176,37 @@ if (await hide.count()) {
 }
 await shot('pages-rest', '[data-collection-page="people"]');
 
-// ---- Click People in Pages: the listing opens in Preview ----
+// ---- Click People in Pages: the listing opens in Edit ----
 await side().locator('[data-collection-page="people"]').click();
 await waitPath('/people/');
 await pause(1500);
 await showInspector();
 await pause(600);
-await shot('window-people-preview', '[data-collection-page="people"]', BOTH, { clip: 'full' });
+await shot('window-people-edit', '[data-collection-page="people"]', BOTH, { clip: 'full' });
 await shot('pages-people-active', '[data-collection-page="people"]');
 
-// ---- The Collections block, scrolled into view, with People in the preview ----
+// ---- The Collections block, scrolled into view, with People open ----
 const block = side().locator('.pages-collections');
 await block.scrollIntoViewIfNeeded();
 await pause(300);
 await shot('collections-people-active', '.pages-collections');
 
 // ---- Switch to Services from Collections: the sidebar stays where it was clicked ----
-await block.getByRole('button', { name: 'View Services page' }).click();
+await block.getByRole('button', { name: 'Edit Services index' }).click();
 await waitPath('/services/');
 await pause(1200);
 await shot('collections-services-active', '.pages-collections');
-await shot('window-services-preview', '.pages-collections', LIGHT, { clip: 'full' });
+await shot('window-services-edit', '.pages-collections', LIGHT, { clip: 'full' });
 
-// ---- Edit index design from the Inspector: the design open on the canvas is marked in Collections alone ----
-await win.locator('.panel-body.insp').getByRole('button', { name: 'Edit index design' }).click();
+// ---- A custom index opened as a page is marked once, in the page list ----
 await win.locator('[data-testid="template-strip"]').waitFor({ timeout: 20000 });
 await pause(1500);
 await rail('Pages');
 await block.scrollIntoViewIfNeeded();
-await shot('collections-index-design', '.pages-collection.open', BOTH);
+await shot('window-index-design', '[data-testid="template-strip"]', BOTH, { clip: 'full' });
 await win.locator('[data-testid="template-strip"] button', { hasText: 'Done' }).click();
 await pause(1000);
-await block.getByRole('button', { name: 'View Services page' }).click();
+await block.getByRole('button', { name: 'Edit Services index' }).click();
 await waitPath('/services/');
 await pause(1000);
 
@@ -222,7 +221,7 @@ await pause(300);
 await win.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
 
 // ---- Hover a collection's page link in Collections ----
-await block.getByRole('button', { name: 'View Insights page' }).hover();
+await block.getByRole('button', { name: 'Edit Insights index' }).hover();
 await pause(900);
 await shot('collections-hover-insights', '.pages-collections', LIGHT, { keepPointer: true });
 
@@ -265,7 +264,7 @@ await shot('pages-row-menu', '[role="menu"]', BOTH, { keepPointer: true });
 await win.keyboard.press('Escape');
 await pause(300);
 
-// ---- Layers while a listing is in Preview: a ready-made one (People) and a designed one (Services) ----
+// ---- Layers while a listing is in Edit: a ready-made one (People) and a designed one (Services) ----
 await side().locator('[data-collection-page="people"]').click();
 await waitPath('/people/');
 await pause(1000);

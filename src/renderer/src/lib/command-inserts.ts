@@ -77,6 +77,8 @@ export function insertLanding(
   spec: InsertSpec,
   target: SlotTarget | null = null
 ): { where: string } | { refused: string } {
+  if (owner?.kind === 'archive' && !state.collections[owner.id]?.settings.archiveTemplate)
+    return { refused: 'Choose Design index in Insert first' };
   // The engine refuses a component inside itself, or inside one it holds; the row says so before it is chosen.
   if (spec.definitionId && owner?.kind === 'component' && (spec.definitionId === owner.id || dependsOn(state, spec.definitionId, owner.id)))
     return { refused: 'Would contain itself' };

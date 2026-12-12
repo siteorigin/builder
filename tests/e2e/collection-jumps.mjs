@@ -6,7 +6,7 @@
 // double-click says where they are changed, with the way there.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { clickPreview, createProject, eventually, launch, openInspector, scratch, step } from './harness.mjs';
+import { MOD, clickPreview, createProject, eventually, launch, openInspector, scratch, step } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('collection-jumps');
 const { app, win, errors } = await launch(WORK);
@@ -148,6 +148,54 @@ await note.getByRole('button', { name: 'Edit Marcus Lee' }).click();
 await eventually(async () =>
   assert.equal(await writer.locator('.post-title-input').inputValue(), 'Marcus Lee', 'its Edit opens him in the writer')
 );
+
+step('New collection opens the chooser even with a News page, after saving the current entry');
+await apply([{ type: 'collection.create', collectionId: 'news', name: 'News', route: '/news/' }], 'Add News');
+await writer.locator('.post-title-input').fill('Marcus Li');
+await win.keyboard.press(`${MOD}+K`);
+await win.locator('.cmdk input').fill('New collection');
+await win.locator('.cmdk [role="listbox"][aria-busy="false"]').waitFor();
+assert.match(await win.locator('.cmdk [role="option"]').first().innerText(), /New collection/);
+await win.keyboard.press('Enter');
+const chooser = win.getByRole('group', { name: 'Add a collection', exact: true });
+await chooser.waitFor();
+assert.equal((await snapshot()).state.collections.team.entries.en_marcus.title, 'Marcus Li');
+await chooser.getByRole('button', { name: 'Cancel' }).click();
+await chooser.waitFor({ state: 'detached' });
+assert.deepEqual(Object.keys((await snapshot()).state.collections).sort(), ['news', 'team'], 'Cancel creates nothing');
+
+step('Content mode lets the author view the index without offering design actions the project would refuse');
+await apply(
+  [{ type: 'collection.create', collectionId: 'clients', name: 'Clients', kind: 'structured', pages: { detail: false, archive: false } }],
+  'Add an empty collection without fields'
+);
+const locked = await win.evaluate((key) => window.builder.project.setEditingMode(key, 'content'), (await snapshot()).workspaceKey);
+assert.equal(locked.ok, true);
+await win.getByRole('button', { name: 'Unlock design editing', exact: true }).first().waitFor();
+const content = win.locator('.posts-panel');
+await content.locator('[data-collection="news"]').waitFor();
+assert.equal(await content.getByRole('button', { name: 'Add a collection' }).count(), 0);
+await content.locator('[data-collection="clients"]').click();
+await win.getByTestId('collection-options-clients').waitFor();
+await win.locator('.entry-list-empty').waitFor();
+assert.equal(await win.getByTestId('entry-list-add-fields').count(), 0);
+assert.doesNotMatch(await win.locator('.entry-list-empty').innerText(), /add (the )?fields/i);
+assert.equal(await win.getByTestId('entry-list-connect').count(), 0);
+await content.getByRole('button', { name: 'Browse collections' }).click();
+await content.locator('[data-collection="news"]').click();
+const firstPost = win.locator('.entry-list-empty').getByRole('button', { name: 'Add the first post', exact: true });
+await firstPost.waitFor();
+assert.equal(await firstPost.isEnabled(), true);
+assert.equal(await win.getByRole('button', { name: 'Collection settings', exact: true }).count(), 0);
+await win.getByTestId('collection-options-news').click();
+await win.getByRole('menuitem', { name: /View collection page/ }).waitFor();
+assert.equal(await win.getByRole('menuitem', { name: /Edit (index|entry layout)/ }).count(), 0);
+assert.equal(await win.getByRole('menuitem', { name: /Collection settings|Connect external source/ }).count(), 0);
+await win.keyboard.press('Escape');
+await win.locator('.rail [data-rail="pages"]').click();
+await win.locator('.pages-list [data-collection-page="news"]').click();
+await win.locator('.preview-pill').waitFor();
+await eventually(async () => assert.equal(await frame.locator('html').evaluate(() => location.pathname), '/news/'));
 
 assert.deepEqual(errors, [], 'no errors on the page');
 await app.close();

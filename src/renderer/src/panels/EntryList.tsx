@@ -31,7 +31,7 @@ import {
 } from '../lib/entry-list';
 import { syncSourceNow, useSyncCooldown } from '../lib/source-sync';
 import { cancelNewEntry, dropEmptyNewEntry, newEntryOf, newEntryShownAt, openSaved, startNewEntry, takesNewEntry } from '../lib/new-entry';
-import { openInContent } from '../lib/actions';
+import { collectionDesignOffered, openInContent } from '../lib/actions';
 import { collectionPages, indexRowId } from '../lib/collection-pages';
 import { openCollectionPage } from './collection-preview';
 import { openImport } from './ImportDialog';
@@ -298,6 +298,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   /** The focused row's place, so a row taken away under keyboard focus (an Undo, a sync, a collaborator) hands it on. */
   const focusAt = useRef<number | null>(null);
   const role = useStore(viewRole);
+  const canDesign = useStore(collectionDesignOffered);
   const readOnlyProject = useStore((s) => !!s.snapshot?.readOnly);
   /** The project is open read-only, not for a copy editor's grant, which still writes its words. */
   const lockedProject = useStore((s) => !!s.snapshot?.readOnly && !s.snapshot.readOnly.copyOnly);
@@ -524,8 +525,8 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
       onCancel={cancelAdd}
     />
   );
-  // Collection settings are the host's: a guest who can add entries is not sent there.
-  const needsFields = role === null && emptyNeedsFields(collection, canAdd, fromSource);
+  // Content mode and writing guests can add entries without being able to change the collection.
+  const needsFields = canDesign && emptyNeedsFields(collection, canAdd, fromSource);
   // Import (#3695) into this collection, as the sidebar's empty state offers it: reviewed in its dialog.
   const startImport = async () => {
     const opener = dialogOpener();
@@ -533,8 +534,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   };
   const sourceName = source?.name;
   const canImportHere = !sidebarAdding && offersEmptyImport(state, collection, { guest: role !== null, readOnlyProject });
-  const canConnectHere =
-    !sidebarAdding && role === null && !readOnlyProject && !source && collection.settings.sourceId === undefined && !!opening;
+  const canConnectHere = !sidebarAdding && canDesign && !source && collection.settings.sourceId === undefined && !!opening;
   // A failure is old news while a sync is trying again.
   const shownFailure = syncingHere ? undefined : failure;
   const emptyNote = shownFailure
@@ -543,7 +543,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
       ? `Synced from a source no longer in the project. Detach it in Collection settings to add ${plural} here.`
       : synced && sourceName
         ? `${sourceName} sent no ${plural} at its last sync; they are added and changed there.`
-        : emptyCollectionNote(collection, canAdd, fromSource, sourceName, role === null);
+        : emptyCollectionNote(collection, canAdd, fromSource, sourceName, canDesign);
   // Syncing stays a button through the sync, so focus on it is never dropped; it only says what it is doing. The
   // first sync is an empty collection's one action; over a synced list it is a quiet one at the toolbar's end.
   const syncButton = (primary: boolean) =>

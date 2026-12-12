@@ -83,6 +83,8 @@ export function layerLists(
       footer(language)
     ];
   }
+  // A ready-made index has no layout tree. Never step through the page hidden behind it on the canvas.
+  if (templateMode?.asPage) return [];
   const page = st.pages[pageId];
   const language = pageLanguage(st.site, page);
   return [

@@ -8,7 +8,9 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { collectionIndexRoutes } from '@shared/archives';
 import { entryRoute } from '@shared/collections';
-import { arrivedPreviewAt, previewAddress, previewPlace } from '../../src/renderer/src/lib/preview-place';
+import { keepTemplateValid, shownView, templateOwner } from '@shared/template-view';
+import { layerLists } from '../../src/renderer/src/lib/layer-rows';
+import { arrivedPreviewAt, pageAddress, previewAddress, previewPlace } from '../../src/renderer/src/lib/preview-place';
 
 const state = applyOperations(createStarterState('business', 'Test Studio', false), [
   { type: 'collection.create', collectionId: 'posts' },
@@ -96,5 +98,46 @@ describe('previewAddress', () => {
     expect(previewAddress({ ...s, definitionMode: { studio: { variants: {}, sample: 'defaults' } } })).toBeNull();
     expect(previewAddress({ ...s, workspace: 'seo' })).toBeNull();
     expect(previewAddress({ ...s, sitePreviewAt: null })).toBeNull();
+  });
+});
+
+describe('choosing an index as a page', () => {
+  const templateMode = { collectionId: 'posts', archive: true, entryId: null, asPage: true } as const;
+  const editing = {
+    templateMode,
+    snapshot: { state },
+    mode: 'edit' as const,
+    definitionMode: null,
+    workspace: null,
+    post: null,
+    postView: 'write' as const,
+    sitePreviewAt: null
+  };
+
+  it('keeps the same address and page choice as the author starts or undoes a design', () => {
+    for (const project of [state, designed, state]) {
+      const s = { ...editing, snapshot: { state: project } };
+      expect(keepTemplateValid(project, templateMode)).toBe(templateMode);
+      expect(shownView(project, home, templateMode)?.route).toBe(index);
+      expect(pageAddress(s)).toBe(index);
+      expect(previewAddress(s)).toBe(project === designed ? null : index);
+      const lists = layerLists(project, home, { kind: 'page', id: home }, null, templateMode, templateOwner(templateMode));
+      expect(lists.map((list) => list.key)).toEqual(project === designed ? ['header', 'layout', 'footer'] : []);
+    }
+    const off = applyOperations(state, [
+      { type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: false } }
+    ]).state;
+    expect(keepTemplateValid(off, templateMode)).toBeNull();
+    expect(keepTemplateValid(state, { ...templateMode, collectionId: 'missing' })).toBeNull();
+  });
+
+  it('defers to a visitor’s destination or a workspace, and names the listing again on return', () => {
+    const visitor = { ...editing, mode: 'preview' as const, sitePreviewAt: '/other/' };
+    expect(pageAddress(visitor)).toBe('/other/');
+    expect(previewAddress(visitor)).toBe('/other/');
+    expect(pageAddress({ ...editing, workspace: 'seo' })).toBeNull();
+    expect(previewAddress({ ...editing, workspace: 'posts' })).toBeNull();
+    expect(pageAddress({ ...visitor, mode: 'edit' })).toBe(index);
+    expect(pageAddress({ ...editing, templateMode: null })).toBeNull();
   });
 });

@@ -29,7 +29,8 @@ export function BackupIcon({ tone }: { tone: BackupTone }) {
 
 /**
  * The project's backup status in a sentence or two, with the way to its settings: the same words wherever it is shown.
- * `onOpenSettings` runs before Site settings opens (a dialog closing itself first).
+ * A dialog provides `onOpenSettings` to close itself before opening the card. On the card itself the next step is
+ * choosing a folder, so it shows only the status.
  */
 export function BackupStatusLine({
   status,
@@ -43,7 +44,6 @@ export function BackupStatusLine({
 }) {
   if (status.checking) return null;
   const { tone, title, detail } = backupSummary(status);
-  const setUp = !status.unavailable;
   return (
     <div className={`backup-status ${tone}`} data-backup-tone={tone}>
       <BackupIcon tone={tone} />
@@ -51,13 +51,13 @@ export function BackupStatusLine({
         <strong>{title}</strong> {detail}
         {status.unavailable && <> {status.unavailable}</>}
       </div>
-      {setUp && (
+      {onOpenSettings && !status.unavailable && (
         <button
           type="button"
           className="btn btn-sm"
           disabled={held}
           onClick={() => {
-            onOpenSettings?.();
+            onOpenSettings();
             openProjectSettings('backups');
           }}
         >

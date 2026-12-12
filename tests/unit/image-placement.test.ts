@@ -38,6 +38,7 @@ interface StoreState {
   pageId: string | null;
   mode: 'edit' | 'preview';
   definitionMode: unknown;
+  templateMode: unknown;
   rightTab: string;
   dockOpen: boolean;
   dockAwaitsPick: boolean;
@@ -763,7 +764,10 @@ describe('placing a library image from Assets (issue #13)', () => {
     expect(lastToast()).toMatchObject({ kind: 'error', text: 'Finish editing this component to place the image on a page.' });
     store.setState({ definitionMode: null, mode: 'preview' });
     expect(actions.imagePlacement()).toEqual({ at: null, reason: 'Switch to Edit to place the image on a page.' });
-    store.setState({ mode: 'edit' });
+    store.setState({ mode: 'edit', templateMode: { collectionId: 'news', entryId: null, archive: true, asPage: true } });
+    expect(actions.imagePlacement()).toMatchObject({ at: null, reason: expect.stringContaining('open Insert') });
+    expect(actions.assetDropRefusal(photo.id)).toEqual(actions.imagePlacement().reason);
+    store.setState({ templateMode: null });
     // What the project itself says: the AI is working on it, it is read-only, or the picture's file is missing.
     store.setState({ snapshot: { ...snapshot()!, aiBusy: true } });
     expect(actions.imagePlacement()).toEqual({ at: null, reason: 'The AI is making changes. You can place the image once it finishes.' });

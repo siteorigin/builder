@@ -317,6 +317,25 @@ await eventually(() => {
 });
 await manager.getByRole('button', { name: 'Done' }).click();
 
+step('Content mode can file a post under an existing tag without offering to change the collection');
+const locked = await win.evaluate((key) => window.builder.project.setEditingMode(key, 'content'), (await snapshot()).workspaceKey);
+assert.equal(locked.ok, true);
+await win.getByRole('button', { name: 'Unlock design editing', exact: true }).first().waitFor();
+await win.getByRole('button', { name: 'Posts options' }).click();
+await win.getByRole('menuitem', { name: /View collection page/ }).waitFor();
+assert.equal(await win.getByRole('menuitem', { name: /^Categories and tags/ }).count(), 0);
+await win.keyboard.press('Escape');
+await win.locator('.post-row[data-post="en_plans"]').click({ position: { x: 48, y: 12 } });
+await entryDetails.waitFor();
+if (!(await writerTags.isVisible())) await detailsHeading.click();
+if (!(await writerTags.getByLabel('Glaze', { exact: true }).isVisible())) await writerTags.locator('.post-terms-choose').click();
+assert.equal(await writerTags.getByLabel('Find or add a tag').count(), 0);
+await writerTags.getByLabel('Find a tag', { exact: true }).fill('New label');
+assert.match(await writerTags.innerText(), /Unlock design editing/);
+await writerTags.getByLabel('Find a tag', { exact: true }).fill('');
+await writerTags.getByLabel('Glaze', { exact: true }).check();
+await eventually(() => assert.deepEqual(entryFile('en_plans').terms.tags, ['glaze']));
+
 assert.deepEqual(errors, [], 'no uncaught errors in the editor');
 await app.close();
 cleanup();

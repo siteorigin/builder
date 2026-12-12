@@ -1,16 +1,17 @@
 import { ArrowLeft, Eye, Library, Newspaper, FileText, House, MousePointerClick } from 'lucide-react';
 import type { ProjectState } from '@shared/types';
 import { postShown, postAt, postLive, postStandingWord } from '../../lib/posts';
-import { isScheduledEntry } from '@shared/collections';
+import { isDraftEntry, isScheduledEntry } from '@shared/collections';
 import { entryNounLower, isArticleCollection, previewShowingNote, isReadOnlyCollection } from '@shared/content';
 import { useStore, setState } from '../../store';
 import { Field } from '../../components/ui';
-import { openInContent, showArchiveLayout } from '../../lib/actions';
+import { collectionDesignOffered, openArchiveLayout, openInContent, showArchiveLayout } from '../../lib/actions';
 import { contentJumpsOffered } from '../../lib/collection-jumps';
 import type { PreviewPlace } from '../../lib/preview-place';
-import { indexSettingsOffered, showIndexSettings } from '../collection-preview';
+import { selectCollectionPage, showIndexSettings } from '../collection-preview';
 import { sampleEntries } from '@shared/template-view';
 import { Header, LEVEL, Section } from './chrome';
+import { CollectionIndexLayout } from '../CollectionIndexLayout';
 import { OwnerScope } from './scopes';
 
 /** The workspaces that cover the canvas, by name, for the Inspector's line beside them. */
@@ -110,7 +111,8 @@ export function PostOverview({ state }: { state: ProjectState }) {
 /** The site has gone to a listing or another address without an editable page document. */
 export function SitePreviewOverview({ state, place }: { state: ProjectState; place: PreviewPlace }) {
   const content = useStore(contentJumpsOffered);
-  const design = useStore(indexSettingsOffered);
+  const design = useStore(collectionDesignOffered);
+  const editing = useStore((s) => s.mode === 'edit');
   if (place.kind === 'address')
     return (
       <div className="panel-body insp">
@@ -136,6 +138,21 @@ export function SitePreviewOverview({ state, place }: { state: ProjectState; pla
         }
         icon={<Library />}
       />
+      {editing && design && !archiveTemplate && (
+        <Section title="Index design" level={LEVEL}>
+          <p className="insp-note">Choose a ready-made layout or design your own for the index and its archive pages.</p>
+          <CollectionIndexLayout
+            collectionId={id}
+            name={name}
+            settings={state.collections[id].settings}
+            actions={
+              <button className="btn btn-sm" onClick={() => void openArchiveLayout(id)}>
+                Design index
+              </button>
+            }
+          />
+        </Section>
+      )}
       <Section title="Entries" level={LEVEL}>
         <p className="insp-note">This page lists published entries from the {name} collection. Each entry opens on its own page.</p>
         {content && (
@@ -147,15 +164,23 @@ export function SitePreviewOverview({ state, place }: { state: ProjectState; pla
       {design && (
         <Section title="Index" level={LEVEL}>
           <p className="insp-note">
-            Index settings choose this page’s layout, order and filters. Each entry’s own page uses the entry layout.
+            {editing
+              ? 'Change the order, filters, entries per page and search description.'
+              : 'Index settings choose this page’s layout, order and filters. Each entry’s own page uses the entry layout.'}
           </p>
           <button className="btn btn-sm" onClick={() => showIndexSettings(id)}>
             Index settings
           </button>
-          {archiveTemplate && (
+          {archiveTemplate ? (
             <button className="btn btn-sm" onClick={() => showArchiveLayout(id)}>
               Edit index design
             </button>
+          ) : (
+            !editing && (
+              <button className="btn btn-sm" onClick={() => void selectCollectionPage(id)}>
+                Edit index
+              </button>
+            )
           )}
         </Section>
       )}
@@ -176,6 +201,8 @@ export function LayoutOverview({
   archive?: boolean;
 }) {
   const c = state.collections[collectionId];
+  const design = useStore(collectionDesignOffered);
+  const content = useStore(contentJumpsOffered);
   const samples = archive ? [] : sampleEntries(state, collectionId);
   if (archive)
     return (
@@ -193,12 +220,30 @@ export function LayoutOverview({
         >
           <OwnerScope owner={{ kind: 'archive', id: collectionId }} state={state} />
         </Header>
+        {(design || content) && (
+          <Section title="Index" level={LEVEL}>
+            {design && (
+              <button className="btn btn-sm" onClick={() => showIndexSettings(collectionId)}>
+                Index settings
+              </button>
+            )}
+            {content && (
+              <button className="btn btn-sm" onClick={() => void openInContent(collectionId)}>
+                Manage entries
+              </button>
+            )}
+          </Section>
+        )}
         <div className="insp-empty">
           <MousePointerClick aria-hidden="true" />
-          <p>
-            The {c.settings.name} index and its category and tag pages are shown with this layout, below their heading and above their page
-            links. Its list repeats once for each entry a page lists. Click part of it on the page, or in Layers, to change it.
-          </p>
+          {Object.values(c.entries).some((entry) => !isDraftEntry(entry)) ? (
+            <p>The list repeats for each entry on the page. Select an item on the page or in Layers to change the layout.</p>
+          ) : (
+            <p>
+              This collection has no published entries to show yet. You can still edit the layout in Layers.
+              {content && ' Choose Manage entries to see the collection.'}
+            </p>
+          )}
         </div>
       </>
     );

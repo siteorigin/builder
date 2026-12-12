@@ -132,6 +132,16 @@ describe('what the command menu inserts', () => {
 });
 
 describe('where an insert from the command menu lands', () => {
+  it('explains how to add elements to a ready-made index before its design exists', () => {
+    const { state } = site();
+    const collectionId = 'news';
+    const listing = applyOperations(state, [{ type: 'collection.create', name: 'News', route: '/news/', collectionId }]).state;
+    const owner: OwnerRef = { kind: 'archive', id: collectionId };
+    expect(insertLanding(listing, owner, null, { primitive: 'heading' })).toEqual({ refused: 'Choose Design index in Insert first' });
+    const designed = applyOperations(listing, [{ type: 'collection.update', collectionId, archiveTemplate: 'start' }]).state;
+    expect(insertLanding(designed, owner, null, { primitive: 'heading' })).toHaveProperty('where');
+  });
+
   it('says the place each one goes, which can differ between two of the same name', () => {
     const { state, owner, intro, headingDef } = site();
     const selected: ElementRef = { owner, instancePath: [], nodeId: intro };

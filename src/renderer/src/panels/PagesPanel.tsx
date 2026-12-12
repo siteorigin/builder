@@ -75,7 +75,7 @@ import {
   useStore
 } from '../store';
 import { PAGE_ADD_DRAFT } from '../lib/pending';
-import { previewAddress, previewPlace } from '../lib/preview-place';
+import { pageAddress, previewPlace } from '../lib/preview-place';
 import { limitNote } from '../lib/kept-drafts';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import {
@@ -91,10 +91,18 @@ import {
 } from '../components/ui';
 import { Tooltip, TOOLTIP_DELAY } from '../components/Tooltip';
 import { isImeComposing } from '../lib/ime';
-import { openArchiveLayout, openInContent, openLayout, openSeoChat, selectPage, showArchiveLayout } from '../lib/actions';
+import {
+  collectionDesignOffered,
+  openArchiveLayout,
+  openInContent,
+  openLayout,
+  openSeoChat,
+  selectPage,
+  showArchiveLayout
+} from '../lib/actions';
 import { collectionPages, indexRowId, type CollectionPage } from '../lib/collection-pages';
 import { contentJumpsOffered } from '../lib/collection-jumps';
-import { openCollectionPage, showIndexSettings } from './collection-preview';
+import { openCollectionPage, selectCollectionPage, showIndexSettings } from './collection-preview';
 import { headerMenu as findHeaderMenu, footerMenuRoom, headerMenuRoom, headerMenuSlotUnder, shellMenu, shellMenus } from '@engine/tree';
 import { lockedAt } from '@engine/locks';
 import { pageLanguage } from '@shared/languages';
@@ -296,7 +304,7 @@ export function PagesPanel() {
   const pageId = useStore((s) => s.pageId);
   const indexes = snap && collectionPages(snap.state);
   const indexRequest = useStore((s) => s.indexReveal);
-  const openingIndex = useStore((s) => s.openingIndex);
+  const openingIndex = useStore((s) => s.openingIndex ?? (s.templateMode?.asPage ? s.templateMode : null));
   const hasContent = useStore(contentJumpsOffered);
   // Each page's language mark, while the site's pages are in more than one.
   const marks = useMemo(() => (snap ? pageLanguageMarks(snap.state, indexes?.values()) : null), [snap?.state]);
@@ -314,10 +322,8 @@ export function PagesPanel() {
       return !!menus.get(language)?.has(id);
     };
   }, [snap?.state]);
-  // The page under a preview or layout stays the page Edit returns to. Only a page on screen is highlighted: a listing in
-  // the preview, or the open page. A layout open on the canvas, the entries' or an index design, is marked in
-  // Collections instead, as the toolbar and Layers leave their page menus unchecked then.
-  const at = useStore(previewAddress);
+  // Mark a listing chosen as a page here, in Edit as in Preview. Layouts opened separately are marked in Collections.
+  const at = useStore(pageAddress);
   const template = useStore((s) => s.templateMode);
   const preview = snap && at !== null ? previewPlace(snap.state, at) : null;
   const openId = preview ? (preview.kind === 'index' ? indexRowId(preview.collectionId) : null) : template ? null : pageId;
@@ -1060,7 +1066,7 @@ export function PagesPanel() {
    */
   const open = (id: string, focus = false, target?: ElementRef | null) => {
     const index = indexes.get(id);
-    if (index) void openCollectionPage(index.collectionId);
+    if (index) void selectCollectionPage(index.collectionId);
     else selectPage(id, target);
     if (!finding) return;
     setQuery('');
@@ -1373,10 +1379,10 @@ export function PagesPanel() {
   };
 
   const indexOptions = (index: CollectionPage): MenuItem[] => {
-    const { id, title, collectionId } = index;
+    const { title, collectionId } = index;
     const items: MenuItem[] = [
       { heading: title, wrap: true },
-      { label: 'View page', icon: <Eye />, hint: index.route, onSelect: () => open(id) }
+      { label: 'View page', icon: <Eye />, hint: index.route, onSelect: () => void openCollectionPage(collectionId) }
     ];
     if (hasContent) items.push({ label: 'Manage entries', icon: <Library />, onSelect: () => void openInContent(collectionId) });
     if (hostOnly && !locked) {
@@ -2275,7 +2281,7 @@ export function PagesPanel() {
                   // The rows folded away aren't there to be counted, so a collapsed page says how many it holds.
                   aria-description={[
                     p.route,
-                    index && 'Opens in Preview',
+                    index && (hostOnly && !locked ? 'Opens the index for editing' : 'Opens in Preview'),
                     closed && countOf(kids),
                     holdsCurrent && `${st.pages[openId!].title} is open, among its subpages`
                   ]
@@ -2907,7 +2913,7 @@ function CollectionRow({
     void saveOpenPost().then((ok) => {
       if (!ok) return toast('The entry you are writing has a change that is not saved yet. See the note beside it.', 'error');
       const now = getState();
-      if (!guestEditorShown(now) && !contentMode(now.snapshot)) setSettings(true);
+      if (collectionDesignOffered(now)) setSettings(true);
     });
   // Settings held once open are closed, not hidden, so unlocking design editing never opens them again by itself.
   useEffect(() => {
@@ -2930,6 +2936,7 @@ function CollectionRow({
   const page = collectionPages(state).get(indexRowId(id));
   const count = `${n} ${n === 1 ? 'entry' : 'entries'}`;
   const status = open === 'index' ? 'Index design open' : open ? 'Entry layout open' : null;
+  const pageAction = held ? `View ${name} page` : `Edit ${name} index`;
   const summary = (
     <>
       <span className="pages-collection-glyph">
@@ -2944,7 +2951,7 @@ function CollectionRow({
           </span>
           {page ? (
             <span className="pages-collection-link">
-              <Eye aria-hidden="true" />
+              {held ? <Eye aria-hidden="true" /> : <Pencil aria-hidden="true" />}
               <bdi dir="ltr">{page.route}</bdi>
             </span>
           ) : paged && route ? (
@@ -2963,13 +2970,13 @@ function CollectionRow({
     <li className={`pages-collection${open ? ' open' : ''}${held ? '' : ' has-gear'}`} aria-current={open ? 'true' : undefined}>
       {/* One target for the icon, name, count and address. Design controls are independent buttons alongside it. */}
       {page ? (
-        <Tooltip side="right" label={`View ${name} page`} state={page.route}>
+        <Tooltip side="right" label={pageAction} state={page.route}>
           <button
             type="button"
             className="pages-collection-summary pages-collection-view"
-            aria-label={`View ${name} page`}
+            aria-label={pageAction}
             aria-description={[count, page.route, status].filter(Boolean).join(', ')}
-            onClick={() => void openCollectionPage(id)}
+            onClick={() => void selectCollectionPage(id)}
           >
             {summary}
           </button>
@@ -3042,9 +3049,10 @@ function CollectionLayouts({ state, requested }: { state: ProjectState; requeste
   // A guest's, or a copy editor's the author views the editor as (#5206).
   const guest = useStore(guestEditorShown);
   // Content mode (#2403) refuses every change to a collection's layout and settings (#5296).
-  const locked = useStore((s) => contentMode(s.snapshot));
+  const held = !useStore(collectionDesignOffered);
+  const readOnly = useStore((s) => !!s.snapshot?.readOnly);
   // The index the site's preview went to is what the canvas shows, whatever layout is open under it (#3102).
-  const previewedAt = useStore(previewAddress);
+  const previewedAt = useStore(pageAddress);
   const previewed = previewedAt === null ? null : previewPlace(state, previewedAt);
   const dir = useStore((s) => s.snapshot?.dir ?? '');
   // Read again when another project opens in the same panel.
@@ -3058,7 +3066,7 @@ function CollectionLayouts({ state, requested }: { state: ProjectState; requeste
   // name and the first controls together, as for a press of the disclosure itself.
   useLayoutEffect(() => {
     if (!requested) return;
-    if (guest || locked || !collectionPages(state).has(indexRowId(requested))) return;
+    if (held || !collectionPages(state).has(indexRowId(requested))) return;
     showSettings(requested);
     requestAnimationFrame(() => {
       const region = document.getElementById(`pages-collection-index-${requested}`);
@@ -3089,9 +3097,11 @@ function CollectionLayouts({ state, requested }: { state: ProjectState; requeste
       note={
         guest
           ? 'Only the host can change collection layouts and settings.'
-          : locked
-            ? `Collection layouts and settings are part of the site’s design. ${CONTENT_MODE_UNLOCK}`
-            : undefined
+          : readOnly
+            ? 'Collection layouts and settings are read-only in this project.'
+            : held
+              ? `Collection layouts and settings are part of the site’s design. ${CONTENT_MODE_UNLOCK}`
+              : undefined
       }
     >
       {ids.map((id) => (
@@ -3100,7 +3110,7 @@ function CollectionLayouts({ state, requested }: { state: ProjectState; requeste
           state={state}
           id={id}
           open={openOf(id)}
-          held={guest || locked}
+          held={held}
           expanded={indexOpen === id}
           onIndex={(open) => showSettings(open ? id : null)}
         />
