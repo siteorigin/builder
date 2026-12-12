@@ -176,7 +176,7 @@ export function mapFrameSvelte(instrument = false): string {
 	import { ${instrument ? 'onMount, ' : ''}tick } from 'svelte';
 	import { MAP_PROVIDERS, readMap, mapFrameUrl, mapDirectionsUrl } from './${MAP_HELPER_FILE}';
 	import { fill, visitorText } from './visitor-text.js';
-	let { provider = 'openstreetmap', address = '', latitude = '', longitude = '', title = '', class: className = '' } = $props();
+	let { provider = 'openstreetmap', address = '', latitude = '', longitude = '', title = '', class: className = '', frameClass = '' } = $props();
 	// The map's own words, in the language of the page.
 	const text = visitorText();
 	const place = $derived(readMap({ provider, address, latitude, longitude }));
@@ -203,7 +203,7 @@ export function mapFrameSvelte(instrument = false): string {
 
 {#if place}
 	<div class={['so-map', className]}>
-		<div class="so-map__frame">
+		<div class={['so-map__frame', frameClass]}>
 			{#if shown && shown === src}
 				<iframe bind:this={frame} {src} title={name} referrerpolicy="strict-origin-when-cross-origin"></iframe>
 			{:else}

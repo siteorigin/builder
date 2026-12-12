@@ -268,7 +268,7 @@ export function embedFrameSvelte(instrument = false): string {
 	 */
 	${instrument ? '' : "import { onMount, tick } from 'svelte';\n\t"}import { ${instrument ? '' : 'EMBED_ALLOW, EMBED_SANDBOX, EMBED_SANDBOX_OWN_SITE, WIDGETS_ASK, '}embedFrameStyle, parseEmbedUrl } from './${EMBED_HELPER_FILE}';
 	import { fill, visitorText } from './visitor-text.js';
-	let { url = '', title = '', size = '16:9', height = 480, clickToLoad = true, class: className = '' } = $props();
+	let { url = '', title = '', size = '16:9', height = 480, clickToLoad = true, class: className = '', frameClass = '' } = $props();
 	// The frame's own words, in the language of the page.
 	const text = visitorText();
 	const source = $derived(parseEmbedUrl(url));
