@@ -207,6 +207,14 @@ function stringsOf(v: unknown, out: string[] = []): string[] {
   return out;
 }
 
+/** Whether a JSON value holds a file whose address its reply says expires (Notion's `expiry_time`), with its query still on it. */
+function saysExpiring(v: unknown): boolean {
+  if (Array.isArray(v)) return v.some(saysExpiring);
+  if (!isPlain(v)) return false;
+  if (typeof v.url === 'string' && typeof v.expiry_time === 'string' && /[?]/.test(v.url)) return true;
+  return Object.values(v).some(saysExpiring);
+}
+
 interface CheckedRequest {
   origin?: string;
   path: string;
@@ -236,12 +244,14 @@ export function replySetProblems(dir: string, secrets: readonly string[] = []): 
       parsed = undefined;
     }
     const strings = parsed === undefined ? [] : stringsOf(parsed);
-    if (secretTexts.some((s) => raw.includes(s) || utf8.includes(s)) || strings.some((s) => values.some((v) => s.includes(v))))
+    // In a JSON string, however it is escaped there, in any form it is carried in.
+    if (secretTexts.some((s) => raw.includes(s) || utf8.includes(s)) || strings.some((s) => secretTexts.some((v) => s.includes(v))))
       problems.push(`${file} holds the key it was recorded with`);
     // A picture's bytes are no text: only text is read for addresses and email addresses.
     if (!isText) continue;
     const text = unescapeSlashes(utf8);
-    if (holdsExpiringAddress(text) || strings.some(holdsExpiringAddress)) problems.push(`${file} holds an address that expires`);
+    if (holdsExpiringAddress(text) || strings.some(holdsExpiringAddress) || saysExpiring(parsed))
+      problems.push(`${file} holds an address that expires`);
     for (const m of new Set([...text.matchAll(EMAIL)].map((x) => x[0])))
       if (!STAND_IN_EMAIL.test(m)) problems.push(`${file} holds the email address ${m}`);
     const exchanges = isPlain(parsed) && Array.isArray(parsed.exchanges) ? (parsed.exchanges as Array<{ request?: CheckedRequest }>) : [];

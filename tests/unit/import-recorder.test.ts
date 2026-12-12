@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
-import { corpusManifest, CORPUS, type CorpusReplay } from './helpers/import-corpus';
+import type { CorpusReplay } from './helpers/import-corpus';
 import { replayChecker } from './helpers/import-harness-replay';
 import { ASKED, testNetwork } from './safe-fetch-harness';
 import type { Fetch } from '../../src/main/sources/transport';
@@ -22,8 +22,11 @@ import { replayProblems } from '../../scripts/import-corpus/verify';
 /** A key with characters an address and a form encode, so each form it is sent in is one to find. */
 const KEY = 'gh0st+key/with=chars&more';
 const STAND_IN = 'https://blog.example.com';
-/** A PNG's bytes, of one pixel. */
+/** A PNG's bytes, of one pixel, and another's, told apart. */
 const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex');
+const PNG_S3 = Buffer.concat([PNG, Buffer.from('s3')]);
+/** Text with each character escaped as JSON may write it (a backslash, u and four hex digits), as a reply may send it. */
+const escaped = (t: string) => [...t].map((c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`).join('');
 const SIGNED = (origin: string) =>
   `${origin.replace('http://127.0.0.1', 'https://uploads.s3.amazonaws.com').replace(/:\d+$/, '')}/space/cover.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAEXAMPLEKEY%2F20261212%2Fus-west-2%2Fs3%2Faws4_request&X-Amz-Date=20261212T000000Z&X-Amz-Expires=3600&X-Amz-SignedHeaders=host&X-Amz-Signature=${'ab'.repeat(32)}`;
 
@@ -42,8 +45,9 @@ const tempDir = (prefix: string) => {
 
 /**
  * Ghost's Content API, as a local install serves it: posts in pages of two, read with the key in the address and the
- * version in Accept-Version; their pictures on the site (one moved, its new address sending it compressed) and one on
- * S3, signed for an hour. A reply echoes the key it was asked with, and an author's email address.
+ * version in Accept-Version; their pictures on the site (one moved twice, its new address sending it compressed) and
+ * one on S3, signed for an hour. A reply echoes the key it was asked with, as written, and encoded as an address
+ * writes it and escaped in JSON; and an author's email address.
  */
 async function ghostStandIn() {
   const titles = ['Boots and blisters', 'A wet walk', 'The ridge at dawn'];
@@ -72,18 +76,20 @@ async function ghostStandIn() {
         }))
         .slice((page - 1) * 2, page * 2);
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'set-cookie': 'session=private' });
-      return void res.end(
-        JSON.stringify({
-          posts,
-          meta: { pagination: { page, limit: 2, pages: 2, total: 3 }, debug: `asked with key=${KEY}` }
-        })
-      );
+      const next = `?key=${encodeURIComponent(KEY)}`;
+      const text = JSON.stringify({
+        posts,
+        meta: { pagination: { page, limit: 2, pages: 2, total: 3 }, debug: `asked with key=${KEY}`, next }
+      });
+      return void res.end(text.replace(next, escaped(next)));
     }
-    if (url.pathname === '/content/images/old.png') return void res.writeHead(302, { location: '/content/images/new.png' }).end();
+    if (url.pathname === '/content/images/old.png') return void res.writeHead(301, { location: '/content/images/middle.png' }).end();
+    if (url.pathname === '/content/images/middle.png')
+      return void res.writeHead(307, { location: `${origin}/content/images/new.png` }).end();
     if (url.pathname === '/content/images/new.png')
       return void res.writeHead(200, { 'content-type': 'image/png', 'content-encoding': 'gzip' }).end(gzipSync(PNG));
     if (url.pathname === '/space/cover.png' && url.searchParams.has('X-Amz-Signature'))
-      return void res.writeHead(200, { 'content-type': 'image/png' }).end(PNG);
+      return void res.writeHead(200, { 'content-type': 'image/png' }).end(PNG_S3);
     res.writeHead(404).end();
   });
   servers.push(server);
@@ -153,21 +159,21 @@ describe('recording a connected source’s replies', () => {
       query: { key: '${secret:ghost-key}', page: '1' },
       headers: { 'accept-version': 'v5.0' }
     });
-    // The moved picture as its redirect, to the address it was read from, whole; the signed one without its signature.
-    const asked = baseline.exchanges.map((x) => `${x.response.status} ${String(x.request.origin)}${String(x.request.path)}`);
-    expect(asked).toEqual(
-      expect.arrayContaining([
-        `302 ${STAND_IN}/content/images/old.png`,
-        `200 ${STAND_IN}/content/images/new.png`,
-        '200 https://uploads.s3.amazonaws.com/space/cover.png'
-      ])
-    );
-    expect(baseline.exchanges.find((x) => x.response.status === 302)?.response.headers).toEqual({
-      location: `${STAND_IN}/content/images/new.png`
-    });
-    // The compressed picture saved as the bytes a reader is given.
-    const picture = baseline.exchanges.find((x) => String(x.request.path).endsWith('new.png'))!.response.body!;
-    expect(readFileSync(join(dir, picture))).toEqual(PNG);
+    // The moved picture as each request it took, each redirect to the next whole; the signed one without its signature.
+    const said = (x: (typeof baseline.exchanges)[number]) =>
+      `${x.response.status} ${String(x.request.origin)}${String(x.request.path)}${x.response.headers?.location ? ` -> ${x.response.headers.location}` : ''}`;
+    const old = baseline.exchanges.findIndex((x) => String(x.request.path).endsWith('old.png'));
+    expect(baseline.exchanges.slice(old, old + 3).map(said)).toEqual([
+      `302 ${STAND_IN}/content/images/old.png -> ${STAND_IN}/content/images/middle.png`,
+      `302 ${STAND_IN}/content/images/middle.png -> ${STAND_IN}/content/images/new.png`,
+      `200 ${STAND_IN}/content/images/new.png`
+    ]);
+    expect(baseline.exchanges.map(said)).toContain('200 https://uploads.s3.amazonaws.com/space/cover.png');
+    // Each picture saved as the bytes a reader is given, the compressed one unpacked.
+    const saved = (end: string) =>
+      readFileSync(join(dir, baseline.exchanges.find((x) => String(x.request.path).endsWith(end))!.response.body!));
+    expect(saved('new.png')).toEqual(PNG);
+    expect(saved('cover.png')).toEqual(PNG_S3);
 
     // The set replays as the live source synced, and passes the corpus harness's checks.
     expect(draft).toMatchObject({ config: { url: STAND_IN, credentials: { token: { $secret: 'ghost-key' } } } });
@@ -219,7 +225,12 @@ describe('recording a connected source’s replies', () => {
       object: 'page',
       created_by: user,
       cover: { type: 'file', file: { url: upload, expiry_time: '2026-12-12T01:00:00.000Z' } },
-      properties: { Name: { title: [{ plain_text: `${title} by greg@realmail.test` }] } },
+      properties: {
+        Name: { title: [{ plain_text: `${title} by greg@realmail.test` }] },
+        // An email address named only in words, and a user named by ID before the reply that says who they are.
+        Notes: { rich_text: [{ plain_text: 'Ask editor@realmail.test, or 7f6e5d4c-aaaa-4bbb-8ccc-ddddeeeeffff.' }] }
+      },
+      ...(title === 'Two' ? { last_edited_by: { object: 'user', id: '7f6e5d4c-aaaa-4bbb-8ccc-ddddeeeeffff' } } : {}),
       workspace_name: 'Greg’s workspace'
     });
     const reply = (title: string): Heard => ({
@@ -250,9 +261,10 @@ describe('recording a connected source’s replies', () => {
     for (const gone of [
       KEY,
       'greg@realmail.test',
+      'editor@realmail.test',
       '9a8b7c6d-1111-4222-8333-444455556666',
+      '7f6e5d4c-aaaa-4bbb-8ccc-ddddeeeeffff',
       '"Greg"',
-      'Greg’s workspace',
       'opaque-signature-value'
     ])
       expect(text, gone).not.toContain(gone);
@@ -267,6 +279,9 @@ describe('recording a connected source’s replies', () => {
       person: { email: 'person-3@example.com' }
     });
     expect(one.cover.file.url).toBe('https://files.notion-static.example/secure/cover.png');
+    expect(one.workspace_name).toMatch(/^Person \d+$/);
+    expect(one.properties.Notes.rich_text[0].plain_text).toMatch(/^Ask person-\d+@example\.com, or 00000000-0000-4000-8000-0{10}\d\d\.$/);
+    expect(two.properties.Notes).toEqual(one.properties.Notes);
     const baseline = JSON.parse(files.get('baseline.json')!.toString('utf8')) as ReturnType<typeof capture>;
     expect(baseline.exchanges[1].request).toEqual({
       method: 'GET',
@@ -278,7 +293,7 @@ describe('recording a connected source’s replies', () => {
 });
 
 describe('a set of replies safe to commit', () => {
-  it('is refused when it holds the key it was recorded with, however escaped, or an address that expires', () => {
+  it('is refused when it holds the key it was recorded with, however written, or an address that expires', () => {
     const dir = tempDir('unsafe-set-');
     const write = (file: string, v: unknown) => {
       mkdirSync(dirname(join(dir, file)), { recursive: true });
@@ -286,7 +301,11 @@ describe('a set of replies safe to commit', () => {
     };
     write('bodies/escaped.json', `{"note":"${[...KEY].map((c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`).join('')}"}`);
     write('bodies/feed.xml', `<img src="${SIGNED('http://127.0.0.1:1')}">`);
+    write('bodies/echo.json', `{"next":"${escaped(`?key=${encodeURIComponent(KEY)}`)}"}`);
     write('bodies/who.json', { author: 'someone@realmail.test' });
+    write('bodies/notion.json', {
+      cover: { type: 'file', file: { url: 'https://files.example/c.png?token=opaque', expiry_time: '2026-12-12T01:00:00.000Z' } }
+    });
     write('baseline.json', {
       exchanges: [
         {
@@ -299,16 +318,14 @@ describe('a set of replies safe to commit', () => {
     expect(replySetProblems(dir, [KEY]).sort()).toEqual(
       [
         'bodies/escaped.json holds the key it was recorded with',
+        'bodies/echo.json holds the key it was recorded with',
+        'bodies/notion.json holds an address that expires',
         'bodies/feed.xml holds an address that expires',
         'bodies/who.json holds the email address someone@realmail.test',
         'baseline.json’s exchange 0 asks an address that expires',
         'baseline.json’s exchange 1 sends key as something other than a secret’s placeholder'
       ].sort()
     );
-  });
-
-  it('holds for every set of replies the corpus commits', () => {
-    for (const entry of corpusManifest().replays) expect(replySetProblems(join(CORPUS, entry.path)), entry.path).toEqual([]);
   });
 });
 

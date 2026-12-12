@@ -76,6 +76,8 @@ const bodyText = (b: unknown): string | undefined =>
         ? Buffer.from(b).toString('utf8')
         : String(b);
 
+const withoutFragment = (u: string) => (u.includes('#') ? u.slice(0, u.indexOf('#')) : u);
+
 /** Statuses a reply has no body with. */
 const NO_BODY = new Set([101, 204, 205, 304]);
 
@@ -118,8 +120,16 @@ function recordingNetwork(net: { fetch: Fetch; safeFetch: SafeFetch }) {
     const log = heard;
     const chunks: Buffer[] = [];
     const sink = options.sink;
+    /** Each address the fetch went to, the first and every redirect's, as safe-fetch checks it before it asks. */
+    const hops: string[] = [];
+    const checkHop = options.checkHop;
     const got = await net.safeFetch(url, {
       ...options,
+      checkHop: (to, from) => {
+        const refused = checkHop ? checkHop(to, from) : null;
+        if (refused === null) hops.push(withoutFragment(to.href));
+        return refused;
+      },
       ...(sink
         ? {
             sink: async (chunk: Uint8Array) => {
@@ -130,33 +140,34 @@ function recordingNetwork(net: { fetch: Fetch; safeFetch: SafeFetch }) {
         : {})
     });
     const method = options.post ? 'POST' : 'GET';
-    const request = { method, url, headers: lower(options.headers as Record<string, string>), body: bodyText(options.post?.body) } as const;
+    const first = { method, url, headers: lower(options.headers as Record<string, string>), body: bodyText(options.post?.body) } as const;
+    /**
+     * The requests to the address that answered `last`: the one asked, then each redirect's, each a redirect to the
+     * next. Safe-fetch keeps no redirect's own status, so each is written as a 302: the replay follows any the same way.
+     */
+    const chain = (last: Omit<Heard, 'method' | 'url' | 'headers' | 'body'>): Heard[] => {
+      const urls = hops.length ? [...hops] : [withoutFragment(url)];
+      if (got.ok && got.url !== urls.at(-1)) urls.push(got.url);
+      return urls.map((u, i) => ({
+        ...(i ? { method: 'GET' as const, url: u, headers: {} } : { ...first, url }),
+        ...(i < urls.length - 1 ? { status: 302, responseHeaders: { location: urls[i + 1] }, bytes: Buffer.alloc(0) } : last)
+      }));
+    };
     if (!got.ok) {
       // A reply that came, as it came; a fetch that got none (a name not found, a connection refused) has none to keep.
       if (got.status !== undefined)
-        log[at] = [
-          {
-            ...request,
-            status: got.status,
-            responseHeaders: got.retryAfter !== undefined ? { 'retry-after': String(got.retryAfter) } : {},
-            bytes: Buffer.alloc(0)
-          }
-        ];
+        log[at] = chain({
+          status: got.status,
+          responseHeaders: got.retryAfter !== undefined ? { 'retry-after': String(got.retryAfter) } : {},
+          bytes: Buffer.alloc(0)
+        });
       return got;
     }
-    const reply = {
+    log[at] = chain({
       status: got.status,
       responseHeaders: { 'content-type': got.contentType, ...(got.etag ? { etag: got.etag } : {}) },
       bytes: sink ? Buffer.concat(chunks) : (got.bytes ?? Buffer.alloc(0))
-    };
-    // Its redirects as one, from the address asked to the one it was read from, which a reader may read its links by.
-    log[at] =
-      got.url !== url
-        ? [
-            { ...request, status: 302, responseHeaders: { location: got.url }, bytes: Buffer.alloc(0) },
-            { method: 'GET', url: got.url, headers: {}, ...reply }
-          ]
-        : [{ ...request, ...reply }];
+    });
     return got;
   };
 
@@ -288,6 +299,9 @@ const parseJson = (text: string): { ok: true; value: unknown } | { ok: false } =
   }
 };
 
+/** Whether a text body is JSON: by its type, or, sent as plain text, by what it holds. */
+const looksJson = (type: string, text: string) => /json/i.test(type) || /^\s*[[{]/.test(text);
+
 /** A body's bytes as text, when they are UTF-8; as Latin-1 (each byte one character) otherwise, which keeps every byte. */
 const asText = (bytes: Buffer): { text: string; encoding: BufferEncoding } => {
   const utf8 = bytes.toString('utf8');
@@ -307,7 +321,7 @@ export function replySetFiles(captures: readonly RecordedCapture[], scrub: Scrub
     for (const h of c.heard) {
       if (!h.bytes.length || !isTextType(typeOf(h))) continue;
       const { text } = asText(h.bytes);
-      const json = /json/i.test(typeOf(h)) ? parseJson(text) : { ok: false as const };
+      const json = looksJson(typeOf(h), text) ? parseJson(text) : { ok: false as const };
       if (json.ok) scrub.discover(json.value);
       else scrub.discoverText(text);
     }
@@ -349,7 +363,7 @@ export function replySetFiles(captures: readonly RecordedCapture[], scrub: Scrub
         let bytes = h.bytes;
         if (isTextType(type)) {
           const { text, encoding } = asText(h.bytes);
-          const json = /json/i.test(type) ? parseJson(text) : { ok: false as const };
+          const json = looksJson(type, text) ? parseJson(text) : { ok: false as const };
           bytes = json.ok
             ? Buffer.from(`${JSON.stringify(scrub.json(json.value), null, 2)}\n`, 'utf8')
             : Buffer.from(scrub.text(text), encoding);
