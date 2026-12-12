@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { LinkValue } from '@shared/types';
-import { linkFromTarget } from '@shared/richtext';
+import { linkFromTarget, richTextToPlain } from '@shared/richtext';
 import { XmlError, childText, parseXml, textOf } from '../../src/main/posts-import/xml';
 import { autop, emptyReport, htmlToPlain, htmlToRichText, type ReadHtmlOptions } from '@shared/html-reader';
 import { reportNotes } from '../../src/main/posts-import/notes';
@@ -163,6 +163,46 @@ describe('the HTML reader', () => {
     ]);
     expect(report).toMatchObject({ scripts: 2, forms: 1, drawings: 1, droppedLinks: 1 });
     expect(report.embeds.sort()).toEqual(['https://evil.example/x', 'https://x/y.swf']);
+  });
+
+  it('ends what it leaves out where a browser ends it, never inside a template or a drawing’s own text (#5561)', () => {
+    const plain = (html: string) => htmlToPlain(html, {});
+    // A page's head breaking out of a drawing ends it, and is then nothing, as a browser ignores it.
+    expect(plain('<svg><head></svg><p>Article</p>')).toBe('Article');
+    // A template's content, inside what is left out, ends nothing.
+    expect(plain('<button><template><button>Preview</button></template>Submit</button><p>Article</p>')).toBe('Article');
+    expect(plain('<div><button><template></div><p>Draft copy</p></template>Submit</button><p>Article</p></div>')).toBe('Article');
+    expect(plain('<div><template></div>X</template>Y</div>')).toBe('Y');
+    // A drawing's CDATA is its text, whatever markup it seems to hold.
+    expect(plain('<svg><text><![CDATA[> <p>Drawing label</p>]]></text></svg><p>Article</p>')).toBe('Article');
+    // A menu ends at a table's part only in a table.
+    expect(plain('<p>Before<select><option>A<td>B</select>After</p>')).toBe('BeforeAfter');
+  });
+
+  it('reads a table’s parts where a browser puts them (#5561)', () => {
+    const plain = (html: string) => richTextToPlain(htmlToRichText(html, opts()));
+    // A section ends the row and section open before it.
+    expect(plain('<table><thead><tr><th>A</th><tbody><tr><td>B</td></tr></table>')).toBe('A\nB');
+    // A table started straight in a table ends the one open.
+    expect(plain('<table><table><tr><td>Hours</td></tr></table></table>')).toBe('Hours');
+    // What is written straight into a table, a non-breaking space with it, is shown before it, and a cell after it is
+    // the table's again.
+    expect(plain('<table><span>First</span>&nbsp;<span>Second</span><tr><td>Cell</td></tr></table>')).toBe('First Second\n\nCell');
+    expect(plain('<table><tr><div>Above<td>Cell</td></tr></table>')).toBe('Above\n\nCell');
+    // A table within a cell stays in it.
+    expect(plain('<table><tr><td>a<table><tr><td>in</td></tr></table>b</td></tr></table>')).toBe('a\nin\nb');
+  });
+
+  it('keeps a form’s words as a block of their own, and counts each control it leaves out, never a hidden field (#5561)', () => {
+    expect(richTextToPlain(htmlToRichText('<form>Hours</form>After', opts()))).toBe('Hours\n\nAfter');
+    const report = emptyReport();
+    htmlToRichText(
+      '<form><input name="q"><input type="hidden" name="t"><textarea>x</textarea><select><option>a</select><button>Go</button></form>',
+      opts(),
+      report
+    );
+    expect(report.forms).toBe(4);
+    expect(reportNotes(report)).toContain('Left out 4 form fields and buttons.');
   });
 
   it("keeps a block of code's language from the class a highlighter reads, the code's before the block's (#2236)", () => {

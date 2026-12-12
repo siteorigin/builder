@@ -496,13 +496,12 @@ describe('reading the text a browser shows of malformed HTML (#5561)', () => {
     // A menu left open ends at a field, and in a table at its next row.
     expect(await read('<p><select><option>One<input>Two</p>')).toBe('Two');
     expect(await read('<table><select><option>A<tr><td>B</td></tr></table>')).toBe('B');
-    // A page's own text inside a drawing's foreign object stays the drawing's, and a template's content is never the page's.
+    // A page's own text inside a drawing's foreign object stays the drawing's.
     expect(
       await read(
         '<div><svg><foreignObject><div><textarea></div><p>fake</p></textarea>inner</div><p>still inside</p></foreignObject></svg><p>kept</p></div>'
       )
     ).toBe('kept');
-    expect(await read('<div><template></div>X</template>Y</div>')).toBe('Y');
   });
 
   it('keeps a form’s text, leaving out its controls', async () => {
@@ -526,7 +525,23 @@ describe('reading the text a browser shows of malformed HTML (#5561)', () => {
 
   it('says a page that shows only what Import leaves out has nothing to bring, not that a script draws it', async () => {
     const drawing = '<!DOCTYPE html><body><table><svg><g>foo</g></svg></table>';
-    await expect(readWebPage(drawing, 'https://x.example/a', {})).rejects.toThrow(`x.example/a ${leftOutPage('a drawing')}`);
+    await expect(readWebPage(drawing, 'https://x.example/a', {})).rejects.toThrow(
+      'x.example/a shows only a drawing, which Import leaves out, so it has no text or pictures to bring.'
+    );
+    // A page of a player alone, or of a form whose only field is hidden, which shows nothing.
+    await expect(readWebPage('<video src="/v.mp4"></video>', 'https://x.example/a', {})).rejects.toThrow(
+      leftOutPage('an embedded frame or player')
+    );
+    await expect(readWebPage('<form><input type="hidden" name="t"></form>', 'https://x.example/a', {})).rejects.toThrow(EMPTY_PAGE);
+    // One whose only words say it is loading is waiting for a script.
+    await expect(readWebPage('<p>Loading…</p><svg></svg>', 'https://x.example/a', {})).rejects.toThrow(EMPTY_PAGE);
+    // So is one with a script of its own in the page, though not data for one.
+    await expect(
+      readWebPage('<body><svg></svg><script>document.body.append("Hours")</script></body>', 'https://x.example/a', {})
+    ).rejects.toThrow(EMPTY_PAGE);
+    await expect(
+      readWebPage('<body><svg></svg><script type="application/ld+json">{}</script></body>', 'https://x.example/a', {})
+    ).rejects.toThrow(leftOutPage('a drawing'));
     await expect(readWebPage('<p><button>Go</button><svg></svg><svg></svg></p>', 'https://x.example/a', {})).rejects.toThrow(
       leftOutPage('drawings and a form field or button')
     );
@@ -538,7 +553,14 @@ describe('reading the text a browser shows of malformed HTML (#5561)', () => {
         {}
       )
     ).rejects.toThrow(EMPTY_PAGE);
-    // An SVG sprite's icons, hidden on every screen, are no drawing the page shows.
+    // An SVG sprite's icons, hidden on a large screen by its style or the page's stylesheet, are no drawing the page shows.
+    await expect(
+      readWebPage(
+        '<html><head><style>@media (min-width: 1200px) { .sprite { display: none } }</style></head><body><svg class="sprite"><symbol id="i"></symbol></svg></body></html>',
+        'https://x.example/a',
+        {}
+      )
+    ).rejects.toThrow(EMPTY_PAGE);
     await expect(
       readWebPage('<body><svg style="display:none"><symbol id="i"></symbol></svg></body>', 'https://x.example/a', {})
     ).rejects.toThrow(EMPTY_PAGE);

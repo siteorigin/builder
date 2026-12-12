@@ -484,8 +484,10 @@ export async function readWebPage(
   report.droppedLinks = Math.max(0, report.droppedLinks - namedLost);
   const words = richTextToPlain(body).trim();
   if ((!words || LOADING.test(words)) && !media.items.length) {
-    // A page with scripts may well be drawn by them; one with none shows only what was left out.
-    const what = files.scripts.length || report.scripts ? '' : leftOut(report);
+    // A page with scripts may well be drawn by them (data for one isn't a script), and one that says it is loading is
+    // waiting for them; one with neither shows only what was left out.
+    const scripted = files.scripts.length > 0 || /<script\b(?![^>]*\btype\s*=\s*["']?application\/(?:ld\+)?json)/i.test(html);
+    const what = words || scripted ? '' : leftOut(report);
     throw new Error(`${label} ${what ? leftOutPage(what) : EMPTY_PAGE}`);
   }
   notes.push(...reportNotes(report), ...links.list());
