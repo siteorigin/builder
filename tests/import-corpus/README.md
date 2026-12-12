@@ -16,7 +16,14 @@ A suite of many small cases (`cases` in the manifest) is checked lighter: each c
 - **csv** and **json**: as a file of records, through the same read as Import, into a collection made for it with a text field for each column. Importing the file again with **Skip them** adds each record again, since only a slug column names an entry already there (`src/pipeline/record-import.ts`).
 - **feed**: as a feed source's sync, served from a local server so it goes through the sync's own fetch and decoding, with each picture standing in as a library image. A second sync of the same feed plans nothing.
 
-The records and feed checks are in `tests/unit/helpers/import-harness-sources.ts`. The test also checks that every csv-spectrum file reads as the suite's own JSON says it does.
+A whole file can also be one of Webflow's, read the way it reaches a project rather than as a file of posts (#5609):
+
+- **webflow-csv**: a Webflow CMS collection's CSV export, imported as Import would import it, into a new collection with a field for each of the collection's own columns that can take what it holds (formatted text for HTML, a picture for a picture's address, a yes or no for true and false, text otherwise), mapped as Import's review suggests, so Webflow's draft and archived flags, rich text and pictures go the way they go in the app. Its pictures point at Webflow's CDN, so each stands in as a library image of its own and is counted, never downloaded. Importing it again with **Skip them** adds back only the records with no slug. Its `expect` counts the entries, published and drafts, the entries with formatted text, and the pictures.
+- **webflow-paste**: a section copied in Webflow's Designer, as the system clipboard holds it: its JSON as plain text (a `.json` file), or the web custom data entry Chromium keeps it in (any other file). It is read by the clipboard reader ⌘V uses and the paste's own, then inserted on the home page, its pictures standing in as library images, with checks 1 to 3. Its `expect` counts the nodes it adds, its pictures, and what it says it left out. The corpus holds one section saved both ways, which import the same.
+
+Their mutants in the fuzzer go to the same readers: a Webflow export's to Import's records, into a collection with the fields made for the export itself, so a damaged cell meets its field's own check rather than turning its column into text, and a paste's to the clipboard.
+
+The records, feed and Webflow CSV checks are in `tests/unit/helpers/import-harness-sources.ts`, and the paste's in `tests/unit/helpers/import-harness-paste.ts`. The test also checks that every csv-spectrum file reads as the suite's own JSON says it does.
 
 ## Fuzzing
 

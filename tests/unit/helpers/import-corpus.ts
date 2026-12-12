@@ -9,6 +9,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import type { CorpusReader, ImportSummary } from './import-harness';
+import type { RecordsSummary } from './import-harness-sources';
+import type { PasteSummary } from './import-harness-paste';
 
 const ROOT = resolve(__dirname, '..', '..', '..');
 export const CORPUS = join(ROOT, 'tests', 'import-corpus');
@@ -24,16 +26,38 @@ export interface CorpusSuite {
 }
 
 /** One file of the corpus, with what importing it should bring. */
-export interface CorpusFile {
+export type CorpusFile = PostsFile | WebflowCsvFile | WebflowPasteFile;
+
+/** Where a file of the corpus is. */
+interface CorpusFileAt {
   /** The suite it belongs to; none for a file in this repository. */
   suite?: string;
   /** Its path in its suite's repository (a file, or a folder for a folder's reader), or from this repository's root. */
   path: string;
   sha256?: string;
+}
+
+/** A file of posts and pages, imported whole through a project session. */
+export interface PostsFile extends CorpusFileAt {
   reader: CorpusReader;
   /** A known bug the file shows, by its issue number, which the harness checks is still there. */
   known?: { reimportDuplicates?: number };
   expect: ImportSummary;
+}
+
+/** A Webflow CMS export, imported as a file of records the way Import maps one (#5609). */
+export interface WebflowCsvFile extends CorpusFileAt {
+  reader: 'webflow-csv';
+  expect: RecordsSummary;
+}
+
+/**
+ * A section copied in Webflow's Designer, pasted from the system clipboard (#5609): Designer's JSON as its plain text
+ * (`.json`), or the web custom data entry Chromium keeps it in (any other extension).
+ */
+export interface WebflowPasteFile extends CorpusFileAt {
+  reader: 'webflow-paste';
+  expect: PasteSummary;
 }
 
 /**
