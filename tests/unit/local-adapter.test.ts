@@ -1125,16 +1125,29 @@ describe('capability profiles', () => {
     expect(localModelProfile(id)).toMatchObject({
       toolCalling: 'constrained-json',
       contextWindow: 131_072,
-      maxOutput: 16_384,
+      maxOutput: 32_768,
       temperature: DEFAULT_LOCAL_PROFILE.temperature
     });
     expect(adapter({ model: id }).capabilities()).toMatchObject({
       contextWindowTokens: 131_072,
-      maxOutputTokens: 16_384,
+      maxOutputTokens: 32_768,
       contextWindowKnown: false
     });
-    expect(modelInfo('local', id)).toMatchObject({ contextWindow: 131_072, maxOutput: 16_384 });
+    expect(modelInfo('local', id)).toMatchObject({ contextWindow: 131_072, maxOutput: 32_768 });
   });
+
+  it.each(['siteorigin-qwen3.5-2b', 'siteorigin-qwen3.5-0.8b'])(
+    'keeps a compatible server named %s on its own protocol and instructions',
+    (model) => {
+      const caps = adapter({ model }).capabilities();
+      expect(localModelProfile(model).prompt).toBe('full');
+      expect(caps.prompt ?? 'full').toBe('full');
+      expect(caps).toMatchObject({
+        toolSelection: 'compact',
+        toolCalling: 'constrained-json'
+      });
+    }
+  );
 
   it.each([
     'qwen3.5-27b',
@@ -1164,13 +1177,14 @@ describe('capability profiles', () => {
     ['/Users/me/models/Qwen3.5-4B-Instruct-Q4_K_M.gguf', 65_536, 'Qwen3.5-4B'],
     ['qwen_3.5_4b', 65_536, 'Qwen3.5-4B']
   ] as const)('gives %s its own context and reply budget', (id, contextWindow, name) => {
+    const maxOutput = name === 'Qwen3.5-0.8B' ? 32_768 : 16_384;
     expect(localModelProfile(id)).toMatchObject({
       toolCalling: 'constrained-json',
       contextWindow,
-      maxOutput: 16_384,
+      maxOutput,
       capacity: { name, tokens: 262_144 }
     });
-    expect(modelInfo('local', id)).toMatchObject({ contextWindow, maxOutput: 16_384 });
+    expect(modelInfo('local', id)).toMatchObject({ contextWindow, maxOutput });
   });
 
   it.each([
@@ -1213,7 +1227,7 @@ describe('capability profiles', () => {
   it('holds Qwen3.5-2B to the smaller of Settings and the server, and to its profile only with neither', () => {
     const window = (endpoint: Partial<LocalEndpoint>, windowTokens?: number) =>
       adapter({ model: 'qwen3.5:2b', ...endpoint }, { context: windowTokens ? { windowTokens } : {} }).capabilities();
-    expect(window({}, 8192)).toMatchObject({ contextWindowTokens: 8192, contextWindowKnown: true, maxOutputTokens: 16_384 });
+    expect(window({}, 8192)).toMatchObject({ contextWindowTokens: 8192, contextWindowKnown: true, maxOutputTokens: 32_768 });
     // A server that loaded more than the profile assumes is believed.
     expect(window({}, 262_144).contextWindowTokens).toBe(262_144);
     expect(window({ contextWindow: 200_000 })).toMatchObject({ contextWindowTokens: 200_000, contextWindowKnown: true });

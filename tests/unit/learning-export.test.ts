@@ -3,16 +3,16 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, sy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  exportHostedTeacher,
+  exportTeacher,
   fewestGroups,
   formatExportReport,
   type ExportResult,
-  type HostedExample,
+  type StudentExample,
   type RouterExample,
   type TrajectoryExample,
   type TrajectoryTurn
 } from '@agent/learning-export';
-import { wireMessages, wireTools } from '@agent/siteorigin';
+import { wireMessages, wireTools } from '@agent/student-wire';
 import { TEACHER_RECORD_VERSION, teacherTools, toolsDigest } from '@agent/teacher';
 import { GROUP_TOOLS, requestToolsTool, TOOL_GROUPS, type ToolGroup } from '@agent/tool-groups';
 import { minimalTool } from '@agent/tools';
@@ -301,7 +301,7 @@ describe('hosted teacher export (#4922)', () => {
   it("exports each step with the student system message, that step's exact tools and its history", () => {
     const rec = new Recording('c_groups');
     const { items2, items3 } = requestToolsRun(rec);
-    const { examples, report } = exportHostedTeacher([{ file: 'groups.jsonl', jsonl: rec.jsonl }]);
+    const { examples, report } = exportTeacher([{ file: 'groups.jsonl', jsonl: rec.jsonl }]);
     expect(report.totals).toMatchObject({ teacherRequests: 3, exported: 3, firstPass: 3, repaired: 0, rejected: 0 });
     const [one, two, three] = examples;
     for (const ex of examples) {
@@ -374,7 +374,7 @@ describe('hosted teacher export (#4922)', () => {
     run.end();
     // The teacher was sent the words; the record keeps the student's tools beside them.
     expect(rec.jsonl).toContain(WORDS);
-    const { examples, report } = exportHostedTeacher([{ file: 'described.jsonl', jsonl: rec.jsonl }]);
+    const { examples, report } = exportTeacher([{ file: 'described.jsonl', jsonl: rec.jsonl }]);
     expect(report.totals).toMatchObject({ exported: 2, rejected: 0 });
     for (const ex of examples) {
       expect(ex.tools).toEqual(wireTools(student));
@@ -396,7 +396,7 @@ describe('hosted teacher export (#4922)', () => {
         first = false;
         return JSON.stringify(change(r));
       });
-      const r = exportHostedTeacher([{ file: 'split.jsonl', jsonl: lines.join('\n') }]);
+      const r = exportTeacher([{ file: 'split.jsonl', jsonl: lines.join('\n') }]);
       return findings(r, 'run_groups').map((f) => f.code);
     };
     const studentTools = (r: Record<string, any>, tools: ToolDefinition[]) => ({
@@ -454,7 +454,7 @@ describe('hosted teacher export (#4922)', () => {
       const tools = [narrow, REQUEST_TOOLS, PATCH];
       return JSON.stringify({ ...r, student: { ...r.student, tools, toolsDigest: toolsDigest(tools) } });
     });
-    const r = exportHostedTeacher([{ file: 'narrow.jsonl', jsonl: lines.join('\n') }]);
+    const r = exportTeacher([{ file: 'narrow.jsonl', jsonl: lines.join('\n') }]);
     expect(
       findings(r, 'run_narrow')
         .filter((f) => f.requestIndex === 1)
@@ -465,7 +465,7 @@ describe('hosted teacher export (#4922)', () => {
   it('keeps repaired and retried turns, marked apart from first-pass ones, and rejects the failed ones', () => {
     const rec = new Recording('c_repair');
     repairRun(rec);
-    const r = exportHostedTeacher([{ file: 'repair.jsonl', jsonl: rec.jsonl }]);
+    const r = exportTeacher([{ file: 'repair.jsonl', jsonl: rec.jsonl }]);
     const out = byRun(r, 'run_repair');
     expect(out.map((e) => [e.meta.requestIndex, e.meta.repairReasons])).toEqual([
       [2, ['retry', 'resend', 'step_repeated']],
@@ -488,7 +488,7 @@ describe('hosted teacher export (#4922)', () => {
     const rec = new Recording('c_compile');
     compileRun(rec, true);
     compileRun(rec, false);
-    const r = exportHostedTeacher([{ file: 'compile.jsonl', jsonl: rec.jsonl }]);
+    const r = exportTeacher([{ file: 'compile.jsonl', jsonl: rec.jsonl }]);
     expect(byRun(r, 'run_compile').map((e) => [e.meta.step, e.meta.repairReasons])).toEqual([
       [2, ['after_compile_error']],
       [3, ['after_compile_error']]
@@ -510,7 +510,7 @@ describe('hosted teacher export (#4922)', () => {
       results: [{ id: 'p1', ok: true, content: { ok: true, revision: 2, leftOut: ['compileErrors'], partial: '{"compileErrors":["' } }]
     });
     run.end();
-    const r = exportHostedTeacher([{ file: 'clipped.jsonl', jsonl: rec.jsonl }]);
+    const r = exportTeacher([{ file: 'clipped.jsonl', jsonl: rec.jsonl }]);
     expect(r.examples).toEqual([]);
     expect(r.report.rejectedBy).toEqual({ compile_unverified: 1 });
   });
@@ -519,7 +519,7 @@ describe('hosted teacher export (#4922)', () => {
     const rec = new Recording('c_undo');
     undoneRun(rec, false);
     undoneRun(rec, true);
-    const r = exportHostedTeacher([{ file: 'undo.jsonl', jsonl: rec.jsonl }]);
+    const r = exportTeacher([{ file: 'undo.jsonl', jsonl: rec.jsonl }]);
     expect(byRun(r, 'run_undone')).toEqual([]);
     expect(findings(r, 'run_undone').map((f) => [f.code, f.scope])).toEqual([['undone', 'run']]);
     expect(byRun(r, 'run_redone')).toHaveLength(1);
@@ -529,7 +529,7 @@ describe('hosted teacher export (#4922)', () => {
   it('rejects an image-dependent request, whose pictures were never recorded', () => {
     const rec = new Recording('c_image');
     imageRun(rec);
-    const r = exportHostedTeacher([{ file: 'image.jsonl', jsonl: rec.jsonl }]);
+    const r = exportTeacher([{ file: 'image.jsonl', jsonl: rec.jsonl }]);
     expect(r.examples).toEqual([]);
     expect(r.report.rejectedBy).toEqual({ unsuccessful_outcome: 1, image_dependent: 1 });
     expect(findings(r, 'run_image').map((f) => f.code)).toEqual(['unsuccessful_outcome', 'image_dependent', 'image_dependent']);
@@ -553,7 +553,7 @@ describe('hosted teacher export (#4922)', () => {
     const cut = rec.run('run_cut', 'Write a lot.');
     cut.turn({ step: 1, items: [{ kind: 'user', text: 'Write a lot.' }], reply: { text: 'Lorem', stopReason: 'max_tokens' } });
     cut.end('partial', { incomplete: true });
-    const r = exportHostedTeacher([{ file: 'incomplete.jsonl', jsonl: rec.jsonl }]);
+    const r = exportTeacher([{ file: 'incomplete.jsonl', jsonl: rec.jsonl }]);
     expect(r.examples).toEqual([]);
     expect(findings(r, 'run_open').map((f) => f.code)).toEqual(['missing_outcome', 'missing_tool_result']);
     expect(findings(r, 'run_cut').map((f) => f.code)).toEqual(['unsuccessful_outcome', 'incomplete_run', 'truncated_reply']);
@@ -575,7 +575,7 @@ describe('hosted teacher export (#4922)', () => {
       const r = JSON.parse(l);
       return r.type === 'request' ? JSON.stringify({ ...r, teacher: { ...r.teacher, toolsDigest: 'sha256:0' } }) : l;
     });
-    const r = exportHostedTeacher([{ file: 'tools.jsonl', jsonl: lines.join('\n') }]);
+    const r = exportTeacher([{ file: 'tools.jsonl', jsonl: lines.join('\n') }]);
     expect(findings(r, 'run_tools').map((f) => f.code)).toEqual(['tools_digest_mismatch', 'invalid_tool_call', 'tool_error']);
   });
 
@@ -585,14 +585,14 @@ describe('hosted teacher export (#4922)', () => {
     run.turn({ step: 1, items: [{ kind: 'user', text: 'Build a page.' }], reply: { text: 'Done.' } });
     run.add({ type: 'escalate', from: 'siteorigin', to: 'openai', reason: 'malformed' });
     run.end();
-    const r = exportHostedTeacher([{ file: 'handoff.jsonl', jsonl: rec.jsonl }]);
+    const r = exportTeacher([{ file: 'handoff.jsonl', jsonl: rec.jsonl }]);
     expect(r.report.rejectedBy).toEqual({ rolled_back: 1 });
 
     const one = new Recording('c_split');
     one.run('run_split', 'Hi.').turn({ step: 1, items: [{ kind: 'user', text: 'Hi.' }], reply: { text: 'Hello.' } });
     const two = new Recording('c_split');
     new Run(two, 'run_split').end();
-    const split = exportHostedTeacher([
+    const split = exportTeacher([
       { file: 'a.jsonl', jsonl: one.jsonl },
       { file: 'b.jsonl', jsonl: two.jsonl }
     ]);
@@ -616,7 +616,7 @@ describe('hosted teacher export (#4922)', () => {
       reply: { text: 'Titled.' }
     });
     run.end();
-    const r = exportHostedTeacher([{ file: 'nudge.jsonl', jsonl: rec.jsonl }]);
+    const r = exportTeacher([{ file: 'nudge.jsonl', jsonl: rec.jsonl }]);
     expect(r.examples.map((e) => [e.meta.step, e.meta.repairReasons])).toEqual([[3, ['app_nudge']]]);
     // The reply the app sent back is no training target.
     expect(findings(r, 'run_nudge').map((f) => [f.code, f.requestIndex])).toEqual([['nudged_reply', 1]]);
@@ -625,7 +625,7 @@ describe('hosted teacher export (#4922)', () => {
   it('says in plain words what it kept and what it left out, and why', () => {
     const rec = new Recording('c_text');
     repairRun(rec);
-    const text = formatExportReport(exportHostedTeacher([{ file: 'repair.jsonl', jsonl: rec.jsonl }]).report);
+    const text = formatExportReport(exportTeacher([{ file: 'repair.jsonl', jsonl: rec.jsonl }]).report);
     expect(text).toContain('Exported: 2 (first-pass clean: 0, repaired: 2). Rejected: 2.');
     expect(text).toContain('[tool_error] repair.jsonl:');
     expect(text).toContain('after_tool_error: 1');
@@ -636,7 +636,7 @@ describe('hosted teacher export (#4922)', () => {
 
 describe('hosted teacher export: what the recording shows of a run', () => {
   const user = (text: string): CanonicalItem => ({ kind: 'user', text });
-  const exported = (rec: Recording) => exportHostedTeacher([{ file: 'run.jsonl', jsonl: rec.jsonl }]);
+  const exported = (rec: Recording) => exportTeacher([{ file: 'run.jsonl', jsonl: rec.jsonl }]);
 
   it('rejects edits the run took back itself, though it ended no-changes', () => {
     // The author kept a file whose uses the request had removed (#2838): everything it changed goes back.
@@ -853,7 +853,7 @@ describe('hosted teacher export: what the recording shows of a run', () => {
     const ok = new Recording('c_fine');
     ok.run('run_fine', 'Hi.').turn({ step: 1, items: [user('Hi.')], reply: { text: 'Hello.' } });
     new Run(ok, 'run_fine').end();
-    const r = exportHostedTeacher([
+    const r = exportTeacher([
       { file: 'damaged.jsonl', jsonl: rec.jsonl },
       { file: 'fine.jsonl', jsonl: ok.jsonl }
     ]);
@@ -1064,6 +1064,10 @@ describe('learning:export files', () => {
   it('reads the command line', () => {
     expect(parseExportArgs(['--out', 'x', 'a.jsonl', 'b'])).toEqual({ out: 'x', inputs: ['a.jsonl', 'b'] });
     expect(parseExportArgs(['--out=x', 'a'])).toEqual({ out: 'x', inputs: ['a'] });
+    expect(parseExportArgs(['--target=local-2b', '--out=x', 'a'])).toEqual({ target: 'local-2b', out: 'x', inputs: ['a'] });
+    expect(parseExportArgs(['--target', 'local-0.8b', '--out=x', 'a'])).toEqual({ target: 'local-0.8b', out: 'x', inputs: ['a'] });
+    expect(parseExportArgs(['--target=other', '--out=x', 'a'])).toHaveProperty('error');
+    expect(parseExportArgs(['--target=siteorigin', '--target=local-2b', '--out=x', 'a'])).toHaveProperty('error');
     expect(parseExportArgs(['a'])).toHaveProperty('error');
     expect(parseExportArgs(['--out', 'x'])).toHaveProperty('error');
     expect(parseExportArgs(['--force', '--out', 'x', 'a'])).toHaveProperty('error');
@@ -1092,7 +1096,7 @@ describe('learning:export files', () => {
     const examples = readFileSync(join(out, 'examples.jsonl'), 'utf8')
       .trim()
       .split('\n')
-      .map((l) => JSON.parse(l) as HostedExample);
+      .map((l) => JSON.parse(l) as StudentExample);
     // 3 from the request_tools run, 2 repaired from the repair run, 2 from the compile run; none undone or pictured.
     expect(examples).toHaveLength(7);
     expect(examples.every((e) => e.messages[0].content === STUDENT_SYSTEM)).toBe(true);
@@ -1142,7 +1146,7 @@ describe('learning:export files', () => {
     const result = await runLearningExport({ out, inputs: [join(root, 'teacher')] });
     expect(result.report.totals).toMatchObject({ exported: 2, routerExamples: 2, trajectories: 2 });
     const lines = (name: string) => readFileSync(join(out, name), 'utf8').split('\n');
-    const direct = exportHostedTeacher([{ file: join(root, 'teacher', 'two.jsonl'), jsonl: rec.jsonl }]);
+    const direct = exportTeacher([{ file: join(root, 'teacher', 'two.jsonl'), jsonl: rec.jsonl }]);
     for (const [name, records] of [
       ['examples.jsonl', direct.examples],
       ['router-examples.jsonl', direct.routerExamples],
@@ -1274,7 +1278,7 @@ describe('router examples and trajectories (#5500)', () => {
   it('labels the tools a run used, and the fewest first-menu groups that provide them, apart from those it opened', () => {
     const rec = new Recording('c_router');
     routerRun(rec);
-    const r = exportHostedTeacher([{ file: 'router.jsonl', jsonl: rec.jsonl }]);
+    const r = exportTeacher([{ file: 'router.jsonl', jsonl: rec.jsonl }]);
     expect(r.report.totals).toMatchObject({ exported: 3, rejected: 0, routerExamples: 1, trajectories: 1 });
     const [ex] = r.routerExamples;
     expect(ex.input).toEqual({
@@ -1322,7 +1326,7 @@ describe('router examples and trajectories (#5500)', () => {
       reply: { text: 'It has a hero.' }
     });
     run.end();
-    const [ex] = exportHostedTeacher([{ file: 'base.jsonl', jsonl: rec.jsonl }]).routerExamples;
+    const [ex] = exportTeacher([{ file: 'base.jsonl', jsonl: rec.jsonl }]).routerExamples;
     // A message sent without editor context is the author's words alone.
     expect(ex.input).toMatchObject({ message: 'Read the home page.', editorContext: null });
     expect(ex.labels).toEqual({ toolsUsed: ['read_page'], groupsNeeded: [], groupsNeededMinimal: true, groupsOpened: [] });
@@ -1332,7 +1336,7 @@ describe('router examples and trajectories (#5500)', () => {
     const rec = new Recording('c_router');
     const earlier = [user('Make the header blue.'), assistant('Done.', [])];
     routerRun(rec, { earlier });
-    const r = exportHostedTeacher([{ file: 'router.jsonl', jsonl: rec.jsonl }]);
+    const r = exportTeacher([{ file: 'router.jsonl', jsonl: rec.jsonl }]);
     const [t] = r.trajectories;
     roundTrips(r);
     // Every message once: the system message, the earlier run, the run's message, three replies and six results.
@@ -1372,7 +1376,7 @@ describe('router examples and trajectories (#5500)', () => {
   it('leaves out a trajectory whose later request changed an earlier reply, but keeps its router example', () => {
     const rec = new Recording('c_router');
     routerRun(rec, { changeReply: true });
-    const r = exportHostedTeacher([{ file: 'router.jsonl', jsonl: rec.jsonl }]);
+    const r = exportTeacher([{ file: 'router.jsonl', jsonl: rec.jsonl }]);
     expect(r.trajectories).toEqual([]);
     expect(r.routerExamples).toHaveLength(1);
     expect(r.examples).toHaveLength(3);
@@ -1387,7 +1391,7 @@ describe('router examples and trajectories (#5500)', () => {
     run.add({ type: 'steer', steerId: 's1', text: 'Make it blue.' });
     run.turn({ step: 2, items: [user('Add a page.'), assistant('Working.', []), user('Make it blue.')], reply: { text: 'Blue.' } });
     run.end();
-    const steered = exportHostedTeacher([{ file: 'steer.jsonl', jsonl: rec.jsonl }]);
+    const steered = exportTeacher([{ file: 'steer.jsonl', jsonl: rec.jsonl }]);
     expect(steered.routerExamples).toEqual([]);
     expect(steered.report.routerSkippedBy).toEqual({ steered: 1 });
     // The steer is part of the conversation the trajectory trains.
@@ -1431,7 +1435,7 @@ describe('router examples and trajectories (#5500)', () => {
       reply: { text: 'Listed.' }
     });
     run2.end();
-    const r = exportHostedTeacher([{ file: 'unlabelled.jsonl', jsonl: other.jsonl }]);
+    const r = exportTeacher([{ file: 'unlabelled.jsonl', jsonl: other.jsonl }]);
     expect(r.routerExamples).toEqual([]);
     expect(r.report.routerSkippedBy).toEqual({ unlabelled_call: 1 });
     expect(findings(r, 'run_unlabelled').map((f) => f.code)).toEqual(['unlabelled_call']);
@@ -1480,7 +1484,7 @@ describe('router examples and trajectories (#5500)', () => {
         reply: { text: 'Open.' }
       });
       r.end();
-      const out = exportHostedTeacher([{ file: `${id}.jsonl`, jsonl: rec.jsonl }]);
+      const out = exportTeacher([{ file: `${id}.jsonl`, jsonl: rec.jsonl }]);
       expect(out.report.totals.rejected, id).toBe(0);
       expect(out.trajectories, id).toHaveLength(1);
       return out;
@@ -1573,7 +1577,7 @@ describe('router examples and trajectories (#5500)', () => {
       reply: { text: 'Open.' }
     });
     r.end();
-    const out = exportHostedTeacher([{ file: 'proto.jsonl', jsonl: rec.jsonl }]);
+    const out = exportTeacher([{ file: 'proto.jsonl', jsonl: rec.jsonl }]);
     // Every step is still kept, and the run is no router example: no group of its menu gave it the tool.
     expect(out.examples).toHaveLength(3);
     expect(out.report.totals).toMatchObject({ rejectedRuns: 0, trajectories: 1 });
@@ -1633,7 +1637,7 @@ describe('router examples and trajectories (#5500)', () => {
     dropped.turn({ step: 2, items: [user('Say yes.'), assistant('Yes.', [])], error: { code: 'rate_limit', message: 'Slow down.' } });
     dropped.end();
 
-    const r = exportHostedTeacher([{ file: 'parity.jsonl', jsonl: rec.jsonl }]);
+    const r = exportTeacher([{ file: 'parity.jsonl', jsonl: rec.jsonl }]);
     const runIds = [...new Set(rec.lines.map((l) => JSON.parse(l).runId).filter(Boolean))] as string[];
     const clean = ['run_groups', 'run_redone', 'run_retry', 'run_again'];
     expect(r.trajectories.map((t) => t.meta.runId)).toEqual(clean);

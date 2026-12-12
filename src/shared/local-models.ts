@@ -41,7 +41,11 @@ export const DEFAULT_LOCAL_PROFILE: LocalModelProfile = {
   prompt: 'full'
 };
 
-/** Per-model overrides, first match wins. A model the app ships with is added here as one entry. */
+// Both Qwen3.5 models have a native 262,144-token window. Use a smaller cache when the server
+// has not reported its actual context. The reply allowance follows Qwen's guidance for general use.
+const SMALL_QWEN = { contextWindow: 131_072, maxOutput: 32_768, toolSelection: 'compact' } as const;
+
+/** Per-model overrides for compatible servers, first match wins. Builder's own loader reports its profile directly. */
 export const LOCAL_MODEL_PROFILES: Array<{ match: RegExp; profile: Partial<LocalModelProfile> }> = [
   // Qwen3.5 models take pictures as well as text.
   // Qwen3.5-2B, as servers name it: a repository or alias, a GGUF file name with its quantization, or Ollama's
@@ -50,22 +54,18 @@ export const LOCAL_MODEL_PROFILES: Array<{ match: RegExp; profile: Partial<Local
   {
     match: /(?<![a-z0-9])qwen[-_]?3\.5[-_:]2b(?![a-z0-9])(?![^\\/]*[\\/])/i,
     profile: {
-      contextWindow: 131_072,
-      maxOutput: 16_384,
+      ...SMALL_QWEN,
       capacity: { name: 'Qwen3.5-2B', tokens: 262_144 },
-      vision: true,
-      toolSelection: 'compact'
+      vision: true
     }
   },
   // Qwen3.5-0.8B has the 2B's attention layers, so the same context costs the same cache.
   {
     match: /(?<![a-z0-9])qwen[-_]?3\.5[-_:]0\.8b(?![a-z0-9])(?![^\\/]*[\\/])/i,
     profile: {
-      contextWindow: 131_072,
-      maxOutput: 16_384,
+      ...SMALL_QWEN,
       capacity: { name: 'Qwen3.5-0.8B', tokens: 262_144 },
-      vision: true,
-      toolSelection: 'compact'
+      vision: true
     }
   },
   // Qwen3.5-4B keeps about 32 KiB a token in f16, so a quarter of its native context holds the cache near 2 GiB.

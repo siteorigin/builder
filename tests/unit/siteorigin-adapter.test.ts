@@ -58,14 +58,16 @@ async function run(adapter: SiteOriginAdapter, req = request(), signal = new Abo
 }
 
 describe('the SiteOrigin AI tier’s contract (#3865)', () => {
-  it('declares the minimal prompt profile and intelligent tool selection, with no vision', () => {
+  it('declares a million-token context with the minimal prompt and progressive tools, with no vision', () => {
     const caps = new SiteOriginAdapter({ origin: ORIGIN, auth: auth() }).capabilities();
+    expect(caps.contextWindowTokens).toBe(1_048_576);
+    expect(caps.maxOutputTokens).toBe(131_072);
     expect(caps).toMatchObject({
       toolCalling: 'native',
       streaming: true,
       vision: false,
       prompt: 'minimal',
-      toolSelection: 'intelligent',
+      toolSelection: 'progressive',
       contextWindowTokens: SITEORIGIN_AI_MODEL.contextWindow,
       maxOutputTokens: SITEORIGIN_AI_MODEL.maxOutput,
       contextWindowKnown: true,
@@ -156,7 +158,7 @@ describe('a streamed turn', () => {
     expect(body).toMatchObject({
       model: SITEORIGIN_AI_MODEL.id,
       stream: true,
-      max_tokens: SITEORIGIN_AI_MODEL.maxOutput,
+      max_tokens: 32_000,
       messages: [
         { role: 'system', content: 'You edit websites.' },
         { role: 'user', content: 'Make the heading blue.' }
@@ -281,7 +283,7 @@ describe('a streamed turn', () => {
     const a = auth();
     const fetch = vi.fn();
     const events = await run(new SiteOriginAdapter({ origin: ORIGIN, auth: a, fetch }), request({ model: 'gpt-6.2-sol' }));
-    expect(events).toEqual([{ type: 'error', code: 'invalid_request', message: expect.stringMatching(/serves Qwen 4 35B-A4B only/) }]);
+    expect(events).toEqual([{ type: 'error', code: 'invalid_request', message: expect.stringMatching(/serves Qwen 4 35B-A3B only/) }]);
     expect(a.asked).toBe(0);
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -464,7 +466,7 @@ describe('the tier’s failures', () => {
   it('tests the connection with one short message and no tools or project content', async () => {
     const fetch = vi.fn(async () => sse([delta({ content: 'OK' }, 'stop')]));
     const r = await testSiteOrigin({ origin: ORIGIN, auth: auth(), fetch }, new AbortController().signal);
-    expect(r).toEqual({ ok: true, message: 'Connected to SiteOrigin AI (Qwen 4 35B-A4B).' });
+    expect(r).toEqual({ ok: true, message: 'Connected to SiteOrigin AI (Qwen 4 35B-A3B).' });
     const body = JSON.parse(String((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body));
     expect(body.tools).toBeUndefined();
     expect(body.messages).toEqual([{ role: 'user', content: 'Reply with the word OK.' }]);

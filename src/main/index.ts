@@ -185,6 +185,7 @@ import { localServerKey } from '@shared/local';
 import type { Recipient } from '@shared/turn-model';
 import type { FrontierProvider } from '@shared/ai-routing';
 import { offeredTiers, type RouteOptions } from '@agent/routing';
+import { onDeviceModels } from './on-device';
 import { Orchestrator, type RunDelegation, type RunHost } from '@agent/orchestrator';
 import { DESIGN_GOES_NOW } from '@agent/orchestrator-conversations';
 import { createWebPageHost } from './web-page/host';
@@ -1373,6 +1374,7 @@ const orchestratorDeps = {
     // The free tier needs no key: its session is asked for by the first request, not here.
     if (provider === 'siteorigin') return { adapter: new SiteOriginAdapter(siteOriginOptions()), model: SITEORIGIN_AI_MODEL.id, provider };
     if (provider === 'local') {
+      if (want?.onDevice) return onDeviceModels.forChat(want.onDevice, want.model);
       const epoch = localCheckEpoch();
       // The same reading of Settings as the provider: a model chosen meanwhile is the next request's. With none
       // chosen, the server's first model takes the request, and the turn says so.
@@ -1423,19 +1425,17 @@ const orchestratorDeps = {
 
 /**
  * The tiers automatic routing may send a request to now (#3866): the free SiteOrigin AI tier while AI features are on;
- * a local model fine-tuned for Builder (its profile asks for the lean prompt) chosen for a server on this computer; and
+ * a local model loaded by Builder, independent of any server in Settings; and
  * the frontier model Settings name for routing, once its provider has a key. Nothing is asked of any server here.
  */
 async function routeOptions(): Promise<RouteOptions> {
   const s = (await loadSettings()).settings.ai;
-  if (!aiFeaturesOn || !s.enabled)
-    return offeredTiers({ on: false, local: { model: null, server: null }, frontier: { provider: null, model: null, key: false } });
-  const endpoint = await localEndpoint(s);
+  if (!aiFeaturesOn || !s.enabled) return offeredTiers({ on: false, local: null, frontier: { provider: null, model: null, key: false } });
   const key = s.frontier ? await getKey(s.frontier).catch(() => null) : null;
   return offeredTiers({
     on: true,
     offline: !net.isOnline(),
-    local: { model: endpoint.model, server: localServerKey(endpoint.baseURL) },
+    local: onDeviceModels.target,
     frontier: { provider: s.frontier, model: s.frontier ? s.models[s.frontier] : null, key: !!key }
   });
 }
@@ -1553,6 +1553,7 @@ const refreshAutoAlt = () => void autoAlt.refresh().catch(() => undefined);
  * AI (#4996) drafts with it alone, while AI features are on.
  */
 const bundledModel = createBundledModel();
+bundledModel.attach(onDeviceModels);
 bundledModel.subscribe((status) => controller.send('ai:bundledModel', status));
 const personalizer = createPersonalizer({
   model: bundledModel,

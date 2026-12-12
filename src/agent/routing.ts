@@ -6,9 +6,9 @@
  */
 import type { ChatContext } from '@shared/api';
 import type { AiTier, FrontierProvider } from '@shared/ai-routing';
-import { LOCAL_MODEL_PROFILES, localModelProfile } from '@shared/local-models';
+import { isLocalStudent, studentModel, type LocalStudent } from '@shared/ai-students';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
-import { remoteServerHost, type Recipient } from '@shared/turn-model';
+import type { Recipient } from '@shared/turn-model';
 import { PROVIDER_MODELS } from './models';
 
 /** One tier ready to take a request: the exact recipient it is opened with. */
@@ -35,25 +35,20 @@ export interface TierFacts {
   on: boolean;
   /** The computer is offline, as the system says (#5178): only a model on this computer can take a request. */
   offline?: boolean;
-  /** The local model Settings choose, or the server offers first, and its server (`localServerKey`). */
-  local: { model: string | null | undefined; server: string | null };
+  /** A fine-tune Builder's own loader has ready on this computer. */
+  local: LocalStudent | null;
   /** The frontier provider Settings name for routing, the model Settings choose for it, and whether it has a key. */
   frontier: { provider: FrontierProvider | null; model: unknown; key: boolean };
 }
 
 /**
- * The tiers offered now. The local tier only for a model fine-tuned for Builder (its profile asks for the lean prompt,
- * the same entry that gives it that prompt) on a server on this computer; the free tier whenever AI is on; the
+ * The tiers offered now. The local tier only for a model loaded by Builder, the free tier whenever AI is on, and the
  * frontier only when Settings name one for routing and its provider has a key, so no request goes to a paid provider
  * the author did not choose for it.
  */
-export function offeredTiers(f: TierFacts, profiles = LOCAL_MODEL_PROFILES): RouteOptions {
+export function offeredTiers(f: TierFacts): RouteOptions {
   if (!f.on) return { local: null, hosted: null, frontier: null };
-  const { model, server } = f.local;
-  const local: Recipient | null =
-    model && server && !remoteServerHost(server) && localModelProfile(model, profiles).prompt === 'minimal'
-      ? { provider: 'local', model, localServer: server }
-      : null;
+  const local: Recipient | null = isLocalStudent(f.local) ? { provider: 'local', model: studentModel(f.local), onDevice: f.local } : null;
   const { provider, key } = f.frontier;
   const chosen = typeof f.frontier.model === 'string' ? f.frontier.model.trim() : '';
   const frontier: Recipient | null = provider && key ? { provider, model: chosen || PROVIDER_MODELS[provider][0].id } : null;

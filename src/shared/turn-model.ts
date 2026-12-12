@@ -1,6 +1,7 @@
 import type { ProviderId } from './api';
 import { ESCALATION_REASONS, ESCALATION_TEXT, TIER_LABELS, type AiTier, type EscalationReason } from './ai-routing';
 import { checkLocalBaseURL, localModelName, localModelNames, localServerKey } from './local';
+import type { LocalStudent } from './ai-students';
 
 /**
  * The provider and model that handled one AI turn, frozen when the turn started. Settings may name another model by
@@ -46,6 +47,8 @@ export interface EscalatedFrom {
  * `model` is null when the local server picks and which model it offers was not known.
  */
 export interface Recipient {
+  /** Set only by the main process when automatic routing selects Builder's own loaded weights. */
+  onDevice?: LocalStudent;
   provider: ProviderId;
   model: string | null;
   /** Local only: the server the composer named (`localServerKey`), so a message is never sent to another one. */

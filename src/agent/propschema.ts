@@ -122,7 +122,11 @@ function requiring(s: PropSchema, schema: JsonSchema, compact = false): JsonSche
 }
 
 /** Types only, for a schema that lists every component: labels there would cost more than the rest together. */
-function compactScalar(s: ScalarPropSchema): JsonSchema {
+/** The first page grammar on a very small model can point only at real page routes. All other
+ * destinations and optional image fields come back together with the full section definitions. */
+export type InitialFields = { routes: readonly string[]; omitImages: boolean };
+function compactScalar(s: ScalarPropSchema, first?: InitialFields): JsonSchema {
+  if (s.type === 'link' && first?.routes.length) return { type: 'string', enum: s.required ? first.routes : ['', ...first.routes] };
   return requiring(s, compactScalarType(s), true);
 }
 
@@ -234,9 +238,10 @@ const TOKEN_EXAMPLES: Partial<Record<string, string>> = {
 };
 
 /** An object's fields, each a single value. Fields left out keep their current values. */
-function objectSchema(s: Extract<PropSchema, { type: 'object' }>, compact: boolean): JsonSchema {
+function objectSchema(s: Extract<PropSchema, { type: 'object' }>, compact: boolean, first?: InitialFields): JsonSchema {
   const properties: Record<string, JsonSchema> = {};
-  for (const [k, f] of Object.entries(s.fields)) properties[k] = compact ? compactScalar(f) : scalarSchema(f);
+  for (const [k, f] of Object.entries(s.fields))
+    if (!(first?.omitImages && f.type === 'image' && !f.required)) properties[k] = compact ? compactScalar(f, first) : scalarSchema(f);
   return {
     type: 'object',
     ...(compact ? {} : { description: `${s.label}. Send the fields to change; fields left out keep their values.` }),
@@ -334,24 +339,27 @@ export function propsJsonSchema(def: Pick<ComponentDefinition, 'properties'>): J
 }
 
 /** Closed props with types only. The caller's schema must define #/$defs/image (IMAGE_SCHEMA), and #/$defs/requiredImage (REQUIRED_IMAGE_SCHEMA) when a component has a required image. */
-export function compactPropsSchema(def: Pick<ComponentDefinition, 'properties'>): JsonSchema {
+export function compactPropsSchema(def: Pick<ComponentDefinition, 'properties'>, first?: InitialFields): JsonSchema {
   const properties: Record<string, JsonSchema> = {};
   for (const [k, s] of Object.entries(def.properties)) {
-    if (!writableProp(s)) continue;
+    if (!writableProp(s) || (first?.omitImages && s.type === 'image' && !s.required)) continue;
+    // These controls change the presentation, not the copy. Restore them with the full section grammar.
+    if (first && !s.required && ['enum', 'token', 'boolean', 'number'].includes(s.type)) continue;
     if (s.type === 'table') {
       properties[k] = requiring(s, tableSchema(), true);
       continue;
     }
     if (s.type === 'object') {
-      properties[k] = requiring(s, objectSchema(s, true), true);
+      properties[k] = requiring(s, objectSchema(s, true, first), true);
       continue;
     }
     if (s.type !== 'list') {
-      properties[k] = compactScalar(s);
+      properties[k] = compactScalar(s, first);
       continue;
     }
     const fields: Record<string, JsonSchema> = { id: { type: 'string' } };
-    for (const [f, x] of Object.entries(s.fields)) fields[f] = compactScalar(x);
+    for (const [f, x] of Object.entries(s.fields))
+      if (!(first?.omitImages && x.type === 'image' && !x.required)) fields[f] = compactScalar(x, first);
     properties[k] = requiring(
       s,
       {

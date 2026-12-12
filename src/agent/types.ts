@@ -1,5 +1,6 @@
 /** Provider-independent model contract. Adapters translate to and from provider protocols. */
 import type { ProviderTestResult, TokenUsage } from '@shared/api';
+import type { ToolSelection } from '@shared/ai-routing';
 import type { PromptProfile } from '@shared/local-models';
 
 export interface ModelCapabilities {
@@ -19,12 +20,10 @@ export interface ModelCapabilities {
   prompt?: PromptProfile;
   /**
    * Which tools start open. A compact model gets single-field edits even with a large context window.
-   * The hosted model uses the focused tools. Frontier models can open full operation groups on demand.
+   * The hosted and frontier models can open full operation groups on demand.
    */
   toolSelection?: ToolSelection;
 }
-
-export type ToolSelection = 'all' | 'progressive' | 'intelligent' | 'compact';
 
 /**
  * A picture for a model that can see it, as base64 (#4261): JPEG, or PNG to keep transparency. Never written to a

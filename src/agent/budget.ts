@@ -118,7 +118,17 @@ interface ReadInfo {
 }
 
 /** What read_project adds to the summary on request; pages and the shared header and footer come with every read. */
-export const PROJECT_SECTIONS = ['tokens', 'catalogue', 'icons', 'components', 'redirects', 'siteCode', 'visitorText', 'tasks'] as const;
+export const PROJECT_SECTIONS = [
+  'tokens',
+  'catalogue',
+  'icons',
+  'components',
+  'redirects',
+  'siteCode',
+  'visitorText',
+  'tasks',
+  'pageIndex'
+] as const;
 const PROJECT_EXTRAS: readonly string[] = PROJECT_SECTIONS;
 
 function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, index: number, args: ParsedJson): ReadInfo | null {
@@ -188,6 +198,9 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
         target: `project:visitorText:${typeof args.language === 'string' ? args.language.toLowerCase() : ''}:${Array.isArray(args.keys) ? [...new Set(args.keys)].sort().join(',') : ''}`,
         extras: []
       };
+    // Only the same slice of the same page search may take its place.
+    if (Array.isArray(args.sections) && args.sections.includes('pageIndex'))
+      return { ...base, target: `project:pageIndex:${JSON.stringify([args.pageQuery ?? '', args.offset ?? 0])}`, extras: [] };
     // The old addresses are read alone, a part at a time: a part stands in only for a read of the same part.
     if (Array.isArray(args.sections) && args.sections.includes('redirects'))
       return { ...base, target: `project:redirects:${Number(args.offset ?? 0)}`, extras: [] };

@@ -8,10 +8,21 @@ import type { ProjectState } from '@shared/types';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import { createStarterState } from '@catalogue/starters';
 import { Orchestrator } from '@agent/orchestrator';
-import { siteOriginCapabilities, wireTools } from '@agent/siteorigin';
-import { exportHostedTeacher } from '@agent/learning-export';
+import { siteOriginCapabilities } from '@agent/siteorigin';
+import { wireTools } from '@agent/student-wire';
+import { exportTeacher } from '@agent/learning-export';
 import { applyContextBudget, estimateRequestTokens } from '@agent/budget';
-import { teacherFor, teacherRefusal, teacherTools, toolsDigest } from '@agent/teacher';
+import {
+  studentModel,
+  teacherCapabilities,
+  teacherFor,
+  teacherRefusal,
+  teacherTools,
+  toolsDigest,
+  type TeacherTarget
+} from '@agent/teacher';
+import { DeviceModels } from '../../src/main/on-device';
+import { type DeviceInput } from '@agent/on-device';
 import { withoutDescriptions } from '@agent/wire-schema';
 import { REQUEST_TOOLS_BRIEF, REQUEST_TOOLS_DESCRIPTION, requestToolsTool } from '@agent/tool-groups';
 import type { ChatRecord, ChatRecorder } from '@agent/learning';
@@ -60,7 +71,7 @@ const FRONTIER: ModelCapabilities = {
   toolSelection: 'all'
 };
 /** The same frontier model at the hosted tier's window, sent the full prompt as any frontier model is. */
-const FULL_FOCUSED: ModelCapabilities = { ...siteOriginCapabilities(), prompt: 'full', toolSelection: 'all' };
+const FULL_PROGRESSIVE: ModelCapabilities = { ...siteOriginCapabilities(), prompt: 'full' };
 
 const dirs: string[] = [];
 const scratch = (name: string) => {
@@ -148,7 +159,7 @@ async function runOn(
   return { requests: adapter.requests, outcome: orch.conversation!.messages.at(-1)!.result };
 }
 
-const recorder = (dir: string, teacher: 'siteorigin' | null) =>
+const recorder = (dir: string, teacher: TeacherTarget | null) =>
   new LearningRecorder({ dir, labels: {}, app: APP, warn: () => undefined, teacher });
 
 /** The groups request_tools offered. */
@@ -177,6 +188,74 @@ const REQUEST = 'Add a list of our workshops to the site.';
 const MINIMAL_START = "You are SiteOrigin Builder's assistant. <editor_context> shows";
 
 describe('teacher mode on a frontier model (#4919)', () => {
+  it.each(['local-0.8b', 'local-2b'] as const)(
+    'exports the exact %s transcript and tools used for an edit and its follow-up',
+    async (target) => {
+      const dir = join(scratch('so-local-student'), 'learning');
+      const state = createStarterState('business', 'Test', false);
+      const home = state.pages[state.site.homePageId];
+      const context: Partial<ChatContext> = {
+        selection: { owner: { kind: 'page', id: home.id }, nodeId: home.rootIds[0], instancePath: [] },
+        selectionLabel: 'Hero'
+      };
+      const text = 'Set the heading to "Rooms with character".';
+      const script = () => [
+        () => call('text', 'set_selected_text', { field: 'heading', text: 'Rooms with character' }),
+        () => finish('Changed the heading.')
+      ];
+      const model = studentModel(target);
+      const bodies: DeviceInput[] = [];
+      const runtime = new DeviceModels();
+      runtime.attach({
+        target,
+        windowTokens: 262_144,
+        async *generate(body) {
+          bodies.push(body);
+          yield* finish('Done.');
+        }
+      });
+      const opened = runtime.forChat(target, model);
+      if ('error' in opened) throw new Error(opened.error);
+      const { adapter } = opened;
+      expect(model).toBe(target === 'local-2b' ? 'siteorigin-qwen3.5-2b' : 'siteorigin-qwen3.5-0.8b');
+      expect(adapter.capabilities()).toEqual(teacherCapabilities(target));
+      expect(teacherCapabilities(target)).toMatchObject({
+        contextWindowTokens: 262_144,
+        maxOutputTokens: 32_768,
+        vision: false,
+        prompt: 'minimal',
+        toolSelection: 'compact',
+        toolCalling: 'native'
+      });
+      const student = await runOn(state, 'local', adapter.capabilities(), script(), text, { context });
+      const taught = await runOn(state, 'openai', FRONTIER, script(), text, { context, learning: recorder(dir, target) });
+      expect(student.outcome?.status).toBe('completed');
+      expect(taught.outcome?.status).toBe('completed');
+      const recording = { file: 'local.jsonl', jsonl: readFileSync(join(dir, readdirSync(dir)[0]), 'utf8') };
+      const { examples, report } = exportTeacher([recording], target);
+      expect(report).toMatchObject({ target, studentModel: model, totals: { teacherRequests: 2, exported: 2, rejected: 0 } });
+      expect(examples).toHaveLength(2);
+      for (const [i, req] of student.requests.entries()) {
+        expect(names(req)).toContain('set_selected_text');
+        expect(names(req)).not.toContain('apply_operations');
+        expect(teacherTools(req.tools, taught.requests[i].tools)).toEqual(taught.requests[i].tools);
+        expect(taught.requests[i].maxOutputTokens).toBe(FRONTIER.maxOutputTokens);
+        const events = [];
+        for await (const event of adapter.streamTurn({ ...req, model }, new AbortController().signal)) events.push(event);
+        expect(events.at(-1)).toMatchObject({ type: 'done' });
+        expect(examples[i].meta).toMatchObject({ target, studentModel: model, focused: true, toolsDigest: toolsDigest(req.tools) });
+        expect(examples[i].messages.slice(0, -1)).toEqual(bodies[i].messages);
+        expect(JSON.stringify(examples[i].tools)).toBe(JSON.stringify(bodies[i].tools));
+      }
+      expect(examples[1].messages.at(-2)).toMatchObject({ role: 'tool', name: 'set_selected_text', tool_call_id: 'text' });
+      expect(exportTeacher([recording]).examples).toHaveLength(0);
+      expect(exportTeacher([recording], target === 'local-2b' ? 'local-0.8b' : 'local-2b').examples).toHaveLength(0);
+      const mixed = { ...recording, jsonl: recording.jsonl.replace('"studentModel":"' + model + '"', '"studentModel":"different"') };
+      const refusal = exportTeacher([mixed], target);
+      expect(refusal.examples).toHaveLength(0);
+      expect(refusal.report.rejectedBy.unsupported_teacher_record).toBe(2);
+    }
+  );
   it('offers the hosted tier exactly what it offers, before and after request_tools, and records the student system message', async () => {
     const state = createStarterState('business', 'Test', false);
     const hostedDir = join(scratch('so-teacher-hosted'), 'learning');
@@ -187,7 +266,7 @@ describe('teacher mode on a frontier model (#4919)', () => {
     ).requests;
     const taught = (await runOn(state, 'openai', FRONTIER, SCRIPT(), REQUEST, { learning: recorder(teacherDir, 'siteorigin') })).requests;
     // Its system message is the teacher's.
-    const fullFocused = (await runOn(state, 'openai', FULL_FOCUSED, SCRIPT(), REQUEST)).requests;
+    const fullProgressive = (await runOn(state, 'openai', FULL_PROGRESSIVE, SCRIPT(), REQUEST)).requests;
     expect(hosted).toHaveLength(2);
     expect(taught).toHaveLength(2);
     // request_tools opened the group between the two steps: its tools come only with the second.
@@ -209,7 +288,7 @@ describe('teacher mode on a frontier model (#4919)', () => {
       expect(described(t.tools), `step ${i}`).toBe(true);
       // Each teacher tool's parameters are the full profile's for the same step, descriptions and all: never the
       // student's, nor another step's.
-      const reference = new Map(fullFocused[i].tools.map((x) => [x.name, x.parameters]));
+      const reference = new Map(fullProgressive[i].tools.map((x) => [x.name, x.parameters]));
       const shared = t.tools.filter((x) => x.name !== 'request_tools' && reference.has(x.name));
       expect(shared.length, `step ${i}`).toBeGreaterThan(5);
       if (i === 1) expect(shared.map((x) => x.name)).toContain('define_collection');
@@ -222,13 +301,14 @@ describe('teacher mode on a frontier model (#4919)', () => {
       expect(menu(t), `step ${i}`).toEqual(menu(h));
       expect(userText(h)).toContain('<editor_context>');
       expect(t.items, `step ${i}`).toEqual(h.items);
-      expect(t.maxOutputTokens, `step ${i}`).toBe(h.maxOutputTokens);
+      expect(t.maxOutputTokens, `step ${i}`).toBe(Math.min(FRONTIER.maxOutputTokens, h.maxOutputTokens));
+      expect(h.maxOutputTokens, `step ${i}`).toBe(131_072);
       expect(h.maxOutputTokens, `step ${i}`).toBeLessThanOrEqual(SITEORIGIN_AI_MODEL.maxOutput);
-      // The teacher is sent the full focused instructions, never the hosted tier's short ones.
+      // The teacher is sent the full progressive instructions, never the hosted tier's short ones.
       expect(h.system.startsWith(MINIMAL_START)).toBe(true);
       expect(t.system.startsWith(MINIMAL_START), `step ${i}`).toBe(false);
-      expect(t.system, `step ${i}`).toBe(fullFocused[i].system);
-      expect(t.stableSystem, `step ${i}`).toBe(fullFocused[i].stableSystem);
+      expect(t.system, `step ${i}`).toBe(fullProgressive[i].system);
+      expect(t.stableSystem, `step ${i}`).toBe(fullProgressive[i].stableSystem);
       // Its record keeps the request as sent, and the student's system message as the hosted tier was sent it.
       expect(record.request.system).toBe(t.system);
       expect(record.request.tools).toEqual(t.tools);
@@ -237,9 +317,9 @@ describe('teacher mode on a frontier model (#4919)', () => {
       expect(record.teacher).toEqual({
         v: 3,
         target: 'siteorigin',
-        studentModel: 'siteorigin-qwen4-35b-a4b',
+        studentModel: 'siteorigin-qwen4-35b-a3b',
         toolMode: 'site',
-        focused: true,
+        focused: false,
         groups: i === 0 ? [] : ['collection_schema'],
         toolsDigest: toolsDigest(t.tools),
         wordsOpenedGroups: [],
@@ -257,7 +337,7 @@ describe('teacher mode on a frontier model (#4919)', () => {
       expect(studentOffer.groups.description).toBeUndefined();
     }
     // Exported, each step offers exactly the bytes the hosted tier's adapter sends for the same step (#5499).
-    const { examples } = exportHostedTeacher([
+    const { examples } = exportTeacher([
       { file: 'taught.jsonl', jsonl: readFileSync(join(teacherDir, readdirSync(teacherDir)[0]), 'utf8') }
     ]);
     expect(examples).toHaveLength(2);
@@ -286,7 +366,7 @@ describe('teacher mode on a frontier model (#4919)', () => {
       await runOn(state, 'openai', FRONTIER, [() => finish('Here.')], QUESTION, { ...ask, learning: recorder(dir, 'siteorigin') })
     ).requests;
     // The same frontier model, recorded without teacher mode, would be offered the describer.
-    const [plain] = (await runOn(state, 'openai', FULL_FOCUSED, [() => finish('Here.')], QUESTION, ask)).requests;
+    const [plain] = (await runOn(state, 'openai', FULL_PROGRESSIVE, [() => finish('Here.')], QUESTION, ask)).requests;
     expect(names(plain)).toContain('describe_image');
     expect(names(hosted)).not.toContain('describe_image');
     expect(asStudent(taught.tools)).toEqual(asStudent(hosted.tools));

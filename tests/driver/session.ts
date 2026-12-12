@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright';
 import type { ElectronApplication, ElementHandle, Page } from 'playwright';
 import { MockOpenAIServer } from '../unit/mock-openai-server.ts';
+import { isTeacherTarget, TEACHER_TARGETS, type TeacherTarget } from '../../src/shared/ai-students.ts';
 import { parseAction, raiseWindowKeys, runAction } from './act.ts';
 import type { WindowKey } from './act.ts';
 import {
@@ -200,6 +201,8 @@ export interface SessionOptions {
 
 /** Where, and with what labels, a teacher session's recordings go (SessionOptions.teacher). */
 export interface TeacherCapture {
+  /** Which model will be trained on the recorded demonstrations. Defaults to the hosted model. */
+  target?: TeacherTarget;
   /**
    * An absolute folder for the recordings, kept after the session: outside the session's run folder and its artifacts,
    * which closing removes, and outside every project (the app refuses one inside a project, and records nothing).
@@ -209,7 +212,7 @@ export interface TeacherCapture {
   labels?: Record<string, string>;
 }
 
-/** The model teacher sessions teach for: the free SiteOrigin AI tier's, the only one teacher mode knows. */
+/** The model a teacher session teaches by default. */
 export const TEACHER_TARGET = 'siteorigin';
 /** The labels the session gives every chat it records itself: a caller's labels may not name them. */
 export const TEACHER_LABELS = ['driver-session', 'fixture', 'provider', 'model'] as const;
@@ -220,6 +223,8 @@ export const TEACHER_LABELS = ['driver-session', 'fixture', 'provider', 'model']
  * anywhere, no `=` in a key, no key given twice or of the session's own).
  */
 export function parseTeacher(teacher: TeacherCapture): TeacherCapture {
+  if (teacher.target !== undefined && !isTeacherTarget(teacher.target))
+    throw new DriverError('BAD_REQUEST', `Choose teacher.target from ${TEACHER_TARGETS.join(', ')}.`);
   const dir = teacher.dir;
   if (typeof dir !== 'string' || !dir || dir !== dir.trim() || dir.includes('\0') || !isAbsolute(dir))
     throw new DriverError('BAD_REQUEST', 'A teacher session records into an absolute folder ("teacher.dir"), with no space around it.');
@@ -237,7 +242,7 @@ export function parseTeacher(teacher: TeacherCapture): TeacherCapture {
   const resolved = resolve(dir);
   if (resolved !== resolved.trim())
     throw new DriverError('BAD_REQUEST', 'A teacher session records into an absolute folder ("teacher.dir"), with no space around it.');
-  return { dir: resolved, labels };
+  return { dir: resolved, labels, ...(teacher.target ? { target: teacher.target } : {}) };
 }
 
 /**
@@ -324,7 +329,7 @@ export function sessionLaunch(
       .map(([k, v]) => `${k}=${v}`)
       .join(',')
   });
-  args.push(`--learning-teacher=${TEACHER_TARGET}`);
+  args.push(`--learning-teacher=${teacher.target ?? TEACHER_TARGET}`);
   return { env, args };
 }
 

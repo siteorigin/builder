@@ -144,7 +144,7 @@ async function setup(
   // The free tier as its adapter says it: the short system message, a known window, no pictures.
   const small = new FakeAdapter(hosted(env), {
     prompt: 'minimal',
-    toolSelection: 'intelligent',
+    toolSelection: 'progressive',
     contextWindowTokens: SITEORIGIN_AI_MODEL.contextWindow,
     maxOutputTokens: SITEORIGIN_AI_MODEL.maxOutput,
     contextWindowKnown: true
@@ -441,7 +441,11 @@ describe('a hosted run handing code to the frontier model (#4923)', () => {
       ({ session }) => [
         () => widen(),
         (req) => {
-          // Not asked for Svelte or a component: the run may rewrite code it has, and writes no new component.
+          expect(names(req)).not.toContain('write_component_code');
+          return call('source', 'request_tools', { groups: ['component_source'] });
+        },
+        (req) => {
+          // The source group may rewrite an existing component only.
           expect(Object.keys(paramsOf(req, 'write_component_code')!.properties)).not.toContain('name');
           // A component that is no project code component of the site is refused before anything is sent.
           return call('c1', 'write_component_code', { task: 'Rewrite it.', definitionId: 'c_missing', expectedRevision: session.revision });
@@ -672,7 +676,7 @@ describe('write_component_code as it is offered and read (#4923)', () => {
       contextWindowTokens: SITEORIGIN_AI_MODEL.contextWindow,
       maxOutputTokens: SITEORIGIN_AI_MODEL.maxOutput,
       prompt: 'minimal' as const,
-      toolSelection: 'intelligent' as const
+      toolSelection: 'progressive' as const
     },
     codeEnabled: true,
     codeWriter: WRITER
@@ -691,7 +695,8 @@ describe('write_component_code as it is offered and read (#4923)', () => {
       expect.arrayContaining(['task', 'expectedRevision', 'name', 'definitionId', 'description'])
     );
     // Without component.createCode offered, only a rewrite.
-    const rewrite = offered({ state: s });
+    expect(offered({ state: s })).toBeUndefined();
+    const rewrite = offered({ state: s, openGroup: (g) => g === 'component_source' });
     expect(Object.keys((rewrite!.parameters as { properties: object }).properties)).not.toContain('name');
     expect((rewrite!.parameters as { required: string[] }).required).toContain('definitionId');
     const home = s.site.homePageId;

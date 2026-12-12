@@ -280,9 +280,9 @@ describe('the notice before a message goes to another model', () => {
 });
 
 describe('the notice in a chat that routes automatically (#3866)', () => {
-  const free = nextRecipient({ id: 'siteorigin', models: [{ id: 'siteorigin-qwen4-35b-a4b', label: 'Qwen 4 35B-A4B' }] }, {
+  const free = nextRecipient({ id: 'siteorigin', models: [{ id: 'siteorigin-qwen4-35b-a3b', label: 'Qwen 4 35B-A3B' }] }, {
     ...models({}),
-    siteorigin: 'siteorigin-qwen4-35b-a4b'
+    siteorigin: 'siteorigin-qwen4-35b-a3b'
   } as never)!;
   const onHere: TurnModel = {
     provider: 'local',

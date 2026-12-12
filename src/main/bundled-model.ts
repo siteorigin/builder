@@ -3,8 +3,7 @@ import type { BundledModelState, BundledModelStatus } from '@shared/personalize'
 
 /**
  * The model bundled with the app (#128), as the rest of the app sees it: unavailable until a runtime is attached, then
- * whatever that runtime says. Only the process the app starts and checks itself attaches one, and its adapter is made
- * from the port and model it started, never from Settings: a server set up as the `local` provider, on this computer or
+ * whatever that runtime says. Builder's loader supplies the generation callback directly. A server set up as the `local` provider, on this computer or
  * not, never stands in for it. Features that must run on this computer alone (Personalize with AI, #4996) ask here.
  */
 export interface BundledModelRuntime {

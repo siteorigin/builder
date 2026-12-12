@@ -3,7 +3,7 @@
 // Compare the actual documents and the rendered page. A plausible summary can hide a missing or misdirected edit.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { clickPreview, createProject, eventually, launch, scratch } from './harness.mjs';
+import { clickPreview, createProject, eventually, launch, scratch, step } from './harness.mjs';
 
 const model = process.env.LOCAL_MODEL;
 assert.ok(model, 'Set LOCAL_MODEL to the model served on this machine.');
@@ -74,6 +74,7 @@ try {
       10000,
       200
     );
+  step('a local model changes a heading and its color, follows up and undoes just the last edit');
   const renamed = await send('Change this heading to "Rooms with character".', 1);
   const expected = structuredClone(initial);
   hero(expected).props.heading = 'Rooms with character';

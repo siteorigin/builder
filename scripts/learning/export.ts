@@ -1,5 +1,5 @@
 /**
- * The files side of the hosted teacher export (#4922, src/agent/learning-export.ts): reads learning recordings
+ * The files side of the teacher export (#4922, src/agent/learning-export.ts): reads learning recordings
  * (files, or folders of `.jsonl` files) and writes the examples and the report to a new folder of their own.
  *
  * The recordings are only ever read: the output folder must be empty or new, and may not be one of them, the folder
@@ -10,7 +10,8 @@ import { createReadStream, existsSync, readdirSync, realpathSync, statSync } fro
 import { createInterface } from 'node:readline';
 import { chmod, mkdir, open, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep, isAbsolute } from 'node:path';
-import { exportHostedTeacher, formatExportReport, type ExportReport } from '@agent/learning-export';
+import { exportTeacher, formatExportReport, type ExportReport } from '@agent/learning-export';
+import { isTeacherTarget, TEACHER_TARGETS, type TeacherTarget } from '@agent/teacher';
 
 export const EXPORT_FILES = {
   examples: 'examples.jsonl',
@@ -21,19 +22,25 @@ export const EXPORT_FILES = {
 } as const;
 
 export interface ExportArgs {
+  target?: TeacherTarget;
   out: string;
   inputs: string[];
 }
 
-export const USAGE = 'Usage: npm run learning:export -- --out <new folder> <recording.jsonl or folder>...';
+export const USAGE = `Usage: npm run learning:export -- [--target ${TEACHER_TARGETS.join('|')}] --out <new folder> <recording.jsonl or folder>...`;
 
 /** The command line as `--out <folder>` (or `--out=<folder>`) and the recordings, or what is wrong with it. */
 export function parseExportArgs(argv: readonly string[]): ExportArgs | { error: string } {
   let out: string | undefined;
+  let target: TeacherTarget | undefined;
   const inputs: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '--out') {
+    if (a === '--target' || a.startsWith('--target=')) {
+      const value = a === '--target' ? argv[++i] : a.slice('--target='.length);
+      if (target || !isTeacherTarget(value)) return { error: `Choose one --target from ${TEACHER_TARGETS.join(', ')}. ${USAGE}` };
+      target = value;
+    } else if (a === '--out') {
       out = argv[++i];
       if (out?.startsWith('--')) return { error: `--out needs a folder, not ${out}. ${USAGE}` };
     } else if (a.startsWith('--out=')) out = a.slice('--out='.length);
@@ -42,7 +49,7 @@ export function parseExportArgs(argv: readonly string[]): ExportArgs | { error: 
   }
   if (!out) return { error: `Name a folder for the export with --out. ${USAGE}` };
   if (!inputs.length) return { error: `Name at least one recording or folder of recordings. ${USAGE}` };
-  return { out, inputs };
+  return { out, inputs, ...(target ? { target } : {}) };
 }
 
 /**
@@ -108,7 +115,7 @@ export async function runLearningExport(args: ExportArgs): Promise<{ report: Exp
 
   const inputs = [];
   for (const file of unique) inputs.push({ file, jsonl: await readLines(file) });
-  const { examples, routerExamples, trajectories, report } = exportHostedTeacher(inputs);
+  const { examples, routerExamples, trajectories, report } = exportTeacher(inputs, args.target);
   // Made here, not found: a folder (or a link) that appeared since the check above is refused. Private, as the
   // recordings are (src/main/learning.ts): the examples hold whole chats.
   if (!existsSync(out)) {

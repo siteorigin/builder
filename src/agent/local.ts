@@ -587,7 +587,11 @@ export class LocalAdapter implements AgentModelAdapter {
       maxOutputTokens: this.profile.maxOutput,
       contextWindowKnown: localWindow(this.configured, this.reported, this.profile).known,
       vision: this.vision,
-      ...(this.profile.toolSelection ? { toolSelection: this.profile.toolSelection } : {}),
+      ...(this.profile.toolSelection
+        ? { toolSelection: this.profile.toolSelection }
+        : this.mode === 'constrained-json' && this.profile.prompt === 'full'
+          ? { toolSelection: 'progressive' as const }
+          : {}),
       ...(this.profile.prompt === 'minimal' ? { prompt: 'minimal' as const } : {})
     };
   }

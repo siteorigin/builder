@@ -284,7 +284,7 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
       configured: true,
       source: null,
       storage: 'local-file',
-      models: [{ id: 'siteorigin-qwen4-35b-a4b', label: 'Qwen 4 35B-A4B' }]
+      models: [{ id: 'siteorigin-qwen4-35b-a3b', label: 'Qwen 4 35B-A3B' }]
     };
     await mount([free, hosted('openai', true), hosted('anthropic', true)], 'openai');
     await modelButton('GPT A, OpenAI').click();
@@ -299,7 +299,7 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
     // While the chat routes, no one model is ticked in its menu.
     await modelButton('Automatic').click();
     expect(await automatic.getAttribute('aria-checked')).toBe('true');
-    expect(await page.getByRole('menuitemradio', { name: 'Qwen 4 35B-A4B, SiteOrigin AI', exact: true }).getAttribute('aria-checked')).toBe(
+    expect(await page.getByRole('menuitemradio', { name: 'Qwen 4 35B-A3B, SiteOrigin AI', exact: true }).getAttribute('aria-checked')).toBe(
       'false'
     );
     await page.keyboard.press('Escape');
@@ -307,7 +307,7 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
     const box = page.getByRole('textbox', { name: 'Message', exact: true });
     await box.press('Enter');
     await expect.poll(async () => (await calls('ai.send')).length).toBe(1);
-    expect((await calls('ai.send'))[0][3]).toEqual({ provider: 'siteorigin', model: 'siteorigin-qwen4-35b-a4b', routed: true });
+    expect((await calls('ai.send'))[0][3]).toEqual({ provider: 'siteorigin', model: 'siteorigin-qwen4-35b-a3b', routed: true });
     expect(await calls('app.setSettings')).toEqual([]);
     await modelButton('Automatic').click();
     await page.getByRole('menuitem', { name: /^Make Automatic the default/ }).click();
@@ -390,7 +390,7 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
       configured: true,
       source: null,
       storage: 'local-file',
-      models: [{ id: 'siteorigin-qwen4-35b-a4b', label: 'Qwen 4 35B-A4B' }],
+      models: [{ id: 'siteorigin-qwen4-35b-a3b', label: 'Qwen 4 35B-A3B' }],
       disclosure: 'SiteOrigin receives your messages.'
     };
     await mount([free, hosted('openai', false), hosted('anthropic', false), local(false)], 'openai');
@@ -407,16 +407,16 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
     expect(await calls('ai.testProvider')).toEqual([]);
     await use.click();
     // This chat's pick, kept for when it is reopened; the default other chats and the code editor use is left alone.
-    await modelButton('Qwen 4 35B-A4B, SiteOrigin AI').waitFor();
+    await modelButton('Qwen 4 35B-A3B, SiteOrigin AI').waitFor();
     expect(await calls('app.setSettings')).toEqual([]);
     expect(await page.evaluate('so.provider()')).toBe('openai');
     expect(await page.evaluate(() => Object.values(localStorage).map((v) => JSON.parse(v)))).toContainEqual({
       provider: 'siteorigin',
-      id: 'siteorigin-qwen4-35b-a4b'
+      id: 'siteorigin-qwen4-35b-a3b'
     });
     await page.getByRole('textbox', { name: 'Message', exact: true }).press('Enter');
     await expect.poll(async () => (await calls('ai.send')).length).toBe(1);
-    expect((await calls('ai.send'))[0][3]).toEqual({ provider: 'siteorigin', model: 'siteorigin-qwen4-35b-a4b' });
+    expect((await calls('ai.send'))[0][3]).toEqual({ provider: 'siteorigin', model: 'siteorigin-qwen4-35b-a3b' });
   });
 
   it('says what the free tier showed last, such as a used-up allowance, before it is chosen again (#3865)', async () => {
@@ -426,7 +426,7 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
       configured: true,
       source: null,
       storage: 'local-file',
-      models: [{ id: 'siteorigin-qwen4-35b-a4b', label: 'Qwen 4 35B-A4B' }],
+      models: [{ id: 'siteorigin-qwen4-35b-a3b', label: 'Qwen 4 35B-A3B' }],
       serviceCheck: { ok: false, cause: 'quota', message: 'Your free SiteOrigin AI allowance is used up for now.' }
     };
     await mount([free, hosted('openai', false), hosted('anthropic', false), local(false)], 'openai');

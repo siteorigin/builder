@@ -259,7 +259,7 @@ describe('queued follow-up messages (#1998, #4540)', () => {
   });
 
   it('goes by itself from a chat that routes only while routing could send it where it could when queued (#3866)', () => {
-    const free = { provider: 'siteorigin' as const, id: 'siteorigin-qwen4-35b-a4b' };
+    const free = { provider: 'siteorigin' as const, id: 'siteorigin-qwen4-35b-a3b' };
     const routed = queued({ recipient: { ...free, routed: true, frontier: null } });
     expect(sameDestination(routed, { ...free, routed: true, frontier: null })).toBe(true);
     // The free model picked by hand is not Automatic, nor the other way round.

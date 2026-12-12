@@ -43,7 +43,7 @@ import { definitionRole } from '@engine/insert-role';
 import { slotAccepts, slotDeclProblem, takesComponent } from '@engine/slots';
 import { followText, joinedLines } from '@shared/contact-links';
 import { normalizePlacedProp, normalizeProp, normalizeScalar } from '@engine/values';
-import { compactPropsSchema, IMAGE_SCHEMA, REQUIRED_IMAGE_SCHEMA, type JsonSchema } from './propschema';
+import { compactPropsSchema, IMAGE_SCHEMA, REQUIRED_IMAGE_SCHEMA, type JsonSchema, type InitialFields } from './propschema';
 import type { ToolHost, ToolOutcome } from './tools';
 import { applyFailure, replayed, stamp, toolError, type ResultOutcome, type ToolResult } from './result';
 import { liveSamplePrices, parsePricePath, pricePathProblem, priceTextIn } from '@shared/sample-prices';
@@ -396,11 +396,15 @@ const usableSlot = (def: ComponentDefinition, name: string): SlotDef | undefined
 };
 
 /** Where a block goes instead of the page's sections. Shop blocks and ordinary blocks each prefer their own context. */
-function slotHome(state: ProjectState, block: ComponentDefinition): { componentId: string; slot: string } | null {
+export function slotHome(
+  state: ProjectState,
+  block: ComponentDefinition,
+  offered: (d: ComponentDefinition) => boolean = () => true
+): { componentId: string; slot: string } | null {
   let fallback: { componentId: string; slot: string } | null = null;
   for (const e of catalogueEntries(state)) {
     const d = sectionDefinition(state, e.componentId)?.def;
-    if (!d) continue;
+    if (!d || !offered(d)) continue;
     const slot = Object.keys(d.slots ?? {}).find((name) => {
       const decl = usableSlot(d, name);
       return !decl || (decl.max !== 0 && takesComponent(decl, block));
@@ -2116,7 +2120,8 @@ export function upsertToolSchema(
   focused = false,
   blocks = false,
   offerShop = true,
-  compact = false
+  compact = false,
+  firstSections?: { ids: readonly string[]; fields?: InitialFields }
 ): JsonSchema {
   // A section that lists a collection's posts is offered once the project has a collection.
   // Keep installed shop components addressable when the small tool set omits the rest of the shop catalogue.
@@ -2139,8 +2144,8 @@ export function upsertToolSchema(
   ];
   /** A placement's closed branch: its componentId, variant choices and props. */
   const branch = (d: ComponentDefinition, index = false, slots: JsonSchema | null = null) => {
-    const variants = [...new Set(variantOptions(d).map((o) => o.id))];
-    const byAxis = variantsJsonSchema(d);
+    const variants = firstSections?.fields ? [] : [...new Set(variantOptions(d).map((o) => o.id))];
+    const byAxis = firstSections?.fields ? undefined : variantsJsonSchema(d);
     return {
       type: 'object',
       properties: {
@@ -2149,7 +2154,7 @@ export function upsertToolSchema(
         ...(index ? { index: { type: 'integer' } } : {}),
         ...(variants.length ? { variant: { type: 'string', enum: variants } } : {}),
         ...(byAxis ? { variants: byAxis } : {}),
-        props: formServiceNotes(d, compactPropsSchema(d)),
+        props: formServiceNotes(d, compactPropsSchema(d, firstSections?.fields)),
         ...(slots ? { slots } : {})
       },
       required: ['componentId'],
@@ -2185,13 +2190,27 @@ export function upsertToolSchema(
     }
     return Object.keys(properties).length ? { type: 'object', properties, additionalProperties: false } : null;
   };
+  // A grammar needs the closed shape of each section it can write. Start with a few useful ones,
+  // ordered as in the catalogue. request_tools restores every branch without changing the page contract.
+  const initial =
+    firstSections && !compact && !blocks && defs.length > 8
+      ? (() => {
+          const id = (d: ComponentDefinition) => (d.owner === 'project' ? d.id : d.componentId);
+          const available = new Set(defs.map(id));
+          const shop = offerShop ? defs.filter((d) => d.category === 'commerce').map(id) : [];
+          const keep = new Set([...firstSections.ids, ...available].filter((key) => available.has(key)));
+          const chosen = new Set([...keep].slice(0, 8));
+          for (const key of shop) chosen.add(key);
+          return defs.filter((d) => chosen.has(id(d)));
+        })()
+      : defs;
   const section = compact
     ? compactSection(
         defs.map((d) => (d.owner === 'project' ? d.id : d.componentId)),
         typed.map((d) => (d.owner === 'project' ? d.id : d.componentId))
       )
     : {
-        oneOf: [...defs.map((d) => branch(d, true, slotsSchema(d))), ...(foreign ? [foreign.section] : [])]
+        oneOf: [...initial.map((d) => branch(d, true, slotsSchema(d))), ...(foreign ? [foreign.section] : [])]
       };
   // Defined only where a required image refers to it: every byte here is sent with each constrained request.
   const requiredImage = JSON.stringify([section, blockDefs]).includes('"#/$defs/requiredImage"');

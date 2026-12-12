@@ -1,7 +1,7 @@
 /**
  * Offline validation and export of teacher-mode recordings (#4922): learning mode's JSONL files (#1566, #4919,
- * docs/learning-mode.md) read back and turned into fine-tuning examples for the hosted SiteOrigin AI model's native
- * tool calling (siteorigin.ts, OpenAI-style chat completions with function tools).
+ * docs/learning-mode.md) read back and turned into fine-tuning examples for a chosen Builder student's native
+ * tool calling (student-wire.ts, chat messages with function tools).
  *
  * One example per teacher request the model answered well: the student's system message and tools recorded beside the
  * request (`student.system`, `student.tools`, #5498), the request's own items exactly as recorded, and the reply as the
@@ -14,9 +14,8 @@
  */
 import Ajv2020, { type ValidateFunction } from 'ajv/dist/2020.js';
 import { canonicalJson } from '@catalogue/starter-mark';
-import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
-import { wireMessages, wireTools, type WireMessage, type WireTool } from './siteorigin';
-import { TEACHER_RECORD_VERSION, toolsDigest } from './teacher';
+import { wireMessages, wireTools, type WireMessage, type WireTool } from './student-wire';
+import { TEACHER_RECORD_VERSION, toolsDigest, studentModel, type TeacherTarget } from './teacher';
 import {
   ASK_LOCATE_NUDGE,
   ASK_REPEAT_NUDGE,
@@ -144,7 +143,7 @@ export interface ExportFinding {
   message: string;
 }
 
-export interface HostedExampleMeta {
+export interface StudentExampleMeta {
   v: typeof LEARNING_EXPORT_VERSION;
   source: { file: string; requestLine: number; responseLine: number };
   conversationId: string;
@@ -158,7 +157,7 @@ export interface HostedExampleMeta {
   model: string;
   /** The model the example trains, and the teacher block it was recorded with. */
   studentModel: string;
-  target: string;
+  target: TeacherTarget;
   toolMode: string;
   focused: boolean;
   groups: string[];
@@ -180,11 +179,11 @@ export interface HostedExampleMeta {
   repairReasons: RepairReason[];
 }
 
-/** One fine-tuning example in the hosted model's wire format: its messages, ending with the reply, and its tools. */
-export interface HostedExample {
+/** One fine-tuning example in the chosen student's wire format: its messages, ending with the reply, and its tools. */
+export interface StudentExample {
   messages: WireMessage[];
   tools: WireTool[];
-  meta: HostedExampleMeta;
+  meta: StudentExampleMeta;
 }
 
 /**
@@ -287,7 +286,7 @@ export interface TrajectoryExample {
 
 export interface ExportReport {
   v: typeof LEARNING_EXPORT_VERSION;
-  target: string;
+  target: TeacherTarget;
   studentModel: string;
   totals: {
     files: number;
@@ -321,7 +320,7 @@ export interface ExportReport {
 }
 
 export interface ExportResult {
-  examples: HostedExample[];
+  examples: StudentExample[];
   routerExamples: RouterExample[];
   trajectories: TrajectoryExample[];
   report: ExportReport;
@@ -445,9 +444,9 @@ class SchemaCheck {
  * Validates every recording and exports the examples that pass, with a report of everything left out and why.
  * Records are read in each file's order; a run's later records (its outcome, an undo) decide its earlier requests.
  */
-export function exportHostedTeacher(inputs: readonly LearningInput[]): ExportResult {
+export function exportTeacher(inputs: readonly LearningInput[], target: TeacherTarget = 'siteorigin'): ExportResult {
   const findings: ExportFinding[] = [];
-  const examples: HostedExample[] = [];
+  const examples: StudentExample[] = [];
   const routerExamples: RouterExample[] = [];
   const trajectories: TrajectoryExample[] = [];
   const rejectedBy: ExportReport['rejectedBy'] = {};
@@ -533,7 +532,7 @@ export function exportHostedTeacher(inputs: readonly LearningInput[]): ExportRes
     for (const [key, lines] of p.runs) {
       let out: RunExport;
       try {
-        out = exportRun(p.input.file, lines, (filesOfRun.get(key)?.size ?? 1) > 1, schemas);
+        out = exportRun(p.input.file, lines, (filesOfRun.get(key)?.size ?? 1) > 1, schemas, target);
       } catch (e) {
         // One damaged run never stops the rest of the export.
         totals.runs++;
@@ -587,8 +586,8 @@ export function exportHostedTeacher(inputs: readonly LearningInput[]): ExportRes
     trajectories,
     report: {
       v: LEARNING_EXPORT_VERSION,
-      target: 'siteorigin',
-      studentModel: SITEORIGIN_AI_MODEL.id,
+      target,
+      studentModel: studentModel(target),
       totals,
       rejectedBy,
       repairedBy,
@@ -601,7 +600,7 @@ export function exportHostedTeacher(inputs: readonly LearningInput[]): ExportRes
 }
 
 interface RunExport {
-  examples: HostedExample[];
+  examples: StudentExample[];
   router?: RouterExample;
   routerSkip?: DatasetSkipReason;
   trajectory?: TrajectoryExample;
@@ -632,10 +631,10 @@ interface Turn {
   /** Each call's one recorded result, by call ID, when the call succeeded. */
   succeeded: Map<string, Line>;
   reasons: RejectReason[];
-  example: HostedExample | null;
+  example: StudentExample | null;
 }
 
-function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: SchemaCheck): RunExport {
+function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: SchemaCheck, target: TeacherTarget): RunExport {
   const first = lines[0].record;
   const conversationId = first.conversationId;
   const runId = str(first.runId)!;
@@ -662,6 +661,17 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
     findings.push({ code, scope: 'run', ...at(line), message });
   };
   if (ambiguous) runFinding('ambiguous_run', lines[0].no, 'This run has records in more than one file, so they cannot be put in order.');
+  // Each request contains previous steps. Even one step for another student makes the whole run unsuitable.
+  const mismatch = requests.find((l) => {
+    const t = l.record.teacher;
+    return taught(l) && isObj(t) && (t.target !== target || t.studentModel !== studentModel(target));
+  });
+  if (mismatch)
+    runFinding(
+      'unsupported_teacher_record',
+      mismatch.no,
+      `The whole run must be recorded for ${target} (${studentModel(target)}). Check --target.`
+    );
   const outcomes = lines.filter((l) => l.record.type === 'outcome' && l.record.call !== 'fixer');
   const resultOf = (l: Line) => (isObj(l.record.message) && isObj(l.record.message.result) ? l.record.message.result : {});
   // Two outcomes agree only when they say the same about everything the export weighs.
@@ -793,7 +803,7 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
       if (!reasons.includes(code)) reasons.push(code);
       findings.push({ code, scope: 'request', ...at(line), requestIndex, ...(callId ? { callId } : {}), message });
     };
-    let example: HostedExample | null = null;
+    let example: StudentExample | null = null;
     const turn: Turn = {
       line: req,
       requestIndex,
@@ -965,7 +975,7 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
         source: { file, requestLine: first.line.no },
         conversationId,
         runId,
-        studentModel: str(first.teacher.studentModel) ?? SITEORIGIN_AI_MODEL.id,
+        studentModel: str(first.teacher.studentModel) ?? studentModel(target),
         toolsDigest: first.toolsDigest,
         outcome,
         steps: kept.length,
@@ -989,7 +999,7 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
         "A request does not carry the run's earlier replies and results as they were, so its steps are no one conversation."
       );
     for (const t of kept) {
-      const sent = wireMessages('', t.items!);
+      const sent = wireMessages('', t.items!, target);
       if (sent.length < messages.length) return changed(t);
       // `messages` has no system message yet: index i is message i + 1 of the trajectory.
       const overrides: TrajectoryTurn['overrides'] = [];
@@ -1008,11 +1018,11 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
       }
       messages.push(
         ...sent.slice(messages.length),
-        ...wireMessages('', [{ kind: 'assistant', text: t.reply!.text, toolCalls: t.reply!.calls }])
+        ...wireMessages('', [{ kind: 'assistant', text: t.reply!.text, toolCalls: t.reply!.calls }], target)
       );
       let system = systems.indexOf(t.system);
       if (system < 0) system = systems.push(t.system) - 1;
-      const wired = wireTools(t.tools!);
+      const wired = wireTools(t.tools!, target);
       // Their order as sent: a schema's keys in another order is another prompt.
       const key = JSON.stringify(wired);
       let tools = setKeys.indexOf(key);
@@ -1041,7 +1051,7 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
       const [item] = readItems([last.succeeded.get(c.id)?.record.item]) ?? [];
       if (item?.kind !== 'tool_result' || item.callId !== c.id)
         return skip('history_changed', last.line.no, `The result of the run's last call to ${c.name} cannot be read as that call's.`);
-      messages.push(...wireMessages('', [item]));
+      messages.push(...wireMessages('', [item], target));
     }
     return {
       messages: [{ role: 'system', content: systems[steps[0].system] }, ...messages],
@@ -1054,7 +1064,7 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
         source: { file, firstLine: kept[0].line.no, lastLine: last.line.no },
         conversationId,
         runId,
-        studentModel: str(kept[0].teacher.studentModel) ?? SITEORIGIN_AI_MODEL.id,
+        studentModel: str(kept[0].teacher.studentModel) ?? studentModel(target),
         toolMode: str(kept[0].teacher.toolMode) ?? '',
         focused: kept[0].teacher.focused === true,
         outcome,
@@ -1068,7 +1078,7 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
     req: Line,
     reject: (code: RejectReason, line: number, message: string, callId?: string) => void,
     turn: Turn
-  ): HostedExample | null {
+  ): StudentExample | null {
     const r = req.record;
     const requestIndex = num(r.requestIndex) ?? -1;
     const attempt = num(r.attempt) ?? 0;
@@ -1094,7 +1104,8 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
     Object.assign(turn, { items, tools, system: studentSystem ?? '', toolsDigest: str(student.toolsDigest) ?? '', teacher });
     if (
       teacher.v !== TEACHER_RECORD_VERSION ||
-      teacher.target !== 'siteorigin' ||
+      teacher.target !== target ||
+      teacher.studentModel !== studentModel(target) ||
       !studentSystem?.trim() ||
       !items ||
       !sent ||
@@ -1104,7 +1115,7 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
       reject(
         'unsupported_teacher_record',
         req.no,
-        `The request's teacher record is not one this exporter reads (teacher block version ${TEACHER_RECORD_VERSION} for siteorigin with where its groups came from, a student system message and tools, items and tools).`
+        `Expected teacher record version ${TEACHER_RECORD_VERSION} for ${target}, including group origins, student instructions, items and tools.`
       );
     else if (teacher.toolsDigest !== toolsDigest(sent))
       reject('tools_digest_mismatch', req.no, "The request's tools are not the ones its teacher block's digest names.");
@@ -1249,8 +1260,8 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
     if (nudgesIn(items, req.no).length) repairReasons.push('app_nudge');
 
     return {
-      messages: wireMessages(studentSystem, [...items, { kind: 'assistant', text: replyText, toolCalls: calls }]),
-      tools: wireTools(tools),
+      messages: wireMessages(studentSystem, [...items, { kind: 'assistant', text: replyText, toolCalls: calls }], target),
+      tools: wireTools(tools, target),
       meta: {
         v: LEARNING_EXPORT_VERSION,
         source: { file, requestLine: req.no, responseLine: response.no },
@@ -1262,8 +1273,8 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
         ...(typeof r.guest === 'string' ? { guest: r.guest } : {}),
         provider: str(r.provider) ?? '',
         model: str(r.model) ?? '',
-        studentModel: str(teacher.studentModel) ?? SITEORIGIN_AI_MODEL.id,
-        target: 'siteorigin',
+        studentModel: studentModel(target),
+        target,
         toolMode: str(teacher.toolMode) ?? '',
         focused: teacher.focused === true,
         groups: strings(teacher.groups),
@@ -1287,7 +1298,7 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
 export function formatExportReport(report: ExportReport): string {
   const t = report.totals;
   const out: string[] = [
-    `Hosted teacher export for ${report.studentModel}`,
+    `Teacher export for ${report.studentModel}`,
     '',
     `Files read: ${t.files}, with ${t.lines} lines (${t.unreadableLines} unreadable).`,
     `Teacher runs: ${t.runs}, of which ${t.rejectedRuns} were rejected whole.`,

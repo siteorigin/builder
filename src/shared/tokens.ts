@@ -25,10 +25,12 @@ export const FOCUSED_WINDOW_TOKENS = 96_000;
 /**
  * A native page run in a window this small (or smaller) gets the page tool's compact form (#3862): every section shares
  * one shape, its componentId named from the catalogue, rather than each section's own closed props, which take about
- * 7,500 tokens on the business starter and left no room for a reply in a 12,288-token window. read_component gives a
+ * 10,000 tokens on the business starter and leave too little room for a reply and follow-up reads in a 16K window. read_component gives a
  * section's props when the model needs them; the page check still refuses a prop or variant the section does not have.
  */
-export const COMPACT_PAGE_TOOL_WINDOW_TOKENS = 16_384;
+export const COMPACT_PAGE_TOOL_WINDOW_TOKENS = 20_480;
+/** Even the focused site catalogue fills a 16K window before a model can finish writing a page. */
+export const COMPACT_SITE_TOOL_WINDOW_TOKENS = 16_384;
 
 /**
  * Whether a run's page tool takes its compact form (#5494): every native run of a model fine-tuned for Builder (the
@@ -43,5 +45,6 @@ export function compactPageTool(
   scope: 'page' | 'site'
 ): boolean {
   if (capabilities.toolCalling !== 'native') return false;
-  return capabilities.prompt === 'minimal' || (scope === 'page' && capabilities.contextWindowTokens <= COMPACT_PAGE_TOOL_WINDOW_TOKENS);
+  const limit = scope === 'page' ? COMPACT_PAGE_TOOL_WINDOW_TOKENS : COMPACT_SITE_TOOL_WINDOW_TOKENS;
+  return capabilities.prompt === 'minimal' || capabilities.contextWindowTokens <= limit;
 }

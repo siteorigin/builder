@@ -497,6 +497,7 @@ const CASES = {
   },
   write_component_code: {
     where: 'site',
+    groups: ['component_source'],
     routed: { reply: 'Done.\n```svelte\n<p class="note">x</p>\n```' },
     ok: (_s, revision, ids) => ({ task: 'Give the paragraph the class note.', definitionId: ids.note, expectedRevision: revision }),
     // A managed component is no project code component: refused before anything is sent.
@@ -1898,7 +1899,7 @@ const HOSTED_CAPS: Partial<ModelCapabilities> = {
   maxOutputTokens: SITEORIGIN_AI_MODEL.maxOutput,
   contextWindowKnown: true,
   prompt: 'minimal',
-  toolSelection: 'intelligent'
+  toolSelection: 'progressive'
 };
 const FRONTIER = { provider: 'openai' as const, model: 'gpt-6.2-sol' };
 

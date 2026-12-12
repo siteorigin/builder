@@ -13,9 +13,11 @@ export { signature } from './signature';
 export const FINISH_ACTION = 'finish';
 /**
  * The grammar makes every reply look like another tool call. Show the way out right after a successful
- * selection edit, when a small model otherwise copies the previous call. Never append it to a failure or a read.
+ * selection edit or product answer, when a small model otherwise copies the previous call. Never append it to a failure.
  */
 export function finishHint(item: CanonicalItem | undefined): string {
+  if (item?.kind === 'tool_result' && !item.isError && item.name === 'read_builder_help')
+    return `\nAnswer from these facts now: {"brief_status":"Answering","action":{"tool":"${FINISH_ACTION}","args":{"message":"<answer>"}}}. Only read another topic if needed.`;
   return item?.kind === 'tool_result' &&
     !item.isError &&
     [

@@ -81,11 +81,15 @@ type Options = {
   definition: boolean;
   needsElement: boolean;
   attachedImages: boolean;
+  compactQuestion: boolean;
+  pageListComplete: boolean;
 };
 
 /** Extra reads in Ask are still reads. The post, layout and source workspaces keep their dedicated tools. */
 function readGroup(name: string, run: RunTools, opts: Options): ToolGroup | null {
   switch (name) {
+    case 'request_clarification':
+      return opts.compactQuestion && !opts.attachedImages ? 'ask_author' : null;
     case 'audit_performance':
       return 'performance';
     case 'update_page_seo':
@@ -93,20 +97,26 @@ function readGroup(name: string, run: RunTools, opts: Options): ToolGroup | null
       return 'seo';
     case 'read_source':
     case 'apply_source_patch':
-      return 'components';
+      return opts.open('components') ? null : 'component_source';
     case 'inspect_component':
     case 'validate_project':
     case 'inspect_layout':
       return 'checks';
     case 'read_component':
     case 'search_components':
+      return run.mode === 'ask' ? 'components' : run.mode === 'selection' ? 'checks' : null;
     case 'read_project':
+      if (opts.compactQuestion && opts.pageListComplete) return 'checks';
+      return run.mode === 'selection' ? 'checks' : null;
     case 'read_page':
       return run.mode === 'selection' ? 'checks' : null;
     case 'inspect_element':
+      if (run.mode === 'ask') return opts.selected ? null : 'checks';
       return run.mode === 'selection' && !opts.needsElement ? 'checks' : null;
     case 'search_assets':
-      return run.mode === 'selection' && !opts.attachedImages ? 'assets' : null;
+      return (run.mode === 'selection' || run.mode === 'ask') && !opts.attachedImages ? 'assets' : null;
+    case 'search_site_content':
+      return run.mode === 'ask' ? 'find_replace' : null;
     case 'read_collection_entry':
     case 'list_collection_entries':
     case 'read_site_authors':

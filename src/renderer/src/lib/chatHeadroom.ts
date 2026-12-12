@@ -3,8 +3,8 @@ import type { ElementRef, ProjectState } from '@shared/types';
 import { getTree } from '@engine/tree';
 import { localContextWindow, type LocalToolMode } from '@shared/local';
 import { localModelProfile, localWindow, type PromptProfile } from '@shared/local-models';
-import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
-import { COMPACT_PAGE_TOOL_WINDOW_TOKENS, estimateTokens, FOCUSED_WINDOW_TOKENS } from '@shared/tokens';
+import { modelProfile, type ToolSelection } from '@shared/ai-routing';
+import { COMPACT_PAGE_TOOL_WINDOW_TOKENS, COMPACT_SITE_TOOL_WINDOW_TOKENS, estimateTokens, FOCUSED_WINDOW_TOKENS } from '@shared/tokens';
 import { replayedWords } from '@shared/earlier-summary';
 
 /**
@@ -15,14 +15,11 @@ import { replayedWords } from '@shared/earlier-summary';
  */
 
 /**
- * About what the instructions, page tools and editor context take before the messages, by the tools a local model
- * gets: grammar-constrained JSON, or the small native set (a window under FOCUSED_WINDOW_TOKENS). From there up the full
- * native set takes about 17,000 tokens, under half the window, so the half is what counts. Measured on the business
- * starter's Home page and rounded up (tests/unit/chat-headroom.test.ts keeps them honest): the constrained one past 4,096
- * once its menu named the domains a small model asks for itself (#3863). `compactPage`: a This page request with the
- * small native set in a window of COMPACT_PAGE_TOOL_WINDOW_TOKENS or less, whose page tool takes its compact form (#3862).
+ * The instructions, tools and editor context before messages, measured on the business starter and rounded
+ * up. A page's closed section schemas alone can take over half of a small window. Use the same threshold
+ * as the agent for the compact schema. See chat-headroom.test.ts for the bounds on each reserve.
  */
-export const LOCAL_OVERHEAD_TOKENS = { constrained: 4608, focused: 11_264, compactPage: 9216 } as const;
+export const LOCAL_OVERHEAD_TOKENS = { constrained: 4608, focused: 15_872, site: 14_336, compactPage: 9216, compactSite: 8192 } as const;
 /**
  * The same for a model fine-tuned for Builder (the `minimal` prompt profile) calling tools natively, as the free
  * SiteOrigin tier and a tuned local model do: its short system message, short tool descriptions and tool parameters
@@ -65,6 +62,7 @@ export const SMALL_OVERHEAD_TOKENS = 3156;
  */
 function smallPageOverhead(windowTokens: number, pageOnly: boolean, site: boolean, prompt: PromptProfile): number {
   if (prompt === 'minimal' && (pageOnly || site)) return site ? MINIMAL_OVERHEAD_TOKENS.site : MINIMAL_OVERHEAD_TOKENS.page;
+  if (site) return windowTokens <= COMPACT_SITE_TOOL_WINDOW_TOKENS ? LOCAL_OVERHEAD_TOKENS.compactSite : LOCAL_OVERHEAD_TOKENS.site;
   return pageOnly && windowTokens <= COMPACT_PAGE_TOOL_WINDOW_TOKENS ? LOCAL_OVERHEAD_TOKENS.compactPage : LOCAL_OVERHEAD_TOKENS.focused;
 }
 /** What a request without the page tools is charged: a small model's covered selection less than the others. */
@@ -199,25 +197,12 @@ export function headroomWarning(input: HeadroomInput): HeadroomWarning | null {
   return { kind, draftTokens, historyTokens, roomTokens, windowTokens, assumed, text };
 }
 
-/**
- * About what the instructions, the full set of page tools and the editor context take before the messages: a hosted
- * model's request, or a local one's from FOCUSED_WINDOW_TOKENS up. Measured on the business starter's Home page with
- * a native-tools model and rounded up (tests/unit/chat-headroom.test.ts keeps it honest). It grew from 34_816 to
- * 34_944 (34_823 measured) with background layers and background clip among the style properties (#4602), and to
- * 35_104 (35_096 measured) with the transform stack, its origins, perspective and back face (#4925), and to 35_328
- * (35_309 measured) with text decoration, text shadow, wrapping and truncation (#4525), and to 35_392 (35_380 measured)
- * with the footer's newsletter sign-up: its slot, and where a sign-up for every page goes (#4131), and to 35_520 (35_471
- * measured) with the transition list in place of the preset words (#5022), and to 35_648 (35_592 measured) with table group
- * headings in the table edit and value descriptions (#5043), and to 35_776 (35_745 measured) with buttons that copy text or
- * call the site's API in the content edit and component designs (#5392), and to 36_032 (36_008 measured) with linking style
- * presets to an element (#5388), and to 36_096 with the entrance content takes as its UI state shows it, in the design tools
- * (#5376), and to 36_160 (36_100 measured) with a code component's part variables in the style edit, and to 36_224 with an element's own data
- * attributes in its edit and its design's (#5390), and to 36_416 (36_385 measured) with the password switches of pages and
- * collections (#5515), and to 36_480 (36_451 measured) with any Fontsource family by name in the brand tool (#5569).
- */
+/** Full-schema, wide-window local models. The frontier profiles below start with fewer tools even
+ * when they have a large window. Re-measure on the business starter in chat-headroom.test.ts. */
 export const FULL_OVERHEAD_TOKENS = 36_480;
-/** The same for a whole-site request, which carries the general tools (see FOCUSED_WINDOW_TOKENS), measured the same way. It grew from 84_992 to 86_016 (85_994 measured) with background layers and clip (#4602), and to 86_736 (86_726 measured) with the transform stack, its origins, perspective and back face (#4925), and to 86_864 (86_848 measured) with property rules and conditional defaults in the code properties help (#4531), and to 87_360 (87_336 measured) with text decoration, text shadow, wrapping and truncation (#4974), and to 87_488 (87_480 measured) with the footer's newsletter sign-up (#4131), and to 87_808 (87_755 measured) with the transition list in place of the preset words (#5022), and to 87_872 (87_843 measured) with entries' ordered credits and the site's authors in the entry and text tools (#5034), and to 87_904 (87_888 measured) with the Split hero's Proportions and its Copy and Image container parts (#4903), and to 88_128 (88_084 measured) with table group headings in the table contract, tools and catalogue (#5043), and to 88_256 (88_198 measured) with the visitor text for audio, form field types, search, tables and shop prices (#5044), and to 88_320 (88_269 measured) with <noscript> fallbacks in the head code (#5208), and to 88_832 (88_821 measured) with buttons that copy text or call the site's API in the content edit and component designs (#5392), and to 90_432 (90_413 measured) with style presets: making, changing and removing them, and linking them to elements (#5388), and to 90_752 with the entrance content takes as its UI state shows it, in the design and node tools (#5376), and to 90_816 with a code component's part variables in the style edit, and to 91_200 with an element's own data attributes in its edit, its design's and the design tools (#5390), and to 91_264 (91_214 measured) with the form name's description naming the built-in form handler (#5503), and to 91_392 (91_330 measured) with the scheduled publish fields of collection entries (#5504), and to 91_456 (91_406 measured) with the password switches of pages and collections (#5515). */
 export const SITE_OVERHEAD_TOKENS = 91_456;
+const PROGRESSIVE_OVERHEAD = { selection: 3584, page: 9728, site: 11_264 } as const;
+const HOSTED_OVERHEAD = { selection: 2048, page: 4608, site: 5120 } as const;
 
 /** About what a request takes before its messages, by the tools it gets: as messageRoom charges them, the full set too. */
 export function requestOverhead(
@@ -227,8 +212,19 @@ export function requestOverhead(
   pageOnly = false,
   site = false,
   selection = false,
-  prompt: PromptProfile = 'full'
+  prompt: PromptProfile = 'full',
+  toolSelection: ToolSelection = 'all'
 ): number {
+  if (toolSelection === 'progressive' && toolMode === 'native' && windowTokens >= FOCUSED_WINDOW_TOKENS) {
+    const reserve = prompt === 'minimal' ? HOSTED_OVERHEAD : PROGRESSIVE_OVERHEAD;
+    if (!pageTools) return selection ? reserve.selection : NARROW_OVERHEAD_TOKENS;
+    return site ? reserve.site : reserve.page;
+  }
+  if (toolSelection === 'compact') {
+    if (!pageTools) return selection ? SMALL_OVERHEAD_TOKENS : NARROW_OVERHEAD_TOKENS;
+    if (toolMode !== 'native') return LOCAL_OVERHEAD_TOKENS.constrained;
+    return smallPageOverhead(windowTokens, pageOnly, site, prompt);
+  }
   if (!pageTools) return narrowOverhead(windowTokens, toolMode, selection);
   if (toolMode !== 'native') return LOCAL_OVERHEAD_TOKENS.constrained;
   if (windowTokens >= FOCUSED_WINDOW_TOKENS) {
@@ -248,6 +244,7 @@ export interface MeterWindow {
   toolMode: 'native' | 'constrained-json';
   /** The system message and tools the model is asked with: `minimal` for one fine-tuned for Builder (#3862, #5494). */
   prompt: PromptProfile;
+  toolSelection?: ToolSelection;
 }
 
 /** A hosted model the app does not list is taken to have this window, as the assistant takes it (agent/models.ts). */
@@ -268,15 +265,20 @@ export function meterWindow(
   if (next.provider === 'local') {
     const profile = localModelProfile(next.id ?? '');
     const { tokens, known } = localWindow(localContextWindow(local.contextWindow), reportedWindow, profile);
-    return { tokens, assumed: !known, toolMode: local.toolMode === 'auto' ? profile.toolCalling : local.toolMode, prompt: profile.prompt };
+    return {
+      tokens,
+      assumed: !known,
+      toolMode: local.toolMode === 'auto' ? profile.toolCalling : local.toolMode,
+      prompt: profile.prompt,
+      ...(profile.toolSelection ? { toolSelection: profile.toolSelection } : {})
+    };
   }
-  // The free SiteOrigin tier is fine-tuned for Builder; every other hosted provider takes the full prompt (agent/models.ts).
-  const prompt: PromptProfile = next.provider === 'siteorigin' ? SITEORIGIN_AI_MODEL.prompt : 'full';
+  const profile = modelProfile(next.provider);
   const listed = provider?.models.find((m) => m.id === next.id) ?? (next.id === null ? provider?.models[0] : undefined);
   const tokens = listed?.contextWindow;
   return typeof tokens === 'number' && tokens > 0
-    ? { tokens, assumed: next.id === null, toolMode: 'native', prompt }
-    : { tokens: UNLISTED_MODEL_WINDOW, assumed: true, toolMode: 'native', prompt };
+    ? { tokens, assumed: next.id === null, toolMode: 'native', ...profile }
+    : { tokens: UNLISTED_MODEL_WINDOW, assumed: true, toolMode: 'native', ...profile };
 }
 
 /** About the tokens the next request would take before its reply: what comes before the messages, the replay and the draft. */
@@ -299,7 +301,8 @@ export function estimatedContext(input: {
       input.pageOnly,
       input.site,
       input.selection,
-      input.window.prompt
+      input.window.prompt,
+      input.window.toolSelection
     ) +
     input.history.reduce((sum, m) => sum + estimateTokens(m), 0) +
     estimateTokens(input.draft)

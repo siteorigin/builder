@@ -1412,7 +1412,10 @@ describe('compacting a conversation (#4543)', () => {
     // A window of 16K or less: turned off, it is still left alone.
     env.adapter.window = SMALL_WINDOW_TOKENS;
     env.settings.autoCompact = 'off';
-    await env.ask('Second follow-up');
+    // At 16K the site tool switches to compact section schemas. Add enough copy to cross
+    // the same threshold even with those smaller tools, then measure the actual request.
+    await env.ask('Second follow-up. Rewrite this copy. ' + '重新编写本段文字。'.repeat(600));
+    expect(share(env.adapter.seen.at(-1)!, env.adapter.window)).toBeGreaterThan(80);
     expect(env.stored(id).compactions).toBeUndefined();
     // Nothing chosen, it compacts before the request goes.
     env.settings.autoCompact = null;

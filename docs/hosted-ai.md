@@ -1,8 +1,8 @@
 # The free SiteOrigin AI tier: service contract
 
-SiteOrigin Builder's free AI tier is a fine-tuned Qwen 4 35B-A4B that SiteOrigin hosts. It is used without an API key. This document is the contract between the app (`src/agent/siteorigin.ts`, `src/main/siteorigin-session.ts`) and the service. Both sides are built against it, and the app's unit tests (`tests/unit/siteorigin-*.test.ts`) play the service by this contract.
+SiteOrigin Builder's free AI tier is a fine-tuned Qwen 4 35B-A3B that SiteOrigin hosts. It is used without an API key. This document is the contract between the app (`src/agent/siteorigin.ts`, `src/main/siteorigin-session.ts`) and the service. Both sides are built against it, and the app's unit tests (`tests/unit/siteorigin-*.test.ts`) play the service by this contract.
 
-Routing between the local, free and frontier tiers is #3866. The minimal prompt profile (#3862) and intelligent tool selection (#3863) read the model's declarations below.
+Routing between the local, free and frontier tiers is #3866. The minimal prompt profile (#3862) and progressive tool selection (#3863) read the model's declarations below.
 
 ## Origin
 
@@ -15,13 +15,15 @@ Routing between the local, free and frontier tiers is #3866. The minimal prompt 
 | Field | Value |
 |---|---|
 | Provider ID | `siteorigin` |
-| Model ID | `siteorigin-qwen4-35b-a4b` (the only one; the app refuses any other before sending) |
-| Context window | 65,536 tokens |
-| Maximum output | 4,096 tokens |
+| Model ID | `siteorigin-qwen4-35b-a3b` (the only one; the app refuses any other before sending) |
+| Context window | 1,048,576 tokens |
+| Maximum final output | 131,072 tokens, bounded by the space left in the context |
 | Input | Text only (`vision: false`): pictures from tools are left out |
 | Tool calls | Native, streamed, parallel |
 | Prompt profile | `minimal` (the `prompt` capability): the short system message and tool descriptions, for a model fine-tuned on Builder's work |
-| Tool selection | `intelligent`: only the tools relevant to the turn |
+| Tool selection | `progressive` with the authorized editor operations available by group |
+
+The [Qwen4-35B-A3B model card](https://huggingface.co/Qwen/Qwen4-35B-A3B) gives the native context size and recommends a separate final response budget for agentic tasks. The service contract uses that budget for the text and tool calls returned to Builder. The server manages any internal reasoning. Builder can ask for less when a long input leaves less room. The base model supports vision, while this service accepts text only.
 
 ## Sessions
 
@@ -69,7 +71,7 @@ The request is OpenAI-compatible chat completions:
 
 ```json
 {
-  "model": "siteorigin-qwen4-35b-a4b",
+  "model": "siteorigin-qwen4-35b-a3b",
   "messages": [
     { "role": "system", "content": "…" },
     { "role": "user", "content": "…" },
@@ -79,7 +81,7 @@ The request is OpenAI-compatible chat completions:
   "tools": [{ "type": "function", "function": { "name": "…", "description": "…", "parameters": { } } }],
   "stream": true,
   "stream_options": { "include_usage": true },
-  "max_tokens": 4096
+  "max_tokens": 131072
 }
 ```
 

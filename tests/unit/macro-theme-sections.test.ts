@@ -85,7 +85,7 @@ const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
 
 /** One run of the assistant on a Foundation site, the model's turns scripted. */
-async function runWith(turns: Turn[], prepare?: (s: ProjectState) => void, session?: ProjectSession) {
+async function runWith(turns: Turn[], prepare?: (s: ProjectState) => void, session?: ProjectSession, request = 'Build the page.') {
   if (!session) {
     const dir = mkdtempSync(join(tmpdir(), 'so-theme-macro-'));
     dirs.push(dir);
@@ -105,7 +105,7 @@ async function runWith(turns: Turn[], prepare?: (s: ProjectState) => void, sessi
     onBusyChange: () => undefined
   });
   const ctx: ChatContext = { pageId: s.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 };
-  const r = await orch.send('Build the page.', ctx);
+  const r = await orch.send(request, ctx);
   expect(r.ok).toBe(true);
   while (orch.busy) await new Promise((res) => setTimeout(res, 5));
   return { session: s, adapter };
@@ -228,7 +228,9 @@ describe('page macros placing a chosen theme’s sections', () => {
           owner: 'project',
           provenance: { createdBy: 'user' }
         };
-      }
+      },
+      undefined,
+      'Build the page with blocks in its slots.'
     );
     const wrong = resultIn(adapter.requests[1]);
     expect(wrong.ok).toBe(false);
@@ -314,41 +316,46 @@ describe('page macros placing a chosen theme’s sections', () => {
 
   it('places the named theme’s blocks in a section’s slots, beside the site theme’s, and updates each by its theme', async () => {
     const card = (title: string) => ({ props: { title, description: `${title} text.` } });
-    const { session, adapter } = await runWith([
-      () =>
-        upsert('b1', {
-          slug: 'cards',
-          sections: [
-            {
-              componentId: 'layout.section',
-              packId: ALT,
-              slots: {
-                content: [
-                  { componentId: 'block.feature', packId: ALT, ...card('Alt card') },
-                  { componentId: 'block.feature', ...card('Site card') }
-                ]
+    const { session, adapter } = await runWith(
+      [
+        () =>
+          upsert('b1', {
+            slug: 'cards',
+            sections: [
+              {
+                componentId: 'layout.section',
+                packId: ALT,
+                slots: {
+                  content: [
+                    { componentId: 'block.feature', packId: ALT, ...card('Alt card') },
+                    { componentId: 'block.feature', ...card('Site card') }
+                  ]
+                }
               }
-            }
-          ]
-        }),
-      () =>
-        upsert('b2', {
-          slug: 'cards',
-          sections: [
-            {
-              componentId: 'layout.section',
-              packId: ALT,
-              slots: {
-                content: [
-                  { componentId: 'block.feature', ...card('Site card, again') },
-                  { componentId: 'block.feature', packId: ALT, ...card('Alt card, again') }
-                ]
+            ]
+          }),
+        () =>
+          upsert('b2', {
+            slug: 'cards',
+            sections: [
+              {
+                componentId: 'layout.section',
+                packId: ALT,
+                slots: {
+                  content: [
+                    { componentId: 'block.feature', ...card('Site card, again') },
+                    { componentId: 'block.feature', packId: ALT, ...card('Alt card, again') }
+                  ]
+                }
               }
-            }
-          ]
-        }),
-      () => finish()
-    ]);
+            ]
+          }),
+        () => finish()
+      ],
+      undefined,
+      undefined,
+      'Build the page with feature cards in its slots.'
+    );
     const placed = resultIn(adapter.requests[1]);
     expect(placed.ok).toBe(true);
     expect(placed.sections[0]).toMatchObject({ componentId: 'layout.section', packId: ALT });

@@ -462,6 +462,7 @@ export interface OpenedAdapter {
   model: string;
   provider: ProviderId;
   auto?: boolean;
+  onDevice?: Recipient['onDevice'];
   /** Local only: the server it sends to (`localServerKey`). */
   localServer?: string;
 }

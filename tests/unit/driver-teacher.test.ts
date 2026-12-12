@@ -85,6 +85,13 @@ describe('launching a session', () => {
 });
 
 describe('a teacher capture', () => {
+  it.each(['local-0.8b', 'local-2b'] as const)('passes the %s student through to the app in the launch arguments alone', (target) => {
+    const teacher = parseTeacher({ target, dir: '/data/t' });
+    const { args, env } = sessionLaunch(paths, { teacher, base: ambient });
+    expect(args).toEqual(['--user-data-dir=/r/profile', '--learning-teacher=' + target]);
+    expect(Object.values(env)).not.toContain(target);
+    expect(() => parseTeacher({ target: 'unknown' as never, dir: '/data/t' })).toThrow(/teacher.target/);
+  });
   it('takes an absolute folder and labels the app reads back whole', () => {
     expect(parseTeacher({ dir: '/data/t/../teacher', labels: { experiment: ' v1 ' } })).toEqual({
       dir: resolve('/data/teacher'),

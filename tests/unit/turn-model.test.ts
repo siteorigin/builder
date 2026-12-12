@@ -453,7 +453,7 @@ describe('readTurnModel', () => {
   });
 
   it('reads the tier automatic routing chose, and the one an escalated turn was tried on first (#3866)', () => {
-    const from = { provider: 'siteorigin', id: 'siteorigin-qwen4-35b-a4b', label: 'Qwen 4 35B-A4B', tier: 'hosted', reason: 'validation' };
+    const from = { provider: 'siteorigin', id: 'siteorigin-qwen4-35b-a3b', label: 'Qwen 4 35B-A3B', tier: 'hosted', reason: 'validation' };
     expect(readTurnModel({ provider: 'openai', id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', tier: 'frontier', escalatedFrom: from })).toEqual({
       provider: 'openai',
       id: 'gpt-6.2-sol',
@@ -501,20 +501,20 @@ describe('readTurnModel', () => {
     expect(
       turnTierText({
         tier: 'frontier',
-        escalatedFrom: { provider: 'siteorigin', id: 'm', label: 'Qwen 4 35B-A4B', tier: 'hosted', reason: 'validation' }
+        escalatedFrom: { provider: 'siteorigin', id: 'm', label: 'Qwen 4 35B-A3B', tier: 'hosted', reason: 'validation' }
       })
-    ).toBe('Frontier tier, escalated from Qwen 4 35B-A4B (SiteOrigin AI) on the Free hosted tier after its changes failed their checks');
+    ).toBe('Frontier tier, escalated from Qwen 4 35B-A3B (SiteOrigin AI) on the Free hosted tier after its changes failed their checks');
   });
 
   it('reads a routed recipient, which names no one model to check (#3866)', () => {
-    expect(readRecipient({ provider: 'siteorigin', model: 'siteorigin-qwen4-35b-a4b', routed: true })).toEqual({
+    expect(readRecipient({ provider: 'siteorigin', model: 'siteorigin-qwen4-35b-a3b', routed: true })).toEqual({
       provider: 'siteorigin',
-      model: 'siteorigin-qwen4-35b-a4b',
+      model: 'siteorigin-qwen4-35b-a3b',
       routed: true
     });
-    expect(readRecipient({ provider: 'siteorigin', model: 'siteorigin-qwen4-35b-a4b', routed: 'yes' })).toEqual({
+    expect(readRecipient({ provider: 'siteorigin', model: 'siteorigin-qwen4-35b-a3b', routed: 'yes' })).toEqual({
       provider: 'siteorigin',
-      model: 'siteorigin-qwen4-35b-a4b'
+      model: 'siteorigin-qwen4-35b-a3b'
     });
   });
 

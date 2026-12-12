@@ -122,6 +122,13 @@ export async function resolveStartupModel(
     if (!route) return unavailable(options.offline ? NONE_REACHABLE : NO_TIER, 'settings');
     want = route.start.recipient;
     tier = route.start.tier;
+    // Automatic routing can choose the same loaded model as Welcome (when offline).
+    // Keep its generation and abort on removal, without asking a configured server.
+    if (want.onDevice) {
+      const local = openBundled(deps.bundled);
+      if (!local || local.model.id !== want.model) return unavailable(BUNDLED_NOT_READY);
+      return { ...local, model: { ...local.model, tier } };
+    }
   } else {
     want = await deps.defaultRecipient();
     if (!want) return unavailable(NONE_SET_UP, 'settings');

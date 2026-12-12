@@ -174,9 +174,9 @@ describe('eval summary', () => {
   });
 
   it('reads a full report as it was run, its tier and label included, and refuses anything else', () => {
-    const saved: SavedReport = { suiteVersion: 4, tier: 'hosted', label: 'qwen-35b-a4b', ...report(THREE) };
+    const saved: SavedReport = { suiteVersion: 4, tier: 'hosted', label: 'qwen-35b-a3b', ...report(THREE) };
     expect(readSummary(JSON.parse(JSON.stringify(saved)), 'r.json')).toEqual(
-      tierSummary(report(THREE), { tier: 'hosted', label: 'qwen-35b-a4b', suiteVersion: 4 })
+      tierSummary(report(THREE), { tier: 'hosted', label: 'qwen-35b-a3b', suiteVersion: 4 })
     );
     // A report without the run's tier cannot say whether its local server was this computer or another.
     expect(() => readSummary({ suiteVersion: 4, ...report(THREE) }, 'old.json')).toThrow(/old\.json is neither/);
@@ -196,9 +196,9 @@ describe('eval summary', () => {
 
   it('sets the tiers side by side, and says when their cases differ', () => {
     const local = tierSummary(report(THREE), { tier: 'local', label: 'fine-tuned-2b', suiteVersion: 4 });
-    const hosted = tierSummary(report([result('a'), result('b'), result('c', { pass: false })], { model: 'qwen-4-35b-a4b' }), {
+    const hosted = tierSummary(report([result('a'), result('b'), result('c', { pass: false })], { model: 'qwen-4-35b-a3b' }), {
       tier: 'hosted',
-      label: 'qwen-35b-a4b',
+      label: 'qwen-35b-a3b',
       suiteVersion: 4
     });
     const table = formatComparison([local, hosted]).split('\n');
@@ -223,9 +223,9 @@ describe('eval summary', () => {
       '3000/150 (est.)'
     ]);
     expect(table[3].split(/\s{2,}/)).toEqual([
-      'qwen-35b-a4b',
+      'qwen-35b-a3b',
       'hosted',
-      'qwen-4-35b-a4b',
+      'qwen-4-35b-a3b',
       'minimal',
       'constrained-json',
       '12288',

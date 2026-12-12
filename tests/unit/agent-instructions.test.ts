@@ -158,7 +158,8 @@ describe('agent instructions match the tool definitions (#815)', () => {
       redirects: 'redirects',
       siteCode: 'siteCode',
       visitorText: 'visitorText',
-      tasks: 'tasks'
+      tasks: 'tasks',
+      pageIndex: 'pageIndex'
     } as const;
     for (const s of PROJECT_SECTIONS) {
       expect(base[field[s]], s).toBeUndefined();

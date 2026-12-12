@@ -146,7 +146,7 @@ describe('eval:agent --provider local', () => {
       '--tier',
       'hosted',
       '--label',
-      'qwen-35b-a4b',
+      'qwen-35b-a3b',
       '--cases',
       'copy-edit-hero-heading',
       '--out',
@@ -161,7 +161,7 @@ describe('eval:agent --provider local', () => {
     const summary = JSON.parse(readFileSync(summaryFile, 'utf8'));
     expect(summary).toMatchObject({
       tier: 'hosted',
-      label: 'qwen-35b-a4b',
+      label: 'qwen-35b-a3b',
       model: 'builder-2b',
       prompt: 'minimal',
       toolCalling: 'constrained-json',
@@ -177,7 +177,7 @@ describe('eval:agent --provider local', () => {
     expect(summary.latencyMs.total).toBeGreaterThan(0);
     expect(JSON.parse(readFileSync(out, 'utf8'))).toMatchObject({
       tier: 'hosted',
-      label: 'qwen-35b-a4b',
+      label: 'qwen-35b-a3b',
       suiteVersion: expect.any(Number)
     });
     // The report and its summary read back as the same row.
@@ -187,7 +187,7 @@ describe('eval:agent --provider local', () => {
     expect(rows).toHaveLength(2);
     expect(rows[1]).toEqual(rows[0]);
     const table = await cli(['--compare', summaryFile]);
-    expect(table.stdout).toMatch(/qwen-35b-a4b\s+hosted\s+builder-2b\s+minimal\s+constrained-json\s+12288\s+0\/1\s+0%/);
+    expect(table.stdout).toMatch(/qwen-35b-a3b\s+hosted\s+builder-2b\s+minimal\s+constrained-json\s+12288\s+0\/1\s+0%/);
   }, 90000);
 
   it('refuses lean-profile flags off the local provider, and a bad tier, window or prompt', async () => {

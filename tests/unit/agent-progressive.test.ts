@@ -204,32 +204,33 @@ describe('Frontier tool disclosure', () => {
     expect(first.system).toMatch(/read.only/i);
   });
 
-  it.each(['progressive', 'intelligent', 'compact'] as const)(
-    'looks up one Builder topic on demand for %s questions',
-    async (toolSelection) => {
-      const env = await setup(
-        [
-          () => [call('read', 'read_builder_help', { topic: 'sharing' })],
-          () => [call('next', 'read_builder_help', { topic: 'exports' })],
-          () => finish('A review sheet is a read-only set of pictures.')
-        ],
-        { capabilities: { ...capabilities, toolSelection } }
-      );
-      await env.run('How do review sheets work? Can I share a site without drafts?', { mode: 'ask' });
-      const [first, sharing, exported] = env.adapter.requests;
-      expect(names(first)).toContain('read_builder_help');
-      expect(first.system).toContain('read_builder_help');
-      expect(first.system).not.toMatch(/static, read-only set|Published content only|collection-scoped visitor search/);
-      const answer = (req: CanonicalModelRequest) => {
-        const last = req.items.at(-1);
-        expect(last).toMatchObject({ kind: 'tool_result', isError: false });
-        return last?.kind === 'tool_result' ? last.content : '';
-      };
-      expect(answer(sharing)).toMatch(/static, read-only set/);
-      expect(answer(sharing)).not.toContain('Published content only');
-      expect(answer(exported)).toMatch(/Published content only/);
-      expect(answer(exported)).not.toContain('static, read-only set');
-      expect(env.session.revision).toBe(0);
-    }
-  );
+  it.each([
+    ['progressive', 'full'],
+    ['progressive', 'minimal'],
+    ['compact', 'full']
+  ] as const)('looks up one Builder topic on demand for %s questions with a %s prompt', async (toolSelection, prompt) => {
+    const env = await setup(
+      [
+        () => [call('read', 'read_builder_help', { topic: 'sharing' })],
+        () => [call('next', 'read_builder_help', { topic: 'exports' })],
+        () => finish('A review sheet is a read-only set of pictures.')
+      ],
+      { capabilities: { ...capabilities, toolSelection, prompt } }
+    );
+    await env.run('How do review sheets work? Can I share a site without drafts?', { mode: 'ask' });
+    const [first, sharing, exported] = env.adapter.requests;
+    expect(names(first)).toContain('read_builder_help');
+    expect(first.system).toContain('read_builder_help');
+    expect(first.system).not.toMatch(/static, read-only set|Published content only|collection-scoped visitor search/);
+    const answer = (req: CanonicalModelRequest) => {
+      const last = req.items.at(-1);
+      expect(last).toMatchObject({ kind: 'tool_result', isError: false });
+      return last?.kind === 'tool_result' ? last.content : '';
+    };
+    expect(answer(sharing)).toMatch(/static, read-only set/);
+    expect(answer(sharing)).not.toContain('Published content only');
+    expect(answer(exported)).toMatch(/Published content only/);
+    expect(answer(exported)).not.toContain('static, read-only set');
+    expect(env.session.revision).toBe(0);
+  });
 });

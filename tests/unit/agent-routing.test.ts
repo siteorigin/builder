@@ -17,8 +17,8 @@ import {
 import { PROVIDER_MODELS } from '@agent/models';
 import type { Recipient } from '@shared/turn-model';
 
-const LOCAL: Recipient = { provider: 'local', model: 'siteorigin-builder-2b', localServer: 'http://127.0.0.1:8080/v1' };
-const HOSTED: Recipient = { provider: 'siteorigin', model: 'siteorigin-qwen4-35b-a4b' };
+const LOCAL: Recipient = { provider: 'local', model: 'siteorigin-qwen3.5-2b', onDevice: 'local-2b' };
+const HOSTED: Recipient = { provider: 'siteorigin', model: 'siteorigin-qwen4-35b-a3b' };
 const FRONTIER: Recipient = { provider: 'anthropic', model: 'claude-sonnet-5-5' };
 const ALL: RouteOptions = { local: LOCAL, hosted: HOSTED, frontier: FRONTIER };
 
@@ -143,66 +143,67 @@ describe('a request that names design branches (#5178)', () => {
 });
 
 describe('offeredTiers', () => {
-  const FINE_TUNED = [{ match: /builder-2b/, profile: { prompt: 'minimal' as const } }];
   const on = (
-    local: { model: string | null; server: string | null },
+    local: 'local-0.8b' | 'local-2b' | null,
     frontier: { provider: 'openai' | 'anthropic' | null; model: unknown; key: boolean }
-  ) => offeredTiers({ on: true, local, frontier }, FINE_TUNED);
-  const here = 'http://127.0.0.1:8080/v1';
+  ) => offeredTiers({ on: true, local, frontier });
   const none = { provider: null, model: null, key: false };
 
-  it('offers a local model only when it is fine-tuned for Builder and served on this computer', () => {
-    expect(on({ model: 'builder-2b', server: here }, none).local).toEqual({ provider: 'local', model: 'builder-2b', localServer: here });
-    // A general model gets the whole prompt, so it is no tier of its own.
-    expect(on({ model: 'qwen3.5-4b', server: here }, none).local).toBeNull();
-    // A server on another machine is not this computer.
-    expect(on({ model: 'builder-2b', server: 'http://10.0.0.5:8080/v1' }, none).local).toBeNull();
-    expect(on({ model: null, server: here }, none).local).toBeNull();
-    // The shipped profiles name no fine-tuned model yet.
-    expect(offeredTiers({ on: true, local: { model: 'builder-2b', server: here }, frontier: none }).local).toBeNull();
+  it('offers only a loaded Builder model, never a chosen server or a filename', () => {
+    expect(on('local-2b', none).local).toEqual(LOCAL);
+    expect(on('local-0.8b', none).local).toEqual({ provider: 'local', model: 'siteorigin-qwen3.5-0.8b', onDevice: 'local-0.8b' });
+    for (const other of [
+      null,
+      'siteorigin-qwen3.5-2b',
+      'Qwen/Qwen3.5-0.8B',
+      'siteorigin-qwen3.5-2b.Q4_K_M.gguf',
+      { model: 'siteorigin-qwen3.5-2b', server: 'http://127.0.0.1:8080/v1' },
+      { model: 'siteorigin-qwen3.5-2b', server: 'http://10.0.0.5:8080/v1' }
+    ]) {
+      expect(on(other as never, none).local).toBeNull();
+    }
   });
 
   it('offers only the model on this computer while the computer is offline (#5178)', () => {
-    const local = { model: 'builder-2b', server: here };
+    const local = 'local-2b';
     const frontier = { provider: 'anthropic' as const, model: 'claude-sonnet-5-5', key: true };
-    expect(offeredTiers({ on: true, offline: true, local, frontier }, FINE_TUNED)).toEqual({
-      local: { provider: 'local', model: 'builder-2b', localServer: here },
+    expect(offeredTiers({ on: true, offline: true, local, frontier })).toEqual({
+      local: LOCAL,
       hosted: null,
       frontier: null,
       offline: true
     });
     // So a request combining two branches starts on it, rather than on a tier that can't be reached.
-    const offline = offeredTiers({ on: true, offline: true, local, frontier }, FINE_TUNED);
+    const offline = offeredTiers({ on: true, offline: true, local, frontier });
     expect(tiers({ reach: 'page', branches: 2 }, offline)).toMatchObject({ start: 'local', reason: 'synthesis' });
-    expect(offeredTiers({ on: true, offline: false, local, frontier }, FINE_TUNED).frontier).not.toBeNull();
+    expect(offeredTiers({ on: true, offline: false, local, frontier }).frontier).not.toBeNull();
     // With no model on this computer, nothing: never the free tier, which can't be reached either.
-    const none = offeredTiers({ on: true, offline: true, local: { model: null, server: null }, frontier }, FINE_TUNED);
+    const none = offeredTiers({ on: true, offline: true, local: null, frontier });
     expect(none).toEqual({ local: null, hosted: null, frontier: null, offline: true });
     expect(chooseRoute(facts({ reach: 'page' }), none)).toBeNull();
   });
 
   it('offers the frontier only when Settings choose one for routing and its provider has a key', () => {
-    expect(on({ model: null, server: null }, { provider: 'anthropic', model: 'claude-sonnet-5-5', key: true }).frontier).toEqual({
+    expect(on(null, { provider: 'anthropic', model: 'claude-sonnet-5-5', key: true }).frontier).toEqual({
       provider: 'anthropic',
       model: 'claude-sonnet-5-5'
     });
-    expect(on({ model: null, server: null }, { provider: 'anthropic', model: 'claude-sonnet-5-5', key: false }).frontier).toBeNull();
-    expect(on({ model: null, server: null }, { provider: null, model: 'claude-sonnet-5-5', key: true }).frontier).toBeNull();
+    expect(on(null, { provider: 'anthropic', model: 'claude-sonnet-5-5', key: false }).frontier).toBeNull();
+    expect(on(null, { provider: null, model: 'claude-sonnet-5-5', key: true }).frontier).toBeNull();
     // A model that is not text, as a hand-edited file may hold, is the provider's first.
-    expect(on({ model: null, server: null }, { provider: 'openai', model: 7, key: true }).frontier).toEqual({
+    expect(on(null, { provider: 'openai', model: 7, key: true }).frontier).toEqual({
       provider: 'openai',
       model: PROVIDER_MODELS.openai[0].id
     });
   });
 
   it('offers the free tier whenever AI is on, and nothing when it is off', () => {
-    expect(on({ model: null, server: null }, none).hosted).toMatchObject({ provider: 'siteorigin' });
-    expect(
-      offeredTiers(
-        { on: false, local: { model: 'builder-2b', server: here }, frontier: { provider: 'openai', model: 'x', key: true } },
-        FINE_TUNED
-      )
-    ).toEqual({ local: null, hosted: null, frontier: null });
+    expect(on(null, none).hosted).toMatchObject({ provider: 'siteorigin' });
+    expect(offeredTiers({ on: false, local: 'local-2b', frontier: { provider: 'openai', model: 'x', key: true } })).toEqual({
+      local: null,
+      hosted: null,
+      frontier: null
+    });
   });
 });
 

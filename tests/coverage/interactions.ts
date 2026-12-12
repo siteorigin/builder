@@ -5311,6 +5311,13 @@ export const INTERACTIONS: Interaction[] = [
         step: 'a selected element is edited; the target stays the one sent when the selection changes mid-run'
       },
       { test: 'tests/e2e/local.mjs', kind: 'e2e', step: 'a chat edit through the local model' },
+      {
+        test: 'tests/e2e/ai-compact.mjs',
+        kind: 'e2e',
+        step: 'a local model changes a heading and its color, follows up and undoes just the last edit'
+      },
+      { test: 'tests/unit/agent-compact.test.ts', kind: 'unit' },
+      { test: 'tests/unit/agent-progressive.test.ts', kind: 'unit' },
       { test: 'tests/unit/agent-orchestrator.test.ts', kind: 'unit' },
       { test: 'tests/unit/chat-target.test.ts', kind: 'unit' },
       { test: 'tests/unit/driver-assistant.test.ts', kind: 'unit' },

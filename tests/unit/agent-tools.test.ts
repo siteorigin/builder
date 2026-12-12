@@ -57,7 +57,7 @@ import { CORE_STYLE_PROPS, selectionTarget, selectionTools } from '@agent/select
 import { STYLE_PROPS } from '@shared/styles';
 import { applyContextBudget, estimateRequestTokens } from '@agent/budget';
 import { findStubPages } from '@agent/completeness';
-import { checkExample, retrieveExamples } from '@agent/examples';
+import { checkExample, examplesFor, retrieveExamples, exampleSection } from '@agent/examples';
 import { contrastRatio, derivedBrandTokens, runBrand } from '@agent/brand';
 import { TYPE_SCALE_CHOICES, TYPE_SCALE_ROLES, scaleMetrics } from '@shared/type-scale';
 import { ProjectSession } from '../../src/main/project/session';
@@ -5688,15 +5688,40 @@ describe('ai-profile examples', () => {
     }
   });
 
-  // Release gap: the release ships AI examples for two blocks (block.download, block.facts), which checkExample refuses as not page sections (#664).
-  it.fails.each(
+  it.each(
     listThemes().flatMap((t) =>
       (t.aiProfile.examples ?? []).filter((ex) => BLOCK_EXAMPLES.includes(ex.id)).map((ex) => [t.id, ex.id] as const)
     )
   )('has a valid %s example %s', (themeId, id) => {
     const state = createStarterState('business', 'Test', false);
     const ex = getTheme(themeId).aiProfile.examples!.find((e) => e.id === id)!;
-    expect(checkExample({ ...state, site: { ...state.site, themeId } }, ex)).toEqual([]);
+    const scoped = { ...state, site: { ...state.site, themeId } };
+    const example = examplesFor(scoped, ex.componentId).find((e) => e.id === ex.id)!;
+    expect(example).toBeDefined();
+    expect(checkExample(scoped, example)).toEqual([]);
+    const { section } = exampleSection(example);
+    expect(section.componentId).not.toBe(ex.componentId);
+    expect('slots' in section && section.slots).toEqual({ [example.within!.slot]: [{ componentId: ex.componentId, props: ex.props }] });
+    expect(retrieveExamples(scoped, ex.keywords.join(' '), 50).some((e) => e.id === id)).toBe(false);
+    expect(retrieveExamples(scoped, ex.keywords.join(' '), 50, false, true, true)).toContainEqual(example);
+  });
+
+  it('builds a page from the blocks in the release, enclosing them in real slots', async () => {
+    const env = await setup([
+      () => {
+        const sections = ['block.facts', 'block.download'].map((id) => exampleSection(examplesFor(env.session.state, id)[0]).section);
+        return [call('insert', 'upsert_page_with_sections', { slug: 'visit', title: 'Visit', sections })];
+      },
+      () => finish('Added opening hours and menus.')
+    ]);
+    const { result } = await env.run('Add a Visit page with blocks for opening hours and menu downloads.', null, { scope: 'site' });
+    expect(result?.status).toBe('completed');
+    const page = pageAt(env.session.state, '/visit/')!;
+    const nested = page.rootIds.flatMap((id) => Object.values((page.nodes[id] as InstanceNode).slots ?? {}).flat());
+    expect(nested.map((id) => env.session.state.components[(page.nodes[id] as InstanceNode).definitionId].componentId)).toEqual([
+      'block.facts',
+      'block.download'
+    ]);
   });
 
   it('are page sections: a block, which goes inside one, is refused as an example (#664)', () => {
@@ -5776,7 +5801,8 @@ describe('the page tool’s compact form for a fine-tuned model (#5494)', () => 
       false,
       false
     ],
-    ['a general model, native in 16K', { toolCalling: 'native', contextWindowTokens: 16_384, prompt: 'full' }, true, false],
+    ['a general model, native in 16K', { toolCalling: 'native', contextWindowTokens: 16_384, prompt: 'full' }, true, true],
+    ['a general model, native in 32K', { toolCalling: 'native', contextWindowTokens: 32_768, prompt: 'full' }, false, false],
     ['a general model, native in 64K', { toolCalling: 'native', contextWindowTokens: 65_536 }, false, false],
     ['a frontier model', { toolCalling: 'native', contextWindowTokens: 400_000, prompt: 'full' }, false, false]
   ];
@@ -6665,7 +6691,6 @@ describe('values sent back as they were read (#132)', () => {
 
   it('reads an empty rich text as empty, never splits a character, and shows one variant pick as a variant', async () => {
     const { executeTool } = await import('@agent/tools');
-    const { exampleSection } = await import('@agent/examples');
     const s = createStarterState('business', 'Test', false);
     const page = s.pages[s.site.homePageId];
     const { nodeId } = applyOperation(s, {
