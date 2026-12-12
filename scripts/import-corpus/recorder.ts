@@ -21,6 +21,7 @@ import type { RunDeps } from '../../src/main/sources/run';
 import { readSecretNames, syncSource, type SyncDeps } from '../../src/main/sources/sync';
 import type { Fetch } from '../../src/main/sources/transport';
 import type { SafeFetch } from '../../src/main/safe-fetch';
+import { sniff } from '../../src/main/safe-fetch/body';
 import { isTextType, textOf, type Scrubber } from './scrub';
 import {
   COLLECTION,
@@ -309,11 +310,15 @@ const parseJson = (text: string): { ok: true; value: unknown } | { ok: false } =
  */
 function textual(type: string, bytes: Buffer): boolean {
   if (isTextType(type)) return true;
-  if (/^image\//i.test(type)) return false;
+  // A picture by its bytes, whatever it is labelled: a reply labelled one that is text is scrubbed as text.
+  if (PICTURES.has(sniff(bytes))) return false;
   if (bytes.subarray(0, 2).equals(Buffer.from([0xff, 0xfe])) || bytes.subarray(0, 2).equals(Buffer.from([0xfe, 0xff]))) return true;
   const utf8 = bytes.toString('utf8');
   return Buffer.from(utf8, 'utf8').equals(bytes) && !utf8.includes('\u0000');
 }
+
+/** What a picture is by its first bytes. */
+const PICTURES = new Set(['jpeg', 'png', 'gif', 'webp', 'avif', 'heic']);
 
 /** An origin as an address writes it (a default port left out), as the replay compares it; as given when it is none. */
 const originOf = (o: string) => (URL.canParse(o) ? new URL(o).origin : o);
@@ -374,8 +379,9 @@ export function replySetFiles(captures: readonly RecordedCapture[], scrub: Scrub
         let bytes = h.bytes;
         const isText = textual(type, h.bytes);
         if (isText) {
-          const { text, encode } = textOf(h.bytes);
-          const json = looksJson(type, text) ? parseJson(text) : { ok: false as const };
+          const { text, utf8, encode } = textOf(h.bytes);
+          // Written back as JSON only from UTF-8, as a reader reads it: UTF-16 stays UTF-16, whatever it holds.
+          const json = utf8 && looksJson(type, text) ? parseJson(text) : { ok: false as const };
           bytes = json.ok ? Buffer.from(`${JSON.stringify(scrub.json(json.value), null, 2)}\n`, 'utf8') : encode(scrub.text(text));
         }
         const key = bytes.toString('base64');
@@ -427,9 +433,17 @@ function changesFrom(base: ProjectState, after: ProjectState) {
  * recorded did. A variant not recorded is left to be said: recorded later, or skipped with the reason the source has no
  * such shape.
  */
-export function manifestDraft(path: string, opts: SourceSettings, captures: readonly RecordedCapture[], scrub: Scrubber) {
+export function manifestDraft(
+  path: string,
+  opts: SourceSettings,
+  captures: readonly RecordedCapture[],
+  scrub: Scrubber,
+  { replayed = false }: { replayed?: boolean } = {}
+) {
   const base = captures[0];
-  const ids = (xs: string[]) => xs.map((x) => scrub.text(x)).sort();
+  // A replayed capture's IDs are already the set's own: scrubbed again, a replacement could apply twice.
+  const id = (x: string) => (replayed ? x : scrub.text(x));
+  const ids = (xs: string[]) => xs.map(id).sort();
   const changed = captures.find((c) => c.name === 'changed');
   const changedIds = changed ? changesFrom(base.state, changed.state).updated : [];
   const variants: Record<string, unknown> = {};
@@ -442,7 +456,7 @@ export function manifestDraft(path: string, opts: SourceSettings, captures: read
     if (!c.result.ok) {
       variants[v] = {
         replies: `${v}.json`,
-        expect: { refused: scrub.text(c.result.message), ...(c.result.code ? { code: c.result.code } : {}) }
+        expect: { refused: id(c.result.message), ...(c.result.code ? { code: c.result.code } : {}) }
       };
       continue;
     }
@@ -462,7 +476,7 @@ export function manifestDraft(path: string, opts: SourceSettings, captures: read
       changed: !changed
         ? '(not recorded: record changed.json with one record changed)'
         : changedIds.length === 1
-          ? scrub.text(changedIds[0])
+          ? id(changedIds[0])
           : `(changed.json changed ${changedIds.length} records: it must change one)`
     },
     variants

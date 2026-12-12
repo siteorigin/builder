@@ -180,9 +180,9 @@ describe('recording a connected source’s replies', () => {
     expect(draft.expect).toEqual({ entries: 3, changed: '6750a0c1e4b0a1b2c3d4e601' });
     const replayed = await replayProblems(dir, draft, recorded);
     expect(replayed.problems).toEqual([]);
-    expect(manifestDraft('ghost/recorded', ghostSettings(ghost.origin), replayed.replayed, scrubber({ secrets: {} })).expect).toEqual(
-      draft.expect
-    );
+    expect(
+      manifestDraft('ghost/recorded', ghostSettings(ghost.origin), replayed.replayed, scrubber({ secrets: {} }), { replayed: true }).expect
+    ).toEqual(draft.expect);
     const checker = await replayChecker(draft as CorpusReplay, dir);
     try {
       await checker.checkSyncs();
@@ -223,11 +223,12 @@ describe('recording a connected source’s replies', () => {
   });
 
   it('writes an encoded key as its placeholder plainly, an origin as an address writes it, a name only as a word, and UTF-16 as UTF-16', () => {
-    const csv = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('title,by\nRosemary’s garden,rose@realmail.test\n', 'utf16le')]);
+    const utf16 = (t: string) => Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(t, 'utf16le')]);
+    const csv = utf16('title,by\nRosemary’s garden by Primrose,rose@realmail.test\nhttps://x.example/?who=Mrs%20Rose\n');
     const heard: Heard[] = [
       {
         method: 'GET',
-        url: `http://127.0.0.1:2368/feed?key=${encodeURIComponent(KEY)}`,
+        url: `https://ghost.local/feed?key=${encodeURIComponent(KEY)}`,
         headers: {},
         status: 302,
         responseHeaders: { location: `/sheet.csv?key=${encodeURIComponent(KEY)}` },
@@ -235,26 +236,62 @@ describe('recording a connected source’s replies', () => {
       },
       {
         method: 'GET',
-        url: `http://127.0.0.1:2368/sheet.csv?key=${encodeURIComponent(KEY)}`,
+        url: `https://ghost.local/sheet.csv?key=${encodeURIComponent(KEY)}`,
         headers: {},
         status: 200,
         responseHeaders: { 'content-type': 'application/octet-stream' },
         bytes: csv
+      },
+      {
+        method: 'GET',
+        url: 'https://ghost.local/who.json',
+        headers: {},
+        status: 200,
+        responseHeaders: { 'content-type': 'application/json' },
+        bytes: utf16('{"by":"rose@realmail.test"}')
       }
     ];
     const files = replySetFiles(
       [{ name: 'baseline', heard, result: { ok: true } as never, state: {} as never }],
-      scrubber({ secrets: { 'sheet-key': KEY }, replace: [['http://127.0.0.1:2368', 'https://blog.example.com:443']], personal: ['Rose'] })
+      // The source's address named with its default port, as a request's origin never writes it.
+      scrubber({
+        secrets: { 'sheet-key': KEY },
+        replace: [['https://ghost.local:443', 'https://blog.example.com:443']],
+        personal: ['Rose']
+      })
     );
     const c = JSON.parse(files.get('baseline.json')!.toString('utf8')) as ReturnType<typeof capture>;
     // Filled in by the replay as written: an encoded placeholder never would be.
-    expect(c.exchanges[0].response.headers).toEqual({ location: 'https://blog.example.com:443/sheet.csv?key=${secret:sheet-key}' });
-    expect(c.exchanges.map((x) => x.request.origin)).toEqual(['https://blog.example.com', 'https://blog.example.com']);
+    expect(c.exchanges[0].response.headers).toEqual({ location: 'https://blog.example.com/sheet.csv?key=${secret:sheet-key}' });
+    expect(c.exchanges.map((x) => x.request.origin)).toEqual(Array(3).fill('https://blog.example.com'));
     expect(c.exchanges[1].request.query).toEqual({ key: '${secret:sheet-key}' });
     const body = files.get(c.exchanges[1].response.body!)!;
     expect(c.exchanges[1].response.body).toMatch(/\.txt$/);
     expect(body.subarray(0, 2)).toEqual(Buffer.from([0xff, 0xfe]));
-    expect(body.subarray(2).toString('utf16le')).toBe('title,by\nRosemary’s garden,person-2@example.com\n');
+    expect(body.subarray(2).toString('utf16le')).toBe(
+      'title,by\nRosemary’s garden by Primrose,person-2@example.com\nhttps://x.example/?who=Mrs%20Person 1\n'
+    );
+    // JSON a reader would not read (UTF-16) is kept as it was sent, never rewritten as UTF-8 it would.
+    const who = files.get(c.exchanges[2].response.body!)!;
+    expect(who.subarray(0, 2)).toEqual(Buffer.from([0xff, 0xfe]));
+    expect(who.subarray(2).toString('utf16le')).toBe('{"by":"person-2@example.com"}');
+  });
+
+  it('drafts a replayed set’s IDs as they replayed, never written over again', () => {
+    const state = (ids: Record<string, string>) =>
+      ({
+        collections: {
+          posts: { entries: Object.fromEntries(Object.entries(ids).map(([id, title]) => [id, { title, source: { externalId: id } }])) }
+        }
+      }) as never;
+    const captures = [
+      { name: 'baseline', heard: [], result: { ok: true } as never, state: state({ 'fixture-news-item': 'A' }) },
+      { name: 'changed', heard: [], result: { ok: true } as never, state: state({ 'fixture-news-item': 'B' }) }
+    ];
+    const scrub = scrubber({ secrets: {}, replace: [['news', 'fixture-news']] });
+    const settings = { adapter: 'feed', config: { url: 'https://news.example.com/feed' } };
+    expect(manifestDraft('feed/x', settings, captures, scrub, { replayed: true }).expect.changed).toBe('fixture-news-item');
+    expect(manifestDraft('feed/x', settings, captures, scrub).expect.changed).toBe('fixture-fixture-news-item');
   });
 
   it('writes Notion’s users and an upload a reply says expires as stand-ins, the same in every reply and request', () => {
@@ -342,6 +379,8 @@ describe('a set of replies safe to commit', () => {
     write('bodies/feed.xml', `<img src="${SIGNED('http://127.0.0.1:1')}">`);
     write('bodies/echo.json', `{"next":"${escaped(`?key=${encodeURIComponent(KEY)}`)}"}`);
     write('bodies/who.json', { author: 'someone@realmail.test' });
+    // JSON sent labelled a picture, which a reader parses all the same.
+    write('bodies/labelled.png', `{"debug":"${[...KEY].map((c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`).join('')}"}`);
     write('bodies/notion.json', {
       cover: { type: 'file', file: { url: 'https://files.example/c.png?token=opaque', expiry_time: '2026-12-12T01:00:00.000Z' } }
     });
@@ -351,7 +390,12 @@ describe('a set of replies safe to commit', () => {
           request: { method: 'GET', path: '/a.png', query: { 'X-Amz-Credential': 'AKIA/x', 'X-Amz-Signature': 'ab'.repeat(32) } },
           response: { status: 200 }
         },
-        { request: { method: 'GET', path: '/posts', query: { key: 'plain-key-value' } }, response: { status: 200 } }
+        { request: { method: 'GET', path: '/posts', query: { key: 'plain-key-value' } }, response: { status: 200 } },
+        // A redirect to the next request, a credential in its address that the recording was never told of.
+        {
+          request: { method: 'GET', path: '/feed' },
+          response: { status: 302, headers: { location: 'https://blog.example.com/feed?secret=s3cr3t-value' } }
+        }
       ]
     });
     expect(replySetProblems(dir, [KEY]).sort()).toEqual(
@@ -362,7 +406,9 @@ describe('a set of replies safe to commit', () => {
         'bodies/feed.xml holds an address that expires',
         'bodies/who.json holds the email address someone@realmail.test',
         'baseline.json’s exchange 0 asks an address that expires',
-        'baseline.json’s exchange 1 sends key as something other than a secret’s placeholder'
+        'baseline.json’s exchange 1 sends key as something other than a secret’s placeholder',
+        'bodies/labelled.png holds the key it was recorded with',
+        'baseline.json’s exchange 2 redirects with secret as something other than a secret’s placeholder'
       ].sort()
     );
   });

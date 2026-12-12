@@ -13,13 +13,13 @@
  *                                         text written as other text everywhere: the source's own address as the
  *                                         service's stand-in, a workspace's name; in the manifest draft's settings too
  *   --personal you@yours.com              a value of the recording account's own, written as a stand-in of its shape
- *   --keep-email author@planted.test      an email address that is the planted content's own, kept
  *   --captures baseline,changed,deleted   the syncs to record, the baseline first (baseline,changed when unsaid)
  *   --mapping '{...}' --removal unpublish --fields '{...}'
  *   --force                               replace a set that is already there
  */
-import { cpSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -57,7 +57,6 @@ async function main() {
       secret: { type: 'string', multiple: true, default: [] },
       replace: { type: 'string', multiple: true, default: [] },
       personal: { type: 'string', multiple: true, default: [] },
-      'keep-email': { type: 'string', multiple: true, default: [] },
       captures: { type: 'string', default: 'baseline,changed' },
       mapping: { type: 'string' },
       removal: { type: 'string' },
@@ -90,7 +89,6 @@ async function main() {
   const dest = join(ROOT, 'tests', 'import-corpus', path);
   if (existsSync(dest) && !a.force) throw new Error(`${dest} is already there: pass --force to record it again.`);
 
-  const keepEmails = a['keep-email'];
   const stage = mkdtempSync(join(ROOT, '.tmp', 'import-record-'));
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   // Input that ends while the script waits (no terminal, or Ctrl-D) ends the recording, never leaves it waiting.
@@ -115,7 +113,7 @@ async function main() {
       console.log(
         `${c.name}: ${c.heard.length} requests, ${c.result.ok ? `created ${c.result.created}, updated ${c.result.updated}` : `failed: ${c.result.message}`}`
       );
-    const scrub = scrubber({ secrets, replace: a.replace.map((s) => pair(s, '--replace')), personal: a.personal, keepEmails });
+    const scrub = scrubber({ secrets, replace: a.replace.map((s) => pair(s, '--replace')), personal: a.personal });
     for (const [file, bytes] of replySetFiles(recorded, scrub)) {
       mkdirSync(dirname(join(stage, file)), { recursive: true });
       writeFileSync(join(stage, file), bytes);
@@ -127,12 +125,12 @@ async function main() {
       ...(settings.mapping ? { mapping: scrub.json(settings.mapping) } : {})
     };
     const replay = await replayProblems(stage, replaySettings, recorded);
-    const problems = [...replySetProblems(stage, Object.values(secrets), keepEmails), ...replay.problems];
+    const problems = [...replySetProblems(stage, Object.values(secrets)), ...replay.problems];
     if (problems.length) throw new Error(`The recording is not safe to keep, so nothing was written:\n- ${problems.join('\n- ')}`);
     publish(stage, dest, a.force);
     console.log(`Wrote ${dest}. Add its entry to tests/import-corpus/manifest.json's replays, checking each variant's outcome:`);
     // What the set does as it replays: an ID made from text written over is the replay's.
-    console.log(JSON.stringify(manifestDraft(path, settings, replay.replayed, scrub), null, 2));
+    console.log(JSON.stringify(manifestDraft(path, settings, replay.replayed, scrub, { replayed: true }), null, 2));
   } finally {
     rl.close();
     rmSync(stage, { recursive: true, force: true });
@@ -141,15 +139,19 @@ async function main() {
 
 /**
  * The staged set put in place at `dest`: copied beside it first, then swapped in by renames, the set already there kept
- * until the new one is in place and put back if it could not be.
+ * until the new one is in place and put back if it could not be. Each run's own names beside it, so two runs never
+ * share one; a set an earlier run left set aside is never removed, and stops this one until it is put back or removed.
  */
 function publish(stage: string, dest: string, force: boolean) {
   if (existsSync(dest) && !force) throw new Error(`${dest} is already there: pass --force to record it again.`);
   mkdirSync(dirname(dest), { recursive: true });
-  const next = `${dest}.recording`;
-  const old = `${dest}.replaced`;
-  rmSync(next, { recursive: true, force: true });
-  rmSync(old, { recursive: true, force: true });
+  const name = basename(dest);
+  const left = readdirSync(dirname(dest)).filter((f) => f.startsWith(`${name}.replaced-`));
+  if (left.length)
+    throw new Error(`An earlier recording set ${join(dirname(dest), left[0])} aside: put it back as ${dest}, or remove it, first.`);
+  const run = `${process.pid}-${randomBytes(4).toString('hex')}`;
+  const next = `${dest}.recording-${run}`;
+  const old = `${dest}.replaced-${run}`;
   cpSync(stage, next, { recursive: true });
   const had = existsSync(dest);
   if (had) renameSync(dest, old);

@@ -63,7 +63,8 @@ const replaceAll = (text: string, pairs: readonly Pair[]) =>
       !t.includes(p.from)
         ? t
         : p.word
-          ? t.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(p.from)}(?![\\p{L}\\p{N}])`, 'gu'), () => p.to)
+          ? // An escape before it (`%20`) ends the word before it, whatever its last digit is.
+            t.replace(new RegExp(`(?:(?<=%[0-9A-Fa-f]{2})|(?<![\\p{L}\\p{N}]))${escapeRegExp(p.from)}(?![\\p{L}\\p{N}])`, 'gu'), () => p.to)
           : t.split(p.from).join(p.to),
     text
   );
@@ -101,15 +102,13 @@ export interface ScrubOptions {
   replace?: ReadonlyArray<readonly [string, string]>;
   /** The recording account's own values (an email, a user ID, a workspace's name), each written as a stand-in of its shape. */
   personal?: readonly string[];
-  /** Email addresses that are the planted content's own, kept as they are. */
-  keepEmails?: readonly string[];
 }
 
 /** What scrubs a recording: every value it must not keep, found in all of its replies first (`discover`), then written over. */
 export interface Scrubber {
   /** Take what a reply holds that is the recording account's own, or an address it says expires, before anything is written. */
   discover(body: unknown): void;
-  /** Take the email addresses a text holds as the recording account's own, unless they are stand-ins or kept. */
+  /** Take the email addresses a text holds as the recording account's own, unless they are stand-ins. */
   discoverText(text: string): void;
   /** Text with each secret its placeholder, each personal value its stand-in, each `replace` done, and no address that expires. */
   text(t: string): string;
@@ -128,13 +127,18 @@ function standIn(value: string, n: number): string {
   return `Person ${n}`;
 }
 
+/** An address that is an origin alone, as an address writes it (its default port left out); undefined when it is not one. */
+function originOnly(v: string): string | undefined {
+  if (!/^https?:\/\/[^/?#]+\/?$/i.test(v) || !URL.canParse(v)) return undefined;
+  return new URL(v).origin;
+}
+
 const isPlain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** Whether a personal value is a name, written as words: one with no shape of its own (an email, an ID, an address). */
 const isName = (v: string) => standIn(v, 0).startsWith('Person ');
 
 export function scrubber(opts: ScrubOptions): Scrubber {
-  const keep = new Set((opts.keepEmails ?? []).map((e) => e.toLowerCase()));
   const personal = new Map<string, string>();
   /** Addresses a reply says expire, each by its address without its query. */
   const expiring = new Map<string, string>();
@@ -143,20 +147,30 @@ export function scrubber(opts: ScrubOptions): Scrubber {
   const secretPairs: Pair[] = Object.entries(opts.secrets)
     .filter(([, v]) => typeof v === 'string' && v.length >= MIN_SECRET_LENGTH)
     .flatMap(([name, v]) => textForms(v).map((from) => ({ from, to: `\${secret:${name}}` })));
+  // Each replaced origin also as an address writes it (`https://x:443` as `https://x`), as a request's origin is read.
+  const replacements = (opts.replace ?? []).flatMap(([from, to]): Array<[string, string]> => {
+    const canonical = originOnly(from);
+    return canonical && canonical !== from
+      ? [
+          [from, to],
+          [canonical, originOnly(to) ?? to]
+        ]
+      : [[from, to]];
+  });
   let pairs: Pair[] = [];
   const rebuild = () => {
     const named = [...personal].filter(([v]) => isName(v));
     const rest = [...personal].filter(([v]) => !isName(v));
     pairs = [
       ...secretPairs,
-      ...formPairs([...(opts.replace ?? []), ...rest]).map(([from, to]) => ({ from, to })),
+      ...formPairs([...replacements, ...rest]).map(([from, to]) => ({ from, to })),
       // A name stands in only as a word of its own: "Rose" is not part of "Rosemary".
       ...formPairs(named).map(([from, to]) => ({ from, to, word: true }))
     ].sort((a, b) => b.from.length - a.from.length);
   };
   const addPersonal = (v: string) => {
     if (v.length < MIN_SECRET_LENGTH || personal.has(v)) return;
-    if (IS_EMAIL.test(v) && (STAND_IN_EMAIL.test(v) || keep.has(v.toLowerCase()))) return;
+    if (IS_EMAIL.test(v) && STAND_IN_EMAIL.test(v)) return;
     personal.set(v, standIn(v, personal.size + 1));
     rebuild();
   };
@@ -207,19 +221,20 @@ export function scrubber(opts: ScrubOptions): Scrubber {
  * A body's bytes as text, and how text is written back as such bytes: UTF-16 by its byte order mark (as a sheet may be
  * sent), UTF-8 when the bytes are, and otherwise Latin-1, each byte one character, which keeps every byte.
  */
-export function textOf(bytes: Buffer): { text: string; encode(t: string): Buffer } {
+export function textOf(bytes: Buffer): { text: string; utf8: boolean; encode(t: string): Buffer } {
   const le = Buffer.from([0xff, 0xfe]);
   const be = Buffer.from([0xfe, 0xff]);
   if (bytes.length % 2 === 0 && bytes.subarray(0, 2).equals(le))
-    return { text: bytes.subarray(2).toString('utf16le'), encode: (t) => Buffer.concat([le, Buffer.from(t, 'utf16le')]) };
+    return { text: bytes.subarray(2).toString('utf16le'), utf8: false, encode: (t) => Buffer.concat([le, Buffer.from(t, 'utf16le')]) };
   if (bytes.length % 2 === 0 && bytes.subarray(0, 2).equals(be))
     return {
       text: Buffer.from(bytes.subarray(2)).swap16().toString('utf16le'),
+      utf8: false,
       encode: (t) => Buffer.concat([be, Buffer.from(t, 'utf16le').swap16()])
     };
   const utf8 = bytes.toString('utf8');
-  if (Buffer.from(utf8, 'utf8').equals(bytes)) return { text: utf8, encode: (t) => Buffer.from(t, 'utf8') };
-  return { text: bytes.toString('latin1'), encode: (t) => Buffer.from(t, 'latin1') };
+  if (Buffer.from(utf8, 'utf8').equals(bytes)) return { text: utf8, utf8: true, encode: (t) => Buffer.from(t, 'utf8') };
+  return { text: bytes.toString('latin1'), utf8: false, encode: (t) => Buffer.from(t, 'latin1') };
 }
 
 /** The files of a set that are pictures, by the extension the recorder gives them: their bytes are no text. */
@@ -231,7 +246,7 @@ export const isTextType = (type: string) =>
 
 /** Names of request parameters and headers that carry a credential: in a committed set, only ever a placeholder. */
 const CREDENTIAL_NAME =
-  /^(?:key|api[-_]?key|apikey|access[-_]?token|token|auth|authorization|x-api-key|client[-_]?secret|password|private[-_]?token)$/i;
+  /^(?:key|api[-_]?key|apikey|access[-_]?(?:token|key)|token|auth|authorization|x-api-key|(?:client[-_]?)?secret|password|private[-_]?token|session(?:[-_]?id)?)$/i;
 const PLACEHOLDER = /^(?:(?:Bearer|Basic|Token) )?\$\{secret:[^}]+\}$/;
 
 /** Every file under `dir`, by its path from there. */
@@ -275,8 +290,7 @@ interface CheckedRequest {
  * address a capture asks; any email address that is no stand-in; and any credential a request sends that is not a
  * placeholder. Empty when it is.
  */
-export function replySetProblems(dir: string, secrets: readonly string[] = [], keepEmails: readonly string[] = []): string[] {
-  const kept = new Set(keepEmails.map((e) => e.toLowerCase()));
+export function replySetProblems(dir: string, secrets: readonly string[] = []): string[] {
   const problems: string[] = [];
   const values = secrets.filter((s) => s.length >= MIN_SECRET_LENGTH);
   const secretTexts = values.flatMap(textForms);
@@ -288,7 +302,8 @@ export function replySetProblems(dir: string, secrets: readonly string[] = [], k
     const utf8 = isText ? textOf(bytes).text : bytes.toString('utf8');
     let parsed: unknown;
     try {
-      parsed = isText ? (JSON.parse(utf8.replace(/^\uFEFF/, '')) as unknown) : undefined;
+      // Any file, a picture's too: a reply labelled a picture may be JSON all the same, and a reader take it as such.
+      parsed = JSON.parse((isText ? utf8 : bytes.toString('utf8')).replace(/^\uFEFF/, '')) as unknown;
     } catch {
       parsed = undefined;
     }
@@ -302,8 +317,11 @@ export function replySetProblems(dir: string, secrets: readonly string[] = [], k
     if (holdsExpiringAddress(text) || strings.some(holdsExpiringAddress) || saysExpiring(parsed))
       problems.push(`${file} holds an address that expires`);
     for (const m of new Set([...text.matchAll(EMAIL)].map((x) => x[0])))
-      if (!STAND_IN_EMAIL.test(m) && !kept.has(m.toLowerCase())) problems.push(`${file} holds the email address ${m}`);
-    const exchanges = isPlain(parsed) && Array.isArray(parsed.exchanges) ? (parsed.exchanges as Array<{ request?: CheckedRequest }>) : [];
+      if (!STAND_IN_EMAIL.test(m)) problems.push(`${file} holds the email address ${m}`);
+    const exchanges =
+      isPlain(parsed) && Array.isArray(parsed.exchanges)
+        ? (parsed.exchanges as Array<{ request?: CheckedRequest; response?: { headers?: Record<string, string> } }>)
+        : [];
     exchanges.forEach((x, i) => {
       const r = x?.request;
       if (!r || typeof r.path !== 'string') return;
@@ -319,6 +337,12 @@ export function replySetProblems(dir: string, secrets: readonly string[] = [], k
       for (const [h, v] of Object.entries(r.headers ?? {}))
         if (CREDENTIAL_NAME.test(h) && !PLACEHOLDER.test(v))
           problems.push(`${said} sends ${h} as something other than a secret’s placeholder`);
+      // A redirect's address is the next request's: its query is held to the same.
+      const location = x?.response?.headers?.location;
+      if (typeof location === 'string' && URL.canParse(location))
+        for (const [k, v] of new URL(location).searchParams)
+          if (CREDENTIAL_NAME.test(k) && !PLACEHOLDER.test(v))
+            problems.push(`${said} redirects with ${k} as something other than a secret’s placeholder`);
     });
   }
   return problems;
