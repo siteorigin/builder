@@ -88,6 +88,19 @@ export const DOMAIN_GROUPS: ReadonlySet<ToolGroup> = new Set<ToolGroup>([
   'advanced_styles'
 ]);
 
+/** The native student's Component Studio tools use the same domains as the full operation set. */
+export const DESIGN_TOOLS = {
+  components: [
+    'bind_definition_field',
+    'manage_component_prop',
+    'set_component_placement',
+    'manage_component_state',
+    'add_definition_variant'
+  ],
+  structure: ['insert_definition_node', 'remove_definition_node'],
+  advanced_styles: ['style_definition_element']
+} satisfies Partial<Record<ToolGroup, string[]>>;
+
 /** The tools each group brings. import_posts brings open_in_editor's import and source views, told apart by its schema. */
 export const GROUP_TOOLS: Record<ToolGroup, readonly string[]> = {
   open_page: ['open_page'],
@@ -144,7 +157,14 @@ export const GROUP_TOOLS: Record<ToolGroup, readonly string[]> = {
   preview: ['set_preview'],
   undo_redo: ['step_history'],
   // The managed component tool, and the one code operation a small site run writes one with in Developer mode (#4920).
-  components: ['upsert_managed_component', 'apply_operations', 'read_component', 'search_components', 'write_component_code'],
+  components: [
+    'upsert_managed_component',
+    'apply_operations',
+    'read_component',
+    'search_components',
+    'write_component_code',
+    ...DESIGN_TOOLS.components
+  ],
   component_source: ['read_source', 'apply_source_patch', 'write_component_code'],
   performance: ['audit_performance'],
   find_replace: ['search_site_content', 'replace_site_text'],
@@ -153,7 +173,7 @@ export const GROUP_TOOLS: Record<ToolGroup, readonly string[]> = {
   section_details: ['upsert_page_with_sections'],
   page_options: ['upsert_page_with_sections'],
   ask_author: ['request_clarification'],
-  structure: ['apply_operations'],
+  structure: ['apply_operations', ...DESIGN_TOOLS.structure],
   site_settings: ['apply_operations'],
   assets: ['search_assets', 'describe_image', 'apply_operations'],
   checks: [
@@ -168,7 +188,7 @@ export const GROUP_TOOLS: Record<ToolGroup, readonly string[]> = {
   ],
   selection_fields: ['update_selected_props', 'edit_selected_list', 'edit_selected_table'],
   // A small model's selection style tool with every style property and value shape, not the core ones alone (#5306).
-  advanced_styles: ['style_selected_element']
+  advanced_styles: ['style_selected_element', ...DESIGN_TOOLS.advanced_styles]
 };
 
 /** Different selections can expose different operations through the same group. The recorded menu

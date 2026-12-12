@@ -437,7 +437,8 @@ try {
   assert.equal(await canvasHas(CORAL), false);
   await eventually(async () => assert.equal((await snapshot()).state.pages[home].rootIds[0], 'n_e2eshore'));
   assert.equal((await snapshot()).state.assets.assets.a_e2eshore?.file, shore.file);
-  assert.equal(heads()[rootId], unpromoted[rootId]);
+  // writeState updates the in-memory snapshot before finishSave publishes history.json.
+  await eventually(async () => assert.equal(heads()[rootId], unpromoted[rootId]));
   assert.equal(await page().locator('.chat-title').textContent(), 'Teal first');
   assert.deepEqual((await page().evaluate(() => window.builder.ai.conversations())).organization.archived, [coastalId]);
 

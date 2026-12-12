@@ -6,7 +6,7 @@
 import { operationPolicy } from '@shared/operation-policy';
 import type { OperationType } from '@shared/ops';
 import { OP_REACH } from './scope';
-import type { ToolGroup } from './tool-groups';
+import { DESIGN_TOOLS, type ToolGroup } from './tool-groups';
 import type { RunTools } from './tools';
 import type { ToolDefinition } from './types';
 
@@ -107,16 +107,17 @@ function readGroup(name: string, run: RunTools, opts: Options): ToolGroup | null
     case 'search_components':
       return run.mode === 'ask' ? 'components' : run.mode === 'selection' ? 'checks' : null;
     case 'read_project':
-      if (opts.compactQuestion && opts.pageListComplete) return 'checks';
-      return run.mode === 'selection' ? 'checks' : null;
     case 'read_page':
-      return run.mode === 'selection' ? 'checks' : null;
+      if (name === 'read_project' && opts.compactQuestion && opts.pageListComplete) return 'checks';
+      return run.mode === 'selection' || (opts.definition && run.mode !== 'ask') ? 'checks' : null;
     case 'inspect_element':
       if (opts.compactPage) return 'checks';
       if (run.mode === 'ask') return opts.selected ? null : 'checks';
       return run.mode === 'selection' && !opts.needsElement ? 'checks' : null;
     case 'search_assets':
-      return (opts.compactPage || run.mode === 'selection' || run.mode === 'ask') && !opts.attachedImages ? 'assets' : null;
+      return (opts.compactPage || opts.definition || run.mode === 'selection' || run.mode === 'ask') && !opts.attachedImages
+        ? 'assets'
+        : null;
     case 'search_site_content':
       return run.mode === 'ask' ? 'find_replace' : null;
     case 'read_collection_entry':
@@ -124,15 +125,19 @@ function readGroup(name: string, run: RunTools, opts: Options): ToolGroup | null
     case 'read_site_authors':
       return run.mode === 'ask' || run.mode === 'page' ? 'collection_entries' : null;
     default:
+      if (run.mode === 'definition')
+        return (Object.keys(DESIGN_TOOLS) as (keyof typeof DESIGN_TOOLS)[]).find((g) => DESIGN_TOOLS[g].includes(name)) ?? null;
       return null;
   }
 }
 
 export function discloseTools(run: RunTools, opts: Options): RunTools {
-  if (run.task || !['site', 'page', 'general', 'selection', 'ask'].includes(run.mode)) return run;
+  if (run.task || !['site', 'page', 'general', 'selection', 'definition', 'ask'].includes(run.mode)) return run;
   const operations: Record<string, ToolGroup> = {};
   const tools = run.tools.filter((tool) => {
-    if (opts.selected && !opts.definition && tool.name === 'apply_source_patch') return false;
+    if (opts.definition && run.mode !== 'ask' && ['read_source', 'apply_source_patch', 'update_page_seo', 'audit_seo'].includes(tool.name))
+      return false;
+    if (opts.selected && (tool.name === 'apply_source_patch' || tool.name === 'update_page_seo')) return false;
     if (tool.name !== 'apply_operations') {
       const group = readGroup(tool.name, run, opts);
       return !group || opts.open(group);

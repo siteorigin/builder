@@ -112,6 +112,7 @@ import {
   DOMAIN_GROUPS,
   GROUP_IMPLIES,
   GROUP_TOOLS,
+  DESIGN_TOOLS,
   groupTools,
   offeredGroups,
   groupHint,
@@ -3561,7 +3562,8 @@ export class Orchestrator extends ConversationStore {
         // Several domains extend the same operation union. Compare membership, so a different group changing
         // apply_operations cannot make a group appear, and we never rebuild a full tool list per operation domain.
         if (operationGroups.has(g)) return true;
-        if (g === 'structure' || g === 'site_settings') return false;
+        if (g === 'structure') return addsTools(actual, probe, DESIGN_TOOLS.structure);
+        if (g === 'site_settings') return false;
         if (g === 'assets') return addsTools(actual, probe, ['search_assets', 'describe_image']);
         if (g === 'components' && actual.progressive)
           return addsTools(
@@ -4841,6 +4843,7 @@ export class Orchestrator extends ConversationStore {
       // Stays valid for the rest of a turn in which the user widens the scope.
       selection: () => selected,
       definitionTarget: () => startDefinition,
+      inspectionDefinition: () => (ask ? undefined : definitionTarget(authority)?.definitionId),
       selectionLimited: () => authority.kind === 'selection',
       selectionGroup: () => authority.kind === 'selection' && !!authority.others?.length,
       selectionNarrow: () => authority.kind === 'selection' && (!!authority.part || authority.owner.kind === 'component'),

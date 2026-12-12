@@ -2432,9 +2432,14 @@ export function toolsForRun(
   const lookup = base.mode === 'ask' && opts.openGroup && base.tools.some((t) => t.name === 'read_builder_help');
   const compactPage = !!opts.openGroup && opts.capabilities.toolSelection === 'compact' && (base.mode === 'page' || base.mode === 'site');
   const initial =
-    progressive(opts) || lookup || compactPage
+    progressive(opts) ||
+    lookup ||
+    compactPage ||
+    (base.mode === 'definition' && opts.capabilities.toolSelection === 'compact' && opts.openGroup && !opts.definitionTarget?.part)
       ? discloseTools(base, {
-          open: (group) => !!opts.openGroup?.(group) || (group === 'components' && !!(opts.svelteRequest || opts.componentRequest)),
+          open: (group) =>
+            !!opts.openGroup?.(group) ||
+            (base.mode !== 'definition' && group === 'components' && !!(opts.svelteRequest || opts.componentRequest)),
           selected: !!opts.selection || !!opts.group,
           part: opts.selection && opts.selectionPart !== false ? partOperations(opts.state, opts.selection) : undefined,
           definition: !!opts.definitionTarget,
@@ -2445,6 +2450,20 @@ export function toolsForRun(
           attachedImages: !!opts.attachedImages
         })
       : base;
+  // Component Studio measures the design on screen. The general set already has an unpinned inspection,
+  // while the focused tools gain a check only when requested.
+  if (
+    opts.definitionTarget &&
+    !opts.ask &&
+    !initial.task &&
+    (initial.mode !== 'source' || initial.code) &&
+    (opts.openGroup?.('checks') || initial.tools.some((t) => t.name === COMPONENT_CHECK))
+  ) {
+    initial.tools = [
+      ...initial.tools.filter((tool) => tool.name !== COMPONENT_CHECK),
+      definitionInspection(opts.definitionTarget.definitionId)
+    ];
+  }
   const chosen = withEditorTools(
     withEditorNav(initial, {
       page: !!opts.pageRequest,
@@ -3688,6 +3707,21 @@ export function themeReferenceRead(
   return { definitionId: def.id, note: 'Its contract is long: read_component without structure shows it.', structure };
 }
 
+function definitionInspection(definitionId: string): ToolDefinition {
+  const { offset, scheme } = plainTool(COMPONENT_CHECK).parameters.properties as Record<string, unknown>;
+  return {
+    name: COMPONENT_CHECK,
+    description: 'Check this component at phone and desktop widths with different variants and content. Continue at offset=next.',
+    brief: 'Check this component at phone and desktop widths. Continue at offset=next.',
+    parameters: {
+      type: 'object',
+      properties: { definitionId: { type: 'string', enum: [definitionId] }, offset, scheme },
+      required: ['definitionId'],
+      additionalProperties: false
+    }
+  };
+}
+
 /** read_component for the one design a run edits, with its structure read a part at a time. */
 function definitionRead(definitionId: string): ToolDefinition {
   const schema = z.toJSONSchema(TOOL_ARGS.read_component.omit({ componentId: true, componentIds: true, packId: true }), {
@@ -3899,6 +3933,8 @@ export interface ToolHost extends DescribeToolHost, VariationToolHost, CodeWrite
   inspectLayout(pageId: string, width: number, opts?: InspectLayoutOptions): Promise<unknown>;
   /** Show and measure a component in isolated previews, step by step (see inspect_component). */
   inspectComponent?(steps: ComponentPreviewStep[], scheme?: PaletteScheme): Promise<ComponentPreviewResult[]>;
+  /** A design edit stays on that component until the author widens its scope. */
+  inspectionDefinition?(): string | undefined;
   /**
    * Make it my own (#3478): the theme component this run rebuilds as a design of the author's own (`sourceId`), and the
    * one new component it has built so far (`made`, which upsert_managed_component sets). That tool creates only that
@@ -5707,6 +5743,9 @@ async function runTool(
     }
     case 'inspect_component': {
       const a = args as z.infer<(typeof TOOL_ARGS)['inspect_component']>;
+      const pinned = host.inspectionDefinition?.();
+      if (pinned && (a.definitionId !== pinned || a.componentId !== undefined || a.nodeId !== undefined || a.owner !== undefined))
+        return toolError('SCOPE_MISMATCH', `Inspect the open component with definitionId "${pinned}".`);
       const target = resolveInspectTarget(state, a);
       if ('error' in target) return toolError('INVALID_ARGUMENT', target.error);
       const dualPalette = hasDarkPalette(state.tokens);
