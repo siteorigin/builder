@@ -8,14 +8,17 @@ import { tmpdir } from 'node:os';
 import { dirname, extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isPagesFormWorker } from '@generator/builtin-forms';
+import { isPagesFormWorker, pagesGateRunsForms } from '@generator/builtin-forms';
 import type { ProjectState } from '@shared/types';
-import { hashSitePassword, type SitePassword } from '@shared/site-visibility';
+import { hashSitePassword, PAGE_LOCK_TEXT, type SitePassword } from '@shared/site-visibility';
 import { BASELINE_SECURITY_HEADERS } from '@generator/host-redirects';
 import { isLockHtml, lockAnswerProblem, PasswordBuildError, SESSION_COOKIE, sessionValue, UNLOCK_PATH } from '../../src/main/password-gate';
 import {
+  isPagesRouteGate,
   isWorkerGate,
   PAGES_GATE_FILE,
+  PAGES_ROUTE_GATE_NOTE,
+  pagesRouteGuard,
   protectPagesSite,
   protectWorkerSite,
   rewriteRule,
@@ -470,6 +473,185 @@ describe('the check with the site’s built-in forms past it on Cloudflare Pages
     // A GET there is the handler's to refuse, past the check; every other address is still the files'.
     expect((await worker.fetch(withCookie('/shop/api/siteorigin/forms', cookie), env)).status).toBe(405);
     expect(await (await worker.fetch(withCookie('/shop/about/', cookie), env)).text()).toBe('<p>About us</p>');
+  });
+});
+
+describe('the check a Public static website runs on Cloudflare Pages for its protected pages (#5516)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const SECRET = 'Wholesale prices';
+  /**
+   * A Public website under /shop with its pages at the root of `out`, built in `project`: Home, About, and a protected
+   * Wholesale page, whose own script, the chunk only it loads and its source map hold its words. A chunk Home's script
+   * shares with it stays open.
+   */
+  function routeSite() {
+    const project = temp();
+    const out = join(project, 'build');
+    siteFiles(out);
+    put(join(out, 'package.json'), '{"type":"module"}');
+    put(join(out, 'wholesale/index.html'), `<p>${SECRET}</p>`);
+    put(join(out, '_app/immutable/nodes/2.xyz.js'), 'import "../chunks/shared.abc.js"; export const home = "Home";');
+    put(join(out, '_app/immutable/nodes/3.abc.js'), `import "../chunks/shared.abc.js"; const p = () => import("../chunks/prices.abc.js"); export const t = "${SECRET}";`);
+    put(join(out, '_app/immutable/nodes/3.abc.js.map'), `{"sourcesContent":["${SECRET}"]}`);
+    put(join(out, '_app/immutable/chunks/prices.abc.js'), `export const rows = ["${SECRET}"];`);
+    put(join(out, '_app/immutable/chunks/shared.abc.js'), 'export const shared = 1;');
+    const nodes = join(project, '.svelte-kit/output/server/nodes');
+    const node = (n: number, dir: string, file: string) =>
+      put(
+        join(nodes, `${n}.js`),
+        `export const index = ${n};\nlet c;\nexport const component = async () => c ??= (await import('../entries/pages/${dir}_page.svelte.js')).default;\nexport const imports = ["${file}","_app/immutable/entry/start.abc.js"];\nexport const stylesheets = [];\n`
+      );
+    node(2, '', '_app/immutable/nodes/2.xyz.js');
+    node(3, 'wholesale/', '_app/immutable/nodes/3.abc.js');
+    return { project, out };
+  }
+  async function guardedSite(forms = false) {
+    const { project, out } = routeSite();
+    const guard = await pagesRouteGuard(project, out, ['/wholesale/']);
+    const { key } = await protectPagesSite(out, '/shop', { ...state(), site: { ...state().site, visibility: 'public' } } as ProjectState, await record(), forms, guard);
+    const assets = assetsOf(out, '/shop');
+    return { out, key, guard, assets, env: { ASSETS: assets, SITEORIGIN_FORM_WEBHOOK_URL: 'https://hooks.example.com/forms' }, worker: await load(join(out, PAGES_GATE_FILE)) };
+  }
+
+  it('guards the protected page’s own script, the chunk only it loads and its source map, and nothing shared', async () => {
+    const { guard } = await guardedSite();
+    expect(guard.routes).toEqual(['/wholesale/']);
+    expect([...guard.files].sort()).toEqual([
+      '_app/immutable/chunks/prices.abc.js',
+      '_app/immutable/nodes/3.abc.js',
+      '_app/immutable/nodes/3.abc.js.map'
+    ]);
+    // A protected page whose script the build doesn't show stops it, so its words are never left open.
+    const { project, out } = routeSite();
+    await expect(pagesRouteGuard(project, out, ['/missing/'])).rejects.toBeInstanceOf(PasswordBuildError);
+    rmSync(join(project, '.svelte-kit/output/server/nodes'), { recursive: true });
+    await expect(pagesRouteGuard(project, out, ['/wholesale/'])).rejects.toBeInstanceOf(PasswordBuildError);
+  });
+
+  it('is a check of its own kind, which imports nothing and holds no password, with no routes to send any address around it', async () => {
+    const { out } = await guardedSite();
+    const text = readFileSync(join(out, PAGES_GATE_FILE), 'utf8');
+    expect(text.startsWith(PAGES_ROUTE_GATE_NOTE)).toBe(true);
+    expect(isPagesRouteGate(text)).toBe(true);
+    // Never taken for the whole site's check, or for the form handler alone.
+    expect(isWorkerGate(text)).toBe(false);
+    expect(isPagesFormWorker(text)).toBe(false);
+    expect(text).not.toMatch(/^\s*import\b/m);
+    expect(text).not.toContain(PASSWORD);
+    expect(existsSync(join(out, '_routes.json'))).toBe(false);
+  });
+
+  it('sends every other address straight from the files, as they answer it, without a session', async () => {
+    const { worker, env, assets } = await guardedSite();
+    for (const path of [
+      '/shop/',
+      '/shop/about/',
+      '/shop/files/brochure.pdf',
+      '/shop/robots.txt',
+      '/shop/_app/immutable/entry/start.abc.js',
+      '/shop/_app/immutable/nodes/2.xyz.js',
+      '/shop/_app/immutable/chunks/shared.abc.js',
+      '/shop/wholesale-old/',
+      '/shop/wholesale/more/'
+    ]) {
+      const res = await worker.fetch(new Request(`${SITE}${path}`), env);
+      // Untouched: the files' own caching, and no cookie set or header of the check's.
+      expect([path, res.headers.get('cache-control'), res.headers.get('set-cookie'), res.headers.get('x-robots-tag')]).toEqual([
+        path,
+        res.status === 200 ? 'public, max-age=31536000' : null,
+        null,
+        null
+      ]);
+    }
+    expect(await (await worker.fetch(new Request(`${SITE}/shop/about/`), env)).text()).toBe('<p>About us</p>');
+    expect(assets.asked).toContain('/shop/about/');
+  });
+
+  it('asks for the password at every address the protected page is served at, before the files are read', async () => {
+    const { worker, env, assets } = await guardedSite();
+    for (const path of [
+      '/shop/wholesale/',
+      '/shop/wholesale',
+      '/shop/wholesale/index.html',
+      '/shop/wholesale/index',
+      '/shop/wholesale.html',
+      '/shop/wholesale/__data.json?x-sveltekit-invalidated=1',
+      '/shop/Wholesale/',
+      '/shop//wholesale/',
+      '/shop/wholesale//',
+      '/shop/%77holesale/',
+      '/shop/wholesale%2F',
+      '/shop/wholesale%2Findex.html',
+      '/shop\\wholesale\\',
+      '/shop/wholesale/%E0%A4%A',
+      '/shop/_app/immutable/nodes/3.abc.js',
+      '/shop/_app/immutable/nodes/3.ABC.js',
+      '/shop/_app/immutable/nodes/3.abc.js.map',
+      '/shop/_app/immutable/chunks/prices.abc.js'
+    ]) {
+      const res = await worker.fetch(new Request(`${SITE}${path}`), env);
+      expect([path, await lockAnswerProblem(res, () => res.clone().text())]).toEqual([path, null]);
+      expect(await res.text()).not.toContain(SECRET);
+    }
+    expect(assets.asked).toEqual([]);
+    // The lock page says it is the page that is private, and leads back to it.
+    const html = await (await worker.fetch(new Request(`${SITE}/shop/wholesale/?tab=1`), env)).text();
+    expect(html).toContain(PAGE_LOCK_TEXT.title);
+    expect(html).toContain('name="next" value="/shop/wholesale/?tab=1"');
+    const head = await worker.fetch(new Request(`${SITE}/shop/wholesale/`, { method: 'HEAD' }), env);
+    expect(head.status).toBe(401);
+    expect(await head.text()).toBe('');
+  });
+
+  it('refuses a wrong password, and lets the right one in with a session for the protected pages alone', async () => {
+    const { worker, env, key } = await guardedSite();
+    const wrong = await unlock(worker, env, 'not it', '/shop/wholesale/');
+    expect(wrong.status).toBe(401);
+    expect(wrong.headers.get('set-cookie')).toBeNull();
+    expect(await wrong.text()).toMatch(/data-so-lock-error(?!\s+hidden)/);
+    expect((await worker.fetch(withCookie('/shop/wholesale/', `${SESSION_COOKIE}=v1.9999999999.${'A'.repeat(43)}`), env)).status).toBe(401);
+    const right = await unlock(worker, env, PASSWORD, '/shop/wholesale/');
+    expect(right.status).toBe(303);
+    expect(right.headers.get('location')).toBe('/shop/wholesale/');
+    expect(right.headers.get('set-cookie')).toMatch(
+      new RegExp(`^${SESSION_COOKIE}=v1\\.\\d+\\.[A-Za-z0-9_-]{43}; Path=/shop; Max-Age=604800; HttpOnly; SameSite=Lax; Secure$`)
+    );
+    const cookie = cookieOf(right);
+    const page = await worker.fetch(withCookie('/shop/wholesale/', cookie), env);
+    expect(page.status).toBe(200);
+    expect(await page.text()).toBe(`<p>${SECRET}</p>`);
+    expect(page.headers.get('cache-control')).toBe('private, no-store');
+    expect(page.headers.get('x-robots-tag')).toBe('noindex');
+    expect(page.headers.get('cdn-cache-control')).toBeNull();
+    const script = await worker.fetch(withCookie('/shop/_app/immutable/nodes/3.abc.js', cookie), env);
+    expect(script.status).toBe(200);
+    expect(script.headers.get('cache-control')).toBe('private, no-cache');
+    // Its session is this build's alone: the key the export's checks mint with opens it too, another site's never.
+    expect((await worker.fetch(withCookie('/shop/wholesale/', `${SESSION_COOKIE}=${sessionValue(key, '/shop', Math.floor(Date.now() / 1000) + 60)}`), env)).status).toBe(200);
+    const other = sessionValue(Buffer.alloc(32, 1).toString('base64url'), '/shop', Math.floor(Date.now() / 1000) + 60);
+    expect((await worker.fetch(withCookie('/shop/wholesale/', `${SESSION_COOKIE}=${other}`), env)).status).toBe(401);
+    // A public page is sent as the files send it, session or not.
+    const open = await worker.fetch(withCookie('/shop/about/', cookie), env);
+    expect(open.headers.get('cache-control')).toBe('public, max-age=31536000');
+  });
+
+  it('runs the site’s forms for every visitor, the check apart', async () => {
+    const { out, worker, env } = await guardedSite(true);
+    const text = readFileSync(join(out, PAGES_GATE_FILE), 'utf8');
+    expect(isPagesRouteGate(text)).toBe(true);
+    expect(pagesGateRunsForms(text)).toBe(true);
+    const sent: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => (sent.push(String(url)), Response.json({ ok: true }))));
+    const body = new FormData();
+    body.append('form-name', JSON.stringify({ name: 'contact', checked: false, fields: [['name', 'Name', 'text', true]] }));
+    body.append('name', 'Ana');
+    const taken = await worker.fetch(
+      new Request(`${SITE}/shop/api/siteorigin/forms`, { method: 'POST', headers: { origin: SITE, accept: 'application/json' }, body }),
+      env
+    );
+    expect(taken.status).toBe(200);
+    expect(sent).toEqual(['https://hooks.example.com/forms']);
+    expect((await worker.fetch(new Request(`${SITE}/shop/wholesale/`), env)).status).toBe(401);
   });
 });
 

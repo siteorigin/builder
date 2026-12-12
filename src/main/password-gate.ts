@@ -339,13 +339,27 @@ export interface RouteGuard {
  * A protected route whose page module isn't found there stops the build, so a page's words are never left open.
  */
 export async function guardedClientFiles(out: string, mount: readonly string[], routes: readonly string[]): Promise<string[]> {
-  const dir = join(out, 'server', 'nodes');
-  const names = await fs.readdir(dir).catch(() => null);
-  if (!names) throw unexpected();
+  return pageClientFiles(join(out, 'server', 'nodes'), join(out, 'client', ...mount), routes, unexpected);
+}
+
+/**
+ * The files below `client` (the served client files at the base path) that hold the words of a page at one of
+ * `routes`, read from the server build's nodes in `nodes` (see guardedClientFiles): a Node.js server's own, or a static
+ * website's (#5516), whose build keeps them in the project's `.svelte-kit/output/server/nodes`. Throws `fail()` when a
+ * protected route's page module isn't found.
+ */
+export async function pageClientFiles(
+  nodes: string,
+  client: string,
+  routes: readonly string[],
+  fail: () => Error
+): Promise<string[]> {
+  const names = await fs.readdir(nodes).catch(() => null);
+  if (!names) throw fail();
   const byPage = new Map<string, string>();
   for (const name of names) {
     if (!/^\d+\.js$/.test(name)) continue;
-    const text = await fs.readFile(join(dir, name), 'utf8').catch(() => '');
+    const text = await fs.readFile(join(nodes, name), 'utf8').catch(() => '');
     const page = /['"]\.\.\/entries\/pages\/((?:[^'"]*\/)?)_page\.svelte\.js['"]/.exec(text);
     const imports = /export\s+const\s+imports\s*=\s*(\[[^\]]*\])/.exec(text);
     if (!page || !imports) continue;
@@ -362,15 +376,15 @@ export async function guardedClientFiles(out: string, mount: readonly string[], 
   for (const route of routes) {
     const file = byPage.get(routeDir(route));
     // Within the client folder, and there: anything else is a build the gate can't vouch for.
-    if (!file || !/^[\w.-]+(?:\/[\w.-]+)*\.m?js$/.test(file) || file.split('/').includes('..')) throw unexpected();
-    if (!(await fs.stat(join(out, 'client', ...mount, ...file.split('/'))).catch(() => null))?.isFile()) throw unexpected();
+    if (!file || !/^[\w.-]+(?:\/[\w.-]+)*\.m?js$/.test(file) || file.split('/').includes('..')) throw fail();
+    if (!(await fs.stat(join(client, ...file.split('/'))).catch(() => null))?.isFile()) throw fail();
     files.add(file);
   }
-  const owned = [...lazilyOwned(await clientScripts(join(out, 'client', ...mount)), files)];
+  const owned = [...lazilyOwned(await clientScripts(client), files)];
   // A script's source map, when the build writes them, holds the same words.
   const maps: string[] = [];
   for (const file of owned)
-    if ((await fs.stat(join(out, 'client', ...mount, ...`${file}.map`.split('/'))).catch(() => null))?.isFile()) maps.push(`${file}.map`);
+    if ((await fs.stat(join(client, ...`${file}.map`.split('/'))).catch(() => null))?.isFile()) maps.push(`${file}.map`);
   return [...owned, ...maps];
 }
 
