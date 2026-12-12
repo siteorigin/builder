@@ -367,7 +367,7 @@ export function pageParts(
 /**
  * The local files a page names in its markup beside its text: its stylesheets and its scripts, as written; and the
  * address it reads every other one from (`<base href>`), when it sets one. `inline`: how many scripts are written into
- * the page itself (#5561), never data for one (JSON).
+ * the page itself that a browser runs (#5561), never data for one (JSON).
  */
 export function pageFiles(html: string): { stylesheets: string[]; scripts: string[]; inline: number; base: string | null } {
   const stylesheets: string[] = [];
@@ -384,7 +384,12 @@ export function pageFiles(html: string): { stylesheets: string[]; scripts: strin
     else if (t.name === 'link' && (a.rel ?? '').toLowerCase().split(/\s+/).includes('stylesheet') && a.href)
       stylesheets.push(a.href.trim());
     else if (t.name === 'script' && a.src?.trim()) scripts.push(a.src.trim());
-    else if (t.name === 'script' && !/^application\/(?:ld\+)?json$/i.test(a.type?.trim() ?? '')) inline++;
+    // One a browser runs: of no type, a module, or JavaScript's (never data, a template or an import map).
+    else if (
+      t.name === 'script' &&
+      /^(?:|module|(?:text|application)\/(?:x-)?(?:java|ecma|j|live)script(?:\s*;.*)?)$/i.test(a.type?.trim() ?? '')
+    )
+      inline++;
   }
   return { stylesheets, scripts, inline, base: base ?? null };
 }

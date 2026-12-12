@@ -555,6 +555,7 @@ describe('reading the text a browser shows of malformed HTML (#5561)', () => {
     ).rejects.toThrow(EMPTY_PAGE);
     // A hidden element's own text area is text up to its end, whatever it holds.
     expect(await read('<div hidden><textarea/></div><p>Decoy</p></textarea></div><p>Article</p>')).toBe('Article');
+    expect(await read('<div hidden><textarea_shell-widget/></div><p>Article</p>')).toBe('Article');
     await expect(readWebPage('<p><button>Go</button><svg></svg><svg></svg></p>', 'https://x.example/a', {})).rejects.toThrow(
       leftOutPage('drawings and a form field or button')
     );

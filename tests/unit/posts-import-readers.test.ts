@@ -178,6 +178,18 @@ describe('the HTML reader', () => {
     // Only a drawing's own CDATA is read whole, and a drawing's own `<template>` is no template.
     expect(plain('<svg><foreignObject><div><![CDATA[> </div></foreignObject></svg><p>Article</p>')).toBe('Article');
     expect(plain('<svg><template><p>Article</p></template></svg>')).toBe('Article');
+    // A drawing inside a page's markup inside a drawing has CDATA of its own, a template there is a page's, and a page's
+    // element breaking out of the inner drawing stays in the outer one; one in a button stays the button's.
+    expect(
+      plain('<svg><foreignObject><svg><![CDATA[> </foreignObject></svg><p>Decoy</p>]]></svg></foreignObject></svg><p>Article</p>')
+    ).toBe('Article');
+    expect(plain('<div><svg><foreignObject><template></div><p>Draft</p></template></foreignObject></svg><p>Article</p></div>')).toBe(
+      'Article'
+    );
+    expect(plain('<svg><foreignObject><svg><p>in</p></svg></foreignObject></svg><p>Article</p>')).toBe('Article');
+    expect(plain('<button><svg><path></svg><p>label</p></button><p>Article</p>')).toBe('Article');
+    // A tag's name runs to a space, a slash or its end: a custom element is no text area.
+    expect(plain('<div><textarea_shell-widget>Shown</textarea_shell-widget></div>')).toBe('Shown');
     // A page's body breaking out of a drawing is nothing, as its head is.
     expect(plain('<svg><body></svg><p>Article</p>')).toBe('Article');
     // A menu ends at a field.

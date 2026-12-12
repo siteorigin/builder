@@ -688,7 +688,7 @@ function parseHtml(
       continue;
     }
     // A drawing's CDATA is its text, whatever it holds, up to its own end: never in a page's own markup inside it.
-    if (dropping && FOREIGN.has(dropping.tag) && !dropping.inner.some((t) => INTEGRATION.has(t)) && html.startsWith('<![CDATA[', i)) {
+    if (dropping && drawnAt(dropping) && html.startsWith('<![CDATA[', i)) {
       const end = html.indexOf(']]>', i + 9);
       i = end < 0 ? n : end + 3;
       continue;
@@ -700,7 +700,8 @@ function parseHtml(
     }
     const closing = html[i + 1] === '/';
     const nameAt = closing ? i + 2 : i + 1;
-    const nameMatch = /^[A-Za-z][A-Za-z0-9:-]*/.exec(html.slice(nameAt, nameAt + 64));
+    // A tag's name runs to a space, a slash or its end, as a browser reads it (`<textarea_widget>` is no text area).
+    const nameMatch = /^[A-Za-z][^\s/>]*/.exec(html.slice(nameAt, nameAt + 64));
     if (!nameMatch) {
       // A "<" that starts no tag is text.
       if (!dropping) add('<');
@@ -767,13 +768,17 @@ function parseHtml(
           endDrop();
           continue;
         }
-        // In a drawing, `</p>` and `</br>` end it as their start tags do (below).
-        // A template's content, this one's or one inside it, is kept apart from the page's: nothing in it ends it. (A
-        // drawing's own `<template>` is no template.)
-        const apart = dropping.tag === 'template' || (!FOREIGN.has(dropping.tag) && inner.includes('template'));
-        const breaks = !apart && FOREIGN.has(dropping.tag) && (tag === 'p' || tag === 'br') && !inner.some((t) => INTEGRATION.has(t));
+        const apart = templated(dropping);
+        // In a drawing, `</p>` and `</br>` break out of it as their start tags do (below).
+        if (!apart && (tag === 'p' || tag === 'br') && drawnAt(dropping)) {
+          const keep = pageDepth(dropping);
+          if (keep >= 0) {
+            inner.length = keep;
+            continue;
+          }
+        }
         // A stray end tag is nothing; one of an element around it ends it too, and is read as any other.
-        if (!breaks && (apart || indexOfOpen([tag]) < 0)) continue;
+        else if (apart || indexOfOpen([tag]) < 0) continue;
         endDrop();
       }
       if (tag === 'br') add({ tag: 'br', attrs: {}, children: [] });
@@ -784,14 +789,21 @@ function parseHtml(
       }
       continue;
     }
-    if (dropping?.hidden) {
+    // A page's own element breaks out of a drawing open in what is dropped (#5561): back to the page's markup within it,
+    // or, where there is none, out of the dropped element, which a drawing then ends.
+    let brokeOut = false;
+    if (dropping && !templated(dropping) && drawnAt(dropping) && breaksOut(tag, attrs)) {
+      const keep = pageDepth(dropping);
+      if (keep >= 0) dropping.inner.length = keep;
+      else brokeOut = true;
+    }
+    if (dropping?.hidden && !brokeOut) {
       // One in a drawing closed at once (an SVG's own `<title/>`) holds no text; a page's own element is never closed so.
-      const drawn = dropping.inner.includes('svg') || dropping.inner.includes('math');
-      if (RAW.has(tag) && !(selfClosing && drawn)) i = rawEnd(html, tag, i);
+      if (RAW.has(tag) && !(selfClosing && drawnAt(dropping))) i = rawEnd(html, tag, i);
       else if (!VOID.has(tag) && !selfClosing && dropping.inner.length < MAX_UNSEEN_DEPTH) dropping.inner.push(tag);
       continue;
     }
-    if (dropping && endsDrop(dropping, tag, attrs, indexOfOpen(['table']) > 0)) {
+    if (dropping && (brokeOut || endsDrop(dropping, tag, indexOfOpen(['table']) > 0))) {
       // A menu's own start tag only ends it, as does a page's head or body breaking out of a drawing, which a browser
       // then ignores; anything else that ends one is read as any other.
       const own = (tag === 'select' && dropping.tag === 'select') || tag === 'head' || tag === 'body';
@@ -918,18 +930,40 @@ function parseHtml(
  * page's own element outside its text, a menu at another menu, a field or (in a table) a table's part, and a button at
  * another button.
  */
-function endsDrop(dropping: { tag: string; inner: string[] }, tag: string, attrs: Record<string, string>, inTable: boolean): boolean {
-  if (FOREIGN.has(dropping.tag))
-    return (
-      !dropping.inner.some((t) => INTEGRATION.has(t)) &&
-      (BREAKOUT.has(tag) || (tag === 'font' && ['color', 'face', 'size'].some((a) => Object.hasOwn(attrs, a))))
-    );
+function endsDrop(dropping: { tag: string; inner: string[] }, tag: string, inTable: boolean): boolean {
   // Nothing in a template inside it ends it.
-  if (dropping.inner.includes('template')) return false;
+  if (templated(dropping)) return false;
   if (dropping.tag === 'select')
     return tag === 'select' || tag === 'input' || tag === 'keygen' || tag === 'textarea' || (inTable && TABLE_PARTS.has(tag));
   return dropping.tag === 'button' && tag === 'button';
 }
+
+/** Whether a page's element starting in a drawing breaks out of it, as a browser reads one (#5561). */
+const breaksOut = (tag: string, attrs: Record<string, string>) =>
+  BREAKOUT.has(tag) || (tag === 'font' && ['color', 'face', 'size'].some((a) => Object.hasOwn(attrs, a)));
+
+/**
+ * Whether what starts inside the element open at `at` in a dropped element (-1: the dropped element itself; by default
+ * the innermost) is a drawing's markup rather than a page's own: the nearest drawing, or element of one whose content
+ * is a page's (an SVG `foreignObject`), says.
+ */
+function drawnAt(dropping: { tag: string; inner: string[] }, at = dropping.inner.length - 1): boolean {
+  for (let k = at; k >= 0; k--) {
+    if (FOREIGN.has(dropping.inner[k])) return true;
+    if (INTEGRATION.has(dropping.inner[k])) return false;
+  }
+  return FOREIGN.has(dropping.tag);
+}
+
+/** How many of the elements open in a dropped element hold a page's own markup innermost, or -1 for none. */
+function pageDepth(dropping: { tag: string; inner: string[] }): number {
+  for (let keep = dropping.inner.length; keep >= 0; keep--) if (!drawnAt(dropping, keep - 1)) return keep;
+  return -1;
+}
+
+/** Whether a dropped element is, or holds open, a page's template, whose content is kept apart from the page's. */
+const templated = (dropping: { tag: string; inner: string[] }) =>
+  dropping.tag === 'template' || dropping.inner.some((t, j) => t === 'template' && !drawnAt(dropping, j - 1));
 
 /** An element of markup read by parseMarkup: its tag in lower case, its attributes and what it holds. */
 export type MarkupElement = HElement;
