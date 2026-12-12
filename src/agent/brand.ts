@@ -658,7 +658,8 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
       if (!listed.ok && 'error' in listed) return { ok: false, content: { revision: listed.revision, error: listed.error } };
       const found = listed.ok ? fontsourceFamilyNamed(listed.families, name) : undefined;
       if (found) queue(tokenId, { source: 'fontsource', id: found.id }, found.family, fontsourceCategory(found.category));
-      else issues.push({ field, message: listed.ok ? noSuchFont(state, name, listed.families) : cannotDownload(state, name, listed.message) });
+      else
+        issues.push({ field, message: listed.ok ? noSuchFont(state, name, listed.families) : cannotDownload(state, name, listed.message) });
     }
     // An imported font of no known kind that the style already uses keeps the fallback the author chose for it (#1490).
     else if (!(unknownKind && typeof current === 'string' && stackLeadsWith(current, unknownKind.family))) setToken(tokenId, font.stack);

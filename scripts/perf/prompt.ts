@@ -647,6 +647,15 @@ async function addLibraryFont(session: import('../../src/main/project/session').
     : { ok: false, message: r.error?.message };
 }
 
+/** The font library as a benchmark run reaches it: its shipped families, and never Fontsource, which it never asks (#5569). */
+const perfFontLibrary = (session: import('../../src/main/project/session').ProjectSession) => ({
+  add: (runId: string, ref: { source: 'bundled' | 'fontsource'; id: string }) =>
+    ref.source === 'bundled'
+      ? addLibraryFont(session, runId, ref.id)
+      : Promise.resolve({ ok: false, message: 'The benchmark adds only the shipped families.' }),
+  fontsource: async () => ({ ok: false as const, message: 'The benchmark never asks Fontsource.' })
+});
+
 class Failed extends Error {}
 const expect = (ok: unknown, message: string): void => {
   if (!ok) throw new Failed(message);
@@ -743,7 +752,7 @@ async function runOnce(
       inspectLayout: async () => ({ issues: [] }),
       onBusyChange: (b: boolean) => (busy = b),
       codeEnabled: async () => false,
-      fontLibrary: () => ({ add: (runId: string, id: string) => addLibraryFont(session, runId, id) })
+      fontLibrary: () => perfFontLibrary(session)
     } as ConstructorParameters<typeof Orchestrator>[0]);
     /** Where each request's model turns end in `sent`. */
     const ends: number[] = [];
@@ -929,7 +938,7 @@ async function runFirstTurn(
       inspectLayout: async () => ({ issues: [] }),
       onBusyChange: (b: boolean) => (busy = b),
       codeEnabled: async () => false,
-      fontLibrary: () => ({ add: (runId: string, id: string) => addLibraryFont(session, runId, id) })
+      fontLibrary: () => perfFontLibrary(session)
     } as ConstructorParameters<typeof Orchestrator>[0]);
     try {
       const started = await orch.send(request.text, request.context(session.state));

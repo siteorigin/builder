@@ -3780,9 +3780,7 @@ export interface ToolHost extends DescribeToolHost, VariationToolHost, CodeWrite
    * would, before anything is asked of Fontsource. Present only beside addLibraryFont.
    */
   fontsourceFamilies?(): Promise<
-    | { ok: true; families: FontsourceListing[] }
-    | { ok: false; message: string }
-    | { ok: false; revision: number; error: ToolError }
+    { ok: true; families: FontsourceListing[] } | { ok: false; message: string } | { ok: false; revision: number; error: ToolError }
   >;
   /**
    * Import the picture at a web address into the library (#3272) as one of the run's own changes, once the author allows

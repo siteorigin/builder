@@ -53,7 +53,7 @@ vi.mock('electron', async () => {
   };
 });
 
-const { FONT_LIBRARY, LIBRARY_SAMPLE, SCRIPT_SAMPLES } = await import('@catalogue/font-library');
+const { closeFamilyNames, FONT_LIBRARY, fontsourceFamilyNamed, LIBRARY_SAMPLE, SCRIPT_SAMPLES } = await import('@catalogue/font-library');
 const lib = await import('../../src/main/font-library');
 const { fontInfo } = await import('../../src/main/project/media');
 const { sha } = await import('../../src/main/project/fsutil');
@@ -90,6 +90,47 @@ afterEach(async () => {
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
 });
 afterAll(() => stopMediaWorker());
+
+describe('finding a Fontsource family by the name the assistant gives (#5569)', () => {
+  const listed = (family: string) => ({
+    id: family.toLowerCase().replace(/ /g, '-'),
+    family,
+    category: 'sans-serif',
+    subsets: [],
+    italic: false,
+    weights: [],
+    variable: true
+  });
+  const families = [
+    'Montserrat',
+    'Montserrat Alternates',
+    'Montserrat Subrayada',
+    'Lato',
+    'Playfair Display',
+    'Playfair Display SC',
+    'Open Sans'
+  ].map(listed);
+
+  it('matches a name whatever its case, the quotes around it or its runs of spaces, and nothing else', () => {
+    for (const name of ['Montserrat', 'montserrat', "  'MONTSERRAT' ", '"Montserrat"'])
+      expect(fontsourceFamilyNamed(families, name)?.id).toBe('montserrat');
+    expect(fontsourceFamilyNamed(families, 'Open   Sans')?.id).toBe('open-sans');
+    expect(fontsourceFamilyNamed(families, 'Montserat')).toBeUndefined();
+    expect(fontsourceFamilyNamed(families, 'Montserrat Alt')).toBeUndefined();
+    expect(fontsourceFamilyNamed(families, "''")).toBeUndefined();
+  });
+
+  it('offers the names a few letters off first, then those holding the whole name, and never the name itself', () => {
+    const names = families.map((f) => f.family);
+    expect(closeFamilyNames(names, 'Montserat')).toEqual(['Montserrat']);
+    expect(closeFamilyNames(names, 'Latto')).toEqual(['Lato']);
+    expect(closeFamilyNames(names, 'Playfair')).toEqual(['Playfair Display', 'Playfair Display SC']);
+    expect(closeFamilyNames(names, 'playfair display')).toEqual(['Playfair Display SC']);
+    // The shorter name, holding less beside it, is the closer.
+    expect(closeFamilyNames(names, 'Montserrat', 2)).toEqual(['Montserrat Subrayada', 'Montserrat Alternates']);
+    expect(closeFamilyNames(names, 'Helvetica Now')).toEqual([]);
+  });
+});
 
 describe('the families the app ships', () => {
   it('are exactly the catalogue, each file as library.json records it, with its licence', () => {
@@ -1150,10 +1191,16 @@ describe('adding a family from the font library to a project', () => {
       ok: false,
       message: expect.stringMatching(/AI is making changes/)
     });
-    expect(await fonts.add('run_other', 'jetbrains-mono', live())).toMatchObject({ ok: false, message: 'Canceled' });
-    expect(await fonts.add('run_fonts', 'jetbrains-mono', AbortSignal.abort())).toMatchObject({ ok: false, message: 'Canceled' });
+    expect(await fonts.add('run_other', { source: 'bundled', id: 'jetbrains-mono' }, live())).toMatchObject({
+      ok: false,
+      message: 'Canceled'
+    });
+    expect(await fonts.add('run_fonts', { source: 'bundled', id: 'jetbrains-mono' }, AbortSignal.abort())).toMatchObject({
+      ok: false,
+      message: 'Canceled'
+    });
     expect(s.revision).toBe(before);
-    const r = await fonts.add('run_fonts', 'jetbrains-mono', live());
+    const r = await fonts.add('run_fonts', { source: 'bundled', id: 'jetbrains-mono' }, live());
     expect(r).toMatchObject({
       ok: true,
       family: 'JetBrains Mono',
@@ -1170,9 +1217,100 @@ describe('adding a family from the font library to a project', () => {
     expect(s.revision).toBe(before + 1);
     expect(s.historyInfo().entries).toHaveLength(entries);
     // Chosen again, it is the same family, with nothing new.
-    expect(await fonts.add('run_fonts', 'jetbrains-mono', live())).toMatchObject({ ok: true, family: 'JetBrains Mono', ops: [] });
+    expect(await fonts.add('run_fonts', { source: 'bundled', id: 'jetbrains-mono' }, live())).toMatchObject({
+      ok: true,
+      family: 'JetBrains Mono',
+      ops: []
+    });
     expect(s.revision).toBe(before + 1);
     running = null;
+  });
+
+  /** Fontsource's list with Test Mono on it, as its catalogue serves it. */
+  const listingWithTestMono = JSON.stringify([
+    {
+      id: 'test-mono',
+      family: 'Test Mono',
+      subsets: ['latin'],
+      weights: [100, 800],
+      styles: ['normal'],
+      variable: true,
+      category: 'monospace',
+      license: 'OFL-1.1',
+      type: 'google'
+    }
+  ]);
+
+  it('lands a Fontsource family an AI run chose, by the ID Fontsource lists it under, and asks nothing for one it does not list (#5569)', async () => {
+    const { c } = await openProject();
+    const s = c.session!;
+    const fonts = c.agentFontLibrary()!;
+    let running: string | null = 'run_fonts';
+    c.aiRunId = () => running;
+    c.aiBusy = () => running !== null;
+    expect(await s.beginRun('run_fonts')).toBeNull();
+    const web = testMono({ 'https://api.fontsource.org/v1/fonts': listingWithTestMono });
+    network.fetch = web.fetcher;
+    const live = () => new AbortController().signal;
+    expect(await fonts.fontsource(live())).toMatchObject({ ok: true, families: [expect.objectContaining({ id: 'test-mono' })] });
+    // An ID Fontsource doesn't list is never asked of its packages.
+    expect(await fonts.add('run_fonts', { source: 'fontsource', id: 'not-listed' }, live())).toEqual({
+      ok: false,
+      message: 'That font is not on Fontsource.'
+    });
+    expect(web.asked.map((a) => a.url)).toEqual(['https://api.fontsource.org/v1/fonts']);
+    const before = s.revision;
+    const r = await fonts.add('run_fonts', { source: 'fontsource', id: 'test-mono' }, live());
+    expect(r).toMatchObject({ ok: true, family: 'Test Mono', stack: "'Test Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace" });
+    expect(r.ops!.filter((o) => o.type === 'asset.add')).toHaveLength(web.faces.length);
+    for (const a of Object.values(s.state.assets.assets).filter((x) => x.font?.family === 'Test Mono'))
+      expect(a.fontSource).toMatchObject({ package: '@fontsource-variable/test-mono@1.2.3', license: 'OFL-1.1' });
+    // One of the run's own changes, with no History step of its own.
+    expect(s.revision).toBe(before + 1);
+    running = null;
+  });
+
+  it('says why Fontsource’s list could not be had, and asks again once it can be (#5569)', async () => {
+    const { c } = await openProject();
+    const fonts = c.agentFontLibrary()!;
+    network.fetch = fakeFontsource({ 'https://api.fontsource.org/v1/fonts': 503 }).fetcher;
+    expect(await fonts.fontsource(new AbortController().signal)).toEqual({
+      ok: false,
+      message: 'Fontsource could not send fonts (error 503). Try again later.'
+    });
+    network.fetch = fakeFontsource({ 'https://api.fontsource.org/v1/fonts': listingWithTestMono }).fetcher;
+    expect(await fonts.fontsource(new AbortController().signal)).toMatchObject({ ok: true });
+  });
+
+  it('stops a Fontsource download when the run is stopped, and adds nothing (#5569)', async () => {
+    const { c } = await openProject();
+    const s = c.session!;
+    const fonts = c.agentFontLibrary()!;
+    c.aiRunId = () => 'run_fonts';
+    c.aiBusy = () => true;
+    expect(await s.beginRun('run_fonts')).toBeNull();
+    const web = testMono({ 'https://api.fontsource.org/v1/fonts': listingWithTestMono });
+    /** The font files' requests, held until they are stopped. */
+    const held: AbortSignal[] = [];
+    let downloading!: () => void;
+    const started = new Promise<void>((resolve) => (downloading = resolve));
+    network.fetch = async (url, init) => {
+      if (!url.endsWith('.woff2')) return web.fetcher(url, init);
+      held.push(init!.signal!);
+      downloading();
+      await new Promise<void>((resolve) => init!.signal!.addEventListener('abort', () => resolve(), { once: true }));
+      return { ok: false, code: 'cancelled', message: 'Stopped.', host: new URL(url).hostname, redirected: false } as SafeFetchFailure;
+    };
+    const stop = new AbortController();
+    const before = s.revision;
+    const adding = fonts.add('run_fonts', { source: 'fontsource', id: 'test-mono' }, stop.signal);
+    await started;
+    stop.abort();
+    expect(await adding).toEqual({ ok: false, message: 'Canceled' });
+    expect(held.length).toBeGreaterThan(0);
+    expect(held.every((signal) => signal.aborted)).toBe(true);
+    expect(s.revision).toBe(before);
+    expect(Object.values(s.state.assets.assets).some((a) => a.font?.family === 'Test Mono')).toBe(false);
   });
 
   it('refuses a family the library does not ship', async () => {

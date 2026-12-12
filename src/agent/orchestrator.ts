@@ -4517,7 +4517,14 @@ export class Orchestrator extends ConversationStore {
       const r = await fontLibrary!.add(runId, ref, signal);
       if (signal.aborted) return refused('CANCELLED', 'Canceled', false);
       if (!r.ok || !r.family || !r.stack) return refused('CONFLICT', r.message ?? 'The font could not be added.', false);
-      return { ok: true, family: r.family, stack: r.stack, ops: r.ops ?? [], revision: readRevision(), ...(r.note ? { note: r.note } : {}) };
+      return {
+        ok: true,
+        family: r.family,
+        stack: r.stack,
+        ops: r.ops ?? [],
+        revision: readRevision(),
+        ...(r.note ? { note: r.note } : {})
+      };
     };
     /** Fontsource's families (#5569), to find one the model names: asked of Fontsource once a session, until the run stops. */
     const fontsourceFamilies = async (): ReturnType<NonNullable<ToolHost['fontsourceFamilies']>> => {
