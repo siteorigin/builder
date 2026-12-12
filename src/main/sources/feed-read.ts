@@ -590,9 +590,6 @@ export const MAX_FEED_TEXT = 32 * 1024 * 1024;
 const htmlBase = (n: Node | undefined, feedUrl: string, link: string | undefined, fallback: string) =>
   n && (n.declared || n.base !== feedUrl) ? n.base : (link ?? fallback);
 
-/** A title as plain text, when anything is left of it once read as HTML: an entry's title is read so. */
-const titled = (t: string) => (htmlAsText(t) ? t : '');
-
 function rssItem(item: Node, rdf: boolean, feedUrl: string, budget: { left: number }): Item {
   const base = item.base;
   const guidNode = kid(item, RSS_NS, 'guid');
@@ -625,11 +622,9 @@ function rssItem(item: Node, rdf: boolean, feedUrl: string, budget: { left: numb
   const itunesImage = kids(item, [ITUNES], 'image')
     .map((n) => webUrl(n.attrs.href, n.base))
     .find(Boolean);
-  const title = titled(
-    decodeEntities(kidText(item, RSS_NS, 'title').slice(0, 2000))
-      .replace(/\s+/g, ' ')
-      .trim()
-  );
+  const title = decodeEntities(kidText(item, RSS_NS, 'title').slice(0, 2000))
+    .replace(/\s+/g, ' ')
+    .trim();
   return {
     ...(guid ? { guid } : {}),
     title,
@@ -678,7 +673,7 @@ function atomItem(entry: Node, feedAuthor: string | undefined, budget: { left: n
   const summary = atomText(summaryNode) || (contentNode && !summaryNode ? htmlAsText(html ?? '') : '');
   return {
     ...(guid ? { guid } : {}),
-    title: titled(atomText(kid(entry, ATOM_NS, 'title')).slice(0, 2000)),
+    title: atomText(kid(entry, ATOM_NS, 'title')).slice(0, 2000),
     ...(link ? { link } : {}),
     ...(published ? { published } : {}),
     ...(updated ? { updated } : {}),
@@ -820,7 +815,9 @@ export function readFeed(text: string, url: string, opts: { maxItems?: number; s
   for (const n of nodes) {
     if (records.length >= max) break;
     const r = read(n);
-    const t = r.title ? r : { ...r, title: r.summary ? r.summary.slice(0, 80) : (r.link ?? r.published ?? 'Untitled') };
+    // A title is plain text, kept whatever it holds; an item with none is titled by its summary's text, else its link or
+    // date, so no item is ever untitled (#5563).
+    const t = r.title ? r : { ...r, title: r.summary?.trim() ? r.summary.trim().slice(0, 80) : (r.link ?? r.published ?? 'Untitled') };
     // Known by the whole GUID or link, never a cut of it; and with neither, by what an edit to its text keeps.
     const given = r.guid || r.link;
     let id = given ? (given.length > MAX_ID ? hashed(given) : given) : madeId(r);

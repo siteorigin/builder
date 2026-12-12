@@ -247,10 +247,7 @@
       "reader": "feed",
       "expect": {
         "cases": 1768,
-        "refused": 49
-      },
-      "known": {
-        "refusals": 5563
+        "refused": 48
       }
     }
   ]

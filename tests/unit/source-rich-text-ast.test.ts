@@ -272,6 +272,22 @@ describe('what the CMSs send', () => {
       yoast: { title: 'Beans | Site', robots: { index: 'noindex' } }
     });
   });
+
+  it('reads a WordPress post’s rendered title and excerpt as text once, and Yoast’s with its references read (#5563)', () => {
+    const view = wordpressView({
+      id: 1,
+      title: { rendered: 'Use &lt;br /&gt; for <em>breaks</em> &#8211; now' },
+      excerpt: { rendered: '<p>Why x &lt;y&gt; matters</p>' },
+      yoast_head_json: { title: 'Beans &#8211; Site', description: 'Use &lt;y&gt; &amp; more', og_title: 'Beans &#8211; Site' }
+    });
+    expect(view).toMatchObject({
+      title: 'Use <br /> for breaks – now',
+      excerpt: 'Why x <y> matters',
+      yoast: { title: 'Beans – Site', description: 'Use <y> & more', og_title: 'Beans &#8211; Site' }
+    });
+    // A title given flat is plain text already.
+    expect(wordpressView({ id: 1, title: 'Why x <y> matters' }).title).toBe('Why x <y> matters');
+  });
 });
 
 describe('a connected source’s HTML with a picture in a table (#5300)', () => {

@@ -344,12 +344,25 @@ describe('a hostile feed (#4557 review)', () => {
 
   it('falls back to the summary for content that is no text, and to another title for one that is none', () => {
     const [r] = readFeed(
-      `<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>x</id><title type="text">&lt;b&gt;</title>
+      `<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>x</id><title type="html">&lt;b&gt;&lt;/b&gt;</title>
         <content type="image/png">iVBORw0KGgo=</content><summary>Readable</summary></entry></feed>`,
       FEED
     ).records;
     expect(r.content).toBe('<p>Readable</p>');
     expect(r.title).toBe('Readable');
+    // A text title is plain text, however much of it looks like a tag (#5563).
+    const [plain] = readFeed(
+      `<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>x</id><title type="text">&lt;b&gt;</title><summary>Readable</summary></entry></feed>`,
+      FEED
+    ).records;
+    expect(plain.title).toBe('<b>');
+    // A summary with no text in it titles nothing: the item's date does, with no link.
+    const [dated] = readFeed(
+      `<rss><channel><item><guid isPermaLink="false">g</guid><pubDate>Mon, 01 Jun 2026 00:00:00 GMT</pubDate><description><![CDATA[<br /><p> </p>]]></description></item></channel></rss>`,
+      FEED
+    ).records;
+    expect(dated.title).toBe(dated.published);
+    expect(dated.title).toBeTruthy();
   });
 
   it('knows items with no GUID or link by their title and date, two alike as two, and a long GUID by its hash', () => {

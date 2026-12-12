@@ -304,7 +304,7 @@ describe('an entry’s search settings', () => {
         title: 'A',
         yoast: {
           title: '  Planting   beans ',
-          description: '<p>All about <b>beans</b></p>',
+          description: 'All about beans',
           canonical: 'https://old.example/beans',
           robots: { index: 'noindex' }
         }
@@ -320,6 +320,18 @@ describe('an entry’s search settings', () => {
     // Listed: the same as saying nothing.
     expect(map({ id: 1, title: 'A', hide: false }, { noindex: 'hide' }).seo).toBeUndefined();
     expect(map({ id: 1, title: 'A', hide: 'index' }, { noindex: 'hide' }).seo).toBeUndefined();
+    // Each is plain text as the record holds it (#5563): what looks like a tag or a character reference is kept.
+    const plain = map(
+      { id: 1, title: 'Why x <y> matters', ex: 'AT&amp;T <b>', st: '<br />', d: 'Use <p> for paragraphs' },
+      { excerpt: 'ex', seoTitle: 'st', description: 'd' }
+    );
+    expect(plain).toMatchObject({
+      title: 'Why x <y> matters',
+      excerpt: 'AT&amp;T <b>',
+      seo: { title: '<br />', description: 'Use <p> for paragraphs' }
+    });
+    // A title that is only a tag is still a title, never none.
+    expect(map({ id: 1, title: '<y>' }, {}).title).toBe('<y>');
     // Too long a title is cut at a word to what an entry holds, as an excerpt is.
     expect(map({ id: 1, title: 'A', t: 'word '.repeat(60) }, { seoTitle: 't' }).seo!.title).toBe(`${'word '.repeat(23).trim()}…`);
   });

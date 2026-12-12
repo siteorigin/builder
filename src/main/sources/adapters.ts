@@ -15,6 +15,8 @@ import { sanityAssetUrl } from '@shared/sanity-assets';
 import { storyblokOrigin } from '@shared/sources';
 import { csv } from './csv';
 import { feed } from './feed';
+import { htmlAsText } from './feed-read';
+import { decodeEntities } from '@shared/html-entities';
 import { notion, pause } from './notion';
 import { airtable } from './airtable';
 
@@ -791,6 +793,15 @@ export function wordpressView(p: unknown): Record<string, unknown> {
     const v = readPath(o, `${k}.rendered`);
     return typeof v === 'string' ? v : typeof o[k] === 'string' ? (o[k] as string) : undefined;
   };
+  // A rendered title or excerpt is HTML, read as text here once (#5563): a mapping reads every source's as plain text.
+  // One given flat, with no `rendered`, is plain text already.
+  const renderedText = (k: string) => {
+    const v = readPath(o, `${k}.rendered`);
+    return typeof v === 'string' ? htmlAsText(v) : typeof o[k] === 'string' ? (o[k] as string) : undefined;
+  };
+  // Yoast's title and description come with their character references written out (`Beans &#8211; Site`).
+  const yoast = o.yoast_head_json && typeof o.yoast_head_json === 'object' ? (o.yoast_head_json as Record<string, unknown>) : undefined;
+  const decoded = (k: string) => (typeof yoast?.[k] === 'string' ? { [k]: decodeEntities(yoast[k] as string) } : {});
   const media = readPath(o, '_embedded.wp:featuredmedia.0');
   const author = readPath(o, '_embedded.author.0.name');
   const terms = (readPath(o, '_embedded.wp:term') as unknown[] | undefined)?.flat() ?? [];
@@ -809,9 +820,8 @@ export function wordpressView(p: unknown): Record<string, unknown> {
     ...(o.date_gmt !== undefined ? { date_gmt: o.date_gmt } : {}),
     ...(o.modified_gmt !== undefined ? { modified_gmt: o.modified_gmt } : {}),
     draft: o.status !== undefined && o.status !== 'publish',
-    // As WordPress renders them: an entry's title and excerpt are read as text once, as any source's are (mapping.ts).
-    title: rendered('title') ?? '',
-    excerpt: rendered('excerpt') ?? '',
+    title: renderedText('title') ?? '',
+    excerpt: renderedText('excerpt') ?? '',
     content: rendered('content') ?? '',
     ...(typeof author === 'string' ? { author } : {}),
     ...(media && typeof readPath(media, 'source_url') === 'string'
@@ -824,7 +834,7 @@ export function wordpressView(p: unknown): Record<string, unknown> {
     terms: Object.fromEntries(
       [...new Set(terms.map((t) => readPath(t, 'taxonomy')).filter((t): t is string => typeof t === 'string'))].map((t) => [t, named(t)])
     ),
-    ...(o.yoast_head_json && typeof o.yoast_head_json === 'object' ? { yoast: o.yoast_head_json } : {}),
+    ...(yoast ? { yoast: { ...yoast, ...decoded('title'), ...decoded('description') } } : {}),
     ...(o.acf && typeof o.acf === 'object' ? { acf: o.acf } : {}),
     ...(o.meta && typeof o.meta === 'object' ? { meta: o.meta } : {})
   };

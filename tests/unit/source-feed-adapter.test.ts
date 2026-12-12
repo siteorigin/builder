@@ -182,4 +182,23 @@ describe('a blog or news feed as a source (#4557)', () => {
     const g = await run(request(FEED, { config: { url: FEED, maxItems: 10, slugFrom: 'guid' }, mode: 'sync' }), web.fetch);
     expect(g.ok && g.records.map((x) => x.slug)).toEqual(Array.from({ length: 10 }, (_, i) => `tag-x-2026-${i}`));
   });
+  it('keeps a title’s text written as a tag, and titles an untitled item whose description is only a tag (#5563)', async () => {
+    const atom = `<feed xmlns="http://www.w3.org/2005/Atom"><title>Blog</title><id>urn:blog</id><updated>2026-04-01T00:00:00Z</updated>
+<entry><id>urn:1</id><updated>2026-04-01T00:00:00Z</updated><link href="https://blog.example.com/a"/>
+<title type="text">Use &lt;br /&gt; for breaks</title></entry>
+<entry><id>urn:2</id><updated>2026-04-01T00:00:00Z</updated><link href="https://blog.example.com/b"/>
+<title type="html">Use &lt;b&gt;bold&lt;/b&gt; &amp;lt;b&amp;gt; for bold</title></entry></feed>`;
+    const rss = `<rss version="2.0"><channel><title>Blog</title>
+<item><title>Why x &lt;y&gt; matters</title><guid>g1</guid></item>
+<item><link>http://www.example.com/</link><description><![CDATA[<code>&lt;br /></code>]]></description></item>
+<item><guid>g3</guid><link>https://blog.example.com/c</link><description><![CDATA[<p> </p>]]></description></item>
+</channel></rss>`;
+    const web = await cannedWeb({ [FEED]: () => reply(atom, 'application/atom+xml'), [SITE]: () => reply(rss) });
+    const a = await run(request(FEED, { mode: 'sync' }), web.fetch);
+    expect(failure(a)).toBeNull();
+    expect(a.ok && a.records.map((x) => x.title)).toEqual(['Use <br /> for breaks', 'Use bold <b> for bold']);
+    const r = await run(request(SITE, { mode: 'sync' }), web.fetch);
+    expect(failure(r)).toBeNull();
+    expect(r.ok && r.records.map((x) => x.title)).toEqual(['Why x <y> matters', '<br />', 'https://blog.example.com/c']);
+  });
 });
