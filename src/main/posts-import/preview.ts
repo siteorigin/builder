@@ -1,7 +1,6 @@
 /** A posts import's plan as the author reviews it (see PostImportPreview). */
 import type { PostImportDownloads, PostImportPreview } from '@shared/api';
-import { extname } from 'node:path';
-import { isConvertedPicture, TIFF_EXTENSIONS } from '@shared/picture-formats';
+import { isConvertedPicture } from '@shared/picture-formats';
 import { isImageBlock } from '@shared/richtext';
 import { bringsSeo, selectPlan, type PostImportPlan } from './plan';
 import { pictureFile } from './source';
@@ -9,18 +8,11 @@ import { pictureFile } from './source';
 /** The same file shown under two references (`photo.jpg`, `./photo.jpg`) is one picture. */
 const pictures = (plan: PostImportPlan) => new Set(plan.media.filter((m) => !m.file).map(pictureFile)).size;
 /**
- * Of those, the TIFF images, and the HEIC photos where this computer has a converter (`heic`), going by their names:
- * each comes in as the web-sized copy the library makes of it (#5603). Without a converter a HEIC photo is refused
- * when it is imported, saying why; one that really holds a JPEG or an AVIF still comes in as that picture.
+ * Of those, the HEIC photos and TIFF images, going by their names: each comes in as the web-sized copy the library
+ * makes of it (#5603). Where this computer has no converter for HEIC photos the review has left them out (leaveOutHeic).
  */
-const converted = (plan: PostImportPlan, heic: boolean) =>
-  new Set(
-    plan.media.flatMap((m) =>
-      !m.file && m.path && isConvertedPicture(m.path) && (heic || TIFF_EXTENSIONS.includes(extname(m.path).slice(1).toLowerCase()))
-        ? [pictureFile(m)]
-        : []
-    )
-  ).size;
+const converted = (plan: PostImportPlan) =>
+  new Set(plan.media.flatMap((m) => (!m.file && m.path && isConvertedPicture(m.path) ? [pictureFile(m)] : []))).size;
 /** The files the posts and pages link to that the import brings (#3876), each once. */
 const files = (plan: PostImportPlan) => new Set(plan.media.flatMap((m) => (m.file && m.path ? [pictureFile(m)] : []))).size;
 /** How many pictures `rows` are of: one that several places show is one picture. */
@@ -111,10 +103,9 @@ function pageAddresses(plan: PostImportPlan): PostImportPreview['pageAddresses']
 
 /**
  * The review of `plan`: every post, those already in the project marked, and the rest as importing with them skipped
- * (the default) brings it. With posts already here, `update` says what updating them instead brings. `heic`: whether
- * this computer has a converter for HEIC photos (Assets' photoDecoder).
+ * (the default) brings it. With posts already here, `update` says what updating them instead brings.
  */
-export function postImportPreview(id: string, plan: PostImportPlan, heic = true): PostImportPreview {
+export function postImportPreview(id: string, plan: PostImportPlan): PostImportPreview {
   const labels = (tax: 'categories' | 'tags', ids: string[] | undefined) => (ids ?? []).map((t) => plan.termLabels[tax][t] ?? t);
   const existing = plan.posts.filter((p) => p.existing).length;
   const skip = selectPlan(plan, 'skip');
@@ -201,7 +192,7 @@ export function postImportPreview(id: string, plan: PostImportPlan, heic = true)
     pageAddresses: pageAddresses(plan),
     existing,
     pictures: pictures(skip),
-    ...(converted(skip, heic) ? { converted: converted(skip, heic) } : {}),
+    ...(converted(skip) ? { converted: converted(skip) } : {}),
     ...(files(skip) ? { files: files(skip) } : {}),
     ...missing(skip),
     ...(downloads(skip) ? { downloads: downloads(skip) } : {}),
@@ -239,7 +230,7 @@ export function postImportPreview(id: string, plan: PostImportPlan, heic = true)
             pages: update.pages.filter((p) => p.existing).length,
             addresses: updatedAddresses(update.posts.filter((p) => p.existing)),
             pictures: pictures(update),
-            ...(converted(update, heic) ? { converted: converted(update, heic) } : {}),
+            ...(converted(update) ? { converted: converted(update) } : {}),
             ...(files(update) ? { files: files(update) } : {}),
             ...missing(update),
             ...(downloads(update) ? { downloads: downloads(update) } : {}),

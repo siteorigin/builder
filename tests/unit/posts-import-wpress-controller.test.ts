@@ -223,6 +223,21 @@ describe('importing an All-in-One WP Migration backup (#3703)', { timeout: 60_00
     expect(Object.values(c.snapshot()!.state.assets.assets)).toHaveLength(2);
   });
 
+  it('finds a phone’s HEIC photo in the backup and says it comes in as a converted copy (#5603)', async () => {
+    const c = await open();
+    // Any converter will do: the review only says what the import will make of the photo.
+    c.photoDecoder = { decode: () => Promise.reject(new Error('not asked in a review')) };
+    const heic = readFileSync(join(__dirname, 'fixtures', 'portrait-rotated.heic'));
+    const file = join(temp('backup'), 'riverside-20240101-120000-abc123.wpress');
+    writeFileSync(
+      file,
+      wpress(siteFiles({ '2019/03/loaf.jpg': await jpeg(120), '2019/03/snow.heic': heic }, { snowFile: '2019/03/snow.heic' }))
+    );
+    const p = await reviewed(c, file);
+    expect([p.pictures, p.converted, p.missing]).toEqual([2, 1, []]);
+    expect(p.posts.find((x) => x.title === 'Winter workshop')!.notes).toEqual([]);
+  });
+
   it('finds the pictures of a site that kept its uploads in a folder of its own', async () => {
     const c = await open();
     const p = await reviewed(c, await backup({ uploadPath: 'files' }));

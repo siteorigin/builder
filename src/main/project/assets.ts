@@ -498,12 +498,15 @@ const largeVideo = (sourcePath: string) =>
     `${basename(sourcePath)} is larger than 25 MB, the most a video in Assets can be. Export a shorter or smaller clip, or put the video on a video host or a file host and paste its address instead.`
   );
 
-/** The end of "{file} was not imported because …" for a HEIC photo this computer cannot convert: what to do instead. */
-export function noConverterReason(platform: NodeJS.Platform = process.platform): string {
+/**
+ * The end of "{file} was not imported because …" for a HEIC photo this computer cannot convert: what to do instead,
+ * and `where` to add the JPEG (an imported post's picture is added in Assets).
+ */
+export function noConverterReason(platform: NodeJS.Platform = process.platform, where = 'here'): string {
   const how =
     platform === 'win32'
-      ? 'Export it as a JPEG on the phone it came from, or open it in the Photos app (which needs Microsoft’s HEIF Image Extensions and HEVC Video Extensions), choose Save as and pick JPEG. Then add the JPEG here.'
-      : 'Export it as a JPEG on the phone or computer it came from (on a Mac, open it in Preview and choose File › Export › JPEG), then add the JPEG here.';
+      ? `Export it as a JPEG on the phone it came from, or open it in the Photos app (which needs Microsoft’s HEIF Image Extensions and HEVC Video Extensions), choose Save as and pick JPEG. Then add the JPEG ${where}.`
+      : `Export it as a JPEG on the phone or computer it came from (on a Mac, open it in Preview and choose File › Export › JPEG), then add the JPEG ${where}.`;
   return `it is a HEIC photo, which browsers can’t show, and this computer has no converter for it. ${how}`;
 }
 

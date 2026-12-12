@@ -3540,9 +3540,9 @@ export interface PostImportPreview {
   /** Pictures found, to be added to the library. */
   pictures: number;
   /**
-   * Of those, the TIFF images, and the HEIC photos where this computer has a converter for them (#5603), going by their
-   * names: each comes in as the web-sized JPEG or PNG copy the library makes of it, as adding one to Assets does.
-   * Absent when none.
+   * Of those, the HEIC photos and TIFF images (#5603), going by their names: each comes in as the web-sized JPEG or
+   * PNG copy the library makes of it, as adding one to Assets does. Where this computer has no converter for HEIC
+   * photos they are in `missing` instead, saying why. Absent when none.
    */
   converted?: number;
   /** Files the posts and pages link to (#3876), a PDF menu or a recording, found and to be added to the library; absent when none. */

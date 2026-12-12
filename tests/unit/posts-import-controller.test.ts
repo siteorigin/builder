@@ -1016,7 +1016,9 @@ describe('a HEIC photo or a TIFF image a post shows (#5603)', { timeout: 60_000 
     const p = await review();
     expect([p.pictures, p.converted, p.missing]).toEqual([3, 2, []]);
     expect(p.posts[0].notes).toEqual([]);
-    expect(await c.commitPostImport(p.id, key(), false)).toMatchObject({ ok: true, imported: 1 });
+    const done = await c.commitPostImport(p.id, key(), false);
+    expect(done).toMatchObject({ ok: true, imported: 1 });
+    expect(done.notes).toBeUndefined();
     expect(decoded).toHaveLength(1);
     expect(decoded[0].equals(HEIC)).toBe(true);
     const assets = Object.values(c.snapshot()!.state.assets.assets);
@@ -1025,53 +1027,48 @@ describe('a HEIC photo or a TIFF image a post shows (#5603)', { timeout: 60_000 
       ['packet-bean.heic', 'packet bean', 'image/jpeg', 60, 80],
       ['scan.TIF', 'scan', 'image/jpeg', 40, 30]
     ]);
-    for (const a of assets) expect(a.file).toMatch(/\.jpg$/);
-    const photo = assets.find((a) => a.originalName === 'packet-bean.heic')!;
-    const shown = posts(c)[0].body.filter((b: { type: string }) => b.type === 'image') as Array<{ assetId: string }>;
-    expect(shown.map((b) => assets.find((a) => a.id === b.assetId)?.originalName)).toEqual([
-      'packet-bean.heic',
-      'scan.TIF',
-      'beds.jpg',
-      'packet-bean.heic'
-    ]);
-    expect(shown[0].assetId).toBe(photo.id);
-    // Imported again and updated, the same copies are the pictures already here.
+    // Each stored file is the JPEG its record names, not the photo's or the scan's own bytes.
+    for (const a of assets) {
+      expect(a.file).toMatch(/\.jpg$/);
+      const stored = readFileSync(join(c.snapshot()!.dir, a.file));
+      expect(await sharp(stored).metadata()).toMatchObject({ format: 'jpeg', width: a.width, height: a.height });
+    }
+    const shownIn = () =>
+      (posts(c)[0].body.filter((b: { type: string }) => b.type === 'image') as Array<{ assetId: string }>).map(
+        (b) => assets.find((a) => a.id === b.assetId)?.originalName
+      );
+    expect(shownIn()).toEqual(['packet-bean.heic', 'scan.TIF', 'beds.jpg', 'packet-bean.heic']);
+    // Imported again: skipped, the post brings nothing; updated, the same copies are the pictures already here.
     const again = await review();
-    expect(again.existing).toBe(1);
-    expect(await c.commitPostImport(again.id, key(), false, 'update')).toMatchObject({ ok: true, updated: 1 });
+    expect([again.existing, again.converted, again.update?.pictures, again.update?.converted]).toEqual([1, undefined, 3, 2]);
+    const updated = await c.commitPostImport(again.id, key(), false, 'update');
+    expect(updated).toMatchObject({ ok: true, updated: 1 });
+    expect(updated.notes).toBeUndefined();
     expect(Object.keys(c.snapshot()!.state.assets.assets).sort()).toEqual(assets.map((a) => a.id).sort());
+    expect(shownIn()).toEqual(['packet-bean.heic', 'scan.TIF', 'beds.jpg', 'packet-bean.heic']);
   });
 
-  it('refuses a HEIC photo where this computer has no converter, saying why, and takes a .heic that holds a JPEG', async () => {
+  it('leaves out a HEIC photo in the review where this computer has no converter, saying why, and imports the rest', async () => {
     const c = await open();
     const key = () => c.snapshot()!.workspaceKey;
     c.photoDecoder = null;
     const dir = await seeds();
-    // A phone app's export: a JPEG under a .heic name.
-    writeFileSync(
-      join(dir, 'exported.heic'),
-      await sharp({ create: { width: 24, height: 18, channels: 3, background: '#80a040' } })
-        .jpeg()
-        .toBuffer()
-    );
-    appendFileSync(join(dir, 'seeds.md'), '\n![Exported](exported.heic)\n');
     const r = await c.reviewPostImport('markdown', key(), null, dir);
     if (!r.ok) throw new Error(r.message ?? 'no review');
-    // Found, and only the TIFF image said to be converted: whether a .heic is a photo to convert is known from its bytes.
-    expect([r.preview.pictures, r.preview.converted, r.preview.missing]).toEqual([4, 1, []]);
+    const reason =
+      /^it is a HEIC photo, which browsers can’t show, and this computer has no converter for it\. .*then add the JPEG in Assets\.$/;
+    // Said before anything is imported, once for each place the photo goes, and only the TIFF image is converted.
+    expect([r.preview.pictures, r.preview.converted, r.preview.missingCount]).toEqual([2, 1, 1]);
+    expect(r.preview.missing).toEqual([
+      { post: 'Seeds', ref: 'packet-bean.heic', problem: expect.stringMatching(reason) },
+      { post: 'Seeds', ref: './packet-bean.heic', problem: expect.stringMatching(reason) }
+    ]);
     const done = await c.commitPostImport(r.preview.id, key(), false);
     expect(done).toMatchObject({ ok: true, imported: 1 });
-    expect(done.notes).toEqual([
-      {
-        file: 'packet-bean.heic',
-        posts: ['Seeds'],
-        reason: expect.stringMatching(/^it is a HEIC photo, which browsers can’t show, and this computer has no converter for it\. .*JPEG/)
-      }
-    ]);
+    expect(done.notes).toBeUndefined();
     const assets = Object.values(c.snapshot()!.state.assets.assets);
     expect(assets.map((a) => [a.originalName, a.mime, a.width]).sort()).toEqual([
       ['beds.jpg', 'image/jpeg', 16],
-      ['exported.heic', 'image/jpeg', 24],
       ['scan.TIF', 'image/jpeg', 40]
     ]);
   });

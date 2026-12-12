@@ -60,7 +60,7 @@ import {
 import { readFrontmatter } from '../../src/main/posts-import/markdown';
 import { markdownToHtml } from '../../src/shared/markdown-html';
 import { readContained } from '../../src/main/posts-import/files';
-import { segmentsWithin } from '../../src/main/posts-import/media';
+import { leaveOutHeic, segmentsWithin } from '../../src/main/posts-import/media';
 import { folderLookup } from '../../src/main/posts-import/pictures';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { BackupLocked, POSTS_PER_BATCH, type ParsedSource, type SourcePost } from '../../src/main/posts-import/source';
@@ -6770,8 +6770,21 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
     const preview = postImportPreview('r', plan);
     // The photo shown twice is one picture, and one copy.
     expect([preview.pictures, preview.converted]).toEqual([3, 2]);
-    // Where this computer has no converter for HEIC photos, only the TIFF image is said to be converted.
-    expect([postImportPreview('r', plan, false).pictures, postImportPreview('r', plan, false).converted]).toEqual([3, 1]);
+    // Where this computer has no converter for HEIC photos, the review leaves the photo out, saying why, before planning.
+    const source = await readMarkdownFolder(dir, {});
+    leaveOutHeic(source.media, 'no converter here');
+    const without = planPostImport(site(), source);
+    expect(without.posts[0].notes).toEqual(['2 pictures it shows (packet.heic and 1 more) were left out, each because no converter here.']);
+    const left = postImportPreview('r', without);
+    expect([left.pictures, left.converted, left.missingCount, left.missing.map((m) => [m.ref, m.problem, m.notFound])]).toEqual([
+      2,
+      1,
+      1,
+      [
+        ['packet.heic', 'no converter here', undefined],
+        ['./packet.heic', 'no converter here', undefined]
+      ]
+    ]);
   });
 });
 

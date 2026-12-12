@@ -34,6 +34,7 @@ import {
   importPackageImage,
   importPhotoBytes,
   libraryFileKind,
+  noConverterReason,
   originalNameOf,
   pictureMime,
   type WriteFence
@@ -64,6 +65,7 @@ import {
 import { menuOperations, type MenuOffer } from '../posts-import/menus';
 import { offeredDownloads, postImportPreview } from '../posts-import/preview';
 import { applyDownloads, createDownloadStore, downloadPictures, dropDownloads, type DownloadStore } from '../posts-import/download';
+import { leaveOutHeic } from '../posts-import/media';
 import type { ImageFetcher } from '../sources/run';
 import { dropPlan, loadPlan, siteFolder, storePlan, sweepPlans, type StoredPlan } from '../posts-import/review-store';
 import { folderReader, openPictures, type PictureReader } from '../posts-import/pictures';
@@ -1233,6 +1235,8 @@ export class PostsImport {
         }
       }
       applyDownloads(source.media, downloads);
+      // Without a converter for HEIC photos (anywhere but macOS), the review leaves them out now, saying why (#5603).
+      if (!this.peers.assets.photoDecoder) leaveOutHeic(source.media, noConverterReason(process.platform, 'in Assets'));
       // The read is this review's alone: its posts' text goes as the plan takes it in. A plan that can be imported
       // waits on disk, not in memory, and is put there before the engine checks it, so the copy kept and the engine's
       // copies of every post are never in memory at once; one that can't needs only its reason.
@@ -1273,10 +1277,7 @@ export class PostsImport {
       }
       // What the review shows, then the engine's check, which spends the plan's posts: only its problems are read after.
       // With posts or pages already in the project, skipping them and updating them are each checked, the second spending them.
-      const preview: PostImportPreview = {
-        ...postImportPreview(id, plan, !!this.peers.assets.photoDecoder),
-        ...(backup ? { backup: true as const } : {})
-      };
+      const preview: PostImportPreview = { ...postImportPreview(id, plan), ...(backup ? { backup: true as const } : {}) };
       const skip = selectPlan(plan, 'skip');
       const update = preview.update ? selectPlan(plan, 'update') : null;
       // The addresses the review offers to download for each way of importing, and only those (#2131).

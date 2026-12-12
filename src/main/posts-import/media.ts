@@ -10,7 +10,7 @@ import { extname } from 'node:path';
 import type { ReportProgress, SourceMedia } from './source';
 import { MAX_PICTURE_BYTES, PICTURE_EXTENSIONS } from './source';
 import { safeSegments } from './files';
-import { CONVERT_MAX_BYTES, CONVERTED_PICTURE_EXTENSIONS, TIFF_EXTENSIONS } from '@shared/picture-formats';
+import { CONVERT_MAX_BYTES, CONVERTED_PICTURE_EXTENSIONS, HEIC_EXTENSIONS, TIFF_EXTENSIONS } from '@shared/picture-formats';
 import { downloadAddressProblem } from './download';
 import { FOLDER_WORDING, type PictureLookup, type PictureWording } from './pictures';
 import { formatOfExtension, linkedFileFormat, pathExtension } from './file-formats';
@@ -377,6 +377,22 @@ export class MediaTable {
  * a TIFF image as the web-sized copy the library makes of it (#5603).
  */
 const PICTURE_PLACES = [...PICTURE_EXTENSIONS, 'svg', ...CONVERTED_PICTURE_EXTENSIONS];
+
+/**
+ * Leave out the HEIC photos found where this computer has no converter for them (anywhere but macOS), with `reason`,
+ * as Assets refuses one (#5603): the review says so before anything is imported, and a picture a post would show
+ * in its place (a featured picture for its sharing picture) is used instead. A file a post links to is not a picture.
+ */
+export function leaveOutHeic(media: SourceMedia[], reason: string): void {
+  for (const m of media) {
+    if (m.file || !m.path || !HEIC_EXTENSIONS.includes(extname(m.path).slice(1).toLowerCase())) continue;
+    m.problem = reason;
+    m.picture = `file:${m.path}`;
+    delete m.path;
+    delete m.stamp;
+    delete m.downloaded;
+  }
+}
 
 /**
  * A WordPress upload (`2019/03/photo-300x200.jpg`) as the file it may be: its original first, when `resized` says its

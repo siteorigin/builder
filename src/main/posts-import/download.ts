@@ -2,10 +2,10 @@
  * Pictures a WordPress export names on the old site that the chosen folder lacks, downloaded only when the author asks
  * in the review (#2131): never by the reader, and never for an import the author did not ask it for. Each is fetched
  * with the checks an external source's pictures have (sources/fetch-image.ts): over HTTPS at every hop, never from this
- * computer or the local network, at most MAX_PICTURE_BYTES, and only a JPEG, PNG, WebP, GIF, AVIF or SVG picture whose
- * bytes are whole, or a file a post links to (#3876) of the type its address names (file-formats.ts). Each is kept in
- * a private folder of the review's own under the reviews' folder (review-store.ts), which the import reads it from,
- * and which goes with the review.
+ * computer or the local network, at most MAX_PICTURE_BYTES, and only a JPEG, PNG, WebP, GIF, AVIF, SVG, HEIC or TIFF
+ * picture whose bytes are whole, or a file a post links to (#3876) of the type its address names (file-formats.ts).
+ * Each is kept in a private folder of the review's own under the reviews' folder (review-store.ts), which the import
+ * reads it from, and which goes with the review.
  */
 import { promises as fs } from 'node:fs';
 import { extname, join } from 'node:path';
@@ -14,6 +14,7 @@ import { imageAddressProblem } from '../sources/protocol';
 import { fetchImage as platformFetchImage } from '../sources/fetch-image';
 import type { ImageFetcher } from '../sources/run';
 import { imageProblem } from '../project/media';
+import { tiffFile } from '../project/photo-metadata';
 import { MAX_PICTURE_BYTES, type SourceMedia } from './source';
 import { safeSegments } from './files';
 import { linkedFileFormat, looksLikeWebPage, mimeFits } from './file-formats';
@@ -29,15 +30,32 @@ export const DOWNLOAD_STALLS = 8;
 /** The longest one download runs: the pictures not asked for by then wait for the next. */
 export const DOWNLOAD_DEADLINE_MS = 15 * 60_000;
 
-/** The pictures an import takes, by the type the server says: an SVG drawing is stored as the library rebuilds it. */
+/**
+ * The pictures an import takes, by the type the server says: an SVG drawing is stored as the library rebuilds it, and
+ * a HEIC photo or a TIFF image as the web-sized copy the library makes of it (#5603).
+ */
 const EXTENSIONS: Readonly<Record<string, string>> = {
   'image/jpeg': '.jpg',
   'image/png': '.png',
   'image/webp': '.webp',
   'image/gif': '.gif',
   'image/avif': '.avif',
-  'image/svg+xml': '.svg'
+  'image/svg+xml': '.svg',
+  'image/heic': '.heic',
+  'image/heif': '.heif',
+  'image/tiff': '.tiff'
 };
+
+/**
+ * Why a TIFF that arrived can't be a picture, as imageProblem says it: one of several pages, say, is kept, for the
+ * import to refuse with what to do instead, as Assets does.
+ */
+function tiffProblem(buf: Buffer): 'empty' | 'incomplete' | 'unreadable' | null {
+  const file = tiffFile(buf);
+  if (!file) return buf.length ? 'unreadable' : 'empty';
+  if (!('problem' in file)) return null;
+  return file.problem === 'incomplete' ? 'incomplete' : file.problem === 'damaged' ? 'unreadable' : null;
+}
 
 /** What came of downloading one address: its file in the review's folder, or why there is none. */
 export type DownloadOutcome = { path: string } | { problem: string };
@@ -223,8 +241,15 @@ export async function downloadPictures(store: DownloadStore, urls: readonly stri
       ext = `.${format.ext}`;
     } else {
       ext = Object.hasOwn(EXTENSIONS, mime) ? EXTENSIONS[mime] : undefined;
-      if (!ext) return void store.outcomes.set(url, { problem: 'it is not a JPEG, PNG, WebP, GIF, AVIF or SVG picture' });
-      const bad = mime === 'image/svg+xml' ? (buf.length ? null : 'empty') : imageProblem(buf, mime);
+      if (!ext) return void store.outcomes.set(url, { problem: 'it is not a JPEG, PNG, WebP, GIF, AVIF, SVG, HEIC or TIFF picture' });
+      const bad =
+        mime === 'image/svg+xml'
+          ? buf.length
+            ? null
+            : 'empty'
+          : mime === 'image/tiff'
+            ? tiffProblem(buf)
+            : imageProblem(buf, mime === 'image/heif' ? 'image/heic' : mime);
       if (bad)
         return void store.outcomes.set(url, {
           problem:
