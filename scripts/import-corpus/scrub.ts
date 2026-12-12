@@ -15,7 +15,7 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { MIN_SECRET_LENGTH, secretForms } from '@shared/sources';
+import { isSensitiveName, MIN_SECRET_LENGTH, secretForms } from '@shared/sources';
 import { pathSigned, unsignedText, unsignedUrl } from '../../src/main/sources/protocol';
 import { sniff } from '../../src/main/safe-fetch/body';
 
@@ -58,13 +58,8 @@ function formPairs(pairs: ReadonlyArray<readonly [string, string]>): Array<[stri
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/**
- * Where a word may start and end: no letter or digit beside it, or an escape (`%20`), whatever its own last digit is.
- * What an escape stands for is read where a word matches (escapedNeighbour): `%C3%A9` (`é`) continues a word.
- */
-const WORD_START = '(?:(?<=%[0-9A-Fa-f]{2})|(?<![\\p{L}\\p{N}]))';
-const WORD_END = '(?![\\p{L}\\p{N}])';
-const LETTER = /[\p{L}\p{N}]/u;
+/** What continues a word: a letter, a mark on one (a combining accent), or a digit. */
+const LETTER = /[\p{L}\p{M}\p{N}]/u;
 
 /** The character the run of escapes (`%E2%80%99`) right before `at`, or right after it (`after`), stands for. */
 function escapedNeighbour(text: string, at: number, after: boolean): string | undefined {
@@ -85,35 +80,46 @@ function escapedNeighbour(text: string, at: number, after: boolean): string | un
   return after ? chars[0] : chars.at(-1);
 }
 
-/** Every pair at once, the longest first where several start at one place: no text written is ever written over again. */
+/**
+ * Whether `len` characters at `at` are a word of their own: what is beside them on each side, written out or escaped
+ * (`%20` a space, `%C3%A9` an `é`, `%CC%81` an accent on the letter before it), continues no word.
+ */
+function isWordAt(text: string, at: number, len: number): boolean {
+  const before = escapedNeighbour(text, at, false) ?? [...text.slice(Math.max(0, at - 2), at)].at(-1);
+  const after = escapedNeighbour(text, at + len, true) ?? [...text.slice(at + len, at + len + 2)][0];
+  return !(before && LETTER.test(before)) && !(after && LETTER.test(after));
+}
+
+/** Every pair, found in one pass: at each place the longest that applies there, and no text written is read again. */
 interface Replacer {
   pattern: RegExp | undefined;
-  to: ReadonlyMap<string, string>;
-  /** The `from`s that are words alone. */
-  words: ReadonlySet<string>;
+  /** Every pair, the longest first. */
+  sorted: readonly Pair[];
 }
 
 function replacer(pairs: readonly Pair[]): Replacer {
-  const sorted = [...pairs].filter((p) => p.from).sort((a, b) => b.from.length - a.from.length);
-  const to = new Map<string, string>();
-  for (const p of sorted) if (!to.has(p.from)) to.set(p.from, p.to);
-  const words = new Set(sorted.filter((p) => p.word && !sorted.some((q) => !q.word && q.from === p.from)).map((p) => p.from));
-  const alternatives = sorted.map((p) => (p.word ? `${WORD_START}${escapeRegExp(p.from)}${WORD_END}` : escapeRegExp(p.from)));
-  return { pattern: alternatives.length ? new RegExp(alternatives.join('|'), 'gu') : undefined, to, words };
+  // The longest first, and of two the same, the one that applies anywhere before the one only as a word.
+  const sorted = [...pairs].filter((p) => p.from).sort((a, b) => b.from.length - a.from.length || Number(!!a.word) - Number(!!b.word));
+  const froms = [...new Set(sorted.map((p) => p.from))].map(escapeRegExp);
+  return { pattern: froms.length ? new RegExp(froms.join('|'), 'g') : undefined, sorted };
 }
 
-const replaceAll = (text: string, r: Replacer) =>
-  r.pattern
-    ? text.replace(r.pattern, (m: string, at: number) => {
-        // A word escaped beside a letter (`Caf%C3%A9Rose`) is part of a longer word, kept as it is.
-        if (r.words.has(m)) {
-          const before = escapedNeighbour(text, at, false);
-          const after = escapedNeighbour(text, at + m.length, true);
-          if ((before && LETTER.test(before)) || (after && LETTER.test(after))) return m;
-        }
-        return r.to.get(m) ?? m;
-      })
-    : text;
+function replaceAll(text: string, r: Replacer): string {
+  if (!r.pattern) return text;
+  let out = '';
+  let i = 0;
+  for (;;) {
+    r.pattern.lastIndex = i;
+    const m = r.pattern.exec(text);
+    if (!m) break;
+    const at = m.index;
+    // The longest pair that applies here: a name only as a word of its own, so a shorter one may where a longer is not.
+    const p = r.sorted.find((q) => text.startsWith(q.from, at) && (!q.word || isWordAt(text, at, q.from.length)));
+    out += text.slice(i, at) + (p ? p.to : text[at]);
+    i = at + (p ? p.from.length : 1);
+  }
+  return out + text.slice(i);
+}
 
 /**
  * An address that expires, as one that does not: without its query's signature (unsignedUrl), or, signed by Airtable
@@ -122,6 +128,8 @@ const replaceAll = (text: string, r: Replacer) =>
 function unexpiring(url: string): string {
   if (pathSigned(url)) {
     const u = new URL(url.startsWith('//') ? `https:${url}` : url);
+    // The host alone (the app's own stand-in) names no file, and signs nothing.
+    if (!u.pathname.split('/').some(Boolean)) return url;
     const name = u.pathname.split('/').filter(Boolean).at(-1) ?? 'file';
     const id = createHash('sha256').update(`${u.hostname}${u.pathname}`).digest('hex').slice(0, 16);
     return `${PATH_SIGNED_HOST}/${id}/${name}`;
@@ -300,8 +308,35 @@ export const isTextType = (type: string) =>
   /^text\/|[/+](?:json|xml|javascript|x-www-form-urlencoded|csv)\b|^application\/(?:rss|atom|feed)/i.test(type);
 
 /** Names of request parameters and headers that carry a credential: in a committed set, only ever a placeholder. */
-const CREDENTIAL_NAME =
-  /^(?:key|auth|authorization|sid|session(?:[-_]?id)?)$|token|secret|passw(?:or)?d|api[-_]?key|access[-_]?key|bypass|credential/i;
+/**
+ * Whether a parameter or header name carries a credential, by the app's own words for one (isSensitiveName: `key`,
+ * `token`, `secret`, `session`, `signature`, `jwt`), or a bypass (`x-vercel-protection-bypass`).
+ */
+const isCredentialName = (name: string) => isSensitiveName(name) || /bypass/i.test(name);
+
+/** A parameter in an address anywhere in text: its name, then its value. */
+const PARAMETER = /[?&;]([A-Za-z0-9_.-]{1,100})=([^&#;\s"'<>\\]*)/g;
+
+/**
+ * Text and each form it reads as with its escapes read (`%2F` as `/`), once and again, until reading them changes
+ * nothing: an address in a link in a link (`?to=https%3A%2F%2F…%253Ffile%253D…`) as written out.
+ */
+function decodedForms(text: string): string[] {
+  const out = [text];
+  for (let i = 0; i < 6; i++) {
+    const last = out.at(-1)!;
+    const next = last.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => {
+      try {
+        return decodeURIComponent(run);
+      } catch {
+        return run;
+      }
+    });
+    if (next === last) break;
+    out.push(next);
+  }
+  return out;
+}
 const PLACEHOLDER = /^(?:(?:Bearer|Basic|Token) )?\$\{secret:[^}]+\}$/;
 
 /** Every file under `dir`, by its path from there. */
@@ -364,16 +399,22 @@ export function replySetProblems(dir: string, secrets: readonly string[] = []): 
       parsed = undefined;
     }
     const strings = parsed === undefined ? [] : stringsOf(parsed);
-    // In a JSON string, however it is escaped there, in any form it is carried in.
-    if (secretTexts.some((s) => raw.includes(s) || utf8.includes(s)) || strings.some((s) => secretTexts.some((v) => s.includes(v))))
-      problems.push(`${file} holds the key it was recorded with`);
+    // Every text the file holds, each JSON string as a reader reads it, and each as it reads with its escapes read, as
+    // many times as they are escaped: the checks below look at what a link holds however deep it is written.
+    const texts = [raw, ...(isText ? [unescapeSlashes(utf8)] : [bytes.toString('utf8')]), ...strings].flatMap(decodedForms);
+    if (texts.some((t) => secretTexts.some((s) => t.includes(s)))) problems.push(`${file} holds the key it was recorded with`);
     // A picture's bytes are no text: only text is read for addresses and email addresses.
     if (!isText) continue;
-    const text = unescapeSlashes(utf8);
-    if (holdsExpiringAddress(text) || strings.some(holdsExpiringAddress) || saysExpiring(parsed))
-      problems.push(`${file} holds an address that expires`);
-    for (const m of new Set([...text.matchAll(EMAIL)].map((x) => x[0])))
+    if (texts.some(holdsExpiringAddress) || saysExpiring(parsed)) problems.push(`${file} holds an address that expires`);
+    for (const m of new Set(texts.flatMap((t) => [...t.matchAll(EMAIL)].map((x) => x[0]))))
       if (!STAND_IN_EMAIL.test(m)) problems.push(`${file} holds the email address ${m}`);
+    // A link's credential (`?access_token=…`), whether or not the sync asks it: a placeholder, or nothing.
+    const carried = new Set(
+      texts.flatMap((t) =>
+        [...t.matchAll(PARAMETER)].filter(([, k, v]) => v && isCredentialName(k) && !PLACEHOLDER.test(v)).map(([, k]) => k)
+      )
+    );
+    for (const k of carried) problems.push(`${file} holds an address that carries ${k} as something other than a secret’s placeholder`);
     const exchanges =
       isPlain(parsed) && Array.isArray(parsed.exchanges)
         ? (parsed.exchanges as Array<{ request?: CheckedRequest; response?: { headers?: Record<string, string> } }>)
@@ -388,16 +429,14 @@ export function replySetProblems(dir: string, secrets: readonly string[] = []): 
       const asked = `${r.origin ?? 'https://replay.invalid'}${r.path}${pairs.length ? `?${new URLSearchParams(pairs)}` : ''}`;
       if (holdsExpiringAddress(asked)) problems.push(`${said} asks an address that expires`);
       for (const [k, v] of pairs)
-        if (CREDENTIAL_NAME.test(k) && !PLACEHOLDER.test(v))
-          problems.push(`${said} sends ${k} as something other than a secret’s placeholder`);
+        if (isCredentialName(k) && !PLACEHOLDER.test(v)) problems.push(`${said} sends ${k} as something other than a secret’s placeholder`);
       for (const [h, v] of Object.entries(r.headers ?? {}))
-        if (CREDENTIAL_NAME.test(h) && !PLACEHOLDER.test(v))
-          problems.push(`${said} sends ${h} as something other than a secret’s placeholder`);
+        if (isCredentialName(h) && !PLACEHOLDER.test(v)) problems.push(`${said} sends ${h} as something other than a secret’s placeholder`);
       // A redirect's address is the next request's: its query is held to the same.
       const location = x?.response?.headers?.location;
       if (typeof location === 'string' && URL.canParse(location))
         for (const [k, v] of new URL(location).searchParams)
-          if (CREDENTIAL_NAME.test(k) && !PLACEHOLDER.test(v))
+          if (isCredentialName(k) && !PLACEHOLDER.test(v))
             problems.push(`${said} redirects with ${k} as something other than a secret’s placeholder`);
     });
   }

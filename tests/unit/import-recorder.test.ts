@@ -297,6 +297,11 @@ describe('recording a connected source’s replies', () => {
       ]
     });
     expect(chained.text('alpha.test and beta.test')).toBe('beta.test and gamma.test');
+    // A longer name that is no word here leaves a shorter one that is; an escaped accent continues a name.
+    const names = scrubber({ secrets: {}, personal: ['Rose', 'Rose Hall'] });
+    expect(names.text('credit=Rose%20Hall%C3%A9 by=Rose%CC%81 to=Rose Hall')).toBe(
+      'credit=Person-1%20Hall%C3%A9 by=Rose%CC%81 to=Person-2'
+    );
     // An Airtable address that expires, encoded in a link's parameter, as one that does not.
     const attachment = 'https://v5.airtableusercontent.com/v3/u/1/abc/def/photo.png';
     const link = `https://viewer.example.com/?file=${encodeURIComponent(attachment)}`;
@@ -411,6 +416,14 @@ describe('a set of replies safe to commit', () => {
     write('bodies/feed.xml', `<img src="${SIGNED('http://127.0.0.1:1')}">`);
     write('bodies/echo.json', `{"next":"${escaped(`?key=${encodeURIComponent(KEY)}`)}"}`);
     write('bodies/who.json', { author: 'someone@realmail.test' });
+    write('bodies/post.json', {
+      content: `<a href="https://files.example.com/report?access_token=live-token-value">r</a><img src="https://images.example.com/fetch/${encodeURIComponent(SIGNED('https://x'))}">`
+    });
+    const att = 'https://v5.airtableusercontent.com/v3/u/1/abc/def/photo.png';
+    const viewer = `https://viewer.example.com/?file=${encodeURIComponent(att)}`;
+    const preview = `https://preview.example.com/?return=${encodeURIComponent(viewer)}`;
+    const tracked = `https://t.example.com/?to=${encodeURIComponent(preview)}`;
+    write('bodies/tracked.html', `<a href="https://out.example.com/?u=${encodeURIComponent(tracked)}">`);
     write(
       'bodies/link.html',
       `<a href="https://viewer.example.com/?file=${encodeURIComponent('https://v5.airtableusercontent.com/v3/u/1/abc/def/photo.png')}">`
@@ -448,6 +461,10 @@ describe('a set of replies safe to commit', () => {
             headers: { 'x-api-key': 'raw-header-value' }
           },
           response: { status: 200 }
+        },
+        {
+          request: { method: 'GET', path: '/export.csv' },
+          response: { status: 302, headers: { location: 'https://blog.example.com/report.csv?jwt=eyJhbGciOi.eyJzdWIi.c2lnbmF0dXJl' } }
         }
       ]
     });
@@ -467,7 +484,23 @@ describe('a set of replies safe to commit', () => {
         'baseline.json’s exchange 3 redirects with x-vercel-protection-bypass as something other than a secret’s placeholder',
         'baseline.json’s exchange 4 sends session as something other than a secret’s placeholder',
         'baseline.json’s exchange 4 sends x-api-key as something other than a secret’s placeholder',
-        'bodies/link.html holds an address that expires'
+        'bodies/link.html holds an address that expires',
+        // Each found again wherever an address in text carries it, whether or not the sync asked it.
+        'baseline.json holds an address that carries secret as something other than a secret’s placeholder',
+        'baseline.json holds an address that carries x-vercel-protection-bypass as something other than a secret’s placeholder',
+        'baseline.json’s exchange 0 sends X-Amz-Signature as something other than a secret’s placeholder',
+        'bodies/echo.json holds an address that carries key as something other than a secret’s placeholder',
+        'bodies/feed.xml holds an address that carries X-Amz-Credential as something other than a secret’s placeholder',
+        'bodies/feed.xml holds an address that carries X-Amz-Signature as something other than a secret’s placeholder',
+        'bodies/notion.json holds an address that carries token as something other than a secret’s placeholder',
+        // A link the sync never follows, a signed address in a path, an address three links deep, a redirect's JWT.
+        'bodies/post.json holds an address that carries access_token as something other than a secret’s placeholder',
+        'bodies/post.json holds an address that carries X-Amz-Credential as something other than a secret’s placeholder',
+        'bodies/post.json holds an address that carries X-Amz-Signature as something other than a secret’s placeholder',
+        'bodies/post.json holds an address that expires',
+        'bodies/tracked.html holds an address that expires',
+        'baseline.json’s exchange 5 redirects with jwt as something other than a secret’s placeholder',
+        'baseline.json holds an address that carries jwt as something other than a secret’s placeholder'
       ].sort()
     );
   });
