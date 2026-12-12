@@ -194,6 +194,9 @@ if (runs('multi')) {
   const last = frame.locator(`main [data-so-node="${end}"], main [data-so-ctx$="|${end}"]`);
   const contact = last.locator('a[href]:visible');
   await contact.first().waitFor();
+  // The editor keeps a picture of the previous page over the iframe while it sets up the new one.
+  await win.locator('.frame-status', { hasText: /^Opening / }).waitFor({ state: 'hidden' });
+  await frame.locator('html[data-so-editing]').waitFor({ state: 'attached' });
   await win.screenshot({ path: join(OUT, '22-ai-services.png') });
   const cards = await frame.locator('main [data-so-text*="#"]:visible, main [data-so-items]:visible').evaluateAll((els) => {
     const groups = new Map();
