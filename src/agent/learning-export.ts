@@ -25,11 +25,12 @@ import {
   UNAPPLIED_EDIT_CHECK,
   UNAPPLIED_EDIT_NUDGE
 } from './orchestrator-prompts';
+import { GROUP_IMPLIES, GROUP_TOOLS, offeredGroups, type ToolGroup } from './tool-groups';
 import { decodeToolArgs } from './tools';
 import type { CanonicalItem, ToolCall, ToolDefinition } from './types';
 
 /** The version of an exported example's `meta` and of the report: raised whenever their fields, or what they mean, change. */
-export const LEARNING_EXPORT_VERSION = 2;
+export const LEARNING_EXPORT_VERSION = 3;
 
 /** One recording: its path (for the report only) and its text. */
 export interface LearningInput {
@@ -114,9 +115,22 @@ export type RejectReason =
  */
 export type RepairReason = 'retry' | 'resend' | 'step_repeated' | 'after_tool_error' | 'after_compile_error' | 'app_nudge';
 
+/**
+ * Why a run gave no router example or trajectory (#5500), though its steps may still have been exported one by one:
+ * - `unclean_run`: the run, or one of its teacher requests, failed the checks above. A provider error the run retried,
+ *   which left no reply in the conversation, is the one rejected request a clean run may have.
+ * - `steered`: the author sent the run more words while it worked, which the router's input (the first message) lacks.
+ * - `no_run_message`: the first request does not hold the run's own message as the app wraps it.
+ * - `unlabelled_call`: a tool the run used came from neither the first request's tools nor a group its first menu
+ *   offered (a scope the author approved, say), so no pre-turn choice could have provided it.
+ * - `history_changed`: a later request does not carry the earlier ones' replies and results as they were (the app
+ *   folded or shortened the history), so the steps are no one conversation.
+ */
+export type DatasetSkipReason = 'unclean_run' | 'steered' | 'no_run_message' | 'unlabelled_call' | 'history_changed';
+
 /** Something the exporter found: where, and what. */
 export interface ExportFinding {
-  code: RejectReason;
+  code: RejectReason | DatasetSkipReason;
   /** `line`: one line of a file; `run`: everything a run asked; `request`: one request and its reply. */
   scope: 'line' | 'run' | 'request';
   file: string;
@@ -172,6 +186,98 @@ export interface HostedExample {
   meta: HostedExampleMeta;
 }
 
+/**
+ * One clean run as a pre-turn tool-router example (#5500): what the student saw before its first step, and the tools
+ * the run went on to use, for a small model that opens the right tool groups up front instead of the run asking.
+ */
+export interface RouterExample {
+  input: {
+    /** The author's own words, without the editor context the app wraps them in. */
+    message: string;
+    /** The <editor_context> the first request sent with them, as recorded (null when the request sent none). */
+    editorContext: unknown;
+    toolMode: string;
+    focused: boolean;
+    /** The tool groups already open for the first request, whatever opened them. */
+    openGroups: string[];
+    /** The first request's tools, by name, in order. */
+    tools: string[];
+    /** The groups its request_tools offered, in order, each with the tools it can bring or change (GROUP_TOOLS). */
+    groups: Array<{ name: string; tools: string[] }>;
+  };
+  labels: {
+    /** Every tool the run called that succeeded, sorted, request_tools aside. */
+    toolsUsed: string[];
+    /**
+     * The fewest groups of the first menu that would have provided them: a call that fits a tool the first request
+     * already had, as it had it, needs none. In menu order.
+     */
+    groupsNeeded: string[];
+    /** The groups the run's request_tools calls opened, whether it used them or not. Sorted. */
+    groupsOpened: string[];
+  };
+  meta: {
+    v: typeof LEARNING_EXPORT_VERSION;
+    source: { file: string; requestLine: number };
+    conversationId: string;
+    runId: string;
+    studentModel: string;
+    /** toolsDigest of the first request's student tools. */
+    toolsDigest: string;
+    outcome: string;
+    /** The run's kept steps, and whether any of them is not first-pass clean. */
+    steps: number;
+    repaired: boolean;
+  };
+}
+
+/** One kept step of a trajectory: the reply it trains, and the prompt that step was sent. */
+export interface TrajectoryTurn {
+  /** The index in `messages` of the assistant message this step replied with. */
+  messageIndex: number;
+  requestIndex: number;
+  step: number | null;
+  attempt: number;
+  /** The step's student system message and tools, as indexes into the trajectory's `systems` and `toolSets`. */
+  system: number;
+  tools: number;
+  toolsDigest: string;
+  /**
+   * Earlier messages this step was sent in other words than `messages` holds (the app rewrote its editor context or
+   * shortened an old result): with these in place, `messages` up to `messageIndex` is exactly what the step was sent.
+   */
+  overrides: Array<{ index: number; message: WireMessage }>;
+  repaired: boolean;
+  repairReasons: RepairReason[];
+}
+
+/**
+ * One clean run as a single multi-turn conversation (#5500): every message once, in order, with `turns` naming the
+ * assistant messages the run's own steps wrote. Only those are trained (assistant-only loss on the listed turns);
+ * earlier assistant messages are an earlier run's, and context.
+ */
+export interface TrajectoryExample {
+  /** The conversation, beginning with the first step's student system message. */
+  messages: WireMessage[];
+  /** Every tool a step was offered, in the order first offered, each as it was last offered. */
+  tools: WireTool[];
+  /** Each distinct student system message and tool list the steps were sent, which `turns` index. */
+  systems: string[];
+  toolSets: WireTool[][];
+  turns: TrajectoryTurn[];
+  meta: {
+    v: typeof LEARNING_EXPORT_VERSION;
+    source: { file: string; firstLine: number; lastLine: number };
+    conversationId: string;
+    runId: string;
+    studentModel: string;
+    toolMode: string;
+    focused: boolean;
+    outcome: string;
+    repaired: boolean;
+  };
+}
+
 export interface ExportReport {
   v: typeof LEARNING_EXPORT_VERSION;
   target: string;
@@ -192,17 +298,25 @@ export interface ExportReport {
     /** Requests that were not a teacher's chat turns: a code fix, or a run recorded without teacher mode. */
     skippedFixer: number;
     skippedNotTeacher: number;
+    /** Runs exported as a router example and as a trajectory (#5500). */
+    routerExamples: number;
+    trajectories: number;
   };
   /** Rejected teacher requests by reason, each request counted once for each of its reasons. */
   rejectedBy: Partial<Record<RejectReason, number>>;
   /** Exported examples by repair reason. */
   repairedBy: Partial<Record<RepairReason, number>>;
+  /** Teacher runs that gave no router example, or no trajectory, by reason. */
+  routerSkippedBy: Partial<Record<DatasetSkipReason, number>>;
+  trajectorySkippedBy: Partial<Record<DatasetSkipReason, number>>;
   files: Array<{ file: string; lines: number; teacherRequests: number; exported: number; rejected: number }>;
   findings: ExportFinding[];
 }
 
 export interface ExportResult {
   examples: HostedExample[];
+  routerExamples: RouterExample[];
+  trajectories: TrajectoryExample[];
   report: ExportReport;
 }
 
@@ -327,8 +441,13 @@ class SchemaCheck {
 export function exportHostedTeacher(inputs: readonly LearningInput[]): ExportResult {
   const findings: ExportFinding[] = [];
   const examples: HostedExample[] = [];
+  const routerExamples: RouterExample[] = [];
+  const trajectories: TrajectoryExample[] = [];
   const rejectedBy: ExportReport['rejectedBy'] = {};
   const repairedBy: ExportReport['repairedBy'] = {};
+  const routerSkippedBy: ExportReport['routerSkippedBy'] = {};
+  const trajectorySkippedBy: ExportReport['trajectorySkippedBy'] = {};
+  const skipped = (by: Partial<Record<DatasetSkipReason, number>>, reason: DatasetSkipReason) => (by[reason] = (by[reason] ?? 0) + 1);
   const totals: ExportReport['totals'] = {
     files: inputs.length,
     lines: 0,
@@ -341,7 +460,9 @@ export function exportHostedTeacher(inputs: readonly LearningInput[]): ExportRes
     repaired: 0,
     rejected: 0,
     skippedFixer: 0,
-    skippedNotTeacher: 0
+    skippedNotTeacher: 0,
+    routerExamples: 0,
+    trajectories: 0
   };
   const schemas = new SchemaCheck();
 
@@ -410,6 +531,8 @@ export function exportHostedTeacher(inputs: readonly LearningInput[]): ExportRes
         // One damaged run never stops the rest of the export.
         totals.runs++;
         totals.rejectedRuns++;
+        skipped(routerSkippedBy, 'unclean_run');
+        skipped(trajectorySkippedBy, 'unclean_run');
         findings.push({
           code: 'unreadable_record',
           scope: 'run',
@@ -426,6 +549,10 @@ export function exportHostedTeacher(inputs: readonly LearningInput[]): ExportRes
       totals.skippedFixer += out.skippedFixer;
       totals.skippedNotTeacher += out.skippedNotTeacher;
       if (out.runRejected) totals.rejectedRuns++;
+      if (out.router) routerExamples.push(out.router);
+      else if (out.routerSkip) skipped(routerSkippedBy, out.routerSkip);
+      if (out.trajectory) trajectories.push(out.trajectory);
+      else if (out.trajectorySkip) skipped(trajectorySkippedBy, out.trajectorySkip);
       for (const r of out.rejected) {
         stat.teacherRequests++;
         stat.rejected++;
@@ -445,8 +572,12 @@ export function exportHostedTeacher(inputs: readonly LearningInput[]): ExportRes
     totals.exported += stat.exported;
     totals.rejected += stat.rejected;
   }
+  totals.routerExamples = routerExamples.length;
+  totals.trajectories = trajectories.length;
   return {
     examples,
+    routerExamples,
+    trajectories,
     report: {
       v: LEARNING_EXPORT_VERSION,
       target: 'siteorigin',
@@ -454,6 +585,8 @@ export function exportHostedTeacher(inputs: readonly LearningInput[]): ExportRes
       totals,
       rejectedBy,
       repairedBy,
+      routerSkippedBy,
+      trajectorySkippedBy,
       files: fileStats,
       findings
     }
@@ -462,12 +595,37 @@ export function exportHostedTeacher(inputs: readonly LearningInput[]): ExportRes
 
 interface RunExport {
   examples: HostedExample[];
+  router?: RouterExample;
+  routerSkip?: DatasetSkipReason;
+  trajectory?: TrajectoryExample;
+  trajectorySkip?: DatasetSkipReason;
   /** Each rejected teacher request's reasons. */
   rejected: RejectReason[][];
   findings: ExportFinding[];
   runRejected: boolean;
   skippedFixer: number;
   skippedNotTeacher: number;
+}
+
+/** What one teacher request showed, kept or not: the run's router example and trajectory are made from these (#5500). */
+interface Turn {
+  line: Line;
+  requestIndex: number;
+  step: number | null;
+  attempt: number;
+  items: CanonicalItem[] | null;
+  /** The student's system message and tools, with their digest, and the teacher block. */
+  system: string;
+  tools: ToolDefinition[] | null;
+  toolsDigest: string;
+  teacher: Record<string, unknown>;
+  reply: { text: string; calls: ToolCall[] } | null;
+  /** The provider answered with an error: nothing of this request entered the conversation. */
+  errored: boolean;
+  /** Each call's one recorded result, by call ID, when the call succeeded. */
+  succeeded: Map<string, Line>;
+  reasons: RejectReason[];
+  example: HostedExample | null;
 }
 
 function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: SchemaCheck): RunExport {
@@ -614,6 +772,7 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
   };
 
   const lastTaught = requests.findLastIndex(taught);
+  const turns: Turn[] = [];
   for (const [n, req] of requests.entries()) {
     const r = req.record;
     if (!taught(req)) {
@@ -628,21 +787,241 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
       findings.push({ code, scope: 'request', ...at(line), requestIndex, ...(callId ? { callId } : {}), message });
     };
     let example: HostedExample | null = null;
+    const turn: Turn = {
+      line: req,
+      requestIndex,
+      step: num(r.step) ?? null,
+      attempt: num(r.attempt) ?? 0,
+      items: null,
+      system: '',
+      tools: null,
+      toolsDigest: '',
+      teacher: {},
+      reply: null,
+      errored: false,
+      succeeded: new Map(),
+      reasons,
+      example: null
+    };
+    turns.push(turn);
     try {
-      example = exportRequest(n, req, reject);
+      example = exportRequest(n, req, reject, turn);
     } catch (e) {
       reject('unreadable_record', req.no, `The request could not be read: ${e instanceof Error ? e.message : String(e)}.`);
     }
     const all = [...new Set([...runReasons, ...reasons])];
     if (all.length || !example) out.rejected.push(all.length ? all : ['unsupported_teacher_record']);
-    else out.examples.push(example);
+    else {
+      out.examples.push(example);
+      turn.example = example;
+    }
   }
+  datasets();
   return out;
+
+  /** A run dataset's reason for leaving the run out, with a finding to say where unless the steps' own findings do. */
+  function skip(code: DatasetSkipReason, line: number, message: string): DatasetSkipReason {
+    if (code !== 'unclean_run' && !findings.some((f) => f.code === code && f.line === line && f.message === message))
+      findings.push({ code, scope: 'run', ...at(line), message });
+    return code;
+  }
+
+  /**
+   * The run's router example and trajectory (#5500), each only for a clean run: one the checks above kept whole, every
+   * teacher request of it exported but a provider error that was retried, which left nothing in the conversation.
+   */
+  function datasets() {
+    const kept = turns.filter((t) => t.example);
+    const retried = (t: Turn) =>
+      t.errored && t.reasons.every((r) => r === 'model_error') && kept.some((k) => k.line.no > t.line.no && k.step === t.step);
+    if (out.runRejected || !kept.length || !turns.every((t) => t.example || retried(t))) {
+      out.routerSkip = out.trajectorySkip = 'unclean_run';
+      return;
+    }
+    const routed = routerExample(turns[0], kept);
+    if (typeof routed === 'string') out.routerSkip = routed;
+    else out.router = routed;
+    const trajectory = trajectoryExample(kept);
+    if (typeof trajectory === 'string') out.trajectorySkip = trajectory;
+    else out.trajectory = trajectory;
+  }
+
+  /** What the student saw before its first step, and the tools and groups the run went on to use. */
+  function routerExample(first: Turn, kept: Turn[]): RouterExample | DatasetSkipReason {
+    const steer = lines.find((l) => l.record.type === 'steer');
+    if (steer) return skip('steered', steer.no, 'The author sent the run more words while it worked, which its first message lacks.');
+    const items = first.items ?? [];
+    const tools = first.tools ?? [];
+    // The run's own message as the app wraps it (orchestrator.ts requestMessage): the author's words, then the context.
+    const open = `${askedText}\n\n<editor_context>\n`;
+    const close = '\n</editor_context>';
+    const own = askedText.trim()
+      ? items.findLast((it) => it.kind === 'user' && (it.text === askedText || (it.text.startsWith(open) && it.text.endsWith(close))))
+      : undefined;
+    let editorContext: unknown = null;
+    if (own?.kind === 'user' && own.text !== askedText) {
+      try {
+        editorContext = JSON.parse(own.text.slice(open.length, own.text.length - close.length));
+      } catch {
+        editorContext = undefined;
+      }
+    }
+    if (!own || editorContext === undefined)
+      return skip('no_run_message', first.line.no, "The run's first request does not hold its own message as the app wraps it.");
+
+    const menu = offeredGroups(tools.find((t) => t.name === 'request_tools'));
+    const had = new Map(tools.map((t) => [t.name, t]));
+    const used = new Set<string>();
+    const opened = new Set<string>();
+    const needs: ToolGroup[][] = [];
+    for (const t of kept)
+      for (const c of t.reply?.calls ?? []) {
+        const res = t.succeeded.get(c.id);
+        if (!res) continue;
+        if (c.name === 'request_tools') {
+          for (const g of strings(resultContent(res.record.item)?.opened)) opened.add(g);
+          continue;
+        }
+        used.add(c.name);
+        // A call the first request's own tool already takes, as it took it then, needs no group.
+        const tool = had.get(c.name);
+        let args: unknown;
+        try {
+          args = JSON.parse(c.arguments);
+        } catch {
+          args = undefined;
+        }
+        if (tool && isObj(args) && schemas.check(tool.parameters, decodeToolArgs(c.name, args)) === null) continue;
+        // Else one of the groups open for its step that bring or change it: one another of them opens with it (an import
+        // opens the editor views) gave way to that one, whose wider offer the call had.
+        const naming = strings(t.teacher.groups).filter((g): g is ToolGroup =>
+          (GROUP_TOOLS as Record<string, readonly string[]>)[g]?.includes(c.name)
+        );
+        const from = naming.filter((g) => !naming.some((h) => h !== g && GROUP_IMPLIES[h]?.includes(g)) && menu.includes(g));
+        if (!from.length)
+          return skip(
+            'unlabelled_call',
+            res.no,
+            `${c.name} came from neither the run's first tools nor a group its first menu offered, so no pre-turn choice provides it.`
+          );
+        needs.push(from);
+      }
+
+    return {
+      input: {
+        message: askedText,
+        editorContext,
+        toolMode: str(first.teacher.toolMode) ?? '',
+        focused: first.teacher.focused === true,
+        openGroups: strings(first.teacher.groups),
+        tools: tools.map((t) => t.name),
+        groups: menu.map((g) => ({ name: g, tools: [...GROUP_TOOLS[g]] }))
+      },
+      labels: { toolsUsed: [...used].sort(), groupsNeeded: fewestGroups(needs, menu), groupsOpened: [...opened].sort() },
+      meta: {
+        v: LEARNING_EXPORT_VERSION,
+        source: { file, requestLine: first.line.no },
+        conversationId,
+        runId,
+        studentModel: str(first.teacher.studentModel) ?? SITEORIGIN_AI_MODEL.id,
+        toolsDigest: first.toolsDigest,
+        outcome,
+        steps: kept.length,
+        repaired: kept.some((t) => t.example!.meta.repaired)
+      }
+    };
+  }
+
+  /** The run's kept steps as one conversation: each message once, and each step's own prompt where it differs. */
+  function trajectoryExample(kept: Turn[]): TrajectoryExample | DatasetSkipReason {
+    const messages: WireMessage[] = [];
+    const systems: string[] = [];
+    const toolSets: WireTool[][] = [];
+    const setKeys: string[] = [];
+    const union = new Map<string, WireTool>();
+    const steps: TrajectoryTurn[] = [];
+    const changed = (t: Turn) =>
+      skip(
+        'history_changed',
+        t.line.no,
+        "A request does not carry the run's earlier replies and results as they were, so its steps are no one conversation."
+      );
+    for (const t of kept) {
+      const sent = wireMessages('', t.items!);
+      if (sent.length < messages.length) return changed(t);
+      // `messages` has no system message yet: index i is message i + 1 of the trajectory.
+      const overrides: TrajectoryTurn['overrides'] = [];
+      for (const [i, had] of messages.entries()) {
+        const now = sent[i];
+        if (canonicalJson(had) === canonicalJson(now)) continue;
+        // Only the words of a message the app wrote may change: a user message, or a tool result's content.
+        if (
+          had.role !== now.role ||
+          had.role === 'assistant' ||
+          (had.role === 'tool' && now.role === 'tool' && had.tool_call_id !== now.tool_call_id)
+        )
+          return changed(t);
+        overrides.push({ index: i + 1, message: now });
+      }
+      messages.push(
+        ...sent.slice(messages.length),
+        ...wireMessages('', [{ kind: 'assistant', text: t.reply!.text, toolCalls: t.reply!.calls }])
+      );
+      let system = systems.indexOf(t.system);
+      if (system < 0) system = systems.push(t.system) - 1;
+      const wired = wireTools(t.tools!);
+      const key = canonicalJson(wired);
+      let tools = setKeys.indexOf(key);
+      if (tools < 0) {
+        setKeys.push(key);
+        tools = toolSets.push(wired) - 1;
+      }
+      for (const w of wired) union.set(w.function.name, w);
+      const meta = t.example!.meta;
+      steps.push({
+        messageIndex: messages.length,
+        requestIndex: t.requestIndex,
+        step: t.step,
+        attempt: t.attempt,
+        system,
+        tools,
+        toolsDigest: t.toolsDigest,
+        overrides,
+        repaired: meta.repaired,
+        repairReasons: meta.repairReasons
+      });
+    }
+    // The last step's calls, with what they did.
+    const last = kept.at(-1)!;
+    for (const c of last.reply!.calls) {
+      const item = last.succeeded.get(c.id)?.record.item;
+      if (isObj(item)) messages.push(...wireMessages('', readItems([item]) ?? []));
+    }
+    return {
+      messages: [{ role: 'system', content: systems[steps[0].system] }, ...messages],
+      tools: [...union.values()],
+      systems,
+      toolSets,
+      turns: steps,
+      meta: {
+        v: LEARNING_EXPORT_VERSION,
+        source: { file, firstLine: kept[0].line.no, lastLine: last.line.no },
+        conversationId,
+        runId,
+        studentModel: str(kept[0].teacher.studentModel) ?? SITEORIGIN_AI_MODEL.id,
+        toolMode: str(kept[0].teacher.toolMode) ?? '',
+        focused: kept[0].teacher.focused === true,
+        outcome,
+        repaired: steps.some((t) => t.repaired)
+      }
+    };
+  }
 
   function exportRequest(
     n: number,
     req: Line,
-    reject: (code: RejectReason, line: number, message: string, callId?: string) => void
+    reject: (code: RejectReason, line: number, message: string, callId?: string) => void,
+    turn: Turn
   ): HostedExample | null {
     const r = req.record;
     const requestIndex = num(r.requestIndex) ?? -1;
@@ -666,6 +1045,7 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
     // The student's tools (#5498): the example offers them, and the teacher's calls are held to them.
     const tools = readTools(student.tools);
     const studentSystem = str(student.system);
+    Object.assign(turn, { items, tools, system: studentSystem ?? '', toolsDigest: str(student.toolsDigest) ?? '', teacher });
     if (
       teacher.v !== TEACHER_RECORD_VERSION ||
       teacher.target !== 'siteorigin' ||
@@ -703,6 +1083,8 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
     const replyText = str(reply?.text) ?? '';
     const calls = Array.isArray(reply?.toolCalls) && reply.toolCalls.every(isCall) ? (reply.toolCalls as ToolCall[]) : [];
     const stopReason = str(reply?.stopReason) ?? '';
+    turn.errored = !!response && isObj(response.record.error);
+    if (reply) turn.reply = { text: replyText, calls };
     if (reply && response) {
       if (!Array.isArray(reply.toolCalls) || calls.length !== reply.toolCalls.length)
         reject('invalid_tool_call', response.no, "The reply's tool calls are not a list of calls with an ID, name and arguments.");
@@ -776,6 +1158,7 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
           );
           continue;
         }
+        turn.succeeded.set(c.id, res);
         const compiled = compileState(c.name, resultContent(res.record.item));
         if (compiled === 'errors')
           reject('compile_error', res.no, 'The source patch applied, but components did not build afterwards.', c.id);
@@ -860,7 +1243,8 @@ export function formatExportReport(report: ExportReport): string {
     `Files read: ${t.files}, with ${t.lines} lines (${t.unreadableLines} unreadable).`,
     `Teacher runs: ${t.runs}, of which ${t.rejectedRuns} were rejected whole.`,
     `Teacher requests: ${t.teacherRequests}. Exported: ${t.exported} (first-pass clean: ${t.firstPass}, repaired: ${t.repaired}). Rejected: ${t.rejected}.`,
-    `Not exported, as no teacher turn: ${t.skippedFixer} code fix requests, ${t.skippedNotTeacher} requests recorded without teacher mode.`
+    `Not exported, as no teacher turn: ${t.skippedFixer} code fix requests, ${t.skippedNotTeacher} requests recorded without teacher mode.`,
+    `Router examples: ${t.routerExamples}. Trajectories: ${t.trajectories}. Each is one clean run.`
   ];
   const list = (title: string, counts: Record<string, number | undefined>) => {
     const rows = Object.entries(counts).filter((e): e is [string, number] => !!e[1]);
@@ -870,6 +1254,8 @@ export function formatExportReport(report: ExportReport): string {
   };
   list('Rejected requests by reason:', report.rejectedBy);
   list('Repaired examples by reason:', report.repairedBy);
+  list('Runs with no router example, by reason:', report.routerSkippedBy);
+  list('Runs with no trajectory, by reason:', report.trajectorySkippedBy);
   if (report.findings.length) {
     out.push('', 'Findings:');
     for (const f of report.findings) {
@@ -885,4 +1271,28 @@ export function formatExportReport(report: ExportReport): string {
     }
   }
   return out.join('\n') + '\n';
+}
+
+/**
+ * The fewest groups, in `order`, that meet every need (each need is met by any one of its groups): the first such set
+ * by size, then by `order`, so a tie goes to the groups the menu offers first.
+ */
+function fewestGroups(needs: readonly ToolGroup[][], order: readonly ToolGroup[]): ToolGroup[] {
+  // A need that holds another is met whenever the other is.
+  const unique = [...new Map(needs.map((n) => [canonicalJson([...n].sort()), n])).values()];
+  const kept = unique.filter((n) => !unique.some((m) => m !== n && m.length < n.length && m.every((g) => n.includes(g))));
+  const pool = order.filter((g) => kept.some((n) => n.includes(g)));
+  const choose = (start: number, k: number, chosen: ToolGroup[]): ToolGroup[] | null => {
+    if (!k) return kept.every((n) => n.some((g) => chosen.includes(g))) ? chosen : null;
+    for (let i = start; i <= pool.length - k; i++) {
+      const found = choose(i + 1, k - 1, [...chosen, pool[i]]);
+      if (found) return found;
+    }
+    return null;
+  };
+  for (let k = 0; k <= pool.length; k++) {
+    const found = choose(0, k, []);
+    if (found) return found;
+  }
+  return pool;
 }

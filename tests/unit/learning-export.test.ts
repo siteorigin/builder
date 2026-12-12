@@ -2,10 +2,18 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { exportHostedTeacher, formatExportReport, type ExportResult, type HostedExample } from '@agent/learning-export';
+import {
+  exportHostedTeacher,
+  formatExportReport,
+  type ExportResult,
+  type HostedExample,
+  type RouterExample,
+  type TrajectoryExample,
+  type TrajectoryTurn
+} from '@agent/learning-export';
 import { wireMessages, wireTools } from '@agent/siteorigin';
 import { TEACHER_RECORD_VERSION, teacherTools, toolsDigest } from '@agent/teacher';
-import { requestToolsTool } from '@agent/tool-groups';
+import { GROUP_TOOLS, requestToolsTool, type ToolGroup } from '@agent/tool-groups';
 import { minimalTool } from '@agent/tools';
 import type { CanonicalItem, ToolDefinition } from '@agent/types';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
@@ -23,7 +31,8 @@ const tool = (name: string, properties: Record<string, unknown> = {}, required: 
 const READ = tool('read_page', { pageId: { type: 'string' }, nodeId: { type: 'string' } }, ['pageId']);
 /** request_tools as the student is offered it: the groups by name alone (the teacher's says what each is for). */
 const REQUEST_TOOLS = requestToolsTool(['collection_schema', 'data_sources'], true);
-const LIST_COLLECTIONS = tool('list_collections');
+/** A tool of the collection_schema group (GROUP_TOOLS), which request_tools opens. */
+const DEFINE_COLLECTION = tool('define_collection');
 const PATCH = tool('apply_source_patch', { definitionId: { type: 'string' }, source: { type: 'string' } }, ['definitionId']);
 const BASE_TOOLS = [READ, REQUEST_TOOLS, PATCH];
 /** Words of GROUP_TEXT.collections that only the teacher's request_tools carries. */
@@ -167,8 +176,8 @@ const result = (id: string, name: string, content: unknown, isError = false): Ca
 
 /** A multi-step run that opens a tool group with request_tools, then uses the tool it opened. */
 function requestToolsRun(rec: Recording) {
-  const run = rec.run('run_groups', 'List my collections.');
-  const user: CanonicalItem = { kind: 'user', text: 'List my collections.' };
+  const run = rec.run('run_groups', 'Add a posts collection.');
+  const user: CanonicalItem = { kind: 'user', text: 'Add a posts collection.' };
   const one = run.turn({
     step: 1,
     items: [user],
@@ -183,18 +192,18 @@ function requestToolsRun(rec: Recording) {
   const two = run.turn({
     step: 2,
     items: items2,
-    tools: [...BASE_TOOLS, LIST_COLLECTIONS],
+    tools: [...BASE_TOOLS, DEFINE_COLLECTION],
     groups: ['collection_schema'],
-    reply: { calls: [{ id: 'c2', name: 'list_collections', args: {} }] },
-    results: [{ id: 'c2', ok: true, content: { ok: true, collections: ['posts'] } }]
+    reply: { calls: [{ id: 'c2', name: 'define_collection', args: {} }] },
+    results: [{ id: 'c2', ok: true, content: { ok: true, collectionId: 'posts' } }]
   });
-  const items3 = [...items2, assistant('', two.calls), result('c2', 'list_collections', { ok: true, collections: ['posts'] })];
+  const items3 = [...items2, assistant('', two.calls), result('c2', 'define_collection', { ok: true, collectionId: 'posts' })];
   run.turn({
     step: 3,
     items: items3,
-    tools: [...BASE_TOOLS, LIST_COLLECTIONS],
+    tools: [...BASE_TOOLS, DEFINE_COLLECTION],
     groups: ['collection_schema'],
-    reply: { text: 'You have one: posts.' }
+    reply: { text: 'Added posts.' }
   });
   run.end();
   return { items2, items3 };
@@ -318,13 +327,11 @@ describe('hosted teacher export (#4922)', () => {
       tool_calls: [{ id: 'c1', type: 'function', function: { name: 'request_tools', arguments: '{"groups":["collection_schema"]}' } }]
     });
     // The group request_tools opened is in the next step's tools, and its history is the request's own.
-    expect(two.tools).toEqual(wireTools([...BASE_TOOLS, LIST_COLLECTIONS]));
+    expect(two.tools).toEqual(wireTools([...BASE_TOOLS, DEFINE_COLLECTION]));
     expect(two.meta.groups).toEqual(['collection_schema']);
     expect(two.meta.requestedGroups).toEqual(['collection_schema']);
     expect(two.messages.slice(0, -1)).toEqual(wireMessages(STUDENT_SYSTEM, items2));
-    expect(three.messages).toEqual(
-      wireMessages(STUDENT_SYSTEM, [...items3, { kind: 'assistant', text: 'You have one: posts.', toolCalls: [] }])
-    );
+    expect(three.messages).toEqual(wireMessages(STUDENT_SYSTEM, [...items3, { kind: 'assistant', text: 'Added posts.', toolCalls: [] }]));
     expect(three.meta).toMatchObject({
       runId: 'run_groups',
       requestIndex: 3,
@@ -397,7 +404,7 @@ describe('hosted teacher export (#4922)', () => {
     // The student's digest no longer names its tools.
     expect(changed((r) => ({ ...r, student: { ...r.student, toolsDigest: 'sha256:0' } }))).toEqual(['tools_digest_mismatch']);
     // Self-consistent, but the student is offered another tool than the teacher was.
-    expect(changed((r) => studentTools(r, [READ, REQUEST_TOOLS, LIST_COLLECTIONS]))).toEqual(['tools_digest_mismatch']);
+    expect(changed((r) => studentTools(r, [READ, REQUEST_TOOLS, DEFINE_COLLECTION]))).toEqual(['tools_digest_mismatch']);
     // Or request_tools offers the student other groups.
     expect(changed((r) => studentTools(r, [READ, requestToolsTool(['collection_schema'], true), PATCH]))).toEqual([
       'tools_digest_mismatch'
@@ -619,6 +626,8 @@ describe('hosted teacher export (#4922)', () => {
     expect(text).toContain('Exported: 2 (first-pass clean: 0, repaired: 2). Rejected: 2.');
     expect(text).toContain('[tool_error] repair.jsonl:');
     expect(text).toContain('after_tool_error: 1');
+    expect(text).toContain('Router examples: 0. Trajectories: 0.');
+    expect(text).toContain('Runs with no router example, by reason:\n  unclean_run: 1');
   });
 });
 
@@ -1049,7 +1058,13 @@ describe('learning:export files', () => {
     const { report } = await runLearningExport({ out, inputs: [dir] });
     unchanged();
     expect(readdirSync(dir).sort()).toHaveLength(6);
-    expect(readdirSync(out).sort()).toEqual(['examples.jsonl', 'summary.json', 'summary.txt']);
+    expect(readdirSync(out).sort()).toEqual([
+      'examples.jsonl',
+      'router-examples.jsonl',
+      'summary.json',
+      'summary.txt',
+      'trajectories.jsonl'
+    ]);
     // As private as the recordings: the examples hold whole chats.
     if (process.platform !== 'win32') {
       expect(statSync(out).mode & 0o777).toBe(0o700);
@@ -1066,6 +1081,32 @@ describe('learning:export files', () => {
     expect(JSON.parse(readFileSync(join(out, 'summary.json'), 'utf8'))).toEqual(report);
     expect(report.rejectedBy).toMatchObject({ undone: 1, image_dependent: 1, compile_error: 1, tool_error: 1, model_error: 1 });
     expect(readFileSync(join(out, 'summary.txt'), 'utf8')).toContain('Teacher requests: 12. Exported: 7');
+    // One clean run (the request_tools one) of five: a router example and a trajectory each, one record a line.
+    const records = (name: string) =>
+      readFileSync(join(out, name), 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map((l) => JSON.parse(l));
+    const routed = records('router-examples.jsonl') as RouterExample[];
+    const trajectories = records('trajectories.jsonl') as TrajectoryExample[];
+    expect(routed.map((r) => r.meta.runId)).toEqual(['run_groups']);
+    expect(trajectories.map((t) => t.meta.runId)).toEqual(['run_groups']);
+    expect(report.totals).toMatchObject({ routerExamples: 1, trajectories: 1 });
+    expect(report.routerSkippedBy).toEqual({ unclean_run: 4 });
+    expect(readFileSync(join(out, 'summary.txt'), 'utf8')).toContain('Router examples: 1. Trajectories: 1.');
+  });
+
+  it('writes the run datasets empty when no run is clean', async () => {
+    const root = tmp();
+    const rec = new Recording('c_image');
+    imageRun(rec);
+    mkdirSync(join(root, 'teacher'));
+    writeFileSync(join(root, 'teacher', 'image.jsonl'), rec.jsonl);
+    const out = join(root, 'export');
+    const { report } = await runLearningExport({ out, inputs: [join(root, 'teacher', 'image.jsonl')] });
+    expect(report.totals).toMatchObject({ routerExamples: 0, trajectories: 0 });
+    expect(readFileSync(join(out, 'router-examples.jsonl'), 'utf8')).toBe('');
+    expect(readFileSync(join(out, 'trajectories.jsonl'), 'utf8')).toBe('');
   });
 
   it('refuses to write beside, inside or over the recordings, or over an earlier export', async () => {
@@ -1089,5 +1130,308 @@ describe('learning:export files', () => {
       /recordings' folder/
     );
     unchanged();
+  });
+});
+
+/** A trajectory step's prompt, rebuilt from the trajectory alone: its messages up to its reply, and its tools. */
+function rebuilt(t: TrajectoryExample, turn: TrajectoryTurn) {
+  const messages = t.messages.slice(0, turn.messageIndex + 1).map((m, i) => turn.overrides.find((o) => o.index === i)?.message ?? m);
+  messages[0] = { role: 'system', content: t.systems[turn.system] };
+  return { messages, tools: t.toolSets[turn.tools] };
+}
+
+/** Every trajectory step rebuilds exactly as its per-step example: the same messages, system message and tools. */
+function roundTrips(r: ExportResult) {
+  for (const t of r.trajectories)
+    for (const turn of t.turns) {
+      const ex = r.examples.find((e) => e.meta.runId === t.meta.runId && e.meta.requestIndex === turn.requestIndex)!;
+      expect(rebuilt(t, turn)).toEqual({ messages: ex.messages, tools: ex.tools });
+      expect([turn.repaired, turn.repairReasons, turn.toolsDigest]).toEqual([ex.meta.repaired, ex.meta.repairReasons, ex.meta.toolsDigest]);
+    }
+}
+
+describe('router examples and trajectories (#5500)', () => {
+  const user = (text: string): CanonicalItem => ({ kind: 'user', text });
+  const wrap = (text: string, context: unknown) => `${text}\n\n<editor_context>\n${JSON.stringify(context)}\n</editor_context>`;
+  const MENU: ToolGroup[] = ['collection_schema', 'seo', 'import_posts', 'editor_views', 'advanced_styles'];
+  const STYLE = tool('style_selected_element', { color: { type: 'string' } });
+  /** The style tool as advanced_styles widens it. */
+  const STYLE_WIDE = tool('style_selected_element', { color: { type: 'string' }, gridTemplate: { type: 'string' } });
+  const OPEN = tool('open_in_editor', { view: { type: 'string' } }, ['view']);
+  const SEO = tool('update_site_seo');
+  const FIRST = [READ, requestToolsTool(MENU, true), STYLE];
+  const OPENED = ['advanced_styles', 'collection_schema', 'import_posts', 'seo'];
+  const SECOND = [READ, STYLE_WIDE, DEFINE_COLLECTION, OPEN, SEO];
+  const TEXT = 'Add a posts collection, import my posts and give the title a grid.';
+
+  /**
+   * A run that opens four groups up front, then uses three of them: seo stays unused; the import opens the editor
+   * views with it; one style call needs the wider style tool and one does not. Its editor context is rewritten and
+   * its first result shortened in the later requests, and it can follow an earlier run of the conversation.
+   */
+  function routerRun(rec: Recording, opts: { earlier?: CanonicalItem[]; changeReply?: boolean } = {}) {
+    const run = rec.run('run_router', TEXT);
+    const earlier = opts.earlier ?? [];
+    const own = user(wrap(TEXT, { page: { id: 'home' } }));
+    const opened = {
+      ok: true,
+      opened: OPENED,
+      tools: ['define_collection', 'open_in_editor', 'style_selected_element', 'update_site_seo']
+    };
+    const one = run.turn({
+      step: 1,
+      items: [...earlier, own],
+      tools: FIRST,
+      reply: { text: 'Opening tools.', calls: [{ id: 'g1', name: 'request_tools', args: { groups: OPENED } }] },
+      results: [{ id: 'g1', ok: true, content: opened }]
+    });
+    const groups = ['advanced_styles', 'collection_schema', 'editor_views', 'import_posts', 'seo'];
+    const items2 = [
+      ...earlier,
+      user(wrap(TEXT, { page: { id: 'home' }, history: 'undo available' })),
+      assistant('Opening tools.', one.calls),
+      result('g1', 'request_tools', opened)
+    ];
+    const calls = [
+      { id: 'd1', name: 'define_collection', args: {} },
+      { id: 'o1', name: 'open_in_editor', args: { view: 'import' } },
+      { id: 's1', name: 'style_selected_element', args: { color: 'red' } },
+      { id: 's2', name: 'style_selected_element', args: { gridTemplate: '1fr 1fr' } },
+      { id: 'r1', name: 'read_page', args: { pageId: 'home' } },
+      // A second call to a tool already used counts once.
+      { id: 'r2', name: 'read_page', args: { pageId: 'about' } }
+    ];
+    const two = run.turn({
+      step: 2,
+      items: items2,
+      tools: SECOND,
+      groups,
+      reply: { calls },
+      results: calls.map((c) => ({ id: c.id, ok: true, content: { ok: true } }))
+    });
+    const items3: CanonicalItem[] = [
+      ...items2.slice(0, -2),
+      assistant(opts.changeReply ? 'Opening the tools.' : 'Opening tools.', one.calls),
+      result('g1', 'request_tools', { ok: true, opened: OPENED, tools: '(shortened)' }),
+      assistant('', two.calls),
+      ...calls.map((c) => result(c.id, c.name, { ok: true }))
+    ];
+    run.turn({ step: 3, items: items3, tools: SECOND, groups, reply: { text: 'All done.' } });
+    run.end();
+  }
+
+  it('labels the tools a run used, and the fewest first-menu groups that provide them, apart from those it opened', () => {
+    const rec = new Recording('c_router');
+    routerRun(rec);
+    const r = exportHostedTeacher([{ file: 'router.jsonl', jsonl: rec.jsonl }]);
+    expect(r.report.totals).toMatchObject({ exported: 3, rejected: 0, routerExamples: 1, trajectories: 1 });
+    const [ex] = r.routerExamples;
+    expect(ex.input).toEqual({
+      message: TEXT,
+      // The first request's context, not the one a later request rewrote.
+      editorContext: { page: { id: 'home' } },
+      toolMode: 'site',
+      focused: true,
+      openGroups: [],
+      tools: ['read_page', 'request_tools', 'style_selected_element'],
+      groups: MENU.map((g) => ({ name: g, tools: [...GROUP_TOOLS[g]] }))
+    });
+    expect(ex.labels).toEqual({
+      toolsUsed: ['define_collection', 'open_in_editor', 'read_page', 'style_selected_element'],
+      // seo was opened and never used; the import needed import_posts, which opens editor_views with it; the grid
+      // needed the wider style tool, while the colour fitted the first request's.
+      groupsNeeded: ['collection_schema', 'import_posts', 'advanced_styles'],
+      groupsOpened: OPENED
+    });
+    expect(ex.meta).toMatchObject({
+      runId: 'run_router',
+      source: { file: 'router.jsonl', requestLine: r.examples[0].meta.source.requestLine },
+      toolsDigest: toolsDigest(FIRST),
+      outcome: 'completed',
+      steps: 3,
+      repaired: false
+    });
+  });
+
+  it('needs no group for calls the first tools already take', () => {
+    const rec = new Recording('c_base');
+    const run = rec.run('run_base', 'Read the home page.');
+    const one = run.turn({
+      step: 1,
+      items: [user('Read the home page.')],
+      tools: FIRST,
+      reply: { calls: [{ id: 'r1', name: 'read_page', args: { pageId: 'home' } }] },
+      results: [{ id: 'r1', ok: true, content: { ok: true } }]
+    });
+    run.turn({
+      step: 2,
+      items: [user('Read the home page.'), assistant('', one.calls), result('r1', 'read_page', { ok: true })],
+      tools: FIRST,
+      reply: { text: 'It has a hero.' }
+    });
+    run.end();
+    const [ex] = exportHostedTeacher([{ file: 'base.jsonl', jsonl: rec.jsonl }]).routerExamples;
+    // A message sent without editor context is the author's words alone.
+    expect(ex.input).toMatchObject({ message: 'Read the home page.', editorContext: null });
+    expect(ex.labels).toEqual({ toolsUsed: ['read_page'], groupsNeeded: [], groupsOpened: [] });
+  });
+
+  it('assembles each clean run once, with each step rebuilding exactly as its per-step example', () => {
+    const rec = new Recording('c_router');
+    const earlier = [user('Make the header blue.'), assistant('Done.', [])];
+    routerRun(rec, { earlier });
+    const r = exportHostedTeacher([{ file: 'router.jsonl', jsonl: rec.jsonl }]);
+    const [t] = r.trajectories;
+    roundTrips(r);
+    // Every message once: the system message, the earlier run, the run's message, three replies and six results.
+    expect(t.messages).toHaveLength(1 + 2 + 1 + 1 + 1 + 1 + 6 + 1);
+    expect(t.messages[0]).toEqual({ role: 'system', content: STUDENT_SYSTEM });
+    // Only the run's own replies are its turns: the earlier run's is context.
+    expect(t.turns.map((turn) => [turn.messageIndex, t.messages[turn.messageIndex].role])).toEqual([
+      [4, 'assistant'],
+      [6, 'assistant'],
+      [13, 'assistant']
+    ]);
+    expect(t.messages[2]).toEqual({ role: 'assistant', content: 'Done.' });
+    // The words each step was sent in place of the first's: the rewritten context and the shortened result.
+    expect(t.turns.map((turn) => turn.overrides.map((o) => o.index))).toEqual([[], [3], [3, 5]]);
+    expect(t.messages[3]).toEqual({ role: 'user', content: wrap(TEXT, { page: { id: 'home' } }) });
+    // Each distinct prompt once.
+    expect(t.systems).toEqual([STUDENT_SYSTEM]);
+    expect(t.toolSets).toEqual([wireTools(FIRST), wireTools(SECOND)]);
+    expect(t.turns.map((turn) => turn.tools)).toEqual([0, 1, 1]);
+    expect(t.tools.map((w) => w.function.name)).toEqual([
+      'read_page',
+      'request_tools',
+      'style_selected_element',
+      'define_collection',
+      'open_in_editor',
+      'update_site_seo'
+    ]);
+    // As last offered: the wider style tool.
+    expect(t.tools[2]).toEqual(wireTools([STYLE_WIDE])[0]);
+    expect(JSON.stringify(t)).not.toContain(TEACHER_SYSTEM);
+    expect(JSON.stringify(t)).not.toContain('provider state');
+    expect(JSON.stringify(t)).not.toContain(GROUP_HINT);
+    expect(t.meta).toMatchObject({ runId: 'run_router', toolMode: 'site', focused: true, outcome: 'completed', repaired: false });
+  });
+
+  it('leaves out a trajectory whose later request changed an earlier reply, but keeps its router example', () => {
+    const rec = new Recording('c_router');
+    routerRun(rec, { changeReply: true });
+    const r = exportHostedTeacher([{ file: 'router.jsonl', jsonl: rec.jsonl }]);
+    expect(r.trajectories).toEqual([]);
+    expect(r.routerExamples).toHaveLength(1);
+    expect(r.examples).toHaveLength(3);
+    expect(r.report.trajectorySkippedBy).toEqual({ history_changed: 1 });
+    expect(findings(r, 'run_router').map((f) => [f.code, f.scope])).toEqual([['history_changed', 'run']]);
+  });
+
+  it('gives no router example for a run the author steered, or one that used a tool no first-menu group brings', () => {
+    const rec = new Recording('c_steer');
+    const run = rec.run('run_steer', 'Add a page.');
+    run.turn({ step: 1, items: [user('Add a page.')], reply: { text: 'Working.' } });
+    run.add({ type: 'steer', steerId: 's1', text: 'Make it blue.' });
+    run.turn({ step: 2, items: [user('Add a page.'), assistant('Working.', []), user('Make it blue.')], reply: { text: 'Blue.' } });
+    run.end();
+    const steered = exportHostedTeacher([{ file: 'steer.jsonl', jsonl: rec.jsonl }]);
+    expect(steered.routerExamples).toEqual([]);
+    expect(steered.report.routerSkippedBy).toEqual({ steered: 1 });
+    // The steer is part of the conversation the trajectory trains.
+    expect(steered.trajectories[0].messages.map((m) => m.content)).toEqual([
+      STUDENT_SYSTEM,
+      'Add a page.',
+      'Working.',
+      'Make it blue.',
+      'Blue.'
+    ]);
+    roundTrips(steered);
+
+    const other = new Recording('c_unlabelled');
+    const run2 = other.run('run_unlabelled', 'List them.');
+    const one = run2.turn({
+      step: 1,
+      items: [user('List them.')],
+      tools: [...BASE_TOOLS, tool('list_everything')],
+      reply: { calls: [{ id: 'l1', name: 'list_everything', args: {} }] },
+      results: [{ id: 'l1', ok: true, content: { ok: true } }]
+    });
+    // Offered from the second step on by no group of the first menu (an approved scope, say).
+    const LATE = tool('inspect_variation');
+    const two = run2.turn({
+      step: 2,
+      items: [user('List them.'), assistant('', one.calls), result('l1', 'list_everything', { ok: true })],
+      tools: [...BASE_TOOLS, LATE],
+      reply: { calls: [{ id: 'v1', name: 'inspect_variation', args: {} }] },
+      results: [{ id: 'v1', ok: true, content: { ok: true } }]
+    });
+    run2.turn({
+      step: 3,
+      items: [
+        user('List them.'),
+        assistant('', one.calls),
+        result('l1', 'list_everything', { ok: true }),
+        assistant('', two.calls),
+        result('v1', 'inspect_variation', { ok: true })
+      ],
+      tools: [...BASE_TOOLS, LATE],
+      reply: { text: 'Listed.' }
+    });
+    run2.end();
+    const r = exportHostedTeacher([{ file: 'unlabelled.jsonl', jsonl: other.jsonl }]);
+    expect(r.routerExamples).toEqual([]);
+    expect(r.report.routerSkippedBy).toEqual({ unlabelled_call: 1 });
+    expect(findings(r, 'run_unlabelled').map((f) => f.code)).toEqual(['unlabelled_call']);
+    expect(r.trajectories).toHaveLength(1);
+  });
+
+  it('keeps only clean runs, as the per-step checks judge them, with a retried provider error the one rejection allowed', () => {
+    const rec = new Recording('c_parity');
+    requestToolsRun(rec);
+    repairRun(rec);
+    compileRun(rec, true);
+    compileRun(rec, false);
+    undoneRun(rec, false);
+    undoneRun(rec, true);
+    imageRun(rec);
+    // A provider error, retried, and nothing else wrong.
+    const retry = rec.run('run_retry', 'Say hi.');
+    retry.turn({ step: 1, items: [user('Say hi.')], error: { code: 'rate_limit', message: 'Slow down.' } });
+    retry.turn({ step: 1, attempt: 1, items: [user('Say hi.')], reply: { text: 'Hi.' } });
+    retry.end();
+    // A request with no response at all, though the step was then answered: not a provider error.
+    const lost = rec.run('run_lost', 'Say bye.');
+    lost.turn({ step: 1, items: [user('Say bye.')] });
+    lost.turn({ step: 1, attempt: 1, items: [user('Say bye.')], reply: { text: 'Bye.' } });
+    lost.end();
+    // A provider error never retried, in a run that still ended well.
+    const dropped = rec.run('run_dropped', 'Say yes.');
+    dropped.turn({ step: 1, items: [user('Say yes.')], reply: { text: 'Yes.' } });
+    dropped.turn({ step: 2, items: [user('Say yes.'), assistant('Yes.', [])], error: { code: 'rate_limit', message: 'Slow down.' } });
+    dropped.end();
+
+    const r = exportHostedTeacher([{ file: 'parity.jsonl', jsonl: rec.jsonl }]);
+    const runIds = [...new Set(rec.lines.map((l) => JSON.parse(l).runId).filter(Boolean))] as string[];
+    const clean = ['run_groups', 'run_redone', 'run_retry'];
+    expect(r.trajectories.map((t) => t.meta.runId)).toEqual(clean);
+    expect(r.routerExamples.map((e) => e.meta.runId)).toEqual(clean);
+    expect(r.report.trajectorySkippedBy).toEqual({ unclean_run: runIds.length - clean.length });
+    expect(r.report.routerSkippedBy).toEqual(r.report.trajectorySkippedBy);
+    expect(r.report.totals).toMatchObject({ routerExamples: 3, trajectories: 3 });
+    // Every other run left out for what the per-step checks found in it, and its kept steps still exported one by one.
+    for (const id of runIds.filter((id) => !clean.includes(id)))
+      expect(findings(r, id).filter((f) => f.code !== 'model_error' || id === 'run_dropped').length, id).toBeGreaterThan(0);
+    expect(findings(r, 'run_retry').map((f) => f.code)).toEqual(['model_error']);
+    expect(byRun(r, 'run_repair')).toHaveLength(2);
+    expect(byRun(r, 'run_lost')).toHaveLength(1);
+    expect(byRun(r, 'run_dropped')).toHaveLength(1);
+    // The retried step is the trajectory's one turn, its repair kept.
+    const retried = r.trajectories.find((t) => t.meta.runId === 'run_retry')!;
+    expect(retried.turns.map((t) => [t.attempt, t.repairReasons])).toEqual([[1, ['retry', 'step_repeated']]]);
+    expect(retried.meta.repaired).toBe(true);
+    expect(r.routerExamples.find((e) => e.meta.runId === 'run_retry')!.meta.source.requestLine).toBe(
+      rec.lines.findIndex((l) => l.includes('"runId":"run_retry"') && l.includes('"type":"request"')) + 1
+    );
+    roundTrips(r);
   });
 });

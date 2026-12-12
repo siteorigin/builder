@@ -14,7 +14,7 @@ try {
   const { report, out } = await runLearningExport(args);
   process.stdout.write(formatExportReport(report));
   console.log(
-    `\nWrote ${report.totals.exported} examples to ${out}/${EXPORT_FILES.examples}, and the report to ${EXPORT_FILES.report} and ${EXPORT_FILES.summary}.`
+    `\nWrote ${report.totals.exported} examples to ${out}/${EXPORT_FILES.examples}, ${report.totals.routerExamples} router examples to ${EXPORT_FILES.router}, ${report.totals.trajectories} trajectories to ${EXPORT_FILES.trajectories}, and the report to ${EXPORT_FILES.report} and ${EXPORT_FILES.summary}.`
   );
 } catch (e) {
   console.error(e instanceof Error ? e.message : String(e));
