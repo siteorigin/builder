@@ -531,17 +531,43 @@ function cachedPlan(id: string, fetcher: SafeFetch): Promise<FamilyPlan> {
 }
 
 /**
+ * What a shared fetch answers, waited for only until `signal` stops (#5569): the fetch itself goes on, for whoever else
+ * waits for it (the dialog's preview of the same family), and is kept as it would be.
+ */
+export function untilStopped<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return p;
+  if (signal.aborted) return Promise.reject(new FontLibraryError('The download was stopped.'));
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(new FontLibraryError('The download was stopped.'));
+    signal.addEventListener('abort', stop, { once: true });
+    p.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+  });
+}
+
+/**
  * A family's files to import into a project: shipped with the app, or downloaded from Fontsource. `family` is the
  * name the package gives it, which the import uses: a variable file's own tables often name only its default instance
- * ("Fira Code Light", "Newsreader 16pt 16pt").
+ * ("Fira Code Light", "Newsreader 16pt 16pt"). `signal` stops a download (an AI run stopped, #5569).
  */
 export async function acquireFamily(
   ref: LibraryFontRef,
   opts: { resources: string; fetch?: SafeFetch; signal?: AbortSignal }
 ): Promise<{ family: string; category?: FontCategory; files: AcquiredFile[]; note?: string }> {
+  if (opts.signal?.aborted) throw new FontLibraryError('The download was stopped.');
   if (ref.source === 'bundled') return bundledFamily(libraryDir(opts.resources), ref.id);
   const fetcher = opts.fetch ?? safeFetch;
-  const plan = await cachedPlan(ref.id, fetcher);
+  // One that can be stopped plans by itself, unless a preview has planned the family already: stopping it then stops
+  // only what it asked for, never a plan a preview waits for. The plan it made is kept as a preview's would be, so the
+  // family's next preview or Add reads the same release.
+  let plan: FamilyPlan;
+  if (opts.signal && !plans.has(ref.id)) {
+    plan = await planFamily({ id: ref.id }, fetcher, opts.signal);
+    if (!plans.has(ref.id)) {
+      plans.set(ref.id, Promise.resolve(plan));
+      if (plans.size > 64) plans.delete(plans.keys().next().value!);
+    }
+  } else plan = await untilStopped(cachedPlan(ref.id, fetcher), opts.signal);
+  if (opts.signal?.aborted) throw new FontLibraryError('The download was stopped.');
   const files = await downloadFamily(plan, fetcher, opts.signal);
   return { family: plan.family, ...(plan.category ? { category: plan.category } : {}), files, ...(plan.note ? { note: plan.note } : {}) };
 }

@@ -28,6 +28,7 @@ import { type SourceToolHost } from './source-tools';
 import type { EndpointToolHost } from './endpoint-tools';
 import { type ShopifyToolHost } from './shopify-tools';
 import type { AssetRecord, ElementRef, ProjectState } from '@shared/types';
+import type { FontsourceListing, LibraryFontRef } from '@catalogue/font-library';
 import { type LiveNote, type NoteChange } from '@shared/live/notes';
 import type { PerformanceStatus } from '@shared/performance';
 import type { ComponentPreviewResult, ComponentPreviewStep } from '@shared/component-preview';
@@ -425,16 +426,20 @@ export interface AgentLibrary {
 }
 
 /**
- * The families the app ships (#2284), as the main process lets a request on the project open now add one: its files and
- * licence land as one of run `runId`'s own changes, as the font picker adds them (`signal`: aborted when the run is
- * stopped). The answer names the family as the project has it, which may be the name the author gave matching files.
+ * The font library, as the main process lets a request on the project open now add a family to it: one the app ships
+ * (#2284), or any on Fontsource (#5569). `add` lands its files and licence as one of run `runId`'s own changes, as the
+ * font picker adds them (`signal`: aborted when the run is stopped, which stops a download too). The answer names the
+ * family as the project has it, which may be the name the author gave matching files, and what a static family arrived
+ * without (`note`). `fontsource` is Fontsource's list of families, fetched once a session, for finding a family by the
+ * name the model gives: never sent to the model, and `message` says why it could not be had.
  */
 export interface AgentFontLibrary {
   add(
     runId: string,
-    id: string,
+    ref: LibraryFontRef,
     signal: AbortSignal
-  ): Promise<{ ok: boolean; family?: string; stack?: string; message?: string; ops?: EditOperation[] }>;
+  ): Promise<{ ok: boolean; family?: string; stack?: string; message?: string; note?: string; ops?: EditOperation[] }>;
+  fontsource(signal: AbortSignal): Promise<{ ok: true; families: FontsourceListing[] } | { ok: false; message: string }>;
 }
 
 /**
@@ -573,7 +578,7 @@ export interface OrchestratorDeps {
   offline?(): boolean;
   /** The personal component library for the project open now (#1970), or null; without it no request reaches the library. */
   library?(): AgentLibrary | null;
-  /** The font library's shipped families for the project open now (#2284), or null; without it no request adds one. */
+  /** The font library for the project open now (#2284, #5569), or null; without it no request adds a family. */
   fontLibrary?(): AgentFontLibrary | null;
   /** The asset library of the project open now (#3272), or null; without it no request imports an image. */
   images?(): AgentImages | null;

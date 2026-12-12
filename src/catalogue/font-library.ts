@@ -346,3 +346,68 @@ export interface FontsourceListing {
 
 /** A Fontsource ID: lowercase words joined by hyphens. */
 export const FONTSOURCE_ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** A family's name as a person may write it (#5569): surrounding quotes, case and runs of spaces don't matter. */
+export const familyNameKey = (name: string) =>
+  name
+    .trim()
+    .replace(/^['"]|['"]$/g, '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+
+/** The family Fontsource lists under a name, matched as the library's search matches a name (#5569). */
+export function fontsourceFamilyNamed(families: readonly FontsourceListing[], name: string): FontsourceListing | undefined {
+  const key = familyNameKey(name);
+  return key ? families.find((f) => familyNameKey(f.family) === key) : undefined;
+}
+
+/** Edits (an insertion, a deletion, a change or two letters swapped) between two names, or `cap + 1` once past `cap`. */
+function editsBetween(a: string, b: string, cap: number): number {
+  if (Math.abs(a.length - b.length) > cap) return cap + 1;
+  let before: number[] = [];
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    let least = i;
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      let d = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d = Math.min(d, before[j - 2] + 1);
+      row.push(d);
+      least = Math.min(least, d);
+    }
+    if (least > cap) return cap + 1;
+    before = prev;
+    prev = row;
+  }
+  return Math.min(prev[b.length], cap + 1);
+}
+
+/**
+ * Up to `count` of `names` close to a name no family has (#5569), closest first: a misspelling a few letters off
+ * ("Montserat"), then names that hold the whole name as words of their own ("Playfair" in "Playfair Display"), then,
+ * for a name of four letters or more, those that hold it inside a word. The name itself is none.
+ */
+export function closeFamilyNames(names: readonly string[], name: string, count = 5): string[] {
+  const q = familyNameKey(name);
+  if (!q) return [];
+  // A letter or so in a short name, about one in four in a longer one.
+  const cap = Math.max(1, Math.floor(q.length / 4));
+  const scored: Array<[string, number]> = [];
+  const seen = new Set<string>([q]);
+  for (const n of names) {
+    const key = familyNameKey(n);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const edits = editsBetween(q, key, cap);
+    // "SC" is a word of "Anton SC", not of "Dancing Script".
+    const words = ` ${key} `.includes(` ${q} `);
+    const score = edits <= cap ? edits : words ? cap + 1 : q.length >= 4 && key.includes(q) ? cap + 2 : Infinity;
+    if (score !== Infinity) scored.push([n, score + key.length / 1000]);
+  }
+  return scored
+    .sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1))
+    .slice(0, count)
+    .map(([n]) => n);
+}
