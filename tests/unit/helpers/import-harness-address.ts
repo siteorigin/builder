@@ -16,7 +16,7 @@
  * where it redirects. An address with no saved file answers 404, as a missing file does on the web, so a picture that
  * isn't there is counted missing as the review counts it.
  */
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { extname, join, relative, resolve, sep } from 'node:path';
 import type { ParsedSource } from '../../../src/main/posts-import/source';
@@ -83,26 +83,38 @@ export function savedAddresses(path: string): { addresses: string[]; type: strin
 /** What a saved site answers an address with: a file and the type it is sent with, or a redirect to another address. */
 export type SavedReply = { file: string; type: string } | { redirect: string; status: number };
 
-/** An entry of `addresses.json`: the file answering the address (by its path in the folder) and its type, or a redirect. */
-type NamedAddress = { file: string; type?: string } | { redirect: string; status?: 301 | 302 | 303 | 307 | 308 };
+/** The redirect statuses a saved site may answer with: those safeFetch follows. */
+const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 
-/** What `folder`'s `addresses.json` names, checked: every file in the folder, every redirect a web address. */
-function namedAddresses(folder: string): Map<string, SavedReply> {
+/**
+ * What `folder`'s `addresses.json` names, checked: each entry answers with a file in the folder (itself, never a link,
+ * which a fuzzer's copy would write through) and the type it is sent with, or redirects to the `Location` as written.
+ */
+function namedAddresses(root: string): Map<string, SavedReply> {
   const named = new Map<string, SavedReply>();
-  const at = join(folder, ADDRESSES);
+  const at = join(root, ADDRESSES);
   if (!existsSync(at)) return named;
-  const all = JSON.parse(readFileSync(at, 'utf8')) as Record<string, NamedAddress>;
-  for (const [address, entry] of Object.entries(all)) {
+  const all: unknown = JSON.parse(readFileSync(at, 'utf8'));
+  if (!all || typeof all !== 'object' || Array.isArray(all)) throw new Error(`${ADDRESSES} in ${root} isn't an object of addresses.`);
+  for (const [address, entry] of Object.entries(all as Record<string, unknown>)) {
     const key = asked(address);
-    if (named.has(key)) throw new Error(`${ADDRESSES} in ${folder} names ${key} twice.`);
-    if ('redirect' in entry) {
-      named.set(key, { redirect: new URL(entry.redirect, key).href, status: entry.status ?? 301 });
+    const bad = (why: string) => new Error(`${ADDRESSES} in ${root} answers ${key} ${why}.`);
+    if (named.has(key)) throw bad('twice');
+    const e = (entry ?? {}) as Record<string, unknown>;
+    if (typeof e.redirect === 'string') {
+      const status = e.status ?? 301;
+      if (typeof status !== 'number' || !REDIRECTS.has(status))
+        throw bad(`with a redirect status safeFetch doesn't follow (${String(status)})`);
+      if (/[\r\n]/.test(e.redirect)) throw bad('with a redirect that holds a line break');
+      named.set(key, { redirect: e.redirect, status });
       continue;
     }
-    const file = resolve(folder, entry.file);
-    if (!file.startsWith(resolve(folder) + sep) || !existsSync(file))
-      throw new Error(`${ADDRESSES} in ${folder} answers ${key} with ${entry.file}, which isn't a file in the folder.`);
-    named.set(key, { file, type: entry.type ?? typeOf(entry.file) });
+    if (typeof e.file !== 'string') throw bad('with neither a file nor a redirect');
+    if (e.type !== undefined && (typeof e.type !== 'string' || /[\r\n]/.test(e.type))) throw bad('with a type that can’t be sent');
+    const file = resolve(root, e.file);
+    if (!file.startsWith(root + sep) || !existsSync(file) || !lstatSync(file).isFile() || realpathSync.native(file) !== file)
+      throw bad(`with ${e.file}, which isn't a file in the folder, by that name`);
+    named.set(key, { file, type: (e.type as string | undefined) ?? typeOf(e.file) });
   }
   return named;
 }
@@ -112,14 +124,17 @@ function namedAddresses(folder: string): Map<string, SavedReply> {
  * by the address its place in the folder says, unless that address is named.
  */
 export function savedSite(folder: string): Map<string, SavedReply> {
-  const site = namedAddresses(folder);
+  // By its real path, as each file in it is listed, so a named file is known among them however `folder` was written.
+  const root = realpathSync.native(folder);
+  const site = namedAddresses(root);
   const named = new Set(site.keys());
   const files = new Set([...site.values()].flatMap((r) => ('file' in r ? [r.file] : [])));
   const placed = new Map<string, string>();
-  for (const entry of readdirSync(folder, { recursive: true, withFileTypes: true })) {
+  for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
+    // A link is never a saved file: a fuzzer's copy would write through it.
     if (!entry.isFile()) continue;
     const file = join(entry.parentPath, entry.name);
-    const path = relative(folder, file).split(sep).join('/');
+    const path = relative(root, file).split(sep).join('/');
     // The names file, and a file only a named address answers (`about.html` for `/about`), are no address of their own.
     if (path === ADDRESSES || files.has(file)) continue;
     const { addresses, type } = savedAddresses(path);
@@ -134,11 +149,17 @@ export function savedSite(folder: string): Map<string, SavedReply> {
   return site;
 }
 
-/** The file saved from `address` in `folder`: the page a seed's mutant takes the place of. */
+/** The file saved from `address` in `folder`, its redirects followed: the page a seed's mutant takes the place of. */
 export function savedFile(folder: string, address: string): string {
-  const saved = savedSite(folder).get(asked(address));
-  if (!saved || !('file' in saved)) throw new Error(`${folder} has no file saved from ${address}.`);
-  return saved.file;
+  const site = savedSite(folder);
+  let at = asked(address);
+  for (let hops = 0; hops <= 20; hops++) {
+    const saved = site.get(at);
+    if (saved && 'file' in saved) return saved.file;
+    if (!saved) break;
+    at = asked(new URL(saved.redirect, at).href);
+  }
+  throw new Error(`${folder} has no file saved from ${address}.`);
 }
 
 /**
@@ -151,6 +172,9 @@ export function savedFile(folder: string, address: string): string {
  * the pictures made or removed.
  */
 export async function readSavedPage(folder: string, address: string, pages: ReaderPages, asking: string[] = []): Promise<ParsedSource> {
+  // Read before the server starts: an address that can't be read is the harness's to say, with nothing to stop.
+  const page = harnessStep(`Reading the address ${address}`, () => asked(address));
+  const trace: string[] = [];
   // Every file read before the server starts, so one that can't be read fails here rather than as a cut connection.
   const replies = harnessStep(
     `Reading the site saved in ${folder}`,
@@ -166,6 +190,7 @@ export async function readSavedPage(folder: string, address: string, pages: Read
       strays.push(req.url ?? '');
       return void res.writeHead(500).end();
     }
+    trace.push(at);
     asking.push(at);
     const reply = replies.get(at);
     if (!reply) return void res.writeHead(404, { 'content-type': TYPES['.html']! }).end(NOT_FOUND);
@@ -176,7 +201,6 @@ export async function readSavedPage(folder: string, address: string, pages: Read
   });
   const web = testNetwork({ port: server.port });
   const signal = new AbortController().signal;
-  const page = asked(address);
   let root: string | undefined;
   const read = async (): Promise<ParsedSource> => {
     let got;
@@ -184,7 +208,7 @@ export async function readSavedPage(folder: string, address: string, pages: Read
       got = await fetchImportPage(address, signal, web.fetch);
     } catch (e) {
       // A page the server was never asked for was never fetched: the harness's network failed, not the reader.
-      if (!asking.includes(page))
+      if (!trace.includes(page))
         throw new HarnessFailure(`${address} never reached the saved site’s server: ${e instanceof Error ? e.message : String(e)}`, {
           cause: e
         });
@@ -202,7 +226,6 @@ export async function readSavedPage(folder: string, address: string, pages: Read
       await downloadPictures(store, urls, { signal, fetchImage: createFetchImage(web.fetch) });
       applyDownloads(source.media, store);
     }
-    if (strays.length) throw new HarnessFailure(`Requests reached the saved site’s server without their address: ${strays.join(', ')}`);
     return source;
   };
   let outcome: { source: ParsedSource } | { error: unknown };
@@ -212,6 +235,9 @@ export async function readSavedPage(folder: string, address: string, pages: Read
     outcome = { error };
   }
   await server.close();
+  // A request that reached the server without its address was misrouted, whatever the read made of its reply.
+  if (strays.length)
+    outcome = { error: new HarnessFailure(`Requests reached the saved site’s server without their address: ${strays.join(', ')}`) };
   if (root)
     try {
       rmSync(root, { recursive: true, force: true });

@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -436,7 +436,7 @@ describe('pages read by their address (#5608)', () => {
         join(dir, 'addresses.json'),
         JSON.stringify({
           'https://studio.framer.app/about': { file: 'studio.framer.app/about.html' },
-          'https://studio.framer.app/about/': { redirect: '/about' },
+          'https://studio.framer.app/about/': { redirect: '/about', status: 308 },
           // A query with a slash in it, and a CDN sending a JPEG at a .png address.
           'https://framerusercontent.com/images/a.png?width=1600&src=/x/y': {
             file: 'framerusercontent.com/images/a-1600.png',
@@ -454,6 +454,27 @@ describe('pages read by their address (#5608)', () => {
         expect(read.plan.media).toHaveLength(1);
         expect(read.plan.missing).toEqual([]);
       }
+      // The redirect is followed, by the app's fetch and by a fuzzer finding the page it replaces.
+      expect((await planned(dir, 'https://studio.framer.app/about/')).asked).toEqual([
+        'https://framerusercontent.com/images/a.png?width=1600&src=/x/y',
+        'https://studio.framer.app/about',
+        'https://studio.framer.app/about/'
+      ]);
+      expect(savedFile(dir, 'https://studio.framer.app/about/')).toBe(savedFile(dir, 'https://studio.framer.app/about'));
+      expect(savedFile(dir, 'https://studio.framer.app/about')).toMatch(/about\.html$/);
+      // A redirect safeFetch wouldn't follow, and a link in place of a file, are refused as the folder is read.
+      const names = JSON.parse(readFileSync(join(dir, 'addresses.json'), 'utf8'));
+      writeFileSync(
+        join(dir, 'addresses.json'),
+        JSON.stringify({ ...names, 'https://studio.framer.app/old': { redirect: '/about', status: 304 } })
+      );
+      expect(() => savedSite(dir)).toThrow(/redirect status safeFetch doesn.t follow \(304\)/);
+      symlinkSync(join(dir, 'studio.framer.app', 'about.html'), join(dir, 'studio.framer.app', 'linked.html'));
+      writeFileSync(
+        join(dir, 'addresses.json'),
+        JSON.stringify({ ...names, 'https://studio.framer.app/linked': { file: 'studio.framer.app/linked.html' } })
+      );
+      expect(() => savedSite(dir)).toThrow(/isn't a file in the folder/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
