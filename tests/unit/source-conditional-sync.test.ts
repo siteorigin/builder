@@ -320,6 +320,22 @@ describe('a conditional sync of a project', () => {
     { externalId: '2', title: 'Ben' }
   ];
 
+  it('syncs a record whose text is over an entry’s limit with its text cut, says so, and syncs the rest (#5577)', async () => {
+    const { s, deps, answers } = await setup();
+    const long = (n: number) => ({ type: 'p', spans: [{ text: 'x'.repeat(n) }] });
+    answers.push(async () => ({
+      records: [
+        { externalId: '1', title: 'Ana', body: [long(100_000), long(100_000)] },
+        { externalId: '2', title: 'Ben', body: [long(10)] }
+      ] as NormalizedRecord[],
+      images: []
+    }));
+    const r = await syncSource(deps, 'people');
+    expect(r).toMatchObject({ ok: true, created: 2, cutText: { records: 1, titles: ['Ana'] } });
+    const bodies = Object.values(s.state.collections.team.entries).map((e) => (Array.isArray(e.body) ? e.body.length : 0));
+    expect(bodies.sort()).toEqual([1, 1]);
+  });
+
   it('keeps a read’s validators, asks with them next time, and lands a 304 as a sync that changed nothing', async () => {
     const { s, deps, asked, answers } = await setup();
     answers.push(async () => ({ records: people, images: [], validators: { etag: ETAG } }));

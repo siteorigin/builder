@@ -23,6 +23,7 @@ import {
 import type { EditOperation } from '@shared/ops';
 import type { SourceDroppedLinks, SourceSettingsDraft, SourceSyncResult } from '@shared/api';
 import {
+  cutTextText,
   droppedLinksText,
   isSourceId,
   MAX_CONVERTER,
@@ -868,7 +869,8 @@ function syncCounts(r: Extract<SourceSyncResult, { ok: true }>) {
     removed: r.removed,
     kept: r.kept,
     images: r.images,
-    ...(r.droppedLinks ? { linksKeptAsWords: droppedLinksText(r.droppedLinks) } : {})
+    ...(r.droppedLinks ? { linksKeptAsWords: droppedLinksText(r.droppedLinks) } : {}),
+    ...(r.cutText ? { textCutToFit: cutTextText(r.cutText) } : {})
   };
 }
 

@@ -37,6 +37,7 @@ import {
   SOURCE_ADAPTERS,
   STORYBLOK_REGIONS,
   SOURCE_REMOVALS,
+  cutTextText,
   droppedLinksText,
   effectiveMapping,
   isBuiltInAdapter,
@@ -3313,6 +3314,12 @@ export function SourceDialog({
               <p className="sd-sample-note">
                 <TriangleAlert aria-hidden="true" />
                 <span>{droppedLinksText(view.result.droppedLinks)}</span>
+              </p>
+            )}
+            {view.result.cutText && (
+              <p className="sd-sample-note">
+                <TriangleAlert aria-hidden="true" />
+                <span>{cutTextText(view.result.cutText)}</span>
               </p>
             )}
             {gaps.length > 0 && (

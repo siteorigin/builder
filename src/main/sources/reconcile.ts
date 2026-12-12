@@ -12,11 +12,13 @@ import type { EditOperation } from '@shared/ops';
 import { findEntry, orderedEntries } from '@shared/collections';
 import { sourceRemoval } from '@shared/sources';
 import { freeEntrySlug } from '@engine/collections';
+import { MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS, richTextChars } from '@engine/values';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { recordHash, slugIsStem } from './hash';
 import { oneLine } from './mapping';
 import {
   imageKey,
+  DROPPED_LINK_RECORDS,
   isImageRef,
   recordImages,
   TEXT_IMAGE,
@@ -27,6 +29,32 @@ import {
 } from './protocol';
 
 export class SyncPlanError extends Error {}
+
+/**
+ * `records` with each one's text cut to what an entry holds (#5577), as the posts import cuts a long post: its first
+ * blocks that fit, so one record's long read never stops every other from syncing. `cut` counts the records cut, and
+ * `first` is the index of the first few of them.
+ */
+export function fitRecordText(records: readonly NormalizedRecord[]): { records: NormalizedRecord[]; cut: number; first: number[] } {
+  let cut = 0;
+  const first: number[] = [];
+  const fitted = records.map((r, i) => {
+    const body = r.body;
+    if (!Array.isArray(body) || (body.length <= MAX_ENTRY_BLOCKS && richTextChars(body) <= MAX_ENTRY_CHARS)) return r;
+    let chars = 0;
+    let n = 0;
+    for (const b of body) {
+      const w = richTextChars([b]);
+      if (n >= MAX_ENTRY_BLOCKS || chars + w > MAX_ENTRY_CHARS) break;
+      chars += w;
+      n++;
+    }
+    cut++;
+    if (first.length < DROPPED_LINK_RECORDS) first.push(i);
+    return { ...r, body: body.slice(0, n) };
+  });
+  return { records: fitted, cut, first };
+}
 
 export interface PlannedEntry {
   entryId: string;

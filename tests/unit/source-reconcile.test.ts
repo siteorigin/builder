@@ -10,7 +10,15 @@ import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
-import { knownHashes, planIsEmpty, planSourceSync, SyncPlanError, syncedEntryId, syncOperations } from '../../src/main/sources/reconcile';
+import {
+  fitRecordText,
+  knownHashes,
+  planIsEmpty,
+  planSourceSync,
+  SyncPlanError,
+  syncedEntryId,
+  syncOperations
+} from '../../src/main/sources/reconcile';
 import { sourceIntegrityChange, sourceSyncRefusal, syncedDependencyLoss } from '@engine/sources';
 import { orderedEntries } from '@shared/collections';
 import { collectionsSummary } from '../../src/agent/context';
@@ -477,5 +485,20 @@ describe('what History may not undo around a sync', () => {
     const gone = structuredClone(inText);
     delete gone.assets.assets[asset];
     expect(syncedDependencyLoss(inText, gone)).toMatch(/from the library, which “Person 1” in the Team collection uses/);
+  });
+});
+
+describe('cutting a record’s text to what an entry holds (#5577)', () => {
+  const para = (n: number) => ({ type: 'p' as const, spans: [{ text: 'y'.repeat(n) }] });
+  it('keeps the blocks that fit, leaves a record within the limit as it is, and counts what it cut', () => {
+    const fits = rec('1', { body: [para(50_000)] });
+    const long = rec('2', { body: [para(100_000), para(40_000), para(20_000), para(5)] });
+    const many = rec('3', { body: Array.from({ length: 2001 }, () => para(1)) });
+    const out = fitRecordText([fits, long, many]);
+    expect(out.cut).toBe(2);
+    expect(out.first).toEqual([1, 2]);
+    expect(out.records[0]).toBe(fits);
+    expect(out.records[1].body).toHaveLength(2);
+    expect(out.records[2].body).toHaveLength(2000);
   });
 });
