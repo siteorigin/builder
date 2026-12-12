@@ -115,6 +115,7 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
         ? { site: plan.source.site }
         : {}),
     ...(plan.source.dump ? { dump: true as const } : {}),
+    ...(plan.source.readNote ? { readNote: plan.source.readNote } : {}),
     ...(plan.source.postTypes ? { postTypes: plan.source.postTypes.map(({ type, count, chosen }) => ({ type, count, chosen })) } : {}),
     ...(plan.customFields
       ? {

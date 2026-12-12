@@ -465,6 +465,8 @@ export interface ParsedSource {
   menus?: SourceMenu[];
   /** What was not imported at all, in plain words ("3 menu items: only posts and pages are imported"). */
   skipped: string[];
+  /** How the source's text was read, when some of its letters may have come out wrong (#5582): the review says it once. */
+  readNote?: string;
   /** The site's own settings, when the source knows them: a database's, never an export's (#3705). */
   settings?: SourceSettings;
   /**

@@ -24,6 +24,7 @@ import { openRegularFile } from './regular-file';
 import { isWpressHead, isWpressTail, WPRESS_HEADER } from './wpress';
 import { archiveStamp } from './posts-import/files';
 import { DumpCutShort, readDump } from './posts-import/sql-dump';
+import { signedEncoding } from './posts-import/xml-encoding';
 
 export type ImportKind =
   /**
@@ -568,7 +569,7 @@ async function zipContents(name: string, archive: ZipArchive, stamp: string, uno
         if (named(m)) damaged ??= m;
         continue;
       }
-      const text = decodeHead(head);
+      const text = decodeHead(head) ?? unmarkedUtf16(head);
       if (text !== null && isWordPressExportMember(text)) exports.push(m);
     }
   };
@@ -642,6 +643,18 @@ export function decodeHead(bytes: Buffer): string | null {
   return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 }
 
+/**
+ * The start of an XML document in UTF-16 with no byte order mark (#5582), told by its `<?` as XML has it told, which
+ * decodeHead reads as no text: looked at only for a WordPress export, as no other file Import reads is saved so.
+ */
+function unmarkedUtf16(bytes: Buffer): string | null {
+  const signed = signedEncoding(bytes);
+  // One with a byte order mark is decodeHead's to read.
+  if (!signed?.startsWith('utf-16') || bytes[0] === 0xff || bytes[0] === 0xfe) return null;
+  const text = new TextDecoder(signed).decode(bytes);
+  return text.includes('\u0000') ? null : text;
+}
+
 /** WordPress's own export: an RSS document naming the export's version, or its namespace, at its start. */
 const WXR_VERSION = /<wp:wxr_version\b/;
 const WXR_NAMESPACE = /\sxmlns:wp\s*=\s*["']https?:\/\/wordpress\.org\/export\//;
@@ -670,7 +683,11 @@ const JSON_START = /^(?:\[\s*(?:[[{"\]\-\d]|true\b|false\b|null\b)|\{\s*["}])/;
 function textKind(path: string, bytes: Buffer): ImportKind {
   const name = quoted(path);
   const text = decodeHead(bytes);
-  if (text === null) return { kind: 'other', looks: `What ${name} holds can’t be told: it isn’t a file Import reads.` };
+  if (text === null) {
+    const unmarked = unmarkedUtf16(bytes);
+    if (unmarked !== null && isWordPressExport(unmarked.slice(0, SNIFF_BYTES))) return { kind: 'wordpress' };
+    return { kind: 'other', looks: `What ${name} holds can’t be told: it isn’t a file Import reads.` };
+  }
   const start = text.trimStart();
   if (start.startsWith('<')) {
     const markup = start.slice(0, SNIFF_BYTES);

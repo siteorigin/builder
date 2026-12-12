@@ -2296,7 +2296,17 @@ export function PostImportReviewModal({
           ],
           [
             // Where it comes from, and what it brings along.
-            ['From', sourceOf(preview)],
+            [
+              'From',
+              <>
+                {sourceOf(preview)}
+                {preview.readNote && (
+                  <div data-testid="post-import-read-note">
+                    <TriangleAlert className="import-review-warn" aria-hidden="true" /> {preview.readNote}
+                  </div>
+                )}
+              </>
+            ],
             settingRows.length > 0 && [
               'Site settings',
               <span data-testid="post-import-settings-summary">

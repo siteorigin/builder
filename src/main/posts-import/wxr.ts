@@ -23,6 +23,7 @@ import {
 } from './wordpress-site';
 import { wordpressSource } from './wordpress-source';
 import { keepSite, keptSite, type KeptSite } from './kept-site';
+import { decodeXml } from './xml-encoding';
 
 export { isCustomPostType, wordpressDay } from './wordpress-source';
 
@@ -39,8 +40,11 @@ export function wxrPostMeta(item: XmlElement): PostMeta {
   return rows.length ? postMeta(rows.map((m) => [childText(m, 'wp:meta_key'), childText(m, 'wp:meta_value')] as const)) : NO_META;
 }
 
+/** An export's text, in the encoding it says it is written in (#5582), and what the review says when it may have come out wrong. */
+type ExportText = { text: string; note?: string };
+
 /** The export's text: its bytes, read as the import reads a file, are let go of once it is decoded. */
-async function exportText(realRoot: string, file: string, label: string, progress?: ReportProgress): Promise<string> {
+async function exportText(realRoot: string, file: string, label: string, progress?: ReportProgress): Promise<ExportText> {
   progress?.({ phase: 'file', done: 0 });
   const bytes = await readContained(
     realRoot,
@@ -51,14 +55,14 @@ async function exportText(realRoot: string, file: string, label: string, progres
   ).catch((e: Error) => {
     throw new Error(`${label} can’t be read: ${e.message}`, { cause: e });
   });
-  return bytes.toString('utf8');
+  return decodeXml(bytes);
 }
 
 /**
  * The text of the export at `member` of ZIP file `archive` (named `label`), read in place (#3702), as exportText reads a
  * file: no larger than an export is read, its progress told as its bytes arrive.
  */
-async function zipExportText(archive: ZipArchive, member: string, label: string, progress?: ReportProgress): Promise<string> {
+async function zipExportText(archive: ZipArchive, member: string, label: string, progress?: ReportProgress): Promise<ExportText> {
   const m = archive.get(member);
   if (!m || m.directory) throw new Error(`${label} no longer holds the WordPress export it was chosen for. Choose Import… again.`);
   if (m.size > MAX_EXPORT_BYTES)
@@ -77,7 +81,7 @@ async function zipExportText(archive: ZipArchive, member: string, label: string,
   } catch (e) {
     throw new Error(e instanceof ZipError ? e.message : `${label} can’t be read: ${(e as Error).message}`, { cause: e });
   }
-  return Buffer.concat(chunks).toString('utf8');
+  return decodeXml(Buffer.concat(chunks));
 }
 
 /** An export item as the site model holds it. */
@@ -149,17 +153,17 @@ function wxrTerms(channel: XmlElement): WordPressTerm[] {
 /**
  * The WordPress site export `text` (named `label`) holds. Each item's part of the export is let go of once it is read,
  * so the export is never held twice. Throws, saying why, for a file that is not a WordPress export. `progress` is told
- * how far the parse has got (#3691).
+ * how far the parse has got (#3691). `note` is what the review says of how its text was read (#5582).
  */
-export function readWxr(text: string, label: string, progress?: ReportProgress): WordPressSite {
+export function readWxr(text: string, label: string, progress?: ReportProgress, note?: string): WordPressSite {
   let doc: XmlElement;
   try {
     progress?.({ phase: 'parse', done: 0, total: text.length });
     doc = parseXml(text, undefined, progress && ((done, total) => progress({ phase: 'parse', done, total })));
   } catch (e) {
-    throw new Error(`${label} is not a WordPress export that can be read: ${e instanceof XmlError ? e.message : 'it is damaged.'}`, {
-      cause: e
-    });
+    const why = `${label} is not a WordPress export that can be read: ${e instanceof XmlError ? e.message : 'it is damaged.'}`;
+    // Text that came out wrong is the likelier reason the export can't be read.
+    throw new Error(note ? `${why} ${note}` : why, { cause: e });
   }
   const channel = doc.name === 'rss' ? childElement(doc, 'channel') : undefined;
   if (!channel || !childText(channel, 'wp:wxr_version').trim())
@@ -174,6 +178,7 @@ export function readWxr(text: string, label: string, progress?: ReportProgress):
     ...(siteKey ? { siteKey } : {}),
     name: childText(channel, 'title'),
     language: childText(channel, 'language').trim(),
+    ...(note ? { readNote: note } : {}),
     items: [],
     terms: wxrTerms(channel),
     authors: childElements(channel, 'wp:author').map((a) => {
@@ -261,8 +266,12 @@ export async function readWordPress(
   zip?: ZipExport
 ): Promise<WordPressRead> {
   const label = basename(file);
-  const read = async (lookup: PictureLookup, text: () => Promise<string>): Promise<WordPressRead> => {
-    const site = keeping && 'from' in keeping ? await keptSite(keeping.from, progress) : readWxr(await text(), label, progress);
+  const read = async (lookup: PictureLookup, exported: () => Promise<ExportText>): Promise<WordPressRead> => {
+    const fresh = async () => {
+      const { text, note } = await exported();
+      return readWxr(text, label, progress, note);
+    };
+    const site = keeping && 'from' in keeping ? await keptSite(keeping.from, progress) : await fresh();
     let kept: WordPressRead['kept'];
     if (keeping && 'keep' in keeping) {
       // Kept before it is converted, which lets go of its items.

@@ -3489,6 +3489,8 @@ export interface PostImportPreview {
   site?: string;
   /** The WordPress site was read from a database dump (`.sql`, `.sql.gz`) rather than an export (#3701). */
   dump?: true;
+  /** How the source's text was read, when some of its letters may have come out wrong (#5582): shown with where it is from. */
+  readNote?: string;
   /**
    * A WordPress export's post types the import can bring as posts (#2132): `post` and the site's custom types, each with
    * how many there are to bring and whether this review brings them. The author chooses again with refreshPostImport.

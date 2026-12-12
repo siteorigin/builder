@@ -341,6 +341,7 @@ export interface PostImportPlan {
     siteKey?: string;
     dump?: true;
     postTypes?: ParsedSource['postTypes'];
+    readNote?: string;
   };
   collection: { id: string; name: string; route: string; create: boolean };
   /** The collection's whole set of groupings after the import, when the import changes it. */
@@ -2710,7 +2711,8 @@ export function planPostImport(
       ...(source.site ? { site: source.site } : {}),
       ...(source.siteKey ? { siteKey: source.siteKey } : {}),
       ...(source.dump ? { dump: true as const } : {}),
-      ...(source.postTypes ? { postTypes: source.postTypes } : {})
+      ...(source.postTypes ? { postTypes: source.postTypes } : {}),
+      ...(source.readNote ? { readNote: source.readNote } : {})
     },
     collection: { id: collectionId, name, route, create: !existing && withPosts },
     taxonomies: taxChanged ? taxonomies : null,
