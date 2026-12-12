@@ -511,7 +511,10 @@ export function replySetProblems(dir: string, secrets: readonly string[] = [], p
     const readable = isText ? texts : [raw, ...metadata.flatMap(decodedForms)];
     // In a picture's metadata only: a short name is in any picture's bytes by chance.
     const described = metadata.flatMap(decodedForms);
-    if (personal.some((v) => described.some((t) => t.includes(v))))
+    // A name as a word of its own (`Li` is no part of `Lightroom`), anything else wherever it is.
+    const holds = (t: string, v: string) =>
+      isName(v) ? new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${escapeRegExp(v)}(?![\\p{L}\\p{M}\\p{N}])`, 'u').test(t) : t.includes(v);
+    if (personal.some((v) => described.some((t) => holds(t, v))))
       problems.push(`${file} holds a value of the recording account's own in its metadata`);
     for (const m of new Set(readable.flatMap((t) => [...t.matchAll(EMAIL)].map((x) => x[0]))))
       if (!STAND_IN_EMAIL.test(m)) problems.push(`${file} holds the email address ${m}`);

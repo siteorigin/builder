@@ -622,6 +622,18 @@ describe('a set of replies safe to commit', () => {
       ])
     );
     expect(replySetProblems(author, [], ['Mia'])).toEqual(["cover.png holds a value of the recording account's own in its metadata"]);
+    // A name only as a word of its own: `Li` is no part of `Lightroom`.
+    const software = tempDir('software-');
+    writeFileSync(
+      join(software, 'cover.png'),
+      Buffer.concat([
+        PNG.subarray(0, 8),
+        pngChunk('IHDR', Buffer.alloc(13)),
+        pngChunk('tEXt', Buffer.from('Software\u0000Adobe Lightroom', 'latin1'))
+      ])
+    );
+    expect(replySetProblems(software, [], ['Li'])).toEqual([]);
+    expect(replySetProblems(author, [], ['Mi'])).toEqual([]);
     // A key in a page's form: a character reference for its `+`, read before the form's spaces.
     const form = tempDir('form-');
     writeFileSync(join(form, 'page.html'), 'submitted=Ab%2BC&#43;D');
