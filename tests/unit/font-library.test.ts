@@ -120,6 +120,8 @@ describe('finding a Fontsource family by the name the assistant gives (#5569)', 
     expect(fontsourceFamilyNamed(families, "''")).toBeUndefined();
     // A listed name with a run of spaces in it is the same name.
     expect(fontsourceFamilyNamed([listed('Spaced   Out')], 'spaced out')?.family).toBe('Spaced   Out');
+    // Spaces inside the quotes a name comes in don't count either.
+    expect(fontsourceFamilyNamed([listed('Spaced Out')], '"  Spaced Out  "')?.family).toBe('Spaced Out');
   });
 
   it('offers the names a few letters off first, then those holding the whole name, and never the name itself', () => {

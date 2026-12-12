@@ -43,6 +43,11 @@ export function readThemeCodeWith(reader: ApplyContext['codeNames']): void {
   codeReader = reader;
 }
 
+/** How code versions are read now, for a check of a batch the session will apply as it reads them. */
+export function themeCodeReader(): ApplyContext['codeNames'] {
+  return codeReader;
+}
+
 /**
  * The current version of an installed theme definition, when it differs from the project's copy: from the release it
  * came from, which may be another installed theme than the site's, as Project health finds it.

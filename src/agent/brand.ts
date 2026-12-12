@@ -19,7 +19,7 @@ import {
 } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import type { FontCategory } from '@shared/types';
-import { importedFontStack, projectFontFamilies, stackLeadsWith } from '@shared/fonts';
+import { FALLBACK_STACKS, importedFontStack, projectFontFamilies, stackLeadsWith } from '@shared/fonts';
 import { contrastBetween, evaluatePairs, isFailing, pairsOf, relativeLuminance } from '@shared/contrast';
 import { colorSchemeMode, hasDarkPalette } from '@shared/color-scheme';
 import { siteMotion } from '@shared/motion';
@@ -48,6 +48,7 @@ import {
 import { effectiveTokens } from '@engine/effective-tokens';
 import { listThemes, siteTheme } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
+import { themeCodeReader } from './theme-update';
 import { TYPE_SCALE_CHOICES, scaleRoles, typeScaleOps } from '@shared/type-scale';
 import { normalizeLink } from '@engine/values';
 import { dialString } from '@shared/contact-links';
@@ -631,10 +632,10 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
   // project names it by, in its place among the call's changes. A name is the site's own font, its theme's or a system
   // font first; then a family the library ships (#2284), which needs no network; then any family Fontsource lists
   // (#5569), found by its name in Fontsource's own list, so nothing is fetched for a name it doesn't have.
-  const fromLibrary: Array<{ at: number; ref: LibraryFontRef; name: string }> = [];
+  const fromLibrary: Array<{ at: number; ref: LibraryFontRef; name: string; fallback: string }> = [];
   const queue = (tokenId: string, ref: LibraryFontRef, name: string, category: FontCategory | undefined) => {
     if (!tokens.has(tokenId)) return;
-    fromLibrary.push({ at: ops.length, ref, name });
+    fromLibrary.push({ at: ops.length, ref, name, fallback: FALLBACK_STACKS[category ?? 'sans-serif'] });
     ops.push({ type: 'token.set', tokenId, value: importedFontStack(name, category) });
   };
   /** Fontsource's families, asked for once a call, and only for a name nothing nearer has. */
@@ -936,15 +937,15 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
       ok: true,
       content: { ok: true, revision: host.revision(), note: 'The brand already matches.', ...(warnings.length ? { warnings } : {}) }
     };
-  // The fonts a call chooses land before its batch is applied, so the rest of the batch is checked first, without them:
-  // a call the project would refuse (a site name of spaces) adds no font (#5569).
+  // The fonts a call chooses land before its batch is applied, so the batch is checked first, as the session will apply
+  // it (#5569): each of their styles set where it is to the fallback its stack ends in, which is a literal stack as the
+  // font's own will be. A call the project would refuse (a site name of spaces) then adds no font.
   if (fromLibrary.length) {
-    const queued = new Set(fromLibrary.map((f) => f.at));
+    const draft = [...ops];
+    for (const { at, fallback } of fromLibrary)
+      draft[at] = { ...(ops[at] as Extract<EditOperation, { type: 'token.set' }>), value: fallback };
     try {
-      applyOperations(
-        host.state(),
-        ops.filter((_, i) => !queued.has(i))
-      );
+      applyOperations(host.state(), draft, { codeNames: themeCodeReader() });
     } catch (e) {
       return toolError('VALIDATION_FAILED', `${(e as Error).message} Nothing in this call was applied, and no font was added.`, {
         revision: host.revision()

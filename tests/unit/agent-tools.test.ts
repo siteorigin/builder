@@ -2297,6 +2297,16 @@ describe('update_site_brand', () => {
       expect(calls).toMatchObject({ added: [], applied: 0 });
     });
 
+    it('checks a call with each chosen font in its place, which can be what keeps the styles from following each other', async () => {
+      const { host, calls } = brandHost({});
+      // As a theme switch can leave them part way through a call: each font style follows the other until the heading
+      // font is a family of its own. The type scale written after it is checked once that holds.
+      Object.assign(host.state().tokens.overrides, { 'font.display': { token: 'font.body' }, 'font.body': { token: 'font.display' } });
+      const r = await runBrand({ headingFont: 'Montserrat', typeScale: 'bold-display' }, host, 'b1');
+      expect(r).toMatchObject({ ok: true, content: { ok: true } });
+      expect(calls).toMatchObject({ added: [{ source: 'fontsource', id: 'montserrat' }], applied: 1 });
+    });
+
     it('applies nothing, and says why, when the project changes while Fontsource is asked about a name it lacks', async () => {
       const { host, calls } = brandHost({});
       host.fontsourceFamilies = async () => {
@@ -2313,7 +2323,9 @@ describe('update_site_brand', () => {
       host.addLibraryFont = async (ref: LibraryFontRef) => {
         calls.added.push(ref);
         const family = LISTING.find((f) => f.id === ref.id)!.family;
-        return { ok: true, family, stack: `'${family}', serif`, ops: [{ type: 'asset.add' } as EditOperation], revision: ++calls.revision };
+        // A family's files can land as more than one change: the call goes on from the revision the add answers with.
+        calls.revision += 3;
+        return { ok: true, family, stack: `'${family}', serif`, ops: [{ type: 'asset.add' } as EditOperation], revision: calls.revision };
       };
       host.apply = (async (_ops: EditOperation[], expected: number) => {
         seen.push(expected);
@@ -2321,7 +2333,7 @@ describe('update_site_brand', () => {
       }) as ToolHost['apply'];
       const r = await runBrand({ headingFont: 'Montserrat', bodyFont: 'Libre Baskerville' }, host, 'b1');
       expect(r).toMatchObject({ ok: true, content: { fontsAdded: ['Montserrat', 'Libre Baskerville'] } });
-      expect(seen).toEqual([9]);
+      expect(seen).toEqual([13]);
     });
 
     it('points a font style naming a Fontsource family to update_site_brand, asking Fontsource nothing', async () => {
