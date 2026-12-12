@@ -181,14 +181,51 @@ export function readWxr(text: string, label: string, progress?: ReportProgress):
     })
   };
   const { children } = channel;
+  // The IDs items with no wp:post_id are known by through their query address (#5559), until every item is read.
+  const byQuery: { item: WordPressItem; id: string }[] = [];
   for (let i = 0; i < children.length; i++) {
     const c = children[i];
     if (typeof c === 'string' || c.name !== 'item') continue;
-    site.items.push(wxrItem(c));
+    const item = wxrItem(c);
+    const id = !item.id && item.type !== 'attachment' ? queryId(c, item.type, siteKey) : undefined;
+    if (id) byQuery.push({ item, id });
+    site.items.push(item);
     children[i] = '';
   }
   channel.children = [];
+  // Never an ID another item gives as its own, or one two items' addresses both name: which of them it is can't be told.
+  const taken = new Set(site.items.flatMap((i) => (i.id ? [i.id] : [])));
+  const named = new Map<string, number>();
+  for (const { id } of byQuery) named.set(id, (named.get(id) ?? 0) + 1);
+  for (const { item, id } of byQuery) if (!taken.has(id) && named.get(id) === 1) item.id = id;
   return site;
+}
+
+/**
+ * The ID a post or page with no `wp:post_id` has on the site, from the `p` or `page_id` its link names, else its
+ * guid's (#5559), as WordPress's own theme-preview.xml writes them: `https://wp-themes.com/?p=19`. Only an address at
+ * the site's own installation (`siteKey`) itself names one, whatever its scheme, as WordPress writes it: a guid kept from
+ * another site, as WordPress's importer keeps it, names that site's post, and one under another folder may be another
+ * installation's. Never one whose query names an attachment, which WordPress reads first, or another post type.
+ */
+function queryId(item: XmlElement, type: string, siteKey: string | undefined): string | undefined {
+  if (!siteKey) return undefined;
+  const site = new URL(siteKey);
+  const root = site.pathname.replace(/\/+$/, '');
+  for (const name of ['link', 'guid']) {
+    let url: URL;
+    try {
+      url = new URL(childText(item, name).trim());
+    } catch {
+      continue;
+    }
+    const q = url.searchParams;
+    if (!/^https?:$/.test(url.protocol) || url.host !== site.host || url.pathname.replace(/\/+$/, '') !== root) continue;
+    if (q.has('attachment_id') || q.has('attachment') || (q.has('post_type') && q.get('post_type') !== type)) continue;
+    const id = q.get(q.has('p') ? 'p' : 'page_id')?.trim();
+    if (id && /^[1-9]\d{0,19}$/.test(id)) return id;
+  }
+  return undefined;
 }
 
 /**

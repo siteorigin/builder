@@ -103,9 +103,6 @@
       "path": "theme-preview.xml",
       "sha256": "1d9a0778e2fcb08a4efc1f7afdc32e268210e19c3f180d4eebe4a019f6521a5f",
       "reader": "wxr",
-      "known": {
-        "reimportDuplicates": 5559
-      },
       "expect": {
         "posts": 7,
         "pages": 0,
