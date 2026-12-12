@@ -118,7 +118,8 @@ export async function askToolRouter(
     invalid = true;
     if (ignored.length >= IGNORED_KEPT) continue;
     const group = typeof name === 'string' ? name.slice(0, NAME_CHARS) : JSON.stringify(name ?? null).slice(0, NAME_CHARS);
-    if (!ignored.some((i) => i.group === group)) ignored.push({ group, reason: typeof name === 'string' && isToolGroupName(name) ? 'not_offered' : 'unknown' });
+    if (!ignored.some((i) => i.group === group))
+      ignored.push({ group, reason: typeof name === 'string' && isToolGroupName(name) ? 'not_offered' : 'unknown' });
   }
   return { outcome: invalid ? 'invalid' : 'ok', chosen, ignored, ms };
 }

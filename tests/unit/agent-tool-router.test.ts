@@ -20,8 +20,7 @@ const SEO = { scope: 'site' } as const;
 const names = (r: CanonicalModelRequest) => r.tools.map((t) => t.name);
 const menu = (r: CanonicalModelRequest) => offeredGroups(r.tools.find((t) => t.name === 'request_tools'));
 /** The request's own message, with the IDs each new project draws at random left out. */
-const asked = (r: CanonicalModelRequest) =>
-  JSON.stringify(r.items.at(-1)).replace(/\b(?:pg|n)_[a-z0-9]{8}\b/g, 'ID');
+const asked = (r: CanonicalModelRequest) => JSON.stringify(r.items.at(-1)).replace(/\b(?:pg|n)_[a-z0-9]{8}\b/g, 'ID');
 
 async function routed(
   router: ToolRouter | undefined,
@@ -212,13 +211,16 @@ describe('the pre-turn tool router (#5501)', () => {
 
   it('closes what it opened, and the step goes as it would have, when the provider finds that first request too long', async () => {
     const before = await baseline();
-    const { adapter, routerRecords, result } = await routed(async () => ['seo'], [
-      (req) =>
-        names(req).includes('update_page_seo')
-          ? [{ type: 'error', code: 'invalid_request', message: 'This request exceeds the maximum context length.' }]
-          : finish('Fait.'),
-      () => finish('Fait.')
-    ]);
+    const { adapter, routerRecords, result } = await routed(
+      async () => ['seo'],
+      [
+        (req) =>
+          names(req).includes('update_page_seo')
+            ? [{ type: 'error', code: 'invalid_request', message: 'This request exceeds the maximum context length.' }]
+            : finish('Fait.'),
+        () => finish('Fait.')
+      ]
+    );
     expect(result?.status).not.toBe('failed');
     expect(adapter.requests).toHaveLength(2);
     expect(names(adapter.requests[0])).toContain('update_page_seo');

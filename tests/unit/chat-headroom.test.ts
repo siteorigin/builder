@@ -577,7 +577,11 @@ describe("the context ring's estimate (#4543)", () => {
     // routing has them, and one past its bounds on the free tier.
     expect(meter({ reach: 'page' })).toMatchObject({ tokens: 16_384, toolSelection: 'compact' });
     expect(meter({ mode: 'ask', reach: 'site' })).toMatchObject({ tokens: 16_384, toolSelection: 'compact' });
-    expect(meter({ reach: 'page', attachedChars: 5000 })).toMatchObject({ tokens: 1_048_576, prompt: 'minimal', toolSelection: 'progressive' });
+    expect(meter({ reach: 'page', attachedChars: 5000 })).toMatchObject({
+      tokens: 1_048_576,
+      prompt: 'minimal',
+      toolSelection: 'progressive'
+    });
     expect(automaticMeter({ ...selection, reach: 'page' }, { state: 'unavailable' }, paid, models, false)?.tokens).toBe(1_048_576);
     expect(meter({ attachedChars: 5000 })?.tokens).toBe(1_048_576);
     expect(meter({ reach: 'site' })).toMatchObject({ tokens: 272_000, toolSelection: 'progressive' });

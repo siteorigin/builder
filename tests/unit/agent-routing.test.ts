@@ -89,7 +89,9 @@ describe('a local model whose profile is native and compact (#5501)', () => {
   it('is declared for each of Builder’s own students, and never without one', () => {
     for (const student of ['local-2b', 'local-0.8b'] as const)
       expect(offeredTiers({ on: true, local: student, frontier: { provider: null, model: null, key: false } }).localCompact).toBe(true);
-    expect(offeredTiers({ on: true, local: null, frontier: { provider: null, model: null, key: false } })).not.toHaveProperty('localCompact');
+    expect(offeredTiers({ on: true, local: null, frontier: { provider: null, model: null, key: false } })).not.toHaveProperty(
+      'localCompact'
+    );
   });
 
   it('takes a bounded question first at any reach, which never escalates', () => {

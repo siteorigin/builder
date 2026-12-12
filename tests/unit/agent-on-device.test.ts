@@ -454,15 +454,18 @@ describe('Builder’s own model loader', () => {
     expect(hero().props.heading).toBe(original);
   });
 
-  it.each(students)('takes a question and one page’s edit through %s first while the larger tiers are online too (#5501)', async (student) => {
-    const { session, id, send } = await offlineEditor(student, true);
-    // The adapter opens only the student: a request routed anywhere else would fail to open.
-    const asked = await send('What does the home page say?', { mode: 'ask', scope: 'page' }, []);
-    expect(asked.bodies).toHaveLength(1);
-    const { bodies } = await send('Tidy up this page.', { scope: 'page', pageId: id }, []);
-    expect(bodies).toHaveLength(2);
-    expect(session.state.pages[id]).toBeDefined();
-  });
+  it.each(students)(
+    'takes a question and one page’s edit through %s first while the larger tiers are online too (#5501)',
+    async (student) => {
+      const { session, id, send } = await offlineEditor(student, true);
+      // The adapter opens only the student: a request routed anywhere else would fail to open.
+      const asked = await send('What does the home page say?', { mode: 'ask', scope: 'page' }, []);
+      expect(asked.bodies).toHaveLength(1);
+      const { bodies } = await send('Tidy up this page.', { scope: 'page', pageId: id }, []);
+      expect(bodies).toHaveLength(2);
+      expect(session.state.pages[id]).toBeDefined();
+    }
+  );
 
   it.each(students)('adds a page and a menu link offline through %s within its device allocation', async (student) => {
     const { session, send } = await offlineEditor(student);

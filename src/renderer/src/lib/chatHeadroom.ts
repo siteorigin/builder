@@ -293,7 +293,8 @@ export function automaticMeter(
 ): (MeterWindow & { model: string }) | null {
   // As routing reads the loaded student's profile (offeredTiers), so the meter names the tier a request starts on.
   const device = deviceMeter(loaded);
-  for (const tier of preferredTiers(facts, { compact: !!device && compactLocalProfile({ ...device, toolCalling: device.toolMode }) }).order) {
+  for (const tier of preferredTiers(facts, { compact: !!device && compactLocalProfile({ ...device, toolCalling: device.toolMode }) })
+    .order) {
     if (tier === 'local') {
       if (device) return device;
     } else if (!offline && tier === 'hosted') {
