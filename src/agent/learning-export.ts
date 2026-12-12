@@ -25,7 +25,7 @@ import {
   UNAPPLIED_EDIT_CHECK,
   UNAPPLIED_EDIT_NUDGE
 } from './orchestrator-prompts';
-import { GROUP_IMPLIES, GROUP_TOOLS, offeredGroups, type ToolGroup } from './tool-groups';
+import { GROUP_IMPLIES, GROUP_TOOLS, offeredGroups, TOOL_GROUPS, type ToolGroup } from './tool-groups';
 import { decodeToolArgs } from './tools';
 import type { CanonicalItem, ToolCall, ToolDefinition } from './types';
 
@@ -833,7 +833,11 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
   function datasets() {
     const kept = turns.filter((t) => t.example);
     const retried = (t: Turn) =>
-      t.errored && t.reasons.every((r) => r === 'model_error') && kept.some((k) => k.line.no > t.line.no && k.step === t.step);
+      t.errored &&
+      !t.reply &&
+      t.step !== null &&
+      t.reasons.every((r) => r === 'model_error') &&
+      kept.some((k) => k.line.no > t.line.no && k.step === t.step);
     if (out.runRejected || !kept.length || !turns.every((t) => t.example || retried(t))) {
       out.routerSkip = out.trajectorySkip = 'unclean_run';
       return;
@@ -871,9 +875,11 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
 
     const menu = offeredGroups(tools.find((t) => t.name === 'request_tools'));
     const had = new Map(tools.map((t) => [t.name, t]));
+    const firstOpen = new Set(strings(first.teacher.groups));
     const used = new Set<string>();
     const opened = new Set<string>();
-    const needs: ToolGroup[][] = [];
+    /** Each call that needs a group: the ways the steps show it could have had its tool (`fewestGroups`). */
+    const needs: Array<{ ways: ToolGroup[][]; name: string; line: number }> = [];
     for (const t of kept)
       for (const c of t.reply?.calls ?? []) {
         const res = t.succeeded.get(c.id);
@@ -892,20 +898,27 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
           args = undefined;
         }
         if (tool && isObj(args) && schemas.check(tool.parameters, decodeToolArgs(c.name, args)) === null) continue;
-        // Else one of the groups open for its step that bring or change it: one another of them opens with it (an import
-        // opens the editor views) gave way to that one, whose wider offer the call had.
-        const naming = strings(t.teacher.groups).filter((g): g is ToolGroup =>
-          (GROUP_TOOLS as Record<string, readonly string[]>)[g]?.includes(c.name)
-        );
-        const from = naming.filter((g) => !naming.some((h) => h !== g && GROUP_IMPLIES[h]?.includes(g)) && menu.includes(g));
-        if (!from.length)
-          return skip(
-            'unlabelled_call',
-            res.no,
-            `${c.name} came from neither the run's first tools nor a group its first menu offered, so no pre-turn choice provides it.`
+        // Else what the steps show gave it the tool as it needed it: on each step whose tool the call fits, the groups
+        // open then that bring or change the tool, beyond those already open on the first. Any one such step's groups,
+        // all opened, would have done; one group alone counts only where a step had it so.
+        const ways: ToolGroup[][] = [];
+        for (const u of turns) {
+          const offer = u.tools?.find((x) => x.name === c.name);
+          if (!offer || !isObj(args) || schemas.check(offer.parameters, decodeToolArgs(c.name, args)) !== null) continue;
+          const way = strings(u.teacher.groups).filter(
+            (g): g is ToolGroup => isGroup(g) && GROUP_TOOLS[g].includes(c.name) && !firstOpen.has(g)
           );
-        needs.push(from);
+          if (way.length) ways.push(way);
+        }
+        needs.push({ ways, name: c.name, line: res.no });
       }
+    const unmet = needs.find((n) => !meets(n.ways, menu));
+    if (unmet)
+      return skip(
+        'unlabelled_call',
+        unmet.line,
+        `${unmet.name} came from neither the run's first tools nor groups its first menu offered, so no pre-turn choice provides it.`
+      );
 
     return {
       input: {
@@ -917,7 +930,14 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
         tools: tools.map((t) => t.name),
         groups: menu.map((g) => ({ name: g, tools: [...GROUP_TOOLS[g]] }))
       },
-      labels: { toolsUsed: [...used].sort(), groupsNeeded: fewestGroups(needs, menu), groupsOpened: [...opened].sort() },
+      labels: {
+        toolsUsed: [...used].sort(),
+        groupsNeeded: fewestGroups(
+          needs.map((n) => n.ways),
+          menu
+        ),
+        groupsOpened: [...opened].sort()
+      },
       meta: {
         v: LEARNING_EXPORT_VERSION,
         source: { file, requestLine: first.line.no },
@@ -970,7 +990,8 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
       let system = systems.indexOf(t.system);
       if (system < 0) system = systems.push(t.system) - 1;
       const wired = wireTools(t.tools!);
-      const key = canonicalJson(wired);
+      // Their order as sent: a schema's keys in another order is another prompt.
+      const key = JSON.stringify(wired);
       let tools = setKeys.indexOf(key);
       if (tools < 0) {
         setKeys.push(key);
@@ -994,8 +1015,10 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
     // The last step's calls, with what they did.
     const last = kept.at(-1)!;
     for (const c of last.reply!.calls) {
-      const item = last.succeeded.get(c.id)?.record.item;
-      if (isObj(item)) messages.push(...wireMessages('', readItems([item]) ?? []));
+      const [item] = readItems([last.succeeded.get(c.id)?.record.item]) ?? [];
+      if (item?.kind !== 'tool_result' || item.callId !== c.id)
+        return skip('history_changed', last.line.no, `The result of the run's last call to ${c.name} cannot be read as that call's.`);
+      messages.push(...wireMessages('', [item]));
     }
     return {
       messages: [{ role: 'system', content: systems[steps[0].system] }, ...messages],
@@ -1273,17 +1296,29 @@ export function formatExportReport(report: ExportReport): string {
   return out.join('\n') + '\n';
 }
 
+const isGroup = (g: string): g is ToolGroup => (TOOL_GROUPS as readonly string[]).includes(g);
+
+/** The groups `chosen` opens: each, and those it opens with it (an import opens the editor views). */
+const opens = (chosen: readonly ToolGroup[]) => new Set(chosen.flatMap((g) => [g, ...(GROUP_IMPLIES[g] ?? [])]));
+
+/** Whether opening `chosen` meets the need: every group of one of its ways is open. */
+const meets = (ways: readonly ToolGroup[][], chosen: readonly ToolGroup[]) => {
+  const open = opens(chosen);
+  return ways.some((w) => w.every((g) => open.has(g)));
+};
+
 /**
- * The fewest groups, in `order`, that meet every need (each need is met by any one of its groups): the first such set
- * by size, then by `order`, so a tie goes to the groups the menu offers first.
+ * The fewest groups, in `order`, that meet every need: the first such set by size, then by `order`, so a tie goes to
+ * the groups the menu offers first. Every need must be one `order` meets.
  */
-function fewestGroups(needs: readonly ToolGroup[][], order: readonly ToolGroup[]): ToolGroup[] {
-  // A need that holds another is met whenever the other is.
-  const unique = [...new Map(needs.map((n) => [canonicalJson([...n].sort()), n])).values()];
-  const kept = unique.filter((n) => !unique.some((m) => m !== n && m.length < n.length && m.every((g) => n.includes(g))));
-  const pool = order.filter((g) => kept.some((n) => n.includes(g)));
+function fewestGroups(needs: readonly ToolGroup[][][], order: readonly ToolGroup[]): ToolGroup[] {
+  // A group that opens none of a way's groups never helps.
+  const pool = order.filter((g) => {
+    const open = opens([g]);
+    return needs.some((ways) => ways.some((w) => w.some((x) => open.has(x))));
+  });
   const choose = (start: number, k: number, chosen: ToolGroup[]): ToolGroup[] | null => {
-    if (!k) return kept.every((n) => n.some((g) => chosen.includes(g))) ? chosen : null;
+    if (!k) return needs.every((ways) => meets(ways, chosen)) ? chosen : null;
     for (let i = start; i <= pool.length - k; i++) {
       const found = choose(i + 1, k - 1, [...chosen, pool[i]]);
       if (found) return found;
