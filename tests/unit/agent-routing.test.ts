@@ -83,6 +83,55 @@ describe('chooseRoute', () => {
   });
 });
 
+describe('a local model whose profile is native and compact (#5501)', () => {
+  const COMPACT: RouteOptions = { ...ALL, localCompact: true };
+
+  it('is declared for each of Builder’s own students, and never without one', () => {
+    for (const student of ['local-2b', 'local-0.8b'] as const)
+      expect(offeredTiers({ on: true, local: student, frontier: { provider: null, model: null, key: false } }).localCompact).toBe(true);
+    expect(offeredTiers({ on: true, local: null, frontier: { provider: null, model: null, key: false } })).not.toHaveProperty('localCompact');
+  });
+
+  it('takes a bounded question first at any reach, which never escalates', () => {
+    for (const reach of ['selection', 'page', 'site'] as const)
+      expect(tiers({ mode: 'ask', reach, selections: reach === 'selection' ? 1 : 0 }, COMPACT)).toEqual({
+        start: 'local',
+        escalate: null,
+        reason: 'question'
+      });
+  });
+
+  it('takes one page’s edit first, escalating to the frontier, or to the free tier without one', () => {
+    expect(tiers({ reach: 'page' }, COMPACT)).toEqual({ start: 'local', escalate: 'frontier', reason: 'page' });
+    expect(tiers({ reach: 'page' }, { ...COMPACT, frontier: null })).toEqual({ start: 'local', escalate: 'hosted', reason: 'page' });
+    expect(tiers({ reach: 'page', selections: SMALL_SELECTIONS, attachedChars: SMALL_ATTACHED_CHARS }, COMPACT)).toMatchObject({
+      start: 'local'
+    });
+  });
+
+  it('leaves to the larger tiers a question or page past its bounds, or one that names a branch', () => {
+    for (const mode of ['ask', 'edit'] as const) {
+      expect(tiers({ mode, reach: 'page', attachedChars: SMALL_ATTACHED_CHARS + 1 }, COMPACT)).toMatchObject({ start: 'hosted' });
+      expect(tiers({ mode, reach: 'page', selections: SMALL_SELECTIONS + 1 }, COMPACT)).toMatchObject({ start: 'hosted' });
+      expect(tiers({ mode, reach: 'page', branches: 1 }, COMPACT)).toMatchObject({ start: 'hosted' });
+      expect(tiers({ mode, reach: 'page', pictures: true }, COMPACT)).toMatchObject({ start: 'frontier' });
+    }
+  });
+
+  it('changes nothing for whole-site, component, code, continued or combined work', () => {
+    expect(tiers({ reach: 'site' }, COMPACT)).toEqual({ start: 'frontier', escalate: null, reason: 'whole-site' });
+    expect(tiers({ build: true }, COMPACT)).toMatchObject({ start: 'frontier', reason: 'build' });
+    expect(tiers({ code: true }, COMPACT)).toMatchObject({ start: 'frontier', reason: 'code' });
+    expect(tiers({ continuesLowerTier: true }, COMPACT)).toMatchObject({ start: 'frontier', reason: 'continue' });
+    expect(tiers({ branches: SYNTHESIS_BRANCHES }, COMPACT)).toMatchObject({ start: 'frontier', reason: 'synthesis' });
+  });
+
+  it('gives way to the free tier when the local model is not there, whatever the flag says', () => {
+    expect(tiers({ reach: 'page' }, { ...COMPACT, local: null })).toEqual({ start: 'hosted', escalate: 'frontier', reason: 'page' });
+    expect(tiers({ mode: 'ask', reach: 'site' }, { ...COMPACT, local: null })).toMatchObject({ start: 'hosted' });
+  });
+});
+
 describe('a request that names design branches (#5178)', () => {
   it('never starts on the smallest model once it names a branch, even for a small selection edit or a question', () => {
     expect(tiers({ reach: 'selection', selections: 1, branches: 1 })).toEqual({
@@ -161,6 +210,7 @@ describe('offeredTiers', () => {
     const frontier = { provider: 'anthropic' as const, model: 'claude-sonnet-5-5', key: true };
     expect(offeredTiers({ on: true, offline: true, local, frontier })).toEqual({
       local: LOCAL,
+      localCompact: true,
       hosted: null,
       frontier: null,
       offline: true

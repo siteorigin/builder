@@ -366,7 +366,7 @@ describe('Builder’s own model loader', () => {
     }
   );
 
-  async function offlineEditor(student: LocalStudent) {
+  async function offlineEditor(student: LocalStudent, online = false) {
     const dir = mkdtempSync(join(tmpdir(), 'so-device-'));
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
     const session = await ProjectSession.create(dir, createStarterState('business', 'Test', false));
@@ -399,8 +399,8 @@ describe('Builder’s own model loader', () => {
       const orch = new Orchestrator({
         session: () => session,
         routes: async () =>
-          offeredTiers({ on: true, local: device.target, offline: true, frontier: { provider: 'openai', model: null, key: true } }),
-        offline: () => true,
+          offeredTiers({ on: true, local: device.target, offline: !online, frontier: { provider: 'openai', model: null, key: true } }),
+        offline: () => !online,
         adapter: async (_signal, want) => {
           if (!want?.onDevice) throw new Error('Unexpected provider');
           return device.forChat(want.onDevice, want.model);
@@ -452,6 +452,16 @@ describe('Builder’s own model loader', () => {
     expect(hero().props.heading).toBe(title);
     expect((await undo()).ok).toBe(true);
     expect(hero().props.heading).toBe(original);
+  });
+
+  it.each(students)('takes a question and one page’s edit through %s first while the larger tiers are online too (#5501)', async (student) => {
+    const { session, id, send } = await offlineEditor(student, true);
+    // The adapter opens only the student: a request routed anywhere else would fail to open.
+    const asked = await send('What does the home page say?', { mode: 'ask', scope: 'page' }, []);
+    expect(asked.bodies).toHaveLength(1);
+    const { bodies } = await send('Tidy up this page.', { scope: 'page', pageId: id }, []);
+    expect(bodies).toHaveLength(2);
+    expect(session.state.pages[id]).toBeDefined();
   });
 
   it.each(students)('adds a page and a menu link offline through %s within its device allocation', async (student) => {

@@ -19,6 +19,9 @@ const SEO = { scope: 'site' } as const;
 
 const names = (r: CanonicalModelRequest) => r.tools.map((t) => t.name);
 const menu = (r: CanonicalModelRequest) => offeredGroups(r.tools.find((t) => t.name === 'request_tools'));
+/** The request's own message, with the IDs each new project draws at random left out. */
+const asked = (r: CanonicalModelRequest) =>
+  JSON.stringify(r.items.at(-1)).replace(/\b(?:pg|n)_[a-z0-9]{8}\b/g, 'ID');
 
 async function routed(
   router: ToolRouter | undefined,
@@ -107,7 +110,7 @@ describe('the pre-turn tool router (#5501)', () => {
     expect(result?.status).not.toBe('failed');
     expect(names(adapter.requests[0])).toEqual(names(before));
     expect(JSON.stringify(adapter.requests[0].tools)).toBe(JSON.stringify(before.tools));
-    expect(adapter.requests[0].items.at(-1)).toEqual(before.items.at(-1));
+    expect(asked(adapter.requests[0])).toBe(asked(before));
     expect(routerRecords()).toEqual([expect.objectContaining({ outcome, opened: [] })]);
   });
 
@@ -171,21 +174,27 @@ describe('the pre-turn tool router (#5501)', () => {
   });
 
   it('keeps out of a question the groups only an edit is offered', async () => {
-    const asked: string[][] = [];
+    const menus: ToolRouterInput['groups'][] = [];
     const { adapter, routerRecords } = await routed(
       async (input) => {
-        asked.push(input.groups.map((g) => g.name));
-        return ['page_manage', 'preview'];
+        menus.push(input.groups);
+        return ['page_manage', input.groups[0].name];
       },
       [() => finish('Voilà.')],
       {},
-      'Que voit-on sur un téléphone ?',
+      'Que voit-on sur la page d’accueil ?',
       { mode: 'ask' }
     );
-    expect(asked[0]).not.toContain('page_manage');
-    expect(names(adapter.requests[0])).toContain('set_preview');
+    const [first] = menus[0];
+    expect(menus[0].map((g) => g.name)).not.toContain('page_manage');
+    expect(names(adapter.requests[0])).toEqual(expect.arrayContaining(first.tools));
     expect(names(adapter.requests[0])).not.toContain('manage_pages');
-    expect(routerRecords()[0]).toMatchObject({ outcome: 'invalid', opened: ['preview'], ignored: [{ group: 'page_manage', reason: 'not_offered' }] });
+    expect(routerRecords()[0]).toMatchObject({
+      outcome: 'invalid',
+      chosen: [first.name],
+      ignored: [{ group: 'page_manage', reason: 'not_offered' }]
+    });
+    expect(routerRecords()[0].opened).toContain(first.name);
   });
 
   it('asks nothing of a run that is not focused, of a constrained-JSON model, or of a teacher', async () => {
@@ -216,7 +225,7 @@ describe('the pre-turn tool router (#5501)', () => {
     expect(JSON.stringify(adapter.requests[1].tools)).toBe(JSON.stringify(before.tools));
     expect(routerRecords()).toEqual([
       expect.objectContaining({ outcome: 'ok', opened: ['seo'] }),
-      { type: 'tool_router', source: 'pre_turn_router', discarded: 'context limit', groups: ['seo'] }
+      expect.objectContaining({ type: 'tool_router', source: 'pre_turn_router', discarded: 'context limit', groups: ['seo'] })
     ]);
   });
 });
@@ -252,10 +261,12 @@ describe('askToolRouter', () => {
 
   it('is cancelled by the run’s own stop, and ignores an answer that comes after', async () => {
     const stop = new AbortController();
-    let answer!: (g: string[]) => void;
+    let answer: ((g: string[]) => void) | undefined;
     const pending = askToolRouter(() => new Promise((resolve) => (answer = resolve)), input, stop.signal, 10_000);
+    // Let the router be called, then stop.
+    await Promise.resolve();
     stop.abort();
-    answer(['seo']);
+    answer?.(['seo']);
     expect(await pending).toBe('cancelled');
     expect(await askToolRouter(async () => ['seo'], input, stop.signal)).toBe('cancelled');
   });
