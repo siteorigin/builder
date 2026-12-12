@@ -36,7 +36,7 @@ import {
   libraryFileKind,
   noConverterReason,
   originalNameOf,
-  photoTypeOfFile,
+  photoType,
   pictureMime,
   type WriteFence
 } from '../project/assets';
@@ -67,6 +67,7 @@ import { menuOperations, type MenuOffer } from '../posts-import/menus';
 import { offeredDownloads, postImportPreview } from '../posts-import/preview';
 import { applyDownloads, createDownloadStore, downloadPictures, dropDownloads, type DownloadStore } from '../posts-import/download';
 import { leaveOutHeic } from '../posts-import/media';
+import { readContainedHead } from '../posts-import/files';
 import type { ImageFetcher } from '../sources/run';
 import { dropPlan, loadPlan, siteFolder, storePlan, sweepPlans, type StoredPlan } from '../posts-import/review-store';
 import { folderReader, openPictures, type PictureReader } from '../posts-import/pictures';
@@ -1237,11 +1238,20 @@ export class PostsImport {
       }
       applyDownloads(source.media, downloads);
       // Without a converter for HEIC photos (anywhere but macOS), the review leaves them out now, saying why (#5603). A
-      // file on this computer (a folder's, or one downloaded) is known by its bytes; an archive's member by its name.
-      if (!this.peers.assets.photoDecoder)
-        await leaveOutHeic(source.media, noConverterReason(process.platform, 'in Assets'), async (m) =>
-          source.pictures.kind === 'folder' || m.downloaded ? (await photoTypeOfFile(m.path!)) === 'heic' : true
-        );
+      // file on this computer (a folder's, or one downloaded) is known by its first bytes, read as the import reads it:
+      // only one that holds a JPEG, PNG, GIF, WebP or AVIF comes, as itself. An archive's member goes by its name.
+      if (!this.peers.assets.photoDecoder) {
+        const pictures = source.pictures;
+        await leaveOutHeic(source.media, noConverterReason(process.platform, 'in Assets'), async (m) => {
+          const root = m.downloaded ? downloads?.realDir : pictures.kind === 'folder' ? pictures.realRoot : undefined;
+          if (!root || !current()) return true;
+          const head = await readContainedHead(root, m.path!, 4096).catch(() => null);
+          const type = head && photoType(head);
+          return !(type && typeof type === 'object');
+        });
+        if (this.context.session !== s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing) return closed;
+        if (!current()) return { ok: false };
+      }
       // The read is this review's alone: its posts' text goes as the plan takes it in. A plan that can be imported
       // waits on disk, not in memory, and is put there before the engine checks it, so the copy kept and the engine's
       // copies of every post are never in memory at once; one that can't needs only its reason.

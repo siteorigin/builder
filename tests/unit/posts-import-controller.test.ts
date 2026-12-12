@@ -1060,16 +1060,19 @@ describe('a HEIC photo or a TIFF image a post shows (#5603)', { timeout: 60_000 
         .jpeg()
         .toBuffer()
     );
-    appendFileSync(join(dir, 'seeds.md'), '\n![Exported](exported.heic)\n');
+    // An empty one is no picture: left out too, never counted on in place of one that would come.
+    writeFileSync(join(dir, 'empty.heic'), '');
+    appendFileSync(join(dir, 'seeds.md'), '\n![Exported](exported.heic)\n\n![Empty](empty.heic)\n');
     const r = await c.reviewPostImport('markdown', key(), null, dir);
     if (!r.ok) throw new Error(r.message ?? 'no review');
     const reason =
       /^it is a HEIC photo, which browsers can’t show, and this computer has no converter for it\. .*[Tt]hen add the JPEG in Assets\.$/;
     // Said before anything is imported, once for each place the photo goes; the scan and the JPEG named .heic come.
-    expect([r.preview.pictures, r.preview.converted, r.preview.missingCount]).toEqual([3, 2, 1]);
+    expect([r.preview.pictures, r.preview.converted, r.preview.missingCount]).toEqual([3, 2, 2]);
     expect(r.preview.missing).toEqual([
       { post: 'Seeds', ref: 'packet-bean.heic', problem: expect.stringMatching(reason) },
-      { post: 'Seeds', ref: './packet-bean.heic', problem: expect.stringMatching(reason) }
+      { post: 'Seeds', ref: './packet-bean.heic', problem: expect.stringMatching(reason) },
+      { post: 'Seeds', ref: 'empty.heic', problem: expect.stringMatching(reason) }
     ]);
     const done = await c.commitPostImport(r.preview.id, key(), false);
     expect(done).toMatchObject({ ok: true, imported: 1 });

@@ -59,7 +59,7 @@ import {
 } from '../../src/main/posts-import/client';
 import { readFrontmatter } from '../../src/main/posts-import/markdown';
 import { markdownToHtml } from '../../src/shared/markdown-html';
-import { readContained } from '../../src/main/posts-import/files';
+import { readContained, readContainedHead } from '../../src/main/posts-import/files';
 import { leaveOutHeic, segmentsWithin } from '../../src/main/posts-import/media';
 import { folderLookup } from '../../src/main/posts-import/pictures';
 import { TEXT_LIMITS } from '@shared/text-limits';
@@ -506,6 +506,11 @@ describe('reading a folder of Markdown posts', () => {
     await expect(readContained(real, join(dir, 'images', 'linked.jpg'), 1000)).rejects.toThrow();
     await expect(readContained(real, join(dir, 'elsewhere', 'secret.jpg'), 1000)).rejects.toThrow(/outside the chosen folder/);
     expect((await readContained(real, join(dir, 'images', 'oven.png'), 1000)).toString()).toBe('png');
+    // So is the start of one the review reads to tell a JPEG named .heic from a HEIC photo (#5603).
+    await expect(readContainedHead(real, join(dir, 'images', 'linked.jpg'), 2)).rejects.toThrow(/link/);
+    await expect(readContainedHead(real, join(dir, 'elsewhere', 'secret.jpg'), 2)).rejects.toThrow(/outside the chosen folder/);
+    expect((await readContainedHead(real, join(dir, 'images', 'oven.png'), 2)).toString()).toBe('pn');
+    expect((await readContainedHead(real, join(dir, 'images', 'oven.png'), 4096)).toString()).toBe('png');
   });
 
   it('reads references within the folder only', () => {
