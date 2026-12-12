@@ -178,6 +178,19 @@ describe('the order of the Themes view by the catalogue’s ratings (#5566)', ()
     expect(keys(sorted.filter((d) => d.theme.id === 'lumen'))).toEqual(keys(designs.filter((d) => d.theme.id === 'lumen')));
   });
 
+  it('ranks an installed release of a theme the catalogue can’t offer by the index, unless the catalogue withdrew it', () => {
+    // Foundation installed; the index lists it first and rates it highest, with no release this app can use.
+    const pack = { ...getTheme('foundation'), source: 'user' as const, digest: 'f'.repeat(64) };
+    const own = galleryDesigns(designThemes([{ kind: 'installed', theme: pack }]));
+    const all = [...designs.filter((d) => d.theme.id !== 'foundation'), ...own];
+    const ranked = [{ id: 'foundation', rating: 9.9 }, ...view.themes.map((t) => ({ id: t.id }))];
+    const kept = sortDesigns(all, 'featured', designDiscovery({ ...view, ranked }));
+    expect(kept[6].theme.id).toBe('foundation');
+    const revoked = [{ theme: 'foundation', version: pack.version, digest: pack.digest, reason: 'It broke forms.' }];
+    const withdrawn = sortDesigns(all, 'featured', designDiscovery({ ...view, ranked, revoked }));
+    expect(keys(withdrawn.slice(-own.length))).toEqual(keys(own));
+  });
+
   it('leaves Name and Newest as they were', () => {
     for (const sort of ['name', 'newest'] as const)
       expect(keys(sortDesigns(designs, sort, rated(ratings))), sort).toEqual(keys(sortDesigns(designs, sort, discovery)));

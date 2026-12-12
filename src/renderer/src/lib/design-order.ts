@@ -20,7 +20,7 @@
  *
  * No React and no store, so a test drives it. What has been seen is kept by design-seen.ts.
  */
-import type { CatalogueFeatured } from '@catalogue/catalogue-index';
+import { packRevocation, type CatalogueFeatured, type RevokedRelease } from '@catalogue/catalogue-index';
 import { compareDesigns, designRanks, type DesignRanks } from '@catalogue/design-priority';
 import type { CatalogueThemeRank, ThemeCatalogueEntry } from '@catalogue/theme-catalogue';
 import { designKey, type Design } from './design-gallery';
@@ -54,6 +54,11 @@ export interface DesignDiscovery extends DesignRanks {
    * never New.
    */
   listed: ReadonlySet<string>;
+  /**
+   * The releases the catalogue has withdrawn: an installed one the gallery still shows (its preview says why) takes no
+   * place or rating of the catalogue's (#5566), so a withdrawn release is never led with.
+   */
+  revoked: readonly RevokedRelease[];
 }
 
 const time = (iso: string | undefined): number | undefined => {
@@ -68,7 +73,12 @@ const time = (iso: string | undefined): number | undefined => {
  */
 export function designDiscovery(
   view:
-    | { themes: readonly ThemeCatalogueEntry[]; featured: readonly CatalogueFeatured[]; ranked?: readonly CatalogueThemeRank[] }
+    | {
+        themes: readonly ThemeCatalogueEntry[];
+        featured: readonly CatalogueFeatured[];
+        ranked?: readonly CatalogueThemeRank[];
+        revoked?: readonly RevokedRelease[];
+      }
     | null
     | undefined
 ): DesignDiscovery {
@@ -90,7 +100,7 @@ export function designDiscovery(
       }
     });
   }
-  return { ...designRanks(view), debuts, themeDebuts, listed };
+  return { ...designRanks(view), debuts, themeDebuts, listed, revoked: view?.revoked ?? [] };
 }
 
 /**
@@ -119,7 +129,10 @@ export function sortDesigns(
   { search = false }: { search?: boolean } = {}
 ): Design[] {
   const at = new Map(designs.map((d, i) => [d.key, i]));
-  const pair = (d: Design) => ({ theme: d.theme.id, kit: d.kit.id });
+  // A withdrawn installed release is read by no theme ID ('' is never one), so it follows every design the catalogue ranks.
+  const withdrawn = (d: Design) => d.theme.choice.kind === 'installed' && !!packRevocation(discovery.revoked, d.theme.choice.theme);
+  const pairs = new Map(designs.map((d) => [d.key, { theme: withdrawn(d) ? '' : d.theme.id, kit: d.kit.id }]));
+  const pair = (d: Design) => pairs.get(d.key)!;
   // Featured: the shared order (catalogue/design-priority.ts), then the rest as they come.
   const featured = (a: Design, b: Design) =>
     compareDesigns(discovery, pair(a), pair(b), { featured: !search }) || at.get(a.key)! - at.get(b.key)!;
