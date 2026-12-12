@@ -800,6 +800,13 @@ const inScheme = (scheme?: PaletteScheme) => (scheme ? ` in ${scheme} mode` : ''
 /** At most this many problems per page and width go to the model; the rest are counted. */
 const PROBLEMS_SHOWN = 6;
 
+/** The page tool adds a menu item as a shell edit. Direct page and collection operations can add one themselves. */
+function changesMenu(op: EditOperation): boolean {
+  if (op.type === 'page.create') return !!(op.addToNavigation || op.addToFooter);
+  if (op.type === 'collection.create') return !!op.addToNavigation;
+  return 'owner' in op && op.owner?.kind === 'shell' && 'prop' in op && op.prop === 'links';
+}
+
 /**
  * What one run needs for its preview check: what it changed, and each page as it was before the run first reached it.
  * A page measured only after the run already changed it (directly, or through something every page shows) cannot
@@ -856,13 +863,24 @@ export class PreviewCheck {
 
   /**
    * Pages a change every page shows is checked on besides `edited`, the pages the run changed: those the request names,
-   * then those a changed component is placed on, else Home.
+   * then those a changed component is placed on. Menu edits also check existing pages in site order. The new
+   * page alone cannot show how the link fits beside a different active link or a different header.
    */
-  private sampled(state: ProjectState, edited: string[], components: Set<string>): string[] {
+  private sampled(state: ProjectState, edited: string[], components: Set<string>, ops: EditOperation[] = []): string[] {
     const names = namedPages(state, this.request);
     const out = [...new Set([...this.sampledPages, ...names, ...pagesShowing(state, components)])].filter(
       (p) => !edited.includes(p) && Object.hasOwn(state.pages, p)
     );
+    if (ops.some(changesMenu)) {
+      const add = (id: string) => {
+        if (!edited.includes(id) && !out.includes(id) && Object.hasOwn(state.pages, id)) out.push(id);
+      };
+      add(state.site.homePageId);
+      for (const id of state.site.pageOrder) {
+        if (out.length >= MAX_SAMPLED_PAGES) break;
+        add(id);
+      }
+    }
     if (!edited.length && !out.length) return Object.hasOwn(state.pages, state.site.homePageId) ? [state.site.homePageId] : [];
     return out.slice(0, MAX_SAMPLED_PAGES);
   }
@@ -882,7 +900,7 @@ export class PreviewCheck {
     const pages = new Set(reach.pages);
     // The pages the finish will sample, from what this batch changes: the ones it edits directly are checked anyway.
     if (reach.shared)
-      for (const p of this.sampled(state, [...this.edited, ...reach.pages], new Set([...this.components, ...reach.components])))
+      for (const p of this.sampled(state, [...this.edited, ...reach.pages], new Set([...this.components, ...reach.components]), ops))
         pages.add(p);
     // Every page at the widths the run needs first, so a slow preview spends the time left on them; phone last.
     const needed = this.widths(this.phone || reach.phone, this.wide || reach.wide);
@@ -937,7 +955,7 @@ export class PreviewCheck {
     const reach = visibleReach(ops, before, after);
     // The pages sampled for it stay sampled, whatever the run changes next.
     if (reach.shared)
-      for (const p of this.sampled(before, [...this.edited, ...reach.pages], new Set([...this.components, ...reach.components])))
+      for (const p of this.sampled(before, [...this.edited, ...reach.pages], new Set([...this.components, ...reach.components]), ops))
         if (!this.sampledPages.includes(p)) this.sampledPages.push(p);
     for (const p of reach.pages) if (!this.edited.includes(p)) this.edited.push(p);
     if (reach.shared) this.shared = true;

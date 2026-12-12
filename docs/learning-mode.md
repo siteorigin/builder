@@ -31,14 +31,24 @@ The main log (Help > Show Log File) says at launch that learning mode is on and 
 
 ## Teacher mode
 
-Teacher mode records a frontier model (OpenAI or Anthropic) answering chats as the free SiteOrigin AI model is asked
-them, to fine-tune that model on. Ask for it on the app's command line, with learning mode on and a folder of its own:
+Teacher mode records OpenAI or Anthropic solving tasks with the tools and context that a chosen student
+will receive. Pick a target for each recording run. All three use the same edit pipeline as the editor.
+The [assistant audit](ai-audit.md) describes how to attach the local runtime and compare its requests with the exported examples.
 
-| Setting                         | Meaning                                                                                                                      |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `--learning-teacher=siteorigin` | On the command line: the model teacher mode teaches for, the free SiteOrigin AI tier's, the only one it knows.               |
-| `SITEORIGIN_LEARNING`           | Must be on too.                                                                                                              |
-| `SITEORIGIN_LEARNING_DIR`       | Required: a folder outside every project and outside the default folder, so teacher recordings never mix with ordinary ones. |
+| Target | Student | Context tokens | Reply allowance | Tools |
+| --- | --- | ---: | ---: | --- |
+| `siteorigin` | `siteorigin-qwen4-35b-a3b` | 1,048,576 | 131,072 | Progressive |
+| `local-0.8b` | `siteorigin-qwen3.5-0.8b` | 262,144 | 32,768 | Compact |
+| `local-2b` | `siteorigin-qwen3.5-2b` | 262,144 | 32,768 | Compact |
+
+The recording profile uses the student's native window. In the app Builder's loader can supply a smaller
+allocated window. The reply allowances are planning ceilings. The remaining space and the actual provider's
+limits can reduce them. See the model cards for [Qwen3.5 0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8B),
+[Qwen3.5 2B](https://huggingface.co/Qwen/Qwen3.5-2B) and
+[Qwen4 35B A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B).
+
+Choose `--learning-teacher=<target>` on the command line. Set `SITEORIGIN_LEARNING=1` and give
+`SITEORIGIN_LEARNING_DIR` a separate folder outside all projects and the default recordings folder.
 
 ```sh
 SITEORIGIN_LEARNING=1 SITEORIGIN_LEARNING_DIR=/data/teacher/run-1 SITEORIGIN_LEARNING_LABELS=experiment=teacher-v1 \
@@ -58,7 +68,7 @@ stays as it started.
 ### Through the test driver
 
 A script that drives the app with the test driver (`tests/driver/session.ts`) asks for teacher mode in the session's
-options, `new Session({ teacher: { dir, labels } })`: the session launches its app with the switch, learning mode on and
+options, `new Session({ teacher: { dir, target: 'local-2b', labels } })`: the session launches its app with the switch, learning mode on and
 `dir` for the recordings, in its own isolated profile, and labels every chat with `driver-session` (the session's ID),
 `fixture`, `provider` and, when one is named, `model`, beside the caller's own labels. `dir` must be absolute, and outside
 the session's run folder and artifacts, which closing the session removes; closing quits the app, which writes its last
@@ -71,16 +81,24 @@ the run's `outcome` last. It uses a real provider (`SITEORIGIN_DRIVER_LIVE=1` an
 `--provider anthropic` with `ANTHROPIC_API_KEY`), which costs money; `--scripted` runs it free against the driver's
 scripted local model, whose requests are recorded without the teacher blocks.
 
-While it is on, a chat sent to OpenAI or Anthropic is held to the SiteOrigin AI model's contract: its context window
-(65,536 tokens) and output cap (4,096 tokens), its small tool set with each tool's short description, `request_tools`
-for the tools of a domain (collections, data sources, a shop and so on), its editor context, and no pictures (a message
-that shows canvas screenshots or a comment pin's crop is refused, as the free tier refuses it, and `describe_image` is
-not offered). Each request is fitted to the window with the SiteOrigin AI model's system message, as that model's own
-request would be. Only two things the frontier model is sent differ: the full instructions for the tools the request
-offers, and `request_tools` saying what each group it offers is for, where the SiteOrigin AI model's names them alone. No
-group opens because the author's words ask for it, as it may for the SiteOrigin AI model in English: the frontier model
-asks for every group it needs with `request_tools` (but those the design branches a request names open, as they do for
-any model), so its recordings teach the SiteOrigin AI model to choose them itself.
+Add `--target local-2b` or `--target local-0.8b` after `--` for either on-device student. The driver and
+the smoke default to `siteorigin`. A scripted smoke checks the recording setup. Only a frontier run produces
+teacher examples. The teacher can generate examples before the student weights exist.
+
+A teacher chat starts with the student's scope, editor context, tools and groups. All students currently
+take text only. Images that must be seen are refused, and `describe_image` stays closed. Compact selection
+edits name one field or style at a time. The model can ask for other groups with `request_tools`. During
+teaching we skip automatic group hints from the author's words so examples demonstrate this action explicitly.
+Groups opened by the editor view and mentions of design branches are still available.
+
+Before a recorded turn changes the project, Builder checks what each first-menu choice would add or widen on its
+own in that view. The router example uses those names, so a whole-site style edit can point to `apply_operations`
+while the same group in Component Studio can point to `style_definition_element`. The model never receives
+this extra recording data.
+
+Builder fits each request to the student's window, then checks the teacher's window with its longer instructions.
+The teacher sees parameter descriptions and an explanation of each group. The recording saves the student's shorter
+system message and schemas alongside the actual request. A provider's shorter reply budget can limit the teacher.
 A chat sent to the SiteOrigin AI tier itself or to a local model, a request automatic routing handed on to
 the frontier model after the SiteOrigin AI tier could not do it, and a code fix are recorded as usual.
 
@@ -110,27 +128,29 @@ the records of a request also name its `runId`, and those of a request a live se
 ### A teacher's request
 
 In teacher mode each `request` of a chat sent to a frontier model has two more fields. `request.system` is what the
-frontier model was sent, and `request.tools` the tools it was offered; `student` is what the SiteOrigin AI model would
+frontier model was sent, and `request.tools` the tools it was offered; `student` is what the chosen student would
 have been sent instead, made from the same project state, tools, scope and brief at the moment the request went out.
 
-| Field                       | What it holds                                                                                                                                                                                                                                                                                                                      |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `student.system`            | The SiteOrigin AI model's system message for the request.                                                                                                                                                                                                                                                                          |
-| `student.stableSystem`      | How many of its characters, from the start, stay the same while the run works (as `request.stableSystem` says of the teacher's).                                                                                                                                                                                                   |
-| `student.tools`             | The SiteOrigin AI model's tools for the request: the same tools as `request.tools`, in the same order and with the same short descriptions, except that their parameters carry no descriptions (the teacher's do), and its `request_tools`, in a shorter description, names the groups it offers without saying what they are for. |
-| `student.toolsDigest`       | The digest of `student.tools`, made as `teacher.toolsDigest` is.                                                                                                                                                                                                                                                                   |
-| `teacher.v`                 | The version of this block, `3`: raised whenever its fields, or what they mean, change.                                                                                                                                                                                                                                             |
-| `teacher.target`            | The model the run was held to, `siteorigin`.                                                                                                                                                                                                                                                                                       |
-| `teacher.studentModel`      | That model's ID, as its own requests name it (`siteorigin-qwen4-35b-a4b`).                                                                                                                                                                                                                                                         |
-| `teacher.toolMode`          | The run's tool mode: `page`, `site`, `selection`, `ask`, `layout`, `entry`, `source`, `definition` or `general`.                                                                                                                                                                                                                   |
-| `teacher.focused`           | Whether only the small tool set was offered.                                                                                                                                                                                                                                                                                       |
-| `teacher.groups`            | The tool groups open for the request, sorted, whatever opened them.                                                                                                                                                                                                                                                                |
-| `teacher.wordsOpenedGroups` | Of those, the ones the request's words opened, sorted: none in teacher mode.                                                                                                                                                                                                                                                       |
-| `teacher.branchGroups`      | The ones the design branches the request names opened (an `@` mention of a branch), sorted.                                                                                                                                                                                                                                        |
-| `teacher.viewGroups`        | The ones the editor view a whole-site request comes from opened, sorted: `seo` from the SEO view, `collection_entries` with a post open, `collection_layouts` with a collection layout open.                                                                                                                                       |
-| `teacher.requestedGroups`   | The ones the run's `request_tools` calls opened, with the groups they bring, sorted.                                                                                                                                                                                                                                               |
-| `teacher.initialMenu`       | The groups `request_tools` offered on the run's first recorded request, in its order: what the run could choose from (empty when it offered none).                                                                                                                                                                                 |
-| `teacher.toolsDigest`       | `sha256:` and the SHA-256 of the canonical JSON (object keys sorted) of each offered tool's `[name, description, parameters]`, in the order `request.tools` (the teacher's tools) lists them: the tools as Builder made the request, before a provider's adapter wrote them in its own form, and before the line's key redaction.  |
+| Field                       | What it holds                                                                                                                                                                                                                                                                                                                     |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `student.system`            | The chosen student's system message for the request.                                                                                                                                                                                                                                                                         |
+| `student.stableSystem`      | How many of its characters, from the start, stay the same while the run works (as `request.stableSystem` says of the teacher's).                                                                                                                                                                                                  |
+| `student.tools`             | The chosen student's tools for the request: the same tools as `request.tools`, in the same order and with the same short descriptions, except that their parameters carry no descriptions (the teacher's do), and its `request_tools`, in a shorter description, names the groups it offers without saying what they are for.                                                                                                                               |
+| `student.toolsDigest`       | The digest of `student.tools`, made as `teacher.toolsDigest` is.                                                                                                                                                                                                                                                                  |
+| `teacher.v`                 | The version of this block, `3`: raised whenever its fields, or what they mean, change.                                                                                                                                                                                                                                            |
+| `teacher.target`            | The target name from the table above.                                                                                                                                                                                                                                                                                      |
+| `teacher.studentModel`      | The corresponding student ID.                                                                                                                                                                                                                                                        |
+| `teacher.toolMode`          | The run's tool mode: `page`, `site`, `selection`, `ask`, `layout`, `entry`, `source`, `definition` or `general`.                                                                                                                                                                                                                  |
+| `teacher.focused`           | Whether only the small tool set was offered.                                                                                                                                                                                                                                                                                      |
+| `teacher.groups`            | The tool groups open for the request, sorted, whatever opened them.                                                                                                                                                                                                                                                               |
+| `teacher.operationGroups` | When operations are grouped, the group that opens each optional operation type in this scope. This is recording metadata. The model sees only the schemas it can use. |
+| `teacher.wordsOpenedGroups` | Of those, the ones the request's words opened, sorted: none in teacher mode.                                                                                                                                                                                                                                                      |
+| `teacher.branchGroups`      | The ones the design branches the request names opened (an `@` mention of a branch), sorted.                                                                                                                                                                                                                                       |
+| `teacher.viewGroups`        | The ones the editor view a whole-site request comes from opened, sorted: `seo` from the SEO view, `collection_entries` with a post open, `collection_layouts` with a collection layout open.                                                                                                                                      |
+| `teacher.requestedGroups`   | The ones the run's `request_tools` calls opened, with the groups they bring, sorted.                                                                                                                                                                                                                                              |
+| `teacher.initialMenu`       | The groups `request_tools` offered on the run's first recorded request, in its order: what the run could choose from (empty when it offered none).                                                                                                                                                                                |
+| `teacher.initialGroupTools` | The tool names each group on that first menu would add or change, including the effects of any groups it opens with it. |
+| `teacher.toolsDigest`       | `sha256:` and the SHA-256 of the canonical JSON (object keys sorted) of each offered tool's `[name, description, parameters]`, in the order `request.tools` (the teacher's tools) lists them: the tools as Builder made the request, before a provider's adapter wrote them in its own form, and before the line's key redaction. |
 
 A request refused for its pictures is recorded too, with both system messages, though nothing reached the frontier
 model: its `response` carries the refusal as its `error`. Every other line, and every request of a run without teacher
@@ -154,12 +174,49 @@ same conversation into one folder at the same moment can start two files for it.
 
 ## Exporting teacher recordings
 
-The app itself never turns recordings into training data. A script in this repository does, offline, for teacher
-recordings: it checks them and writes fine-tuning examples for the SiteOrigin AI model's native tool calling (its chat
-messages with OpenAI-style function tools, as `src/agent/siteorigin.ts` sends them):
+Run the exporter offline. Its `--target` must match the student recorded for that run, and defaults to
+`siteorigin`. A mismatch is rejected. The student and exporter share the message and tool conversion in
+`src/agent/student-wire.ts`. The hosted service uses shared schema definitions. The on-device loader gets
+inline schemas and the originating function name with each tool result.
+
+Train with `messages` and `tools` from the same example. In the training data and the native loader's
+input, each `tool_calls[].function.arguments` is an object. The templates for
+[Qwen3.5 0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8B/blob/main/chat_template.jinja),
+[2B](https://huggingface.co/Qwen/Qwen3.5-2B/blob/main/chat_template.jinja) and
+[Qwen4 35B](https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/main/tokenizer-compat/chat_template.jinja)
+iterate over its fields. A recorder or Chat Completions transport carries the outer object as JSON text.
+Builder decodes that layer once for training. Tool results stay text.
+
+Before a training run, render each example twice using the target runtime's template, tokenizer, tools and
+reasoning settings. First omit the final assistant message and include the generation prompt. Then render
+the full example with no generation prompt. The first token sequence must be a strict prefix of the second
+to mask the prompt by its length. A mismatch means the training and inference paths need checking before
+sampling. For Qwen4, follow the [tokenizer notes](https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/main/README-tokenizer.md)
+when checking token IDs. Count the tools and the generation prefix against the loaded context window.
+
+For example, with the target tokenizer loaded and thinking off, check each line of `examples.jsonl`
+before batching it. Use the same template settings in the loader.
+
+```python
+def check_example(tokenizer, example, window_tokens):
+    messages = example["messages"]
+    options = dict(tools=example["tools"], enable_thinking=False, tokenize=True, return_dict=False)
+    prompt = tokenizer.apply_chat_template(messages[:-1], add_generation_prompt=True, **options)
+    complete = tokenizer.apply_chat_template(messages, add_generation_prompt=False, **options)
+    if len(prompt) >= len(complete) or complete[:len(prompt)] != prompt:
+        raise ValueError("Training and inference prefixes differ")
+    return len(prompt), len(complete) - len(prompt), len(complete) <= window_tokens
+```
+
+Check the **complete** example against the training window and each planned device allocation separately.
+A long reading task can fit the native training window while needing shorter history on a device.
+For a shorter training window, keep overlength steps in a separate set and replay those tasks at that
+allocation. Truncating the end can remove the target call. Dropping messages from the start can separate
+the request from its tool results or the context that identified the edit.
 
 ```sh
-npm run learning:export -- --out /data/teacher/export-1 /data/teacher/run-1
+npm run learning:export -- --target siteorigin --out /data/teacher/export-1 /data/teacher/run-1
+npm run learning:export -- --target local-2b --out /data/teacher/export-2b /data/teacher/run-2b
 ```
 
 Name recordings or folders of them (the `.jsonl` files directly in each folder are read, not those in its folders) and a

@@ -30,6 +30,7 @@ import {
   afterThinking,
   envelopeInstructions,
   envelopeSchema,
+  finishHint,
   FINISH_ACTION,
   opensWithAnswer,
   parseEnvelope,
@@ -586,6 +587,11 @@ export class LocalAdapter implements AgentModelAdapter {
       maxOutputTokens: this.profile.maxOutput,
       contextWindowKnown: localWindow(this.configured, this.reported, this.profile).known,
       vision: this.vision,
+      ...(this.profile.toolSelection
+        ? { toolSelection: this.profile.toolSelection }
+        : this.mode === 'constrained-json' && this.profile.prompt === 'full'
+          ? { toolSelection: 'progressive' as const }
+          : {}),
       ...(this.profile.prompt === 'minimal' ? { prompt: 'minimal' as const } : {})
     };
   }
@@ -663,7 +669,12 @@ export class LocalAdapter implements AgentModelAdapter {
         // A finish is replayed as an envelope too, so a repair turn still shows the format the model must use.
         const envelope = constrained ? (it.providerData as { envelope?: string } | undefined)?.envelope : undefined;
         if (envelope) out.push({ role: 'assistant', content: envelope });
-        else if (!it.toolCalls.length && constrained) {
+        else if (!it.toolCalls.length && constrained && this.profile.toolSelection === 'compact') {
+          // Only the reply survives from earlier requests, without any of the calls that made the edit.
+          // Showing just a finish action teaches tiny models to skip the edit on every follow-up. A correction
+          // within this request still replays its real envelope above.
+          if (it.text.trim()) out.push({ role: 'assistant', content: it.text });
+        } else if (!it.toolCalls.length && constrained) {
           // An earlier request's answer, read back from the transcript, is shown in the format too: prose in
           // the history leads a model to answer in prose once the server no longer enforces the schema.
           if (it.text.trim())
@@ -692,7 +703,7 @@ export class LocalAdapter implements AgentModelAdapter {
         // A picture goes only to a model that takes them, whoever put it in the request (#3864).
         const picture = it.image && this.vision ? imagePart(it.image) : null;
         if (constrained) {
-          const text = `${it.isError ? 'Error from' : 'Result of'} ${it.name}:\n${it.content}`;
+          const text = `${it.isError ? 'Error from' : 'Result of'} ${it.name}:\n${it.content}${it === items.at(-1) ? finishHint(it) : ''}`;
           out.push({ role: 'user', content: picture ? [{ type: 'text', text }, picture] : text });
         } else {
           out.push({ role: 'tool', tool_call_id: it.callId, name: it.name, content: it.content });
@@ -846,8 +857,9 @@ export class LocalAdapter implements AgentModelAdapter {
       yield fail({ code: 'invalid_request', message: keyProblem, setup: 'server' });
       return;
     }
-    // The code fixer sends no tools and expects a plain text answer.
-    const constrained = this.mode === 'constrained-json' && req.tools.length > 0;
+    // A final step can withdraw every tool. Keep its call history in the same format and
+    // offer only the finish action. Plain text requests such as the code fixer have neither.
+    const constrained = this.mode === 'constrained-json' && (req.tools.length > 0 || req.items.some((item) => item.kind === 'tool_result'));
     const corrections: ChatMessage[] = [];
     let fallbacks = 0;
     let shownStatus = false;

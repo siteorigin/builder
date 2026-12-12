@@ -1,7 +1,8 @@
 // Real-provider smoke test for the agent, against the built app (`npm run build` first). Both providers cost money, so
 // it is never part of `npm run test:e2e`. Each run takes its provider's key from the environment (development builds
-// only) and uses that provider's default model:
+// only) and uses the default unless AI_TEST_MODEL names another of the provider's listed models:
 //   OPENAI_API_KEY=... npm run test:ai                          (OpenAI)
+//   AI_TEST_MODEL=gpt-6-luna OPENAI_API_KEY=... npm run test:ai (OpenAI, GPT-6 Luna)
 //   PROVIDER=anthropic ANTHROPIC_API_KEY=... npm run test:ai    (Anthropic)
 // With ONLY unset it runs A01 and A02; ONLY=targeted or ONLY=multi runs one of them. The table release gate (#3459) runs
 // one path per launch, each only when named:
@@ -10,7 +11,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { liveCases, liveProvider } from './ai-provider.mjs';
+import { liveCases, liveModel, liveProvider } from './ai-provider.mjs';
 import {
   MOD,
   answerChoosers,
@@ -31,16 +32,19 @@ const { provider, variable, key } = liveProvider(process.env);
 const { WORK, SHOTS: OUT, cleanup } = scratch('ai');
 const { app, win, errors } = await launch(WORK, { [variable]: key });
 
-// A new profile already holds each provider's default model. The reload makes the editor read the provider.
-await win.evaluate((id) => window.builder.app.setSettings({ ai: { provider: id } }), provider);
+// A new profile already holds each provider's default. Exercise that default unless testing a named model.
+const statuses = await win.evaluate(() => window.builder.ai.providers());
+const chosen = statuses.find((s) => s.id === provider);
+const model = liveModel(process.env, chosen.models);
+await win.evaluate((ai) => window.builder.app.setSettings({ ai }), {
+  provider,
+  ...(process.env.AI_TEST_MODEL?.trim() ? { models: { [provider]: model.id } } : {})
+});
 await win.reload();
 await win.waitForSelector('.welcome');
 const ai = await win.evaluate(async () => (await window.builder.app.getSettings()).ai);
-const statuses = await win.evaluate(() => window.builder.ai.providers());
-const chosen = statuses.find((s) => s.id === provider);
-const model = chosen.models[0];
 assert.equal(ai.provider, provider, 'the app uses the provider under test');
-assert.equal(ai.models[provider], model.id, 'the app uses that provider\u2019s default model');
+assert.equal(ai.models[provider], model.id, 'the app uses the model under test');
 assert.equal(chosen.source, 'environment', 'the key comes from the environment');
 // With no other cloud key, a completed run can only have come from this provider.
 // SiteOrigin AI needs no key, so it is always set up: only the providers a key sets up are compared.
@@ -110,6 +114,8 @@ async function followRun(prompt, shot, send, whileRunning) {
   const text = await win.locator('.msg-ai').last().innerText();
   console.log(`--- ${prompt}\n(${Math.round((Date.now() - t0) / 1000)}s, ${status})\n${text}\n`);
   await win.screenshot({ path: join(OUT, shot) });
+  const answered = await win.evaluate(async () => (await window.builder.ai.conversations()).active.messages.at(-1)?.model);
+  assert.equal(answered?.id, model.id, 'the saved reply names the model under test');
   return status;
 }
 
@@ -183,6 +189,44 @@ if (runs('multi')) {
   assert.ok(
     hrefs.includes(page.route.replace(/\/$/, '') || '/'),
     `the header navigation links to ${page.route} (links: ${hrefs.join(', ')})`
+  );
+  // Check the page a visitor gets, not just the new entry in Pages or what the model reported.
+  const list = win.locator('.side-panel-view:not([hidden]) .pages-list');
+  if (!(await list.isVisible())) await win.getByRole('button', { name: 'Pages', exact: true }).click();
+  await list.locator(`[data-page="${page.id}"]`).first().click();
+  const end = page.rootIds.at(-1);
+  // Code sections carry data-so-node on a display:contents wrapper. Managed ones carry their
+  // placement ID in data-so-ctx. Check the visible children of either.
+  const last = frame.locator(`main [data-so-node="${end}"], main [data-so-ctx$="|${end}"]`);
+  const contact = last.locator('a[href]:visible');
+  await contact.first().waitFor();
+  // The editor keeps a picture of the previous page over the iframe while it sets up the new one.
+  await frame.locator('html[data-so-editing]').waitFor({ state: 'attached' });
+  await win.locator('.canvas-skeleton, .frame-wrap.waiting, .frame-wrap.stale').first().waitFor({ state: 'detached' });
+  await win.screenshot({ path: join(OUT, '22-ai-services.png') });
+  const cards = await frame.locator('main [data-so-text*="#"]:visible, main [data-so-items]:visible').evaluateAll((els) => {
+    const groups = new Map();
+    for (const el of els) {
+      const [field, item] = (el.getAttribute('data-so-text') ?? '').split('#');
+      const id = item || el.getAttribute('data-so-items');
+      const text = el.innerText?.trim();
+      const key = field || el.getAttribute('data-so-node');
+      if (!id || !text || !key) continue;
+      if (!groups.has(key)) groups.set(key, new Map());
+      groups.get(key).set(id, text);
+    }
+    return [...groups.values()].map((items) => [...items.values()]);
+  });
+  console.log('repeated content:', cards);
+  assert.ok(
+    cards.some((items) => items.length === 3 && new Set(items).size === 3),
+    'three distinct service cards are visible'
+  );
+  const links = await contact.evaluateAll((as) => as.map((a) => a.getAttribute('href')));
+  console.log('closing links:', links);
+  assert.ok(
+    links.some((href) => /^(?:mailto:|tel:)|(?:^|\/|#)contact(?:[/?#]|$)/i.test(href)),
+    'the closing section links to a contact destination'
   );
 }
 

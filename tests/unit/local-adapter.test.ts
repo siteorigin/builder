@@ -1125,16 +1125,29 @@ describe('capability profiles', () => {
     expect(localModelProfile(id)).toMatchObject({
       toolCalling: 'constrained-json',
       contextWindow: 131_072,
-      maxOutput: 16_384,
+      maxOutput: 32_768,
       temperature: DEFAULT_LOCAL_PROFILE.temperature
     });
     expect(adapter({ model: id }).capabilities()).toMatchObject({
       contextWindowTokens: 131_072,
-      maxOutputTokens: 16_384,
+      maxOutputTokens: 32_768,
       contextWindowKnown: false
     });
-    expect(modelInfo('local', id)).toMatchObject({ contextWindow: 131_072, maxOutput: 16_384 });
+    expect(modelInfo('local', id)).toMatchObject({ contextWindow: 131_072, maxOutput: 32_768 });
   });
+
+  it.each(['siteorigin-qwen3.5-2b', 'siteorigin-qwen3.5-0.8b'])(
+    'keeps a compatible server named %s on its own protocol and instructions',
+    (model) => {
+      const caps = adapter({ model }).capabilities();
+      expect(localModelProfile(model).prompt).toBe('full');
+      expect(caps.prompt ?? 'full').toBe('full');
+      expect(caps).toMatchObject({
+        toolSelection: 'compact',
+        toolCalling: 'constrained-json'
+      });
+    }
+  );
 
   it.each([
     'qwen3.5-27b',
@@ -1164,13 +1177,14 @@ describe('capability profiles', () => {
     ['/Users/me/models/Qwen3.5-4B-Instruct-Q4_K_M.gguf', 65_536, 'Qwen3.5-4B'],
     ['qwen_3.5_4b', 65_536, 'Qwen3.5-4B']
   ] as const)('gives %s its own context and reply budget', (id, contextWindow, name) => {
+    const maxOutput = name === 'Qwen3.5-0.8B' ? 32_768 : 16_384;
     expect(localModelProfile(id)).toMatchObject({
       toolCalling: 'constrained-json',
       contextWindow,
-      maxOutput: 16_384,
+      maxOutput,
       capacity: { name, tokens: 262_144 }
     });
-    expect(modelInfo('local', id)).toMatchObject({ contextWindow, maxOutput: 16_384 });
+    expect(modelInfo('local', id)).toMatchObject({ contextWindow, maxOutput });
   });
 
   it.each([
@@ -1213,7 +1227,7 @@ describe('capability profiles', () => {
   it('holds Qwen3.5-2B to the smaller of Settings and the server, and to its profile only with neither', () => {
     const window = (endpoint: Partial<LocalEndpoint>, windowTokens?: number) =>
       adapter({ model: 'qwen3.5:2b', ...endpoint }, { context: windowTokens ? { windowTokens } : {} }).capabilities();
-    expect(window({}, 8192)).toMatchObject({ contextWindowTokens: 8192, contextWindowKnown: true, maxOutputTokens: 16_384 });
+    expect(window({}, 8192)).toMatchObject({ contextWindowTokens: 8192, contextWindowKnown: true, maxOutputTokens: 32_768 });
     // A server that loaded more than the profile assumes is believed.
     expect(window({}, 262_144).contextWindowTokens).toBe(262_144);
     expect(window({ contextWindow: 200_000 })).toMatchObject({ contextWindowTokens: 200_000, contextWindowKnown: true });
@@ -1315,6 +1329,27 @@ describe('constrained JSON', () => {
     expect(doneOf(await run(adapter()))).toMatchObject({ stopReason: 'end', text: 'Updated the headline.', toolCalls: [] });
   });
 
+  it('withdraws the last tool without switching a constrained conversation to native calls', async () => {
+    server.script(envelopeReply('read_page', { pageId: 'home' }), envelopeReply('finish', { message: 'Home.' }));
+    const a = adapter();
+    const done = doneOf(await run(a));
+    const answer = await run(a, {
+      tools: [],
+      items: [
+        { kind: 'user', text: 'Which page?' },
+        { kind: 'assistant', text: done.text, toolCalls: done.toolCalls, providerData: done.providerData },
+        { kind: 'tool_result', callId: done.toolCalls[0].id, name: 'read_page', content: '{"title":"Home"}' }
+      ]
+    });
+    expect(doneOf(answer)).toMatchObject({ stopReason: 'end', text: 'Home.', toolCalls: [] });
+    const { messages, response_format } = posts()[1].body;
+    expect(response_format.json_schema.schema).toEqual(envelopeSchema([], { compact: true }));
+    expect(messages[0].content).toContain('"tool":"finish"');
+    expect(messages[0].content).not.toContain('read_page');
+    expect(messages[3]).toMatchObject({ role: 'user', content: expect.stringContaining('Result of read_page') });
+    expect(() => renderStrictTemplate(messages)).not.toThrow();
+  });
+
   it('replays the exact envelope and sends tool results as user messages', async () => {
     server.script(envelopeReply('set_value', { value: { $json: '[1]' } }), envelopeReply('finish', { message: 'Done.' }));
     const a = adapter();
@@ -1338,6 +1373,20 @@ describe('constrained JSON', () => {
       brief_status: done.text,
       action: { tool: 'set_value', args: { value: { $json: '[1]' } } }
     });
+  });
+
+  it('keeps a compact model from copying a previous finish action as its next edit', async () => {
+    server.script(envelopeReply('finish', { message: 'Done.' }));
+    const small = adapter({ model: 'Qwen3.5-2B-Q4_K_M' });
+    expect(small.capabilities()).toMatchObject({ toolSelection: 'compact', toolCalling: 'constrained-json' });
+    await run(small, {
+      items: [
+        { kind: 'user', text: 'Change the heading.' },
+        { kind: 'assistant', text: 'Heading changed.', toolCalls: [] },
+        { kind: 'user', text: 'Make the text red.' }
+      ]
+    });
+    expect(posts()[0].body.messages[2]).toEqual({ role: 'assistant', content: 'Heading changed.' });
   });
 
   it('replays an earlier request’s answer as a finish envelope, never as prose (#195)', async () => {

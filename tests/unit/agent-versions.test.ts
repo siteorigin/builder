@@ -1231,6 +1231,12 @@ describe('an edit request whose reply claims a change it never made (#2762)', ()
   it.each([
     CLAIM,
     'Updated the heading.',
+    "Heading changed to 'Rooms with character' and text color set to red.",
+    "Headline rewritten to 'Warm, welcoming homes'.",
+    'Text color set to red.',
+    'Font size increased to 42px.',
+    'Primary button label updated.',
+    "Successfully changed the heading text to 'Homes with soul'.",
     "I've now shortened the hero copy.",
     'The heading has been updated to Calm rooms.',
     'Both paragraphs are now split.',
@@ -1257,6 +1263,11 @@ describe('an edit request whose reply claims a change it never made (#2762)', ()
   });
   it.each([
     'The About page is open.',
+    'The heading already reads “Heading changed to Shorter”.',
+    'The heading changed in the previous request.',
+    'The button set to primary would stand out more.',
+    'A heading changed by the author stays in place.',
+    'Has the heading changed?',
     'There is no Careers page.',
     'Split the opening paragraph before “See the preparation guide” to make it easier to scan.',
     'I can split the opening paragraph if you want.',

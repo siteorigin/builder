@@ -13,6 +13,7 @@ import { createStarterState } from '@catalogue/starters';
 import { executeTool, FOCUSED_WINDOW_TOKENS, toolsForRun, type ToolHost } from '@agent/tools';
 import { definitionTarget, definitionTools, type DefinitionTarget } from '@agent/definition';
 import { authorityFor, checkAuthority, type Authority } from '@agent/scope';
+import { offeredOperationTypes } from '@agent/tool-disclosure';
 import { findForbiddenShapes, OPEN_VALUE_KEY, toStrictSchema } from '@agent/strict-schema';
 import { Ajv } from 'ajv';
 import { hasOpenSchema } from '@agent/propschema';
@@ -85,6 +86,101 @@ const errorOf = (o: { content: unknown }) =>
   (o.content as { error: { code: string; message: string; recoverable: boolean; details?: unknown } }).error;
 
 describe('choosing the definition tools', () => {
+  it('keeps the full component contract on a whole design, with only local additions on an inner selection', async () => {
+    const { session, id, owner } = await hero();
+    const state = session.state;
+    const menu = (nodeId?: string) => {
+      const target = { definitionId: id, nodeId };
+      const run = toolsForRun({
+        state,
+        definition: true,
+        definitionTarget: target,
+        definitionOps: true,
+        selection: nodeId ? { owner, nodeId } : null,
+        codeEnabled: true,
+        capabilities: { toolCalling: 'native', toolSelection: 'progressive', contextWindowTokens: 400_000 },
+        openGroup: () => true
+      });
+      return offeredOperationTypes(run.tools.find((t) => t.name === 'apply_operations'));
+    };
+    const whole = menu();
+    const part = menu('content');
+    for (const op of ['component.setPropDefault', 'component.removeSlot', 'component.orderProperties', 'component.setState']) {
+      expect(whole).toContain(op);
+      expect(part).not.toContain(op);
+    }
+    for (const ops of [whole, part]) {
+      expect(ops).toContain('component.setPart');
+      expect(ops).toContain('component.setPropSchema');
+      expect(ops.join(' ')).not.toMatch(/component\.(?:fork|convertToCode|makeUnique|createCode)|page\.create/);
+    }
+  });
+
+  it('checks only the design being edited and omits page SEO and unrelated source patches', async () => {
+    const { session, id } = await hero();
+    const state = session.state;
+    const target = definitionTarget(authorityOf(state, id, null));
+    for (const toolSelection of ['progressive', 'compact'] as const) {
+      const tools = (checks: boolean) =>
+        toolsForRun({
+          state,
+          selection: null,
+          definition: true,
+          definitionTarget: target,
+          definitionOps: true,
+          codeEnabled: true,
+          capabilities: { toolCalling: 'native', toolSelection, contextWindowTokens: 400_000 },
+          openGroup: (g) => checks || g === 'seo' || g === 'component_source'
+        }).tools;
+      expect(names(tools(false))).not.toContain('inspect_component');
+      const opened = tools(true);
+      expect(names(opened).join(' ')).not.toMatch(/read_source|apply_source_patch|update_page_seo/);
+      const check = opened.find((t) => t.name === 'inspect_component');
+      expect(check).toBeDefined();
+      expect(prop(check!, 'definitionId').enum).toEqual([id]);
+      expect(Object.keys(prop(check!).properties!).sort()).toEqual(['definitionId', 'offset', 'scheme']);
+    }
+    const host = { ...hostFor(session, authorityOf(state, id, null)), inspectionDefinition: () => id };
+    const outside = await run(host, 'inspect_component', { componentId: 'features.grid' });
+    expect(errorOf(outside).code).toBe('SCOPE_MISMATCH');
+  });
+
+  it('starts native students with component content and brings in just the requested design tools', async () => {
+    const { session, id } = await hero();
+    const state = session.state;
+    const tools = (...open: string[]) =>
+      names(
+        toolsForRun({
+          state,
+          selection: null,
+          definition: true,
+          definitionTarget: definitionTarget(authorityOf(state, id, null)),
+          definitionOps: true,
+          codeEnabled: true,
+          capabilities: { toolCalling: 'native', toolSelection: 'compact', contextWindowTokens: 262144 },
+          openGroup: (g) => open.includes(g)
+        }).tools
+      );
+    const first = tools();
+    expect(first.sort()).toEqual(['edit_definition_node', 'read_component', 'request_clarification']);
+    const added = (group: string) =>
+      tools(group)
+        .filter((t) => !first.includes(t))
+        .sort();
+    expect(added('assets')).toEqual(['search_assets']);
+    expect(added('checks')).toEqual(['inspect_component']);
+    expect(added('advanced_styles')).toEqual(['style_definition_element']);
+    expect(added('structure')).toEqual(['insert_definition_node', 'remove_definition_node']);
+    expect(added('components')).toEqual([
+      'add_definition_variant',
+      'bind_definition_field',
+      'manage_component_prop',
+      'manage_component_state',
+      'set_component_placement'
+    ]);
+    expect(tools('assets', 'checks', 'advanced_styles', 'structure', 'components')).toEqual(expect.arrayContaining(MICRO));
+  });
+
   it('keeps a small model focused on a component edited everywhere, or a node selected in it', async () => {
     const { session, id, owner } = await hero();
     const state = session.state;

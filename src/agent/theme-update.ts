@@ -9,6 +9,7 @@
  * its undo, and limited by the run's scope (see scope.ts).
  */
 import { z } from 'zod';
+import { selectsWholePlacement } from '@shared/part-selection';
 import type { ComponentDefinition, OwnerRef, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { listThemes, packsGeneration } from '@catalogue/index';
@@ -260,8 +261,7 @@ export function wholeSelection(
     const def = n?.kind === 'instance' && Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
     const part = def && Object.hasOwn(def.parts, sel.partId) ? def.parts[sel.partId] : undefined;
     if (!def || !part) return false;
-    // The part that is the design's root is the whole placement; a code component's parts are all its root.
-    return def.tree ? def.tree.rootIds[0] === part.nodeId : true;
+    return selectsWholePlacement(def, { regionNodeId: part.nodeId, partId: sel.partId });
   } catch {
     return false;
   }

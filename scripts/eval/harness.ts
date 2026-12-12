@@ -12,6 +12,10 @@ import { createStarterState } from '@catalogue/starters';
 import { validateState } from '@pipeline/validate';
 import { LIMITS, Orchestrator } from '@agent/orchestrator';
 import { estimateRequestTokens, estimateTokens } from '@agent/budget';
+import { OpenAIAdapter } from '@agent/openai';
+import { PROVIDER_MODELS } from '@agent/models';
+import { isTeacherTarget, studentModel, teacherCapabilities, TEACHER_TARGETS, type TeacherTarget } from '@agent/teacher';
+import { isLocalStudent, type LocalStudent } from '@shared/ai-students';
 import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelCapabilities, ModelEvent } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
 import { compileProject } from '../../src/main/compile';
@@ -36,7 +40,9 @@ export interface GradeContext {
   status: string;
 }
 
+/** A conditional step (e.g. opening a group already available) can return [] to skip it without consuming a turn. */
 export type ScriptTurn = (req: CanonicalModelRequest) => ModelEvent[];
+export type ReplayProfile = 'frontier' | TeacherTarget;
 
 export interface EvalCase {
   /** Stable forever: reports are compared by this ID. Change `version` when the prompt or grading changes. */
@@ -78,7 +84,7 @@ export interface EvalCase {
   scriptedProfile?: ScriptedProfile;
   grade(ctx: GradeContext): Check[];
   /** The scripted run for the free fake adapter. It proves the harness and the case, not a model. */
-  script(state: () => ProjectState): ScriptTurn[];
+  script(state: () => ProjectState, profile?: ReplayProfile): ScriptTurn[];
 }
 
 export type ScriptedProfile = 'cloud' | 'constrained-json';
@@ -194,18 +200,37 @@ export class ScriptedAdapter implements AgentModelAdapter {
     };
   }
   async *streamTurn(req: CanonicalModelRequest): AsyncIterable<ModelEvent> {
-    const turn = this.turns.shift();
-    if (!turn) {
-      yield { type: 'done', stopReason: 'end', text: 'Done.', toolCalls: [] };
+    while (this.turns.length) {
+      const events = this.turns.shift()!(req);
+      if (!events.length) continue;
+      yield* events;
       return;
     }
-    yield* turn(req);
+    yield { type: 'done', stopReason: 'end', text: 'Done.', toolCalls: [] };
   }
 }
 
 /** The free fake for one case: its script, as the model its profile names. */
 export const scriptedAdapter = (c: EvalCase, state: () => ProjectState): ScriptedAdapter =>
   new ScriptedAdapter(c.script(state), c.scriptedProfile ? SCRIPTED_PROFILES[c.scriptedProfile] : {});
+
+/** Replay every case with one actual runtime's capabilities. Only the scripted adapter ever runs a turn. */
+export function scriptedRun(profile: string): { options: RunOptions; capabilities: ModelCapabilities } {
+  if (profile !== 'frontier' && !isTeacherTarget(profile))
+    throw new Error(`--scripted-profile expects one of ${['frontier', ...TEACHER_TARGETS].join(', ')}.`);
+  const model = profile === 'frontier' ? PROVIDER_MODELS.openai[0].id : studentModel(profile);
+  const capabilities = profile === 'frontier' ? new OpenAIAdapter('offline', model).capabilities() : teacherCapabilities(profile);
+  return {
+    options: {
+      adapterName: `scripted-${profile}`,
+      model,
+      provider: profile === 'frontier' ? 'openai' : profile === 'siteorigin' ? 'siteorigin' : 'local',
+      ...(isLocalStudent(profile) ? { onDevice: profile } : {}),
+      adapter: (c, state) => new ScriptedAdapter(c.script(state, profile), capabilities)
+    },
+    capabilities
+  };
+}
 
 /** Wraps any adapter and records what a run did, without changing what it sends or receives. */
 class RecordingAdapter implements AgentModelAdapter {
@@ -294,6 +319,8 @@ export interface RunOptions {
   model: string;
   /** The provider the orchestrator is told it runs, which sets its time limit. Scripted runs count as OpenAI. */
   provider?: ProviderId;
+  /** Pin the run to Builder's own weights, including the editor's recipient and tool checks. */
+  onDevice?: LocalStudent;
   /** Builds the adapter for one case. The fake adapter uses the case's script. */
   adapter(c: EvalCase, state: () => ProjectState): AgentModelAdapter;
   /** A run that takes longer than this is stopped and graded as it stands. */
@@ -318,7 +345,7 @@ export async function runCase(c: EvalCase, opts: RunOptions): Promise<{ result: 
     let busy = false;
     const orch: Orchestrator = new Orchestrator({
       session: () => session,
-      adapter: async () => ({ adapter: recorder, model: opts.model, provider: opts.provider ?? 'openai' }),
+      adapter: async () => ({ adapter: recorder, model: opts.model, provider: opts.provider ?? 'openai', onDevice: opts.onDevice }),
       emit: (e: AiEvent) => {
         if (e.kind !== 'message' || !e.message) return;
         if (e.message.result) last = e.message;
@@ -366,7 +393,8 @@ export async function runCase(c: EvalCase, opts: RunOptions): Promise<{ result: 
                 viewport: 1280
               };
     const started = Date.now();
-    const sent = await orch.send(c.prompt, ctx);
+    const recipient = opts.onDevice ? { provider: 'local', model: opts.model, onDevice: opts.onDevice } : undefined;
+    const sent = await orch.send(c.prompt, ctx, undefined, recipient);
     if (!sent.ok) throw new Error(sent.message ?? 'The run did not start.');
     // By default the run's own time limit ends it, with a minute to check and keep its work before this steps in.
     const timeout = setTimeout(

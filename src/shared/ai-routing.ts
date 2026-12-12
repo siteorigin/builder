@@ -3,10 +3,24 @@
  * The policy itself is in src/agent/routing.ts.
  */
 
+import type { ProviderId } from './api';
+import type { PromptProfile } from './local-models';
+import { SITEORIGIN_AI_MODEL } from './siteorigin-ai';
+
+export type ToolSelection = 'all' | 'progressive' | 'compact';
+
+/** One choice of first-turn tools for both the provider and the composer's context meter. A local
+ * model's own profile takes precedence over the default for its provider. */
+export function modelProfile(provider: ProviderId): { prompt: PromptProfile; toolSelection: ToolSelection } {
+  return provider === 'siteorigin'
+    ? { prompt: SITEORIGIN_AI_MODEL.prompt, toolSelection: 'progressive' }
+    : { prompt: 'full', toolSelection: provider === 'local' ? 'all' : 'progressive' };
+}
+
 /**
- * The tiers automatic routing chooses between: `local`, a model fine-tuned for Builder served on this computer;
+ * The tiers automatic routing chooses between: `local`, a model fine-tuned for Builder loaded on this computer;
  * `hosted`, the free SiteOrigin AI tier (#3865), fine-tuned too; `frontier`, a general model the author has a key for.
- * The two fine-tuned tiers get the lean prompt and a short list of tools, the frontier the whole prompt and every tool.
+ * The fine-tuned tiers get short instructions. Frontier models can request the full set of operations by domain.
  */
 export type AiTier = 'local' | 'hosted' | 'frontier';
 

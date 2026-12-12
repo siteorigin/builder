@@ -1257,21 +1257,18 @@ request reaching the server: the run putting it together). Anthropic's also: `ca
 `turnNN.fresh`. A live provider's time to first token, and whether its cache does what the rule says, are not measured
 here: a handful of live runs outside the harness settle that.
 
-### Small-model prompt budgets
+### Student and compatible-server prompt budgets
 
-Beside the two cloud providers, `--profile` (default all) takes four local profiles (#3867), each run through the
-app's local adapter against a scripted `/chat/completions` server, and each measured on its scenario's first request
-only (cases `prompt.<scenario>.<profile>`): the first turn is captured and the server ends the run with a final answer.
-A first turn the app refuses because it cannot fit the window fails the case, with the app's own message.
+OpenAI and Anthropic run every step against scripted providers. The following profiles measure the first
+turn of every scenario on both fixtures. The actual adapter captures its request and receives a scripted
+final answer. A request that cannot fit the window fails the case. These measurements need no model,
+credentials or running server.
 
-- `local-lean`: a model fine-tuned for Builder, on the minimal system message (#3862), calling tools through
-  grammar-constrained JSON as the bundled Qwen3.5 profiles do, in a 12,288-token window.
-- `local-lean-native`: the same model calling tools natively in a 16,384-token window, with the page tool's compact
-  form in a page and a whole-site request alike (#5494); on every scenario, the whole-site ones (`site` and `state`)
-  on the small fixture only, since on the large one the collection entry tool and the editor context still take the
-  first request to about 17,000 tokens.
-- `local-json`: a general model on the full prompt with grammar-constrained JSON, in 12,288 tokens.
-- `local-json-32k`: the same, at the default local window of 32,768 tokens.
+- `local-0.8b` and `local-2b` exercise the on-device loader input with 12,288 and 16,384 tokens allocated
+  respectively. The smaller allocations test memory pressure. The students can use larger windows.
+- `siteorigin` uses the hosted Qwen4 profile and the service's native tool schemas.
+- `local-json` and `local-json-32k` use a general compatible server with grammar-constrained JSON and
+  12,288 and 32,768 tokens respectively.
 
 Every profile, cloud ones included, reports its first turn's budget (`prompt-budget.ts`): `systemTokens` (the system
 prompt), `selectedTools` and `toolTokens` (the tools selected for the turn, as schemas, or for constrained JSON as the

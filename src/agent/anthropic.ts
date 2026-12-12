@@ -12,7 +12,7 @@ import type {
 import { checkFailure, classifyHttpError, stableToolCount, systemParts, withoutEnv } from './types';
 import type { ProviderTestResult } from '@shared/api';
 import { wireSchema } from './wire-schema';
-import { modelInfo, modelSees, noVisionMessage } from './models';
+import { modelInfo, modelProfile, modelSees, noVisionMessage } from './models';
 
 /** A prompt cache breakpoint, kept for five minutes from its last read: a run's turns are seconds apart. */
 const CACHED = { cache_control: { type: 'ephemeral' as const } };
@@ -57,6 +57,7 @@ export class AnthropicAdapter implements AgentModelAdapter {
   capabilities(): ModelCapabilities {
     const info = modelInfo('anthropic', this.model);
     return {
+      ...modelProfile('anthropic'),
       toolCalling: 'native',
       streaming: true,
       strictSchemas: false,

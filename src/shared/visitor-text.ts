@@ -542,9 +542,9 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
     fields: [
       { key: 'audioLabel', label: 'Audio player', hint: 'The name screen readers give an audio player without a title.' },
       { key: 'audioKicker', label: 'Audio heading', hint: 'The small heading above an audio section, on a theme that shows one.' },
-      { key: 'audioPlay', label: 'Play recording', hint: 'The name of a theme\'s own Play button on an audio section.' },
+      { key: 'audioPlay', label: 'Play recording', hint: "The name of a theme's own Play button on an audio section." },
       { key: 'audioPause', label: 'Pause recording', hint: 'The name of that button while the recording plays.' },
-      { key: 'audioSeek', label: 'Recording position', hint: 'The name of a theme\'s own seek bar on an audio section.' }
+      { key: 'audioSeek', label: 'Recording position', hint: "The name of a theme's own seek bar on an audio section." }
     ]
   },
   {

@@ -1,6 +1,6 @@
 /**
  * `npm run learning:export -- --out <new folder> <recordings>...`: validates teacher-mode learning recordings and
- * exports them as fine-tuning examples for the hosted SiteOrigin AI model (#4922, docs/learning-mode.md).
+ * exports them as fine-tuning examples for a chosen Builder student (#4922, docs/learning-mode.md).
  */
 import { EXPORT_FILES, parseExportArgs, runLearningExport } from './learning/export';
 import { formatExportReport } from '@agent/learning-export';

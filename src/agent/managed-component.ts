@@ -12,6 +12,7 @@ import { isVariableStyleKey, partVariable, variableValueProblem } from '@shared/
 import { DATA_ATTRIBUTE_MAX, dataAttributesFromList, type DataAttributePair } from '@shared/data-attributes';
 import { z } from 'zod';
 import { fixedJsonSchema } from './schema-cache';
+import { shareRepeats } from './wire-schema';
 import { STATE_ENTER_DESCRIPTION, type EditOperation, type Op } from '@shared/ops';
 import type { ComponentDefinition, LinkValue, PartVariable, PropSchema, ProjectState, TokenGroup, UiStateSchema } from '@shared/types';
 import { linkRels, withRels } from '@shared/link-rel';
@@ -626,6 +627,46 @@ const FOCUSED_ARGS = MANAGED_COMPONENT_ARGS.extend({
   nodes: z.array(FOCUSED_NODE).min(1).max(300).optional().describe(NODES_HELP)
 }).strict();
 
+// New designs can start with common elements and token styles. A complete rebuild needs the
+// whole contract so an omitted slot, variant or interaction cannot be lost on an existing design.
+const BASIC_STYLES = z
+  .array(
+    z
+      .object({
+        ...STYLE_FIELDS,
+        value: z.union([z.string(), z.number(), z.boolean(), STYLE_TOKEN_REF, STYLE_PROP_REF])
+      })
+      .strict()
+  )
+  .max(80)
+  .optional();
+const [box, text, image, link, icon, divider, repeat] = FOCUSED_NODE.options;
+const BASIC_NODE = z.discriminatedUnion('kind', [
+  box.omit({ overlay: true, stateEnter: true }).extend({ styles: BASIC_STYLES }),
+  text.extend({ styles: BASIC_STYLES }),
+  image.extend({ styles: BASIC_STYLES }),
+  link.omit({ stateAction: true, clickAction: true }).extend({ styles: BASIC_STYLES }),
+  icon.extend({ styles: BASIC_STYLES }),
+  divider.extend({ styles: BASIC_STYLES }),
+  repeat
+]);
+const BASIC_ARGS = FOCUSED_ARGS.omit({ definitionId: true, slots: true, variantAxes: true, state: true }).extend({
+  nodes: z.array(BASIC_NODE).min(1).max(300).optional().describe(NODES_HELP)
+});
+
+// These are two fixed, acyclic schemas. Sharing only the repeated shapes that save space avoids
+// making tiny scalar fields into hundreds of separate definitions in the student's prompt.
+const compactSchemas = new Map<boolean, JsonSchema>();
+export function compactComponentSchema(details: boolean): JsonSchema {
+  let schema = compactSchemas.get(details);
+  if (!schema) {
+    const expanded = fixedJsonSchema(details ? FOCUSED_ARGS : BASIC_ARGS, { io: 'input', reused: 'inline' });
+    schema = shareRepeats(expanded);
+    compactSchemas.set(details, schema);
+  }
+  return structuredClone(schema);
+}
+
 /** The tool's parameter schema: closed and finite, with no map or open value anywhere. */
 export function managedComponentSchema(focused = false): JsonSchema {
   // Repeated shapes (bindings, style rows, field types) are written once under $defs: there are no cycles, so the
@@ -851,6 +892,12 @@ async function compileAndApply(raw: unknown, host: ToolHost, callId: string, mem
     }
     return fieldError(rows, NOTHING_APPLIED);
   }
+  // Check the whole repaired draft. A field held from a rejected earlier call may also require the full contract.
+  if (host.basicComponent && !BASIC_ARGS.safeParse(held).success)
+    return toolError(
+      'INVALID_ARGUMENT',
+      'Nothing was applied. Call request_tools with groups ["component_details"] first, then send the design again.'
+    );
   // Make it my own (#3478): one new component, recording the theme component it rebuilds, placed nowhere; after it is
   // built, only it changes.
   const pin = host.rebuild;

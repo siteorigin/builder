@@ -5,8 +5,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChatMessage, ProviderStatus } from '@shared/api';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
+import { modelPickerRows } from '../../src/renderer/src/lib/modelPicker';
 import {
+  carryPick,
+  chatAi,
   chatModelFor,
+  deviceChat,
   defaultChatModel,
   defaultPatch,
   ROUTED_CHAT,
@@ -47,6 +51,27 @@ describe('a chat that routes automatically', () => {
     });
   });
   afterEach(() => vi.unstubAllGlobals());
+
+  it('keeps a loaded model pinned across a restart, Start fresh, and a change of server', () => {
+    const active = deviceChat('local-2b');
+    const settings = ai('automatic');
+    storePick('first', active);
+    expect(storedPick('first')).toEqual(active);
+    const copied = carryPick({}, 'first', 'fresh');
+    expect(copied.fresh).toEqual(active);
+    expect(storedPick('fresh')).toEqual(active);
+    expect(sameChatModel(active, { provider: 'local', id: active.id })).toBe(false);
+    expect(sameChatModel(active, deviceChat('local-0.8b'))).toBe(false);
+    expect(chatModelFor(settings, [], [], active)).toEqual(active);
+    expect(chatModelFor(settings, PROVIDERS, [turn({ ...active, label: 'Qwen3.5 2B' })], undefined)).toEqual(active);
+    expect(chatModelFor(settings, PROVIDERS, [turn({ ...active, tier: 'local' })], undefined)).toEqual(ROUTED);
+    expect(chatAi(settings, active)).toEqual(settings);
+    expect(defaultPatch(active, settings)).toEqual({});
+    const rows = modelPickerRows([...PROVIDERS, status('local')], settings, { state: 'listed', ok: false, models: [] }, false, 'selected');
+    expect(rows.some((r) => 'checked' in r && r.checked)).toBe(false);
+    expect(rows).toContainEqual(expect.objectContaining({ kind: 'setup', label: 'Local model server' }));
+    expect(rows).toContainEqual(expect.objectContaining({ kind: 'routing', description: expect.stringContaining('local or hosted') }));
+  });
 
   it('keeps Automatic as the conversation’s pick across a restart', () => {
     storePick('c1', { ...ROUTED_CHAT });

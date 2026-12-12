@@ -2,6 +2,7 @@ import type { AppSettings, ChatMessage, ProviderId, ProviderStatus, SettingsPatc
 import { localServerKey } from '@shared/local';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import { readTurnModel } from '@shared/turn-model';
+import { isLocalStudent, studentModel, type LocalStudent } from '@shared/ai-students';
 
 /**
  * The model one chat sends to (#3393): a provider, and a model ID, or null for the local server's own first model
@@ -10,6 +11,8 @@ import { readTurnModel } from '@shared/turn-model';
 export interface ChatModel {
   provider: ProviderId;
   id: string | null;
+  /** This chat uses only the specified weights loaded by Builder, even when they become unavailable. */
+  onDevice?: LocalStudent;
   /** Local only: the server it was picked from (`localServerKey`). A pick is not carried over to another server. */
   localServer?: string | null;
   /**
@@ -23,6 +26,8 @@ export interface ChatModel {
 /** A chat that routes automatically (#3866). */
 export const ROUTED_CHAT: ChatModel = { provider: 'siteorigin', id: SITEORIGIN_AI_MODEL.id, routed: true };
 
+export const deviceChat = (onDevice: LocalStudent): ChatModel => ({ provider: 'local', id: studentModel(onDevice), onDevice });
+
 const PROVIDERS: readonly ProviderId[] = ['siteorigin', 'openai', 'anthropic', 'local'];
 const pickKey = (conversationId: string) => `chat-model:${conversationId}`;
 
@@ -33,6 +38,7 @@ const pickKey = (conversationId: string) => `chat-model:${conversationId}`;
 export function storedPick(conversationId: string): ChatModel | null {
   try {
     const raw = JSON.parse(localStorage.getItem(pickKey(conversationId)) ?? 'null') as Partial<ChatModel> | null;
+    if (raw?.onDevice !== undefined) return isLocalStudent(raw.onDevice) ? deviceChat(raw.onDevice) : null;
     if (raw?.routed === true) return { ...ROUTED_CHAT };
     if (!raw || !PROVIDERS.includes(raw.provider as ProviderId)) return null;
     if (raw.id !== null && (typeof raw.id !== 'string' || !raw.id.trim())) return null;
@@ -84,7 +90,7 @@ export function defaultChatModel(
 }
 
 export const sameChatModel = (a: ChatModel | null | undefined, b: ChatModel | null | undefined) =>
-  !!a && !!b && !!a.routed === !!b.routed && a.provider === b.provider && (a.id ?? null) === (b.id ?? null);
+  !!a && !!b && !!a.routed === !!b.routed && a.onDevice === b.onDevice && a.provider === b.provider && (a.id ?? null) === (b.id ?? null);
 
 /**
  * Whether a chat can still send to `m`: its provider is set up, a hosted model is one it lists (or the custom ID saved in
@@ -110,6 +116,7 @@ export function chatModelFor(
 ): ChatModel {
   // A pick stays this chat's even while its provider can't take a message (the composer says so and offers the setup),
   // except a local one from a server that is no longer the saved one: its models were that server's.
+  if (picked?.onDevice) return deviceChat(picked.onDevice);
   if (picked?.routed) return { ...ROUTED_CHAT };
   if (picked && !(picked.provider === 'local' && (picked.localServer ?? null) !== localServerKey(ai.local.baseURL)))
     return { provider: picked.provider, id: picked.id };
@@ -120,6 +127,7 @@ export function chatModelFor(
     if (!turn) continue;
     // A turn routing sent names the tier it went to, not a model the chat chose: the chat goes on routing.
     if (turn.tier) return { ...ROUTED_CHAT };
+    if (turn.onDevice) return deviceChat(turn.onDevice);
     const model: ChatModel = { provider: turn.provider, id: turn.provider === 'local' && turn.auto ? null : turn.id };
     if (reachable({ ...model, localServer: turn.localServer ?? null }, ai, providers)) return model;
     // A provider that isn't set up now keeps the chat on its model, as a pick does: the composer says so and offers the
@@ -137,6 +145,8 @@ export function chatModelFor(
  * works out where a message goes (`nextRecipient`, the model menu) reads the chat's model.
  */
 export function chatAi<T extends Ai>(ai: T, model: ChatModel): T {
+  // The compatible server and its model list stay independent of Builder's loaded weights.
+  if (model.onDevice) return ai;
   return { ...ai, provider: model.provider, models: { ...ai.models, [model.provider]: model.id ?? '' } };
 }
 
@@ -145,6 +155,7 @@ export function chatAi<T extends Ai>(ai: T, model: ChatModel): T {
  * that routes makes routing the default; a model made the default turns routing off, so new chats start with it.
  */
 export function defaultPatch(m: ChatModel, ai: Ai): SettingsPatch {
+  if (m.onDevice) return {};
   if (m.routed) return { ai: { routing: 'automatic' } };
   if (m.provider !== 'local')
     return {

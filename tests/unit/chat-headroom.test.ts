@@ -4,14 +4,17 @@ import { COMPACT_PAGE_TOOL_WINDOW_TOKENS, estimateTokens, FOCUSED_WINDOW_TOKENS 
 import type { CanonicalModelRequest, ModelCapabilities } from '@agent/types';
 import { runCase, ScriptedAdapter, type EvalCase } from '../../scripts/eval/harness';
 import type { ChatMessage } from '@shared/api';
+import type { RouteFacts } from '@shared/chat-route';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { selectionTarget, selectionTools } from '@agent/selection';
 import type { ElementRef, InstanceNode } from '@shared/types';
 import { LOCAL_MODEL_PROFILES, localModelProfile } from '@shared/local-models';
 import { siteOriginCapabilities } from '@agent/siteorigin';
+import { deviceCapabilities } from '@agent/on-device';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import {
+  automaticMeter,
   estimatedContext,
   FULL_OVERHEAD_TOKENS,
   headroomWarning,
@@ -98,10 +101,10 @@ describe('composer headroom for a local model', () => {
   }, 60000);
 
   it('reserves at least what a fine-tuned model’s page and site requests take with the compact page tool, and not much more (#5494)', async () => {
-    // A tuned local model calling tools natively in a 16K window, and the free SiteOrigin tier as its adapter reports it.
+    // Tuned local models calling tools natively in smaller windows. The hosted tier uses progressive groups.
     const tuned: Array<Partial<ModelCapabilities>> = [
       { toolCalling: 'native', contextWindowTokens: COMPACT_PAGE_TOOL_WINDOW_TOKENS, prompt: 'minimal' },
-      siteOriginCapabilities()
+      { toolCalling: 'native', contextWindowTokens: 65_536, prompt: 'minimal' }
     ];
     // '*': a whole-site request, with no page open.
     for (const [kind, routes] of [
@@ -142,8 +145,7 @@ describe('composer headroom for a local model', () => {
     }
   }, 60000);
 
-  // Release gap: with the release's sections, the small native tools' page request (upsert_page_with_sections) takes about 12,340 tokens on Home and 12,140 on About, some 1,070 and 870 over LOCAL_OVERHEAD_TOKENS.focused (11,264), measured on the 39-section copy.
-  it.fails.each(ROUTES)(
+  it.each(ROUTES)(
     'reserves at least what the small native tools of a page run take on %s',
     async (route) => {
       const used = await overhead(MODES.find(([m]) => m === 'focused')![1], route);
@@ -152,19 +154,31 @@ describe('composer headroom for a local model', () => {
     60000
   );
 
+  it('reserves the actual small native site tools and the compact page tool just beyond 16K', async () => {
+    const small = await overhead({ toolCalling: 'native', contextWindowTokens: 16_384 }, '*');
+    expect(small).toBeLessThanOrEqual(LOCAL_OVERHEAD_TOKENS.compactSite);
+    expect(LOCAL_OVERHEAD_TOKENS.compactSite - small).toBeLessThan(1024);
+    const used = await overhead({ toolCalling: 'native', contextWindowTokens: 32_768 }, '*');
+    expect(used).toBeLessThanOrEqual(LOCAL_OVERHEAD_TOKENS.site);
+    expect(LOCAL_OVERHEAD_TOKENS.site - used).toBeLessThan(1024);
+    const page = await overhead({ toolCalling: 'native', contextWindowTokens: 16_385 }, '/');
+    expect(page).toBeLessThanOrEqual(LOCAL_OVERHEAD_TOKENS.compactPage);
+    expect(LOCAL_OVERHEAD_TOKENS.compactPage - page).toBeLessThan(1536);
+  });
+
   it('gives the messages half the window, or less where the instructions leave less', () => {
     // Constrained JSON is what "auto" runs for a model with no profile of its own.
     expect(messageRoom(32_768, 'auto')).toBe(16_384);
     expect(messageRoom(32_768, 'constrained-json')).toBe(16_384);
     expect(messageRoom(8192, 'auto')).toBe(8192 - 4608 - 1024);
     // Native tools: the small set below FOCUSED_WINDOW_TOKENS, the full set from there.
-    expect(messageRoom(12_288, 'native')).toBe(12_288 - 11_264 - 1024);
+    expect(messageRoom(12_288, 'native')).toBe(0);
     expect(messageRoom(65_536, 'native')).toBe(32_768);
     expect(messageRoom(8192, 'native')).toBe(0);
     expect(messageRoom(8192, 'constrained-json')).toBe(8192 - 4608 - 1024);
     // From the focused cutoff up the full set leaves the half free; under it, the small set's reserve can bind.
     expect(messageRoom(FOCUSED_WINDOW_TOKENS, 'native')).toBe(FOCUSED_WINDOW_TOKENS / 2);
-    expect(messageRoom(20_000, 'native')).toBe(20_000 - 11_264 - 1024);
+    expect(messageRoom(20_000, 'native')).toBe(20_000 - LOCAL_OVERHEAD_TOKENS.focused - 1024);
     expect(messageRoom(20_000, 'auto')).toBe(10_000);
     // A request without the page tools (a component, a question) is charged its small tools only.
     expect(messageRoom(8192, 'native', false)).toBe(8192 - 4741 - 1024);
@@ -179,10 +193,13 @@ describe('composer headroom for a local model', () => {
     // This page in a small native window: its page tool's compact form leaves a draft room (#3862), where a request
     // that may reach the whole site still has the small set's reserve.
     expect(messageRoom(12_288, 'native', true, true)).toBe(12_288 - 9216 - 1024);
-    expect(messageRoom(COMPACT_PAGE_TOOL_WINDOW_TOKENS, 'native', true, true)).toBe(COMPACT_PAGE_TOOL_WINDOW_TOKENS - 9216 - 1024);
+    expect(messageRoom(COMPACT_PAGE_TOOL_WINDOW_TOKENS, 'native', true, true)).toBe(
+      Math.min(COMPACT_PAGE_TOOL_WINDOW_TOKENS / 2, COMPACT_PAGE_TOOL_WINDOW_TOKENS - 9216 - 1024)
+    );
     expect(messageRoom(16_384, 'native', true, true)).toBe(16_384 - 9216 - 1024);
-    expect(messageRoom(16_385, 'native', true, true)).toBe(16_385 - 11_264 - 1024);
-    expect(messageRoom(20_000, 'native', true, true)).toBe(messageRoom(20_000, 'native'));
+    expect(messageRoom(16_385, 'native', true, true)).toBe(16_385 - 9216 - 1024);
+    expect(messageRoom(20_000, 'native', true, true)).toBe(20_000 - 9216 - 1024);
+    expect(messageRoom(20_481, 'native', true, true)).toBe(messageRoom(20_481, 'native'));
     expect(messageRoom(12_288, 'constrained-json', true, true)).toBe(messageRoom(12_288, 'constrained-json'));
     expect(warn('Change the hero heading to Welcome', { contextWindow: 12_288, toolMode: 'native', pageOnly: true })).toBeNull();
     expect(warn('Change the hero heading to Welcome', { contextWindow: 12_288, toolMode: 'native' })?.kind).toBe('setup');
@@ -196,7 +213,8 @@ describe('composer headroom for a local model', () => {
     );
     expect(messageRoom(8192, 'native', true, true, false, false, 'minimal')).toBe(8192 - MINIMAL_OVERHEAD_TOKENS.page - 1024);
     expect(messageRoom(8192, 'native', true, false, false, true, 'minimal')).toBe(8192 - MINIMAL_OVERHEAD_TOKENS.site - 1024);
-    expect(messageRoom(16_384, 'native', true, false, false, true)).toBe(16_384 - 11_264 - 1024);
+    expect(messageRoom(16_384, 'native', true, false, false, true)).toBe(16_384 - LOCAL_OVERHEAD_TOKENS.compactSite - 1024);
+    expect(messageRoom(16_385, 'native', true, false, false, true)).toBe(16_385 - LOCAL_OVERHEAD_TOKENS.site - 1024);
     expect(messageRoom(16_384, 'constrained-json', true, false, false, true, 'minimal')).toBe(messageRoom(16_384, 'constrained-json'));
   });
 
@@ -212,7 +230,8 @@ describe('composer headroom for a local model', () => {
     expect(warn('Change this heading to Services', { contextWindow: 8192, toolMode: 'native', pageTools: false })).toBeNull();
     expect(warn('Change this heading to Services', { contextWindow: 8192, toolMode: 'native' })?.kind).toBe('setup');
     expect(warn(a(1500), { contextWindow: 13_312, toolMode: 'native', pageTools: false })).toBeNull();
-    expect(warn(a(1500), { contextWindow: 13_312, toolMode: 'native' })?.kind).toBe('draft');
+    expect(warn(a(1500), { contextWindow: 13_312, toolMode: 'native' })?.kind).toBe('setup');
+    expect(warn(a(1500), { contextWindow: 18_000, toolMode: 'native' })?.kind).toBe('draft');
     // A window too small for any request says so, whatever the request is about.
     expect(warn('Hello', { contextWindow: 1024, pageTools: false })?.kind).toBe('setup');
   });
@@ -450,13 +469,13 @@ describe("the context ring's estimate (#4543)", () => {
     expect(requestOverhead(FOCUSED_WINDOW_TOKENS, 'constrained-json', false, false, false, true)).toBe(SMALL_OVERHEAD_TOKENS);
     expect(requestOverhead(200_000, 'native', true, false, true)).toBe(SITE_OVERHEAD_TOKENS);
     // Under the focused cutoff a whole-site request gets the small set too.
-    expect(requestOverhead(65_536, 'native', true, false, true)).toBe(LOCAL_OVERHEAD_TOKENS.focused);
+    expect(requestOverhead(65_536, 'native', true, false, true)).toBe(LOCAL_OVERHEAD_TOKENS.site);
     expect(requestOverhead(32_768, 'constrained-json')).toBe(LOCAL_OVERHEAD_TOKENS.constrained);
     expect(requestOverhead(20_000, 'native')).toBe(LOCAL_OVERHEAD_TOKENS.focused);
     expect(requestOverhead(12_288, 'native', true, true)).toBe(LOCAL_OVERHEAD_TOKENS.compactPage);
     // A fine-tuned model under the focused cutoff takes the compact page tool in a page and a site request alike (#5494):
-    // the free tier's 64K window as much as a tuned local model's 16K one.
-    for (const tokens of [COMPACT_PAGE_TOOL_WINDOW_TOKENS, SITEORIGIN_AI_MODEL.contextWindow]) {
+    // a 64K window as much as a 16K one.
+    for (const tokens of [COMPACT_PAGE_TOOL_WINDOW_TOKENS, 65_536]) {
       expect(requestOverhead(tokens, 'native', true, true, false, false, 'minimal')).toBe(MINIMAL_OVERHEAD_TOKENS.page);
       expect(requestOverhead(tokens, 'native', true, false, true, false, 'minimal')).toBe(MINIMAL_OVERHEAD_TOKENS.site);
       // A request about layers selected together gets the general operations, with no page tool.
@@ -472,9 +491,97 @@ describe("the context ring's estimate (#4543)", () => {
     expect(MINIMAL_OVERHEAD_TOKENS.widePage).toBeLessThan(FULL_OVERHEAD_TOKENS);
     expect(MINIMAL_OVERHEAD_TOKENS.wideSite).toBeLessThan(SITE_OVERHEAD_TOKENS);
     expect(requestOverhead(FOCUSED_WINDOW_TOKENS, 'native', true, false, false, false, 'minimal')).toBe(FULL_OVERHEAD_TOKENS);
-    const tier = { tokens: SITEORIGIN_AI_MODEL.contextWindow, assumed: false, toolMode: 'native' as const, prompt: 'minimal' as const };
+    const tier = { tokens: 65_536, assumed: false, toolMode: 'native' as const, prompt: 'minimal' as const };
     expect(estimatedContext({ window: tier, pageTools: true, site: true, history: [], draft: '' })).toBe(MINIMAL_OVERHEAD_TOKENS.site);
     expect(estimatedContext({ window: tier, pageTools: true, pageOnly: true, history: [], draft: '' })).toBe(MINIMAL_OVERHEAD_TOKENS.page);
+  });
+
+  it.each([
+    deviceCapabilities(12_288),
+    deviceCapabilities(),
+    { ...deviceCapabilities(12_288), prompt: 'full' as const },
+    { ...deviceCapabilities(32_768), prompt: 'full' as const },
+    { ...deviceCapabilities(16_384), prompt: 'full' as const, toolCalling: 'constrained-json' as const }
+  ])('uses the compact menus in the meter and warning for $prompt $toolCalling at $contextWindowTokens', async (caps) => {
+    const { contextWindowTokens: tokens, toolCalling: mode, prompt } = caps;
+    for (const route of ['/', '*', 'selection']) {
+      const selected = route === 'selection';
+      const used = await overhead(caps, route, selected);
+      const estimated = requestOverhead(tokens, mode, !selected, route === '/', route === '*', selected, prompt, 'compact');
+      expect(estimated, route).toBeGreaterThanOrEqual(used);
+      expect(estimated - used, route).toBeLessThan(512);
+      expect(messageRoom(tokens, mode, !selected, route === '/', selected, route === '*', prompt, 'compact')).toBe(
+        Math.min(tokens / 2, tokens - estimated - 1024)
+      );
+    }
+  });
+
+  it.each(['openai', 'siteorigin'] as const)('estimates what %s gets on its first step in each scope', async (provider) => {
+    const local = { contextWindow: null, toolMode: 'auto' as const };
+    const caps =
+      provider === 'siteorigin'
+        ? siteOriginCapabilities()
+        : { toolCalling: 'native' as const, toolSelection: 'progressive' as const, contextWindowTokens: 200_000 };
+    const id = provider === 'siteorigin' ? SITEORIGIN_AI_MODEL.id : 'gpt-a';
+    const window = meterWindow({ provider, id }, { models: [{ id, label: 'A', contextWindow: caps.contextWindowTokens }] }, local, null)!;
+    expect(window.tokens).toBe(provider === 'siteorigin' ? 1_048_576 : 200_000);
+    for (const route of ['/', '*', 'selection']) {
+      const selected = route === 'selection';
+      const used = await overhead(caps, route, selected);
+      const estimated = estimatedContext({
+        window,
+        pageTools: !selected,
+        pageOnly: route === '/',
+        site: route === '*',
+        selection: selected,
+        history: [],
+        draft: ''
+      });
+      expect(estimated, route).toBeGreaterThanOrEqual(used);
+      expect(estimated - used, route).toBeLessThan(1024);
+    }
+  });
+
+  it('follows automatic routing, including a smaller allocation, an unloaded student and offline work', () => {
+    const selection: RouteFacts = {
+      mode: 'edit',
+      reach: 'selection',
+      selections: 1,
+      attachedChars: 0,
+      build: false,
+      code: false,
+      continuesLowerTier: false,
+      pictures: false,
+      branches: 0
+    };
+    const device = { state: 'ready' as const, model: 'Qwen3.5 2B', windowTokens: 16_384 };
+    const paid = {
+      id: 'openai' as const,
+      configured: true,
+      models: [
+        { id: 'default', label: 'Default', contextWindow: 400_000 },
+        { id: 'chosen', label: 'Chosen', contextWindow: 272_000 }
+      ]
+    };
+    const models = { openai: 'chosen' };
+    const meter = (changes: Partial<RouteFacts>, offline = false) =>
+      automaticMeter({ ...selection, ...changes }, device, paid, models, offline);
+    expect(meter({})).toMatchObject({
+      model: 'Qwen3.5 2B on this computer',
+      tokens: 16_384,
+      prompt: 'minimal',
+      toolSelection: 'compact',
+      assumed: false
+    });
+    expect(meter({ reach: 'page' })).toMatchObject({ tokens: 1_048_576, prompt: 'minimal', toolSelection: 'progressive' });
+    expect(meter({ attachedChars: 5000 })?.tokens).toBe(1_048_576);
+    expect(meter({ reach: 'site' })).toMatchObject({ tokens: 272_000, toolSelection: 'progressive' });
+    expect(meter({ pictures: true })?.tokens).toBe(272_000);
+    expect(meter({ continuesLowerTier: true })?.tokens).toBe(272_000);
+    expect(meter({ reach: 'site' }, true)?.tokens).toBe(16_384);
+    expect(automaticMeter(selection, { state: 'unavailable' }, paid, models, false)?.tokens).toBe(1_048_576);
+    expect(automaticMeter(selection, { state: 'warming' }, paid, models, true)).toBeNull();
+    expect(automaticMeter({ ...selection, reach: 'site' }, device, { ...paid, configured: false }, models, false)?.tokens).toBe(1_048_576);
   });
 
   it('measures against the window of the model the next message goes to', () => {
@@ -489,7 +596,8 @@ describe("the context ring's estimate (#4543)", () => {
       tokens: 272_000,
       assumed: false,
       toolMode: 'native',
-      prompt: 'full'
+      prompt: 'full',
+      toolSelection: 'progressive'
     });
     // No model chosen: the provider's first, which a request goes to; a custom ID has the usual hosted window, assumed.
     expect(meterWindow({ provider: 'openai', id: null }, openai, local, null)).toMatchObject({ tokens: 400_000, assumed: true });
@@ -497,7 +605,8 @@ describe("the context ring's estimate (#4543)", () => {
       tokens: UNLISTED_MODEL_WINDOW,
       assumed: true,
       toolMode: 'native',
-      prompt: 'full'
+      prompt: 'full',
+      toolSelection: 'progressive'
     });
     expect(meterWindow(null, openai, local, null)).toBeNull();
     // A local model: the smaller of the size set in Settings and the one its server reports, else its profile's.
@@ -507,13 +616,15 @@ describe("the context ring's estimate (#4543)", () => {
       tokens: 16_384,
       assumed: false,
       toolMode: qwen.profile.toolCalling,
-      prompt: qwen.profile.prompt
+      prompt: qwen.profile.prompt,
+      toolSelection: 'compact'
     });
     expect(meterWindow({ provider: 'local', id }, undefined, { contextWindow: 8192, toolMode: 'native' }, 16_384)).toEqual({
       tokens: 8192,
       assumed: false,
       toolMode: 'native',
-      prompt: qwen.profile.prompt
+      prompt: qwen.profile.prompt,
+      toolSelection: 'compact'
     });
     expect(meterWindow({ provider: 'local', id }, undefined, local, null)).toMatchObject({
       tokens: qwen.profile.contextWindow,
@@ -525,7 +636,8 @@ describe("the context ring's estimate (#4543)", () => {
       tokens: SITEORIGIN_AI_MODEL.contextWindow,
       assumed: false,
       toolMode: 'native',
-      prompt: 'minimal'
+      prompt: 'minimal',
+      toolSelection: 'progressive'
     });
     // A local model fine-tuned for Builder, by its profile (#5494).
     const entry = { match: /^tuned-meter$/, profile: { toolCalling: 'native' as const, prompt: 'minimal' as const } };

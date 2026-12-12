@@ -39,9 +39,19 @@ export const TOOL_GROUPS = [
   'preview',
   'undo_redo',
   'components',
+  'component_details',
+  'component_source',
   'performance',
   'find_replace',
   'section_blocks',
+  'section_details',
+  'page_options',
+  'ask_author',
+  'structure',
+  'site_settings',
+  'assets',
+  'checks',
+  'selection_fields',
   'advanced_styles'
 ] as const;
 export type ToolGroup = (typeof TOOL_GROUPS)[number];
@@ -64,11 +74,45 @@ export const DOMAIN_GROUPS: ReadonlySet<ToolGroup> = new Set<ToolGroup>([
   'preview',
   'undo_redo',
   'components',
+  'component_details',
+  'component_source',
   'performance',
   'find_replace',
   'section_blocks',
+  'section_details',
+  'page_options',
+  'ask_author',
+  'structure',
+  'site_settings',
+  'assets',
+  'checks',
+  'selection_fields',
   'advanced_styles'
 ]);
+
+/** A native student's Create component menu is limited to that task's tools and operations. */
+export const COMPONENT_BUILD_GROUPS: ReadonlySet<ToolGroup> = new Set([
+  'components',
+  'component_details',
+  'component_source',
+  'structure',
+  'advanced_styles',
+  'checks',
+  'assets'
+]);
+
+/** The native student's Component Studio tools use the same domains as the full operation set. */
+export const DESIGN_TOOLS = {
+  components: [
+    'bind_definition_field',
+    'manage_component_prop',
+    'set_component_placement',
+    'manage_component_state',
+    'add_definition_variant'
+  ],
+  structure: ['insert_definition_node', 'remove_definition_node'],
+  advanced_styles: ['style_definition_element']
+} satisfies Partial<Record<ToolGroup, string[]>>;
 
 /** The tools each group brings. import_posts brings open_in_editor's import and source views, told apart by its schema. */
 export const GROUP_TOOLS: Record<ToolGroup, readonly string[]> = {
@@ -126,14 +170,52 @@ export const GROUP_TOOLS: Record<ToolGroup, readonly string[]> = {
   preview: ['set_preview'],
   undo_redo: ['step_history'],
   // The managed component tool, and the one code operation a small site run writes one with in Developer mode (#4920).
-  components: ['upsert_managed_component', 'apply_operations'],
+  components: [
+    'upsert_managed_component',
+    'apply_operations',
+    'read_component',
+    'search_components',
+    'write_component_code',
+    ...DESIGN_TOOLS.components
+  ],
+  component_details: ['upsert_managed_component'],
+  component_source: ['read_source', 'apply_source_patch', 'write_component_code'],
   performance: ['audit_performance'],
   find_replace: ['search_site_content', 'replace_site_text'],
   // The page tool, typed with the blocks each slot takes.
   section_blocks: ['upsert_page_with_sections'],
+  section_details: ['upsert_page_with_sections'],
+  page_options: ['upsert_page_with_sections'],
+  ask_author: ['request_clarification'],
+  structure: ['apply_operations', ...DESIGN_TOOLS.structure],
+  site_settings: ['apply_operations'],
+  assets: ['search_assets', 'describe_image', 'apply_operations'],
+  checks: [
+    'validate_project',
+    'inspect_layout',
+    'inspect_component',
+    'read_project',
+    'read_page',
+    'inspect_element',
+    'read_component',
+    'search_components'
+  ],
+  selection_fields: ['update_selected_props', 'edit_selected_list', 'edit_selected_table'],
   // A small model's selection style tool with every style property and value shape, not the core ones alone (#5306).
-  advanced_styles: ['style_selected_element']
+  advanced_styles: ['style_selected_element', ...DESIGN_TOOLS.advanced_styles]
 };
+
+/** Different selections can expose different operations through the same group. The recorded menu
+ * and the tools a request opens should name apply_operations only where it can gain a variant. */
+export function groupTools(group: ToolGroup, operations?: Readonly<Record<string, unknown>>): readonly string[] {
+  const names = GROUP_TOOLS[group];
+  // On a compact selection, image lookup and the visual chooser follow its image and link fields.
+  if (group === 'selection_fields' && !operations) return [...names, 'search_assets', 'describe_image', 'request_clarification'];
+  if (!operations) return names;
+  const changes = Object.values(operations).includes(group);
+  if (names.includes('apply_operations')) return changes ? names : names.filter((n) => n !== 'apply_operations');
+  return changes ? [...names, 'apply_operations'] : names;
+}
 
 /**
  * Groups that change the schema of a tool the run may already have (the page tool, open_in_editor, the entry tools), so
@@ -147,6 +229,9 @@ export const SCHEMA_GROUPS: ReadonlySet<ToolGroup> = new Set<ToolGroup>([
   'data_sources',
   'shop',
   'section_blocks',
+  'section_details',
+  'page_options',
+  'component_details',
   'advanced_styles'
 ]);
 
@@ -192,19 +277,28 @@ const GROUP_TEXT: Record<ToolGroup, string> = {
   collection_layouts: 'change the layout of a collection’s index or entry pages',
   brand: 'the site’s name, tagline, contact details, colors, fonts, type scale or motion',
   seo: 'search and sharing settings of the site, a page or an archive, an SEO audit, or redirects',
-  page_manage: 'delete, copy or reorder pages, or choose the Home page',
+  page_manage: 'page settings, copy, delete, reorder or choose Home',
   data_sources: 'connect, read, map or sync an external data source',
   remove_source: 'remove an external data source',
   api_endpoints: 'the site’s own API endpoints, their code and variables',
   shop: 'a Shopify store: its products, collections, cart or shop sections',
   preview: 'show the preview another way: a device or width, light or dark, Edit or Preview, sample content',
   undo_redo: 'undo or redo a change',
-  components: 'make a reusable component',
+  components: 'create reusable components or edit their design and properties',
+  component_details: 'rebuild an existing design or add slots, nested components, variants, interactions or layered styles',
+  component_source: 'read or edit existing component source',
   performance: 'measure the website’s speed',
   find_replace: 'find words, or change them everywhere they are',
   section_blocks: 'put blocks inside a section’s slots',
-  advanced_styles:
-    'style with background pictures or layers, filters, blend modes, clip shapes, corners, outlines, transforms, transitions, text shadows, text columns or grid areas'
+  section_details: 'get all page sections with their fields, images, links and variants',
+  page_options: 'page settings, menus, languages, draft, replacing sections, sample prices and repair',
+  ask_author: 'ask the author to clarify an ambiguous question or choose between options',
+  structure: 'insert, name, move, wrap or remove elements or edit nested content',
+  site_settings: 'change site settings, theme or localized header and footer',
+  assets: 'find or manage library images and documents',
+  checks: 'inspect project details, validate changes and measure preview layouts',
+  selection_fields: 'change or reset selection fields, including links, pictures, lists, tables and variants',
+  advanced_styles: 'edit styles, tokens, presets, responsive layouts, backgrounds, effects, transitions or scroll motion'
 };
 
 /**

@@ -258,8 +258,18 @@ describe('queued follow-up messages (#1998, #4540)', () => {
     expect(sameDestination(local, { provider: 'local', id: 'm', localServer: 'http://b/v1' })).toBe(false);
   });
 
+  it('holds a pinned follow-up when the weights or destination change, including servers offering the same ID', () => {
+    const device = { provider: 'local', id: 'siteorigin-qwen3.5-2b', onDevice: 'local-2b' } as const;
+    const followup = queued({ recipient: device });
+    expect(sameDestination(followup, { ...device })).toBe(true);
+    expect(sameDestination(followup, null)).toBe(false);
+    expect(sameDestination(followup, { provider: 'local', id: device.id })).toBe(false);
+    expect(sameDestination(followup, { provider: 'local', id: device.id, localServer: 'http://a/v1' })).toBe(false);
+    expect(sameDestination(followup, { ...device, id: 'siteorigin-qwen3.5-0.8b', onDevice: 'local-0.8b' })).toBe(false);
+  });
+
   it('goes by itself from a chat that routes only while routing could send it where it could when queued (#3866)', () => {
-    const free = { provider: 'siteorigin' as const, id: 'siteorigin-qwen4-35b-a4b' };
+    const free = { provider: 'siteorigin' as const, id: 'siteorigin-qwen4-35b-a3b' };
     const routed = queued({ recipient: { ...free, routed: true, frontier: null } });
     expect(sameDestination(routed, { ...free, routed: true, frontier: null })).toBe(true);
     // The free model picked by hand is not Automatic, nor the other way round.

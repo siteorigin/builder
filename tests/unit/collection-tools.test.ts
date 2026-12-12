@@ -18,7 +18,7 @@ import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelEven
 import { executeTool, toolsForRun, type ToolHost } from '@agent/tools';
 import { checkAuthority, requestAuthority, widenChoices, type Authority, type AuthorityGrants } from '@agent/scope';
 import { ENTRY_LIST_PAGE, ENTRY_PART_CHARS, runUpsertEntry } from '@agent/collection-tools';
-import { applyContextBudget } from '@agent/budget';
+import { applyContextBudget, collapseOldestPart } from '@agent/budget';
 import { findForbiddenShapes, toStrictSchema } from '@agent/strict-schema';
 import { richTextToMarkdown } from '@shared/richtext';
 import { collectionGrantRefusal } from '@shared/collection-grant';
@@ -2529,6 +2529,43 @@ describe('long post reads in the context budget', () => {
       capabilities: { contextWindowTokens: window, maxOutputTokens: 1000 },
       isMutation: (n) => n === 'upsert_collection_entry'
     });
+
+  it('releases earlier chunks of a long post only when there is no room to continue reading it', () => {
+    const read = (id: string, offset: number) => [
+      asks(id, 'read_collection_entry', { collectionId: 'posts', entryId: 'en_spring', offset }),
+      answer(id, 'read_collection_entry', part('en_spring', offset))
+    ];
+    const items = [user('Summarize the whole post'), ...read('a', 0), ...read('b', 4000), ...read('c', 8000), ...read('d', 12000)];
+    expect(budget(items, 8000)).toMatchObject({ overflow: false, tombstoned: 0 });
+    const refused = structuredClone(items);
+    expect(budget(items, 3700)).toMatchObject({ overflow: false, tombstoned: 2 });
+    expect(items.slice(5)).toEqual(refused.slice(5));
+    expect((items[2] as { content: string }).content).toContain('Read this part again');
+    expect((items[4] as { content: string }).content).toContain('from offset 4000');
+    // A real tokenizer can report a full window before the estimate does. Release one part per retry.
+    expect(collapseOldestPart(refused)).toBe(true);
+    expect(refused[2]).toEqual(items[2]);
+    expect(refused[4]).not.toEqual(items[4]);
+    expect(collapseOldestPart(refused)).toBe(true);
+    expect(collapseOldestPart(refused)).toBe(false);
+    expect(refused).toEqual(items);
+  });
+
+  it('keeps a whole post, custom field and collection list during a retry', () => {
+    const items = [
+      asks('a', 'read_collection_entry', {}),
+      answer('a', 'read_collection_entry', { ...part('en_spring', 0), next: null, length: 4000 }),
+      asks('b', 'read_collection_entry', { field: 'extra' }),
+      answer('b', 'read_collection_entry', { ...part('en_spring', 0), field: 'extra' }),
+      asks('c', 'list_collection_entries', {}),
+      answer('c', 'list_collection_entries', { collectionId: 'posts', entries: ['x'.repeat(4000)] }),
+      asks('d', 'read_page', {}),
+      answer('d', 'read_page', {}),
+      asks('e', 'read_page', {}),
+      answer('e', 'read_page', {})
+    ];
+    expect(collapseOldestPart(items)).toBe(false);
+  });
 
   it('collapses a part read again, and the parts of a post once it is written, but never a part still needed', () => {
     const items: CanonicalItem[] = [

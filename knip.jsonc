@@ -36,7 +36,9 @@
     ".agents/skills/{release,screencast}/scripts/*.mjs",
     "{build,relay,scripts,signin,src,tests}/**/*.{ts,cts,tsx,js,cjs,mjs,svelte}",
     "!**/*.d.{ts,cts}",
-    "!tests/unit/fixtures/**"
+    "!tests/unit/fixtures/**",
+    // Example sites read as files by tests/unit/helpers/import-corpus.ts, including Eleventy's own scripts.
+    "!tests/import-corpus/**"
   ],
   "include": ["files", "dependencies", "devDependencies", "unlisted", "binaries", "unresolved"],
   "ignoreDependencies": [

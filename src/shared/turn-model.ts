@@ -1,6 +1,7 @@
 import type { ProviderId } from './api';
 import { ESCALATION_REASONS, ESCALATION_TEXT, TIER_LABELS, type AiTier, type EscalationReason } from './ai-routing';
 import { checkLocalBaseURL, localModelName, localModelNames, localServerKey } from './local';
+import { isLocalStudent, studentModel, type LocalStudent } from './ai-students';
 
 /**
  * The provider and model that handled one AI turn, frozen when the turn started. Settings may name another model by
@@ -12,6 +13,8 @@ export interface TurnModel {
   id: string;
   /** The model's name as Settings showed it then: the ID for a custom model, `localModelName` for a local one. */
   label: string;
+  /** The weights Builder used directly. A user-configured server can offer the same model ID. */
+  onDevice?: LocalStudent;
   /** Settings named no local model, so the server's own model took the request. */
   auto?: true;
   /** Local only: the server the request went to, as `localServerKey` gives it. It says whether that is this computer. */
@@ -46,6 +49,8 @@ export interface EscalatedFrom {
  * `model` is null when the local server picks and which model it offers was not known.
  */
 export interface Recipient {
+  /** A chat pinned to Builder's loaded weights, or an automatic attempt on them. Never a server. */
+  onDevice?: LocalStudent;
   provider: ProviderId;
   model: string | null;
   /** Local only: the server the composer named (`localServerKey`), so a message is never sent to another one. */
@@ -60,11 +65,25 @@ export interface Recipient {
 }
 
 /** A recipient from the renderer, or null when it cannot be read. */
-export function readRecipient(raw: unknown): Recipient | null {
+export function readRecipient(raw: unknown, options?: { allowOnDevice: boolean }): Recipient | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const r = raw as Partial<Record<keyof Recipient, unknown>>;
   if (typeof r.provider !== 'string' || !Object.hasOwn(PROVIDER_LABELS, r.provider)) return null;
   if (r.model !== null && (typeof r.model !== 'string' || !r.model.trim())) return null;
+  if (r.onDevice !== undefined) {
+    // A pinned chat must never become an automatic request or a call to a server with the same model ID.
+    if (
+      !options?.allowOnDevice ||
+      r.provider !== 'local' ||
+      r.localServer !== undefined ||
+      r.auto !== undefined ||
+      r.routed !== undefined ||
+      !isLocalStudent(r.onDevice) ||
+      studentModel(r.onDevice) !== r.model
+    )
+      return null;
+    return { provider: 'local', model: r.model, onDevice: r.onDevice };
+  }
   if (r.routed === true) return { provider: r.provider as ProviderId, model: r.model, routed: true };
   if (r.provider !== 'local') return { provider: r.provider as ProviderId, model: r.model };
   if (r.localServer !== undefined && r.localServer !== null && !readLocalServer(r.localServer)) return null;
@@ -128,10 +147,20 @@ export function readTurnModel(raw: unknown): TurnModel | null {
   const localServer = m.provider === 'local' ? readLocalServer(m.localServer) : null;
   const tier = readTier(m.tier);
   const escalatedFrom = tier ? readEscalatedFrom(m.escalatedFrom) : null;
+  const onDevice =
+    m.provider === 'local' &&
+    (m.tier === undefined || tier === 'local') &&
+    m.localServer === undefined &&
+    m.auto !== true &&
+    isLocalStudent(m.onDevice) &&
+    studentModel(m.onDevice) === m.id
+      ? m.onDevice
+      : undefined;
   return {
     provider: m.provider as ProviderId,
     id: m.id,
     label,
+    ...(onDevice ? { onDevice } : {}),
     ...(m.auto === true && m.provider === 'local' ? { auto: true as const } : {}),
     ...(localServer ? { localServer } : {}),
     ...(m.unanswered === true ? { unanswered: true as const } : {}),
@@ -173,8 +202,16 @@ export function turnTierText(t: Pick<TurnModel, 'tier' | 'escalatedFrom'>): stri
   return `${tier}, escalated from ${turnModelText(from)} on the ${TIER_LABELS[from.tier]} tier after ${ESCALATION_TEXT[from.reason]}`;
 }
 
+/** A direct local reply names its location once. The details keep the full routing decision. */
+export function turnByline(t: TurnModel, view: 'message' | 'details'): string {
+  const tier = turnTierText(t);
+  if (t.onDevice && !t.escalatedFrom) return view === 'details' && tier ? `${t.label} on the ${tier}` : `${t.label} on this computer`;
+  return turnModelText(t) + (tier ? ` on the ${tier}` : '');
+}
+
 /** "studio-a (Local model)" or "studio-a (Remote server at 10.0.0.5:8080)": the model, then where the request went. */
-export function turnModelText(t: Pick<TurnModel, 'provider' | 'label'> & { localServer?: string | null }): string {
+export function turnModelText(t: Pick<TurnModel, 'provider' | 'label' | 'onDevice'> & { localServer?: string | null }): string {
+  if (t.onDevice && t.provider === 'local' && !t.localServer) return `${t.label} on this computer`;
   const host = t.provider === 'local' ? remoteServerHost(t.localServer) : null;
   return `${t.label} (${host ? `Remote server at ${host}` : PROVIDER_LABELS[t.provider]})`;
 }

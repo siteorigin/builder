@@ -519,6 +519,7 @@ describe('which runs are offered the tools', () => {
       'Rename Acme Widget to Acme Gadget everywhere',
       'Replace “Test Studio” with “North Studio”',
       'Update all mentions of the address',
+      'Search for “search description” in the copy',
       'find every page that says spring sale',
       'Change our phone number to 555 0199',
       "We're now called North Studio",
@@ -529,6 +530,10 @@ describe('which runs are offered the tools', () => {
       expect(asksToFindText(t), t).toBe(true);
     for (const t of [
       'Make the hero heading bigger',
+      'Add a better search description to the home page',
+      'Fill missing search titles and meta descriptions',
+      'Update the search results snippet',
+      'Style the search box',
       'Add a pricing section',
       'Change the button color to green',
       'Align the cards across the grid',

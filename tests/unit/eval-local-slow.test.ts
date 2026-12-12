@@ -1,4 +1,4 @@
-/** The benchmark's `--provider local` path, through the real CLI, against the in-process mock server only. */
+/** The benchmark's native and compatible local paths through the CLI, using scripted replies. */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { execFile } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -100,6 +100,89 @@ describe('the benchmark uses the capability profile', () => {
   }, 60000);
 });
 
+describe('eval:agent --device-loader', () => {
+  it('uses the pinned device contract for the whole run and releases the checkpoint', async () => {
+    const loader = join(dir, 'loaded weights.mjs');
+    const out = join(dir, 'report.json');
+    const log = join(dir, 'requests.json');
+    writeFileSync(
+      loader,
+      `
+      import { writeFileSync } from 'node:fs';
+      export function loadStudent() {
+        const inputs = [];
+        return {
+          target: 'local-2b', windowTokens: 16384,
+          countInputTokens(prompt) { return prompt.messages.at(-1).role === 'tool' ? 3140 : 2230; },
+          async *generate(input, signal) {
+            if (signal.aborted) return;
+            inputs.push(input);
+            if (inputs.length === 1) yield {
+              type: 'done', stopReason: 'tool_use', text: '',
+              toolCalls: [{ id: 'edit', name: 'set_selected_text', arguments: JSON.stringify({field:'heading', text:'Calm rooms, clear plans'}) }]
+            };
+            else yield {type:'done', stopReason:'end', text:'Updated.', toolCalls:[]};
+          },
+          async dispose() { writeFileSync(${JSON.stringify(log)}, JSON.stringify(inputs)); }
+        }
+      }
+    `
+    );
+    const result = await cli(['--live', '--device-loader', loader, '--cases', 'copy-edit-hero-heading', '--out', out], NO_KEYS);
+    expect(result.code, result.stderr + result.stdout).toBe(0);
+    expect(result.stderr).not.toMatch(/WARNING|cost|\$/);
+    const report = JSON.parse(readFileSync(out, 'utf8'));
+    expect(report).toMatchObject({
+      tier: 'local',
+      label: 'siteorigin-qwen3.5-2b',
+      adapter: {
+        name: 'on-device',
+        model: 'siteorigin-qwen3.5-2b',
+        capabilities: { contextWindowTokens: 16384, toolSelection: 'compact', prompt: 'minimal' }
+      },
+      summary: { cases: 1, passed: 1, scopeViolations: 0, validateClean: 1, compileClean: 1 }
+    });
+    const inputs = JSON.parse(readFileSync(log, 'utf8'));
+    expect(inputs).toHaveLength(2);
+    expect(inputs[0].maxOutputTokens).toBeGreaterThan(4096);
+    expect(inputs[0].maxOutputTokens).toBeLessThan(16384);
+    expect(inputs[0].maxOutputTokens).toBe(16384 - 2230);
+    expect(inputs[1].maxOutputTokens).toBe(16384 - 3140);
+    expect(inputs[0].tools).toContainEqual(expect.objectContaining({ function: expect.objectContaining({ name: 'set_selected_text' }) }));
+    expect(inputs[1].messages.at(-1)).toMatchObject({ role: 'tool', name: 'set_selected_text', tool_call_id: 'edit' });
+    expect(inputs[1].messages.at(-2).tool_calls[0].function.arguments).toEqual({ field: 'heading', text: 'Calm rooms, clear plans' });
+    expect(server.requests).toEqual([]);
+  }, 60000);
+
+  it('rejects conflicting modes before loading and disposes a student with an invalid window', async () => {
+    const loader = join(dir, 'invalid.mjs');
+    const log = join(dir, 'lifecycle.txt');
+    writeFileSync(
+      loader,
+      `
+      import { appendFileSync } from 'node:fs';
+      const mark = (s) => appendFileSync(${JSON.stringify(log)}, s);
+      export function loadStudent() {
+        mark('load');
+        return { target:'local-0.8b', windowTokens:0, async *generate() {}, dispose() { mark(' dispose'); } };
+      }
+    `
+    );
+    const args = ['--device-loader', loader, '--cases', 'copy-edit-hero-heading', '--out', join(dir, 'invalid.json')];
+    for (const flags of [[], ['--live', '--provider', 'local', '--base-url', server.baseURL]]) {
+      const denied = await cli([...flags, ...args], NO_KEYS);
+      expect(denied.code).not.toBe(0);
+      expect(denied.stderr).toContain('--device-loader');
+      expect(existsSync(log)).toBe(false);
+    }
+    const invalid = await cli(['--live', ...args], NO_KEYS);
+    expect(invalid.code).not.toBe(0);
+    expect(invalid.stderr).toMatch(/positive context size/);
+    expect(readFileSync(log, 'utf8')).toBe('load dispose');
+    expect(server.requests).toEqual([]);
+  }, 60000);
+});
+
 describe('eval:agent --provider local', () => {
   it.each([
     ['no cloud keys set', NO_KEYS],
@@ -146,7 +229,7 @@ describe('eval:agent --provider local', () => {
       '--tier',
       'hosted',
       '--label',
-      'qwen-35b-a4b',
+      'qwen-35b-a3b',
       '--cases',
       'copy-edit-hero-heading',
       '--out',
@@ -161,7 +244,7 @@ describe('eval:agent --provider local', () => {
     const summary = JSON.parse(readFileSync(summaryFile, 'utf8'));
     expect(summary).toMatchObject({
       tier: 'hosted',
-      label: 'qwen-35b-a4b',
+      label: 'qwen-35b-a3b',
       model: 'builder-2b',
       prompt: 'minimal',
       toolCalling: 'constrained-json',
@@ -177,7 +260,7 @@ describe('eval:agent --provider local', () => {
     expect(summary.latencyMs.total).toBeGreaterThan(0);
     expect(JSON.parse(readFileSync(out, 'utf8'))).toMatchObject({
       tier: 'hosted',
-      label: 'qwen-35b-a4b',
+      label: 'qwen-35b-a3b',
       suiteVersion: expect.any(Number)
     });
     // The report and its summary read back as the same row.
@@ -187,7 +270,7 @@ describe('eval:agent --provider local', () => {
     expect(rows).toHaveLength(2);
     expect(rows[1]).toEqual(rows[0]);
     const table = await cli(['--compare', summaryFile]);
-    expect(table.stdout).toMatch(/qwen-35b-a4b\s+hosted\s+builder-2b\s+minimal\s+constrained-json\s+12288\s+0\/1\s+0%/);
+    expect(table.stdout).toMatch(/qwen-35b-a3b\s+hosted\s+builder-2b\s+minimal\s+constrained-json\s+12288\s+0\/1\s+0%/);
   }, 90000);
 
   it('refuses lean-profile flags off the local provider, and a bad tier, window or prompt', async () => {

@@ -146,9 +146,6 @@ export const OVERLAPPING_TOOLS = new Set([
   'locate_field',
   'inspect_layout'
 ]);
-/** A message that only asks to carry on with the previous request, as the Continue button sends it. */
-export const CONTINUE = /^\s*(please )?(continue|carry on|keep going|go on|resume|finish( it| the rest| up)?)( please)?[\s.!]*$/i;
-
 export type RunUsage = TokenUsage & { turns: Array<TokenUsage | null> };
 
 /**
@@ -462,6 +459,7 @@ export interface OpenedAdapter {
   model: string;
   provider: ProviderId;
   auto?: boolean;
+  onDevice?: Recipient['onDevice'];
   /** Local only: the server it sends to (`localServerKey`). */
   localServer?: string;
 }

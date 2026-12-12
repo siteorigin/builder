@@ -176,6 +176,7 @@ function revealProvider(p: ProviderId) {
 export function SettingsModal() {
   const { t } = useI18n('settings');
   const settings = useStore((s) => s.settings);
+  const settingsSaving = useStore((s) => s.settingsSaving > 0);
   const providers = useStore((s) => s.providers);
   const modal = useStore((s) => s.modal);
   // What opened Settings, as its dialog takes it: the Themes view opened from here returns focus there (#5148), since
@@ -221,7 +222,7 @@ export function SettingsModal() {
     [settings?.ai.models[p] ?? '', p === 'local' ? `${settings?.ai.local.baseURL}\n${keyRevisions.local}` : ''].join('\n');
   const testedSetup = JSON.stringify((['siteorigin', 'openai', 'anthropic', 'local'] as const).map(setupOf));
   const lastSetup = useRef(testedSetup);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (lastSetup.current === testedSetup) return;
     const before = JSON.parse(lastSetup.current) as string[];
     lastSetup.current = testedSetup;
@@ -1034,7 +1035,9 @@ export function SettingsModal() {
                       ? { label: 'Choose a model', run: () => requestAnimationFrame(() => openPicker('settings-default-model-select')) }
                       : testAction;
     // Stays mounted and focusable while busy, so a keyboard user keeps their place through a retry.
-    const busy = (testingNow && action === testAction) || !action?.run;
+    // Main tests its saved model. Wait for the same choice to reach this panel, or a click during the save
+    // would test the new model against the previous signature and discard the answer.
+    const busy = ((testingNow || settingsSaving) && action === testAction) || !action?.run;
     // The status action is the one primary on the page when it is the next step: not after a pass (a retest is
     // optional), and not while a typed key waits to be saved (Save key is), unless the server itself is the blocker.
     const blocked = server.phase === 'empty' || (server.phase === 'unreachable' && server.reason !== 'auth');

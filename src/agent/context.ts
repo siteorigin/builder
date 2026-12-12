@@ -613,8 +613,55 @@ export function projectFontsSummary(state: ProjectState) {
   };
 }
 
-export function projectSummary(state: ProjectState, revision: number) {
+/** Page titles and routes are enough to find a destination or read one page. Keep Home and the open
+ * page even when they are at the end of Pages. All slices of the directory use the editor's order. */
+const PAGE_SAMPLE = 16;
+
+function pageSample(state: ProjectState, current?: string) {
+  const order = state.site.pageOrder;
+  if (order.length <= PAGE_SAMPLE) return { ids: order };
+  const pinned = new Set([state.site.homePageId, ...(current && Object.hasOwn(state.pages, current) ? [current] : [])]);
+  for (const id of order) {
+    if (pinned.size >= PAGE_SAMPLE) break;
+    pinned.add(id);
+  }
+  return {
+    ids: order.filter((id) => pinned.has(id)),
+    morePages: { total: order.length, section: 'pageIndex', searchBy: 'pageQuery' }
+  };
+}
+
+export const hasMorePages = (state: ProjectState) => state.site.pageOrder.length > PAGE_SAMPLE;
+
+function pageRef(state: ProjectState, id: string) {
+  const p = state.pages[id];
+  return { id, title: p.title, route: p.route, ...(isDraftPage(state, p) ? { draft: true } : {}) };
+}
+
+/** Read on by offset, or find a page the model knows by title or route without reading the intervening pages. */
+export function pageIndex(state: ProjectState, offset = 0, query = '') {
+  const q = query.trim().toLowerCase();
+  const ids = q
+    ? state.site.pageOrder.filter((id) => {
+        const page = state.pages[id];
+        return page.title.toLowerCase().includes(q) || page.route.toLowerCase().includes(q);
+      })
+    : state.site.pageOrder;
+  const items: ReturnType<typeof pageRef>[] = [];
+  let room = 6000;
+  for (const id of ids.slice(offset, offset + 30)) {
+    const page = pageRef(state, id);
+    room -= JSON.stringify(page).length + 1;
+    if (room < 0 && items.length) break;
+    items.push(page);
+  }
+  const next = offset + items.length;
+  return { total: ids.length, offset, items, ...(next < ids.length ? { nextOffset: next } : {}) };
+}
+
+export function projectSummary(state: ProjectState, revision: number, current?: string) {
   const theme = siteTheme(state);
+  const { ids, morePages } = pageSample(state, current);
   // The page each page is inside, by route (see shared/page-tree.ts).
   const parents = pageParents(Object.values(state.pages));
   const motion = resolveSiteMotion(state);
@@ -680,7 +727,8 @@ export function projectSummary(state: ProjectState, revision: number) {
     },
     theme: { id: theme.id, name: theme.name },
     homePageId: state.site.homePageId,
-    pages: state.site.pageOrder.map((id) => {
+    ...(morePages ? { morePages } : {}),
+    pages: ids.map((id) => {
       const p = state.pages[id];
       const parent = parents.get(id);
       return {
@@ -896,16 +944,13 @@ export function sourcesSummary(state: ProjectState) {
 }
 
 /** For a selection edit: what the run needs to know about the site, without the header and footer trees. */
-export function compactProjectSummary(state: ProjectState, revision: number) {
+export function compactProjectSummary(state: ProjectState, revision: number, current?: string) {
+  const { ids, morePages } = pageSample(state, current);
   return {
     revision,
     site: { name: state.site.name },
-    pages: state.site.pageOrder.map((id) => ({
-      id,
-      title: state.pages[id].title,
-      route: state.pages[id].route,
-      ...(isDraftPage(state, state.pages[id]) ? { draft: true } : {})
-    }))
+    ...(morePages ? { morePages } : {}),
+    pages: ids.map((id) => pageRef(state, id))
   };
 }
 
@@ -1947,7 +1992,7 @@ export function readField(
 export function describeSelection(
   state: ProjectState,
   ref: ElementRef | null,
-  opts: { operations?: boolean; texts?: CodePartTexts } = {}
+  opts: { operations?: boolean; texts?: CodePartTexts; textFields?: Record<string, string> } = {}
 ): Record<string, unknown> | null {
   if (!ref) return null;
   const tree: NodeTree | undefined =
@@ -1963,6 +2008,20 @@ export function describeSelection(
     lock && (ref.instancePath.length || lock.id !== ref.nodeId)
       ? { insideLocked: { nodeId: lock.id, name: displayName(state, lock) } }
       : {};
+  // The small model sees the same field names in the selection and the tool. Keep the IDs and full read path
+  // for long values so it can still request the rest before rewriting them.
+  if (opts.textFields && JSON.stringify(opts.textFields).length <= SELECTED_FULL_CHARS) {
+    const node = tree.nodes[ref.instancePath[0] ?? ref.nodeId];
+    const part = ref.partId;
+    const styles = node?.kind === 'instance' ? node.overrides?.[part ?? 'root'] : node && 'styles' in node ? node.styles : null;
+    return {
+      ...(part ? { partId: part } : {}),
+      ...(ref.itemPath?.length ? { itemId: ref.itemPath.at(-1) } : {}),
+      text: opts.textFields,
+      ...(styles ? { styles } : {}),
+      ...(lock ? { locked: true, ...insideLocked } : {})
+    };
+  }
   if (!ref.instancePath.length) {
     const node = compactNode(state, tree, ref.nodeId, 0, ref.owner);
     const selected = tree.nodes[ref.nodeId];

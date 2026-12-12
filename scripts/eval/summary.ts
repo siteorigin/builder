@@ -20,7 +20,7 @@ export interface TierSummary {
   suiteVersion: number;
   generatedAt: string;
   tier: Tier;
-  /** A free label for the run ("fine-tuned-2b", "qwen-35b-a4b"), the tier's own name when none was given. */
+  /** A free label for the run ("fine-tuned-2b", "qwen-35b-a3b"), the tier's own name when none was given. */
   label: string;
   adapter: string;
   model: string;

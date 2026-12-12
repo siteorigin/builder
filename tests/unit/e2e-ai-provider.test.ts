@@ -1,10 +1,18 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error the helper is plain JavaScript
-import { liveCases, liveProvider } from '../e2e/ai-provider.mjs';
+import { liveCases, liveModel, liveProvider } from '../e2e/ai-provider.mjs';
 
 const BOTH = { OPENAI_API_KEY: 'sk-openai', ANTHROPIC_API_KEY: 'sk-ant' };
 
 describe('the live AI smoke test’s provider', () => {
+  it('uses the app default or the explicitly requested listed model, refusing an unknown ID before a paid call', () => {
+    const models = [{ id: 'gpt-6.2-sol' }, { id: 'gpt-6-luna' }];
+    expect(liveModel({}, models)).toBe(models[0]);
+    expect(liveModel({ AI_TEST_MODEL: ' gpt-6-luna ' }, models)).toBe(models[1]);
+    expect(() => liveModel({ AI_TEST_MODEL: 'gpt6-luna' }, models)).toThrow('AI_TEST_MODEL');
+    expect(() => liveModel({ AI_TEST_MODEL: models[1].id }, [{ id: 'claude-sonnet-5-5' }])).toThrow('AI_TEST_MODEL');
+  });
+
   it('is OpenAI unless PROVIDER says otherwise, with that provider’s key only', () => {
     expect(liveProvider(BOTH)).toEqual({ provider: 'openai', variable: 'OPENAI_API_KEY', key: 'sk-openai' });
     expect(liveProvider({ ...BOTH, PROVIDER: '' }).provider).toBe('openai');

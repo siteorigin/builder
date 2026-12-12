@@ -11,6 +11,14 @@ export function liveProvider(env) {
   return { provider, variable, key };
 }
 
+/** Keep the default unless the caller explicitly picks another entry from this provider's menu. */
+export function liveModel(env, models) {
+  const id = env.AI_TEST_MODEL?.trim();
+  const model = id ? models.find((m) => m.id === id) : models[0];
+  if (!model) throw new Error(`ai.mjs: AI_TEST_MODEL must be one of ${models.map((m) => m.id).join(', ')}.`);
+  return model;
+}
+
 /** Each ONLY value and the cases it runs: A01 and A02 when it is unset, and every other case only when it is named. */
 const CASES = {
   both: ['targeted', 'multi'],

@@ -3,7 +3,7 @@ import { Cpu } from 'lucide-react';
 import { answeredImage, turnSteers, type ChatMessage, type ChatSteer } from '@shared/api';
 import { useStore } from '../../store';
 import { turnRecipient } from '../../lib/chatRecipient';
-import { fullModelId, turnModelText, turnTierText } from '@shared/turn-model';
+import { fullModelId, turnByline } from '@shared/turn-model';
 import { requestTarget } from '../../lib/chatTarget';
 import { readTextFile } from '@shared/chat-text-files';
 import { answerOnly } from '../../lib/result';
@@ -195,9 +195,7 @@ export const AssistantMessage = memo(function AssistantMessage({
           <Tooltip label={fullModelId(recipient)}>
             <span>
               <span className="sr-only">{r && !recipient.unanswered ? 'Handled by ' : 'Sent to '}</span>
-              {turnModelText(recipient)}
-              {/* The tier automatic routing chose, and the one that tried first when it escalated (#3866). */}
-              {turnTierText(recipient) ? ` on the ${turnTierText(recipient)}` : ''}
+              {turnByline(recipient, 'message')}
             </span>
           </Tooltip>
         </div>

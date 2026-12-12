@@ -92,6 +92,7 @@ try {
       { target: { kind: 'prop', owner, nodeId, prop: 'items', itemId: hours.id, field: 'value' } },
       'Finding the field'
     ),
+    envelopeReply('request_tools', { groups: ['checks'] }, 'Getting read-only checks'),
     envelopeReply('finish', { message: `The hours read “${HOURS}”. Change them at ${PATH}.\n\n${MARKDOWN}` })
   );
   await message().fill(
@@ -152,9 +153,15 @@ try {
       JSON.stringify(p.body),
       /apply_operations|apply_source_patch|upsert_page_with_sections|update_site_brand|update_selected_props|edit_selected_list|style_selected_element|request_wider_scope/
     );
-  // It can still check the site without changing it (#1409).
-  for (const name of ['validate_project', 'inspect_layout'])
-    assert.ok(JSON.stringify(posts()[0].body.response_format).includes(`"${name}"`), `a question is offered ${name}`);
+  // The author can ask for checks without granting permission to edit. Their schemas wait until requested.
+  assert.ok(JSON.stringify(posts()[0].body.response_format).includes('"checks"'));
+  for (const name of ['validate_project', 'inspect_layout']) {
+    assert.ok(!JSON.stringify(posts()[0].body.response_format).includes(`"${name}"`), `${name} waits for its group`);
+    assert.ok(
+      JSON.stringify(posts()[3].body.response_format).includes(`"${name}"`),
+      `a question is offered ${name} after requesting checks`
+    );
+  }
   snap = await snapshot();
   assert.equal(
     snap.state.pages[contact.id].nodes[nodeId].props.heading,

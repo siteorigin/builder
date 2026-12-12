@@ -15,7 +15,9 @@ import {
   type DescriberFacts
 } from '@agent/describe-image';
 import { modelSees, PROVIDER_MODELS } from '@agent/models';
-import { LOCAL_MODEL_PROFILES } from '@shared/local-models';
+import { studentModel } from '@shared/ai-students';
+import { DeviceModels } from '../../src/main/on-device';
+import type { DeviceInput, LoadedStudent } from '@agent/on-device';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelCapabilities, ModelEvent } from '@agent/types';
 import type { AssetRecord, ProjectState } from '@shared/types';
@@ -38,9 +40,9 @@ const facts = (over: Partial<DescriberFacts> = {}): DescriberFacts => ({
   ...over
 });
 
-/** Profiles with a model fine-tuned for Builder that sees pictures, as the bundled one will (#128). */
-const TUNED = [{ match: /^builder-tuned$/, profile: { prompt: 'minimal' as const, vision: true } }, ...LOCAL_MODEL_PROFILES];
-const tunedHere = { model: 'builder-tuned', server: 'http://127.0.0.1:8080' };
+const TUNED = 'local-2b';
+const tunedHere = { model: studentModel(TUNED), server: 'http://127.0.0.1:8080' };
+const deviceModel = { provider: 'local', model: tunedHere.model, onDevice: TUNED } as const;
 
 describe('which model describes an image', () => {
   it('uses each provider’s light model, which the app knows sees pictures', () => {
@@ -69,12 +71,12 @@ describe('which model describes an image', () => {
     [
       'fixed local, a chosen model',
       facts({ provider: 'local', local: { model: 'qwen3.5:4b', server: 'http://127.0.0.1:11434' } }),
-      [{ provider: 'local', model: 'qwen3.5:4b', fineTuned: false }]
+      [{ provider: 'local', model: 'qwen3.5:4b' }]
     ],
     [
       'fixed local, the server’s first model',
       facts({ provider: 'local', local: { model: '', server: 'http://127.0.0.1:11434' } }),
-      [{ provider: 'local', model: '', fineTuned: false }]
+      [{ provider: 'local', model: '' }]
     ],
     // A general local model is the author's choice only with fixed routing: automatic routing never sends it a request.
     [
@@ -90,29 +92,29 @@ describe('which model describes an image', () => {
 
   it('tries the fine-tuned local model first, on this computer only, with either routing', () => {
     expect(describerPlan(facts({ local: tunedHere }), TUNED)).toEqual({
-      tries: [
-        { provider: 'local', model: 'builder-tuned', fineTuned: true },
-        { provider: 'openai', model: 'gpt-6-luna' }
-      ]
+      tries: [deviceModel, { provider: 'openai', model: 'gpt-6-luna' }]
     });
     // Alone, when the author's provider can't describe images, which is said if it can't either.
-    const tunedOnly = [{ provider: 'local', model: 'builder-tuned', fineTuned: true }];
+    const tunedOnly = [deviceModel];
     for (const [f, otherwise] of [
       [facts({ provider: 'siteorigin', local: tunedHere }), 'no-vision-model'],
       [facts({ routing: 'automatic', local: tunedHere }), 'no-vision-model'],
       [facts({ models: { ...facts().models, openai: 'my-deployment' }, local: tunedHere }), 'custom-model']
     ] as const)
       expect(describerPlan(f, TUNED)).toEqual({ tries: tunedOnly, otherwise: expect.objectContaining({ unavailable: otherwise }) });
-    // Chosen as the provider too: tried once, and nothing else is left to say.
-    expect(describerPlan(facts({ provider: 'local', local: tunedHere }), TUNED)).toEqual({ tries: tunedOnly });
+    // Even an identical ID on a server is a distinct destination. A name on its own never enables the student.
+    expect(describerPlan(facts({ provider: 'local', local: tunedHere }), TUNED)).toEqual({
+      tries: [...tunedOnly, { provider: 'local', model: tunedHere.model }]
+    });
+    expect(describerPlan(facts({ local: tunedHere }))).toEqual({ tries: [{ provider: 'openai', model: 'gpt-6-luna' }] });
     // On another computer it is no tier of its own; chosen as the provider, it is tried as any local model.
-    const remote = { model: 'builder-tuned', server: 'http://studio.lan:8080' };
-    expect(describerPlan(facts({ local: remote }), TUNED)).toEqual({ tries: [{ provider: 'openai', model: 'gpt-6-luna' }] });
-    expect(describerPlan(facts({ provider: 'local', local: remote }), TUNED)).toEqual({
-      tries: [{ provider: 'local', model: 'builder-tuned', fineTuned: false }]
+    const remote = { model: tunedHere.model, server: 'http://studio.lan:8080' };
+    expect(describerPlan(facts({ local: remote }))).toEqual({ tries: [{ provider: 'openai', model: 'gpt-6-luna' }] });
+    expect(describerPlan(facts({ provider: 'local', local: remote }))).toEqual({
+      tries: [{ provider: 'local', model: tunedHere.model }]
     });
     // Without a model named, or with a general model, there is no fine-tuned tier.
-    expect(describerPlan(facts({ local: { model: '', server: tunedHere.server } }), TUNED)).toEqual({
+    expect(describerPlan(facts({ local: { model: '', server: tunedHere.server } }))).toEqual({
       tries: [{ provider: 'openai', model: 'gpt-6-luna' }]
     });
     expect(describerPlan(facts({ local: { model: 'qwen3.5:4b', server: tunedHere.server } }))).toEqual({
@@ -398,6 +400,50 @@ function deps(over: Partial<DescriberDeps> = {}, f: Partial<DescriberFacts> = {}
 }
 
 describe('describing an image', () => {
+  it('uses a loaded vision runtime for one small picture and keeps its choice distinct from a server with the same model ID', async () => {
+    const device = new DeviceModels();
+    const received: DeviceInput[] = [];
+    const loaded: LoadedStudent = {
+      target: TUNED,
+      windowTokens: 16_384,
+      async *generate(input) {
+        received.push(input);
+        yield { type: 'done', text: 'ALT: Une porte bleue.', stopReason: 'end', toolCalls: [] };
+      }
+    };
+    device.attach(loaded);
+    expect(device.describer()).toBeNull();
+    const server = deps({ device: () => device.describer() }, { provider: 'local', local: tunedHere });
+    const service = createImageDescriber(server.d);
+    const remote = await service.choose();
+    expect(remote).toMatchObject({ ok: true, provider: 'local', model: tunedHere.model, server: tunedHere.server });
+    if (!remote.ok) throw new Error(remote.message);
+    const release = device.attach({ ...loaded, canDescribeImages: true });
+    const choice = await service.choose();
+    expect(choice).toMatchObject({ ok: true, provider: 'local', model: tunedHere.model, label: 'Qwen3.5 2B', leaves: false });
+    expect(choice).not.toHaveProperty('server');
+    if (!choice.ok) throw new Error(choice.message);
+    expect(device.open()?.adapter.capabilities().vision).toBe(false);
+    expect(await service.describe(target, { route: choice })).toMatchObject({
+      ok: true,
+      description: { kind: 'alt', text: 'Une porte bleue.' }
+    });
+    expect(received).toEqual([
+      {
+        messages: [{ role: 'user', content: describeInstruction({ language: 'fr', pageTitle: 'Accueil' }) }],
+        image: { mediaType: 'image/jpeg', data: Buffer.from('small copy').toString('base64') },
+        tools: [],
+        maxOutputTokens: 4096
+      }
+    ]);
+    expect(server.local.sent).toHaveLength(0);
+    expect(await service.describe(target, { route: remote })).toMatchObject({ ok: true, description: { text: 'Une porte.' } });
+    expect(server.local.sent).toHaveLength(1);
+    release();
+    expect(await service.describe(target, { route: choice })).toMatchObject({ ok: false, reason: 'unavailable' });
+    expect([received.length, server.local.sent.length]).toEqual([1, 1]);
+  });
+
   it('sends the small copy with the instruction alone, and returns the alt text with the model that wrote it', async () => {
     const { d, log, openai } = deps();
     const describer = createImageDescriber(d);
@@ -454,38 +500,32 @@ describe('describing an image', () => {
   });
 
   it('describes with the fine-tuned local model first, and the author’s provider when it can’t see the picture', async () => {
-    const here = deps({ profiles: TUNED }, { local: tunedHere });
+    const student = adapter('ALT: Une porte.');
+    const here = deps({ device: () => ({ target: TUNED, adapter: student.adapter }) }, { local: tunedHere });
     expect(await createImageDescriber(here.d).describe(target)).toMatchObject({
       ok: true,
-      by: { provider: 'local', model: 'builder-tuned' }
+      by: { provider: 'local', model: tunedHere.model }
     });
-    expect([here.local.sent.length, here.openai.sent.length]).toEqual([1, 0]);
+    expect([student.sent.length, here.local.sent.length, here.openai.sent.length]).toEqual([1, 0, 0]);
     expect(here.log).not.toContain('key:openai');
-    // Its server says it was loaded without its vision part: OpenAI's light model describes it.
+    // A runtime was loaded without its vision part: OpenAI's light model describes it.
     const unseeing = adapter('ALT: x', { vision: false });
-    const loadedBlind = deps({ profiles: TUNED, openLocal: async (m) => ({ adapter: unseeing.adapter, model: m }) }, { local: tunedHere });
+    const loadedBlind = deps({ device: () => ({ target: TUNED, adapter: unseeing.adapter }) }, { local: tunedHere });
     expect(await createImageDescriber(loadedBlind.d).describe(target)).toMatchObject({
       ok: true,
       by: { provider: 'openai', model: 'gpt-6-luna' }
     });
     // Not running: likewise.
-    const notRunning = deps(
-      { profiles: TUNED, openLocal: async () => ({ error: 'Could not reach the local server.' }) },
-      { local: tunedHere }
-    );
+    const notRunning = deps({ device: () => null }, { local: tunedHere });
     expect(await createImageDescriber(notRunning.d).describe(target)).toMatchObject({ ok: true, by: { provider: 'openai' } });
     // Alone, the reason it could not describe is the one given.
-    const alone = deps(
-      { profiles: TUNED, openLocal: async () => ({ error: 'Could not reach the local server.' }) },
-      { provider: 'siteorigin', local: tunedHere }
-    );
+    const alone = deps({ device: () => null }, { provider: 'siteorigin', local: tunedHere });
     // Alone, what is said is why the author's own provider can't: what they can change.
     expect(await createImageDescriber(alone.d).describe(target)).toMatchObject({ reason: 'unavailable', unavailable: 'no-vision-model' });
-    // The server, as Settings were read for this description, is the one opened.
-    expect(here.log).toContain('local:builder-tuned@endpoint-as-read');
-    // A local server that won't take the picture once it is sent: OpenAI's light model describes it instead.
+    expect(here.log.some((l) => l.startsWith('local:'))).toBe(false);
+    // A runtime that won't take the picture once it is sent: OpenAI's light model describes it instead.
     const refuses = adapter([{ type: 'error', code: 'invalid_request', message: 'image input is not supported', noVision: true }]);
-    const handedOn = deps({ profiles: TUNED, openLocal: async (m) => ({ adapter: refuses.adapter, model: m }) }, { local: tunedHere });
+    const handedOn = deps({ device: () => ({ target: TUNED, adapter: refuses.adapter }) }, { local: tunedHere });
     expect(await createImageDescriber(handedOn.d).describe(target)).toMatchObject({
       ok: true,
       by: { provider: 'openai', model: 'gpt-6-luna' }
@@ -794,7 +834,7 @@ describe('naming the model before a run, and keeping to it (#4266)', () => {
     expect(local.log.some((l) => l.startsWith('copy:'))).toBe(false);
     // A fine-tuned model that can't see pictures is passed over, as a description would pass it over.
     const blind = adapter('ALT: x', { vision: false });
-    const passed = deps({ profiles: TUNED, openLocal: async (m) => ({ adapter: blind.adapter, model: m }) }, { local: tunedHere });
+    const passed = deps({ device: () => ({ target: TUNED, adapter: blind.adapter }) }, { local: tunedHere });
     expect(await createImageDescriber(passed.d).choose()).toMatchObject({ ok: true, provider: 'openai', model: 'gpt-6-luna' });
     // None: why, as a description would say.
     const keyless = deps({ key: async () => null });
@@ -810,10 +850,10 @@ describe('naming the model before a run, and keeping to it (#4266)', () => {
   it('never hands a picture on to a provider the run didn’t name', async () => {
     // The local model refuses the picture once it is sent: with the run's provider named, OpenAI is never sent it.
     const refuses = adapter([{ type: 'error', code: 'invalid_request', message: 'image input is not supported', noVision: true }]);
-    const pinned = deps({ profiles: TUNED, openLocal: async (m) => ({ adapter: refuses.adapter, model: m }) }, { local: tunedHere });
+    const pinned = deps({ device: () => ({ target: TUNED, adapter: refuses.adapter }) }, { local: tunedHere });
     expect(
       await createImageDescriber(pinned.d).describe(target, {
-        route: { provider: 'local', model: 'builder-tuned', server: tunedHere.server }
+        route: { provider: 'local', model: tunedHere.model }
       })
     ).toMatchObject({
       ok: false,
@@ -823,12 +863,13 @@ describe('naming the model before a run, and keeping to it (#4266)', () => {
     expect(pinned.openai.sent).toHaveLength(0);
     expect(pinned.log).not.toContain('key:openai');
     // Named OpenAI, with the fine-tuned model chosen meanwhile: OpenAI still describes it, never the local model.
-    const openai = deps({ profiles: TUNED }, { local: tunedHere });
+    const openai = deps({ device: () => ({ target: TUNED, adapter: refuses.adapter }) }, { local: tunedHere });
     expect(await createImageDescriber(openai.d).describe(target, { route: { provider: 'openai', model: 'gpt-6-luna' } })).toMatchObject({
       ok: true,
       by: { provider: 'openai' }
     });
     expect(openai.local.sent).toHaveLength(0);
+    expect(refuses.sent).toHaveLength(1);
     // Settings no longer reach the named provider at all: nothing is sent, and the author is told to start again.
     const moved = deps({}, { provider: 'anthropic' });
     expect(await createImageDescriber(moved.d).describe(target, { route: { provider: 'openai', model: 'gpt-6-luna' } })).toEqual({
@@ -867,10 +908,12 @@ describe('naming the model before a run, and keeping to it (#4266)', () => {
       })
     ).toMatchObject({ ok: true, by: { provider: 'local', model: 'qwen3.5:4b' } });
     // Named Anthropic with a fine-tuned local model here: the local model is never sent the picture.
-    const anthropic = deps({ profiles: TUNED }, { provider: 'anthropic', local: tunedHere });
+    const current = adapter('ALT: A door.');
+    const anthropic = deps({ device: () => ({ target: TUNED, adapter: current.adapter }) }, { provider: 'anthropic', local: tunedHere });
     expect(
       await createImageDescriber(anthropic.d).describe(target, { route: { provider: 'anthropic', model: 'claude-haiku-5-5' } })
     ).toMatchObject({ ok: true, by: { provider: 'anthropic' } });
+    expect(current.sent).toHaveLength(0);
     expect([anthropic.local.sent.length, anthropic.log.some((l) => l.startsWith('local:'))]).toEqual([0, false]);
   });
 
@@ -901,19 +944,11 @@ describe('where a picture goes to be described, as the assistant is told (#4267)
     expect(describerDestination([{ provider: 'anthropic', model: DESCRIBER_MODELS.anthropic }], null)).toMatch(
       /^Claude Haiku 5\.5, Anthropic's light model, over the internet$/
     );
-    expect(
-      describerDestination(
-        [
-          { provider: 'local', model: 'builder-tuned', fineTuned: true },
-          { provider: 'openai', model: DESCRIBER_MODELS.openai }
-        ],
-        'http://127.0.0.1:11434'
-      )
-    ).toBe(
-      "the fine-tuned local model builder-tuned, at a loopback address on this computer, or when that one cannot, GPT-6 Luna, OpenAI's light model, over the internet"
+    expect(describerDestination([deviceModel, { provider: 'openai', model: DESCRIBER_MODELS.openai }], 'http://127.0.0.1:11434')).toBe(
+      "Qwen3.5 2B on this computer, or when that one cannot, GPT-6 Luna, OpenAI's light model, over the internet"
     );
     // A local model on another machine says so, and the server's first model is named as that.
-    expect(describerDestination([{ provider: 'local', model: '', fineTuned: false }], 'https://models.example.com/v1')).toBe(
+    expect(describerDestination([{ provider: 'local', model: '' }], 'https://models.example.com/v1')).toBe(
       'the local model the server serves first, at the server at models.example.com, not this computer'
     );
   });
@@ -936,7 +971,7 @@ describe('describing only where the assistant said a picture goes (#4267)', () =
     });
     expect(
       await createImageDescriber(here.d).describe(target, {
-        pinned: { tries: [{ provider: 'local', model: 'qwen3.5:4b', fineTuned: false }], local: async () => 'endpoint-pinned' }
+        pinned: { tries: [{ provider: 'local', model: 'qwen3.5:4b' }], local: async () => 'endpoint-pinned' }
       })
     ).toMatchObject({ ok: false, reason: 'unavailable', unavailable: 'local-unavailable' });
     expect(here.log).toContain('local:qwen3.5:4b@endpoint-pinned');
@@ -945,7 +980,7 @@ describe('describing only where the assistant said a picture goes (#4267)', () =
   });
 
   it('sends nothing when the local server moved, or is withdrawn while it is read', async () => {
-    const tries = [{ provider: 'local' as const, model: 'qwen3.5:4b', fineTuned: false }];
+    const tries = [{ provider: 'local' as const, model: 'qwen3.5:4b' }];
     const moved = deps({ openLocal: async (m, server) => (moved.log.push(`local:${m}@${String(server)}`), { error: 'unreachable' }) });
     expect(await createImageDescriber(moved.d).describe(target, { pinned: { tries, local: async () => null } })).toMatchObject({
       ok: false,

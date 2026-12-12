@@ -144,7 +144,7 @@ async function setup(
   // The free tier as its adapter says it: the short system message, a known window, no pictures.
   const small = new FakeAdapter(hosted(env), {
     prompt: 'minimal',
-    toolSelection: 'intelligent',
+    toolSelection: 'progressive',
     contextWindowTokens: SITEORIGIN_AI_MODEL.contextWindow,
     maxOutputTokens: SITEORIGIN_AI_MODEL.maxOutput,
     contextWindowKnown: true
@@ -201,6 +201,7 @@ async function setup(
 
 const widen = (): ModelEvent[] =>
   call('w1', 'request_clarification', { question: 'A new component reaches beyond this page. Allow it?', widenScope: true });
+const requestSource = (): ModelEvent[] => call('source', 'request_tools', { groups: ['component_source'] });
 const codeOf = (s: ProjectState, name: string) => Object.values(s.components).find((d) => d.name === name);
 const compileErrors = async (session: ProjectSession) =>
   (await compileProject(session.state, session.websiteFiles())).filter((d) => d.severity === 'error').map((d) => d.message);
@@ -222,10 +223,13 @@ describe('a hosted run handing code to the frontier model (#4923)', () => {
           return widen();
         },
         (req) => {
-          // Widened to the site: it may write a new component, or rewrite one, through the frontier model it is told of.
+          // Creating a component has no reason to send an existing component's source.
           const params = paramsOf(req, 'write_component_code');
           expect(params).not.toBeNull();
-          expect(Object.keys(params!.properties)).toEqual(expect.arrayContaining(['task', 'expectedRevision', 'name', 'definitionId']));
+          expect(Object.keys(params!.properties)).toEqual(expect.arrayContaining(['task', 'expectedRevision', 'name']));
+          expect(Object.keys(params!.properties)).not.toContain('definitionId');
+          expect(names(req)).not.toContain('read_source');
+          expect(names(req)).not.toContain('apply_source_patch');
           expect(req.system).toContain(`write_component_code hands one code component to ${WRITER}, a frontier model over the internet`);
           return call('c1', 'write_component_code', { task: TASK, name: 'Countdown', expectedRevision: session.revision });
         },
@@ -326,8 +330,12 @@ describe('a hosted run handing code to the frontier model (#4923)', () => {
     const env = await setup(
       ({ session }) => [
         () => widen(),
+        requestSource,
         (req) => {
           expect(names(req)).toContain('write_component_code');
+          expect(Object.keys(paramsOf(req, 'write_component_code')!.properties)).toEqual(
+            expect.arrayContaining(['task', 'expectedRevision', 'name', 'definitionId'])
+          );
           return call('c1', 'write_component_code', {
             task: 'Make the items scroll sideways, at a speed authors set in seconds per loop.',
             definitionId: id,
@@ -370,6 +378,7 @@ describe('a hosted run handing code to the frontier model (#4923)', () => {
     const env = await setup(
       ({ session }) => [
         () => widen(),
+        requestSource,
         () =>
           call('c1', 'write_component_code', {
             task: 'Add a heading above the headline.',
@@ -434,6 +443,42 @@ describe('a hosted run handing code to the frontier model (#4923)', () => {
     expect(codeOf(env.session.state, 'Countdown')).toBeUndefined();
   });
 
+  it('never sends existing source for a creation-only offer, even when the model supplies a real component ID', async () => {
+    let id = '';
+    let denied: Record<string, unknown> = {};
+    const env = await setup(
+      ({ session }) => [
+        () => widen(),
+        (req) => {
+          const writer = req.tools.find((t) => t.name === 'write_component_code');
+          expect(writer).toBeDefined();
+          expect(JSON.stringify(writer)).not.toMatch(/definitionId|renames|apply_source_patch/);
+          return call('wrong', 'write_component_code', { task: 'Rewrite it.', definitionId: id, expectedRevision: session.revision });
+        },
+        (req) => {
+          denied = resultOf(req, 'wrong');
+          return finish('Nothing changed.');
+        }
+      ],
+      () => [],
+      {
+        prepare: async (session) => {
+          const r = await session.apply(
+            { operations: [{ type: 'component.createCode', name: 'Ticker', source: TICKER, properties: TICKER_PROPS }] },
+            { label: 'Add Ticker', source: 'user' }
+          );
+          expect(r.ok, r.error?.message).toBe(true);
+          id = codeOf(session.state, 'Ticker')!.id;
+        }
+      }
+    );
+    await env.run('Add a new custom Svelte countdown to the home page');
+    expect(denied).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
+    expect(env.top.requests).toHaveLength(0);
+    expect(env.opened.some((w) => w?.provider === 'openai')).toBe(false);
+    expect(codeOf(env.session.state, 'Ticker')).toMatchObject({ source: TICKER });
+  });
+
   it('sends nothing for a component the call may not rewrite, or a kind of call the run was not offered', async () => {
     let managed: Record<string, unknown> = {};
     let unoffered: Record<string, unknown> = {};
@@ -441,7 +486,11 @@ describe('a hosted run handing code to the frontier model (#4923)', () => {
       ({ session }) => [
         () => widen(),
         (req) => {
-          // Not asked for Svelte or a component: the run may rewrite code it has, and writes no new component.
+          expect(names(req)).not.toContain('write_component_code');
+          return requestSource();
+        },
+        (req) => {
+          // The source group may rewrite an existing component only.
           expect(Object.keys(paramsOf(req, 'write_component_code')!.properties)).not.toContain('name');
           // A component that is no project code component of the site is refused before anything is sent.
           return call('c1', 'write_component_code', { task: 'Rewrite it.', definitionId: 'c_missing', expectedRevision: session.revision });
@@ -472,6 +521,7 @@ describe('a hosted run handing code to the frontier model (#4923)', () => {
     const env = await setup(
       ({ session }) => [
         () => widen(),
+        requestSource,
         () =>
           call('c1', 'write_component_code', {
             task: 'Call the headline a title.',
@@ -672,7 +722,7 @@ describe('write_component_code as it is offered and read (#4923)', () => {
       contextWindowTokens: SITEORIGIN_AI_MODEL.contextWindow,
       maxOutputTokens: SITEORIGIN_AI_MODEL.maxOutput,
       prompt: 'minimal' as const,
-      toolSelection: 'intelligent' as const
+      toolSelection: 'progressive' as const
     },
     codeEnabled: true,
     codeWriter: WRITER
@@ -685,13 +735,20 @@ describe('write_component_code as it is offered and read (#4923)', () => {
 
   it('is offered beside the code tools of a run that may change the whole site, and never to a page, a question or a guest', () => {
     const s = state();
-    const site = offered({ state: s, svelteRequest: true });
+    const create = offered({ state: s, svelteRequest: true });
+    const props = Object.keys((create!.parameters as { properties: object }).properties);
+    expect(props).toEqual(expect.arrayContaining(['task', 'expectedRevision', 'name', 'description']));
+    expect(props).not.toContain('definitionId');
+    expect(props).not.toContain('renames');
+    const site = offered({ state: s, svelteRequest: true, openGroup: (g) => g === 'component_source' });
     expect(site).toBeDefined();
     expect(Object.keys((site!.parameters as { properties: object }).properties)).toEqual(
       expect.arrayContaining(['task', 'expectedRevision', 'name', 'definitionId', 'description'])
     );
     // Without component.createCode offered, only a rewrite.
-    const rewrite = offered({ state: s });
+    expect(offered({ state: s })).toBeUndefined();
+    const rewrite = offered({ state: s, openGroup: (g) => g === 'component_source' });
+    expect(JSON.stringify(rewrite)).not.toMatch(/new component|new Svelte|write a new/i);
     expect(Object.keys((rewrite!.parameters as { properties: object }).properties)).not.toContain('name');
     expect((rewrite!.parameters as { required: string[] }).required).toContain('definitionId');
     const home = s.site.homePageId;

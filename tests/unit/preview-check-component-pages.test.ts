@@ -7,7 +7,7 @@ import type { ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { PreviewCheck } from '@agent/preview-check';
+import { MAX_SAMPLED_PAGES, PreviewCheck } from '@agent/preview-check';
 import { defFile } from '@shared/component-paths';
 
 const OTHERS = 'Some pages that show this change were not checked in the preview.';
@@ -25,6 +25,18 @@ function site() {
   const definitionId = made.results[0].definitionId as string;
   return { s: made.state, definitionId };
 }
+it('bounds checks of a new navigation link on larger sites and prioritizes pages the author named', () => {
+  const { s } = site();
+  const { pages, unchecked } = planned(
+    s,
+    [{ type: 'page.create', title: 'Services', addToNavigation: true }],
+    'Link Services and check Gamma'
+  );
+  expect(pages).toHaveLength(1 + MAX_SAMPLED_PAGES);
+  expect(pages).toEqual(expect.arrayContaining(['Services', 'Gamma', 'Home']));
+  expect(unchecked).toEqual([OTHERS]);
+});
+
 /** Places the design on these pages too. */
 const place = (s: ProjectState, definitionId: string, ...titles: string[]) =>
   apply(

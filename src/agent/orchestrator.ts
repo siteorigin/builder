@@ -109,9 +109,12 @@ import {
   addsTools,
   changesTools,
   CONFIRMED_GROUPS,
+  COMPONENT_BUILD_GROUPS,
   DOMAIN_GROUPS,
   GROUP_IMPLIES,
   GROUP_TOOLS,
+  DESIGN_TOOLS,
+  groupTools,
   offeredGroups,
   groupHint,
   requestToolsTool,
@@ -139,9 +142,12 @@ import {
   minimalTool,
   asksForBlocks,
   asksForCollection,
+  asksForSeo,
   asksToFindText,
+  asksToManagePages,
   asksForComponent,
   operationsOutside,
+  pageOutside,
   asksForEndpoint,
   asksForShopify,
   asksForHistory,
@@ -166,6 +172,7 @@ import {
   MUTATING_TOOLS,
   REVISION_BOUND_TOOLS,
   toolsForRun,
+  focusedTools,
   CONTENT_MODE_DETAILS,
   contentModeBatchRefusal,
   contentModeRun,
@@ -265,15 +272,16 @@ import { guestEditProblem } from '@engine/guest-edits';
 import { recordedAdapter, recordedStream, withoutPictures, type CallContext, type ChatRecord } from './learning';
 import { askCodeWriter, codeWriterName, codeWriterOutside, type CodeWriterAnswer } from './code-writer';
 import { teacherCapabilities, teacherFor, teacherNote, teacherRefusal, teacherTools } from './teacher';
+import { editorRequest } from './editor-message';
 import { checkEditBatch } from '@shared/live/capabilities';
 import { sourceHash } from '@pipeline/apply';
 import { getTree } from '@engine/tree';
 import { refExists } from '@shared/model';
-import { selectionTarget } from './selection';
+import { selectedText, selectionTarget } from './selection';
 import { definitionTarget } from './definition';
 import {
   applyContextBudget,
-  collapseOldestAttached,
+  collapseOldestPart,
   contextVerdict,
   dropPictures,
   estimateRequestTokens,
@@ -309,11 +317,13 @@ import {
 } from './alt-text';
 import { describedBy } from './describe-tool';
 import { modelInfo } from './models';
-import { chooseRoute, routeFacts, type Route, type RouteTarget } from './routing';
+import { chooseRoute, type Route, type RouteTarget } from './routing';
+import { CONTINUE, continuesLowerTier, routeFacts } from '@shared/chat-route';
 import { laneOf, planRuns, type RunLane } from './run-scheduler';
+import { localStudentName } from '@shared/ai-students';
 import { ESCALATION_TEXT, type EscalationReason } from '@shared/ai-routing';
 import { asksAboutTasks, ticksOff, TASK_RUN_LABEL, taskWriteIntent, tasksOnly, updateTasksTool, withoutTaskAsks } from './task-tools';
-import { MAX_REPLAYED_ANSWER, readRecipient, readTurnModel, turnModelText, turnModelTexts, type EscalatedFrom } from '@shared/turn-model';
+import { MAX_REPLAYED_ANSWER, readRecipient, turnModelText, turnModelTexts, type EscalatedFrom } from '@shared/turn-model';
 import {
   compactionBoundary,
   planReplay,
@@ -326,7 +336,6 @@ import {
 import {
   type ActiveRun,
   type AuthorSave,
-  CONTINUE,
   LIMITS,
   NO_SPAN,
   type OpenedAdapter,
@@ -387,6 +396,7 @@ import {
   readableSelection,
   savedImages,
   sentence,
+  assignmentKeyFor,
   snapshotReadKey,
   systemPrompt,
   systemSplit,
@@ -1113,7 +1123,7 @@ export class Orchestrator extends ConversationStore {
     const copiedComponent = readCopiedComponent(context.copiedComponent);
     if (copiedComponent === null) return { ok: false, message: 'Your message could not be read. Try sending it again.' };
     // The model the message was written for, as the composer named it; one that cannot be read is not guessed at.
-    const intended = recipient === undefined ? null : readRecipient(recipient);
+    const intended = recipient === undefined ? null : readRecipient(recipient, { allowOnDevice: !delegation });
     if (recipient !== undefined && !intended) return { ok: false, message: 'Your message could not be read. Try sending it again.' };
     // Attached images are checked against the project as it is now, before the request joins the conversation.
     const attached = attachedImages(session.state, context.assetIds);
@@ -2229,11 +2239,8 @@ export class Orchestrator extends ConversationStore {
     const codeComponent = mode === 'edit' && def?.kind === 'code' && def.owner === 'project' && ((await this.deps.codeEnabled?.()) ?? true);
     // "Continue" after a lower tier's turn that failed, stopped short or left work unfinished goes to the frontier, not
     // round again.
-    const last = [...earlier].reverse().find((m) => m.role === 'assistant' && !m.guest);
-    const lastTier = last ? readTurnModel(last.model)?.tier : undefined;
-    const unfinished = last?.result?.status === 'failed' || last?.result?.status === 'partial' || last?.result?.incomplete === true;
-    const continuesLowerTier = CONTINUE.test(userMsg.text) && !!lastTier && lastTier !== 'frontier' && unfinished;
-    const route = chooseRoute(routeFacts(context, { codeComponent, continuesLowerTier, conversationId }), options);
+    const facts = routeFacts(context, { codeComponent, continuesLowerTier: continuesLowerTier(userMsg.text, earlier), conversationId });
+    const route = chooseRoute(facts, options);
     return route ?? (options.offline ? 'offline' : null);
   }
 
@@ -2241,7 +2248,12 @@ export class Orchestrator extends ConversationStore {
   private async offeredNow(target: RouteTarget): Promise<boolean> {
     const now = await this.deps.routes?.().catch(() => null);
     const offered = now?.[target.tier];
-    return !!offered && offered.provider === target.recipient.provider && offered.model === target.recipient.model;
+    return (
+      !!offered &&
+      offered.provider === target.recipient.provider &&
+      offered.model === target.recipient.model &&
+      offered.onDevice === target.recipient.onDevice
+    );
   }
 
   /**
@@ -2537,7 +2549,7 @@ export class Orchestrator extends ConversationStore {
     }
     // A model on a server of the author's own (this computer or their network) may still answer offline.
     run.remote = ad.provider !== 'local';
-    const label = modelInfo(ad.provider, ad.model).label;
+    const label = ad.onDevice ? localStudentName(ad.onDevice) : modelInfo(ad.provider, ad.model).label;
     /**
      * Teacher mode (#4919, teacher.ts): a frontier model's attempt, while it is recorded, is held to its target's
      * contract. Every reading of what the model can do reads the target's capabilities, so its tools, editor context,
@@ -2556,6 +2568,7 @@ export class Orchestrator extends ConversationStore {
     if (
       intended &&
       (intended.provider !== ad.provider ||
+        intended.onDevice !== ad.onDevice ||
         (intended.model !== null && intended.model !== ad.model) ||
         (intended.provider === 'local' && (intended.localServer ?? null) !== server))
     ) {
@@ -2580,6 +2593,7 @@ export class Orchestrator extends ConversationStore {
       provider: ad.provider,
       id: ad.model,
       label,
+      ...(ad.onDevice ? { onDevice: ad.onDevice } : {}),
       ...(ad.auto ? { auto: true } : {}),
       ...(server ? { localServer: server } : {}),
       ...(ctl.target ? { tier: ctl.target.tier } : {}),
@@ -2587,12 +2601,17 @@ export class Orchestrator extends ConversationStore {
     };
     run.reached = false;
     // Where this request goes, for a question about it (#2910): fixed for the run, as the recipient is.
-    const destination = askDestination({ provider: ad.provider, localServer: server }, !!run.delegation);
+    const destination = askDestination({ provider: ad.provider, localServer: server, onDevice: !!ad.onDevice }, !!run.delegation);
     /**
      * Where the system message the request is fitted to says it goes: a teacher's is its student's (#4919), which says
      * it goes to its target, as the target's own request would. The teacher is told where its request really goes.
      */
-    const fitDestination = teacher ? askDestination({ provider: teacher }, !!run.delegation) : destination;
+    const fitDestination = teacher
+      ? askDestination(
+          { provider: teacher === 'siteorigin' ? 'siteorigin' : 'local', onDevice: teacher !== 'siteorigin' },
+          !!run.delegation
+        )
+      : destination;
     this.emitMessage(run, msg);
     /** Working time the run may use, not counting time spent waiting for the user's answers. */
     const limitMs = ad.provider === 'local' ? LIMITS.localActiveMs : LIMITS.activeMs;
@@ -2854,7 +2873,7 @@ export class Orchestrator extends ConversationStore {
       // A guest's request is offered only the domains it could be given (#3863): never the host's editor, files or library.
       if (run.delegation && !DOMAIN_GROUPS.has(g)) return false;
       // A new component from Create component has what building one takes, the same on every "continue" of it.
-      if (componentTask && DOMAIN_GROUPS.has(g)) return false;
+      if (componentTask && DOMAIN_GROUPS.has(g) && !(nativeMenu && COMPONENT_BUILD_GROUPS.has(g))) return false;
       switch (g) {
         case 'open_page':
         case 'editor_views':
@@ -2881,17 +2900,36 @@ export class Orchestrator extends ConversationStore {
         // (#3863): each only where the run could be given its tools. A guest's run reaches no source, endpoint, store,
         // preview, History or export measurement of the host's.
         case 'collection_entries':
+        case 'seo':
+        case 'checks':
+          return true;
+        case 'assets':
+          return ask || toolCaps.toolSelection === 'compact' || (toolCaps.toolSelection === 'progressive' && !smallRun());
+        case 'structure':
+          return !ask && (toolCaps.toolSelection === 'compact' || (toolCaps.toolSelection === 'progressive' && !smallRun()));
+        case 'site_settings':
+          return !ask && toolCaps.toolSelection === 'progressive' && !smallRun();
+        case 'section_details':
+          return !ask && (shortCatalogue() || (toolCaps.toolSelection === 'progressive' && !smallRun()));
+        case 'page_options':
+          return !ask && toolCaps.toolSelection === 'compact';
+        case 'component_details':
+          return !ask && !run.delegation && nativeMenu;
+        case 'ask_author':
+          return ask && toolCaps.toolSelection === 'compact';
         case 'collection_schema':
         case 'collection_layouts':
         case 'brand':
-        case 'seo':
         case 'page_manage':
         case 'section_blocks':
+        case 'selection_fields':
         case 'advanced_styles':
           return !ask;
         // A guest never changes a component's design (checkEditBatch), so it is never offered the tool that makes one.
         case 'components':
-          return !ask && !run.delegation;
+          return !run.delegation || ask;
+        case 'component_source':
+          return (toolCaps.toolSelection === 'progressive' || toolCaps.toolSelection === 'compact') && (!run.delegation || ask);
         case 'find_replace':
         case 'shop':
           return true;
@@ -2954,40 +2992,82 @@ export class Orchestrator extends ConversationStore {
       import_images: asksToImportImages(masked) || authorTexts.some((t) => asksToImportImages(maskMentions(t))),
       // The domains (#3863), a step sooner for a larger model's plain English request (see smallRun).
       collection_entries: collectionAsked,
-      collection_schema: collectionAsked,
-      collection_layouts: collectionAsked,
-      // A larger model's site run always has these (#5496), and a small model's chooses them itself (smallRun).
-      brand: false,
-      seo: false,
-      page_manage: false,
+      collection_schema: collectionAsked && /\b(collections?|fields?|categories|taxonomy|tags?|schema|content type)\b/i.test(gateText),
+      collection_layouts: collectionAsked && /\b(layouts?|templates?|indexes|index|archives?)\b/i.test(gateText),
+      // Convenience shortcuts only. A model can ask for any applicable domain with request_tools, in any language.
+      brand: /\b(brand(?:ing)?|palette|typography|fonts?|site (?:name|title|logo))\b/i.test(gateText),
+      seo: asksForSeo(gateText),
+      page_manage: asksToManagePages(gateText),
       data_sources: sourceAsked,
       remove_source: sourceAsked && asksToRemoveSource(gateText, session.state),
       api_endpoints: endpointAsked,
       shop: shopifyAsked,
       preview: asksForPreview(gateText) || asksToShowPage(gateText, session.state),
       undo_redo: asksForHistory(gateText),
-      components: componentAsked,
+      components: componentAsked || svelteAsked,
+      component_source: false,
+      component_details: false,
       performance: performanceAsked,
       find_replace: contentAsked,
       section_blocks: blockAsked,
-      // Only a small model's run lacks them, and it chooses its domains itself (smallRun): no words open them.
-      advanced_styles: false
+      section_details: false,
+      page_options: false,
+      ask_author: false,
+      selection_fields: false,
+      structure:
+        /\b(?:move|reorder|delete|remove|duplicate|wrap|unwrap|insert)\b[^.!?]*\b(?:sections?|elements?|containers?|layers?)\b/i.test(
+          gateText
+        ),
+      site_settings: /\b(?:site settings|custom css|head code|change the theme)\b/i.test(gateText),
+      assets: /\b(?:assets?|images?|photos?|pictures?|alt text|logo)\b/i.test(gateText),
+      checks: /\b(?:validate|validation|check (?:the )?layout|overflow|clipping|broken links?)\b/i.test(gateText),
+      advanced_styles: /\b(?:style presets?|design tokens?|scroll motion|clip path|backdrop blur|blend modes?)\b/i.test(gateText)
     };
     /** The groups the model opened with request_tools in this run, with those they bring: never carried to the next request. */
     const requested = new Set<ToolGroup>();
+    const macros = newMacroMemory();
     /** The groups request_tools offered on a teacher's first request (#5498): what its recording says the run chose from. */
-    let firstMenu: ToolGroup[] | undefined;
+    let firstMenu: { initialMenu: ToolGroup[]; initialGroupTools: Record<string, string[]> } | undefined;
     /**
      * A small model's run (#3863): it chooses its domains itself, through request_tools, so its first step's tools never
      * hang on the words a request happens to use, in English or any other language ("Watch our videos" asks for no
      * blocks). A larger model's run keeps the shortcut, as its tools for them cost its window little.
      */
-    const smallRun = () => onlyFocused || constrainedJson || capabilities.contextWindowTokens < FOCUSED_WINDOW_TOKENS;
+    const smallRun = () => onlyFocused || focusedTools(toolCaps);
+    const shortCatalogue = () =>
+      toolCaps.toolCalling === 'constrained-json' && (toolCaps.toolSelection === 'compact' || toolCaps.toolSelection === 'progressive');
+    // Start the grammar with the request's relevant worked examples and the sections already in view.
+    // No keyword determines access. The complete catalogue is one request away in any language.
+    let sectionSample: { revision: number; pageId: string; ids: string[] } | undefined;
+    const firstSections = () => {
+      if (!shortCatalogue() || ask || componentTask || rebuild || (authority.kind !== 'page' && authority.kind !== 'site'))
+        return undefined;
+      const state = session.state;
+      const pageId = authority.kind === 'page' ? authority.pageId : (userMsg.context?.pageId ?? state.site.homePageId);
+      const revision = session.revision;
+      if (sectionSample?.revision === revision && sectionSample.pageId === pageId) return sectionSample.ids;
+      const page = state.pages[pageId];
+      const ids = [
+        ...retrieveExamples(state, gateText, 4, true, !!state.site.shopify).map((ex) => ex.componentId),
+        // Keep both the opening and closing section even when the page has many sections.
+        ...(page?.rootIds.length
+          ? [page.rootIds[0], page.rootIds.at(-1)!, ...page.rootIds.slice(1, -1)].flatMap((id) => {
+              const n = page.nodes[id];
+              if (n?.kind !== 'instance') return [];
+              const def = state.components[n.definitionId];
+              return [def?.owner === 'theme' && def.componentId ? def.componentId : n.definitionId];
+            })
+          : [])
+      ];
+      sectionSample = { revision, pageId, ids };
+      return ids;
+    };
     /**
      * The groups the author's words open from the first step. None in a teacher's run (#4919, #5498): its recordings teach
      * the student to choose every group itself, through request_tools, whatever words or language a request uses.
      */
-    const wordsOpen = (g: ToolGroup): boolean => !teacher && groupAsked[g] && !(DOMAIN_GROUPS.has(g) && smallRun());
+    const wordsOpen = (g: ToolGroup): boolean =>
+      !teacher && groupAsked[g] && !(DOMAIN_GROUPS.has(g) && (smallRun() || toolCaps.prompt === 'minimal'));
     /**
      * The edit groups the design branches the request names changed (#5178): their sections and components, open from
      * the first step whatever words the request uses ("Merge @A and @B"), a small model's run's too, as the branches say
@@ -3017,7 +3097,14 @@ export class Orchestrator extends ConversationStore {
           return false;
       }
     };
-    const groupOpen = (g: ToolGroup): boolean => groupPossible(g) && (wordsOpen(g) || requested.has(g) || branchOpen(g) || viewOpen(g));
+    const groupOpen = (g: ToolGroup): boolean =>
+      groupPossible(g) &&
+      (wordsOpen(g) ||
+        requested.has(g) ||
+        branchOpen(g) ||
+        viewOpen(g) ||
+        // A rejected page returns repair instructions. Its next call must be able to name the failed sections.
+        (g === 'page_options' && macros.drafts.size > 0));
     /** A write opened only by the model's reading of the request asks the author first, each time (CONFIRMED_GROUPS). */
     const confirmsWrite = (g: ToolGroup): boolean => CONFIRMED_GROUPS.has(g) && requested.has(g) && !groupAsked[g];
     /**
@@ -3078,7 +3165,7 @@ export class Orchestrator extends ConversationStore {
     // collaborator's, whose request would send the host's pictures from the host's computer.
     // A teacher's (#4919) has none, as its target's chat has none: its pictures never go to another provider.
     const describer =
-      !delegation && !teacher && this.deps.describer && runHost.describeImage
+      !delegation && !teacher && !ad.onDevice && this.deps.describer && runHost.describeImage
         ? await this.deps
             .describer({ provider: ad.provider, model: ad.model, localServer: ad.provider === 'local' ? (ad.localServer ?? null) : null })
             .catch(() => null)
@@ -3192,6 +3279,7 @@ export class Orchestrator extends ConversationStore {
     const startDefinition = definitionTarget(authority);
     // Read once: a window a local server reports part way through the run must not take away a tool it already used.
     const capabilities = adCaps();
+    const nativeMenu = capabilities.toolSelection === 'compact' && capabilities.toolCalling === 'native';
     /** The model reads its tools as signatures in the prompt and answers in grammar-constrained JSON. */
     const constrainedJson = capabilities.toolCalling === 'constrained-json';
     /**
@@ -3395,6 +3483,8 @@ export class Orchestrator extends ConversationStore {
                 ...(authority.kind === 'selection' ? { selectionPart: !!authority.part } : {}),
                 widened: authority.kind === 'site' ? selected : null,
                 capabilities: toolCaps,
+                openGroup: open,
+                firstSections: firstSections(),
                 codeEnabled,
                 // Contract edits are visual changes to managed components: offered whenever the run may change a component's
                 // design (the whole site, a component edited everywhere, or a selection inside one), with or without
@@ -3406,7 +3496,7 @@ export class Orchestrator extends ConversationStore {
                 ...(componentTask ? { task: 'component' as const } : rebuild ? { task: 'rebuild' as const } : {}),
                 // A small site run sent with a post or layout open, or a component's design, is about it, whatever its words (#1961).
                 ...(open('components') || (authority.kind === 'site' && !!userMsg.context?.component) ? { componentRequest: true } : {}),
-                ...(svelteAsked ? { svelteRequest: true } : {}),
+                ...(svelteAsked && !teacher ? { svelteRequest: true } : {}),
                 ...(open('collection_entries') ? { collectionEntriesRequest: true } : {}),
                 ...(open('collection_schema') ? { collectionSchemaRequest: true } : {}),
                 ...(open('collection_layouts') ? { collectionLayoutRequest: true } : {}),
@@ -3419,6 +3509,7 @@ export class Orchestrator extends ConversationStore {
                 ...(open('find_replace') ? { contentRequest: true } : {}),
                 ...(open('section_blocks') ? { blockRequest: true } : {}),
                 ...(open('advanced_styles') ? { advancedStyleRequest: true } : {}),
+                ...(open('selection_fields') ? { selectionFields: true } : {}),
                 // Shop section schemas take room in a small model's request: it asks for them with the shop (#3863).
                 ...(open('shop') ? { shopRequest: true } : {}),
                 ...(endpointHost ? { endpoints: true } : {}),
@@ -3470,9 +3561,26 @@ export class Orchestrator extends ConversationStore {
       const closed = TOOL_GROUPS.filter((g) => groupPossible(g) && !groupOpen(g));
       if (!closed.length) return { menu: [] };
       const probe = buildTools(groupPossible);
+      const operationGroups = new Set(Object.values(actual.operationGroups ?? {}));
       // A group that changes a tool the run has (its schema, as the page tool's blocks or open_in_editor's import views)
       // is told by that tool's parameters, with that group alone opened: another group may change the same tool.
       const menu = closed.filter((g) => {
+        // Several domains extend the same operation union. Compare membership, so a different group changing
+        // apply_operations cannot make a group appear, and we never rebuild a full tool list per operation domain.
+        if (operationGroups.has(g)) return true;
+        if (g === 'structure') return addsTools(actual, probe, DESIGN_TOOLS.structure);
+        if (g === 'site_settings') return false;
+        // A compact selection gains image lookup with the fields that can take an image. Opening
+        // assets alone cannot bring it, even though the all-groups probe includes search_assets.
+        if (g === 'assets') return actual.progressive === true && addsTools(actual, probe, ['search_assets', 'describe_image']);
+        if (g === 'components' && actual.progressive)
+          return addsTools(
+            actual,
+            probe,
+            GROUP_TOOLS.components.filter(
+              (name) => name !== 'apply_operations' && (ask || !['read_component', 'search_components'].includes(name))
+            )
+          );
         if (!changesTools(actual, probe, GROUP_TOOLS[g])) return false;
         if (!SCHEMA_GROUPS.has(g)) return addsTools(actual, probe, GROUP_TOOLS[g]);
         const alone = new Set<ToolGroup>([g, ...(GROUP_IMPLIES[g] ?? [])]);
@@ -3483,6 +3591,21 @@ export class Orchestrator extends ConversationStore {
         );
       });
       return { menu, probe };
+    };
+    const openedTools = (before: RunTools, next: RunTools, groups: ToolGroup[]) =>
+      [...new Set(groups.flatMap((g) => [g, ...(GROUP_IMPLIES[g] ?? [])]).flatMap((g) => groupTools(g, before.operationGroups)))].filter(
+        (name) => changesTools(before, next, [name])
+      );
+    /** For recording only, once per teacher run. Probe each choice independently before the project or scope changes.
+     * E.g. advanced_styles can widen operations, expose a selection tool or expose a component tool, depending on the view. */
+    const describeFirstMenu = (before: RunTools, initialMenu: ToolGroup[]) => {
+      const initialGroupTools: Record<string, string[]> = {};
+      for (const group of initialMenu) {
+        const asked = new Set<ToolGroup>([group, ...(GROUP_IMPLIES[group] ?? [])]);
+        const next = buildTools((g) => groupOpen(g) || (asked.has(g) && groupPossible(g)));
+        initialGroupTools[group] = openedTools(before, next, [group]);
+      }
+      return { initialMenu, initialGroupTools };
     };
     /** Re-chosen each turn, because the user can widen a selection run to the whole site part way through, and the model can ask for more. */
     const runTools = (): RunTools => {
@@ -3501,12 +3624,11 @@ export class Orchestrator extends ConversationStore {
       const widenable = actual.tools.filter((t) => opened.has(t.name) && opened.get(t.name) !== JSON.stringify(t)).map((t) => t.name);
       return {
         ...actual,
-        tools: [...actual.tools, requestToolsTool(menu, !!actual.focused || constrainedJson)],
+        tools: [...actual.tools, requestToolsTool(menu, minimal || !!actual.focused || constrainedJson)],
         ...(widenable.length ? { widenable } : {})
       };
     };
     let current = runTools();
-    const macros = newMacroMemory();
     /** Pages this request tried to create in a change that never landed. */
     const wanted: WantedPage[] = [];
     /** A page this run asks for is owed only where one can be made: Content mode (#2407) refuses every new page. */
@@ -3636,10 +3758,17 @@ export class Orchestrator extends ConversationStore {
       typeof t === 'string' && t.includes('](code:') && mentionSpans(t).some((x) => x.mention.kind === 'code');
     const mentioned: boolean | 'code' =
       hasCode(userMsg.text) || earlier.some((m) => m.role === 'user' && hasCode(m.text)) ? 'code' : !!ctx?.mentions?.length;
-    // A grammar-constrained edit with the selection's own tools is not told how operations it does not have would do it.
-    const selection = ctx
-      ? describeSelection(readState(), ctx.selection, { operations: !(constrainedJson && current.focused && !ask), texts: partTexts })
-      : null;
+    // What a compact model can edit now. Restore the placement's other settings when the model requests them.
+    const textOnly = () => current.tools.some((t) => t.name === 'set_selected_text') && !groupOpen('selection_fields');
+    const selectionNow = () =>
+      ctx
+        ? describeSelection(readState(), ctx.selection, {
+            operations: current.tools.some((t) => t.name === 'apply_operations'),
+            texts: partTexts,
+            ...(selected && textOnly() ? { textFields: selectedText(readState(), selected) } : {})
+          })
+        : null;
+    let selection = selectionNow();
     /** The worked examples for the request, with shop sections once the run may place them: a small one asks for them (#3863). */
     const examplesNow = () =>
       authority.kind === 'site' && !ask && !minimal
@@ -3648,7 +3777,8 @@ export class Orchestrator extends ConversationStore {
             maskCode(userMsg.text),
             3,
             current.focused,
-            !current.focused || groupOpen('shop') || !!session.state.site.shopify
+            (!current.focused && !current.progressive) || groupOpen('shop') || !!session.state.site.shopify,
+            groupOpen('section_blocks')
           ).map(exampleSection)
         : [];
     let examples = examplesNow();
@@ -3675,7 +3805,13 @@ export class Orchestrator extends ConversationStore {
     /** The room the page's first look has now: shrunk on the first turn when the request does not fit, and kept so. */
     let glanceRoom = glanceChars;
     let glance =
-      !ask && ctx && !ctx.seo && !ctx.post && !shownLayout && (authority.kind === 'page' || authority.kind === 'site')
+      !ask &&
+      ctx &&
+      !ctx.seo &&
+      !ctx.post &&
+      !shownLayout &&
+      !(componentTask && nativeMenu) &&
+      (authority.kind === 'page' || authority.kind === 'site')
         ? pageGlance(readState(), authority.kind === 'page' ? authority.pageId : ctx.pageId, glanceChars, indent)
         : null;
     /** Whether the context says what slots placements have: the first thing to go when the request does not fit. */
@@ -3728,9 +3864,12 @@ export class Orchestrator extends ConversationStore {
      * until then the note points to request_tools.
      */
     const seoPosts = () => !(current.focused && current.mode === 'site') || current.tools.some((t) => t.name === 'upsert_collection_entry');
+    // The flat tools take no page or node IDs. Keep unrelated IDs out of the choice and put the author's
+    // latest words next to the answer, including on follow-ups, so an earlier edit is not replayed.
+    const direct = () => textOnly() && !!selection?.text;
     /** This request's own message: what a new conversation would still have to send. */
-    const requestMessage = () =>
-      `${userMsg.text}\n\n<editor_context>\n${JSON.stringify(
+    const requestMessage = () => {
+      const context = JSON.stringify(
         {
           // A request handed on from a smaller model (#3866): what stopped it, so this attempt does not repeat it. The
           // app says it; nothing that model wrote is replayed.
@@ -3765,7 +3904,7 @@ export class Orchestrator extends ConversationStore {
                       (authority.kind === 'page' && ctx && authority.pageId !== ctx.pageId
                         ? { id: authority.pageId, title: readState().pages[authority.pageId]?.title }
                         : ctx
-                          ? { id: ctx.pageId, title: ctx.pageTitle }
+                          ? { ...(!direct() ? { id: ctx.pageId } : {}), title: ctx.pageTitle }
                           : null)
                   }),
           // What the author told the startup chat before the project was made (#5341): background, with the first request alone.
@@ -3826,34 +3965,40 @@ export class Orchestrator extends ConversationStore {
           ...(current.tools.some((t) => t.name === 'list_shopify_catalogue')
             ? { shopify: shopifyGuidance((n) => current.tools.some((t) => t.name === n)) }
             : {}),
-          allowedScope: ask
-            ? 'nothing: this is a read-only question'
-            : authority.kind === 'site'
-              ? 'whole site'
-              : authority.kind === 'page'
-                ? `only ${authority.label} (page ${authority.pageId}): its sections and its own settings, unless the user approves more via request_clarification with widenScope`
-                : authority.kind === 'entry'
-                  ? (() => {
-                      const stNow = readState();
-                      const col = Object.hasOwn(stNow.collections ?? {}, authority.collectionId)
-                        ? stNow.collections[authority.collectionId]
-                        : undefined;
-                      const noun = col ? entryNounLower(col) : authority.collectionId === POSTS_COLLECTION_ID ? 'post' : 'entry';
-                      return `only ${authority.label} (${authority.collectionId}/${authority.entryId}): its words and details, filed under categories the collection already has. A new ${noun}, a new category or any page needs the user's approval via request_clarification with widenScope`;
-                    })()
-                  : authority.kind === 'template'
-                    ? `only ${authority.label} (owner ${authority.owner.kind}:${authority.owner.id}): its sections and elements, for every entry it shows. A page, the shared header or footer, a component's design, the collection's fields or its entries need the user's approval via request_clarification with widenScope`
-                    : authority.kind === 'component'
-                      ? `only the ${authority.label} component's own design (owner component:${authority.definitionId}): its nodes and its properties, defaults, parts, variants and slots, unless the user approves more via request_clarification with widenScope`
-                      : authority.part
-                        ? `only the selected part${authority.part.partId ? ` "${authority.part.partId}"` : ''}${authority.part.itemId ? ` of item ${authority.part.itemId}` : ''} of ${authority.label} (owner ${authority.owner.kind}:${authority.owner.id}, node ${authority.nodeId}): the content it shows and its styles, nothing else in the component, unless the user approves more via ${current.tools.some((t) => t.name === 'request_wider_scope') ? 'request_wider_scope' : 'request_clarification with widenScope'}`
-                        : authority.others?.length
-                          ? `only ${authority.label}, the layers selected together (owner ${authority.owner.kind}:${authority.owner.id}, nodes ${selectionRoots(authority).join(', ')}, which a call's scope targetIds may name several of): each of them and what is inside it, never what holds them, unless the user approves more via ${current.tools.some((t) => t.name === 'request_wider_scope') ? 'request_wider_scope' : 'request_clarification with widenScope'}`
-                          : `only ${authority.label} (owner ${authority.owner.kind}:${authority.owner.id}, node ${authority.nodeId}) unless the user approves more via ${current.tools.some((t) => t.name === 'request_wider_scope') ? 'request_wider_scope' : 'request_clarification with widenScope'}`,
+          allowedScope: direct()
+            ? 'Only the selection. Ask with request_wider_scope to change more.'
+            : ask
+              ? 'nothing: this is a read-only question'
+              : authority.kind === 'site'
+                ? 'whole site'
+                : authority.kind === 'page'
+                  ? `only ${authority.label} (page ${authority.pageId}): its sections and its own settings, unless the user approves more via request_clarification with widenScope`
+                  : authority.kind === 'entry'
+                    ? (() => {
+                        const stNow = readState();
+                        const col = Object.hasOwn(stNow.collections ?? {}, authority.collectionId)
+                          ? stNow.collections[authority.collectionId]
+                          : undefined;
+                        const noun = col ? entryNounLower(col) : authority.collectionId === POSTS_COLLECTION_ID ? 'post' : 'entry';
+                        return `only ${authority.label} (${authority.collectionId}/${authority.entryId}): its words and details, filed under categories the collection already has. A new ${noun}, a new category or any page needs the user's approval via request_clarification with widenScope`;
+                      })()
+                    : authority.kind === 'template'
+                      ? `only ${authority.label} (owner ${authority.owner.kind}:${authority.owner.id}): its sections and elements, for every entry it shows. A page, the shared header or footer, a component's design, the collection's fields or its entries need the user's approval via request_clarification with widenScope`
+                      : authority.kind === 'component'
+                        ? `only the ${authority.label} component's own design (owner component:${authority.definitionId}): its nodes and its properties, defaults, parts, variants and slots, unless the user approves more via request_clarification with widenScope`
+                        : authority.part
+                          ? `only the selected part${authority.part.partId ? ` "${authority.part.partId}"` : ''}${authority.part.itemId ? ` of item ${authority.part.itemId}` : ''} of ${authority.label} (owner ${authority.owner.kind}:${authority.owner.id}, node ${authority.nodeId}): the content it shows and its styles, nothing else in the component, unless the user approves more via ${current.tools.some((t) => t.name === 'request_wider_scope') ? 'request_wider_scope' : 'request_clarification with widenScope'}`
+                          : authority.others?.length
+                            ? `only ${authority.label}, the layers selected together (owner ${authority.owner.kind}:${authority.owner.id}, nodes ${selectionRoots(authority).join(', ')}, which a call's scope targetIds may name several of): each of them and what is inside it, never what holds them, unless the user approves more via ${current.tools.some((t) => t.name === 'request_wider_scope') ? 'request_wider_scope' : 'request_clarification with widenScope'}`
+                            : `only ${authority.label} (owner ${authority.owner.kind}:${authority.owner.id}, node ${authority.nodeId}) unless the user approves more via ${current.tools.some((t) => t.name === 'request_wider_scope') ? 'request_wider_scope' : 'request_clarification with widenScope'}`,
           ...(diagnosticsRoom > 0 ? { diagnostics: diagnostics() } : {}),
           // A selection, page or component edit needs that, not the whole site; the rest is one read away if it is widened.
           // As the run started: a narrow one allowed more keeps its compact summary, which its window was fitted to.
-          project: !startedSite ? compactProjectSummary(readState(), readRevision()) : projectSummary(readState(), readRevision()),
+          project: textOnly()
+            ? { revision: readRevision(), site: { name: readState().site.name } }
+            : !startedSite || (current.focused && ((ask && current.progressive) || toolCaps.toolSelection === 'compact'))
+              ? compactProjectSummary(readState(), readRevision(), authority.kind === 'page' ? authority.pageId : ctx?.pageId)
+              : projectSummary(readState(), readRevision(), ctx?.pageId),
           // A page's sections whose installed components the theme has a newer version of (a site run's are in project).
           ...(authority.kind === 'page' && !ask ? withThemeUpdates(readState(), placedOnPage(readState(), authority.pageId)) : {}),
           ...(examples.length ? { workedExamples: examples } : {}),
@@ -3862,7 +4007,9 @@ export class Orchestrator extends ConversationStore {
         // Wherever a placement is summarized: the page, a selection, the shared header and footer.
         slotDetails ? undefined : withoutSlotInfo,
         indent
-      ).replace(/<\/editor_context\b/gi, '\\u003c/editor_context')}\n</editor_context>`;
+      );
+      return editorRequest(userMsg.text, context, direct() || toolCaps.toolSelection === 'compact');
+    };
     const requestItem: Extract<CanonicalItem, { kind: 'user' }> = {
       kind: 'user',
       text: requestMessage(),
@@ -4112,6 +4259,9 @@ export class Orchestrator extends ConversationStore {
       }
     };
     const failures = new Map<string, number>();
+    // Small models sometimes send the successful edit again as their answer, with a fresh call ID each time.
+    // Keep the first change and give them a chance to finish or do other work, without another save or activity.
+    let assignment: { key: string; revision: number; reminded?: number } | undefined;
     /**
      * Each snapshot read a question made (#2858), by snapshotReadKey: the result it was sent, as sent. A read whose result
      * the context budget has since cut short or dropped may run again.
@@ -4683,6 +4833,9 @@ export class Orchestrator extends ConversationStore {
     };
     const host: ToolHost = {
       macros,
+      get basicComponent() {
+        return offeredGroups(current.tools.find((t) => t.name === 'request_tools')).includes('component_details');
+      },
       // Another conversation's exact design (#5178): only one the request or a message sent into the run names, never the
       // one it is in, read at the state its digest compared unless a save moved the branch on and that state has gone.
       ...(!delegation && session.designStateDocs
@@ -4722,6 +4875,7 @@ export class Orchestrator extends ConversationStore {
       // Stays valid for the rest of a turn in which the user widens the scope.
       selection: () => selected,
       definitionTarget: () => startDefinition,
+      inspectionDefinition: () => (ask ? undefined : definitionTarget(authority)?.definitionId),
       selectionLimited: () => authority.kind === 'selection',
       selectionGroup: () => authority.kind === 'selection' && !!authority.others?.length,
       selectionNarrow: () => authority.kind === 'selection' && (!!authority.part || authority.owner.kind === 'component'),
@@ -4771,9 +4925,7 @@ export class Orchestrator extends ConversationStore {
         const before = current;
         const next = runTools();
         // The tools it brings or changes: a group that types a tool the run has names that tool.
-        const tools = [...new Set(groups.flatMap((g) => [g, ...(GROUP_IMPLIES[g] ?? [])]).flatMap((g) => GROUP_TOOLS[g]))].filter((name) =>
-          changesTools(before, next, [name])
-        );
+        const tools = openedTools(before, next, groups);
         // Offered with the tools the step was sent, but bringing none now: a call before it in the same reply changed what
         // the run may do (the author kept it to a page, say). Nothing is opened, and the model is told so.
         if (!tools.length) {
@@ -6034,12 +6186,12 @@ export class Orchestrator extends ConversationStore {
             : v.kind === 'run'
               ? `The model's ${size} filled up while it worked on this request${stepped || restored ? '' : ', before anything changed'}. Try a smaller request, or load the model with a larger context.`
               : `The request is too long for this model's context. If this conversation is long, start a new one. If a new conversation fails too, the model needs a larger context: ${needs} ${help}`;
-      // A model loaded with too small a context is the setup's, fixed where the server and its size are set.
+      // Only the compatible server's window is set in Settings. Builder's loader owns the device allocation.
       await revertAndFinish(
         'failed',
         summary,
         error,
-        v.kind === 'setup' && ad.provider === 'local' ? 'settings' : undefined,
+        v.kind === 'setup' && ad.provider === 'local' && !ad.onDevice ? 'settings' : undefined,
         [],
         'context'
       );
@@ -6200,7 +6352,14 @@ export class Orchestrator extends ConversationStore {
           // The SEO view's note names the post writer once the entries' group brought it.
           const postsNow = !!ctx?.seo && seoPosts() !== seoPostsShown;
           const [nextExamples, nextBlueprints] = [examplesNow(), blueprintsNow()];
-          if (historyNow || postsNow || JSON.stringify([nextExamples, nextBlueprints]) !== JSON.stringify([examples, blueprints])) {
+          const fieldsNow = !!selection?.text && !textOnly() && capabilities.toolSelection === 'compact';
+          if (fieldsNow) selection = selectionNow();
+          if (
+            fieldsNow ||
+            historyNow ||
+            postsNow ||
+            JSON.stringify([nextExamples, nextBlueprints]) !== JSON.stringify([examples, blueprints])
+          ) {
             seoPostsShown = seoPosts();
             historyShown = current.tools.some((t) => t.name === 'step_history');
             [examples, blueprints] = [nextExamples, nextBlueprints];
@@ -6232,8 +6391,8 @@ export class Orchestrator extends ConversationStore {
               estimateRequestTokens(system, tools, items, caps.toolCalling === 'constrained-json', !!caps.sharedSchemas, !teacher)
             );
         }
-        // Parts of attached files are kept until everything else that can go has gone (see below).
-        const fit = (evictAttached = false) =>
+        // Keep parts of long reads until everything else that can go has gone (see below).
+        const fit = (evictParts = false) =>
           applyContextBudget(items, {
             system,
             tools,
@@ -6241,7 +6400,7 @@ export class Orchestrator extends ConversationStore {
             isMutation: (n) => MUTATING_TOOLS.has(n as never) && !NOTE_WRITES.has(n),
             argumentsOf: decodedArguments,
             revision: readRevision(),
-            evictAttached,
+            evictParts,
             // A teacher's (#4919) is fitted as its target's request, which replays none of the teacher's provider data.
             replay: !teacher
           });
@@ -6347,7 +6506,7 @@ export class Orchestrator extends ConversationStore {
           budget = fit();
           while (budget.overflow && foldHistory()) budget = fit();
         }
-        // Last, the older parts of files the user attached, which the model can read again (#1925): only once the
+        // Last, older parts of posts, pages and files the model can read again (#1925): only once the
         // earlier conversation is summarised as far as it goes, so parts that fit beside it are never given up.
         if (budget.overflow && (turns > 1 || caps.contextWindowKnown)) budget = fit(true);
         /**
@@ -6358,7 +6517,6 @@ export class Orchestrator extends ConversationStore {
          * group came from.
          */
         const sentTools = teacher ? teacherTools(tools, current.tools) : tools;
-        const initialMenu = teacher ? (firstMenu ??= offeredGroups(tools.find((t) => t.name === 'request_tools'))) : [];
         const taught = teacher
           ? {
               system: systemSplit(readState(), current, destination, constrainedJson, briefShown, mentioned, false),
@@ -6372,7 +6530,7 @@ export class Orchestrator extends ConversationStore {
                   branchGroups: TOOL_GROUPS.filter((g) => groupPossible(g) && branchOpen(g)),
                   viewGroups: TOOL_GROUPS.filter((g) => groupPossible(g) && viewOpen(g)),
                   requestedGroups: TOOL_GROUPS.filter((g) => groupPossible(g) && requested.has(g)),
-                  initialMenu
+                  ...(firstMenu ??= describeFirstMenu(current, offeredGroups(tools.find((t) => t.name === 'request_tools'))))
                 },
                 sentTools
               )
@@ -6380,6 +6538,30 @@ export class Orchestrator extends ConversationStore {
           : null;
         /** The system message the request went out with, which a provider's refusal of it is about, as it is of `sentTools`. */
         const sentSystem = taught?.system.text ?? system;
+        // A hosted student's window and reply allowance can exceed the teacher's. Also fit the actual
+        // instructions, tool descriptions and provider history the teacher sees. Both use the same items.
+        if (teacher && !budget.overflow) {
+          const actual = ad.adapter.capabilities();
+          const teaching = applyContextBudget(items, {
+            system: sentSystem,
+            tools: sentTools,
+            capabilities: actual,
+            isMutation: (n) => MUTATING_TOOLS.has(n as never) && !NOTE_WRITES.has(n),
+            argumentsOf: decodedArguments,
+            revision: readRevision(),
+            evictParts: true
+          });
+          if (teaching.overflow && actual.contextWindowKnown) {
+            if (changedHere()) await stopAtLimit("the teacher's context limit", 'context limit');
+            else
+              await failForContext(sentSystem, sentTools, 'teacher context limit', {
+                windowTokens: actual.contextWindowTokens,
+                promptTokens: teaching.estimate
+              });
+            return;
+          }
+          budget.maxOutputTokens = Math.min(budget.maxOutputTokens, teaching.maxOutputTokens);
+        }
         // With only a guessed window the first request goes out regardless, as does the first with tools the model asked
         // for: only the server knows its exact count.
         if (budget.overflow && (!firstFit || caps.contextWindowKnown)) {
@@ -6579,8 +6761,8 @@ export class Orchestrator extends ConversationStore {
             this.emitText(run, msg);
             continue outer;
           }
-          // Then an older part of a file the user attached, one per refusal, which the model can read again (#1925).
-          if (tooLong && collapseOldestAttached(items, readRevision())) {
+          // Then an older part of a post, page or file, one per refusal, which the model can read again (#1925).
+          if (tooLong && collapseOldestPart(items, readRevision())) {
             turns--;
             msg.text = finalText;
             this.emitText(run, msg);
@@ -7360,6 +7542,32 @@ export class Orchestrator extends ConversationStore {
             await stopAtLimit(`the limit of ${LIMITS.toolCalls} tool calls`, 'tool limit');
             return;
           }
+          const assignmentKey = assignmentKeyFor(call.name, args);
+          if (
+            assignmentKey &&
+            assignment?.key === assignmentKey &&
+            assignment.revision === readRevision() &&
+            tools.some((t) => t.name === call.name)
+          ) {
+            const same = stamp(
+              {
+                ok: true,
+                content: {
+                  alreadyApplied: true,
+                  note: 'This edit already succeeded. Do only the remaining work or finish now.'
+                }
+              },
+              readRevision()
+            );
+            learnResult(call, same);
+            items.push(resultItem(call, same));
+            if (assignment.reminded !== undefined && assignment.reminded < turns) {
+              await stopAtLimit('the limit for repeated edits', 'repeated edit');
+              return;
+            }
+            assignment.reminded = turns;
+            continue;
+          }
           const activity = addActivity(
             activityLabel(
               { name: call.name, arguments: args },
@@ -7376,35 +7584,41 @@ export class Orchestrator extends ConversationStore {
           const offered = tools.some((t) => t.name === call.name);
           // A component the update tool does not offer this run is refused, even from a model that ignored its choices.
           const outside =
-            offered && call.name === 'update_theme_component'
-              ? outsideOffer(
-                  tools.find((t) => t.name === call.name),
-                  args
-                )
-              : offered && call.name === 'read_project'
-                ? tasksReadOutside(
+            offered && call.name === 'upsert_page_with_sections'
+              ? pageOutside(tools, args)
+              : offered && call.name === 'update_theme_component'
+                ? outsideOffer(
                     tools.find((t) => t.name === call.name),
                     args
                   )
-                : offered && call.name === 'open_in_editor'
-                  ? viewOutside(
+                : offered && call.name === 'read_project'
+                  ? tasksReadOutside(
                       tools.find((t) => t.name === call.name),
                       args
                     )
-                  : // A small site run's apply_operations writes code components alone (#4920): its other changes go
-                    // through the tools that check them.
-                    offered && call.name === 'apply_operations' && current.focused && current.mode === 'site'
-                    ? operationsOutside(
+                  : offered && call.name === 'open_in_editor'
+                    ? viewOutside(
                         tools.find((t) => t.name === call.name),
                         args
                       )
-                    : // The frontier model writes only what the run's offer names (#4923): nothing is sent for anything else.
-                      offered && call.name === 'write_component_code'
-                      ? codeWriterOutside(
+                    : // A small site run's apply_operations writes code components alone (#4920): its other changes go
+                      // through the tools that check them.
+                      offered && call.name === 'apply_operations' && ((current.focused && current.mode === 'site') || current.progressive)
+                      ? operationsOutside(
                           tools.find((t) => t.name === call.name),
-                          args
+                          args,
+                          current.progressive && !contentModeOn(session.state)
+                            ? offeredGroups(tools.find((t) => t.name === 'request_tools'))
+                            : undefined,
+                          current.operationGroups
                         )
-                      : null;
+                      : // The frontier model writes only what the run's offer names (#4923): nothing is sent for anything else.
+                        offered && call.name === 'write_component_code'
+                        ? codeWriterOutside(
+                            tools.find((t) => t.name === call.name),
+                            args
+                          )
+                        : null;
           // Content mode (#2407) refuses a design tool by name, offered earlier or not, so the model can tell the user why.
           const protectedDesign = contentModeToolRefusal(session.state, call.name);
           // A question asking again for a read it already has is answered from it (#2858), and ends once it has been
@@ -7484,6 +7698,7 @@ export class Orchestrator extends ConversationStore {
           if (!outcome.ok && mutatingCall(call) && !NOTE_WRITES.has(call.name)) changeRefused = true;
           // Record a landed edit before honouring Stop, so the stopped result reports the rollback truthfully.
           if (outcome.ok && outcome.mutated) {
+            assignment = assignmentKey ? { key: assignmentKey, revision: readRevision() } : undefined;
             // Whatever comes later in this turn was planned against the revision this just moved.
             mutationTried = true;
             if (call.name === 'step_history') steppedNow = true;
@@ -7674,6 +7889,7 @@ const OFFLINE_UNROUTED =
 const FOLLOW_UP_REFUSED = 'A change this request tried after that step was not made. Ask for it again in a new message.';
 /** The limits a routed lower tier hands the request on at (#3866), and why. */
 const STALLS: Partial<Record<string, EscalationReason>> = {
+  'repeated edit': 'stalled',
   'turn limit': 'stalled',
   'tool limit': 'stalled',
   'time limit': 'stalled',

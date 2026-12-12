@@ -105,7 +105,7 @@ async function setup(
   const offer: RouteOptions = { local: null, hosted: HOSTED, frontier: FRONTIER, ...opts.options };
   const env = { session, offer };
   // The free tier is fine-tuned: the short system message and brief tool descriptions. The frontier model is general.
-  const hosted = new FakeAdapter(lower(env), { prompt: 'minimal', toolSelection: 'intelligent', contextWindowTokens: 65536 });
+  const hosted = new FakeAdapter(lower(env), { prompt: 'minimal', toolSelection: 'progressive', contextWindowTokens: 65536 });
   const top = new FakeAdapter(frontier(env));
   const opened: Array<Recipient | null | undefined> = [];
   /** What the session held when the frontier model was first asked: the rollback must come before it. */

@@ -12,7 +12,7 @@ import type { AiEvent, ChatContext } from '@shared/api';
 import type { AssetRecord } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
-import { applyContextBudget, collapseOldestAttached } from '@agent/budget';
+import { applyContextBudget, collapseOldestPart } from '@agent/budget';
 import { MAX_RESULT_CHARS } from '@agent/result';
 import { wireOrder } from '@agent/tools';
 import { newWebRoom, runFetchWebPage, webPageRoom, type WebPage, type WebPageHost } from '@agent/web-page-tool';
@@ -576,7 +576,7 @@ describe('a page a part at a time', () => {
     expect(budget(16_000)[0]).toMatch(/fetch_web_page https:\/\/acme\.com\/0\. Fetch it again/);
     expect(budget(16_000).slice(2)).toEqual(['kept', 'kept']);
     const refused = items();
-    expect(collapseOldestAttached(refused, 1)).toBe(true);
+    expect(collapseOldestPart(refused, 1)).toBe(true);
     expect(refused.flatMap((i) => (i.kind === 'tool_result' ? [!!JSON.parse(i.content).superseded] : []))).toEqual([
       true,
       false,

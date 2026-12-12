@@ -3,7 +3,7 @@
  * `{ brief_status, action: { tool, args } }`, whose schema a grammar enforces token by token. The adapter maps
  * it onto an ordinary tool call, so scope checks, validation and undo are the same as for any provider.
  */
-import type { ToolDefinition } from './types';
+import type { CanonicalItem, ToolDefinition } from './types';
 import { decodeStrictValue, dropEnumTypes, OPEN_VALUE_KEY, shareDefinitions, toStrictSchema, type JsonSchema } from './strict-schema';
 import { SIGNATURE_LEGEND, signatures } from './signature';
 
@@ -11,6 +11,26 @@ export { signature } from './signature';
 
 /** The action that ends the run's turn loop. It is not a tool: the adapter turns it into a final answer. */
 export const FINISH_ACTION = 'finish';
+/**
+ * The grammar makes every reply look like another tool call. Show the way out right after a successful
+ * selection edit or product answer, when a small model otherwise copies the previous call. Never append it to a failure.
+ */
+export function finishHint(item: CanonicalItem | undefined): string {
+  if (item?.kind === 'tool_result' && !item.isError && item.name === 'read_builder_help')
+    return `\nAnswer from these facts now: {"brief_status":"Answering","action":{"tool":"${FINISH_ACTION}","args":{"message":"<answer>"}}}. Only read another topic if needed.`;
+  return item?.kind === 'tool_result' &&
+    !item.isError &&
+    [
+      'set_selected_text',
+      'set_selected_style',
+      'update_selected_props',
+      'edit_selected_list',
+      'edit_selected_table',
+      'style_selected_element'
+    ].includes(item.name)
+    ? `\nIf done, reply with {"brief_status":"Done","action":{"tool":"${FINISH_ACTION}","args":{"message":"<summary>"}}}. Otherwise do only the remaining work.`
+    : '';
+}
 const STATUS_LIMIT = 160;
 
 function actionBranch(tool: string, args: JsonSchema): JsonSchema {
@@ -51,6 +71,8 @@ export function envelopeSchema(tools: ToolDefinition[], opts: { compact?: boolea
  * signature and its brief: the system prompt above it does not describe the tools again.
  */
 export function envelopeInstructions(tools: ToolDefinition[]): string {
+  if (!tools.length)
+    return `\n\nAnswer now with one JSON object: {"brief_status":"Answering","action":{"tool":"${FINISH_ACTION}","args":{"message":"<answer>"}}}`;
   const { types, tools: sigs } = signatures(tools.map((t) => toStrictSchema(t.parameters)));
   const open = [...types, ...sigs].some((s) => /(?<![\w-])json(?![\w-])|json-object/.test(s));
   const lines = tools.map((t, i) => {

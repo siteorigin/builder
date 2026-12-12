@@ -195,6 +195,33 @@ export function codePartTags(source: string, partId: string): string[] {
     .map((t) => t.text);
 }
 
+/** Simple item labels the template actually passes to its images. Key by opening tag offset,
+ * as soImageReads does, so one list's logo never describes another list's picture. */
+export function itemImageLabels(source: string): Map<number, string> {
+  const labels = new Map<number, string>();
+  if (!source.includes('fallbackAlt')) return labels;
+  for (const tag of markupTags(source, true)) {
+    if (tag.name !== 'SoImage' || tag.closing) continue;
+    const image = /\simage\s*=\s*\{\s*([\w$]+)\.([\w$]+)\s*\}/.exec(tag.text);
+    const fallback = /\sfallbackAlt\s*=\s*\{\s*([\w$]+)\.([\w$]+)\s*\}/.exec(tag.text);
+    if (image && fallback && image[1] === fallback[1]) labels.set(tag.at, fallback[2]);
+  }
+  return labels;
+}
+
+/** Directly marked text on this part. A list field can be edited only with a selected item. */
+export function codePartTextPaths(source: string, partId: string): string[] {
+  const paths = new Set<string>();
+  for (const tag of markupTags(source, true)) {
+    if (!isPartTag(tag, partId)) continue;
+    for (const marker of tag.text.matchAll(/\sdata-so-text\s*=\s*\{\s*so_text\?\.\(\s*(['"])([\w.]+)\1\s*(,\s*[\w$]+\.id\s*)?\)\s*\}/g)) {
+      const path = parseCodeTextPath(marker[2]);
+      if (path && !!path.field === !!marker[3]) paths.add(marker[2]);
+    }
+  }
+  return [...paths];
+}
+
 /**
  * The parts a tag may be one or another of: two named in one expression (`class={featured ? so_o?.featuredQuote :
  * so_o?.quote}`). A component passed several parts' classes, each in its own attribute, is each of them.
@@ -265,9 +292,5 @@ export function codePartsInside(source: string, partId: string, partIds: readonl
  * part's text. Empty when the source marks none.
  */
 export function codePartTextProps(source: string, partId: string): string[] {
-  const out: string[] = [];
-  for (const tag of codePartTags(source, partId))
-    for (const m of tag.matchAll(/data-so-text\s*=\s*\{\s*so_text\?\.\(\s*(['"])([A-Za-z][A-Za-z0-9_]*)\1\s*\)\s*\}/g))
-      if (!out.includes(m[2])) out.push(m[2]);
-  return out;
+  return codePartTextPaths(source, partId).filter((path) => !path.includes('.'));
 }

@@ -993,6 +993,36 @@ describe('the preview check before a changed run finishes (#742)', () => {
     expect(result!.checks).toContainEqual({ status: 'issue', text: 'Found a script error at desktop width on Home (Old error).' });
   });
 
+  it('checks the shared navigation on the existing pages as well as the page it just added', async () => {
+    const inspected: Array<[string, number, number]> = [];
+    const env = await setup(
+      [
+        () => [
+          call('new', 'upsert_page_with_sections', {
+            slug: 'services',
+            title: 'Services',
+            addToHeaderNav: true,
+            sections: [{ componentId: 'intro.page', props: { heading: 'What we do', lead: 'Our services.' } }]
+          })
+        ],
+        () => finish('Added Services and linked it from the header.')
+      ],
+      {
+        inspectLayout: async (pageId, width) => (inspected.push([pageId, width, env.session.revision]), clean(width))
+      }
+    );
+    const before = [...env.session.state.site.pageOrder];
+    const { result } = await env.run('Add a Services page, link it from the header and check phone and desktop.', { scope: 'site' });
+    expect(result?.status).toBe('completed');
+    const after = env.session.state.site.pageOrder;
+    expect(after).toHaveLength(before.length + 1);
+    for (const width of [1280, 390]) {
+      for (const p of before) expect(inspected).toContainEqual([p, width, 0]);
+      for (const p of after) expect(inspected).toContainEqual([p, width, 1]);
+    }
+    expect(result!.checks?.some((c) => c.status === 'unverified')).toBe(false);
+  });
+
   it('checks a change every page shares on the pages the request names, and says the others were not checked', async () => {
     const inspected: Array<[string, number]> = [];
     const env = await setup(

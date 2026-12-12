@@ -25,11 +25,13 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { Session, TEACHER_TARGET } from '../tests/driver/session.ts';
+import { isTeacherTarget, TEACHER_TARGETS, studentModel } from '../src/shared/ai-students.ts';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const { values: opts } = parseArgs({
   options: {
     scripted: { type: 'boolean', default: false },
+    target: { type: 'string', default: TEACHER_TARGET },
     provider: { type: 'string', default: 'openai' },
     model: { type: 'string' },
     timeout: { type: 'string', default: '180' }
@@ -37,6 +39,7 @@ const { values: opts } = parseArgs({
 });
 if (opts.provider !== 'openai' && opts.provider !== 'anthropic') throw new Error('--provider is openai or anthropic.');
 const SCRIPTED = opts.scripted;
+if (!isTeacherTarget(opts.target)) throw new Error(`Choose --target from ${TEACHER_TARGETS.join(', ')}.`);
 const MODEL = opts.model?.trim() || undefined;
 // How long the run may take once the session is ready, as the driver's live limit allows (LIVE_LIMITS: up to 900 s).
 const TIMEOUT_S = Number(opts.timeout);
@@ -60,7 +63,7 @@ mkdirSync(WORK, { recursive: true });
 const step = (s) => console.log(`- ${s}`);
 const session = new Session({
   parentDir: WORK,
-  teacher: { dir: RECORDINGS, labels: { experiment: 'teacher-smoke' } }
+  teacher: { dir: RECORDINGS, target: opts.target, labels: { experiment: 'teacher-smoke' } }
 });
 let n = 0;
 const ok = async (op, args, extra = {}) => {
@@ -164,7 +167,7 @@ assert.ok(conversationId, 'the run names its conversation');
 const header = records[0];
 assert.equal(header.type, 'header', 'the file starts with its header');
 assert.equal(header.conversationId, conversationId);
-assert.equal(header.teacher, TEACHER_TARGET, 'the header names the model teacher mode teaches for');
+assert.equal(header.teacher, opts.target, 'the header names the model teacher mode teaches for');
 assert.equal(header.continued, false);
 assert.equal(header.labels['driver-session'], session.id, 'the header names the session');
 assert.equal(header.labels.experiment, 'teacher-smoke');
@@ -191,10 +194,10 @@ for (const r of requests) {
   assert.ok(typeof r.student?.system === 'string' && r.student.system.trim(), "the request carries the student's system message");
   assert.ok(typeof r.request?.system === 'string' && r.request.system !== r.student.system, 'the teacher was sent its own');
   assert.equal(r.teacher?.v, 3);
-  assert.equal(r.teacher?.target, TEACHER_TARGET);
-  assert.equal(r.teacher?.studentModel, 'siteorigin-qwen4-35b-a4b');
+  assert.equal(r.teacher?.target, opts.target);
+  assert.equal(r.teacher?.studentModel, studentModel(opts.target));
   assert.equal(r.teacher?.toolMode, 'ask');
-  assert.equal(r.teacher?.focused, true);
+  assert.equal(r.teacher?.focused, opts.target !== 'siteorigin');
   assert.match(r.teacher?.toolsDigest ?? '', /^sha256:[0-9a-f]{64}$/);
   assert.ok(Array.isArray(r.student?.tools) && r.student.tools.length, "the request carries the student's tools");
   assert.match(r.student?.toolsDigest ?? '', /^sha256:[0-9a-f]{64}$/);

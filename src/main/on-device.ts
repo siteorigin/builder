@@ -1,0 +1,63 @@
+import { deviceAdapter, type LoadedStudent } from '@agent/on-device';
+import type { AgentModelAdapter } from '@agent/types';
+import { localStudentName, studentModel, type LocalStudent } from '@shared/ai-students';
+import type { BundledModelRuntime } from './bundled-model';
+
+/** One generation of the weights for Welcome, Personalize and automatic editor chats.
+ * Replacing the weights cancels old requests. A previous load's cleanup cannot unload its successor. */
+export class DeviceModels implements BundledModelRuntime {
+  private current?: { target: LocalStudent; lifetime: AbortController; adapter: AgentModelAdapter; images?: AgentModelAdapter };
+  private readonly changes = new Set<() => void>();
+  get target() {
+    return this.current?.target ?? null;
+  }
+  state() {
+    return this.current ? ('ready' as const) : ('unavailable' as const);
+  }
+  model() {
+    return this.current ? localStudentName(this.current.target) : undefined;
+  }
+  windowTokens() {
+    return this.current?.adapter.capabilities().contextWindowTokens;
+  }
+  open() {
+    return this.current ? { adapter: this.current.adapter, model: studentModel(this.current.target) } : null;
+  }
+  /** Descriptions are a separate one-picture task. Assistant and teacher conversations stay text only. */
+  describer() {
+    const loaded = this.current;
+    return loaded?.images ? { target: loaded.target, adapter: loaded.images } : null;
+  }
+  onChange(fn: () => void) {
+    this.changes.add(fn);
+    return () => this.changes.delete(fn);
+  }
+  private changed() {
+    for (const fn of [...this.changes]) fn();
+  }
+
+  attach(model: LoadedStudent): () => void {
+    const lifetime = new AbortController();
+    const adapter = deviceAdapter(model, lifetime.signal);
+    const previous = this.current;
+    const images = model.canDescribeImages === true ? deviceAdapter(model, lifetime.signal, 'description') : undefined;
+    this.current = { target: model.target, lifetime, adapter, images };
+    previous?.lifetime.abort();
+    this.changed();
+    return () => {
+      if (this.current?.lifetime !== lifetime) return;
+      this.current = undefined;
+      lifetime.abort();
+      this.changed();
+    };
+  }
+  forChat(target: LocalStudent, model: string | null) {
+    const opened = this.open();
+    if (!opened || this.target !== target || opened.model !== model)
+      return { error: 'The on-device model is no longer loaded. Try again when it is ready.' };
+    return { ...opened, provider: 'local' as const, onDevice: target };
+  }
+}
+
+/** Builder's loader calls attach once the weights are ready and the returned cleanup on release. */
+export const onDeviceModels = new DeviceModels();

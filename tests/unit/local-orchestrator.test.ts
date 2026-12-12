@@ -153,6 +153,25 @@ const llamaOverflow = (prompt: number, ctx: number) => ({
 });
 
 describe('orchestrator with constrained JSON', () => {
+  it('shows how to finish immediately after a successful selection edit, never after an error', async () => {
+    const { session, run } = await setup();
+    const home = session.state.pages[session.state.site.homePageId];
+    server.script(
+      envelopeReply('update_selected_props', { props: { unknown: 'No' } }),
+      envelopeReply('update_selected_props', { props: { heading: 'Rooms with character' } }),
+      envelopeReply('finish', { message: 'Updated the heading.' })
+    );
+    const { result } = await run('Change the heading.', {
+      owner: { kind: 'page', id: home.id },
+      instancePath: [],
+      nodeId: home.rootIds[0]
+    });
+    expect(result?.status).toBe('completed');
+    const inputs = toolResults().map((m) => m.content);
+    expect(inputs.find((s) => s.startsWith('Error from update_selected_props'))).not.toContain('"tool":"finish"');
+    expect(inputs.at(-1)).toContain('"action":{"tool":"finish","args":{"message":"<summary>"}}');
+  });
+
   it('runs read, edit and finish as one undoable step', async () => {
     const { session, run, header } = await setup();
     const before = headerName(session, header);
@@ -695,8 +714,7 @@ describe('the loaded context window', () => {
     expect(body.tools.map((t: { function: { name: string } }) => t.function.name)).toContain('apply_source_patch');
   });
 
-  // Release gap: with the release's sections, the small native tools' first request of a code run takes about 13,700 tokens (Builder asks for at least 15,360 with a short reply), so it no longer fits a 13,312-token window beside a reply of 1,024 tokens or more, as it did on the 39-section copy, and the run is refused before anything is sent.
-  it.fails('fits a code run and its reply into a 13,312-token window', async () => {
+  it('fits a code run and its reply into a 13,312-token window', async () => {
     // Small enough that the reply must shrink to fit beside a code run's small tools, with room for them to grow
     // (inspect_layout's refs, #743, took it past 12,288).
     const window = 13_312;
@@ -727,8 +745,7 @@ describe('the loaded context window', () => {
     expect(posts[0].body.tools.map((t: { function: { name: string } }) => t.function.name)).toContain('apply_source_patch');
   });
 
-  // Release gap: with the release's sections, the small native tools' first request of a code run, built for a 13,312-token window, takes about 13,700 tokens, over the 12,150 measured on the 39-section copy.
-  it.fails("keeps a code run's first request for a 13,312-token window within 12,150 tokens", async () => {
+  it("keeps a code run's first request for a 13,312-token window within 12,150 tokens", async () => {
     const { posts } = await untrimmedCodeRequest();
     // The request itself stays small: 12,113 tokens measured with the source patch's revision and scope (#740),
     // inspect_layout's refs (#743), and a theme's code patched on a project copy with its properties (#1078).
@@ -1490,7 +1507,20 @@ describe('what a constrained local run sends first (#364)', () => {
     expect(first.response_format.type).toBe('json_schema');
     expect(JSON.stringify(first.response_format.json_schema.schema)).not.toContain('"type":"string","enum"');
     expect(findForbiddenShapes(first.response_format.json_schema.schema)).toEqual([]);
-    const body = site ? (await firstRequest(label, code, ['brand', 'seo'])).body : first;
+    const ask = label.startsWith('ask');
+    if (ask) {
+      for (const name of ['audit_seo', 'inspect_layout', 'validate_project'])
+        expect(JSON.stringify(first.response_format)).not.toContain('"' + name + '"');
+      expect(JSON.stringify(first.response_format)).toContain('"read_builder_help"');
+    }
+    const body = site
+      ? (await firstRequest(label, code, ['brand', 'seo'])).body
+      : ask
+        ? (await firstRequest(label, code, ['seo', 'checks'])).body
+        : first;
+    if (ask) {
+      for (const name of ['inspect_layout', 'validate_project']) expect(JSON.stringify(body.response_format)).toContain('"' + name + '"');
+    }
     // The room is made only where the tool is offered.
     expect(JSON.stringify(body.response_format).includes('"audit_seo"'), label).toBe(audit > 0);
     expect(JSON.stringify(body.response_format).includes('"backgroundImage"'), label).toBe(background > 0);
@@ -1547,15 +1577,7 @@ describe('what a constrained local run sends first (#364)', () => {
     expect('customCode' in context, label).toBe(code || label.startsWith('ask'));
   };
   it.each(Object.entries(BUDGETS))('sends the %s run the tools, grammar and context it needs, in their compact form', sendsWhatItNeeds);
-  // A part of a release section is offered the text its code shows there (#1416), as a managed part is, and no longer
-  // the image tools a style tool listed first brought along: its run is back within budget.
-  const withinBudget = new Set(['section', 'part']);
-  it.each(Object.entries(BUDGETS).filter(([label]) => withinBudget.has(label)))('keeps the %s run within its budget', keepsWithinBudget);
-  // Release gap: the release's sections and their properties make these runs' constrained first request (counted in bytes) larger than the budgets set on the 39-section copy: the site and page runs by about 6.5 KB, the ask runs by about 450.
-  it.fails.each(Object.entries(BUDGETS).filter(([label]) => !withinBudget.has(label)))(
-    'keeps the %s run within its budget',
-    keepsWithinBudget
-  );
+  it.each(Object.entries(BUDGETS))('keeps the %s run within its budget', keepsWithinBudget);
 
   it('makes the same change from a constrained reply as from a native call', async () => {
     const results: unknown[] = [];

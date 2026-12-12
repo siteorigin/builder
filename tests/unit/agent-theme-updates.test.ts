@@ -467,9 +467,9 @@ describe('update_theme_component', () => {
     expect(offeredForHero(s, innerPart(s))).toBeNull();
   });
 
-  // Release gap: wholeSelection (src/agent/theme-update.ts) takes every part of a code component for the whole placement, which selectedPart (src/agent/scope.ts) does not.
-  it.fails('never updates the release hero from a part of it other than its root', () => {
+  it('never updates the release hero from a part of it other than its root', () => {
     const s = beforeActionStyle({ hero: true });
+    expect(offeredForHero(s, 'root')).toEqual([HERO]);
     expect(offeredForHero(s, innerPart(s))).toBeNull();
   });
 

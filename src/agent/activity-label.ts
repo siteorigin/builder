@@ -176,6 +176,7 @@ function sectionName({ state, shownPageId, onlyShownPage = false }: LabelContext
  * back to showing its own name.
  */
 const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
+  read_builder_help: () => 'Checking Builder help',
   read_project: (a) =>
     Array.isArray(a.sections) && a.sections.includes('tasks') ? 'Reading the project to-do list' : 'Reading the project',
   read_page: (a, { state }) => `Reading ${pageTitle(state, a.pageId) ?? 'the page'}`,
@@ -466,6 +467,8 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
     const what = n === 1 ? 'the latest change' : `the latest ${n} changes`;
     return a.direction === 'redo' ? `Redoing ${what.replace('latest', 'latest undone')}` : `Undoing ${what}`;
   },
+  set_selected_style: () => 'Styling the selection',
+  set_selected_text: () => 'Changing the selected text',
   update_selected_props: () => 'Updating the selection',
   edit_selected_list: () => 'Updating the selection',
   edit_selected_table: () => 'Updating the selection',

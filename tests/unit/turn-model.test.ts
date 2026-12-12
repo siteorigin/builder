@@ -11,7 +11,15 @@ import { createStarterState } from '@catalogue/starters';
 import { Orchestrator } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
-import { readRecipient, readTurnModel, replayedHistory, REPLAYED_MESSAGES, turnModelText, turnTierText } from '@shared/turn-model';
+import {
+  readRecipient,
+  readTurnModel,
+  replayedHistory,
+  REPLAYED_MESSAGES,
+  turnByline,
+  turnModelText,
+  turnTierText
+} from '@shared/turn-model';
 
 /** Answers each request with `reply`, after `gate` opens when one is set: a reply held while Settings change. */
 class HeldAdapter implements AgentModelAdapter {
@@ -412,6 +420,40 @@ describe('the model that handled each turn', () => {
 });
 
 describe('readTurnModel', () => {
+  it('keeps the direct runtime distinct from a server offering the same model ID', () => {
+    const model = { provider: 'local', id: 'siteorigin-qwen3.5-2b', label: 'Qwen3.5 2B', onDevice: 'local-2b', tier: 'local' };
+    const saved = readTurnModel(model)!;
+    expect(saved).toEqual(model);
+    expect(turnByline(saved, 'message')).toBe('Qwen3.5 2B on this computer');
+    expect(turnByline(saved, 'details')).toBe('Qwen3.5 2B on the Fine-tuned local tier');
+    for (const changes of [{ id: 'other' }, { onDevice: undefined }, { tier: 'frontier' }, { auto: true }, { localServer: 'invalid' }]) {
+      expect(readTurnModel({ ...model, ...changes })?.onDevice).toBeUndefined();
+    }
+    const remote = readTurnModel({ ...model, localServer: 'http://10.0.0.5:8080/v1' })!;
+    expect(remote.onDevice).toBeUndefined();
+    expect(turnByline(remote, 'message')).toContain('Remote server at 10.0.0.5:8080');
+    expect(readRecipient({ provider: 'local', model: model.id, onDevice: model.onDevice })?.onDevice).toBeUndefined();
+  });
+
+  it('admits only an explicit and consistent device choice from the editor', () => {
+    const pinned = { provider: 'local', model: 'siteorigin-qwen3.5-2b', onDevice: 'local-2b' };
+    const editor = { allowOnDevice: true };
+    expect(readRecipient(pinned, editor)).toEqual(pinned);
+    expect(readRecipient(pinned)).toBeNull();
+    expect(readRecipient(pinned, { allowOnDevice: false })).toBeNull();
+    for (const changes of [
+      { provider: 'openai' },
+      { model: 'other' },
+      { model: null },
+      { localServer: 'http://localhost:9000/v1' },
+      { localServer: null },
+      { auto: true },
+      { routed: true },
+      { onDevice: 'unknown' }
+    ])
+      expect(readRecipient({ ...pinned, ...changes }, editor)).toBeNull();
+  });
+
   it('reads a stored model and refuses anything malformed', () => {
     expect(readTurnModel({ provider: 'anthropic', id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' })).toEqual({
       provider: 'anthropic',
@@ -453,7 +495,7 @@ describe('readTurnModel', () => {
   });
 
   it('reads the tier automatic routing chose, and the one an escalated turn was tried on first (#3866)', () => {
-    const from = { provider: 'siteorigin', id: 'siteorigin-qwen4-35b-a4b', label: 'Qwen 4 35B-A4B', tier: 'hosted', reason: 'validation' };
+    const from = { provider: 'siteorigin', id: 'siteorigin-qwen4-35b-a3b', label: 'Qwen 4 35B-A3B', tier: 'hosted', reason: 'validation' };
     expect(readTurnModel({ provider: 'openai', id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', tier: 'frontier', escalatedFrom: from })).toEqual({
       provider: 'openai',
       id: 'gpt-6.2-sol',
@@ -501,20 +543,20 @@ describe('readTurnModel', () => {
     expect(
       turnTierText({
         tier: 'frontier',
-        escalatedFrom: { provider: 'siteorigin', id: 'm', label: 'Qwen 4 35B-A4B', tier: 'hosted', reason: 'validation' }
+        escalatedFrom: { provider: 'siteorigin', id: 'm', label: 'Qwen 4 35B-A3B', tier: 'hosted', reason: 'validation' }
       })
-    ).toBe('Frontier tier, escalated from Qwen 4 35B-A4B (SiteOrigin AI) on the Free hosted tier after its changes failed their checks');
+    ).toBe('Frontier tier, escalated from Qwen 4 35B-A3B (SiteOrigin AI) on the Free hosted tier after its changes failed their checks');
   });
 
   it('reads a routed recipient, which names no one model to check (#3866)', () => {
-    expect(readRecipient({ provider: 'siteorigin', model: 'siteorigin-qwen4-35b-a4b', routed: true })).toEqual({
+    expect(readRecipient({ provider: 'siteorigin', model: 'siteorigin-qwen4-35b-a3b', routed: true })).toEqual({
       provider: 'siteorigin',
-      model: 'siteorigin-qwen4-35b-a4b',
+      model: 'siteorigin-qwen4-35b-a3b',
       routed: true
     });
-    expect(readRecipient({ provider: 'siteorigin', model: 'siteorigin-qwen4-35b-a4b', routed: 'yes' })).toEqual({
+    expect(readRecipient({ provider: 'siteorigin', model: 'siteorigin-qwen4-35b-a3b', routed: 'yes' })).toEqual({
       provider: 'siteorigin',
-      model: 'siteorigin-qwen4-35b-a4b'
+      model: 'siteorigin-qwen4-35b-a3b'
     });
   });
 

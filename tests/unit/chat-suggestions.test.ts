@@ -553,8 +553,7 @@ describe('what the page holds, counted the way the page shows it', () => {
     expect(texts(starters(state, second)).join('\n')).toMatch(/empty image/);
   });
 
-  // Release gap: chat starters read images from managed trees only (imageTraits), so the release's logo, named by its company, is asked to be described.
-  it.fails("does not ask to describe the release's logo that is named by itself", () => {
+  it("does not ask to describe the release's logo that is named by itself", () => {
     const { state, second } = pageOf();
     state.assets.assets.a_logo = asset('a_logo', 'Fernhill logo');
     logoStrip(
@@ -564,6 +563,28 @@ describe('what the page holds, counted the way the page shows it', () => {
       false
     );
     expect(texts(starters(state, second)).join('\n')).not.toMatch(/Write alt text/);
+  });
+
+  it('checks the actual fallback label on each logo and every place it is displayed', () => {
+    const { state, second } = pageOf();
+    state.assets.assets.a_first = asset('a_first', 'First logo');
+    state.assets.assets.a_second = asset('a_second', 'Second logo');
+    const strip = logoStrip(
+      state,
+      second,
+      {
+        heading: 'Companies',
+        logos: [
+          { id: 'first', name: 'First', logo: { assetId: 'a_first', alt: '' } },
+          { id: 'second', name: ' ', logo: { assetId: 'a_second', alt: '' } }
+        ]
+      },
+      false
+    );
+    expect(starters(state, second)[0].text).toContain('Write alt text for the “Second logo”');
+    const def = state.components[strip.definitionId];
+    def.source = def.source!.replace('fallbackAlt={logo.name}', '');
+    expect(starters(state, second)[0].text).toContain('Write alt text for the “First logo”');
   });
 
   it('survives a document with something unexpected in it, and offers none rather than failing', () => {
@@ -777,11 +798,27 @@ describe('selection starters follow the component the element belongs to', () =>
     expect(ask(state, second, { ...grid.ref, itemPath: ['i_gone'] })[0]).toBe('Make the Card title warmer and more confident');
   });
 
-  // Release gap: chat starters read parts from managed trees only (resolveRef), so a part of a release code component offers the page's starters instead.
-  it.fails("reads a bound text of the release hero's heading", () => {
+  it("reads a bound text of the release hero's heading", () => {
     const { state, second } = lighthouse();
     const hero = part(state, second, 'hero.split', { heading: 'Hello' }, 'heading');
     expect(ask(state, second, hero.ref)[0]).toBe('Make the Heading warmer and more confident');
+    hero.inst.props.heading = '';
+    expect(ask(state, second, hero.ref)[0]).toBe('Write the text for the Heading');
+    hero.inst.props.heading = { $entry: 'title' };
+    expect(ask(state, second, hero.ref).join(' ')).not.toMatch(/text for|warmer/);
+  });
+
+  it('only suggests rewriting a release card title for an editable selected row', () => {
+    const { state, second } = lighthouse();
+    const grid = part(state, second, 'features.grid', { items: [{ title: 'Survey' }, { title: '' }] }, 'cardTitle');
+    const [first, empty] = (grid.inst.props.items as Array<{ id: string }>).map((it) => it.id);
+    const row = (itemId: string) => ask(state, second, { ...grid.ref, itemPath: [itemId] });
+    expect(row(first)[0]).toBe('Make the Card title warmer and more confident');
+    expect(row(empty)[0]).toBe('Write the text for the Card title');
+    expect(ask(state, second, grid.ref).join(' ')).not.toMatch(/text for|warmer/);
+    expect(row('gone').join(' ')).not.toMatch(/text for|warmer/);
+    grid.inst.listSources = { items: { sourceId: 'src' } } as unknown as InstanceNode['listSources'];
+    expect(row(first).join(' ')).not.toMatch(/text for|warmer/);
   });
 
   it('reads a repeated image from its own item: decorative or empty, with and without other images to offer', () => {
@@ -813,8 +850,7 @@ describe('selection starters follow the component the element belongs to', () =>
     ]);
   });
 
-  // Release gap: chat starters read parts from managed trees only (resolveRef), so a part of a release code component offers the page's starters instead.
-  it.fails('reads a repeated image of the release gallery from its own item', () => {
+  it('reads a repeated image of the release gallery from its own item', () => {
     const { state, second } = lighthouse();
     state.assets.assets.a_one = asset('a_one', 'One');
     const gallery = part(

@@ -1,5 +1,6 @@
 import { modelInfo } from '@agent/models';
-import { chooseRoute, type RouteFacts, type RouteOptions } from '@agent/routing';
+import { chooseRoute, type RouteOptions } from '@agent/routing';
+import type { RouteFacts } from '@shared/chat-route';
 import type { AgentModelAdapter } from '@agent/types';
 import type { AiRouting } from '@shared/ai-routing';
 import type { ProviderId } from '@shared/api';
@@ -122,6 +123,13 @@ export async function resolveStartupModel(
     if (!route) return unavailable(options.offline ? NONE_REACHABLE : NO_TIER, 'settings');
     want = route.start.recipient;
     tier = route.start.tier;
+    // Automatic routing can choose the same loaded model as Welcome (when offline).
+    // Keep its generation and abort on removal, without asking a configured server.
+    if (want.onDevice) {
+      const local = openBundled(deps.bundled);
+      if (!local || local.model.id !== want.model) return unavailable(BUNDLED_NOT_READY);
+      return { ...local, model: { ...local.model, tier } };
+    }
   } else {
     want = await deps.defaultRecipient();
     if (!want) return unavailable(NONE_SET_UP, 'settings');

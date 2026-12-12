@@ -408,6 +408,7 @@ const DIRECTION = (title: string) => ({
 });
 
 const CASES = {
+  read_builder_help: { where: 'ask', ok: () => ({ topic: 'blog' }), fail: () => ({ topic: 'invalid' }), code: 'INVALID_ARGUMENT' },
   read_project: { where: 'site', ok: () => ({}), fail: () => ({ sections: ['nope'] }), code: 'INVALID_ARGUMENT' },
   read_page: {
     where: 'site',
@@ -496,6 +497,7 @@ const CASES = {
   },
   write_component_code: {
     where: 'site',
+    groups: ['component_source'],
     routed: { reply: 'Done.\n```svelte\n<p class="note">x</p>\n```' },
     ok: (_s, revision, ids) => ({ task: 'Give the paragraph the class note.', definitionId: ids.note, expectedRevision: revision }),
     // A managed component is no project code component: refused before anything is sent.
@@ -766,6 +768,18 @@ const CASES = {
       registerPackFiles('studio', next.files, next.pack.digest, true);
       registerPackFiles('studio', n.files, n.pack.digest, false);
     }
+  },
+  set_selected_style: {
+    where: 'hero',
+    ok: () => ({ partId: 'heading', property: 'color', value: '#226688' }),
+    fail: () => ({ property: 'color', value: 'neither' }),
+    code: 'INVALID_ARGUMENT'
+  },
+  set_selected_text: {
+    where: 'hero',
+    ok: () => ({ field: 'heading', text: 'Thoughtful spaces' }),
+    fail: () => ({ field: 'headingLevel', text: 'h3' }),
+    code: 'VALIDATION_FAILED'
   },
   update_selected_props: {
     where: 'hero',
@@ -1780,9 +1794,11 @@ describe('one result envelope for every tool (#744)', () => {
     ];
     const caps: Partial<ModelCapabilities> = c.routed
       ? HOSTED_CAPS
-      : c.where === 'design' || c.small
-        ? { contextWindowTokens: 48_000, maxOutputTokens: 4000 }
-        : {};
+      : name === 'set_selected_text' || name === 'set_selected_style' || name === 'read_builder_help'
+        ? { toolSelection: 'compact' }
+        : c.where === 'design' || c.small
+          ? { contextWindowTokens: 48_000, maxOutputTokens: 4000 }
+          : {};
     const frontier = c.routed ? new FakeAdapter([() => finish(c.routed!.reply)]) : undefined;
     const { run, orch } = runner(
       session,
@@ -1883,7 +1899,7 @@ const HOSTED_CAPS: Partial<ModelCapabilities> = {
   maxOutputTokens: SITEORIGIN_AI_MODEL.maxOutput,
   contextWindowKnown: true,
   prompt: 'minimal',
-  toolSelection: 'intelligent'
+  toolSelection: 'progressive'
 };
 const FRONTIER = { provider: 'openai' as const, model: 'gpt-6.2-sol' };
 

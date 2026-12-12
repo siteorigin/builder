@@ -121,7 +121,29 @@ export function dataAttributesArg(
   return r.map;
 }
 
+// Single, base-size assignments for small models. The full responsive and state controls stay in advanced_styles.
+const SIMPLE_STYLES = [
+  'color',
+  'fontSize',
+  'fontWeight',
+  'textAlign',
+  'lineHeight',
+  'letterSpacing',
+  'fontStyle',
+  'background',
+  'paddingBlock',
+  'paddingInline',
+  'gap',
+  'radius',
+  'maxWidth',
+  'opacity'
+] as const;
+const SIMPLE_STYLE_HELP =
+  'Change appearance, such as color or font size. Use a CSS color name or a length including its unit. For other styles or a specific screen size, request advanced_styles.';
+
 export const SELECTION_ARGS = {
+  set_selected_style: z.object({ property: z.enum(SIMPLE_STYLES), value: z.string().min(1), partId: z.string().optional() }).strict(),
+  set_selected_text: z.object({ field: z.string(), text: z.string() }).strict(),
   update_selected_props: z.object({
     props: z.record(z.string(), z.unknown()).optional(),
     variant: z.string().optional(),
@@ -300,6 +322,8 @@ const COMPACT_STYLE_BRIEF =
   ADVANCED_STYLES_NUDGE;
 
 export const SELECTION_DESCRIPTIONS: Record<keyof typeof SELECTION_ARGS, string> = {
+  set_selected_style: SIMPLE_STYLE_HELP,
+  set_selected_text: 'Replace the words in one field. Send the new words only. Keep exact wording when supplied.',
   update_selected_props: 'Change the content of the selected element. Send only the properties that change.',
   edit_selected_list: 'Change one item of a list in the selected element: update, insert, remove or move it.',
   edit_selected_table:
@@ -310,6 +334,8 @@ export const SELECTION_DESCRIPTIONS: Record<keyof typeof SELECTION_ARGS, string>
 
 /** The same rules for a grammar-constrained local model, which reads every byte before it answers. */
 export const SELECTION_BRIEFS: Record<keyof typeof SELECTION_ARGS, string> = {
+  set_selected_style: SIMPLE_STYLE_HELP,
+  set_selected_text: 'Write new copy for a rewrite. Keep exact wording when supplied.',
   update_selected_props: 'Send only the properties that change.',
   edit_selected_list: 'Update, insert, remove or move one item of a list.',
   edit_selected_table:
@@ -462,6 +488,86 @@ function selectedPartReach(r: Resolved, target: SelectionTarget): PartReach | nu
   if (!r.def.tree) return target.partId === 'root' ? null : codePartReach(r.def, target, target.texts, r.node);
   const nodeId = r.def.parts[target.partId].nodeId;
   return r.def.tree.rootIds[0] === nodeId ? null : partReach(r.def, nodeId);
+}
+
+/**
+ * Raw edits worth offering for a part inside a placement. A part with a reachable slot can also have
+ * ordinary nodes inside it. The authority checks the exact field, item, style target and slot at dispatch.
+ */
+export function partOperations(state: ProjectState, target: SelectionTarget): ReadonlySet<EditOperation['type']> | undefined {
+  if (target.nested) return new Set();
+  const r = resolve(state, target);
+  if (!r) return new Set();
+  const reach = selectedPartReach(r, target);
+  if (!reach) return undefined;
+  const oneItem = target.itemId !== undefined && reach.repeated;
+  if (reach.slots.size && !oneItem) return undefined;
+  const types = new Set<EditOperation['type']>(['node.setStyle', 'node.resetStyles', 'node.setHoverPreset']);
+  if (reach.itemFields.size) types.add('instance.setProp');
+  if (!oneItem) {
+    for (const key of reach.props) {
+      const field = r.properties[key];
+      if (!field) continue;
+      types.add('instance.setProp');
+      types.add('instance.resetProp');
+      if (field.type === 'list' && !field.feed) {
+        types.add('instance.listInsert');
+        types.add('instance.listMove');
+        types.add('instance.listRemove');
+      }
+      if (field.type === 'table') types.add('instance.editTable');
+    }
+  }
+  return types;
+}
+
+/**
+ * One plain-text field at a time, with no node, item or page IDs for a small model to copy. Build this from
+ * the same part reach for both the schema and dispatch. A date, a binding and an entry in a feed are never copy.
+ */
+function textFields(r: Resolved, target: SelectionTarget, reach: PartReach | null) {
+  const fields = new Map<string, { prop: string; itemField?: string; value: string }>();
+  const node = r.node;
+  for (const [prop, schema] of Object.entries(r.properties)) {
+    if (schema.type === 'string' && !schema.format) {
+      if (reach && (!reach.props.has(prop) || (target.itemId !== undefined && reach.repeated))) continue;
+      const value =
+        node.kind === 'instance'
+          ? (node.props[prop] ?? schema.default)
+          : node.kind === 'text' && !node.rich && prop === 'text'
+            ? node.text
+            : node.kind === 'link' && prop === 'label'
+              ? node.label
+              : undefined;
+      if (typeof value === 'string') fields.set(prop, { prop, value });
+    }
+    if (
+      schema.type !== 'list' ||
+      schema.feed ||
+      !target.itemId ||
+      !r.def ||
+      node.kind !== 'instance' ||
+      Object.hasOwn(node.listSources ?? {}, prop)
+    )
+      continue;
+    const item = placementItems(r.def, node, prop).find((i) => i.id === target.itemId);
+    if (!item) continue;
+    for (const itemField of reach?.itemFields.get(prop) ?? []) {
+      const field = schema.fields[itemField];
+      if (field?.type !== 'string' || field.format) continue;
+      const value = item[itemField] ?? field.default;
+      if (typeof value === 'string') fields.set(`${prop}.${itemField}`, { prop, itemField, value });
+    }
+  }
+  return fields;
+}
+
+/** The values for the flat edit, without the words of other parts, other list items or hidden settings. */
+export function selectedText(state: ProjectState, target: SelectionTarget): Record<string, string> | undefined {
+  const r = resolve(state, target);
+  if (!r) return;
+  const fields = textFields(r, target, selectedPartReach(r, target));
+  return Object.fromEntries([...fields].map(([key, { value }]) => [key, value]));
 }
 
 const TOKEN_VALUE: JsonSchema = {
@@ -734,7 +840,7 @@ export function selectionTools(
    * `compact`: a small model's style tool, with the core properties and plain values alone until the run opens
    * advanced_styles (#5306), which keeps its window for the request.
    */
-  opts: { widened?: boolean; compact?: boolean } = {}
+  opts: { widened?: boolean; compact?: boolean; simpleText?: boolean; selectionFields?: boolean } = {}
 ): ToolDefinition[] | null {
   if (!target || target.nested || target.owner.kind === 'component') return null;
   const r = resolve(state, target);
@@ -747,13 +853,28 @@ export function selectionTools(
   // A placement property shown in a repeated part shows in every item, not only the selected one.
   const placementWide = (k: string) => !!reach && reach.props.has(k) && !(target.itemId !== undefined && reach.repeated);
   const shown = reach ? Object.fromEntries(Object.entries(r.properties).filter(([k]) => placementWide(k))) : r.properties;
+  const text = opts.simpleText ? textFields(r, target, reach) : null;
+  if (text?.size) {
+    tools.push({
+      name: 'set_selected_text',
+      description: SELECTION_DESCRIPTIONS.set_selected_text,
+      brief: SELECTION_BRIEFS.set_selected_text,
+      parameters: {
+        type: 'object',
+        properties: { field: { type: 'string', enum: [...text.keys()] }, text: { type: 'string' } },
+        required: ['field', 'text'],
+        additionalProperties: false
+      }
+    });
+  }
+  const more = !text?.size || opts.selectionFields;
   const variants = r.def && !reach ? [...new Set(variantOptions(r.def).map((o) => o.id))] : [];
   const byAxis = r.def && !reach ? variantsJsonSchema(r.def, true) : null;
   // The anchor, entrance and form tool are the whole placement's (or element's), so a selected part never offers them.
   const own: Record<string, JsonSchema> = reach ? {} : placementFieldsSchema(placementFields(state, r.def, r.node), r.node);
   // An element's own data-* attributes (#5390), the whole list at once.
   if (!reach && DATA_ATTRIBUTE_KINDS.has(r.node.kind)) own.dataAttributes = DATA_ATTRIBUTES_SCHEMA;
-  if (Object.keys(shown).length || variants.length || Object.keys(own).length)
+  if (more && (Object.keys(shown).some((k) => !text?.has(k)) || variants.length || Object.keys(own).length))
     tools.push({
       name: 'update_selected_props',
       description: SELECTION_DESCRIPTIONS.update_selected_props,
@@ -783,28 +904,39 @@ export function selectionTools(
   const lists = Object.entries(r.properties).filter(
     ([k, s]) => s.type === 'list' && !s.feed && (!reach || placementWide(k) || reach.itemFields.has(k))
   ) as Array<[string, ListSchema]>;
-  if (lists.length) {
-    const fields = listFields(lists);
+  if (more && lists.length) {
+    // A selected part within an item can change only its own fields. Inserting or removing the item changes
+    // the other parts as well. The engine still checks the exact list and item on every call.
+    const updateOnly = !!reach && lists.every(([k]) => !placementWide(k));
+    const fields = listFields(
+      lists.map(([k, list]) => {
+        if (!reach || placementWide(k)) return [k, list];
+        return [k, { ...list, fields: Object.fromEntries(Object.entries(list.fields).filter(([f]) => reach.itemFields.get(k)?.has(f))) }];
+      })
+    );
     tools.push({
       name: 'edit_selected_list',
-      description: SELECTION_DESCRIPTIONS.edit_selected_list,
-      brief: SELECTION_BRIEFS.edit_selected_list,
+      description: updateOnly ? 'Update fields shown in this part of a list item.' : SELECTION_DESCRIPTIONS.edit_selected_list,
+      brief: updateOnly ? 'Update this part of a list item.' : SELECTION_BRIEFS.edit_selected_list,
       parameters: {
         type: 'object',
         properties: {
           prop: { type: 'string', enum: lists.map(([k]) => k) },
-          action: { type: 'string', enum: ['update', 'insert', 'remove', 'move'] },
-          itemId: { type: 'string', description: 'The item to change. Not needed for insert.' },
-          index: { type: 'integer', minimum: 0, description: 'Position for insert or move.' },
-          fields: { type: 'object', properties: fields, additionalProperties: false, description: 'Field values for update or insert.' }
+          action: { type: 'string', enum: updateOnly ? ['update'] : ['update', 'insert', 'remove', 'move'] },
+          itemId:
+            updateOnly && target.itemId
+              ? { type: 'string', enum: [target.itemId] }
+              : { type: 'string', description: 'The item to change.' },
+          ...(!updateOnly ? { index: { type: 'integer', minimum: 0, description: 'Position for insert or move.' } } : {}),
+          fields: { type: 'object', properties: fields, additionalProperties: false }
         },
-        required: ['prop', 'action'],
+        required: updateOnly ? ['prop', 'action', 'fields', ...(target.itemId ? [] : ['itemId'])] : ['prop', 'action'],
         additionalProperties: false
       }
     });
   }
-  const tables = Object.entries(r.properties).filter(([, s]) => s.type === 'table');
-  if (tables.length && r.node.kind === 'instance')
+  const tables = Object.entries(shown).filter(([, s]) => s.type === 'table');
+  if (more && tables.length && r.node.kind === 'instance')
     tools.push({
       name: 'edit_selected_table',
       description: SELECTION_DESCRIPTIONS.edit_selected_table,
@@ -842,6 +974,36 @@ export function selectionTools(
         (p) => !reach || p === target.partId || reach.nodes.has(r.def!.parts[p].nodeId) || reach.parts?.has(p)
       )
     : [];
+  const wider: ToolDefinition = {
+    name: 'request_wider_scope',
+    description: SELECTION_DESCRIPTIONS.request_wider_scope,
+    brief: SELECTION_BRIEFS.request_wider_scope,
+    parameters: {
+      type: 'object',
+      properties: { question: { type: 'string', maxLength: 300 } },
+      required: ['question'],
+      additionalProperties: false
+    }
+  };
+  if (opts.compact && text?.size) {
+    // One selected part needs no ID. On a whole placement a user can still ask for one part by name.
+    tools.push({
+      name: 'set_selected_style',
+      description: SIMPLE_STYLE_HELP,
+      brief: SIMPLE_STYLE_HELP,
+      parameters: {
+        type: 'object',
+        properties: {
+          ...(!reach && parts.length ? { partId: { type: 'string', enum: parts } } : {}),
+          property: { type: 'string', enum: [...SIMPLE_STYLES] },
+          value: { type: 'string', minLength: 1 }
+        },
+        required: ['property', 'value'],
+        additionalProperties: false
+      }
+    });
+    return [...tools, wider];
+  }
   // Parts shown once per list item, which can be styled for one item alone.
   const perItem = r.def ? parts.filter((p) => repeatedPartList(r.def!, p)) : [];
   // With one item selected, its part is styled for that item alone unless the user widens the request.
@@ -942,7 +1104,7 @@ export function selectionTools(
         },
         styles: {
           type: 'array',
-          minItems: 0,
+          minItems: perItem.length || presets.length ? 0 : 1,
           maxItems: 12,
           items: {
             type: 'object',
@@ -959,17 +1121,7 @@ export function selectionTools(
       additionalProperties: false
     }
   });
-  tools.push({
-    name: 'request_wider_scope',
-    description: SELECTION_DESCRIPTIONS.request_wider_scope,
-    brief: SELECTION_BRIEFS.request_wider_scope,
-    parameters: {
-      type: 'object',
-      properties: { question: { type: 'string', maxLength: 300 } },
-      required: ['question'],
-      additionalProperties: false
-    }
-  });
+  tools.push(wider);
   return tools;
 }
 
@@ -1008,6 +1160,49 @@ export async function runSelectionTool(
   if (!target || !r) return noSelection();
   const { owner, nodeId } = target;
   const note = 'Nothing was applied.';
+
+  if (name === 'set_selected_style') {
+    const { property, value, partId } = args as z.infer<typeof SELECTION_ARGS.set_selected_style>;
+    if (partId && selectedPartReach(r, target) && partId !== target.partId)
+      return fieldError([{ field: 'partId', message: 'omit partId to style the selected part' }], note);
+    return runSelectionTool(
+      'style_selected_element',
+      {
+        partId,
+        scope: 'base',
+        styles: [{ property, value: property === 'opacity' && Number.isFinite(Number(value)) ? Number(value) : value }]
+      },
+      host,
+      callId
+    );
+  }
+
+  if (name === 'set_selected_text') {
+    const { field, text } = args as z.infer<typeof SELECTION_ARGS.set_selected_text>;
+    const fields = textFields(r, target, selectedPartReach(r, target));
+    const match = fields.get(field);
+    if (!match)
+      return fieldError(
+        [{ field: 'field', message: `choose a text field on this selection: ${[...fields.keys()].join(', ') || 'none'}` }],
+        note
+      );
+    if (match.value === text)
+      return {
+        ok: true,
+        content: {
+          changed: false,
+          note: 'This field already has those words. If asked for a rewrite, send different text. Otherwise say no change was needed.'
+        }
+      };
+    return match.itemField
+      ? runSelectionTool(
+          'edit_selected_list',
+          { prop: match.prop, action: 'update', itemId: target.itemId, fields: { [match.itemField]: text } },
+          host,
+          callId
+        )
+      : runSelectionTool('update_selected_props', { props: { [match.prop]: text } }, host, callId);
+  }
 
   if (name === 'update_selected_props') {
     const a = args as z.infer<(typeof SELECTION_ARGS)['update_selected_props']>;
@@ -1067,6 +1262,7 @@ export async function runSelectionTool(
     // One choice per axis, so tone and layout sent together each keep the other.
     for (const [axis, variant] of Object.entries(chosen ?? {})) ops.push({ type: 'instance.setVariant', owner, nodeId, variant, axis });
     ops.push(...own);
+    if (!ops.length) return toolError('INVALID_ARGUMENT', 'Send the property to change inside props, or a variant or placement setting.');
     return applySelected(ops, host, 'Edit selection', callId);
   }
 

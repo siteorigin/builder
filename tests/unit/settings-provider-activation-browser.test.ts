@@ -30,7 +30,7 @@ const free = (serviceCheck?: ProviderStatus['serviceCheck']): ProviderStatus => 
   configured: true,
   source: null,
   storage: 'local-file',
-  models: [{ id: 'siteorigin-qwen4-35b-a4b', label: 'Qwen 4 35B-A4B' }],
+  models: [{ id: 'siteorigin-qwen4-35b-a3b', label: 'Qwen 4 35B-A3B' }],
   disclosure: 'SiteOrigin receives your messages.',
   ...(serviceCheck ? { serviceCheck } : {})
 });
@@ -55,7 +55,7 @@ const ENTRY = [
   'window.mount = (providers, provider, viewed, { enabled = true, baseURL = "http://127.0.0.1:9/v1", toolMode = "native", localModels, holdFirst = false } = {}) => {',
   '  window.bridge.held = holdFirst;',
   '  if (localModels) window.bridge.answers["ai.localModels"] = () => localModels;',
-  "  const settings = { appearance: 'system', developerMode: false, externalEditor: { kind: 'system' }, gitSnapshots: false, liveRelayUrl: null, shortcuts: { askAi: 'Mod+J' }, ai: { provider, models: { siteorigin: 'siteorigin-qwen4-35b-a4b', openai: 'gpt-a', anthropic: 'claude-a', local: '' }, local: { baseURL, allowRemote: false, toolMode, contextWindow: null, modelsByServer: {} }, sendOnEnter: true, setupAcknowledged: false, ...(enabled ? {} : { enabled: false }) } };",
+  "  const settings = { appearance: 'system', developerMode: false, externalEditor: { kind: 'system' }, gitSnapshots: false, liveRelayUrl: null, shortcuts: { askAi: 'Mod+J' }, ai: { provider, models: { siteorigin: 'siteorigin-qwen4-35b-a3b', openai: 'gpt-a', anthropic: 'claude-a', local: '' }, local: { baseURL, allowRemote: false, toolMode, contextWindow: null, modelsByServer: {} }, sendOnEnter: true, setupAcknowledged: false, ...(enabled ? {} : { enabled: false }) } };",
   '  window.bridge.settings = settings;',
   '  window.bridge.providers = providers;',
   "  flushSync(() => useStore.setState({ settings, providers, modal: { kind: 'settings', tab: 'ai', ...(viewed ? { provider: viewed } : {}) } }));",
@@ -72,7 +72,11 @@ const BRIDGE = `
   const answers = (b.answers = {
     'app.setSettings': (patch) => {
       const ai = b.settings.ai;
-      b.settings = { ...b.settings, ai: { ...ai, ...(patch.ai ?? {}), models: { ...ai.models, ...(patch.ai?.models ?? {}) }, local: ai.local } };
+      const models = { ...ai.models, ...patch.ai?.models };
+      const local = { ...ai.local, ...patch.ai?.local };
+      const saved = local.modelsByServer[local.baseURL];
+      if (saved !== undefined) models.local = saved;
+      b.settings = { ...b.settings, ai: { ...ai, ...patch.ai, models, local } };
       return b.settings;
     },
     'app.getSettings': () => b.settings,
@@ -418,6 +422,30 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     await page.locator('#settings-default-model-select').selectOption(JSON.stringify(['anthropic', 'claude-a']));
     await expect.poll(provider).toBe('anthropic');
     await expect.poll(defaultChoice).toBe('Claude A');
+  });
+
+  it('waits for a changed default model before testing the local connection', async () => {
+    await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'local', 'local');
+    await reachable();
+    // Main has saved the choice but Settings has not yet heard back. Testing the previous setup now would
+    // lose the answer as soon as the selected model appears.
+    await page.evaluate(`
+      const write = bridge.answers['app.setSettings'];
+      bridge.answers['app.setSettings'] = (patch) => {
+        const saved = write(patch);
+        return new Promise((resolve) => { bridge.saved = () => resolve(saved); });
+      };`);
+    const test = page.locator('.settings-status').getByRole('button', { name: 'Test connection' });
+    await page.locator('#settings-default-model-select').selectOption({ label: 'first-model' });
+    await page.waitForFunction('!!bridge.saved');
+    await test.dispatchEvent('click');
+    expect(await asked('ai.testProvider')).toBe(0);
+    expect(await test.isDisabled()).toBe(true);
+    await page.evaluate('bridge.saved()');
+    await expect.poll(defaultChoice).toBe('first-model');
+    await test.click();
+    await page.locator('#settings-connection').filter({ hasText: 'first-model answered a test chat request.' }).waitFor();
+    expect(await asked('ai.testProvider')).toBe(1);
   });
 
   it('makes a local server the default only once its saved setup passes a connection test', async () => {

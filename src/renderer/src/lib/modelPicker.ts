@@ -60,12 +60,14 @@ export function modelPickerRows(
     Partial<Pick<AppSettings['ai'], 'frontier'>> & { local?: Pick<AppSettings['ai']['local'], 'baseURL'> },
   listing: LocalListing,
   /** The chat routes automatically (#3866): Automatic is ticked, and no one model. */
-  routed = false
+  routed = false,
+  /** Distinguish Builder's weights from a separate model server in the same menu. */
+  device?: 'available' | 'selected'
 ): ModelPickerRow[] {
   const rows: ModelPickerRow[] = [];
   // Automatic first, while the free tier that routing always has is offered (#3866).
   if (providers.some((p) => p.id === 'siteorigin'))
-    rows.push({ kind: 'routing', label: 'Automatic', description: routingDescription(providers, ai), checked: routed });
+    rows.push({ kind: 'routing', label: 'Automatic', description: routingDescription(providers, ai, !!device), checked: routed });
   // A list from a server other than the saved one (the address changed since it was asked) is not offered: a model
   // chosen from it would be kept for that other server, and the next message would not go to it.
   const savedServer = ai.local ? localServerKey(ai.local.baseURL) : null;
@@ -77,9 +79,14 @@ export function modelPickerRows(
     const status = providers.find((p) => p.id === id);
     if (!status) continue;
     // A local provider whose server is on another machine is named as that server, not as a local model.
-    const label = id === 'local' && remoteServerHost(savedServer) ? providerLabel(id, savedServer) : status.label || providerLabel(id);
+    const label =
+      id === 'local' && remoteServerHost(savedServer)
+        ? providerLabel(id, savedServer)
+        : id === 'local' && device
+          ? 'Local model server'
+          : status.label || providerLabel(id);
     rows.push({ kind: 'heading', provider: id, label });
-    const active = !routed && ai.provider === id;
+    const active = !routed && device !== 'selected' && ai.provider === id;
     if (id !== 'local') {
       if (!status.configured) {
         // A key file that can't be read blocks adding one: its setup says how to fix it, as Settings' row does.
@@ -181,13 +188,17 @@ export function modelPickerRows(
  */
 export function routingDescription(
   providers: readonly ProviderStatus[],
-  ai: Pick<AppSettings['ai'], 'models'> & Partial<Pick<AppSettings['ai'], 'frontier'>>
+  ai: Pick<AppSettings['ai'], 'models'> & Partial<Pick<AppSettings['ai'], 'frontier'>>,
+  device = false
 ): string {
   const frontier = ai.frontier ? providers.find((p) => p.id === ai.frontier) : undefined;
+  if (device && !frontier?.configured) return 'Uses a local or hosted model for each request';
   if (!frontier?.configured) return 'Free models for every request. Choose a frontier model in Settings for bigger work';
   const id = ai.models[frontier.id]?.trim();
   const label = frontier.models.find((m) => m.id === id)?.label ?? id ?? frontier.label;
-  return `Free models for routine edits, ${label} for bigger or failing ones`;
+  return device
+    ? `Local or hosted for routine edits, ${label} for bigger or failing ones`
+    : `Free models for routine edits, ${label} for bigger or failing ones`;
 }
 
 /**

@@ -1,19 +1,23 @@
 /**
- * The free SiteOrigin AI tier (#3865): a fine-tuned Qwen 4 35B-A4B that SiteOrigin hosts, used without an API key. The
+ * The free SiteOrigin AI tier (#3865): a fine-tuned Qwen 4 35B-A3B that SiteOrigin hosts, used without an API key. The
  * wire contract the service and this app share is written down in docs/hosted-ai.md; this module holds the parts both
  * the editor window and the main process read.
  */
+
+import { STUDENT_MODELS } from './ai-students';
 
 /** The service's production origin. Development and tests point the main process elsewhere (`SITEORIGIN_HOSTED_AI_URL`). */
 export const SITEORIGIN_AI_ORIGIN = 'https://ai.siteorigin.com';
 
 /** The one model the tier serves, with the limits the service is held to. */
 export const SITEORIGIN_AI_MODEL = {
-  id: 'siteorigin-qwen4-35b-a4b',
-  label: 'Qwen 4 35B-A4B',
+  id: STUDENT_MODELS.siteorigin,
+  label: 'Qwen 4 35B-A3B',
   note: 'Free, fine-tuned for SiteOrigin Builder',
-  contextWindow: 65_536,
-  maxOutput: 4_096,
+  // Native context and the final-response allowance recommended by Qwen. This service returns only
+  // text and function calls. See https://huggingface.co/Qwen/Qwen4-35B-A3B and docs/hosted-ai.md.
+  contextWindow: 1_048_576,
+  maxOutput: 131_072,
   /** Fine-tuned for Builder: the short system message and the compact page tool (PromptProfile, #3862, #5494). */
   prompt: 'minimal'
 } as const;
