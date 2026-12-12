@@ -16,7 +16,8 @@
  * to compare.
  *
  * A suite of many small cases (html5lib's) is checked lighter, by `checkCase`: each is read, planned and applied in
- * memory, with checks 1 to 3, so a thousand of them take seconds rather than a project session each.
+ * memory, with checks 1 to 3, so a thousand of them take seconds rather than a project session each. The fuzzer's
+ * mutants are checked the same way, by `checkRead` and `checkFile`.
  */
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -228,22 +229,33 @@ export async function importAndCheck(
 /** The project a case is planned against: made once, as nothing a case does changes it. */
 let caseState: ProjectState | undefined;
 
+/** The project every in-memory check plans against, made from a starter once. */
+export const caseProject = (): ProjectState => (caseState ??= createStarterState('business', 'Corpus', false));
+
 /**
- * Read one small case (`text`, as a file of kind `reader` would hold it), plan it and apply it in memory, with checks 1
- * to 3. Says why the reader refused it, if it did.
+ * Read a source with `read`, plan it and apply it in memory, with checks 1 to 3: the read ends with a source or a
+ * refusal of its own, both within the time limit, and the import adds no diagnostic that blocks saving. Says why the
+ * reader refused it, if it did. `read` is given the pages and posts of the project it is planned against.
  */
-export async function checkCase(reader: 'web-page', text: string, label: string): Promise<{ refused: string } | { ok: true }> {
-  const state = (caseState ??= createStarterState('business', 'Corpus', false));
+export async function checkRead(
+  read: (state: ProjectState) => Promise<ParsedSource>,
+  label: string
+): Promise<{ refused: string } | { ok: true }> {
+  const state = caseProject();
   const started = performance.now();
+  const elapsed = () => expect(performance.now() - started, `reading and planning ${label}`).toBeLessThan(READ_LIMIT_MS);
   let source: ParsedSource;
   try {
-    source = await readWebPage(text, PAGE_URL, readerPages(state));
+    source = await read(state);
   } catch (e) {
-    if (isRefusal(e)) return { refused: e.message };
-    throw new Error(`${label} crashed the ${reader} reader: ${String(e)}`, { cause: e });
+    if (isRefusal(e)) {
+      elapsed();
+      return { refused: e.message };
+    }
+    throw new Error(`${label} crashed its reader: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`, { cause: e });
   }
   const plan = planPostImport(state, source, today);
-  expect(performance.now() - started, `reading and planning ${label}`).toBeLessThan(READ_LIMIT_MS);
+  elapsed();
   if (plan.problems.length) return { refused: plan.problems.join(' ') };
   const ops = planOperations(plan, new Map(), [], { site: state.site }).map((op) => {
     const v = validateOperation(op);
@@ -255,3 +267,13 @@ export async function checkCase(reader: 'web-page', text: string, label: string)
   expect(blocking, `diagnostics importing ${label} added`).toEqual([]);
   return { ok: true };
 }
+
+/** Read `file` with the corpus reader `reader`, in memory, with checks 1 to 3 (checkRead). */
+export const checkFile = (reader: CorpusReader, file: string, label: string) => checkRead((state) => read(reader, file, state), label);
+
+/**
+ * Read one small case (`text`, as a file of kind `reader` would hold it), plan it and apply it in memory, with checks 1
+ * to 3. Says why the reader refused it, if it did.
+ */
+export const checkCase = (reader: 'web-page', text: string, label: string): Promise<{ refused: string } | { ok: true }> =>
+  checkRead((state) => readWebPage(text, PAGE_URL, readerPages(state)), `${label} (${reader})`);

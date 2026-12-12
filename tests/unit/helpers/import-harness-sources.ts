@@ -4,7 +4,7 @@
  * harness (import-harness.ts):
  *
  * 1. the read ends with records, or a refusal saying why: never one of JavaScript's own errors, nor a sync that fails
- *    without a reason;
+ *    without a reason. A record the engine can't write as an entry stops a sync, as the app's sync is stopped, saying why;
  * 2. reading and planning finish within a time limit;
  * 3. applying the plan adds no diagnostic that blocks saving;
  * 4. the same feed again changes nothing: a second sync plans nothing. A file of records is only known again by a
@@ -17,6 +17,7 @@ import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
+import { EngineError } from '@engine/tree';
 import { blocksSaving, introducedDiagnostics, validateState } from '@pipeline/validate';
 import { planRecordImport, type RecordMapping, type RecordTarget } from '@pipeline/record-import';
 import { MAX_RECORD_FILE_BYTES, readRecordTable, type RecordFormat } from '@shared/record-table';
@@ -158,7 +159,14 @@ export async function feedChecker() {
     })) as EditOperation[];
     const ids = new Map(keys.map((key, i) => [key, `a_feed${i}`]));
     const withPictures = applyOperations(project, checked(assets, label)).state;
-    const after = applyOperations(withPictures, checked(syncOperations(plan, withPictures, ids), label), grant).state;
+    let after: ProjectState;
+    try {
+      after = applyOperations(withPictures, checked(syncOperations(plan, withPictures, ids), label), grant).state;
+    } catch (e) {
+      // A record the engine can't write as an entry (its text too long, say) stops the sync, which says why (sync.ts).
+      if (e instanceof EngineError) return { refused: `not synced: ${e.message.replace(/^Operation \d+ \([\w.]+\): /, '')}` };
+      throw e;
+    }
     noBlocking(withPictures, after, `syncing ${label}`);
     // Check 4: syncing the same feed again plans nothing.
     const again = planSourceSync(after, after.sources!.feed, r.records, SYNCED_AT);

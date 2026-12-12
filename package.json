@@ -97,6 +97,7 @@
     "electron-builder": "26.18.0",
     "electron-vite": "6.0.0",
     "esbuild": "0.28.2",
+    "fast-check": "4.11.0",
     "graphql": "17.1.0",
     "js-yaml": "5.5.1",
     "knip": "6.53.0",

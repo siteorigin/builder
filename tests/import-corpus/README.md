@@ -18,6 +18,14 @@ A suite of many small cases (`cases` in the manifest) is checked lighter: each c
 
 The records and feed checks are in `tests/unit/helpers/import-harness-sources.ts`. The test also checks that every csv-spectrum file reads as the suite's own JSON says it does.
 
+## Fuzzing
+
+`tests/unit/import-fuzz-slow.test.ts` imports every seed of the corpus again, changed by the seeded mutator in `tests/unit/helpers/import-mutator.ts`: cut short, bytes flipped or spliced in, re-encoded as Latin-1 or UTF-16, a stray BOM, nesting broken, a post or row repeated with its ID, a field oversized, elements nested thousands deep. Each whole file gets six mutants and each case of a suite one. It also builds a website's ZIP file, a WordPress export in a ZIP file, a Duplicator backup and DupArchive, an All-in-One WP Migration backup and a database dump, and imports a dozen mutants of each through `identifyImport` and the reader it picks (`tests/unit/helpers/import-harness-files.ts`), the ZIP files rebuilt with a damaged central directory, hostile or colliding names, links, high-ratio members or sizes that lie.
+
+A mutant passes checks 1 to 3, and check 6 for a file given to Import whole: a refusal is fine when it says why. The run's seed is fixed (`IMPORT_FUZZ_SEED`, 5558), and each mutant's comes from it and the mutant's ID, so every run makes the same mutants. A failure names the mutant, its seed and mutation, keeps its input under `.tmp/import-fuzz/<seed>/`, and prints the command that runs it alone (`IMPORT_FUZZ_ONLY=<id>`).
+
+The pure readers have property tests in the unit suite, run by fast-check at a fixed seed and a low count of runs (`tests/unit/import-properties-*.test.ts`): WordPress's XML, database dumps, frontmatter, a page's bytes, `srcset`, CSV and JSON records, a CSV source's sheet, a Webflow paste, Portable Text and Notion's blocks. `IMPORT_PROPERTY_RUNS=5000` runs many more cases of each, and `IMPORT_PROPERTY_SEED` replays another seed.
+
 ## Suites and their licenses
 
 This repository is Apache-2.0. A published suite whose license allows it is copied in with its license file (`"use": "copy"`). A suite with no license, or under the GPL, is never committed (`"use": "download"`): the test downloads each of its files from GitHub at the pinned commit, checks it against its `sha256`, and keeps it in `.tmp/import-corpus/`, so only the first run needs the network.
