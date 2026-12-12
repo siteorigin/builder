@@ -201,6 +201,17 @@
           "1 post (“Old post”) in the trash or never started."
         ]
       }
+    },
+    {
+      "path": "tests/import-corpus/reference/posts",
+      "reader": "markdown-folder",
+      "expect": {
+        "posts": 15,
+        "pages": 0,
+        "pictures": 7,
+        "missingPictures": 3,
+        "skipped": []
+      }
     }
   ],
   "cases": [
