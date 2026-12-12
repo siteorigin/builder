@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { checkRecordImport, planRecordImport, recordCheckFailures } from '@pipeline/record-import';
@@ -22,6 +22,7 @@ import {
   plantedLeaks,
   today
 } from './helpers/import-harness';
+import { readWhole } from './helpers/import-harness-files';
 import { checkWebflowCsv, webflowCsvFields } from './helpers/import-harness-sources';
 import { checkWebflowPaste } from './helpers/import-harness-paste';
 import { WEBFLOW_TOO_LARGE } from '@engine/webflow-paste';
@@ -138,6 +139,20 @@ describe('the import harness’s check 1', () => {
     checkPlan(state, plan);
     expect(plan.problems).toEqual([expect.stringMatching(/^The posts can’t be imported: /)]);
     expect(() => checkedPlan(plan, 'menu')).toThrow(/menu crashed Import’s check of its plan: TypeError/);
+  });
+
+  it('fails a file given to Import whole when the harness has no scratch folder, rather than taking it as refused', async () => {
+    const nowhere = join(tmpdir(), 'so-harness-no-such-folder', 'nested');
+    vi.stubEnv('TMPDIR', nowhere);
+    vi.stubEnv('TMP', nowhere);
+    vi.stubEnv('TEMP', nowhere);
+    try {
+      await expect(checkRead((state) => readWhole(EXPORT, state), 'no scratch')).rejects.toThrow(
+        /no scratch crashed its reader: .*No scratch folder to read/
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('fails a plan that crashes the planner, as it did before the check', async () => {
@@ -335,16 +350,21 @@ describe('the import harness’s check 7', () => {
       ]);
       expect(plantedLeaks(['never-there'], state, dir)).toEqual([]);
       expect(plantedLeaks([], state, dir)).toEqual([]);
+      // A value JSON escapes is found as JSON writes it.
+      const quoted = { ...state, site: { ...state.site, name: 'say "sk-quoted"' } };
+      expect(plantedLeaks(['"sk-quoted"'], quoted, dir)).toEqual(['the project: "sk-quoted"']);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it('fails an import that brings a planted value into the project', { timeout: 60_000 }, async () => {
+  it('fails an import that brings a planted value into the project, read as a file given to Import', { timeout: 60_000 }, async () => {
     // The fixture's post title stands in for a secret its reader lets through.
-    await expect(importAndCheck('wxr', EXPORT, {}, ['Spring menu'])).rejects.toThrow(
+    await expect(importAndCheck('file', EXPORT, {}, ['Spring menu'])).rejects.toThrow(
       /planted secrets in the project .*export\.xml was imported into/
     );
-    await expect(importAndCheck('wxr', EXPORT, {}, ['leak-check@example.com'])).resolves.toMatchObject({ summary: { posts: 3, pages: 1 } });
+    await expect(importAndCheck('file', EXPORT, {}, ['leak-check@example.com'])).resolves.toMatchObject({
+      summary: { posts: 3, pages: 1 }
+    });
   });
 });

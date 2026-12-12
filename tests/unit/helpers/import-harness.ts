@@ -176,13 +176,14 @@ async function readAndPlan(
 
 /**
  * Check 7: where each of the `planted` values reached a project, in its `state` or in a file in its folder `dir`, as
- * `<where>: <value>`. None for a project they never reached.
+ * `<where>: <value>`. None for a project they never reached. A value is looked for as it is and as JSON writes it.
  */
 export function plantedLeaks(planted: readonly string[], state: ProjectState, dir: string): string[] {
   if (!planted.length) return [];
   const leaks: string[] = [];
+  const forms = planted.map((v) => [v, JSON.stringify(v).slice(1, -1)] as const);
   const reached = (where: string, text: string) => {
-    for (const v of planted) if (text.includes(v)) leaks.push(`${where}: ${v}`);
+    for (const [v, json] of forms) if (text.includes(v) || text.includes(json)) leaks.push(`${where}: ${v}`);
   };
   reached('the project', JSON.stringify(state));
   for (const written of readdirSync(dir, { recursive: true, encoding: 'utf8' }).sort())

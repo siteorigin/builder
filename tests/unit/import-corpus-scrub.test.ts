@@ -19,7 +19,7 @@ const SHAPES: Record<string, RegExp> = {
   'a password hash': /\$(?:wp\$)?2[aby]\$\d\d\$[./A-Za-z0-9]{53}|\$[PH]\$[./A-Za-z0-9]{31}|\$argon2(?:id|i|d)\$[^\s'"]+/g,
   // A wp-config line's value alone, so a planted salt in a seed's wp-config is the planted value it is.
   'a wp-config salt':
-    /planted-[a-z-]+-hillside-seed|(?<=define\(\s*['"](?:AUTH|SECURE_AUTH|LOGGED_IN|NONCE)_(?:KEY|SALT)['"]\s*,\s*['"])(?!put your unique phrase here)[^'"]+/g,
+    /planted-[a-z-]+-hillside-seed|(?<=define\s*\(\s*['"](?:AUTH|SECURE_AUTH|LOGGED_IN|NONCE)_(?:KEY|SALT)['"]\s*,\s*['"])(?!put your unique phrase here['"])[^'"]+/g,
   'a key':
     /sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_\w{22,}|xox[abprs]-[A-Za-z0-9-]{10,}|-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----|AIza[0-9A-Za-z_-]{35}/g
 };
@@ -47,7 +47,8 @@ function secretsIn(file: string, text: string, planted: CorpusPlanted): string[]
 }
 
 describe('the import corpus', () => {
-  const { planted } = corpusManifest();
+  const manifest = corpusManifest();
+  const { planted } = manifest;
   const files = corpusFiles();
 
   it('commits no secret but the ones planted in the WordPress seed, and only there', () => {
@@ -55,14 +56,20 @@ describe('the import corpus', () => {
     expect(found).toEqual([]);
   });
 
-  it('keeps the planted markers in the WordPress seed', () => {
-    const seeds = files.filter((f) => f.startsWith(planted.in) && !f.endsWith('.md'));
+  it('keeps the planted values in the WordPress seeds the corpus imports, for check 7 to look for', () => {
+    for (const marker of ['leak-check@example.com', 'sk-leakcheck-123']) expect(planted.values).toContain(marker);
+    const seeds = manifest.files
+      .filter((f) => !f.suite && f.path.startsWith(planted.in))
+      .map((f) => ({ path: f.path, text: readFileSync(join(ROOT, f.path)).toString('latin1') }));
     expect(seeds.length).toBeGreaterThan(0);
-    for (const marker of ['leak-check@example.com', 'sk-leakcheck-123']) {
-      expect(planted.values).toContain(marker);
-      const holding = seeds.filter((f) => readFileSync(join(ROOT, f)).toString('latin1').includes(marker));
-      expect(holding, `seeds holding ${marker}`).not.toEqual([]);
-    }
+    for (const { path, text } of seeds)
+      expect(
+        planted.values.filter((v) => text.includes(v)),
+        `planted values in ${path}`
+      ).not.toEqual([]);
+    // Every value is in one of them, but the wp-config salts: none of them holds a wp-config.
+    const unheld = planted.values.filter((v) => !/^planted-[a-z-]+-hillside-seed$/.test(v) && !seeds.some((s) => s.text.includes(v)));
+    expect(unheld, 'planted values no seed the corpus imports holds').toEqual([]);
   });
 });
 
@@ -71,15 +78,20 @@ describe('the corpus scrub', () => {
     in: 'tests/import-corpus/wordpress/',
     values: ['planted-auth-key-hillside-seed', 'leak-check@example.com', 'planted-without-a-shape']
   };
-  const config = `define( 'AUTH_KEY', 'planted-auth-key-hillside-seed' );\ndefine('NONCE_SALT', 'q!Zr7#a real salt');\n`;
+  const config = [
+    "define( 'AUTH_KEY', 'planted-auth-key-hillside-seed' );",
+    "define('NONCE_SALT', 'q!Zr7#a real salt');",
+    'define ("LOGGED_IN_KEY", "spaced-out salt");',
+    "define('SECURE_AUTH_KEY', 'put your unique phrase here');",
+    "define('AUTH_SALT', 'put your unique phrase here, then a real one');"
+  ].join('\n');
 
   it('takes a planted salt in a seed’s wp-config as the planted value, and finds any other salt there', () => {
     expect(secretsIn('tests/import-corpus/wordpress/wp-config.php', config, planted)).toEqual([
-      'tests/import-corpus/wordpress/wp-config.php: a wp-config salt, q!Zr7#a real…'
+      'tests/import-corpus/wordpress/wp-config.php: a wp-config salt, q!Zr7#a real…',
+      'tests/import-corpus/wordpress/wp-config.php: a wp-config salt, spaced-out s…',
+      'tests/import-corpus/wordpress/wp-config.php: a wp-config salt, put your uni…'
     ]);
-    expect(secretsIn('tests/import-corpus/wordpress/wp-config.php', "define('AUTH_KEY', 'put your unique phrase here');", planted)).toEqual(
-      []
-    );
   });
 
   it('finds a planted value anywhere outside the seed, whatever its shape, once each', () => {

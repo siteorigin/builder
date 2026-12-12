@@ -106,7 +106,13 @@ export async function readWhole(path: string, state: ProjectState): Promise<Pars
   const kind = await identifyImport(path);
   if (kind.kind === 'other') throw new Error(`Import refused ${path}: ${kind.looks}`);
   if (kind.kind === 'records') throw new Error(`Import reads ${path} as records, not posts.`);
-  const scratch = mkdtempSync(join(tmpdir(), 'so-import-whole-'));
+  let scratch: string;
+  try {
+    scratch = mkdtempSync(join(tmpdir(), 'so-import-whole-'));
+  } catch (e) {
+    // The harness's own folder, never the reader's refusal: a full disk mustn't pass as one (check 1).
+    throw new HarnessFailure(`No scratch folder to read ${path} with: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
+  }
   try {
     return await readKind(path, kind, state, scratch);
   } finally {
