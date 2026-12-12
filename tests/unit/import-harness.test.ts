@@ -24,7 +24,7 @@ import {
   today
 } from './helpers/import-harness';
 import { readWhole } from './helpers/import-harness-files';
-import { readSavedPage, savedAddresses, savedFile } from './helpers/import-harness-address';
+import { readSavedPage, savedAddresses, savedFile, savedSite } from './helpers/import-harness-address';
 import { checkWebflowCsv, webflowCsvFields } from './helpers/import-harness-sources';
 import { checkWebflowPaste } from './helpers/import-harness-paste';
 import { WEBFLOW_TOO_LARGE } from '@engine/webflow-paste';
@@ -397,8 +397,9 @@ describe('pages read by their address (#5608)', () => {
 
   /** The page at `address` in the site saved in `folder`, read as Import reads it, and planned as its review plans it. */
   async function planned(folder: string, address: string) {
-    const source = await readSavedPage(folder, address, readerPages(caseProject()));
-    return { page: JSON.stringify(source.pages), plan: planPostImport(caseProject(), source, today) };
+    const asked: string[] = [];
+    const source = await readSavedPage(folder, address, readerPages(caseProject()), asked);
+    return { page: JSON.stringify(source.pages), plan: planPostImport(caseProject(), source, today), asked: asked.sort() };
   }
 
   it('names each saved file by the address it came from', () => {
@@ -413,6 +414,49 @@ describe('pages read by their address (#5608)', () => {
     });
     expect(() => savedAddresses('index.html')).toThrow(/<host>\/<path>/);
     expect(savedFile(SITE, ABOUT)).toMatch(/harbour-bakery\.example\.com[\\/]about[\\/]index\.html$/);
+    // A fragment is never asked for.
+    expect(savedFile(SITE, `${ABOUT}#team`)).toBe(savedFile(SITE, ABOUT));
+  });
+
+  it('answers the addresses its addresses.json names: a page with no extension, a redirect, a type its name doesn’t say', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'so-harness-address-'));
+    try {
+      mkdirSync(join(dir, 'studio.framer.app', 'about'), { recursive: true });
+      mkdirSync(join(dir, 'framerusercontent.com', 'images'), { recursive: true });
+      const jpeg = readFileSync(join(SITE, 'media.harbourcdn.example.com', 'images', 'loaves.jpg'));
+      writeFileSync(
+        join(dir, 'studio.framer.app', 'about.html'),
+        '<!doctype html><html><head><title>About</title></head><body><h1>About the studio</h1><p>We draw houses by lakes.</p>' +
+          '<img src="https://framerusercontent.com/images/a.png?width=1600&src=/x/y" alt="A house"></body></html>'
+      );
+      // Beside the extensionless page, a file in the folder of its name.
+      writeFileSync(join(dir, 'studio.framer.app', 'about', 'team.html'), '<h1>Team</h1>');
+      writeFileSync(join(dir, 'framerusercontent.com', 'images', 'a-1600.png'), jpeg);
+      writeFileSync(
+        join(dir, 'addresses.json'),
+        JSON.stringify({
+          'https://studio.framer.app/about': { file: 'studio.framer.app/about.html' },
+          'https://studio.framer.app/about/': { redirect: '/about' },
+          // A query with a slash in it, and a CDN sending a JPEG at a .png address.
+          'https://framerusercontent.com/images/a.png?width=1600&src=/x/y': {
+            file: 'framerusercontent.com/images/a-1600.png',
+            type: 'image/jpeg'
+          }
+        })
+      );
+      const site = savedSite(dir);
+      expect(site.get('https://studio.framer.app/about/team.html')).toMatchObject({ type: 'text/html; charset=utf-8' });
+      // A file a named address answers is no address of its own.
+      expect(site.has('https://studio.framer.app/about.html')).toBe(false);
+      for (const address of ['https://studio.framer.app/about', 'https://studio.framer.app/about/']) {
+        const read = await planned(dir, address);
+        expect(read.page).toContain('We draw houses by lakes.');
+        expect(read.plan.media).toHaveLength(1);
+        expect(read.plan.missing).toEqual([]);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it(
@@ -436,6 +480,13 @@ describe('pages read by their address (#5608)', () => {
     { timeout: 30_000 },
     async () => {
       const shown = await planned(SITE, HOME);
+      // Every address asked for is the site's own or its pictures' second host, each answered by the local server.
+      expect(shown.asked).toEqual([
+        'https://harbour-bakery.example.com/',
+        'https://harbour-bakery.example.com/css/site.css',
+        'https://media.harbourcdn.example.com/images/loaves.jpg',
+        'https://media.harbourcdn.example.com/images/old-sign.jpg'
+      ]);
       expect(shown.page).toContain('baked before dawn');
       expect(shown.page).not.toContain('on your phone');
       expect(shown.plan.media.map((m) => basename(m.path ?? ''))).toEqual(['loaves.jpg']);
@@ -458,6 +509,7 @@ describe('pages read by their address (#5608)', () => {
         expect(unstyled.page).toContain('on your phone');
         expect(unstyled.plan.media.map((m) => basename(m.path ?? '')).sort()).toEqual(['loaves.jpg', 'phone-banner.png']);
         expect(unstyled.plan.missing).toHaveLength(1);
+        expect(unstyled.asked).toContain('https://media.harbourcdn.example.com/images/phone-banner.png');
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }

@@ -227,7 +227,7 @@ export async function importAndCheck(
   reader: CorpusReader,
   file: string,
   /**
-   * A known bug that breaks check 4 for this file: importing it again adds its posts or pages again (#5559). The
+   * A known bug that breaks check 4 for this file: importing it again adds its posts or pages again (#5559 was one, #5617 is one). The
    * harness then checks that it still does, so the fix is noticed, and runs the other checks as usual.
    */
   known: { reimportDuplicates?: number } = {},
