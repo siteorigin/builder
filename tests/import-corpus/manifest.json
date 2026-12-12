@@ -212,6 +212,17 @@
         "missingPictures": 3,
         "skipped": []
       }
+    },
+    {
+      "path": "tests/import-corpus/squarespace/Squarespace-Wordpress-Export-12-12-2026.xml",
+      "reader": "wxr",
+      "expect": {
+        "posts": 19,
+        "pages": 5,
+        "pictures": 0,
+        "missingPictures": 12,
+        "skipped": []
+      }
     }
   ],
   "cases": [
