@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   exportHostedTeacher,
+  fewestGroups,
   formatExportReport,
   type ExportResult,
   type HostedExample,
@@ -13,7 +14,7 @@ import {
 } from '@agent/learning-export';
 import { wireMessages, wireTools } from '@agent/siteorigin';
 import { TEACHER_RECORD_VERSION, teacherTools, toolsDigest } from '@agent/teacher';
-import { GROUP_TOOLS, requestToolsTool, type ToolGroup } from '@agent/tool-groups';
+import { GROUP_TOOLS, requestToolsTool, TOOL_GROUPS, type ToolGroup } from '@agent/tool-groups';
 import { minimalTool } from '@agent/tools';
 import type { CanonicalItem, ToolDefinition } from '@agent/types';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
@@ -1511,6 +1512,28 @@ describe('router examples and trajectories (#5500)', () => {
     });
   });
 
+  it('finds the fewest groups exactly over a small menu, and a sufficient cover, not claimed fewest, over a wide one', () => {
+    const wide = [...TOOL_GROUPS];
+    // Small: one need met by either of two groups, another by one of them: that one alone.
+    expect(fewestGroups([[['seo'], ['brand']], [['brand']]], wide)).toEqual({ groups: ['brand'], exact: true });
+    // An import opens the editor views, so one group meets both.
+    expect(fewestGroups([[['editor_views']], [['import_posts']]], wide)).toEqual({ groups: ['import_posts'], exact: true });
+    // A need only two groups together meet.
+    expect(fewestGroups([[['shop', 'section_blocks']]], wide)).toEqual({ groups: ['shop', 'section_blocks'], exact: true });
+    // Every group but four on the menu, each needed by a call, and one call needing two together: no search of every
+    // set, and a cover that meets every need.
+    const many = wide.filter((g) => !['restore_version', 'capture_review_edition', 'import_posts', 'remove_source'].includes(g));
+    const needs: ToolGroup[][][] = [
+      ...many.filter((g) => g !== 'shop' && g !== 'section_blocks').map((g) => [[g]]),
+      [['shop', 'section_blocks']]
+    ];
+    const started = Date.now();
+    const cover = fewestGroups(needs, many);
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(cover.exact).toBe(false);
+    expect(cover.groups).toEqual(many);
+  });
+
   it('reads no group the app does not know as one, whatever its name', () => {
     const rec = new Recording('c_proto');
     const r = rec.run('run_proto', 'Open the editor.');
@@ -1555,6 +1578,11 @@ describe('router examples and trajectories (#5500)', () => {
     retry.turn({ step: 1, items: [user('Say hi.')], error: { code: 'rate_limit', message: 'Slow down.' } });
     retry.turn({ step: 1, attempt: 1, items: [user('Say hi.')], reply: { text: 'Hi.' } });
     retry.end();
+    // A step asked again from its first attempt (its request was too long), after a provider error.
+    const again = rec.run('run_again', 'Say again.');
+    again.turn({ step: 1, items: [user('Say again.')], error: { code: 'rate_limit', message: 'Slow down.' } });
+    again.turn({ step: 1, items: [user('Say again.')], reply: { text: 'Again.' } });
+    again.end();
     // A request with no response at all, though the step was then answered: not a provider error.
     const lost = rec.run('run_lost', 'Say bye.');
     lost.turn({ step: 1, items: [user('Say bye.')] });
@@ -1591,12 +1619,12 @@ describe('router examples and trajectories (#5500)', () => {
 
     const r = exportHostedTeacher([{ file: 'parity.jsonl', jsonl: rec.jsonl }]);
     const runIds = [...new Set(rec.lines.map((l) => JSON.parse(l).runId).filter(Boolean))] as string[];
-    const clean = ['run_groups', 'run_redone', 'run_retry'];
+    const clean = ['run_groups', 'run_redone', 'run_retry', 'run_again'];
     expect(r.trajectories.map((t) => t.meta.runId)).toEqual(clean);
     expect(r.routerExamples.map((e) => e.meta.runId)).toEqual(clean);
     expect(r.report.trajectorySkippedBy).toEqual({ unclean_run: runIds.length - clean.length });
     expect(r.report.routerSkippedBy).toEqual(r.report.trajectorySkippedBy);
-    expect(r.report.totals).toMatchObject({ routerExamples: 3, trajectories: 3 });
+    expect(r.report.totals).toMatchObject({ routerExamples: 4, trajectories: 4 });
     // Every other run left out for what the per-step checks found in it, and its kept steps still exported one by one.
     for (const id of runIds.filter((id) => !clean.includes(id))) expect(findings(r, id).length, id).toBeGreaterThan(0);
     expect(findings(r, 'run_retry').map((f) => f.code)).toEqual(['model_error']);

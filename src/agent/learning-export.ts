@@ -216,7 +216,8 @@ export interface RouterExample {
     groupsNeeded: string[];
     /**
      * False when some call only ever had its tool with more than one group open that brings it: the recording shows
-     * those groups together were enough, not which of them was, so fewer may have done.
+     * those groups together were enough, not which of them was, so fewer may have done. False too when so many groups
+     * could help that a quicker cover was taken than the search for the fewest (fewestGroups).
      */
     groupsNeededMinimal: boolean;
     /** The groups the run's request_tools calls opened, whether it used them or not. Sorted. */
@@ -938,6 +939,10 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
         unmet.line,
         `${unmet.name} came from neither the run's first tools nor groups its first menu offered, so no pre-turn choice provides it.`
       );
+    const cover = fewestGroups(
+      needs.map((n) => n.ways),
+      menu
+    );
 
     return {
       input: {
@@ -951,11 +956,8 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
       },
       labels: {
         toolsUsed: [...used].sort(),
-        groupsNeeded: fewestGroups(
-          needs.map((n) => n.ways),
-          menu
-        ),
-        groupsNeededMinimal: needs.every((n) => n.ways.some((w) => w.length === 1 && meets([w], menu))),
+        groupsNeeded: cover.groups,
+        groupsNeededMinimal: cover.exact && needs.every((n) => n.ways.some((w) => w.length === 1 && meets([w], menu))),
         groupsOpened: [...opened].sort()
       },
       meta: {
@@ -1328,18 +1330,46 @@ const meets = (ways: readonly ToolGroup[][], chosen: readonly ToolGroup[]) => {
   return ways.some((w) => w.every((g) => open.has(g)));
 };
 
+/** Past this many groups that could help, the search for the fewest would try too many sets: a greedy cover instead. */
+const EXACT_GROUPS = 16;
+
 /**
  * The fewest groups, in `order`, that meet every need: the first such set by size, then by `order`, so a tie goes to
- * the groups the menu offers first. Every need must be one `order` meets.
+ * the groups the menu offers first. Every need must be one `order` meets. With more than EXACT_GROUPS groups that could
+ * help, a cover that is enough but may not be the fewest (`exact` false): each step the group meeting the most needs
+ * left, then any group no longer needed dropped.
  */
-function fewestGroups(needs: readonly ToolGroup[][][], order: readonly ToolGroup[]): ToolGroup[] {
+export function fewestGroups(needs: readonly ToolGroup[][][], order: readonly ToolGroup[]): { groups: ToolGroup[]; exact: boolean } {
   // A group that opens none of a way's groups never helps.
   const pool = order.filter((g) => {
     const open = opens([g]);
     return needs.some((ways) => ways.some((w) => w.some((x) => open.has(x))));
   });
+  const all = (chosen: readonly ToolGroup[]) => needs.every((ways) => meets(ways, chosen));
+  if (pool.length > EXACT_GROUPS) {
+    const chosen: ToolGroup[] = [];
+    while (!all(chosen)) {
+      const left = needs.filter((ways) => !meets(ways, chosen));
+      const gain = (g: ToolGroup) => left.filter((ways) => meets(ways, [...chosen, g])).length;
+      const best = pool
+        .filter((g) => !chosen.includes(g))
+        .reduce<ToolGroup | null>((b, g) => (b === null || gain(g) > gain(b) ? g : b), null);
+      // No one group meets a need alone (its ways each take several): a group that opens one still missing from the
+      // first way `order` meets.
+      const way = left[0].find((w) => meets([w], order))!;
+      const missing = way.find((x) => !opens(chosen).has(x));
+      const next =
+        best !== null && gain(best) > 0 ? best : pool.find((g) => !chosen.includes(g) && missing !== undefined && opens([g]).has(missing));
+      if (!next) break;
+      chosen.push(next);
+    }
+    // Then each group no longer needed dropped, one at a time, so two that each cover for the other do not both go.
+    let groups = chosen;
+    for (const g of [...chosen].reverse()) if (all(groups.filter((h) => h !== g))) groups = groups.filter((h) => h !== g);
+    return { groups: order.filter((g) => groups.includes(g)), exact: false };
+  }
   const choose = (start: number, k: number, chosen: ToolGroup[]): ToolGroup[] | null => {
-    if (!k) return needs.every((ways) => meets(ways, chosen)) ? chosen : null;
+    if (!k) return all(chosen) ? chosen : null;
     for (let i = start; i <= pool.length - k; i++) {
       const found = choose(i + 1, k - 1, [...chosen, pool[i]]);
       if (found) return found;
@@ -1348,7 +1378,7 @@ function fewestGroups(needs: readonly ToolGroup[][][], order: readonly ToolGroup
   };
   for (let k = 0; k <= pool.length; k++) {
     const found = choose(0, k, []);
-    if (found) return found;
+    if (found) return { groups: found, exact: true };
   }
-  return pool;
+  return { groups: pool, exact: true };
 }
