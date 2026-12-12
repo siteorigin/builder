@@ -658,6 +658,11 @@ optional, and an index with none of them verifies as before:
   naming a theme in the index and a kit one of its releases offers (listed, archived, or one that doesn't run in this
   app). SiteOrigin reorders it by publishing a new index, with no new release of any theme. A picker matches it against
   the designs it shows and passes over the rest.
+- **Rating**: the theme's `rating`, a number from 0 to 10, higher first (#5566): editorial priority from builder-themes'
+  `catalogue/ratings.json`, the one place the values are kept, never a review score and never shown. Any finite decimal
+  in that range, kept at full precision, so 8.91 and 8.92 stay apart; it is canonical JSON like the rest of the
+  payload, so `8.90` or `-0` is refused, as is a value out of range or not a number. Like `featured`, it changes with
+  a new index and no new release.
 - **Content counts**: a release's `offers.counts`, `{ components, pageLayouts, patterns }`, all three or none: its
   components (shell parts aside, as Settings → Themes counts an installed theme's), page layouts and patterns, within
   the caps the release manifest sets (400, 400 and 800). Absent means unknown; a zero is a count.
@@ -673,12 +678,17 @@ optional, and an index with none of them verifies as before:
   fetcher refuses it when it is asked for.
 
 The editor's catalogue view carries them as the index gives them (`ThemeCatalogueView`, below): each theme's
-`firstPublishedAt` and `kitDebuts`, each release's `offers` as listed, and the view's `featured`, which is empty when
+`firstPublishedAt`, `kitDebuts` and `rating`, each release's `offers` as listed, and the view's `featured`, which is empty when
 the index has none or may not be used now; it can name designs the view doesn't offer, which a picker passes over.
 Pickers reach it through `useProjectThemes`, whose `view` is the catalogue as it was read. The Themes view sorts by it
-(#5149, `src/renderer/src/lib/design-order.ts`): Featured (the featured designs, then the index's order, installed or
-not), Newest (a kit's `kitDebuts` date; when the theme dates none of its kits, its `firstPublishedAt`; undated designs last) and Name, with
-Newest offered only while some design has a date. A design is marked New when it appeared within the last 14 days (or up to a day ahead of the clock), or
+(#5149, `src/renderer/src/lib/design-order.ts`): Featured (the featured designs, then the rated themes, the highest
+first, then the index's order, installed or not), Newest (a kit's `kitDebuts` date; when the theme dates none of its kits, its `firstPublishedAt`; undated designs last) and Name, with
+Newest offered only while some design has a date. Featured is the order every surface that offers designs shares
+(`src/catalogue/design-priority.ts`): New project, Welcome (which shows the featured designs first, then a range of
+kinds of site from as many themes as fit) and the startup finder's `search_designs`, whose installed themes take the
+catalogue's rating by their ID. A search ranks by how well each design matches first, and only among designs that
+match as well as each other by rating, then the index's order; a theme with no rating follows the rated ones in the
+index's order and stays on offer. Name and Newest leave ratings out. A design is marked New when it appeared within the last 14 days (or up to a day ahead of the clock), or
 when it wasn't among the catalogue's designs the Themes view showed the last time it was open (kept on this computer,
 `design-seen.ts`); before the view has first shown any, only the recent rule applies, so a fresh install doesn't mark
 the whole catalogue New. Welcome's Themes entry says when there are New designs the view hasn't shown yet. Counts and
