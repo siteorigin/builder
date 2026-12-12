@@ -8,3 +8,9 @@ layout: base.njk
 {%- endif %}
 <h1>{{ title }}</h1>
 {{ content | safe }}
+{%- if children.length %}
+<nav class="subpages" aria-label="In this section">
+  <h2>In this section</h2>
+  <ul>{% for c in children %}<li><a href="{{ c.url }}">{{ c.title }}</a></li>{% endfor %}</ul>
+</nav>
+{%- endif %}

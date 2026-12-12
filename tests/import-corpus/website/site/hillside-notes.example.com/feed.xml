@@ -6,11 +6,17 @@
   <link href="https://hillside-notes.example.com/"/>
   <updated>2026-10-05T00:00:00.000Z</updated>
   <id>https://hillside-notes.example.com/</id>
+  <author>
+    <name>Hillside Notes</name>
+  </author>
   <entry>
     <title>The polytunnel is up</title>
     <link href="https://hillside-notes.example.com/notes/polytunnel/"/>
     <updated>2026-10-05T00:00:00.000Z</updated>
     <id>https://hillside-notes.example.com/notes/polytunnel/</id>
+    <author>
+      <name>Kenji Watanabe</name>
+    </author>
     <content type="html">&lt;p&gt;This post names a picture that isn&#39;t there, so every import should say it&#39;s missing:&lt;/p&gt;
 &lt;p&gt;&lt;img src=&quot;/notes/pictures/polytunnel.jpg&quot; alt=&quot;The new polytunnel&quot;&gt;&lt;/p&gt;
 </content>
@@ -20,6 +26,9 @@
     <link href="https://hillside-notes.example.com/notes/ete-en-fete-2026/"/>
     <updated>2026-07-14T00:00:00.000Z</updated>
     <id>https://hillside-notes.example.com/notes/ete-en-fete-2026/</id>
+    <author>
+      <name>Ana Ruiz</name>
+    </author>
     <content type="html">&lt;p&gt;A slug with spaces, accents and capitals: each platform makes its own address from it.&lt;/p&gt;
 </content>
   </entry>
@@ -28,6 +37,9 @@
     <link href="https://hillside-notes.example.com/notes/garden-notes-arabic/"/>
     <updated>2026-06-02T00:00:00.000Z</updated>
     <id>https://hillside-notes.example.com/notes/garden-notes-arabic/</id>
+    <author>
+      <name>Ana Ruiz</name>
+    </author>
     <content type="html">&lt;p&gt;زرعنا الطماطم والخيار في الأحواض الستة هذا الربيع. شكراً لكل المتطوعين الذين ساعدوا يوم السبت.&lt;/p&gt;
 &lt;p&gt;תודה לכל המתנדבים שעזרו בשבת.&lt;/p&gt;
 &lt;p&gt;The beds are numbered 1 to 6: الحوض 3 هو الأكبر، and bed 6 gets the most sun.&lt;/p&gt;
@@ -38,6 +50,9 @@
     <link href="https://hillside-notes.example.com/notes/planting-day-video/"/>
     <updated>2026-05-20T00:00:00.000Z</updated>
     <id>https://hillside-notes.example.com/notes/planting-day-video/</id>
+    <author>
+      <name>Kenji Watanabe</name>
+    </author>
     <content type="html">&lt;p&gt;Kenji filmed the whole of planting day. Here is the short version:&lt;/p&gt;
 &lt;div class=&quot;embed&quot;&gt;&lt;iframe src=&quot;https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ&quot; title=&quot;YouTube video player&quot; width=&quot;560&quot; height=&quot;315&quot; frameborder=&quot;0&quot; allow=&quot;accelerometer; encrypted-media; picture-in-picture&quot; allowfullscreen&gt;&lt;/iframe&gt;&lt;/div&gt;
 &lt;p&gt;And the time-lapse of the beds filling up:&lt;/p&gt;
@@ -51,6 +66,9 @@
     <link href="https://hillside-notes.example.com/notes/spring-planting/"/>
     <updated>2026-04-12T00:00:00.000Z</updated>
     <id>https://hillside-notes.example.com/notes/spring-planting/</id>
+    <author>
+      <name>Ana Ruiz</name>
+    </author>
     <content type="html">&lt;p&gt;The last frost came late this year, so we planted in &lt;strong&gt;two rounds&lt;/strong&gt;: hardy crops in April, tender ones in May.&lt;/p&gt;
 &lt;p&gt;&lt;img src=&quot;/notes/pictures/beds.jpg&quot; alt=&quot;Six raised beds after the first round of planting&quot; title=&quot;The beds after the first round&quot;&gt;&lt;/p&gt;
 &lt;h2&gt;What went in first&lt;/h2&gt;
@@ -115,6 +133,9 @@ every = 48h  ; skip when rain &amp;gt; 5 mm
     <link href="https://hillside-notes.example.com/notes/spring-sowing-japanese/"/>
     <updated>2026-03-28T00:00:00.000Z</updated>
     <id>https://hillside-notes.example.com/notes/spring-sowing-japanese/</id>
+    <author>
+      <name>Kenji Watanabe</name>
+    </author>
     <content type="html">&lt;p&gt;今年は三月の終わりに種をまきました。トマト、きゅうり、なすを育てています。&lt;/p&gt;
 &lt;p&gt;The same words in the other languages our volunteers speak:&lt;/p&gt;
 &lt;ul&gt;
@@ -130,6 +151,9 @@ every = 48h  ; skip when rain &amp;gt; 5 mm
     <link href="https://hillside-notes.example.com/notes/compost-heap/"/>
     <updated>2026-03-03T00:00:00.000Z</updated>
     <id>https://hillside-notes.example.com/notes/compost-heap/</id>
+    <author>
+      <name>Sam Lee</name>
+    </author>
     <content type="html">&lt;p&gt;A heap needs three things: &lt;em&gt;greens&lt;/em&gt;, &lt;em&gt;browns&lt;/em&gt; and &lt;s&gt;a lot of&lt;/s&gt; some patience.&lt;sup class=&quot;footnote-ref&quot;&gt;&lt;a href=&quot;#fn1&quot; id=&quot;fnref1&quot;&gt;[1]&lt;/a&gt;&lt;/sup&gt;&lt;/p&gt;
 &lt;p&gt;&lt;img src=&quot;/notes/pictures/compost-layers.png&quot; alt=&quot;How a heap is layered: greens on top, browns below, compost at the bottom&quot;&gt;&lt;/p&gt;
 &lt;p&gt;Greens are wet and rich in nitrogen: grass cuttings, peelings, coffee grounds. Browns are dry: cardboard, straw, fallen leaves. Keep them about half and half, and turn the heap every few weeks with a fork.&lt;sup class=&quot;footnote-ref&quot;&gt;&lt;a href=&quot;#fn2&quot; id=&quot;fnref2&quot;&gt;[2]&lt;/a&gt;&lt;/sup&gt;&lt;/p&gt;
@@ -150,6 +174,9 @@ every = 48h  ; skip when rain &amp;gt; 5 mm
     <link href="https://hillside-notes.example.com/notes/nothing-to-say-yet/"/>
     <updated>2026-02-01T00:00:00.000Z</updated>
     <id>https://hillside-notes.example.com/notes/nothing-to-say-yet/</id>
+    <author>
+      <name>Sam Lee</name>
+    </author>
     <content type="html"></content>
   </entry>
   <entry>
@@ -157,6 +184,9 @@ every = 48h  ; skip when rain &amp;gt; 5 mm
     <link href="https://hillside-notes.example.com/notes/a-year-in-the-shed-notebook/"/>
     <updated>2026-01-18T00:00:00.000Z</updated>
     <id>https://hillside-notes.example.com/notes/a-year-in-the-shed-notebook/</id>
+    <author>
+      <name>Ana Ruiz</name>
+    </author>
     <content type="html">&lt;p&gt;A title this long tests how each platform cuts, wraps or refuses one. The post itself is short: keep a notebook.&lt;/p&gt;
 </content>
   </entry>
@@ -165,6 +195,12 @@ every = 48h  ; skip when rain &amp;gt; 5 mm
     <link href="https://hillside-notes.example.com/notes/seed-swap/"/>
     <updated>2025-11-15T00:00:00.000Z</updated>
     <id>https://hillside-notes.example.com/notes/seed-swap/</id>
+    <author>
+      <name>Ana Ruiz</name>
+    </author>
+    <author>
+      <name>Sam Lee</name>
+    </author>
     <content type="html">&lt;p&gt;Forty people came to the seed swap and took home more than two hundred packets. These four went fastest:&lt;/p&gt;
 &lt;p&gt;&lt;img src=&quot;/notes/pictures/packet-tomato.jpg&quot; alt=&quot;Tomato seeds&quot;&gt;
 &lt;img src=&quot;/notes/pictures/packet-pea.webp&quot; alt=&quot;Pea seeds&quot;&gt;
@@ -178,6 +214,9 @@ every = 48h  ; skip when rain &amp;gt; 5 mm
     <link href="https://hillside-notes.example.com/notes/new-logo/"/>
     <updated>2025-10-02T00:00:00.000Z</updated>
     <id>https://hillside-notes.example.com/notes/new-logo/</id>
+    <author>
+      <name>Kenji Watanabe</name>
+    </author>
     <content type="html">&lt;p&gt;Our new logo is drawn as an SVG, so it stays sharp at any size:&lt;/p&gt;
 &lt;p&gt;&lt;img src=&quot;/notes/pictures/logo.svg&quot; alt=&quot;The Hillside Notes logo: a hill and a seedling&quot;&gt;&lt;/p&gt;
 </content>
@@ -187,6 +226,9 @@ every = 48h  ; skip when rain &amp;gt; 5 mm
     <link href="https://hillside-notes.example.com/notes/harvest-supper/"/>
     <updated>2025-09-27T00:00:00.000Z</updated>
     <id>https://hillside-notes.example.com/notes/harvest-supper/</id>
+    <author>
+      <name>Sam Lee</name>
+    </author>
     <content type="html">&lt;p&gt;The title spells &lt;em&gt;crème&lt;/em&gt;, &lt;em&gt;brûlée&lt;/em&gt; and &lt;em&gt;café&lt;/em&gt; with combining accents; this line spells them with the accented letters themselves.&lt;/p&gt;
 &lt;p&gt;The Okafor family 👨‍👩‍👧‍👦 brought four pies 🥧🥧🥧🥧, and our friends from 🇯🇵 and 🇳🇬 brought the rice. 👍🏽&lt;/p&gt;
 </content>

@@ -14,7 +14,7 @@ const pages = new Map(
     .filter((n) => n.endsWith('.md'))
     .map((n) => {
       const text = readFileSync(join(here, n), 'utf8');
-      return [field(text, 'slug'), { title: field(text, 'title'), parent: field(text, 'parent') }];
+      return [field(text, 'slug'), { title: field(text, 'title'), parent: field(text, 'parent'), order: Number(field(text, 'order') ?? 0) }];
     })
 );
 
@@ -29,6 +29,12 @@ export default {
   layout: 'page.njk',
   eleventyComputed: {
     permalink: (data) => `/${trail(data.slug).map(slug).join('/')}/`,
+    // Its own pages, in their order, listed under its text.
+    children: (data) =>
+      [...pages]
+        .filter(([, p]) => p.parent === data.slug)
+        .sort(([, a], [, b]) => a.order - b.order)
+        .map(([s, p]) => ({ title: p.title, url: `/${trail(s).map(slug).join('/')}/` })),
     trail: (data) =>
       trail(data.slug)
         .slice(0, -1)

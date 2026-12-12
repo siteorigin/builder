@@ -10,12 +10,20 @@ eleventyExcludeFromCollections: true
   <link href="https://hillside-notes.example.com/"/>
   <updated>{{ collections.posts[0].date.toISOString() }}</updated>
   <id>https://hillside-notes.example.com/</id>
+  <author>
+    <name>Hillside Notes</name>
+  </author>
   {%- for post in collections.posts %}
   <entry>
     <title>{{ post.data.title }}</title>
     <link href="https://hillside-notes.example.com{{ post.url }}"/>
     <updated>{{ post.date.toISOString() }}</updated>
     <id>https://hillside-notes.example.com{{ post.url }}</id>
+    {%- for name in (post.data.authors or [post.data.author]) %}
+    <author>
+      <name>{{ name }}</name>
+    </author>
+    {%- endfor %}
     <content type="html">{{ post.content }}</content>
   </entry>
   {%- endfor %}

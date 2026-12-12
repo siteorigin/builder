@@ -66,7 +66,8 @@ async function readKind(path: string, kind: ImportKind, state: ProjectState, scr
       // Known by the ZIP file wherever it is extracted to, and what its extraction left out said first, as Import does
       // (controller/posts-import.ts).
       const name = basename(path);
-      const from = { key: `zip:${importedFolderId(realpathSync(path))}`, label: name.replace(/\.zip$/i, '') || name, name };
+      const real = harnessStep(`Finding where ${path} really is`, () => realpathSync(path));
+      const from = { key: `zip:${importedFolderId(real)}`, label: name.replace(/\.zip$/i, '') || name, name };
       const site = await extractSiteZip(path, kind.zip, scratch);
       try {
         const read = await readStaticSite(site.dir, pages, undefined, from);
