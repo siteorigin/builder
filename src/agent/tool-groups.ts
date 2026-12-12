@@ -230,7 +230,7 @@ const GROUP_TEXT: Record<ToolGroup, string> = {
   collection_layouts: 'change the layout of a collection’s index or entry pages',
   brand: 'the site’s name, tagline, contact details, colors, fonts, type scale or motion',
   seo: 'search and sharing settings of the site, a page or an archive, an SEO audit, or redirects',
-  page_manage: 'delete, copy or reorder pages, or choose the Home page',
+  page_manage: 'page settings, copy, delete, reorder or choose Home',
   data_sources: 'connect, read, map or sync an external data source',
   remove_source: 'remove an external data source',
   api_endpoints: 'the site’s own API endpoints, their code and variables',

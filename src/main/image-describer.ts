@@ -12,6 +12,7 @@ import type { FrontierProvider } from '@shared/ai-routing';
 import type { AssetRecord, ProjectState } from '@shared/types';
 import { collectionLanguage, pageLanguage, siteLanguage } from '@shared/languages';
 import { TEXT_LIMITS } from '@shared/text-limits';
+import { localStudentName, studentModel, type LocalStudent } from '@shared/ai-students';
 import {
   AI_OFF_MESSAGE,
   describeInstruction,
@@ -59,8 +60,8 @@ export interface DescriberDeps<L = unknown> {
   copy(dir: string, asset: AssetRecord, signal: AbortSignal): Promise<ModelCopyResult>;
   /** Null when a request may go to a model now, or why it may not (a test's request cap): asked just before each one. */
   admit(): string | null;
-  /** The local models' profiles, which say which is fine-tuned for Builder (the app's own when omitted). */
-  profiles?: Parameters<typeof describerPlan>[1];
+  /** A directly loaded model that can describe images. It has no server or provider key. */
+  device?(): { target: LocalStudent; adapter: AgentModelAdapter } | null;
 }
 
 /** What a description is told by its caller: its ID (an editor request), a signal of its own, and whether its project is still the one open. */
@@ -187,7 +188,12 @@ export function createImageDescriber<L>(deps: DescriberDeps<L>) {
       if (t.provider === 'local') {
         // The server, and its key, as Settings were read: never once either has been withdrawn since.
         if (withdrawn('local')) return { ok: false, result: CANCELLED };
-        const made = await deps.openLocal(t.model, local, signal);
+        const device = t.onDevice && deps.device?.();
+        const made = t.onDevice
+          ? device?.target === t.onDevice && t.model === studentModel(t.onDevice)
+            ? { adapter: device.adapter, model: t.model }
+            : { error: SETTINGS_CHANGED }
+          : await deps.openLocal(t.model, local, signal);
         if (signal.aborted) return { ok: false, result: CANCELLED };
         if ('error' in made) {
           last = { unavailable: 'local-unavailable', message: made.error };
@@ -226,10 +232,14 @@ export function createImageDescriber<L>(deps: DescriberDeps<L>) {
    * model, so its pictures never go anywhere the author wasn't told of.
    */
   function planFor(facts: DescriberFacts, route?: DescriberRoute): ReturnType<typeof describerPlan> {
-    const plan = describerPlan(facts, deps.profiles);
+    const plan = describerPlan(facts, facts.on ? deps.device?.()?.target : undefined);
     if ('unavailable' in plan || !route) return plan;
-    const server = route.provider === 'local' ? facts.local.server || undefined : undefined;
-    const tries = server === (route.server || undefined) ? plan.tries.filter((t) => t.provider === route.provider) : [];
+    const tries = plan.tries.filter((t) => {
+      if (t.provider !== route.provider) return false;
+      if (t.provider !== 'local') return !route.server;
+      if (t.onDevice) return route.server === undefined && t.model === route.model;
+      return !!route.server && route.server === facts.local.server;
+    });
     if (tries.length) return { tries };
     return CHANGED;
   }
@@ -363,13 +373,15 @@ export function createImageDescriber<L>(deps: DescriberDeps<L>) {
         if (found.ok) {
           const { provider } = found;
           const model = found.opened.model;
-          const server = provider === 'local' ? facts.local.server : null;
+          const chosen = plan.tries[found.index];
+          const device = chosen.provider === 'local' ? chosen.onDevice : undefined;
+          const server = provider === 'local' && !device ? facts.local.server : null;
           return {
             ok: true,
             provider,
             model,
             ...(server ? { server } : {}),
-            label: modelInfo(provider, model).label || model,
+            label: device ? localStudentName(device) : modelInfo(provider, model).label || model,
             providerName: providerLabel(provider, server),
             leaves: leavesComputer({ provider, localServer: server })
           };

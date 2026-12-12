@@ -419,7 +419,7 @@ export interface DescribeImageRequest {
   route?: DescriberRoute;
 }
 
-/** A model that describes pictures, as a run names it: its provider, its ID, and a local model's server (`localServerKey`). */
+/** A model that describes pictures. A local route with no server is always the directly loaded student. */
 export interface DescriberRoute {
   provider: ProviderId;
   model: string;

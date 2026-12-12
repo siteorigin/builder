@@ -27,16 +27,11 @@
  *   finish.
  * Each iteration starts from a fresh copy of the fixture's project.
  *
- * Profiles (`--profile`, all by default): the two cloud providers run every scenario whole, as above. Four local
- * profiles run each scenario's first request only, through the app's local adapter against a scripted
- * `/chat/completions` server that ends the run with a final answer (#3867): `local-lean`, a model fine-tuned for
- * Builder on the minimal system message (#3862) with grammar-constrained JSON, as the bundled Qwen3.5 profiles call
- * tools, in a 12,288-token window; `local-lean-native`, the same model calling tools natively in a 16,384-token window,
- * with the compact page tool in a page and a whole-site request alike (#5494), measured on every scenario, though on the
- * whole-site ones (`site`, `state`) on the small fixture only: the large one's collection entry tool and editor context
- * still take a first request past that window, and the app refuses it; `local-json`,
- * a general model on the full prompt with grammar-constrained JSON in 12,288 tokens; and `local-json-32k`, the same at
- * the default local window. Every profile reports its first turn's budget (prompt-budget.ts): `systemTokens`,
+ * Profiles (`--profile`, all by default): OpenAI and Anthropic run the whole scenario. The others
+ * measure its first request with the actual adapter and a scripted reply. The two on-device
+ * students get their native loader inputs at representative small allocations. SiteOrigin AI uses
+ * the hosted client's request. Compatible-server cases use constrained JSON at 12K and 32K.
+ * Every profile reports its first turn's budget (prompt-budget.ts): `systemTokens`,
  * `selectedTools` and `toolTokens`, `firstTurnTokens` (the model's input as the app estimates it to fit the window),
  * `windowTokens`, and the body as sent (`firstTurnWireBytes`, `firstTurnWireTokens`, and the grammar's
  * `responseFormatBytes`).
@@ -72,7 +67,7 @@ import {
 import { loadBundledPacks } from '../../src/main/packs/installed';
 import { caseTable, median, summarizeCase, type CaseResult, type Iteration, type Measured, type RunResult } from './results';
 import { capturingFirstTurn, finalChatReply, firstTurnBudget, type FirstTurn } from './prompt-budget';
-import { DEFAULT_LOCAL_PROFILE, type PromptProfile } from '../../src/shared/local-models';
+import { isLocalStudent, studentModel } from '../../src/shared/ai-students';
 import { DEFAULT_LOCAL_CONTEXT_WINDOW } from '../../src/shared/local';
 
 const { values } = parseArgs({
@@ -98,34 +93,18 @@ const DESCRIPTION = 'Calm, practical rooms designed and built with you, start to
 const MODELS = { anthropic: 'claude-sonnet-5-5', openai: 'gpt-6.2-sol' } as const;
 type Provider = keyof typeof MODELS;
 
-/** The local profiles, measured on each scenario's first turn (see the top of this file). */
-const LOCAL_PROFILES = {
-  'local-lean': { model: 'builder-fine-tuned-2b', toolMode: 'constrained-json', contextWindow: 12_288, prompt: 'minimal' },
-  'local-lean-native': {
-    model: 'builder-fine-tuned-2b',
-    toolMode: 'native',
-    contextWindow: 16_384,
-    prompt: 'minimal',
-    // A whole-site first request on the large fixture is about 17,000 tokens, its page tool compact (#5494).
-    fixtures: { site: ['small'], state: ['small'] }
-  },
-  'local-json': { model: 'general-local', toolMode: 'constrained-json', contextWindow: 12_288, prompt: 'full' },
-  'local-json-32k': { model: 'general-local', toolMode: 'constrained-json', contextWindow: DEFAULT_LOCAL_CONTEXT_WINDOW, prompt: 'full' }
-} as const satisfies Record<
-  string,
-  {
-    model: string;
-    toolMode: 'native' | 'constrained-json';
-    contextWindow: number;
-    prompt: PromptProfile;
-    /** The fixtures a scenario is measured on, where not every one. */
-    fixtures?: Partial<Record<string, readonly FixtureName[]>>;
-  }
->;
-type LocalProfile = keyof typeof LOCAL_PROFILES;
-type Profile = Provider | LocalProfile;
-const PROFILES = [...Object.keys(MODELS), ...Object.keys(LOCAL_PROFILES)] as Profile[];
-const isLocal = (p: Profile): p is LocalProfile => Object.hasOwn(LOCAL_PROFILES, p);
+/** The on-device allocations below exercise small windows independently of the models' native capacity. */
+const FIRST_TURN_PROFILES = {
+  'local-0.8b': { model: studentModel('local-0.8b'), contextWindow: 12_288 },
+  'local-2b': { model: studentModel('local-2b'), contextWindow: 16_384 },
+  siteorigin: { model: studentModel('siteorigin') },
+  'local-json': { model: 'general-local', contextWindow: 12_288 },
+  'local-json-32k': { model: 'general-local', contextWindow: DEFAULT_LOCAL_CONTEXT_WINDOW }
+} as const;
+type FirstTurnProfile = keyof typeof FIRST_TURN_PROFILES;
+type Profile = Provider | FirstTurnProfile;
+const PROFILES = [...Object.keys(MODELS), ...Object.keys(FIRST_TURN_PROFILES)] as Profile[];
+const firstOnly = (p: Profile): p is FirstTurnProfile => Object.hasOwn(FIRST_TURN_PROFILES, p);
 
 /** What a scripted turn's arguments, or what it does when served, can read: the project as it is then, and the run. */
 interface Live {
@@ -893,22 +872,21 @@ async function runOnce(
 }
 
 /**
- * A local profile's first turn of the scenario's first request: the run starts as the app starts it, its first request
- * is captured, and the scripted server ends the run with a final answer (any later turn, such as a nudge, gets the same
+ * A first-turn profile's opening turn of the scenario's first request: the run starts as the app starts it, its first request
+ * is captured, and a scripted response ends the run with a final answer (any later turn, such as a nudge, gets the same
  * answer). A run that never sends its first turn, because it cannot fit the window, fails here with what it said.
  */
 async function runFirstTurn(
   name: string,
   scenario: Scenario,
-  profile: LocalProfile,
+  profile: FirstTurnProfile,
   fixture: FixtureName,
   base: { state: ProjectState; files: Map<string, Buffer> },
   iteration: number | 'warm'
 ): Promise<Record<string, Measured>> {
   const { ProjectSession } = await import('../../src/main/project/session');
   const { Orchestrator } = await import('../../src/agent/orchestrator');
-  const { LocalAdapter } = await import('../../src/agent/local');
-  const p = LOCAL_PROFILES[profile];
+  const p = FIRST_TURN_PROFILES[profile];
   const dir = mkdtempSync(join(tmpdir(), `so-perf-prompt-${fixture}-`));
   try {
     for (const [path, bytes] of base.files) {
@@ -917,24 +895,58 @@ async function runFirstTurn(
     }
     const session = await ProjectSession.create(dir, structuredClone(base.state));
     const request = scenario.requests(session.state)[0];
-    const constrained = p.toolMode === 'constrained-json';
+    const constrained = profile !== 'siteorigin';
     const bodies: string[] = [];
     const server = (async (input: string | URL | Request, init?: RequestInit) => {
       const raw = String(init?.body ?? (input instanceof Request ? await input.text() : ''));
       bodies.push(raw);
       return finalChatReply('No edits were made.', constrained);
     }) as typeof fetch;
-    const wire = new LocalAdapter(
-      { baseURL: 'http://127.0.0.1:8080/v1', model: p.model, toolMode: p.toolMode, contextWindow: p.contextWindow },
-      { fetch: server, profile: { ...DEFAULT_LOCAL_PROFILE, prompt: p.prompt } }
-    );
+    let wire: AgentModelAdapter;
+    if (isLocalStudent(profile)) {
+      const { deviceAdapter } = await import('../../src/agent/on-device');
+      wire = deviceAdapter(
+        {
+          target: profile,
+          windowTokens: FIRST_TURN_PROFILES[profile].contextWindow,
+          async *generate(input) {
+            bodies.push(JSON.stringify(input));
+            yield { type: 'done', stopReason: 'end', text: 'No edits were made.', toolCalls: [] };
+          }
+        },
+        new AbortController().signal
+      );
+    } else if (profile === 'siteorigin') {
+      const { SiteOriginAdapter } = await import('../../src/agent/siteorigin');
+      wire = new SiteOriginAdapter({
+        origin: 'https://benchmark.invalid',
+        auth: { token: async () => 'benchmark', rejected: () => undefined },
+        fetch: server
+      });
+    } else {
+      const { LocalAdapter } = await import('../../src/agent/local');
+      wire = new LocalAdapter(
+        {
+          baseURL: 'http://127.0.0.1:8080/v1',
+          model: p.model,
+          toolMode: 'constrained-json',
+          contextWindow: FIRST_TURN_PROFILES[profile].contextWindow
+        },
+        { fetch: server }
+      );
+    }
     let first: Omit<FirstTurn, 'body'> | null = null;
     const adapter = capturingFirstTurn(wire, (req, capabilities) => (first = { request: req, capabilities }));
     let result: ChatMessage['result'] | undefined;
     let busy = false;
     const orch = new Orchestrator({
       session: () => session,
-      adapter: async () => ({ adapter, model: p.model, provider: 'local' }),
+      adapter: async () => ({
+        adapter,
+        model: p.model,
+        provider: profile === 'siteorigin' ? 'siteorigin' : 'local',
+        ...(isLocalStudent(profile) ? { onDevice: profile } : {})
+      }),
       emit: (e: AiEvent) => {
         if (e.message?.result) result = e.message.result;
       },
@@ -1039,16 +1051,9 @@ async function main() {
     const hash = fixtureHash(base.state, base.files);
     for (const name of scenarios)
       for (const provider of profiles) {
-        const only = isLocal(provider)
-          ? (LOCAL_PROFILES[provider] as { fixtures?: Partial<Record<string, readonly FixtureName[]>> }).fixtures?.[name]
-          : undefined;
-        if (only && !only.includes(fixture)) {
-          console.log(`perf: prompt.${name}.${provider} ${fixture}: skipped (measured on ${only.join(', ')} only)`);
-          continue;
-        }
         const id = `prompt.${name}.${provider}`;
         const run = (i: number | 'warm') =>
-          isLocal(provider)
+          firstOnly(provider)
             ? runFirstTurn(name, SCENARIOS[name], provider, fixture, base, i)
             : runOnce(name, SCENARIOS[name], provider, fixture, base, i);
         // One untimed run first, as the app has run its code before a person's second request.

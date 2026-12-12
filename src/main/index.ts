@@ -1461,7 +1461,7 @@ async function defaultRecipient(): Promise<Recipient | null> {
 /** One reading of the AI setup, as the image describer chooses its model from it, and the local server it names. */
 async function describerFacts() {
   const s = (await loadSettings()).settings.ai;
-  const endpoint = await localEndpoint(s);
+  const endpoint = s.routing === 'fixed' && s.provider === 'local' ? await localEndpoint(s) : null;
   return {
     facts: {
       on: aiFeaturesOn && s.enabled,
@@ -1469,7 +1469,7 @@ async function describerFacts() {
       provider: s.provider,
       frontier: s.frontier,
       models: s.models,
-      local: { model: endpoint.model, server: localServerKey(endpoint.baseURL) }
+      local: { model: endpoint?.model, server: endpoint ? localServerKey(endpoint.baseURL) : null }
     },
     local: endpoint
   };
@@ -1494,8 +1494,7 @@ async function describerDestinationNow(chat: { provider: ProviderId; model: stri
   else if (chat.provider === 'local') {
     // The chat's own server, as Settings name it still: one changed since the chat opened gets nothing of its pictures.
     const endpoint = await localEndpoint(s);
-    if (chat.localServer && localServerKey(endpoint.baseURL) === chat.localServer)
-      tries = [{ provider: 'local', model: chat.model, fineTuned: false }];
+    if (chat.localServer && localServerKey(endpoint.baseURL) === chat.localServer) tries = [{ provider: 'local', model: chat.model }];
   }
   if (!tries.length) return null;
   const text = describerDestination(tries, chat.provider === 'local' ? (chat.localServer ?? null) : null);
@@ -1516,9 +1515,11 @@ const disclosedTries = new Map<string, { tries: Describer[]; server: string | nu
 const imageDescriber = createImageDescriber({
   aiOn: () => aiFeaturesOn,
   facts: describerFacts,
+  device: () => onDeviceModels.describer(),
   key: async (provider) => (await getKey(provider))?.key ?? null,
   openHosted: (provider, key, model) => cloudProviders.adapter(provider, key, model),
   openLocal: async (model, local, signal) => {
+    if (!local) return { error: SETTINGS_CHANGED };
     const endpoint = { ...local, model };
     // A named model is opened without asking the server anything: it is asked first whether it serves that model, so a
     // server that is not running is said to be so before the picture is ever made ready.
@@ -1554,6 +1555,9 @@ const refreshAutoAlt = () => void autoAlt.refresh().catch(() => undefined);
  */
 const bundledModel = createBundledModel();
 bundledModel.attach(onDeviceModels);
+// The headless driver can supply a native generation fixture in main. No renderer or packaged build can attach one.
+if (automated && !app.isPackaged && process.env.SITEORIGIN_TEST_DEVICE === '1')
+  (globalThis as Record<symbol, unknown>)[Symbol.for('siteorigin.test.device')] = onDeviceModels;
 bundledModel.subscribe((status) => controller.send('ai:bundledModel', status));
 const personalizer = createPersonalizer({
   model: bundledModel,

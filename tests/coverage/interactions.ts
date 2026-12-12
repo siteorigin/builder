@@ -5312,6 +5312,16 @@ export const INTERACTIONS: Interaction[] = [
       },
       { test: 'tests/e2e/local.mjs', kind: 'e2e', step: 'a chat edit through the local model' },
       {
+        test: 'tests/e2e/ai-on-device.mjs',
+        kind: 'e2e',
+        step: 'automatic editing follows the loaded model and never contacts the server for selected text or color'
+      },
+      {
+        test: 'tests/e2e/ai-hosted.mjs',
+        kind: 'e2e',
+        step: 'the hosted model opens more tools for a heading, edits it and answers a read-only question'
+      },
+      {
         test: 'tests/e2e/ai-compact.mjs',
         kind: 'e2e',
         step: 'a local model changes a heading and its color, follows up and undoes just the last edit'

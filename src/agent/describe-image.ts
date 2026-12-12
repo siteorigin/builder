@@ -5,7 +5,7 @@
  */
 import type { DescribeImageUnavailable, ImageDescription, ProviderId } from '@shared/api';
 import type { AiRouting, FrontierProvider } from '@shared/ai-routing';
-import { LOCAL_MODEL_PROFILES, localModelProfile } from '@shared/local-models';
+import { localStudentName, studentModel, type LocalStudent } from '@shared/ai-students';
 import { englishLanguageName } from '@shared/shell-languages';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { remoteServerHost } from '@shared/turn-model';
@@ -29,11 +29,8 @@ export interface DescriberFacts {
   local: { model: string | null | undefined; server: string | null };
 }
 
-/**
- * A model to describe with: a local one (`model` '' for the server's first), fine-tuned for Builder or the one chosen as
- * the provider, or a provider's light model.
- */
-export type Describer = { provider: 'local'; model: string; fineTuned: boolean } | { provider: FrontierProvider; model: string };
+// A model on a server and a student loaded in Builder can have identical IDs. Keep the route explicit.
+export type Describer = { provider: 'local'; model: string; onDevice?: LocalStudent } | { provider: FrontierProvider; model: string };
 
 export interface Unavailable {
   unavailable: DescribeImageUnavailable;
@@ -62,26 +59,14 @@ export const unavailableMessages = {
 };
 
 /**
- * The models to try, in order, or why there are none (#4262). First the local model fine-tuned for Builder (its profile
- * asks for the lean prompt, as for the local routing tier) when it is chosen on a server on this computer, whatever the
- * routing: whether it sees pictures is known only once it is opened. Then the author's provider, as chat would reach
- * it: the provider with fixed routing, the frontier provider with automatic routing (never one Settings did not name for
- * it). OpenAI and Anthropic describe with their light model, but only while the model Settings choose for them is one
- * the app knows sees pictures: a custom ID may be a deployment that serves nothing else. A general local model counts
- * when it is the provider; it too is tried and kept only if it sees pictures. The free SiteOrigin tier reads text only.
- * `otherwise`: why the author's provider can't describe images, when only the fine-tuned model is left to try; it is
- * what to say if that one can't either.
+ * Only a loader that explicitly supports descriptions offers an on-device model. Otherwise use the author's
+ * chosen provider, or their frontier provider on automatic routing. Known vision models use the provider's
+ * light model. A custom deployment or the text-only SiteOrigin service can't supply one.
  */
-export function describerPlan(
-  f: DescriberFacts,
-  profiles = LOCAL_MODEL_PROFILES
-): { tries: Describer[]; otherwise?: Unavailable } | Unavailable {
+export function describerPlan(f: DescriberFacts, device?: LocalStudent): { tries: Describer[]; otherwise?: Unavailable } | Unavailable {
   if (!f.on) return { unavailable: 'ai-off', message: AI_OFF_MESSAGE };
   const tries: Describer[] = [];
-  const localModel = f.local.model?.trim() ?? '';
-  const fineTuned =
-    !!localModel && !!f.local.server && !remoteServerHost(f.local.server) && localModelProfile(localModel, profiles).prompt === 'minimal';
-  if (fineTuned) tries.push({ provider: 'local', model: localModel, fineTuned: true });
+  if (device) tries.push({ provider: 'local', model: studentModel(device), onDevice: device });
   const own = f.routing === 'fixed' ? f.provider : f.frontier;
   let none: Unavailable;
   if (own === 'openai' || own === 'anthropic') {
@@ -92,8 +77,7 @@ export function describerPlan(
     }
     none = { unavailable: 'custom-model', message: unavailableMessages.customModel(own, chosen || 'the chosen model') };
   } else if (own === 'local') {
-    // The fine-tuned model is this one: it has been tried already.
-    if (!fineTuned) tries.push({ provider: 'local', model: localModel, fineTuned: false });
+    tries.push({ provider: 'local', model: f.local.model?.trim() ?? '' });
     return { tries };
   } else
     none =
@@ -112,7 +96,8 @@ export function describerDestination(tries: readonly Describer[], server: string
   const one = (t: Describer) => {
     if (t.provider !== 'local')
       return `${modelInfo(t.provider, t.model).label}, ${PROVIDER_NAMES[t.provider]}'s light model, over the internet`;
-    const kind = t.fineTuned ? 'the fine-tuned local model' : 'the local model';
+    if (t.onDevice) return localStudentName(t.onDevice) + ' on this computer';
+    const kind = 'the local model';
     const model = t.model ? `${kind} ${modelInfo('local', t.model).label || t.model}` : `${kind} the server serves first`;
     return `${model}, ${host ? `at the server at ${host}, not this computer` : 'at a loopback address on this computer'}`;
   };

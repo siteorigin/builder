@@ -82,6 +82,7 @@ type Options = {
   needsElement: boolean;
   attachedImages: boolean;
   compactQuestion: boolean;
+  compactPage: boolean;
   pageListComplete: boolean;
 };
 
@@ -111,10 +112,11 @@ function readGroup(name: string, run: RunTools, opts: Options): ToolGroup | null
     case 'read_page':
       return run.mode === 'selection' ? 'checks' : null;
     case 'inspect_element':
+      if (opts.compactPage) return 'checks';
       if (run.mode === 'ask') return opts.selected ? null : 'checks';
       return run.mode === 'selection' && !opts.needsElement ? 'checks' : null;
     case 'search_assets':
-      return (run.mode === 'selection' || run.mode === 'ask') && !opts.attachedImages ? 'assets' : null;
+      return (opts.compactPage || run.mode === 'selection' || run.mode === 'ask') && !opts.attachedImages ? 'assets' : null;
     case 'search_site_content':
       return run.mode === 'ask' ? 'find_replace' : null;
     case 'read_collection_entry':

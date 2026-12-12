@@ -2416,8 +2416,9 @@ export function toolsForRun(
   const notes = opts.notesRequest;
   const base = runTools(opts);
   const lookup = base.mode === 'ask' && opts.openGroup && base.tools.some((t) => t.name === 'read_builder_help');
+  const compactPage = !!opts.openGroup && opts.capabilities.toolSelection === 'compact' && (base.mode === 'page' || base.mode === 'site');
   const initial =
-    progressive(opts) || lookup
+    progressive(opts) || lookup || compactPage
       ? discloseTools(base, {
           open: (group) => !!opts.openGroup?.(group) || (group === 'components' && !!(opts.svelteRequest || opts.componentRequest)),
           selected: !!opts.selection || !!opts.group,
@@ -2425,6 +2426,7 @@ export function toolsForRun(
           definition: !!opts.definitionTarget,
           needsElement: !!opts.selection && selectionAbridged(opts.state, opts.selection),
           compactQuestion: opts.capabilities.toolSelection === 'compact' && base.mode === 'ask',
+          compactPage,
           pageListComplete: !hasMorePages(opts.state),
           attachedImages: !!opts.attachedImages
         })

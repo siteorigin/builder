@@ -6,7 +6,7 @@ import type { BundledModelRuntime } from './bundled-model';
 /** One generation of the weights for Welcome, Personalize and automatic editor chats.
  * Replacing the weights cancels old requests. A previous load's cleanup cannot unload its successor. */
 export class DeviceModels implements BundledModelRuntime {
-  private current?: { target: LocalStudent; lifetime: AbortController; adapter: AgentModelAdapter };
+  private current?: { target: LocalStudent; lifetime: AbortController; adapter: AgentModelAdapter; images?: AgentModelAdapter };
   private readonly changes = new Set<() => void>();
   get target() {
     return this.current?.target ?? null;
@@ -20,6 +20,11 @@ export class DeviceModels implements BundledModelRuntime {
   open() {
     return this.current ? { adapter: this.current.adapter, model: studentModel(this.current.target) } : null;
   }
+  /** Descriptions are a separate one-picture task. Assistant and teacher conversations stay text only. */
+  describer() {
+    const loaded = this.current;
+    return loaded?.images ? { target: loaded.target, adapter: loaded.images } : null;
+  }
   onChange(fn: () => void) {
     this.changes.add(fn);
     return () => this.changes.delete(fn);
@@ -32,7 +37,8 @@ export class DeviceModels implements BundledModelRuntime {
     const lifetime = new AbortController();
     const adapter = deviceAdapter(model, lifetime.signal);
     const previous = this.current;
-    this.current = { target: model.target, lifetime, adapter };
+    const images = model.canDescribeImages === true ? deviceAdapter(model, lifetime.signal, 'description') : undefined;
+    this.current = { target: model.target, lifetime, adapter, images };
     previous?.lifetime.abort();
     this.changed();
     return () => {

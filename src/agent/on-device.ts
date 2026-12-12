@@ -2,7 +2,7 @@
  * never opens the optional compatible-server provider or infers readiness from a model filename. */
 import { isLocalStudent, studentModel, type LocalStudent } from '@shared/ai-students';
 import { wireMessages, wireTools, type WireMessage, type WireTool } from './student-wire';
-import type { AgentModelAdapter, CanonicalModelRequest, ModelCapabilities, ModelEvent } from './types';
+import type { AgentModelAdapter, CanonicalModelRequest, ModelCapabilities, ModelEvent, ModelImage } from './types';
 
 const NATIVE_CONTEXT = 262_144;
 const FINAL_RESPONSE = 32_768;
@@ -27,20 +27,29 @@ export interface DeviceInput {
   messages: WireMessage[];
   tools: WireTool[];
   maxOutputTokens: number;
+  /** Only on a dedicated image description request, with a single user message and no tools. */
+  image?: ModelImage;
 }
 export interface LoadedStudent {
   readonly target: LocalStudent;
   /** The actual context allocated on this device. */
   readonly windowTokens: number;
+  /** Opt in only when the loaded runtime can see the small copy supplied for alt text. */
+  readonly canDescribeImages?: boolean;
   generate(input: DeviceInput, signal: AbortSignal): AsyncIterable<ModelEvent>;
 }
 
 const UNAVAILABLE = 'The on-device model is no longer loaded. Try again when it is ready.';
 
-export function deviceAdapter(model: LoadedStudent, lifetime: AbortSignal): AgentModelAdapter {
+export function deviceAdapter(
+  model: LoadedStudent,
+  lifetime: AbortSignal,
+  purpose: 'assistant' | 'description' = 'assistant'
+): AgentModelAdapter {
   const { target, windowTokens } = model;
   if (!isLocalStudent(target)) throw new Error('Unknown on-device student.');
   const caps = deviceCapabilities(windowTokens);
+  caps.vision = purpose === 'description' && model.canDescribeImages === true;
   return {
     capabilities: () => ({ ...caps }),
     async *streamTurn(request: CanonicalModelRequest, signal: AbortSignal): AsyncIterable<ModelEvent> {
@@ -49,7 +58,29 @@ export function deviceAdapter(model: LoadedStudent, lifetime: AbortSignal): Agen
         yield { type: 'error', code: 'unreachable', message: UNAVAILABLE };
         return;
       }
-      if (request.items.some((item) => item.kind === 'user' && item.images?.length)) {
+      const [first] = request.items;
+      const image =
+        caps.vision &&
+        !request.tools.length &&
+        !request.system &&
+        request.items.length === 1 &&
+        first.kind === 'user' &&
+        first.images?.length === 1
+          ? first.images[0]
+          : undefined;
+      if (purpose === 'description' && !image) {
+        yield {
+          type: 'error',
+          code: 'invalid_request',
+          message: 'Image descriptions need one picture and an instruction.',
+          noVision: true
+        };
+        return;
+      }
+      if (
+        !image &&
+        request.items.some((item) => (item.kind === 'user' && item.images?.length) || (item.kind === 'tool_result' && item.image))
+      ) {
         yield { type: 'error', code: 'invalid_request', message: 'The on-device model reads text only.', noVision: true };
         return;
       }
@@ -57,6 +88,7 @@ export function deviceAdapter(model: LoadedStudent, lifetime: AbortSignal): Agen
       const input = {
         messages: wireMessages(request.system, request.items, target),
         tools: wireTools(request.tools, target),
+        ...(image ? { image } : {}),
         maxOutputTokens: Math.min(caps.maxOutputTokens, request.maxOutputTokens)
       };
       try {

@@ -2900,8 +2900,9 @@ export class Orchestrator extends ConversationStore {
         case 'checks':
           return true;
         case 'assets':
-          return ask || (toolCaps.toolSelection === 'progressive' && !smallRun());
+          return ask || toolCaps.toolSelection === 'compact' || (toolCaps.toolSelection === 'progressive' && !smallRun());
         case 'structure':
+          return !ask && (toolCaps.toolSelection === 'compact' || (toolCaps.toolSelection === 'progressive' && !smallRun()));
         case 'site_settings':
           return !ask && toolCaps.toolSelection === 'progressive' && !smallRun();
         case 'section_details':
@@ -2922,7 +2923,7 @@ export class Orchestrator extends ConversationStore {
         case 'components':
           return !run.delegation || ask;
         case 'component_source':
-          return toolCaps.toolSelection === 'progressive' && (!run.delegation || ask);
+          return (toolCaps.toolSelection === 'progressive' || toolCaps.toolSelection === 'compact') && (!run.delegation || ask);
         case 'find_replace':
         case 'shop':
           return true;
